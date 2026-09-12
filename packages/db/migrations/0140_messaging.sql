@@ -162,6 +162,20 @@ REVOKE DELETE ON conversations FROM mokawlon_app;
 -- gets that it happened and nothing that was said.
 SELECT app_hide_cols('conversations', 'mokawlon_ro'::regrole,
                      ARRAY['project_summary', 'last_message_text', 'legacy_key']);
+-- And the same column, denied to the application role, for a reason the
+-- paragraph above states and then stops one role short. Everything it says
+-- about analytics reading a social graph is true of `mokawlon_app`, which is
+-- not an analyst with a query tool but the login every HTTP response is served
+-- through. `chat_threads` names its eleven columns and does not name this one,
+-- so no view breaks and no endpoint loses anything.
+--
+-- The revoke has to be the mechanism rather than a convention, because
+-- `REVOKE SELECT (legacy_key)` does nothing to a role holding table-level
+-- SELECT: a column cannot be subtracted from a table grant. `app_hide_cols`
+-- takes the table grant away and gives back the columns by name, which is why
+-- it exists and why a wildcard view over a table it has been used on stops
+-- resolving. (`mokawlon-2f`.)
+SELECT app_hide_cols('conversations', 'mokawlon_app'::regrole, ARRAY['legacy_key']);
 -- `legacy_key` joins them, and it is worse in kind than the message text.
 --
 -- A Firestore chat id is `sorted(digits(a), digits(b)).join('_')` — TWO phone
@@ -180,6 +194,10 @@ SELECT app_hide_cols('conversations', 'mokawlon_ro'::regrole,
 -- from a content sweep over the 68 text columns analytics can read.)
 SELECT app_hide_cols('messages', 'mokawlon_ro'::regrole,
   ARRAY['text', 'image_url', 'legacy_key']);
+SELECT app_hide_cols('messages', 'mokawlon_app'::regrole, ARRAY['legacy_key']);
+-- `messages.legacy_key` is the message's whole source path, and a message path
+-- sits UNDER the composite chat id -- so it carries both parties too, one level
+-- down from the column above and by the same construction.
 
 -- ---------------------------------------------------------------------------
 -- Who is in this conversation

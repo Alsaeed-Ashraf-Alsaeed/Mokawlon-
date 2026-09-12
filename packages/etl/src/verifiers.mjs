@@ -2074,7 +2074,26 @@ export const noPiiForAnalytics = {
     //
     // The point of the list is what is NOT on it. `location_raw`, the chat
     // `legacy_key`s, `notifications.legacy_target` and both listings legacy
-    // columns were the findings, and all are hidden — none was ever rendered.
+    // columns were the findings, and all are hidden FROM ANALYTICS — none was
+    // ever rendered.
+    //
+    // THAT QUALIFIER WAS MISSING AND IT IS THE WHOLE DIFFERENCE. This sentence
+    // read "all are hidden", full stop, and three of the columns it names were
+    // at that moment readable by `mokawlon_app` — the login every HTTP response
+    // is served through, and a strictly more exposed principal than the one
+    // this check asks about. The query below says `mokawlon_ro` and cannot say
+    // otherwise; the summary generalised past its own instrument, and the next
+    // reader had no way to tell.
+    //
+    // Four agents then found those columns one at a time, by hand, over two
+    // days. Same shape as an md5 answering "did the schema change" used for "is
+    // my container valid" and a Saudi-only detector answering "is there a
+    // number the census cannot see": a filter that quietly narrows the claim,
+    // and is then made with it. THE FIX IS NOT A BETTER SENTENCE — it is `P2`
+    // in `packages/db/test/0180_grants.test.mjs`, which holds every `legacy_*`
+    // column to being unreadable by `mokawlon_app` unless it is named with a
+    // reason, so the family fails closed for the role this one cannot see.
+    // (`mokawlon-2f` found the family; `mokawlon-52` found the sentence.)
     const PUBLISHED = new Map([
       ['accounts.about_me', 'contractor bio — webapp/src/app/contractor/[phone]/page.tsx'],
       ['accounts.name', 'display name — webapp/src/app/contractors/page.tsx'],

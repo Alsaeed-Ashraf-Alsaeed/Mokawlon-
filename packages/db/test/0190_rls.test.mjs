@@ -108,9 +108,41 @@ describe('a private conversation is private', () => {
   });
 
   test('the base table refuses everyone but the two people in it', async () => {
-    assert.deepEqual(await seenBy('SELECT * FROM messages'),
+    // `SELECT 1`, NOT `SELECT *`, AND THE DIFFERENCE IS THE SUBJECT. This asks
+    // which ROWS a role can see, which is row-level security; a wildcard also
+    // asks which COLUMNS it may name, which is a grant, and `messages.legacy_key`
+    // is now denied to `mokawlon_app` because a message's source path carries
+    // both parties' phone numbers. So `SELECT *` here fails with "permission
+    // denied" — the right answer to a different question, arriving as a red on
+    // this one. `SELECT 1` needs no column at all, so this test stops moving
+    // when the grant surface does. The refusal itself is pinned below.
+    assert.deepEqual(await seenBy('SELECT 1 FROM messages'),
                      { party: 1, stranger: 0, unset: 0 });
   });
+
+  test('and a wildcard over it is refused outright, which is what makes the revoke load-bearing',
+    async () => {
+      // THE POINT OF THE REVOKE IS CODE THAT DOES NOT EXIST YET. No endpoint
+      // reads `messages` today; the first one written with `SELECT *` over a
+      // `security_invoker` view would have published both parties' phone
+      // numbers, exactly as four marketplace views did before `f0a8b4f`. A
+      // `security_invoker` view is permission-checked against its OWN
+      // definition, and Postgres expands the wildcard at CREATE VIEW — so the
+      // view becomes unreadable ENTIRELY rather than returning fewer columns,
+      // and the author finds out at once instead of shipping it.
+      //
+      // Pinned as a behaviour because that is the load-bearing half. A
+      // catalogue assertion that the column is ungranted says the privilege is
+      // absent; this says what happens to the query somebody will actually
+      // write. If a later change re-grants the table to quiet a red, this test
+      // is the one that objects.
+      await app.query('BEGIN');
+      await app.query("SELECT set_config('app.account_id',$1,true)", [A]);
+      await assert.rejects(() => app.query('SELECT * FROM messages'),
+        (e) => e.code === '42501' && /permission denied/.test(e.message),
+        'a wildcard over messages must be refused: legacy_key holds two phone numbers');
+      await app.query('ROLLBACK');
+    });
 
   test('and so does the view over it, because it runs as its caller', async () => {
     // `firestore.rules:2288` — the thread id was derivable from two published
@@ -145,8 +177,12 @@ describe('what a person keeps to themselves', () => {
   });
 
   test('the shortlist, the block, the book and the inbox are the owner’s alone', async () => {
+    // `SELECT 1` again, and here it is also the only spelling that fits all
+    // four: `saved_contractors` and `blocks` are keyed by a composite and have
+    // no `id`, and `notifications.legacy_target` is denied to the app role
+    // because a Firestore `targetId` was a phone number in 83 rows.
     for (const t of ['saved_contractors', 'blocks', 'ideabooks', 'notifications']) {
-      assert.deepEqual(await seenBy(`SELECT * FROM ${t}`),
+      assert.deepEqual(await seenBy(`SELECT 1 FROM ${t}`),
                        { party: 1, stranger: 0, unset: 0 }, `${t} leaked`);
     }
     assert.match(read('firestore.rules'), /shortlists and ideabooks are the owner's alone/);
@@ -246,8 +282,9 @@ describe('the register and the queue are nobody’s', () => {
 describe('the three ways a policy is worse than none', () => {
   test('none of them is USING (true) where it should not be', async () => {
     // Asserted in `schema-audit` against a named list; asserted here as a
-    // behaviour, on the table where it would matter most.
-    assert.deepEqual(await seenBy('SELECT * FROM messages'),
+    // behaviour, on the table where it would matter most. `SELECT 1` for the
+    // reason given above: the question is rows, not columns.
+    assert.deepEqual(await seenBy('SELECT 1 FROM messages'),
                      { party: 1, stranger: 0, unset: 0 });
   });
 

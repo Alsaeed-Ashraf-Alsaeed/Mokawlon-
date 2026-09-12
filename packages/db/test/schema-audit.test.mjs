@@ -763,8 +763,15 @@ describe('every table can be addressed and secured', () => {
     // holds no blanket read on any table carrying a login phone. If this number
     // goes back UP, a table-level grant has been restored and the columns came
     // with it.
+    // `mokawlon_app` 110 -> 106 and `mokawlon_ro` 77 -> 76: `app_hide_cols` on
+    // `reviews`, `conversations`, `messages` and `notifications` takes the TABLE
+    // grant away and gives the columns back by name, so `has_table_privilege`
+    // goes false for a role that can still read almost every column. Four tables
+    // for the app, and `reviews` for analytics as well. Losing table-level SELECT
+    // is the mechanism, not a side effect: it is what makes a wildcard view over
+    // one of these tables refuse to resolve.
     const EXPECTED_READABLE = {
-      mokawlon_app: 110, mokawlon_worker: 117, mokawlon_ro: 77,
+      mokawlon_app: 106, mokawlon_worker: 117, mokawlon_ro: 76,
     };
     const rels_total = (role) => EXPECTED_READABLE[role];
     const lastSeen = {};
@@ -777,10 +784,14 @@ describe('every table can be addressed and secured', () => {
            WHERE n.nspname = 'public' AND c.relkind IN ('r','v','m')
              AND has_table_privilege($1, c.oid, 'SELECT')
            ORDER BY 1`, [role])).rows.map((x) => x.r);
-        // An exact count per role, not a floor. There are 118 app-readable
-        // relations; `>= 60` permits half the schema becoming unreadable while
-        // still reading as a guard — which is the `got > want` shape in a
-        // different costume. (`mokawlon-90`.)
+        // An exact count per role, not a floor: `>= 60` would permit half the
+        // schema becoming unreadable while still reading as a guard, which is
+        // the `got > want` shape in a different costume. (`mokawlon-90`.)
+        //
+        // The figure lives in `EXPECTED_READABLE` and nowhere else. This comment
+        // said "there are 118 app-readable relations" beside a constant of 110 —
+        // a second copy of a number, already stale, in the argument for pinning
+        // it exactly. (`mokawlon-52`.)
         lastSeen[role] = rels;
         if (rels.length !== EXPECTED_READABLE[role]) {
           const other = role === 'mokawlon_app' ? 'mokawlon_worker' : 'mokawlon_app';

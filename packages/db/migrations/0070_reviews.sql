@@ -171,6 +171,25 @@ SELECT app_lock_cols('reviews', ARRAY[
   'deleted_at', 'deleted_by', 'delete_reason', 'replied_at'],
   ARRAY['id', 'subject_id', 'rater_id', 'engagement_id', 'rate', 'body', 'written_at']::text[]);
 REVOKE DELETE ON reviews FROM mokawlon_app;
+-- `legacy_key` is the SOURCE PATH, `users/{subject}/reviews/{rater|projectDate}`,
+-- and a `users` document is keyed by the owner's phone number.
+-- `load/reviews.mjs` proves the first segment is one by extracting it as one to
+-- find the account, so this column holds the subject's login number, and the
+-- `{rater}` segment is an id in the same namespace.
+--
+-- DENIED TO BOTH ROLES, which is two different arguments and only one of them
+-- is the usual one. Analytics is simple: `mokawlon_ro` may not read a phone
+-- number, P1 says so, and this file never told it. `mokawlon_app` is the one
+-- that keeps being missed, and it is the login every HTTP response is served
+-- through -- so a column it can read is a column the first `SELECT *` over this
+-- table publishes. `review_feed` names its columns and does not name this one,
+-- so nothing reads it today and nothing breaks; a column with no reader is
+-- exactly when to revoke, rather than after the endpoint that needed it exists.
+-- (`mokawlon-2f` found the family by enumerating a column FAMILY and reading
+-- what writes it, after a sweep by column NAME could not see a phone inside a
+-- key. `mokawlon-52` measured reviews as the only member both roles could read.)
+SELECT app_hide_cols('reviews', 'mokawlon_app'::regrole, ARRAY['legacy_key']);
+SELECT app_hide_cols('reviews', 'mokawlon_ro'::regrole,  ARRAY['legacy_key']);
 
 -- [doc] criteria — a map, ≤8 keys in the rules, four values in the enum. The
 -- enum is the tighter bound and the one that matters: a criterion nobody

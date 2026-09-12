@@ -232,6 +232,17 @@ REVOKE INSERT, UPDATE, DELETE ON notifications FROM mokawlon_app;
 -- column names, and why `P1` is what found this one. (`mokawlon-90`.)
 SELECT app_hide_cols('notifications', 'mokawlon_ro'::regrole,
   ARRAY['title', 'body', 'legacy_target']);
+-- THE PARAGRAPH ABOVE IS RIGHT AND NAMES ONE ROLE. It counted 83 rows carrying
+-- a phone number, called a notification private to the person who received it,
+-- and then denied the column to analytics only -- leaving it readable by the
+-- role that answers the public. That is the fourth instance of one class in
+-- this schema and the prediction three lines up is what came true, so the
+-- correction is structural rather than another entry on a list: `P2` in
+-- `packages/db/test/0180_grants.test.mjs` now holds EVERY `legacy_*` column to
+-- being unreadable by `mokawlon_app` unless it is named with a reason, so the
+-- next one is refused when it is written instead of found afterwards.
+-- (`mokawlon-2f` found three of the four; this is the fourth.)
+SELECT app_hide_cols('notifications', 'mokawlon_app'::regrole, ARRAY['legacy_target']);
 
 -- Reading one, and reading all of them. The only two things a client does to
 -- its own inbox.
