@@ -670,12 +670,24 @@ describe('decision N — a review opens once work is in progress', () => {
     // acceptance non-null AND a stage off pending — and `refused` matches only
     // that string. If a redraft ever reset the started stage, this test would go
     // on passing while silently becoming a test of the stage arm. It survives
-    // today by OMISSION rather than by intent: plan_save_structure reaches these
-    // rows by DELETE + UPDATE + INSERT and the UPDATE sets ordinal, title,
-    // amount and due_at, never status. Anyone scoping the clear later — which is
-    // what AI invites — can touch that path.
+    // today, and NOT for the reason an earlier version of this comment gave.
+    // It said the status survives by omission, because the UPDATE writes
+    // ordinal/title/amount/due_at and not status. `mokawlon-2f` measured that
+    // the case is unreachable a step earlier: drift the started stage's title and
+    // "a milestone that has been started keeps the amount, title and date it was
+    // started with" fires; drift its key so it is absent from the submitted list
+    // and "cannot be removed" fires. No submitted schedule reaches the re-insert
+    // path for a started row, so the status survives because every structural
+    // edit of it is REFUSED. A reader trying to construct the omission case
+    // would have failed and wondered why.
+    //
+    // The assertion stays regardless: the gate raises one message for two facts,
+    // and whoever scopes the clear when AI is answered can touch the status path.
+    // Keyed on stage_key rather than ordinal, because a coordinate would follow a
+    // reorder onto a different row (`mokawlon-3a`) — and while that reorder is
+    // itself refused today, the identifier should not depend on that.
     assert.equal(await one(
-      `SELECT status::text AS v FROM plan_stages WHERE plan_id=$1 AND ordinal=1`, [h.req]),
+      `SELECT status::text AS v FROM plan_stages WHERE plan_id=$1 AND stage_key='a'`, [h.req]),
       'inProgress', 'the redraft reset the started stage, so the refusal is the other arm');
     await assert.rejects(() => file(h, h.cu, h.co), refused);
   });
