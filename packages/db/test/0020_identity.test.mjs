@@ -374,7 +374,7 @@ describe('a changed email is an unverified email', () => {
     // delta sync or backfill correcting an email carries Firebase's own
     // verification rather than a row-copy to re-clear. Reds if the `app_is_etl()`
     // bypass on the trigger is removed — the thing every sibling guard has and
-    // this one was missing (`mokawlon-9e`).
+    // this one was missing (`mokawlon-e6`).
     const p = await person();
     await asEtl('UPDATE accounts SET email = $2, email_verified_at = email_verified_at WHERE id = $1',
       [p.id, `etl${p.n}@mokawlon.example`]);

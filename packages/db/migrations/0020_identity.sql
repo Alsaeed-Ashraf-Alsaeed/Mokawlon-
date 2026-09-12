@@ -313,7 +313,7 @@ BEGIN
   -- a delta sync or backfill that corrects an email while writing an equal-or-
   -- older authoritative stamp would trip the WHEN below and silently wipe a real
   -- verification. Every sibling guard here opens with the same bypass; this one
-  -- was missing it (`mokawlon-9e`). The initial load never reached it — the
+  -- was missing it (`mokawlon-e6`). The initial load never reached it — the
   -- loader INSERTs, and its only UPDATE writes `slug` — so it is latent, not a
   -- live regression.
   IF app_is_etl() THEN RETURN NEW; END IF;
