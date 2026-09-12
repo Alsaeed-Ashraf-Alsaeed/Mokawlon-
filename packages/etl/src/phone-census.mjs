@@ -191,12 +191,19 @@ export const PLACEHOLDER_EMAIL =
  *
  * BUT IT ONLY TESTIFIES ABOUT A CLASS THAT HOLDS A NUMBER APPEARING NOWHERE
  * ELSE, and that is the qualification the first version of this paragraph
- * missed in the other direction from the claim it was correcting. Counted per
- * file class, numbers EXCLUSIVE to it: `.mjs` 92, `.js` 3, `.lock` 3, `.ts` 2,
- * `.dart` 1, `.svg` 1 — and `.md`, `.sql`, `.rules`, `.html`, `.tsx` and
- * extensionless files ZERO. So a narrowing that drops one of those last six is
- * genuinely silent today: `found` does not shrink, the ledger does not
- * disagree, and nothing reports it. The witness is real and it is partial.
+ * missed in the other direction from the claim it was correcting. Eleven classes
+ * hold a number at all. Counted per class, numbers EXCLUSIVE to it: `.mjs` 92,
+ * `.lock` 3, `.js` 3, `.ts` 2, `.dart` 1, `.svg` 1 — and `.html`, `.md`,
+ * `.rules`, `.sql`, `.tsx` ZERO. A narrowing that drops one of those five is
+ * silent: `found` does not shrink, the ledger does not disagree, nothing
+ * reports it. The witness is real and it is partial.
+ *
+ * Extensionless files are a twelfth case and do NOT belong on that list, which
+ * is a distinction worth keeping rather than an arithmetic quibble
+ * (`mokawlon-2f`). No extensionless tracked file contains a number at all, so
+ * the class never enters the population — vacuously silent, where the five
+ * above are CONTINGENTLY silent: numbers do live in them, and every one happens
+ * also to live somewhere else. That coincidence is what a content move ends.
  *
  * AND TWO OF THOSE CLASSES HANG ON ONE NUMBER EACH (`mokawlon-2f`). The `.svg`
  * mutation reds only because exactly one number lives in a tracked `.svg` and
@@ -211,12 +218,31 @@ export const PLACEHOLDER_EMAIL =
  * sequence to be careful about, and the reason the refresh is a deliberate
  * manual step rather than something the suite does.
  *
- * TWO EARLIER MUTANTS SURVIVED THIS AND MEANT NOTHING, which is why a number is
- * quoted above. Skipping extensionless files and skipping `.md` both left the
- * suite green, and both were INERT: no number appears in an extensionless
- * tracked file at all, and none is exclusive to a `.md`. The edit applied and
- * the state did not move — a mutation that removes nothing cannot be caught by
- * anything, and its survival says nothing about the guard.
+ * TWO EARLIER MUTANTS SURVIVED THIS AND I CALLED BOTH INERT. One was. The other
+ * was this guard going blind, and the difference is only visible in a number I
+ * had in hand and did not read (`mokawlon-e6` argued the point; the measurement
+ * settles it differently from how either of us put it).
+ *
+ *   baseline                  found 118   distinct files in the map 164
+ *   skip extensionless        found 118   distinct files 164   <- nothing moved
+ *   skip `.md`                found 118   distinct files 137   <- 27 files GONE
+ *   skip `.svg`               found 117   distinct files 163   <- reds
+ *
+ * Skipping extensionless files removed nothing: not one file left the
+ * provenance map, because none of them holds a number. Vacuous, and its
+ * survival says nothing about anything. Skipping `.md` dropped TWENTY-SEVEN
+ * files out of the scan and `found` still did not move, purely because every
+ * number in those files also lives elsewhere. That is the guard failing to
+ * notice a twenty-seven-file narrowing — a finding, not a non-event, and I
+ * filed it as a non-event.
+ *
+ * SO `found.size` IS THE WRONG DISCRIMINATOR, and that is the transferable
+ * part. It cannot tell "the mutation did nothing" from "the mutation did
+ * something this guard cannot see", and those are the two readings of every
+ * survived mutant. The count of distinct files in the provenance map separates
+ * them in one line, and it was in the returned Map from the first run — I only
+ * ever read `.size`. Before calling a survivor inert, measure something the
+ * mutation should have moved that the GUARD does not read.
  *
  * AND THERE ARE THREE EXCLUSIONS, NOT TWO — the third was undocumented and is
  * the only accidental one (`mokawlon-2f`). Without `-z`, `git ls-files` returns
