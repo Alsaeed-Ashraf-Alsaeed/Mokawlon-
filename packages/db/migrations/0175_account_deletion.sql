@@ -1,0 +1,172 @@
+-- منصة مقاولون
+-- © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+-- المؤلف: السيد بدير
+--
+-- Owner decision AA: deleting an account.
+--
+-- The privacy policy («خامسًا: حذف بياناتك») promises that deletion removes the
+-- profile, the goods, the requests, the notifications, the notification tokens
+-- and the block list, and that the messages sent inside a shared conversation
+-- and the reports filed against an account remain. The owner's instruction is
+-- that the POLICY IS NOT TO BE TOUCHED and the deletion is implemented as a soft
+-- delete: the row and its id survive so nobody else's history breaks, and what
+-- the policy says is removed, is removed.
+--
+-- ## A hard delete was never available, which is measured rather than assumed
+--
+-- `0060_plans.sql` says "B6 is one `DELETE FROM accounts`". It is not, and it
+-- could not have been. Built both arms as the ETL, one variable apart:
+--
+--     consents = 0   DELETE FROM accounts  ->  DELETED
+--     consents = 1   DELETE FROM accounts  ->  refused 23001,
+--                                              account_consents_account_id_fkey
+--
+-- `account_consents` is ON DELETE RESTRICT, and every account that has accepted
+-- the terms carries a row. So for any real signed-up account the hard delete is
+-- refused by the schema. Soft delete is the only path there was.
+--
+-- ## Nothing cascades, so everything is explicit
+--
+-- Sixty-four foreign keys point at `accounts` — thirty-six CASCADE, twenty-five
+-- SET NULL, three RESTRICT. Every one of the CASCADEs fires on a DELETE of the
+-- row, and this function does not delete the row, so NONE of them fire. That is
+-- the whole reason the body below is long: under a soft delete the cascade
+-- graph stops being the mechanism and becomes a list of things somebody has to
+-- name. A reader looking for "and the rest is handled by the FKs" will not find
+-- it, because there is no such half.
+--
+-- ## What is erased, and what survives scrubbed
+--
+-- The principle the register put to the owner and the owner accepted: what
+-- nobody else has a stake in is erased; what another person has a stake in stays
+-- and loses the deleted person's name, photo and contact — which it does by
+-- construction here, because those columns are blanked on the account row every
+-- join reads through.
+--
+-- ERASED. Adverts (listings, properties, sponsored ads) and their images: the
+-- person's own shopfront, named by the policy as «سلعك». Requests that never
+-- became a job. Notifications addressed to them, push tokens and the push quota.
+-- The block list they built. Saved lists and ideabooks. Sessions, so the
+-- deletion logs them out everywhere rather than leaving a live token. And the
+-- verification documents, which are photographs of a commercial register and are
+-- the most sensitive thing an account holds — not named by the policy, erased
+-- because no one else has a claim on them.
+--
+-- KEPT. Messages inside a shared conversation and reports filed against the
+-- account, both named by the policy. Reviews, in both directions: one is the
+-- other party's record of a job they paid for. Engagements, plans and stages —
+-- a contractor's work and money. Applications and negotiation rounds, which are
+-- a customer's record of what they were quoted. Complaints, which are a REGA
+-- register. Consents, which are the evidence a PDPL question asks for, and
+-- moderation history.
+--
+-- REQUESTS ARE SPLIT, and this is the one place the stake test does real work: a
+-- request that nobody was hired for is the person's own and goes; a request with
+-- an engagement behind it is the contractor's job history too, and deleting it
+-- would CASCADE the engagement, the plan and the stages out from under them. So
+-- only the unengaged ones are erased.
+--
+-- ## The phone number is deliberately not scrubbed
+--
+-- Everything else identifying is blanked. `phone` is kept, which is the standing
+-- behaviour: it is what stops the same number signing up again. Releasing it and
+-- retaining it are different answers to a question the owner has not answered —
+-- the second half of AA — and they differ in what the platform still holds about
+-- someone who asked to be forgotten. There is a third answer nobody has picked
+-- yet: keep a one-way hash and drop the number, which blocks the re-signup
+-- without retaining the number itself. Until that is decided this function does
+-- the thing that changes nothing.
+CREATE FUNCTION account_delete(p_account uuid) RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE subject accounts%ROWTYPE;
+BEGIN
+  -- Self-service. `deleteAccount` is a button in the person's own profile, and
+  -- there is no moderator path to it: removing somebody else's account is a
+  -- suspension question, which `account_suspend` answers.
+  IF NOT app_is_etl() AND app_account_id() IS DISTINCT FROM p_account THEN
+    RAISE EXCEPTION 'an account is deleted by the person who owns it'
+      USING ERRCODE = '42501';
+  END IF;
+
+  -- One lock order for every path that touches an account: `accounts` first,
+  -- as `account_suspend` does.
+  SELECT * INTO subject FROM accounts WHERE id = p_account FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'no such account' USING ERRCODE = '23503';
+  END IF;
+  -- Idempotent rather than refusing: B6 answers `{done: true}` in one call, and
+  -- a retry after a dropped connection is the ordinary case, not an error.
+  IF subject.deleted_at IS NOT NULL THEN
+    RETURN;
+  END IF;
+
+  -- ---- erased: the person's own, nobody else's stake ----------------------
+  DELETE FROM listings      WHERE owner_id     = p_account;
+  DELETE FROM properties    WHERE owner_id     = p_account;
+  DELETE FROM sponsored_ads WHERE publisher_id = p_account;
+
+  -- Only the requests nobody was hired for. `engagements.request_id` is the
+  -- test: with one, the request carries a contractor's job history and the
+  -- CASCADE would take the engagement, the plan and its stages with it.
+  DELETE FROM requests r
+   WHERE r.customer_id = p_account
+     AND NOT EXISTS (SELECT 1 FROM engagements e WHERE e.request_id = r.id);
+
+  DELETE FROM notifications WHERE account_id = p_account;
+  DELETE FROM push_tokens   WHERE account_id = p_account;
+  DELETE FROM push_quota    WHERE account_id = p_account;
+
+  -- «قائمة الحظر الخاصة بك» — the list they built. Blocks naming them as the
+  -- blocked party belong to somebody else's list and stay: that person still
+  -- does not want to be contacted, and the account can be undeleted by nobody
+  -- but is still referenced by conversations.
+  DELETE FROM blocks WHERE blocker_id = p_account;
+
+  DELETE FROM saved_contractors WHERE account_id = p_account;
+  DELETE FROM saved_listings    WHERE account_id = p_account;
+  DELETE FROM saved_properties  WHERE account_id = p_account;
+  DELETE FROM saved_requests    WHERE account_id = p_account;
+  DELETE FROM ideabooks         WHERE account_id = p_account;
+
+  -- Photographs of a commercial register. Not named by the policy; erased
+  -- because nobody else has a claim on them and they are the most sensitive
+  -- thing the account holds. The stored objects are a separate sweep.
+  DELETE FROM verification_documents WHERE account_id = p_account;
+  DELETE FROM verification_requests  WHERE account_id = p_account;
+
+  -- Logged out everywhere. A live refresh token outliving the deletion is the
+  -- one failure here that would be a security bug rather than a privacy one.
+  DELETE FROM sessions WHERE account_id = p_account;
+
+  -- ---- scrubbed: the row survives so joins do not break -------------------
+  --
+  -- Every record that stays — a message, a review, a payment stage — shows its
+  -- author by joining to this row. Blanking it here is what scrubs all of them
+  -- at once, which is why there is no per-table scrub below.
+  UPDATE accounts
+     SET name              = '',
+         slug              = NULL,
+         image_url         = '',
+         about_me          = '',
+         email             = NULL,
+         email_verified_at = NULL,
+         legacy_phone      = NULL,
+         previous_phone    = NULL,
+         location_raw      = NULL,
+         location          = NULL,
+         city_id           = NULL,
+         region_id         = NULL,
+         legacy_serial     = NULL,
+         legacy_stars      = NULL,
+         verification_note = '',
+         deleted_at        = now(),
+         updated_at        = now()
+   WHERE id = p_account;
+END $$;
+
+-- The bootstrap event trigger revokes EXECUTE on every new definer, so a grant
+-- that is not written here is a function the app cannot call. Same shape as
+-- `account_suspend`'s, and `mokawlon_worker` and `mokawlon_ro` have no business
+-- deleting a person.
+REVOKE ALL ON FUNCTION account_delete(uuid) FROM PUBLIC, mokawlon_worker, mokawlon_ro;
+GRANT EXECUTE ON FUNCTION account_delete(uuid) TO mokawlon_app;

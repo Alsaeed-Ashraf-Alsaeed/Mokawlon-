@@ -113,6 +113,12 @@ const APP_DEFINERS = [
     call: "account_suspend($1, 'تدقيق')", open: null },
   { sig: 'account_unsuspend(uuid,text)',
     call: "account_unsuspend($1, 'تدقيق')", open: null },
+  // Owner decision AA. Refuses a caller with no session on its first statement
+  // — `app_account_id()` is NULL for this audit, and NULL IS DISTINCT FROM the
+  // account — so it cannot reach a row here, and the call is rolled back either
+  // way. Deleting somebody else's account is not a moderator power: that is
+  // what `account_suspend` above is for.
+  { sig: 'account_delete(uuid)', call: 'account_delete($1)', open: null },
   { sig: 'moderation_bars()', call: 'moderation_bars()', open: null },
   // Decision W on the register. Returns nothing to a caller who has not
   // elevated, for the same reason `moderation_bars` does: a queue asking what
@@ -1922,6 +1928,7 @@ describe('nothing is declared and then forgotten', () => {
       'account_is_suspended', 'account_is_live',
       'accounts_related', 'accounts_conflict_arms',
       'account_suspend', 'account_unsuspend', 'moderation_bars',
+      'account_delete',                                   // decision AA, self-service
       // W on the complaints register: the per-moderator bar, the shared
       // "is anybody able to act" predicate, the deadlock permit built on it,
       // and the standing list of cases nobody may decide.
