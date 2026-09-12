@@ -300,15 +300,24 @@ BEGIN
   -- contractor never accepted, is never reviewable at all. That follows from the
   -- answer as written rather than being a defect in it — but a complaint about it
   -- will arrive here, and this is where the reasoning should be waiting.
-  IF NOT EXISTS (
-       SELECT 1 FROM project_plans p
-        WHERE p.engagement_id = NEW.engagement_id
-          AND p.accepted_by_contractor_at IS NOT NULL
-          AND EXISTS (SELECT 1 FROM plan_stages s
-                       WHERE s.plan_id = p.request_id
-                         AND s.status <> 'pending')) THEN
-    RAISE EXCEPTION 'work has not started on this job yet' USING ERRCODE = '23514';
-  END IF;
+  -- OWNER DECISION AI SUPERSEDES N, and the timing gate that stood here is gone.
+  --
+  -- N was answered "a review opens once work is in progress", which this
+  -- function enforced as: the contractor accepted the payment schedule AND a
+  -- milestone left `pending`. AI reported the consequence — accepting the
+  -- schedule is something only the CONTRACTOR can do, so a contractor who never
+  -- accepts can never be reviewed at all, and the veto is held by the person the
+  -- review would be about. Answered: reviewing opens once the CUSTOMER hires
+  -- them, which is an act the contractor cannot withhold.
+  --
+  -- So there is no timing clause left. What remains is the composite foreign key
+  -- on the row itself — you may only review someone you were hired with, for
+  -- that job — plus the cancelled-hire refusal above. The key was always the
+  -- entitlement; N added a clock on top of it and AI removed the clock.
+  --
+  -- ONE THING THIS QUIETLY REPAIRS: `can_review`, which the review button is
+  -- drawn from, never consulted the plan. Under N the door was stricter than the
+  -- button, so the UI offered a review the database would refuse. They agree now.
   RETURN NEW;
 END $$;
 CREATE TRIGGER reviews_gate BEFORE INSERT ON reviews
