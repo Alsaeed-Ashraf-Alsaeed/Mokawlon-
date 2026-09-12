@@ -1623,7 +1623,6 @@ export interface RequestBoard {
   districtId: number | null;
   id: string | null;
   isUrgent: boolean | null;
-  location: Point | null;
   projectTypeKey: string | null;
   publishedAt: Timestamp | null;
   regionId: number | null;

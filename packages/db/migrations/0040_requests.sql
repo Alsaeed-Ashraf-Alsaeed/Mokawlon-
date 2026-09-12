@@ -688,11 +688,33 @@ CREATE TRIGGER applications_gate BEFORE INSERT ON applications
 -- ---------------------------------------------------------------------------
 -- The board, as one view
 -- ---------------------------------------------------------------------------
+-- NO `location`, AND THAT IS THE SAME DECISION AS EXCLUDING `location_url`.
+-- This view used to select the `point`. It is empty in every row — the form
+-- captures a city from the catalogue and an optional maps link the customer
+-- pastes, never a pin, and the import writes `location_raw` and `location_url`
+-- and no coordinates — so nothing was disclosed by it. But it was a LOADED
+-- column: the day a pin-capturing form writes one, a public board would carry a
+-- precise point beside a stable customer id and four thousand characters
+-- describing a home, and it would do so because the column was already
+-- SELECT-ed rather than because anybody decided it.
+--
+-- Which contradicts the exclusion of `location_url` sitting beside it: the same
+-- precision, one let in and one kept out. Both `mokawlon-3a` and `mokawlon-e6`
+-- reached the same conclusion from different directions — 3a from the import
+-- never writing the column, e6 from the posting form never capturing it.
+--
+-- THE RULE IS COARSE ON THE BOARD, PRECISE ON THE ENGAGEMENT. A contractor
+-- deciding whether to quote needs the AREA, which city, region and district
+-- give; the exact point is a "show up at the door" fact and belongs after a
+-- hire. That is what the live product has done for years, so it is not a
+-- restriction the new system is inventing. And it means adding a pin back is a
+-- deliberate product decision carrying its own consent text, rather than
+-- something a board inherits.
 CREATE VIEW request_board WITH (security_invoker = true) AS
   SELECT r.id, r.slug, r.details, r.city_id, r.region_id, r.district_id,
          r.project_type_key, r.contract_scope, r.budget_min, r.budget_max,
          r.is_urgent, r.specs, r.applications_count, r.published_at,
-         r.location, r.search, r.customer_id
+         r.search, r.customer_id
     FROM requests r
    WHERE r.status = 'open' AND r.deleted_at IS NULL;
 -- A photo, a wanted trade and a proposed milestone all belong to the row they

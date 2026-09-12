@@ -729,7 +729,7 @@ CREATE OR REPLACE VIEW request_board WITH (security_invoker = true) AS
   SELECT r.id, r.slug, r.details, r.city_id, r.region_id, r.district_id,
          r.project_type_key, r.contract_scope, r.budget_min, r.budget_max,
          r.is_urgent, r.specs, r.applications_count, r.published_at,
-         r.location, r.search, r.customer_id,
+         r.search, r.customer_id,
          coalesce(v.views, 0) AS views
     FROM requests r
     LEFT JOIN content_view_counts v ON v.target = 'request' AND v.content_id = r.id

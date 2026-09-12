@@ -160,8 +160,8 @@ just beginning.
 
 | | State |
 |---|---|
-| Endpoints | 4 — the health check, the key-publishing endpoint, the contractors directory, and one contractor's page |
-| Tests | 62 (counted on the date above) — **some need a database and are skipped without one**, the same split as the import package |
+| Endpoints | 5 — the health check, the key-publishing endpoint, the contractors directory, one contractor's page, and the requests board |
+| Tests | 93 (counted on the date above) — **some need a database and are skipped without one**, the same split as the import package |
 | Typecheck | wired into the push gate and CI |
 
 Both existing endpoints were built to **refuse when misconfigured** rather than
@@ -210,7 +210,16 @@ still lands. It answers one with a redirect and no profile — whoever follows a
 old link needs to be told where it went, and a full profile keyed by a phone
 number is more than that needs.
 
-Next: the requests board.
+The requests board is the fifth, and building it moved a column out of the
+database rather than out of a response: the board's view carried the precise
+`point` where the work is wanted, while already excluding the maps link the
+customer pastes — the same precision, one let in and one kept out. It is empty in
+every row today, because the posting form asks for a city and never a pin, so
+nothing was ever disclosed. But the first pin-capturing form would have published
+a coordinate because the column was already selected rather than because anybody
+chose it. The rule now is coarse on the board, precise after a hire.
+
+Next: one request's page.
 
 ---
 

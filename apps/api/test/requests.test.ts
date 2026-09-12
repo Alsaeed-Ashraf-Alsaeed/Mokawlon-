@@ -1,0 +1,249 @@
+// منصة مقاولون — D1, without a database.
+//
+// These hand the query a fabricated row, so they say nothing about whether the
+// SQL is valid against the schema — `requests.db.test.ts` is the only thing that
+// does. What they cover is the paging arithmetic, which filters reach SQL, and
+// that the columns a public board must not carry do not reach a caller.
+import { test, describe } from 'node:test';
+import assert from 'node:assert/strict';
+import Fastify from 'fastify';
+import { buildServer } from '../src/server.ts';
+import { type Queryer } from '../src/contractors.ts';
+import {
+  listRequests, encodeCursor, decodeCursor, BadCursorError,
+  REQUEST_PAGE_SCHEMA, MAX_LIMIT,
+} from '../src/requests.ts';
+
+/** Phone-SHAPED and deliberately not dialable: the X's are not digits. */
+const LEAK = '+9665XXXXXXXX';
+const ID = '01890a5d-ac96-774b-bcce-b302099a8057';
+const ID2 = '01890a5d-ac96-774b-bcce-b302099a8058';
+
+function fakeDb(rows: Record<string, unknown>[]) {
+  const seen: { sql: string; params: readonly unknown[] }[] = [];
+  const db: Queryer = {
+    query: async (sql, params = []) => { seen.push({ sql, params }); return { rows }; },
+  };
+  return { db, seen };
+}
+
+const row = (over: Record<string, unknown> = {}) => ({
+  id: ID, slug: 'sabaka-riyadh-7h3k9q', details: 'ترميم دورة مياه',
+  city_id: 3, region_id: 1, district_id: 42,
+  project_type_key: 'renovation', contract_scope: 'supplyAndInstall',
+  budget_min: '5000', budget_max: '9000', is_urgent: false,
+  applications_count: 2, published_at: new Date('2026-03-04T09:00:00Z'),
+  views: 11, ...over,
+});
+
+describe('a request card carries what a contractor needs to decide, and no more', () => {
+  test('THE SHAPING DROPS A COLUMN THE ROW HAPPENS TO CARRY', async () => {
+    // DEFENCE ONE, with the schema out of the way. The view no longer selects
+    // the coordinate, so the first of these is a belt against it coming back;
+    // the rest are columns the view really does carry.
+    const { db } = fakeDb([row({
+      location: '(46.7,24.7)', customer_id: ID2, search: "'ترميم':1",
+      specs: { phone: LEAK }, customer_phone: LEAK, location_url: 'https://maps/x',
+    })]);
+    const page = await listRequests(db);
+    const c = page.items[0] as unknown as Record<string, unknown>;
+    for (const leaked of ['location', 'customer_id', 'customerId', 'search',
+                          'specs', 'customer_phone', 'location_url']) {
+      assert.equal(c[leaked], undefined, `the shaping passed ${leaked} through`);
+    }
+    // The control: it did not simply return nothing.
+    assert.equal(c.details, 'ترميم دورة مياه');
+    assert.equal(c.applicationsCount, 2);
+  });
+
+  test('DEFENCE TWO: the response schema drops one the shaping let through',
+    async () => {
+      // With the shaping out of the way — a handler returning them directly —
+      // so this asserts the schema and not `card()`.
+      const app = Fastify({ logger: false });
+      app.get('/x', { schema: { response: { 200: REQUEST_PAGE_SCHEMA } } },
+        async () => ({ items: [{ id: 'a', details: 'd', publishedAt: 'p',
+                                 customerId: ID2, customerPhone: LEAK,
+                                 location: '(46.7,24.7)' }], nextCursor: null }));
+      const res = await app.inject({ method: 'GET', url: '/x' });
+      for (const leaked of ['9665', ID2, '46.7']) {
+        assert.equal(res.body.includes(leaked), false, `the schema kept ${leaked}`);
+      }
+      assert.equal(res.json().items[0].details, 'd', 'the schema dropped everything');
+      await app.close();
+    });
+
+  test('a timestamp is ISO, not the server\'s locale', async () => {
+    const { db } = fakeDb([row()]);
+    const page = await listRequests(db);
+    assert.equal(page.items[0].publishedAt, '2026-03-04T09:00:00.000Z');
+  });
+
+  test('numeric money comes back as a number, not a string', async () => {
+    // `pg` hands back `numeric` as a STRING to keep the precision it cannot fit
+    // in a double. Left alone it would serialise as `"5000"` and every client
+    // comparing budgets would compare text — where "9000" < "5000" is false and
+    // "10000" < "5000" is TRUE.
+    const { db } = fakeDb([row()]);
+    const page = await listRequests(db);
+    assert.equal(page.items[0].budgetMin, 5000);
+    assert.equal(page.items[0].budgetMax, 9000);
+  });
+});
+
+describe('paging', () => {
+  test('a cursor round-trips, and a mangled one is refused rather than ignored',
+    async () => {
+      const c = encodeCursor('2026-03-04T09:00:00.000Z', ID);
+      assert.deepEqual(decodeCursor(c), { publishedAt: '2026-03-04T09:00:00.000Z', id: ID });
+      for (const bad of ['', 'not-base64!!', Buffer.from('{}').toString('base64url'),
+                         Buffer.from('["only-one"]').toString('base64url'),
+                         Buffer.from(JSON.stringify(['2026-03-04', 'not-a-uuid']))
+                           .toString('base64url'),
+                         Buffer.from(JSON.stringify(['not-a-date', ID]))
+                           .toString('base64url')]) {
+        assert.equal(decodeCursor(bad), null, `accepted a bad cursor: ${bad}`);
+      }
+    });
+
+  test('A CURSOR THIS ROUTE DID NOT MINT IS AN ERROR, NOT PAGE ONE', async () => {
+    // Answering the first page would silently restart the caller's pagination,
+    // which reads to them as the board having changed under them — and it is
+    // the shape that hides a cursor bug, because the symptom is a duplicate
+    // page rather than a failure.
+    const { db, seen } = fakeDb([]);
+    await assert.rejects(() => listRequests(db, { cursor: 'rubbish' }),
+      (e: unknown) => e instanceof BadCursorError);
+    assert.deepEqual(seen, [], 'a query was made for a cursor that never parsed');
+  });
+
+  test('a bad uuid in a cursor never reaches a ::uuid cast', async () => {
+    const bad = Buffer.from(JSON.stringify(['2026-03-04T09:00:00Z', "'; DROP--"]))
+      .toString('base64url');
+    const { db, seen } = fakeDb([]);
+    await assert.rejects(() => listRequests(db, { cursor: bad }));
+    assert.deepEqual(seen, [], 'a malformed cursor reached the database');
+  });
+
+  test('the query asks for one more than the limit, and does not return it',
+    async () => {
+      const { db, seen } = fakeDb(Array.from({ length: 4 }, (_, i) =>
+        row({ id: `01890a5d-ac96-774b-bcce-b30209900${10 + i}` })));
+      const page = await listRequests(db, { limit: 3 });
+      assert.equal(page.items.length, 3, 'the extra row was served');
+      assert.equal(seen[0].params[seen[0].params.length - 1], 4,
+        'the limit sent to SQL is not limit + 1, so a next page cannot be detected');
+      assert.ok(page.nextCursor, 'a fourth row came back and nextCursor is null');
+    });
+
+  test('the last page has no cursor', async () => {
+    const { db } = fakeDb([row()]);
+    const page = await listRequests(db, { limit: 3 });
+    assert.equal(page.nextCursor, null);
+  });
+
+  test('an empty page has no cursor and does not throw', async () => {
+    const { db } = fakeDb([]);
+    assert.deepEqual(await listRequests(db, {}), { items: [], nextCursor: null });
+  });
+
+  test('the cursor points at the LAST row served, not the last row fetched',
+    async () => {
+      // With limit+1 fetched, taking the cursor from `rows` rather than from
+      // `items` would skip a row on every page — the classic off-by-one that
+      // shows up as "some requests never appear".
+      const { db } = fakeDb([row({ id: ID }), row({ id: ID2 })]);
+      const page = await listRequests(db, { limit: 1 });
+      assert.deepEqual(decodeCursor(page.nextCursor!)?.id, ID);
+    });
+});
+
+describe('filters reach SQL as parameters', () => {
+  const paramsFor = async (q: Record<string, unknown>) => {
+    const { db, seen } = fakeDb([]);
+    await listRequests(db, q);
+    return seen[0];
+  };
+
+  test('a trade is an EXISTS, not a join', async () => {
+    // A request may want up to five trades. A join would return the row once
+    // per match, so a page would carry duplicates AND the keyset would step
+    // past rows it had already shown — a filter that silently loses requests.
+    const s = await paramsFor({ trade: 7 });
+    assert.ok(/EXISTS\s*\(SELECT 1 FROM request_trades/.test(s.sql),
+      'the trade filter is not an EXISTS');
+    assert.ok(!/JOIN\s+request_trades/i.test(s.sql), 'the trade filter joins');
+    assert.equal(s.params[0], 7);
+  });
+
+  test('every filter is a parameter and none is interpolated', async () => {
+    const s = await paramsFor({ trade: 7, city: 3, region: 1,
+                                postedAfter: '2026-01-01T00:00:00Z' });
+    assert.deepEqual(s.params.slice(0, 4), [7, 3, 1, '2026-01-01T00:00:00Z']);
+    for (const v of ['7', '3', '2026-01-01']) {
+      assert.ok(!s.sql.includes(`'${v}'`), `${v} was interpolated into the SQL`);
+    }
+  });
+
+  test('no filters means no WHERE at all', async () => {
+    const s = await paramsFor({});
+    assert.ok(!/\bWHERE\b/.test(s.sql), 'an unfiltered board still built a WHERE');
+  });
+});
+
+describe('the requests route', () => {
+  const serve = (rows: Record<string, unknown>[]) =>
+    buildServer({ probes: [], keys: [], db: fakeDb(rows).db });
+
+  test('no database is 503, not an empty board', async () => {
+    // An empty board reads as "no work available", which is a lie a contractor
+    // would act on by closing the app.
+    const app = buildServer({ probes: [], keys: [] });
+    const res = await app.inject({ method: 'GET', url: '/api/v1/requests' });
+    assert.equal(res.statusCode, 503);
+    assert.equal(res.json().error.code, 'not_configured');
+    await app.close();
+  });
+
+  test('a bad cursor is 400 and names itself', async () => {
+    const app = serve([]);
+    const res = await app.inject({ method: 'GET', url: '/api/v1/requests?cursor=rubbish' });
+    assert.equal(res.statusCode, 400);
+    assert.equal(res.json().error.code, 'bad_cursor');
+    await app.close();
+  });
+
+  test('AN UNKNOWN PARAMETER IS REFUSED, NOT DROPPED', async () => {
+    // `status` is the one that matters and is why this test exists: the
+    // migration plan lists it, and `request_board` is open-only so it could
+    // select nothing else. Silently ignoring it would answer a narrowed query
+    // with a WIDER list and look like a working filter. This server sets
+    // `removeAdditional: false` precisely so it 400s instead.
+    const app = serve([]);
+    for (const qs of ['status=open', 'customerId=x', 'sort=oldest']) {
+      const res = await app.inject({ method: 'GET', url: `/api/v1/requests?${qs}` });
+      assert.equal(res.statusCode, 400, `${qs} was accepted or ignored`);
+    }
+    await app.close();
+  });
+
+  test('limit is bounded by the schema, not by the handler alone', async () => {
+    const app = serve([]);
+    const over = await app.inject({
+      method: 'GET', url: `/api/v1/requests?limit=${MAX_LIMIT + 1}` });
+    assert.equal(over.statusCode, 400, 'a limit past the maximum was accepted');
+    const under = await app.inject({ method: 'GET', url: '/api/v1/requests?limit=0' });
+    assert.equal(under.statusCode, 400, 'a zero limit was accepted');
+    await app.close();
+  });
+
+  test('a served board is 200 and carries no contact column', async () => {
+    const app = serve([row({ customer_phone: LEAK, customer_id: ID2 })]);
+    const res = await app.inject({ method: 'GET', url: '/api/v1/requests' });
+    assert.equal(res.statusCode, 200);
+    assert.equal(res.json().items.length, 1);
+    assert.ok(!res.body.includes('9665'), 'a phone reached the board');
+    assert.ok(!res.body.includes(ID2), 'the customer id reached the board');
+    await app.close();
+  });
+});

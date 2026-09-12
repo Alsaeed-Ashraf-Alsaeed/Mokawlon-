@@ -3,8 +3,11 @@
 // `buildServer` takes what it needs rather than reaching for it, so a test can
 // hand it a probe list and a key set without a database, a network or an
 // environment variable. `main.ts` is the only place that reads the world.
-import Fastify, { type FastifyInstance } from 'fastify';
-import { healthReport, reportFailure, type HealthSink, type Probe } from './health.ts';
+import Fastify, { type FastifyError, type FastifyInstance } from 'fastify';
+import {
+  healthReport, reportFailure, describeRejection,
+  type HealthSink, type Probe,
+} from './health.ts';
 import { jwkSet, KeyInvalidError, type SigningKey } from './jwks.ts';
 import {
   listContractors, CONTRACTOR_PAGE_SCHEMA, MAX_LIMIT, DEFAULT_LIMIT, SORTS,
@@ -13,6 +16,10 @@ import {
 import {
   resolveContractor, contractorById, CONTRACTOR_DETAIL_SCHEMA,
 } from './contractor-detail.ts';
+import {
+  listRequests, BadCursorError, REQUEST_PAGE_SCHEMA,
+  MAX_LIMIT as REQ_MAX_LIMIT, DEFAULT_LIMIT as REQ_DEFAULT_LIMIT,
+} from './requests.ts';
 
 export interface ServerDeps {
   probes: readonly Probe[];
@@ -82,6 +89,80 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
       .header('cache-control', 'public, max-age=3600')
       .send(set);
   });
+
+  // -------------------------------------------------------------- errors
+  //
+  // WITHOUT THIS, THE FRAMEWORK ANSWERS IN ITS OWN SHAPE, and the plan's error
+  // model says `code` is the only thing a client may switch on. Fastify's own
+  // validation failure sends `{statusCode, code: "FST_ERR_VALIDATION", error,
+  // message}` — so a client switching on `code` receives a framework constant
+  // where a domain code was promised, and a Dart `switch` written against the
+  // documented set silently falls through to its default.
+  //
+  // AND A DECLARED 400 TURNS THAT INTO A 500. This is how it was found rather
+  // than reasoned about. D1 declares a 400 response schema for its own
+  // `bad_cursor` envelope; Fastify then serialises EVERY 400 on that route
+  // through it, including its own validation error, whose shape has no `error`
+  // object — so serialisation fails and the answer is
+  // `FST_ERR_FAILED_ERROR_SERIALIZATION`, a 500, for a caller who mistyped a
+  // query parameter. C1 escapes only because it declares no 400 at all, which
+  // is luck rather than design: the first route to describe its own 400 breaks
+  // every framework 400 beside it.
+  //
+  // The 500 arm also stops the default handler putting `err.message` in the
+  // body. That is the same disclosure the health endpoint was cleaned of, and
+  // it would have arrived here by a different door.
+  app.setErrorHandler((raw, _req, reply) => {
+    // EVERY READ OF THE REJECTION IS INSIDE THIS TRY, and the recovery is a
+    // constant — the same structure `describeRejection` carries, and for the
+    // same reason. The first version cast and read straight away, and `throw
+    // null` made `err.validation` throw INSIDE the error handler, so Fastify
+    // fell back to its default and published the message this handler exists to
+    // withhold. A handler that crashes hands the request to the thing it
+    // replaced. Caught by the non-Error case in `errors.test.ts`, which is the
+    // shape `/health` had already taught this codebase to test for.
+    try {
+      return route(raw, reply);
+    } catch {
+      // AND IT STILL REPORTS. The first version of this recovery returned the
+      // 500 and nothing else, so a rejection that fought being read produced a
+      // 500 whose reason went nowhere — the recovery path dropping a duty the
+      // path it replaced was carrying, which is a shape this codebase has been
+      // bitten by three times now. `describeRejection` is total by
+      // construction and `reportFailure` cannot throw, so neither can re-enter
+      // this catch.
+      reportFailure(deps.health, 'request', describeRejection(raw));
+      return reply.code(500).send({ error: { code: 'internal' } });
+    }
+  });
+
+  /** The body of the handler above. Every read of `raw` happens in here. */
+  function route(raw: unknown, reply: Parameters<Parameters<
+    FastifyInstance['setErrorHandler']>[0]>[2]) {
+    const err = (raw ?? {}) as FastifyError;
+    if (Array.isArray(err.validation)) {
+      // The ajv messages, and NOT the values that failed. "querystring/limit
+      // must be <= 50" tells a developer what to fix; echoing what they sent
+      // would put a caller's input back in a response, which is the habit that
+      // turns an error body into a reflection surface.
+      const issues = err.validation.map((v: { instancePath?: string; message?: string }) => {
+        const where = typeof v.instancePath === 'string' && v.instancePath !== ''
+          ? v.instancePath : (err.validationContext ?? 'request');
+        return `${where} ${String(v.message ?? 'is not valid')}`.trim();
+      });
+      return reply.code(400).send({ error: { code: 'validation_failed', issues } });
+    }
+    // A 4xx the framework raised for some other reason keeps its status and
+    // loses its prose. Anything else is ours, and the caller learns nothing
+    // about it beyond that it happened.
+    const status = typeof err.statusCode === 'number'
+      && err.statusCode >= 400 && err.statusCode < 500 ? err.statusCode : 500;
+    if (status !== 500) return reply.code(status).send({ error: { code: 'bad_request' } });
+    // Recorded rather than published — same split as the health probe: the
+    // reason goes to whoever is listening, the caller gets a code.
+    reportFailure(deps.health, 'request', describeRejection(raw));
+    return reply.code(500).send({ error: { code: 'internal' } });
+  }
 
   // ---------------------------------------------------------------- C1
   //
@@ -207,6 +288,78 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
     // and not worth a different code from any other absence.
     if (body === null) return reply.code(404).send({ error: { code: 'not_found' } });
     return body;
+  });
+
+  // ---------------------------------------------------------------- D1
+  //
+  // `request_board` is `WHERE status = 'open'`, so pending and rejected requests
+  // cannot be reached from here at all — the exclusion is the view's and not a
+  // filter this handler remembers to apply. That is why there is NO `status`
+  // parameter, and its absence is deliberate rather than an omission: the
+  // migration plan lists one, and with an open-only view it could only ever
+  // select between "open" and nothing. A caller who sends it gets a 400 naming
+  // it rather than a silently ignored filter, which is what
+  // `removeAdditional: false` on this server buys.
+  //
+  // A WIDER BOARD IS A SCHEMA CHANGE, NOT A QUERYSTRING ONE. If the product ever
+  // wants `inProgress` or `completed` requests shown, the view is where that
+  // happens, and `listRequests`'s keyset assumption has to be revisited in the
+  // same change — `closed` carries no `published_at` guarantee and would put
+  // NULLs into the sort key.
+  app.get('/api/v1/requests', {
+    schema: {
+      querystring: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          trade: { type: 'integer', minimum: 1 },
+          city: { type: 'integer', minimum: 1 },
+          region: { type: 'integer', minimum: 1 },
+          postedAfter: { type: 'string', format: 'date-time' },
+          limit: { type: 'integer', minimum: 1, maximum: REQ_MAX_LIMIT,
+                   default: REQ_DEFAULT_LIMIT },
+          cursor: { type: 'string', maxLength: 200 },
+        },
+      },
+      response: {
+        200: REQUEST_PAGE_SCHEMA,
+        // `issues` IS PART OF THIS SHAPE, and leaving it out would recreate the
+        // defect this route's 400 declaration caused in the first place: a
+        // validation failure serialised through a schema that does not describe
+        // it comes back as a 500.
+        400: {
+          type: 'object',
+          properties: { error: { type: 'object', properties: {
+            code: { type: 'string' },
+            issues: { type: 'array', items: { type: 'string' } },
+          }, required: ['code'] } },
+          required: ['error'],
+        },
+        503: {
+          type: 'object',
+          properties: { error: { type: 'object', properties: { code: { type: 'string' } },
+                                 required: ['code'] } },
+          required: ['error'],
+        },
+      },
+    },
+  }, async (req, reply) => {
+    if (!deps.db) return reply.code(503).send({ error: { code: 'not_configured' } });
+    const q = req.query as {
+      trade?: number; city?: number; region?: number;
+      postedAfter?: string; limit?: number; cursor?: string;
+    };
+    try {
+      return await listRequests(deps.db, q);
+    } catch (err) {
+      // A cursor this route did not mint is the caller's error and gets a 400.
+      // Answering the first page instead would silently restart their paging,
+      // which reads to them as the board having changed under them.
+      if (err instanceof BadCursorError) {
+        return reply.code(400).send({ error: { code: err.code } });
+      }
+      throw err;
+    }
   });
 
   return app;
