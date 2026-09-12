@@ -51,6 +51,28 @@
 -- read `accounts.phone` and `mokawlon_app` could still read
 -- `moderators.totp_secret_enc`, both after a column REVOKE that looked like it
 -- had worked.
+-- CALLING THIS ON A TABLE UNDER A `SELECT *` VIEW BREAKS THAT VIEW, and it breaks
+-- it at the next MIGRATION rather than at the next read, so nothing connects the
+-- symptom to the cause unless it is written down here.
+--
+-- The mechanism is in the two statements below: it REVOKEs the table grant and
+-- then GRANTs the remaining columns, so afterwards the role holds column-level
+-- privileges and no table-level one. A `security_invoker` view is permission-
+-- checked against its OWN definition — and a wildcard definition references every
+-- column — so `SELECT id FROM that_view` becomes "permission denied for table",
+-- not a narrower result. The view stops resolving entirely, for every query.
+--
+-- Measured the hard way: hiding four columns on `listings`, `properties` and
+-- `sponsored_ads` made all four marketplace views unreadable, and the fix was to
+-- name the columns in the views FIRST and let this run behind them.
+-- `mokawlon-3a` reduced it to the minimal case and found their own first probe
+-- invalid — a column REVOKE does not cut through a table-level GRANT, so a
+-- revoke applied without this function is a no-op and looks like a refutation.
+-- This function is what creates the state; the state is what breaks the wildcard.
+--
+-- So: before adding a table here, check whether any view selects `*` from it.
+-- `schema-audit.test.mjs`'s "every relation the app may SELECT can actually be
+-- read by the app" is what catches it if you forget, which is how it was caught.
 CREATE FUNCTION app_hide_cols(tbl regclass, target regrole, hidden text[]) RETURNS void
 LANGUAGE plpgsql AS $$
 DECLARE cols text;

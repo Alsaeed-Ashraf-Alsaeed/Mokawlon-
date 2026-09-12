@@ -176,6 +176,14 @@ account does. Where another item touches what is being built, it says what the b
 
     (`mokawlon-52`, with `mokawlon-3a` and `mokawlon-e6`, who each confirmed nothing anywhere scrubs it.)
 
+12. **A property advert carries its national address, and nothing shows it.** Every property in the system has a field for the Saudi national address — the short code that identifies a building exactly. It is collected by the form, stored, and displayed by nothing: not on the website, not in the app. It has simply been sitting there.
+
+    It is now readable by the part of the system that will answer public web pages, which is why it needs an answer before the property pages are built rather than after. Two ways to look at it, and they genuinely point in different directions. Against publishing it: it pinpoints a building, nobody asked for it to be shown, and a field nothing displays is a field nobody has weighed. For publishing it: it describes the PROPERTY being advertised rather than the person selling it, and the site and app already show properties on a map — so a buyer who can see the pin already knows where the building is, and the code adds very little on top.
+
+    That second point is why I have not simply removed it. Unlike the seller's phone number, this is arguably part of the advert.
+
+    It is a small thing to settle: there are twenty properties in the whole system, so if the question is whether any of them carries an address you would not want on a public page, somebody can read all twenty in a few minutes. Nothing is blocked, nothing has changed, and the choice is only cheap while no property page exists — after that it is a page to audit rather than a field to decide. (`mokawlon-3a`, who measured that it is never rendered and then argued the other side of it.)
+
 ## Read this first: almost none of it is now
 
 An earlier version of this file listed ten steps as though they were all
