@@ -167,6 +167,14 @@ BEGIN
   -- `pending`. A redraft clears the acceptance, which is correct here — a
   -- schedule nobody has agreed to is not work in progress.
   --
+  -- THAT ARGUMENT COVERS THE NOT-YET-STARTED CASE ONLY, and the started case is
+  -- safe for a different reason in a different function (`mokawlon-2f`, who
+  -- expected a hole here and disproved their own hypothesis). A redraft behind
+  -- STARTED work would close this door on a job whose work visibly began — but
+  -- `plan_save_structure` refuses to redraft a started milestone at all, and
+  -- `trg_application_approval` only clears acceptance when no stage has moved.
+  -- Three paths agree, and none of them is the sentence above.
+  --
   -- 23514 rather than 42501, matching the cancelled arm above: this says the job
   -- is not at a stage where a review exists yet, not that the caller is the wrong
   -- person. The two are different answers and the client switches on the code.

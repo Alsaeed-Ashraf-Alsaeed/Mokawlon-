@@ -88,15 +88,25 @@ async function openPlan(req, cu) {
     ])]);
   });
 }
-const acceptPlan = (req) => db.query(
-  `UPDATE project_plans SET accepted_by_contractor_at = now(),
-          accepted_total = 50000 WHERE request_id = $1`, [req]);
-const startStage = (req, co) => asParty(co, () => db.query(
-  `UPDATE plan_stages SET status='inProgress' WHERE plan_id=$1 AND ordinal=1`, [req]));
+/** THROUGH THE DOORS, not by writing the columns (`mokawlon-2f`). The first
+ *  version of these set `accepted_by_contractor_at` and `status` directly, which
+ *  the gate reads and so the tests passed — but a fixture that writes the
+ *  columns cannot notice a door that stops setting them, and my commit message
+ *  claimed the doors were being used when two of the three steps were not. */
+const acceptPlan = (req, co) => asParty(co, async () => {
+  // An acceptance names the version it accepts, or a re-price between opening
+  // and tapping accept lands on a schedule the contractor never saw.
+  const v = await one('SELECT structure_version AS v FROM project_plans WHERE request_id=$1', [req]);
+  return db.query('SELECT plan_accept($1,$2)', [req, v]);
+});
+const startStage = (req, co) => asParty(co, async () => {
+  const st = await one('SELECT id AS v FROM plan_stages WHERE plan_id=$1 AND ordinal=1', [req]);
+  return db.query(`SELECT plan_stage_move($1,'inProgress')`, [st]);
+});
 /** Both facts, which is what an ordinary reviewable hire has. */
 async function startWork(req, cu, co) {
   await openPlan(req, cu);
-  await acceptPlan(req);
+  await acceptPlan(req, co);
   await startStage(req, co);
 }
 
@@ -557,17 +567,44 @@ describe('decision N — a review opens once work is in progress', () => {
     await assert.rejects(() => file(h, h.cu, h.co), refused);
   });
 
-  test('nor once a schedule exists but nobody has agreed to it', async () => {
+  test('the door will not start a milestone before the schedule is agreed', async () => {
+    // `mokawlon-2f`: this state is UNREACHABLE through the product. The earlier
+    // version of the next test built it by writing `status` directly and then
+    // showed the gate refusing it — proving the gate refuses something nobody
+    // can produce, which reads like coverage and is not. So the door's refusal
+    // is pinned here, where it actually lives.
     const h = await hire(21, { work: false });
     await openPlan(h.req, h.cu);
-    await startStage(h.req, h.co);          // started, NOT accepted
+    await assert.rejects(() => startStage(h.req, h.co),
+      (e) => /accepted before a milestone starts/.test(e.message));
+  });
+
+  test('and the gate refuses that state anyway, if anything ever produced it', async () => {
+    // FORGED AS THE IMPORTER, because nothing else can make this state: the door
+    // refuses it, and a direct UPDATE fires the same matrix trigger on
+    // `plan_stages`, which refuses it too (`plan_role_of` is NULL for the owner
+    // connection). Only `app_is_etl()` bypasses both.
+    //
+    // Kept anyway, and worth the forgery: a gate should not lean on another
+    // function's guard for its own invariant. If `plan_stage_move` ever loosens,
+    // this clause is what still holds. What it must NOT do is read as coverage of
+    // something a user can reach — hence this comment (`mokawlon-2f`).
+    const h = await hire(25, { work: false });
+    await openPlan(h.req, h.cu);
+    await db.query('BEGIN');
+    try {
+      await db.query("SELECT set_config('app.role','etl',true)");
+      await db.query(`UPDATE plan_stages SET status='inProgress'
+                       WHERE plan_id=$1 AND ordinal=1`, [h.req]);
+      await db.query('COMMIT');
+    } catch (e) { await db.query('ROLLBACK'); throw e; }
     await assert.rejects(() => file(h, h.cu, h.co), refused);
   });
 
   test('nor once it is agreed but no stage has moved', async () => {
     const h = await hire(22, { work: false });
     await openPlan(h.req, h.cu);
-    await acceptPlan(h.req);                // accepted, NOT started
+    await acceptPlan(h.req, h.co);                // accepted, NOT started
     await assert.rejects(() => file(h, h.cu, h.co), refused);
   });
 
@@ -576,7 +613,7 @@ describe('decision N — a review opens once work is in progress', () => {
     // gate refusing this fixture for some other reason entirely.
     const h = await hire(23, { work: false });
     await openPlan(h.req, h.cu);
-    await acceptPlan(h.req);
+    await acceptPlan(h.req, h.co);
     await startStage(h.req, h.co);
     assert.ok(await file(h, h.cu, h.co));
   });
