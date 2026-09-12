@@ -171,17 +171,56 @@ export const PLACEHOLDER_EMAIL =
  * agreement is the whole reason the gate means anything, because the baseline
  * has to come from the same file set the checker walks.
  *
- * AND THE DRIFT IS DIRECTIONAL, which is why this is a function rather than a
- * comment asking two files to stay in step. A narrowing in the WRITER that the
- * checker lacks leaves numbers unaccounted for and the gate REDS: noisy, safe,
- * self-announcing. A narrowing in the CHECKER that the writer lacks is SILENT —
- * the ledger still lists those numbers, so nothing looks stale, and a real
- * number arriving in that class of file is reported by nothing at all.
- *
  * Same move as giving the deadlock permit and its safety net one predicate with
  * an argument (0165): where two artefacts need one answer, share the body and
  * let each take what it needs from the result. The writer wants the keys, the
  * checker wants the provenance.
+ *
+ * A DIRECTIONAL-SILENCE CLAIM STOOD HERE AND IT WAS WRONG. It said a narrowing
+ * in the checker would be SILENT while one in the writer reds. Measured, with
+ * the mutation's effect confirmed BEFORE the suite was read: skipping `.svg` —
+ * the one class holding a number that appears nowhere else — takes `found` from
+ * 118 to 117, and the ledger's staleness test reds on «these are listed and no
+ * longer appear». Corrected rather than deleted, because the claim shipped in
+ * 40d9131's message and a reader may have it.
+ *
+ * WHAT ACTUALLY GUARDS THE WALK is that `known-numbers.txt` is COMMITTED and is
+ * not regenerated during a run, which makes it an independent witness: a
+ * narrowing shrinks `found` while the ledger stays whole, and that difference is
+ * exactly what the staleness assertion reports. The walk is not an unchecked
+ * oracle. Its limit is precise, though — the witness only testifies while it
+ * disagrees, so narrowing the scan AND running `numbers:refresh` in one change
+ * moves the baseline with it and leaves nothing to notice. That is the sequence
+ * to be careful about, and the reason the refresh is a deliberate manual step.
+ *
+ * TWO EARLIER MUTANTS SURVIVED THIS AND MEANT NOTHING, which is why a number is
+ * quoted above. Skipping extensionless files and skipping `.md` both left the
+ * suite green, and both were INERT: no number appears in an extensionless
+ * tracked file at all, and none is exclusive to a `.md`. The edit applied and
+ * the state did not move — a mutation that removes nothing cannot be caught by
+ * anything, and its survival says nothing about the guard.
+ *
+ * AND THERE ARE THREE EXCLUSIONS, NOT TWO — the third was undocumented and is
+ * the only accidental one (`mokawlon-2f`). Without `-z`, `git ls-files` returns
+ * non-ASCII paths octal-escaped and quoted, `readFileSync` throws ENOENT on the
+ * quoted string, and the `catch` below drops the file without a word. Measured
+ * on this tree: 1117 tracked, 8 quoted, 8 swallowed under the plain form and 0
+ * under `-z`. Latent rather than live — all 8 are NUL-bearing, so the binary
+ * guard would have skipped them one step later anyway — but it skipped them for
+ * the WRONG reason, and the first Arabic-named TEXT file tracked here would go
+ * unscanned in a repository whose content is substantially Arabic. The gate's
+ * own control cannot see it: `found.size >= 100` against 118 passes comfortably
+ * at 1108 of 1116.
+ *
+ * Hence `-z` and a NUL split, which is what `fixtures-vs-production.test.mjs`
+ * already did correctly. Same lesson as the absent extension dispatch: it
+ * REMOVES the decoding step rather than handling it, so there is no escaping
+ * convention left to get wrong.
+ *
+ * The other two exclusions are deliberate, and are where a future narrowing
+ * would look like housekeeping: `f !== KNOWN_LIST` because the ledger
+ * legitimately contains every number, and the NUL check because a binary is not
+ * text and decoding one as UTF-8 invents matches.
  *
  * NO EXTENSION TEST AND NO NAME DISPATCH, deliberately. A classifier that
  * switches on a file's extension gives an extensionless path — a git hook,
@@ -189,14 +228,10 @@ export const PLACEHOLDER_EMAIL =
  * looks like coverage (`mokawlon-2f`, who hit exactly that in their own
  * tooling). Enumerating without dispatching has no default to fall into.
  *
- * The two exclusions are deliberate, and are precisely where a future narrowing
- * would look like housekeeping: `f !== KNOWN_LIST` because the ledger
- * legitimately contains every number, and the NUL check because a binary is not
- * text and decoding one as UTF-8 invents matches.
  */
 export function numbersInTrackedFiles({ cwd = REPO } = {}) {
-  const files = execFileSync('git', ['ls-files'], { cwd, encoding: 'utf8' })
-    .trim().split('\n').filter((f) => f && f !== KNOWN_LIST);
+  const files = execFileSync('git', ['ls-files', '-z'], { cwd, encoding: 'utf8' })
+    .split('\0').filter((f) => f && f !== KNOWN_LIST);
   const found = new Map();
   for (const f of files) {
     let text;
