@@ -2525,7 +2525,7 @@ describe('this database is the one these migrations describe', () => {
   // changing this pin will not read the README's debt list — but two copies with
   // no link is exactly how the last version went stale: the next change reaches
   // whichever file the author has open, and nothing walks them to the other.
-  // A pointer each way is the prose form of the single shared `REBUILD`
+  // A pointer each way is the prose form of the single shared `rebuild()`
   // definition below, since a constant cannot span a README and a comment.
   // (`mokawlon-2f`, who found the divergence and then the mechanism behind it.)
   //
@@ -2573,15 +2573,47 @@ describe('this database is the one these migrations describe', () => {
   // the same two-audience split `d9b9020` fixed by making each copy name the
   // other, and this was the pair still missing the link. (`mokawlon-2f`, who
   // went looking for a silencing path first and reported not finding one.)
-  const REBUILD = 'BEFORE the db box is provisioned — which is today: rebuild it, '
-    + './sql/dev-up.sh. If that answers "refusing to reset", the container predates '
-    + 'the ownership guard, so remove it once by hand (docker rm -f <name>) and run '
-    + 'dev-up again. AFTER provisioning (infra/scripts/provision-db.sh has run on '
-    + 'the real box): a rebuild would destroy the migrated data and is not the '
-    + 'remedy. Write a NEW migration bringing the schema to match the edited file — '
-    + 'the edited file will never re-run, because node-pg-migrate matches by name, '
-    + 'and the recorded sha is never updated. 0195_worker_read_surface.sql is the '
-    + 'worked example';
+  // DERIVED FROM THE DATABASE, NOT ASSERTED BY THE COMMENT. The pointer that
+  // tells a reader which branch applies used to be the words "which is today",
+  // and that is the part that expires — on the day `provision-db.sh` runs, this
+  // message would name the rebuild branch as current while the AFTER branch
+  // below correctly said a rebuild destroys the data. Right warning, wrong
+  // pointer, and a reader who trusts the pointer stops before the warning.
+  //
+  // `dev-passwords.sql` is the one step `dev-up.sh` runs and `provision-db.sh`
+  // does not, so it stamps a comment on the database and this reads it. The two
+  // files no longer have to be edited together, which matters because that
+  // procedural link had to be remembered at step 4 of nine on a server nobody
+  // has provisioned before.
+  //
+  // AND ABSENCE FALLS TO `after`, WHICH IS THE WHOLE POINT. The two wrong
+  // answers are not symmetric: wrong-BEFORE advice on a real box destroys the
+  // migrated Firestore data, wrong-AFTER advice on a dev container costs
+  // somebody a migration they did not need. So a missing signal must produce the
+  // expensive non-destructive path — the same inversion as `MK_DB_REQUIRED` and
+  // `MK_PREPUSH_DB`. As a dated sentence it did the opposite: absence of any
+  // signal produced the destructive branch, because "today" was hardcoded true.
+  // (`mokawlon-2f` argued the asymmetry; it is the part of their message I would
+  // keep if I could keep one line.)
+  let disposable = false;
+  before(async () => {
+    disposable = (await db.query(
+      `SELECT coalesce(shobj_description(oid, 'pg_database'), '')
+                LIKE 'mokawlon:disposable%' AS v
+         FROM pg_database WHERE datname = current_database()`)).rows[0]?.v === true;
+  });
+  const rebuild = () => (disposable
+    ? 'this database is marked disposable (dev-up.sh stamped it), so rebuild it: '
+      + './sql/dev-up.sh. If that answers "refusing to reset", the container predates '
+      + 'the ownership guard, so remove it once by hand (docker rm -f <name>) and run '
+      + 'dev-up again'
+    : 'this database is NOT marked disposable, so treat it as the provisioned box: a '
+      + 'rebuild would destroy the migrated data and is not the remedy. Write a NEW '
+      + 'migration bringing the schema to match the edited file — the edited file will '
+      + 'never re-run, because node-pg-migrate matches by name, and the recorded sha is '
+      + 'never updated. 0195_worker_read_surface.sql is the worked example. (If this IS '
+      + 'a dev container, it was built before the marker existed: rebuild it once with '
+      + './sql/dev-up.sh and this message will change.)');
 
   test('every applied migration is the file that is on disk now', async () => {
     let rows;
@@ -2603,7 +2635,7 @@ describe('this database is the one these migrations describe', () => {
       // `0170`. (`mokawlon-40`, from the container that proved it.)
       if (e.code === '42P01') {
         assert.fail('THIS DATABASE IS STALE — it predates migration_files itself, which means '
-                    + `it ran an older 0170_config.sql. ${REBUILD}`);
+                    + `it ran an older 0170_config.sql. ${rebuild()}`);
       }
       throw e;
     }
@@ -2616,7 +2648,7 @@ describe('this database is the one these migrations describe', () => {
       if (now !== r.recorded) stale.push(r.name);
     }
     assert.deepEqual(unrecorded, [],
-      `these migrations ran before checksums existed; ${REBUILD}`);
+      `these migrations ran before checksums existed; ${rebuild()}`);
     // THE MESSAGE SAYS «FILE», NOT «SCHEMA», AND THE DIFFERENCE COST SOMEBODY AN
     // HOUR. It used to end "so its schema is not what the repository says",
     // which is not always true: this compares the FILE byte for byte, so a
@@ -2636,7 +2668,7 @@ describe('this database is the one these migrations describe', () => {
     // a schema defect rather than an environment one. Rebuild after any change
     // under `migrations/`, comment-only included.
     assert.deepEqual(stale, [],
-      `THIS DATABASE IS STALE — ${REBUILD}\n`
+      `THIS DATABASE IS STALE — ${rebuild()}\n`
       + '  These migration FILES changed after this database ran them. That is a '
       + 'byte comparison, so a comment-only edit lands here too and the schema may '
       + 'be identical; the point is that this container is no longer the tree, and '
@@ -2656,7 +2688,7 @@ describe('this database is the one these migrations describe', () => {
     const { rows } = await db.query('SELECT name FROM pgmigrations');
     const applied = new Set(rows.map((r) => r.name));
     assert.deepEqual(onDisk.filter((n) => !applied.has(n)), [],
-      `these migrations exist and have never run here; ${REBUILD}`);
+      `these migrations exist and have never run here; ${rebuild()}`);
   });
 });
 
