@@ -211,10 +211,23 @@ describe('who may be suspended', () => {
     // mark WOULD join `payload->'to'` for any alert firing afterwards. What
     // actually protects that path today is file ordering — 0130 is the only
     // file that invokes the alert or reads the addressee, and it sorts before
-    // this one — plus there being no later caller at all. Neither is a property
-    // of this fixture, and a new test could change either silently. So: unmark,
-    // and do not let the next person to mark an account conclude that the bench
-    // check is what protects them. 0130's control already toggles both ways.
+    // this one — plus there being no later caller at all.
+    //
+    // AND THERE IS A THIRD READER, which the first version of this comment
+    // missed (`mokawlon-2f`). `account_suspend` tests `is_platform` on an arm
+    // sitting BEFORE its bench check and not gated on it, so a leaked mark also
+    // makes that account permanently unsuspendable — refusing with a different
+    // message than the moderator arm, which is the one thing that would make it
+    // legible if it happened. Its protection is different again: the only other
+    // caller of that door is schema-audit's definer sweep, which creates its own
+    // accounts and binds ids it made, so it can never name a leaked one.
+    //
+    // Three reads of this column, three different relationships to the bench,
+    // and three different accidents keeping each one quiet — none of them a
+    // property of this fixture, and a new test could change any of them
+    // silently. So: unmark, and do not let the next person to mark an account
+    // conclude that the bench check is what protects them; on two of the three
+    // paths it does nothing at all. 0130's control already toggles both ways.
     await db.query('UPDATE accounts SET is_platform = true WHERE id = $1', [plat]);
     try {
       assert.equal(await one(
