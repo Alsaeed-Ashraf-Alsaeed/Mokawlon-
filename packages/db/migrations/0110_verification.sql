@@ -539,16 +539,39 @@ CREATE TRIGGER verification_badge_gone AFTER DELETE ON verification_requests
 -- not submit, still carrying the old checked name in `contractor_name` — a queue
 -- entry that misrepresents what it is asking about. The badge drops; resubmitting
 -- is theirs, and it re-queues through the path that already exists.
+-- FOLDED, NOT RAW (`mokawlon-2f`, who measured it). `ar_fold` is IMMUTABLE and is
+-- what this schema's own generated `name_folded` is built on, so the two strings
+-- it equates are already one name here. The common edits are cosmetic — a
+-- missing space, ة against ه, a diacritic — and dropping a badge because someone
+-- fixed a typo in their own name costs the contractor the checkmark and a
+-- moderator a queue slot for no change in who they are.
+--
+-- CONSIDERED AND NOT TAKEN: recording whether the new name still matches
+-- `registry_name`, which would turn a queue item from "why is this here" into
+-- "this no longer matches the registry" for one comparison. The only place to
+-- put it is `verification_note`, which the contractor reads — so it would mint
+-- user-facing Arabic copy nobody has approved, the same line decision P drew
+-- about the wording of a refusal. It belongs with whoever writes that copy.
 CREATE FUNCTION trg_accounts_rename_unverifies() RETURNS trigger
 LANGUAGE plpgsql AS $$
 BEGIN
+  -- THE LOADER IS NOT A RENAME, and this is LATENT rather than live. Measured:
+  -- accounts.mjs INSERTs `name` and its only accounts UPDATE writes `slug`, so
+  -- the initial load never reaches a BEFORE UPDATE on a changed name. What makes
+  -- it reachable is the delta sync during the drain, and any backfill touching a
+  -- verified contractor's name — there it would un-verify in bulk, and surface
+  -- only as a lower badge count if somebody compared. Every other trigger in
+  -- this file opens with this line; its absence here was the anomaly, not a
+  -- decision (`mokawlon-2f`). `trg_accounts_email_unverified` still lacks one:
+  -- same shape, pre-existing, not part of this change.
+  IF app_is_etl() THEN RETURN NEW; END IF;
   NEW.verification_status := 'unverified';
   NEW.verified_at         := NULL;
   NEW.verification_note   := '';
   RETURN NEW;
 END $$;
 CREATE TRIGGER accounts_rename_unverifies BEFORE UPDATE ON accounts
-  FOR EACH ROW WHEN (OLD.name IS DISTINCT FROM NEW.name
+  FOR EACH ROW WHEN (ar_fold(OLD.name) IS DISTINCT FROM ar_fold(NEW.name)
                      AND OLD.verification_status = 'verified'
                      AND NOT (NEW.verified_at IS NOT NULL
                               AND (OLD.verified_at IS NULL

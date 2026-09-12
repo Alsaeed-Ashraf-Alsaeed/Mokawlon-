@@ -1491,6 +1491,60 @@ describe('decision Y — a rename sends the badge back to review', () => {
     assert.equal(await badge(id), 'unverified', 'an unchanged stamp carried the badge across');
   });
 
+  test('the loader is not a rename', async () => {
+    // Measured rather than assumed: the initial load INSERTs `name` and only
+    // UPDATEs `slug`, so nothing fires there. The exposure is the delta sync and
+    // any re-run touching a row after the badges are written — where a migrated
+    // name edit would strip a badge nobody re-examined, visible afterwards only
+    // as a lower count (`mokawlon-2f`).
+    const id = await verify();
+    await db.query('BEGIN');
+    try {
+      await db.query("SELECT set_config('app.role','etl',true)");
+      await db.query('UPDATE accounts SET name=$2 WHERE id=$1', [id, 'اسم من الترحيل']);
+      await db.query('COMMIT');
+    } catch (e) { await db.query('ROLLBACK'); throw e; }
+    assert.equal(await badge(id), 'verified', 'the loader stripped a migrated badge');
+  });
+
+  test('and a change that folds to the same name is not a rename either', async () => {
+    // ة against ه is the commonest of these, and it is a typo fix rather than a
+    // different business. `ar_fold` is what the generated columns already use.
+    const id = await verify();
+    const folded = await one('SELECT ar_fold($1) = ar_fold($2) AS v',
+      ['مؤسسة البناء الحديث', 'مؤسسه البناء الحديث']);
+    assert.equal(folded, true, 'the fixture is not actually fold-equivalent');
+    await rename(id, 'مؤسسه البناء الحديث');
+    assert.equal(await badge(id), 'verified', 'a typo fix cost the contractor their badge');
+  });
+
+  test('and re-verifying after a rename brings it back, while a bystander is untouched', async () => {
+    // The lapsed-suspension shape again (`mokawlon-2f`): a rename that
+    // permanently poisoned re-verification would look identical to one that
+    // correctly dropped the badge, until somebody tried to get it back.
+    const bystander = await verify();
+    const id = await verify();
+    await rename(id, 'مقاولات الشرق');
+    assert.equal(await badge(id), 'unverified');
+    // The contractor resubmits under the new name — the real path, which
+    // `trg_verification_submit` returns to pending.
+    await db.query('UPDATE verification_requests SET contractor_name=$2 WHERE account_id=$1',
+      [id, 'مقاولات الشرق']);
+    assert.equal((await state(id)).status, 'pending', 'the resubmission did not re-queue');
+    const mod = await elevate();
+    const { submissions } = await state(id);
+    await db.query('BEGIN');
+    try {
+      await db.query(
+        `SELECT set_config('app.account_id',$1,true), set_config('app.role','moderator',true),
+                set_config('app.session_id',$2,true)`, [mod, sessionOf.get(mod)]);
+      await db.query(`SELECT verification_decide($1,$2,'verified')`, [id, submissions]);
+      await db.query('COMMIT');
+    } catch (e) { await db.query('ROLLBACK'); throw e; }
+    assert.equal(await badge(id), 'verified', 'the rename poisoned re-verification');
+    assert.equal(await badge(bystander), 'verified', 'an unrelated contractor lost their badge');
+  });
+
   test('and renaming back does not re-verify', async () => {
     const id = await verify();
     const original = await one('SELECT name AS v FROM accounts WHERE id=$1', [id]);
