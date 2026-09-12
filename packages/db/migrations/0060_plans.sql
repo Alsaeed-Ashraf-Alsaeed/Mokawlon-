@@ -876,14 +876,29 @@ BEGIN
   -- by stage status — «only clear the agreement when nothing has started yet» —
   -- and anyone who makes that change HERE gets a green suite, an unchanged hole,
   -- and every reason to believe it was closed. The surface is
-  -- `trg_plan_stages_structure`: plan-wide — `WHERE request_id IN (NEW.plan_id,
-  -- OLD.plan_id)` — rather than per milestone, ENABLE ALWAYS, and carrying no
-  -- `app_is_etl` exemption where ten other sites in this file do (416, 579, 615,
-  -- 668, 714, 772, 924, 934, 943, 962). That absence is an asymmetry against its
-  -- own neighbours rather than a spot nobody reached, and it is what lets the
-  -- loader touch these rows at all (`mokawlon-3a` counted it; verified here). A
-  -- wider change than it sounds. Write the failing test FIRST: if it cannot be
-  -- made to red before the change, the change is in the wrong statement.
+  -- `trg_plan_stages_structure`, and two checkable properties make a change there
+  -- wider than a change to a door: it is plan-wide — `WHERE request_id IN
+  -- (NEW.plan_id, OLD.plan_id)` — rather than per milestone, and it is ENABLE
+  -- ALWAYS carrying no `app_is_etl` exemption in its body, so it fires for the
+  -- loader too, and under the replica-mode writes a bulk restore uses.
+  --
+  -- AN EARLIER VERSION OF THIS COMMENT called that missing exemption "an
+  -- asymmetry against its own neighbours" and cited ten line numbers. Both were
+  -- wrong. Asked of the built catalogue by `prorettype`, which has no
+  -- function-boundary problem to get wrong: of the four TRIGGER functions here
+  -- only `trg_plan_stage_move` carries the exemption, while
+  -- `trg_project_plans_version`, `trg_plan_totals` and this one do not. Carrying
+  -- none is what three of four do — the norm, not the deviation. The ten sites
+  -- were nine DOOR guards in ordinary functions plus one trigger, and a door
+  -- guard answers a different question ("this door does not refuse the loader"),
+  -- so the comparison never supported the conclusion (`mokawlon-3a`). I had
+  -- verified the COUNT and never checked what it was being compared against,
+  -- which is how a checked number carries an unchecked argument. The line numbers
+  -- were stale on arrival — shifted by the very comment block that cited them —
+  -- hence function names here, which do not move.
+  --
+  -- Write the failing test FIRST: if it cannot be made to red before the change,
+  -- the change is in the wrong statement.
   UPDATE project_plans
      SET accepted_by_contractor_at = NULL, structure_version = nextval('plan_structure_version_seq')
    WHERE request_id = p_plan;
