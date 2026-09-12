@@ -159,10 +159,12 @@ describe('the entitlement is a foreign key, and it holds', () => {
     // who made it, as the schema's own path does.
     await db.query('UPDATE engagements SET cancelled_at = now(), cancelled_by = $2 WHERE id=$1',
                    [c.eng, c.cu]);
-    // AND THE MESSAGE, NOT ONLY THE CODE. Decision N added a second 23514 raise
-    // to this gate, so `code === '23514'` no longer says WHICH arm refused: a
-    // hire with no started plan is refused too, and this test would pass having
-    // proved nothing about cancellation.
+    // AND THE MESSAGE, NOT ONLY THE CODE. This gate raises 23514 from one arm
+    // now — decision N's second arm went out with AI — but `reviews` also carries
+    // ten table CHECKs that raise 23514, among them `subject_id <> rater_id` and
+    // `rate BETWEEN 1 AND 5`. A fixture tripping one of those would satisfy a
+    // bare code check having proved nothing about cancellation, so this pins the
+    // message too.
     await assert.rejects(() => reviewAs(c.cu, { subject_id: c.co, rater_id: c.cu,
                                                 engagement_id: c.eng, rate: 5 }),
       (e) => e.code === '23514' && /cancelled/.test(e.message));

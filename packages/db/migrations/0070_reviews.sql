@@ -222,6 +222,14 @@ BEGIN
               WHERE e.id = NEW.engagement_id AND e.cancelled_at IS NOT NULL) THEN
     RAISE EXCEPTION 'that hire was cancelled' USING ERRCODE = '23514';
   END IF;
+  -- WHAT FOLLOWS, DOWN TO `RETURN NEW`, IS THE RECORD OF A RULE THAT IS NO LONGER
+  -- HERE. Decision N's timing clause stood at this point in the function and was
+  -- removed by AI — the block below beginning "OWNER DECISION AI SUPERSEDES N"
+  -- says why. It is kept because what the peers measured in it is about
+  -- `plan_save_structure` and `trg_plan_stages_structure`, which are still live
+  -- and still behave exactly as described; the clause that READ them is what
+  -- went. Read the present tense below as the present tense of the removed rule.
+  --
   -- DECISION N, and the owner's answer is a THIRD option rather than either of
   -- the two put to them: "a review opens once work is in progress, meaning after
   -- the contractor accepted the plan and work started, not on the day of the
@@ -269,22 +277,26 @@ BEGIN
   -- `status` and `note` are outside it, which is what the forgery test relies
   -- on.
   --
-  -- Whether that is WRONG is the owner's call and is on the register as AI: the
-  -- contractor agreed to a schedule, the schedule changed, so the agreement
-  -- lapsing is defensible — but it means a customer can revoke a review
-  -- entitlement by editing a future milestone, and nothing tells either party.
-  -- Nothing here tests a redraft behind started work; that gap is real.
+  -- Whether that was WRONG went to the owner as AI, and AI's answer is what took
+  -- the clause out. While it stood, a customer could revoke a review entitlement
+  -- by editing a future milestone and nothing told either party. No entitlement
+  -- reads the acceptance any more, so clearing it now revokes nothing: that
+  -- hazard is closed rather than merely untested.
   --
-  -- 23514 rather than 42501, matching the cancelled arm above: this says the job
+  -- 23514 rather than 42501, matching the cancelled arm above: this said the job
   -- is not at a stage where a review exists yet, not that the caller is the wrong
   -- person. The two are different answers and the client switches on the code.
   --
-  -- AND THAT SHARING HAS A COST FOR TESTS, created here: this gate now raises
-  -- 23514 from TWO arms, so `code === '23514'` no longer says which one refused.
-  -- A test meaning to prove the CANCELLED arm will pass just as happily on a hire
-  -- whose plan was never started — green having proved nothing. Any test
-  -- distinguishing the two must assert the MESSAGE; 0070's cancelled-hire test
-  -- does, and says why.
+  -- AND THE TEST COST THAT CREATED OUTLIVED THE ARM ITSELF. While both stood the
+  -- gate raised 23514 twice over, so `code === '23514'` did not say which one
+  -- refused. AI removed the second arm and the gate raises it once now — but the
+  -- ambiguity did not go with it, it only changed source: `reviews` carries ten
+  -- table CHECKs and every one of them raises 23514 as well, `subject_id <>
+  -- rater_id` and `rate BETWEEN 1 AND 5` being the two a cancelled-hire fixture
+  -- could trip by accident. A test meaning to prove the CANCELLED arm still
+  -- passes just as happily on a row the TABLE refused for its own reasons —
+  -- green having proved nothing. Any test naming this arm must assert the
+  -- MESSAGE; 0070's cancelled-hire test does, and says why.
   --
   -- APPLIED IN BOTH DIRECTIONS, and that is an inference rather than the answer.
   -- Reviews run either way through `engagement_parties`, and the question named a
@@ -318,6 +330,28 @@ BEGIN
   -- ONE THING THIS QUIETLY REPAIRS: `can_review`, which the review button is
   -- drawn from, never consulted the plan. Under N the door was stricter than the
   -- button, so the UI offered a review the database would refuse. They agree now.
+  --
+  -- WHERE THE INSTRUCTION CAME FROM, AND WHY THE REGISTER DISAGREES WITH THIS
+  -- FILE (`mokawlon-2f`, who queried the page and found the evidence running the
+  -- other way twice). On the register, AI has no answer at all, and N IS
+  -- answered — "Wait for completion", with the note "customer can review after
+  -- the project accpetance not done , if the work in progress", which is where
+  -- the rule this commit removes came from. So a reader auditing against the
+  -- page finds N answered, AI blank, and this file doing the opposite of both.
+  --
+  -- The instruction was given in conversation. I put two readings of AI to the
+  -- owner and they chose the first, quoting it back: "(a) once the customer hires
+  -- them — the customer approves the application, and reviewing opens from
+  -- there ... this I pcik , go on".
+  --
+  -- THE LETTER IS A TRAP AND MY COMMIT MESSAGE FELL IN IT. That "(a)" is mine,
+  -- from the chat; on the page, option (a) is "A moderator can open reviewing on
+  -- a stuck job". So "the owner answered AI with option (a)" reads, against the
+  -- register, as a different decision entirely. Worse, the rule implemented here
+  -- is none of AI's three options — not the moderator one, not "when the first
+  -- milestone moves", not "leave it". It is a FOURTH answer that arose in
+  -- conversation, which means the page is now stale rather than merely
+  -- unanswered, and AI should be re-put to the owner with this as its option.
   RETURN NEW;
 END $$;
 CREATE TRIGGER reviews_gate BEFORE INSERT ON reviews
