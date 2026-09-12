@@ -25,6 +25,7 @@ import {
   PROPERTY_DURATION_DAYS,
   PROPERTY_TYPES,
   RENT_FIELDS,
+  BUILT_FIELDS,
   fieldsFor,
   typeSpec,
 } from "@/lib/generated/propertySchema";
@@ -230,6 +231,20 @@ describe("catalogue integrity", () => {
     }
   });
 
+  // OWNER DECISION Q, "Buildings and units only". None of جديد / مستعمل /
+  // تحت الإنشاء / عظم is true of a plot of land, a parking bay or an
+  // advertising hoarding, so the form stops asking them. Keyed on the group,
+  // which also covers rooftop (سطح للإيجار) — in `space`, and not a building.
+  it("only built types are asked the condition question", () => {
+    const unbuilt = new Set(["land", "space"]);
+    for (const spec of PROPERTY_TYPES) {
+      for (const offer of spec.offerTypes) {
+        const asks = fieldsFor(spec, offer).some((f) => f.key === "condition");
+        expect(asks, `${spec.key} (${spec.group})`).toBe(!unbuilt.has(spec.group));
+      }
+    }
+  });
+
   it("every offer an entry in a type's list actually exists", () => {
     const known = new Set(OFFER_TYPES.map((o) => o.key));
     for (const spec of PROPERTY_TYPES) {
@@ -260,10 +275,22 @@ describe("drift against the Dart catalogue", () => {
     const dartFieldKeys = new Set(
       [...dart.matchAll(/key: '(\w+)'/g)].map((m) => m[1]),
     );
+    // DERIVED from fieldsFor rather than hand-listed (`mokawlon-2f`). This set
+    // is what the Dart comparison runs OVER, so a block missing from it is not
+    // weakly checked — it is absent from the comparison, and the test goes on
+    // passing while covering one field fewer. Lifting `condition` into
+    // BUILT_FIELDS would have done exactly that to a two-list union.
     const tsFieldKeys = new Set<string>();
-    for (const t of PROPERTY_TYPES) for (const f of t.fields) tsFieldKeys.add(f.key);
-    for (const f of COMMON_FIELDS) tsFieldKeys.add(f.key);
-    for (const f of RENT_FIELDS) tsFieldKeys.add(f.key);
+    for (const t of PROPERTY_TYPES) {
+      for (const offer of t.offerTypes) {
+        for (const f of fieldsFor(t, offer)) tsFieldKeys.add(f.key);
+      }
+    }
+    // And every shared block must be reachable from some rendered form, or a
+    // block could be declared, mirrored, and spliced in nowhere.
+    for (const f of [...COMMON_FIELDS, ...RENT_FIELDS, ...BUILT_FIELDS]) {
+      expect(tsFieldKeys.has(f.key), `${f.key} is in no rendered form`).toBe(true);
+    }
     // The Dart key: matches include PropertyTypeSpec keys too; every TS field
     // key must appear in the Dart, and no Dart SpecField key may be missing
     // from the union the TS side can render.

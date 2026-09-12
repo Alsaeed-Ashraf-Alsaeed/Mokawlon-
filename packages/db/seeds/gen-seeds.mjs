@@ -250,6 +250,9 @@ function specs(catalogue, ownerKey, fields) {
 }
 specs('property', 'COMMON', prop.COMMON_FIELDS);
 specs('property', 'RENT', prop.RENT_FIELDS);
+// Owner decision Q: «حالة العقار» is asked only of built types, so it is its
+// own shared block rather than a member of COMMON.
+specs('property', 'BUILT', prop.BUILT_FIELDS);
 for (const t of prop.PROPERTY_TYPES) specs('property', t.key, t.fields);
 
 specs('listing', 'COMMON', list.COMMON_FIELDS);

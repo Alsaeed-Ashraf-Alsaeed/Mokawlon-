@@ -1085,16 +1085,37 @@ const Map<String, PropertyTypeSpec> kPropertyTypes = <String, PropertyTypeSpec>{
 
 // -------------------------------------------------------------- common block
 
+/// «حالة العقار», asked only of types that are BUILT.
+///
+/// Owner decision Q, «Buildings and units only»: جديد / مستعمل / تحت الإنشاء /
+/// عظم has no true answer for a plot of land, a parking bay or an advertising
+/// hoarding, and the field is `required`, so an honest seller had to pick
+/// something false to submit at all. It is keyed on the group rather than on
+/// the three types the decision named, because the label chosen says what DOES
+/// state a condition — and `space` holds one more type nobody named, rooftop
+/// (سطح للإيجار), which is no more a building than a parking bay is.
+///
+/// This is a FORM rule and not a constraint: `properties.specs` is jsonb with a
+/// key-count cap, no migration validates it against this catalogue, and the
+/// database will still accept a `condition` on a land advert. Making it refuse
+/// one is separate work that nothing here begins.
+const List<SpecField> kBuiltFields = <SpecField>[
+  SpecField(
+      key: 'condition', label: 'حالة العقار', kind: SpecKind.choice,
+      options: <String>['جديد', 'مستعمل', 'تحت الإنشاء', 'عظم'],
+      required: true),
+];
+
+/// Whether a group's types are built structures, and so have a condition.
+bool isBuilt(PropertyGroup group) =>
+    group != PropertyGroup.land && group != PropertyGroup.space;
+
 /// The questions every type answers, asked before the per-type block.
 ///
 /// City, price, area, photos and the licence block are *not* here — they are
 /// top-level document fields with their own form steps and their own rules
 /// validation. This list is only the shared tail of the `specs` map.
 const List<SpecField> kCommonFields = <SpecField>[
-  SpecField(
-      key: 'condition', label: 'حالة العقار', kind: SpecKind.choice,
-      options: <String>['جديد', 'مستعمل', 'تحت الإنشاء', 'عظم'],
-      required: true),
   SpecField(
       key: 'ageYears', label: 'عمر العقار', kind: SpecKind.integer,
       unit: 'سنة', min: 0, max: 200),
@@ -1125,6 +1146,7 @@ const List<SpecField> kRentFields = <SpecField>[
 List<SpecField> fieldsFor(PropertyTypeSpec spec, PropertyOfferType offer) {
   return <SpecField>[
     ...spec.fields,
+    if (isBuilt(spec.group)) ...kBuiltFields,
     ...kCommonFields,
     if (offer.group == PropertyOfferGroup.rent) ...kRentFields,
   ];

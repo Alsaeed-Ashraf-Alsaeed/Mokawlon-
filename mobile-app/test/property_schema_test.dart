@@ -129,6 +129,33 @@ void main() {
     }
   });
 
+  /// OWNER DECISION Q, «Buildings and units only». «حالة العقار» offers
+  /// جديد / مستعمل / تحت الإنشاء / عظم, and none of those is true of a plot of
+  /// land, a parking bay or an advertising hoarding — an honest seller had to
+  /// pick something false. So the built groups are asked and the rest are not.
+  ///
+  /// Keyed on the GROUP rather than on the three types the owner named: the
+  /// label they chose says what DOES state a condition, and `space` holds one
+  /// further type they did not name — rooftop, سطح للإيجار — which is no more a
+  /// building than a parking bay is.
+  test('only built types are asked the condition question', () {
+    const Set<PropertyGroup> unbuilt = <PropertyGroup>{
+      PropertyGroup.land,
+      PropertyGroup.space,
+    };
+    kPropertyTypes.forEach((String key, PropertyTypeSpec spec) {
+      for (final PropertyOfferType offer in spec.offerTypes) {
+        final bool asks =
+            fieldsFor(spec, offer).any((SpecField f) => f.key == 'condition');
+        expect(asks, !unbuilt.contains(spec.group),
+            reason: unbuilt.contains(spec.group)
+                ? '$key (${spec.group.name}) is not built, so the form must not '
+                    'ask it حالة العقار'
+                : '$key (${spec.group.name}) is built and must still be asked');
+      }
+    });
+  });
+
   test('typesInGroup partitions the catalogue completely', () {
     final int total = PropertyGroup.values
         .map((PropertyGroup g) => typesInGroup(g).length)

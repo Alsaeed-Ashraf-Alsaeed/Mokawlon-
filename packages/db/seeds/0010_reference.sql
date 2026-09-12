@@ -3623,14 +3623,14 @@ ON CONFLICT (type_key, scope_key) DO UPDATE SET ordinal = EXCLUDED.ordinal;
 
 -- spec_fields: 1241 rows
 INSERT INTO spec_fields (catalogue, owner_key, key, label, kind, options, unit, min_value, max_value, required, ordinal) VALUES
-  ('property', 'COMMON', 'condition', 'حالة العقار', 'choice', ARRAY['جديد', 'مستعمل', 'تحت الإنشاء', 'عظم']::text[], NULL, NULL, NULL, true, 1),
-  ('property', 'COMMON', 'ageYears', 'عمر العقار', 'integer', NULL, 'سنة', 0, 200, false, 2),
-  ('property', 'COMMON', 'utilities', 'الخدمات المتوفرة', 'multiChoice', ARRAY['كهرباء', 'ماء', 'صرف صحي', 'ألياف بصرية', 'غاز مركزي']::text[], NULL, NULL, NULL, false, 3),
+  ('property', 'COMMON', 'ageYears', 'عمر العقار', 'integer', NULL, 'سنة', 0, 200, false, 1),
+  ('property', 'COMMON', 'utilities', 'الخدمات المتوفرة', 'multiChoice', ARRAY['كهرباء', 'ماء', 'صرف صحي', 'ألياف بصرية', 'غاز مركزي']::text[], NULL, NULL, NULL, false, 2),
   ('property', 'RENT', 'paymentSchedule', 'دفعات الإيجار', 'choice', ARRAY['سنوية', 'نصف سنوية', 'ربع سنوية', 'شهرية', 'يومية']::text[], NULL, NULL, NULL, false, 1),
   ('property', 'RENT', 'deposit', 'مبلغ التأمين', 'decimal', NULL, 'ريال', 0, 100000000, false, 2),
   ('property', 'RENT', 'billsIncluded', 'الإيجار شامل الفواتير', 'boolean', NULL, NULL, NULL, NULL, false, 3),
   ('property', 'RENT', 'availableFrom', 'متاح من تاريخ', 'text', NULL, NULL, NULL, NULL, false, 4),
   ('property', 'RENT', 'minimumTermMonths', 'أقل مدة إيجار', 'integer', NULL, 'شهر', 0, 600, false, 5),
+  ('property', 'BUILT', 'condition', 'حالة العقار', 'choice', ARRAY['جديد', 'مستعمل', 'تحت الإنشاء', 'عظم']::text[], NULL, NULL, NULL, true, 1),
   ('property', 'apartment', 'rooms', 'عدد الغرف', 'integer', NULL, NULL, 0, 500, true, 1),
   ('property', 'apartment', 'livingRooms', 'عدد الصالات', 'integer', NULL, NULL, 0, 50, false, 2),
   ('property', 'apartment', 'bathrooms', 'عدد دورات المياه', 'integer', NULL, NULL, 0, 100, true, 3),

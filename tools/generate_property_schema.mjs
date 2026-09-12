@@ -139,6 +139,13 @@ const rentFields = (() => {
   const i = src.indexOf('const List<SpecField> kRentFields = <SpecField>[');
   return parseFieldList(balanced(src, src.indexOf('[', i), '[', ']'));
 })();
+// Owner decision Q: asked only of built types, so it is its own block rather
+// than a member of the common one.
+const builtFields = (() => {
+  const i = src.indexOf('const List<SpecField> kBuiltFields = <SpecField>[');
+  if (i < 0) throw new Error('kBuiltFields not found — the Dart moved');
+  return parseFieldList(balanced(src, src.indexOf('[', i), '[', ']'));
+})();
 
 const rejectReasons = (() => {
   const i = src.indexOf('const List<String> kPropertyRejectReasons = <String>[');
@@ -228,6 +235,9 @@ export const COMMON_FIELDS: SpecField[] =
 export const RENT_FIELDS: SpecField[] =
   ${JSON.stringify(rentFields, null, 2)};
 
+export const BUILT_FIELDS: SpecField[] =
+  ${JSON.stringify(builtFields, null, 2)};
+
 export const PROPERTY_TYPES: PropertyTypeSpec[] =
   ${JSON.stringify(types, null, 2)};
 
@@ -242,11 +252,17 @@ export function offerInfo(key: string): OfferTypeInfo | undefined {
   return OFFER_TYPES.find((o) => o.key === key);
 }
 
+/** Whether a group's types are built structures, and so have a condition. */
+export function isBuilt(group: string): boolean {
+  return group !== "land" && group !== "space";
+}
+
 /** Every question the form asks for a type under an offer, in order. */
 export function fieldsFor(spec: PropertyTypeSpec, offerKey: string): SpecField[] {
   const offer = offerInfo(offerKey);
   return [
     ...spec.fields,
+    ...(isBuilt(spec.group) ? BUILT_FIELDS : []),
     ...COMMON_FIELDS,
     ...(offer?.group === "rent" ? RENT_FIELDS : []),
   ];

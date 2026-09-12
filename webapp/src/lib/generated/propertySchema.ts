@@ -159,18 +159,6 @@ export const OFFER_TYPES: OfferTypeInfo[] =
 export const COMMON_FIELDS: SpecField[] =
   [
   {
-    "key": "condition",
-    "label": "حالة العقار",
-    "kind": "choice",
-    "options": [
-      "جديد",
-      "مستعمل",
-      "تحت الإنشاء",
-      "عظم"
-    ],
-    "required": true
-  },
-  {
     "key": "ageYears",
     "label": "عمر العقار",
     "kind": "integer",
@@ -231,6 +219,22 @@ export const RENT_FIELDS: SpecField[] =
     "unit": "شهر",
     "min": 0,
     "max": 600
+  }
+];
+
+export const BUILT_FIELDS: SpecField[] =
+  [
+  {
+    "key": "condition",
+    "label": "حالة العقار",
+    "kind": "choice",
+    "options": [
+      "جديد",
+      "مستعمل",
+      "تحت الإنشاء",
+      "عظم"
+    ],
+    "required": true
   }
 ];
 
@@ -4723,11 +4727,17 @@ export function offerInfo(key: string): OfferTypeInfo | undefined {
   return OFFER_TYPES.find((o) => o.key === key);
 }
 
+/** Whether a group's types are built structures, and so have a condition. */
+export function isBuilt(group: string): boolean {
+  return group !== "land" && group !== "space";
+}
+
 /** Every question the form asks for a type under an offer, in order. */
 export function fieldsFor(spec: PropertyTypeSpec, offerKey: string): SpecField[] {
   const offer = offerInfo(offerKey);
   return [
     ...spec.fields,
+    ...(isBuilt(spec.group) ? BUILT_FIELDS : []),
     ...COMMON_FIELDS,
     ...(offer?.group === "rent" ? RENT_FIELDS : []),
   ];

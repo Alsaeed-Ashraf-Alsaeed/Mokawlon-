@@ -222,7 +222,7 @@ describe('spec fields are scoped per owner, and have to be', () => {
 
   test('every shared block the forms append is present', async () => {
     const shared = {
-      property: ['COMMON', 'RENT'],
+      property: ['COMMON', 'RENT', 'BUILT'],
       listing: ['COMMON', 'UNIT', 'MACHINE', 'SUPPLY', 'RENT', 'WANTED'],
       project: ['COMMON', 'SITE', 'TIMELINE', 'EXECUTION', 'SUPPLY_SCOPE', 'PROFESSIONAL'],
     };
