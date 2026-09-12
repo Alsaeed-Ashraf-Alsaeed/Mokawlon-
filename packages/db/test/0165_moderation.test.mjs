@@ -370,10 +370,25 @@ describe('the no-race argument is load-bearing, so it is pinned', () => {
                       'complaint_undecidable', 'complaints_no_decider',
                       'app_is_moderator',            // 0020's, and the gate here
                       // AND THE TWO IT CALLS. `complaint_conflict`'s snapshot
-                      // argument is only as strong as its callees: both of these
-                      // run inside it, so dropping STABLE from either reopens the
-                      // same gate-versus-query seam one level down, where the pin
-                      // above would not notice (`mokawlon-2f`).
+                      // argument is only as strong as its callees, and the pin on
+                      // the caller stays green while a callee rots (`mokawlon-2f`).
+                      //
+                      // Precisely, though, because the first version of this
+                      // comment overstated it (`mokawlon-3a`): making these
+                      // VOLATILE would NOT revive the gate-versus-query race
+                      // above. That race is about moderator LIVENESS, and neither
+                      // of these reads `moderators`. What it breaks is
+                      // `complaint_conflict`'s own stability contract FROM
+                      // UNDERNEATH — whether a moderator counts as a decider could
+                      // then shift mid-statement — while the caller's own pin
+                      // still passes green. Same closure, different failure, and
+                      // worth stating as the one that can actually happen.
+                      //
+                      // `app_account_id` and `app_session_id` are STABLE too and
+                      // are deliberately NOT in this list: they read GUCs rather
+                      // than tables, so their volatility carries no snapshot
+                      // question, and pinning them here would imply one
+                      // (`mokawlon-3a`). Left out on purpose, said so on purpose.
                       'accounts_related', 'accounts_conflict_arms']) {
       assert.equal(
         await one('SELECT provolatile AS v FROM pg_proc WHERE proname = $1', [fn]), 's',
