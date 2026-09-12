@@ -312,8 +312,9 @@ commit that announced they were gone.
 
 They are gone now, and so is a third I had put in myself — a real advertiser's
 number used as the illustration of the trunk-zero problem in three migration
-comments, two ETL source files and five test assertions. 741 schema tests, 385
-webapp tests and 67 ETL tests pass. All three replacements were checked against the export first.
+comments, two ETL source files and five test assertions. All three replacements were checked against the export first, and the whole of the schema, website and
+import suites passed afterwards — the counts at that moment are in the commit, and they are smaller than
+today's because the suites have grown since.
 
 **And there is now a test that makes this class of mistake impossible to commit
 quietly.** It reads every phone number out of the production export, reads

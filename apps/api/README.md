@@ -11,22 +11,31 @@ npm run dev         # node --watch src/main.ts
 ```
 
 **`npm test` does not run everything, and says so out loud.** The glob picks up
-`contractors.db.test.ts`, which SKIPS — loudly, naming the reason — when
-`DATABASE_URL` is unset, so a bare run reports 35 tests and 29 passing. Those
-six are the only ones that put the real query in front of the real schema; the
-other 29 hand it a fabricated row and would survive a renamed column without
-blinking.
+every `*.db.test.ts`, and those SKIP — loudly, naming the reason — when
+`DATABASE_URL` is unset. They are the only ones that put the real query in front
+of the real schema; the rest hand it a fabricated row and would survive a renamed
+column without blinking.
 
-That count has now been stale three times in one day, each time because a
-db-backed test joined the glob. The number a reader wants is not the total but
-the SPLIT, and nothing recomputes it — so if you add a test here, this line is
-part of the change.
+**THIS PARAGRAPH NO LONGER CARRIES A COUNT, AND THAT IS THE POINT.** It used to
+read "a bare run reports 35 tests and 29 passing", and beneath it a note saying
+the count had already been stale three times that day, prescribing the fix: *if
+you add a test here, this line is part of the change.* It then went stale a fourth
+time, by 27 tests, in the paragraph that named the remedy. A procedural rule
+followed imperfectly four times by people who knew it is not an attention
+problem; the rule is the defect. (`mokawlon-3a` and `mokawlon-2f`, who each
+measured it separately — 2f caught the successor number being wrong in the very
+commit that wrote the de-numbering rule down.)
+
+So the split is stated and the integers are not. `npm test` prints both numbers
+every time it runs, which is a better source than a sentence, and
+`npm run test:db` REFUSES rather than skipping — a database is required unless
+`MK_DB_OPTIONAL=1` says otherwise, and only the broad `npm test` says it.
 
 They are not orphaned: they run in the CI database job, which has a migrated
-schema, and in `pre-push` behind `MK_PREPUSH_DB=1`, which builds a database of
-its own. But the line reading `api (health, JWKS) ok` on an ordinary push is
-running 29 of 35, and a skipped check announces itself and is still read as a
-pass — which is the most misleading kind of green there is.
+schema, and in `pre-push` behind `MK_PREPUSH_DB=1`, which builds a database of its
+own. But the line reading `api (health, JWKS) ok` on an ordinary push has NOT run
+them, and a skipped check announces itself and is still read as a pass — which is
+the most misleading kind of green there is.
 
 ## TypeScript with no build step, and what that forbids
 

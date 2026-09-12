@@ -4,7 +4,10 @@
 the live schema on that date, not remembered. Where something is not built yet,
 this says so.
 
-**Test counts are given once each and not repeated.** They used to appear in four
+**Test counts are given once each, in the tables in section 2, and nowhere
+else.** Not in the prose, and not beside the commands in section 6 — there the
+command prints the current number, so a number written next to it is a promise
+that goes stale while the command stays true. They used to appear in four
 places apiece and drifted three times in one day — each time a real change, not a
 typo, because a count is invalidated by the ordinary act of adding a test. The
 rule a reader actually needs is stable and is stated instead: some tests need a
@@ -105,7 +108,7 @@ The suite connects as each of the four logins, because a permission is only real
 when the connection is not the owner — the owner bypasses its own rules, so a
 test written as the owner proves nothing about them.
 
-**What I can and cannot tell you about coverage.** 1,089 tests pass. Counting
+**What I can and cannot tell you about coverage.** They all pass. Counting
 how many of the 86 policies and 72 triggers are named explicitly in a test file
 gives 9 and 40 — but that number is wrong in both directions and I would not
 rely on it: it misses every test that exercises a policy behaviourally without
@@ -135,7 +138,7 @@ not from what the loader claims.
 document attached and a sentence saying what to do about it — not skipped.
 
 **Some of those tests do not run unless a database is present, and they are the
-money ones** (found by `mokawlon-2f`, who would not let "159 passing" stand).
+money ones** (found by `mokawlon-2f`, who would not let the headline count stand).
 They cover what happens to a payment schedule whose amount cannot be read, and
 the rules for two milestones that collide — the quantity somebody is owed. They
 run in the CI database job and in the push gate's opt-in, and they are absent
@@ -158,7 +161,7 @@ just beginning.
 | | State |
 |---|---|
 | Endpoints | 4 — the health check, the key-publishing endpoint, the contractors directory, and one contractor's page |
-| Tests | 63 (counted on the date above) — **some need a database and are skipped without one**, the same split as the import package |
+| Tests | 62 (counted on the date above) — **some need a database and are skipped without one**, the same split as the import package |
 | Typecheck | wired into the push gate and CI |
 
 Both existing endpoints were built to **refuse when misconfigured** rather than
@@ -215,8 +218,8 @@ Next: the requests board.
 
 | Piece | State |
 |---|---|
-| Database schema | **Built.** 24 migrations, 1,089 tests passing. |
-| Data import | **Built.** 16 loaders; 153 tests passing and 6 more that need a database. Not yet run against production. |
+| Database schema | **Built.** 24 migrations, and the suite above passing. |
+| Data import | **Built.** 16 loaders, suite passing, including the ones that need a database. Not yet run against production. |
 | API | **Started.** 2 endpoints. The plan plots roughly 141 — that figure comes from the migration plan document, not from anything countable in this repository, and is the one number here I cannot show you the source of. |
 | Website reading from Postgres | Not started. |
 | App reading from Postgres | Not started. |
@@ -264,9 +267,9 @@ here because they are backend decisions:
 
 ```
 packages/db     ./sql/dev-up.sh          build a database from empty
-                npm test                 1,089 tests (needs DATABASE_URL)
+                npm test                 the whole suite; needs DATABASE_URL
 
-packages/etl    npm test                 159 tests
+packages/etl    npm test                 the suite; the db ones skip without a database
                 node src/load.mjs <name> load one collection (dry unless --commit)
                 node src/verify.mjs      every check, fails on any skip
 
