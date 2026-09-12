@@ -225,6 +225,81 @@ jobs:
           find functions tools rules-tests -name '*.js' -not -path '*/node_modules/*' -print0 \
             | xargs -0 -n1 -P4 node --check
 
+  rules-emulator:
+    # OWNER DECISION AJ: the nineteen suites that do not run above, of which
+    # twelve need the Firebase emulator, only ever ran when somebody ran them by
+    # hand — so a change to `firestore.rules`, which is the entire authorisation
+    # layer, could ship with every automated check green.
+    #
+    # Answered "add it, red builds and all", and that is the honest framing: this
+    # job cannot be rehearsed on a laptop. `rules-tests/package.json` shells out
+    # to a BARE `firebase emulators:exec`, so the CLI is assumed present rather
+    # than declared as a dependency anywhere in the repository. Its first real
+    # run is its first test.
+    #
+    # Pinned rather than `@latest`: an unpinned global install is a dependency
+    # that changes without a commit, and the day it breaks there is nothing in
+    # the history to point at.
+    #
+    # `setup-java` explicitly, though the runner image ships a JDK today — the
+    # emulator needs one, and inheriting it from an image default is a
+    # dependency nobody declared, which is the same shape as the CLI above.
+    name: rules-tests — the suites that need the emulator
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: rules-tests/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: npm ci
+        working-directory: rules-tests
+      # As in `legacy` above: the fanout and trigger suites load the functions'
+      # own dependencies, and a laptop where `functions/node_modules` has sat
+      # for months hides that.
+      - run: npm ci
+        working-directory: functions
+      - run: npm i -g firebase-tools@15.29.0
+      # Each script boots its own emulator set against its own project id — the
+      # ids differ on purpose, so a suite cannot inherit rule state another one
+      # wrote. Run as declared rather than grouped: grouping would be faster and
+      # would quietly merge those isolations.
+      #
+      # `run:` is `bash -e`, so the first failure stops the step and names the
+      # line, which is why these are one step rather than twenty.
+      - name: Firestore rules suites
+        run: |
+          npm run test:auth
+          npm run test:chat
+          npm run test:reviews
+          npm run test:properties
+          npm run test:listings
+          npm run test:ads
+          npm run test:ads-live
+          npm run test:admin
+          npm run test:cities
+          npm run test:nafath
+          npm run test:project-review
+          npm run test:otp
+          npm run test:emulator
+          npm run test:nafath-writes
+        working-directory: rules-tests
+      - name: Suites that also need functions or storage
+        run: |
+          npm run test:fanout
+          npm run test:verification
+          npm run test:wathq-decisions
+          npm run test:expiry
+          npm run test:storage
+          npm run test:complaints
+        working-directory: rules-tests
+
   db-solo:
     # The same files, one at a time, each against a database built from empty.
     #
@@ -304,7 +379,7 @@ jobs:
     # adding a job above should not mean remembering a settings page.
     name: all green
     runs-on: ubuntu-latest
-    needs: [db, db-solo, webapp, etl, infra, mobile, legacy]
+    needs: [db, db-solo, webapp, etl, infra, mobile, legacy, rules-emulator]
     if: always()
     steps:
       # A result is one of success, failure, cancelled or skipped, so "none of
