@@ -273,6 +273,33 @@ jobs:
       #
       # `run:` is `bash -e`, so the first failure stops the step and names the
       # line, which is why these are one step rather than twenty.
+      #
+      # SEVEN SUITES RUN TWICE HERE, ON PURPOSE, and it is written down because
+      # it looks exactly like duplication and the next person reading a CI bill
+      # will delete the wrong one (`mokawlon-2f`, who measured it file by file
+      # rather than matching names).
+      #
+      # `test:emulator` is NOT a suite. It is a wrapper: `emulators:exec ... "npm
+      # --prefix rules-tests test"`, and that default script runs seven files —
+      # auth-rules, chat-privacy, reviews, properties, sponsored-ads,
+      # sponsored-ads-live, city-vocabulary — sequentially, all in ONE shared
+      # project. The seven scripts named individually below run those same seven
+      # files, each in its own project id.
+      #
+      # So the cost is eight emulator boots for seven files' worth of coverage.
+      # What the second pass buys is the only thing the isolated runs cannot: the
+      # shared project is where cross-suite interference would show up, and
+      # `--test-concurrency=1` in that default script reads as somebody meaning
+      # it to be sequential. Isolation proves each suite passes alone; the shared
+      # run proves they pass together.
+      #
+      # If that is ever judged not worth the minutes, the change is to drop
+      # `test:emulator` from the list below — one boot and seven repeat
+      # executions per push — and NOT to delete any of the seven named scripts,
+      # which are the isolated pass. Note also that `test:all` in
+      # `rules-tests/package.json` names nineteen entries, of which this wrapper
+      # is one: nineteen suites, twenty invocations, and the two numbers have
+      # confused a reader already.
       - name: Firestore rules suites
         run: |
           npm run test:auth
