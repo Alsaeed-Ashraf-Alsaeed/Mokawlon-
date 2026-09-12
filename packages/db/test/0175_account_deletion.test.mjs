@@ -65,17 +65,35 @@ let seq = 0;
 const phone = () => `+96${BLOCK}${String(seq++).padStart(3, '0')}`;
 
 /** Every class the door erases, and the column that makes a row "theirs". */
+// THESE TWO LISTS USED TO BE ONE, AND THE OWNER MOVED THE LINE.
+//
+// `ERASED` held twenty-one tables, because deletion matched the published
+// privacy policy: the profile, the goods, the requests, the notifications, the
+// tokens and the block list all came off the platform. On 12 September the owner
+// answered AA the other way — keep every record and rewrite the policy — so most
+// of that list is now `KEPT`.
+//
+// What remains erased is not a shortened version of the same idea. It is a
+// different one: a session, a push token and an enrolled authenticator secret
+// are means of ACCESS rather than records of anything, and keeping one for an
+// account that cannot sign in to revoke it is a security question, not a privacy
+// one. `moderators` is the sharpest case — the row holds `totp_secret_enc`.
 const ERASED = [
+  ['sessions', 'account_id'], ['push_tokens', 'account_id'],
+  ['push_quota', 'account_id'], ['moderators', 'account_id'],
+];
+
+// Kept, and each one has a surface that must nonetheless be clear — which is the
+// half a row count cannot see, and is asserted separately below.
+const KEPT = [
   ['listings', 'owner_id'], ['properties', 'owner_id'], ['sponsored_ads', 'publisher_id'],
-  ['requests', 'customer_id'], ['notifications', 'account_id'], ['push_tokens', 'account_id'],
+  ['requests', 'customer_id'], ['notifications', 'account_id'],
   ['blocks', 'blocker_id'], ['saved_requests', 'account_id'], ['ideabooks', 'account_id'],
-  ['push_quota', 'account_id'],
   ['saved_contractors', 'account_id'], ['saved_listings', 'account_id'],
   ['saved_properties', 'account_id'], ['verification_documents', 'account_id'],
   ['contractor_portfolio', 'account_id'], ['contractor_trades', 'account_id'],
   ['contractor_service_areas', 'account_id'],
-  ['moderators', 'account_id'], ['nafath_transactions', 'account_id'],
-  ['verification_requests', 'account_id'], ['sessions', 'account_id'],
+  ['nafath_transactions', 'account_id'], ['verification_requests', 'account_id'],
 ];
 
 /** The door's CODE, with commentary removed.
@@ -104,7 +122,12 @@ const SCRUBBED = [
 
 const counts = async (id) => {
   const out = {};
-  for (const [t, col] of ERASED) {
+  // BOTH LISTS. It read only `ERASED`, and when `KEPT` appeared the kept tables
+  // came back `undefined` — so `before[t] > 0` was false and the failure read
+  // "fixture gap: no listings row existed", pointing at the fixture, which
+  // creates one. A count that silently returns undefined for a table nobody
+  // added to its loop is the same shape as every other narrowed instrument here.
+  for (const [t, col] of [...ERASED, ...KEPT]) {
     out[t] = await one(`SELECT count(*)::int AS v FROM ${t} WHERE ${col} = $1`, [id]);
   }
   return out;
@@ -231,7 +254,12 @@ describe('decision AA — deleting an account is a soft delete that honours the 
       + `\n  list not door: ${inList.filter((t) => !inDoor.includes(t))}`);
   });
 
-  test('what the policy says is removed, is removed', async () => {
+  test('a means of access is removed, and a record is not', async () => {
+    // The inversion of what this test used to assert. It was "what the policy
+    // says is removed, is removed" — and the owner chose to keep it all and
+    // rewrite the policy instead, so the same fixture now proves the opposite
+    // for seventeen of the twenty-one tables. Left as one test with two lists so
+    // the line between them is visible in one place rather than inferred.
     const s = await subject('b');
     const before = await counts(s.me);
     await asApp(s.me, 'user', (q) => q('SELECT account_delete($1)', [s.me]));
@@ -240,6 +268,49 @@ describe('decision AA — deleting an account is a soft delete that honours the 
       assert.ok(before[t] > 0, `fixture gap: no ${t} row existed to erase`);
       assert.equal(after[t], 0, `${t} still holds a row for the deleted account`);
     }
+    for (const [t] of KEPT) {
+      assert.ok(before[t] > 0, `fixture gap: no ${t} row existed to keep`);
+      assert.equal(after[t], before[t],
+        `${t} lost a row — the owner's answer is that deletion keeps every record`);
+    }
+  });
+
+  test('AND WHAT IS KEPT IS OFF EVERY PUBLIC SURFACE', async () => {
+    // The half a row count cannot see, and the reason "keep everything" is safe
+    // to build. Without this the test above passes for a system that leaves a
+    // deleted person's adverts running on the boards with a contact number on
+    // them, which is exactly what keeping them would mean on its own.
+    const s = await subject('z');
+    // PUT THE FIXTURE ON THE BOARDS FIRST. `subject()` creates everything
+    // `pending`, which is right for the erasure tests and useless here: the
+    // control below caught it immediately, and without that control this whole
+    // test would have passed for a system that hides nothing, because the
+    // fixture was never visible to begin with.
+    await db.query(`UPDATE listings      SET status='approved', reviewed_at=now()
+                     WHERE owner_id = $1`, [s.me]);
+    await db.query(`UPDATE properties    SET status='approved', reviewed_at=now()
+                     WHERE owner_id = $1`, [s.me]);
+    await db.query(`UPDATE sponsored_ads SET status='approved', reviewed_at=now()
+                     WHERE publisher_id = $1`, [s.me]);
+    await db.query(`UPDATE requests      SET status='open', published_at=now()
+                     WHERE customer_id = $1`, [s.me]);
+    const live = async () => (await db.query(
+      `SELECT (SELECT count(*) FROM listings_live      WHERE owner_id     = $1) AS l,
+              (SELECT count(*) FROM properties_live    WHERE owner_id     = $1) AS p,
+              (SELECT count(*) FROM sponsored_ads_live WHERE publisher_id = $1) AS a,
+              (SELECT count(*) FROM request_board      WHERE customer_id  = $1) AS r`,
+      [s.me])).rows[0];
+    const before = await live();
+    // The control: the fixture reaches these surfaces at all. Without it every
+    // assertion below is satisfied by a fixture that was never on a board.
+    assert.ok(Number(before.l) + Number(before.p) + Number(before.a) + Number(before.r) > 0,
+      'the fixture is on no public surface, so hiding it proves nothing');
+    await asApp(s.me, 'user', (q) => q('SELECT account_delete($1)', [s.me]));
+    const after = await live();
+    assert.deepEqual(
+      { l: Number(after.l), p: Number(after.p), a: Number(after.a), r: Number(after.r) },
+      { l: 0, p: 0, a: 0, r: 0 },
+      'a deleted account is still on a public surface');
   });
 
   test('the row survives, scrubbed, and the number is deliberately kept', async () => {

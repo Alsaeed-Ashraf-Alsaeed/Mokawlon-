@@ -117,10 +117,27 @@ BEGIN
     RETURN;
   END IF;
 
-  -- ---- erased: the person's own, nobody else's stake ----------------------
-  DELETE FROM listings      WHERE owner_id     = p_account;
-  DELETE FROM properties    WHERE owner_id     = p_account;
-  DELETE FROM sponsored_ads WHERE publisher_id = p_account;
+  -- ---- KEPT, AND TAKEN OFF EVERY PUBLIC SURFACE --------------------------
+  --
+  -- This block used to erase. The owner answered on 12 September that deleting an
+  -- account KEEPS every record rather than removing what the privacy policy
+  -- names, so the adverts stay in their tables and `owner_visible` takes them off
+  -- the boards — which the `UPDATE accounts` at the end of this function triggers
+  -- for all three at once.
+  --
+  -- THE LINE THIS FUNCTION NOW DRAWS is records versus credentials. A listing, a
+  -- request, a saved shortlist, a verification document, an identity check: each
+  -- is a record of something that happened, and the answer is to keep it. A
+  -- session, a push token, an enrolled authenticator secret: each is a means of
+  -- ACCESS, a record of nothing, and keeping one after the account is gone is a
+  -- security question rather than a privacy one. Those are still removed, below,
+  -- and each says why.
+  --
+  -- Stated as an interpretation because it is one: "keep everything" was answered
+  -- about a privacy policy that names profile, goods, requests, notifications,
+  -- notification tokens and block list. Reading it to include a live refresh
+  -- token would leave a deleted account signed in, and nothing in the answer
+  -- asks for that.
 
   -- Only the requests nobody was hired for. `engagements.request_id` is the
   -- test: with one, the request carries a contractor's job history and the
@@ -144,12 +161,25 @@ BEGIN
   -- so that is what to test for. Reachable only off the doors — no door deletes
   -- an engagement, they are cancelled — but an ETL load or a repair script is a
   -- plausible way to strand one, and the loss is money.
-  DELETE FROM requests r
-   WHERE r.customer_id = p_account
-     AND NOT EXISTS (SELECT 1 FROM engagements e WHERE e.request_id = r.id)
-     AND NOT EXISTS (SELECT 1 FROM project_plans p WHERE p.request_id = r.id);
+  -- REQUESTS ARE CLOSED, NOT DELETED, and closing is what takes them off the
+  -- board: `request_board` is `WHERE status = 'open'`, so a state change does the
+  -- work `owner_visible` does for the adverts and no fourth flag is needed. It is
+  -- also the truer description — a request whose customer is gone is closed,
+  -- not hidden.
+  --
+  -- Every request, not only the unengaged ones. The old code deleted those with
+  -- no engagement and no plan, and the whole of that care was about not
+  -- cascading into a contractor's job history and a payment plan. Nothing
+  -- cascades now.
+  UPDATE requests SET status = 'closed'
+   WHERE customer_id = p_account AND status = 'open';
 
-  DELETE FROM notifications WHERE account_id = p_account;
+  -- Notifications stay: the person's own inbox, which nobody else can read and
+  -- which the policy names. Kept, per the answer.
+
+  -- BUT THE CHANNEL GOES. A push token is not a record of anything — it is a
+  -- route to a device, and the device may already belong to somebody else. There
+  -- is nothing to preserve and an address to stop using.
   DELETE FROM push_tokens   WHERE account_id = p_account;
   DELETE FROM push_quota    WHERE account_id = p_account;
 
@@ -157,25 +187,23 @@ BEGIN
   -- blocked party belong to somebody else's list and stay: that person still
   -- does not want to be contacted, and the account can be undeleted by nobody
   -- but is still referenced by conversations.
-  DELETE FROM blocks WHERE blocker_id = p_account;
+  -- KEPT, per the answer. The list is a record of a decision the person made.
 
-  DELETE FROM saved_contractors WHERE account_id = p_account;
-  DELETE FROM saved_listings    WHERE account_id = p_account;
-  DELETE FROM saved_properties  WHERE account_id = p_account;
-  DELETE FROM saved_requests    WHERE account_id = p_account;
-  DELETE FROM ideabooks         WHERE account_id = p_account;
+  -- KEPT, per the answer. Shortlists and ideabooks are the owner's alone and
+  -- were never visible to anybody else, so there is no surface to clear.
 
   -- Photographs of a commercial register. Not named by the policy; erased
   -- because nobody else has a claim on them and they are the most sensitive
   -- thing the account holds. The stored objects are a separate sweep.
-  DELETE FROM verification_documents WHERE account_id = p_account;
-  DELETE FROM verification_requests  WHERE account_id = p_account;
+  -- KEPT, per the answer. What somebody submitted for verification, and what was
+  -- decided about it, is the strongest record this system holds about a claim a
+  -- person made — and item AA's own legal question is about the scanned
+  -- certificates in storage, which these rows are the index to.
 
   -- Their own shopfront: the trades and areas they advertise under, and the
   -- portfolio they built. Erased with the adverts, for the same reason.
-  DELETE FROM contractor_portfolio     WHERE account_id = p_account;
-  DELETE FROM contractor_trades        WHERE account_id = p_account;
-  DELETE FROM contractor_service_areas WHERE account_id = p_account;
+  -- KEPT, per the answer. `contractor_directory` has always excluded deleted
+  -- accounts, so none of it is reachable; there was never a surface to clear.
 
   -- Logged out everywhere. A live refresh token outliving the deletion is the
   -- one failure here that would be a security bug rather than a privacy one.
@@ -191,8 +219,19 @@ BEGIN
   --
   --   `nafath_transactions` holds the `ip` an identity check was made from,
   --   beside its state and outcome. The person's own, nobody else's stake.
-  DELETE FROM moderators          WHERE account_id = p_account;
-  DELETE FROM nafath_transactions WHERE account_id = p_account;
+  -- `moderators` STILL GOES, and it is the clearest case for the records-versus-
+  -- credentials line: the row holds `totp_secret_enc`, an enrolled second factor.
+  -- Keeping it leaves a credential nobody can reach to revoke, for an account
+  -- that cannot sign in to change it. The moderation AUDIT is
+  -- `account_moderation`, which is RESTRICT and stays, so nothing about what a
+  -- moderator DID is lost.
+  DELETE FROM moderators WHERE account_id = p_account;
+
+  -- `nafath_transactions` is KEPT, per the answer, and it is the one I would put
+  -- back to the owner if anybody asks: it records the state and outcome of each
+  -- identity check and the IP it came from. Keeping it follows from "keep every
+  -- record", and AB — the identity stays with the deleted account — points the
+  -- same way, since these rows are the evidence for that.
 
   -- AND TWO THAT STAY, so the next census does not re-raise them.
   -- `contractor_comments_legacy` (body, author_name, author_image_url) and
