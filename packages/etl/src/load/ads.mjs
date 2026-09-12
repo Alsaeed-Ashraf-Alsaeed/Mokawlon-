@@ -27,6 +27,13 @@ export const after = ['accounts'];
 export const REASONS_HERE = ['orphan_advert', 'services_overflow',
                              'location_unresolved'];
 
+export const FLAGS_HERE = [
+  'city_unmapped',
+  'contact_phone_unusable',
+  'price_is_words',
+  'sentinel_city',
+  'unknown_trade',
+];
 const MAX_TRADES = 3;
 
 export async function run({ sql, dir, runId, log }) {

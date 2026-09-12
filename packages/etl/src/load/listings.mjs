@@ -49,6 +49,12 @@ export const after = ['accounts'];
 export const REASONS_HERE = ['orphan_advert', 'good_already_a_listing',
                              'location_unresolved'];
 
+export const FLAGS_HERE = [
+  'city_unmapped',
+  'contact_phone_unusable',
+  'district_unmapped',
+  'sentinel_city',
+];
 const HOLDING_EQUIPMENT = 'excavator';
 const HOLDING_MATERIAL = 'cement';
 

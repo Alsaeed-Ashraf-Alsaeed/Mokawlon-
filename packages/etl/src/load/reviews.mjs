@@ -49,6 +49,7 @@ export const targets = ['reviews', 'review_criteria_scores'];
 export const after = ['accounts', 'engagements'];
 export const REASONS_HERE = ['review_orphan_rater', 'review_orphan_subject',
                              'self_review', 'review_bad_rate', 'review_collision'];
+export const FLAGS_HERE = ['bad_date'];
 // `reviews` carries `reviews_reply`, which fires on UPDATE OF reply only.
 export const TRANSITIONS = ['reviews'];
 

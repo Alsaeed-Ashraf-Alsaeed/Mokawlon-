@@ -32,6 +32,7 @@ export const targets = ['app_version', 'app_config'];
 export const after = ['accounts'];
 export const REASONS_HERE = ['config_not_settings'];
 
+export const FLAGS_HERE = ['ios_update_url_missing'];
 export async function run({ sql, dir, runId, log }) {
   const q = new Quarantine(sql, runId);
   let loaded = 0, considered = 0;

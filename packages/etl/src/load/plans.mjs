@@ -105,6 +105,7 @@ export const after = ['requests', 'engagements'];
 export const REASONS_HERE = ['plan_orphan', 'plan_no_hire', 'plan_no_stages',
                              'plan_overflow', 'plan_amount_unreadable',
                              'plan_duplicate_stage'];
+export const FLAGS_HERE = ['bad_date', 'stage_key_deduped'];
 // `plan_stages` carries `plan_stage_move`, which fires on UPDATE OF status only.
 // See `src/transitions.mjs`.
 export const TRANSITIONS = ['plan_stages'];

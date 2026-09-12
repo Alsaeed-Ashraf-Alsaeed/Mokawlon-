@@ -63,6 +63,7 @@ export const after = ['accounts'];
 // hand and started being read from the directory.
 export const REASONS_HERE = ['bad_element'];
 
+export const FLAGS_HERE = ['case_number_unparseable'];
 export async function run({ sql, dir, runId, log }) {
   const done = await alreadyLoaded(sql, 'complaints');
   const docs = load(source, dir).filter((d) => !done.has(d.path));

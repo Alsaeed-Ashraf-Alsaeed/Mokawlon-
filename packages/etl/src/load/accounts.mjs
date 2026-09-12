@@ -38,6 +38,7 @@ export const targets = ['accounts'];
 export const REASONS_HERE = ['phone_duplicate',
                              'location_unresolved'];
 
+export const FLAGS_HERE = ['city_unmapped', 'phone_invalid', 'sentinel_city'];
 /** «الكل» and the empty string are placeholders the picker wrote, not places. */
 const SENTINEL = new Set(['', 'الكل', 'كل المدن', 'all']);
 

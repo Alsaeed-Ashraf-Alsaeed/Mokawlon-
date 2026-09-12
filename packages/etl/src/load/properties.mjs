@@ -32,6 +32,12 @@ export const after = ['accounts'];
 export const REASONS_HERE = ['orphan_advert',
                              'location_unresolved'];
 
+export const FLAGS_HERE = [
+  'city_unmapped',
+  'district_unmapped',
+  'sentinel_city',
+  'under_photo_floor',
+];
 export async function run({ sql, dir, runId, log }) {
   const done = await alreadyLoaded(sql, 'properties');
   const docs = load(source, dir).filter((d) => !done.has(d.path));

@@ -32,6 +32,7 @@ export const entities = ['requests', 'applications'];
 export const targets = ['requests', 'request_trades', 'request_photos', 'applications'];
 export const after = ['accounts'];
 export const REASONS_HERE = ['orphan_request', 'services_overflow'];
+export const FLAGS_HERE = ['city_unmapped', 'sentinel_city', 'unknown_trade'];
 // Tables this loader writes that carry an UPDATE-only trigger, and therefore
 // loads by presenting the transition rather than the end state. See
 // `src/transitions.mjs`.

@@ -43,6 +43,7 @@ export const after = ['accounts', 'contractors', 'requests', 'listings', 'proper
 export const REASONS_HERE = ['block_orphan', 'self_block', 'saved_orphan', 'self_save',
                              'ideabook_orphan', 'ideabook_overflow', 'bad_element'];
 
+export const FLAGS_HERE = ['duplicate_dropped'];
 const MAX_ITEMS = 60;
 
 const str = (v, max) => String(v ?? '').slice(0, max);

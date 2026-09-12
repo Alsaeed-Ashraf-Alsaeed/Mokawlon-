@@ -28,6 +28,14 @@ export const targets = ['verification_requests', 'verification_documents', 'repo
 export const after = ['accounts', 'contractors', 'listings', 'properties', 'ads', 'requests'];
 export const REASONS_HERE = ['verification_orphan', 'report_orphan'];
 
+export const FLAGS_HERE = [
+  'registry_never_asked',
+  'report_content_unresolved',
+  'report_party_missing',
+  'scan_never_ran',
+  'scan_time_inferred',
+  'scan_untied',
+];
 const str = (v, max) => String(v ?? '').slice(0, max);
 // `onVerificationRequestCreated` mirrors `documentScanned: false` and
 // `documentScanNote: 'not scanned'` when it did not scan at all: a malformed

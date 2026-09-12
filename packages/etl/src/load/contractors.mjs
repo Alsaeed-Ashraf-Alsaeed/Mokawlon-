@@ -36,6 +36,7 @@ export const REASONS_HERE = ['third_party_number_redacted', 'account_not_loaded'
                              // like any other, so they must be cleared like any other.
                              'customer', 'no_was_customer_flag'];
 
+export const FLAGS_HERE = ['counter_disagrees', 'field_truncated', 'unknown_trade'];
 const MAX_TRADES = 20;
 
 export async function run({ sql, dir, runId, log }) {

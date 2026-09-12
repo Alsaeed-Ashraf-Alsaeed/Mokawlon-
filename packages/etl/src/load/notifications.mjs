@@ -33,6 +33,7 @@ export const after = ['accounts', 'contractors', 'requests', 'listings',
 export const REASONS_HERE = ['notification_orphan', 'push_token_orphan',
                              'push_token_reassigned', 'push_quota_orphan'];
 
+export const FLAGS_HERE = ['target_unresolved'];
 /** `users/{phone}/notifications/{id}` → the recipient's phone. */
 const ownerOf = (path) => path.split('/')[1];
 

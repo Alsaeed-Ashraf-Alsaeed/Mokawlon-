@@ -395,6 +395,81 @@ describe('the reasons a loader declares are the reasons a loader produces', () =
     });
   }
 
+  /**
+   * Every flag literal a loader raises. The name is the FIRST argument here,
+   * not the third — `q.flag('sentinel_city')` — so this cannot reuse the reason
+   * scanner, and getting that wrong is the mistake the reason scanner already
+   * made once in the other direction.
+   */
+  function flaggedBy(rawSrc, file) {
+    const src = stripComments(rawSrc);
+    const found = new Set();
+    const call = /q\.flag\s*\(/g;
+    let m;
+    while ((m = call.exec(src)) !== null) {
+      const args = argsOf(src, m.index + m[0].length - 1);
+      const first = (args[0] ?? '').trim();
+      const lit = first.match(/^['"]([a-z][a-z_]{3,40})['"]$/);
+      assert.ok(lit, `${file}: q.flag()'s argument is ${first || '(missing)'}, not a literal`);
+      found.add(lit[1]);
+    }
+    return found;
+  }
+
+  for (const name of LOADERS) {
+    test(`${name} declares exactly what it flags`, async () => {
+      // WHAT THIS BUYS, stated honestly because it is less than it looks.
+      // It catches UNDECLARED use, never semantic drift — a loader that writes
+      // a borrowed flag into its own `FLAGS_HERE` passes. What it forces is
+      // that the name be written TWICE, in the loader, on a line beside the
+      // reasons already listed there, and the second writing is where "is this
+      // really the ads price flag?" gets asked. It converts a silent reuse into
+      // a deliberate one.
+      //
+      // That is worth having because the alternative signal is weak. "A flag
+      // gained a second loader" fires six times on today's code and five are
+      // correct shared vocabulary — `sentinel_city` and `city_unmapped` across
+      // five loaders each, `unknown_trade` across three, `contact_phone_unusable`
+      // and `district_unmapped` across two, `bad_date` across two. Before it was
+      // fixed, `price_is_words` was the sixth. One real hit among six is a habit,
+      // not a check. (`mokawlon-3a` proposed this and measured both halves —
+      // zero non-literal `q.flag()` arguments across every loader, so a source
+      // scan is reliable — before I built on it.)
+      //
+      // The flag that made it necessary: `price_is_words` describes what happens
+      // to an ADVERT and ends "Nothing to fix." Reused for a milestone amount it
+      // was false in both halves while the name stayed apt, and the row loaded
+      // as zero — money owed, recorded as nothing, reported as fine. A shared
+      // vocabulary entry is a claim about OUTCOME, not situation, so the
+      // question at a reuse site is whether its LAST sentence still holds.
+      const file = `src/load/${name}.mjs`;
+      const src = readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
+      const mod = await import(`../${file}`);
+      const declared = new Set(mod.FLAGS_HERE ?? []);
+      const raised = flaggedBy(src, file);
+
+      const undeclared = [...raised].filter((f) => !declared.has(f));
+      const unraised = [...declared].filter((f) => !raised.has(f));
+
+      assert.deepEqual(undeclared, [],
+        `${file} raises ${undeclared.join(', ')} without declaring it in FLAGS_HERE — `
+        + 'add it there, and while doing so read that entry\'s last sentence and check it '
+        + 'is still true of THIS loader');
+      assert.deepEqual(unraised, [],
+        `${file} declares ${unraised.join(', ')} in FLAGS_HERE without raising it`);
+    });
+  }
+
+  test('and every declared flag is one the vocabulary knows', async () => {
+    for (const name of LOADERS) {
+      const mod = await import(`../src/load/${name}.mjs`);
+      for (const f of (mod.FLAGS_HERE ?? [])) {
+        assert.ok(FLAGS[f], `${name} declares flag '${f}', which is not in src/quarantine.mjs`);
+        assert.ok(!REASONS[f], `${name} declares '${f}' as a flag and it is a reason`);
+      }
+    }
+  });
+
   test('and every declared reason is one the vocabulary knows', () => {
     // A loader could otherwise declare a reason that `add()` would refuse,
     // which would look like a working clear and never match anything.
