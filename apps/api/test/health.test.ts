@@ -176,6 +176,38 @@ describe('/health cannot be green before the things it reports on exist', () => 
     await new Promise((r) => setTimeout(r, 200));
   });
 
+  test('a probe whose NAME throws does not leak it', async () => {
+    // `reportFailure(sink, p.name, …)` sat inside the catch, and a throw in a
+    // catch block is not caught by that block's own try. Measured at
+    // 500/leaks=true before the fix. (`mokawlon-2f`.)
+    const SECRET = 'secret-host:5432 unreachable';
+    const probe = {
+      get name(): string { throw new Error(SECRET); },
+      run: async () => { throw new Error('down'); },
+    };
+    const app = buildServer({ probes: [probe], keys: [], health: { onFailure: () => {} } });
+    const res = await app.inject({ method: 'GET', url: '/health' });
+    assert.equal(res.statusCode, 503, 'a throwing name getter took the endpoint out');
+    assert.equal(res.body.includes(SECRET), false, 'the name getter leaked');
+    assert.equal(res.json().probes['unnamed probe'].ok, false);
+    await app.close();
+  });
+
+  test('a thenable whose .catch rejects does not take the process down', async () => {
+    // The rejection is handled and the DERIVED promise is not. Same crash as
+    // the async sink, one layer out: 503 delivered, then exit 1. The runner's
+    // unhandled-rejection failure is the assertion. (`mokawlon-2f`.)
+    const hostile = { then: () => {}, catch: () => Promise.reject(new Error('derived')) };
+    const app = buildServer({
+      probes: [{ name: 'db', run: async () => { throw new Error('down'); } }], keys: [],
+      health: { onFailure: (() => hostile) as () => void },
+    });
+    const res = await app.inject({ method: 'GET', url: '/health' });
+    assert.equal(res.statusCode, 503);
+    await app.close();
+    await new Promise((r) => setTimeout(r, 200));
+  });
+
   test('one failure does not hide another', async () => {
     // Not fail-fast: whoever reads this wants everything that is wrong.
     const report = await healthReport([

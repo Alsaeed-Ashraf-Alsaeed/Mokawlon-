@@ -66,7 +66,13 @@ export function reportFailure(
   try {
     const settled: unknown = sink?.onFailure?.(name, message);
     if (settled && typeof (settled as { then?: unknown }).then === 'function') {
-      void (settled as Promise<void>).catch(() => {});
+      // `Promise.resolve` FIRST, because `.catch()` on a hostile thenable can
+      // itself return a rejecting promise — the original rejection is handled
+      // and the DERIVED one is not, which ends the process after the 503 has
+      // gone out. Normalising gives a real promise, whose `.catch(() => {})`
+      // cannot reject; a `then` that throws while being adopted lands in the
+      // try around this. (`mokawlon-2f`, measured as exit 1.)
+      void Promise.resolve(settled as Promise<void>).catch(() => {});
     }
   } catch {
     // Deliberately silent, and the only place in this file that is: there is
@@ -96,9 +102,18 @@ export async function healthReport(
     return { status: 'unconfigured', checked: [], probes: {} };
   }
   const results = await Promise.all(probes.map(async (p) => {
+    // THE NAME IS READ ONCE, DEFENSIVELY, AND BEFORE THE TRY. It was read as
+    // `p.name` inside the catch — and a throw in a catch block is not caught by
+    // that block's own try, so a probe whose `name` is a throwing getter took
+    // the endpoint out with a 500 and put the getter's message in the body: the
+    // disclosure this file is built to prevent, arriving through the argument
+    // list. Reading it up here also covers the success path, which had the same
+    // exposure with no try around it at all. (`mokawlon-2f`, built rather than
+    // reasoned about, and reproduced here at 500/leaks=true before the fix.)
+    const name = safeName(p);
     try {
       const detail = await p.run();
-      return [p.name, { ok: true, ...(detail ? { detail } : {}) }] as const;
+      return [name, { ok: true, ...(detail ? { detail } : {}) }] as const;
     } catch (err) {
       // THE REASON GOES TO THE LOG, NOT TO THE CALLER. This returned
       // `(err as Error).message`, on the argument that it carries no
@@ -113,8 +128,8 @@ export async function healthReport(
       // the text is reading the body to get it. `ok: false` beside the probe's
       // name still says WHICH dependency is down, which is the part a public
       // reader legitimately needs.
-      reportFailure(sink, p.name, describe(err));
-      return [p.name, { ok: false }] as const;
+      reportFailure(sink, name, describe(err));
+      return [name, { ok: false }] as const;
     }
   }));
   const byName = Object.fromEntries(results);
@@ -124,6 +139,11 @@ export async function healthReport(
     checked: results.map(([n]) => n),
     probes: byName,
   };
+}
+
+/** A probe's name, for a probe that may not want to give one. */
+function safeName(p: Probe): string {
+  try { return String(p.name); } catch { return 'unnamed probe'; }
 }
 
 /**
