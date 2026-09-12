@@ -61,6 +61,63 @@ Still open from that round: **AB, AC, AD, AE and AG**, which are items 1, 9, 4, 
 and 6 below. Nothing is blocked on any of them; each says what the build does in
 the meantime.
 
+**AA is built for the ROWS but not the stored objects, and that half is a
+deletion-law obligation, not a nicety** (found by `mokawlon-52`, measured here).
+The door deletes every `verification_documents` row and its comment says so —
+`0175:170`, "the stored objects are a separate sweep" — but nothing performs that
+sweep. The objects are the scanned commercial-registration certificates, which the
+door itself calls "the most sensitive thing the account holds," stored under
+`verificationDocs/{phone}/` (confirmed from the export). The live app already
+meets this: `deleteAccount` runs `deleteFiles({prefix: 'verificationDocs/{phone}/'})`
+(`functions/index.js:3899`), which is the App-Store / PDPL 5.1.1(v) deletion the
+button exists to perform. Its Postgres replacement deletes the rows and leaves
+every certificate in MinIO — and because the rows go exactly as a row-count
+verifier expects, no test sees it. Not blocking today (nothing runs the door in
+production yet), but it **must land before the mobile app cuts over to this
+system**, alongside the tombstone itself. The fix is two parts: a one-line
+`outbox_emit('account.deleted', 'account', p_account, …)` from the door,
+transactional and modelled exactly on `account_suspend`'s `account.moderated`
+emit (`0165:691`) — the door is the right emitter because an API-layer emit would
+be a second, un-ordered operation that could fire without the delete or the delete
+without it — plus the outbox worker (not in this repo) growing an `account.deleted`
+handler that purges the `verificationDocs/{phone}/` prefix. The phone survives the
+soft delete, so the prefix is reconstructable and the paths need not be captured
+before the rows go. This finding is a legal deletion obligation (5.1.1(v) / PDPL),
+not an engineering preference — it is the one class of thing here that has a law
+behind it. **This ties to item 2 below (whether the phone is kept).** The purge
+needs the `verificationDocs/{phone}/` prefix; the soft delete keeps the phone, so a
+worker could look it up from the retained row and the event could stay a lean id.
+But if item 2 is ever answered by releasing or hashing the number, that look-up
+stops working and the emit would have to carry the prefix in its own payload
+instead. So the two decisions are linked: how the phone is handled decides whether
+the purge event can be an id or must snapshot the path. **Your part:** confirm the
+worker purge is in scope for cutover and owned by someone, since the worker lives
+in the infra you run.
+
+**AK · a contractor who withdraws a refused request keeps «مرفوض» on a public
+page** (found by `mokawlon-3a` while auditing the badge work; not a defect, and
+not new). When a verification request is deleted the badge is now taken back —
+that is Z, which you asked for and which is built. Withdrawing while `verified`
+or while `pending` lands the contractor on «غير موثق», which reads as "has not
+asked". Withdrawing while `rejected` leaves «مرفوض» standing, which reads as
+"asked and was refused" — about a document nobody holds any more, on
+`/contractor/{phone}`, which has no login gate. The only way back is a
+successful re-submission.
+
+That is deliberate on my side and the reasoning is narrower than the outcome: a
+refusal is a decision on record, and withdrawing the request it was about should
+not launder it away. 3a's point is that those are two separate claims. Not
+erasing a decision does not by itself require displaying it publicly for ever,
+and the audit trail could hold it instead of the profile.
+
+**Nothing is broken and nothing is waiting on you.** This is the behaviour the
+live app already had before any of this week's work — the old handler ignored
+deletions entirely, so a refused contractor who withdrew also kept «مرفوض» — and
+it is web-only, since the app draws no badge at all for a refused contractor.
+**Your part, when you have a moment:** should a withdrawal from «مرفوض» return
+someone to «غير موثق», or should the refusal stay visible? Either is a
+one-line change; it is a product question, not an engineering one.
+
 ## Still to ask
 
 These are on the decisions page now, as AA to AG, published 12 September 2026, with AH, AI and AJ added
