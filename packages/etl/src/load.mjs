@@ -82,6 +82,23 @@ try {
   // `app_is_etl()` is the owner login AND this declaration — neither half is
   // sufficient, which is what 032fd57 fixed. The triggers that let a phoneless
   // account load, and a legacy review exist, both key on it.
+  // AND THE THIRD PARAMETER IS `is_local`, SO THE SCOPE IS THIS TRANSACTION —
+  // which makes the load-bearing property "one transaction wraps every loader",
+  // not "this line exists" (`mokawlon-2f`). It holds because `BEGIN` is above,
+  // the loaders run on this same handle, and the single COMMIT-or-ROLLBACK is at
+  // the end of the file. Anything that later gives a loader its own transaction
+  // — a per-collection commit for resumability, a retry that reopens, a dry-run
+  // arm that commits early — takes the role away from every `SECURITY DEFINER`
+  // door without touching this line, and the first symptom is
+  // `42501 drafting the schedule belongs to the customer` on the first plan
+  // loaded, at cutover. `plans.mjs` is the only loader that calls such a door;
+  // every other one does plain owner INSERTs and would not notice.
+  //
+  // The same trap is already recorded one level down in this migration: a
+  // `SET LOCAL` outside a transaction meant a test about the ETL ran as an
+  // ordinary owner session, which is one of the findings behind schema-audit's
+  // rule about a test that cannot occupy the position it asserts about. The
+  // declaration was there; the scope was not.
   await sql.query("SELECT set_config('app.role','etl',true)");
 
   for (const mod of mods) {

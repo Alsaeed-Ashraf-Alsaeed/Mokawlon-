@@ -12,10 +12,22 @@
 // `plan_stages` has `REVOKE INSERT, UPDATE, DELETE ... FROM mokawlon_app`: every
 // write to the money table is `plan_open`, `plan_save_structure` or
 // `plan_stage_move`, all `SECURITY DEFINER`. The ETL runs as the owner and could
-// bypass all three; it does not, because a loader that writes the rows itself is
-// a second implementation of the product's rules that agrees with them until it
-// does not. Same reason `engagements` presents approvals instead of writing
-// engagements.
+// bypass all three; for the STRUCTURE it does not, because a loader that writes
+// those rows itself is a second implementation of the product's rules that
+// agrees with them until it does not. Same reason `engagements` presents
+// approvals instead of writing engagements.
+//
+// THE ONE EXCEPTION IS THE STATUS WRITE, and it is a choice rather than a
+// necessity — worth stating precisely, because "the door refuses us" and "the
+// door would let us in and lie about how we got there" are different arguments
+// and only the second is true (`mokawlon-2f`). Every party guard in
+// `plan_stage_move` is `IF NOT app_is_etl() AND …`, so the door would accept an
+// ETL status write and skip the matrix, the acceptance check and the
+// finished-project refusal. What it would not produce is history:
+// `trg_plan_stage_move` returns early for the ETL, so no `plan_stage_events`
+// row is written either way. The reason to write the status directly is
+// fidelity of the events table, not admissibility — see the synthesis note
+// below and the site at the write itself.
 //
 // ## THE ORDER IS LOAD-BEARING, and it is not the obvious one
 //
@@ -41,6 +53,17 @@
 // writer, and only `plan_totals` recounts. The next person to add a column to
 // the structure trigger's list breaks this load order silently — there is no
 // error, the acceptance simply stops surviving step 3.
+//
+// AND THE SAME THREADING HAPPENS ON `project_plans` (`mokawlon-2f`):
+//
+//   project_plans_version  ALWAYS  (structure_version)   NOT etl-exempt
+//   project_plans_touch    origin  (all)                 etl-exempt
+//
+// which is why step 2's direct `UPDATE project_plans SET
+// accepted_by_contractor_at` is safe — it does not name `structure_version`.
+// Name that column in any SET list, even to itself, and the version moves. The
+// non-exempt trigger is the one that would bite, so the ETL gets no relief
+// from it.
 //
 // ## The history is synthesised, not replayed
 //
@@ -80,13 +103,20 @@ export const targets = ['project_plans', 'plan_stages', 'plan_stage_photos', 'pl
 // `plan_open` refuses without one.
 export const after = ['requests', 'engagements'];
 export const REASONS_HERE = ['plan_orphan', 'plan_no_hire', 'plan_no_stages',
-                             'plan_overflow', 'plan_amount_unreadable'];
+                             'plan_overflow', 'plan_amount_unreadable',
+                             'plan_duplicate_stage'];
 // `plan_stages` carries `plan_stage_move`, which fires on UPDATE OF status only.
 // See `src/transitions.mjs`.
 export const TRANSITIONS = ['plan_stages'];
 
 const MAX_STAGES = 30, MAX_PHOTOS = 6;
 const STAGE_STATUS = ['pending', 'inProgress', 'submitted', 'approved', 'paid'];
+
+/** Whether two source milestones say the same thing in every field that matters. */
+const sameMilestone = (a, b) =>
+  String(a.title ?? '') === String(b.title ?? '')
+  && Number(a.amount ?? 0) === Number(b.amount ?? 0)
+  && String(a.dueAt ?? '') === String(b.dueAt ?? '');
 
 /** `dueAt` as a date Postgres will take, or null. */
 function dateOnly(raw) {
@@ -165,6 +195,42 @@ export async function run({ sql, dir, runId, log }) {
       continue;
     }
 
+    // A COLLIDING KEY IS TWO DIFFERENT FACTS, and which one it is decides the
+    // money in opposite directions (`mokawlon-2f`). The [doc] note on
+    // `stage_key` records that the id was derived from list position in an old
+    // build, so a collision can mean either:
+    //
+    //   two real milestones that happen to share an id — dropping one loses
+    //     work the contractor did, and suffixing is right
+    //   one milestone written twice — suffixing INVENTS a milestone, and
+    //     `plan_totals` sums its amount, overstating the debt and RAISING the
+    //     floor a schedule may finish a job on
+    //
+    // Mirror image of the unreadable amount, which understated a debt and
+    // lowered that floor. Both silent, both in the same two quantities.
+    //
+    // The source can tell them apart in every case but one: entries that differ
+    // in title, amount or date are plainly two milestones, and are suffixed
+    // below. Entries IDENTICAL in all three are the case where no default is
+    // safe — dropping loses real work if they were distinct, keeping invents it
+    // if they were not, and the fact that decides it is not in the document. So
+    // only that case is refused, rather than every collision.
+    const byKey = new Map();
+    for (const st of raw) {
+      const k = String(st.id ?? '').trim();
+      if (!k) continue;
+      if (!byKey.has(k)) byKey.set(k, []);
+      byKey.get(k).push(st);
+    }
+    const twins = [...byKey.entries()].filter(([, g]) =>
+      g.length > 1 && g.every((x) => sameMilestone(x, g[0])));
+    if (twins.length) {
+      await q.add(source, d.path, 'plan_duplicate_stage',
+                  `${twins.length} milestone key(s) repeat with identical title, `
+                  + 'amount and date', JSON.stringify(data));
+      continue;
+    }
+
     // `plan_open` refuses a request with no live engagement, or one not
     // `inProgress` — and that arm carries no `app_is_etl` exemption, so the ETL
     // is refused too. Asked here as a SELECT rather than caught as an exception:
@@ -199,6 +265,8 @@ export async function run({ sql, dir, runId, log }) {
     const payload = raw.map((s, i) => {
       let key = String(s.id ?? '').trim() || `stage-${i + 1}`;
       if (seen.has(key)) {
+        // Distinct milestones by now — an identical pair parked the document
+        // above — so suffixing preserves both rather than inventing one.
         q.flag('stage_key_deduped');
         let n = 2;
         while (seen.has(`${key}-${n}`)) n++;
