@@ -147,7 +147,9 @@ before(async () => {
     // branch, so an exported opt-out cannot excuse anything that matters.
     throw new Error(
       `DATABASE_URL names a database and it could not be reached (${why}) — `
-      + 'the six checks below would have skipped and the run would have exited 0');
+      + 'the six checks below would have skipped and the run would have exited 0. '
+      + 'Unset DATABASE_URL to skip them deliberately, or point it at a database '
+      + 'that is running.');
   }
 });
 after(async () => {

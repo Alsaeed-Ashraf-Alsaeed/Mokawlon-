@@ -148,8 +148,8 @@ just beginning.
 
 | | State |
 |---|---|
-| Endpoints | 3 — the health check, the key-publishing endpoint, and the contractors directory |
-| Tests | 38 — of which **32 run everywhere and 6 need a database**, the same split as the import package |
+| Endpoints | 4 — the health check, the key-publishing endpoint, the contractors directory, and one contractor's page |
+| Tests | 61 — of which **50 run everywhere and 11 need a database**, the same split as the import package |
 | Typecheck | wired into the push gate and CI |
 
 Both existing endpoints were built to **refuse when misconfigured** rather than
@@ -170,12 +170,12 @@ built to match: each one puts a phone number in and checks something removes it,
 because a query that never asked for a phone and a filter that quietly removed
 one look identical from outside.
 
-**Six of the API's tests need a database and are skipped without one** — the
+**Eleven of the API's tests need a database and are skipped without one** — the
 same split as the import package, and worth stating for the same reason. They
-are the only ones that run the real query against the real schema; the other 32
+are the only ones that run the real query against the real schema; the other 50
 hand it a made-up row and would not notice a renamed column. They run in the CI
 database job and in the push gate's opt-in, so the line that reads
-"api (health, JWKS) ok" on an ordinary push is running 32 of 38.
+"api (health, JWKS) ok" on an ordinary push is running 50 of 61.
 
 **And a skip is now a failure unless the caller says otherwise.** A database is
 required by default; only the broad `npm test`, which runs where no database
@@ -191,7 +191,14 @@ the step added to catch that could itself have gone green while they skipped.
 A banner is loud to a person reading the log and silent to CI, which is the only
 reader that stops a push.
 
-Next: the contractor detail page, and the requests board.
+The contractor's own page is the fourth, and it is the only route in the read
+API where a phone number is a legitimate parameter: the site's old contractor
+pages were `/contractor/+9665…` and those addresses are kept so a year-old link
+still lands. It answers one with a redirect and no profile — whoever follows an
+old link needs to be told where it went, and a full profile keyed by a phone
+number is more than that needs.
+
+Next: the requests board.
 
 ---
 
@@ -254,8 +261,8 @@ packages/etl    npm test                 159 tests
                 node src/load.mjs <name> load one collection (dry unless --commit)
                 node src/verify.mjs      every check, fails on any skip
 
-apps/api        npm test                 38 tests (6 skip without a database)
-                npm run test:db          those 6; REFUSES if it cannot connect
+apps/api        npm test                 61 tests (11 skip without a database)
+                npm run test:db          those 11; REFUSES if it cannot connect
                 npm run typecheck        the compiler
                 npm run dev              run it locally
 ```

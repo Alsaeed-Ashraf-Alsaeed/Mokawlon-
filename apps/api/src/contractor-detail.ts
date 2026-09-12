@@ -1,0 +1,329 @@
+// منصة مقاولون — C2, one contractor's public page.
+//
+// The list route's three defences carry over unchanged and are documented in
+// `contractors.ts`: the view has no contact column, the database applies its
+// rules as the API's own login, and the response schema drops what it does not
+// name. None of the three is a permission — `contractor_profiles.contact_phone`
+// sits on the table this view joins and `mokawlon_app` may read it — so the
+// tests here are adversarial in the same way, putting a phone in and watching
+// something remove it.
+//
+// WHAT IS NEW HERE IS THE ADDRESS. This route resolves three forms, and the
+// third of them IS A PHONE NUMBER: the site's old contractor pages were
+// `/contractor/+9665…`, and `legacy_slugs.old_slug` holds those verbatim so a
+// year-old link still lands. That makes the input side of this route the only
+// place in the read API where a phone number is a legitimate parameter, and it
+// has consequences the canonical path does not have. They are set out at
+// `resolveContractor` rather than here, because that is where they bite.
+import { type Queryer } from './contractors.ts';
+
+/** How the caller's address matched. Anything but `slug` wants a 301. */
+export type MatchedBy = 'id' | 'slug' | 'legacy';
+
+export interface Trade { tradeId: number; ordinal: number; isPrimary: boolean }
+export interface ServiceArea { cityId: number; isPrimary: boolean }
+
+export interface PortfolioItem {
+  id: string;
+  ordinal: number;
+  title: string;
+  note: string;
+  imageUrl: string;
+  tradeIds: number[];
+  cityId: number | null;
+  completedOn: string | null;
+  projectValue: number | null;
+}
+
+export interface ContractorDetail {
+  id: string;
+  slug: string | null;
+  matchedBy: MatchedBy;
+  name: string;
+  imageUrl: string;
+  aboutMe: string;
+  cityId: number | null;
+  regionId: number | null;
+  verified: boolean;
+  nafathVerified: boolean;
+  joinedAt: string;
+  isAvailable: boolean;
+  ratingCount: number;
+  ratingAvg: number | null;
+  avgResponseMinutes: number | null;
+  hourlyRateMinor: number | null;
+  hourlyRateText: string;
+  trades: Trade[];
+  serviceAreas: ServiceArea[];
+  portfolio: PortfolioItem[];
+  portfolioTotal: number;
+  jobsDoneCount: number;
+}
+
+/**
+ * The detail page shows a strip, not an album. `contractor_portfolio.ordinal`
+ * allows 200 rows and a response carrying all of them would be most of a
+ * megabyte of URLs for a page that displays a dozen. C4 (`/photos`) is the
+ * paged route for the rest, and `portfolioTotal` is what tells the client
+ * whether to offer it.
+ */
+export const PORTFOLIO_PREVIEW = 12;
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * An address to an account id, by the cheapest route that can answer.
+ *
+ * ORDER MATTERS, AND NOT ONLY FOR SPEED. `id` and `slug` are answered by one
+ * query against the directory view, which already excludes deleted, suspended
+ * and canary accounts. The legacy form is tried ONLY when that misses, and that
+ * ordering is the whole of the mitigation available today:
+ *
+ *   - `slug_resolve` is `SECURITY DEFINER` over a table no role may read, and
+ *     0170 argues the case for it at length — one address in, one row out, no
+ *     way to enumerate, and no authorisation check, because following a
+ *     year-old link is what an anonymous visitor does. That reasoning is about
+ *     the FUNCTION and it is sound.
+ *   - Over HTTP it is also a question with a yes/no answer about a phone
+ *     number, asked as fast as a caller can ask it. `mokawlon-3a` established
+ *     the scope: the loader inserts worker addresses for CONTRACTORS ONLY, so a
+ *     customer's number resolves to nothing, and the site already published
+ *     these addresses in its sitemap. So the set at risk is the contractors the
+ *     sitemap did not publish — not zero, and much smaller than the table.
+ *   - THE SET DIFFERENCE IS UNMEASURED and cannot be measured here, because
+ *     `legacy_slugs` is empty on a development build. The reconciliation that
+ *     settles it belongs to whoever runs the cutover:
+ *
+ *         SELECT count(*) FROM legacy_slugs WHERE entity = 'worker'
+ *
+ *     against what the sitemap actually published. Any excess is the list to
+ *     look at. The two predicates differ in form — the sitemap asks Firestore
+ *     for `wasCustomer == false` under a `limit(5000)`, this asks Postgres for
+ *     a contractor profile — and nothing yet shows they select the same people.
+ *   - **There is no metering anywhere in this service yet**, so nothing here
+ *     bounds how many such questions one caller may ask. Rate limiting arrives
+ *     with the rest of Phase D. It cannot be substituted with a vaguer answer,
+ *     because the difference between "moved here" and "no such page" IS what
+ *     the endpoint is for.
+ *
+ * Returns `null` when the address matches nothing the public may see, which is
+ * the same answer for a customer, a suspended contractor and a stranger — the
+ * caller cannot tell those apart, and should not be able to.
+ */
+export async function resolveContractor(
+  db: Queryer, address: string,
+): Promise<{ id: string; slug: string | null; matchedBy: MatchedBy } | null> {
+  // A malformed uuid must not reach a `::uuid` cast: Postgres answers 22P02 and
+  // the route would turn a typo into a 500. Tested in JS so the round trip is
+  // never made rather than made and recovered from.
+  const seen = (r: Record<string, unknown>, matchedBy: MatchedBy) => ({
+    id: String(r.id),
+    slug: r.slug === null || r.slug === undefined ? null : String(r.slug),
+    matchedBy,
+  });
+
+  if (UUID.test(address)) {
+    const { rows } = await db.query(
+      'SELECT id, slug FROM contractor_directory WHERE id = $1::uuid', [address]);
+    return rows.length > 0 ? seen(rows[0], 'id') : null;
+  }
+
+  const { rows } = await db.query(
+    'SELECT id, slug FROM contractor_directory WHERE slug = $1', [address]);
+  if (rows.length > 0) return seen(rows[0], 'slug');
+
+  // Only now, and only through the door. `slug_resolve` answers for rows the
+  // directory hides — a since-suspended contractor's old address resolves to an
+  // id that the detail query then declines to serve. That is the right split:
+  // the redirect table records where an address WENT, and whether the
+  // destination may be shown is the view's question, asked separately below.
+  const legacy = await db.query(
+    "SELECT slug_resolve('worker'::notification_target, $1) AS id", [address]);
+  const id = legacy.rows[0]?.id;
+  if (id === null || id === undefined) return null;
+
+  // The redirect table records where an address WENT. Whether the destination
+  // may be shown is a different question and the view answers it, so this last
+  // lookup is not a formality: a since-suspended contractor's old address
+  // resolves to an id the directory declines, and the answer must be 404 rather
+  // than a redirect to a page that would itself 404.
+  const dest = await db.query(
+    'SELECT id, slug FROM contractor_directory WHERE id = $1', [id]);
+  return dest.rows.length > 0 ? seen(dest.rows[0], 'legacy') : null;
+}
+
+function detail(r: Record<string, unknown>, matchedBy: MatchedBy): ContractorDetail {
+  const num = (v: unknown): number | null =>
+    v === null || v === undefined ? null : Number(v);
+  return {
+    id: String(r.id),
+    slug: r.slug === null || r.slug === undefined ? null : String(r.slug),
+    matchedBy,
+    name: String(r.name ?? ''),
+    imageUrl: String(r.image_url ?? ''),
+    aboutMe: String(r.about_me ?? ''),
+    cityId: num(r.city_id),
+    regionId: num(r.region_id),
+    // Only `verified` earns the badge, as in the list. `pending` is between the
+    // contractor and the platform and must not render as a half-badge.
+    verified: r.verification_status === 'verified',
+    // A timestamp, not a date, and the client needs neither — whether the
+    // account passed Nafath is the whole of the public fact, and the WHEN is
+    // nobody's business.
+    nafathVerified: r.nafath_verified_at !== null && r.nafath_verified_at !== undefined,
+    joinedAt: iso(r.created_at),
+    isAvailable: r.is_available === true,
+    ratingCount: Number(r.rating_count ?? 0),
+    ratingAvg: num(r.rating_avg),
+    avgResponseMinutes: num(r.avg_response_minutes),
+    hourlyRateMinor: num(r.hourly_rate_minor),
+    hourlyRateText: String(r.hourly_rate_text ?? ''),
+    trades: (r.trades as Trade[] | null) ?? [],
+    serviceAreas: (r.service_areas as ServiceArea[] | null) ?? [],
+    portfolio: (r.portfolio as PortfolioItem[] | null) ?? [],
+    portfolioTotal: Number(r.portfolio_total ?? 0),
+    jobsDoneCount: Number(r.jobs_done_count ?? 0),
+  };
+}
+
+/**
+ * `pg` hands back a JS `Date` for `timestamptz`, and `String(date)` on one
+ * yields "… GMT+0300 (Eastern European Summer Time)" — the server's zone, in
+ * the server's locale, in a field a client will parse. `toISOString` is the
+ * only reading that does not depend on where this process happens to run.
+ */
+function iso(v: unknown): string {
+  if (v instanceof Date) return v.toISOString();
+  return v === null || v === undefined ? '' : String(v);
+}
+
+/**
+ * C2's body, for an id the caller has already resolved.
+ *
+ * SPLIT FROM THE RESOLVE ON PURPOSE, so the HTTP route can answer a legacy
+ * address with a redirect and never run this at all. `mokawlon-e6`'s argument
+ * is that a crawler or an app following a year-old link needs the REDIRECT, and
+ * returning a full profile keyed by a phone number is strictly more than the
+ * redirect needs — the surface that would matter most if the loader's
+ * contractors-only filter ever stopped holding. So the route 301s and the
+ * canonical address serves the body.
+ *
+ * `matchedBy: 'legacy'` therefore never appears in an HTTP response. It stays in
+ * the type because `getContractor` below is also what the website calls
+ * directly — the architecture has Next importing this rather than making an HTTP
+ * hop — and there a redirect is a page-level concern, decided by the caller.
+ */
+export async function contractorById(
+  db: Queryer, id: string, matchedBy: MatchedBy,
+): Promise<ContractorDetail | null> {
+  const hit = { id, matchedBy };
+  // ONE STATEMENT. The four collections are correlated sub-selects rather than
+  // follow-up queries: a detail page that costs five round trips costs five
+  // again on the next contractor, and the reviewer checklist calls an N+1 in a
+  // loop a finding for exactly that reason.
+  //
+  // `json_agg` needs the coalesce — over no rows it is NULL, not `[]`, and a
+  // client that trusted the declared array type would read `null.length`.
+  const { rows } = await db.query(
+    `SELECT d.id, d.slug, d.name, d.image_url, d.about_me, d.city_id, d.region_id,
+            d.verification_status, d.nafath_verified_at, d.created_at,
+            d.is_available, d.rating_count, d.rating_avg,
+            d.avg_response_minutes, d.hourly_rate_minor, d.hourly_rate_text,
+            (SELECT coalesce(json_agg(json_build_object(
+                      'tradeId', t.trade_id, 'ordinal', t.ordinal,
+                      'isPrimary', t.is_primary) ORDER BY t.ordinal), '[]'::json)
+               FROM contractor_trades t WHERE t.account_id = d.id) AS trades,
+            (SELECT coalesce(json_agg(json_build_object(
+                      'cityId', s.city_id, 'isPrimary', s.is_primary)
+                      ORDER BY s.is_primary DESC, s.city_id), '[]'::json)
+               FROM contractor_service_areas s WHERE s.account_id = d.id) AS service_areas,
+            (SELECT coalesce(json_agg(p), '[]'::json) FROM (
+               SELECT c.id, c.ordinal, c.title, c.note, c.image_url AS "imageUrl",
+                      c.trade_ids AS "tradeIds", c.city_id AS "cityId",
+                      c.completed_on AS "completedOn", c.project_value AS "projectValue"
+                 FROM contractor_portfolio c
+                WHERE c.account_id = d.id
+                ORDER BY c.ordinal
+                LIMIT ${PORTFOLIO_PREVIEW}) p) AS portfolio,
+            (SELECT count(*) FROM contractor_portfolio c
+              WHERE c.account_id = d.id)::int AS portfolio_total,
+            (SELECT count(*) FROM contractor_jobs_done j
+              WHERE j.account_id = d.id)::int AS jobs_done_count
+       FROM contractor_directory d
+      WHERE d.id = $1`,
+    [hit.id]);
+
+  // Resolved and then declined by the view — a row that vanished between the
+  // two statements, or an id a caller supplied directly. 404 either way.
+  return rows.length === 0 ? null : detail(rows[0], hit.matchedBy);
+}
+
+/** Address to body in one call, for callers with no redirect to perform. */
+export async function getContractor(
+  db: Queryer, address: string,
+): Promise<ContractorDetail | null> {
+  const hit = await resolveContractor(db, address);
+  return hit === null ? null : contractorById(db, hit.id, hit.matchedBy);
+}
+
+/** The response schema. Fastify drops every property this does not name. */
+export const CONTRACTOR_DETAIL_SCHEMA = {
+  type: 'object',
+  properties: {
+    id: { type: 'string' },
+    slug: { type: ['string', 'null'] },
+    matchedBy: { type: 'string', enum: ['id', 'slug', 'legacy'] },
+    name: { type: 'string' },
+    imageUrl: { type: 'string' },
+    aboutMe: { type: 'string' },
+    cityId: { type: ['integer', 'null'] },
+    regionId: { type: ['integer', 'null'] },
+    verified: { type: 'boolean' },
+    nafathVerified: { type: 'boolean' },
+    joinedAt: { type: 'string' },
+    isAvailable: { type: 'boolean' },
+    ratingCount: { type: 'integer' },
+    ratingAvg: { type: ['number', 'null'] },
+    avgResponseMinutes: { type: ['number', 'null'] },
+    hourlyRateMinor: { type: ['integer', 'null'] },
+    hourlyRateText: { type: 'string' },
+    trades: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          tradeId: { type: 'integer' }, ordinal: { type: 'integer' },
+          isPrimary: { type: 'boolean' },
+        },
+        required: ['tradeId'],
+      },
+    },
+    serviceAreas: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: { cityId: { type: 'integer' }, isPrimary: { type: 'boolean' } },
+        required: ['cityId'],
+      },
+    },
+    portfolio: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          id: { type: 'string' }, ordinal: { type: 'integer' },
+          title: { type: 'string' }, note: { type: 'string' },
+          imageUrl: { type: 'string' },
+          tradeIds: { type: 'array', items: { type: 'integer' } },
+          cityId: { type: ['integer', 'null'] },
+          completedOn: { type: ['string', 'null'] },
+          projectValue: { type: ['integer', 'null'] },
+        },
+        required: ['id', 'imageUrl'],
+      },
+    },
+    portfolioTotal: { type: 'integer' },
+    jobsDoneCount: { type: 'integer' },
+  },
+  required: ['id', 'matchedBy', 'name', 'verified'],
+} as const;

@@ -10,6 +10,9 @@ import {
   listContractors, CONTRACTOR_PAGE_SCHEMA, MAX_LIMIT, DEFAULT_LIMIT, SORTS,
   type Queryer, type Sort,
 } from './contractors.ts';
+import {
+  resolveContractor, contractorById, CONTRACTOR_DETAIL_SCHEMA,
+} from './contractor-detail.ts';
 
 export interface ServerDeps {
   probes: readonly Probe[];
@@ -124,6 +127,86 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
       sort?: Sort; limit?: number; cursor?: string;
     };
     return listContractors(deps.db, q);
+  });
+
+  // ---------------------------------------------------------------- C2
+  //
+  // THE ONLY ROUTE IN THE READ API WHERE A PHONE NUMBER IS A LEGITIMATE
+  // PARAMETER. The site's old contractor pages were `/contractor/+9665…` and
+  // `legacy_slugs` keeps those addresses so a year-old link still lands, which
+  // means `:slugOrId` accepts one. What follows from that is argued at
+  // `resolveContractor`; what belongs here is the answer shape.
+  //
+  // A LEGACY ADDRESS GETS A REDIRECT AND NO BODY. `mokawlon-e6`'s argument, and
+  // it is the cheap half of a hazard whose expensive half cannot be measured
+  // until cutover: whoever follows an old link needs to be told where it went,
+  // and a full profile keyed by a phone number is more than that needs. The
+  // canonical address serves the body. One extra round trip, on a path that is
+  // rare by construction and shrinking by design.
+  //
+  // 404 IS THE SAME ANSWER FOR EVERY REASON — a customer, a suspended
+  // contractor, a deleted account, a canary row, a typo. The plan's "customers
+  // 404 unless self" is the first half only: `contractor_directory` INNER JOINs
+  // `contractor_profiles`, so a customer is simply not in it, and "unless self"
+  // needs an authenticated caller, which arrives with Phase D. Said here so
+  // nobody reads today's uniform 404 as the finished rule.
+  app.get('/api/v1/contractors/:slugOrId', {
+    schema: {
+      params: {
+        type: 'object',
+        // Bounded because this string reaches `slug_resolve` as a parameter and
+        // no legitimate address is longer than the longest slug.
+        properties: { slugOrId: { type: 'string', minLength: 1, maxLength: 200 } },
+        required: ['slugOrId'],
+      },
+      response: {
+        200: CONTRACTOR_DETAIL_SCHEMA,
+        // All of them declared, for the reason C1 records: an undeclared status
+        // is serialised by no schema at all, and this is the route whose body
+        // must never be serialised by no schema at all.
+        301: {
+          type: 'object',
+          properties: { error: { type: 'object', properties: { code: { type: 'string' } },
+                                 required: ['code'] } },
+          required: ['error'],
+        },
+        404: {
+          type: 'object',
+          properties: { error: { type: 'object', properties: { code: { type: 'string' } },
+                                 required: ['code'] } },
+          required: ['error'],
+        },
+        503: {
+          type: 'object',
+          properties: { error: { type: 'object', properties: { code: { type: 'string' } },
+                                 required: ['code'] } },
+          required: ['error'],
+        },
+      },
+    },
+  }, async (req, reply) => {
+    if (!deps.db) return reply.code(503).send({ error: { code: 'not_configured' } });
+    const { slugOrId } = req.params as { slugOrId: string };
+
+    const hit = await resolveContractor(deps.db, slugOrId);
+    if (hit === null) return reply.code(404).send({ error: { code: 'not_found' } });
+
+    if (hit.matchedBy === 'legacy' && hit.slug !== null) {
+      // 301, not 302: the address moved at cutover and will not move back.
+      // `Location` carries the canonical API path, so a client that follows
+      // redirects gets the body with no code of its own — and the body is never
+      // the answer to a phone number.
+      return reply
+        .code(301)
+        .header('location', `/api/v1/contractors/${encodeURIComponent(hit.slug)}`)
+        .send({ error: { code: 'moved' } });
+    }
+
+    const body = await contractorById(deps.db, hit.id, hit.matchedBy);
+    // Resolved a moment ago and gone now. Not reachable in a quiet database,
+    // and not worth a different code from any other absence.
+    if (body === null) return reply.code(404).send({ error: { code: 'not_found' } });
+    return body;
   });
 
   return app;
