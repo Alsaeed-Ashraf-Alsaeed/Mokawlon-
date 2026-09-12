@@ -291,8 +291,9 @@ the old file sees nothing to do, which is survivable while every database is one
 
 The first half is still true of the TOOL and no longer true as a risk.
 `migration_files` records a sha256 of every migration as it is applied
-(`0170_config.sql`), and a test compares each against the file on disk — so drift
-is now detected rather than silent, and since the database block of the push gate
+(`0170_config.sql`), and the test **"every applied migration is the file that is
+on disk now"** compares each against the file on disk — so drift is now detected
+rather than silent, and since the database block of the push gate
 runs by default it is detected on every push. It is a byte comparison, so a
 comment-only edit trips it with the schema unchanged; that is deliberate, because
 a pin that tried to judge which edits were harmless would be a pin somebody could

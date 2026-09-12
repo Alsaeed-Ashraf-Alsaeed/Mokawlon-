@@ -2490,6 +2490,17 @@ describe('the indexes are the ones the README promises', () => {
 describe('this database is the one these migrations describe', () => {
   // `node-pg-migrate` matches applied migrations by NAME and stores no
   // checksum, so a database that ran an older version of a file sees nothing
+  // THE OTHER HALF OF THIS REASONING IS IN `packages/db/README.md`, under
+  // §"When these files freeze", and each now names the other. They are two
+  // copies on purpose — somebody deciding whether they may edit an applied
+  // migration reads the README and will not open a test file, and somebody
+  // changing this pin will not read the README's debt list — but two copies with
+  // no link is exactly how the last version went stale: the next change reaches
+  // whichever file the author has open, and nothing walks them to the other.
+  // A pointer each way is the prose form of the single shared `REBUILD`
+  // definition below, since a constant cannot span a README and a comment.
+  // (`mokawlon-2f`, who found the divergence and then the mechanism behind it.)
+  //
   // to do and says nothing. §"When these files freeze" allows editing an
   // applied migration in place until the first ETL run, and justifies it
   // because "every database is one `./sql/dev-up.sh` away from being rebuilt
