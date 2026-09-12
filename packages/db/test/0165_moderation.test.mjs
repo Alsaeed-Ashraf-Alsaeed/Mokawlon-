@@ -368,11 +368,37 @@ describe('the no-race argument is load-bearing, so it is pinned', () => {
     // to be — the oracle would be the thing it guards.
     for (const fn of ['complaint_conflict', 'complaint_has_decider',
                       'complaint_undecidable', 'complaints_no_decider',
-                      'app_is_moderator']) {          // the last is 0020's, and the gate here
+                      'app_is_moderator',            // 0020's, and the gate here
+                      // AND THE TWO IT CALLS. `complaint_conflict`'s snapshot
+                      // argument is only as strong as its callees: both of these
+                      // run inside it, so dropping STABLE from either reopens the
+                      // same gate-versus-query seam one level down, where the pin
+                      // above would not notice (`mokawlon-2f`).
+                      'accounts_related', 'accounts_conflict_arms']) {
       assert.equal(
         await one('SELECT provolatile AS v FROM pg_proc WHERE proname = $1', [fn]), 's',
         `${fn} must be STABLE, or the gate and the query can disagree inside one call`);
     }
+  });
+
+  test('and the others that rest on the class, for their own reasons', async () => {
+    // Same one-word edit, different reason, so they are asserted separately
+    // rather than folded into the snapshot argument they are not part of.
+    // `moderation_bars` has the same gate-then-query shape as
+    // `complaints_no_decider`. `account_is_live` and `account_is_suspended` are
+    // evaluated PER ROW inside the board policies, where VOLATILE would also
+    // defeat the planner and cost real work on every row (`mokawlon-2f`).
+    for (const fn of ['moderation_bars', 'account_is_live', 'account_is_suspended']) {
+      assert.equal(
+        await one('SELECT provolatile AS v FROM pg_proc WHERE proname = $1', [fn]), 's',
+        `${fn} must be STABLE`);
+    }
+    // And the other direction, which matters as much: the sweep WRITES outbox
+    // rows, so it must NOT be stable. Asserting only the 's' side would let a
+    // well-meaning edit mark it STABLE and hand the planner licence to cache it.
+    assert.equal(
+      await one("SELECT provolatile AS v FROM pg_proc WHERE proname = 'complaints_undecided_alert'"),
+      'v', 'the sweep writes, so it must stay VOLATILE');
   });
 });
 
