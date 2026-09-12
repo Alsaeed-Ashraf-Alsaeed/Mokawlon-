@@ -79,12 +79,19 @@ async function asParty(who, body) {
 /** DECISION N's two facts, separately, because the gate's own tests need each
  *  WITHOUT the other: accepted-but-not-started and started-but-not-accepted are
  *  the states that distinguish the rule from "a plan exists". */
+/** `plan_save_structure` derives the key as coalesce(nullif(id,''), title) — a
+ *  `stage_key` field in the JSON is IGNORED (`mokawlon-2f`, who lost an hour to
+ *  it). These fixtures passed one and worked only because the redraft repeated
+ *  the same TITLES, so the keys agreed by accident. They pass `id` now: edit a
+ *  title in one place only and a redraft silently becomes delete-plus-insert,
+ *  which then trips the started-stage guard and fails for a reason that looks
+ *  nothing like the cause. */
 async function openPlan(req, cu) {
   await asParty(cu, async () => {
     await db.query('SELECT plan_open($1)', [req]);
     await db.query(`SELECT plan_save_structure($1, $2::jsonb)`, [req, JSON.stringify([
-      { stage_key: 'a', title: 'الأساسات', amount: 25000 },
-      { stage_key: 'b', title: 'التشطيب', amount: 25000 },
+      { id: 'a', title: 'الأساسات', amount: 25000 },
+      { id: 'b', title: 'التشطيب', amount: 25000 },
     ])]);
   });
 }
@@ -635,6 +642,9 @@ describe('decision N — a review opens once work is in progress', () => {
     // The control and the assertion use different directions because a review is
     // once per rater per job; the gate does not distinguish them, which the
     // symmetry test above pins.
+    // A CHARACTERISATION TEST: it pins what the hole does today, not what it
+    // should do. If AI comes back and the clear is scoped by stage status, this
+    // reds — correctly, and it is not a regression (`mokawlon-2f`).
     const h = await hire(26, { work: false });
     await openPlan(h.req, h.cu);
     await acceptPlan(h.req, h.co);
@@ -642,8 +652,8 @@ describe('decision N — a review opens once work is in progress', () => {
     assert.ok(await file(h, h.co, h.cu), 'the fixture was not reviewable to begin with');
 
     await asParty(h.cu, () => db.query('SELECT plan_save_structure($1,$2::jsonb)', [h.req,
-      JSON.stringify([{ stage_key: 'a', title: 'الأساسات', amount: 25000 },
-                      { stage_key: 'b', title: 'التشطيب', amount: 31000 }])]));
+      JSON.stringify([{ id: 'a', title: 'الأساسات', amount: 25000 },
+                      { id: 'b', title: 'التشطيب', amount: 31000 }])]));
     assert.equal(await one(
       'SELECT accepted_by_contractor_at IS NULL AS v FROM project_plans WHERE request_id=$1',
       [h.req]), true, 'the redraft did not clear the acceptance');
