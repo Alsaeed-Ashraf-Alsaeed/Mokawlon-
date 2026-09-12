@@ -4,7 +4,7 @@
 // hand it a probe list and a key set without a database, a network or an
 // environment variable. `main.ts` is the only place that reads the world.
 import Fastify, { type FastifyInstance } from 'fastify';
-import { healthReport, type HealthSink, type Probe } from './health.ts';
+import { healthReport, reportFailure, type HealthSink, type Probe } from './health.ts';
 import { jwkSet, KeyInvalidError, type SigningKey } from './jwks.ts';
 
 export interface ServerDeps {
@@ -42,7 +42,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
       // do NOT cache — a broken key set poisons every verifier that holds it
       // for as long as the header says.
       if (!(err instanceof KeyInvalidError)) throw err;
-      deps.health?.onFailure?.('jwks', err.message);
+      reportFailure(deps.health, 'jwks', err.message);
       return reply.code(503).send({ error: { code: 'key_invalid' } });
     }
     return reply

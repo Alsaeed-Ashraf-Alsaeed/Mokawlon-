@@ -29,7 +29,49 @@ export interface Probe {
 
 /** Where a failure's real text goes, since the response may not carry it. */
 export interface HealthSink {
-  onFailure?(name: string, message: string): void;
+  /**
+   * `void | Promise<void>` because the `void` alone was an invitation the
+   * language will not refuse: a signature returning `void` accepts an `async`
+   * function, no compiler objects, and the rejection then goes unhandled.
+   * `async (n, m) => { await logService.write(…) }` is what anyone wiring a
+   * real log service writes. Declared honestly, and handled below.
+   */
+  onFailure?(name: string, message: string): void | Promise<void>;
+}
+
+/**
+ * Reports a failure without letting the REPORTER become one.
+ *
+ * The third step in one family, and the last one there is. `describe(err)` made
+ * reading the error total and the recovery total; this makes the CALL total.
+ * A sink that throws re-entered the same failure by the next door along —
+ * `Promise.all` rejects, the degraded report is lost, and the framework's
+ * default handler renders the sink's own message into a body that anybody can
+ * read. Measured on both endpoints: 500, and the sink's text in the response.
+ * That is precisely the disclosure the probe path had already been cleaned of,
+ * arriving through the logger's failure instead. (`mokawlon-3a`.)
+ *
+ * And a rejecting `async` sink took the process with it — measured as a failed
+ * run from an unhandled rejection, after the 503 had been delivered. A health
+ * endpoint a load balancer polls continuously, exiting when the log service is
+ * down, is a crash loop keyed to the flakiest thing in the system.
+ *
+ * A typecheck does not catch the async half: void-returning signatures accept
+ * any return type by design, so this has to be handled at runtime whatever the
+ * declaration says.
+ */
+export function reportFailure(
+  sink: HealthSink | undefined, name: string, message: string,
+): void {
+  try {
+    const settled: unknown = sink?.onFailure?.(name, message);
+    if (settled && typeof (settled as { then?: unknown }).then === 'function') {
+      void (settled as Promise<void>).catch(() => {});
+    }
+  } catch {
+    // Deliberately silent, and the only place in this file that is: there is
+    // nowhere left to report to, and the report is not worth the endpoint.
+  }
 }
 
 export interface HealthReport {
@@ -71,7 +113,7 @@ export async function healthReport(
       // the text is reading the body to get it. `ok: false` beside the probe's
       // name still says WHICH dependency is down, which is the part a public
       // reader legitimately needs.
-      sink.onFailure?.(p.name, describe(err));
+      reportFailure(sink, p.name, describe(err));
       return [p.name, { ok: false }] as const;
     }
   }));

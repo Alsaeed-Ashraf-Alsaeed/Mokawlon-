@@ -33,7 +33,7 @@ describe('/health cannot be green before the things it reports on exist', () => 
       const logged: Array<[string, string]> = [];
       const app = buildServer({
         probes: [bad], keys: [],
-        health: { onFailure: (n, m) => logged.push([n, m]) },
+        health: { onFailure: (n, m) => { logged.push([n, m]); } },
       });
       const res = await app.inject({ method: 'GET', url: '/health' });
       assert.equal(res.statusCode, 503);
@@ -80,7 +80,7 @@ describe('/health cannot be green before the things it reports on exist', () => 
         const logged: string[] = [];
         const app = buildServer({
           probes: [{ name: 'db', run: async () => { throw thrown; } }], keys: [],
-          health: { onFailure: (_n, m) => logged.push(m) },
+          health: { onFailure: (_n, m) => { logged.push(m); } },
         });
         const res = await app.inject({ method: 'GET', url: '/health' });
         assert.equal(res.statusCode, 503,
@@ -128,7 +128,7 @@ describe('/health cannot be green before the things it reports on exist', () => 
       const logged: string[] = [];
       const app = buildServer({
         probes: [{ name: 'db', run: async () => { throw thrown; } }], keys: [],
-        health: { onFailure: (_n, m) => logged.push(m) },
+        health: { onFailure: (_n, m) => { logged.push(m); } },
       });
       const res = await app.inject({ method: 'GET', url: '/health' });
       assert.equal(res.statusCode, 503, 'a hostile rejection escaped as a 500');
@@ -137,6 +137,43 @@ describe('/health cannot be green before the things it reports on exist', () => 
       assert.equal(typeof logged[0], 'string');
       await app.close();
     }
+  });
+
+  test('a sink that throws does not become the failure, or publish itself',
+    async () => {
+      // The reporter's own failure was arriving as a 500 WITH ITS MESSAGE IN
+      // THE BODY — the disclosure the probe path had just been cleaned of,
+      // through the logger instead. Measured at 500/leaks=true on both
+      // endpoints before this. (`mokawlon-3a`.)
+      const SECRET = 'secret-host:5432 unreachable';
+      const app = buildServer({
+        probes: [{ name: 'db', run: async () => { throw new Error('down'); } }],
+        keys: [],
+        health: { onFailure: () => { throw new Error(SECRET); } },
+      });
+      const res = await app.inject({ method: 'GET', url: '/health' });
+      assert.equal(res.statusCode, 503, 'a throwing sink took the endpoint with it');
+      assert.equal(res.body.includes(SECRET), false, "the sink's own message leaked");
+      await app.close();
+    });
+
+  test('an async sink that rejects does not take the process down', async () => {
+    // `onFailure?(name, message): void` ACCEPTS an async function — no compiler
+    // objects — and the rejection then goes unhandled, which ends the process
+    // after the 503 has already been delivered. On an endpoint a load balancer
+    // polls, that is a crash loop keyed to the log service being down.
+    //
+    // The assertion is partly the test runner itself: an unhandled rejection
+    // fails the run, so this passing is the evidence. The wait is what gives it
+    // time to be unhandled.
+    const app = buildServer({
+      probes: [{ name: 'db', run: async () => { throw new Error('down'); } }], keys: [],
+      health: { onFailure: async () => { throw new Error('log service down'); } },
+    });
+    const res = await app.inject({ method: 'GET', url: '/health' });
+    assert.equal(res.statusCode, 503);
+    await app.close();
+    await new Promise((r) => setTimeout(r, 200));
   });
 
   test('one failure does not hide another', async () => {

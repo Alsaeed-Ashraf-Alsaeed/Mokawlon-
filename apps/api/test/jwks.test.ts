@@ -88,6 +88,21 @@ describe('the key set refuses rather than serving an empty one', () => {
       }
     });
 
+  test('a throwing sink does not turn a key refusal into a 500', async () => {
+    // Same door, second site: the JWKS route reports through the sink too, and
+    // it was bare. Measured at 500/leaks=true. (`mokawlon-3a`.)
+    const SECRET = 'secret-host:5432 unreachable';
+    const app = buildServer({
+      probes: [], keys: [{ kid: 'k1', publicKeyPem: 'not a pem' }],
+      health: { onFailure: () => { throw new Error(SECRET); } },
+    });
+    const res = await app.inject({ method: 'GET', url: '/api/v1/.well-known/jwks.json' });
+    assert.equal(res.statusCode, 503);
+    assert.equal(res.json().error.code, 'key_invalid');
+    assert.equal(res.body.includes(SECRET), false, "the sink's own message leaked");
+    await app.close();
+  });
+
   test('half a configuration is no configuration', async () => {
     // A PEM with no `kid` cannot be selected by a token header, and a `kid`
     // with no PEM verifies nothing. Either alone would publish a key set that
