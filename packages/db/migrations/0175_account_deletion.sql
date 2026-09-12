@@ -306,7 +306,11 @@ BEGIN
   -- version on rows nobody reads. Cheap next to getting the condition subtly
   -- wrong, and there is no correct-but-skipped case to reason about.
   UPDATE listings      SET owner_visible = visible
-   WHERE owner_id = NEW.id AND owner_visible IS DISTINCT FROM visible;
+   WHERE owner_id     = NEW.id AND owner_visible IS DISTINCT FROM visible;
+  UPDATE properties    SET owner_visible = visible
+   WHERE owner_id     = NEW.id AND owner_visible IS DISTINCT FROM visible;
+  UPDATE sponsored_ads SET owner_visible = visible
+   WHERE publisher_id = NEW.id AND owner_visible IS DISTINCT FROM visible;
   RETURN NULL;
 END $$;
 
@@ -331,22 +335,38 @@ CREATE TRIGGER accounts_owner_visibility
   AFTER INSERT OR UPDATE OF deleted_at, suspended_at, suspended_until ON accounts
   FOR EACH ROW EXECUTE FUNCTION trg_owner_visibility();
 
+-- TG_ARGV[0] IS THE OWNER COLUMN, because the three tables do not agree on its
+-- name: `listings` and `properties` say `owner_id`, `sponsored_ads` says
+-- `publisher_id`. One function with the column as an argument, rather than three
+-- functions differing by one identifier — which is the shape that drifts.
 CREATE FUNCTION trg_set_owner_visible() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE owner_ uuid;
 BEGIN
-  -- THE PATH THE TRIGGER ON `accounts` CANNOT SEE. A suspended seller who
-  -- creates an advert gets a row the account trigger will never fire for, so it
-  -- would default to visible and appear on the board. This is not a detail of
-  -- the trigger above; it is the half of the mechanism that lives on this side.
+  -- THE TWO PATHS THE TRIGGER ON `accounts` CANNOT SEE.
+  --
+  -- INSERT: a suspended seller who creates an advert gets a row the account
+  -- trigger will never fire for, so it would default to visible and appear on
+  -- the board. Not a detail of that trigger; the half of the mechanism that
+  -- lives on this side.
+  --
+  -- UPDATE OF the owner column: a row re-pointed at a different account keeps
+  -- the PREVIOUS owner's visibility. The app cannot do it — the owner column is
+  -- locked, and that is measured — so it takes the owner role, a repair script
+  -- or a future loader. Latent rather than live, and one word to close while the
+  -- pattern is being written rather than three tables later.
+  -- (`mokawlon-2f`, who enumerated the five write paths and then checked which
+  -- of them the built version actually had.)
+  owner_ := (to_jsonb(NEW) ->> TG_ARGV[0])::uuid;
   SELECT a.deleted_at IS NULL AND NOT account_is_suspended(a)
     INTO NEW.owner_visible
-    FROM accounts a WHERE a.id = NEW.owner_id;
+    FROM accounts a WHERE a.id = owner_;
   RETURN NEW;
 END $$;
 
 CREATE TRIGGER listings_set_owner_visible
-  BEFORE INSERT ON listings
-  FOR EACH ROW EXECUTE FUNCTION trg_set_owner_visible();
+  BEFORE INSERT OR UPDATE OF owner_id ON listings
+  FOR EACH ROW EXECUTE FUNCTION trg_set_owner_visible('owner_id');
 
 -- `owner_visible` IS LOCKED IN THE TABLE'S OWN `app_lock_cols` CALL, not here,
 -- and that is not tidiness. `app_lock_cols` REVOKEs UPDATE on the table and then
@@ -358,3 +378,10 @@ CREATE TRIGGER listings_set_owner_visible
 -- reference rather than guessing from the word "owner".
 --
 -- One call per table. Adding a second is how a lock set gets quietly emptied.
+
+CREATE TRIGGER properties_set_owner_visible
+  BEFORE INSERT OR UPDATE OF owner_id ON properties
+  FOR EACH ROW EXECUTE FUNCTION trg_set_owner_visible('owner_id');
+CREATE TRIGGER sponsored_ads_set_owner_visible
+  BEFORE INSERT OR UPDATE OF publisher_id ON sponsored_ads
+  FOR EACH ROW EXECUTE FUNCTION trg_set_owner_visible('publisher_id');

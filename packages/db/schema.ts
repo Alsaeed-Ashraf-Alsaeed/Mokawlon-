@@ -1383,6 +1383,7 @@ export interface Properties {
   offerGroup: string;
   offerType: string;
   ownerId: string;
+  ownerVisible: Generated<boolean>;
   postedAt: Generated<Timestamp>;
   price: Generated<Numeric>;
   priceNegotiable: Generated<boolean>;
@@ -1799,6 +1800,7 @@ export interface SponsoredAds {
   legacyKey: string | null;
   locationRaw: string | null;
   locationUrl: Generated<string>;
+  ownerVisible: Generated<boolean>;
   postedAt: Generated<Timestamp>;
   price: Generated<Numeric | null>;
   priceText: Generated<string>;

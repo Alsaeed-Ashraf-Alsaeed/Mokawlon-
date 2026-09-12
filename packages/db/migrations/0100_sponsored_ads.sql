@@ -92,6 +92,12 @@ CREATE TABLE sponsored_ads (
   -- name, and `toJson` leaves out for the same reason.
   status        moderation_status NOT NULL DEFAULT 'pending',
   is_active     boolean NOT NULL DEFAULT true,
+  -- [derived] Whether the OWNER may be shown, as distinct from whether the
+  -- advertiser paused it. Maintained by trigger from `accounts`; false while the
+  -- owner is deleted or suspended. A column rather than a join in the view,
+  -- because the join was measured and defeats the partial indexes below — the
+  -- argument in full is at `listings.owner_visible`.
+  owner_visible boolean NOT NULL DEFAULT true,
   review_note   text NOT NULL DEFAULT '' CHECK (length(review_note) <= 300),
   reviewed_at   timestamptz,
   reviewed_by   uuid REFERENCES accounts ON DELETE SET NULL,
@@ -228,7 +234,9 @@ CREATE VIEW sponsored_ads_live WITH (security_invoker = true) AS
          a.updated_at, a.deleted_at
     FROM sponsored_ads a
    WHERE a.status = 'approved' AND a.is_active AND a.deleted_at IS NULL
-     AND (a.expires_at IS NULL OR a.expires_at > now());
+     AND (a.expires_at IS NULL OR a.expires_at > now())
+     -- The owner is neither deleted nor suspended; see the column's note.
+     AND a.owner_visible;
 
 -- `liveAds()` fetched `limit * 3` and filtered in memory because Firestore
 -- could not put `isActive` and an expiry in the same query as the sort — "once
@@ -238,9 +246,9 @@ CREATE VIEW sponsored_ads_live WITH (security_invoker = true) AS
 -- over-fetch: this is the most-read index in the schema, on the first screen of
 -- every session.
 CREATE INDEX sponsored_ads_strip ON sponsored_ads (priority DESC, posted_at DESC, id)
-  WHERE status = 'approved' AND is_active AND deleted_at IS NULL;
+  WHERE status = 'approved' AND is_active AND owner_visible AND deleted_at IS NULL;
 CREATE INDEX sponsored_ads_strip_city ON sponsored_ads (city_id, priority DESC, posted_at DESC, id)
-  WHERE status = 'approved' AND is_active AND deleted_at IS NULL;
+  WHERE status = 'approved' AND is_active AND owner_visible AND deleted_at IS NULL;
 -- The moderation queue, oldest first: an ad waiting on a person is the one
 -- thing here that must not be sorted newest-first.
 CREATE INDEX sponsored_ads_queue     ON sponsored_ads (posted_at, id) WHERE status = 'pending';
@@ -299,7 +307,10 @@ SELECT app_hide_cols('sponsored_ads', 'mokawlon_app'::regrole,
 SELECT app_lock_cols('sponsored_ads', ARRAY[
   'id', 'publisher_id', 'slug', 'legacy_key', 'legacy_date_text', 'posted_at',
   'status', 'review_note', 'reviewed_at', 'reviewed_by', 'priority',
-  'expires_at', 'deleted_at'],
+  'expires_at', 'deleted_at',
+  -- Maintained by trigger; an advertiser must not un-hide themselves. In THIS
+  -- call because app_lock_cols revokes and re-grants: a second call empties it.
+  'owner_visible'],
   ARRAY['id', 'publisher_id', 'slug']::text[]);
 SELECT app_lock_cols('sponsored_ad_images', ARRAY['ad_id'],
   ARRAY['ad_id']::text[]);
@@ -328,11 +339,11 @@ BEGIN
   -- it changed nothing about the content."
   IF (to_jsonb(NEW) - 'is_active' - 'updated_at' - 'search' - 'price'
                     - 'priority' - 'status' - 'review_note' - 'reviewed_at'
-                    - 'reviewed_by' - 'expires_at' - 'deleted_at')
+                    - 'reviewed_by' - 'expires_at' - 'deleted_at' - 'owner_visible')
      IS DISTINCT FROM
      (to_jsonb(OLD) - 'is_active' - 'updated_at' - 'search' - 'price'
                     - 'priority' - 'status' - 'review_note' - 'reviewed_at'
-                    - 'reviewed_by' - 'expires_at' - 'deleted_at') THEN
+                    - 'reviewed_by' - 'expires_at' - 'deleted_at' - 'owner_visible') THEN
     NEW.status := 'pending';
     NEW.review_note := '';
     NEW.reviewed_at := NULL;

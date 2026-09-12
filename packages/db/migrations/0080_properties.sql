@@ -108,6 +108,12 @@ CREATE TABLE properties (
   reviewed_at   timestamptz,
   reviewed_by   uuid REFERENCES accounts ON DELETE SET NULL,
   is_active     boolean NOT NULL DEFAULT true,
+  -- [derived] Whether the OWNER may be shown, as distinct from whether the
+  -- advertiser paused it. Maintained by trigger from `accounts`; false while the
+  -- owner is deleted or suspended. A column rather than a join in the view,
+  -- because the join was measured and defeats the partial indexes below — the
+  -- argument in full is at `listings.owner_visible`.
+  owner_visible boolean NOT NULL DEFAULT true,
 
   -- [doc] date / expiresAt. PROPERTY_DURATION_DAYS is 60.
   posted_at     timestamptz NOT NULL DEFAULT now(),
@@ -217,27 +223,29 @@ CREATE VIEW properties_live WITH (security_invoker = true) AS
               -- date on the same day is never greater than. All three agree that
               -- a licence dated today has already run out, and `>=` here gave
               -- an unlicensed advertisement one more day on a public board.
-              AND p.ad_license_expiry > (now() AT TIME ZONE 'Asia/Riyadh')::date));
+              AND p.ad_license_expiry > (now() AT TIME ZONE 'Asia/Riyadh')::date))
+     -- The owner is neither deleted nor suspended; see the column's note.
+     AND p.owner_visible;
 
 -- The board. Partial on the two predicates that are not time-relative, which is
 -- as much of `isLive` as an index can hold; the view's remaining clauses are
 -- range checks the planner applies on top.
 CREATE INDEX properties_board       ON properties (offer_group, posted_at DESC, id)
-  WHERE status = 'approved' AND is_active AND deleted_at IS NULL;
+  WHERE status = 'approved' AND is_active AND owner_visible AND deleted_at IS NULL;
 CREATE INDEX properties_board_city  ON properties (offer_group, city_id, posted_at DESC, id)
-  WHERE status = 'approved' AND is_active AND deleted_at IS NULL;
+  WHERE status = 'approved' AND is_active AND owner_visible AND deleted_at IS NULL;
 CREATE INDEX properties_board_type  ON properties (offer_group, property_type, posted_at DESC, id)
-  WHERE status = 'approved' AND is_active AND deleted_at IS NULL;
+  WHERE status = 'approved' AND is_active AND owner_visible AND deleted_at IS NULL;
 CREATE INDEX properties_board_dist  ON properties (offer_group, district_id, posted_at DESC, id)
-  WHERE status = 'approved' AND is_active AND deleted_at IS NULL AND district_id IS NOT NULL;
+  WHERE status = 'approved' AND is_active AND owner_visible AND deleted_at IS NULL AND district_id IS NOT NULL;
 -- The price orders. Firestore allows ONE range field per query, so a price sort
 -- FORCES dropping the `postedAfter` filter (`properties.ts:171`). Both here.
 -- Nullable sort key, same trap: see the note above the price indexes in
 -- `0090_listings` for the keyset predicate a page on this index needs.
 CREATE INDEX properties_board_price ON properties (offer_group, price, id)
-  WHERE status = 'approved' AND is_active AND deleted_at IS NULL;
+  WHERE status = 'approved' AND is_active AND owner_visible AND deleted_at IS NULL;
 CREATE INDEX properties_board_area  ON properties (offer_group, area, id)
-  WHERE status = 'approved' AND is_active AND deleted_at IS NULL;
+  WHERE status = 'approved' AND is_active AND owner_visible AND deleted_at IS NULL;
 
 CREATE INDEX properties_owner    ON properties (owner_id, posted_at DESC, id);
 CREATE INDEX properties_queue    ON properties (posted_at, id) WHERE status = 'pending';
@@ -249,7 +257,7 @@ CREATE INDEX properties_specs    ON properties USING gin (specs jsonb_path_ops);
 -- section will have outgrown one-shot loading and need a viewport query — a
 -- different index and a different day."
 CREATE INDEX properties_geo ON properties USING gist (location)
-  WHERE status = 'approved' AND is_active AND deleted_at IS NULL;
+  WHERE status = 'approved' AND is_active AND owner_visible AND deleted_at IS NULL;
 -- The sweeper's own scan, and the "expiring soon" notice nobody can send today.
 CREATE INDEX properties_licence_sweep ON properties (ad_license_expiry)
   WHERE status = 'approved' AND is_active AND offer_group <> 'wanted';
@@ -304,7 +312,10 @@ SELECT app_hide_cols('properties', 'mokawlon_app'::regrole,
 SELECT app_lock_cols('properties', ARRAY[
   'id', 'owner_id', 'slug', 'legacy_key', 'legacy_date_text', 'posted_at',
   'status', 'review_note', 'reviewed_at', 'reviewed_by', 'expires_at',
-  'licence_retired_at', 'licence_retired_expiry', 'deleted_at'],
+  'licence_retired_at', 'licence_retired_expiry', 'deleted_at',
+  -- Maintained by trigger; an advertiser must not un-hide themselves. In THIS
+  -- call because app_lock_cols revokes and re-grants: a second call empties it.
+  'owner_visible'],
   ARRAY['id', 'owner_id', 'slug']::text[]);
 -- A photo belongs to the advertisement it was uploaded for.
 SELECT app_lock_cols('property_images', ARRAY['property_id'],
@@ -345,12 +356,12 @@ BEGIN
     IF (to_jsonb(NEW) - 'is_active' - 'deal_status' - 'updated_at' - 'search'
                       - 'status' - 'review_note' - 'reviewed_at' - 'reviewed_by'
                       - 'expires_at' - 'licence_retired_at' - 'licence_retired_expiry'
-                      - 'deleted_at')
+                      - 'deleted_at' - 'owner_visible')
        IS DISTINCT FROM
        (to_jsonb(OLD) - 'is_active' - 'deal_status' - 'updated_at' - 'search'
                       - 'status' - 'review_note' - 'reviewed_at' - 'reviewed_by'
                       - 'expires_at' - 'licence_retired_at' - 'licence_retired_expiry'
-                      - 'deleted_at') THEN
+                      - 'deleted_at' - 'owner_visible') THEN
       NEW.status := 'pending';
       NEW.review_note := '';
       NEW.reviewed_at := NULL;
