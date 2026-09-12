@@ -1,0 +1,306 @@
+// منصة مقاولون — the plans loader, driven end to end over a fabricated source.
+//
+// WHY THIS EXISTS. `*/plan` has zero documents, so no run exercises this loader
+// and every check around it is green with the mechanism absent — the purest
+// form of it. The claim that cannot be tested any other way is the LOAD ORDER:
+// every milestone in, THEN the acceptance, THEN the statuses. Get it backwards
+// and `trg_plan_stages_structure` — ENABLE ALWAYS, no ETL exemption — silently
+// nulls `accepted_by_contractor_at`, and nothing raises. The plan then has no
+// acceptance, which stops the next milestone starting and changes the figure a
+// schedule may finish a job on.
+//
+// Without this, that mutant is unkillable until cutover, on real money rows.
+// (`mokawlon-2f` proposed it; the negative arm is theirs too — stamp the
+// acceptance first and show it wiped, so the hazard is demonstrated rather than
+// argued from a trigger definition.)
+//
+// ONE TRANSACTION, AND THE ROLE IS SET INSIDE IT. `set_config('app.role','etl',
+// true)` passes `is_local`, so the declaration lasts for the transaction and
+// not the session. A harness that set the role and then opened a transaction
+// per document would pass while standing in for a pipeline that would fail with
+// `42501 drafting the schedule belongs to the customer` — the doors would be
+// admitting a caller the runner does not resemble. `load.mjs` wraps every
+// loader in one transaction; so does this. (`mokawlon-2f` again.)
+//
+// It rolls back. Nothing here is kept, and every assertion runs before that.
+
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import pg from 'pg';
+import * as plans from '../src/load/plans.mjs';
+
+const CONN = process.env.DATABASE_URL
+  || 'postgres://mokawlon_owner:dev@localhost:55432/mokawlon';
+let db = null, dir = null, why = '';
+
+before(async () => {
+  dir = mkdtempSync(join(tmpdir(), 'mk-plans-'));
+  try {
+    db = new pg.Client({ connectionString: CONN });
+    await db.connect();
+  } catch (err) { db = null; why = err.message; }
+});
+after(async () => {
+  await db?.end();
+  if (dir) rmSync(dir, { recursive: true, force: true });
+});
+
+/// Skips LOUDLY, the way `fixtures-vs-production` does: a silent pass here is
+/// the exact shape of the failure this file exists to catch.
+function needDb(t) {
+  if (db) return false;
+  console.log(`NO DATABASE AT ${CONN} — the plans load order is NOT checked`);
+  t.skip(`no database to load into: ${why}`);
+  return true;
+}
+
+/// Built, never typed. The PII scan reads every tracked file, and this is one —
+/// a literal here would enter the census and the known-numbers ledger with it.
+/// `+96650000000N` is the invented shape the fixtures use.
+const phone = (n) => '+9665' + String(n).padStart(8, '0');
+
+/// The synthetic export. `load('*/plan', dir)` reads `__plan.jsonl` from here.
+function source(docs) {
+  writeFileSync(join(dir, '__plan.jsonl'),
+                docs.map((d) => JSON.stringify(d)).join('\n') + '\n');
+}
+
+/// A hired contractor on an in-progress project, plus the identity-map row the
+/// loader resolves the request through. Everything `plan_open` insists on.
+async function hire(tag) {
+  const cuPhone = phone(tag * 2 - 1), coPhone = phone(tag * 2);
+  const [cu, co] = (await db.query(
+    'INSERT INTO accounts (phone) VALUES ($1),($2) RETURNING id',
+    [cuPhone, coPhone])).rows.map((r) => r.id);
+  await db.query('INSERT INTO contractor_profiles (account_id) VALUES ($1)', [co]);
+  const req = (await db.query(
+    "INSERT INTO requests (customer_id, slug, details, status, published_at)"
+    + " VALUES ($1,$2,'بناء عظم','open',now()) RETURNING id",
+    [cu, 'r-load-plans-' + tag])).rows[0].id;
+  const app = (await db.query(
+    'INSERT INTO applications (request_id, contractor_id, price) VALUES ($1,$2,300000)'
+    + ' RETURNING id', [req, co])).rows[0].id;
+  // The transition, not the end state: the approval trigger is what creates the
+  // engagement and moves the request to inProgress, both of which `plan_open`
+  // requires.
+  await db.query("UPDATE applications SET status='approved', decided_at=now() WHERE id=$1",
+                 [app]);
+  const date = '2026-01-0' + tag;
+  const srcPath = 'users/' + cuPhone + '/askedServices/' + date;
+  await db.query(
+    "INSERT INTO migration_id_map (source_path, entity, entity_id) VALUES ($1,'requests',$2)",
+    [srcPath, req]);
+  return { cu, co, cuPhone, coPhone, req, srcPath };
+}
+
+const agreement = (f, over = {}, stages = null) => ({
+  path: f.srcPath + '/plan/agreement',
+  id: 'agreement',
+  data: {
+    contractorPhone: f.coPhone,
+    contractorName: 'مؤسسة البناء',
+    stages: stages ?? [
+      { id: 's1', title: 'الأساسات', amount: 100000, status: 'paid',
+        updatedAt: '2026-01-05 10:00:00.000' },
+      { id: 's2', title: 'العظم', amount: 120000, status: 'inProgress',
+        note: 'جارٍ التنفيذ' },
+      { id: 's3', title: 'التشطيب', amount: 80000 },
+    ],
+    acceptedByContractor: true,
+    acceptedAt: '2026-01-02 09:00:00.000',
+    createdAt: '2026-01-01 08:00:00.000',
+    ...over,
+  },
+});
+
+const newRun = async () => (await db.query(
+  "INSERT INTO migration_runs (collection) VALUES ('*/plan') RETURNING id")).rows[0].id;
+
+/// One transaction, the role inside it, always rolled back.
+async function asPipeline(body) {
+  await db.query('BEGIN');
+  try {
+    await db.query("SELECT set_config('app.role','etl',true)");
+    return await body();
+  } finally { await db.query('ROLLBACK'); }
+}
+
+const one = async (sql, p = []) => (await db.query(sql, p)).rows[0];
+
+// ---------------------------------------------------------------------------
+
+test('the acceptance survives the load, which is the whole order', async (t) => {
+  if (needDb(t)) return;
+  await asPipeline(async () => {
+    const f = await hire(1);
+    source([agreement(f)]);
+    const out = await plans.run({ sql: db, dir, runId: await newRun(), log: () => {} });
+
+    assert.equal(out.loaded, 1, 'the schedule did not load: ' + JSON.stringify(out));
+    assert.equal(out.quarantined, 0);
+
+    const p = await one('SELECT * FROM project_plans WHERE request_id=$1', [f.req]);
+    // THE ASSERTION THIS FILE EXISTS FOR. Every milestone insert clears this
+    // column, so it is only still set if the acceptance was stamped after them.
+    assert.ok(p.accepted_by_contractor_at,
+      'the acceptance was wiped — the milestones were saved after it was stamped');
+    // And it carries the figure, which a CHECK requires beside the timestamp
+    // and `plan_recount` reads as the floor a schedule may finish a job on.
+    assert.equal(Number(p.accepted_total), 300000);
+    // The moment is the source's, not `now()`: `plan_accept` stamps the clock
+    // and the loader corrects it afterwards.
+    assert.equal(p.accepted_by_contractor_at.toISOString().slice(0, 10), '2026-01-02');
+
+    // Trigger-maintained, never written by the loader.
+    assert.equal(Number(p.total_amount), 300000);
+    assert.equal(Number(p.paid_amount), 100000);
+
+    const stages = (await db.query(
+      'SELECT stage_key, title, amount, status, note FROM plan_stages'
+      + ' WHERE plan_id=$1 ORDER BY ordinal', [f.req])).rows;
+    assert.deepEqual(stages.map((s) => [s.stage_key, Number(s.amount), s.status]),
+      [['s1', 100000, 'paid'], ['s2', 120000, 'inProgress'], ['s3', 80000, 'pending']]);
+    assert.equal(stages[1].note, 'جارٍ التنفيذ');
+
+    // One synthesised opening row per non-pending milestone, `from_status` NULL
+    // — the shape `0060` describes, and the reason the loader writes the status
+    // directly instead of walking the matrix.
+    const events = (await db.query(
+      'SELECT e.to_status, e.from_status, e.ordinal FROM plan_stage_events e'
+      + ' JOIN plan_stages s ON s.id = e.stage_id WHERE s.plan_id=$1'
+      + ' ORDER BY s.ordinal', [f.req])).rows;
+    assert.equal(events.length, 2, 'expected one opening row per non-pending milestone');
+    assert.deepEqual(events.map((e) => e.to_status), ['paid', 'inProgress']);
+    assert.ok(events.every((e) => e.from_status === null && e.ordinal === 1));
+  });
+});
+
+test('and stamping the acceptance before the milestones wipes it', async (t) => {
+  if (needDb(t)) return;
+  // The negative arm, and the reason the order above is not decoration. This is
+  // the same sequence with steps 1 and 2 swapped, by hand, through the same
+  // doors — so a green test above cannot be green because the trigger is
+  // inactive, misconfigured, or not firing for the ETL role.
+  await asPipeline(async () => {
+    const f = await hire(2);
+    await db.query('SELECT plan_open($1)', [f.req]);
+    await db.query(
+      'UPDATE project_plans SET accepted_by_contractor_at = now(), accepted_total = 1'
+      + ' WHERE request_id=$1', [f.req]);
+    assert.ok((await one('SELECT accepted_by_contractor_at a FROM project_plans'
+      + ' WHERE request_id=$1', [f.req])).a, 'the control never stamped an acceptance');
+
+    await db.query('SELECT plan_save_structure($1, $2::jsonb)', [f.req, JSON.stringify(
+      [{ id: 's1', title: 'الأساسات', amount: 100000 }])]);
+
+    assert.equal((await one('SELECT accepted_by_contractor_at a FROM project_plans'
+      + ' WHERE request_id=$1', [f.req])).a, null,
+      'the milestones did NOT clear the acceptance — the hazard the load order '
+      + 'avoids is not present, so the test above proves nothing');
+  });
+});
+
+test('a milestone amount in words parks the schedule instead of loading zero', async (t) => {
+  if (needDb(t)) return;
+  await asPipeline(async () => {
+    const f = await hire(3);
+    source([agreement(f, {}, [
+      { id: 's1', title: 'الأساسات', amount: 'على السوم' },
+      { id: 's2', title: 'العظم', amount: 120000 },
+    ])]);
+    const out = await plans.run({ sql: db, dir, runId: await newRun(), log: () => {} });
+
+    assert.equal(out.loaded, 0);
+    assert.equal(out.quarantined, 1);
+    // Refused BEFORE `plan_open`, so no header is left behind in the transaction.
+    assert.equal(Number((await one(
+      'SELECT count(*) n FROM project_plans WHERE request_id=$1', [f.req])).n), 0,
+      'a plan header was opened for a schedule that was then parked');
+    assert.equal((await one(
+      'SELECT reason FROM migration_quarantine WHERE source_path=$1', [f.srcPath + '/plan/agreement']
+    )).reason, 'plan_amount_unreadable');
+  });
+});
+
+test('twin milestones park; milestones that merely collide both load', async (t) => {
+  if (needDb(t)) return;
+  await asPipeline(async () => {
+    // Identical in title, amount and date: the source cannot say whether that is
+    // one milestone written twice or two that happen to match, and the two
+    // readings move the money in opposite directions.
+    const f = await hire(4);
+    source([agreement(f, {}, [
+      { id: 'dup', title: 'دفعة', amount: 50000 },
+      { id: 'dup', title: 'دفعة', amount: 50000 },
+    ])]);
+    let out = await plans.run({ sql: db, dir, runId: await newRun(), log: () => {} });
+    assert.equal(out.loaded, 0);
+    assert.equal((await one(
+      'SELECT reason FROM migration_quarantine WHERE source_path=$1',
+      [f.srcPath + '/plan/agreement'])).reason, 'plan_duplicate_stage');
+
+    // Same key, DIFFERENT amounts: plainly two milestones, so both load rather
+    // than one being dropped — losing work the contractor did.
+    const g = await hire(5);
+    source([agreement(g, {}, [
+      { id: 'dup', title: 'الأولى', amount: 50000 },
+      { id: 'dup', title: 'الثانية', amount: 70000 },
+    ])]);
+    out = await plans.run({ sql: db, dir, runId: await newRun(), log: () => {} });
+    assert.equal(out.loaded, 1);
+    const keys = (await db.query(
+      'SELECT stage_key, amount FROM plan_stages WHERE plan_id=$1 ORDER BY ordinal',
+      [g.req])).rows;
+    assert.equal(keys.length, 2, 'a milestone was dropped rather than made unique');
+    assert.equal(Number(keys[0].amount) + Number(keys[1].amount), 120000);
+  });
+});
+
+test('a pair identical AS LOADED parks, even when the raw text differs', async (t) => {
+  if (needDb(t)) return;
+  // The twin test has to compare what will LOAD, not what the source says.
+  // These two trim to the same title and so become one milestone in every field
+  // — but on the raw strings they read as distinct, and the loader would have
+  // suffixed them and loaded both. Every disagreement between raw and shaped
+  // runs that way: toward inventing a milestone, whose amount is summed into
+  // the debt and raises the floor a schedule may finish a job on.
+  // (`mokawlon-3a` enumerated the collapsing families; `mokawlon-2f` found the
+  // class.)
+  await asPipeline(async () => {
+    const f = await hire(6);
+    source([agreement(f, {}, [
+      { id: 'dup', title: 'دفعة', amount: 50000 },
+      { id: 'dup', title: '  دفعة  ', amount: 50000 },
+    ])]);
+    const out = await plans.run({ sql: db, dir, runId: await newRun(), log: () => {} });
+    assert.equal(out.loaded, 0, 'the pair was treated as two milestones');
+    assert.equal((await one(
+      'SELECT reason FROM migration_quarantine WHERE source_path=$1',
+      [f.srcPath + '/plan/agreement'])).reason, 'plan_duplicate_stage');
+  });
+});
+
+test('a mixed group parks on the identical pair inside it', async (t) => {
+  if (needDb(t)) return;
+  // A, A, B under one key. Asking whether the WHOLE group matches its first
+  // entry answers no — so the document was not parked, and suffixing kept the
+  // duplicated A as `dup` and `dup-2`, with the genuinely distinct B providing
+  // the cover. The question is whether ANY two are the same. (`mokawlon-3a`.)
+  await asPipeline(async () => {
+    const f = await hire(7);
+    source([agreement(f, {}, [
+      { id: 'dup', title: 'أ', amount: 50000 },
+      { id: 'dup', title: 'أ', amount: 50000 },
+      { id: 'dup', title: 'ب', amount: 70000 },
+    ])]);
+    const out = await plans.run({ sql: db, dir, runId: await newRun(), log: () => {} });
+    assert.equal(out.loaded, 0,
+      'a mixed group loaded: the identical pair inside it was invented into two');
+    assert.equal((await one(
+      'SELECT reason FROM migration_quarantine WHERE source_path=$1',
+      [f.srcPath + '/plan/agreement'])).reason, 'plan_duplicate_stage');
+  });
+});

@@ -112,11 +112,36 @@ export const TRANSITIONS = ['plan_stages'];
 const MAX_STAGES = 30, MAX_PHOTOS = 6;
 const STAGE_STATUS = ['pending', 'inProgress', 'submitted', 'approved', 'paid'];
 
-/** Whether two source milestones say the same thing in every field that matters. */
+/** Whether two milestones say the same thing in every field that matters.
+ *
+ * TAKES SHAPED ENTRIES, NEVER RAW SOURCE ONES. Comparing the raw values answers
+ * a neighbouring question, and every disagreement is one-sided toward inventing
+ * a milestone — the failure this check exists to stop. Normalisation collapses
+ * whole families of raw spellings into one loaded milestone, and each of these
+ * pairs loads identically while comparing unequal on the raw form:
+ *
+ *   title  ''            vs '   '                  both become 'مرحلة'
+ *   title  'X'           vs ' X '                  both trim to 'X'
+ *   amount 150000000     vs 200000000              both clamp to the ceiling
+ *   amount -5            vs -3                     both clamp to 0
+ *   dueAt  '2026-01-01 00:00:00' vs the T form     one instant, then one date
+ *   dueAt  an epoch number       vs its string     `parseDate` takes both
+ *
+ * The date row is the reachable one: two entries written by different app
+ * builds is exactly where it bites. (`mokawlon-3a` enumerated these;
+ * `mokawlon-2f` found the class.) */
 const sameMilestone = (a, b) =>
-  String(a.title ?? '') === String(b.title ?? '')
-  && Number(a.amount ?? 0) === Number(b.amount ?? 0)
-  && String(a.dueAt ?? '') === String(b.dueAt ?? '');
+  a.title === b.title && a.amount === b.amount && a.dueAt === b.dueAt;
+
+/** Whether ANY two milestones in one key's group are the same.
+ *
+ * Pairwise, not "the whole group matches the first". `every` required the
+ * entire group identical, so a key appearing as A, A, B failed it, the document
+ * was not parked, and suffixing kept the duplicated A as `s1` and `s1-2` — the
+ * invented milestone, with the genuinely distinct B providing the cover. Refuse
+ * the ambiguity, load the rest, which is the scoping this was supposed to be.
+ * (`mokawlon-3a`.) */
+const hasTwin = (g) => g.some((x, i) => g.slice(i + 1).some((y) => sameMilestone(x, y)));
 
 /** `dueAt` as a date Postgres will take, or null. */
 function dateOnly(raw) {
@@ -215,15 +240,36 @@ export async function run({ sql, dir, runId, log }) {
     // safe — dropping loses real work if they were distinct, keeping invents it
     // if they were not, and the fact that decides it is not in the document. So
     // only that case is refused, rather than every collision.
+    //
+    // SHAPED ONCE, and read by both the twin test and the payload below, so the
+    // two cannot answer different questions about the same pair. Amounts are
+    // finite by now — an unreadable one parked the document above — and a
+    // MISSING amount is a different thing that is legitimately 0, since the
+    // column defaults to it and a milestone with no price is a real entry.
+    const shaped = raw.map((st) => ({
+      key: String(st.id ?? '').trim(),
+      title: String(st.title ?? '').trim().slice(0, 120) || 'مرحلة',
+      // Coerced here, not in SQL: `(e->>'amount')::numeric` RAISES on a value
+      // that is not a number, and a raise inside this transaction takes every
+      // plan with it.
+      amount: Number.isFinite(Number(st.amount))
+        ? Math.min(Math.max(Number(st.amount), 0), 100000000) : 0,
+      dueAt: dateOnly(st.dueAt),
+      status: st.status, note: st.note, updatedAt: st.updatedAt, photos: st.photos,
+    }));
     const byKey = new Map();
-    for (const st of raw) {
-      const k = String(st.id ?? '').trim();
-      if (!k) continue;
-      if (!byKey.has(k)) byKey.set(k, []);
-      byKey.get(k).push(st);
+    for (const st of shaped) {
+      // AN ENTRY WITH NO ID IS NOT TWIN-TESTED, deliberately. It gets a
+      // positional key below which cannot collide — and a source with no ids is
+      // the old build whose keys came from list position, where two entries
+      // really were two milestones. So two id-less entries identical in every
+      // field load as two, unflagged. A decision, not an oversight, and the one
+      // class the paragraph above does not cover. (`mokawlon-2f`.)
+      if (!st.key) continue;
+      if (!byKey.has(st.key)) byKey.set(st.key, []);
+      byKey.get(st.key).push(st);
     }
-    const twins = [...byKey.entries()].filter(([, g]) =>
-      g.length > 1 && g.every((x) => sameMilestone(x, g[0])));
+    const twins = [...byKey.entries()].filter(([, g]) => g.length > 1 && hasTwin(g));
     if (twins.length) {
       await q.add(source, d.path, 'plan_duplicate_stage',
                   `${twins.length} milestone key(s) repeat with identical title, `
@@ -262,30 +308,21 @@ export async function run({ sql, dir, runId, log }) {
     // unique index and abort the whole run, so the duplicate is made unique and
     // said out loud rather than dropped — the milestone carries money.
     const seen = new Set();
-    const payload = raw.map((s, i) => {
-      let key = String(s.id ?? '').trim() || `stage-${i + 1}`;
+    const payload = shaped.map((st, i) => {
+      let key = st.key || `stage-${i + 1}`;
       if (seen.has(key)) {
-        // Distinct milestones by now — an identical pair parked the document
-        // above — so suffixing preserves both rather than inventing one.
+        // MILESTONES THAT DIFFER AS LOADED, by now — a key whose group held any
+        // identical pair parked the document above, mixed groups included. So
+        // suffixing preserves both rather than inventing one. The exception is
+        // the id-less class named at the twin test, which never arrives here
+        // with a colliding key at all.
         q.flag('stage_key_deduped');
         let n = 2;
         while (seen.has(`${key}-${n}`)) n++;
         key = `${key}-${n}`;
       }
       seen.add(key);
-      // Finite by now — an unreadable amount parked the whole document above.
-      // A MISSING amount is a different thing and is legitimately 0: the column
-      // defaults to it, and a milestone with no price is a real schedule entry.
-      const amount = Number(s.amount);
-      return {
-        id: key.slice(0, 60),
-        title: String(s.title ?? '').trim().slice(0, 120) || 'مرحلة',
-        // Coerced here, not in SQL: `(e->>'amount')::numeric` RAISES on a value
-        // that is not a number, and a raise inside this transaction takes every
-        // plan with it.
-        amount: Number.isFinite(amount) ? Math.min(Math.max(amount, 0), 100000000) : 0,
-        dueAt: dateOnly(s.dueAt),
-      };
+      return { id: key.slice(0, 60), title: st.title, amount: st.amount, dueAt: st.dueAt };
     });
     await sql.query('SELECT plan_save_structure($1, $2::jsonb)', [plan, JSON.stringify(payload)]);
     counts.stages += payload.length;
@@ -316,7 +353,7 @@ export async function run({ sql, dir, runId, log }) {
     const stageOf = new Map(stageRows.map((r) => [r.stage_key, r.id]));
 
     for (let i = 0; i < payload.length; i++) {
-      const src = raw[i];
+      const src = shaped[i];
       const stageId = stageOf.get(payload[i].id);
       if (!stageId) continue;
       const asked = String(src.status ?? '');

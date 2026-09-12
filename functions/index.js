@@ -3891,7 +3891,26 @@ exports.deleteAccount = onCall(
       // the try whose catch leaves the account intact for a retry, and keeps
       // the account document last.
       if (done) {
-        await userRef.set({verificationStatus: 'unverified'}, {merge: true});
+        // ALL THREE FIELDS, not just the status. `revokeVerification` clears
+        // `verificationStatus`, `verificationNote` and `verifiedAt` together,
+        // and this path must say the same thing about the same account —
+        // because the very mechanism that makes this fix work is what stops it
+        // self-correcting. Clearing the status means the trigger's guard
+        // returns, so the revocation never reaches the write that would have
+        // cleared the other two.
+        //
+        // It matters on the failure path this sits inside: if the delete below
+        // throws, the catch returns `{done: false}` and the account SURVIVES
+        // carrying `unverified` beside an untouched `verifiedAt`. This suite
+        // refuses that combination in three places, for the reason one of them
+        // states — a cleared status beside a live stamp reads as "was verified
+        // on this date" everywhere it is rendered, and it is rendered on a
+        // contractor page with no auth gate. (`mokawlon-3a`.)
+        await userRef.set({
+          verificationStatus: 'unverified',
+          verificationNote: '',
+          verifiedAt: '',
+        }, {merge: true});
         await db.collection('verificationRequests').doc(phone).delete();
         counters.deleted++;
         try {
