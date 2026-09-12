@@ -721,3 +721,39 @@ describe('decision N — a review opens once work is in progress', () => {
     assert.ok(await file(h, h.co, h.cu));
   });
 });
+
+describe('the two criteria recomputes are one block, kept in step by this', () => {
+  // `trg_reviews_aggregate` and `trg_review_criteria_touch` carry the SAME
+  // recompute, character for character — measured in three trees after the
+  // comment above the second claimed it re-touched the parent so that only one
+  // copy existed. It does not, and there are two (`mokawlon-2f`, `mokawlon-3a`).
+  //
+  // Collapsing them is a change with its own test surface and has deliberately
+  // NOT been made. So this pins the part that must stay in step, and says
+  // nothing about the part that must not: the subject resolution differs on
+  // purpose — the aggregate takes it from the firing row, this one looks it up
+  // and tolerates a missing parent — and that difference is why two functions
+  // exist at all. Hashing the block rather than the bodies is what lets the
+  // guard ignore it.
+  const BLOCK = /DELETE FROM contractor_criteria_avg[\s\S]*?GROUP BY c\.criterion;/;
+  const norm = (src) => {
+    const m = BLOCK.exec(src ?? '');
+    return m ? m[0].replace(/\s+/g, ' ').trim() : null;
+  };
+
+  test('the recompute is identical in both trigger functions', async () => {
+    const src = (name) => one('SELECT prosrc AS v FROM pg_proc WHERE proname = $1', [name]);
+    const a = norm(await src('trg_reviews_aggregate'));
+    const b = norm(await src('trg_review_criteria_touch'));
+    // THE EXTRACTION MUST PROVE IT RAN. Two nulls compare equal, so a pattern
+    // that stopped matching would pass this silently — which is the failure
+    // this file has spent a night learning to refuse.
+    assert.ok(a && a.length > 100, 'the recompute was not found in trg_reviews_aggregate');
+    assert.ok(b && b.length > 100, 'the recompute was not found in trg_review_criteria_touch');
+    assert.equal(b, a,
+      'the two copies of the criteria recompute have diverged. They are duplicated on '
+      + 'purpose and unified by nobody, so editing one means editing the other. '
+      + 'Collapsing them into one call site is a fair change — but it is its own '
+      + 'change, with its own tests, and not a fix for this red.');
+  });
+});

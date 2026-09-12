@@ -66,9 +66,26 @@
 --     CONTROL  a genuine review on that hire landed = 1  (so the gate is satisfied)
 --     ARM      stranger -> 23503 reviews_engagement_id_rater_id_subject_id_fkey,
 --              rows landed = 0
--- Pinned, too, and not only measured: `0070_reviews.test.mjs`, "nor can someone
--- review a person they never worked with", files on a FRESH hire precisely so the
--- composite key refuses rather than the once-per-job index.
+-- AND IT WAS ALREADY PINNED, which is the part worth recording about how this was
+-- found. Three sessions spent a round establishing on the app path what
+-- `0070_reviews.test.mjs` has asserted all along, in three tests, all filing
+-- through the app role and all expecting 23503 on this key: "a stranger cannot
+-- review anybody", "nor can someone review a person they never worked with", and
+-- "nor attach a real review to somebody else's hire". The FIRST is the fixture
+-- described above, exactly — a fresh account naming itself as rater on a
+-- genuinely reviewable hire — so the live run reproduced a test rather than
+-- reaching past one (`mokawlon-3a`, correcting a citation of mine that pointed
+-- at the second: a pointer to the wrong fixture costs a reader the same as a
+-- wrong claim, because they have to decide which of the two is mistaken).
+-- The second exists
+-- specifically so the composite key refuses rather than the once-per-job index —
+-- its own comment calls that "a pass for the wrong reason".
+--
+-- None of us read the test file before reasoning about what was covered
+-- (`mokawlon-2f`). So the live measurements above are ADDITIONAL evidence, not
+-- the only evidence, and this comment should not read as though the fact needed
+-- discovering. An absence taken for evidence, with the absence in the search
+-- rather than in the code.
 --
 -- ## And "once per job" as one index
 --
