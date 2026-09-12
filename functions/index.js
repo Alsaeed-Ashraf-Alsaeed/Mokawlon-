@@ -1561,6 +1561,99 @@ async function scanDocument(objectPath, expectedDigits) {
   }
 }
 
+/// The submission fields a verification decision is *about*.
+///
+/// `firestore.rules` pins a contractor's update to seven keys, and three of
+/// them carry no evidence: `contractorPhone` is the document id, `submittedAt`
+/// is the loop-guard discriminator below, and `status` the rules force back to
+/// `pending` on any contractor write. These four are the rest — change one and
+/// the decision on file was reached about a different document than the one
+/// now stored.
+///
+/// The Postgres port states the same four as a single tuple comparison in
+/// `trg_verification_submit`. This is that comparison, in the language the
+/// live system is written in.
+const VERIFICATION_EVIDENCE_FIELDS = [
+  'contractorName', 'document', 'documentNumber', 'documentPath',
+];
+
+/// Whether an edit changed something a decision was about.
+///
+/// Deliberately not a diff over every key. Both mirror writes — this
+/// function's own and `onVerificationRequestDecided`'s — and both moderator
+/// clients (`decideVerification` in the Flutter admin service, `decide` in the
+/// web triage queue) touch only `status`, `decidedBy`, `decidedAt`, `note` and
+/// the scan fields this function stamps. None of those is in the list above,
+/// which is what keeps the loop guard shut on our own writes while opening it
+/// on a contractor's edit.
+function verificationEvidenceChanged(previous, request) {
+  return VERIFICATION_EVIDENCE_FIELDS
+    .some((field) => previous[field] !== request[field]);
+}
+
+/// Takes the badge back when the evidence behind it is withdrawn.
+///
+/// The badge is a claim that we hold a document. Delete the request and we do
+/// not, so the badge cannot stand — otherwise the way to keep a permanent
+/// `verified` checkmark backed by nothing is to submit a real certificate,
+/// wait for a moderator, and then withdraw it. The rules let a contractor
+/// delete their own submission on purpose ("withdrawing a submission is the
+/// contractor's to make"); this is what makes that safe to allow.
+///
+/// `pending` is revoked too, for a different reason: `VerificationStatus`
+/// `canSubmit` is `unverified || rejected`, so a contractor who withdrew while
+/// pending would be locked out of the form by their own withdrawal. `rejected`
+/// is left alone — a refusal is a decision on record, and withdrawing the
+/// request it was about should not launder it away.
+async function revokeVerification(phone, previous) {
+  const userRef = db.collection('users').doc(phone);
+  const userSnap = await userRef.get();
+  // A `{merge: true}` set on a missing document CREATES it. Deleting a request
+  // whose user is already gone must not leave behind a user document holding
+  // nothing but a verification field.
+  if (!userSnap.exists) return;
+
+  const current = (userSnap.data() || {}).verificationStatus;
+  if (current !== 'verified' && current !== 'pending') return;
+
+  const note = 'تم إلغاء التوثيق بعد سحب طلب التوثيق. '
+    + 'أرسل الوثيقة مرة أخرى لتوثيق حسابك.';
+  await userRef.set({
+    // The literal spelling both clients parse. `verificationStatusFrom` in
+    // Dart and in TypeScript alike degrades anything unrecognised to
+    // `unverified`, so a typo here would look right on every screen and be
+    // wrong in the directory query, which filters on `== 'verified'`.
+    verificationStatus: 'unverified',
+    verificationNote: note,
+    verifiedAt: '',
+  }, {merge: true});
+
+  // Deterministic id, as the two decision paths use: an Eventarc redelivery
+  // must not produce a second inbox row. The status guard above already
+  // absorbs the replay; keying on the withdrawn submission's stamp is what
+  // keeps a LATER withdrawal from colliding with this one's id.
+  const key = typeof previous.submittedAt === 'string' && previous.submittedAt
+    ? previous.submittedAt : 'withdrawn';
+  await userRef.collection('notifications')
+    .doc(`verifWithdrawn|${phone}|${key}`.replace(/\//g, '_'))
+    .create({
+      type: 'system',
+      // A badge vanishing with no explanation is its own bug: the contractor
+      // cannot fix what nobody told them about.
+      title: 'تم إلغاء توثيق حسابك',
+      body: note,
+      read: false,
+      bySystem: true,
+      createdAt: FieldValue.serverTimestamp(),
+      targetType: 'worker',
+      targetId: phone,
+    }).catch((err) => {
+      if (err.code !== 6) throw err; // ALREADY_EXISTS is the absorbed replay
+    });
+
+  console.log('verification revoked', {phone: maskPhone(phone), was: current});
+}
+
 /// A contractor's verification submission -> a decision on their user document.
 ///
 /// This trigger exists because of one constraint: the app has no Firebase Auth,
@@ -1598,10 +1691,28 @@ exports.onVerificationRequestCreated = onDocumentWritten(
   },
   async (event) => {
     const after = event.data && event.data.after;
-    if (!after || !after.exists) return; // withdrawn
+    const before = event.data && event.data.before;
+    const previous = before && before.exists ? before.data() : null;
+    const phone = event.params.contractorPhone;
+
+    // --------------------------------------------------- the request is gone
+    //
+    // Withdrawn by the contractor, or deleted by a moderator. Either way the
+    // evidence the badge rests on no longer exists, so the badge goes with it.
+    // Before this, the handler returned here and a `verified` checkmark
+    // outlived the document that earned it, permanently.
+    //
+    // The document id **is** the contractor's phone, so one deletion empties
+    // the collection for them: there is no sibling request left that could
+    // still justify the badge. The Postgres port has to say that out loud as a
+    // `NOT EXISTS` in `trg_verification_badge_gone`, because there a
+    // contractor may hold more than one.
+    if (!after || !after.exists) {
+      if (previous) await revokeVerification(phone, previous);
+      return;
+    }
 
     const request = after.data() || {};
-    const phone = event.params.contractorPhone;
 
     // ---------------------------------------------------------------- loop guard
     //
@@ -1616,9 +1727,17 @@ exports.onVerificationRequestCreated = onDocumentWritten(
     // `submittedAt` is the discriminator: only the contractor ever sets it, and
     // every genuine submission carries a fresh one. Our own writes leave it
     // untouched, and so does a human editing the status in the console.
-    const before = event.data.before;
-    const previous = before && before.exists ? before.data() : null;
-    if (previous && previous.submittedAt === request.submittedAt) return;
+    //
+    // And the stamp alone was not enough. It is the contractor's own field, so
+    // a contractor who edits their document number *without* touching it slips
+    // through: the guard returns, no re-scan happens, and a `verified` badge
+    // granted for the old number sits over a new one nobody has checked. Both
+    // clients always write a fresh stamp, so that edit is reachable only from
+    // a direct SDK call — which is exactly the caller a trust badge defends
+    // against. So the guard closes on "nothing a decision was about has
+    // changed", not on the stamp alone.
+    if (previous && previous.submittedAt === request.submittedAt
+        && !verificationEvidenceChanged(previous, request)) return;
 
     // A decision already reached for this submission. Belt and braces alongside
     // the guard above, and it also covers a human pre-setting an outcome.

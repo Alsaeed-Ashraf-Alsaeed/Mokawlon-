@@ -95,6 +95,64 @@ async function notificationsFor(phone) {
   return snap.docs.map((d) => d.data());
 }
 
+/// Reads the request's `decidedAt`, polling until the mirror write lands.
+///
+/// This is the loop guard's real witness. The obvious one — "exactly one
+/// notification" — cannot see a runaway loop at all: the inbox id is
+/// deterministic (`verifSubmission|phone|submittedAt`) and `create()` refuses
+/// the replay, so the count is pinned at 1 by that id whether the guard holds
+/// or not. Measured, not reasoned: with `verificationEvidenceChanged` forced
+/// to always report a change — a guard that never shuts — the notification
+/// assertion stayed green. `decidedAt` is re-stamped on every pass through the
+/// handler, so it moves exactly when the loop runs.
+async function decidedAtFor(phone, { timeoutMs = 45000 } = {}) {
+  const started = Date.now();
+  for (;;) {
+    const req = (await db.collection('verificationRequests').doc(phone).get())
+      .data() || {};
+    if (req.decidedAt) return req.decidedAt;
+    if (Date.now() - started > timeoutMs) {
+      throw new Error(`no decidedAt on the request within ${timeoutMs}ms`);
+    }
+    await new Promise((r) => setTimeout(r, 300));
+  }
+}
+
+/// Polls until the contractor's badge satisfies `done`.
+///
+/// `decisionFor` cannot serve the two revocation tests: it returns on the
+/// FIRST truthy `verificationStatus`, and both of them start from a badge that
+/// is already truthy, so it would hand back the very value the test is waiting
+/// to see change.
+async function badgeSettles(phone, done, { timeoutMs = 45000, what } = {}) {
+  const started = Date.now();
+  for (;;) {
+    const data = (await db.collection('users').doc(phone).get()).data() || {};
+    if (done(data)) return data;
+    if (Date.now() - started > timeoutMs) {
+      throw new Error(
+        `verificationStatus stayed "${data.verificationStatus}" for `
+        + `${timeoutMs}ms; expected ${what}`);
+    }
+    await new Promise((r) => setTimeout(r, 300));
+  }
+}
+
+/// Puts the contractor where a moderator's approval leaves them.
+///
+/// Written straight onto the user document rather than driven through
+/// `onVerificationRequestDecided`. These tests are about what happens to a
+/// badge that already exists; routing each of them through a second trigger
+/// would be testing that trigger instead, and would make a failure here
+/// ambiguous between the two.
+async function grantBadge() {
+  await db.collection('users').doc(PHONE).set({
+    verificationStatus: 'verified',
+    verifiedAt: new Date().toISOString(),
+    verificationNote: 'موثق',
+  }, { merge: true });
+}
+
 describe('onVerificationRequestCreated', () => {
   test('a well-formed submission moves the contractor to pending', async () => {
     await seedContractor();
@@ -190,15 +248,20 @@ describe('onVerificationRequestCreated', () => {
       // and sending a notification on every pass.
       await seedContractor();
       await submit();
-      await decisionFor(PHONE);
+      const stamped = await decidedAtFor(PHONE);
 
       // Let any runaway loop get several passes in.
       await new Promise((r) => setTimeout(r, 6000));
 
+      // The oracle. `decidedAt` is written on every pass through the handler,
+      // so a still value is the handler not having run again.
+      assert.strictEqual(await decidedAtFor(PHONE), stamped,
+        'decidedAt moved — the trigger is re-firing on its own write');
+      // Kept as the second arm, but it is NOT what proves the guard: the
+      // deterministic inbox id holds this at 1 on its own. See `decidedAtFor`.
       const notes = await notificationsFor(PHONE);
       assert.strictEqual(notes.length, 1,
-        `expected exactly one notification, got ${notes.length} — the trigger `
-        + 'is re-firing on its own write');
+        `expected exactly one notification, got ${notes.length}`);
     });
 
   test('a genuine re-submission is processed again', async () => {
@@ -215,5 +278,101 @@ describe('onVerificationRequestCreated', () => {
 
     user = await decisionFor(PHONE);
     assert.strictEqual(user.verificationStatus, 'pending');
+  });
+
+  test('withdrawing the request takes the badge with it', async () => {
+    // The badge is a claim that we hold a document. A contractor who submits a
+    // real certificate, is approved, and then deletes the request must not
+    // keep a checkmark with nothing behind it — that is a permanent verified
+    // account for the price of one document and one delete.
+    await seedContractor();
+    await submit();
+    await decisionFor(PHONE);
+    await grantBadge();
+
+    await db.collection('verificationRequests').doc(PHONE).delete();
+
+    const user = await badgeSettles(
+      PHONE, (d) => d.verificationStatus === 'unverified',
+      { what: 'unverified after the request was withdrawn' });
+    // The stamp has to go too. A cleared status beside a live `verifiedAt`
+    // reads as "was verified on this date" everywhere it is rendered.
+    assert.strictEqual(user.verifiedAt, '');
+
+    // A badge that vanishes silently is its own bug: the contractor cannot fix
+    // what nobody told them about.
+    const titles = (await notificationsFor(PHONE)).map((n) => n.title);
+    assert.ok(titles.some((t) => /إلغاء/.test(t)),
+      `expected a revocation notice, got ${JSON.stringify(titles)}`);
+  });
+
+  test('editing the document without a new stamp revokes the badge',
+    async () => {
+      await seedContractor();
+      await submit();
+      await decisionFor(PHONE);
+      await grantBadge();
+
+      const stored = (await db.collection('verificationRequests').doc(PHONE)
+        .get()).data();
+      // Same shape, one digit different, derived from the fixture rather than
+      // typed — the repo keeps identifier-shaped literals out of test source,
+      // and deriving it also guarantees the two numbers differ.
+      const last = Number(stored.documentNumber.slice(-1));
+      const edited = stored.documentNumber.slice(0, -1) + ((last + 1) % 10);
+      assert.notStrictEqual(edited, stored.documentNumber);
+
+      // The exploit exactly as a direct SDK call sends it: a different number,
+      // the ORIGINAL `submittedAt`, and `status` back to `pending` because the
+      // rules refuse a contractor write whose result says anything else.
+      // Before the fix the guard returned on the unchanged stamp, and the
+      // `verified` badge stayed over a number nobody had ever checked.
+      await db.collection('verificationRequests').doc(PHONE).set({
+        documentNumber: edited,
+        submittedAt: stored.submittedAt,
+        status: 'pending',
+      }, { merge: true });
+
+      // `pending` on a well-formed number, `rejected` if the edited digit
+      // happens to break the format. Both are correct; what must not survive
+      // is `verified`, so that is what the test pins.
+      const user = await badgeSettles(
+        PHONE, (d) => d.verificationStatus !== 'verified',
+        { what: 'the badge to be taken back after an unstamped edit' });
+      assert.ok(['pending', 'rejected'].includes(user.verificationStatus),
+        `unexpected status "${user.verificationStatus}"`);
+      assert.strictEqual(user.verifiedAt, '');
+    });
+
+  test('re-writing the same submission still changes nothing', async () => {
+    // The control on the test above, and the reason it is not enough to widen
+    // the loop guard and call it done. Noticing an edited number is only safe
+    // if the guard still SHUTS on a write that changed nothing a decision was
+    // about — otherwise every write re-enters the handler and the
+    // 167-notification loop is back. Test 8 proves the trigger's own mirror
+    // write is absorbed; this proves a client's no-op re-write is too.
+    await seedContractor();
+    await submit();
+    const stamped = await decidedAtFor(PHONE);
+
+    const stored = (await db.collection('verificationRequests').doc(PHONE)
+      .get()).data();
+    await db.collection('verificationRequests').doc(PHONE).set({
+      contractorName: stored.contractorName,
+      document: stored.document,
+      documentNumber: stored.documentNumber,
+      documentPath: stored.documentPath,
+      submittedAt: stored.submittedAt,
+      status: 'pending',
+    }, { merge: true });
+
+    // Let any runaway loop get several passes in.
+    await new Promise((r) => setTimeout(r, 6000));
+
+    assert.strictEqual(await decidedAtFor(PHONE), stamped,
+      'decidedAt moved — the widened guard is letting a no-op re-write through');
+    const notes = await notificationsFor(PHONE);
+    assert.strictEqual(notes.length, 1,
+      `expected exactly one notification, got ${notes.length}`);
   });
 });
