@@ -484,12 +484,54 @@ BEGIN
   -- «pays at least what the hire agreed» was true from the first riyal and the
   -- shrink came straight back for every unpriced hire — a normal path here, and
   -- the one where the plan is the only record of the money (`mokawlon-e6`).
-  -- The accepted total is what closes it: a milestone cannot start without an
-  -- acceptance, so any plan with money paid carries one. The `> 0` and the
-  -- accepted total guard each other — removing either alone leaves the
-  -- unpriced test green, because the other still holds (`mokawlon-e6`, by
-  -- mutation) — so drop neither in the belief that the other is the one that
-  -- matters.
+  -- The accepted total is what closes it THROUGH THE DOORS: a milestone cannot
+  -- start without an acceptance, so any plan whose money moved through a door
+  -- carries one. That bound is the whole of it, and an earlier version of this
+  -- comment did not have it — "any plan with money paid carries one" is false off
+  -- the doors. `app_is_etl()` exempts the stage matrix, and `plan_totals` is an
+  -- ORDINARY trigger, so it fires outside replica: an ETL-role write in NORMAL
+  -- mode can mark an unpriced, never-accepted plan fully paid and `plan_recount`
+  -- runs on it.
+  --
+  -- SO THE TWO FRAGMENTS ARE NOT EQUALS. This comment used to say "removing
+  -- either alone leaves the unpriced test green, because the other still holds —
+  -- so drop neither", which is true of that test and invites the wrong reason.
+  -- Measured in three trees, state BUILT rather than reasoned about, controls in
+  -- both arms:
+  --
+  --     drop the accepted total   caught — "a deal agreed below the quote
+  --                               finishes when its schedule is paid" reds
+  --     remove `> 0`              red NOTHING anywhere before ad06c33; the test
+  --                               named below is the only thing that reds for it
+  --     with `> 0` gone           an unpriced, never-accepted plan holding a paid
+  --                               stage COMPLETES ITSELF — completed_at NULL with
+  --                               the fragment, SET without it, and the control
+  --                               reads total/paid recomputed to 100000.00 in
+  --                               BOTH arms, so plan_recount really ran
+  --
+  -- `mokawlon-e6` found this, then reversed their own first reading of it twice —
+  -- "unreachable", then "the test would pass by absence" — and was corrected both
+  -- times by building the state and watching the recount run rather than by
+  -- reading further. Reproduced by `mokawlon-2f` and here. That is the lesson
+  -- this file keeps teaching: everything else here can be re-derived from the
+  -- source, and reachability cannot.
+  --
+  -- So `> 0` is neither defence-in-depth against something unreachable nor inert:
+  -- it is a live guard on a reachable state. Until ad06c33 nothing in the suite
+  -- exercised it, which is why removing it came back green. It is covered now, by
+  -- `0060_plans.test.mjs`, "and the ETL role can pay an unpriced, never-accepted
+  -- plan to zero without finishing it" (`mokawlon-e6`). Measured against the whole
+  -- suite at that commit: baseline 1077/1077, and with `> 0` removed exactly ONE
+  -- leaf reds — that test and nothing else — with a catalogue control confirming
+  -- the fragment had actually gone.
+  --
+  -- The red lands on the GUARD assertion, not on one of the test's four
+  -- preconditions (`mokawlon-2f`, who read which one fired). That distinction is
+  -- the point rather than a detail: a precondition firing would mean a fixture
+  -- that never reached the state, which counts identically to a caught guard and
+  -- means the opposite of it. The test also asserts the recount RAN before it
+  -- asserts the plan did not finish, so it cannot pass by the state never having
+  -- been built. If you are removing `> 0`, that test is what should stop you.
   --
   -- What the rule means, re-derived rather than re-run (`mokawlon-e6`): a
   -- pending milestone cannot start without a current acceptance, a paid one is
