@@ -55,6 +55,21 @@
 -- entitlement unforgeable BY THE APP, which is the role every request runs as,
 -- and it costs one index lookup instead of the two billed reads the rules paid.
 --
+-- THAT SENTENCE NEEDED A DIFFERENT FIXTURE THAN THE ONE ABOVE, and `mokawlon-3a`
+-- built it. The 23503 readings here are on the ETL path, where the gate returns
+-- early — they show the key binding a role that has ALREADY bypassed the gate,
+-- not the key answering for the app. An invented engagement_id can never reach it
+-- as the app, because decision N's clause looks the plan up BY that same column,
+-- so the arm changes the field the upstream guard keys on. Keep the engagement
+-- real and vary the PARTY instead: a stranger filing on a genuinely reviewable
+-- hire passes authorship and passes the timing lookup, and then —
+--     CONTROL  a genuine review on that hire landed = 1  (so the gate is satisfied)
+--     ARM      stranger -> 23503 reviews_engagement_id_rater_id_subject_id_fkey,
+--              rows landed = 0
+-- Pinned, too, and not only measured: `0070_reviews.test.mjs`, "nor can someone
+-- review a person they never worked with", files on a FRESH hire precisely so the
+-- composite key refuses rather than the once-per-job index.
+--
 -- ## And "once per job" as one index
 --
 -- The document id is `{raterPhone}|{projectDate}`, and `firestore.rules:466-484`
@@ -400,8 +415,15 @@ CREATE TRIGGER reviews_aggregate
 -- function does not re-touch the parent. Extracted both bodies and normalised
 -- the whitespace: the `DELETE FROM contractor_criteria_avg` + `INSERT … SELECT …
 -- GROUP BY c.criterion` block below is CHARACTER-IDENTICAL to the one in
--- `trg_reviews_aggregate`, modulo the variable holding the subject, and there is
--- no `UPDATE reviews` anywhere in here.
+-- `trg_reviews_aggregate`, and there is no `UPDATE reviews` anywhere in here.
+--
+-- What differs is not the variable but HOW THE SUBJECT IS RESOLVED, which is the
+-- reason two functions exist at all (`mokawlon-2f`): the aggregate takes it from
+-- the row it fires on, `coalesce(NEW.subject_id, OLD.subject_id)`, while this one
+-- looks it up from the parent review and returns early when the parent is gone.
+-- If these are ever unified, that early NULL return is the seam to watch — a
+-- naive merge either drops it or makes every review write pay for a lookup it
+-- does not need.
 --
 -- So it is two copies of one recompute, kept in step by nothing but whoever
 -- edits them noticing the other. Left as it is rather than refactored under a
