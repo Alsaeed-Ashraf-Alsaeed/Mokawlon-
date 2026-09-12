@@ -445,6 +445,19 @@ ALTER TABLE project_plans ENABLE ROW LEVEL SECURITY;
 CREATE POLICY project_plans_party ON project_plans FOR SELECT
   TO mokawlon_app, mokawlon_worker, mokawlon_ro
   USING (plan_role_of(request_id) IS NOT NULL);
+-- AND THE GRANT THAT MAKES THE WORKER'S NAME IN IT MEAN SOMETHING.
+-- `bootstrap.sql` no longer hands the worker a blanket default SELECT — the
+-- paragraph there gives the reason and the measurement — so a policy naming a
+-- role it has no grant for admits nobody.
+--
+-- This is the ONE functional grant the change costs. Removing the blanket
+-- default reds three assertions about the worker reading something; the other
+-- two are `outbox`, which it drains through the `outbox_claim` definer and whose
+-- own test says the queue is "invisible even to the worker that drains it", and
+-- `migration_id_map`, which it should not read at all. Both of those went from
+-- closed-by-RLS to closed-by-grant, which is the stronger of the two closures
+-- and is now what their tests assert.
+GRANT SELECT ON project_plans TO mokawlon_worker;
 ALTER TABLE plan_stages ENABLE ROW LEVEL SECURITY;
 CREATE POLICY plan_stages_party ON plan_stages FOR SELECT
   TO mokawlon_app, mokawlon_worker, mokawlon_ro USING (plan_role_of(plan_id) IS NOT NULL);

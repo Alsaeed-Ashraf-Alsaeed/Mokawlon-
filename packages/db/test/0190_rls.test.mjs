@@ -274,23 +274,39 @@ describe('the register and the queue are nobody’s', () => {
   });
 
   test('and the outbox is invisible even to the worker that drains it', async () => {
-    // RLS with no policy denies every row to every non-owner role. The worker
-    // reaches the queue through `outbox_claim`, which is a definer.
-    const direct = (await worker.query('SELECT * FROM outbox')).rows.length;
-    assert.equal(direct, 0);
+    // CLOSED BY THE GRANT NOW, not by RLS, and this test used to record the
+    // weaker of the two. It asserted 0 ROWS: the worker held SELECT from a
+    // blanket default privilege and RLS-with-no-policy filtered every row. Since
+    // `bootstrap.sql` stopped granting that default the read is refused outright,
+    // which is what this test's own name and comment always described — the
+    // worker reaches the queue through `outbox_claim`, a definer, and never
+    // through the table.
+    await assert.rejects(() => worker.query('SELECT * FROM outbox'),
+      (e) => e.code === '42501',
+      'the worker must not hold a direct read on the queue it drains');
+    // AND THE DOOR STILL OPENS, which is the half that makes the refusal above a
+    // result rather than a role with nothing granted to it.
     const claimed = (await worker.query('SELECT * FROM outbox_claim(5)')).rows.length;
     assert.ok(claimed >= 1, 'the worker cannot reach its own queue through the door either');
   });
 
   test('the migration map is closed to every role but the owner', async () => {
-    // Two ways of being closed, and both are: the app and analytics are refused
-    // by the grant, the worker keeps SELECT and is refused by RLS having no
-    // policy — which returns no rows rather than an error.
-    for (const c of [app, ro]) {
+    // THREE WAYS OF BEING CLOSED AND ALL THREE ARE THE SAME ONE NOW. This used
+    // to say two: the app and analytics refused by the grant, the worker holding
+    // SELECT and refused by RLS having no policy, "which returns no rows rather
+    // than an error". That was an accurate record of a defence-in-depth wart —
+    // the grant was wrong and RLS was carrying it — and `mokawlon-fa` was right
+    // to check it before calling the grant an oversight, because a test asserting
+    // 0 rows would have gone red if somebody fixed the grant and not the test.
+    //
+    // This is that fix, and the test moves with it. The map is one row per
+    // migrated entity keyed by `users/{phone}/…`, so it is the whole corpus this
+    // campaign has been closing, in one table; it should be shut by the grant and
+    // now is, for every role that is not the owner.
+    for (const c of [app, ro, worker]) {
       await assert.rejects(() => c.query('SELECT * FROM migration_id_map'),
         (e) => e.code === '42501');
     }
-    assert.equal((await worker.query('SELECT * FROM migration_id_map')).rows.length, 0);
   });
 });
 

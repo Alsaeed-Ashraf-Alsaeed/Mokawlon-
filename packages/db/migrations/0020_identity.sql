@@ -1138,7 +1138,6 @@ SELECT app_hide_cols('accounts', 'mokawlon_ro'::regrole, ARRAY[
 -- spot-check and fails on the subset the column exists for -- and a later reader
 -- trusts it instead of re-deriving it, which is what an allow-list entry is for.
 SELECT app_hide_cols('accounts', 'mokawlon_app'::regrole,    ARRAY['legacy_phone']);
-SELECT app_hide_cols('accounts', 'mokawlon_worker'::regrole, ARRAY['legacy_phone']);
 
 -- An account created by the product has a number it proved. Only the ETL may
 -- write one without, and the rows it writes that way are findable rather than
@@ -1183,7 +1182,19 @@ REVOKE INSERT, UPDATE, DELETE ON sessions FROM mokawlon_app;
 -- returns session rows, one injection — was a refresh token, and a way into an
 -- elevated family (`mokawlon-2f`). Neither role has a job that needs it.
 SELECT app_hide_cols('sessions', 'mokawlon_app'::regrole, ARRAY['refresh_hash']);
-SELECT app_hide_cols('sessions', 'mokawlon_worker'::regrole, ARRAY['refresh_hash']);
+-- THE MATCHING `mokawlon_worker` LINE IS GONE, and its removal is the point
+-- rather than an omission. `app_hide_cols` revokes the table and GRANTS BACK
+-- every column it was not asked to hide — which restricts a role that already
+-- held the table, and GRANTS one that did not. Once `bootstrap.sql` stopped
+-- giving the worker a blanket default SELECT, this line stopped subtracting
+-- fourteen session columns and started handing them over: measured, the worker
+-- retained nine tables and 216 columns, every one of them from an
+-- `app_hide_cols` call written to take something away.
+--
+-- So a subtraction helper is only a subtraction while something bigger is being
+-- subtracted from, and the same edit reverses sign when the default beneath it
+-- changes. Anything the worker turns out to need is a `GRANT`, named, in the
+-- migration that creates the table.
 -- Locking the columns is not enough here, because the attack is an INSERT: a
 -- taken-over session belonging to a moderator could write its own elevation row
 -- and buy the twelve hours that `elevateModerator` sells for a TOTP code. The

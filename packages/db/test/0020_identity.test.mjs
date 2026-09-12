@@ -1353,6 +1353,57 @@ describe('the second factor is per session, not per account', () => {
       (e) => e.code === '42501');
     await assert.rejects(() => app.query('SELECT * FROM moderators'), (e) => e.code === '42501');
   });
+
+  // NOR MAY EITHER OF THE OTHER TWO LOGINS, which is a separate test because for
+  // the whole life of the assertion above it was false of one of them. That test
+  // asked `has_column_privilege('mokawlon_app', …)`, the migration said "the app
+  // role", and `app_hide_cols` names ONE role — three artefacts agreeing with each
+  // other and none of them covering `mokawlon_worker`, which read
+  // `totp_secret_enc` at 9bb41f7 and at 342d386. Line 52 of `0020_identity.sql`
+  // names this same column as the discovery that a column REVOKE needs
+  // `app_hide_cols`; the mechanism was right both times and the ROLE SET was short.
+  //
+  // THIS TEST DELIBERATELY NAMES NO MECHANISM, which is the part worth keeping.
+  // The worker is denied today because `bootstrap.sql` stopped granting it a
+  // blanket default SELECT, not because anything hides this column from it — and
+  // the obvious-looking fix, `app_hide_cols('moderators', 'mokawlon_worker', …)`,
+  // would REVERSE SIGN under that same change and hand the worker the other seven
+  // columns it now holds none of (measured: 7 gained). So what is pinned here is
+  // the property, for every login that is not the owner, and it survives whichever
+  // mechanism is carrying it.
+  test('and neither may the worker or analytics — every login that is not the owner',
+    async () => {
+      for (const role of ['mokawlon_app', 'mokawlon_worker', 'mokawlon_ro']) {
+        assert.equal(await one(
+          `SELECT has_column_privilege($1,'moderators','totp_secret_enc','SELECT') AS v`, [role]),
+          false, `${role} may read moderators.totp_secret_enc`);
+      }
+
+      // DISCRIMINATION CONTROL. Every assertion above is a false, and a predicate
+      // that answers false for everything — a misspelled column, a table renamed
+      // out from under it — passes all three. The app reads the column NEXT to it
+      // on the same table through the same predicate, so a false above is about
+      // this column rather than about the question failing to land.
+      assert.equal(await one(
+        "SELECT has_column_privilege('mokawlon_app','moderators','account_id','SELECT') AS v"),
+        true, 'the privilege predicate answers false for everything');
+
+      // AND THE BIT IS NOT THE CLAIM — the claim is that the role, connected as
+      // itself, is refused. `mokawlon_worker` is exactly the login a test in this
+      // repository once believed it was using while connected as something else,
+      // so `current_user` is asserted before anything is read.
+      const worker = new pg.Client({
+        connectionString: APP_URL.replace('mokawlon_app', 'mokawlon_worker') });
+      await worker.connect();
+      try {
+        assert.equal((await worker.query('SELECT current_user AS v')).rows[0].v,
+          'mokawlon_worker', 'the URL substitution did not produce the worker login');
+        await assert.rejects(() => worker.query('SELECT totp_secret_enc FROM moderators'),
+          (e) => e.code === '42501', 'the worker read the moderator secret');
+        await assert.rejects(() => worker.query('SELECT * FROM moderators'),
+          (e) => e.code === '42501');
+      } finally { await worker.end(); }
+    });
 });
 
 describe('one identity, one account', () => {
@@ -1942,9 +1993,14 @@ describe('the second factor is a counted attempt, spent once, by the sign-in tha
 
   test('the challenge returns ciphertext only, and a code elevates only the sign-in that asked', async () => {
     const m = await enrolled();
-    assert.equal(await one(
-      "SELECT has_column_privilege('mokawlon_app','moderators','totp_secret_enc','SELECT') AS v"), false,
-      'the secret is readable some other way than through the challenge');
+    // Every login that is not the owner, not just the app: this guard exists to
+    // say the challenge is the ONLY route to the ciphertext, and a route open to
+    // `mokawlon_worker` is as much a second route as one open to `mokawlon_app`.
+    for (const role of ['mokawlon_app', 'mokawlon_worker', 'mokawlon_ro']) {
+      assert.equal(await one(
+        `SELECT has_column_privilege($1,'moderators','totp_secret_enc','SELECT') AS v`, [role]),
+        false, `the secret is readable by ${role} some other way than through the challenge`);
+    }
     const c = await challenge(m, m.s1);
     assert.ok(Buffer.isBuffer(c.secret_enc) && c.secret_enc.length > 0);
     const step = await clockStep();

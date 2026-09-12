@@ -218,10 +218,14 @@ describe('P2 — a legacy column carries a Firestore identifier, and here those 
     ['ideabook_items.legacy_saved_text', A_DATE],
     ['engagements.legacy_service_date', A_DATE],
     ['plan_stages.legacy_updated_text', A_DATE],
-    // Worker-only: the app cannot see this table at all, and analytics is denied
-    // it. Still named, because the list's subject is the column and not the role
-    // that happens to reach it.
-    ['contractor_legacy_assessments.legacy_date_text', A_DATE],
+    // `contractor_legacy_assessments.legacy_date_text` WAS HERE FOR ONE COMMIT.
+    // It was reachable by exactly one role — `mokawlon_worker`, through the
+    // blanket default SELECT in `bootstrap.sql` — and removing that default took
+    // the worker from 117 readable relations to 1. So the entry went dead the
+    // moment the grant it described did, and the dead-entry check below is what
+    // said so. That check earning its keep on the commit after it was written is
+    // the argument for having it: without it the list would now carry a line
+    // reading "considered and allowed" about access nobody has.
     // `accounts.legacy_phone` WAS HERE AND IS GONE, and the entry it used to
     // carry is the best argument in this file for writing reasons down. It read
     // "the app reads accounts.phone on the same row, and must" — true of most
@@ -323,9 +327,17 @@ describe('P2 — a legacy column carries a Firestore identifier, and here those 
     // DISCRIMINATES rather than answering `true` for everything: these four are
     // the findings this test exists for, and they must be missing from a list
     // built by asking what the app can read.
-    assert.ok(readable.length > 10,
-      `the scan found ${readable.length} legacy columns for ${role}: `
-      + 'the pattern or the role name is wrong');
+    // THE PATTERN-WORKS CONTROL BELONGS TO ONE ROLE, not to each. It asserted
+    // `> 10` for every role, which was true while all three held a blanket
+    // default SELECT and became wrong the moment `mokawlon_worker` stopped: a
+    // role that legitimately reads almost nothing would have failed a control
+    // written to catch a typo'd pattern. The typo is a property of the QUERY, so
+    // it is checked once, against the role that does read broadly.
+    if (role === 'mokawlon_app') {
+      assert.ok(readable.length > 10,
+        `the scan found ${readable.length} legacy columns for ${role}: `
+        + 'the pattern or the role name is wrong');
+    }
     for (const hidden of ['reviews.legacy_key', 'conversations.legacy_key',
                           'messages.legacy_key', 'notifications.legacy_target',
                           'listings.legacy_slug', 'listings.legacy_contact_phone',

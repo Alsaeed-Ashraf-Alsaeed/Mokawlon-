@@ -770,8 +770,21 @@ describe('every table can be addressed and secured', () => {
     // for the app, and `reviews` for analytics as well. Losing table-level SELECT
     // is the mechanism, not a side effect: it is what makes a wildcard view over
     // one of these tables refuse to resolve.
+    // `mokawlon_worker: 1`, AND THE NUMBER IS THE POINT. It was 117 — every
+    // relation in the schema — from a blanket `ALTER DEFAULT PRIVILEGES ... GRANT
+    // SELECT ... TO mokawlon_worker` sitting directly beneath a comment saying
+    // the worker "is granted **nothing** by default, and that is the whole
+    // design". Same commit, so a self-contradiction rather than drift; the write
+    // half of that design was enforced below and the read half was only ever a
+    // sentence.
+    //
+    // The one is `project_plans`, whose RLS policy names the worker. Everything
+    // else it needs it reaches through a definer function, which is what the
+    // comment describes: "it reads, and it asks the functions to write".
+    // (`mokawlon-fa` found the contradiction; `mokawlon-3a` and I each measured
+    // the cost of removing it at three functional assertions.)
     const EXPECTED_READABLE = {
-      mokawlon_app: 105, mokawlon_worker: 109, mokawlon_ro: 76,
+      mokawlon_app: 105, mokawlon_worker: 1, mokawlon_ro: 76,
     };
     const rels_total = (role) => EXPECTED_READABLE[role];
     const lastSeen = {};

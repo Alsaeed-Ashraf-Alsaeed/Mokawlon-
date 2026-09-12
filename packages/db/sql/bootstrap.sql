@@ -89,8 +89,41 @@ ALTER DEFAULT PRIVILEGES FOR ROLE mokawlon_owner IN SCHEMA public
 -- So the worker's authority is EXECUTE on the definer functions and nothing
 -- else. It reads, and it asks the functions to write. Anything it turns out to
 -- need is granted here, explicitly, and fails loudly until it is.
-ALTER DEFAULT PRIVILEGES FOR ROLE mokawlon_owner IN SCHEMA public
-  GRANT SELECT ON TABLES TO mokawlon_worker;
+--
+-- AND THE TWO LINES THAT USED TO SIT HERE ARE GONE. They were
+--
+--     ALTER DEFAULT PRIVILEGES ... GRANT SELECT ON TABLES TO mokawlon_worker;
+--
+-- directly beneath the paragraph above, in the SAME COMMIT (032fd57) — not
+-- comment rot, a self-contradiction. The paragraph names the exact failure and
+-- says "it happened"; the grant then reinstated it for reads while `0180`
+-- enforced only the write half.
+--
+-- What it cost, measured: every column two rounds of `app_hide_cols` denied to
+-- `mokawlon_app` was readable by the worker — twelve of them, including
+-- `location_raw` on the three advert tables, which production holds two Saudi
+-- mobiles and three identity-shaped values in. `mokawlon-fa` connected as the
+-- worker and read one back. So the per-table subtraction really was "a rule you
+-- have to remember on every future table", and it was already being forgotten:
+-- measured on an empty database, `CREATE TABLE zz_future` came out worker-
+-- readable with no migration mentioning it.
+--
+-- REMOVING IT IS SAFE TO ATTEMPT AND THAT IS ALSO A MEASUREMENT, not an
+-- assumption. Nothing in `apps/`, `packages/`, `infra/` or `.github/` connects
+-- as `mokawlon_worker`; the only callers are tests. So there is no production
+-- consumer to break, and the four tables the suite reads as the worker are the
+-- de-facto specification — a short list against the 117 relations it held.
+-- Granted explicitly below, which is what the paragraph above asks for:
+-- "anything it turns out to need is granted here, explicitly, and fails loudly
+-- until it is". A green suite after this change is NOT evidence the worker still
+-- works, because there is no worker yet; the loud failure is the point, and it
+-- arrives when one is written.
+--
+-- Line 99's `GRANT EXECUTE ON FUNCTIONS` is untouched and is the half that was
+-- always doing the stated job: 232 executable functions, 104 of them definers.
+-- The worker reads through those, and asks them to write.
+-- (`mokawlon-fa` found the contradiction and measured the spec; `mokawlon-3a`
+-- confirmed the future-table behaviour.)
 ALTER DEFAULT PRIVILEGES FOR ROLE mokawlon_owner IN SCHEMA public
   GRANT SELECT ON TABLES TO mokawlon_ro;
 ALTER DEFAULT PRIVILEGES FOR ROLE mokawlon_owner IN SCHEMA public
