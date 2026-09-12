@@ -251,6 +251,14 @@ BEGIN
   -- that refusing the blocked party announces the block — see the gravestone
   -- above for why that no longer holds once the send is refused.
   --
+  -- AND THE GUARD IS ON CREATION ONLY. It sits after the early return, so a pair
+  -- with a thread ALREADY OPEN gets that thread's id back rather than a refusal;
+  -- what stops them is the send, one step later. That is deliberate — returning
+  -- an id creates nothing and discloses nothing the send refusal will not — but
+  -- "both doors refuse" is not true of an existing pair, and a reader checking
+  -- that claim against one would find otherwise (`mokawlon-2f`, who measured
+  -- both paths and separated them).
+  --
   -- The symmetric helper rather than a second hand-rolled copy of the predicate:
   -- it is the audited one, it authorises its caller, and `me` is always one of
   -- the two here so that check passes.
