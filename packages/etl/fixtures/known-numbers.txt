@@ -1,5 +1,13 @@
 # Every Saudi mobile number that appears in a tracked file, and a ratchet.
 #
+# SAUDI MOBILES, AND ONLY THOSE. The detector recognises nine digits
+# beginning 5, with or without the country code, because that is what a Saudi
+# mobile is. A foreign number in a tracked file is invisible to it and so is
+# absent from this list — there is one today, a moderator's, in
+# `tools/moderator-no-code.mjs`. Widening the detector would match version
+# strings and identifiers, and a gate with false positives gets turned off, so
+# the limit stays and is written down instead of being discovered.
+#
 # The check that catches a real customer number in the repository needs the
 # production export to compare against, and a CI runner has none — the export is
 # gitignored, so that check SKIPS there. mokawlon-3a planted a real production

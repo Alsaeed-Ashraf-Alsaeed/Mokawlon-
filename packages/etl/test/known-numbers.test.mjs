@@ -38,7 +38,25 @@ import { KNOWN_LIST as LIST, knownNumbers, numbersInTrackedFiles } from '../src/
 
 const known = knownNumbers();
 
-describe('no phone number appears in a tracked file that was not there before', () => {
+// THE SCOPE IS SAUDI MOBILES, and the name of this suite used to imply
+// otherwise. `locateNationals` recognises a nine-digit national beginning 5, or
+// `966` and that — which is what a Saudi mobile is, and nothing else. A foreign
+// number in a tracked file is not detected, so it is not declared either, and
+// this gate would not notice a second one arriving.
+//
+// That is not hypothetical. `tools/moderator-no-code.mjs` became tracked today
+// and names three moderators: two are Saudi and both are declared below, and the
+// third is a foreign number the detector cannot see. `mokawlon-2f` measured two
+// and reported the file's own count as off by one — the count was right and the
+// instrument is narrower than the claim, which is the same shape as everything
+// else this gate has taught us, arriving in the gate's own name.
+//
+// Widening it is not obviously right: any `+` followed by a run of digits would
+// match version strings, timestamps and identifiers, and a gate with false
+// positives gets switched off. So the scope stays and the NAME stops overstating
+// it, because "no phone number appears in a tracked file" is a claim somebody
+// will lean on.
+describe('no SAUDI MOBILE appears in a tracked file that was not there before', () => {
   const found = numbersInTrackedFiles();
 
   test('every number in the repository is one somebody already accounted for', () => {
