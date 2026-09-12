@@ -1545,6 +1545,27 @@ describe('decision Y — a rename sends the badge back to review', () => {
     assert.equal(await badge(bystander), 'verified', 'an unrelated contractor lost their badge');
   });
 
+  test('and a rename cannot carry its own badge across', async () => {
+    // `mokawlon-3a` found this by reading the WHEN arms against the test NAMES
+    // rather than by suspecting a bug: the stamp arms are covered — newer stamp
+    // exempt, copied stamp not — but nothing covered a caller that renames while
+    // RE-ASSERTING the status itself with the stamp untouched.
+    //
+    // It comes out unverified, because a BEFORE trigger's assignment overwrites
+    // whatever the caller wrote. The behaviour is right today; what is missing is
+    // that its correctness rests on the trigger being BEFORE and on the
+    // assignment order, and NOTHING else here would notice either changing. Move
+    // it to AFTER, or let the caller's value survive, and a rename carries its
+    // own badge across — the invisible failure named for the fold, arriving by a
+    // different door.
+    const id = await verify();
+    await db.query(
+      "UPDATE accounts SET name=$2, verification_status='verified' WHERE id=$1",
+      [id, 'مقاولات الشمال']);
+    assert.equal(await badge(id), 'unverified',
+      'the caller re-asserted the badge in the same statement and it stood');
+  });
+
   test('and renaming back does not re-verify', async () => {
     const id = await verify();
     const original = await one('SELECT name AS v FROM accounts WHERE id=$1', [id]);
