@@ -204,7 +204,7 @@ describe('an account is what it claims to be', () => {
 
 describe('server-owned columns are owned by the server', () => {
   for (const col of ['verification_status', 'verified_at', 'nafath_verified_at', 'phone',
-                     'signed_up_as', 'suspended_at', 'is_canary', 'slug', 'created_at',
+                     'signed_up_as', 'suspended_at', 'is_canary', 'is_platform', 'slug', 'created_at',
                      'email_verified_at', 'terms_accepted_at', 'terms_version', 'privacy_accepted_at',
                      'privacy_version']) {
     test(`the app role cannot UPDATE accounts.${col}`, async () => {

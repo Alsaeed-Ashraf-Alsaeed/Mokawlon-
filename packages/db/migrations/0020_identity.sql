@@ -177,6 +177,46 @@ CREATE TABLE accounts (
   -- [new] Ops. `is_canary` is the account the five-minute health check signs
   -- in as; every count and board must exclude it.
   is_canary           boolean NOT NULL DEFAULT false,
+
+  -- [new] DECISION AH: which account is the platform itself. Every moderator is
+  -- an ordinary account with powers switched on, and nothing recorded which one
+  -- is the owner's, so three things had to guess. A complaint no moderator may
+  -- decide was decided by a conflicted one with the conflict written onto the
+  -- record, because there was nobody to hand it to. An account cannot be
+  -- suspended while it is a moderator, which protected the owner's — but as a
+  -- side effect of list membership rather than because anything knew whose it
+  -- was. And the alert for a deadlocked case had no addressee.
+  --
+  -- ON `accounts` AND NOT ON `moderators`, which is the whole point rather than
+  -- a filing choice. The fact this replaces IS moderator membership; a marker
+  -- living on that table would inherit the proxy it exists to end. It survives
+  -- the account coming off the bench, which the proxy does not.
+  --
+  -- NOBODY IS MARKED BY THIS MIGRATION, and it carries no phone numbers. There
+  -- is no moderators loader yet — `packages/etl/src/load/` has fourteen and this
+  -- is not among them, `reconcile.mjs` maps `serverConfig` to it as a planned
+  -- target, and `tools/enrol-moderator.mjs` writes Firestore. So the marking
+  -- rides with that loader when it lands, from the same private source that
+  -- names the bench, keyed by account id. Not "every moderator": the bench has
+  -- three numbers and two are the owner's, so deriving owner-ness from the
+  -- moderators table would be the proxy again, one layer down in the seed.
+  --
+  -- PROVENANCE, because the register and this file disagree and a reader
+  -- checking one against the other should find the reason here rather than a
+  -- contradiction. On the decisions page AH has NO answer recorded — the
+  -- `answers` collection holds thirty documents, A–Z plus steps 1/2/3/11, and
+  -- nothing from the round asked on 12 September. The instruction came through
+  -- conversation, in full: "ah - both are moderators".
+  --
+  -- THAT ANSWER MAPS TO AN OPTION RATHER THAN QUOTING ONE, and the inference is
+  -- mine. AH's three options are "Mark one account as the platform"
+  -- (recommended), "Both of my accounts are the platform", and "Leave it". The
+  -- words used restate decision E's answered label ("Both are mine") instead, so
+  -- the answer text alone cannot prove which question it answers — and what is
+  -- built here is "both", which is NOT the option the page recommended. Same
+  -- species as AI's letter collision, caught before the commit this time. AH
+  -- should be re-put to the owner along with AI.
+  is_platform         boolean NOT NULL DEFAULT false,
   locale              text NOT NULL DEFAULT 'ar' CHECK (locale IN ('ar', 'en')),
   last_seen_at        timestamptz,
 
@@ -344,7 +384,7 @@ SELECT app_lock_cols('accounts', ARRAY[
   'terms_accepted_at', 'terms_version', 'privacy_accepted_at', 'privacy_version',
   'legacy_serial', 'legacy_stars', 'legacy_date_text',
   'suspended_at', 'suspended_until', 'suspended_by', 'suspension_reason',
-  'is_canary', 'created_at', 'row_created_at', 'deleted_at', 'deletion_reason']);
+  'is_canary', 'is_platform', 'created_at', 'row_created_at', 'deleted_at', 'deletion_reason']);
 -- AND THE APP NEITHER MAKES AN ACCOUNT NOR DELETES ONE. An account is a claim on
 -- a phone number, so it is made by `account_register`, which spends a signup
 -- ticket for the number in the same statement. The INSERT this replaced let any

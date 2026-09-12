@@ -260,13 +260,48 @@ REVOKE ALL ON FUNCTION complaint_conflict(uuid, uuid) FROM PUBLIC, mokawlon_app,
 -- Is there anybody at all who MAY decide this case? One predicate, because two
 -- artefacts need it and they must not drift — but they need it differently, and
 -- the difference is exactly one row.
-CREATE FUNCTION complaint_has_decider(p_case uuid) RETURNS boolean
+--
+-- DECISION AH ADDED A SECOND SUCH DIFFERENCE, one row further in, and it is an
+-- ARGUMENT rather than a second function for the reason the paragraph above
+-- gives. A fork here would be worse than the ordinary copy-paste case: two
+-- bodies that must agree on everything EXCEPT the platform row cannot be pinned
+-- by equality at all, because the guard would have to encode the exception, so
+-- a test becomes the only thing holding them together (`mokawlon-3a`).
+--
+-- AND THIS REPOSITORY HAS RULED AGAINST A CALLER-PASSED BOOLEAN ON A SAFETY
+-- FUNCTION, so the distinction is written down rather than left for the next
+-- reader to find the rule and wonder (`mokawlon-2f`). `otp_issue` took one, it
+-- skipped the cooldown and the daily cap, the fix removed the argument, and
+-- 0020's test pins that its identity arguments contain no boolean. The
+-- difference: that flag let the caller ASSERT A FACT ABOUT THE WORLD — this
+-- number is a demo number — which is not the caller's to assert. This one
+-- selects WHICH QUESTION IS BEING ASKED, and the caller is entitled to that
+-- because the permit and the safety net genuinely ask different questions.
+--
+-- NO DEFAULT, and each reason is independent. A default would drop the argument
+-- out of the null probe's population, which is the first
+-- `pronargs - pronargdefaults` positions of every definer — and the NULL runs
+-- the dangerous way, since a NULL matching nothing returns FALSE and the
+-- permit's `AND NOT complaint_has_decider(...)` then reads TRUE, loosening the
+-- one door the existence clause below exists to hold. It would also let the two
+-- call sites in 0130's suite keep compiling while silently exercising only the
+-- default path, in the test whose whole subject is the empty-set edge. And
+-- nothing pins arity by itself: both volatility loops key on `proname` and the
+-- schema-audit census is `DISTINCT proname`, so an overload collapses to one
+-- row and is invisible. 0165's suite pins the identity arguments instead.
+--
+-- The JOIN is total: `moderators.account_id` is a foreign key to `accounts`, so
+-- it drops nobody and this reads the FACT rather than the membership.
+CREATE FUNCTION complaint_has_decider(p_case uuid, p_exclude_platform boolean)
+RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
   SELECT EXISTS (SELECT 1 FROM moderators m
+                   JOIN accounts a ON a.id = m.account_id
                   WHERE m.revoked_at IS NULL
+                    AND NOT (p_exclude_platform AND a.is_platform)
                     AND NOT complaint_conflict(m.account_id, p_case))
 $$;
-REVOKE ALL ON FUNCTION complaint_has_decider(uuid) FROM PUBLIC, mokawlon_app,
+REVOKE ALL ON FUNCTION complaint_has_decider(uuid, boolean) FROM PUBLIC, mokawlon_app,
                                                         mokawlon_worker, mokawlon_ro;
 
 -- THE PERMIT CARRIES THE EXISTENCE CLAUSE AND THE SAFETY NET MUST NOT, and that
@@ -290,7 +325,11 @@ REVOKE ALL ON FUNCTION complaint_has_decider(uuid) FROM PUBLIC, mokawlon_app,
 CREATE FUNCTION complaint_undecidable(p_case uuid) RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
   SELECT EXISTS (SELECT 1 FROM moderators WHERE revoked_at IS NULL)
-     AND NOT complaint_has_decider(p_case)
+     -- FALSE: the permit counts the platform. It asks whether a BARRED moderator
+     -- may decide anyway, and the answer is yes only when literally nobody else
+     -- can — so an unmarked platform account is a reason to refuse. Decision AH
+     -- therefore TIGHTENS this arm rather than loosening it.
+     AND NOT complaint_has_decider(p_case, false)
 $$;
 REVOKE ALL ON FUNCTION complaint_undecidable(uuid) FROM PUBLIC, mokawlon_app,
                                                         mokawlon_worker, mokawlon_ro;
@@ -359,9 +398,17 @@ BEGIN
      -- function should not lean on its own caller's gate for an invariant; but
      -- the artefact that actually covers that row is
      -- `complaints_undecided_alert`, which gates on `app_is_system()` with no
-     -- `moderators` join and carries its own copy of the predicate. That copy is
-     -- the one with a test and a mutation on it.
-     WHERE s.is_open AND NOT complaint_has_decider(c.id);
+     -- `moderators` join and asks the predicate its OWN way. That call is the
+     -- one with a test and a mutation on it. (It was "carries its own copy" here
+     -- until decision AH, which was loose then and would be wrong now: there is
+     -- one body, and the alert differs by the argument it passes.)
+     --
+     -- FALSE, deliberately, rather than by inheriting a default. This list
+     -- answers "can ANYBODY act on this case?", and the platform can, so it is
+     -- not on the list. Its difference from the permit is already the subject of
+     -- a test; a third reading of "stuck" bolted on here would make that test
+     -- ambiguous, and AH did not ask for one.
+     WHERE s.is_open AND NOT complaint_has_decider(c.id, false);
 END $$;
 REVOKE ALL ON FUNCTION complaints_no_decider() FROM PUBLIC, mokawlon_worker, mokawlon_ro;
 GRANT EXECUTE ON FUNCTION complaints_no_decider() TO mokawlon_app;
@@ -381,15 +428,38 @@ GRANT EXECUTE ON FUNCTION complaints_no_decider() TO mokawlon_app;
 -- from a run that did not happen.
 CREATE FUNCTION complaints_undecided_alert() RETURNS int
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
-DECLARE raised int := 0; r record;
+DECLARE raised int := 0; r record; platform jsonb;
 BEGIN
   IF NOT app_is_system() THEN
     RAISE EXCEPTION 'the worker raises these' USING ERRCODE = '42501';
   END IF;
+  -- DECISION AH GAVE THIS AN ADDRESSEE. It had none: the payload said which case
+  -- and when it was due, and nothing said who to wake. Computed once rather than
+  -- per row, since it is the same answer for every case in the sweep.
+  --
+  -- `deleted_at IS NULL` here and not in the predicate above, which is a real
+  -- asymmetry and not an oversight: a deleted account cannot be notified, but
+  -- whether it still counts as a decider is a separate question this decision
+  -- was not asked. Empty array rather than NULL, so a worker reading the payload
+  -- distinguishes "nobody marked" from "field absent".
+  SELECT coalesce(jsonb_agg(a.id ORDER BY a.id), '[]'::jsonb) INTO platform
+    FROM accounts a WHERE a.is_platform AND a.deleted_at IS NULL;
+  -- TRUE: the safety net EXCLUDES the platform, and this is the one call that
+  -- does. It asks "does the owner need to know?", and the answer is yes the
+  -- moment the ORDINARY bench is deadlocked — even though the platform account
+  -- could decide it, because that IS the case arriving on their desk. So this
+  -- fires MORE often after AH, not less, which is the tell that a wrong silence
+  -- is being removed rather than a guard added.
+  --
+  -- The silence was not introduced by AH; AH revealed it. The owner's accounts
+  -- are already the bench, so once they are seeded this predicate counts them
+  -- and goes quiet for everything. Today there is no moderators loader, so the
+  -- state is unreachable and the bug is LATENT — which is why the exclusion
+  -- ships ahead of the loader that would arm it (`mokawlon-e6`).
   FOR r IN SELECT c.id, c.case_number, c.due_at
              FROM complaints c
              JOIN complaint_statuses s ON s.status = c.status
-            WHERE s.is_open AND NOT complaint_has_decider(c.id)
+            WHERE s.is_open AND NOT complaint_has_decider(c.id, true)
   LOOP
     -- A ROLLING 24 HOURS, NOT A CALENDAR DAY (`mokawlon-3a`). Keyed on the date,
     -- a case stuck at 23:59 alerts again at 00:01 — twice in two minutes, then
@@ -424,7 +494,8 @@ BEGIN
     IF outbox_emit('complaint.no_decider', 'complaint', r.id::text,
                    'nodecider:' || r.id::text || ':'
                      || to_char(clock_timestamp(), 'YYYY-MM-DD"T"HH24:MI:SS.US'),
-                   jsonb_build_object('case', r.case_number, 'due', r.due_at))
+                   jsonb_build_object('case', r.case_number, 'due', r.due_at,
+                                      'to', platform))
        IS NOT NULL THEN
       raised := raised + 1;
     END IF;
@@ -534,8 +605,23 @@ BEGIN
   -- `moderators` from the app role, so no API caller can revoke anybody. The
   -- test holds the app to NO privilege on that table at all, so a future grant
   -- — or a moderator-management definer, which would route around the grant —
-  -- goes red here. That is the moment to give the owner a durable marker of
-  -- their own instead of this proxy, and not before.
+  -- goes red here. That was written as "the moment to give the owner a durable
+  -- marker of their own instead of this proxy, and not before" — and DECISION AH
+  -- is that moment arriving from the other direction: the owner asked for the
+  -- marker before the grant forced it.
+  --
+  -- SO THERE ARE TWO ARMS NOW, and the platform one is FIRST and independent.
+  -- Not a replacement: AC is still unanswered, so the moderator refusal stands as
+  -- built. But if AC is later answered "moderators may suspend each other", that
+  -- arm goes and this one must survive alone — which is the whole difference
+  -- between a durable marker and a second proxy. The test that proves it is the
+  -- one where a platform account carries NO `moderators` row at all and is still
+  -- refused; if it only refuses while the row exists, this arm is inert and the
+  -- proxy never left (`mokawlon-e6`).
+  IF subject.is_platform THEN
+    RAISE EXCEPTION 'the platform''s own account is not suspended'
+      USING ERRCODE = '42501';
+  END IF;
   --
   -- `revoked_at IS NULL`, deliberately: a moderator taken off the list is not
   -- a moderator, and any wider reading leaves an ex-moderator permanently

@@ -732,13 +732,13 @@ describe('a moderator does not decide a complaint they are part of', () => {
 
       await ownLiveSet([m]);                        // all barred, one alive
       assert.equal(await one('SELECT complaint_undecidable($1) AS v', [id]), true);
-      assert.equal(await one('SELECT NOT complaint_has_decider($1) AS v', [id]), true,
+      assert.equal(await one('SELECT NOT complaint_has_decider($1, false) AS v', [id]), true,
         'a real deadlock must make the list NON-empty, or its emptiness proves nothing');
 
       await ownLiveSet([]);                         // nobody alive at all
       assert.equal(await one('SELECT complaint_undecidable($1) AS v', [id]), false,
         'with no moderators there is nobody to permit');
-      assert.equal(await one('SELECT NOT complaint_has_decider($1) AS v', [id]), true,
+      assert.equal(await one('SELECT NOT complaint_has_decider($1, false) AS v', [id]), true,
         'and the case is more stuck, not less — the list must still show it');
     } finally { await restoreSeeded(); }
   });
@@ -786,6 +786,82 @@ describe('a moderator does not decide a complaint they are part of', () => {
         `SELECT has_function_privilege('mokawlon_app','complaints_undecided_alert()','EXECUTE') AS v`),
         false, 'the app must not run the sweep — that is the worker\'s');
       assert.ok(case_number);
+    } finally { await restoreSeeded(); }
+  });
+
+  test('decision AH: the alert hands a deadlocked case to the platform', async () => {
+    // THREE READINGS ON ONE FIXTURE, because two cannot tell the difference.
+    // The alert fires when `complaint_has_decider(case, true)` is FALSE:
+    //   marked   -> P1/P2 are dropped, only the conflicted M remains -> FIRES
+    //   unmarked -> P1/P2 are ordinary unconflicted deciders         -> SILENT
+    // and SILENCE IS ALSO WHAT AN UNBUILT BENCH PRODUCES (`mokawlon-e6`): this
+    // suite seeds no moderators of its own, so the predicate is
+    // false-for-everything by default and a two-arm test would pass without the
+    // exclusion existing at all. The third reading rules that out by firing with
+    // no exclusion involved. The variable held constant differs per arm — the
+    // conflict between one and two, the flag between two and three
+    // (`mokawlon-3a`, whose structure was right and whose polarity was not).
+    const m = await elevateW(), p1 = await elevateW(), p2 = await elevateW();
+    try {
+      const against = wphone();
+      await mkAccount(against);
+      const { case_number } = await fileAgainst(wphone(), against);
+      await tie(m, against);                         // only M is conflicted
+      await ownLiveSet([m, p1, p2]);
+      const id = (await caseRow(case_number)).id;
+      const emitted = async () => (await db.query(
+        `SELECT count(*)::int AS v FROM outbox
+          WHERE event_type = 'complaint.no_decider' AND aggregate_id = $1`, [id])).rows[0].v;
+      // AND THE DEDUPE WOULD ANSWER FOR THE SILENT ARM IF THIS WERE NOT HERE.
+      // The sweep is deduped per case per rolling 24 hours off the outbox, so
+      // once arm one has emitted, arm two stays quiet whatever the exclusion
+      // does — the control would be measuring the dedupe and reporting the
+      // exclusion. Clearing this case's rows first is what keeps the three arms
+      // comparable.
+      const sweep = async () => {
+        await db.query(`DELETE FROM outbox
+                         WHERE event_type = 'complaint.no_decider' AND aggregate_id = $1`, [id]);
+        await one('SELECT complaints_undecided_alert() AS v');
+        return emitted();
+      };
+      const platform = (on) => db.query(
+        'UPDATE accounts SET is_platform = $2 WHERE id = ANY($1::uuid[])', [[p1.mod, p2.mod], on]);
+
+      await platform(true);
+      assert.equal(await sweep(), 1,
+        'marked: the ordinary bench is deadlocked, so the case is the owner\'s and they are told');
+      await platform(false);
+      assert.equal(await sweep(), 0,
+        'unmarked: they count as ordinary unconflicted deciders, so nothing is stuck');
+      await tie(p1, against);
+      await tie(p2, against);
+      assert.equal(await sweep(), 1,
+        'and unmarked it CAN still fire — so the silence above was the platform being counted, not a dead bench');
+      // THE ADDRESSEE, which is the half the alert had no way to carry before
+      // AH, in BOTH its states. The empty one is asserted for the KEY as well as
+      // the value: `payload->'to'` compared against `[]` with a `?? []` fallback
+      // would pass just as happily on a field that was never written, which is
+      // the shape this suite exists to catch.
+      assert.equal(await one(
+        `SELECT payload ? 'to' AS v FROM outbox
+          WHERE event_type = 'complaint.no_decider' AND aggregate_id = $1`, [id]), true,
+        'the field must be written even when nobody is marked');
+      assert.deepEqual(await one(
+        `SELECT payload->'to' AS v FROM outbox
+          WHERE event_type = 'complaint.no_decider' AND aggregate_id = $1`, [id]), [],
+        'nobody is marked on this arm, so it is empty rather than absent');
+      // A FOURTH READING, and the only one where the addressee has anybody in
+      // it: marked AND conflicted. It still fires — the exclusion drops P1/P2
+      // and the conflicted M is all that is left either way — so this isolates
+      // the payload from the firing, which the three arms above do not.
+      await platform(true);
+      assert.equal(await sweep(), 1,
+        'marked and conflicted: still nobody on the ordinary bench, so it still fires');
+      assert.deepEqual(await one(
+        `SELECT payload->'to' AS v FROM outbox
+          WHERE event_type = 'complaint.no_decider' AND aggregate_id = $1`, [id]),
+        [p1.mod, p2.mod].sort(),
+        'and it now names who to wake, which is the thing the payload could not carry');
     } finally { await restoreSeeded(); }
   });
 

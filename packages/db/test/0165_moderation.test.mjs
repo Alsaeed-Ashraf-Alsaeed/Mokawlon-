@@ -189,6 +189,24 @@ describe('who may be suspended', () => {
     await assert.rejects(() => suspend(a, b), sqlstate('42501'));
   });
 
+  test('decision AH: the platform is refused by the column, not by the list', async () => {
+    // THE ARM THAT PROVES THE MARKER IS NOT A SECOND PROXY. Before AH the owner
+    // was protected only as a side effect of being ON the moderator list, and
+    // the entire point of the marker is that the fact and the membership come
+    // apart. So this account carries `is_platform` and NO `moderators` row at
+    // all: if it refuses only while a row exists, the arm is inert and the proxy
+    // never left (`mokawlon-e6`).
+    const mod = await elevate(), plat = await acct();
+    await db.query('UPDATE accounts SET is_platform = true WHERE id = $1', [plat]);
+    assert.equal(await one(
+      `SELECT count(*)::int AS v FROM moderators WHERE account_id = $1`, [plat]), 0,
+      'the proof depends on there being no moderators row for the other arm to refuse on');
+    // The MESSAGE and not only the code, for the reason 0070 spells out: two
+    // arms of this door refuse with 42501, so the code alone would not say which.
+    await assert.rejects(() => suspend(mod, plat),
+      (e) => e.code === '42501' && /platform/.test(e.message));
+  });
+
   test('but a moderator taken off the list is an ordinary account again', async () => {
     const mod = await elevate(), was = await acct();
     await db.query(
@@ -394,6 +412,44 @@ describe('the no-race argument is load-bearing, so it is pinned', () => {
         await one('SELECT provolatile AS v FROM pg_proc WHERE proname = $1', [fn]), 's',
         `${fn} must be STABLE, or the gate and the query can disagree inside one call`);
     }
+  });
+
+  test('decision AH: which question is being asked is an argument, and it is pinned', async () => {
+    // NAME IS NOT IDENTITY, and nothing else in this repository would notice.
+    // Both volatility loops above key on `proname`, and schema-audit's census is
+    // `SELECT DISTINCT p.proname` — so an OVERLOAD collapses to one row and is
+    // invisible to every one of them. That is the substituted-signature hole
+    // `blocked_between` fell into, one list over: the checks stay green while a
+    // different function wearing the same name answers the question.
+    //
+    // So both halves. The identity arguments, which churn only on a signature
+    // change and not on a rename; and the count, because the first is satisfied
+    // by an overload existing ALONGSIDE the right one.
+    assert.equal(await one(
+      `SELECT count(*)::int AS v FROM pg_proc WHERE proname = 'complaint_has_decider'`), 1,
+      'an overload here is invisible to the census and to both volatility pins');
+    // `regprocedure` AND NOT `pg_get_function_identity_arguments`, which was the
+    // first spelling here and returned `p_case uuid, p_exclude_platform boolean`.
+    // That form carries the parameter NAMES, so a rename churns the pin while
+    // saying nothing about what may be called — the opposite of what is wanted.
+    // schema-audit keys `APP_DEFINERS` by `regprocedure` for exactly this reason
+    // and normalises the spaces out; same here, so the two agree by construction.
+    assert.equal(await one(
+      `SELECT replace(oid::regprocedure::text, ' ', '') AS v
+         FROM pg_proc WHERE proname = 'complaint_has_decider'`),
+      'complaint_has_decider(uuid,boolean)',
+      'the exclusion must stay a REQUIRED argument');
+    // AND NO DEFAULT, asserted as the fact it is rather than inferred from the
+    // string above. A default would drop the argument out of the null probe's
+    // population — the first `pronargs - pronargdefaults` positions — and the
+    // NULL runs the wrong way: it makes the inner EXISTS empty, the predicate
+    // returns FALSE, and `complaint_undecidable`'s `AND NOT` reads TRUE, which
+    // LOOSENS the permit on a regulated artefact. It would also let the two call
+    // sites in 0130 keep compiling while silently exercising one path only, in
+    // the test whose whole subject is the empty-set edge (`mokawlon-2f`).
+    assert.equal(await one(
+      `SELECT pronargdefaults AS v FROM pg_proc WHERE proname = 'complaint_has_decider'`), 0,
+      'a default would unprobe the argument and loosen the permit when it is NULL');
   });
 
   test('and the others that rest on the class, for their own reasons', async () => {
