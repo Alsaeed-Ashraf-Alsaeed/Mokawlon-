@@ -46,13 +46,31 @@ before(async () => {
 after(async () => { for (const c of [ro, worker, app, own]) await c?.end(); });
 
 /** Counts a query three ways: as the owner of the row, as a stranger, unset. */
+/**
+ * How many rows each of three readers can see. It counts and nothing else, so a
+ * probe should name ONE column rather than `*`.
+ *
+ * That is not style. `mokawlon_app` holds COLUMN-level SELECT on the tables
+ * carrying a seller's login phone — `listings`, `properties`, `sponsored_ads` —
+ * and no table-level grant, so `SELECT *` on those is "permission denied for
+ * table", which is the fail-closed behaviour working rather than a bug. A probe
+ * asking about ROW visibility should not be asking for every column.
+ */
 async function seenBy(sql, params = []) {
   const out = {};
   for (const [label, who] of [['party', A], ['stranger', S], ['unset', null]]) {
     await app.query('BEGIN');
-    if (who) await app.query("SELECT set_config('app.account_id',$1,true)", [who]);
-    out[label] = (await app.query(sql, params)).rows.length;
-    await app.query('ROLLBACK');
+    try {
+      if (who) await app.query("SELECT set_config('app.account_id',$1,true)", [who]);
+      out[label] = (await app.query(sql, params)).rows.length;
+    } finally {
+      // ROLLBACK IN A `finally`, because without one a single failing probe
+      // left the connection in an aborted transaction and every later test in
+      // the file died with "current transaction is aborted". One real error
+      // reported as nineteen, eighteen of them noise — measured while adding a
+      // column revoke: the one true cause was printed once and buried.
+      await app.query('ROLLBACK');
+    }
   }
   return out;
 }
@@ -167,12 +185,12 @@ describe('the boards are public and the drafts are not', () => {
   });
 
   test('an approved advert is visible to everyone, including a signed-out reader', async () => {
-    assert.deepEqual(await seenBy(`SELECT * FROM sponsored_ads WHERE slug='rls-live'`),
+    assert.deepEqual(await seenBy(`SELECT id FROM sponsored_ads WHERE slug='rls-live'`),
                      { party: 1, stranger: 1, unset: 1 });
   });
 
   test('a pending one is visible to its author and to nobody else', async () => {
-    assert.deepEqual(await seenBy(`SELECT * FROM sponsored_ads WHERE slug='rls-pending'`),
+    assert.deepEqual(await seenBy(`SELECT id FROM sponsored_ads WHERE slug='rls-pending'`),
                      { party: 1, stranger: 0, unset: 0 });
   });
 
@@ -182,7 +200,7 @@ describe('the boards are public and the drafts are not', () => {
       `INSERT INTO sponsored_ad_images (ad_id, ordinal, url) VALUES ($1,1,'https://x/1.webp')`,
       [draft]);
     const seen = await seenBy(
-      `SELECT * FROM sponsored_ad_images i JOIN sponsored_ads a ON a.id = i.ad_id
+      `SELECT i.ad_id FROM sponsored_ad_images i JOIN sponsored_ads a ON a.id = i.ad_id
         WHERE a.slug = 'rls-pending'`);
     assert.deepEqual(seen, { party: 1, stranger: 0, unset: 0 });
   });

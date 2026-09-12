@@ -229,8 +229,47 @@ CREATE TABLE listing_images (
 );
 
 -- `isLive` — four predicates, no licence: a listing is not a regulated advert.
+-- THE COLUMNS ARE NAMED, AND THE WILDCARD IS WHY.
+--
+-- This was `SELECT l.*`, which decides nothing: a view built that way inherits
+-- whatever the table grows later, so the privacy call is made by whoever next
+-- adds a column, in a file that does not mention this view. It had already
+-- inherited the seller's LOGIN phone — `legacy_slug` is `{ownerPhone}__{date}`
+-- and `legacy_key` is the same number again — while `legacy-slugs.mjs` records
+-- that the sitemap deliberately stopped advertising that form because emitting
+-- it "would put a seller's phone back into it". The product decided against
+-- publishing this, in writing, and a `*` published it anyway.
+--
+-- Found by `mokawlon-e6` on this view and enumerated across the schema by
+-- `mokawlon-3a`: every view carrying a contact column to the app role was a
+-- wildcard, and the two that name their columns — `contractor_directory` and
+-- `request_board` — carried none.
+--
+-- WHAT IS EXCLUDED AND WHY. `legacy_slug`, `legacy_key` and
+-- `legacy_contact_phone` are the login number. `location_raw` is the free-text
+-- place a seller typed, kept only when the city did not resolve; it has never
+-- been rendered by either front end, its rows are quarantined for repair rather
+-- than display, and production's copy of that field carries two mobiles and
+-- three national-ID shapes. `search` is a tsvector. `contact_phone` is KEPT
+-- deliberately — it is the number ON the advert and the detail page's call
+-- button — and the line between it and the login number is the one the schema
+-- already draws.
+--
+-- KEPT BUT WORTH A LATER LOOK: `review_note`, `reviewed_at` and `reviewed_by`
+-- are moderator fields. On an approved-only view they carry an approval note
+-- rather than a rejection, so the exposure is small; naming them here is what
+-- makes that a decision somebody can revisit rather than a wildcard's leftover.
 CREATE VIEW listings_live WITH (security_invoker = true) AS
-  SELECT l.* FROM listings l
+  SELECT l.id, l.owner_id, l.slug, l.migrated, l.contact_phone, l.title, l.description,
+         l.category_key, l.offer_type, l.offer_group, l.was_large_equipment,
+         l.condition, l.brand, l.model, l.quantity, l.unit_key, l.unit_raw,
+         l.min_order, l.price, l.price_unit, l.price_negotiable, l.price_text,
+         l.vat_included, l.city_id, l.region_id, l.district_id, l.district_raw,
+         l.location, l.location_url, l.delivery_scope, l.delivery_available,
+         l.specs, l.status, l.deal_status, l.review_note, l.reviewed_at, l.reviewed_by,
+         l.is_active, l.posted_at, l.legacy_date_text, l.expires_at, l.updated_at,
+         l.deleted_at
+    FROM listings l
    WHERE l.status = 'approved'
      AND l.is_active
      AND l.deal_status <> 'sold'
@@ -323,6 +362,54 @@ CREATE TRIGGER listings_touch BEFORE UPDATE ON listings
 SELECT app_hide_cols('listings', 'mokawlon_ro'::regrole,
   ARRAY['contact_phone', 'legacy_contact_phone', 'location_raw',
         'legacy_slug', 'legacy_key']);
+
+-- AND THE SAME COLUMNS ARE HIDDEN FROM THE ROLE THAT ANSWERS THE PUBLIC WEB.
+--
+-- The list above protects ANALYTICS. `mokawlon_app` — the login every HTTP
+-- response is served through — could read every one of them, and the view a
+-- public board will read is `SELECT *`, so the column list of whatever query
+-- somebody writes was the only thing standing between the seller's LOGIN phone
+-- and an indexed page. Measured across the schema: of twenty-one `app_hide_cols`
+-- calls, eighteen named the reporting role and two named the app role, and not
+-- one content table hid a contact column from the service. The privacy boundary
+-- was drawn around the wrong role. (`mokawlon-e6` found it on this table,
+-- `mokawlon-3a` enumerated how far it reached.)
+--
+-- `contact_phone` IS DELIBERATELY NOT IN THIS LIST. It is the number ON the
+-- advert — the live detail page renders a call button from it — and a classified
+-- whose contact number cannot be read is not a classified. The schema already
+-- draws exactly this line and it is worth keeping: a number the seller PUBLISHED
+-- versus the LOGIN number that arrives as a document key. Do not add it here to
+-- make a rule tidy.
+--
+-- ONE THING NOT TO CARRY ACROSS when the detail route is built: the live page
+-- falls back to the owner's login phone when `contact_phone` is null, so the
+-- call button dials the seller's account number for any advert without one. A
+-- null contact means NO call button. That fallback is how the login phone would
+-- re-enter a page even with every column below revoked. (`mokawlon-e6`.)
+--
+-- `location_raw` IS IN THE LIST, and it was the one that needed arguing. It is
+-- the display fallback by construction — `location_raw: city ? null : …` in the
+-- loader, with `CHECK (city_id IS NULL OR location_raw IS NULL)` — so revoking
+-- it could have blanked the location on rows whose city did not resolve. Three
+-- measurements said otherwise. It has never been rendered: zero occurrences of
+-- `location_raw` or `locationRaw` in any tracked file under `webapp/`,
+-- `mobile-app/` or `apps/api/src`, and this package's own verifiers record the
+-- same claim about the live product. The rows that would use it are QUARANTINED
+-- as `location_unresolved`, queued for an operator to repair rather than shipped
+-- to be displayed — a column that only ever holds unrepaired data is a poor
+-- fallback. And the PII in it is counted rather than feared: production's
+-- free-text location carries two Saudi mobiles and three values in the
+-- national-ID shape. Ten of 623 listings would fall back to it.
+--
+-- What it forecloses — "what does a listing with an unresolved city show?" — has
+-- better answers than the raw string: the region, which resolved; nothing; or the
+-- repaired value. Deciding that later is easier with the column revoked, for the
+-- same reason `request_board`'s point was cheap to settle while nothing wrote it.
+-- (`mokawlon-3a`, whose grep and quarantine reading turned this from an owner
+-- decision into a constraint on a read path that does not exist yet.)
+SELECT app_hide_cols('listings', 'mokawlon_app'::regrole,
+  ARRAY['legacy_slug', 'legacy_key', 'legacy_contact_phone', 'location_raw']);
 SELECT app_lock_cols('listings', ARRAY[
   'id', 'owner_id', 'slug', 'legacy_slug', 'legacy_key', 'legacy_date_text',
   'migrated', 'posted_at', 'status', 'review_note', 'reviewed_at', 'reviewed_by',
@@ -495,7 +582,17 @@ END $$;
 -- The two holding categories `migrate_goods.mjs` assigns are recorded here so
 -- the moderation queue can find the 624 rows that need a real one — 60% of them
 -- were miscategorised even before the move (`listings_admin_page.dart:23`).
+-- Named for the same reason as the view above.
 CREATE VIEW listings_awaiting_category WITH (security_invoker = true) AS
-  SELECT l.* FROM listings l
+  SELECT l.id, l.owner_id, l.slug, l.migrated, l.contact_phone, l.title, l.description,
+         l.category_key, l.offer_type, l.offer_group, l.was_large_equipment,
+         l.condition, l.brand, l.model, l.quantity, l.unit_key, l.unit_raw,
+         l.min_order, l.price, l.price_unit, l.price_negotiable, l.price_text,
+         l.vat_included, l.city_id, l.region_id, l.district_id, l.district_raw,
+         l.location, l.location_url, l.delivery_scope, l.delivery_available,
+         l.specs, l.status, l.deal_status, l.review_note, l.reviewed_at, l.reviewed_by,
+         l.is_active, l.posted_at, l.legacy_date_text, l.expires_at, l.updated_at,
+         l.deleted_at
+    FROM listings l
    WHERE l.migrated AND l.category_key IN ('otherMiscGeneral', 'excavator', 'cement')
      AND l.deleted_at IS NULL;

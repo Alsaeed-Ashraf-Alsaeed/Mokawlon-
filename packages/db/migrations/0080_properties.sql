@@ -156,8 +156,47 @@ CREATE TABLE property_images (
 -- rule to avoid skipping rows.
 --
 -- Here it is a view, and the board is a query against it.
+-- THE COLUMNS ARE NAMED, AND THE WILDCARD IS WHY.
+--
+-- This was `SELECT p.*`, which decides nothing: a view built that way inherits
+-- whatever the table grows later, so the privacy call is made by whoever next
+-- adds a column, in a file that does not mention this view. It had already
+-- inherited the seller's LOGIN phone — `legacy_slug` is `{ownerPhone}__{date}`
+-- and `legacy_key` is the same number again — while `legacy-slugs.mjs` records
+-- that the sitemap deliberately stopped advertising that form because emitting
+-- it "would put a seller's phone back into it". The product decided against
+-- publishing this, in writing, and a `*` published it anyway.
+--
+-- Found by `mokawlon-e6` on this view and enumerated across the schema by
+-- `mokawlon-3a`: every view carrying a contact column to the app role was a
+-- wildcard, and the two that name their columns — `contractor_directory` and
+-- `request_board` — carried none.
+--
+-- WHAT IS EXCLUDED AND WHY. `legacy_slug`, `legacy_key` and
+-- `legacy_contact_phone` are the login number. `location_raw` is the free-text
+-- place a seller typed, kept only when the city did not resolve; it has never
+-- been rendered by either front end, its rows are quarantined for repair rather
+-- than display, and production's copy of that field carries two mobiles and
+-- three national-ID shapes. `search` is a tsvector. `contact_phone` is KEPT
+-- deliberately — it is the number ON the advert and the detail page's call
+-- button — and the line between it and the login number is the one the schema
+-- already draws.
+--
+-- KEPT BUT WORTH A LATER LOOK: `review_note`, `reviewed_at` and `reviewed_by`
+-- are moderator fields. On an approved-only view they carry an approval note
+-- rather than a rejection, so the exposure is small; naming them here is what
+-- makes that a decision somebody can revisit rather than a wildcard's leftover.
 CREATE VIEW properties_live WITH (security_invoker = true) AS
-  SELECT p.* FROM properties p
+  SELECT p.id, p.owner_id, p.slug, p.title, p.description, p.contact_phone,
+         p.advertiser_role, p.property_type, p.offer_type, p.offer_group,
+         p.city_id, p.region_id, p.district_id, p.district_raw, p.location,
+         p.location_url, p.national_address, p.area, p.price, p.price_negotiable,
+         p.specs, p.ad_license_number, p.ad_license_expiry, p.fal_license_number,
+         p.extra_license_number, p.has_disputes, p.rights_notes, p.status,
+         p.deal_status, p.review_note, p.reviewed_at, p.reviewed_by, p.is_active,
+         p.posted_at, p.legacy_date_text, p.expires_at, p.updated_at, p.deleted_at,
+         p.licence_retired_at, p.licence_retired_expiry
+    FROM properties p
    WHERE p.status = 'approved'
      AND p.is_active
      AND p.deal_status <> 'closed'
@@ -218,6 +257,33 @@ CREATE TRIGGER properties_touch BEFORE UPDATE ON properties
 -- audit, as the last two were: a column-level REVOKE would not have worked.
 SELECT app_hide_cols('properties', 'mokawlon_ro'::regrole,
   ARRAY['contact_phone', 'legacy_contact_phone', 'location_raw']);
+
+-- AND THE SAME COLUMNS ARE HIDDEN FROM THE ROLE THAT ANSWERS THE PUBLIC WEB.
+--
+-- The list above protects ANALYTICS. `mokawlon_app` — the login every HTTP
+-- response is served through — could read every one of them, and the view a
+-- public board will read is `SELECT *`, so the column list of whatever query
+-- somebody writes was the only thing standing between the seller's LOGIN phone
+-- and an indexed page. Measured across the schema: of twenty-one `app_hide_cols`
+-- calls, eighteen named the reporting role and two named the app role, and not
+-- one content table hid a contact column from the service. The privacy boundary
+-- was drawn around the wrong role. (`mokawlon-e6` found it on this table,
+-- `mokawlon-3a` enumerated how far it reached.)
+--
+-- `contact_phone` IS DELIBERATELY NOT IN THIS LIST. It is the number ON the
+-- advert — the live detail page renders a call button from it — and a classified
+-- whose contact number cannot be read is not a classified. The schema already
+-- draws exactly this line and it is worth keeping: a number the seller PUBLISHED
+-- versus the LOGIN number that arrives as a document key. Do not add it here to
+-- make a rule tidy.
+--
+-- ONE THING NOT TO CARRY ACROSS when the detail route is built: the live page
+-- falls back to the owner's login phone when `contact_phone` is null, so the
+-- call button dials the seller's account number for any advert without one. A
+-- null contact means NO call button. That fallback is how the login phone would
+-- re-enter a page even with every column below revoked. (`mokawlon-e6`.)
+SELECT app_hide_cols('properties', 'mokawlon_app'::regrole,
+  ARRAY['legacy_key', 'legacy_contact_phone', 'location_raw']);
 
 SELECT app_lock_cols('properties', ARRAY[
   'id', 'owner_id', 'slug', 'legacy_key', 'legacy_date_text', 'posted_at',

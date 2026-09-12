@@ -154,8 +154,19 @@ CREATE INDEX sponsored_ad_trades_trade ON sponsored_ad_trades (trade_id, ad_id);
 -- "All three conditions, every time. `status` is the admin's answer,
 -- `isActive` is the author's, and `isExpired` is the clock's, and an ad needs
 -- all three to say yes."
+-- THE COLUMNS ARE NAMED, for the reason set out at `listings_live`: a `SELECT *`
+-- view inherits whatever the table grows later, so the privacy decision falls to
+-- whoever adds the next column in a file that never mentions this view. Excluded
+-- here: `legacy_key` (the publisher's login phone, arriving as a document key),
+-- `legacy_contact_phone` and `location_raw`. `contact_phone` is kept — it is the
+-- number on the advert.
 CREATE VIEW sponsored_ads_live WITH (security_invoker = true) AS
-  SELECT a.* FROM sponsored_ads a
+  SELECT a.id, a.publisher_id, a.slug, a.title, a.details, a.kind, a.contact_phone,
+         a.city_id, a.region_id, a.district_id, a.district_raw, a.location_url,
+         a.price_text, a.price, a.status, a.is_active, a.review_note, a.reviewed_at,
+         a.reviewed_by, a.priority, a.posted_at, a.legacy_date_text, a.expires_at,
+         a.updated_at, a.deleted_at
+    FROM sponsored_ads a
    WHERE a.status = 'approved' AND a.is_active AND a.deleted_at IS NULL
      AND (a.expires_at IS NULL OR a.expires_at > now());
 
@@ -186,6 +197,33 @@ CREATE TRIGGER sponsored_ads_touch BEFORE UPDATE ON sponsored_ads
 
 SELECT app_hide_cols('sponsored_ads', 'mokawlon_ro'::regrole,
   ARRAY['contact_phone', 'legacy_contact_phone', 'location_raw']);
+
+-- AND THE SAME COLUMNS ARE HIDDEN FROM THE ROLE THAT ANSWERS THE PUBLIC WEB.
+--
+-- The list above protects ANALYTICS. `mokawlon_app` — the login every HTTP
+-- response is served through — could read every one of them, and the view a
+-- public board will read is `SELECT *`, so the column list of whatever query
+-- somebody writes was the only thing standing between the seller's LOGIN phone
+-- and an indexed page. Measured across the schema: of twenty-one `app_hide_cols`
+-- calls, eighteen named the reporting role and two named the app role, and not
+-- one content table hid a contact column from the service. The privacy boundary
+-- was drawn around the wrong role. (`mokawlon-e6` found it on this table,
+-- `mokawlon-3a` enumerated how far it reached.)
+--
+-- `contact_phone` IS DELIBERATELY NOT IN THIS LIST. It is the number ON the
+-- advert — the live detail page renders a call button from it — and a classified
+-- whose contact number cannot be read is not a classified. The schema already
+-- draws exactly this line and it is worth keeping: a number the seller PUBLISHED
+-- versus the LOGIN number that arrives as a document key. Do not add it here to
+-- make a rule tidy.
+--
+-- ONE THING NOT TO CARRY ACROSS when the detail route is built: the live page
+-- falls back to the owner's login phone when `contact_phone` is null, so the
+-- call button dials the seller's account number for any advert without one. A
+-- null contact means NO call button. That fallback is how the login phone would
+-- re-enter a page even with every column below revoked. (`mokawlon-e6`.)
+SELECT app_hide_cols('sponsored_ads', 'mokawlon_app'::regrole,
+  ARRAY['legacy_key', 'legacy_contact_phone', 'location_raw']);
 SELECT app_lock_cols('sponsored_ads', ARRAY[
   'id', 'publisher_id', 'slug', 'legacy_key', 'legacy_date_text', 'posted_at',
   'status', 'review_note', 'reviewed_at', 'reviewed_by', 'priority',

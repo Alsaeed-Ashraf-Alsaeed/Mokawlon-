@@ -1021,12 +1021,8 @@ export interface ListingsAwaitingCategory {
   expiresAt: Timestamp | null;
   id: string | null;
   isActive: boolean | null;
-  legacyContactPhone: string | null;
   legacyDateText: string | null;
-  legacyKey: string | null;
-  legacySlug: string | null;
   location: Point | null;
-  locationRaw: string | null;
   locationUrl: string | null;
   migrated: boolean | null;
   minOrder: Numeric | null;
@@ -1044,7 +1040,6 @@ export interface ListingsAwaitingCategory {
   reviewedAt: Timestamp | null;
   reviewedBy: string | null;
   reviewNote: string | null;
-  search: string | null;
   slug: string | null;
   specs: Json | null;
   status: ModerationStatus | null;
@@ -1072,12 +1067,8 @@ export interface ListingsLive {
   expiresAt: Timestamp | null;
   id: string | null;
   isActive: boolean | null;
-  legacyContactPhone: string | null;
   legacyDateText: string | null;
-  legacyKey: string | null;
-  legacySlug: string | null;
   location: Point | null;
-  locationRaw: string | null;
   locationUrl: string | null;
   migrated: boolean | null;
   minOrder: Numeric | null;
@@ -1095,7 +1086,6 @@ export interface ListingsLive {
   reviewedAt: Timestamp | null;
   reviewedBy: string | null;
   reviewNote: string | null;
-  search: string | null;
   slug: string | null;
   specs: Json | null;
   status: ModerationStatus | null;
@@ -1427,13 +1417,10 @@ export interface PropertiesLive {
   hasDisputes: boolean | null;
   id: string | null;
   isActive: boolean | null;
-  legacyContactPhone: string | null;
   legacyDateText: string | null;
-  legacyKey: string | null;
   licenceRetiredAt: Timestamp | null;
   licenceRetiredExpiry: Timestamp | null;
   location: Point | null;
-  locationRaw: string | null;
   locationUrl: string | null;
   nationalAddress: string | null;
   offerGroup: string | null;
@@ -1448,7 +1435,6 @@ export interface PropertiesLive {
   reviewedBy: string | null;
   reviewNote: string | null;
   rightsNotes: string | null;
-  search: string | null;
   slug: string | null;
   specs: Json | null;
   status: ModerationStatus | null;
@@ -1839,10 +1825,7 @@ export interface SponsoredAdsLive {
   id: string | null;
   isActive: boolean | null;
   kind: AdKind | null;
-  legacyContactPhone: string | null;
   legacyDateText: string | null;
-  legacyKey: string | null;
-  locationRaw: string | null;
   locationUrl: string | null;
   postedAt: Timestamp | null;
   price: Numeric | null;
@@ -1853,7 +1836,6 @@ export interface SponsoredAdsLive {
   reviewedAt: Timestamp | null;
   reviewedBy: string | null;
   reviewNote: string | null;
-  search: string | null;
   slug: string | null;
   status: ModerationStatus | null;
   title: string | null;

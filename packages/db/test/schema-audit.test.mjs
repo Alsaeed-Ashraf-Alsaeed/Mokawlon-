@@ -750,8 +750,21 @@ describe('every table can be addressed and secured', () => {
     // it. So the failure names the DELTA rather than the totals — the person
     // editing this can see it is the three tables they just revoked rather than
     // counting to a hundred and twelve. (`mokawlon-40`, who caught it stale.)
+    // `mokawlon_app` DROPPED FROM 113 TO 110 ON PURPOSE, and the three are
+    // `listings`, `properties` and `sponsored_ads`. Each now hides its
+    // login-phone columns — `legacy_slug`, `legacy_key`, `legacy_contact_phone`
+    // — and `location_raw` from the app role, and `app_hide_cols` implements
+    // that by taking the table-level grant away and giving back the columns that
+    // remain. So `has_table_privilege(…, 'SELECT')` is false for those three
+    // while every safe column is still readable, and `SELECT *` on them is
+    // "permission denied for table" rather than a seller's phone number.
+    //
+    // That is the intended state and the count is the evidence for it: the app
+    // holds no blanket read on any table carrying a login phone. If this number
+    // goes back UP, a table-level grant has been restored and the columns came
+    // with it.
     const EXPECTED_READABLE = {
-      mokawlon_app: 113, mokawlon_worker: 117, mokawlon_ro: 77,
+      mokawlon_app: 110, mokawlon_worker: 117, mokawlon_ro: 77,
     };
     const rels_total = (role) => EXPECTED_READABLE[role];
     const lastSeen = {};
