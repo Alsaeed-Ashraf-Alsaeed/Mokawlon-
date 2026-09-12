@@ -279,9 +279,21 @@ BEGIN
   --
   -- Whether that was WRONG went to the owner as AI, and AI's answer is what took
   -- the clause out. While it stood, a customer could revoke a review entitlement
-  -- by editing a future milestone and nothing told either party. No entitlement
-  -- reads the acceptance any more, so clearing it now revokes nothing: that
-  -- hazard is closed rather than merely untested.
+  -- by editing a future milestone and nothing told either party.
+  --
+  -- NARROWED, NOT CLOSED — and the first version of this paragraph said closed,
+  -- which was a generalisation from one file to the schema (`mokawlon-3a`, who
+  -- censused the readers I had not). The review half is exact: no entitlement to
+  -- REVIEW reads the acceptance now, and this file's code names neither
+  -- `accepted_by_contractor_at` nor `project_plans` nor `plan_stages` anywhere,
+  -- so clearing it no longer revokes reviewability. But the column still has
+  -- live readers elsewhere. `plan_stage_move` (0060:1007) is decision T's guard
+  -- — a milestone does not start on a schedule nobody accepted — and
+  -- `plan_recount` (0060:541) reads it for the completion test. So the same
+  -- customer edit still stops the contractor starting their next milestone, and
+  -- still says nothing to either party. AI removed the review casualty and left
+  -- T's, which is what T intends; whether that silence is intended is T's
+  -- question rather than this gate's.
   --
   -- 23514 rather than 42501, matching the cancelled arm above: this said the job
   -- is not at a stage where a review exists yet, not that the caller is the wrong
