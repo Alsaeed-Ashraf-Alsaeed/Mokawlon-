@@ -592,6 +592,14 @@ describe('decision N — a review opens once work is in progress', () => {
     // `plan_stages`, which refuses it too (`plan_role_of` is NULL for the owner
     // connection). Only `app_is_etl()` bypasses both.
     //
+    // AND THE FORGERY DOES NOT TRIP THE CLEARER, which is load-bearing and not
+    // visible from here (`mokawlon-2f`). `trg_plan_stages_structure` nulls the
+    // acceptance on any structural change, but its column list is (plan_id,
+    // stage_key, ordinal, title, amount, due_at) — `status` is outside it. So
+    // writing status leaves the acceptance alone and this test measures the
+    // GATE rather than its own side effect. Put `status` in that list and this
+    // test would start passing for the wrong reason.
+    //
     // Kept anyway, and worth the forgery: a gate should not lean on another
     // function's guard for its own invariant. If `plan_stage_move` ever loosens,
     // this clause is what still holds. What it must NOT do is read as coverage of

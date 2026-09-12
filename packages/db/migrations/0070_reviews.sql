@@ -192,6 +192,17 @@ BEGIN
   -- behaviour is what 3a measured; naming one of two in a paragraph about which
   -- guard does what was the same incompleteness it was written to fix.
   --
+  -- THEY DO NOT HAVE THE SAME REACH, though (`mokawlon-2f`, measured five ways).
+  -- `plan_save_structure` refuses to change a STARTED stage's title; the trigger
+  -- does not guard that at all, and carries no `app_is_etl` exemption either. So
+  -- an owner, a repair script or the loader can clear the acceptance behind
+  -- started work — and can therefore produce the "started but never accepted"
+  -- state the product's own doors refuse to create. The gate below then refuses
+  -- reviews there, which is right, so this is reach rather than a hole. Its
+  -- column list is (plan_id, stage_key, ordinal, title, amount, due_at):
+  -- `status` and `note` are outside it, which is what the forgery test relies
+  -- on.
+  --
   -- Whether that is WRONG is the owner's call and is on the register as AI: the
   -- contractor agreed to a schedule, the schedule changed, so the agreement
   -- lapsing is defensible — but it means a customer can revoke a review
