@@ -80,6 +80,7 @@ const via = (c: pg.Pool | pg.Client) => ({
 const UNKNOWN_PHONE = '+966590001999';
 const DECOY_PHONE = '+966590001001';
 const SUBJECT_PHONE = '+966590001007';
+const CUSTOMER_PHONE = '+966590001042';
 
 // A uuid that is well-formed and belongs to nothing.
 //
@@ -149,6 +150,56 @@ describe("C2's statements are valid against the schema they describe", () => {
       () => pool!.query('SELECT count(*) FROM legacy_slugs'),
       (err: { code?: string }) => err.code === '42501',
       'mokawlon_app can read legacy_slugs, which is the table slug_resolve exists to keep shut');
+  });
+});
+
+describe('a customer is not a contractor, and the view is what says so', () => {
+  test('an account with no contractor profile resolves to nothing', async (t) => {
+    if (needDb(t)) return;
+    // THE ASSERTION THE UNIT SUITE CANNOT MAKE. Against a fake database a
+    // customer and an empty table give the same empty answer, so the exclusion
+    // can only be shown where a customer actually exists and the real view
+    // actually declines it. `mokawlon-3a` found the unit test that claimed this
+    // and drove nothing.
+    //
+    // It also covers the shape 2f planted by hand: a 'worker' legacy address
+    // pointing at an account with no profile. `slug_resolve` has no contractor
+    // filter and `legacy_slugs` carries no constraint that supplies one, so the
+    // door answers for it and only the destination re-check refuses.
+    const owner = new pg.Client({ connectionString: CONN });
+    await owner.connect();
+    try {
+      await owner.query('BEGIN');
+      const { rows: [cust] } = await owner.query(
+        'INSERT INTO accounts (phone, name) VALUES ($1, $2) RETURNING id, slug',
+        [CUSTOMER_PHONE, 'عميل']);
+      // No `contractor_profiles` row: that is the whole of what makes them a
+      // customer, and 0030's own comment says so.
+      const profiles = await owner.query(
+        'SELECT count(*)::int n FROM contractor_profiles WHERE account_id = $1', [cust.id]);
+      assert.equal(profiles.rows[0].n, 0, 'the fixture accidentally made a contractor');
+
+      // By id, by their own canonical slug, and through the redirect door.
+      assert.equal(await resolveContractor(via(owner), cust.id as string), null,
+        'a customer resolved by id');
+      assert.equal(await resolveContractor(via(owner), cust.slug as string), null,
+        'a customer resolved by their own slug');
+
+      await owner.query(
+        `INSERT INTO legacy_slugs (entity, old_slug, entity_id)
+         VALUES ('worker'::notification_target, $1, $2)`, [CUSTOMER_PHONE, cust.id]);
+      // The control: the door DOES answer, so the refusal below is the
+      // re-check's and not the door quietly finding nothing.
+      const door = await owner.query(
+        "SELECT slug_resolve('worker'::notification_target, $1) AS id", [CUSTOMER_PHONE]);
+      assert.equal(door.rows[0].id, cust.id,
+        'the door did not resolve the planted address, so the next assertion proves nothing');
+      assert.equal(await resolveContractor(via(owner), CUSTOMER_PHONE), null,
+        'a legacy address resolved to a customer');
+    } finally {
+      await owner.query('ROLLBACK').catch(() => {});
+      await owner.end();
+    }
   });
 });
 

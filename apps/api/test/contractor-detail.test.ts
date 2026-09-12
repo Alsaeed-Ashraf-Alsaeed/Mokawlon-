@@ -304,17 +304,31 @@ describe('what the route answers', () => {
     await app.close();
   });
 
-  test('a customer is the same 404 as a stranger', async () => {
-    // `contractor_directory` INNER JOINs `contractor_profiles`, so a customer's
-    // own slug matches nothing here. Asserted because the plan words it as a
-    // rule ("customers 404 unless self") and it is worth showing that the rule
-    // is the view's shape rather than a check somebody has to remember.
-    const { app } = serve([]);   // every statement returns no rows
-    const res = await app.inject({ method: 'GET', url: '/api/v1/contractors/a-customer-slug' });
-    assert.equal(res.statusCode, 404);
-    assert.deepEqual(res.json(), { error: { code: 'not_found' } });
-    await app.close();
-  });
+  test('an unknown address is a 404 — and this says nothing about customers',
+    async () => {
+      // NAMED FOR WHAT IT DRIVES. It used to be called "a customer is the same
+      // 404 as a stranger" and it drove `serve([])`, where every statement
+      // returns no rows — so the route 404s because NOTHING resolves, and the
+      // test passes identically for a customer, a stranger, a typo, or a route
+      // that lost its handler. `mokawlon-3a` measured the consequence: with the
+      // destination re-check DELETED, this test stayed green. It is
+      // for-all-over-empty, and the name pointed a reader at coverage it did
+      // not have — its old comment even claimed to show that the exclusion is
+      // "the view's shape rather than a check somebody has to remember", while
+      // driving a fixture in which the view is never consulted.
+      //
+      // The customer case cannot be driven here at all, and that is the useful
+      // part: a customer has a slug and no contractor profile, so the view
+      // returns nothing for it — which against a FAKE database is the same
+      // empty answer as everything else. Only a real view can tell them apart,
+      // so that assertion lives in `contractor-detail.db.test.ts` against a
+      // customer row that actually exists.
+      const { app } = serve([[/slug_resolve/, [{ id: null }]]]);
+      const res = await app.inject({ method: 'GET', url: '/api/v1/contractors/no-such-slug' });
+      assert.equal(res.statusCode, 404);
+      assert.deepEqual(res.json(), { error: { code: 'not_found' } });
+      await app.close();
+    });
 
   test('no database is 503, not an invented 404', async () => {
     const app = buildServer({ probes: [], keys: [] });
