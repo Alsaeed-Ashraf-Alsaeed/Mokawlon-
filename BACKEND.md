@@ -68,6 +68,21 @@ login is contact-suppressed, which is a real and useful property, and it is not
 anonymisation. Worth the correction here because an owner reading the first
 version would have concluded something stronger than the grants implement.
 
+**And the contact suppression holds for a reason worth knowing**, because it is
+two mechanisms working together rather than one (`mokawlon-2f`, who checked it
+against the live database after nearly reporting the opposite). Seventeen
+phone-and-email columns ARE granted to the reporting login through the queue
+views — and all of them are refused in practice, because those views run as the
+caller, and on the underlying tables the reporting login holds no phone or email
+column at all. The grants exist and are unreachable.
+
+That is stronger than simply never granting them: an accidental future grant on
+a base table would be needed to open any of them. It is also a thing to be
+careful with, and it is written down here because nothing else says it: if one
+of those views ever stops running as the caller, its phone columns become
+readable by the reporting login immediately, with the grant already in place and
+no migration mentioning a phone anywhere.
+
 **What that buys.** A contractor's verified badge is not a field the app writes
 and a rule guards; it is a column `mokawlon_app` has no permission to write at
 all. A payment milestone can only move along a path stored in a table. A review

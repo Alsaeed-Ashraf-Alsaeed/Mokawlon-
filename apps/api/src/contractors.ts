@@ -21,6 +21,29 @@
 // Three, because any one of them can be got wrong by an ordinary edit — a
 // `SELECT *`, a policy relaxed for a moderator screen, a field added to a
 // shared shape. None of them is load-bearing alone.
+//
+// AND NONE OF THEM IS A PERMISSION. This is the part to carry to the next
+// route. `contractor_profiles.contact_phone` and `whatsapp_phone` sit on the
+// very table this view INNER JOINs, and `mokawlon_app` holds SELECT on both —
+// as it does on `accounts.phone`, `accounts.email`, and contact columns across
+// `listings`, `properties`, `sponsored_ads` and `complaints`. So the boundary
+// between a phone number and a response is a DESIGN boundary — which columns a
+// view selects, which properties a schema declares — with no grant underneath
+// to fail closed when somebody gets it wrong. (`mokawlon-2f`, who enumerated
+// every relation the app role can read that carries one.)
+//
+// Which is why the tests here are adversarial rather than assertive, and the
+// reason is sharper than "be careful". A route that accidentally SELECTS
+// `contact_phone` without declaring it produces a correct-looking 200 with the
+// phone stripped by the serialiser; one that accidentally DECLARES it produces
+// a correct-looking 200 with the phone in it. From outside, both are 200 with a
+// plausible body. Only a test that puts a phone in and watches something remove
+// it tells them apart.
+//
+// If there is a set of phone columns the API never needs, a column-level REVOKE
+// is the only one of these layers that fails closed — but that needs knowing
+// which routes legitimately want a contact number (OTP does; a "contact this
+// contractor" flow may) and is a decision for when more of them exist.
 // THE GENERATED SCHEMA IS NOT IMPORTED, and the reason changed under me. An
 // earlier probe showed `import type { DB } from '…/packages/db/schema.ts'`
 // working — measured, and true at the time. Adding `erasableSyntaxOnly` made it
