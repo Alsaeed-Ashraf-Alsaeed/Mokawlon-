@@ -312,8 +312,11 @@ BEGIN
   -- stamp is the truth rather than a row-copy to second-guess. Without this,
   -- a delta sync or backfill that corrects an email while writing an equal-or-
   -- older authoritative stamp would trip the WHEN below and silently wipe a real
-  -- verification. Every sibling guard here opens with the same bypass; this one
-  -- was missing it (`mokawlon-e6`). The initial load never reached it — the
+  -- verification. The guards that need it elsewhere in this schema open with the
+  -- same bypass (`trg_blocks_own`, `trg_messages_insert`); this one was missing
+  -- it (`mokawlon-e6`, measured by `mokawlon-3a`: no OTHER guard in this file
+  -- carries the line — the phone trigger uses `NOT app_is_etl()` instead). The
+  -- initial load never reached it — the
   -- loader INSERTs, and its only UPDATE writes `slug` — so it is latent, not a
   -- live regression.
   IF app_is_etl() THEN RETURN NEW; END IF;
