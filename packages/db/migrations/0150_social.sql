@@ -168,7 +168,17 @@ GRANT EXECUTE ON FUNCTION blocked_between(uuid, uuid) TO mokawlon_app;
 -- The ELSE is `false`, which for a probe means "you are told nothing" and for a
 -- guard would mean "do not refuse". That asymmetry is safe HERE only because the
 -- trigger checks party membership before it asks, so an unauthorised caller
--- never reaches this. Anything else calling it must keep that order.
+-- never reaches this.
+--
+-- THE OBLIGATION ON A CALLER, NAMED, because the safety is NON-LOCAL and the
+-- next author will not re-derive it (`mokawlon-e6`). Today the only caller is
+-- `trg_messages_insert`, which runs three guards in sequence BEFORE asking:
+-- sender_id = app_account_id(), then conversation_has(sender_id), then this. By
+-- then the caller is provably a party, the WHEN is provably true, and the ELSE
+-- is unreachable at that site. Any NEW caller must establish party membership
+-- first, or it will read the ELSE's `false` as "not blocked, so allow" and
+-- inherit a hole this function cannot see. A direct probe by a non-party still
+-- gets the safe answer; it is a GUARD skipping the precheck that would be wrong.
 --
 -- AND THE CALLER CHECK IS AN EQUIVALENT MUTANT — measured, and recorded rather
 -- than left as a bare SURVIVED. Widening this `WHEN` to `true` changes no
