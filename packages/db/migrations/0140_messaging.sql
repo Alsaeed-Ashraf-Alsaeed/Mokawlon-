@@ -242,6 +242,37 @@ BEGIN
   IF NOT conversation_has(NEW.conversation_id, NEW.sender_id) THEN
     RAISE EXCEPTION 'not a party to this conversation' USING ERRCODE = '42501';
   END IF;
+  -- DECISION P: REFUSED OPENLY. This REVERSES the policy the schema used to
+  -- carry deliberately; the superseded reasoning is kept as a gravestone beside
+  -- `conversation_open` in 0150, because two tests are named after it and a
+  -- reader who finds only inverted tests will read it as a bug and fix it back.
+  --
+  -- The owner was given "silently not delivered" against "refused openly" and
+  -- chose refusal, accepting in the question itself that it reveals the block.
+  --
+  -- WHAT THAT SETTLES IS NON-DELIVERY, NOT WORDING (`mokawlon-2f`). This raises a
+  -- CODE; the API maps `blocked` to 403 and the Arabic sentence is the client's.
+  -- Whether that sentence names the block ("you are blocked") or stays neutral
+  -- ("this person is not accepting messages") is a second product decision the
+  -- owner has not been asked, and it is not taken here.
+  --
+  -- SYMMETRIC ON PURPOSE, NOT BY INHERITANCE. `blocked_between` matches a block
+  -- in either direction, so the BLOCKER is refused too. That is the intended
+  -- shape rather than a side effect of the helper: their remedy is to unblock,
+  -- and `conversation_open` has always refused them, so the two doors now agree
+  -- instead of one being stricter than the other.
+  -- Through a definer, and NOT by reading `conversations` here. This trigger
+  -- runs as the invoking role, so a guard that consults an RLS table itself sees
+  -- what the caller sees — and a refusal decided from rows the caller may not
+  -- see does not fire against the caller it exists to constrain. The first
+  -- version of this did read the table inline and schema-audit refused it.
+  --
+  -- The forward reference is safe because plpgsql resolves names when it RUNS:
+  -- `conversation_blocked` is created in 0150, which needs `blocks`. A
+  -- `LANGUAGE sql` body would have failed at CREATE instead.
+  IF conversation_blocked(NEW.conversation_id) THEN
+    RAISE EXCEPTION 'blocked' USING ERRCODE = '42501';
+  END IF;
   IF NEW.deleted_at IS NOT NULL THEN
     RAISE EXCEPTION 'a message is sent, not withdrawn' USING ERRCODE = '23514';
   END IF;

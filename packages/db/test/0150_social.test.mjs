@@ -50,7 +50,7 @@ async function as(who, body) {
 
 // ---------------------------------------------------------------------------
 
-describe('a block is silent, and it works in both directions', () => {
+describe('a block refuses openly, both ways, and lifts cleanly', () => {
   /** A block is set by the person it protects, so the fixture says who. */
   const block = (who, whom) => as(who, () => db.query(
     `INSERT INTO blocks (blocker_id, blocked_id) VALUES ($1,$2)
@@ -125,11 +125,20 @@ describe('a block is silent, and it works in both directions', () => {
       (e) => e.message === 'blocked');
   });
 
-  test('but the blocked party can, because refusing would tell them', async () => {
-    // The direction is the whole point. Refusing here announces the block just
-    // as plainly as refusing the send would, and the block still takes effect —
-    // the push is suppressed and the thread is out of the blocker's list.
-    const id = await as(b, () => one('SELECT conversation_open($1) AS v', [a]));
+  test('and so is the blocked party, since decision P', async () => {
+    // INVERTED BY DECISION P, and the old claim is kept here rather than left in
+    // the history: this asserted "the blocked party CAN, because refusing would
+    // tell them". Once every send is refused, silence at this door postpones the
+    // disclosure by one step and buys an empty conversation row (`mokawlon-2f`).
+    // The gravestone in 0150 carries the full reasoning it replaced.
+    await assert.rejects(() => as(b, () => db.query('SELECT conversation_open($1)', [a])),
+      (e) => e.message === 'blocked');
+  });
+
+  test('while a pair with no block between them opens normally', async () => {
+    // The control. Without it the refusal above shows only that something
+    // raised, not that the block is what raised it.
+    const id = await as(b, () => one('SELECT conversation_open($1) AS v', [c]));
     assert.ok(id);
     await db.query('DELETE FROM conversations WHERE id=$1', [id]);
   });
@@ -142,19 +151,133 @@ describe('a block is silent, and it works in both directions', () => {
       'DELETE FROM blocks WHERE blocker_id=$1', [a])), (e) => e.code === '42501');
   });
 
-  test('but an existing thread stays sendable, because a block is silent', async () => {
-    // "The message is still written — the thread is a shared record and the
-    // sender is not told they have been blocked — but it does not light up the
-    // recipient's phone." Refusing the send would tell them.
+  test('and an existing thread is not sendable either, since decision P', async () => {
+    // INVERTED BY DECISION P. This asserted the opposite — that the thread stays
+    // sendable "because a block is silent" — quoting functions/index.js: "The
+    // message is still written ... and the sender is not told they have been
+    // blocked."
+    //
+    // That sentence is still in the legacy file, so the assertion on it is KEPT
+    // and re-purposed: it is no longer a spec this schema implements but a
+    // DIVERGENCE it deliberately makes. Deleting it would lose the record that
+    // the two systems now differ here on purpose.
     await clearBlocks();
     const conv = await as(a, () => one('SELECT conversation_open($1,$2) AS v', [b, 'مشروع']));
     await block(a, b);
-    await as(b, () => db.query(
+    await assert.rejects(() => as(b, () => db.query(
       `INSERT INTO messages (conversation_id, sender_id, text) VALUES ($1,$2,'مرحبا')`,
-      [conv, b]));
+      [conv, b])), (e) => e.message === 'blocked');
+    // AND THE REFUSAL PREVENTED THE WRITE, rather than raising after it. A raise
+    // that does not stop the row reads as a pass from the caller's side.
     assert.equal(await one(
-      'SELECT count(*)::int AS v FROM messages WHERE conversation_id=$1', [conv]), 1);
-    assert.match(read('functions/index.js'), /sender is not told they have been blocked/);
+      'SELECT count(*)::int AS v FROM messages WHERE conversation_id=$1', [conv]), 0,
+      'the message was written anyway, so the refusal prevented nothing');
+    assert.match(read('functions/index.js'), /sender is not told they have been blocked/,
+      'the legacy policy this diverges from is gone — the divergence note needs revisiting');
+  });
+
+  test('and the BLOCKER is refused too, deliberately rather than by inheritance', async () => {
+    // Symmetry falls out of `blocked_between`, which is exactly why it is
+    // asserted instead of assumed (`mokawlon-2f`). P answers for the blocked
+    // party; the blocker sending into a thread they opened is a third path, and
+    // its answer is "unblock them first" — chosen, not inherited.
+    await clearBlocks();
+    const conv = await as(a, () => one('SELECT conversation_open($1,$2) AS v', [b, 'مشروع']));
+    await block(a, b);
+    await assert.rejects(() => as(a, () => db.query(
+      `INSERT INTO messages (conversation_id, sender_id, text) VALUES ($1,$2,'أنا')`,
+      [conv, a])), (e) => e.message === 'blocked');
+  });
+
+  test('and the guard itself tells a non-party nothing, with the control', async () => {
+    // `conversation_blocked` is a definer taking a conversation id, so without a
+    // caller check it answers "is this pair blocked" about ANY thread — the block
+    // graph again, one conversation at a time. Same oracle shape as
+    // `blocked_between` above, so it gets the same test.
+    //
+    // The POSITIVE CONTROL is the half that makes it mean anything: a party must
+    // get `true` on the SAME fixture, or the stranger's `false` shows only that
+    // nothing was blocked rather than that anything was withheld.
+    //
+    // ASKED AS THE APP ROLE, NOT AS OWNER, and that is what makes the test able
+    // to fail at all. `app_is_system()` is `session_user IN (mokawlon_owner,
+    // mokawlon_worker)` and this file connects as OWNER, so on `db` the permit
+    // branch is taken for every caller and the ELSE is unreachable. The first
+    // version of this test asked as `c` over the owner connection: it could not
+    // have passed, and written the other way round it could not have FAILED —
+    // an oracle test that asserts nothing, added to close an unasserted premise.
+    // Exactly the class schema-audit names: a suite that never changes role
+    // cannot see it.
+    await clearBlocks();
+    const conv = await as(a, () => one('SELECT conversation_open($1,$2) AS v', [b, 'مشروع']));
+    await block(a, b);
+    const url = (process.env.DATABASE_URL
+      || 'postgres://mokawlon_owner:dev@localhost:55432/mokawlon')
+      .replace('mokawlon_owner', 'mokawlon_app');
+    const client = new pg.Client({ connectionString: url });
+    await client.connect();
+    const asRole = async (role, who) => {
+      await client.query('BEGIN');
+      await client.query("SELECT set_config('app.role',$1,true)", [role]);
+      if (who) await client.query("SELECT set_config('app.account_id',$1,true)", [who]);
+      try {
+        return (await client.query('SELECT conversation_blocked($1) AS v', [conv])).rows[0].v;
+      } finally { await client.query('ROLLBACK'); }
+    };
+    try {
+      // The signed-out path is the one that leaked here before, in the sibling:
+      // `app_account_id()` is NULL, `NULL IN (...)` is NULL, and `CASE WHEN NULL`
+      // takes the ELSE — which is why the permit is the WHEN.
+      assert.equal(await asRole('guest', null), false,
+        'a signed-out caller read the block graph one conversation at a time');
+      assert.equal(await asRole('user', c), false,
+        'a signed-in stranger read it');
+      // THE POSITIVE CONTROL. Without it, both falses above are also what a
+      // guard that answers nothing to anybody would print.
+      assert.equal(await asRole('user', a), true,
+        'a party gets nothing either, so the guard has eaten the feature');
+    } finally { await client.end(); }
+  });
+
+  test('and the same refusal when the block runs the other way', async () => {
+    // WITHOUT THIS, SYMMETRY IS UNASSERTED — measured, not supposed: a mutant
+    // narrowing the check to `blocker_id = party_low` SURVIVED the round. Every
+    // other fixture here calls block(a, b), and `conversation_open` sets
+    // party_low = least(a, b); the accounts are inserted a, b, c with time-ordered
+    // uuidv7 defaults, so `a` is ALWAYS party_low. The one direction the mutant
+    // keeps is therefore the only direction anything exercises, and the refusal
+    // rides on `blocked_between` happening to be symmetric rather than on
+    // anything pinning it — the inheritance `mokawlon-2f` said to decide instead.
+    await clearBlocks();
+    const conv = await as(a, () => one('SELECT conversation_open($1,$2) AS v', [b, 'مشروع']));
+    await block(b, a);                    // the HIGH party blocks the low one
+    for (const who of [a, b]) {
+      await assert.rejects(() => as(who, () => db.query(
+        `INSERT INTO messages (conversation_id, sender_id, text) VALUES ($1,$2,'مرحبا')`,
+        [conv, who])), (e) => e.message === 'blocked',
+        'a block set by the high party did not refuse this sender');
+    }
+  });
+
+  test('and unblocking restores both directions, so the refusal cannot latch', async () => {
+    // The lapsed-suspension bug in another costume (`mokawlon-2f`): a refusal
+    // that outlives its cause hides a relationship for good, and nothing else
+    // here would notice.
+    await clearBlocks();
+    const conv = await as(a, () => one('SELECT conversation_open($1,$2) AS v', [b, 'مشروع']));
+    await block(a, b);
+    await assert.rejects(() => as(b, () => db.query(
+      `INSERT INTO messages (conversation_id, sender_id, text) VALUES ($1,$2,'قبل')`,
+      [conv, b])), (e) => e.message === 'blocked');
+    await clearBlocks();
+    for (const who of [a, b]) {
+      await as(who, () => db.query(
+        `INSERT INTO messages (conversation_id, sender_id, text) VALUES ($1,$2,'بعد')`,
+        [conv, who]));
+    }
+    assert.equal(await one(
+      'SELECT count(*)::int AS v FROM messages WHERE conversation_id=$1', [conv]), 2,
+      'the refusal latched past the unblock');
   });
 
   test('and the thread leaves the list while the block stands', async () => {

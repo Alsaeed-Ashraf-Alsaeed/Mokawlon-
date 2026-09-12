@@ -147,19 +147,90 @@ $$;
 REVOKE ALL ON FUNCTION blocked_between(uuid, uuid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION blocked_between(uuid, uuid) TO mokawlon_app;
 
--- ## Where a block is enforced, and where it deliberately is not
+-- Is there a block between the two people in THIS conversation? A definer,
+-- because the guard that asks is not one.
 --
--- Opening a conversation is refused; sending into one that already exists is
--- not. That asymmetry is the product's, not an omission —
--- `functions/index.js:2388`: "The message is still written — the thread is a
--- shared record and the sender is not told they have been blocked — but it does
--- not light up the recipient's phone."
+-- `trg_messages_insert` is a plain trigger and so runs as the INVOKING role. A
+-- guard that reads an RLS table itself gets back what the CALLER may see, and if
+-- that is nothing the condition is false and the refusal never fires — for
+-- exactly the caller it exists to constrain. The first version of decision P did
+-- read `conversations` inline and schema-audit refused it on that rule, which is
+-- the rule working: the audit keeps an EMPTY exemption map on purpose, because
+-- an exemption keyed on a name once manufactured the hole it documented.
 --
--- Refusing the send would tell the sender they had been blocked, which is
--- exactly what a silent block exists to avoid. So the send path stays open, the
--- push is suppressed where the push is built (`0160`), and the list hides the
--- thread. `conversation_open` is the one door that refuses, which is what the
--- plan's J2 says too.
+-- AND IT AUTHORISES ITS CALLER, for the reason `blocked_between` does: a definer
+-- taking an arbitrary conversation id would answer "is this pair blocked" about
+-- any thread, which is the block graph again by another route. The permit is the
+-- `WHEN` and refusal is the `ELSE`, so the safe answer is the construct's default
+-- rather than something a reader has to notice is needed — and so a NULL
+-- `app_account_id()` cannot fall through to an answer.
+--
+-- The ELSE is `false`, which for a probe means "you are told nothing" and for a
+-- guard would mean "do not refuse". That asymmetry is safe HERE only because the
+-- trigger checks party membership before it asks, so an unauthorised caller
+-- never reaches this. Anything else calling it must keep that order.
+--
+-- AND THE CALLER CHECK IS AN EQUIVALENT MUTANT — measured, and recorded rather
+-- than left as a bare SURVIVED. Widening this `WHEN` to `true` changes no
+-- observable answer, because `blocked_between` below authorises the caller
+-- ITSELF: a non-party is refused by the callee whether or not this check runs,
+-- and a party passes both. The proof is that helper's own oracle test, which is
+-- green — not a new probe.
+--
+-- Kept anyway, for the reason the same situation was kept in 0165: a function
+-- should not lean on its callee's guard for its own invariant. If
+-- `blocked_between` ever stops authorising, or a caller reaches this by another
+-- route, the check here is what still holds. It is defence in depth that cannot
+-- be killed, which is a decision — and an undocumented equivalent mutant is a
+-- hole nobody looked at.
+CREATE FUNCTION conversation_blocked(p_conversation uuid) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
+  SELECT CASE
+    WHEN app_is_system()
+      OR EXISTS (SELECT 1 FROM conversations c
+                  WHERE c.id = p_conversation
+                    AND app_account_id() IN (c.party_low, c.party_high))
+      THEN EXISTS (SELECT 1 FROM conversations c
+                    WHERE c.id = p_conversation
+                      AND blocked_between(c.party_low, c.party_high))
+    ELSE false
+  END
+$$;
+REVOKE ALL ON FUNCTION conversation_blocked(uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION conversation_blocked(uuid) TO mokawlon_app;
+
+-- ## Where a block is enforced — and the policy that used to say otherwise
+--
+-- SUPERSEDED BY DECISION P (owner, 11 Sep 2026: "refused openly"). The reasoning
+-- below was right for the product it described and is kept as a gravestone, not
+-- as guidance: two tests are still named after it, and a reader who meets only
+-- the inverted tests with no history will read them as a bug and fix them back.
+--
+--   THE OLD POLICY. "Opening a conversation is refused; sending into one that
+--   already exists is not. That asymmetry is the product's, not an omission —
+--   `functions/index.js:2388`: 'The message is still written — the thread is a
+--   shared record and the sender is not told they have been blocked — but it
+--   does not light up the recipient's phone.' Refusing the send would tell the
+--   sender they had been blocked, which is exactly what a silent block exists to
+--   avoid. So the send path stays open, the push is suppressed where the push is
+--   built (0160), and the list hides the thread."
+--
+-- WHAT CHANGED, AND WHY THE ARGUMENT NO LONGER HOLDS. The owner was offered
+-- silence against open refusal and chose refusal, accepting in the question
+-- itself that it reveals the block. Once every send is refused, concealment at
+-- the opening door buys nothing: the blocked person opens the thread, types,
+-- sends, and learns at the first message anyway (`mokawlon-2f`). So the silence
+-- is not preserved by keeping `conversation_open` quiet — it is only postponed
+-- by one step, at the cost of an empty conversation row and a worse moment to
+-- find out. Refusing at open moves the same disclosure earlier and makes both
+-- doors agree; it does not widen what the owner accepted.
+--
+-- WHAT DID NOT CHANGE. The push is still suppressed in 0160 and the list still
+-- hides the thread — those were never the disclosure, and they still matter for
+-- the history a blocked thread leaves behind. And a block still LAPSES cleanly:
+-- unblocking restores both directions, which is asserted, because a refusal that
+-- latches is the same failure as a lapsed suspension that hides an account for
+-- good.
 CREATE OR REPLACE FUNCTION conversation_open(p_other uuid, p_summary text DEFAULT '',
                                              p_request uuid DEFAULT NULL)
 RETURNS uuid LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
@@ -176,13 +247,14 @@ BEGIN
   SELECT id INTO found FROM conversations WHERE party_low = lo AND party_high = hi;
   IF found IS NOT NULL THEN RETURN found; END IF;
 
-  -- Only on the way in, and only in one direction. Starting a conversation with
-  -- somebody you have blocked is nonsense and should fail loudly — you know you
-  -- blocked them, so nothing leaks. Being refused because *they* blocked *you*
-  -- is the leak this whole design avoids: it announces the block just as plainly
-  -- as refusing the send would. So that case opens the thread silently, and the
-  -- block takes effect where it always did — the push, and the list filter.
-  IF EXISTS (SELECT 1 FROM blocks WHERE blocker_id = me AND blocked_id = p_other) THEN
+  -- BOTH DIRECTIONS, since decision P. This was one-directional on the reasoning
+  -- that refusing the blocked party announces the block — see the gravestone
+  -- above for why that no longer holds once the send is refused.
+  --
+  -- The symmetric helper rather than a second hand-rolled copy of the predicate:
+  -- it is the audited one, it authorises its caller, and `me` is always one of
+  -- the two here so that check passes.
+  IF blocked_between(me, p_other) THEN
     RAISE EXCEPTION 'blocked' USING ERRCODE = '42501';
   END IF;
 

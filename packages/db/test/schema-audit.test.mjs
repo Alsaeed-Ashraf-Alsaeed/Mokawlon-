@@ -99,6 +99,11 @@ const APP_DEFINERS = [
     open: 'no argument, answers about the caller; there is nothing to probe with' },
   { sig: 'blocked_between(uuid,uuid)', call: 'blocked_between($1,$2)',
     open: null },
+  // Decision P's guard. Same shape and same reason as the one above: a definer
+  // over the block graph, so it authorises its caller and answers `false` rather
+  // than raising — a raise would itself tell an outsider the question exists.
+  { sig: 'conversation_blocked(uuid)', call: 'conversation_blocked($1)',
+    open: null },
   // Suspension (0165). The two doors refuse anyone without a live elevation,
   // exactly as `verification_decide` does. `moderation_bars` answers nothing
   // rather than raising, because a queue asking "what would refuse me" from an
@@ -1899,7 +1904,8 @@ describe('nothing is declared and then forgotten', () => {
       'conversation_has', 'conversation_open', 'conversation_mark_read',
       'message_preview', 'trg_messages_insert', 'trg_messages_fanout',
       'trg_messages_immutable', 'trg_messages_withdrawn',
-      'blocked_between', 'trg_ideabooks_cap', 'trg_ideabook_items_touch',
+      'blocked_between', 'conversation_blocked',          // P: the send-side guard
+      'trg_ideabooks_cap', 'trg_ideabook_items_touch',
       'trg_blocks_own', 'conversation_recount',
       'outbox_emit', 'outbox_claim', 'outbox_ack', 'outbox_fail', 'trg_outbox_wake',
       'trg_notifications_emit', 'notification_mark_read', 'notifications_mark_all_read',
