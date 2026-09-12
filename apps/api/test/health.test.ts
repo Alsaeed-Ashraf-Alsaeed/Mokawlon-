@@ -24,16 +24,31 @@ describe('/health cannot be green before the things it reports on exist', () => 
     await app.close();
   });
 
-  test('a failing dependency is 503, and the answer names it', async () => {
-    const app = buildServer({ probes: [bad], keys: [] });
-    const res = await app.inject({ method: 'GET', url: '/health' });
-    assert.equal(res.statusCode, 503);
-    const body = res.json();
-    assert.equal(body.status, 'degraded');
-    assert.equal(body.probes.db.ok, false);
-    assert.match(body.probes.db.detail, /connection refused/);
-    await app.close();
-  });
+  test('a failing dependency is 503, names WHICH, and publishes no address',
+    async () => {
+      // The response said `connect ECONNREFUSED <host>:<port>` — no credentials,
+      // and the topology, on an endpoint that is unauthenticated by design.
+      // (`mokawlon-2f`, who measured a real `pg` failure rather than reasoning
+      // about the message.)
+      const logged: Array<[string, string]> = [];
+      const app = buildServer({
+        probes: [bad], keys: [],
+        health: { onFailure: (n, m) => logged.push([n, m]) },
+      });
+      const res = await app.inject({ method: 'GET', url: '/health' });
+      assert.equal(res.statusCode, 503);
+      const body = res.json();
+      assert.equal(body.status, 'degraded');
+      assert.equal(body.probes.db.ok, false, 'the answer must still name which is down');
+      assert.equal(body.probes.db.detail, undefined, 'the failure text reached the body');
+      assert.equal(JSON.stringify(body).includes('connection refused'), false);
+
+      // AND IT WENT SOMEWHERE. Without this, "redacted" and "never captured"
+      // are the same test — the shape this whole suite is written against.
+      assert.deepEqual(logged, [['db', 'connection refused']],
+        'the reason was dropped rather than logged');
+      await app.close();
+    });
 
   test('a healthy dependency is 200, and the answer says WHICH was checked',
     async () => {

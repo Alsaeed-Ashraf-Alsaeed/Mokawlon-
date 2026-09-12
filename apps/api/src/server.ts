@@ -4,12 +4,14 @@
 // hand it a probe list and a key set without a database, a network or an
 // environment variable. `main.ts` is the only place that reads the world.
 import Fastify, { type FastifyInstance } from 'fastify';
-import { healthReport, type Probe } from './health.ts';
+import { healthReport, type HealthSink, type Probe } from './health.ts';
 import { jwkSet, type SigningKey } from './jwks.ts';
 
 export interface ServerDeps {
   probes: readonly Probe[];
   keys: readonly SigningKey[];
+  /** Where probe failures are recorded. The response never carries them. */
+  health?: HealthSink;
 }
 
 export function buildServer(deps: ServerDeps): FastifyInstance {
@@ -18,7 +20,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
   // Unauthenticated by design — a load balancer holds no token — so everything
   // it returns is public, and it returns no identifiers.
   app.get('/health', async (_req, reply) => {
-    const report = await healthReport(deps.probes);
+    const report = await healthReport(deps.probes, deps.health ?? {});
     // `unconfigured` is 503 and not 200: a process that cannot say what it
     // checked has not passed a health check, it has failed to take one.
     const code = report.status === 'ok' ? 200 : 503;

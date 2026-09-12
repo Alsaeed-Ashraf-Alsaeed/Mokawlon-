@@ -27,6 +27,11 @@ export interface Probe {
   run(): Promise<string | void>;
 }
 
+/** Where a failure's real text goes, since the response may not carry it. */
+export interface HealthSink {
+  onFailure?(name: string, message: string): void;
+}
+
 export interface HealthReport {
   status: 'ok' | 'degraded' | 'unconfigured';
   /** Every probe that ran, by name — so "not checked" cannot read as "fine". */
@@ -42,7 +47,9 @@ export interface HealthReport {
  * because they are independent and one slow dependency should not decide the
  * endpoint's latency.
  */
-export async function healthReport(probes: readonly Probe[]): Promise<HealthReport> {
+export async function healthReport(
+  probes: readonly Probe[], sink: HealthSink = {},
+): Promise<HealthReport> {
   if (probes.length === 0) {
     return { status: 'unconfigured', checked: [], probes: {} };
   }
@@ -51,10 +58,21 @@ export async function healthReport(probes: readonly Probe[]): Promise<HealthRepo
       const detail = await p.run();
       return [p.name, { ok: true, ...(detail ? { detail } : {}) }] as const;
     } catch (err) {
-      // The message, never the stack or the connection string: this endpoint is
-      // unauthenticated by design — a load balancer has no token — so anything
-      // it returns is public.
-      return [p.name, { ok: false, detail: (err as Error).message.slice(0, 200) }] as const;
+      // THE REASON GOES TO THE LOG, NOT TO THE CALLER. This returned
+      // `(err as Error).message`, on the argument that it carries no
+      // credentials — which is true and is not the whole of it. `mokawlon-2f`
+      // measured a real `pg` failure and the message is
+      // `connect ECONNREFUSED <host>:<port>`: no username, no password, and the
+      // topology. On an endpoint this file documents as unauthenticated by
+      // design, that is an address published to anyone who asks.
+      //
+      // The trade is real — an operator wants the reason — but an operator has
+      // the log and a load balancer has the status code, so nobody who needs
+      // the text is reading the body to get it. `ok: false` beside the probe's
+      // name still says WHICH dependency is down, which is the part a public
+      // reader legitimately needs.
+      sink.onFailure?.(p.name, (err as Error).message);
+      return [p.name, { ok: false }] as const;
     }
   }));
   const byName = Object.fromEntries(results);
@@ -71,6 +89,12 @@ export function databaseProbe(query: (sql: string) => Promise<unknown>): Probe {
   return {
     name: 'db',
     async run() {
+      // A SOCKET AND A SESSION, AND NOTHING MORE. 200 here proves the process
+      // can reach the database and be answered; it does not prove a migration
+      // ran, a table exists or a grant is right. "Healthy" reads wider than
+      // that, so it is written down: a readiness check that wants schema
+      // validation is a different probe, not a different query here.
+      // (`mokawlon-2f`.)
       await query('SELECT 1');
     },
   };
