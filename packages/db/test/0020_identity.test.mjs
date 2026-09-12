@@ -380,6 +380,34 @@ describe('a changed email is an unverified email', () => {
       [p.id, `etl${p.n}@mokawlon.example`]);
     assert.equal(await verified(p.id), true, 'the ETL correction wiped an authoritative verification');
   });
+
+  test('and even a strictly older authoritative stamp, because the importer is the source', async () => {
+    // The bypass is "equal-or-older", not just equal: the importer's stamp is the
+    // truth regardless of the row's current value, so an older one is kept too.
+    const p = await person();
+    await asEtl(`UPDATE accounts SET email = $2, email_verified_at = email_verified_at - interval '1 day'
+                   WHERE id = $1`, [p.id, `etlold${p.n}@mokawlon.example`]);
+    assert.equal(await verified(p.id), true, 'the ETL lost a strictly older authoritative stamp');
+  });
+
+  test('but a person who merely sets app.role=etl does not get the exemption', async () => {
+    // `app.role` is a GUC any role may set; the bypass is safe only because
+    // `app_is_etl()` ALSO demands `session_user = 'mokawlon_owner'`, which no
+    // function body can change. On the app connection session_user is
+    // `mokawlon_app`, so setting app.role='etl' cannot buy the importer's
+    // exemption and the verification still clears. This reds if the predicate is
+    // ever weakened to `app_role() = 'etl'` alone — which would hand any caller
+    // the bypass and reintroduce the `mokawlon-3a` bug this trigger exists to fix
+    // (`mokawlon-2f`).
+    const p = await person();
+    await app.query('BEGIN');
+    try {
+      await app.query("SELECT set_config('app.account_id',$1,true), set_config('app.role','etl',true)", [p.id]);
+      await app.query('UPDATE accounts SET email = $2 WHERE id = $1', [p.id, `spoof${p.n}@mokawlon.example`]);
+      await app.query('COMMIT');
+    } catch (e) { await app.query('ROLLBACK'); throw e; }
+    assert.equal(await verified(p.id), false, 'setting app.role=etl on the app connection kept a verification');
+  });
 });
 
 describe('an account is made for a number that proved itself, and by nothing else', () => {
