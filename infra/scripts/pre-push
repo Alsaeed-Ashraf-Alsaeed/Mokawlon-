@@ -101,11 +101,33 @@ run "drill, executed"     bash infra/scripts/test/restore-drill-e2e.test.sh
 # happened to be up, with the destructive path being the one that looked like
 # the more thorough run. (Found by `mokawlon-40`, who declined to run it.)
 #
-# So: never reuse a container, never guess a URL. Opt in, and the hook builds
-# and destroys its own on a port nothing else uses. Measured rather than
-# guessed: the whole hook including that build is ~18s, so it stays inside the
-# budget that keeps a hook from being bypassed.
-if [ "${MK_PREPUSH_DB:-0}" = "1" ]; then
+# So: never reuse a container, never guess a URL. The hook builds and destroys
+# its own, on a port nothing else uses, in a trap.
+#
+# IT RUNS BY DEFAULT NOW, AND IT DID NOT USED TO. The opt-in existed because the
+# first version reused whatever container it found — and that reason is gone: the
+# block builds `mk-pg-prepush` on 55499 and removes it whether the hook passes,
+# fails or is interrupted. What was left was a guard a caller had to remember to
+# arm, which is the shape `MK_DB_OPTIONAL` was inverted for on the same day, one
+# layer down. I then pushed a red database test by forgetting to arm this one,
+# which is about as direct a demonstration as the argument can get.
+# (`mokawlon-2f`, who found the red and then pointed out that my own rule applied
+# here.)
+#
+# CI CANNOT COVER FOR IT. `ci.yml`'s own header says so: every run there happens
+# AFTER the push it is checking, so it reports a red rather than refusing one.
+#
+# MEASURED, and correcting a figure this file used to carry. It said "the whole
+# hook including that build is ~18s". Timed at this commit: 14s without the
+# database block and 39s with it, so the block costs 25s and the hook costs 39s.
+# That is the number to weigh against a red reaching the remote, and it is a
+# judgement about when somebody reaches for `--no-verify` rather than a fact —
+# if the hook grows past the point where people bypass it, a gate nobody runs is
+# worth less than a slower one they do.
+#
+# `MK_PREPUSH_DB=0` opts out, for a machine with no Docker. Explicitly saying so
+# is the legitimate case; forgetting is not.
+if [ "${MK_PREPUSH_DB:-1}" != "0" ]; then
   C=mk-pg-prepush; P=55499
   U="postgres://mokawlon_owner:dev@localhost:$P/mokawlon"
   echo "  packages/db: building $C on $P; $U"
@@ -130,7 +152,8 @@ if [ "${MK_PREPUSH_DB:-0}" = "1" ]; then
   run "api contractors (db)" \
     sh -c "cd apps/api && DATABASE_URL='$U' npm run test:db --silent"
 else
-  printf '  %-34s%s\n' "packages/db tests" "skipped — MK_PREPUSH_DB=1 to run (builds its own)"
+  printf '  %-34s%s\n' "packages/db tests" \
+    "SKIPPED BY REQUEST — MK_PREPUSH_DB=0 is set; four db-only checks did not run"
 fi
 
 [ "$fail" -eq 0 ] || { echo "pre-push: refused. --no-verify to override."; exit 1; }

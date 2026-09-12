@@ -36,8 +36,8 @@ every time it runs, which is a better source than a sentence, and
 `MK_DB_OPTIONAL=1` says otherwise, and only the broad `npm test` says it.
 
 They are not orphaned: they run in the CI database job, which has a migrated
-schema, and in `pre-push` behind `MK_PREPUSH_DB=1`, which builds a database of its
-own. But the line reading `api (health, JWKS) ok` on an ordinary push has NOT run
+schema, and in `pre-push`, which builds a database of its own and now does so on
+every push rather than on request (`MK_PREPUSH_DB=0` opts out). But the line reading `api (health, JWKS) ok` on an ordinary push has NOT run
 them, and a skipped check announces itself and is still read as a pass — which is
 the most misleading kind of green there is.
 

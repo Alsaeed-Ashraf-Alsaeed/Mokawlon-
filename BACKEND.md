@@ -294,9 +294,13 @@ JavaScript, the ETL suite including the scan for real phone numbers, the API
 tests and typecheck, a scan of the commits being pushed, and two backup-drill
 checks. Eleven in all.
 
-The database suite is **not** among them — it builds and destroys its own
-container and is opted into with `MK_PREPUSH_DB=1`, because reusing whichever
-database happens to be running would make `git push` quietly destructive.
+The database suite runs too, and it builds and destroys a container of its own
+for the purpose — reusing whichever database happened to be running would make
+`git push` quietly destructive, which is why it once had to be asked for by name.
+It no longer does: a guard somebody has to remember to switch on is one that gets
+forgotten, and I forgot it and pushed a broken test. `MK_PREPUSH_DB=0` turns it
+off for a machine without Docker.
+
 `dev-up.sh`, `load.mjs`, `verify.mjs` and `npm run dev` are commands you run
 deliberately; nothing runs them for you.
 
