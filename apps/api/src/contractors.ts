@@ -73,6 +73,9 @@
 // fail rather than one that passes on an empty result.
 
 /** Just enough of a client to run a read. Injected, so tests need no database. */
+import {
+  encodeCursor as encode, decodeCursor as decode, cursorFor,
+} from './cursor.ts';
 export interface Queryer {
   query(sql: string, params?: readonly unknown[]): Promise<{ rows: Record<string, unknown>[] }>;
 }
@@ -122,25 +125,21 @@ export const DEFAULT_LIMIT = 15;
  * `newest` compares a score to a timestamp, which either errors or silently
  * pages through nothing. Refused rather than coerced.
  */
-export function encodeCursor(sort: Sort, key: string | null, id: string): string {
-  return Buffer.from(JSON.stringify([sort, key, id]), 'utf8').toString('base64url');
-}
+// THE MECHANISM MOVED TO `cursor.ts`, and these are typed wrappers over it. It
+// was duplicated here and in `requests.ts`, and the truncation defect was earned
+// separately in both — the second time by the same hand that had written and
+// commented the fix in the first. A comment explains a decision to a reader of
+// its own file; a new route is a new file.
+//
+// The shared decode is STRICTER than what stood here: it requires the id to be a
+// uuid. This route's predicate casts it, so a cursor carrying `'; DROP--`
+// reached `::uuid` and Postgres answered 22P02 — measured, and since the error
+// handler landed that is a 500 saying only `internal` for a caller's typo.
+export const encodeCursor = (sort: Sort, key: string | null, id: string): string =>
+  encode(sort, key, id);
 
-export function decodeCursor(raw: string, sort: Sort): { key: string | null; id: string } | null {
-  try {
-    const parsed: unknown = JSON.parse(Buffer.from(raw, 'base64url').toString('utf8'));
-    if (!Array.isArray(parsed) || parsed.length !== 3) return null;
-    const [s, key, id] = parsed as [unknown, unknown, unknown];
-    if (s !== sort) return null;
-    if (typeof id !== 'string' || !id) return null;
-    if (key !== null && typeof key !== 'string') return null;
-    return { key, id };
-  } catch {
-    // A cursor is caller-supplied text. Anything unreadable is "start again",
-    // never a 500 — and never an unfiltered query.
-    return null;
-  }
-}
+export const decodeCursor = (raw: string, sort: Sort): { key: string | null; id: string } | null =>
+  decode(raw, sort);
 
 export interface Page { items: ContractorCard[]; nextCursor: string | null }
 
@@ -246,8 +245,7 @@ export async function listContractors(db: Queryer, q: ListQuery = {}): Promise<P
   return {
     items: page.map(card),
     nextCursor: more && last
-      ? encodeCursor(sort, last.sort_key === null || last.sort_key === undefined
-          ? null : String(last.sort_key), String(last.id))
+      ? cursorFor(last, sort)
       : null,
   };
 }

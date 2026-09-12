@@ -75,6 +75,9 @@
 // because scrubbing the semantics of free text is not something an API layer can
 // do — deciding who sees it is.
 import { type Queryer } from './contractors.ts';
+import {
+  encodeCursor as encode, decodeCursor as decode, cursorFor,
+} from './cursor.ts';
 
 export interface RequestCard {
   id: string;
@@ -120,29 +123,22 @@ export const DEFAULT_LIMIT = 15;
  * every cursor in flight must be refused, which is the reason to write this
  * down rather than leave it as an omission.
  */
-/**
- * THE KEY IS MINTED FROM `::text`, NOT FROM THE DISPLAY VALUE — see the SELECT.
- * The first version minted from the shaped ISO string and lost rows, silently,
- * exactly as C1's own comment warns.
- */
-export function encodeCursor(publishedAt: string, id: string): string {
-  return Buffer.from(JSON.stringify([publishedAt, id]), 'utf8').toString('base64url');
-}
+// THE MECHANISM LIVES IN `cursor.ts`, and these are this route's vocabulary over
+// it. `sort` is null because the board has exactly one ordering — a name would
+// be a field that can only hold one value, which reads like a check and is not
+// one. If a second ordering is added the name comes back and every cursor in
+// flight must be refused.
+//
+// The uuid check is the shared module's; the DATE check is this route's, because
+// only this route knows its key is a timestamp.
+export const encodeCursor = (publishedAt: string, id: string): string =>
+  encode(null, publishedAt, id);
 
 export function decodeCursor(raw: string): { publishedAt: string; id: string } | null {
-  try {
-    const v: unknown = JSON.parse(Buffer.from(raw, 'base64url').toString('utf8'));
-    if (!Array.isArray(v) || v.length !== 2) return null;
-    const [publishedAt, id] = v;
-    if (typeof publishedAt !== 'string' || typeof id !== 'string') return null;
-    // A malformed uuid must not reach a `::uuid` cast: that is 22P02, a 500 for
-    // what is a client's typo. Checked here so the query is never made.
-    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return null;
-    if (Number.isNaN(Date.parse(publishedAt))) return null;
-    return { publishedAt, id };
-  } catch {
-    return null;
-  }
+  const c = decode(raw, null);
+  if (c === null || c.key === null) return null;
+  if (Number.isNaN(Date.parse(c.key))) return null;
+  return { publishedAt: c.key, id: c.id };
 }
 
 function card(r: Record<string, unknown>): RequestCard {
@@ -264,7 +260,7 @@ export async function listRequests(
   return {
     items: kept.map(card),
     nextCursor: rows.length > limit && lastRow !== null
-      ? encodeCursor(String(lastRow.sort_key), String(lastRow.id)) : null,
+      ? cursorFor(lastRow, null) : null,
   };
 }
 

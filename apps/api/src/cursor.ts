@@ -1,0 +1,102 @@
+// منصة مقاولون — the keyset cursor, once.
+//
+// THIS EXISTS BECAUSE THE SAME DEFECT WAS EARNED TWICE. `contractors.ts` and
+// `requests.ts` each grew their own encode, decode and mint, and each lost rows
+// to the same cause: a cursor minted from the DISPLAY value of a timestamp
+// rather than from the stored key. `pg` parses a `timestamptz` into a JS `Date`,
+// which holds milliseconds, so `…35.432036+00` is `…35.432` by the time anything
+// JavaScript sees it — and the next page then asks for rows strictly below a
+// value beneath every tied row, returns none of them, and looks finished.
+//
+// `mokawlon-2f` found it in C1 and it was fixed there, WITH A COMMENT explaining
+// it. `mokawlon-3a` found it in D1 a day later — in a route written by the same
+// hand that had written and commented the fix one file earlier. That is the
+// clearest evidence available about what a comment can carry: it explains a
+// decision to a reader of THAT file, and a new route is a new file. The next
+// paged surface would start from a copy and earn it a third time.
+//
+// So the rule lives in code. `cursorFor` is the only sanctioned way to mint one,
+// and it reads the `::text` key a query must select as `sort_key`.
+//
+// WHAT DOES NOT GENERALISE, said here so nobody looks for it: each route still
+// needs its own database test that pages its own SQL and asserts a partition.
+// This module cannot know whether a route's ORDER BY matches its predicate, and
+// that mismatch is the other half of the family.
+
+/** The id half of every cursor is a row id, and every row id is a uuid. */
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * `[sort, key, id]`, base64url. `sort` is `null` for a route with one ordering.
+ *
+ * Naming the sort matters where there is more than one: a cursor minted under
+ * `rating` and replayed against `newest` compares a score to a timestamp, which
+ * either errors or silently pages through nothing.
+ */
+export function encodeCursor(sort: string | null, key: string | null, id: string): string {
+  return Buffer.from(JSON.stringify([sort, key, id]), 'utf8').toString('base64url');
+}
+
+/**
+ * The reverse, refusing anything this module did not mint.
+ *
+ * THE UUID CHECK IS NOT COSMETIC AND IT WAS NOT IN BOTH COPIES. `contractors.ts`
+ * did not have it, and its predicate casts the id — so a cursor carrying
+ * `'; DROP--` reached `::uuid` and Postgres answered 22P02. Measured, not
+ * supposed. That is a 500 for a caller's typo, and since the error handler
+ * landed it is a 500 that says only `internal`. Refusing here makes it the 400
+ * it always was.
+ *
+ * The KEY's format is the caller's business — a timestamp for one route, a
+ * numeric score for another — so each validates its own and this only insists it
+ * is a string or null. `null` is legitimate: it is how a NULLS LAST tail is
+ * addressed.
+ */
+export function decodeCursor(
+  raw: string, sort: string | null,
+): { key: string | null; id: string } | null {
+  try {
+    const parsed: unknown = JSON.parse(Buffer.from(raw, 'base64url').toString('utf8'));
+    if (!Array.isArray(parsed) || parsed.length !== 3) return null;
+    const [s, key, id] = parsed as [unknown, unknown, unknown];
+    if (s !== sort) return null;
+    if (typeof id !== 'string' || !UUID.test(id)) return null;
+    if (key !== null && typeof key !== 'string') return null;
+    return { key, id };
+  } catch {
+    // A cursor is caller-supplied text. Anything unreadable is refused, never a
+    // 500 and never an unfiltered query.
+    return null;
+  }
+}
+
+/**
+ * Mint a cursor from a RAW row — the only sanctioned way.
+ *
+ * The row must carry `sort_key`, which a query produces with `::text` so the
+ * value round-trips verbatim. Reading it here rather than in each route is the
+ * whole point: "never mint from the display value" stops being a sentence a
+ * reader has to find and becomes the only path available.
+ *
+ * ABSENT AND NULL ARE DIFFERENT and the distinction is load-bearing. `null` is a
+ * legitimate key — the NULLS LAST tail — and is minted. `undefined` means the
+ * query did not select `sort_key` at all, or a test's fake row does not model
+ * the columns the code reads, and that is a defect rather than a value. It
+ * throws, loudly, at one place: when D1 started reading `sort_key` its fake row
+ * did not carry it, and the symptom was an unrelated assertion receiving
+ * `undefined` several layers away.
+ */
+export function cursorFor(row: Record<string, unknown>, sort: string | null): string {
+  if (!('sort_key' in row)) {
+    throw new Error(
+      'cursorFor: the row has no `sort_key`. A paged query must select the sort '
+      + 'column a second time as `<col>::text AS sort_key`, and a fake row must '
+      + 'carry it — minting from the display value silently drops rows that '
+      + 'share a key.');
+  }
+  const key = row.sort_key;
+  if (key !== null && key !== undefined && typeof key !== 'string') {
+    throw new Error(`cursorFor: sort_key is ${typeof key}, expected the ::text rendering`);
+  }
+  return encodeCursor(sort, key === undefined ? null : key, String(row.id));
+}

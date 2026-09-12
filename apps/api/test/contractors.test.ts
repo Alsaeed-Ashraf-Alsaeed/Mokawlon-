@@ -133,9 +133,28 @@ describe('paging', () => {
   test('a cursor minted for one sort is refused by the other', () => {
     // Replayed across sorts it would compare a score to a timestamp: an error
     // at best, a silently empty page at worst.
-    const c = encodeCursor('rating', '4.5', 'id-1');
-    assert.deepEqual(decodeCursor(c, 'rating'), { key: '4.5', id: 'id-1' });
+    // A REAL UUID, because that is what the code mints. This read `'id-1'`, and
+    // when the shared cursor started requiring a uuid the test failed — third
+    // instance tonight of a fixture built from a value the code never produces,
+    // after D1's hand-written whole seconds and its fake row with no sort_key.
+    const ROW = '01890a5d-ac96-774b-bcce-b302099a8057';
+    const c = encodeCursor('rating', '4.5', ROW);
+    assert.deepEqual(decodeCursor(c, 'rating'), { key: '4.5', id: ROW });
     assert.equal(decodeCursor(c, 'newest'), null);
+  });
+
+  test('AND AN ID THAT IS NOT A UUID IS REFUSED, which this route needed',
+    () => {
+      // Latent here until the cursor moved to a shared module. This route's
+      // predicate casts the id, so a cursor carrying anything else reached
+      // `::uuid` and Postgres answered 22P02 — measured against a real database,
+      // and since the error handler landed that is a 500 saying only `internal`
+      // for what is a caller's malformed input. D1 had the check and C1 did not;
+      // one module means one answer.
+      for (const bad of ["'; DROP--", 'id-1', '', '01890a5d-ac96-774b-bcce']) {
+        const c = encodeCursor('newest', '2026-01-01T00:00:00Z', bad);
+        assert.equal(decodeCursor(c, 'newest'), null, `accepted id ${JSON.stringify(bad)}`);
+      }
   });
 
   test('an unreadable cursor starts again rather than erroring', () => {
