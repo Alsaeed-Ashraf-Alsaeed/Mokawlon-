@@ -501,6 +501,61 @@ CREATE TRIGGER verification_badge_gone AFTER DELETE ON verification_requests
   FOR EACH ROW EXECUTE FUNCTION trg_verification_badge_gone();
 
 -- ---------------------------------------------------------------------------
+-- Decision Y — a rename sends the badge back to review
+-- ---------------------------------------------------------------------------
+-- The same sentence as the trigger above, for a different field: THE BADGE MUST
+-- NOT OUTLIVE ITS EVIDENCE. A badge is given for a NAME and a registration
+-- number checked together, but the name on the profile is the contractor's own
+-- to change at any moment and nothing reacted when they did — so the checkmark
+-- stayed beside whatever name they picked next. The live app has the same gap.
+-- Owner, 11 Sep 2026: re-check on rename.
+--
+-- BY VALUE, NOT `UPDATE OF name`, and the trigger above records what that costs:
+-- `UPDATE OF status, note` fired only when a statement NAMED one of them, and a
+-- resubmission names `submitted_at` — so a verified contractor who resubmitted
+-- stayed verified while the request sat in the queue. A value comparison answers
+-- to what changed rather than to how the statement was spelled.
+--
+-- ONLY FROM `verified`, which is where this departs from the email precedent it
+-- otherwise copies. Clearing a timestamp is idempotent; this writes an ENUM with
+-- intermediate states, so an unconditional reset would knock a PENDING request
+-- back to `unverified` and out of the moderator's queue over a name change
+-- nobody has looked at yet.
+--
+-- AND IT LEAVES `nafath_verified_at` ALONE. Nafath verifies a legal identity,
+-- not a trade name; discarding it because a display name changed would revoke
+-- something the owner never asked to revoke. `trg_verification_badge_gone` draws
+-- the same line.
+--
+-- The exemption clause is the email precedent's, carrying its two findings: a
+-- statement that ALSO writes the verification stamp is the definer's own
+-- decision and is left alone — but only when the stamp is NEWER, because a row
+-- copy, or an ORM writing every column, would otherwise carry across a
+-- verification nobody made.
+--
+-- WHAT IT DOES NOT DO IS RE-QUEUE THE REQUEST. `trg_verification_submit` already
+-- returns a request to `pending` and clears its mirrors, but it fires on the
+-- contractor's OWN resubmission. Forging one here would file a request they did
+-- not submit, still carrying the old checked name in `contractor_name` — a queue
+-- entry that misrepresents what it is asking about. The badge drops; resubmitting
+-- is theirs, and it re-queues through the path that already exists.
+CREATE FUNCTION trg_accounts_rename_unverifies() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+  NEW.verification_status := 'unverified';
+  NEW.verified_at         := NULL;
+  NEW.verification_note   := '';
+  RETURN NEW;
+END $$;
+CREATE TRIGGER accounts_rename_unverifies BEFORE UPDATE ON accounts
+  FOR EACH ROW WHEN (OLD.name IS DISTINCT FROM NEW.name
+                     AND OLD.verification_status = 'verified'
+                     AND NOT (NEW.verified_at IS NOT NULL
+                              AND (OLD.verified_at IS NULL
+                                   OR NEW.verified_at > OLD.verified_at)))
+  EXECUTE FUNCTION trg_accounts_rename_unverifies();
+
+-- ---------------------------------------------------------------------------
 -- The paid checks
 -- ---------------------------------------------------------------------------
 -- SCAN_COOLDOWN_MS, `functions/index.js:1506`: "Ten minutes is far longer than

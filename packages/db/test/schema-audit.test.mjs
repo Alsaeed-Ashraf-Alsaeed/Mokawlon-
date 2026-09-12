@@ -1890,6 +1890,7 @@ describe('nothing is declared and then forgotten', () => {
       'verification_digits', 'verification_number_problem', 'verification_number_ok',
       'verification_scan_cooldown', 'verification_claim_scan',
       'trg_verification_submit', 'trg_verification_badge', 'trg_verification_badge_gone',
+      'trg_accounts_rename_unverifies',        // Y: the badge outliving its name
       'verification_record_scan', 'verification_record_registry', 'verification_decide',
       'trg_reports_insert', 'report_resolve', 'report_restore', 'reports_open_against',
       'plan_recount',                                     // called by its trigger

@@ -1416,3 +1416,88 @@ describe('a moderator does not judge a contractor they are part of', () => {
     assert.equal(await badge(who), 'verified');
   });
 });
+
+describe('decision Y — a rename sends the badge back to review', () => {
+  /** Verified through the real door: a submission a moderator decides. */
+  const verify = async () => {
+    const id = await submit();
+    const mod = await elevate();
+    const { submissions } = await state(id);
+    await db.query('BEGIN');
+    try {
+      await db.query(
+        `SELECT set_config('app.account_id',$1,true), set_config('app.role','moderator',true),
+                set_config('app.session_id',$2,true)`, [mod, sessionOf.get(mod)]);
+      await db.query(`SELECT verification_decide($1,$2,'verified')`, [id, submissions]);
+      await db.query('COMMIT');
+    } catch (e) { await db.query('ROLLBACK'); throw e; }
+    assert.equal(await badge(id), 'verified', 'the fixture never got verified');
+    return id;
+  };
+  const rename = (id, name) => db.query('UPDATE accounts SET name=$2 WHERE id=$1', [id, name]);
+  const stamp = (id) => one('SELECT verified_at AS v FROM accounts WHERE id=$1', [id]);
+
+  test('the badge goes, and the identity check does not', async () => {
+    const id = await verify();                        // the positive control is inside verify()
+    await db.query("UPDATE accounts SET nafath_verified_at = now() WHERE id=$1", [id]);
+    const nafath = await one('SELECT nafath_verified_at AS v FROM accounts WHERE id=$1', [id]);
+    await rename(id, 'مؤسسة أخرى للمقاولات');
+    assert.equal(await badge(id), 'unverified');
+    assert.equal(await stamp(id), null);
+    assert.equal(await one('SELECT verification_note AS v FROM accounts WHERE id=$1', [id]), '');
+    // NAFATH SURVIVES. It verifies a legal identity, not a trade name — dropping
+    // it here would revoke something the owner never asked to revoke, and
+    // nothing else would notice.
+    assert.deepEqual(await one('SELECT nafath_verified_at AS v FROM accounts WHERE id=$1', [id]),
+      nafath, 'a display-name change discarded the identity check');
+  });
+
+  test('and a request still in the queue keeps its place', async () => {
+    // Where this departs from the email precedent it otherwise copies: clearing
+    // a timestamp is idempotent, but this writes an enum with intermediate
+    // states. An unconditional reset would knock a PENDING request back to
+    // `unverified` over a rename no moderator has looked at yet.
+    const id = await submit();
+    assert.equal(await badge(id), 'pending', 'the fixture was not pending');
+    await rename(id, 'اسم آخر');
+    assert.equal(await badge(id), 'pending', 'the rename knocked it out of the queue');
+    assert.equal((await state(id)).status, 'pending');
+  });
+
+  test('and an unverified account renaming is left alone', async () => {
+    const id = await contractor();
+    assert.equal(await badge(id), 'unverified');
+    await rename(id, 'اسم ثالث');
+    assert.equal(await badge(id), 'unverified');
+  });
+
+  test('the verification statement itself is exempt, when its stamp is newer', async () => {
+    // The definer writes the name and the stamp together; that is the decision
+    // being made, not a rename escaping it.
+    const id = await verify();
+    await db.query(
+      "UPDATE accounts SET name=$2, verified_at = now() + interval '1 second' WHERE id=$1",
+      [id, 'الاسم الذي جرى فحصه']);
+    assert.equal(await badge(id), 'verified', 'the verification undid itself');
+  });
+
+  test('but copying the OLD stamp across carries no verification', async () => {
+    // A row copy, or an ORM writing every column, would otherwise re-assert a
+    // verification nobody made — the same finding the email trigger carries.
+    const id = await verify();
+    const was = await stamp(id);
+    await db.query('UPDATE accounts SET name=$2, verified_at=$3 WHERE id=$1',
+      [id, 'اسم منسوخ', was]);
+    assert.equal(await badge(id), 'unverified', 'an unchanged stamp carried the badge across');
+  });
+
+  test('and renaming back does not re-verify', async () => {
+    const id = await verify();
+    const original = await one('SELECT name AS v FROM accounts WHERE id=$1', [id]);
+    await rename(id, 'اسم مؤقت');
+    assert.equal(await badge(id), 'unverified');
+    await rename(id, original);
+    assert.equal(await badge(id), 'unverified',
+      'the badge came back for a name nobody re-checked');
+  });
+});
