@@ -103,12 +103,22 @@ describe('/health cannot be green before the things it reports on exist', () => 
       Object.create(null),
       { get toString() { throw new Error('no'); } },
       new Proxy({}, { get() { throw new Error('no'); } }),
-      // THIS ONE THROWS AT THE EARLIEST READ, `err instanceof Error`, not at
-      // `String(err)` — so a fix aimed at the recovery tail would leave it
-      // outside the try and it would still be a 500. It passes because the
-      // whole body is wrapped, which is what makes the guarantee structural
-      // rather than a longer list. It was not in the five I thought of;
-      // `mokawlon-2f` measured it after the shape had already changed.
+      // THE UNIQUE WITNESS IN THIS LIST — do not delete it. It throws at
+      // `err instanceof Error`, the earliest EVALUATED read, so a fix that
+      // wrapped only the recovery tail would leave it outside the try and it
+      // would still be a 500. `mokawlon-2f` measured the four arms: with this
+      // case, a mutant moving `instanceof` outside the try reds; without it,
+      // that mutant and a surgical variant BOTH survive. Nothing else here
+      // carries it.
+      //
+      // And the reason is short-circuiting, which is worth knowing because it
+      // tells you how to find such a case rather than guess at one.
+      // `err instanceof Error && typeof err.message === 'string'` never reads
+      // `.message` for a non-Error, so the get-throwing Proxy above throws at
+      // `JSON.stringify` instead — inside the try under every candidate fix.
+      // Only a `getPrototypeOf` trap throws at `instanceof` itself. Reading the
+      // guard's evaluation order produces the discriminating value; lengthening
+      // the list does not, however long it gets.
       new Proxy({}, { getPrototypeOf() { throw new Error('no'); } }),
       Symbol('nope'),
       10n,

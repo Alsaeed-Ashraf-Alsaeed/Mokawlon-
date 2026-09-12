@@ -40,7 +40,15 @@ trap 'rm -f "$log"' EXIT
 run() { printf '  %-34s' "$1"; shift; if "$@" >"$log" 2>&1; then echo ok; else echo FAILED; tail -20 "$log" | sed 's/^/    /'; fail=1; fi; }
 
 echo "pre-push:"
-run "webapp typecheck"    sh -c 'cd webapp && npx tsc --noEmit'
+# `--no-install`, because bare `npx tsc` FETCHES A PLACEHOLDER when TypeScript
+# is not in `node_modules`: the registry's `tsc` package prints "This is not the
+# tsc command you are looking for" and EXITS 0. So this line would report ok
+# while checking nothing, on exactly the clone where the check matters most.
+# Not a live defect — webapp has TypeScript 5.9.3 installed and all three
+# invocations exit 0 today — and `--no-install` exits 1 on a genuinely absent
+# binary, which is the failure this should have. Found while wiring the same
+# check for `apps/api` and hitting the stub there.
+run "webapp typecheck"    sh -c 'cd webapp && npx --no-install tsc --noEmit'
 run "webapp tests"        sh -c 'cd webapp && npm test --silent'
 run "flutter analyze"     sh -c 'cd mobile-app && flutter analyze lib test'
 # THE WORKFLOW FILES, because a broken one runs NOTHING. `ci.yml` gained a
@@ -67,6 +75,10 @@ run "etl (incl. the PII scan)" sh -c 'cd packages/etl && npm test --silent'
 # and no network — `buildServer` takes its probes and its keys as arguments, so
 # the tests hand it both — which is what lets it sit here in the fast subset.
 run "api (health, JWKS)"  sh -c 'cd apps/api && npm test --silent'
+# AND IT TYPECHECKS, which `node --test` does not do — Node strips the
+# annotations and runs the file, so a type error is invisible to the suite. The
+# `--no-install` reason from the webapp line applies here too.
+run "api typecheck"       sh -c 'cd apps/api && npx --no-install tsc --noEmit'
 # THE PUSHED RANGE, WHICH IS A DIFFERENT QUESTION FROM THE TREE. Everything
 # above reads the working tree, so a number added in one commit and tidied away
 # in the next passes all of it and goes into the history anyway. `mokawlon-90`

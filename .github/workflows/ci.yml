@@ -217,6 +217,12 @@ jobs:
           cache-dependency-path: apps/api/package-lock.json
       - run: npm ci
         working-directory: apps/api
+      # Typecheck AND test, because they answer different questions: Node strips
+      # the annotations and runs the file, so a type error never reaches the
+      # suite. Neither subsumes the other, and only one of them is a compiler.
+      - name: Typecheck
+        run: npm run typecheck
+        working-directory: apps/api
       - name: Tests
         run: npm test
         working-directory: apps/api

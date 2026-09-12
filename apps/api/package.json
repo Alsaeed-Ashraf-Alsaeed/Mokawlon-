@@ -5,11 +5,17 @@
   "description": "Fastify read/write API over Postgres. Replaces the Firestore client SDK as the only thing either front end talks to.",
   "scripts": {
     "test": "node --test \"test/**/*.test.ts\"",
+    "typecheck": "tsc --noEmit",
     "dev": "node --watch src/main.ts"
   },
   "dependencies": {
     "fastify": "^5.12.4",
     "jose": "^6.2.12",
     "pg": "^8.13.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.2",
+    "@types/pg": "^8.23.1",
+    "typescript": "^7.0.2"
   }
 }
