@@ -879,8 +879,14 @@ BEGIN
   -- `trg_plan_stages_structure`, and two checkable properties make a change there
   -- wider than a change to a door: it is plan-wide — `WHERE request_id IN
   -- (NEW.plan_id, OLD.plan_id)` — rather than per milestone, and it is ENABLE
-  -- ALWAYS carrying no `app_is_etl` exemption in its body, so it fires for the
-  -- loader too, and under the replica-mode writes a bulk restore uses.
+  -- ALWAYS carrying no `app_is_etl` exemption in its body, so the ETL ROLE is not
+  -- exempt from it, and it fires even under the replica-mode writes a bulk
+  -- restore uses. A role rather than "the loader", because there is no plans
+  -- loader yet to fire it: `packages/etl/src/transitions.mjs` lists `plan_stages`
+  -- under NOT_YET_LOADED — "the plans loader is not written" — while
+  -- `reconcile.mjs` already registers the table, so it is planned and absent.
+  -- `mokawlon-2f` measured that the role CAN reach these rows; a loader that
+  -- DOES is a different claim, and the previous version of this line made it.
   --
   -- AN EARLIER VERSION OF THIS COMMENT called that missing exemption "an
   -- asymmetry against its own neighbours" and cited ten line numbers. Both were
