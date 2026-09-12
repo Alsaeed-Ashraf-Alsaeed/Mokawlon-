@@ -592,13 +592,20 @@ describe('decision N — a review opens once work is in progress', () => {
     // `plan_stages`, which refuses it too (`plan_role_of` is NULL for the owner
     // connection). Only `app_is_etl()` bypasses both.
     //
-    // AND THE FORGERY DOES NOT TRIP THE CLEARER, which is load-bearing and not
-    // visible from here (`mokawlon-2f`). `trg_plan_stages_structure` nulls the
-    // acceptance on any structural change, but its column list is (plan_id,
-    // stage_key, ordinal, title, amount, due_at) — `status` is outside it. So
-    // writing status leaves the acceptance alone and this test measures the
-    // GATE rather than its own side effect. Put `status` in that list and this
-    // test would start passing for the wrong reason.
+    // AND THE FORGERY DOES NOT TRIP THE CLEARER — true of the schema, and NOT
+    // something this test depends on, which is what an earlier version of this
+    // comment claimed. `trg_plan_stages_structure` nulls the acceptance on any
+    // structural change, but its column list is (plan_id, stage_key, ordinal,
+    // title, amount, due_at) and `status` sits outside it, so a status write
+    // never disturbs an acceptance.
+    //
+    // This fixture has no acceptance to disturb. It never calls `acceptPlan`, and
+    // probed either side of the forgery the column is null both times, so the
+    // gate refuses on its ACCEPTANCE arm and never reaches the stage arm the
+    // forgery builds (`mokawlon-3a`). Measured by adding `status` to that column
+    // list and rebuilding: this test is ✔ before and ✔ after, while SEVENTEEN
+    // others in this file go red (`mokawlon-2f`). Load-bearing for the schema,
+    // inert for this test.
     //
     // Kept anyway, and worth the forgery: a gate should not lean on another
     // function's guard for its own invariant. If `plan_stage_move` ever loosens,
@@ -683,9 +690,20 @@ describe('decision N — a review opens once work is in progress', () => {
     //
     // The assertion stays regardless: the gate raises one message for two facts,
     // and whoever scopes the clear when AI is answered can touch the status path.
-    // Keyed on stage_key rather than ordinal, because a coordinate would follow a
-    // reorder onto a different row (`mokawlon-3a`) — and while that reorder is
-    // itself refused today, the identifier should not depend on that.
+    // Keyed on stage_key rather than ordinal, and NOT as hygiene against a
+    // hypothetical: a pure reorder is ACCEPTED by the door. Guard 1 fires only on
+    // a started stage's ABSENCE from the submitted list, guard 2 compares amount,
+    // title and due_at — neither looks at ordinal — and the UPDATE then writes the
+    // new one. Measured, same ids, titles and amounts, order swapped:
+    //
+    //     BEFORE   {1,a,inProgress} {2,b,pending}
+    //     reorder  ACCEPTED   (and the acceptance clears, as a redraft should)
+    //     AFTER    {1,b,pending} {2,a,inProgress}
+    //
+    // So `ordinal=1` read the other stage and would have failed TODAY with "the
+    // redraft reset the started stage" on a redraft that reset nothing. An earlier
+    // version of this comment called that reorder refused; it is not
+    // (`mokawlon-3a`, `mokawlon-2f`, both reproduced here).
     assert.equal(await one(
       `SELECT status::text AS v FROM plan_stages WHERE plan_id=$1 AND stage_key='a'`, [h.req]),
       'inProgress', 'the redraft reset the started stage, so the refusal is the other arm');
