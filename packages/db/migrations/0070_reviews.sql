@@ -17,9 +17,39 @@
 --   FOREIGN KEY (engagement_id, rater_id, subject_id)
 --     REFERENCES engagement_parties (engagement_id, account_id, counterparty_id)
 --
--- One index lookup, checked by the database, and unforgeable: `engagement_parties`
--- is written only by the approval trigger and revoked from the app role, so a
--- review with no hire behind it cannot be inserted by any code path at all.
+-- One index lookup, checked by the database. What it guarantees is that a review
+-- NAMES A PARTY ROW THAT EXISTS — measured as the owner with `app.role='etl'`, a
+-- review pointing at an invented engagement is refused 23503, so the key binds
+-- every role and not merely the app one.
+--
+-- An earlier version of this sentence said `engagement_parties` "is written only
+-- by the approval trigger and revoked from the app role, so a review with no
+-- hire behind it cannot be inserted by any code path at all". The conclusion
+-- survives; all three of its reasons were wrong, and each was checkable.
+--
+--   THE WRITER. Not the approval trigger. `trg_engagement_parties` is AFTER
+--   INSERT ON engagements (0050) — the approval trigger writes the ENGAGEMENT
+--   and the parties follow. Anything that can insert an engagement gets them.
+--
+--   "ANY CODE PATH AT ALL" forgets the roles the revoke does not cover. Built,
+--   not derived: as `app.role='etl'`, an engagement with NO application of any
+--   status inserts fine, and both party rows are created for it —
+--       ETL -> engagements (no application at all) : ACCEPTED
+--       CONTROL parties auto-created = 2 (contractor, customer),
+--               applications of ANY status = 0
+--   So through the doors an approved application is the only way in, and off
+--   them the loader is a second way. That is deliberate rather than a hole:
+--   `packages/etl/src/load/engagements.mjs` exists to carry legacy `hires`, and
+--   it quarantines the ones with nothing behind them under
+--   `hire_without_approval`. The policing is in the loader, not the schema.
+--
+--   AND THE REFUSAL, when the fabricated hire was then reviewed, did not come
+--   from this key at all: 23514 «work has not started on this job yet» —
+--   decision N's timing gate. The key was SATISFIED by the invented party row.
+--
+-- So the honest statement is narrower and still worth having: the key makes the
+-- entitlement unforgeable BY THE APP, which is the role every request runs as,
+-- and it costs one index lookup instead of the two billed reads the rules paid.
 --
 -- ## And "once per job" as one index
 --
