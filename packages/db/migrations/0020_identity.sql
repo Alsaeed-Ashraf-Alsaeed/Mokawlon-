@@ -307,6 +307,16 @@ CREATE TRIGGER accounts_row_arrival BEFORE INSERT OR UPDATE ON accounts
 CREATE FUNCTION trg_accounts_email_unverified() RETURNS trigger
 LANGUAGE plpgsql AS $$
 BEGIN
+  -- The ETL is the authoritative importer, not a person changing their address:
+  -- it carries Firebase's own `email_verified_at` beside the email, and that
+  -- stamp is the truth rather than a row-copy to second-guess. Without this,
+  -- a delta sync or backfill that corrects an email while writing an equal-or-
+  -- older authoritative stamp would trip the WHEN below and silently wipe a real
+  -- verification. Every sibling guard here opens with the same bypass; this one
+  -- was missing it (`mokawlon-9e`). The initial load never reached it — the
+  -- loader INSERTs, and its only UPDATE writes `slug` — so it is latent, not a
+  -- live regression.
+  IF app_is_etl() THEN RETURN NEW; END IF;
   NEW.email_verified_at := NULL;
   RETURN NEW;
 END $$;

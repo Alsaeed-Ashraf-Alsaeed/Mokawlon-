@@ -320,6 +320,18 @@ describe('a changed email is an unverified email', () => {
     } catch (e) { await app.query('ROLLBACK'); throw e; }
   };
   const verified = (id) => one('SELECT email_verified_at IS NOT NULL AS v FROM accounts WHERE id = $1', [id]);
+  // The ETL runs as `mokawlon_owner` with `app.role = 'etl'`, so `app_is_etl()`
+  // is true; `db` is that role, and the GUC must be transaction-local so it
+  // survives to the UPDATE (an autocommit statement would revert it first).
+  const asEtl = async (sql, params) => {
+    await db.query('BEGIN');
+    try {
+      await db.query("SELECT set_config('app.role','etl',true)");
+      const r = await db.query(sql, params);
+      await db.query('COMMIT');
+      return r;
+    } catch (e) { await db.query('ROLLBACK'); throw e; }
+  };
 
   test('changing the address clears its verification', async () => {
     const p = await person();
@@ -354,6 +366,19 @@ describe('a changed email is an unverified email', () => {
     await db.query(`UPDATE accounts SET email = $2, email_verified_at = email_verified_at - interval '1 day'
                      WHERE id = $1`, [q.id, `fifth${q.n}@mokawlon.example`]);
     assert.equal(await verified(q.id), false, 'an older stamp verified a new address');
+  });
+
+  test('but the ETL correcting an address keeps the authoritative stamp beside it', async () => {
+    // The same not-strictly-newer stamp that is refused above from any other
+    // writer must be KEPT from the ETL: it is the authoritative importer, and a
+    // delta sync or backfill correcting an email carries Firebase's own
+    // verification rather than a row-copy to re-clear. Reds if the `app_is_etl()`
+    // bypass on the trigger is removed — the thing every sibling guard has and
+    // this one was missing (`mokawlon-9e`).
+    const p = await person();
+    await asEtl('UPDATE accounts SET email = $2, email_verified_at = email_verified_at WHERE id = $1',
+      [p.id, `etl${p.n}@mokawlon.example`]);
+    assert.equal(await verified(p.id), true, 'the ETL correction wiped an authoritative verification');
   });
 });
 
