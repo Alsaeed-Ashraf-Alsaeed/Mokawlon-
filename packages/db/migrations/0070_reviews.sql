@@ -182,6 +182,16 @@ BEGIN
   -- scoped by `request_id` alone, escaped only by the no-op return when the
   -- submitted schedule is byte-identical.
   --
+  -- AND IT IS NOT THE ONLY CLEARER (`mokawlon-e6`, naming the one I had missed
+  -- while correcting the paragraph that missed the others). There are two:
+  -- `plan_save_structure` at 0060:857, and `trg_plan_stages_structure` at
+  -- 0060:266, which is ENABLE ALWAYS on INSERT/DELETE/UPDATE OF the structural
+  -- columns and nulls the acceptance `WHERE request_id IN (NEW.plan_id,
+  -- OLD.plan_id)` — the whole plan, on any structural change to any stage,
+  -- pending or not. Either route reaches the same place, which is why the
+  -- behaviour is what 3a measured; naming one of two in a paragraph about which
+  -- guard does what was the same incompleteness it was written to fix.
+  --
   -- Whether that is WRONG is the owner's call and is on the register as AI: the
   -- contractor agreed to a schedule, the schedule changed, so the agreement
   -- lapsing is defensible — but it means a customer can revoke a review
