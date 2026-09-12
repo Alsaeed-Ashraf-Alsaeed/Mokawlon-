@@ -100,6 +100,14 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  *     look at. The two predicates differ in form — the sitemap asks Firestore
  *     for `wasCustomer == false` under a `limit(5000)`, this asks Postgres for
  *     a contractor profile — and nothing yet shows they select the same people.
+ *   - AND ONE THING CHANGES AT DAY 90, which is the same list's second entry
+ *     (`mokawlon-2f`). This route maps a phone to an identity, and nothing else
+ *     in the read API does — `contractor_directory` has no phone column, so the
+ *     reverse direction is not otherwise available. That is acceptable today
+ *     only because the live site answers the same question at the same
+ *     addresses; when Firebase is archived, this becomes the sole answerer and
+ *     it is unmetered. Retire the legacy addresses or meter them, at cutover,
+ *     and decide it there rather than inheriting it.
  *   - **There is no metering anywhere in this service yet**, so nothing here
  *     bounds how many such questions one caller may ask. Rate limiting arrives
  *     with the rest of Phase D. It cannot be substituted with a vaguer answer,
@@ -147,6 +155,29 @@ export async function resolveContractor(
   // lookup is not a formality: a since-suspended contractor's old address
   // resolves to an id the directory declines, and the answer must be 404 rather
   // than a redirect to a page that would itself 404.
+  // DO NOT SIMPLIFY THIS AWAY ON THE GROUND THAT THE LOADER ONLY INSERTS
+  // CONTRACTORS. It is tempting — the ETL's worker addresses come from a JOIN on
+  // `contractor_profiles`, so nothing it writes can be a customer — and it is
+  // the wrong reading of where the protection lives. `mokawlon-2f` measured it
+  // rather than argued it, by planting a customer with a 'worker' address in a
+  // container of their own:
+  //
+  //     has a contractor_profile?              no
+  //     in contractor_directory?               no
+  //     does slug_resolve find it?             YES, returns the account id
+  //     resolveContractor, with this lookup    null -> 404
+  //     resolveContractor, without it          the customer's account id
+  //
+  // `slug_resolve` is a bare `SELECT entity_id FROM legacy_slugs WHERE …` with
+  // no contractor filter, and the table carries none either — no trigger, and
+  // not one constraint that mentions `contractor_profiles`. So the loader's JOIN
+  // governs what is INSERTED and says nothing about what is in the table an hour
+  // later: a repair script, a second loader, a backfill or a hand-written row
+  // would each be answered by the door and refused only here.
+  //
+  // Three tests hold it, and one says so in its name — "A LEGACY ADDRESS FOR A
+  // HIDDEN CONTRACTOR IS A 404, NOT A REDIRECT TO ONE". They exist for this
+  // paragraph.
   const dest = await db.query(
     'SELECT id, slug FROM contractor_directory WHERE id = $1', [id]);
   return dest.rows.length > 0 ? seen(dest.rows[0], 'legacy') : null;
