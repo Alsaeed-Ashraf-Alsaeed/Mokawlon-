@@ -244,6 +244,19 @@ SELECT app_hide_cols('notifications', 'mokawlon_ro'::regrole,
 -- (`mokawlon-2f` found three of the four; this is the fourth.)
 SELECT app_hide_cols('notifications', 'mokawlon_app'::regrole, ARRAY['legacy_target']);
 
+-- AND THE SAME LIST FOR `mokawlon_worker`, WHICH HAD IT ALL. The line above was
+-- written twice — once for the adverts, once for reviews, chats and the inbox —
+-- and both times it named `mokawlon_app` and stopped. `mokawlon-3a` measured the
+-- third role at 9bb41f7 and found it holding every column both rounds had closed.
+-- The count that says it plainly: app 106 readable relations, worker 117.
+--
+-- Three roles, and a subtraction that names one of them is not a boundary. The
+-- guard is `P2` in `packages/db/test/0180_grants.test.mjs`, which now asks the
+-- question of EVERY non-owner role rather than of the app — the defect it was
+-- written to stop, repeated one level up inside the fix for it.
+SELECT app_hide_cols('notifications', 'mokawlon_worker'::regrole,
+  ARRAY['legacy_target']);
+
 -- Reading one, and reading all of them. The only two things a client does to
 -- its own inbox.
 --

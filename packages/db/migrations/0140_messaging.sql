@@ -176,6 +176,7 @@ SELECT app_hide_cols('conversations', 'mokawlon_ro'::regrole,
 -- it exists and why a wildcard view over a table it has been used on stops
 -- resolving. (`mokawlon-2f`.)
 SELECT app_hide_cols('conversations', 'mokawlon_app'::regrole, ARRAY['legacy_key']);
+SELECT app_hide_cols('conversations', 'mokawlon_worker'::regrole, ARRAY['legacy_key']);
 -- `legacy_key` joins them, and it is worse in kind than the message text.
 --
 -- A Firestore chat id is `sorted(digits(a), digits(b)).join('_')` — TWO phone
@@ -195,6 +196,7 @@ SELECT app_hide_cols('conversations', 'mokawlon_app'::regrole, ARRAY['legacy_key
 SELECT app_hide_cols('messages', 'mokawlon_ro'::regrole,
   ARRAY['text', 'image_url', 'legacy_key']);
 SELECT app_hide_cols('messages', 'mokawlon_app'::regrole, ARRAY['legacy_key']);
+SELECT app_hide_cols('messages', 'mokawlon_worker'::regrole, ARRAY['legacy_key']);
 -- `messages.legacy_key` is the message's whole source path, and a message path
 -- sits UNDER the composite chat id -- so it carries both parties too, one level
 -- down from the column above and by the same construction.

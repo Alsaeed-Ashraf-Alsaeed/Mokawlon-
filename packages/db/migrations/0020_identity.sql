@@ -333,10 +333,36 @@ ALTER TABLE accounts ADD CONSTRAINT accounts_city_in_region
 -- Written once, here, so there is one definition of "suspended" rather than a
 -- spelling per caller. Takes the row, not the id, so it inlines where the row
 -- is already in hand — which is every board and every view.
+CREATE FUNCTION account_is_suspended(susp_at timestamptz, susp_until timestamptz)
+RETURNS boolean LANGUAGE sql IMMUTABLE PARALLEL SAFE AS
+$$ SELECT susp_at IS NOT NULL AND (susp_until IS NULL OR susp_until > now()) $$;
+
+-- AND THE ROW FORM DELEGATES, so the rule still has exactly one definition. The
+-- two-argument overload exists because THE ROW FORM IS A WHOLE-ROW REFERENCE,
+-- and a whole-row reference needs SELECT on every column of the table.
+--
+-- Measured: hiding a single column of `accounts` from `mokawlon_app` —
+-- `legacy_phone`, nothing else — made `SELECT id FROM contractor_directory`
+-- answer "permission denied for table accounts". The view NAMES its eighteen
+-- columns and none of them is the hidden one; what reached for the whole row was
+-- `account_is_suspended(a)` in its WHERE. So the wildcard hazard this schema has
+-- now met in four views has a second door that no search for `*` finds, and the
+-- error names the base table rather than the expression, which is why it took a
+-- column-by-column privilege scan to locate.
+--
+-- This is upstream of a decision that is still open: `accounts` carries a
+-- blanket table grant, so a contractor's row being public — which is deliberate
+-- and tested — currently publishes all 43 columns, including the seven denied to
+-- analytics. Whatever that column set turns out to be, it could not be applied
+-- at all while a whole-row reference stood in the directory's WHERE clause.
+-- (`mokawlon-2f` posed the column question; the whole-row blocker is measured
+-- here.)
+--
+-- The row form keeps its callers: they are `SECURITY DEFINER` bodies running as
+-- the owner, where the whole row costs nothing.
 CREATE FUNCTION account_is_suspended(a accounts) RETURNS boolean
 LANGUAGE sql STABLE PARALLEL SAFE AS
-$$ SELECT a.suspended_at IS NOT NULL
-          AND (a.suspended_until IS NULL OR a.suspended_until > now()) $$;
+$$ SELECT account_is_suspended(a.suspended_at, a.suspended_until) $$;
 
 -- The same question from outside, where the caller holds an id and not the row:
 -- is this account's content still served? Used by the board policies, which see
@@ -1087,6 +1113,32 @@ REVOKE ALL ON nafath_transactions FROM mokawlon_ro;
 SELECT app_hide_cols('accounts', 'mokawlon_ro'::regrole, ARRAY[
   'phone', 'legacy_phone', 'previous_phone', 'email', 'suspension_reason',
   'deletion_reason', 'location_raw']);
+
+-- `legacy_phone` GOES FROM THE APP AND THE WORKER TOO, and the argument for
+-- keeping it was wrong in the one place it mattered.
+--
+-- I left it readable on the reasoning that `accounts.phone` sits on the same row
+-- with the same grant, so the app already has the number and hiding the raw copy
+-- would be theatre. `mokawlon-3a` pointed at the CHECK four lines above --
+-- `CHECK (phone IS NOT NULL OR legacy_phone IS NOT NULL)`, "every row has an
+-- identity of one kind or the other". That constraint exists because either one
+-- can be NULL, and `phone` is the nullable one for the documented reason:
+-- `norm_phone` refuses real numbers -- a Riyadh landline, a number typed in
+-- Arabic-Indic digits -- and the account still loads with the raw document id
+-- kept here. For those rows this column is the ONLY copy of the number, so the
+-- claim held everywhere except where the column earns its keep.
+--
+-- Which settles the decision as well as the reason. Nothing in `apps/`,
+-- `webapp/` or `mobile-app/` reads it; a row whose number never normalised
+-- cannot sign in, because the OTP door needs a normalised number; and correcting
+-- one is support work done as the owner. The verifiers read it as
+-- `mokawlon_owner` and are unaffected.
+--
+-- A REASON THAT IS TRUE OF MOST ROWS IS THE DANGEROUS KIND. It survives every
+-- spot-check and fails on the subset the column exists for -- and a later reader
+-- trusts it instead of re-deriving it, which is what an allow-list entry is for.
+SELECT app_hide_cols('accounts', 'mokawlon_app'::regrole,    ARRAY['legacy_phone']);
+SELECT app_hide_cols('accounts', 'mokawlon_worker'::regrole, ARRAY['legacy_phone']);
 
 -- An account created by the product has a number it proved. Only the ETL may
 -- write one without, and the rows it writes that way are findable rather than

@@ -325,7 +325,14 @@ CREATE VIEW contractor_directory WITH (security_invoker = true) AS
          p.avg_response_minutes, p.hourly_rate_minor, p.hourly_rate_text
     FROM accounts a
     JOIN contractor_profiles p ON p.account_id = a.id
-   WHERE a.deleted_at IS NULL AND NOT account_is_suspended(a) AND NOT a.is_canary;
+   WHERE a.deleted_at IS NULL AND NOT a.is_canary
+     -- THE TWO-COLUMN OVERLOAD, not the row form, and the difference is a
+     -- grant. `account_is_suspended(a)` passes the whole row, which needs
+     -- SELECT on every column of `accounts` — so the first column hidden
+     -- from `mokawlon_app` made this view answer "permission denied for
+     -- table accounts" despite naming eighteen columns and not that one.
+     -- Same rule, same one definition; see `0020_identity.sql`.
+     AND NOT account_is_suspended(a.suspended_at, a.suspended_until);
 -- `account_is_suspended(a)`, not `a.suspended_at IS NULL`. Nothing clears the
 -- suspension columns when a fixed-term suspension runs out — `account_unsuspend`
 -- is for ending one early — so the plain column read hid a contractor from the

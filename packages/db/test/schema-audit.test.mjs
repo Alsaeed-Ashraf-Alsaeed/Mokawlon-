@@ -771,7 +771,7 @@ describe('every table can be addressed and secured', () => {
     // is the mechanism, not a side effect: it is what makes a wildcard view over
     // one of these tables refuse to resolve.
     const EXPECTED_READABLE = {
-      mokawlon_app: 106, mokawlon_worker: 117, mokawlon_ro: 76,
+      mokawlon_app: 105, mokawlon_worker: 109, mokawlon_ro: 76,
     };
     const rels_total = (role) => EXPECTED_READABLE[role];
     const lastSeen = {};

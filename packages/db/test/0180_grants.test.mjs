@@ -189,8 +189,17 @@ describe('P2 — a legacy column carries a Firestore identifier, and here those 
   // whole `table.column` pairs and never a prefix or a suffix: fifteen separate
   // `legacy_date_text` entries rather than one rule about the word "date", so
   // that a sixteenth table gets a decision instead of a free pass.
-  const A_DATE = 'a date string from the source document, CHECK-bounded to 60 chars';
-  const APP_MAY_READ = new Map([
+  // EACH REASON NAMES THE WRITER AND WHAT IT ASSIGNS, because that is the thing
+  // a later reader can check. This one said "CHECK-bounded to 60 chars", which
+  // is true and useless: the CHECK bounds LENGTH, and would be equally satisfied
+  // by a phone number. What makes the family safe is that every one of the
+  // fifteen loaders takes a source field called `date`, `createdAt`,
+  // `submittedAt` or `savedAt` — `data.date ?? null` in ads, listings,
+  // properties and requests; `str(d.submittedAt ?? d.createdAt, 60)` in
+  // moderation; `str(it.photo?.date, 60)` and `str(it.savedAt, 60)` in social.
+  // (`mokawlon-2f` traced all fifteen.)
+  const A_DATE = 'the loader assigns a source date field: date / createdAt / submittedAt / savedAt';
+  const MAY_READ = new Map([
     ['accounts.legacy_date_text', A_DATE],
     ['applications.legacy_date_text', A_DATE],
     ['contractor_comments_legacy.legacy_date_text', A_DATE],
@@ -209,22 +218,52 @@ describe('P2 — a legacy column carries a Firestore identifier, and here those 
     ['ideabook_items.legacy_saved_text', A_DATE],
     ['engagements.legacy_service_date', A_DATE],
     ['plan_stages.legacy_updated_text', A_DATE],
-    // THE ONE THAT IS A PHONE NUMBER AND STAYS. `legacy_phone` is the `users`
-    // document id verbatim, so it is exactly the hazard this list is about —
-    // and `accounts.phone` sits on the same row, holds the same number in
-    // normalised form, and `mokawlon_app` reads it because `/me`, the OTP door
-    // and the contact reveal are its job. Hiding the raw copy while the
-    // canonical one is served would be theatre, and measured they carry the
-    // same grant: both `t` for the app, both `f` for analytics.
-    ['accounts.legacy_phone', 'the app reads accounts.phone on the same row, and must'],
+    // Worker-only: the app cannot see this table at all, and analytics is denied
+    // it. Still named, because the list's subject is the column and not the role
+    // that happens to reach it.
+    ['contractor_legacy_assessments.legacy_date_text', A_DATE],
+    // `accounts.legacy_phone` WAS HERE AND IS GONE, and the entry it used to
+    // carry is the best argument in this file for writing reasons down. It read
+    // "the app reads accounts.phone on the same row, and must" — true of most
+    // rows, and false for exactly the rows the column exists for.
+    // `CHECK (phone IS NOT NULL OR legacy_phone IS NOT NULL)` is in the schema
+    // because either can be NULL, and `phone` is the nullable one: `norm_phone`
+    // refuses real numbers, and those accounts load with the raw document id
+    // kept here and no normalised copy anywhere. So the "same number twice"
+    // premise fails on the subset that matters. (`mokawlon-3a` found the CHECK.)
     ['accounts.legacy_serial', 'the old sequential id; not an identity number'],
-    ['accounts.legacy_stars', 'a rating held as text, zeroed for every account by the reviews load'],
-    // The two `legacy_key`s that are NOT a path. Firestore gives `d.id` as the
-    // last segment and `d.ref.path` as the whole thing, and which one a loader
-    // wrote is the difference between a date and a phone number: `reviews`,
-    // `conversations` and `messages` wrote the PATH and are denied above.
+    // NOT "zeroed by the reviews load", which is what this said. I lifted that
+    // from the column's own comment in `0020` and `mokawlon-2f` went looking
+    // for the pass: `accounts.mjs` writes it on insert, `0175` nulls it in the
+    // deletion scrub, and nothing in the reviews load touches it. The
+    // conclusion never needed the zeroing — a rating is not a phone number.
+    ['accounts.legacy_stars', "accounts.mjs writes the source's stars field: a rating, not a number"],
+    // The two `legacy_key`s whose SOURCE COLLECTION is not keyed by a person.
+    //
+    // I FIRST WROTE THAT THE LINE WAS `d.id` VERSUS `d.ref.path`, and it is not.
+    // `conversations.legacy_key` is `d.id` too, and it is two phone numbers,
+    // because the `chats` collection keys its documents `{phoneA}_{phoneB}`.
+    // What decides it is the COLLECTION'S KEY SCHEME, which `d.id` only tells you
+    // about when you already know the collection. `requests` and `ideabooks` are
+    // safe because askedServices is keyed by date and ideabooks by a generated
+    // id — measured, not because of which expression the loader wrote.
+    // (`mokawlon-e6`, who value-scanned the export: `conversations.legacy_key` is
+    // 5/5 phone composites and `notifications.legacy_target` 114 of 205.)
     ['ideabooks.legacy_key', "the ideabook's own generated document id"],
-    ['requests.legacy_key', 'the {date} segment of the source path, never the {customer} one'],
+    // Analytics only — the app is denied it. `properties` is a TOP-LEVEL
+    // Firestore collection, so its `d.id` is a generated id, unlike the
+    // `listings` key next door which is `{seller phone}__{date}`. The
+    // asymmetry between the two files is correct rather than an oversight.
+    // (`mokawlon-3a` chased it and closed it.)
+    ['properties.legacy_key', 'a generated id from a top-level collection, not a phone'],
+    // "THE {date} SEGMENT" WAS AN INVENTION and this is the entry that shows
+    // why the style matters. The loader writes `d.id` and the source is
+    // `*/askedServices`, so the value is the askedServices document's own id —
+    // the half that carries the safety is that it is NOT the `{customer}`
+    // segment, and nothing establishes it is a date. Predicting the value
+    // instead of reading the writer is the habit this list must not teach.
+    // (`mokawlon-2f`.)
+    ['requests.legacy_key', "the askedServices document's own id, never the {customer} segment"],
     // THESE TWO WERE HIDDEN AND PUT BACK, and the mistake is worth the lines.
     // I searched `packages/etl` for a writer, found none, called both columns
     // unwritten and denied them — and `legacy_job_id` is written by
@@ -235,11 +274,30 @@ describe('P2 — a legacy column carries a Firestore identifier, and here those 
     // failing is how it was caught, on the run it was introduced.
     ['contractor_jobs_done.legacy_job_id',
       "an idempotency key the product writes as 'request:' || the request uuid"],
+    // AND THE REASON HERE IS ABOUT AN INTENT, NOT A VALUE, which is the same
+    // trap as `legacy_job_id` one step further along: there the writer was in
+    // SQL I had not grepped, here there is NO writer anywhere. The column is
+    // NULL in every row, so exposing it discloses nothing and the entry is
+    // safe — but it is safe by vacancy, not by the sentence I first wrote,
+    // which said the app reads it to serve a 301. It would read NULL.
+    // If a loader ever populates it, re-derive this line from the VALUE.
+    // (`mokawlon-e6`.)
     ['contractor_portfolio.legacy_photo_id',
-      'a percent-encoded storage URL, and the app reads it to serve the /ideas 301'],
+      'nothing writes it: NULL in every row, and the /ideas 301 loader is unbuilt'],
   ]);
 
-  const scan = async () => (await db.query(`
+  // EVERY NON-OWNER ROLE, and the plural is the whole correction. The first
+  // version of this test asked `has_column_privilege('mokawlon_app', …)` — which
+  // is precisely the defect it was written to stop, committed inside the fix for
+  // it. `P1` could see only `mokawlon_ro`; I widened it by one role and stopped,
+  // and `mokawlon-3a` then measured `mokawlon_worker` holding every column both
+  // rounds had closed, twelve of them, plus a table the app cannot see at all.
+  //
+  // There are three roles that are not the owner. A subtraction naming one of
+  // them is not a boundary, so the loop is the assertion.
+  const ROLES = ['mokawlon_app', 'mokawlon_worker', 'mokawlon_ro'];
+
+  const scan = async (role) => (await db.query(`
     SELECT c.relname AS tbl, a.attname AS col
       FROM pg_class c
       JOIN pg_namespace n ON n.oid = c.relnamespace AND n.nspname = 'public'
@@ -248,11 +306,15 @@ describe('P2 — a legacy column carries a Firestore identifier, and here those 
      WHERE c.relkind = 'r' AND a.attnum > 0 AND NOT a.attisdropped
        AND t.typname IN ('text', 'varchar')
        AND a.attname LIKE 'legacy%'
-       AND has_column_privilege('mokawlon_app', c.oid, a.attnum, 'SELECT')
-     ORDER BY 1, 2`)).rows.map((r) => `${r.tbl}.${r.col}`);
+       AND has_column_privilege($1, c.oid, a.attnum, 'SELECT')
+     ORDER BY 1, 2`, [role])).rows.map((r) => `${r.tbl}.${r.col}`);
 
-  test('no legacy_* column is readable by the app role unless it is named, with a reason', async () => {
-    const readable = await scan();
+  test('no legacy_* column is readable by any non-owner role unless it is named', async () => {
+    for (const role of ROLES) await oneRole(role);
+  });
+
+  async function oneRole(role) {
+    const readable = await scan(role);
 
     // TWO POSITIVE CONTROLS, because every assertion below is an absence and an
     // absence is what a broken query returns. The first says the scan found
@@ -262,32 +324,41 @@ describe('P2 — a legacy column carries a Firestore identifier, and here those 
     // the findings this test exists for, and they must be missing from a list
     // built by asking what the app can read.
     assert.ok(readable.length > 10,
-      `the scan found ${readable.length} legacy columns: the pattern or the role name is wrong`);
+      `the scan found ${readable.length} legacy columns for ${role}: `
+      + 'the pattern or the role name is wrong');
     for (const hidden of ['reviews.legacy_key', 'conversations.legacy_key',
-                          'messages.legacy_key', 'notifications.legacy_target']) {
+                          'messages.legacy_key', 'notifications.legacy_target',
+                          'listings.legacy_slug', 'listings.legacy_contact_phone',
+                          'accounts.legacy_phone']) {
       assert.ok(!readable.includes(hidden),
-        `${hidden} is readable by mokawlon_app; it holds a phone number by construction`);
+        `${hidden} is readable by ${role}; it holds a phone number by construction`);
     }
 
-    const unnamed = readable.filter((k) => !APP_MAY_READ.has(k));
+    const unnamed = readable.filter((k) => !MAY_READ.has(k));
     assert.deepEqual(unnamed, [],
-      `these legacy columns are readable by mokawlon_app and nobody has said why:\n  ${
-        unnamed.join('\n  ')}\nTrace what the loader writes into each. If it is a Firestore `
+      `these legacy columns are readable by ${role} and nobody has said why:\n  ${
+        unnamed.join('\n  ')}\nTrace what writes each one, ACROSS THE WHOLE REPO and not just `
+        + `packages/etl — request_complete() writes one of these in SQL. If it is a Firestore `
         + `path or document id from a users subcollection it is a phone number: hide it with `
-        + `app_hide_cols(tbl, 'mokawlon_app'::regrole, …). If it is a date or a generated id, `
-        + `add it above with the reason.`);
-  });
+        + `app_hide_cols(tbl, '${role}'::regrole, …). If it is a date or a generated id, add `
+        + `it above with the reason.`);
+  }
 
-  test('and every name on the list is still a column the app can read', async () => {
+  test('and every name on the list is still readable by at least one of them', async () => {
     // A LIST ROTS IN THE OTHER DIRECTION TOO. An entry left behind after its
     // column is hidden or dropped reads to the next person as "this one was
     // considered and allowed", which is the opposite of what happened. It also
     // silently weakens the check above: a stale key can never fire, so the list
     // grows a region that means nothing.
-    const readable = new Set(await scan());
-    const dead = [...APP_MAY_READ.keys()].filter((k) => !readable.has(k));
+    // SEQUENTIAL, not `Promise.all`. One `pg.Client` is a single connection and
+    // running three scans concurrently on it warns "client.query() when the
+    // client is already executing a query" and interleaves them — which also ate
+    // two of the null-probe's slots. Concurrency here bought nothing.
+    const readable = new Set();
+    for (const role of ROLES) for (const k of await scan(role)) readable.add(k);
+    const dead = [...MAY_READ.keys()].filter((k) => !readable.has(k));
     assert.deepEqual(dead, [],
-      `named as readable-and-safe, but the app cannot read them: ${dead.join(', ')
+      `named as readable-and-safe, but no non-owner role can read them: ${dead.join(', ')
       } — the column was hidden or dropped and the entry outlived it`);
   });
 });

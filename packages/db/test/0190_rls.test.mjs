@@ -120,7 +120,7 @@ describe('a private conversation is private', () => {
                      { party: 1, stranger: 0, unset: 0 });
   });
 
-  test('and a wildcard over it is refused outright, which is what makes the revoke load-bearing',
+  test('and a wildcard over any of them is refused, which is what makes the revoke load-bearing',
     async () => {
       // THE POINT OF THE REVOKE IS CODE THAT DOES NOT EXIST YET. No endpoint
       // reads `messages` today; the first one written with `SELECT *` over a
@@ -136,12 +136,27 @@ describe('a private conversation is private', () => {
       // absent; this says what happens to the query somebody will actually
       // write. If a later change re-grants the table to quiet a red, this test
       // is the one that objects.
-      await app.query('BEGIN');
-      await app.query("SELECT set_config('app.account_id',$1,true)", [A]);
-      await assert.rejects(() => app.query('SELECT * FROM messages'),
-        (e) => e.code === '42501' && /permission denied/.test(e.message),
-        'a wildcard over messages must be refused: legacy_key holds two phone numbers');
-      await app.query('ROLLBACK');
+      // EVERY TABLE THE REVOKE TOUCHES, not just this one. The first version of
+      // this pinned `messages` alone — and the same commit converted a
+      // four-table loop from `SELECT *` to `SELECT 1`, which removed the only
+      // wildcard read of `notifications` anywhere in the suite and replaced it
+      // with nothing. So that revoke had no behavioural test at all for the
+      // length of one commit: the compensating pin was written for the table I
+      // was looking at, which is the same shape as a fix scoped to where the
+      // symptom appeared. (`mokawlon-2f` caught it in review.)
+      //
+      // `accounts` is here too. Its public arms are reader-independent by
+      // design — a contractor's row is public signed-out, and so is a reviewer's
+      // — so it is the table where a wildcard read costs the most, and
+      // `legacy_phone` is denied to the app for the reason in `0020`.
+      for (const t of ['messages', 'conversations', 'notifications', 'reviews', 'accounts']) {
+        await app.query('BEGIN');
+        await app.query("SELECT set_config('app.account_id',$1,true)", [A]);
+        await assert.rejects(() => app.query(`SELECT * FROM ${t}`),
+          (e) => e.code === '42501' && /permission denied/.test(e.message),
+          `a wildcard over ${t} must be refused: it carries a phone-bearing legacy column`);
+        await app.query('ROLLBACK');
+      }
     });
 
   test('and so does the view over it, because it runs as its caller', async () => {
@@ -380,14 +395,14 @@ describe('the directory was a `get`, never a `list`', () => {
   });
 
   test('a contractor is public, signed out, exactly as before', async () => {
-    assert.deepEqual(await seenBy('SELECT * FROM accounts WHERE id = $1', [contractor]),
+    assert.deepEqual(await seenBy('SELECT 1 FROM accounts WHERE id = $1', [contractor]),
                      { party: 1, stranger: 1, unset: 1 });
   });
 
   test('a customer is not, which is the whole of the finding', async () => {
     // S is a customer nobody here has dealt with. Under `USING (true)` this
     // read was `{ party: 1, stranger: 1, unset: 1 }` — the feed.
-    assert.deepEqual(await seenBy('SELECT * FROM accounts WHERE id = $1', [S]),
+    assert.deepEqual(await seenBy('SELECT 1 FROM accounts WHERE id = $1', [S]),
                      { party: 0, stranger: 1, unset: 0 },
                      'a customer row is readable by somebody who is not them');
   });
@@ -395,7 +410,7 @@ describe('the directory was a `get`, never a `list`', () => {
   test('and the bulk read a scraper actually writes returns none of them', async () => {
     // The distinction the rules drew is a `WHERE`-less query. This is it.
     const bulk = await seenBy(
-      'SELECT * FROM accounts WHERE id = ANY($1)', [[A, B, S, subject, mod]]);
+      'SELECT 1 FROM accounts WHERE id = ANY($1)', [[A, B, S, subject, mod]]);
     // A sees itself and B, because those two have a conversation. S sees only
     // itself. A signed-out reader sees none of the five. Nobody sees `subject`,
     // who is a customer somebody wrote a review about — being reviewed does not
@@ -403,14 +418,14 @@ describe('the directory was a `get`, never a `list`', () => {
     assert.deepEqual(bulk, { party: 2, stranger: 1, unset: 0 });
     // And the contractor is still there, in the same query, for all three.
     const withContractor = await seenBy(
-      'SELECT * FROM accounts WHERE id = ANY($1)', [[A, B, S, subject, mod, contractor]]);
+      'SELECT 1 FROM accounts WHERE id = ANY($1)', [[A, B, S, subject, mod, contractor]]);
     assert.deepEqual(withContractor, { party: 3, stranger: 2, unset: 1 });
   });
 
   test('the person you are in a chat with is visible, because that was the `get`', async () => {
     // A opened a conversation with B in the first suite. Neither is a
     // contractor; without this arm a chat would render a name it cannot read.
-    assert.deepEqual(await seenBy('SELECT * FROM accounts WHERE id = $1', [B]),
+    assert.deepEqual(await seenBy('SELECT 1 FROM accounts WHERE id = $1', [B]),
                      { party: 1, stranger: 0, unset: 0 });
   });
 
@@ -418,10 +433,10 @@ describe('the directory was a `get`, never a `list`', () => {
     // `raterName` was a denormalised snapshot and is now a join. Dropping it
     // moved this read from the review row onto `accounts`, which is why the arm
     // exists at all.
-    assert.deepEqual(await seenBy('SELECT * FROM accounts WHERE id = $1', [rater]),
+    assert.deepEqual(await seenBy('SELECT 1 FROM accounts WHERE id = $1', [rater]),
                      { party: 1, stranger: 1, unset: 1 });
     // The person reviewed is not published by that: only the author's name is.
-    assert.deepEqual(await seenBy('SELECT * FROM accounts WHERE id = $1', [subject]),
+    assert.deepEqual(await seenBy('SELECT 1 FROM accounts WHERE id = $1', [subject]),
                      { party: 0, stranger: 0, unset: 0 });
     assert.equal((await own.query(
       `SELECT count(*)::int AS n FROM review_feed WHERE rater_id = $1`, [rater])).rows[0].n, 1);
@@ -430,7 +445,7 @@ describe('the directory was a `get`, never a `list`', () => {
   test('a deleted review takes its author back out of view', async () => {
     await own.query(
       'UPDATE reviews SET deleted_at = now(), deleted_by = $1 WHERE rater_id = $1', [rater]);
-    assert.deepEqual(await seenBy('SELECT * FROM accounts WHERE id = $1', [rater]),
+    assert.deepEqual(await seenBy('SELECT 1 FROM accounts WHERE id = $1', [rater]),
                      { party: 0, stranger: 0, unset: 0 });
     await own.query(
       'UPDATE reviews SET deleted_at = NULL, deleted_by = NULL WHERE rater_id = $1', [rater]);
@@ -477,7 +492,7 @@ describe('the directory was a `get`, never a `list`', () => {
 
       // And the divergence, as a number: a stranger with no relationship to a
       // customer reads nothing here, where `get: if true` handed them the row.
-      assert.deepEqual(await seenBy('SELECT * FROM accounts WHERE id = $1', [subject]),
+      assert.deepEqual(await seenBy('SELECT 1 FROM accounts WHERE id = $1', [subject]),
                        { party: 0, stranger: 0, unset: 0 });
     });
 

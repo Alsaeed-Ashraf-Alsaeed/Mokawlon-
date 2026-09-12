@@ -263,8 +263,18 @@ CREATE INDEX sponsored_ads_district  ON sponsored_ads (district_id) WHERE distri
 CREATE TRIGGER sponsored_ads_touch BEFORE UPDATE ON sponsored_ads
   FOR EACH ROW EXECUTE FUNCTION touch_updated_at();
 
+-- `legacy_key` joins them, and the line eight above already says what is in
+-- it: "the publisher's login phone, arriving as a document key". It was
+-- excluded from this VIEW for that reason and left readable on the TABLE,
+-- while `listings`' identical column was denied to analytics in the file
+-- next door. Same semantics, two treatments, and the asymmetry was the only
+-- evidence either was deliberate. (`mokawlon-3a`.)
+--
+-- `properties.legacy_key` stays readable and the difference is real: it is
+-- `d.id` from a TOP-LEVEL `properties/{firestoreId}` collection, so a
+-- generated id. This one and `listings`' are keyed by phone.
 SELECT app_hide_cols('sponsored_ads', 'mokawlon_ro'::regrole,
-  ARRAY['contact_phone', 'legacy_contact_phone', 'location_raw']);
+  ARRAY['contact_phone', 'legacy_contact_phone', 'location_raw', 'legacy_key']);
 
 -- AND THE SAME COLUMNS ARE HIDDEN FROM THE ROLE THAT ANSWERS THE PUBLIC WEB.
 --
@@ -303,6 +313,19 @@ SELECT app_hide_cols('sponsored_ads', 'mokawlon_ro'::regrole,
 -- were void, one because the owner bypasses column ACLs and one because a
 -- table-level grant makes a column revoke a no-op.)
 SELECT app_hide_cols('sponsored_ads', 'mokawlon_app'::regrole,
+  ARRAY['legacy_key', 'legacy_contact_phone', 'location_raw']);
+
+-- AND THE SAME LIST FOR `mokawlon_worker`, WHICH HAD IT ALL. The line above was
+-- written twice — once for the adverts, once for reviews, chats and the inbox —
+-- and both times it named `mokawlon_app` and stopped. `mokawlon-3a` measured the
+-- third role at 9bb41f7 and found it holding every column both rounds had closed.
+-- The count that says it plainly: app 106 readable relations, worker 117.
+--
+-- Three roles, and a subtraction that names one of them is not a boundary. The
+-- guard is `P2` in `packages/db/test/0180_grants.test.mjs`, which now asks the
+-- question of EVERY non-owner role rather than of the app — the defect it was
+-- written to stop, repeated one level up inside the fix for it.
+SELECT app_hide_cols('sponsored_ads', 'mokawlon_worker'::regrole,
   ARRAY['legacy_key', 'legacy_contact_phone', 'location_raw']);
 SELECT app_lock_cols('sponsored_ads', ARRAY[
   'id', 'publisher_id', 'slug', 'legacy_key', 'legacy_date_text', 'posted_at',

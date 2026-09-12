@@ -446,6 +446,19 @@ SELECT app_hide_cols('listings', 'mokawlon_ro'::regrole,
 -- table-level grant makes a column revoke a no-op.)
 SELECT app_hide_cols('listings', 'mokawlon_app'::regrole,
   ARRAY['legacy_slug', 'legacy_key', 'legacy_contact_phone', 'location_raw']);
+
+-- AND THE SAME LIST FOR `mokawlon_worker`, WHICH HAD IT ALL. The line above was
+-- written twice — once for the adverts, once for reviews, chats and the inbox —
+-- and both times it named `mokawlon_app` and stopped. `mokawlon-3a` measured the
+-- third role at 9bb41f7 and found it holding every column both rounds had closed.
+-- The count that says it plainly: app 106 readable relations, worker 117.
+--
+-- Three roles, and a subtraction that names one of them is not a boundary. The
+-- guard is `P2` in `packages/db/test/0180_grants.test.mjs`, which now asks the
+-- question of EVERY non-owner role rather than of the app — the defect it was
+-- written to stop, repeated one level up inside the fix for it.
+SELECT app_hide_cols('listings', 'mokawlon_worker'::regrole,
+  ARRAY['legacy_slug', 'legacy_key', 'legacy_contact_phone', 'location_raw']);
 SELECT app_lock_cols('listings', ARRAY[
   'id', 'owner_id', 'slug', 'legacy_slug', 'legacy_key', 'legacy_date_text',
   'migrated', 'posted_at', 'status', 'review_note', 'reviewed_at', 'reviewed_by',
