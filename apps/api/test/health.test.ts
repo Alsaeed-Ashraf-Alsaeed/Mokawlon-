@@ -92,6 +92,35 @@ describe('/health cannot be green before the things it reports on exist', () => 
       }
     });
 
+  test('a rejection that fights being described still degrades', async () => {
+    // The property is that the catch cannot throw for ANY value, which a case
+    // list cannot establish — but these are the cases that break the obvious
+    // implementations, so they are the ones worth pinning. The Proxy is the one
+    // that mattered: `JSON.stringify` throws on it, and the recovery
+    // `String(err)` throws again, so the 500 returns by a second route.
+    // (`mokawlon-2f`.)
+    const hostile: unknown[] = [
+      Object.create(null),
+      { get toString() { throw new Error('no'); } },
+      new Proxy({}, { get() { throw new Error('no'); } }),
+      Symbol('nope'),
+      (() => { const c: Record<string, unknown> = {}; c.self = c; return c; })(),
+    ];
+    for (const thrown of hostile) {
+      const logged: string[] = [];
+      const app = buildServer({
+        probes: [{ name: 'db', run: async () => { throw thrown; } }], keys: [],
+        health: { onFailure: (_n, m) => logged.push(m) },
+      });
+      const res = await app.inject({ method: 'GET', url: '/health' });
+      assert.equal(res.statusCode, 503, 'a hostile rejection escaped as a 500');
+      assert.equal(res.json().probes.db.ok, false);
+      assert.equal(logged.length, 1, 'no reason recorded');
+      assert.equal(typeof logged[0], 'string');
+      await app.close();
+    }
+  });
+
   test('one failure does not hide another', async () => {
     // Not fail-fast: whoever reads this wants everything that is wrong.
     const report = await healthReport([

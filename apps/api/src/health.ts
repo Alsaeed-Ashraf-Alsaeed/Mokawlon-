@@ -104,9 +104,26 @@ export async function healthReport(
  * that would have made it live.)
  */
 function describe(err: unknown): string {
-  if (err instanceof Error && typeof err.message === 'string') return err.message;
-  if (typeof err === 'string') return err;
-  try { return JSON.stringify(err) ?? String(err); } catch { return String(err); }
+  // EVERY READ IS INSIDE THE TRY, and the catch returns a constant. The first
+  // version put only `JSON.stringify` in a try and recovered with `String(err)`
+  // — which is itself a read of the value, so a rejection whose `toString`
+  // throws re-threw from the recovery path and the 500 came back by a second
+  // route. `mokawlon-2f` named the escapes: a null-prototype object, a throwing
+  // `toString` getter, a Proxy with a throwing `get`. A promise may reject with
+  // any of them.
+  //
+  // Five values passing is evidence about five values; the property wanted here
+  // is that this cannot throw for ANY value, and that is a property of the
+  // structure rather than of a case list.
+  try {
+    if (err instanceof Error && typeof err.message === 'string') return err.message;
+    if (typeof err === 'string') return err;
+    const json = JSON.stringify(err);
+    if (typeof json === 'string') return json;
+    return String(err);
+  } catch {
+    return 'unreportable rejection';
+  }
 }
 
 /** `SELECT 1`, which is the only question this endpoint should ask a database. */
