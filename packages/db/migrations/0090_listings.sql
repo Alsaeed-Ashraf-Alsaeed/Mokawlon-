@@ -15,8 +15,25 @@
 --
 -- Both land here. A migrated row carries `migrated = true` and its
 -- `legacy_slug` (`{ownerPhone}__{date}`), which is what the 624 live links
--- redirect through — `proxy.ts:861` recomputes the migrated id from the pair
--- rather than looking it up, "which is what lets this run in middleware at all".
+-- redirect through — the legacy-slug branch in `webapp/src/proxy.ts` recomputes
+-- the migrated id from the pair rather than looking it up, "which is what lets
+-- this run in middleware at all".
+--
+-- THE LINE NUMBER THAT WAS HERE POINTED NOWHERE, and it is a different fault
+-- from the ones removed elsewhere in these migrations (`mokawlon-3a`, who dated
+-- it rather than assuming). It said `proxy.ts:861`. That file is 292 lines
+-- today, was 292 at `6c42151` which wrote the citation, and its maximum across
+-- its entire history is 292 — line 861 has never existed in it. There is only
+-- one `proxy.ts` in the tree, so it is not a basename collision either. It is
+-- almost certainly a coordinate from the legacy Firebase codebase, carried into
+-- a comment about its migrated replacement.
+--
+-- Worth naming as its own species: the other cross-file numbers taken out of
+-- this repository were TRUE when written and moved under later edits, so "cite
+-- the name, not the position" fixes them. This one had no correct position to
+-- cite, so no discipline about positions could have caught it — only dating it
+-- against the commit that wrote it. The claim in the sentence is real; only the
+-- pointer was fiction.
 
 -- Up Migration
 
