@@ -76,6 +76,20 @@ while two of its three directories already existed:
   Firestore client SDK. TypeScript run directly: Node strips the types, so there
   is no build step and no `tsconfig` to drift from what actually runs.
 
+  **Strip-only mode erases annotations and will not synthesise code**, so any
+  TypeScript that EMITS fails at load with `ERR_UNSUPPORTED_TYPESCRIPT_SYNTAX` —
+  taking the whole module and every test that imports it, not just the line. No
+  `enum`, no `namespace`, no parameter properties (`constructor(readonly x:
+  string)`), no emitting decorators. Use a union of string literals instead of
+  an enum, and declare the field and assign it instead of a parameter property.
+  A parameter property cost that package a red suite; this note is here rather
+  than only in its README so a reader meets it before the failure does.
+
+  The same rule makes `packages/db/schema.ts` **types only** from there: it is
+  reachable by a relative path with no workspace root, but its generated
+  `export enum`s will not load as values. A route needing a status at runtime
+  declares it locally and is held to the database by a test.
+
 Each is a standalone npm package with its own lockfile and its own `npm test`;
 there is no workspace root. All three are in `pre-push` and in `ci.yml`, and a
 new one belongs in both **in the commit that creates it** — six tests written to

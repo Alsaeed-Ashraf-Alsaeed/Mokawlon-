@@ -103,7 +103,15 @@ describe('/health cannot be green before the things it reports on exist', () => 
       Object.create(null),
       { get toString() { throw new Error('no'); } },
       new Proxy({}, { get() { throw new Error('no'); } }),
+      // THIS ONE THROWS AT THE EARLIEST READ, `err instanceof Error`, not at
+      // `String(err)` — so a fix aimed at the recovery tail would leave it
+      // outside the try and it would still be a 500. It passes because the
+      // whole body is wrapped, which is what makes the guarantee structural
+      // rather than a longer list. It was not in the five I thought of;
+      // `mokawlon-2f` measured it after the shape had already changed.
+      new Proxy({}, { getPrototypeOf() { throw new Error('no'); } }),
       Symbol('nope'),
+      10n,
       (() => { const c: Record<string, unknown> = {}; c.self = c; return c; })(),
     ];
     for (const thrown of hostile) {
