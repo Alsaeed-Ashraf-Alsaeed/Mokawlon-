@@ -161,10 +161,12 @@ describe('the directory query is valid against the schema it describes', () => {
         assert.equal(asWho, 'mokawlon_owner',
           `the fixture inserts rows and is connected as '${asWho}'`);
         await owner.query('BEGIN');
+        const inserted: string[] = [];
         for (let i = 0; i < 7; i++) {
           const { rows } = await owner.query(
             'INSERT INTO accounts (phone) VALUES ($1) RETURNING id',
             [`+9665${String(90000000 + i)}`]);
+          inserted.push(rows[0].id as string);
           // `(rating_count = 0) = (rating_score IS NULL)` and the same for
           // `rating_avg`, so a rated row needs all three or none. My first
           // fixture set a score alone and the row was refused — the test failed
@@ -196,9 +198,6 @@ describe('the directory query is valid against the schema it describes', () => {
           // tail. The assertion would be satisfiable by a fixture that reaches
           // nothing. (`mokawlon-3a`, who found the structure before finding a
           // way to trigger it.)
-          assert.ok(total >= 8,
-            `only ${total} rows reached the view — the fixture inserts 7 and the `
-            + 'partition assertions below would pass without exercising anything');
           const seen: string[] = [];
           let cursor: string | undefined;
           for (let page = 0; page < 20; page++) {
@@ -208,6 +207,27 @@ describe('the directory query is valid against the schema it describes', () => {
             cursor = r.nextCursor;
           }
           const unique = new Set(seen);
+          // THE FIXTURE MUST ACTUALLY REACH THE VIEW, and this says so by
+          // NAMING the rows rather than counting them.
+          //
+          // My first attempt was `assert.ok(total >= 8)` and it was wrong twice.
+          // A clean build has ZERO directory rows, so `total` is 7, not 8 — the
+          // 8 came from one ambient row in my own container, and that assertion
+          // would have failed in CI on the first run. And a count does not say
+          // the rows are MINE: it is satisfied by any eight rows from anywhere.
+          //
+          // Without this the whole test is satisfiable by a fixture that
+          // reaches nothing. `total` is read from the view inside this
+          // transaction and both assertions below compare against it, so if
+          // these rows stop arriving — a filter added to the view, a default
+          // flipped, a trigger — `total` collapses, paging trivially serves it,
+          // and 0 === 0 twice. Measured: with `is_canary` defaulting true the
+          // case ticks green in 38ms having exercised no ties and no NULL tail.
+          // (`mokawlon-3a`, who built the arm and its 7 -> 0 -> 7 control.)
+          const missing = inserted.filter((id) => !unique.has(id));
+          assert.deepEqual(missing, [],
+            `${sort}: ${missing.length} of the 7 fixture rows never came back — `
+            + 'the partition assertions below would pass without exercising anything');
           assert.equal(unique.size, seen.length,
             `${sort}: a row was served twice — ${seen.length} served, ${unique.size} distinct`);
           assert.equal(seen.length, total,

@@ -195,8 +195,11 @@ export async function listContractors(db: Queryer, q: ListQuery = {}): Promise<P
     // the list.
     //
     // At cutover almost every contractor is unrated, so that silently hid most
-    // of the directory behind the handful with reviews. Measured here at
-    // `served 3 of 8` before the fix. (`mokawlon-2f` found all three and
+    // of the directory behind the handful with reviews. Measured before the fix
+    // as three rows served of the eight visible — eight because the container
+    // held one row the fixture did not create; on a clean build the same run is
+    // three of seven. The figure is a property of that database, not of the
+    // defect, and the reproducible fact is that rows went missing. (`mokawlon-2f` found all three and
     // corrected their own first fix, which was necessary and not sufficient.)
     //
     // `AND` binds tighter than `OR`, so the outer parentheses carry it.
