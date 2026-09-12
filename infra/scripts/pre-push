@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # منصة مقاولون — the check that can actually refuse a push.
 #
-# `AGENTS.md:242` says commit and push straight to `main`, no branches and no
+# The root `AGENTS.md`, under "Work on `main`, and only on `main`", says commit
+# and push straight to `main`, no branches and no
 # pull requests. That is a deliberate rule with real reasons behind it, and it
 # means CI cannot gate anything: by the time a workflow runs, the commit is
 # already where everybody else will pull it from. The only place left to stand

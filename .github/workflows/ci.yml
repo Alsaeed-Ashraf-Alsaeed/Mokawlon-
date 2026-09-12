@@ -1,7 +1,7 @@
 # منصة مقاولون — the alarm
 #
 # Not a gate, and the first version of this file was wrong to call itself one.
-# `AGENTS.md:242` — "Work on `main`, and only on `main`" — forbids branches and
+# The root `AGENTS.md` — "Work on `main`, and only on `main`" — forbids branches and
 # pull requests, so there is nothing for a pre-merge check to sit in front of:
 # every run here happens after the push it is checking. The `on:` block still
 # lists branches and pull requests because this migration is being done on
@@ -402,7 +402,7 @@ jobs:
     # A single result to read, and the one thing to require if branch
     # protection is ever switched on — which it is not, because required checks
     # gate merges, and applied to direct pushes on `main` they would forbid the
-    # workflow `AGENTS.md:242` mandates rather than guard it. Kept because
+    # workflow the root `AGENTS.md` mandates rather than guard it. Kept because
     # adding a job above should not mean remembering a settings page.
     name: all green
     runs-on: ubuntu-latest
