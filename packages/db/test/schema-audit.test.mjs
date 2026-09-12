@@ -2535,9 +2535,30 @@ describe('this database is the one these migrations describe', () => {
     }
     assert.deepEqual(unrecorded, [],
       'these migrations ran before checksums existed; rebuild with ./sql/dev-up.sh');
+    // THE MESSAGE SAYS «FILE», NOT «SCHEMA», AND THE DIFFERENCE COST SOMEBODY AN
+    // HOUR. It used to end "so its schema is not what the repository says",
+    // which is not always true: this compares the FILE byte for byte, so a
+    // comment-only edit trips it while the schema is identical. `mokawlon-2f`
+    // saw a migration change, checked whether it was comment-only by md5-ing
+    // both revisions with `--` lines stripped, correctly concluded the schema
+    // had not moved, and kept their container — then read the resulting
+    // 1088/1089 as a defect in the code.
+    //
+    // The check is right to be byte-exact: it cannot know an edit was harmless
+    // without parsing SQL, and a pin that tried would be a pin that could be
+    // argued with. What was wrong was the sentence claiming more than the
+    // comparison makes.
+    //
+    // Worth knowing if you review with a long-lived container: a stale one
+    // produces exactly ONE failure in this suite, and the test's NAME reads like
+    // a schema defect rather than an environment one. Rebuild after any change
+    // under `migrations/`, comment-only included.
     assert.deepEqual(stale, [],
-      'THIS DATABASE IS STALE. These migration files changed after this database ran '
-      + 'them, so its schema is not what the repository says. Rebuild it: ./sql/dev-up.sh');
+      'THIS DATABASE IS STALE — rebuild it: ./sql/dev-up.sh\n'
+      + '  These migration FILES changed after this database ran them. That is a '
+      + 'byte comparison, so a comment-only edit lands here too and the schema may '
+      + 'be identical; the point is that this container is no longer the tree, and '
+      + 'nothing else in this suite can tell you which of its results still hold.');
   });
 
   test('and every migration file on disk has been applied here — by NAME, which is weaker', async () => {
