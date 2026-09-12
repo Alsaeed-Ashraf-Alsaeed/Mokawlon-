@@ -132,6 +132,21 @@ jobs:
         env:
           DATABASE_URL: postgres://mokawlon_owner:dev@localhost:55432/mokawlon
 
+      # AND THE API'S SQL, here for the same reason: this job has the schema.
+      # `apps/api` cannot import the generated types — `schema.ts` carries
+      # runtime enums that `erasableSyntaxOnly` refuses, and imports two
+      # packages that are not installed there — so no compiler relates the
+      # route's column names to the columns that exist. Its other tests all
+      # drive an injected fake and would survive a rename. This one runs the
+      # real statement and lets Postgres answer.
+      - run: npm ci
+        working-directory: apps/api
+      - name: apps/api — the contractors SQL against a real schema
+        run: npm run test:db
+        working-directory: apps/api
+        env:
+          DATABASE_URL: postgres://mokawlon_owner:dev@localhost:55432/mokawlon
+
   webapp:
     # tsc clean, 385 tests.
     name: webapp — types and tests

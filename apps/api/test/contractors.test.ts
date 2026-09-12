@@ -1,0 +1,159 @@
+// منصة مقاولون — the directory, and the two defences that keep a phone out.
+//
+// These are INDEPENDENT and each is tested by defeating the other. A test that
+// asserts "no phone in the response" passes whether the phone was removed or
+// never present, which is the same green-for-nothing this package opened on.
+import { test, describe } from 'node:test';
+import assert from 'node:assert/strict';
+import Fastify from 'fastify';
+import { buildServer } from '../src/server.ts';
+import {
+  listContractors, encodeCursor, decodeCursor, CONTRACTOR_PAGE_SCHEMA,
+  type Queryer,
+} from '../src/contractors.ts';
+
+/** A database that returns whatever it is handed, and records the SQL. */
+function fakeDb(rows: Record<string, unknown>[]) {
+  const seen: { sql: string; params: readonly unknown[] }[] = [];
+  const db: Queryer = {
+    query: async (sql, params = []) => { seen.push({ sql, params }); return { rows }; },
+  };
+  return { db, seen };
+}
+
+const row = (over: Record<string, unknown> = {}) => ({
+  id: '00000000-0000-7000-8000-000000000001', slug: 'abu-ahmad-x7k2m9',
+  name: 'مؤسسة البناء', image_url: '', about_me: 'مقاولات عامة',
+  city_id: 3, region_id: 1, verification_status: 'verified',
+  is_available: true, rating_count: 4, rating_avg: '4.5',
+  sort_key: '2026-01-01T00:00:00.000Z', ...over,
+});
+
+describe('a phone cannot reach the caller, by two separate routes', () => {
+  test('the shaping drops a column the row happens to carry', async () => {
+    // DEFENCE ONE, tested with the schema out of the way. The view has no phone
+    // column today; this is what holds if somebody adds one, or swaps the view
+    // for a `SELECT *`.
+    const { db } = fakeDb([row({ phone: '+9665XXXXXXXX', email: 'x@y.z',
+                                 suspension_reason: 'fraud' })]);
+    const page = await listContractors(db);
+    const card = page.items[0] as unknown as Record<string, unknown>;
+    for (const leaked of ['phone', 'email', 'suspension_reason', 'sort_key']) {
+      assert.equal(card[leaked], undefined, `the shaping passed ${leaked} through`);
+    }
+    // The control: it did not simply return nothing.
+    assert.equal(card.name, 'مؤسسة البناء');
+    assert.equal(card.verified, true);
+  });
+
+  test('the response schema drops one the shaping let through', async () => {
+    // DEFENCE TWO, tested with the shaping out of the way — a handler that
+    // returns the phone directly. Without this the schema is asserted about a
+    // value that was never there.
+    const app = Fastify({ logger: false });
+    app.get('/x', { schema: { response: { 200: CONTRACTOR_PAGE_SCHEMA } } },
+      async () => ({ items: [{ id: 'a', name: 'n', verified: false,
+                               phone: '+9665XXXXXXXX' }], nextCursor: null }));
+    const res = await app.inject({ method: 'GET', url: '/x' });
+    assert.equal(res.body.includes('9665'), false, 'the response schema kept a phone');
+    assert.equal(res.json().items[0].name, 'n', 'the schema dropped everything');
+    await app.close();
+  });
+});
+
+describe('the directory route', () => {
+  test('refuses rather than serving an empty directory with no database', async () => {
+    // "No contractors" and "no database" must not look the same to a caller.
+    const app = buildServer({ probes: [], keys: [] });
+    const res = await app.inject({ method: 'GET', url: '/api/v1/contractors' });
+    assert.equal(res.statusCode, 503);
+    assert.equal(res.json().error.code, 'not_configured');
+    await app.close();
+  });
+
+  test('a malformed query is a 400, not a NaN in the SQL', async () => {
+    const { db, seen } = fakeDb([]);
+    const app = buildServer({ probes: [], keys: [], db });
+    for (const bad of ['limit=abc', 'limit=0', `limit=${1000}`, 'sort=sideways',
+                       'minRating=9', 'city=-1']) {
+      const res = await app.inject({ method: 'GET', url: `/api/v1/contractors?${bad}` });
+      assert.equal(res.statusCode, 400, `${bad} was accepted`);
+    }
+    assert.deepEqual(seen, [], 'a rejected query still reached the database');
+    await app.close();
+  });
+
+  test('an unknown parameter is REFUSED, and never reaches the database',
+    async () => {
+      // I asserted this first, measured a 200, and corrected the test — which
+      // was the wrong end to correct. ajv's `removeAdditional` defaults on, so
+      // `additionalProperties: false` was deleting the key rather than
+      // refusing it; `buildServer` turns that off now.
+      //
+      // A dropped filter widens rather than narrows: a typo'd `?city=` returns
+      // every city and the caller cannot tell. (`mokawlon-2f`.)
+      const { db, seen } = fakeDb([]);
+      const app = buildServer({ probes: [], keys: [], db });
+      for (const stray of ['nonsense=1', 'utm_source=x', 'citty=3', 'verifed=true']) {
+        const res = await app.inject({ method: 'GET', url: `/api/v1/contractors?${stray}` });
+        assert.equal(res.statusCode, 400, `${stray} was accepted`);
+      }
+      assert.deepEqual(seen, [], 'a refused query still reached the database');
+      await app.close();
+    });
+
+  test('and refusing them costs no type coercion', async () => {
+    // The control on the fix. `removeAdditional: false` could plausibly have
+    // disabled ajv's coercion with it, which would turn `?limit=5` into the
+    // STRING '5' and hand that to SQL. It does not.
+    const { db, seen } = fakeDb([]);
+    const app = buildServer({ probes: [], keys: [], db });
+    const res = await app.inject({
+      method: 'GET', url: '/api/v1/contractors?city=3&limit=5&verified=true' });
+    assert.equal(res.statusCode, 200);
+    assert.deepEqual(seen[0].params, [3, 6], 'a parameter arrived as text, not a number');
+    await app.close();
+  });
+
+  test('every value reaches SQL as a parameter, never as text', async () => {
+    // The filters are the only caller-controlled part of this query. A value
+    // interpolated instead of bound is the whole of SQL injection.
+    const { db, seen } = fakeDb([]);
+    const app = buildServer({ probes: [], keys: [], db });
+    await app.inject({ method: 'GET',
+      url: '/api/v1/contractors?trade=7&city=3&verified=true&minRating=4&limit=5' });
+    const { sql, params } = seen[0];
+    assert.equal(sql.includes('7'), false, 'a filter value was written into the SQL');
+    assert.deepEqual(params, [7, 3, 4, 6]);
+    await app.close();
+  });
+});
+
+describe('paging', () => {
+  test('a cursor minted for one sort is refused by the other', () => {
+    // Replayed across sorts it would compare a score to a timestamp: an error
+    // at best, a silently empty page at worst.
+    const c = encodeCursor('rating', '4.5', 'id-1');
+    assert.deepEqual(decodeCursor(c, 'rating'), { key: '4.5', id: 'id-1' });
+    assert.equal(decodeCursor(c, 'newest'), null);
+  });
+
+  test('an unreadable cursor starts again rather than erroring', () => {
+    for (const bad of ['', 'not-base64!!', Buffer.from('{}').toString('base64url'),
+                       Buffer.from('[1,2]').toString('base64url'),
+                       Buffer.from('["newest",null,3]').toString('base64url')]) {
+      assert.equal(decodeCursor(bad, 'newest'), null, `${bad} was accepted`);
+    }
+  });
+
+  test('a full page offers a cursor and a short one does not', async () => {
+    const many = Array.from({ length: 16 }, (_, i) =>
+      row({ id: `00000000-0000-7000-8000-00000000000${i.toString(16)}` }));
+    const full = await listContractors(fakeDb(many).db, { limit: 15 });
+    assert.equal(full.items.length, 15, 'the extra row was returned to the caller');
+    assert.ok(full.nextCursor, 'a full page offered no way to continue');
+
+    const short = await listContractors(fakeDb([row()]).db, { limit: 15 });
+    assert.equal(short.nextCursor, null, 'a short page offered a cursor to nowhere');
+  });
+});

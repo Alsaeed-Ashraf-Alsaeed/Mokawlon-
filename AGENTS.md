@@ -85,10 +85,16 @@ while two of its three directories already existed:
   A parameter property cost that package a red suite; this note is here rather
   than only in its README so a reader meets it before the failure does.
 
-  The same rule makes `packages/db/schema.ts` **types only** from there: it is
-  reachable by a relative path with no workspace root, but its generated
-  `export enum`s will not load as values. A route needing a status at runtime
-  declares it locally and is held to the database by a test.
+  The same rule puts `packages/db/schema.ts` **out of reach from there
+  entirely, types included**. A type-only import still pulls the file into the
+  compiler's program, and its generated `export enum`s are errors under
+  `erasableSyntaxOnly` even though the import erases and Node never loads it. A
+  route declares its row shape locally and is held to the database by a test.
+
+  Two causes, not one: `schema.ts` also imports `kysely` and `postgres-interval`,
+  which that package does not have, so regenerating without runtime enums clears
+  the enum errors and leaves `TS2307` — looking like a fix while reporting the
+  same failure. Reachability needs both.
 
 Each is a standalone npm package with its own lockfile and its own `npm test`;
 there is no workspace root. All three are in `pre-push` and in `ci.yml`, and a

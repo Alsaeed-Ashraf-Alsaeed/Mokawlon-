@@ -1,0 +1,226 @@
+// منصة مقاولون — the public contractor directory, C1.
+//
+// The first endpoint that serves real data, and the first where a mistake is a
+// privacy failure rather than an availability one. Three things stand between a
+// phone number and the response, and they are deliberately independent:
+//
+//   1. THE VIEW. `contractor_directory` selects nineteen columns from
+//      `accounts` JOIN `contractor_profiles` and none of them is a phone, an
+//      email, a suspension reason or a deletion stamp. It also FILTERS —
+//      `deleted_at IS NULL AND NOT account_is_suspended(a.*) AND NOT is_canary`
+//      — so an absent column is not the only protection; the rows are gone too.
+//   2. ROW-LEVEL SECURITY. The view is `security_invoker`, so the policies run
+//      as `mokawlon_app` rather than as the view's owner. `app.role` defaults to
+//      `anon` on that login, so a public read needs no transaction and no
+//      `set_config`: measured from a real pool, `session_user=mokawlon_app`,
+//      `app.role=anon`, rows returned.
+//   3. THE RESPONSE SCHEMA. Fastify serialises through the declared schema and
+//      DROPS anything not in it. Measured, with a control: the same handler
+//      without a schema returns the extra field.
+//
+// Three, because any one of them can be got wrong by an ordinary edit — a
+// `SELECT *`, a policy relaxed for a moderator screen, a field added to a
+// shared shape. None of them is load-bearing alone.
+// THE GENERATED SCHEMA IS NOT IMPORTED, and the reason changed under me. An
+// earlier probe showed `import type { DB } from '…/packages/db/schema.ts'`
+// working — measured, and true at the time. Adding `erasableSyntaxOnly` made it
+// false: a type-only import still pulls the file into the PROGRAM, and
+// `schema.ts` is generated with runtime enums, so every one of them is now a
+// compile error even though none of them is ever loaded. The flag is right and
+// the import is the thing that goes.
+//
+// AND THERE IS A SECOND, INDEPENDENT WALL, which matters because fixing only
+// the first would look like a fix and change nothing. `schema.ts` imports
+// `kysely` and `postgres-interval` at its top, and `apps/api` has neither — so
+// pulling the file into the program also produces TS2307, and regenerating
+// without runtime enums clears TS1294 and leaves that exactly where it was,
+// with the original cause now invisible because it was fixed. Type-reachability
+// would need BOTH: no runtime enums, and those two packages resolvable here as
+// devDependencies. (`mokawlon-3a`, who measured the two error classes
+// separately rather than reading the first and stopping.)
+//
+// The row shape is therefore declared here and held to the database by the
+// db-backed test, which is the same arrangement the package README already
+// prescribes for runtime values.
+//
+// WHAT THAT COSTS, since it is now the only thing standing here: there is no
+// compile-time link between these row types and the schema they describe, so a
+// column renamed in a migration cannot red this file. The db-backed test is the
+// whole of the mitigation, which is why it has to be one that can actually
+// fail rather than one that passes on an empty result.
+
+/** Just enough of a client to run a read. Injected, so tests need no database. */
+export interface Queryer {
+  query(sql: string, params?: readonly unknown[]): Promise<{ rows: Record<string, unknown>[] }>;
+}
+
+/**
+ * The sort orders this endpoint offers.
+ *
+ * Declared here as a union rather than imported from the generated schema:
+ * `packages/db/schema.ts` is reachable as types only, because its `export enum`s
+ * cannot load under strip-only mode. `DB` above is a type import and erases.
+ */
+export type Sort = 'newest' | 'rating';
+export const SORTS: readonly Sort[] = ['newest', 'rating'];
+
+export interface ListQuery {
+  trade?: number;
+  city?: number;
+  verified?: boolean;
+  minRating?: number;
+  sort?: Sort;
+  limit?: number;
+  cursor?: string;
+}
+
+/** What a caller is allowed to see. Mirrored by the route's response schema. */
+export interface ContractorCard {
+  id: string;
+  slug: string | null;
+  name: string;
+  imageUrl: string;
+  aboutMe: string;
+  cityId: number | null;
+  regionId: number | null;
+  verified: boolean;
+  isAvailable: boolean;
+  ratingCount: number;
+  ratingAvg: number | null;
+}
+
+export const MAX_LIMIT = 50;
+export const DEFAULT_LIMIT = 15;
+
+/**
+ * A cursor is the sort key and the id of the last row, and it names its sort.
+ *
+ * Naming the sort matters: a cursor minted under `rating` replayed against
+ * `newest` compares a score to a timestamp, which either errors or silently
+ * pages through nothing. Refused rather than coerced.
+ */
+export function encodeCursor(sort: Sort, key: string | null, id: string): string {
+  return Buffer.from(JSON.stringify([sort, key, id]), 'utf8').toString('base64url');
+}
+
+export function decodeCursor(raw: string, sort: Sort): { key: string | null; id: string } | null {
+  try {
+    const parsed: unknown = JSON.parse(Buffer.from(raw, 'base64url').toString('utf8'));
+    if (!Array.isArray(parsed) || parsed.length !== 3) return null;
+    const [s, key, id] = parsed as [unknown, unknown, unknown];
+    if (s !== sort) return null;
+    if (typeof id !== 'string' || !id) return null;
+    if (key !== null && typeof key !== 'string') return null;
+    return { key, id };
+  } catch {
+    // A cursor is caller-supplied text. Anything unreadable is "start again",
+    // never a 500 — and never an unfiltered query.
+    return null;
+  }
+}
+
+export interface Page { items: ContractorCard[]; nextCursor: string | null }
+
+/**
+ * One page of the directory.
+ *
+ * Every value is a bound parameter. The only strings interpolated into SQL are
+ * chosen from constants in this file — the sort's column and its direction —
+ * and never from the request.
+ */
+export async function listContractors(db: Queryer, q: ListQuery = {}): Promise<Page> {
+  const sort: Sort = SORTS.includes(q.sort as Sort) ? (q.sort as Sort) : 'newest';
+  const limit = Math.min(Math.max(q.limit ?? DEFAULT_LIMIT, 1), MAX_LIMIT);
+  // `created_at` here is the ACCOUNT's, which is what the view exposes — not
+  // `contractor_profiles.created_at`, whose index shares the name and does not
+  // back this sort.
+  const keyCol = sort === 'rating' ? 'rating_score' : 'created_at';
+
+  const where: string[] = [];
+  const params: unknown[] = [];
+  const add = (sql: string, value: unknown) => { params.push(value); where.push(sql.replace('?', `$${params.length}`)); };
+
+  if (q.trade !== undefined) {
+    add('EXISTS (SELECT 1 FROM contractor_trades t WHERE t.account_id = d.id AND t.trade_id = ?)', q.trade);
+  }
+  if (q.city !== undefined) add('d.city_id = ?', q.city);
+  if (q.verified) where.push("d.verification_status = 'verified'");
+  if (q.minRating !== undefined) add('d.rating_avg >= ?', q.minRating);
+
+  const cursor = q.cursor ? decodeCursor(q.cursor, sort) : null;
+  if (cursor) {
+    // Keyset, not OFFSET: a page that moves under the reader repeats or skips
+    // rows, and OFFSET pays for every row it steps over. NULLS LAST on the
+    // rating sort, so unrated contractors come last and page correctly.
+    params.push(cursor.key, cursor.id);
+    const k = `$${params.length - 1}`, i = `$${params.length}`;
+    where.push(sort === 'rating'
+      ? `(d.${keyCol} IS NOT NULL AND (d.${keyCol}, d.id) < (${k}::numeric, ${i}::uuid)
+         OR d.${keyCol} IS NULL AND (${k}::numeric IS NULL AND d.id > ${i}::uuid))`
+      : `(d.${keyCol}, d.id) < (${k}::timestamptz, ${i}::uuid)`);
+  }
+
+  params.push(limit + 1);
+  const rows = (await db.query(
+    `SELECT d.id, d.slug, d.name, d.image_url, d.about_me, d.city_id, d.region_id,
+            d.verification_status, d.is_available, d.rating_count, d.rating_avg,
+            d.${keyCol} AS sort_key
+       FROM contractor_directory d
+      ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
+      ORDER BY d.${keyCol} DESC ${sort === 'rating' ? 'NULLS LAST' : ''}, d.id DESC
+      LIMIT $${params.length}`, params)).rows;
+
+  const more = rows.length > limit;
+  const page = more ? rows.slice(0, limit) : rows;
+  const last = page[page.length - 1];
+  return {
+    items: page.map(card),
+    nextCursor: more && last
+      ? encodeCursor(sort, last.sort_key === null || last.sort_key === undefined
+          ? null : String(last.sort_key), String(last.id))
+      : null,
+  };
+}
+
+/** One row, reduced to what a caller may see. */
+function card(r: Record<string, unknown>): ContractorCard {
+  return {
+    id: String(r.id),
+    slug: r.slug === null || r.slug === undefined ? null : String(r.slug),
+    name: String(r.name ?? ''),
+    imageUrl: String(r.image_url ?? ''),
+    aboutMe: String(r.about_me ?? ''),
+    cityId: r.city_id === null || r.city_id === undefined ? null : Number(r.city_id),
+    regionId: r.region_id === null || r.region_id === undefined ? null : Number(r.region_id),
+    // Only `verified` earns the badge. `pending` is between the contractor and
+    // the platform and must not render as a half-badge to a customer.
+    verified: r.verification_status === 'verified',
+    isAvailable: r.is_available === true,
+    ratingCount: Number(r.rating_count ?? 0),
+    ratingAvg: r.rating_avg === null || r.rating_avg === undefined ? null : Number(r.rating_avg),
+  };
+}
+
+/** The response schema. Fastify drops every property this does not name. */
+export const CONTRACTOR_PAGE_SCHEMA = {
+  type: 'object',
+  properties: {
+    items: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          id: { type: 'string' }, slug: { type: ['string', 'null'] },
+          name: { type: 'string' }, imageUrl: { type: 'string' },
+          aboutMe: { type: 'string' },
+          cityId: { type: ['integer', 'null'] }, regionId: { type: ['integer', 'null'] },
+          verified: { type: 'boolean' }, isAvailable: { type: 'boolean' },
+          ratingCount: { type: 'integer' }, ratingAvg: { type: ['number', 'null'] },
+        },
+        required: ['id', 'name', 'verified'],
+      },
+    },
+    nextCursor: { type: ['string', 'null'] },
+  },
+  required: ['items', 'nextCursor'],
+} as const;

@@ -27,7 +27,9 @@ system, and the reason for everything in section 2.
 **Why we are leaving it.** The rules language cannot express the domain. It
 cannot loop over a list, look inside a map, or compare a date to now — so
 several rules are comments explaining why the check is impossible. One live
-consequence: a contractor can mark their own payment milestone paid. The new
+consequence: the payment schedule is writable by either party, so a contractor
+can mark their own milestone paid — and a customer can walk the whole schedule
+to paid without the contractor touching it. The new
 database makes that impossible by construction rather than by a rule nobody can
 write.
 
@@ -43,7 +45,7 @@ rewritten as code, but turned into structure the database enforces itself.
 | | Count |
 |---|---|
 | Migration files | 24 (`0001_helpers` … `0190_rls`) |
-| Tables | 106 |
+| Tables | 106 — of which 105 are ours; the other is the migration tool's own bookkeeping |
 | Views | 21 |
 | Functions | 243 |
 | Triggers | 72 |
@@ -55,14 +57,25 @@ rewritten as code, but turned into structure the database enforces itself.
 migrations and the data import. `mokawlon_app` is what the API connects as — it
 can read and write rows but owns nothing, and cannot even *name* the columns it
 must not touch. `mokawlon_worker` runs background jobs. `mokawlon_ro` is for
-reporting and cannot see personal data.
+reporting and **cannot see contact details** — no phone, no email, and not the
+accounts table wholesale.
+
+That last sentence said "cannot see personal data" and that was wrong, measured
+by `mokawlon-3a` against the live grants: the reporting login *can* read a
+contractor's name, their profile text and the search columns derived from the
+name. A name is personal data under PDPL — usually the first example given. The
+login is contact-suppressed, which is a real and useful property, and it is not
+anonymisation. Worth the correction here because an owner reading the first
+version would have concluded something stronger than the grants implement.
 
 **What that buys.** A contractor's verified badge is not a field the app writes
 and a rule guards; it is a column `mokawlon_app` has no permission to write at
 all. A payment milestone can only move along a path stored in a table. A review
 can only be written by someone the database can see was actually hired for that
-job. A complaint can never be deleted, because the permission to delete one does
-not exist.
+job. A complaint can never be deleted — the application has no permission to, and a
+trigger refuses it for everyone else, which `0131`'s own comment puts better
+than I can: "a trigger is a rule and a grant is a wall, and the register is
+worth having both."
 
 The suite connects as each of the four logins, because a permission is only real
 when the connection is not the owner — the owner bypasses its own rules, so a
@@ -87,7 +100,7 @@ Postgres, then checks the database against the files.
 | Loaders | 16 (accounts, contractors, requests, listings, properties, chats, complaints, plans, reviews, …) |
 | Verifiers that can fail a run | 27 (22 against the database, 5 against the exported files) |
 | Reasons a row can be set aside | 40, each with an instruction |
-| Tests | 159 |
+| Tests | 159 — of which **153 run in the default environment and 6 are skipped**; see below |
 
 **The gate.** Every run must satisfy `source rows = loaded + set aside`, checked
 by the database inside the same transaction as the load. A loader that quietly
@@ -96,6 +109,17 @@ not from what the loader claims.
 
 **Nothing is thrown away.** A row that cannot load is parked with the original
 document attached and a sentence saying what to do about it — not skipped.
+
+**Six of those tests do not run unless a database is present, and they are the
+money ones** (found by `mokawlon-2f`, who would not let "159 passing" stand).
+They cover what happens to a payment schedule whose amount cannot be read, and
+the rules for two milestones that collide — the quantity somebody is owed. They
+run in the CI database job and in the push gate's opt-in, and they are absent
+from the default `npm test`, which is what the push gate itself uses. So the
+line that reads "etl ok" on a push is running 153 of 159.
+
+That distinction is worth the paragraph: a skipped check announces itself and is
+still read as a pass, which makes it the most misleading kind of green.
 
 One table is deliberately never loaded — `sessions` — because everyone signs in
 again at cutover, so it starts empty. (Reference data such as cities and trades
@@ -127,8 +151,8 @@ Next is the first real page-serving endpoint: the contractors directory.
 | Piece | State |
 |---|---|
 | Database schema | **Built.** 24 migrations, 1,089 tests passing. |
-| Data import | **Built.** 16 loaders, 159 tests passing. Not yet run against production. |
-| API | **Started.** 2 of ~141 planned endpoints. |
+| Data import | **Built.** 16 loaders; 153 tests passing and 6 more that need a database. Not yet run against production. |
+| API | **Started.** 2 endpoints. The plan plots roughly 141 — that figure comes from the migration plan document, not from anything countable in this repository, and is the one number here I cannot show you the source of. |
 | Website reading from Postgres | Not started. |
 | App reading from Postgres | Not started. |
 | Anything writing to Postgres in production | Not started, and deliberately last. |

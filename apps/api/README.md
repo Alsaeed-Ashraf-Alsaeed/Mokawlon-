@@ -23,13 +23,27 @@ which takes the whole module and every test that imports it, not just the line:
 * **`enum`** — use a union of string literals, or a frozen object.
 * **`namespace`**, and decorators that emit.
 
-**THE GENERATED SCHEMA IS TYPES ONLY, HERE.** `packages/db/schema.ts` is
-reachable across the packages by a relative path and no workspace root is
-needed — but only as `import type`. It declares `export enum VerificationStatus`
-and the rest, and a VALUE import of any of them fails to load for the reason
-above. Measured, not assumed. So a route that needs a status as a runtime value
-declares it locally and is held to the database by a test, rather than importing
-the generated one.
+**THE GENERATED SCHEMA CANNOT BE IMPORTED HERE AT ALL — not even as types.**
+This said "types only", which was measured and was true when written. Adding
+`erasableSyntaxOnly` made it false, and the reason is worth keeping because it
+is not obvious: a type-only import still pulls the file into the compiler's
+PROGRAM, so `schema.ts`'s generated `export enum`s are compile errors even
+though the import erases completely and Node never loads the file.
+
+**There is a second wall behind that one.** `schema.ts` imports `kysely` and
+`postgres-interval`, and this package has neither, so pulling it into the
+program also gives `TS2307`. Regenerating without `--runtime-enums` clears the
+enum errors and leaves that untouched — a change that looks like a fix, reports
+the same failure, and has hidden the cause it did fix. Type-reachability needs
+both: no runtime enums, and those two resolvable here as devDependencies.
+
+So a route declares its row shape locally and is held to the database by the
+db-backed test. The flag is what stops the compiler passing code the runtime
+refuses to load, and turning it off is not the remedy.
+
+**The cost of that, stated because nothing else states it:** no compile-time
+link exists between a route's row types and the schema, so a column rename in a
+migration cannot red this package. The db-backed test is the entire mitigation.
 
 ## Why the first two endpoints are the ones they are
 

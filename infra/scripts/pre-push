@@ -122,6 +122,13 @@ if [ "${MK_PREPUSH_DB:-0}" = "1" ]; then
   # previous failure, recreated for a new file. (`mokawlon-3a`.)
   run "etl loader tests (db)" \
     sh -c "cd packages/etl && DATABASE_URL='$U' npm run test:db --silent"
+  # AND THE CONTRACTORS SQL, for the same reason and a sharper one: `apps/api`
+  # cannot import the generated types, so NOTHING relates its column names to
+  # the columns that exist. Every other test in that package hands the query a
+  # fabricated row and would stay green through a migration that renamed a
+  # column out from under it. This is the only thing that would not.
+  run "api contractors (db)" \
+    sh -c "cd apps/api && DATABASE_URL='$U' npm run test:db --silent"
 else
   printf '  %-34s%s\n' "packages/db tests" "skipped — MK_PREPUSH_DB=1 to run (builds its own)"
 fi
