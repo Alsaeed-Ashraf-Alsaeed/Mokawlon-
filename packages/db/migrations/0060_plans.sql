@@ -849,10 +849,34 @@ BEGIN
   -- rule landed.
   -- The draft's version moves with it, so an acceptance names the schedule it
   -- was given rather than whatever the schedule is by the time the tap lands.
-  -- Both hold without this statement now: the stage trigger clears the
-  -- acceptance and moves the version before each milestone row changes, and the
-  -- version trigger draws the number whatever is written here. It stays as a
-  -- belt, and a mutation run shows the suite holds with it removed.
+  --
+  -- THIS STATEMENT IS INERT, AND IT IS THE WRONG PLACE TO EDIT. Both facts above
+  -- hold without it: `trg_plan_stages_structure` clears the acceptance and moves
+  -- the version before each milestone row changes, and the version trigger draws
+  -- the number whatever is written here. An earlier version of this comment
+  -- called it a BELT, which reads as harmless redundancy and points a reader the
+  -- wrong way (`mokawlon-2f`). Measured — a mutant removing only this SET, with
+  -- controls, because a green suite is also what a mutation that never applied
+  -- looks like:
+  --
+  --     clear present in built catalogue   baseline true    mutant false
+  --     redraft through the door           acceptance set -> null
+  --     suite                              1076/1076        1076/1076
+  --
+  -- The middle line is the positive control: with this statement gone the
+  -- acceptance still clears, so the zero new reds are evidence the TRIGGER does
+  -- the work, not that nothing does.
+  --
+  -- Which is why the wording matters. Owner decision AI invites scoping the clear
+  -- by stage status — «only clear the agreement when nothing has started yet» —
+  -- and anyone who makes that change HERE gets a green suite, an unchanged hole,
+  -- and every reason to believe it was closed (`mokawlon-3a`, `mokawlon-2f` and
+  -- `mokawlon-e6`, in three separate trees). The surface is
+  -- `trg_plan_stages_structure`: plan-wide rather than per milestone, ENABLE
+  -- ALWAYS, and with no ETL exemption, so it is also what lets the loader touch
+  -- these rows — a wider change than it sounds. Write the failing test FIRST: if
+  -- it cannot be made to red before the change, the change is in the wrong
+  -- statement.
   UPDATE project_plans
      SET accepted_by_contractor_at = NULL, structure_version = nextval('plan_structure_version_seq')
    WHERE request_id = p_plan;
