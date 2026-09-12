@@ -144,12 +144,77 @@ describe('a block refuses openly, both ways, and lifts cleanly', () => {
   });
 
   test('and a block belongs to the person who set it', async () => {
+    // ON THE OWNER CONNECTION, which is what `as()` gives — so this measures the
+    // TRIGGER. The owner is not subject to RLS, the forged row is visible, the
+    // DELETE proceeds and `trg_blocks_own` raises. The app's real path is
+    // different and is tested below; both hold, by different mechanisms.
     await assert.rejects(() => as(c, () => db.query(
       'INSERT INTO blocks (blocker_id, blocked_id) VALUES ($1,$2)', [a, c])),
       (e) => e.code === '42501');
     await assert.rejects(() => as(c, () => db.query(
       'DELETE FROM blocks WHERE blocker_id=$1', [a])), (e) => e.code === '42501');
   });
+
+  test('and neither forgery works as the app either, though they fail differently',
+    async () => {
+      // `mokawlon-3a` measured this after their own retraction, and it is the half
+      // nobody had tested: the app CAN block and unblock (column grants), so the
+      // question that matters is whether it can act as somebody else.
+      //
+      // THE TWO FORGERIES FAIL BY DIFFERENT MECHANISMS. The INSERT raises from
+      // `trg_blocks_own`. The DELETE does not raise AT ALL — RLS filters the row
+      // out of the forger's view before any trigger sees it, so it returns
+      // DELETE 0 quietly. A test written as "A cannot delete B's block" that
+      // only checked the call did not throw would therefore pass identically on
+      // a build where A COULD delete it.
+      //
+      // So the row count is the assertion, and it is counted AS OWNER: counting
+      // from the forger's own session is worthless, because RLS hides the row
+      // either way. I made exactly that mistake in the probe that checked this.
+      //
+      // WHICH LAYER HOLDS WHICH ARM, measured rather than assumed. Widening
+      // `blocks_own` to USING(true) WITH CHECK(true) reds THIS test and only this
+      // test, so the delete arm is pinned by RLS. Neutering `trg_blocks_own`'s
+      // identity check reds the owner-path test above and NOT this one — because
+      // the forged INSERT is refused by the policy's WITH CHECK before the
+      // trigger is reached. So the insert arm is belt-and-braces: two layers
+      // refuse it independently, and no single mutation can falsify it. It is
+      // kept as documentation of that, not as a guard, and saying so is the
+      // point — a reader would otherwise assume the trigger holds both.
+      await clearBlocks();
+      const app = new pg.Client({ connectionString: (process.env.DATABASE_URL
+        || 'postgres://mokawlon_owner:dev@localhost:55432/mokawlon')
+        .replace('mokawlon_owner', 'mokawlon_app') });
+      await app.connect();
+      const asApp = async (who, sql, params) => {
+        await app.query('BEGIN');
+        try {
+          await app.query(
+            "SELECT set_config('app.role','user',true), set_config('app.account_id',$1,true)", [who]);
+          const r = await app.query(sql, params);
+          await app.query('COMMIT');
+          return r;
+        } catch (e) { await app.query('ROLLBACK'); throw e; }
+      };
+      const ownedBy = (who) => one('SELECT count(*)::int AS v FROM blocks WHERE blocker_id=$1', [who]);
+      try {
+        // POSITIVE CONTROL: b really can block, so a later zero means refused
+        // rather than "the app cannot write here at all".
+        await asApp(b, 'INSERT INTO blocks (blocker_id, blocked_id) VALUES ($1,$2)', [b, a]);
+        assert.equal(await ownedBy(b), 1, 'the app could not create its own block');
+
+        await assert.rejects(
+          () => asApp(a, 'INSERT INTO blocks (blocker_id, blocked_id) VALUES ($1,$2)', [b, c]),
+          (e) => e.code === '42501', 'a forged INSERT was allowed');
+        assert.equal(await ownedBy(b), 1, 'a forged block landed in someone else\'s name');
+
+        // No rejection expected here — that is the point.
+        const del = await asApp(a, 'DELETE FROM blocks WHERE blocker_id=$1', [b]);
+        assert.equal(del.rowCount, 0, 'the forger deleted rows it should not see');
+        assert.equal(await ownedBy(b), 1,
+          'somebody else\'s block was deleted, and nothing raised to say so');
+      } finally { await app.end(); await clearBlocks(); }
+    });
 
   test('and an existing thread is not sendable either, since decision P', async () => {
     // INVERTED BY DECISION P. This asserted the opposite — that the thread stays
