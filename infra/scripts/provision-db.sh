@@ -118,6 +118,12 @@ fi
 # the deadline from `infra/README.md`'s box table rather than from the schema:
 # the db box is still "to order", so nothing is at risk yet, which is exactly
 # why now is the moment.)
+#
+# The guard that fires when somebody edits an applied migration is
+# `schema-audit.test.mjs`'s drift pin, and its remedy text branches on THIS
+# line: before it runs, rebuild; after it runs, write a new migration. If you
+# change the boundary described here, change that message too — they are one
+# decision held in two files.
 sudo -u postgres psql -d mokawlon -q -v ON_ERROR_STOP=1 \
   -f "$(dirname "$0")/../../packages/db/sql/bootstrap.sql"
 sudo -u postgres psql -d mokawlon -tAc \

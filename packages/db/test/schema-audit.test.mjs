@@ -2556,9 +2556,32 @@ describe('this database is the one these migrations describe', () => {
   // One definition, so the four messages below cannot drift apart — which is how
   // this one went wrong: four copies of a remedy, and the thing that invalidated
   // it lived in another package.
-  const REBUILD = 'rebuild it: ./sql/dev-up.sh — and if that answers "refusing to '
-    + 'reset", the container predates the ownership guard, so remove it once by '
-    + 'hand (docker rm -f <name>) and run dev-up again';
+  // TWO BRANCHES, BECAUSE THE FIRST ONE STOPS BEING POSSIBLE ON A SPECIFIC DAY.
+  // This remedy said only "rebuild", which is dev-only by name and by mechanism,
+  // and it is the ONLY guidance the pin offers. `infra/scripts/provision-db.sh`
+  // runs `bootstrap.sql` once against the real db box; after that the database
+  // holds the migrated Firestore data and cannot be rebuilt. The convention this
+  // pin exists to police — applied migrations edited in place — does not stop
+  // that day, so the sequence is: somebody edits one, the pin reds, and the
+  // message tells them to do the one thing that is no longer available.
+  //
+  // There is no silencing path either, deliberately: `record-migrations.mjs` uses
+  // `ON CONFLICT (name) DO NOTHING`, so the sha cannot be quietly re-recorded.
+  // Good choice, and it means the remedy text IS the whole of the guidance.
+  //
+  // `provision-db.sh` knows about the boundary and this guard did not. That is
+  // the same two-audience split `d9b9020` fixed by making each copy name the
+  // other, and this was the pair still missing the link. (`mokawlon-2f`, who
+  // went looking for a silencing path first and reported not finding one.)
+  const REBUILD = 'BEFORE the db box is provisioned — which is today: rebuild it, '
+    + './sql/dev-up.sh. If that answers "refusing to reset", the container predates '
+    + 'the ownership guard, so remove it once by hand (docker rm -f <name>) and run '
+    + 'dev-up again. AFTER provisioning (infra/scripts/provision-db.sh has run on '
+    + 'the real box): a rebuild would destroy the migrated data and is not the '
+    + 'remedy. Write a NEW migration bringing the schema to match the edited file — '
+    + 'the edited file will never re-run, because node-pg-migrate matches by name, '
+    + 'and the recorded sha is never updated. 0195_worker_read_surface.sql is the '
+    + 'worked example';
 
   test('every applied migration is the file that is on disk now', async () => {
     let rows;
