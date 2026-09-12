@@ -1,0 +1,214 @@
+# The Mokawlon backend, in one place
+
+**Measured 12 September 2026.** Every number here was counted from the code or
+the live schema on that date, not remembered. Where something is not built yet,
+this says so.
+
+There are **two** backends right now. The one serving customers today is
+Firebase. The one replacing it is being built alongside, and nothing has been
+switched over. Both are in this repository.
+
+---
+
+## 1. What is running today
+
+The app and the website both talk **directly to Firestore**. There is no server
+of ours in between. That is the single most important fact about the current
+system, and the reason for everything in section 2.
+
+| Piece | Size | What it does |
+|---|---|---|
+| `firestore.rules` | 2,748 lines | The **entire** permission and validation layer. If a rule does not refuse something, nothing does. |
+| `functions/` | 31 Cloud Functions | The jobs a client cannot be trusted to do: OTP, verification, notifications, complaints, account deletion, Nafath. |
+| `firestore.indexes.json` | 58 indexes | Every query shape the boards use. A missing one is a broken page. |
+| `storage.rules` | 159 lines | Who may upload and read files. |
+| `rules-tests/` | 25 suites | What proves the rules actually refuse what they claim to. |
+
+**Why we are leaving it.** The rules language cannot express the domain. It
+cannot loop over a list, look inside a map, or compare a date to now — so
+several rules are comments explaining why the check is impossible. One live
+consequence: a contractor can mark their own payment milestone paid. The new
+database makes that impossible by construction rather than by a rule nobody can
+write.
+
+---
+
+## 2. The new backend: three pieces
+
+### `packages/db` — the database
+
+PostgreSQL 18. This is where most of the old `firestore.rules` went: not
+rewritten as code, but turned into structure the database enforces itself.
+
+| | Count |
+|---|---|
+| Migration files | 24 (`0001_helpers` … `0190_rls`) |
+| Tables | 106 |
+| Views | 21 |
+| Functions | 243 |
+| Triggers | 72 |
+| Row-level security policies | 86 |
+| Types (enums) | 35 |
+| Tests | 1,089 |
+
+**Four logins, not one.** `mokawlon_owner` owns everything and is used only for
+migrations and the data import. `mokawlon_app` is what the API connects as — it
+can read and write rows but owns nothing, and cannot even *name* the columns it
+must not touch. `mokawlon_worker` runs background jobs. `mokawlon_ro` is for
+reporting and cannot see personal data.
+
+**What that buys.** A contractor's verified badge is not a field the app writes
+and a rule guards; it is a column `mokawlon_app` has no permission to write at
+all. A payment milestone can only move along a path stored in a table. A review
+can only be written by someone the database can see was actually hired for that
+job. A complaint can never be deleted, because the permission to delete one does
+not exist.
+
+The suite connects as each of the four logins, because a permission is only real
+when the connection is not the owner — the owner bypasses its own rules, so a
+test written as the owner proves nothing about them.
+
+**What I can and cannot tell you about coverage.** 1,089 tests pass. Counting
+how many of the 86 policies and 72 triggers are named explicitly in a test file
+gives 9 and 40 — but that number is wrong in both directions and I would not
+rely on it: it misses every test that exercises a policy behaviourally without
+naming it (most of them), and naming one does not prove anything was broken to
+check the refusal. An honest per-object coverage figure would have to be
+measured by disabling each policy and seeing whether a test notices, and that
+has not been done.
+
+### `packages/etl` — moving the data across
+
+Reads every Firestore collection to files, checks those files, loads them into
+Postgres, then checks the database against the files.
+
+| | Count |
+|---|---|
+| Loaders | 16 (accounts, contractors, requests, listings, properties, chats, complaints, plans, reviews, …) |
+| Verifiers that can fail a run | 27 (22 against the database, 5 against the exported files) |
+| Reasons a row can be set aside | 40, each with an instruction |
+| Tests | 159 |
+
+**The gate.** Every run must satisfy `source rows = loaded + set aside`, checked
+by the database inside the same transaction as the load. A loader that quietly
+dropped rows cannot finish. The count of what landed is taken from the database,
+not from what the loader claims.
+
+**Nothing is thrown away.** A row that cannot load is parked with the original
+document attached and a sentence saying what to do about it — not skipped.
+
+One table is deliberately never loaded — `sessions` — because everyone signs in
+again at cutover, so it starts empty. (Reference data such as cities and trades
+is seeded from the catalogue rather than imported, and tables that only exist at
+runtime, like rate limits, have nothing to import.)
+
+### `apps/api` — the new server
+
+Fastify, TypeScript, talking to Postgres. This is the newest piece and it is
+just beginning.
+
+| | State |
+|---|---|
+| Endpoints | 2 — the health check and the key-publishing endpoint |
+| Tests | 16 |
+| Typecheck | wired into the push gate and CI |
+
+Both existing endpoints were built to **refuse when misconfigured** rather than
+report success, because that is the failure these two are most prone to: a
+health check goes green before the things it reports on exist, and a key
+endpoint publishes an empty answer that looks like a valid one.
+
+Next is the first real page-serving endpoint: the contractors directory.
+
+---
+
+## 3. Where each piece stands
+
+| Piece | State |
+|---|---|
+| Database schema | **Built.** 24 migrations, 1,089 tests passing. |
+| Data import | **Built.** 16 loaders, 159 tests passing. Not yet run against production. |
+| API | **Started.** 2 of ~141 planned endpoints. |
+| Website reading from Postgres | Not started. |
+| App reading from Postgres | Not started. |
+| Anything writing to Postgres in production | Not started, and deliberately last. |
+
+**Nothing has been switched over.** Every customer request today is still served
+by Firebase. The new system can be thrown away at any point before cutover
+without affecting anyone.
+
+---
+
+## 4. The order it happens in
+
+1. **Servers and backups** — before any real data moves. A backup that has never
+   been restored is not a backup.
+2. **Schema and import** — done, against a copy.
+3. **Website reads** switch to Postgres. Writes still go to Firebase, so there
+   is only ever one system in charge of changing data.
+4. **The API grows** the rest of its endpoints, tested against a copy.
+5. **Cutover day** — the app and website switch their writes together, with a
+   forced app update. This is the only irreversible step.
+6. **Firebase is kept read-only for 90 days**, then archived.
+
+---
+
+## 5. What needs a decision from you
+
+These are in [`YOUR-STEPS.md`](YOUR-STEPS.md) with the full reasoning. Summarised
+here because they are backend decisions:
+
+- **AA — deleted accounts leave their documents behind.** The new system deletes
+  an account's records but not the scanned commercial-registration certificates
+  in storage. The current app *does* delete them. This has a law behind it and
+  must be wired before the app cuts over. The open question is who owns the
+  background worker that does it.
+- **AK — a withdrawn refusal stays visible.** A contractor who withdraws a
+  *rejected* verification keeps «مرفوض» on their public page. One answer is free
+  (the new system already clears it); the other is two pieces of work.
+- **Two deploys waiting on your word** — the quotes-privacy rules fix, and the
+  Jazan spelling fix. Both built and tested, neither deployed.
+
+---
+
+## 6. Running each piece
+
+```
+packages/db     ./sql/dev-up.sh          build a database from empty
+                npm test                 1,089 tests (needs DATABASE_URL)
+
+packages/etl    npm test                 159 tests
+                node src/load.mjs <name> load one collection (dry unless --commit)
+                node src/verify.mjs      every check, fails on any skip
+
+apps/api        npm test                 16 tests
+                npm run typecheck        the compiler
+                npm run dev              run it locally
+```
+
+**What actually runs before every push**, and it is not everything above: the
+webapp typecheck and tests, `flutter analyze`, the workflow files, the legacy
+JavaScript, the ETL suite including the scan for real phone numbers, the API
+tests and typecheck, a scan of the commits being pushed, and two backup-drill
+checks. Eleven in all.
+
+The database suite is **not** among them — it builds and destroys its own
+container and is opted into with `MK_PREPUSH_DB=1`, because reusing whichever
+database happens to be running would make `git push` quietly destructive.
+`dev-up.sh`, `load.mjs`, `verify.mjs` and `npm run dev` are commands you run
+deliberately; nothing runs them for you.
+
+---
+
+## 7. A note on how this is being built
+
+Three other sessions review every change. Between them they have found defects
+in this work that the tests did not, including: a deleted contractor's phone
+number left behind permanently by the operation meant to remove it; a payment
+milestone written in words that would have loaded as zero riyals with the report
+saying nothing needed checking; and a health endpoint that published the
+database's address to anyone who asked.
+
+The habit that catches these is not reading the code. It is breaking a fix
+deliberately and checking that a test notices — and, more often than is
+comfortable, discovering that it does not.
