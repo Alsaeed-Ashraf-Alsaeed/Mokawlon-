@@ -197,14 +197,26 @@ describe('who may be suspended', () => {
     // all: if it refuses only while a row exists, the arm is inert and the proxy
     // never left (`mokawlon-e6`).
     const mod = await elevate(), plat = await acct();
+    // UNMARKED AT THE END, and the reason is not tidiness (`mokawlon-2f`). This
+    // is the only fixture in the suite that marks an account and leaves it
+    // marked, so in a container that survives across runs a later run starts
+    // with a platform account already present. It happens to be harmless — this
+    // account deliberately has no `moderators` row, so it can never enter
+    // `complaint_has_decider`'s join — but that safety is a property of THIS
+    // fixture rather than of any cleanup, and the next test to mark an account
+    // would not inherit it. 0130's control already toggles back; this matches.
     await db.query('UPDATE accounts SET is_platform = true WHERE id = $1', [plat]);
-    assert.equal(await one(
-      `SELECT count(*)::int AS v FROM moderators WHERE account_id = $1`, [plat]), 0,
-      'the proof depends on there being no moderators row for the other arm to refuse on');
-    // The MESSAGE and not only the code, for the reason 0070 spells out: two
-    // arms of this door refuse with 42501, so the code alone would not say which.
-    await assert.rejects(() => suspend(mod, plat),
-      (e) => e.code === '42501' && /platform/.test(e.message));
+    try {
+      assert.equal(await one(
+        `SELECT count(*)::int AS v FROM moderators WHERE account_id = $1`, [plat]), 0,
+        'the proof depends on there being no moderators row for the other arm to refuse on');
+      // The MESSAGE and not only the code, for the reason 0070 spells out: two
+      // arms of this door refuse with 42501, so the code alone would not say which.
+      await assert.rejects(() => suspend(mod, plat),
+        (e) => e.code === '42501' && /platform/.test(e.message));
+    } finally {
+      await db.query('UPDATE accounts SET is_platform = false WHERE id = $1', [plat]);
+    }
   });
 
   test('but a moderator taken off the list is an ordinary account again', async () => {
