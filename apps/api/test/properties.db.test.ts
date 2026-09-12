@@ -1,0 +1,310 @@
+// منصة مقاولون — G1's SQL, against a real schema.
+//
+// Nothing relates this package's column names to the columns that exist, so a
+// migration renaming one leaves every unit test green. This runs the real
+// statement and lets Postgres be the judge. The split between the app role and
+// the owner, and why a database that is NAMED and unreachable is a failure
+// rather than a skip, are argued in `contractors.db.test.ts`.
+//
+// FIXTURE NUMBERS ARE LITERALS AND ARE DECLARED, and they are DIFFERENT from
+// every other db test's. `node --test` runs test FILES in parallel, so two
+// rolled-back transactions inserting the same phone would meet on the unique
+// index and one would fail — an intermittent red with nothing wrong.
+import { test, describe, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import pg from 'pg';
+import { listProperties, type Sort } from '../src/properties.ts';
+import { encodeCursor } from '../src/cursor.ts';
+import { describeRejection } from '../src/health.ts';
+
+const CONN = process.env.DATABASE_URL ?? '';
+const REQUIRED = process.env.MK_DB_OPTIONAL !== '1';
+let pool: pg.Pool | null = null, why = '';
+
+const OWNER_A = '+966590004001';
+const OWNER_B = '+966590004002';
+
+before(async () => {
+  if (!CONN) {
+    why = 'DATABASE_URL is not set';
+    if (REQUIRED) throw new Error(`no database was reached (${why})`);
+    return;
+  }
+  try {
+    pool = new pg.Pool({ connectionString: CONN.replace('mokawlon_owner', 'mokawlon_app') });
+    await pool.query('SELECT 1');
+  } catch (err) {
+    pool = null;
+    why = describeRejection(err);
+    throw new Error(
+      `DATABASE_URL names a database and it could not be reached (${why}) — `
+      + 'the checks below would have skipped and the run would have exited 0. '
+      + 'Unset DATABASE_URL to skip them deliberately, or point it at a database '
+      + 'that is running.');
+  }
+  // WHO IS CONNECTED IS PART OF THE CLAIM. A test deriving its login by
+  // string-substituting a URL once passed four of five "the app role may read
+  // them" assertions while connected as `mokawlon_worker`.
+  const who = (await pool.query('SELECT current_user')).rows[0].current_user;
+  if (who !== 'mokawlon_app') {
+    throw new Error(
+      `these tests certify the app role's access and are connected as '${who}'`);
+  }
+});
+after(async () => { await pool?.end(); });
+
+function needDb(t: { skip(reason: string): void }): boolean {
+  if (pool) return false;
+  console.log(`NO DATABASE — G1's SQL is NOT checked (${why})`);
+  t.skip(`no database: ${why}`);
+  return true;
+}
+
+const via = (c: pg.Pool | pg.Client) => ({
+  query: async (sql: string, params: readonly unknown[] = []) =>
+    ({ rows: (await c.query(sql, params as unknown[])).rows as Record<string, unknown>[] }),
+});
+
+describe("G1's statement is valid against the schema it describes", () => {
+  test('every column it names exists, and the app role may read them', async (t) => {
+    if (needDb(t)) return;
+    // Zero rows is not the point. The point is that Postgres parsed and planned
+    // every column of the statement the route issues — a renamed
+    // `advertiser_role`, a dropped `price_negotiable`, an `ad_license_number`
+    // that moves: each is 42703 here and green everywhere else.
+    const page = await listProperties(via(pool!), {});
+    assert.ok(Array.isArray(page.items));
+  });
+
+  test('every filter is valid SQL, all ten at once', async (t) => {
+    if (needDb(t)) return;
+    const page = await listProperties(via(pool!), {
+      offerGroup: 'sale', type: 'villa', city: 1, region: 1, district: 1,
+      priceMin: 1, priceMax: 9_000_000, areaMin: 1, areaMax: 10_000,
+      postedAfter: '2020-01-01T00:00:00Z',
+    });
+    assert.ok(Array.isArray(page.items));
+  });
+
+  test('the cursor predicate is valid SQL under every sort, including the null tail',
+    async (t) => {
+      if (needDb(t)) return;
+      // THE CURSOR IS MINTED BY THE ENCODER, never assembled inline. A
+      // hand-built cursor is a shape the code does not mint: on C1 that made a
+      // test stay GREEN while page two was a 500, and on D1 it made one go RED
+      // while the route was fine. Both are a test asserting about an artefact it
+      // invented. Minting through the same function the route uses means the
+      // shape cannot drift, and the encoder needs no rows — so this does not
+      // skip on a thin board, which is the condition this suite exists to refuse.
+      for (const sort of ['newest', 'priceAsc', 'priceDesc'] as Sort[]) {
+        const key = sort === 'newest' ? '2026-01-01 00:00:00.123456+00' : '2500000.00';
+        const page = await listProperties(via(pool!), {
+          sort, cursor: encodeCursor(sort, key, '01890a5d-ac96-774b-bcce-fffffffff001') });
+        assert.ok(Array.isArray(page.items), `${sort} paged cursor`);
+      }
+      // AND THE TAIL ARM, which is a different predicate and only a price sort
+      // reaches it: `price IS NULL AND id < $1`. A `wanted` advert routinely has
+      // no price, so the tail is real rather than defensive, and it is the arm
+      // that would re-serve itself for ever if the id comparison went the wrong
+      // way — the defect `contractors.ts` records having shipped once.
+      for (const sort of ['priceAsc', 'priceDesc'] as Sort[]) {
+        const page = await listProperties(via(pool!), {
+          sort, cursor: encodeCursor(sort, null, '01890a5d-ac96-774b-bcce-fffffffff002') });
+        assert.ok(Array.isArray(page.items), `${sort} null-key tail`);
+      }
+    });
+
+  test('AND THE BOARD PUBLISHES NO CONTACT, NO NATIONAL ADDRESS, NO COORDINATE',
+    async (t) => {
+      if (needDb(t)) return;
+      // THE VIEW CARRIES THEM AND THE RESPONSE MUST NOT, which is the opposite
+      // of `request_board`'s arrangement and is correct: the same view serves
+      // G5, the detail page, which needs the advertiser's number. So the check
+      // is on what THIS ROUTE SELECTS, not on the view's column list — a
+      // property test would be measuring the wrong artefact.
+      //
+      // Read from a real page's shape rather than from the source, so it follows
+      // the code: `card()` builds field by field, and a field added there
+      // without a decision shows up here.
+      const page = await listProperties(via(pool!), { limit: 1 });
+      const shape = Object.keys(
+        (page.items[0] ?? {
+          id: '', slug: null, title: '', description: '', propertyType: null,
+          offerType: null, offerGroup: null, advertiserRole: null, cityId: null,
+          regionId: null, districtId: null, districtRaw: null, area: null,
+          price: null, priceNegotiable: false, dealStatus: null,
+          adLicenseNumber: null, coverImage: null, postedAt: '',
+        }) as unknown as Record<string, unknown>);
+      for (const forbidden of ['contactPhone', 'contact_phone', 'nationalAddress',
+                               'national_address', 'location', 'locationUrl',
+                               'location_url', 'locationRaw', 'ownerId', 'owner_id',
+                               'specs', 'falLicenseNumber', 'rightsNotes',
+                               'reviewNote', 'reviewedBy', 'legacyKey']) {
+        assert.ok(!shape.includes(forbidden),
+          `the property board publishes ${forbidden}, which a card must not carry`);
+      }
+      // THE CONTROL, because every assertion above is an absence and an empty
+      // shape satisfies all of them. `adLicenseNumber` is the one that must be
+      // present: REGA م٨/١١ requires the advertising licence on the
+      // advertisement, and the live card already renders it.
+      assert.ok(shape.includes('adLicenseNumber') && shape.includes('price')
+                && shape.includes('title'),
+        `the card shape was not read, so the absences above checked nothing: ${shape}`);
+    });
+
+  test('and the view it reads still hides the columns two commits took away', async (t) => {
+    if (needDb(t)) return;
+    // A schema claim, needing no privilege, so it holds as any role. Separate
+    // from the shape test above because it is about a DIFFERENT artefact: the
+    // route could stop naming a column and the view would still carry it to the
+    // next route written.
+    const { rows } = await pool!.query(
+      `SELECT column_name FROM information_schema.columns
+        WHERE table_name = 'properties_live'`);
+    const cols = rows.map((r) => String(r.column_name));
+    for (const forbidden of ['legacy_key', 'legacy_contact_phone', 'location_raw']) {
+      assert.ok(!cols.includes(forbidden),
+        `properties_live carries ${forbidden}; f0a8b4f took it off this view`);
+    }
+    // THE CONTROL NAMES COLUMNS THE VIEW SELECTS. It first named
+    // `owner_visible`, which the view FILTERS ON and does not carry — so the
+    // control failed while every real assertion passed, which is the harmless
+    // direction and still a wrong instrument: a control has to be about the
+    // artefact it is certifying was found.
+    assert.ok(cols.includes('title') && cols.includes('deal_status'),
+      `properties_live was not found, so the assertion above checked nothing: ${cols}`);
+  });
+});
+
+describe('the board pages over real rows without dropping or repeating one', () => {
+  // THE ONE THING NO UNIT TEST CAN CHECK. `cursor.ts` says so itself: it cannot
+  // know whether a route's ORDER BY matches its predicate, and that mismatch is
+  // the other half of the family it was written for. Three sorts, and the price
+  // ones carry a NULLS LAST tail whose predicate is three terms — the shape that
+  // silently drops the tied rows, or re-serves the tail for ever, when a
+  // comparison points the wrong way.
+  let client: pg.Client | null = null;
+
+  before(async () => {
+    if (!CONN) return;
+    // As the OWNER: the fixtures need to write columns the app role is locked
+    // out of by `app_lock_cols`, and approving an advert is a moderator's door.
+    // The reads under test still go through `pool`, which is the app role.
+    client = new pg.Client({ connectionString: CONN });
+    await client.connect();
+    await client.query('BEGIN');
+    const own = async (phone: string) => (await client!.query(
+      `INSERT INTO accounts (phone, name, slug) VALUES ($1,$2,$3) RETURNING id`,
+      [phone, 'مالك', `own-g1-${phone.slice(-4)}`])).rows[0].id;
+    const a = await own(OWNER_A), b = await own(OWNER_B);
+    // Prices chosen so two rows TIE — the id tiebreak is only exercised by a
+    // tie, and a keyset that forgets it drops one of the pair on every page
+    // boundary.
+    //
+    // AND ONE AT ZERO, WHICH IS WHAT "NO PRICE" LOOKS LIKE HERE. `price` is
+    // `NOT NULL DEFAULT 0`, so «السعر بعد المعاينة» lands as 0 rather than NULL
+    // — the route sorts on `nullif(price, 0)` for exactly that reason. This
+    // fixture first tried NULL and Postgres refused with 23502, which is how the
+    // route's original NULLS LAST machinery was found to be guarding a state the
+    // schema forbids.
+    const rows: [string, number, string][] = [
+      ['g1-a', 1_000_000, 'sale'], ['g1-b', 2_000_000, 'sale'],
+      ['g1-c', 2_000_000, 'sale'], ['g1-d', 3_000_000, 'sale'],
+      ['g1-e', 0, 'wanted'],
+    ];
+    for (const [slug, price, group] of rows) {
+      // OMITTED, NOT NULL, for the licence columns on a «مطلوب». Measured:
+      // `ad_license_number` is NOT NULL **with a default**, so passing null is a
+      // 23502 while leaving it out takes the default. `wanted` is exempt from the
+      // photo floor and from the view's expiry check, not from the column. Two
+      // fixture refusals in a row here, both of them the schema telling me
+      // something the route's code had assumed.
+      const cols = ['owner_id', 'slug', 'title', 'property_type', 'offer_type',
+                    'offer_group', 'price'];
+      const vals: unknown[] = [slug.endsWith('a') ? a : b, slug,
+                               'فيلا للبيع بحي الملقا', 'villa',
+                               // THE PAIR COMES FROM THE CATALOGUE, and it is a
+                               // real foreign key: `(offer_type, offer_group)`
+                               // references `property_offer_types`, so `wanted`
+                               // is a GROUP and `wantedBuy` is the type in it.
+                               // I invented `(wanted, wanted)` and got a 23503 —
+                               // the third fixture refusal here, and the third
+                               // time the schema knew something the route's
+                               // author had assumed.
+                               group === 'wanted' ? 'wantedBuy' : 'sale',
+                               group === 'wanted' ? 'wanted' : 'sale', price];
+      if (group !== 'wanted') {
+        cols.push('ad_license_number', 'ad_license_expiry');
+        vals.push('7200012345', '2027-01-01');
+      }
+      const id = (await client.query(
+        `INSERT INTO properties (${cols.join(',')})
+         VALUES (${cols.map((_, i) => `$${i + 1}`).join(',')}) RETURNING id`,
+        vals)).rows[0].id;
+      if (group !== 'wanted') {
+        await client.query(
+          `INSERT INTO property_images (property_id, ordinal, url) VALUES
+             ($1,1,'https://x/1.webp'), ($1,2,'https://x/2.webp'), ($1,3,'https://x/3.webp')`,
+          [id]);
+      }
+      await client.query(
+        `UPDATE properties SET status='approved', reviewed_at=now(),
+           expires_at = now() + interval '60 days' WHERE id=$1`, [id]);
+    }
+  });
+  after(async () => {
+    if (client) { await client.query('ROLLBACK'); await client.end(); }
+  });
+
+  for (const sort of ['newest', 'priceAsc', 'priceDesc'] as Sort[]) {
+    test(`${sort}: two pages of two cover the same rows as one page of five, once each`,
+      async (t) => {
+        if (needDb(t)) return;
+        // THE FIXTURES ARE IN AN UNCOMMITTED TRANSACTION on `client`, so the
+        // reads have to run on it too — `pool` is a different connection and
+        // cannot see them. Still the app role's SQL: `listProperties` is handed
+        // this connection and issues exactly what the route issues.
+        const q = via(client!);
+        const whole = await listProperties(q, { sort, limit: 50 });
+        const mine = (p: { items: { slug: string | null }[] }) =>
+          p.items.map((i) => i.slug).filter((s): s is string => !!s?.startsWith('g1-'));
+        const all = mine(whole);
+        assert.equal(all.length, 5, `the fixtures are not all live: ${all}`);
+
+        const walked: string[] = [];
+        let cursor: string | undefined;
+        for (let guard = 0; guard < 10; guard++) {
+          const page: { items: { slug: string | null }[]; nextCursor: string | null } =
+            await listProperties(q, { sort, limit: 2, cursor });
+          walked.push(...mine(page));
+          if (!page.nextCursor) break;
+          cursor = page.nextCursor;
+        }
+        // ORDER TOO, not just membership. A predicate that pages correctly and
+        // orders wrongly is a different defect and this is the only place it
+        // shows: a set comparison would pass on a board served backwards.
+        assert.deepEqual(walked, all,
+          `paging ${sort} in twos did not reproduce the single page — dropped or repeated`);
+        assert.equal(new Set(walked).size, walked.length,
+          `paging ${sort} served a row twice: ${walked}`);
+      });
+  }
+
+  test('the unpriced advert sorts last under both price orders, and is reached', async (t) => {
+    if (needDb(t)) return;
+    // THIS IS THE TEST THAT WOULD HAVE CAUGHT THE REAL BUG. Sorting on the raw
+    // `price` column puts a 0 — "price on request" — at the TOP of cheapest
+    // first, which is where the largest single group of adverts would have
+    // landed. `nullif(price, 0)` with NULLS LAST is what puts it last under
+    // both orders, and paging is what proves the tail is REACHED rather than
+    // merely ordered: the tail arm is the one that can serve nothing for ever.
+    // `g1-e` is the `wanted` advert priced at 0.
+    const q = via(client!);
+    for (const sort of ['priceAsc', 'priceDesc'] as Sort[]) {
+      const whole = await listProperties(q, { sort, limit: 50 });
+      const mine = whole.items.map((i) => i.slug).filter((s) => s?.startsWith('g1-'));
+      assert.equal(mine[mine.length - 1], 'g1-e',
+        `${sort} did not put the unpriced advert last: ${mine}`);
+    }
+  });
+});

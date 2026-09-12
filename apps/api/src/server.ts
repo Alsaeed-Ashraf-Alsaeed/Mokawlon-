@@ -17,9 +17,19 @@ import {
   resolveContractor, contractorById, CONTRACTOR_DETAIL_SCHEMA,
 } from './contractor-detail.ts';
 import {
-  listRequests, BadCursorError, REQUEST_PAGE_SCHEMA,
+  listRequests, REQUEST_PAGE_SCHEMA,
   MAX_LIMIT as REQ_MAX_LIMIT, DEFAULT_LIMIT as REQ_DEFAULT_LIMIT,
 } from './requests.ts';
+import {
+  listProperties, PROPERTY_PAGE_SCHEMA, SORTS as PROP_SORTS,
+  MAX_LIMIT as PROP_MAX_LIMIT, DEFAULT_LIMIT as PROP_DEFAULT_LIMIT,
+  type Sort as PropSort,
+} from './properties.ts';
+// ONE CLASS, IMPORTED FROM THE MODULE THAT OWNS THE CURSOR. It used to come from
+// `requests.ts`; a second paged route defining its own would have been a second
+// class, and `instanceof` is nominal — this handler would have matched one of
+// them and answered 500 to the other, on the only path a malformed cursor takes.
+import { BadCursorError } from './cursor.ts';
 
 export interface ServerDeps {
   probes: readonly Probe[];
@@ -355,6 +365,84 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
       // A cursor this route did not mint is the caller's error and gets a 400.
       // Answering the first page instead would silently restart their paging,
       // which reads to them as the board having changed under them.
+      if (err instanceof BadCursorError) {
+        return reply.code(400).send({ error: { code: err.code } });
+      }
+      throw err;
+    }
+  });
+
+  // ---------------------------------------------------------------------
+  // G1 — the property board
+  // ---------------------------------------------------------------------
+  // THE LEAD PRODUCT'S FIRST ENDPOINT. Three routes came before it and all three
+  // were in the secondary half of the product; the argument for the ordering is
+  // in `properties.ts`.
+  //
+  // `additionalProperties: false` REFUSES rather than strips here, because this
+  // server sets `removeAdditional: false`. That matters most for a board: ajv's
+  // default DELETES an unknown key and answers 200, so a typo'd filter does not
+  // fail closed, it WIDENS — `?propertyTyp=villa` would return every property in
+  // the Kingdom and the page would render it as the answer.
+  //
+  // `offerGroup` and `type` are strings straight from the catalogue and reach SQL
+  // as bound parameters, never as concatenated text; `sort` is the one value that
+  // becomes a column name, and `listProperties` re-derives it from a constant in
+  // its own file rather than trusting this schema.
+  app.get('/api/v1/properties', {
+    schema: {
+      querystring: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          offerGroup: { type: 'string', maxLength: 40 },
+          type: { type: 'string', maxLength: 60 },
+          city: { type: 'integer', minimum: 1 },
+          region: { type: 'integer', minimum: 1 },
+          district: { type: 'integer', minimum: 1 },
+          priceMin: { type: 'number', minimum: 0 },
+          priceMax: { type: 'number', minimum: 0 },
+          areaMin: { type: 'number', minimum: 0 },
+          areaMax: { type: 'number', minimum: 0 },
+          postedAfter: { type: 'string', format: 'date-time' },
+          sort: { type: 'string', enum: [...PROP_SORTS] },
+          limit: { type: 'integer', minimum: 1, maximum: PROP_MAX_LIMIT,
+                   default: PROP_DEFAULT_LIMIT },
+          cursor: { type: 'string', maxLength: 200 },
+        },
+      },
+      response: {
+        200: PROPERTY_PAGE_SCHEMA,
+        // `issues` is part of this shape. Leaving it out recreates the defect a
+        // 400 declaration caused on the contractors route: a validation failure
+        // serialised through a schema that does not describe it becomes a 500.
+        400: {
+          type: 'object',
+          properties: { error: { type: 'object', properties: {
+            code: { type: 'string' },
+            issues: { type: 'array', items: { type: 'string' } },
+          }, required: ['code'] } },
+          required: ['error'],
+        },
+        503: {
+          type: 'object',
+          properties: { error: { type: 'object', properties: { code: { type: 'string' } },
+                                 required: ['code'] } },
+          required: ['error'],
+        },
+      },
+    },
+  }, async (req, reply) => {
+    if (!deps.db) return reply.code(503).send({ error: { code: 'not_configured' } });
+    const q = req.query as {
+      offerGroup?: string; type?: string; city?: number; region?: number;
+      district?: number; priceMin?: number; priceMax?: number; areaMin?: number;
+      areaMax?: number; postedAfter?: string; sort?: PropSort;
+      limit?: number; cursor?: string;
+    };
+    try {
+      return await listProperties(deps.db, q);
+    } catch (err) {
       if (err instanceof BadCursorError) {
         return reply.code(400).send({ error: { code: err.code } });
       }

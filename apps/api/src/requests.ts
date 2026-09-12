@@ -76,7 +76,7 @@
 // do — deciding who sees it is.
 import { type Queryer } from './contractors.ts';
 import {
-  encodeCursor as encode, decodeCursor as decode, cursorFor,
+  encodeCursor as encode, decodeCursor as decode, cursorFor, BadCursorError,
 } from './cursor.ts';
 
 export interface RequestCard {
@@ -264,16 +264,11 @@ export async function listRequests(
   };
 }
 
-/** A cursor the route did not mint. The handler turns this into a 400. */
-export class BadCursorError extends Error {
-  // Field assigned explicitly, never a parameter property: Node runs this file
-  // in strip-only mode and will not synthesise the assignment. See jwks.ts.
-  readonly code: string;
-  constructor() {
-    super('cursor is not one this route issued');
-    this.code = 'bad_cursor';
-  }
-}
+// `BadCursorError` MOVED TO `cursor.ts` and is re-exported here, so this
+// module's public surface is unchanged. Two copies would be two distinct
+// classes and `instanceof` is nominal — the server's 400 branch would match one
+// and answer 500 to the other, on the only path a malformed cursor takes.
+export { BadCursorError } from './cursor.ts';
 
 /** The response schema. Fastify drops every property this does not name. */
 export const REQUEST_PAGE_SCHEMA = {

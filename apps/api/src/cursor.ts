@@ -100,3 +100,25 @@ export function cursorFor(row: Record<string, unknown>, sort: string | null): st
   }
   return encodeCursor(sort, key === undefined ? null : key, String(row.id));
 }
+
+/**
+ * A cursor the route did not mint. Every paged route throws this and the server
+ * turns it into a 400.
+ *
+ * ONE CLASS, IN THE MODULE THAT OWNS THE MECHANISM, and the reason is this
+ * file's own header. It exists because two routes each grew their own encode,
+ * decode and mint, and each earned the same row-dropping defect. A second
+ * `BadCursorError` is the same shape one layer up: `instanceof` is nominal, so a
+ * handler checking the requests copy against a properties instance falls through
+ * to the generic branch and answers 500 to what is a caller's typo — and it does
+ * that silently, on a path only a malformed cursor reaches.
+ */
+export class BadCursorError extends Error {
+  // Assigned explicitly, never a parameter property: Node runs this file in
+  // strip-only mode and will not synthesise the assignment. See jwks.ts.
+  readonly code: string;
+  constructor() {
+    super('cursor is not one this route issued');
+    this.code = 'bad_cursor';
+  }
+}
