@@ -139,6 +139,30 @@ const rentFields = (() => {
   const i = src.indexOf('const List<SpecField> kRentFields = <SpecField>[');
   return parseFieldList(balanced(src, src.indexOf('[', i), '[', ']'));
 })();
+// Owner decision Q's PREDICATE, derived from the Dart rather than restated
+// here. It was hand-written, which made one rule into two independent
+// statements: add a group to the Dart, regenerate, and the mirror would keep
+// asking the new group for a condition while the app stopped — with nothing
+// reding, because each side's tests assert against their own copy of the list
+// (`mokawlon-2f`). Same shape as a drift guard whose oracle is a copy of the
+// thing it guards.
+//
+// The polarity check is not decoration. This parse takes the group NAMES out of
+// the body, so a rewrite from `!=` conjunctions to an `==` list would extract
+// the same names and silently invert the rule. Refusing the shape it does not
+// understand is the difference between a parser and a guess.
+const unbuiltGroups = (() => {
+  const i = src.indexOf('bool isBuilt(PropertyGroup group) =>');
+  if (i < 0) throw new Error('isBuilt not found — the Dart moved');
+  const body = src.slice(i, src.indexOf(';', i));
+  if (body.includes('==')) {
+    throw new Error('isBuilt reads as a positive list; this parser assumes `!=` exclusions');
+  }
+  const names = [...body.matchAll(/PropertyGroup\.(\w+)/g)].map((m) => m[1]);
+  if (!names.length) throw new Error('isBuilt names no groups — the Dart moved');
+  return names;
+})();
+
 // Owner decision Q: asked only of built types, so it is its own block rather
 // than a member of the common one.
 const builtFields = (() => {
@@ -254,7 +278,7 @@ export function offerInfo(key: string): OfferTypeInfo | undefined {
 
 /** Whether a group's types are built structures, and so have a condition. */
 export function isBuilt(group: string): boolean {
-  return group !== "land" && group !== "space";
+  return !${JSON.stringify(unbuiltGroups)}.includes(group);
 }
 
 /** Every question the form asks for a type under an offer, in order. */

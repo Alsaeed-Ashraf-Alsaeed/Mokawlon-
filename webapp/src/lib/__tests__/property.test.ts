@@ -27,6 +27,7 @@ import {
   RENT_FIELDS,
   BUILT_FIELDS,
   fieldsFor,
+  isBuilt,
   typeSpec,
 } from "@/lib/generated/propertySchema";
 
@@ -258,6 +259,29 @@ describe("drift against the Dart catalogue", () => {
     join(process.cwd(), "../mobile-app/lib/data/properties/property_schema.dart"),
     "utf8",
   );
+
+  // The predicate behind owner decision Q lives in the Dart and is MIRRORED
+  // here by the generator. Nothing compared the two until now: each side's
+  // behavioural test asserted against its own hardcoded {land, space}, so
+  // adding a group to the Dart and regenerating would leave this mirror asking
+  // the new group for a condition, with both suites green (`mokawlon-2f`).
+  it("the built-group predicate is the Dart's, not a copy of it", () => {
+    const i = dart.indexOf("bool isBuilt(PropertyGroup group) =>");
+    expect(i, "isBuilt not found — the Dart moved").toBeGreaterThan(-1);
+    const body = dart.slice(i, dart.indexOf(";", i));
+    // A positive list would name the same groups and mean the opposite.
+    expect(body, "isBuilt changed polarity").not.toContain("==");
+    const dartUnbuilt = [...body.matchAll(/PropertyGroup\.(\w+)/g)].map((m) => m[1]);
+    expect(dartUnbuilt.length).toBeGreaterThan(0);
+    // Judged over every group the catalogue uses AND every group the Dart
+    // excludes, so a group named on one side only is still compared.
+    const groups = new Set([...PROPERTY_TYPES.map((t) => t.group), ...dartUnbuilt]);
+    for (const g of groups) {
+      expect(isBuilt(g), `${g}: the mirror and the Dart disagree`).toBe(
+        !dartUnbuilt.includes(g),
+      );
+    }
+  });
 
   it("type keys match, exactly and in full", () => {
     const mapBody = dart.slice(

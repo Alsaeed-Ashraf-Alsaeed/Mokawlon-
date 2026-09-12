@@ -4729,7 +4729,7 @@ export function offerInfo(key: string): OfferTypeInfo | undefined {
 
 /** Whether a group's types are built structures, and so have a condition. */
 export function isBuilt(group: string): boolean {
-  return group !== "land" && group !== "space";
+  return !["land","space"].includes(group);
 }
 
 /** Every question the form asks for a type under an offer, in order. */
