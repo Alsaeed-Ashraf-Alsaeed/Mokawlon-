@@ -63,23 +63,6 @@ CREATE TABLE blocks (
 -- "Has this person blocked me?" is asked from the other side — by the push
 -- fan-out, which suppresses a notification the sender is never told about — so
 -- both directions are indexed.
--- A NAMED OPEN ASYMMETRY, recorded rather than resolved (`mokawlon-3a`).
--- `mokawlon_app` holds DELETE on `blocks` and NOT INSERT, and no definer inserts
--- one either — so nothing the app can reach CREATES a block, while it can remove
--- one. The DELETE grant is deliberate and tested: this file's own suite asserts
--- it and cross-pins it to «unblocking is a first-class action» in the live
--- rules.
---
--- It is not the hole it first looks like: `messages` and `conversations` are
--- insert=false for the app too, with no send door, so the write surface is
--- simply unbuilt pending the API — 3a checked the neighbours before reporting,
--- which is what reframes it. What survives that reframing is the real point:
--- `blocks` is the ONLY one of the three carrying a DELETE grant, so the
--- asymmetry should be affirmed by whoever builds the write side rather than
--- inherited by silence.
---
--- Which door creates a block belongs with the API phase and route M2, not with a
--- decision about messaging, so no INSERT is granted here on that evidence.
 CREATE INDEX blocks_by_blocked ON blocks (blocked_id, blocker_id);
 
 -- A block is set and lifted by the person it protects, and by nobody else.
