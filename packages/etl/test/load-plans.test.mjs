@@ -117,7 +117,38 @@ before(async () => {
   try {
     db = new pg.Client({ connectionString: CONN });
     await db.connect();
-  } catch (err) { db = null; why = reasonFor(err); refuseIfRequired(); }
+  } catch (err) {
+    db = null;
+    why = reasonFor(err);
+    // AND THIS ONE REFUSES WHATEVER THE CALLER SAID. The opt-out excuses an
+    // ABSENT database — "there is none here, skip and say so" — and has no
+    // honest meaning for an unreachable one: naming a database and failing to
+    // reach it is a failure whether or not skipping was acceptable, because the
+    // caller did name it.
+    //
+    // `mokawlon-2f` measured the variant against the version that let the
+    // opt-out cover both, and the row that decided it was not the one either of
+    // us was looking at:
+    //
+    //     npm test, with a STALE exported DATABASE_URL
+    //       covering both:   exit 0, 32 pass, 6 SKIPPED
+    //       this version:    exit 1
+    //
+    // A developer pointing at a container they stopped last week ran the suite,
+    // read 32 pass, and did not run the six checks that put the real query in
+    // front of the real schema. That is this file's own failure mode turned on
+    // the daily loop rather than on the gate, and it is the likelier of the two
+    // to happen. What looked like the variant's cost — a red for someone with a
+    // dead URL exported — is it saying something true that they do not
+    // currently hear.
+    //
+    // It also makes the ambient-variable hole unreachable rather than merely
+    // guarded: the gate always names a database, so it always takes this
+    // branch, so an exported opt-out cannot excuse anything that matters.
+    throw new Error(
+      `DATABASE_URL names a database and it could not be reached (${why}) — `
+      + 'the six checks below would have skipped and the run would have exited 0');
+  }
 });
 after(async () => {
   await db?.end();

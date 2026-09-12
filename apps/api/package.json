@@ -6,7 +6,7 @@
   "scripts": {
     "test": "MK_DB_OPTIONAL=1 node --test \"test/**/*.test.ts\"",
     "typecheck": "tsc --noEmit",
-    "test:db": "node --test test/contractors.db.test.ts",
+    "test:db": "env -u MK_DB_OPTIONAL node --test test/contractors.db.test.ts",
     "dev": "node --watch src/main.ts"
   },
   "dependencies": {

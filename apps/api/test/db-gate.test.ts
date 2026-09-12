@@ -29,6 +29,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 const OPT_OUT = 'MK_DB_OPTIONAL=1';
+const STRIP = 'env -u MK_DB_OPTIONAL';
 
 function scripts(from: string): Record<string, string> {
   const raw = readFileSync(new URL(from, import.meta.url), 'utf8');
@@ -61,7 +62,27 @@ describe('the database tests cannot be skipped where they are required', () => {
       // `test:db` is called only by the push gate and CI's database job. With
       // the opt-out on it, both would skip six checks and exit 0, and neither
       // reader can tell that from having run them.
-      assert.ok(!s['test:db'].includes('MK_DB_OPTIONAL'),
+      // TWO CHANNELS, NOT ONE. `MK_DB_OPTIONAL` is an environment variable, so
+      // the manifest is only half of where it can come from: exporting it in a
+      // shell to get the fast loop disarms every later run from that shell,
+      // including the `git push` an hour afterwards, and a CI job setting it at
+      // job level does so permanently. `mokawlon-2f` measured it — the gate
+      // line printed ok with six skips against a dead database, and this test
+      // saw nothing, because `package.json` was untouched and that is all it
+      // reads.
+      //
+      // So the db script strips the variable rather than merely not setting it,
+      // and the strip is asserted here. Nobody reaches this by carelessness
+      // about the gate; they reach it by having been convenient about their
+      // shell earlier, which is why it cannot be left to discipline.
+      assert.ok(s['test:db'].includes(STRIP),
+        `${pkg}'s "test:db" no longer strips MK_DB_OPTIONAL, so an exported `
+        + `variable disarms the push gate and CI's database job and they report `
+        + `a pass having checked nothing: ${s['test:db']}`);
+
+      // And the manifest channel, which is the silent edit: with the opt-out
+      // SET on the db script, both gate readers skip six checks and exit 0.
+      assert.ok(!s['test:db'].includes(OPT_OUT),
         `${pkg}'s "test:db" script now opts out of needing a database, so the `
         + `push gate and CI's database job would skip and report a pass having `
         + `checked nothing: ${s['test:db']}`);
