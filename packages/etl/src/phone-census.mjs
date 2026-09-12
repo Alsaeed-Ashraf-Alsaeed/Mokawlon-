@@ -229,20 +229,37 @@ export const PLACEHOLDER_EMAIL =
  * locating each match at its real offset rather than by counting:
  *
  *   `.svg`   1 exclusive — SVG PATH GEOMETRY in vendored Next.js boilerplate,
- *            a digit run inside a `d="…"` curve, not a phone number, and
- *            referenced nowhere. Dies whenever somebody deletes an unused logo.
+ *            welded out of an arc command's coordinates across spaces and dots,
+ *            not a phone number, referenced nowhere. Dies whenever somebody
+ *            deletes an unused logo.
  *   `.lock`  3 exclusive — all three carved out of `sha256:` digests in
  *            `pubspec.lock`. Also not phone numbers, and ONE `flutter pub get`
  *            rewrites all three at once. A count of 3 reads as depth and is a
  *            single event.
- *   `.dart`  1 exclusive — an authored fixture constant, and there are TWENTY
- *            occurrences of it as `phone: '+…'` in one test file. Stable under
- *            refactoring, and the least fragile of the three.
+ *   `.dart`  1 exclusive — an authored fixture constant. Genuinely a phone
+ *            number, unlike the other two, and that is the whole of what
+ *            separates it.
  *
- * So the fragile pair is `.svg` and `.lock`, and `.lock` is the worse one. Note
- * also what the exclusivity count means: `.dart 1` is ONE NUMBER exclusive to
- * the class, not one occurrence of it. Counting numbers and counting witnesses
- * are different questions and this table answers only the first.
+ * So the fragile pair is `.svg` and `.lock` — on PROVENANCE, and on provenance
+ * alone. An earlier version of this paragraph added that `.dart` was also the
+ * deepest, with "twenty occurrences" of its constant. False, and false in the
+ * direction that flattered the argument: that file holds twenty number-matches
+ * of THREE distinct constants, and the one actually exclusive to `.dart`
+ * appears exactly ONCE — twice repo-wide, the second being its own row in the
+ * ledger. Delete that one test file and the `.dart` witness is gone, exactly as
+ * `.svg`'s would be. Written two lines below a warning that this table counts
+ * numbers and not witnesses, which is the conflation it then committed.
+ *
+ * AND THE THINNESS IS STRUCTURAL, NOT BAD LUCK (`mokawlon-3a`) — the part worth
+ * keeping from the whole exchange. The three constants in that file occur 11, 8
+ * and 1 times locally; repo-wide they are 96 across five extensions, 20 across
+ * four, and 2 across two. The most-used number is the LEAST exclusive, and only
+ * the least-used one is exclusive at all. That is not coincidence: a number used
+ * often enough to recur inside a class is used in other classes too, which is
+ * what destroys exclusivity. So a class's exclusive witness tends to be its
+ * least-used number, and EVERY class's witness is thin — not only the two whose
+ * witnesses turn out not to be phone numbers. The table reports exclusivity and
+ * reads like depth, and those pull in opposite directions.
  *
  * The other limit is the sequence: the witness only disagrees while it is
  * stale, so narrowing the scan AND running `numbers:refresh` in one change
