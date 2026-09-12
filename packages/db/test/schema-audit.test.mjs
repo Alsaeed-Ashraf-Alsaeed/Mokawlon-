@@ -2135,8 +2135,16 @@ describe('a grant cannot be talked into anything', () => {
     // one row of `moderator_elevations` for the caller and returns a boolean;
     // analytics cannot name itself a person, so it can only ever answer false.
     //
-    // `plan_role_of` is the second, granted by `0190:598` for the same reason:
-    // `project_plans_party` names analytics, and the predicate calls it. It is
+    // `plan_role_of` is the second, granted to `mokawlon_ro` in `0190_rls.sql`
+    // for the same reason: `project_plans_party` names analytics, and the
+    // predicate calls it. THE ROLE RATHER THAN A LINE NUMBER, because this
+    // citation said `0190:598` — which was that grant when it was written at
+    // `88ff095` and is prose today, pushed along by later insertions. It is the
+    // third such pointer found in this repository, all three true when written
+    // and all three moved by an edit to a file OTHER than the one holding the
+    // comment, so no reviewer of the breaking change could have seen it and
+    // nothing reds (`mokawlon-3a`, who swept ten and found three decayed). The
+    // role is what the sentence is about and it cannot drift. It is
     // a definer at all only because as an invoker it recursed with that very
     // policy until the stack ran out. It reports the CALLER's own role in a
     // plan, and analytics has no `app_account_id()`, so it can only answer NULL.

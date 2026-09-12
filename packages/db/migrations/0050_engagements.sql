@@ -170,10 +170,21 @@ CREATE UNIQUE INDEX engagements_one_live ON engagements (request_id)
 -- measured the two policies that describe the same relationship answering
 -- OPPOSITE:
 --
---     engagements_party (0190:355, reads the LIVE columns)
+--     engagements_party (in 0190_rls.sql, reads the LIVE columns)
 --        the removed contractor sees the engagement : false   the new one: true
---     the accounts SELECT policy (0190:146, reads THIS table)
+--     the accounts SELECT policy (in 0190_rls.sql, reads THIS table)
 --        the removed contractor reads the customer  : true    the new one: false
+--
+-- NO LINE NUMBERS, AND THERE WERE TWO: `0190:355` and `0190:146`. The second was
+-- still correct. The first was correct at `60e6c11` and had been pushed down 76
+-- lines by later insertions into `0190_rls.sql`, so a reader following it landed
+-- on prose ABOUT policies instead of on the policy — plausible enough that
+-- reading would not catch it, which a pointer into empty space would be
+-- (`mokawlon-3a`, who swept every numeric cross-file citation in the migrations:
+-- five, of which two had decayed, both broken by edits to a file other than the
+-- one holding the comment). Nothing here can keep a line number in another file
+-- true, so the correct one goes too rather than being left to rot on its own
+-- schedule. Both policies carry the reader by name.
 --
 -- So the contractor who was taken off the job keeps read access to the
 -- customer's account row and the one who holds it gets none — a stale ACL, with

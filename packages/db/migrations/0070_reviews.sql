@@ -238,8 +238,12 @@ BEGIN
   --
   -- Two facts, both already recorded: the contractor accepted the schedule
   -- (`accepted_by_contractor_at`), and at least one stage has moved off
-  -- `pending`. A redraft clears the acceptance, which is correct here — a
-  -- schedule nobody has agreed to is not work in progress.
+  -- `pending`. A redraft through `plan_save_structure` clears the acceptance,
+  -- which was correct for the rule below — a schedule nobody has agreed to is
+  -- not work in progress. Naming the subject rather than saying "here", because
+  -- the clearing is still live and only the rule that read it is gone: a true
+  -- sentence in a block framed as history reads as false unless it says what it
+  -- is about (`mokawlon-2f`).
   --
   -- AND A REDRAFT BEHIND STARTED WORK DOES CLOSE THIS DOOR. An earlier version of
   -- this comment claimed three paths agreed that it could not; that was wrong,
@@ -258,11 +262,17 @@ BEGIN
   --
   -- AND IT IS NOT THE ONLY CLEARER (`mokawlon-e6`, naming the one I had missed
   -- while correcting the paragraph that missed the others). There are two:
-  -- `plan_save_structure` at 0060:857, and `trg_plan_stages_structure` at
-  -- 0060:266, which is ENABLE ALWAYS on INSERT/DELETE/UPDATE OF the structural
+  -- `plan_save_structure` and `trg_plan_stages_structure`, both in
+  -- `0060_plans.sql`, the second of which is ENABLE ALWAYS on INSERT/DELETE/UPDATE OF the structural
   -- columns and nulls the acceptance `WHERE request_id IN (NEW.plan_id,
   -- OLD.plan_id)` — the whole plan, on any structural change to any stage,
-  -- pending or not. Either route reaches the same place, which is why the
+  -- pending or not. NO LINE NUMBERS, and that is the second time they have been
+  -- taken out of this file after decaying (`mokawlon-3a`). These two were
+  -- written as 0060:857 and 0060:266; 857 was correct at `ad4f119` and by
+  -- `3b0a1ce` pointed at the started-stage guard instead, moved by an insertion
+  -- in a file neither commit was editing. A cross-file line number cannot be
+  -- kept true by anything local to the file holding it, so do not reintroduce
+  -- one here. Either route reaches the same place, which is why the
   -- behaviour is what 3a measured; naming one of two in a paragraph about which
   -- guard does what was the same incompleteness it was written to fix.
   --
@@ -291,7 +301,18 @@ BEGIN
   -- T's guard — a milestone does not start on a schedule nobody accepted — and
   -- `plan_recount` reads it for the completion test. So the same
   -- customer edit still stops the contractor starting their next milestone, and
-  -- still says nothing to either party. AI removed the review casualty and left
+  -- still NOTIFIES neither party — though it does not hide it either, and the
+  -- first draft of this sentence collapsed those two into "says nothing".
+  -- `plan_board` selects `accepted_by_contractor_at`, is `security_invoker`, and
+  -- `project_plans_party` admits both sides, so the cleared acceptance is
+  -- visible on the board they already read: a contractor refused their next
+  -- milestone can see why, even though nothing told them. Measured by
+  -- `mokawlon-2f` through the real doors with a control that discriminates —
+  -- both parties three rows before and after with the acceptance going NULL, a
+  -- stranger zero, and the start then refused with «the payment schedule is
+  -- accepted before a milestone starts», which is a different message from this
+  -- gate's and is the one a test of T's arm should assert. AI removed the review
+  -- casualty and left
   -- T's, which is what T intends; whether that silence is intended is T's
   -- question rather than this gate's.
   --
@@ -304,26 +325,49 @@ BEGIN
   -- refused. AI removed the second arm and the gate raises it once now — but the
   -- ambiguity did not go with it, it only changed source: `reviews` carries ten
   -- table CHECKs and every one of them raises 23514 as well, `subject_id <>
-  -- rater_id` and `rate BETWEEN 1 AND 5` being the two a cancelled-hire fixture
-  -- could trip by accident. A test meaning to prove the CANCELLED arm still
+  -- rater_id` and `rate BETWEEN 1 AND 5` being two a cancelled-hire fixture
+  -- could trip by accident. THREE are reachable on the path a review test
+  -- actually takes, not two (`mokawlon-2f`, counting from the catalogue rather
+  -- than the DDL): the third is `legacy OR engagement_id IS NOT NULL`, because
+  -- the `reviewAs` helper inserts only the columns it is passed, so a call that
+  -- omits `engagement_id` is refused before this arm is reached at all. A test
+  -- meaning to prove the CANCELLED arm still
   -- passes just as happily on a row the TABLE refused for its own reasons —
   -- green having proved nothing. Any test naming this arm must assert the
   -- MESSAGE; 0070's cancelled-hire test does, and says why.
+  --
+  -- AND THE MESSAGE IS THE SECOND OF TWO GUARANTEES RATHER THAN THE ONLY ONE
+  -- (`mokawlon-2f`, stating it as the general property it is). Where two arms
+  -- share an errcode, the ORDERING guarantees the intended arm is the one that
+  -- fires — the cancelled check sat above the timing one — and the PREDICATE
+  -- guarantees a wrong arm would be detected rather than tolerated. A test needs
+  -- only one of the two to be correct, so they are not redundant: they fail in
+  -- disjoint circumstances. Reorder the arms and only the predicate saves you;
+  -- drop the predicate and only the order does. Keeping both is what lets such a
+  -- test survive a later edit to either.
   --
   -- APPLIED IN BOTH DIRECTIONS, and that is an inference rather than the answer.
   -- Reviews run either way through `engagement_parties`, and the question named a
   -- customer reviewing a contractor. Timing is a property of the JOB rather than
   -- of who is writing, and a contractor rating a customer on day one has the same
-  -- problem, so it is symmetric — narrowable to `party_role = 'customer'` in one
-  -- clause if the owner meant only the one direction.
+  -- problem, so it was symmetric. It would have been narrowable to
+  -- `party_role = 'customer'` in one clause had the owner meant only the one
+  -- direction — but they answered AI and the whole clause went, so that is a
+  -- road not taken and not an open question (`mokawlon-2f`, who caught it still
+  -- written as a live conditional).
   --
   -- THE CONSEQUENCE, NAMED HERE because the owner rejected an option partly for a
   -- milder version of it. "Wait for completion" was refused because a contractor
   -- who vanishes never reaches complete and so could never be reviewed. This rule
-  -- carries the same shape one step earlier: a hire with NO plan, or a plan the
-  -- contractor never accepted, is never reviewable at all. That follows from the
-  -- answer as written rather than being a defect in it — but a complaint about it
-  -- will arrive here, and this is where the reasoning should be waiting.
+  -- carried the same shape one step earlier: a hire with NO plan, or a plan the
+  -- contractor never accepted, was never reviewable at all. That followed from N
+  -- as written rather than being a defect in it, and it is the consequence AI
+  -- reported to the owner — which is why AI was asked.
+  --
+  -- NOTHING ROUTES THAT CASE HERE ANY MORE. The clause is gone, so a reader must
+  -- not expect a complaint about it to arrive at this gate; the sentence that
+  -- said so survived as an instruction to a future reader long after it stopped
+  -- being true, which is the shape that gets acted on (`mokawlon-2f`).
   -- OWNER DECISION AI SUPERSEDES N, and the timing gate that stood here is gone.
   --
   -- N was answered "a review opens once work is in progress", which this
