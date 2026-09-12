@@ -160,6 +160,58 @@ export function authorsIn(revs, { cwd = REPO } = {}) {
 export const PLACEHOLDER_EMAIL =
   /(\.invalid$)|(^$)|(@example\.(com|org|net)$)|(^root@)|(\.local$)|(^.+@.+\.lan$)/i;
 
+/** Every Saudi mobile in every tracked file, and which files hold it.
+ *
+ * SHARED BECAUSE TWO ARTEFACTS RAN IT AND NOTHING HELD THEM TOGETHER
+ * (`mokawlon-2f`). `known-numbers.test.mjs` walks the tree to ask "was this
+ * number already accounted for"; `scripts/refresh-known-numbers.mjs` walks it to
+ * WRITE the ledger that question is asked against. Both had the same five steps
+ * inline — `git ls-files`, drop the ledger itself, read and skip what cannot be
+ * read, skip binaries on a NUL byte, `nationalsIn` per line — and their
+ * agreement is the whole reason the gate means anything, because the baseline
+ * has to come from the same file set the checker walks.
+ *
+ * AND THE DRIFT IS DIRECTIONAL, which is why this is a function rather than a
+ * comment asking two files to stay in step. A narrowing in the WRITER that the
+ * checker lacks leaves numbers unaccounted for and the gate REDS: noisy, safe,
+ * self-announcing. A narrowing in the CHECKER that the writer lacks is SILENT —
+ * the ledger still lists those numbers, so nothing looks stale, and a real
+ * number arriving in that class of file is reported by nothing at all.
+ *
+ * Same move as giving the deadlock permit and its safety net one predicate with
+ * an argument (0165): where two artefacts need one answer, share the body and
+ * let each take what it needs from the result. The writer wants the keys, the
+ * checker wants the provenance.
+ *
+ * NO EXTENSION TEST AND NO NAME DISPATCH, deliberately. A classifier that
+ * switches on a file's extension gives an extensionless path — a git hook,
+ * `infra/scripts/*`, a Dockerfile — its default branch, and a default branch
+ * looks like coverage (`mokawlon-2f`, who hit exactly that in their own
+ * tooling). Enumerating without dispatching has no default to fall into.
+ *
+ * The two exclusions are deliberate, and are precisely where a future narrowing
+ * would look like housekeeping: `f !== KNOWN_LIST` because the ledger
+ * legitimately contains every number, and the NUL check because a binary is not
+ * text and decoding one as UTF-8 invents matches.
+ */
+export function numbersInTrackedFiles({ cwd = REPO } = {}) {
+  const files = execFileSync('git', ['ls-files'], { cwd, encoding: 'utf8' })
+    .trim().split('\n').filter((f) => f && f !== KNOWN_LIST);
+  const found = new Map();
+  for (const f of files) {
+    let text;
+    try { text = readFileSync(join(cwd, f), 'utf8'); } catch { continue; }
+    if (text.includes('\0')) continue;
+    for (const line of text.split('\n')) {
+      for (const n of nationalsIn(line)) {
+        if (!found.has(n)) found.set(n, new Set());
+        found.get(n).add(f);
+      }
+    }
+  }
+  return found;
+}
+
 /** Numbers added by the commits `revs` selects, and which commit added each.
  *
  * ADDED LINES ONLY, and no `--diff-filter`: a pure deletion produces no `+`

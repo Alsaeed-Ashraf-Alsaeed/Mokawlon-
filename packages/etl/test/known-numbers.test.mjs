@@ -27,35 +27,19 @@
 // know about itself.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { execFileSync } from 'node:child_process';
-import { join } from 'node:path';
-import { nationalsIn } from '../src/phone-identity.mjs';
-import { REPO, KNOWN_LIST as LIST, knownNumbers } from '../src/phone-census.mjs';
+// THE SCAN IS NOT LOCAL ANY MORE. It lived here and, five identical steps at a
+// time, also in `scripts/refresh-known-numbers.mjs`, which WRITES the ledger
+// this reads — so the two had to walk the same file set for the comparison
+// below to mean anything, and nothing made them (`mokawlon-2f`). Worse, the two
+// failure directions are not symmetric: a narrowing in the writer reds this
+// gate loudly, a narrowing HERE is silent. `numbersInTrackedFiles` carries the
+// argument in full.
+import { KNOWN_LIST as LIST, knownNumbers, numbersInTrackedFiles } from '../src/phone-census.mjs';
 
 const known = knownNumbers();
 
-/** Every Saudi mobile in every tracked file, and where it is. */
-function scan() {
-  const files = execFileSync('git', ['ls-files'], { cwd: REPO, encoding: 'utf8' })
-    .trim().split('\n').filter((f) => f && f !== LIST);
-  const found = new Map();
-  for (const f of files) {
-    let text;
-    try { text = readFileSync(join(REPO, f), 'utf8'); } catch { continue; }
-    if (text.includes('\0')) continue;
-    for (const line of text.split('\n')) {
-      for (const n of nationalsIn(line)) {
-        if (!found.has(n)) found.set(n, new Set());
-        found.get(n).add(f);
-      }
-    }
-  }
-  return found;
-}
-
 describe('no phone number appears in a tracked file that was not there before', () => {
-  const found = scan();
+  const found = numbersInTrackedFiles();
 
   test('every number in the repository is one somebody already accounted for', () => {
     const fresh = [...found.entries()]
