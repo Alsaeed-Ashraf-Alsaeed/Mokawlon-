@@ -120,3 +120,7 @@ saip/screens/
 
 # Postgres package dependencies
 packages/*/node_modules/
+
+# `packages/*/node_modules/` above does not reach here, and a new deployable
+# under `apps/` would otherwise commit its dependencies.
+apps/*/node_modules/

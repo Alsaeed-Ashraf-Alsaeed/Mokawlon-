@@ -1,0 +1,41 @@
+// منصة مقاولون — the Fastify instance, built from its dependencies.
+//
+// `buildServer` takes what it needs rather than reaching for it, so a test can
+// hand it a probe list and a key set without a database, a network or an
+// environment variable. `main.ts` is the only place that reads the world.
+import Fastify, { type FastifyInstance } from 'fastify';
+import { healthReport, type Probe } from './health.ts';
+import { jwkSet, type SigningKey } from './jwks.ts';
+
+export interface ServerDeps {
+  probes: readonly Probe[];
+  keys: readonly SigningKey[];
+}
+
+export function buildServer(deps: ServerDeps): FastifyInstance {
+  const app = Fastify({ logger: false });
+
+  // Unauthenticated by design — a load balancer holds no token — so everything
+  // it returns is public, and it returns no identifiers.
+  app.get('/health', async (_req, reply) => {
+    const report = await healthReport(deps.probes);
+    // `unconfigured` is 503 and not 200: a process that cannot say what it
+    // checked has not passed a health check, it has failed to take one.
+    const code = report.status === 'ok' ? 200 : 503;
+    return reply.code(code).send(report);
+  });
+
+  app.get('/api/v1/.well-known/jwks.json', async (_req, reply) => {
+    if (deps.keys.length === 0) {
+      // No cache header. A cached empty key set outlives the deploy that fixes
+      // the configuration, and every verifier holding it refuses every token.
+      return reply.code(503).send({ error: { code: 'not_configured' } });
+    }
+    const set = await jwkSet(deps.keys);
+    return reply
+      .header('cache-control', 'public, max-age=3600')
+      .send(set);
+  });
+
+  return app;
+}

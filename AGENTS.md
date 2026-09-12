@@ -64,6 +64,24 @@ The repo holds two front ends over one backend:
   `storage.rules`, `firestore.indexes.json`, `rules-tests/`) plus `site/` and
   `tools/`. Both front ends talk to it, so it belongs to neither.
 
+And the backend that is replacing it, which this section did not mention at all
+while two of its three directories already existed:
+
+* `packages/db` — the Postgres schema: numbered forward-only migrations, the
+  seeds, and the suite that connects as all four roles because grants and
+  row-level security are only real when the connection is not the owner.
+* `packages/etl` — Firestore → Postgres. Exports each collection to disk, checks
+  those files, loads them, then checks the database against the files.
+* `apps/api` — the Fastify service both front ends will talk to instead of the
+  Firestore client SDK. TypeScript run directly: Node strips the types, so there
+  is no build step and no `tsconfig` to drift from what actually runs.
+
+Each is a standalone npm package with its own lockfile and its own `npm test`;
+there is no workspace root. All three are in `pre-push` and in `ci.yml`, and a
+new one belongs in both **in the commit that creates it** — six tests written to
+make a mutant killable once spent a commit running nowhere, and they were
+correct the whole time.
+
 ## A feature is not done until it is in both
 
 Whatever ships in the app ships on the site. The two are one product to the

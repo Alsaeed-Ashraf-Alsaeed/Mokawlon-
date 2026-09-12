@@ -61,6 +61,12 @@ run "legacy JS parses"    sh -c "find functions tools rules-tests -name '*.js' -
 # the job went green. This machine has the export. This is the only place the
 # check can do its job, and until now it ran nowhere automatically at all.
 run "etl (incl. the PII scan)" sh -c 'cd packages/etl && npm test --silent'
+# THE API, wired in the commit that created it rather than afterwards. Six
+# loader tests spent a commit running nowhere at all because the wiring was left
+# for later, and they were correct the whole time. `apps/api` needs no database
+# and no network — `buildServer` takes its probes and its keys as arguments, so
+# the tests hand it both — which is what lets it sit here in the fast subset.
+run "api (health, JWKS)"  sh -c 'cd apps/api && npm test --silent'
 # THE PUSHED RANGE, WHICH IS A DIFFERENT QUESTION FROM THE TREE. Everything
 # above reads the working tree, so a number added in one commit and tidied away
 # in the next passes all of it and goes into the history anyway. `mokawlon-90`

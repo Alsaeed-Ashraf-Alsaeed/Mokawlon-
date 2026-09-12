@@ -93,6 +93,12 @@ jobs:
         run: npm test
         working-directory: packages/db
         env:
+          # 55432 HERE IS THE RUNNER'S OWN DATABASE, built by `dev-up.sh` in the
+          # step above and belonging to this job alone. The identical string on
+          # a developer machine reaches `mk-pg`, which belongs to whichever
+          # agent built it — the trap `pre-push` refuses by name and the one the
+          # loader fixture's removed default fell into twice in one night. Do
+          # not copy this line into anything local. (`mokawlon-2f`.)
           DATABASE_URL: postgres://mokawlon_owner:dev@localhost:55432/mokawlon
           # Installing the toolchain above does not make its ABSENCE fail —
           # `mokawlon-40` measured 834 pass / 0 fail / 2 skipped without it,
@@ -189,6 +195,31 @@ jobs:
       - name: Tests
         run: npm test
         working-directory: packages/etl
+
+  api:
+    # The read-side API. Nothing here touches a database or a network:
+    # `buildServer` takes its probes and its key set as arguments, so the tests
+    # hand it both and the two endpoints can be driven through `app.inject()`.
+    #
+    # That is deliberate rather than convenient. `/health` and a JWKS endpoint
+    # share one failure mode — going green because the thing they report on does
+    # not exist yet — so both are built to REFUSE when unconfigured, and a suite
+    # that needed a live database to prove it would be one more thing that
+    # skips. Every test in this job is a refusal case.
+    name: apps/api — health and JWKS
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: apps/api/package-lock.json
+      - run: npm ci
+        working-directory: apps/api
+      - name: Tests
+        run: npm test
+        working-directory: apps/api
 
   mobile:
     # Analyze clean, 949 tests here and 959 locally; the difference is goldens. The Flutter version is pinned rather than
@@ -439,7 +470,7 @@ jobs:
     # adding a job above should not mean remembering a settings page.
     name: all green
     runs-on: ubuntu-latest
-    needs: [db, db-solo, webapp, etl, infra, mobile, legacy, rules-emulator]
+    needs: [db, db-solo, webapp, etl, api, infra, mobile, legacy, rules-emulator]
     if: always()
     steps:
       # A result is one of success, failure, cancelled or skipped, so "none of
