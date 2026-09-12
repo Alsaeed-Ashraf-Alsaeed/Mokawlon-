@@ -287,9 +287,9 @@ BEGIN
   -- REVIEW reads the acceptance now, and this file's code names neither
   -- `accepted_by_contractor_at` nor `project_plans` nor `plan_stages` anywhere,
   -- so clearing it no longer revokes reviewability. But the column still has
-  -- live readers elsewhere. `plan_stage_move` (0060:1007) is decision T's guard
-  -- — a milestone does not start on a schedule nobody accepted — and
-  -- `plan_recount` (0060:541) reads it for the completion test. So the same
+  -- live readers elsewhere, in `0060_plans.sql`. `plan_stage_move` is decision
+  -- T's guard — a milestone does not start on a schedule nobody accepted — and
+  -- `plan_recount` reads it for the completion test. So the same
   -- customer edit still stops the contractor starting their next milestone, and
   -- still says nothing to either party. AI removed the review casualty and left
   -- T's, which is what T intends; whether that silence is intended is T's
