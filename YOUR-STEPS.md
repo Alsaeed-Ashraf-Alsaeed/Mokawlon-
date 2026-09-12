@@ -24,7 +24,7 @@ below keep their reasoning, and each now opens with what was decided.
 | K · quotes readable in the live app | not yet | no live deploy |
 | L · deleting an account with history | block, then tombstone: a soft delete stamped `deleted_at`, the record never removed | to build |
 | M · sponsored ads' licence | acceptable for launch | no change |
-| N · reviewing before work is done | a review opens once work is in progress | to build |
+| N · reviewing before work is done | superseded by AI on 12 Sep — reviewing opens when the customer hires them | built; the timing rule that stood here is gone |
 | O · the 620 old goods | arrive approved as they are, with the seller's name and image from the seller's account and images stored as keys | the name already comes from the account; rewriting image addresses to storage keys is to build, for every image |
 | P · a blocked person messaging | refused openly | to build |
 | Q · condition for land, parking, advertising space | buildings and units only | to build: the app form and the catalogue |
@@ -40,9 +40,31 @@ below keep their reasoning, and each now opens with what was decided.
 | suspension · who may suspend an account | moderators, with a reason and an optional end date, recorded, and never an account they are party to | to build, with L |
 | re-signup · a deleted account's phone number | stays taken: the deleted record keeps it, and it cannot sign up again | to build, with L |
 
+## Decided on 12 September 2026
+
+Every one of these was answered **in conversation rather than on the decisions
+page**, which is why the page still shows most of them blank. That gap is the
+reason each row says where its answer came from: a reader checking the page
+against the database would otherwise find them disagreeing and have nothing to
+go on. Where the page is now actively wrong rather than merely silent, it says so.
+
+| item | decision | what happens |
+|---|---|---|
+| Q · condition for land, parking, advertising space | buildings and units only | built: `condition` is lifted into the built-only fields, and the generator refuses a change that would silently reverse which groups are built |
+| AA · deletion versus the privacy policy | leave the policy exactly as it is, and implement deletion as a soft delete | built: the door erases nineteen classes and scrubs the account row. A hard delete was never available — `account_consents` refuses it — so soft was the only shape on offer, and every erased class is named in the door because a soft delete fires none of the 64 cascades |
+| AF · the live app pays for a check on every re-send | add the interval to the live rules now | built on the branch. **Not deployed**, because it changes behaviour for people using the app right now, and that is yours to say |
+| AJ · the CI job will be tested by its own first run | add it, red builds and all | built: the emulator job runs the rules suites and is in the gate. Expect noisy pushes while it settles, as the page warned |
+| AI · a contractor who never agrees can never be reviewed | reviewing opens once the customer hires them | built, and it **supersedes N**. This is NOT one of the three options AI put to you, so the page is stale rather than unanswered and AI should be re-put with this as an option |
+| AH · which account is the platform itself | both accounts | built: `accounts.is_platform`, read by the suspension refusal, the deadlock alert and the alert's addressee. Nobody is marked yet — there is no moderator loader — so the marking rides with it. Your words («both are moderators») restate E's answer rather than quoting an AH option, and «both» was not the recommended one, so **the mapping to an option is my inference** and worth confirming |
+
+Still open from that round: **AB, AC, AD, AE and AG**, which are items 1, 9, 4, 5
+and 6 below. Nothing is blocked on any of them; each says what the build does in
+the meantime.
+
 ## Still to ask
 
-These are on the decisions page now, as AA to AG, published 12 September 2026. Items 7 and 8 are asked there
+These are on the decisions page now, as AA to AG, published 12 September 2026, with AH, AI and AJ added
+later the same day as building threw them up. Items 7 and 8 are asked there
 as one item, AA, because answering one without the other leaves the build undecided; item 2 rides AA as well,
 since it only matters if the number is kept. Only AA holds anything up, because it decides what deleting an
 account does. Where another item touches what is being built, it says what the build does until you answer.
@@ -690,6 +712,9 @@ aggregator.
 ## N · Can a customer review a contractor before any work is done?
 
 **Decided 11 Sep 2026:** a review opens once work is in progress, meaning after the contractor accepted the plan and work started, not on the day of the hire.
+**Superseded 12 Sep 2026 by AI. This rule is no longer in the database.** Building it surfaced the consequence: accepting the payment schedule is something only the CONTRACTOR can do, so a contractor who never accepted could never be reviewed at all, and the veto sat with the person the review would be about. That went back as AI, and the answer was that reviewing opens once the customer hires them — an act the contractor cannot withhold. The timing clause is gone from the review gate; what remains is the composite foreign key (you may only review someone you were hired with, for that job) and the cancelled-hire refusal.
+Three things here are mine to flag rather than yours to answer. The answer came in conversation and not on the decisions page, so the page still shows AI unanswered and N answered «Wait for completion». The page's own AI item also still says N's rule is "built and working", which it is not. And the rule now built is **not one of the three options AI offered you** — not the moderator one, not "when the first milestone moves", not "leave it" — so the page is stale rather than merely unanswered, and AI needs re-putting with what was actually built as an option. Repeating one thing AI already raised: on the register you ticked «Wait for completion» while your note beside it said «customer can review after the project accpetance not done, if the work in progress», and I built the note rather than the tick.
+One consequence of the old rule is narrowed rather than removed (`mokawlon-3a`, who measured the readers rather than reading one file): editing a payment milestone still clears the contractor's agreement. That no longer costs anyone a review, but it does still stop the contractor starting their next milestone, and neither side is told. That is decision T working as intended; whether the silence is intended is a separate question, and it belongs to T rather than here.
 
 Today a customer can leave a review — including one star — on a hire the day it
 starts, before the contractor has done anything. Reviewing twice for one job,
