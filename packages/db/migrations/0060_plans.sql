@@ -506,7 +506,7 @@ BEGIN
   --     with `> 0` gone           an unpriced, never-accepted plan holding a paid
   --                               stage COMPLETES ITSELF — completed_at NULL with
   --                               the fragment, SET without it, and the control
-  --                               reads total/paid recomputed to 100000.00 in
+  --                               reads total/paid recomputed OFF THE STAGES in
   --                               BOTH arms, so plan_recount really ran
   --
   -- `mokawlon-e6` found this, then reversed their own first reading of it twice —
