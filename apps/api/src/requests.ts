@@ -120,6 +120,11 @@ export const DEFAULT_LIMIT = 15;
  * every cursor in flight must be refused, which is the reason to write this
  * down rather than leave it as an omission.
  */
+/**
+ * THE KEY IS MINTED FROM `::text`, NOT FROM THE DISPLAY VALUE — see the SELECT.
+ * The first version minted from the shaped ISO string and lost rows, silently,
+ * exactly as C1's own comment warns.
+ */
 export function encodeCursor(publishedAt: string, id: string): string {
   return Buffer.from(JSON.stringify([publishedAt, id]), 'utf8').toString('base64url');
 }
@@ -225,18 +230,41 @@ export async function listRequests(
     `SELECT b.id, b.slug, b.details, b.city_id, b.region_id, b.district_id,
             b.project_type_key, b.contract_scope, b.budget_min, b.budget_max,
             b.is_urgent, b.applications_count, b.published_at, b.views
+       -- ::text, AND THIS IS THE WHOLE OF THE PAGING FIX. (No backticks in this
+       -- comment: it lives inside a template literal, and my first draft ended
+       -- the string with one.)
+       --
+       -- pg parses a timestamptz into a JS Date, which holds milliseconds, so a
+       -- published_at of ...35.432036+00 is already ...35.432 before
+       -- toISOString sees it. A cursor minted from THAT asks the next page for
+       -- rows < '...432Z' — and every tied row's real key is .432036, which is
+       -- greater, so the first term of the row comparison is false for all of
+       -- them and the id tiebreak is never reached. Page two comes back empty,
+       -- nextCursor is null, and a truncated list is indistinguishable from a
+       -- finished one.
+       --
+       -- The text form round-trips verbatim: Postgres renders every digit and
+       -- casts it back without loss. publishedAt in the RESPONSE stays
+       -- millisecond ISO, because that is a display field clients parse; the
+       -- sort key and the display value are different things, and C1 already
+       -- keeps them apart. (mokawlon-3a measured it here, after I failed to
+       -- carry across the fix I had written and commented one route earlier.)
+       , b.published_at::text AS sort_key
        FROM request_board b
        ${where.length > 0 ? 'WHERE ' + where.join(' AND ') : ''}
       ORDER BY b.published_at DESC, b.id DESC
       LIMIT ${over}`,
     params);
 
-  const items = rows.slice(0, limit).map(card);
-  const last = items.length > 0 ? items[items.length - 1] : null;
+  const kept = rows.slice(0, limit);
+  // FROM THE RAW ROW, NOT FROM THE CARD. `card()` produces the display value;
+  // minting from it is the defect above. `sort_key` never reaches a caller —
+  // `card()` builds field by field and the response schema names neither.
+  const lastRow = kept.length > 0 ? kept[kept.length - 1] : null;
   return {
-    items,
-    nextCursor: rows.length > limit && last !== null
-      ? encodeCursor(last.publishedAt, last.id) : null,
+    items: kept.map(card),
+    nextCursor: rows.length > limit && lastRow !== null
+      ? encodeCursor(String(lastRow.sort_key), String(lastRow.id)) : null,
   };
 }
 

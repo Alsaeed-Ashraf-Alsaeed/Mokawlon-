@@ -33,6 +33,13 @@ const row = (over: Record<string, unknown> = {}) => ({
   project_type_key: 'renovation', contract_scope: 'supplyAndInstall',
   budget_min: '5000', budget_max: '9000', is_urgent: false,
   applications_count: 2, published_at: new Date('2026-03-04T09:00:00Z'),
+  // THE FIXTURE CARRIES BOTH, because the real query returns both and they are
+  // deliberately different. `published_at` is what `pg` hands back — a JS Date,
+  // millisecond precision — and `sort_key` is the `::text` rendering, which keeps
+  // the microseconds a Date cannot hold. The cursor is minted from the second;
+  // minting it from the first is the defect that lost rows, and a fake row
+  // carrying only the Date would let that defect back in unnoticed.
+  sort_key: '2026-03-04 09:00:00.123456+00',
   views: 11, ...over,
 });
 
@@ -48,7 +55,7 @@ describe('a request card carries what a contractor needs to decide, and no more'
     const page = await listRequests(db);
     const c = page.items[0] as unknown as Record<string, unknown>;
     for (const leaked of ['location', 'customer_id', 'customerId', 'search',
-                          'specs', 'customer_phone', 'location_url']) {
+                          'specs', 'customer_phone', 'location_url', 'sort_key']) {
       assert.equal(c[leaked], undefined, `the shaping passed ${leaked} through`);
     }
     // The control: it did not simply return nothing.
@@ -199,6 +206,23 @@ describe('paging', () => {
     const { db } = fakeDb([]);
     assert.deepEqual(await listRequests(db, {}), { items: [], nextCursor: null });
   });
+
+  test('THE CURSOR CARRIES THE FULL-PRECISION KEY, NOT THE DISPLAYED ONE',
+    async () => {
+      // The unit half of the defect `mokawlon-3a` measured against a database.
+      // A cursor minted from the response's `publishedAt` loses the microseconds
+      // the stored key has, and the next page then asks for rows strictly less
+      // than a value BELOW every tied row — so it returns none of them and the
+      // list looks finished. Here it is visible as a plain string comparison.
+      const { db } = fakeDb([row(), row({ id: ID2 })]);
+      const page = await listRequests(db, { limit: 1 });
+      const decoded = decodeCursor(page.nextCursor!);
+      assert.equal(decoded?.publishedAt, '2026-03-04 09:00:00.123456+00',
+        'the cursor was minted from the display value and lost precision');
+      assert.notEqual(decoded?.publishedAt, page.items[0].publishedAt,
+        'the sort key and the display value are the same string, so this fixture '
+        + 'can no longer tell the defect from the fix');
+    });
 
   test('the cursor points at the LAST row served, not the last row fetched',
     async () => {

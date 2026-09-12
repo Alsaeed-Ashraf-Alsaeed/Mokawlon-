@@ -171,15 +171,29 @@ describe('the board serves what it is given, newest first', () => {
         'INSERT INTO accounts (phone, name) VALUES ($1, $2) RETURNING id',
         [CUSTOMER_A, 'عميل الاختبار']);
 
-      // Five requests, deliberately sharing one `published_at` in the middle:
-      // the importer wraps a loader in ONE transaction so `now()` is identical
-      // for every row it writes, which is exactly the tie the keyset has to
-      // break on `id` rather than skip over.
-      const stamps = ['2026-05-01T10:00:00Z', '2026-05-02T10:00:00Z',
-                      '2026-05-02T10:00:00Z', '2026-05-02T10:00:00Z',
-                      '2026-05-03T10:00:00Z'];
+      // FIVE REQUESTS SHARING ONE `now()`, WRITTEN BY THE DATABASE.
+      //
+      // The first version of this fixture passed a hand-written list of whole
+      // seconds — '2026-05-02T10:00:00Z' and siblings — which has no ties AND no
+      // sub-millisecond component, and those are the only two conditions under
+      // which the keyset can fail. `mokawlon-3a` measured what that hid: five
+      // rows genuinely sharing one `now()` page back as TWO, with three lost in
+      // silence.
+      //
+      // It is the exact critique `mokawlon-2f` made of C1's cursor tests —
+      // hand-built values of a shape the code never mints — recreated one route
+      // later, in the test written to prevent it. And the distribution it models
+      // is the one production will NOT have: the importer wraps each loader in
+      // ONE transaction, so every request it writes shares a single `now()` to
+      // the microsecond.
+      //
+      // `now()` inside a transaction is the same instant for every row, which is
+      // both the tie and the microseconds in one fixture.
       const made: string[] = [];
-      for (const [i, at] of stamps.entries()) {
+      for (let i = 0; i < 5; i++) {
+        const at = i === 0 ? "now() - interval '2 days'"
+          : i === 4 ? "now() - interval '1 day'"
+          : 'now()';
         // `slug` IS NOT NULL WITH NO DEFAULT. Minting one is the write path's
         // job — D3, which does not exist yet — so a read-side fixture supplies
         // it explicitly, the same way `packages/db`'s own suite does. My first
@@ -188,9 +202,9 @@ describe('the board serves what it is given, newest first', () => {
         const { rows: [r] } = await owner.query(
           `INSERT INTO requests (customer_id, slug, details, city_id, region_id,
                                  status, published_at)
-           VALUES ($1, $2, $3, $4, $5, 'open', $6) RETURNING id`,
+           VALUES ($1, $2, $3, $4, $5, 'open', ${at}) RETURNING id`,
           [cust.id, `d1-fixture-${i}`, `طلب رقم ${i}`,
-           cities[i % 2].id, cities[i % 2].region_id, at]);
+           cities[i % 2].id, cities[i % 2].region_id]);
         made.push(r.id as string);
         await owner.query(
           'INSERT INTO request_trades (request_id, trade_id, ordinal) VALUES ($1, $2, 1)',
@@ -216,6 +230,22 @@ describe('the board serves what it is given, newest first', () => {
 
       // NEWEST FIRST, and the tie broken rather than dropped.
       const mine = all.items.filter((r) => made.includes(r.id));
+      // THE FIXTURE'S OWN CONTROL: without a genuine tie at sub-millisecond
+      // precision this test is back to measuring the easy distribution.
+      const { rows: [tie] } = await owner.query(
+        `SELECT count(*)::int AS n, count(DISTINCT published_at)::int AS distinct_at
+           FROM requests WHERE id = ANY($1::uuid[])`, [made]);
+      assert.equal(tie.n, 5, 'the fixture did not insert five rows');
+      assert.equal(tie.distinct_at, 3,
+        'the three middle rows no longer share one timestamp, so the tie this '
+        + 'test exists for is not being exercised');
+      const { rows: [micro] } = await owner.query(
+        `SELECT count(*)::int AS n FROM requests
+          WHERE id = ANY($1::uuid[])
+            AND date_part('microseconds', published_at)::int % 1000 <> 0`, [made]);
+      assert.ok(micro.n > 0,
+        'no fixture row carries sub-millisecond precision, so a cursor minted '
+        + 'from a millisecond ISO string would round-trip and prove nothing');
       const stampsBack = mine.map((r) => r.publishedAt);
       assert.deepEqual(stampsBack, [...stampsBack].sort().reverse(),
         'the board is not ordered newest first');
@@ -267,10 +297,27 @@ describe('the board serves what it is given, newest first', () => {
         'the trade filter returned a row more than once — it is joining, not EXISTS');
       assert.ok(got.length < made.length, 'the trade filter did not narrow anything');
 
-      const after = await listRequests(db, { postedAfter: '2026-05-02T12:00:00Z', limit: 50 });
-      assert.ok(after.items.every((r) => r.publishedAt > '2026-05-02T12:00:00Z'),
-        'postedAfter let an older row through');
-      assert.ok(after.items.length < mine.length, 'postedAfter did not narrow anything');
+      // THE BOUNDARY IS DERIVED FROM THE FIXTURE, not written down. The rows are
+      // now(), now() - 1 day and now() - 2 days, so a hard-coded date is either
+      // before all of them or after all of them — which is how the first version
+      // of this assertion passed while narrowing nothing, once the fixture moved
+      // from fixed stamps to now().
+      // AND IT SITS BETWEEN THE GROUPS, never ON a row. A row's `publishedAt` is
+      // the millisecond display value while the stored key carries microseconds,
+      // so a boundary equal to a row's displayed time is BELOW that row's real
+      // value and the filter keeps it — my first attempt asserted three rows and
+      // got four. Same truncation as the cursor defect, arriving in the test's
+      // expectation instead of in the code. An hour past the second-oldest is
+      // unambiguous, since the groups are a day apart.
+      const byAge = [...mine].sort((a, b) => a.publishedAt.localeCompare(b.publishedAt));
+      const boundary = new Date(Date.parse(byAge[1].publishedAt) + 3600_000).toISOString();
+      const expectedAfter = mine.filter((r) => r.publishedAt > boundary).map((r) => r.id);
+      assert.ok(expectedAfter.length > 0 && expectedAfter.length < mine.length,
+        'the boundary does not split the fixture, so this asserts nothing');
+      const after = await listRequests(db, { postedAfter: boundary, limit: 50 });
+      const gotAfter = after.items.filter((r) => made.includes(r.id)).map((r) => r.id);
+      assert.deepEqual([...gotAfter].sort(), [...expectedAfter].sort(),
+        'postedAfter did not select exactly the rows newer than the boundary');
     } finally {
       await owner.query('ROLLBACK').catch(() => {});
       await owner.end();
