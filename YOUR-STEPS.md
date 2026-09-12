@@ -157,8 +157,32 @@ the build, and where an answer disagrees with what is already written.
 | AJ | Add the emulator CI job, red builds and all | Work, and the first run is expected to be red. |
 | AK | Show «غير موثق» after a withdrawal | **Free.** The new system already does exactly this; the answer confirms it rather than changing it. |
 | AL | Save both untracked files into the project | **Done** — committed. |
-| **AM** | Job descriptions visible to signed-in contractors, not to search engines | A real build, and it lands on the requests board that was written today. |
+| **AM** | Job descriptions visible to signed-in contractors, not to search engines | A Phase D build and **no search traffic lost** — see below. |
 | **AN** | The national address is part of the advert — show it | **Nothing to remove.** Good thing it was filed rather than stripped; the column stays and reaches the property pages when they exist. |
+
+### AM costs no search traffic, once it is read precisely
+
+Worth saying because the obvious implementation would cost some. Open request
+pages are indexed today and are listed in the sitemap; only closed ones carry
+`index: false`. So "not to search engines" could be read as taking those pages
+out of Google, which for a board meant to attract customers would be a real loss.
+
+It does not have to mean that, and the answer's own words say so: the thing to
+gate is the DESCRIPTION, not the page. Keep the page indexed with its trade,
+city, budget and date — everything that makes it findable — and show the
+description only to a signed-in contractor. A crawler is signed out by
+definition, so "not to search engines" follows from the gate rather than needing
+a second mechanism, and nothing has to be removed from the sitemap or marked
+noindex.
+
+Which also means it is ONE change, in Phase D when sign-in exists, rather than a
+live SEO change now plus a build later. Nothing to do today, nothing lost, and
+the requests board written this week already keeps the description in a single
+field that is easy to withhold.
+
+Flagging the alternative reading only because the cheaper-looking version — mark
+the pages noindex now — is the one somebody would reach for first, and it throws
+away the traffic without buying anything the gate does not.
 
 ### AA is the one that contradicts working code, and it exposes a second question
 
