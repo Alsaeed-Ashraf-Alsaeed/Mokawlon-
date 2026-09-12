@@ -657,6 +657,18 @@ describe('decision N — a review opens once work is in progress', () => {
     assert.equal(await one(
       'SELECT accepted_by_contractor_at IS NULL AS v FROM project_plans WHERE request_id=$1',
       [h.req]), true, 'the redraft did not clear the acceptance');
+    // AND THE STARTED STAGE MUST STILL BE STARTED, or the refusal below is the
+    // OTHER arm (`mokawlon-3a`). The gate raises one message for two facts —
+    // acceptance non-null AND a stage off pending — and `refused` matches only
+    // that string. If a redraft ever reset the started stage, this test would go
+    // on passing while silently becoming a test of the stage arm. It survives
+    // today by OMISSION rather than by intent: plan_save_structure reaches these
+    // rows by DELETE + UPDATE + INSERT and the UPDATE sets ordinal, title,
+    // amount and due_at, never status. Anyone scoping the clear later — which is
+    // what AI invites — can touch that path.
+    assert.equal(await one(
+      `SELECT status::text AS v FROM plan_stages WHERE plan_id=$1 AND ordinal=1`, [h.req]),
+      'inProgress', 'the redraft reset the started stage, so the refusal is the other arm');
     await assert.rejects(() => file(h, h.cu, h.co), refused);
   });
 
