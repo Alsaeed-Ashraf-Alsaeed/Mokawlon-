@@ -156,6 +156,51 @@ BEGIN
               WHERE e.id = NEW.engagement_id AND e.cancelled_at IS NOT NULL) THEN
     RAISE EXCEPTION 'that hire was cancelled' USING ERRCODE = '23514';
   END IF;
+  -- DECISION N, and the owner's answer is a THIRD option rather than either of
+  -- the two put to them: "a review opens once work is in progress, meaning after
+  -- the contractor accepted the plan and work started, not on the day of the
+  -- hire." Building the tabled "wait for completion" would have been wrong, and
+  -- so would keeping today's "any time after the hire".
+  --
+  -- Two facts, both already recorded: the contractor accepted the schedule
+  -- (`accepted_by_contractor_at`), and at least one stage has moved off
+  -- `pending`. A redraft clears the acceptance, which is correct here — a
+  -- schedule nobody has agreed to is not work in progress.
+  --
+  -- 23514 rather than 42501, matching the cancelled arm above: this says the job
+  -- is not at a stage where a review exists yet, not that the caller is the wrong
+  -- person. The two are different answers and the client switches on the code.
+  --
+  -- AND THAT SHARING HAS A COST FOR TESTS, created here: this gate now raises
+  -- 23514 from TWO arms, so `code === '23514'` no longer says which one refused.
+  -- A test meaning to prove the CANCELLED arm will pass just as happily on a hire
+  -- whose plan was never started — green having proved nothing. Any test
+  -- distinguishing the two must assert the MESSAGE; 0070's cancelled-hire test
+  -- does, and says why.
+  --
+  -- APPLIED IN BOTH DIRECTIONS, and that is an inference rather than the answer.
+  -- Reviews run either way through `engagement_parties`, and the question named a
+  -- customer reviewing a contractor. Timing is a property of the JOB rather than
+  -- of who is writing, and a contractor rating a customer on day one has the same
+  -- problem, so it is symmetric — narrowable to `party_role = 'customer'` in one
+  -- clause if the owner meant only the one direction.
+  --
+  -- THE CONSEQUENCE, NAMED HERE because the owner rejected an option partly for a
+  -- milder version of it. "Wait for completion" was refused because a contractor
+  -- who vanishes never reaches complete and so could never be reviewed. This rule
+  -- carries the same shape one step earlier: a hire with NO plan, or a plan the
+  -- contractor never accepted, is never reviewable at all. That follows from the
+  -- answer as written rather than being a defect in it — but a complaint about it
+  -- will arrive here, and this is where the reasoning should be waiting.
+  IF NOT EXISTS (
+       SELECT 1 FROM project_plans p
+        WHERE p.engagement_id = NEW.engagement_id
+          AND p.accepted_by_contractor_at IS NOT NULL
+          AND EXISTS (SELECT 1 FROM plan_stages s
+                       WHERE s.plan_id = p.request_id
+                         AND s.status <> 'pending')) THEN
+    RAISE EXCEPTION 'work has not started on this job yet' USING ERRCODE = '23514';
+  END IF;
   RETURN NEW;
 END $$;
 CREATE TRIGGER reviews_gate BEFORE INSERT ON reviews

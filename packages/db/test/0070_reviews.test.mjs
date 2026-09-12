@@ -38,7 +38,7 @@ const one = async (sql, p = []) => (await db.query(sql, p)).rows[0]?.v;
 const has = (t, c) => cols.get(t)?.has(c) ?? false;
 
 /** A completed hire: customer, contractor, request, engagement. */
-async function hire(tag) {
+async function hire(tag, { work = true } = {}) {
   const [cu, co] = (await db.query(
     `INSERT INTO accounts (phone) VALUES ($1),($2) RETURNING id`,
     [`+96655530${tag}1`, `+96655530${tag}2`])).rows.map((r) => r.id);
@@ -51,7 +51,53 @@ async function hire(tag) {
     [req, co])).rows[0].id;
   await db.query("UPDATE applications SET status='approved', decided_at=now() WHERE id=$1", [app]);
   const eng = await one('SELECT id AS v FROM engagements WHERE request_id=$1', [req]);
+  // DECISION N: a review opens once work is IN PROGRESS, so every hire that will
+  // be reviewed needs an accepted schedule with a stage off `pending`. Built
+  // through the real doors rather than by writing the columns: `plan_open` is
+  // the only creation path in the schema and is what sets `engagement_id`, and
+  // the stage move goes through the transition matrix, so it is made AS THE
+  // CONTRACTOR — an owner connection is not a party and the matrix would refuse.
+  // Each door wants its own party, measured rather than assumed: `plan_open`
+  // refuses with "a payment schedule is opened by the customer who asked for the
+  // project", so the owner connection is not a shortcut here.
+  if (work) await startWork(req, cu, co);
   return { cu, co, req, eng, app };
+}
+
+/** As a named party, because each plan door wants its own. */
+async function asParty(who, body) {
+  await db.query('BEGIN');
+  try {
+    await db.query(
+      "SELECT set_config('app.account_id',$1,true), set_config('app.role','user',true)", [who]);
+    const r = await body();
+    await db.query('COMMIT');
+    return r;
+  } catch (e) { await db.query('ROLLBACK'); throw e; }
+}
+
+/** DECISION N's two facts, separately, because the gate's own tests need each
+ *  WITHOUT the other: accepted-but-not-started and started-but-not-accepted are
+ *  the states that distinguish the rule from "a plan exists". */
+async function openPlan(req, cu) {
+  await asParty(cu, async () => {
+    await db.query('SELECT plan_open($1)', [req]);
+    await db.query(`SELECT plan_save_structure($1, $2::jsonb)`, [req, JSON.stringify([
+      { stage_key: 'a', title: 'الأساسات', amount: 25000 },
+      { stage_key: 'b', title: 'التشطيب', amount: 25000 },
+    ])]);
+  });
+}
+const acceptPlan = (req) => db.query(
+  `UPDATE project_plans SET accepted_by_contractor_at = now(),
+          accepted_total = 50000 WHERE request_id = $1`, [req]);
+const startStage = (req, co) => asParty(co, () => db.query(
+  `UPDATE plan_stages SET status='inProgress' WHERE plan_id=$1 AND ordinal=1`, [req]));
+/** Both facts, which is what an ordinary reviewable hire has. */
+async function startWork(req, cu, co) {
+  await openPlan(req, cu);
+  await acceptPlan(req);
+  await startStage(req, co);
 }
 
 /** File a review the way a request would: as the rater. */
@@ -132,6 +178,7 @@ describe('the entitlement is a foreign key, and it holds', () => {
       [second, h.co])).rows[0].id;
     await db.query("UPDATE applications SET status='approved', decided_at=now() WHERE id=$1", [app2]);
     const eng2 = await one('SELECT id AS v FROM engagements WHERE request_id=$1', [second]);
+    await startWork(second, h.cu, h.co);   // this hire is built inline, so N's gate needs it too
     assert.ok(await reviewAs(h.cu, { subject_id: h.co, rater_id: h.cu,
                                      engagement_id: eng2, rate: 5 }));
   });
@@ -150,10 +197,20 @@ describe('the entitlement is a foreign key, and it holds', () => {
 
   test('a cancelled hire is not an entitlement', async () => {
     const c = await hire(4);
-    await db.query("UPDATE applications SET status='rejected' WHERE request_id=$1", [c.req]);
+    // Un-hiring through `applications` is refused once work has started — that
+    // is the plan's own guard, and decision S (a moderator settles it) is
+    // unbuilt. So the fixture cancels the engagement directly.
+    // `cancelled_at IS NULL OR cancelled_by IS NOT NULL` — a cancellation names
+    // who made it, as the schema's own path does.
+    await db.query('UPDATE engagements SET cancelled_at = now(), cancelled_by = $2 WHERE id=$1',
+                   [c.eng, c.cu]);
+    // AND THE MESSAGE, NOT ONLY THE CODE. Decision N added a second 23514 raise
+    // to this gate, so `code === '23514'` no longer says WHICH arm refused: a
+    // hire with no started plan is refused too, and this test would pass having
+    // proved nothing about cancellation.
     await assert.rejects(() => reviewAs(c.cu, { subject_id: c.co, rater_id: c.cu,
                                                 engagement_id: c.eng, rate: 5 }),
-      (e) => e.code === '23514');
+      (e) => e.code === '23514' && /cancelled/.test(e.message));
   });
 
   test('can_review answers the same question the button asks', async () => {
@@ -485,5 +542,53 @@ describe('a moderator does not withdraw a review they are part of', () => {
     await tie(h.co, m.mod);
     await asGiven(m, 'SELECT review_delete($1, $2)', [rev, 'مخالف']);
     assert.equal(await gone(rev), true);
+  });
+});
+
+describe('decision N — a review opens once work is in progress', () => {
+  const refused = (e) => e.code === '23514' && /work has not started/.test(e.message);
+  const file = (h, rater, subject) => reviewAs(rater, {
+    subject_id: subject, rater_id: rater, engagement_id: h.eng, rate: 5, body: 'رأي' });
+
+  test('not on the day of the hire, which is what changed', async () => {
+    // The owner's answer is a THIRD option: not "any time after the hire", and
+    // not "wait for completion" either. This is the state the old rule allowed.
+    const h = await hire(20, { work: false });
+    await assert.rejects(() => file(h, h.cu, h.co), refused);
+  });
+
+  test('nor once a schedule exists but nobody has agreed to it', async () => {
+    const h = await hire(21, { work: false });
+    await openPlan(h.req, h.cu);
+    await startStage(h.req, h.co);          // started, NOT accepted
+    await assert.rejects(() => file(h, h.cu, h.co), refused);
+  });
+
+  test('nor once it is agreed but no stage has moved', async () => {
+    const h = await hire(22, { work: false });
+    await openPlan(h.req, h.cu);
+    await acceptPlan(h.req);                // accepted, NOT started
+    await assert.rejects(() => file(h, h.cu, h.co), refused);
+  });
+
+  test('but once both hold, the same hire reviews fine', async () => {
+    // The control. Without it every refusal above is equally consistent with the
+    // gate refusing this fixture for some other reason entirely.
+    const h = await hire(23, { work: false });
+    await openPlan(h.req, h.cu);
+    await acceptPlan(h.req);
+    await startStage(h.req, h.co);
+    assert.ok(await file(h, h.cu, h.co));
+  });
+
+  test('and it holds in the other direction too, which is an inference', async () => {
+    // The answer named a customer reviewing a contractor. Timing is a property
+    // of the JOB rather than of who is writing, so the gate is symmetric — and
+    // that reading is asserted here rather than left implicit, so narrowing it
+    // to one direction would red a test instead of passing silently.
+    const h = await hire(24, { work: false });
+    await assert.rejects(() => file(h, h.co, h.cu), refused);
+    await startWork(h.req, h.cu, h.co);
+    assert.ok(await file(h, h.co, h.cu));
   });
 });

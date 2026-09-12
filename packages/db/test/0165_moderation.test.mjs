@@ -481,11 +481,26 @@ describe('what a suspension does', () => {
     const mod = await elevate(), customer = await acct(), contractor = await acct(),
           stranger = await acct();
     const e = await engage(customer, contractor);
-    // As the rater: `trg_reviews_gate` refuses a review filed by anybody other
-    // than its author, and the owner connection is nobody until it says so.
-    await actingAs(customer, () => db.query(
-      `INSERT INTO reviews (subject_id, rater_id, engagement_id, rate, body)
-       VALUES ($1,$2,$3,4.5,'عمل متقن')`, [contractor, customer, e]), 'user');
+    // LOADED, NOT FILED, and the distinction matters here. Decision N opens a
+    // review only once work is in progress, and this file's `engage()` makes a
+    // request that stays `open` with the engagement written directly — so
+    // `plan_open` cannot run without five setup steps that have nothing to do
+    // with what this test measures, which is `reviews_read` keying on the
+    // SUBJECT rather than the author.
+    //
+    // So the row goes in the way the importer puts one in, which
+    // `trg_reviews_gate` exempts. That does bypass the author check the previous
+    // version of this line exercised — deliberately: that property is 0070's,
+    // tested there against a real hire, and duplicating it here bought nothing
+    // while coupling an RLS test to the plan machinery.
+    await db.query('BEGIN');
+    try {
+      await db.query("SELECT set_config('app.role','etl',true)");
+      await db.query(
+        `INSERT INTO reviews (subject_id, rater_id, engagement_id, rate, body)
+         VALUES ($1,$2,$3,4.5,'عمل متقن')`, [contractor, customer, e]);
+      await db.query('COMMIT');
+    } catch (err) { await db.query('ROLLBACK'); throw err; }
     await session(stranger);
     const seen = async () => {
       await app.query('BEGIN');
