@@ -30,6 +30,18 @@
 // is silently wiped. `status` and `note` are outside that column list, which is
 // exactly why step 3 can follow step 2 without undoing it.
 //
+// THAT ORDER THREADS BETWEEN THREE TRIGGERS, NOT ONE, and they watch three
+// different column sets (`mokawlon-2f`, read off the catalogue):
+//
+//   plan_stages_structure  ALWAYS  (plan_id, ordinal, stage_key, title, amount, due_at)
+//   plan_stage_move        origin  (status)
+//   plan_totals            origin  (plan_id, amount, status)
+//
+// So an ETL status write fires neither the structure trigger nor the history
+// writer, and only `plan_totals` recounts. The next person to add a column to
+// the structure trigger's list breaks this load order silently — there is no
+// error, the acceptance simply stops surviving step 3.
+//
 // ## The history is synthesised, not replayed
 //
 // `src/transitions.mjs` said to move each milestone through the matrix "so
@@ -67,7 +79,8 @@ export const targets = ['project_plans', 'plan_stages', 'plan_stage_photos', 'pl
 // `engagements` as well as `requests`: a plan is opened against a live hire, and
 // `plan_open` refuses without one.
 export const after = ['requests', 'engagements'];
-export const REASONS_HERE = ['plan_orphan', 'plan_no_hire', 'plan_no_stages', 'plan_overflow'];
+export const REASONS_HERE = ['plan_orphan', 'plan_no_hire', 'plan_no_stages',
+                             'plan_overflow', 'plan_amount_unreadable'];
 // `plan_stages` carries `plan_stage_move`, which fires on UPDATE OF status only.
 // See `src/transitions.mjs`.
 export const TRANSITIONS = ['plan_stages'];
@@ -122,6 +135,36 @@ export async function run({ sql, dir, runId, log }) {
       continue;
     }
 
+    // AN AMOUNT THAT IS NOT A NUMBER IS NOT A ZERO, and the coercion below
+    // cannot tell the difference — which is why this is decided here, before
+    // anything is written. `plan_recount` sums these into what a contractor is
+    // owed and into the floor a schedule may finish a job on, so a milestone
+    // that quietly became 0 understates a debt and lowers that floor. The
+    // schema's own attitude to an amount in doubt is to refuse: "a milestone
+    // that has been started keeps the amount, title and date it was started
+    // with". So the document is parked with its `source_json` intact and a
+    // person decides, rather than loading a number nobody wrote.
+    //
+    // BEFORE `plan_open`, deliberately: bailing after it would leave a
+    // `project_plans` header with no milestones and no identity-map row behind
+    // in the same transaction.
+    //
+    // This was a `price_is_words` flag, which was wrong twice over
+    // (`mokawlon-3a`). That flag is `ads.mjs`'s, and its vocabulary entry
+    // describes the advert outcome — price NULL, the words kept in
+    // `price_text`, unpriced adverts sorted last — ending "Nothing to fix."
+    // None of that is true here: there is no `price_text`, nothing is sorted,
+    // and the row loaded as zero. An operator reading the report would have
+    // been told there was nothing to look at, about money.
+    const unreadable = raw.filter((st) => st.amount !== undefined && st.amount !== null
+                                          && !Number.isFinite(Number(st.amount)));
+    if (unreadable.length) {
+      await q.add(source, d.path, 'plan_amount_unreadable',
+                  `${unreadable.length} milestone amount(s) are not numbers`,
+                  JSON.stringify(data));
+      continue;
+    }
+
     // `plan_open` refuses a request with no live engagement, or one not
     // `inProgress` — and that arm carries no `app_is_etl` exemption, so the ETL
     // is refused too. Asked here as a SELECT rather than caught as an exception:
@@ -162,10 +205,10 @@ export async function run({ sql, dir, runId, log }) {
         key = `${key}-${n}`;
       }
       seen.add(key);
+      // Finite by now — an unreadable amount parked the whole document above.
+      // A MISSING amount is a different thing and is legitimately 0: the column
+      // defaults to it, and a milestone with no price is a real schedule entry.
       const amount = Number(s.amount);
-      if (s.amount !== undefined && s.amount !== null && !Number.isFinite(amount)) {
-        q.flag('price_is_words');
-      }
       return {
         id: key.slice(0, 60),
         title: String(s.title ?? '').trim().slice(0, 120) || 'مرحلة',
