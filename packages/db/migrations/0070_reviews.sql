@@ -167,13 +167,26 @@ BEGIN
   -- `pending`. A redraft clears the acceptance, which is correct here — a
   -- schedule nobody has agreed to is not work in progress.
   --
-  -- THAT ARGUMENT COVERS THE NOT-YET-STARTED CASE ONLY, and the started case is
-  -- safe for a different reason in a different function (`mokawlon-2f`, who
-  -- expected a hole here and disproved their own hypothesis). A redraft behind
-  -- STARTED work would close this door on a job whose work visibly began — but
-  -- `plan_save_structure` refuses to redraft a started milestone at all, and
-  -- `trg_application_approval` only clears acceptance when no stage has moved.
-  -- Three paths agree, and none of them is the sentence above.
+  -- AND A REDRAFT BEHIND STARTED WORK DOES CLOSE THIS DOOR. An earlier version of
+  -- this comment claimed three paths agreed that it could not; that was wrong,
+  -- and `mokawlon-3a` measured the case it missed, through the real doors with a
+  -- positive control: a customer editing only a PENDING milestone, while another
+  -- is in progress, clears `accepted_by_contractor_at` and a job that was
+  -- reviewable stops being reviewable.
+  --
+  -- The two guards that DO hold are narrower than I wrote. `plan_save_structure`
+  -- refuses to remove a started stage or change its amount, title or date — not
+  -- to redraft a pending one beside it. `trg_application_approval` clears
+  -- acceptance only when nothing has moved. Neither covers this, and
+  -- `plan_save_structure`'s own clear is unguarded: it nulls the acceptance
+  -- scoped by `request_id` alone, escaped only by the no-op return when the
+  -- submitted schedule is byte-identical.
+  --
+  -- Whether that is WRONG is the owner's call and is on the register as AI: the
+  -- contractor agreed to a schedule, the schedule changed, so the agreement
+  -- lapsing is defensible — but it means a customer can revoke a review
+  -- entitlement by editing a future milestone, and nothing tells either party.
+  -- Nothing here tests a redraft behind started work; that gap is real.
   --
   -- 23514 rather than 42501, matching the cancelled arm above: this says the job
   -- is not at a stage where a review exists yet, not that the caller is the wrong
