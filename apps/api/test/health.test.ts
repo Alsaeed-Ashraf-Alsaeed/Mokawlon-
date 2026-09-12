@@ -171,6 +171,20 @@ describe('/health cannot be green before the things it reports on exist', () => 
       // `String(err)` "AggregateError", and `.errors` two entries reading
       // "connect ECONNREFUSED ::1:59999" and "connect ECONNREFUSED
       // 127.0.0.1:59999".
+      // AND THIS TEST IS THE WHOLE OF THE COVERAGE — do not delete it thinking
+      // the strengthened loops above have it. They do not. `mokawlon-3a`
+      // measured the mutation: reverting `describeRejection` to the old
+      // expression reds EXACTLY ONE test, this one; both loops stay green,
+      // because no value either of them holds produces an empty reason, so
+      // `logged[0].length > 0` is satisfied by everything they contain and
+      // distinguishes nothing there.
+      //
+      // Which is worth being exact about, since the commit that added them
+      // said otherwise: the loop assertions are a guard against a FUTURE
+      // fixture drifting into emptiness, not the fix for the defect below.
+      // An exhaustive hostile-input list proves nothing about a property the
+      // assertion never consults — the fixtures were never the weak part, the
+      // oracle was.
       const refused = new AggregateError([
         new Error('connect ECONNREFUSED ::1:5432'),
         new Error('connect ECONNREFUSED 127.0.0.1:5432'),
