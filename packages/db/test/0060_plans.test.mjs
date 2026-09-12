@@ -590,6 +590,45 @@ describe('a schedule is opened, agreed to, and only then finishes a job', () => 
     assert.deepEqual(await state(h), { request: 'inProgress', plan_done: false, credits: 0 });
   });
 
+  test('and the ETL role can pay an unpriced, never-accepted plan to zero without finishing it', async () => {
+    // The state `floor_ > 0` guards, and the only test that walks it: removing
+    // that fragment reds NOTHING in the whole suite (`mokawlon-e6`), yet completes
+    // this plan. No DOOR reaches it — a milestone cannot start, let alone be paid,
+    // without an acceptance — but the ETL ROLE bypasses the matrix
+    // (`trg_plan_stage_move`) and writes `status` directly, and `plan_totals` is an
+    // ordinary trigger ('O') that fires in normal mode, so the recount runs. No
+    // loader does this today (the plans loader is unwritten); the role can. floor_
+    // is coalesce(accepted_total, agreed_price, 0) = 0 here, so without the `> 0`
+    // the schedule finishes a job on a zero floor its contractor agreed to nothing.
+    //
+    // Reachability was the one claim in this file that could not be re-derived: it
+    // was called defence-in-depth and then pass-by-absence, both wrong, and only
+    // BUILDING the state and reading that the recount RAN settled it. Which is why
+    // the control below asserts the recount ran and every precondition held before
+    // it reads completed_at — a NULL from a fixture that never reached the state is
+    // the reassuring lie this test exists to refuse.
+    const h = await hired(40, 0);           // unpriced: the engagement's price is 0
+    await drafted(h);                        // a three-stage plan, never accepted
+    await db.query('BEGIN');
+    try {
+      await db.query("SELECT set_config('app.role','etl',true)");
+      await db.query("UPDATE plan_stages SET status = 'paid' WHERE plan_id = $1", [h.req]);
+      await db.query('COMMIT');
+    } catch (e) { await db.query('ROLLBACK'); throw e; }
+    const p = (await db.query(
+      `SELECT total_amount, paid_amount, accepted_by_contractor_at IS NULL AS never_accepted,
+              (SELECT count(*)::int FROM plan_stages WHERE plan_id = $1 AND status <> 'paid') AS n_open,
+              completed_at
+         FROM project_plans WHERE request_id = $1`, [h.req])).rows[0];
+    assert.equal(Number(p.total_amount), 300000, 'plan_recount did not run — the reading below is empty');
+    assert.equal(Number(p.paid_amount), 300000, 'the stages were not all paid — fixture did not reach the state');
+    assert.equal(p.n_open, 0, 'a milestone is still open — not the every-stage-paid completion case');
+    assert.equal(p.never_accepted, true, 'the plan was accepted — not the never-accepted case floor_>0 guards');
+    // THE GUARD: floor_ = 0, so an all-paid schedule must NOT complete. Reds if
+    // `floor_ > 0` is removed — completed_at is then set.
+    assert.equal(p.completed_at, null, 'an unpriced, never-accepted plan finished a job on a zero floor');
+  });
+
   test('but a schedule paid in full finishes without a contractor who went quiet', async () => {
     // The exit from the stuck state the acceptance rule would otherwise make:
     // every milestone started under an acceptance, a reorder cleared it, and the
