@@ -236,6 +236,10 @@ describe("catalogue integrity", () => {
   // تحت الإنشاء / عظم is true of a plot of land, a parking bay or an
   // advertising hoarding, so the form stops asking them. Keyed on the group,
   // which also covers rooftop (سطح للإيجار) — in `space`, and not a building.
+  // Hardcoded ON PURPOSE — the decision record, not a copy of the rule. After a
+  // deliberate group change this reds SECOND, once the mirror cross-check is
+  // fixed, and the two reds mean different things: that one says "regenerate",
+  // this one says "nobody approved this group changing sides" (`mokawlon-2f`).
   it("only built types are asked the condition question", () => {
     const unbuilt = new Set(["land", "space"]);
     for (const spec of PROPERTY_TYPES) {
