@@ -138,6 +138,54 @@ someone to «غير موثق», or should the refusal stay visible? It reads as 
 product question and it is really the same decision as "may a badge outlive the
 document behind it" — the question Z was about.
 
+## Decided on 12 September 2026, evening
+
+All fourteen open items answered on the decisions page. What each one means for
+the build, and where an answer disagrees with what is already written.
+
+| | Decision | What it changes |
+|---|---|---|
+| **AA** | **Keep everything, and rewrite the policy** — and keep the phone number, with the policy gaining a line saying so | **The built door does the opposite.** See below; this is the only one that contradicts working code. |
+| AB | Keep the identity with the deleted account, and say so plainly | As built. Nothing to do. |
+| AC | A moderator may suspend neither another moderator nor the owner | As built. Nothing to do. |
+| AD | Refuse a second identity on one account; send them to support | As built. Nothing to do. |
+| **AE** | **Wait for the strongest version** — every registry confirmation goes to a moderator until the owner-or-manager check exists | Changes what is built: today a registry match plus a matching document earns the badge automatically. That automatic path comes out. |
+| **AF** | Add the re-send interval to the live rules **now** | Written, tested, on the branch, **not deployed**. Deploying changes behaviour for people using the app right now, so it happens with you rather than while you are away. |
+| AG | Add the privacy policy to sign-up | Work in the app and on the website: one line of copy and a link, in both. |
+| AH | Both of the owner's accounts are the platform | Recorded. |
+| **AI** | Reviewing opens once the customer hires them | Changes the review rule again — the current gate is the hire itself with no timing condition, so this narrows it to the moment of hiring. |
+| AJ | Add the emulator CI job, red builds and all | Work, and the first run is expected to be red. |
+| AK | Show «غير موثق» after a withdrawal | **Free.** The new system already does exactly this; the answer confirms it rather than changing it. |
+| AL | Save both untracked files into the project | **Done** — committed. |
+| **AM** | Job descriptions visible to signed-in contractors, not to search engines | A real build, and it lands on the requests board that was written today. |
+| **AN** | The national address is part of the advert — show it | **Nothing to remove.** Good thing it was filed rather than stripped; the column stays and reaches the property pages when they exist. |
+
+### AA is the one that contradicts working code, and it exposes a second question
+
+`account_delete` today **deletes twenty-one classes** and scrubs two: the
+person's listings, properties, sponsored adverts, unengaged requests,
+notifications, push tokens, blocks, four kinds of saved item, ideabooks,
+verification documents and requests, portfolio, trades, service areas, sessions,
+moderator enrolment and Nafath transactions. That is the *policy-matching*
+behaviour — the option that was **not** chosen.
+
+"Keep everything" means the record survives and only the account is marked
+deleted. Which surfaces something none of us had to think about while the door
+was erasing them: **none of `listings_live`, `properties_live` or
+`sponsored_ads_live` checks whether the advert's owner still exists.** Each
+filters on the advert's own deleted flag and never joins `accounts`. So the
+moment the door stops deleting adverts, a deleted person's adverts keep running
+on the public marketplace — with the advert's contact number on them — and the
+person cannot sign in to take them down.
+
+That is almost certainly not what "keep everything" was meant to buy. The reading
+that satisfies both the decision and the obvious intent is **keep the rows, stop
+showing them**: nothing is erased, the record is intact for any dispute, and
+nothing of a deleted person's stays on a public page. It needs confirming because
+it is deletion semantics with PDPL behind it, and because the alternative reading
+— adverts stay live — is a real position somebody could hold about a marketplace
+that has already been paid for.
+
 ## Still to ask
 
 These are on the decisions page now, as AA to AG, published 12 September 2026, with AH, AI and AJ added
