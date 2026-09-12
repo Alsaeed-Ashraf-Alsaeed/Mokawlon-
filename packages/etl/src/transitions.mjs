@@ -32,24 +32,22 @@
 // `TRANSITIONS`, and a table with no loader yet must be named below with the
 // reason. The list shrinks by itself — a table cannot stay on it once a loader
 // targets it.
-// `plan_stages` FIRST, deliberately, not in list order: it is the only one of
-// the three where a reader checking the obvious number gets the reassuring
-// answer. The money is right and the history that proves how it got there is
-// empty.
+// `plan_stages` and `reviews` were on this list and have loaders now, so they
+// are gone from it — the list shrinks by itself and a test enforces that.
+//
+// ONE THING THE PLAN_STAGES NOTE GOT WRONG, recorded because the loader was
+// written against it: it said to move each milestone through the matrix "so
+// `plan_stage_events` records how it got there". An ETL move records nothing.
+// `trg_plan_stage_move` opens with `IF app_is_etl() THEN RETURN NEW`, which
+// returns before the `INSERT INTO plan_stage_events` at the end of that
+// function — so the bypass that lets the loader keep its own timestamps also
+// costs it the history. `0060_plans.sql` says the true thing at the table
+// itself: "the ETL synthesises one row per non-pending stage", and
+// `from_status` is nullable "for a synthesised opening row". `plans.mjs` does
+// that. The rest of the note held: insert every milestone first, then stamp the
+// acceptance, then the statuses, because every insert clears the acceptance and
+// `status`/`note` do not.
 export const NOT_YET_LOADED = {
-  plan_stages: 'the plans loader is not written. When it is: insert each stage at its '
-    + 'ORIGINAL status and move it through the matrix, so `plan_stage_events` records how '
-    + 'it got there. `plan_totals` will make the money add up either way, which is exactly '
-    + 'what makes getting this wrong hard to see. THE ORDER MATTERS: insert every stage first; '
-    + 'then stamp `accepted_by_contractor_at` and `accepted_total` together (a CHECK requires '
-    + 'both), from `acceptedAt` or the first start; then move the stages. Every stage insert '
-    + 'clears the plan\'s acceptance and moves its version, deliberately and with no loader '
-    + 'exemption, so an acceptance stamped before the stages are in is silently wiped — and '
-    + '`plan_recount` finishes a job only on an accepted schedule or one paying the last '
-    + 'figure agreed.',
-  reviews: 'the reviews loader is not written. A review whose reply is already present must '
-    + 'be inserted without it and then updated, or `reviews_reply` never runs. Today there '
-    + 'are zero reviews in the source, so this costs nothing yet.',
   sessions: 'never loaded, by decision: every account signs in afresh at cutover, so `sessions` '
     + 'starts empty and `sessions_revoke_elevations` has nothing to replay. If sessions are ever '
     + 'imported, a revoked one must be inserted live and then revoked — inserted already revoked, '
@@ -68,6 +66,16 @@ export const NOT_YET_LOADED = {
 // one is neither covered nor listed here, and fails again if one is listed
 // here after gaining a verifier — so the list shrinks by itself.
 export const NO_FIDELITY_VERIFIER = {
+  plans: 'it loads nothing, because a payment schedule belongs to a hire and there are no '
+    + 'hires — the same zero `engagements` reports, one step further down. There are no rows to '
+    + 'compare. What a verifier would have to check the day a plan loads is not row-for-row '
+    + 'fidelity but the two things the doors do on the loader\'s behalf: that `total_amount` and '
+    + '`paid_amount` equal a recompute off the milestones, and that every non-pending milestone '
+    + 'has exactly one synthesised opening event.',
+  reviews: 'it loads nothing: no application has ever been approved, so the review gate has '
+    + 'never opened and the collection is empty. Verifier H already states the relation that '
+    + 'matters here — the rating aggregates equal a from-scratch recompute — and it begins '
+    + 'checking by itself the moment a review exists, without knowing this loader wrote it.',
   engagements: 'it loads nothing and inserts nothing — it reconciles `hires` against approved '
     + 'applications, and today there are none of either. `L` covers the structure and, more '
     + 'usefully, states the relation `engagements = approved applications`, which begins '

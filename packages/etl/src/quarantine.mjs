@@ -62,6 +62,13 @@ export const EXPECTED = {
 
 /** The row is not in the database. */
 export const REASONS = {
+  plan_orphan: 'A payment schedule whose request did not load. Read that request\'s own quarantine reason first — fixing it brings this schedule back with it, and the milestones here are money two people agreed on.',
+  plan_no_hire: 'A payment schedule with no live hire on an in-progress project behind it, which is what `plan_open` requires. Expected to be ALL of them today, for the same reason `hire_without_approval` is: no application has ever been approved, so no engagement exists for a schedule to belong to. Read the milestones before dropping one — they are the only record of what was agreed.',
+  plan_no_stages: 'An agreement document carrying no milestones at all. `plan_save_structure` refuses an empty schedule, and an empty one is not how a schedule is dropped either. Look at it: an agreement with nothing in it is either an abandoned draft or a write that lost its list.',
+  plan_overflow: 'More milestones than the schema allows, or more photographs than one milestone may carry. The schedule did NOT load. Decide which milestones are real before reloading, because the amounts here sum to what somebody is owed.',
+  review_orphan_subject: 'A review about a contractor whose account did not load. Read the account\'s own reason first; this review follows it. The text is in source_json and is somebody\'s account of work that was done.',
+  review_bad_rate: 'The rating is missing, unparseable, or outside 1 to 5, which the column refuses. The body may still be worth keeping — decide whether the review is a rating with a broken number or a comment that never had one.',
+  review_collision: 'Two source documents resolve to the same review identity. Only the first loaded. Read both: the id is the author and the project date, so a genuine collision means one of those two fields is wrong somewhere.',
   third_party_number_redacted: 'A phone number blanked from a legacy comment author\'s name on load, by owner decision D (YOUR-STEPS, 11 September 2026). Measured before the decision, all seven were a different account\'s number: not the commenter\'s, and not the profile owner\'s. The comment loaded and the rest of the name was kept; only the digits are gone, and they are not recorded here either. Nothing to do unless the count moves past seven, which would mean the export changed.',
   phone_duplicate: 'Two source documents normalise to the same E.164. Only the first loads. Look at both before deciding which one is the account.',
   services_overflow: 'More services than the schema allows. The contractor loaded and the first N services with them; the rest are here, in order, with the whole list in source_json. Decide whether any of the overflow is a trade the directory should be filtering on, because right now nobody can search for it.',
@@ -97,6 +104,7 @@ export const REASONS = {
 
 /** The row loaded. Something about it wants a human. */
 export const FLAGS = {
+  stage_key_deduped: 'Two milestones in one schedule arrived with the same key, so the later one was made unique to load it. The key was derived from list position in an old build, which is how this happens. Check the two milestones are genuinely different work rather than one written twice.',
   sentinel_city: 'Location was empty or «الكل» — a placeholder, not a place. Loaded with city_id NULL and the raw string kept. Expected: ~451 accounts, ~189 listings.',
   city_unmapped: 'A location string that is not a city, an alias, or a fold of either. Loaded with city_id NULL; the string is worth reading, because it may be an alias nobody has added.',
   phone_invalid: `The document id is not a phone \`norm_phone()\` accepts. Loaded with
