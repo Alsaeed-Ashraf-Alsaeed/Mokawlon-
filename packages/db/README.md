@@ -147,7 +147,13 @@ DATABASE_URL=postgres://mokawlon_owner:dev@localhost:55432/mokawlon npm test
 
 `dev-up.sh` is destructive on purpose: it drops the container and rebuilds, so
 what you test against is what the migrations produce and never a schema that
-accumulated by hand.
+accumulated by hand — **but only a container it created itself.** Hand it any
+other name and it refuses, changes nothing, and tells you how to proceed. That
+guard exists because the previous behaviour force-removed whatever name it was
+given and swallowed the error, so a mistyped PORT failed harmlessly while a
+mistyped NAME silently destroyed somebody else's database. A container made
+before the guard carries no mark of ownership, so its first reset refuses too:
+remove it once by hand and rebuild.
 
 ## The three roles, and why the split is the security model
 
@@ -274,11 +280,33 @@ into arrival order. Do not rename them to silence the warning.
 
 Nine applied migrations were edited in place in one commit, deliberately, and
 that is allowed **until the first ETL run against real data** and forbidden
-afterwards. `node-pg-migrate` matches applied migrations by name and stores no
-checksum, so a database that ran the old file sees nothing to do — which is
-survivable while every database is one `./sql/dev-up.sh` away from being rebuilt
-from empty, and is data corruption once one of them holds the only copy of
-anything.
+afterwards.
+
+**Both halves of the old argument for that have moved, and both moved in the
+safe direction** — said plainly because a reader who notices the paragraph is
+stale could reasonably conclude the opposite. It used to read: `node-pg-migrate`
+matches applied migrations by name and keeps no checksum, so a database that ran
+the old file sees nothing to do, which is survivable while every database is one
+`./sql/dev-up.sh` away from being rebuilt from empty.
+
+The first half is still true of the TOOL and no longer true as a risk.
+`migration_files` records a sha256 of every migration as it is applied
+(`0170_config.sql`), and a test compares each against the file on disk — so drift
+is now detected rather than silent, and since the database block of the push gate
+runs by default it is detected on every push. It is a byte comparison, so a
+comment-only edit trips it with the schema unchanged; that is deliberate, because
+a pin that tried to judge which edits were harmless would be a pin somebody could
+argue with.
+
+The second half is now slightly less true. Rebuilding is one command only for a
+container `dev-up.sh` created; anything older needs a `docker rm -f` first. That
+is the ownership guard above, and it matters here because "one command away" was
+the ARGUMENT for allowing in-place edits at all — the rule is no less safe, but
+its cheapness is not quite what the sentence claimed.
+
+What has not changed is the line the rule draws: editing an applied migration is
+data corruption once one of these databases holds the only copy of anything, and
+that is what the first ETL run against real data creates.
 
 `ar_fold` is the case that makes the rule concrete: it is frozen into ten
 generated STORED columns across eight tables, Postgres does not recompute a
