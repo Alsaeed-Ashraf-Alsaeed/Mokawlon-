@@ -2493,14 +2493,34 @@ describe('this database is the one these migrations describe', () => {
   // to do and says nothing. §"When these files freeze" allows editing an
   // applied migration in place until the first ETL run, and justifies it
   // because "every database is one `./sql/dev-up.sh` away from being rebuilt
-  // from empty" — which is true, and leaves nothing to tell you WHICH database
-  // is one of the ones that needs it.
+  // from empty" — which leaves nothing to tell you WHICH database is one of the
+  // ones that needs it.
+  //
+  // AND "ONE `dev-up.sh` AWAY" STOPPED BEING TRUE WHILE NOBODY WAS LOOKING.
+  // `dev-up.sh` now refuses to reset a container it did not create — a guard
+  // against an unrelated accident, added in a different file for a different
+  // reason — and a container old enough to be STALE is old enough to predate
+  // that guard. So the population these four messages address is exactly the
+  // population for which the remedy they print answers "refusing to reset". Two
+  // errors in sequence, once per container. (`mokawlon-3a`, who found it by
+  // reading two commits against each other; neither could see it alone.)
+  //
+  // The remedy below therefore carries both steps. Worth the paragraph because
+  // the freeze rule's whole argument is that rebuilding is cheap, and a remedy
+  // that fails on its first attempt is not the cheap thing the rule assumes.
   //
   // Not hypothetical: `legacy_contact_phone` was added to three tables in
   // place, and a reviewer's container ran 29 tests green against a schema
   // without it. `sql/record-migrations.mjs` writes each hash the first time
   // its migration is applied and never updates it, so the difference survives
   // to be found here rather than by a loader three commits later.
+  // One definition, so the four messages below cannot drift apart — which is how
+  // this one went wrong: four copies of a remedy, and the thing that invalidated
+  // it lived in another package.
+  const REBUILD = 'rebuild it: ./sql/dev-up.sh — and if that answers "refusing to '
+    + 'reset", the container predates the ownership guard, so remove it once by '
+    + 'hand (docker rm -f <name>) and run dev-up again';
+
   test('every applied migration is the file that is on disk now', async () => {
     let rows;
     try {
@@ -2521,7 +2541,7 @@ describe('this database is the one these migrations describe', () => {
       // `0170`. (`mokawlon-40`, from the container that proved it.)
       if (e.code === '42P01') {
         assert.fail('THIS DATABASE IS STALE — it predates migration_files itself, which means '
-                    + 'it ran an older 0170_config.sql. Rebuild it: ./sql/dev-up.sh');
+                    + `it ran an older 0170_config.sql. ${REBUILD}`);
       }
       throw e;
     }
@@ -2534,7 +2554,7 @@ describe('this database is the one these migrations describe', () => {
       if (now !== r.recorded) stale.push(r.name);
     }
     assert.deepEqual(unrecorded, [],
-      'these migrations ran before checksums existed; rebuild with ./sql/dev-up.sh');
+      `these migrations ran before checksums existed; ${REBUILD}`);
     // THE MESSAGE SAYS «FILE», NOT «SCHEMA», AND THE DIFFERENCE COST SOMEBODY AN
     // HOUR. It used to end "so its schema is not what the repository says",
     // which is not always true: this compares the FILE byte for byte, so a
@@ -2554,7 +2574,7 @@ describe('this database is the one these migrations describe', () => {
     // a schema defect rather than an environment one. Rebuild after any change
     // under `migrations/`, comment-only included.
     assert.deepEqual(stale, [],
-      'THIS DATABASE IS STALE — rebuild it: ./sql/dev-up.sh\n'
+      `THIS DATABASE IS STALE — ${REBUILD}\n`
       + '  These migration FILES changed after this database ran them. That is a '
       + 'byte comparison, so a comment-only edit lands here too and the schema may '
       + 'be identical; the point is that this container is no longer the tree, and '
@@ -2574,7 +2594,7 @@ describe('this database is the one these migrations describe', () => {
     const { rows } = await db.query('SELECT name FROM pgmigrations');
     const applied = new Set(rows.map((r) => r.name));
     assert.deepEqual(onDisk.filter((n) => !applied.has(n)), [],
-      'these migrations exist and have never run here; rebuild with ./sql/dev-up.sh');
+      `these migrations exist and have never run here; ${REBUILD}`);
   });
 });
 

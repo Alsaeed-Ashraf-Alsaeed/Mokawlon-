@@ -184,6 +184,22 @@ Flagging the alternative reading only because the cheaper-looking version — ma
 the pages noindex now — is the one somebody would reach for first, and it throws
 away the traffic without buying anything the gate does not.
 
+**But the gate only works forwards, and one page is already late.** Gating the
+description stops it reaching a crawler from Phase D onward; it does not remove a
+description Google has already taken. That clears on a re-crawl, which can be
+months, and never clears from anything that has already copied it.
+
+Which meets the number from item 11. Of the six requests in the system, the one
+whose description carries something phone-shaped is OPEN — so its page is indexed
+and in the sitemap right now, and the number in it is already out. Measured, not
+inferred.
+
+So there is one ten-minute action alongside the build, and it is the same size as
+reading the twenty properties in AN: either ask Google to remove that one page,
+or close that request if it is stale. Not written here — say the word and I will
+point you straight at it. (`mokawlon-2f`, who noticed that "nothing to do today"
+was true of the build and not of the page.)
+
 ### AA is the one that contradicts working code, and it exposes a second question
 
 `account_delete` today **deletes twenty-one classes** and scrubs two: the
