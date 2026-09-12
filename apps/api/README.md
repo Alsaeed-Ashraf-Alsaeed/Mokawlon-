@@ -5,8 +5,23 @@ SDK. Two endpoints so far: `/health` and the JWKS key set.
 
 ```
 npm test            # node --test over test/**/*.test.ts
+npm run test:db     # the ones that need a schema (DATABASE_URL required)
+npm run typecheck   # tsc --noEmit
 npm run dev         # node --watch src/main.ts
 ```
+
+**`npm test` does not run everything, and says so out loud.** The glob picks up
+`contractors.db.test.ts`, which SKIPS — loudly, naming the reason — when
+`DATABASE_URL` is unset, so a bare run reports 34 tests and 29 passing. Those
+five are the only ones that put the real query in front of the real schema; the
+other 29 hand it a fabricated row and would survive a renamed column without
+blinking.
+
+They are not orphaned: they run in the CI database job, which has a migrated
+schema, and in `pre-push` behind `MK_PREPUSH_DB=1`, which builds a database of
+its own. But the line reading `api (health, JWKS) ok` on an ordinary push is
+running 29 of 34, and a skipped check announces itself and is still read as a
+pass — which is the most misleading kind of green there is.
 
 ## TypeScript with no build step, and what that forbids
 

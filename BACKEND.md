@@ -148,8 +148,8 @@ just beginning.
 
 | | State |
 |---|---|
-| Endpoints | 2 — the health check and the key-publishing endpoint |
-| Tests | 16 |
+| Endpoints | 3 — the health check, the key-publishing endpoint, and the contractors directory |
+| Tests | 34 — of which **29 run everywhere and 5 need a database**, the same split as the import package |
 | Typecheck | wired into the push gate and CI |
 
 Both existing endpoints were built to **refuse when misconfigured** rather than
@@ -157,7 +157,27 @@ report success, because that is the failure these two are most prone to: a
 health check goes green before the things it reports on exist, and a key
 endpoint publishes an empty answer that looks like a valid one.
 
-Next is the first real page-serving endpoint: the contractors directory.
+The contractors directory is the third, and the first to serve real data. Three
+separate things keep a phone number out of it: the view it reads has no phone
+column and hides suspended and deleted accounts; the database applies its
+permission rules as the API's own login rather than the owner's; and the
+response is filtered through a declared shape that drops anything not named.
+
+None of those three is a permission, which is worth being plain about. The
+contact numbers sit on a table the directory joins and the API's login can read
+them — so what keeps them out is care in three places, not a lock. The tests are
+built to match: each one puts a phone number in and checks something removes it,
+because a query that never asked for a phone and a filter that quietly removed
+one look identical from outside.
+
+**Five of the API's tests need a database and are skipped without one** — the
+same split as the import package, and worth stating for the same reason. They
+are the only ones that run the real query against the real schema; the other 29
+hand it a made-up row and would not notice a renamed column. They run in the CI
+database job and in the push gate's opt-in, so the line that reads
+"api (health, JWKS) ok" on an ordinary push is running 29 of 34.
+
+Next: the contractor detail page, and the requests board.
 
 ---
 
