@@ -61,6 +61,37 @@ describe('/health cannot be green before the things it reports on exist', () => 
       await app.close();
     });
 
+  test('a probe that rejects with something other than an Error still degrades',
+    async () => {
+      // THE SUITE WAS GREEN BECAUSE EVERY FIXTURE THREW AN `Error`. Nothing
+      // requires a probe to, and `(err as Error).message` on a rejection that
+      // is not one reads `undefined` at best and throws at worst — inside the
+      // catch, so `Promise.all` rejects, the route's await throws, and the
+      // degraded report this endpoint exists to produce is lost. The 500 that
+      // replaces it is rendered by Fastify's default handler, which does none
+      // of the redaction above. (`mokawlon-3a`, measured at the endpoint.)
+      // A SINK IS REGISTERED, and that is what makes this test able to see the
+      // class at all. `sink.onFailure?.()` short-circuits when none is passed,
+      // so the argument is never evaluated and every rejection shape looked
+      // fine — the same contingent sensitivity as a fixture that happens to
+      // take the one working path. Measured with a sink: `undefined` and `null`
+      // were 500, the rest 503.
+      for (const thrown of ['a string', undefined, null, { code: 'ECONNREFUSED' }, 42]) {
+        const logged: string[] = [];
+        const app = buildServer({
+          probes: [{ name: 'db', run: async () => { throw thrown; } }], keys: [],
+          health: { onFailure: (_n, m) => logged.push(m) },
+        });
+        const res = await app.inject({ method: 'GET', url: '/health' });
+        assert.equal(res.statusCode, 503,
+          `rejecting with ${String(thrown)} gave ${res.statusCode}`);
+        assert.equal(res.json().probes.db.ok, false);
+        assert.equal(logged.length, 1, `no reason recorded for ${String(thrown)}`);
+        assert.equal(typeof logged[0], 'string');
+        await app.close();
+      }
+    });
+
   test('one failure does not hide another', async () => {
     // Not fail-fast: whoever reads this wants everything that is wrong.
     const report = await healthReport([

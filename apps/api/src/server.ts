@@ -5,7 +5,7 @@
 // environment variable. `main.ts` is the only place that reads the world.
 import Fastify, { type FastifyInstance } from 'fastify';
 import { healthReport, type HealthSink, type Probe } from './health.ts';
-import { jwkSet, type SigningKey } from './jwks.ts';
+import { jwkSet, KeyInvalidError, type SigningKey } from './jwks.ts';
 
 export interface ServerDeps {
   probes: readonly Probe[];
@@ -33,7 +33,18 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
       // the configuration, and every verifier holding it refuses every token.
       return reply.code(503).send({ error: { code: 'not_configured' } });
     }
-    const set = await jwkSet(deps.keys);
+    let set;
+    try {
+      set = await jwkSet(deps.keys);
+    } catch (err) {
+      // A key that will not parse is a misconfiguration, not a fault, and it
+      // gets the same treatment as an absent one: refuse, say which kind, and
+      // do NOT cache — a broken key set poisons every verifier that holds it
+      // for as long as the header says.
+      if (!(err instanceof KeyInvalidError)) throw err;
+      deps.health?.onFailure?.('jwks', err.message);
+      return reply.code(503).send({ error: { code: 'key_invalid' } });
+    }
     return reply
       .header('cache-control', 'public, max-age=3600')
       .send(set);

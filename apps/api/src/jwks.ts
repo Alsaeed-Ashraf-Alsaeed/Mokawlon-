@@ -34,10 +34,44 @@ export interface JwkSet { keys: JWK[] }
  * declare, and a key set that advertises an algorithm nothing signs with is a
  * way for a verifier to be talked into accepting something else.
  */
+export class KeyInvalidError extends Error {
+  // FIELDS ASSIGNED EXPLICITLY, never `constructor(readonly kid: string)`. Node
+  // runs this file in strip-only mode: it erases annotations and will not
+  // SYNTHESISE code, so a parameter property is `ERR_UNSUPPORTED_TYPESCRIPT_SYNTAX`
+  // at load — which takes the whole module, and with it every test that imports
+  // it. Same family as `enum`, `namespace` and emitting decorators. Nothing in
+  // this package may use any of them.
+  readonly kid: string;
+  constructor(kid: string, cause: unknown) {
+    super(`key '${kid}' is not a usable RS256 public key`);
+    this.kid = kid;
+    this.cause = cause;
+  }
+}
+
+/**
+ * ONE BAD KEY REFUSES THE WHOLE SET, rather than publishing the rest.
+ *
+ * A partially published set is worse than none: a token signed by the key that
+ * failed to parse is rejected by every verifier holding the partial set, and
+ * the operator sees a working endpoint. The absent-key rule above already says
+ * an incomplete answer must not be served as a successful one, and a set
+ * missing a key it should contain is the same thing arriving differently.
+ */
 export async function jwkSet(keys: readonly SigningKey[]): Promise<JwkSet> {
   const out: JWK[] = [];
   for (const k of keys) {
-    const jwk = await exportJWK(await importSPKI(k.publicKeyPem, 'RS256'));
+    let jwk: JWK;
+    try {
+      jwk = await exportJWK(await importSPKI(k.publicKeyPem, 'RS256'));
+    } catch (err) {
+      // `importSPKI` rejects on a bad PEM, and nothing caught it — so the
+      // endpoint that refuses an ABSENT key answered 500 on an INVALID one,
+      // reading like a bug in the service rather than a misconfiguration. A PEM
+      // pasted into an environment variable with mangled newlines is the
+      // ordinary form of this. (`mokawlon-3a`, measured at the endpoint.)
+      throw new KeyInvalidError(k.kid, err);
+    }
     // `use` and `alg` are advisory in the spec and load-bearing in practice: a
     // verifier that pins them cannot be handed a key for a different purpose.
     out.push({ ...jwk, kid: k.kid, use: 'sig', alg: 'RS256' });

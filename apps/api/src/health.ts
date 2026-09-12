@@ -71,7 +71,7 @@ export async function healthReport(
       // the text is reading the body to get it. `ok: false` beside the probe's
       // name still says WHICH dependency is down, which is the part a public
       // reader legitimately needs.
-      sink.onFailure?.(p.name, (err as Error).message);
+      sink.onFailure?.(p.name, describe(err));
       return [p.name, { ok: false }] as const;
     }
   }));
@@ -82,6 +82,31 @@ export async function healthReport(
     checked: results.map(([n]) => n),
     probes: byName,
   };
+}
+
+/**
+ * Any rejection reduced to text, including the ones that are not `Error`s.
+ *
+ * NOTHING REQUIRES A PROBE TO REJECT WITH AN ERROR, and `(err as Error).message`
+ * on one that does not is `undefined` at best and a TypeError at worst — thrown
+ * INSIDE the catch, so `Promise.all` rejects, the route's await throws, and the
+ * degraded report this endpoint exists to produce is lost. The 500 that replaces
+ * it comes from Fastify's default handler, which does none of the redaction
+ * above, so the careful answer is bypassed by exactly the failure it was written
+ * for.
+ *
+ * Measured rather than reasoned, and the shape is narrow enough to be worth
+ * recording: with a sink registered, `undefined` and `null` were 500 while a
+ * string, an object and a number were 503. Without a sink all five passed —
+ * because `sink.onFailure?.()` short-circuits and never evaluates its argument,
+ * so the suite's own fixtures hid the class until a sink was about to be wired
+ * into `main.ts`. (`mokawlon-3a` found it; `mokawlon-2f` found the missing sink
+ * that would have made it live.)
+ */
+function describe(err: unknown): string {
+  if (err instanceof Error && typeof err.message === 'string') return err.message;
+  if (typeof err === 'string') return err;
+  try { return JSON.stringify(err) ?? String(err); } catch { return String(err); }
 }
 
 /** `SELECT 1`, which is the only question this endpoint should ask a database. */

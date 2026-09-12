@@ -62,6 +62,32 @@ describe('the key set refuses rather than serving an empty one', () => {
       await app.close();
     });
 
+  test('a malformed key refuses like an absent one, rather than crashing',
+    async () => {
+      // The endpoint that refuses an ABSENT key crashed on an INVALID one:
+      // `importSPKI` rejects on a bad PEM and nothing caught it, so a 500 went
+      // out reading like a bug in the service rather than a misconfiguration.
+      // A PEM pasted into an environment variable with mangled newlines is the
+      // ordinary form of this and needs no new code to reach.
+      // (`mokawlon-3a`, measured at the endpoint.)
+      const bad = [
+        '',
+        'not a pem at all',
+        '-----BEGIN PUBLIC KEY-----',
+        '-----BEGIN PUBLIC KEY-----\nnonsense\n-----END PUBLIC KEY-----\n',
+      ];
+      for (const publicKeyPem of bad) {
+        const app = buildServer({ probes: [], keys: [{ kid: 'k1', publicKeyPem }] });
+        const res = await app.inject({ method: 'GET', url: '/api/v1/.well-known/jwks.json' });
+        assert.equal(res.statusCode, 503,
+          `a malformed key gave ${res.statusCode}: ${JSON.stringify(publicKeyPem.slice(0, 20))}`);
+        assert.equal(res.json().error.code, 'key_invalid');
+        assert.equal(res.headers['cache-control'], undefined,
+          'a broken key set was made cacheable');
+        await app.close();
+      }
+    });
+
   test('half a configuration is no configuration', async () => {
     // A PEM with no `kid` cannot be selected by a token header, and a `kid`
     // with no PEM verifies nothing. Either alone would publish a key set that
