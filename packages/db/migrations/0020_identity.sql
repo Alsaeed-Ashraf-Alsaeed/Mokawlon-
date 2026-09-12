@@ -70,9 +70,25 @@
 -- revoke applied without this function is a no-op and looks like a refutation.
 -- This function is what creates the state; the state is what breaks the wildcard.
 --
--- So: before adding a table here, check whether any view selects `*` from it.
+-- So: before adding a table here, check whether any view selects `*` from it —
+-- BY READING THE MIGRATIONS, because the database cannot answer that question.
+-- Postgres expands a wildcard at CREATE VIEW and stores the column list, so the
+-- `*` is not in the catalogue at all: `pg_get_viewdef` returns names, and a scan
+-- of it for `*` matches only `count(*)` and whole-row references. Measured here
+-- — five views match and not one is a wildcard — and a clean-looking result
+-- either way, which is the trap: somebody verifying "no view selects star"
+-- against the catalogue gets silence and reads it as a pass. Grepping the
+-- migrations instead has its own problem, since `SELECT * INTO` inside a
+-- PL/pgSQL body is a row fetch and not a view; `mokawlon-2f` got 49 hits that
+-- way, almost all of them function bodies.
+--
+-- WHICH IS WHY THE GUARD IS BEHAVIOURAL AND WHY THAT IS NOT A FALLBACK.
 -- `schema-audit.test.mjs`'s "every relation the app may SELECT can actually be
--- read by the app" is what catches it if you forget, which is how it was caught.
+-- read by the app" catches the CONSEQUENCE — a view that no longer resolves —
+-- whatever the cause: a wildcard, a renamed column, a revoke somewhere else. It
+-- is how this was caught, and a static rule against wildcards is not merely
+-- harder, it cannot be written from the catalogue. (`mokawlon-2f`, after three
+-- failed attempts to write one.)
 CREATE FUNCTION app_hide_cols(tbl regclass, target regrole, hidden text[]) RETURNS void
 LANGUAGE plpgsql AS $$
 DECLARE cols text;
