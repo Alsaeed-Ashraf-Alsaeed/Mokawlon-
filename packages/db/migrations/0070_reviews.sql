@@ -328,9 +328,30 @@ BEGIN
   -- rater_id` and `rate BETWEEN 1 AND 5` being two a cancelled-hire fixture
   -- could trip by accident. THREE are reachable on the path a review test
   -- actually takes, not two (`mokawlon-2f`, counting from the catalogue rather
-  -- than the DDL): the third is `legacy OR engagement_id IS NOT NULL`, because
-  -- the `reviewAs` helper inserts only the columns it is passed, so a call that
-  -- omits `engagement_id` is refused before this arm is reached at all. A test
+  -- than the DDL): the third is `legacy OR engagement_id IS NOT NULL`. The
+  -- `reviewAs` helper inserts only the columns it is passed, and a call omitting
+  -- `engagement_id` REACHES the cancelled arm — the arm is SILENT rather than
+  -- skipped, because it looks the engagement up by `NEW.engagement_id` and a
+  -- NULL matches no row — after which the table CHECK refuses with the same
+  -- 23514, under the name `reviews_check1`. A guard answering "no" because the
+  -- thing it interrogates is absent is the same species as the empty-set
+  -- universal, and worth naming as silent rather than skipped.
+  --
+  -- Measured at HEAD rather than reasoned, and the constraint NAME is given
+  -- because that is what the error hands a test: inserting subject, rater and
+  -- rate with no `engagement_id`, as the rater, with `app_account_id()` asserted
+  -- non-null first as the control, raises sqlstate 23514 constraint
+  -- `reviews_check1` (`mokawlon-2f`).
+  --
+  -- AND THE ORDERING RUNS THAT WAY ROUND, which the first version of this
+  -- paragraph had backwards (`mokawlon-2f`, correcting the mechanism they had
+  -- given me for it — the count and the conclusion were right and the reason was
+  -- not). This gate is BEFORE INSERT FOR EACH ROW and PostgreSQL evaluates table
+  -- CHECKs after before-row triggers, so no CHECK can pre-empt an arm. Saying
+  -- one did would tell a reader that a fixture supplying `engagement_id` removes
+  -- the ambiguity. It does not: the arms always run first and the CHECKs always
+  -- after, so a row can pass every arm and still be refused by a constraint
+  -- answering identically, and 23514 separates them in NEITHER direction. A test
   -- meaning to prove the CANCELLED arm still
   -- passes just as happily on a row the TABLE refused for its own reasons —
   -- green having proved nothing. Any test naming this arm must assert the

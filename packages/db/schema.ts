@@ -342,6 +342,7 @@ export interface Accounts {
   id: Generated<string>;
   imageUrl: Generated<string>;
   isCanary: Generated<boolean>;
+  isPlatform: Generated<boolean>;
   lastSeenAt: Timestamp | null;
   legacyDateText: string | null;
   legacyPhone: string | null;
