@@ -100,6 +100,16 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  *     look at. The two predicates differ in form — the sitemap asks Firestore
  *     for `wasCustomer == false` under a `limit(5000)`, this asks Postgres for
  *     a contractor profile — and nothing yet shows they select the same people.
+ *   - AND THE GAP GROWS ON ITS OWN past 5,000 contractors, which is the half
+ *     worth acting on before cutover rather than at it. `allContractorPhones`
+ *     in `webapp/src/lib/data/contractors.ts` caps at 5,000; `siteStats` shares
+ *     its predicate and carries no cap; and the resolvable set here has no
+ *     bound at all. So the published set truncates silently while this one does
+ *     not, with no error anywhere. It is testable WITHOUT production — if the
+ *     returned page is exactly `max` the query truncated — which is what makes
+ *     it a fixable bound rather than a cutover surprise. (`mokawlon-3a`, who
+ *     traced both call sites and cannot take the work: their remit here is
+ *     review, and they write nothing to the repository.)
  *   - AND ONE THING CHANGES AT DAY 90, which is the same list's second entry
  *     (`mokawlon-2f`). This route maps a phone to an identity, and nothing else
  *     in the read API does — `contractor_directory` has no phone column, so the

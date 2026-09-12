@@ -4,6 +4,15 @@
 the live schema on that date, not remembered. Where something is not built yet,
 this says so.
 
+**Test counts are given once each and not repeated.** They used to appear in four
+places apiece and drifted three times in one day — each time a real change, not a
+typo, because a count is invalidated by the ordinary act of adding a test. The
+rule a reader actually needs is stable and is stated instead: some tests need a
+database, they are skipped without one, and the fast line of the push gate does
+not run them. (`mokawlon-3a`, who pointed out that the procedural fix — "update
+the count when you add a test" — had by then failed twice, which is evidence
+about the fix rather than about attention.)
+
 There are **two** backends right now. The one serving customers today is
 Firebase. The one replacing it is being built alongside, and nothing has been
 switched over. Both are in this repository.
@@ -115,7 +124,7 @@ Postgres, then checks the database against the files.
 | Loaders | 16 (accounts, contractors, requests, listings, properties, chats, complaints, plans, reviews, …) |
 | Verifiers that can fail a run | 27 (22 against the database, 5 against the exported files) |
 | Reasons a row can be set aside | 40, each with an instruction |
-| Tests | 159 — of which **153 run in the default environment and 6 are skipped**; see below |
+| Tests | 159 (counted on the date above) — **some are skipped without a database**; see below |
 
 **The gate.** Every run must satisfy `source rows = loaded + set aside`, checked
 by the database inside the same transaction as the load. A loader that quietly
@@ -125,13 +134,13 @@ not from what the loader claims.
 **Nothing is thrown away.** A row that cannot load is parked with the original
 document attached and a sentence saying what to do about it — not skipped.
 
-**Six of those tests do not run unless a database is present, and they are the
+**Some of those tests do not run unless a database is present, and they are the
 money ones** (found by `mokawlon-2f`, who would not let "159 passing" stand).
 They cover what happens to a payment schedule whose amount cannot be read, and
 the rules for two milestones that collide — the quantity somebody is owed. They
 run in the CI database job and in the push gate's opt-in, and they are absent
 from the default `npm test`, which is what the push gate itself uses. So the
-line that reads "etl ok" on a push is running 153 of 159.
+line that reads "etl ok" on a push has not run them.
 
 That distinction is worth the paragraph: a skipped check announces itself and is
 still read as a pass, which makes it the most misleading kind of green.
@@ -149,7 +158,7 @@ just beginning.
 | | State |
 |---|---|
 | Endpoints | 4 — the health check, the key-publishing endpoint, the contractors directory, and one contractor's page |
-| Tests | 62 — of which **50 run everywhere and 12 need a database**, the same split as the import package |
+| Tests | 63 (counted on the date above) — **some need a database and are skipped without one**, the same split as the import package |
 | Typecheck | wired into the push gate and CI |
 
 Both existing endpoints were built to **refuse when misconfigured** rather than
@@ -170,12 +179,12 @@ built to match: each one puts a phone number in and checks something removes it,
 because a query that never asked for a phone and a filter that quietly removed
 one look identical from outside.
 
-**Twelve of the API's tests need a database and are skipped without one** — the
+**Some of the API's tests need a database and are skipped without one** — the
 same split as the import package, and worth stating for the same reason. They
-are the only ones that run the real query against the real schema; the other 50
+are the only ones that run the real query against the real schema; the rest
 hand it a made-up row and would not notice a renamed column. They run in the CI
 database job and in the push gate's opt-in, so the line that reads
-"api (health, JWKS) ok" on an ordinary push is running 50 of 62.
+"api (health, JWKS) ok" on an ordinary push has NOT run the database ones.
 
 **And a skip is now a failure unless the caller says otherwise.** A database is
 required by default; only the broad `npm test`, which runs where no database
@@ -261,8 +270,8 @@ packages/etl    npm test                 159 tests
                 node src/load.mjs <name> load one collection (dry unless --commit)
                 node src/verify.mjs      every check, fails on any skip
 
-apps/api        npm test                 62 tests (12 skip without a database)
-                npm run test:db          those 12; REFUSES if it cannot connect
+apps/api        npm test                 everything; the db ones skip without a database
+                npm run test:db          just those; REFUSES if it cannot connect
                 npm run typecheck        the compiler
                 npm run dev              run it locally
 ```
