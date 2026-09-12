@@ -87,8 +87,16 @@ $$ SELECT coalesce(nullif(current_setting('app.role', true), ''), 'anon') $$;
 -- which is not a word anyone writes. It is unlikely to make two different names
 -- collide — the partner would have to be a non-word too — so it is a matching
 -- quality issue rather than a correctness one. But `name_folded` and every
--- `search` column are generated from this, so any name carrying a standalone
--- hamza matches worse than it looks like it should. Not changed here: this
+-- `search` column are generated from this, so a name carrying one matches worse
+-- than it looks like it should.
+--
+-- AND IT IS NOT ONLY THE STANDALONE CASE (`mokawlon-2f`, correcting the line
+-- above). The substitution applies wherever ء appears, including the ordinary
+-- ـاء ending: «شركة البناء» folds to «شركه البناا». البناء is in a large share of
+-- the trade names on this platform, so the reach is much wider than "a name with
+-- a hamza in it" suggests — someone typing البناء is matching against البناا
+-- rather than against a near-miss of it. Which is the whole of why the scope
+-- matters: the consequence is search, and search is where the corpus size is. Not changed here: this
 -- function feeds generated columns and indexes, so touching it is a reindex and
 -- a decision of its own, not a tidy-up.
 CREATE FUNCTION ar_fold(t text) RETURNS text

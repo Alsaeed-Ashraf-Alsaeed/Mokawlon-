@@ -561,6 +561,12 @@ CREATE TRIGGER verification_badge_gone AFTER DELETE ON verification_requests
 -- case. Recorded so the next person weighing the fold has the measurement rather
 -- than the worry.
 --
+-- WHAT THAT TRADE LOOKS LIKE FROM THE OUTSIDE, since the helper-level statement
+-- does not show that it reaches the badge (`mokawlon-2f`, measured end to end): a
+-- verified «شركة على للمقاولات» renamed to «شركة علي للمقاولات» KEEPS its badge.
+-- Measured beside it, the case that must not: a verified «مؤسسة البناء ١» renamed
+-- to «... ٢» loses it, so a numbered branch cannot inherit another's badge.
+--
 -- CONSIDERED AND NOT TAKEN: recording whether the new name still matches
 -- `registry_name`, which would turn a queue item from "why is this here" into
 -- "this no longer matches the registry" for one comparison. The only place to
