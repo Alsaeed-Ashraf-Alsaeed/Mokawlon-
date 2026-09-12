@@ -397,8 +397,22 @@ describe('the worker’s blanket read is taken away from databases that already 
         WHERE c.relkind = 'r' AND has_table_privilege('mokawlon_worker', c.oid, 'SELECT')`
     )).rows[0].v;
 
+    // Every column the worker can read anywhere, as one sorted list. A count
+    // would hide a table swapped for another of the same size.
+    const fingerprint = async () => (await db.query(
+      `SELECT c.relname || '.' || a.attname AS k
+         FROM pg_class c
+         JOIN pg_namespace n ON n.oid = c.relnamespace AND n.nspname = 'public'
+         JOIN pg_attribute a ON a.attrelid = c.oid
+        WHERE c.relkind = 'r' AND a.attnum > 0 AND NOT a.attisdropped
+          AND has_column_privilege('mokawlon_worker', c.oid, a.attnum, 'SELECT')
+        ORDER BY 1`)).rows.map((r) => r.k);
+
     const settled = await reach();
     assert.equal(settled, 1, `the worker reads ${settled} tables, not 1 (project_plans)`);
+    const settledPrint = await fingerprint();
+    assert.ok(settledPrint.length > 5 && settledPrint.every((k) => k.startsWith('project_plans.')),
+      `the settled read surface is ${settledPrint.join(', ')}, expected project_plans only`);
 
     await db.query('BEGIN');
     try {
@@ -419,8 +433,14 @@ describe('the worker’s blanket read is taken away from databases that already 
       await db.query('REVOKE SELECT ON ALL TABLES IN SCHEMA public FROM mokawlon_worker');
       await db.query('GRANT SELECT ON project_plans TO mokawlon_worker');
 
-      assert.equal(await reach(), 1,
-        'the migration did not return an existing database to the settled state');
+      // AGREEMENT, NOT A NUMBER MOVING THE RIGHT WAY. `mokawlon-fa`'s check, and
+      // it caught a bad instrument of their own on the way: they read
+      // `has_table_privilege(worker,'project_plans')` as `t` on an upgraded
+      // database and nearly reported the new grant as landed — it was `t`
+      // because the OLD blanket default already covered it, and a bit cannot
+      // tell the two apart. Comparing the whole fingerprint can.
+      assert.deepEqual(await fingerprint(), settledPrint,
+        'the remedied database does not match a fresh one, it merely moved closer');
 
       // 3. AND FORWARD TOO, which is the half `bootstrap.sql` alone provides.
       await db.query('CREATE TABLE zz_after_the_revoke (id int)');
@@ -436,16 +456,32 @@ describe('the worker’s blanket read is taken away from databases that already 
     assert.equal(await reach(), settled, 'the transaction did not roll back cleanly');
   });
 
-  test('and the migration carries the revoke, not just bootstrap.sql', () => {
+  test('and it is in a migration nothing has applied yet, not an applied one', () => {
     // A FILE ASSERTION BESIDE THE BEHAVIOURAL ONE, and they are not redundant.
-    // The test above would pass if the statements lived only in `bootstrap.sql`,
-    // because it issues them itself — it proves the statements WORK, not that the
-    // schema contains them. This one proves the schema contains them, which is
-    // what makes them reach a database somebody restores from an old dump.
-    const sql = read('packages/db/migrations/0180_grants.sql');
-    assert.match(sql, /REVOKE SELECT ON TABLES FROM mokawlon_worker/,
-      'the default-privilege revoke is not in the migration');
+    // The test above issues the statements itself, so it proves they WORK and
+    // says nothing about the schema containing them. The mutation control makes
+    // the split visible: delete the statements from the migration and only this
+    // test fails.
+    //
+    // AND THE FILE IT NAMES IS THE POINT, not a detail. These lines were in
+    // `0180_grants.sql` for one commit, where they reached a fresh database and
+    // nothing else — `node-pg-migrate` matches applied migrations by NAME and
+    // keeps no checksum, and `0180_grants` is applied everywhere. So a test
+    // asserting "the revoke is in a migration" would have passed on a fix that
+    // could never run. It has to name a file that is NEW.
+    const NEW_FILE = 'packages/db/migrations/0195_worker_read_surface.sql';
+    const sql = read(NEW_FILE);
     assert.match(sql, /REVOKE SELECT ON ALL TABLES IN SCHEMA public FROM mokawlon_worker/,
-      'the existing-tables revoke is not in the migration');
+      `the existing-tables revoke is not in ${NEW_FILE}`);
+    assert.match(sql, /GRANT SELECT ON project_plans TO mokawlon_worker/,
+      `the one read the worker keeps is not in ${NEW_FILE}, so an upgraded database `
+      + 'applies the revoke and never the grant');
+    // The already-applied files must NOT carry them, or the next reader copies
+    // the pattern that did not work.
+    for (const applied of ['0180_grants.sql', '0190_rls.sql']) {
+      assert.doesNotMatch(read(`packages/db/migrations/${applied}`),
+        /^(?!--).*\b(REVOKE SELECT ON ALL TABLES|GRANT SELECT ON project_plans)/m,
+        `${applied} is already applied everywhere; a statement here reaches only fresh databases`);
+    }
   });
 });

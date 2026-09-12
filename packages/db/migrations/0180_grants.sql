@@ -76,11 +76,14 @@ REVOKE INSERT, UPDATE, DELETE ON pgmigrations FROM mokawlon_app, mokawlon_worker
 --
 -- Carrying it here rather than only in `bootstrap.sql` also puts the change
 -- inside the drift pin, and makes it survive somebody restoring an older dump.
-ALTER DEFAULT PRIVILEGES FOR ROLE mokawlon_owner IN SCHEMA public
-  REVOKE SELECT ON TABLES FROM mokawlon_worker;
-REVOKE SELECT ON ALL TABLES IN SCHEMA public FROM mokawlon_worker;
--- `project_plans` is granted back in `0190_rls.sql`, beside the policy that
--- names the worker. This file runs first, so the order is revoke-then-grant.
+-- THE STATEMENTS LIVE IN `0195_worker_read_surface.sql`, NOT HERE, and the move
+-- is the third correction to one finding. `node-pg-migrate` matches by NAME and
+-- keeps no checksum, so anything added to this file reaches a fresh database and
+-- nothing else — `0180_grants` is applied everywhere. `mokawlon-fa` ran the real
+-- deploy path: `up -m migrations` answered "No migrations to run!" and the
+-- upgraded database still showed the worker on 109 relations against a fresh
+-- one's 1. See that file; this note stays because this is where a reader looking
+-- for a grant decision will come.
 
 CREATE TABLE app_write_surface (
   table_name text PRIMARY KEY CHECK (table_name ~ '^[a-z][a-z_]{2,60}$'),

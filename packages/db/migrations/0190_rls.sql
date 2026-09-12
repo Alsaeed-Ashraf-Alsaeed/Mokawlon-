@@ -457,7 +457,10 @@ CREATE POLICY project_plans_party ON project_plans FOR SELECT
 -- `migration_id_map`, which it should not read at all. Both of those went from
 -- closed-by-RLS to closed-by-grant, which is the stronger of the two closures
 -- and is now what their tests assert.
-GRANT SELECT ON project_plans TO mokawlon_worker;
+-- The grant is in `0195_worker_read_surface.sql`, not on the next line, for the
+-- reason that file is named after: this migration is already applied
+-- everywhere, and `node-pg-migrate` matches by name, so a grant added here
+-- would never reach an existing database.
 ALTER TABLE plan_stages ENABLE ROW LEVEL SECURITY;
 CREATE POLICY plan_stages_party ON plan_stages FOR SELECT
   TO mokawlon_app, mokawlon_worker, mokawlon_ro USING (plan_role_of(plan_id) IS NOT NULL);
