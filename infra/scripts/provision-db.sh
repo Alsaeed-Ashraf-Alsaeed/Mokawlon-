@@ -90,6 +90,34 @@ echo "==> the database, and the four roles"
 if ! sudo -u postgres psql -tAc "SELECT 1 FROM pg_database WHERE datname = 'mokawlon'" | grep -q 1; then
   sudo -u postgres createdb mokawlon
 fi
+# THIS LINE IS A ONE-WAY DOOR FOR EVERYTHING `bootstrap.sql` DECIDES, and the
+# reason is worth the paragraph because it is not obvious from either file.
+#
+# `bootstrap.sql` runs ONCE, here, and never again. Two mechanisms make that
+# permanent, and neither is visible from the file you would be editing:
+#
+#   - `ALTER DEFAULT PRIVILEGES` binds only tables created AFTER it runs. So
+#     re-running this file later cannot change what an existing database's
+#     tables grant. Measured: on a database built before the worker's blanket
+#     default was removed, `psql -f bootstrap.sql` with the fixed file leaves
+#     the worker reading all 109 relations.
+#   - every later role or grant change needs a NEW migration FILE, because
+#     `node-pg-migrate` matches applied migrations by NAME and keeps no
+#     checksum. An edit to an applied migration is silently never re-run —
+#     "No migrations to run!" — which is what `migration_files` in
+#     `0170_config.sql` exists to detect and cannot repair.
+#
+# Until this runs, every Postgres in existence is a throwaway dev container and
+# a wrong grant costs one `./sql/dev-up.sh`. After it runs, this database holds
+# the migrated Firestore data, is no longer rebuildable, and a wrong grant costs
+# a migration written against a live register.
+#
+# So: `bootstrap.sql` is cheap to get right up to this line and expensive after
+# it. Read it once more before running this script — the roles, the default
+# privileges, and which of them each role gets. (`mokawlon-fa`, who established
+# the deadline from `infra/README.md`'s box table rather than from the schema:
+# the db box is still "to order", so nothing is at risk yet, which is exactly
+# why now is the moment.)
 sudo -u postgres psql -d mokawlon -q -v ON_ERROR_STOP=1 \
   -f "$(dirname "$0")/../../packages/db/sql/bootstrap.sql"
 sudo -u postgres psql -d mokawlon -tAc \
