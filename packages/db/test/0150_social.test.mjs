@@ -175,12 +175,21 @@ describe('a block refuses openly, both ways, and lifts cleanly', () => {
       // WHICH LAYER HOLDS WHICH ARM, measured rather than assumed. Widening
       // `blocks_own` to USING(true) WITH CHECK(true) reds THIS test and only this
       // test, so the delete arm is pinned by RLS. Neutering `trg_blocks_own`'s
-      // identity check reds the owner-path test above and NOT this one — because
-      // the forged INSERT is refused by the policy's WITH CHECK before the
-      // trigger is reached. So the insert arm is belt-and-braces: two layers
-      // refuse it independently, and no single mutation can falsify it. It is
-      // kept as documentation of that, not as a guard, and saying so is the
-      // point — a reader would otherwise assume the trigger holds both.
+      // identity check reds the owner-path test above and NOT this one.
+      //
+      // WHICH ORDER, measured rather than inferred (`mokawlon-2f` corrected me
+      // here): at HEAD the TRIGGER refuses the forged insert — Postgres runs
+      // BEFORE-INSERT triggers first and evaluates WITH CHECK on the resulting
+      // row afterwards, so the policy is the backstop rather than the gatekeeper.
+      // Neuter the trigger and the same insert starts failing on the policy
+      // instead. I had it the other way round, inferred from "neutering the
+      // trigger does not red this test" — an observation equally consistent with
+      // either order, so it settled nothing.
+      //
+      // Either way the insert arm is belt-and-braces: two layers refuse it
+      // independently and no single mutation can falsify it. Kept as
+      // documentation of that rather than as a guard — but the order matters,
+      // because a reader debugging a future change looks at the first layer.
       await clearBlocks();
       const app = new pg.Client({ connectionString: (process.env.DATABASE_URL
         || 'postgres://mokawlon_owner:dev@localhost:55432/mokawlon')

@@ -618,6 +618,38 @@ describe('decision N — a review opens once work is in progress', () => {
     assert.ok(await file(h, h.cu, h.co));
   });
 
+  test('and a redraft of a LATER milestone takes reviewability away again', async () => {
+    // Found by `mokawlon-3a`, measured by `mokawlon-2f` after they had reported
+    // the opposite — and their diagnosis is why this test exists in this shape.
+    // Their disproof used a fixture with ONE stage, where the only possible
+    // redraft is of the STARTED stage, which `plan_save_structure` genuinely
+    // refuses. A one-sided fixture hiding the case it was built to test.
+    //
+    // With TWO stages the guards do not apply: they forbid removing a started
+    // stage or changing its amount, title or date, and say nothing about a
+    // pending one beside it — while the clear is scoped by `request_id` alone.
+    // So a customer editing a FUTURE milestone revokes a review entitlement that
+    // already existed, on a job whose work has visibly begun, and neither party
+    // is told. Whether that is right is the owner's, on the register as AI.
+    //
+    // The control and the assertion use different directions because a review is
+    // once per rater per job; the gate does not distinguish them, which the
+    // symmetry test above pins.
+    const h = await hire(26, { work: false });
+    await openPlan(h.req, h.cu);
+    await acceptPlan(h.req, h.co);
+    await startStage(h.req, h.co);
+    assert.ok(await file(h, h.co, h.cu), 'the fixture was not reviewable to begin with');
+
+    await asParty(h.cu, () => db.query('SELECT plan_save_structure($1,$2::jsonb)', [h.req,
+      JSON.stringify([{ stage_key: 'a', title: 'الأساسات', amount: 25000 },
+                      { stage_key: 'b', title: 'التشطيب', amount: 31000 }])]));
+    assert.equal(await one(
+      'SELECT accepted_by_contractor_at IS NULL AS v FROM project_plans WHERE request_id=$1',
+      [h.req]), true, 'the redraft did not clear the acceptance');
+    await assert.rejects(() => file(h, h.cu, h.co), refused);
+  });
+
   test('and it holds in the other direction too, which is an inference', async () => {
     // The answer named a customer reviewing a contractor. Timing is a property
     // of the JOB rather than of who is writing, so the gate is symmetric — and
