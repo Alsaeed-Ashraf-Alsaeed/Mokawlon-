@@ -1579,13 +1579,24 @@ const VERIFICATION_EVIDENCE_FIELDS = [
 
 /// Whether an edit changed something a decision was about.
 ///
-/// Deliberately not a diff over every key. Both mirror writes — this
-/// function's own and `onVerificationRequestDecided`'s — and both moderator
-/// clients (`decideVerification` in the Flutter admin service, `decide` in the
-/// web triage queue) touch only `status`, `decidedBy`, `decidedAt`, `note` and
-/// the scan fields this function stamps. None of those is in the list above,
-/// which is what keeps the loop guard shut on our own writes while opening it
-/// on a contractor's edit.
+/// Deliberately not a diff over every key. `mokawlon-3a` enumerated every
+/// writer of this collection rather than checking the likely ones, and the
+/// census is: the two contractor submit paths (`submitVerification`,
+/// `VerificationForm`), the two moderator triage clients (`decideVerification`,
+/// `VerificationQueue.decide`), this function's mirror write, and
+/// `deleteAccount`'s delete. The triage clients touch only `status`,
+/// `decidedBy`, `decidedAt` and `note`; the mirror write touches those plus the
+/// scan and registry fields. None of them is in the list above, which is what
+/// keeps the loop guard shut on our own writes while opening it on a
+/// contractor's edit — and the submit paths, the one place the four DO change,
+/// carry a fresh `submittedAt` anyway, so re-entering there is correct.
+///
+/// AN EARLIER VERSION SAID "both mirror writes — this function's own and
+/// `onVerificationRequestDecided`'s". There is one: `after.ref.set` appears
+/// exactly once in this file, and `onVerificationRequestDecided` writes the
+/// user document and the inbox, never back to the request. The reasoning
+/// cleared one more writer than exists, which is the safe direction to be wrong
+/// in, but the sentence named a write that is not there.
 function verificationEvidenceChanged(previous, request) {
   return VERIFICATION_EVIDENCE_FIELDS
     .some((field) => previous[field] !== request[field]);
@@ -1605,12 +1616,50 @@ function verificationEvidenceChanged(previous, request) {
 /// pending would be locked out of the form by their own withdrawal. `rejected`
 /// is left alone — a refusal is a decision on record, and withdrawing the
 /// request it was about should not launder it away.
+///
+/// THE POSTGRES PORT DIVERGES HERE AND IS STILL RIGHT, stated so nobody later
+/// "restores fidelity". `trg_verification_badge_gone` sets `unverified`
+/// unconditionally, with no status branch, so a deleted rejected request there
+/// does NOT keep the rejection (`mokawlon-e6`, measured end to end). It does
+/// not need to: `mokawlon_app` holds no DELETE on `verification_requests` at
+/// all, so a contractor cannot reach that path, and the only callers left are
+/// system actors for whom `unverified` — "the absence of a request" — is the
+/// honest mirror. Same property, defended by a grant there and by this status
+/// branch here, because here the contractor CAN delete their own row. If a
+/// retention job ever trims decided requests while keeping their accounts, the
+/// grant stops being the whole defence and this branch has to move over.
 async function revokeVerification(phone, previous) {
+  // A DELETE EVENT IS NOT PROOF THAT THERE IS NO REQUEST NOW. Eventarc
+  // redelivers, and this handler is not idempotent against the world moving
+  // underneath it: a contractor who withdraws and then re-submits holds a live
+  // `pending` request by the time the original delete is redelivered. Reading
+  // only the badge, this saw a revocable status and took the badge for a
+  // submission the event was never about — leaving them a live request, an
+  // `unverified` badge, and no automatic decision until a moderator triaged it.
+  // So the request itself is the check: if one stands, the event is stale.
+  // (`mokawlon-3a`.)
+  const stillThere = await db.collection('verificationRequests').doc(phone).get();
+  if (stillThere.exists) return;
+
   const userRef = db.collection('users').doc(phone);
   const userSnap = await userRef.get();
-  // A `{merge: true}` set on a missing document CREATES it. Deleting a request
-  // whose user is already gone must not leave behind a user document holding
-  // nothing but a verification field.
+  // TWO GUARDS THAT MASK EACH OTHER, AND NEITHER IS INDIVIDUALLY NECESSARY.
+  // Written down because I attributed the behaviour to the first line and the
+  // measurement disagreed.
+  //
+  // Its stated job is real: a `{merge: true}` set on a missing document CREATES
+  // it, so a request deleted after its own account must not leave behind a user
+  // document holding nothing but verification fields. But with that document
+  // missing, `userSnap.data()` is undefined, so `current` is undefined and the
+  // status guard below returns first regardless. Mutated one at a time against
+  // the emulator, each alone survives — the test stays green — and only
+  // removing BOTH resurrects the account document and writes the inbox row.
+  //
+  // Kept as a pair on purpose: the redundancy is cheap, and the two do not
+  // cover the same states — a live account whose badge is already `unverified`
+  // exercises only the second. What is not true is that either line is the one
+  // holding this path up, and a reader deleting "the redundant one" would find
+  // that out at the wrong moment.
   if (!userSnap.exists) return;
 
   const current = (userSnap.data() || {}).verificationStatus;
@@ -1697,16 +1746,24 @@ exports.onVerificationRequestCreated = onDocumentWritten(
 
     // --------------------------------------------------- the request is gone
     //
-    // Withdrawn by the contractor, or deleted by a moderator. Either way the
-    // evidence the badge rests on no longer exists, so the badge goes with it.
-    // Before this, the handler returned here and a `verified` checkmark
-    // outlived the document that earned it, permanently.
+    // Withdrawn by the contractor, or swept by `deleteAccount`. Those are the
+    // only two: the rules say `allow delete: if isOwner(contractorPhone)` and
+    // nothing more, neither client offers the gesture, and there is no
+    // moderator delete anywhere. Either way the evidence the badge rests on no
+    // longer exists, so the badge goes with it. Before this, the handler
+    // returned here and a `verified` checkmark outlived the document that
+    // earned it, permanently.
     //
     // The document id **is** the contractor's phone, so one deletion empties
-    // the collection for them: there is no sibling request left that could
-    // still justify the badge. The Postgres port has to say that out loud as a
-    // `NOT EXISTS` in `trg_verification_badge_gone`, because there a
-    // contractor may hold more than one.
+    // the collection for them. The Postgres port states the same thing as a
+    // `NOT EXISTS` in `trg_verification_badge_gone`, and AN EARLIER VERSION OF
+    // THIS COMMENT explained that away as "because there a contractor may hold
+    // more than one" — which is backwards. `mokawlon-e6` measured it: they hold
+    // exactly ONE in both systems, because `verification_requests.account_id`
+    // is the PRIMARY KEY there just as the phone is the document id here. That
+    // `NOT EXISTS` guards a sibling the primary key already forbids. The right
+    // outcome on both sides for a reason this had wrong — left standing, a
+    // reader would have "fixed" whichever side they met second.
     if (!after || !after.exists) {
       if (previous) await revokeVerification(phone, previous);
       return;
@@ -1848,14 +1905,17 @@ exports.onVerificationRequestCreated = onDocumentWritten(
       }
     }
 
-    await userRef.set({
-      verificationStatus: decided,
-      verificationNote: note,
-      // Stamped only on a genuine registry confirmation. A human approving from
-      // the console sets it themselves.
-      verifiedAt: decided === 'verified' ? new Date().toISOString() : '',
-    }, {merge: true});
-
+    // THE MIRROR WRITE GOES FIRST, and the order is the failure mode. These are
+    // two separate awaited writes — no batch, no transaction — and the trigger
+    // declares no `retry`, so a pass that completes one and fails the other is
+    // not retried and the half state stands. With the badge written first, that
+    // half state was a GRANTED BADGE with no record of what decided it: this
+    // file's own subject, arriving through a dropped write instead of a delete.
+    // Reversed, the survivor is a decision on the request with the badge not
+    // yet granted — the safe direction — and `decidedAt` becomes the thing that
+    // moves on every pass that got anywhere, which is what the loop-guard tests
+    // read. (`mokawlon-2f`, who found the oracle I had just fixed was blind to
+    // exactly this.)
     // Mirrors the decision onto the request so a human triaging the collection
     // sees what the trigger concluded, and so this does not re-fire on it.
     // The scan result is recorded on the request so a human triaging the
@@ -1882,6 +1942,14 @@ exports.onVerificationRequestCreated = onDocumentWritten(
       // arrived inside the cooldown does not extend it — otherwise a caller
       // could keep the window open forever by resubmitting into it.
       ...(mayPay ? {lastScanAt: new Date().toISOString()} : {}),
+    }, {merge: true});
+
+    await userRef.set({
+      verificationStatus: decided,
+      verificationNote: note,
+      // Stamped only on a genuine registry confirmation. A human approving from
+      // the console sets it themselves.
+      verifiedAt: decided === 'verified' ? new Date().toISOString() : '',
     }, {merge: true});
 
     // Tells the contractor. Goes through the inbox, so `onNotificationCreated`
@@ -3778,23 +3846,6 @@ exports.deleteAccount = onCall(
         done = await purgeThreads(phone, deadline, counters);
       }
 
-      // The verification submission — a commercial registration number keyed
-      // by this phone — and the scanned certificate behind it in Storage.
-      // Neither is under `users/{phone}`, so neither was reached by anything
-      // above. The document is one delete; the objects are a prefix.
-      if (done) {
-        await db.collection('verificationRequests').doc(phone).delete();
-        counters.deleted++;
-        try {
-          await admin.storage().bucket()
-            .deleteFiles({prefix: `verificationDocs/${phone}/`});
-        } catch (err) {
-          // Best effort: an orphaned certificate is a leak worth a log line,
-          // not a reason to leave the account alive.
-          console.warn('deleteAccount: verification docs not deleted',
-            {phone, detail: err.message});
-        }
-      }
     } catch (err) {
       // Not a throw. See above: the subtree is already gone by now, and the
       // only route to a finished deletion is another call.
@@ -3815,6 +3866,56 @@ exports.deleteAccount = onCall(
       console.error('deleteAccount user delete failed',
         {phone, deleted: counters.deleted, detail: err.message});
       throw new HttpsError('internal', 'account delete failed');
+    }
+
+    // The verification submission — a commercial registration number keyed by
+    // this phone — and the scanned certificate behind it in Storage. Neither is
+    // under `users/{phone}`, so neither was reached by the purge above. The
+    // document is one delete; the objects are a prefix.
+    //
+    // AFTER `userRef.delete()`, AND THAT ORDER IS THE WHOLE POINT. Deleting the
+    // request fires `onVerificationRequestCreated`, which now revokes the badge
+    // and writes the contractor an inbox row saying so. Run before the account
+    // document goes, that trigger reads a `users/{phone}` which still exists,
+    // proceeds, and CREATES a row under `users/{phone}/notifications` — the
+    // subcollection this function purged a hundred lines earlier. Firestore has
+    // never deleted a subcollection with its parent, so the row would outlive
+    // the account for ever, and its own document id carries the phone number
+    // twice over: `verifWithdrawn|{phone}|{stamp}`, with `targetId: phone`
+    // beside it. For a deletion performed under 5.1.1(v) that is exactly the
+    // identifier the deletion existed to remove.
+    //
+    // Nothing reaps it — `retireExpiredListings` is the only scheduled function
+    // and every `ttl` in `firestore.indexes.json` is false — and being
+    // resumable does not help, because every call purges the subcollections at
+    // the TOP, so the call that finally reached this line would create the row
+    // after its own purge and then delete the account.
+    //
+    // Moved rather than guarded inside the trigger: with the account document
+    // already gone, the trigger's own `if (!userSnap.exists) return` does the
+    // work it was written for and no window is left to race. The resumability
+    // invariant holds — this function has no early return on a missing
+    // `users/{phone}`, so a failure here still comes back on the next call.
+    // (`mokawlon-3a`, who measured that all five other triggers watching
+    // documents this function deletes either guard the delete path or write no
+    // inbox row, leaving this the only writer that reached into a deleted
+    // account's own inbox.)
+    try {
+      await db.collection('verificationRequests').doc(phone).delete();
+      counters.deleted++;
+    } catch (err) {
+      console.error('deleteAccount: verification request not deleted',
+        {phone: maskPhone(phone), detail: err.message});
+      return {done: false, deleted: counters.deleted};
+    }
+    try {
+      await admin.storage().bucket()
+        .deleteFiles({prefix: `verificationDocs/${phone}/`});
+    } catch (err) {
+      // Best effort: an orphaned certificate is a leak worth a log line, not a
+      // reason to leave the account alive.
+      console.warn('deleteAccount: verification docs not deleted',
+        {phone, detail: err.message});
     }
 
     // The Auth record last, and it matters. A session outlives the document it

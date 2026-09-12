@@ -248,6 +248,18 @@ describe('onVerificationRequestCreated', () => {
       // and sending a notification on every pass.
       await seedContractor();
       await submit();
+      // PIN THE FIXTURE, or the oracle below is contingent on it. `decidedAt`
+      // is only reached past `if (request.status !== 'pending') return`, and
+      // this fixture lands in the pending branch for three independent reasons
+      // — a well-formed ten-digit number, an empty `documentPath` so the scan
+      // is skipped, and Wathq disabled in `beforeEach`. Change any of them and
+      // the decision becomes `rejected` or `verified`; the belt-and-braces
+      // return then short-circuits re-entry, `decidedAt` stops moving for a
+      // reason that is not the loop guard, and this test would pass with the
+      // guard removed. Asserting it makes the dependency fail loudly instead of
+      // silently. (`mokawlon-3a` and `mokawlon-e6`, independently.)
+      assert.strictEqual((await decisionFor(PHONE)).verificationStatus, 'pending',
+        'the fixture no longer decides `pending`, so decidedAt is not the loop guard');
       const stamped = await decidedAtFor(PHONE);
 
       // Let any runaway loop get several passes in.
@@ -353,6 +365,9 @@ describe('onVerificationRequestCreated', () => {
     // write is absorbed; this proves a client's no-op re-write is too.
     await seedContractor();
     await submit();
+    // Pinned for the reason the test above gives at length.
+    assert.strictEqual((await decisionFor(PHONE)).verificationStatus, 'pending',
+      'the fixture no longer decides `pending`, so decidedAt is not the loop guard');
     const stamped = await decidedAtFor(PHONE);
 
     const stored = (await db.collection('verificationRequests').doc(PHONE)
@@ -375,4 +390,73 @@ describe('onVerificationRequestCreated', () => {
     assert.strictEqual(notes.length, 1,
       `expected exactly one notification, got ${notes.length}`);
   });
+
+  test('a deleted account gets no revocation row, and is not resurrected',
+    async () => {
+      // The invariant `deleteAccount` now leans on. It deletes the account
+      // document and only THEN the verification request, so this trigger finds
+      // no user and does nothing. Before that reordering it ran while the
+      // account document still stood, wrote a revocation notice into the
+      // subcollection the purge had just emptied, and Firestore does not delete
+      // a subcollection with its parent — so the row outlived the account with
+      // the phone number in its own document id, twice, for an erasure
+      // performed under 5.1.1(v). (`mokawlon-3a`.)
+      //
+      // The second half is the narrower one: `userRef.set(..., {merge: true})`
+      // CREATES a missing document, so a revocation that read before the
+      // deletion and wrote after it would resurrect `users/{phone}` holding
+      // nothing but verification fields.
+      //
+      // WHAT THIS WITNESSES IS A PAIR, not either guard. Mutated: dropping
+      // `if (!userSnap.exists) return` alone leaves it green, and so does
+      // dropping the status check alone — with the account gone, `data()` is
+      // undefined so `current` is undefined and whichever guard survives
+      // returns. Only removing BOTH reds it, on the resurrection assertion.
+      // Recorded because "this test covers that guard" was the first thing I
+      // wrote and it was wrong; a single-mutation result here means the OTHER
+      // guard held, not that the test is blind.
+      await seedContractor();
+      await submit();
+      await decisionFor(PHONE);
+      await grantBadge();
+
+      // The account goes first, exactly as `deleteAccount` orders it.
+      const notes = await db.collection('users').doc(PHONE)
+        .collection('notifications').listDocuments();
+      await Promise.all(notes.map((n) => n.delete()));
+      await db.collection('users').doc(PHONE).delete();
+
+      await db.collection('verificationRequests').doc(PHONE).delete();
+      // No positive signal to poll for — the assertion is about two things
+      // never appearing — so a fixed wait is the honest instrument here, as in
+      // the non-existent-user test above.
+      await new Promise((r) => setTimeout(r, 6000));
+
+      assert.strictEqual((await db.collection('users').doc(PHONE).get()).exists,
+        false, 'the account document was resurrected by the revocation write');
+      const left = await notificationsFor(PHONE);
+      assert.deepStrictEqual(left.map((n) => n.title), [],
+        'a revocation notice was written into a deleted account\'s inbox, where '
+        + 'nothing will ever delete it');
+    });
+
+  // THERE IS NO TEST HERE FOR THE STALE-EVENT GUARD, and that is a measured
+  // conclusion rather than an omission. `revokeVerification` re-reads the
+  // request and returns if one stands, so a redelivered delete cannot revoke
+  // the badge of a submission it was never about (`mokawlon-3a` found the
+  // hole). I wrote a test for it, and then killed the guard and watched the
+  // test stay green: it drove "withdraw, then re-submit" and asserted the final
+  // badge, which settles on `pending` whether the guard is there or not,
+  // because the re-submission's own decision lands last either way.
+  //
+  // Asserting the absence of a `verifWithdrawn` row instead would distinguish
+  // them — but only in one direction. With the guard in place the outcome
+  // depends on whether the re-submission has landed by the time the delete
+  // event is handled, so that assertion would be flaky green, which is worse
+  // than absent: the natural response to a flaky security test is to re-run it.
+  // An Eventarc redelivery cannot be produced from the emulator, so the state
+  // the guard actually exists for is not reachable from here at all.
+  //
+  // So the guard ships unverified by test, deliberately and said out loud,
+  // rather than behind a green that means nothing.
 });
