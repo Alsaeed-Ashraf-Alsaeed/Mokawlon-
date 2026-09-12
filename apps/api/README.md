@@ -20,7 +20,11 @@ column without blinking.
 read "a bare run reports 35 tests and 29 passing", and beneath it a note saying
 the count had already been stale three times that day, prescribing the fix: *if
 you add a test here, this line is part of the change.* It then went stale a fourth
-time, by 27 tests, in the paragraph that named the remedy. A procedural rule
+time, in the paragraph that named the remedy — and the first version of THIS
+sentence said "by 27 tests", which is a gap measured against today's total and
+so goes stale itself, in the paragraph arguing that counts do not belong here.
+(`mokawlon-2f`, third instance tonight of an instrument meeting its own
+subject.) The point is the fourth time, not the size. A procedural rule
 followed imperfectly four times by people who knew it is not an attention
 problem; the rule is the defect. (`mokawlon-3a` and `mokawlon-2f`, who each
 measured it separately — 2f caught the successor number being wrong in the very
