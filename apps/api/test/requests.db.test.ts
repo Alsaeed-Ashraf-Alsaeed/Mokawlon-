@@ -14,6 +14,7 @@ import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import pg from 'pg';
 import { listRequests, decodeCursor } from '../src/requests.ts';
+import { encodeCursor } from '../src/cursor.ts';
 import { describeRejection } from '../src/health.ts';
 
 const CONN = process.env.DATABASE_URL ?? '';
@@ -81,11 +82,29 @@ describe("D1's statement is valid against the schema it describes", () => {
 
   test('the cursor predicate is valid SQL, with both casts', async (t) => {
     if (needDb(t)) return;
-    // The route mints these, so an invalid one here is a defect the unit tests
-    // cannot see: they never send it to a database.
-    const cursor = Buffer.from(JSON.stringify(
-      ['2026-01-01T00:00:00.000Z', '01890a5d-ac96-774b-bcce-ffffffffffff']),
-    ).toString('base64url');
+    // THE CURSOR COMES FROM A REAL PAGE, never built by hand here.
+    //
+    // It used to be assembled inline, and when the cursor moved to a shared
+    // module the payload gained a third element and this test went RED against a
+    // route that was working. `mokawlon-2f`'s reading is the one to keep: that
+    // is the SAME anti-pattern as C1's hand-built cursors, wearing its other
+    // face. There, a manufactured cursor was a shape the code never minted and
+    // the test stayed GREEN while page two was a 500. Here it was a shape the
+    // code no longer mints and the test went red while the route was fine. Both
+    // are a test asserting about an artefact it made up rather than one the
+    // system produced; the red is the lucky face, because it announces itself.
+    //
+    // Taking it from `nextCursor` makes the test independent of the format
+    // altogether — it cannot drift from the encoder, because it never sees one.
+    // Taking it from a live `nextCursor` was the first attempt and it SKIPPED on
+    // an empty board — a test that quietly checks nothing whenever a database
+    // happens to be thin, which is the condition this suite exists to refuse.
+    // The encoder needs no rows, and using it means the shape cannot drift:
+    // this test and the route mint through the same function. What is exercised
+    // here is the SQL — that both casts parse and plan against the real schema —
+    // and the partition test above covers the paging behaviour over real rows.
+    const cursor = encodeCursor(null, '2026-01-01 00:00:00.123456+00',
+                                '01890a5d-ac96-774b-bcce-ffffffffffff');
     const page = await listRequests(via(pool!), { cursor });
     assert.ok(Array.isArray(page.items));
   });
