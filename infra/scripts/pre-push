@@ -94,6 +94,16 @@ if [ "${MK_PREPUSH_DB:-0}" = "1" ]; then
   trap 'docker rm -f '"$C"' >/dev/null 2>&1 || true; rm -f "$log"' EXIT
   run "packages/db build"  sh -c "cd packages/db && CONTAINER=$C PORT=$P ./sql/dev-up.sh"
   run "packages/db tests"  sh -c "cd packages/db && DATABASE_URL='$U' npm test --silent"
+  # AND THE LOADER TESTS THAT NEED A SCHEMA, here rather than in the etl block
+  # above, because this is where a database exists. `load-plans.test.mjs` drives
+  # the plans loader over a fabricated source and is the only thing that can
+  # kill the acceptance-ordering mutant; with no `DATABASE_URL` it skips, and
+  # for one commit it skipped everywhere — CI has no postgres in the etl job and
+  # nothing set the variable here, so six tests written to make a mutant
+  # killable ran nowhere at all. That is the condition `ci.yml` describes as the
+  # previous failure, recreated for a new file. (`mokawlon-3a`.)
+  run "etl loader tests (db)" \
+    sh -c "cd packages/etl && DATABASE_URL='$U' npm run test:db --silent"
 else
   printf '  %-34s%s\n' "packages/db tests" "skipped — MK_PREPUSH_DB=1 to run (builds its own)"
 fi

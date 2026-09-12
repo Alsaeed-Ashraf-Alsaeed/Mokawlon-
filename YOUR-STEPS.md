@@ -114,9 +114,29 @@ and the audit trail could hold it instead of the profile.
 live app already had before any of this week's work — the old handler ignored
 deletions entirely, so a refused contractor who withdrew also kept «مرفوض» — and
 it is web-only, since the app draws no badge at all for a refused contractor.
+
+**The new system has already answered this the other way, which makes the
+question less free than it looks** (measured by `mokawlon-e6`). In Postgres, a
+deleted request lands the contractor at «غير موثق» with an empty note,
+unconditionally — because "the badge must not outlive its evidence" is the
+principle that whole area is built around, and a status with no request behind
+it is exactly what it exists to prevent. And the withdrawal this question is
+about is not something a contractor can do there at all: the right to delete
+their own request was deliberately taken away, so a request only disappears
+through account deletion or the migration.
+
+So the two answers cost very differently:
+
+* **«غير موثق»** — the new system is already there. There may be nothing to
+  build; it is the live app, which is being retired, that differs.
+* **keep «مرفوض»** — two builds, not one. It is a deliberate exception to the
+  badge-must-not-outlive-evidence rule, and it needs a contractor withdrawal
+  path that does not exist yet.
+
 **Your part, when you have a moment:** should a withdrawal from «مرفوض» return
-someone to «غير موثق», or should the refusal stay visible? Either is a
-one-line change; it is a product question, not an engineering one.
+someone to «غير موثق», or should the refusal stay visible? It reads as a small
+product question and it is really the same decision as "may a badge outlive the
+document behind it" — the question Z was about.
 
 ## Still to ask
 

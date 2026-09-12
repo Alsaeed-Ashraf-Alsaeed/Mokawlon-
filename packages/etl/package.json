@@ -7,6 +7,7 @@
     "export": "node src/export.mjs",
     "verify": "node src/verify.mjs",
     "test": "node --test \"test/**/*.test.mjs\"",
+    "test:db": "node --test test/load-plans.test.mjs",
     "numbers:refresh": "node scripts/refresh-known-numbers.mjs"
   },
   "dependencies": {

@@ -100,6 +100,32 @@ jobs:
           # or failed to install into a red job rather than a quiet one.
           MK_REQUIRE_DART: '1'
 
+      # THE LOADER TESTS THAT NEED A SCHEMA RUN HERE, in the database job,
+      # because this is the only job in the workflow that has one.
+      #
+      # `load-plans.test.mjs` drives the plans loader over a fabricated source
+      # and is the only thing that can kill the acceptance-ordering mutant —
+      # every milestone in, then the acceptance, then the statuses, with
+      # `trg_plan_stages_structure` silently nulling the acceptance if that
+      # order is wrong. The collection is empty in production, so nothing else
+      # exercises it and the first real run would be at cutover.
+      #
+      # With no `DATABASE_URL` it skips, loudly. For one commit that meant it
+      # skipped EVERYWHERE: the etl job below has no postgres, and nothing set
+      # the variable in `pre-push` either — six tests written to make a mutant
+      # killable, running nowhere at all. Precisely the condition the etl job's
+      # own comment describes as the previous failure. (`mokawlon-3a`, who also
+      # measured that its default URL guessed another agent's container, which
+      # is why there is no default any more.) It runs in `pre-push` too, behind
+      # the same opt-in that builds a database of its own.
+      - run: npm ci
+        working-directory: packages/etl
+      - name: packages/etl — the loader tests that need a schema
+        run: npm run test:db
+        working-directory: packages/etl
+        env:
+          DATABASE_URL: postgres://mokawlon_owner:dev@localhost:55432/mokawlon
+
   webapp:
     # tsc clean, 385 tests.
     name: webapp — types and tests
@@ -121,9 +147,16 @@ jobs:
         working-directory: webapp
 
   etl:
-    # 82 tests, none of which need a database or a network. This package had no
-    # CI at all until now, which is why the loaders' fixture check below is
-    # worth saying twice.
+    # This package had no CI at all until now, which is why the loaders'
+    # fixture check below is worth saying twice.
+    #
+    # THIS USED TO SAY "82 tests, none of which need a database or a network."
+    # Neither half survives. The count has moved, and `load-plans.test.mjs`
+    # needs a migrated schema — it skips here, loudly, and runs in the `db` job
+    # above, which has one. The sentence was true when written and became false
+    # the moment a database-backed test joined the package, which is the failure
+    # mode every count written beside the thing it counts has in this
+    # repository. (`mokawlon-3a`.)
     #
     # `fixtures-vs-production` compares repository fixtures against the real
     # export, and the export is gitignored and never on a runner — so HERE it

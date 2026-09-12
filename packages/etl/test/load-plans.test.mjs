@@ -32,12 +32,24 @@ import { join } from 'node:path';
 import pg from 'pg';
 import * as plans from '../src/load/plans.mjs';
 
-const CONN = process.env.DATABASE_URL
-  || 'postgres://mokawlon_owner:dev@localhost:55432/mokawlon';
+// NEVER GUESS A URL. This read `process.env.DATABASE_URL || 'postgres://…
+// @localhost:55432/mokawlon'`, and 55432 is `mk-pg` — a container that belongs
+// to whichever agent built it. `mokawlon-3a` ran the suite with no
+// `DATABASE_URL` expecting six loud skips as a control arm, got `skipped 0`,
+// and had silently connected to another session's database; the control
+// measured nothing. Harmless here only because this file is BEGIN/ROLLBACK with
+// no TRUNCATE, which is not true of `packages/db`, where the same guess was
+// removed from the pre-push hook for being "a trap rather than a feature".
+//
+// So the fallback is gone. With no `DATABASE_URL` this skips loudly, which is
+// the honest of the two outcomes and the one the rest of this file already
+// chose.
+const CONN = process.env.DATABASE_URL ?? '';
 let db = null, dir = null, why = '';
 
 before(async () => {
   dir = mkdtempSync(join(tmpdir(), 'mk-plans-'));
+  if (!CONN) { why = 'DATABASE_URL is not set'; return; }
   try {
     db = new pg.Client({ connectionString: CONN });
     await db.connect();
@@ -52,7 +64,7 @@ after(async () => {
 /// the exact shape of the failure this file exists to catch.
 function needDb(t) {
   if (db) return false;
-  console.log(`NO DATABASE AT ${CONN} — the plans load order is NOT checked`);
+  console.log(`NO DATABASE — the plans load order is NOT checked (${why})`);
   t.skip(`no database to load into: ${why}`);
   return true;
 }
