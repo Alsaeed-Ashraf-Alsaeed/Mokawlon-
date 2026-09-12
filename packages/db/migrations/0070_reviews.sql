@@ -31,7 +31,11 @@
 --   INSERT ON engagements (0050) — the approval trigger writes the ENGAGEMENT
 --   and the parties follow. Anything that can insert an engagement gets them.
 --
---   "ANY CODE PATH AT ALL" forgets the roles the revoke does not cover. Built,
+--   "ANY CODE PATH AT ALL" forgets the roles the revoke does not cover — and the
+--   revoke is wider than the sentence implies: the app holds SELECT on
+--   `engagement_parties` and INSERT on NEITHER table, so it cannot create an
+--   engagement either, checked by column rather than by table (`mokawlon-2f`).
+--   Built,
 --   not derived: as `app.role='etl'`, an engagement with NO application of any
 --   status inserts fine, and both party rows are created for it —
 --       ETL -> engagements (no application at all) : ACCEPTED
@@ -389,8 +393,22 @@ CREATE TRIGGER reviews_aggregate
   AFTER INSERT OR DELETE OR UPDATE OF rate, deleted_at ON reviews
   FOR EACH ROW EXECUTE FUNCTION trg_reviews_aggregate();
 
--- A criterion score arriving or changing moves the same averages. Re-touching
--- the parent is how the one recompute above stays the only copy of that logic.
+-- A criterion score arriving or changing moves the same averages.
+--
+-- THIS COMMENT USED TO SAY re-touching the parent "is how the one recompute
+-- above stays the only copy of that logic". It is not the only copy and this
+-- function does not re-touch the parent. Extracted both bodies and normalised
+-- the whitespace: the `DELETE FROM contractor_criteria_avg` + `INSERT … SELECT …
+-- GROUP BY c.criterion` block below is CHARACTER-IDENTICAL to the one in
+-- `trg_reviews_aggregate`, modulo the variable holding the subject, and there is
+-- no `UPDATE reviews` anywhere in here.
+--
+-- So it is two copies of one recompute, kept in step by nothing but whoever
+-- edits them noticing the other. Left as it is rather than refactored under a
+-- comment fix — the duplication is real, it is now stated, and collapsing it
+-- into one function is a change with its own test surface. What is fixed is the
+-- comment claiming a structure the code does not have, which is worse than the
+-- duplication: a reader looking for the second copy would have stopped.
 CREATE FUNCTION trg_review_criteria_touch() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 DECLARE subj uuid;
