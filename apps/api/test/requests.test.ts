@@ -91,6 +91,59 @@ describe('a request card carries what a contractor needs to decide, and no more'
   });
 });
 
+describe('what the response serialiser does to a nested object', () => {
+  // NOT A TEST OF THIS ROUTE — D1 serves no `specs` — but of the framework
+  // behaviour D2's design is about to rest on. `mokawlon-2f` measured it after
+  // I asserted the opposite in a comment: the serialiser drops what a schema
+  // does not name at EVERY level, so enumerating the permitted keys of a jsonb
+  // column IS a defence. Pinned because "we can enumerate spec keys and the
+  // serialiser will drop the rest" is a claim about `fast-json-stringify` that
+  // a version bump could quietly falsify, and nothing else here would notice.
+  const serve = async (specsSchema: Record<string, unknown>) => {
+    const app = Fastify({ logger: false });
+    app.get('/x', { schema: { response: { 200: {
+      type: 'object', properties: { specs: specsSchema }, required: ['specs'],
+    } } } }, async () => ({ specs: { rooms: '3', callMe: LEAK } }));
+    const res = await app.inject({ method: 'GET', url: '/x' });
+    await app.close();
+    return res;
+  };
+
+  test('naming the keys drops an undeclared one, with or without additionalProperties',
+    async () => {
+      for (const schema of [
+        { type: 'object', properties: { rooms: { type: 'string' } },
+          additionalProperties: false },
+        { type: 'object', properties: { rooms: { type: 'string' } } },
+      ]) {
+        const res = await serve(schema);
+        assert.deepEqual(res.json().specs, { rooms: '3' });
+        assert.ok(!res.body.includes('9665'), 'a phone survived a naming schema');
+      }
+    });
+
+  test('a schema that DECLINES to describe the object passes it through whole',
+    async () => {
+      for (const schema of [{}, { type: 'object', additionalProperties: true },
+                            { additionalProperties: { type: 'string' } }]) {
+        const res = await serve(schema);
+        assert.ok(res.body.includes('9665'),
+          `${JSON.stringify(schema)} filtered, so the rule above is not the rule`);
+      }
+    });
+
+  test('AND A BARE `{ type: object }` DROPS EVERYTHING, SILENTLY', async () => {
+    // The trap, and the reason all six spellings were worth measuring: this one
+    // looks like the other two that pass everything through and behaves like
+    // neither. A reviewer sees `specs` declared; a client gets `{}`; nothing
+    // errors. Same shape as a field that looks guarded and is not, with the
+    // sign reversed.
+    const res = await serve({ type: 'object' });
+    assert.deepEqual(res.json().specs, {},
+      'a bare object schema no longer empties the object — the trap has moved');
+  });
+});
+
 describe('paging', () => {
   test('a cursor round-trips, and a mangled one is refused rather than ignored',
     async () => {

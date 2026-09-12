@@ -33,12 +33,37 @@
 //   search        a tsvector, and it is `ar_fold(details)` — the same text in a
 //                 shape nobody asked for.
 //   specs         the per-type answers, free-form `jsonb` with up to 50 keys.
-//                 THE RESPONSE SCHEMA CANNOT PROTECT THE INSIDE OF A JSON BLOB:
-//                 `fast-json-stringify` drops properties it does not name at the
-//                 top level and passes an object through whole, so a phone typed
-//                 into a spec answer would be served and the third defence would
-//                 not be one. Board pages do not show them; D2 has to answer it
-//                 properly rather than avoid it.
+//                 Board cards do not show them, so they are simply not needed
+//                 here — and D2, which does show them, has a real option rather
+//                 than the impossibility this comment used to claim.
+//
+//                 I HAD THE MECHANISM BACKWARDS. This said the schema "cannot
+//                 protect the inside of a JSON blob" because the serialiser only
+//                 filters the top level. `mokawlon-2f` measured six spellings and
+//                 it is the other way round: `fast-json-stringify` drops what a
+//                 schema does not name at EVERY level, with or without
+//                 `additionalProperties: false`. What passes a blob through whole
+//                 is a schema that declines to DESCRIBE it.
+//
+//                     { type: 'object' }                     serves {} — ALL keys gone
+//                     { type: 'object', addlProps: true }    every key, phone included
+//                     {}                                     every key, phone included
+//                     { addlProps: { type: 'string' } }      every key, phone included
+//                     { properties: {…}, addlProps: false }  only the named ones
+//                     { properties: {…} }                    only the named ones
+//
+//                 So enumerating the permitted spec keys DOES drop a phone typed
+//                 into an undeclared one — and since specs are answers to a
+//                 catalogue's questions, the key set is knowable per
+//                 `project_type_key`. D2's problem is that the schema must vary
+//                 by type or union the types' keys, which is a design question
+//                 and not an impossibility.
+//
+//                 AND THE FIRST ROW IS A TRAP WORTH MORE THAN THE REST. A bare
+//                 `{ type: 'object' }` serves `{}`: every answer silently gone,
+//                 no error anywhere, and a reviewer reading the schema sees
+//                 `specs` declared. Three spellings that look equivalent give
+//                 pass-everything, drop-everything and drop-the-undeclared.
 //
 // AND `details` IS PUBLISHED, WHICH IS PARITY AND STILL WORTH KNOWING. It is up
 // to 4,000 free characters and customers type phone numbers into it — the schema

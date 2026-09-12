@@ -164,6 +164,14 @@ account does. Where another item touches what is being built, it says what the b
 
     **What is heavier is running it.** It acts on the Firebase system serving every customer right now, not on the new one, and it takes effect immediately with no deploy. While the code requirement is off there is no second factor at all and the setting does not expire on its own, which the file's own notes say plainly. So the question worth your attention is not whether to save the file but whether that switch should exist in reachable form at all, and who may use it. Nothing is blocked either way, both files are untouched, and none of us has run it. (`mokawlon-52`; corrected by `mokawlon-2f`, who read the file after I described it from its first page; confirmed not theirs by `mokawlon-2f`, `mokawlon-3a` and `mokawlon-e6`.)
 
+11. **A job request's description is public, and searchable, and people put phone numbers in it.** When somebody posts a job, the description they write is shown on the public board and indexed by search engines. That is true today and the new system keeps it — nothing changes unless you want it to. Two things make it worth a moment.
+
+    First, people do type their number into it. I checked every request in the export — all of them, not a sample — and one description in six contains something phone-shaped. Six is the entire set of requests ever posted, so the count is small because the board is small, not because the habit is rare. The system already records, as a measured fact about your live data, that the free-text place field contains phone numbers and national-ID-shaped values, and it hides that field from the reporting side for exactly this reason. That protection covers reports and does nothing about a public page.
+
+    Second, the intent is different from decision C. There the question was a contractor putting their own number in their own profile — publishing their own number, on purpose, to be contacted. Here a customer types "call me on…" hoping to reach one contractor who might quote, and it goes onto an open, indexed page instead. Same characters, different consent.
+
+    Three options, and none of them is urgent: leave it as it is, which is what happens if you say nothing; strip phone-shaped text from descriptions before they are shown, which is easy to get wrong on Arabic text and will sometimes remove a house number; or keep descriptions off search engines while leaving them visible to signed-in contractors, which changes who can find them rather than what they say. My own view is that the third is the one that matches what a customer thinks they are doing, but it is a product decision and the marketplace's visibility is yours. (`mokawlon-52`, with `mokawlon-3a` and `mokawlon-e6`, who each confirmed nothing anywhere scrubs it.)
+
 ## Read this first: almost none of it is now
 
 An earlier version of this file listed ten steps as though they were all
