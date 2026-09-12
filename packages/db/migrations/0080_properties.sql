@@ -282,6 +282,18 @@ SELECT app_hide_cols('properties', 'mokawlon_ro'::regrole,
 -- call button dials the seller's account number for any advert without one. A
 -- null contact means NO call button. That fallback is how the login phone would
 -- re-enter a page even with every column below revoked. (`mokawlon-e6`.)
+--
+-- WHY KEEP THE REVOKE WHEN THE LIST ABOVE ALREADY EXCLUDES THEM — which is the
+-- question a future simplifier asks, so here is the answer. The list protects
+-- THIS view. The revoke protects the NEXT one: a careless `SELECT *` view over
+-- this table does not quietly inherit the login phone, it fails at its first
+-- read with "permission denied for table", because a security_invoker view is
+-- checked against its own wildcard expansion. The belt converts somebody's
+-- shortcut into a red instead of a disclosure shipped to the public web.
+-- (`mokawlon-e6`, who reproduced the whole mechanism with a control proving the
+-- revoke had bitten before reading the view — two earlier attempts of theirs
+-- were void, one because the owner bypasses column ACLs and one because a
+-- table-level grant makes a column revoke a no-op.)
 SELECT app_hide_cols('properties', 'mokawlon_app'::regrole,
   ARRAY['legacy_key', 'legacy_contact_phone', 'location_raw']);
 

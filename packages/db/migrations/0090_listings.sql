@@ -408,6 +408,18 @@ SELECT app_hide_cols('listings', 'mokawlon_ro'::regrole,
 -- same reason `request_board`'s point was cheap to settle while nothing wrote it.
 -- (`mokawlon-3a`, whose grep and quarantine reading turned this from an owner
 -- decision into a constraint on a read path that does not exist yet.)
+--
+-- WHY KEEP THE REVOKE WHEN THE LIST ABOVE ALREADY EXCLUDES THEM — which is the
+-- question a future simplifier asks, so here is the answer. The list protects
+-- THIS view. The revoke protects the NEXT one: a careless `SELECT *` view over
+-- this table does not quietly inherit the login phone, it fails at its first
+-- read with "permission denied for table", because a security_invoker view is
+-- checked against its own wildcard expansion. The belt converts somebody's
+-- shortcut into a red instead of a disclosure shipped to the public web.
+-- (`mokawlon-e6`, who reproduced the whole mechanism with a control proving the
+-- revoke had bitten before reading the view — two earlier attempts of theirs
+-- were void, one because the owner bypasses column ACLs and one because a
+-- table-level grant makes a column revoke a no-op.)
 SELECT app_hide_cols('listings', 'mokawlon_app'::regrole,
   ARRAY['legacy_slug', 'legacy_key', 'legacy_contact_phone', 'location_raw']);
 SELECT app_lock_cols('listings', ARRAY[
