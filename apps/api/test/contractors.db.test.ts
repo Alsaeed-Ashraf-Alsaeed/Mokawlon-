@@ -31,7 +31,32 @@ before(async () => {
     // service will run.
     pool = new pg.Pool({ connectionString: CONN.replace('mokawlon_owner', 'mokawlon_app') });
     await pool.query('SELECT 1');
-  } catch (err) { pool = null; why = (err as Error).message; }
+  } catch (err) {
+    pool = null; why = (err as Error).message;
+    return;
+  }
+
+  // ASSERT THE ROLE, AND DO IT OUTSIDE THE CATCH ABOVE. That `replace` is the
+  // only thing deciding which login these tests certify, and a URL naming any
+  // other role no-ops it silently: measured by `mokawlon-2f`, a
+  // `mokawlon_worker` URL made the test titled "the app role may read them"
+  // pass green while connected as the worker.
+  //
+  // MY FIRST ATTEMPT AT THIS THREW INSIDE THE TRY, and the handler written for
+  // "cannot connect" swallowed it — every test then took the skip path and the
+  // run reported `pass 0, fail 0`, which is a PASSING run. Loud in the log and
+  // green in the result, which is the failure this whole file is written
+  // against, produced inside the fix for it.
+  //
+  // An absent DATABASE_URL is a legitimate "not checked here" and returns
+  // above. A wrong one is a test lying about its subject, and must be a
+  // failure.
+  const who = (await pool.query('SELECT current_user')).rows[0].current_user;
+  if (who !== 'mokawlon_app') {
+    throw new Error(
+      `these tests certify the app role's access and are connected as '${who}' — `
+      + 'DATABASE_URL must name mokawlon_owner, which is rewritten to mokawlon_app');
+  }
 });
 after(async () => { await pool?.end(); });
 
@@ -117,12 +142,24 @@ describe('the directory query is valid against the schema it describes', () => {
       // One owner connection, in a transaction that is always rolled back. The
       // owner rather than the app role because the rows are uncommitted and no
       // other connection could see them — so this test is about the paging
-      // ARITHMETIC, not about permissions, and the five tests above are what
-      // cover the app role's view. Said plainly so nobody reads a green here as
+      // ARITHMETIC, not about permissions, and the tests above are what cover
+      // the app role's view. Said plainly so nobody reads a green here as
       // evidence about RLS.
+      //
+      // FOUR of those, not five: `the view itself exposes no contact column`
+      // reads `information_schema` and needs no privilege on anything, so it
+      // passes as every role including one that can read nothing else. Correct
+      // for what it asserts — a schema claim, not an access claim — and not
+      // evidence about any login. (`mokawlon-2f`.)
       const owner = new pg.Client({ connectionString: CONN });
       await owner.connect();
       try {
+        // Same rule at the other end: this half needs the OWNER, and a URL that
+        // does not name one would fail on the INSERT with a bare 42501 that
+        // says nothing about why.
+        const asWho = (await owner.query('SELECT current_user')).rows[0].current_user;
+        assert.equal(asWho, 'mokawlon_owner',
+          `the fixture inserts rows and is connected as '${asWho}'`);
         await owner.query('BEGIN');
         for (let i = 0; i < 7; i++) {
           const { rows } = await owner.query(
@@ -151,6 +188,17 @@ describe('the directory query is valid against the schema it describes', () => {
         for (const sort of ['newest', 'rating'] as const) {
           const total = Number((await owner.query(
             'SELECT count(*)::int n FROM contractor_directory')).rows[0].n);
+          // A FLOOR, because both assertions below compare against this same
+          // number. If the seven fixture rows ever stopped reaching the view —
+          // a filter added to it, a default flipped — `total` would collapse to
+          // whatever the database already held, paging would trivially serve
+          // that, and the test would pass having exercised no ties and no NULL
+          // tail. The assertion would be satisfiable by a fixture that reaches
+          // nothing. (`mokawlon-3a`, who found the structure before finding a
+          // way to trigger it.)
+          assert.ok(total >= 8,
+            `only ${total} rows reached the view — the fixture inserts 7 and the `
+            + 'partition assertions below would pass without exercising anything');
           const seen: string[] = [];
           let cursor: string | undefined;
           for (let page = 0; page < 20; page++) {
