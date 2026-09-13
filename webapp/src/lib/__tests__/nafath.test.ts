@@ -184,6 +184,32 @@ describe("what a failed nafathStart says", () => {
     );
   });
 
+  it("strips the Firebase namespace and NOT a directory that looks like it", () => {
+    // THE FIXTURE IS ASSEMBLED, NOT WRITTEN, and that is the whole point of this
+    // test. Every other input here is a `"functions/…"` literal — path-shaped,
+    // in a file that repo reorganisations demonstrably edit. A sweep that
+    // rewrites both the strip in `nafath.ts` and those literals leaves them
+    // agreeing with each other and every assertion green, while production —
+    // which receives the real prefix from Firebase — falls through to a generic
+    // error. The fixture and the thing it guards would have moved together.
+    //
+    // `join` defeats that: there is no `functions/` in this source to match.
+    const NS = ["functions", "/"].join("");
+    expect(startFailureCode({ code: NS + "not-found" })).toBe("not_configured");
+
+    // AND THE NEGATIVE, which is what a directory rewrite would produce. A code
+    // carrying a path prefix is not something Firebase sends, so it must NOT be
+    // recognised — if this ever maps to `not_configured`, the strip has been
+    // taught to accept a directory and the namespace check is gone.
+    const AS_PATH = ["backend", "functions", "not-found"].join("/");
+    expect(startFailureCode({ code: AS_PATH })).toBe("error");
+
+    // The control: the mapping itself still works, so the two assertions above
+    // are about the PREFIX rather than about a function that stopped resolving
+    // anything at all.
+    expect(startFailureCode({ code: "not-found" })).toBe("not_configured");
+  });
+
   it("passes the server's own code through when there is one", () => {
     // `HttpsError`'s message is where the function puts the real reason.
     expect(startFailureCode({ message: "identity_taken" })).toBe(

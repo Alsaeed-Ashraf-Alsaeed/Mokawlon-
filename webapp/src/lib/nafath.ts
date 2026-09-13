@@ -168,14 +168,28 @@ export function startFailureCode(err: {
   if (message && message in NAFATH_MESSAGE) return message;
 
   const code = err?.code ?? "";
-  // `httpsCallable` prefixes the class with `functions/` — the Firebase ERROR
-  // CODE namespace, not a directory. DO NOT LET A PATH REWRITE TOUCH IT.
+  // `httpsCallable` prefixes the class with the Firebase ERROR CODE namespace,
+  // not a directory. A repo reorganisation has rewritten that prefix here twice,
+  // reading it as a path.
   //
-  // A directory sweep has already corrupted this file twice: once turning the
-  // error-code string literals below into `backend/functions/...`, where the
-  // comparison would simply never match again, and once turning this very
-  // sentence into a path. Both passed every test, because nothing exercises a
-  // comparison against a code that no longer arrives.
+  // THE REGEX BELOW IS PARTLY SELF-PROTECTING and the danger is not where the
+  // previous version of this comment said it was. There are no error-code
+  // literals in this file — the comparisons are against BARE codes — so the only
+  // corruptible target is the strip itself, and it is written `functions\/`,
+  // which a sweep matching a literal `functions/` does not match.
+  //
+  // A ONE-SIDED CORRUPTION IS ALREADY CAUGHT: `nafath.test.ts` feeds real codes
+  // through this function, and three of its four assertions go red if the strip
+  // stops matching. `mokawlon-2f` measured that rather than assuming it.
+  //
+  // What is silent is a BOTH-SIDED one. The test's inputs are themselves
+  // path-shaped literals, in a file the same sweep demonstrably edits — so a
+  // pass that rewrites this regex AND those fixtures leaves the strip and the
+  // input agreeing with each other while production, which receives the real
+  // prefix from Firebase, falls through to a generic error. The fixture and the
+  // thing it guards move together and the oracle cannot testify. Guarded by
+  // building that fixture from a non-path-shaped constant, and by asserting the
+  // strip's SHAPE rather than a copy of the data — see the test named for it.
   const bare = code.replace(/^functions\//, "");
   if (bare === "not-found" || bare === "failed-precondition") {
     return "not_configured";
