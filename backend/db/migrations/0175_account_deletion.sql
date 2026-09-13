@@ -296,8 +296,14 @@ BEGIN
    WHERE id = p_account;
 END $$;
 
--- The bootstrap event trigger revokes EXECUTE on every new definer, so a grant
--- that is not written here is a function the app cannot call. Same shape as
+-- The bootstrap event trigger revokes EXECUTE on every definer that is CREATED
+-- OR ALTERED, so a grant that is not written here is a function the app cannot
+-- call. "New" is the word this said and it understates it by exactly the case
+-- that bites: `ALTER FUNCTION` is in the trigger's tag list, so tuning a
+-- definer's cost or editing its body drops its grants too, which is routine
+-- maintenance on a function that already works. It fails loudly — every caller
+-- breaks at once — but the error names the function rather than the mechanism.
+-- The mechanism is written where the trigger is, in `sql/bootstrap.sql`. Same shape as
 -- `account_suspend`'s, and `mokawlon_worker` and `mokawlon_ro` have no business
 -- deleting a person.
 REVOKE ALL ON FUNCTION account_delete(uuid) FROM PUBLIC, mokawlon_worker, mokawlon_ro;

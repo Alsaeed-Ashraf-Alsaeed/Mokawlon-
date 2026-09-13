@@ -105,8 +105,28 @@
 -- `uuid`, `timestamptz`, `int2` and `int4` all are). That accounts for every
 -- `price` and `area` range filter on this board, and for G3's bbox via `on_pb`.
 -- It does NOT account for the case above, which carries no user qual at all —
--- there is nothing to push. I have not isolated that one and am not going to
--- guess at it here.
+-- there is nothing to push. That one is unexplained, and rather than guess, here
+-- is what has been ELIMINATED so the next person does not re-run it:
+--
+--     the partial predicate        a plain non-partial (posted_at DESC, id) is
+--                                  refused too                          (mine)
+--     a cost choice                enable_seqscan=off takes a worse plan (mine)
+--     leakproofness of the sort    timestamptz comparison IS leakproof, as are
+--                                  text, uuid, int2 and int4; only numeric is
+--                                  not                                  (mine)
+--     the policy function's cost   account_is_live at COST 1 instead of 100:
+--                                  still a Seq Scan, 519 ms vs 668 ms
+--                                  (`mokawlon-2f`, reverted after)
+--     table bloat                  rebuilt clean + VACUUM FULL, unchanged (2f)
+--
+-- WARNING FOR WHOEVER TRIES THE NEXT ONE: `ALTER FUNCTION` on a definer revokes
+-- its grants, because the bootstrap event trigger's tag list includes it. Both
+-- of us broke a container that way inside an hour. Re-grant in the same
+-- statement:
+--
+--     ALTER FUNCTION account_is_live(uuid) COST 1;
+--     GRANT EXECUTE ON FUNCTION account_is_live(uuid)
+--       TO mokawlon_app, mokawlon_worker, mokawlon_ro;
 --
 -- `mokawlon-2f` found this by re-measuring their own earlier figure after the
 -- G3 result; the 110x that justified this migration was theirs and was taken as
