@@ -171,8 +171,9 @@ export function startFailureCode(err: {
   // `httpsCallable` prefixes the class with the Firebase ERROR CODE namespace,
   // not a directory. A repo reorganisation has rewritten this prefix twice —
   // once in the error codes the test feeds in, once in the sentence describing
-  // them. (A commit message from that day says "a third time"; it was counting
-  // the same class of mistake elsewhere in the repo, not this file.)
+  // them — and BOTH WERE CAUGHT BEFORE COMMITTING, so the history holds no trace
+  // and `git log -S` will not corroborate this. That is the useful half: the
+  // danger window for this file is the working tree, not review.
   //
   // THE REGEX BELOW IS PARTLY SELF-PROTECTING and the danger is not where the
   // previous version of this comment said it was. There are no error-code
