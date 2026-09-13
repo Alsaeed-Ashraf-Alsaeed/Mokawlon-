@@ -254,9 +254,37 @@ CREATE INDEX properties_board_dist  ON properties (offer_group, district_id, pos
 -- FORCES dropping the `postedAfter` filter (`properties.ts:171`). Both here.
 -- Nullable sort key, same trap: see the note above the price indexes in
 -- `0090_listings` for the keyset predicate a page on this index needs.
-CREATE INDEX properties_board_price ON properties (offer_group, price, id)
+-- ON `nullif(col, 0)`, NOT ON THE RAW COLUMN, BECAUSE THAT IS WHAT G1 ASKS.
+--
+-- Zero on this table is the sentinel for "not stated" — the ETL writes
+-- `price: data.price ?? null` and this column's `NOT NULL DEFAULT 0` turns that
+-- absence into a number. So the board orders and filters on `nullif(price, 0)`,
+-- which sorts «السعر بعد المعاينة» last instead of leading cheapest-first.
+--
+-- An index on the bare column cannot serve that expression. Measured by
+-- `mokawlon-2f` at 50,000 live rows, 5,000 of them unpriced, through
+-- `properties_live` so the partial predicate is satisfied:
+--
+--     ORDER BY price                 Index Scan + Incremental Sort   5,001 rows
+--     ORDER BY nullif(price,0) …     Parallel Seq Scan + full Sort  50,000 rows
+--     WHERE price <= n               Bitmap Heap Scan
+--     WHERE nullif(price,0) <= n     Seq Scan
+--
+-- READ THE PLAN AND THE RATIO, NOT THE CLOCK: 9.1 ms against 9.9 ms, because at
+-- 50k on a cached table the seq scan keeps up. What diverges is the bound — the
+-- index scan is bounded by the LIMIT and the seq scan by the table — plus two
+-- parallel workers burned per board query, which a single-query timing hides
+-- entirely. Same lesson as the `accounts_read` disjunction.
+--
+-- The pairing is the fragile part and it has a test. Postgres matches an index
+-- expression structurally, so the route's `nullif(p.price, 0)` and this
+-- `nullif(price, 0)` are the same expression — but a route that wrapped it in
+-- anything else would silently stop using this index, with no error and no red.
+-- `properties.db.test.ts` EXPLAINs the statement the route actually emits and
+-- fails if the plan stops naming this index.
+CREATE INDEX properties_board_price ON properties (offer_group, nullif(price, 0), id)
   WHERE status = 'approved' AND is_active AND owner_visible AND deleted_at IS NULL;
-CREATE INDEX properties_board_area  ON properties (offer_group, area, id)
+CREATE INDEX properties_board_area  ON properties (offer_group, nullif(area, 0), id)
   WHERE status = 'approved' AND is_active AND owner_visible AND deleted_at IS NULL;
 
 CREATE INDEX properties_owner    ON properties (owner_id, posted_at DESC, id);

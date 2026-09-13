@@ -65,6 +65,17 @@ const via = (c: pg.Pool | pg.Client) => ({
     ({ rows: (await c.query(sql, params as unknown[])).rows as Record<string, unknown>[] }),
 });
 
+/**
+ * The statement the route emits, without running it. A recording `Queryer`, so
+ * the text under test is the one the real code builds rather than one this file
+ * writes down — the same reason cursors are minted through the encoder here.
+ */
+async function captureSql(q: Parameters<typeof listProperties>[1]): Promise<string> {
+  let sql = '';
+  await listProperties({ query: async (text) => { sql = text; return { rows: [] }; } }, q);
+  return sql;
+}
+
 describe("G1's statement is valid against the schema it describes", () => {
   test('every column it names exists, and the app role may read them', async (t) => {
     if (needDb(t)) return;
@@ -351,6 +362,91 @@ describe('the board pages over real rows without dropping or repeating one', () 
       assert.ok(mine(await q0(q, {})).includes('g1-e'),
         'the unpriced advert left the board entirely');
     });
+
+  test('AND AN INDEX COVERS THE EXPRESSION THE ROUTE ACTUALLY EMITS', async (t) => {
+    if (needDb(t)) return;
+    // THE COST OF THE SENTINEL FIX, AND THE PIN THAT KEEPS IT PAID.
+    // `nullif(price, 0)` is not sargable against an index on the bare column, so
+    // `dbeb04c` — right about the semantics — silently took the board off
+    // `properties_board_price`. `mokawlon-2f` measured it at 50,000 live rows,
+    // 5,000 of them unpriced, through `properties_live`:
+    //
+    //     ORDER BY price              Index Scan + Incremental Sort   5,001 rows
+    //     ORDER BY nullif(price,0)    Parallel Seq Scan + full Sort  50,000 rows
+    //     WHERE price <= n            Bitmap Heap Scan
+    //     WHERE nullif(price,0) <= n  Seq Scan
+    //
+    // and their note on how to read it is the part worth keeping: wall clock was
+    // 9.1 ms against 9.9 ms, because at 50k on a cached table a seq scan keeps
+    // up. The PLAN is the finding — a scan bounded by the LIMIT against one
+    // bounded by the table, diverging with the table rather than with each
+    // other, plus two parallel workers per board query that a single-query
+    // timing cannot show. I reproduced the fixed plans at 20,000 rows: all three
+    // route shapes come back `Index Scan … Presorted Key: (NULLIF(…))`, and the
+    // bare column falls back to a full sort, which is the control saying the
+    // index is what changed.
+    //
+    // THIS ASSERTS THE PAIRING, NOT THE PLAN, and the difference is a lesson.
+    // My first version EXPLAINed the route's statement and required a presorted
+    // key. It passed alone and failed in the glob: at seven fixture rows the
+    // planner picked `properties_geo` and sorted, because a cost-based choice
+    // among several usable indexes is noise at that size and parallel test files
+    // move the statistics under it. A plan test at fixture scale measures the
+    // fixture. What is stable is the CORRESPONDENCE — the expression the route
+    // emits, and an index that covers it — which is also the exact thing 2f
+    // warned would drift silently, since Postgres matches index expressions
+    // structurally and a route that wrapped the column differently would stop
+    // matching with no error.
+    const emitted = await captureSql({ sort: 'priceAsc', priceMin: 1, areaMin: 1 });
+    const { rows } = await pool!.query(
+      `SELECT indexname, indexdef FROM pg_indexes
+        WHERE tablename = 'properties' AND indexname LIKE 'properties_board%'`);
+
+    for (const col of ['price', 'area'] as const) {
+      const expr = `nullif(p.${col}, 0)`;
+      // EXACT, NOT `includes`, and the difference is a mutation that got through.
+      // `includes(expr)` is satisfied by `coalesce(nullif(p.price, 0), NULL)` —
+      // a wrapped expression no index covers — so the substring check passed on
+      // the precise drift this test exists for. What has to match is the whole
+      // sort key and the whole left-hand side of the range, because that is what
+      // Postgres matches an index expression against.
+      const orderKey = col === 'price'
+        ? /ORDER BY (.+?) (ASC|DESC)/.exec(emitted)?.[1]?.trim()
+        : null;
+      if (orderKey !== null) {
+        assert.equal(orderKey, expr,
+          `the board's sort key is \`${orderKey}\`, not \`${expr}\` — an index covers `
+          + 'the second and cannot cover the first');
+      }
+      // THE FILTER HALF IS PINNED IN `properties.test.ts`, not parsed here.
+      // Three attempts at extracting the left-hand side from this statement went
+      // wrong in three ways — an optional keyword group that matched empty, a
+      // `.find()` on lines when the whole conjunction is one line, then a split
+      // that still needed the clause identified. Writing a SQL parser inside a
+      // test is the wrong shape, and the unit suite can ask the same question
+      // exactly: passing ONE filter makes the conjunct the whole WHERE clause,
+      // so it is a string equality with nothing to extract.
+      // Postgres renders it `NULLIF(price, (0)::numeric)`, so compare on the
+      // shape rather than the string the route wrote.
+      const covering = rows.filter((r) =>
+        new RegExp(`NULLIF\\(${col},`, 'i').test(String(r.indexdef)));
+      assert.ok(covering.length > 0,
+        `the route orders and filters on ${expr} and no properties_board index covers `
+        + `it, so every page sorts the whole live partition. Indexes found:\n  `
+        + rows.map((r) => r.indexdef).join('\n  '));
+    }
+
+    // DISCRIMINATION CONTROL. Every assertion above is a match, and a query that
+    // returned no index rows at all would fail loudly — but one that returned
+    // rows matching everything would pass silently. `properties_board` is the
+    // newest-first index and is deliberately NOT an expression one, so it must
+    // not match: that proves the regexp discriminates rather than accepting any
+    // index definition.
+    const plain = rows.filter((r) => r.indexname === 'properties_board');
+    assert.equal(plain.length, 1, 'properties_board was not found');
+    assert.doesNotMatch(String(plain[0].indexdef), /NULLIF/i,
+      'the matcher accepts an index with no NULLIF in it, so the checks above prove nothing');
+  });
 
   test('the unpriced advert sorts last under both price orders, and is reached', async (t) => {
     if (needDb(t)) return;

@@ -186,13 +186,24 @@ describe('the filters that reach SQL are the filters that were asked for', () =>
     // made a UI slider's minimum decide whether that whole class existed.
     // `nullif` makes a floor and a ceiling agree: neither matches an unstated
     // value, because a NULL comparison is not true.
-    for (const [q, col] of [
-      [{ priceMin: 1 }, 'price'], [{ priceMax: 100 }, 'price'],
-      [{ areaMin: 1 }, 'area'], [{ areaMax: 100 }, 'area'],
+    // ONE FILTER AT A TIME, AND AN EXACT MATCH, because `includes` is what let a
+    // mutation through. `coalesce(nullif(p.price, 0), NULL)` CONTAINS
+    // `nullif(p.price, 0)` and no index covers it — so the substring check
+    // passed on the precise drift the index pairing exists to catch. With a
+    // single filter the conjunct is the whole WHERE clause, so this is a string
+    // equality with nothing to parse.
+    for (const [q, clause] of [
+      [{ priceMin: 1 }, 'WHERE nullif(p.price, 0) >= $1'],
+      [{ priceMax: 100 }, 'WHERE nullif(p.price, 0) <= $1'],
+      [{ areaMin: 1 }, 'WHERE nullif(p.area, 0) >= $1'],
+      [{ areaMax: 100 }, 'WHERE nullif(p.area, 0) <= $1'],
     ] as const) {
       const { sql } = await asked(q);
-      assert.ok(topLevelWhere(sql).includes(`nullif(p.${col}, 0)`),
-        `${Object.keys(q)[0]} compares the raw column: ${topLevelWhere(sql)}`);
+      const where = topLevelWhere(sql).replace('FROM properties_live p', '')
+        .trim().replace(/\s+/g, ' ');
+      assert.equal(where, clause,
+        `${Object.keys(q)[0]} does not compare the stated value — and an index `
+        + 'covers only the exact expression, so any wrapping is a silent seq scan');
     }
   });
 
