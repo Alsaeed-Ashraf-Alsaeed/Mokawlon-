@@ -90,11 +90,35 @@ export async function propertyStrip(
  *
  * This was a single statement with the subject in a CTE, justified as leaving no
  * window in which the subject is live and the neighbours are read against a
- * later state. That reason does not survive contact with the route: the handler
- * ALREADY calls `resolveProperty` before it gets here, which reads
- * `properties_live` for the id. So there were always two reads, and the CTE made
- * the second one internally atomic against nothing the first had not already
- * exposed. It bought no consistency and cost the plan.
+ * later state.
+ *
+ * THE CTE DID BUY AN ATOMICITY. Saying otherwise was this comment's first
+ * correction and it overshot — `mokawlon-e6` refuted it in one reading, which is
+ * the trouble with a claim that strong. The CTE folded the subject's match-key
+ * read and the neighbour read into one statement, so they shared a snapshot and
+ * the rail was SELF-consistent: the neighbours reflected the subject's type,
+ * offer group and city as of a single instant.
+ *
+ * What never existed is the consistency the sentence implied. A reader hears
+ * "the subject" as the property whose page this is, and the handler resolved
+ * THAT at an earlier snapshot: `resolveProperty` selects `id, slug` and nothing
+ * else — never the match keys. So the page's subject and the rail's subject were
+ * always separate reads, CTE or not, and no arrangement of this function could
+ * have joined them.
+ *
+ * So the CTE bought a real property that protects nobody: rail-self-consistency,
+ * whose only failure mode is the subject's type changing in the microseconds
+ * between two queries and producing a cosmetically stale rail. Trading that for
+ * a measured index reach is a good trade — and the reason it is a good trade is
+ * "self-consistency is not page-consistency, and the former is worth less than
+ * an unindexed table walk", not "the CTE was atomic against nothing".
+ *
+ * THAT IS A THIRD CATEGORY, and this file's own lesson had collapsed it into the
+ * second. A reason that SOUNDS like a safety property and is not one is worse
+ * than no reason. A reason that IS a real safety property but a valueless one is
+ * different again — and it has to be retired on its value, because retiring it
+ * on its existence invites the next reader to reinstate it by exhibiting the
+ * atomicity, which is there.
  *
  * `mokawlon-2f` measured the cost, and it is unbounded rather than merely large.
  * The CTE's values are not known at plan time, so the planner cannot use them as
