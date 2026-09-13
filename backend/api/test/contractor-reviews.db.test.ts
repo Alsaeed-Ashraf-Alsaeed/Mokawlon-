@@ -279,7 +279,18 @@ describe('and the app role can actually SEE what C3 and C4 serve', () => {
   //
   // `is_canary` is the fix because `contractor_directory` filters it and nothing
   // else here does — `reviews_read` and `contractor_portfolio_read` do not
-  // consult it, so the arm still proves everything it exists to prove. Dropping
+  // consult it, so the arm still proves everything it exists to prove.
+  //
+  // THAT HALF WAS MEASURED AFTERWARDS, and it is the half that matters. A fix
+  // that changes the fixture's SHAPE can quietly change which policy arm admits
+  // the row, leaving the arm green while it proves something weaker. `mokawlon-2f`
+  // checked: `account_is_live` returns true for a canary account and for a normal
+  // one, and its source does not mention canary at all — same arm for both, so
+  // this test certifies exactly what it certified before the fix. They also ran
+  // the control this file could not: polling `count(*) FROM contractor_directory`
+  // every 10 ms for the length of the suite gave max 2 against the pre-fix file
+  // and max 1 at `a8766ad1`, with 89/89 green BOTH times. Watching the condition
+  // beats watching the assertions here. Dropping
   // the `contractor_profiles` insert would also work and does not: measured
   // 23503, because `contractor_portfolio.account_id` references the PROFILE, not
   // the account. `--test-concurrency=1` would work too and costs every file's

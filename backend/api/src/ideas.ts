@@ -37,6 +37,15 @@
 //     `account_id, ordinal, title, note, image_url, legacy_date_text,
 //     created_at` — and no other statement in the ETL touches these two. Every
 //     row in existence has `trade_ids = '{}'` and `city_id IS NULL`.
+//
+//     THAT SENTENCE IS LOAD-BEARING, so it is established three ways and not
+//     one, because a single grep proves only that a grep found nothing. In the
+//     migrations both columns appear ONLY inside `CREATE TABLE` and in two index
+//     definitions — no UPDATE, no backfill. In the live catalogue neither is
+//     GENERATED and neither carries a computing DEFAULT (`trade_ids` defaults to
+//     `'{}'`, which is the claim itself). And `contractor_portfolio` has no
+//     triggers at all. The INSERT is therefore the only writer there has ever
+//     been, and it named neither column.
 //  2. THE SOURCE HAS NO SUCH FIELD EITHER. In `photosFromContractor`
 //     (`webapp/src/lib/models/idea.ts`) a photo's `trades` is
 //     `user.services` — the CONTRACTOR's trade list, copied onto every photo of
@@ -124,8 +133,19 @@ const iso = (v: unknown): string =>
  * The columns every idea row carries.
  *
  * `trade_ids` is a scalar subquery rather than `p.trade_ids`, so what is shown
- * and what is filtered are the same fact about the same account. It runs once
- * per RETURNED row — at most `MAX_LIMIT + 1` — never once per row examined.
+ * and what is filtered are the same fact about the same account.
+ *
+ * IT RUNS ONCE PER RETURNED ROW, NOT ONCE PER ROW EXAMINED — measured, because
+ * asserting it would have been the cheaper and less trustworthy thing to do.
+ * On the 20,000-row fixture at LIMIT 25, as `mokawlon_app` with RLS active:
+ *
+ *     SubPlan 1
+ *       ->  Aggregate (actual rows=1.00 loops=25)
+ *             Buffers: shared hit=76
+ *
+ * 25 loops for 25 rows, on a `Result` node ABOVE the sort, while the index scan
+ * beneath it examined 26. If a future plan ever hoists this below the LIMIT the
+ * loop count is where that shows, and the cost stops being bounded by the page.
  */
 const IDEA_COLUMNS = `p.id, p.title, p.note, p.image_url, p.created_at,
             (SELECT coalesce(array_agg(ct.trade_id ORDER BY ct.ordinal), '{}')
