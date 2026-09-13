@@ -63,33 +63,39 @@ const TYPE_GROUPS = [
   { key: 'plot', group_key: 'land' },
 ];
 /**
- * A fake that answers each query in turn, and REFUSES a query nobody declared
- * an answer for.
+ * A fake that answers by WHAT A QUERY NAMES, and refuses one nobody declared an
+ * answer for.
  *
- * The previous fakes answered every query with the same rows, and that is how a
- * real defect hid: once `loadSpecCatalogue` began reading `property_types`, the
- * second query got the spec rows back, `groupOf` filled with the string
- * `'undefined'` for every key, and the composition silently degraded. Nothing
- * failed, because a fake that always has an answer can never say "you asked me
- * something I was not set up for".
+ * The refusal is the point. The previous fakes answered every query with the
+ * same rows, and that is how a real defect hid: once `loadSpecCatalogue` began
+ * reading `property_types`, the second query got the spec rows back, `groupOf`
+ * filled with the string `'undefined'` for every key, and the composition
+ * silently degraded to nothing. A fake that always has an answer can never say
+ * "you asked me something I was not set up for".
+ *
+ * MATCHED ON THE TABLE, NOT ON POSITION. The first version of this answered in
+ * call order, which quietly made every test depend on the order of two awaits
+ * inside `loadSpecCatalogue` — swap them and each test fails with a message
+ * about the wrong table. The fake has no business knowing that order
+ * (`mokawlon-2f`), and matching on the statement also lets the throw name the
+ * query it did not expect instead of a position.
  */
-const inOrder = (...answers: Record<string, unknown>[][]): Queryer => {
-  let call = 0;
-  return {
-    query: async (sql) => {
-      const rows = answers[call++];
-      if (rows === undefined) {
-        throw new Error(
-          `the fake holds ${answers.length} answers and was asked ${call} queries: ${sql}`);
-      }
-      return { rows };
-    },
-  };
-};
+const answering = (byTable: Record<string, Record<string, unknown>[]>): Queryer => ({
+  query: async (sql) => {
+    const hit = Object.keys(byTable).filter((t) => sql.includes(t));
+    if (hit.length !== 1) {
+      throw new Error(
+        `the fake answers for [${Object.keys(byTable)}] and this query matched `
+        + `${hit.length} of them: ${sql}`);
+    }
+    return { rows: byTable[hit[0]] };
+  },
+});
 
 const load = async () => {
   resetSpecCatalogue();
-  return loadSpecCatalogue(inOrder(CATALOGUE, TYPE_GROUPS));
+  return loadSpecCatalogue(
+    answering({ spec_fields: CATALOGUE, property_types: TYPE_GROUPS }));
 };
 
 beforeEach(() => { resetSpecCatalogue(); });
@@ -304,7 +310,11 @@ describe('the detail body carries what a buyer needs and no handle on the seller
       // is the reason this endpoint exists; `owner_id` and `location` are not
       // carried by either, for reasons that do not change between them.
       resetSpecCatalogue();
-      const db = inOrder([row({ owner_id: ID, location: '(46,24)' })], CATALOGUE, TYPE_GROUPS);
+      const db = answering({
+        properties_live: [row({ owner_id: ID, location: '(46,24)' })],
+        spec_fields: CATALOGUE,
+        property_types: TYPE_GROUPS,
+      });
       const body = (await propertyById(db, ID))!;
       assert.equal(body.contactPhone, '+966500000000');
       assert.equal(body.nationalAddress, 'RRRD2929');

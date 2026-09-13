@@ -130,15 +130,133 @@ describe("G5's statements are valid against the schema they describe", () => {
     // claim that was true of `villa` and false of the eight keys nobody checked.
     // `deposit` is the key named in the finding: no rent advert could show it.
     const noDeposit = [], leaked = [];
+    let checked = 0;
     for (const type of cat.groupOf.keys()) {
       if (!cat.byOwner.has(type)) continue;
+      checked += 1;
       const asRent = filterSpecs(cat, type, 'rent', { deposit: 5000 });
       const asSale = filterSpecs(cat, type, 'sale', { deposit: 5000 });
       if (asRent.deposit !== 5000) noDeposit.push(type);
       if ('deposit' in asSale) leaked.push(type);
     }
+    // ∀-OVER-EMPTY, AND IT IS FIRST BECAUSE IT IS THE BETTER MESSAGE. Both
+    // arrays below are built inside a loop with a silent `continue`, so if no
+    // `property_types.key` appears as a `spec_fields.owner_key` the loop body
+    // never runs and both assertions pass having examined nothing —
+    // "every rent advert shows its deposit" about zero adverts. `mokawlon-2f`.
+    //
+    // The correspondence this depends on is exactly what the commit around it
+    // found to be non-obvious: owner_key is not a type column. So the test that
+    // proves the composition assumes the very thing the composition exists
+    // because of, and it should say so out loud rather than infer it.
+    assert.equal(checked, cat.groupOf.size,
+      `skipped ${cat.groupOf.size - checked} of ${cat.groupOf.size} types: `
+      + 'property_types.key and spec_fields.owner_key have diverged');
     assert.deepEqual(noDeposit, [], `these rent adverts cannot show a deposit: ${noDeposit}`);
     assert.deepEqual(leaked, [], `these SALE adverts were given a rental deposit: ${leaked}`);
+  });
+
+  test('AND THE BUILT ARM, WHICH ONLY REAL DATA CAN TEST', async (t) => {
+    if (needDb(t)) return;
+    // `mokawlon-fa`'s gap, and the reason it is a db test rather than a unit
+    // test is a distinction worth keeping. Pseudo-group addressability is a
+    // property of the CODE — "an owner that is not a type publishes nothing" —
+    // and holds whatever the catalogue contains, so a fabricated catalogue tests
+    // it honestly. `UNBUILT_GROUPS` is not that: it is a hardcoded PROJECTION of
+    // catalogue data, so a fabricated catalogue can only ever agree with it.
+    //
+    // Measured before this existed: dropping `'space'` from UNBUILT_GROUPS
+    // changed nothing in the entire api suite. The unit fixture's only unbuilt
+    // group is `land`, and the db test above iterates all 45 real types but asks
+    // only the RENT question. This is the same loop, the other arm.
+    resetSpecCatalogue();
+    const cat = await loadSpecCatalogue(via(pool!));
+
+    // `condition` is the only key declared under BUILT, so it is the whole
+    // observable surface of that arm. It is a `choice`, so the probe value has
+    // to be one of its declared options or the options check drops it and every
+    // built type reads as unreachable — which is exactly what the first version
+    // of this test reported, all 37 of them, on a value of `'new'` against an
+    // option list that is in Arabic.
+    //
+    // The literal is written here rather than read from the catalogue, and then
+    // checked AGAINST the catalogue, so that a seed that renames the option reds
+    // with that sentence instead of quietly making the reachability question
+    // untestable.
+    const BUILT_PROBE = 'جديد';
+    const builtField = cat.byOwner.get('BUILT')?.get('condition');
+    assert.ok(builtField?.options.includes(BUILT_PROBE),
+      `BUILT.condition no longer declares ${BUILT_PROBE}: ${builtField?.options}`);
+
+    const wrongly = [], missing = [];
+    let built = 0, unbuiltSeen = 0;
+    for (const [type, group] of cat.groupOf) {
+      if (!cat.byOwner.has(type)) continue;
+      const got = 'condition' in filterSpecs(cat, type, 'sale', { condition: BUILT_PROBE });
+      const unbuilt = group === 'land' || group === 'space';
+      if (unbuilt) unbuiltSeen += 1; else built += 1;
+      if (unbuilt && got) wrongly.push(`${type}(${group})`);
+      if (!unbuilt && !got) missing.push(`${type}(${group})`);
+    }
+    // THE CONTROL FIRST, and it counts what the LOOP saw rather than what the
+    // catalogue holds — the same ∀-over-empty hole `mokawlon-2f` found in the
+    // deposit loop above. Counting `cat.groupOf.values()` would be a fact about
+    // the catalogue and would stay true while the `continue` skipped every type.
+    // BOTH arms must have judged something, or one of the two arrays below is an
+    // assertion about nothing.
+    assert.ok(built > 0 && unbuiltSeen > 0,
+      `the loop judged ${built} built and ${unbuiltSeen} unbuilt of ${cat.groupOf.size} types; `
+      + 'an arm with nothing in it passes whatever the rule does');
+    assert.deepEqual(wrongly, [], `these have no structure and were given its condition: ${wrongly}`);
+    assert.deepEqual(missing, [], `these are built and cannot state their condition: ${missing}`);
+
+    // The literals `land` and `space` are written here a SECOND time on purpose,
+    // rather than imported from `UNBUILT_GROUPS`. A test that reads its expected
+    // list from the declaration it guards cannot catch that declaration changing.
+    assert.deepEqual(
+      [...new Set([...cat.groupOf.values()])].filter((g) => g === 'land' || g === 'space').sort(),
+      ['land', 'space'], 'a group named in the isBuilt rule is no longer in property_types');
+  });
+
+  test('NO KEY SPANS A TYPE AND A PSEUDO-GROUP, so the merge arbitrates nothing', async (t) => {
+    if (needDb(t)) return;
+    // `filterSpecs` merges with `if (!allowed.has(k))` — first declaration wins.
+    // That is safe only while no key is declared under BOTH a real type and a
+    // pseudo-group, because two such rows can carry different min/max/options
+    // and the merge would silently keep whichever the four merge lines reach
+    // first.
+    //
+    // The declarations DO disagree in this catalogue — `unitsCount` is 1..10000
+    // under `compound` and `mall` and 1..100000 under `offPlanProject` — but
+    // those are type-vs-type, and `byOwner` keys per owner, so each type reads
+    // its own row and no merge happens. This pins the premise that makes that
+    // true, so a seed change turning the merge order into a live decision about
+    // whose range wins reds here instead of quietly picking one.
+    const { rows } = await pool!.query(
+      `SELECT key,
+              count(*) FILTER (WHERE owner_key IN (SELECT key FROM property_types)) AS by_type,
+              count(*) FILTER (WHERE owner_key NOT IN (SELECT key FROM property_types)) AS by_shared
+         FROM spec_fields WHERE catalogue = 'property'
+        GROUP BY key
+       HAVING count(*) FILTER (WHERE owner_key IN (SELECT key FROM property_types)) > 0
+          AND count(*) FILTER (WHERE owner_key NOT IN (SELECT key FROM property_types)) > 0`);
+    assert.deepEqual(rows.map((r) => String(r.key)), [],
+      'a key is declared under both a type and a pseudo-group; decide whose declaration wins');
+
+    // The positive control: the query above finds nothing because the overlap is
+    // empty, not because it is malformed. Drop the type/shared split and the
+    // same shape must find the keys that ARE declared more than once.
+    const { rows: dup } = await pool!.query(
+      `SELECT key FROM spec_fields WHERE catalogue = 'property'
+        GROUP BY key HAVING count(*) > 1`);
+    assert.ok(dup.length > 0, 'no key is declared twice at all; this query proves nothing');
+
+    const { rows: pseudoDup } = await pool!.query(
+      `SELECT key FROM spec_fields WHERE catalogue = 'property'
+          AND owner_key NOT IN (SELECT key FROM property_types)
+        GROUP BY key HAVING count(*) > 1`);
+    assert.deepEqual(pseudoDup.map((r) => String(r.key)), [],
+      'a key is declared under two pseudo-groups; the merge order now decides which wins');
   });
 });
 

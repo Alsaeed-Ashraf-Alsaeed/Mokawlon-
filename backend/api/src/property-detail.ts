@@ -169,10 +169,25 @@ export interface Catalogue {
  * for repairing a bad key (`annualIncome`'s range, above, is the live example)
  * is the one the cache ignores.
  *
- * Deliberately not fixed here, because the fix is operational rather than
- * structural: a `spec_fields` change is a migration, a migration is a deploy,
- * and a deploy restarts the process. Written down so that whoever narrows a
- * range in a hurry knows that editing the row is not the end of the job.
+ * AND THE COMFORTABLE VERSION OF THIS PARAGRAPH WAS WRONG. It said the fix was
+ * operational rather than structural, "because a `spec_fields` change is a
+ * migration, a migration is a deploy, and a deploy restarts the process". The
+ * first link is false and `mokawlon-3a` measured it: `0010_reference.sql` under
+ * `migrations/` creates the table EMPTY, and the rows come from the file of the
+ * same name under `seeds/`, which `dev-up.sh` runs as a separate step. The seed
+ * is `ON CONFLICT DO UPDATE`, so re-running it against a live database is
+ * idempotent and is a supported repair today.
+ *
+ * So narrowing a range is a seed edit and a re-seed — a data operation with no
+ * migration, no deploy and no restart anywhere in the chain, after which every
+ * running process keeps serving the old wider declaration indefinitely and
+ * nothing announces it. That is the same shape as the finding itself: the repair
+ * lever is reachable without the thing that would refresh the cache.
+ *
+ * Still not fixed structurally — a TTL or a `LISTEN`/version check is a real
+ * cost on a read path this hot, and the call is the owner's. Written down
+ * accurately so the next person weighs it against what re-seeding actually
+ * does, rather than against a chain of implications that does not hold.
  */
 let catalogue: Catalogue | null = null;
 
@@ -267,9 +282,25 @@ export function filterSpecs(
 
   // COMPOSED THE WAY THE FORM COMPOSES IT, not read from one owner. See
   // `NOT_A_TYPE`: a type's own fields, plus BUILT unless it is land or space,
-  // plus COMMON always, plus RENT when the offer is a rental. Later sources do
-  // not override earlier ones — a key declared twice is the same field — so the
-  // order here only decides which duplicate's row is kept, and they agree.
+  // plus COMMON always, plus RENT when the offer is a rental.
+  //
+  // Later sources do not override earlier ones, AND THAT RULE IS CURRENTLY
+  // NEVER EXERCISED — which is the honest statement of it. The first version of
+  // this comment said the order was safe because "a key declared twice is the
+  // same field, and they agree". That reason is false: `unitTypes` is
+  // `multiChoice` under both `compound` and `offPlanProject` with DIFFERENT
+  // option lists, and `unitsCount` is 1..10000 under `compound` and `mall` but
+  // 1..100000 under `offPlanProject`.
+  //
+  // The conclusion survives for a different reason. Those disagreements are
+  // between two real TYPES, and `byOwner` keys per owner, so each type reads its
+  // own row and no merge happens. What the merge arbitrates is a key declared
+  // under both a type and a pseudo-group — and measured, there are none, nor any
+  // key under two pseudo-groups. So `!allowed.has(k)` never fires as a tie-break.
+  //
+  // Pinned in the db suite, because the day a seed introduces an overlap this
+  // becomes a live decision about whose min/max wins, and it should be made
+  // deliberately rather than inherited from the order of four lines below.
   const allowed = new Map(own);
   const group = cat.groupOf.get(propertyType)!;
   const merge = (owner: string) => {
@@ -309,6 +340,23 @@ export function filterSpecs(
         // is indistinguishable from a large rental income. That is a catalogue
         // question, not a code one: no filter can separate two numbers that are
         // both plausible. Named rather than rounded away.
+        //
+        // AND A PHONE IS NOT THE WORST THING THAT FITS. `mokawlon-e6` enumerated
+        // all 253: a Saudi national id is ten digits in 1e9..3e9, which 1e11
+        // swallows whole, and a national id read as «الدخل السنوي» is a more
+        // sensitive disclosure than a mobile. So the honest statement of what
+        // this row admits is "any 9–10 digit identifier", not "a mobile".
+        //
+        // THE BOUND IS ON MAGNITUDE, NEVER ON MEANING — that is the general
+        // form, and it is why 151 of the 253 rows are safe by construction
+        // rather than by intent: their max is below 1000. A value that fits and
+        // happens to be an identifier is admitted, so ~65 area and capacity
+        // fields spanning five digits will hold a postcode. Left alone: a
+        // five-digit number renders as an area or a headcount and a Saudi
+        // postcode is weak PII, so acting on it would widen the code to chase
+        // what the catalogue should say. Narrowing `annualIncome` — a real
+        // income ceiling is not a hundred billion — closes the phone and the
+        // national id together, in one row, with no code change at all.
         const n = typeof v === 'number' && Number.isFinite(v) ? v
           : typeof v === 'string' && /^-?\d+(\.\d+)?$/.test(v.trim()) ? Number(v.trim())
           : null;

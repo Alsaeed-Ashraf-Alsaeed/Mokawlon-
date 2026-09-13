@@ -316,6 +316,28 @@ STORED column when the function under it changes, and the schema-audit test
 a stale database from a fresh one. Before the ETL, changing it is one line.
 After it, it is a rewrite of the three advert boards.
 
+#### A COMMENT-only edit has a different deadline, and it is the earlier concern
+
+The rule above is about DATA: an SQL edit becomes corruption once a database
+holds the only copy of something, which the first ETL run creates. A comment
+edit can never corrupt data, so it looks exempt. It is not — it is bounded by a
+different event, and the two are not the same day (`mokawlon-3a`).
+
+A comment-only edit trips the byte pin, by design. The remedy the failure prints
+is *rebuild it from empty*, which today is free. **The day a database exists that
+cannot be rebuilt, a comment-only edit converts a correct database into one that
+permanently fails its own drift check, and the printed remedy is the one thing
+you must not do to it.** The only escape left is hand-editing
+`migration_files.sha256` — which, done casually, is precisely how a guard stops
+meaning anything.
+
+So the boundary for comment corrections is **the first unrebuildable database**,
+not the first ETL run. Until then, correct comments in place and rebuild. After
+it, a correction goes wherever supersedes the file — a later migration's comment,
+this README, the code the comment is about — and never into the applied file.
+Four citations were rewritten in place under this rule in `b36c47d6`; that was
+the right call on that date and will not be on a later one.
+
 ### Forward-only, expand/contract
 
 Migrations have no `Down`. Rolling back a deploy must never mean rolling back
