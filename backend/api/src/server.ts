@@ -42,6 +42,10 @@ import {
 } from './property-related.ts';
 import { propertyPlaces, PLACE_INDEX_SCHEMA } from './property-places.ts';
 import {
+  contractorReviews, contractorPhotos, REVIEW_PAGE_SCHEMA, PHOTO_PAGE_SCHEMA,
+  MAX_LIMIT as C_MAX_LIMIT,
+} from './contractor-reviews.ts';
+import {
   resolveRequest, requestById, REQUEST_DETAIL_SCHEMA,
 } from './request-detail.ts';
 import {
@@ -339,6 +343,63 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
   // happens, and `listRequests`'s keyset assumption has to be revisited in the
   // same change — `closed` carries no `published_at` guarantee and would put
   // NULLs into the sort key.
+  // C3 and C4. One contractor's reviews and one contractor's work, paged.
+  //
+  // Both resolve the address the way C2 does — a uuid, a canonical slug, or the
+  // legacy `/contractor/+966…` phone path — and both answer a legacy address
+  // with a 301 rather than a body, for the reason H3 spells out: the address may
+  // BE a phone number and the reply must not repeat it.
+  for (const [suffix, run, schema] of [
+    ['reviews', contractorReviews, REVIEW_PAGE_SCHEMA],
+    ['photos', contractorPhotos, PHOTO_PAGE_SCHEMA],
+  ] as const) {
+    app.get(`/api/v1/contractors/:slugOrId/${suffix}`, {
+      schema: {
+        params: {
+          type: 'object',
+          properties: { slugOrId: { type: 'string', minLength: 1, maxLength: 200 } },
+          required: ['slugOrId'],
+        },
+        querystring: {
+          type: 'object',
+          properties: {
+            limit: { type: 'integer', minimum: 1, maximum: C_MAX_LIMIT },
+            cursor: { type: 'string', minLength: 1, maxLength: 400 },
+          },
+          additionalProperties: false,
+        },
+        response: { 200: schema, 301: ERROR_ONLY, 400: ERROR_ONLY,
+                    404: ERROR_ONLY, 503: ERROR_ONLY },
+      },
+    }, async (req, reply) => {
+      if (!deps.db) return reply.code(503).send({ error: { code: 'not_configured' } });
+      const { slugOrId } = req.params as { slugOrId: string };
+      const q = req.query as { limit?: number; cursor?: string };
+
+      const hit = await resolveContractor(deps.db, slugOrId);
+      if (hit === null) return reply.code(404).send({ error: { code: 'not_found' } });
+      if (hit.matchedBy === 'legacy' && hit.slug !== null) {
+        return reply
+          .code(301)
+          .header('location',
+                  `/api/v1/contractors/${encodeURIComponent(hit.slug)}/${suffix}`)
+          .send({ error: { code: 'moved' } });
+      }
+
+      try {
+        return await run(deps.db, hit.id, q);
+      } catch (err) {
+        // A MANGLED CURSOR IS 400 AND NAMES ITSELF, never a silent first page —
+        // answering page one would restart a caller's pagination and read to
+        // them as the list having changed.
+        if (err instanceof BadCursorError) {
+          return reply.code(400).send({ error: { code: 'bad_cursor' } });
+        }
+        throw err;
+      }
+    });
+  }
+
   app.get('/api/v1/requests', {
     schema: {
       querystring: {
