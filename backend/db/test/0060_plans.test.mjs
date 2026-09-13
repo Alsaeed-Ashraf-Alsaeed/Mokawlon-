@@ -122,8 +122,8 @@ describe('the hole SECURITY.md describes is shut', () => {
   test('the hole is still described as open in the repo', () => {
     // If this stops matching, the Firebase side was fixed and this test should
     // be re-read rather than deleted.
-    assert.match(read('SECURITY.md'), /OPEN — `stages` is client-writable in production/);
-    assert.match(read('SECURITY.md'), /a \*\*contractor\*\* can mark their own milestone approved/);
+    assert.match(read('docs/SECURITY.md'), /OPEN — `stages` is client-writable in production/);
+    assert.match(read('docs/SECURITY.md'), /a \*\*contractor\*\* can mark their own milestone approved/);
   });
 
   test('a NULL list of milestones is not an empty schedule', async () => {

@@ -72,9 +72,9 @@ async function as(who, body) {
 
 describe('the force-update lever cannot be pulled halfway', () => {
   test('SECURITY.md names the trap, and it is the one that matters', () => {
-    assert.match(read('SECURITY.md'),
+    assert.match(read('docs/SECURITY.md'),
       /Raise\n?`?minBuildIos`? before setting|Raise\s+`minBuildIos` before setting/);
-    assert.match(read('SECURITY.md'), /a store they cannot install from/);
+    assert.match(read('docs/SECURITY.md'), /a store they cannot install from/);
   });
 
   test('a minimum build with no destination is refused', async () => {

@@ -29,7 +29,7 @@ import { join, relative, extname } from "node:path";
 import { chromium } from "../../webapp/node_modules/playwright/index.mjs";
 
 const ROOT = new URL("..", import.meta.url).pathname;
-const OUT = join(ROOT, "saip");
+const OUT = join(ROOT, "docs/saip");
 
 /**
  * Who the work is registered to.

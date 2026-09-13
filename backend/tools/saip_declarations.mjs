@@ -26,7 +26,7 @@ import { join } from "node:path";
 import { chromium } from "../../webapp/node_modules/playwright/index.mjs";
 
 const ROOT = new URL("..", import.meta.url).pathname;
-const OUT = join(ROOT, "saip");
+const OUT = join(ROOT, "docs/saip");
 mkdirSync(OUT, { recursive: true });
 
 // The same defaults the code package uses, so the three documents agree. SAIP
@@ -187,6 +187,6 @@ await page.pdf({
 });
 await browser.close();
 
-console.log("saip/ownership.pdf  —  عقد التنازل + خطاب السرية");
+console.log("docs/saip/ownership.pdf  —  عقد التنازل + خطاب السرية");
 console.log(`  المؤلف: ${AUTHOR}`);
 console.log(`  صاحب الحق: ${OWNER}`);

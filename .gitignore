@@ -107,8 +107,8 @@ serviceAccountKey*.json
 
 # SAIP filing packages — build output of backend/tools/saip_package.mjs.
 # Regenerated before filing; the generator is versioned, the 5 MB PDFs are not.
-saip/*.pdf
-saip/*.html
+docs/saip/*.pdf
+docs/saip/*.html
 
 # REGA evidence pack — regenerate with backend/tools/rega_evidence.mjs before sending.
 rega-evidence/*.png
@@ -116,7 +116,7 @@ rega-evidence/*.pdf
 rega-evidence/*.html
 # The screenshots the manual is assembled from; the app ones live in
 # mobile-app/test/goldens, the web ones are recaptured from the live site.
-saip/screens/
+docs/saip/screens/
 
 # Postgres package dependencies
 backend/*/node_modules/

@@ -8,7 +8,7 @@ to deploy them in.
 right now, on purpose, because closing it in the wrong order breaks payments for
 every installed user.
 
-Read [AGENTS.md](AGENTS.md) first. `firestore.rules` is the only thing between
+Read [AGENTS.md](../AGENTS.md) first. `firestore.rules` is the only thing between
 the database and the open internet; everything here assumes that.
 
 ---

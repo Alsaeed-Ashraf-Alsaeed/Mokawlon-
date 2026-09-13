@@ -22,7 +22,7 @@ import { join } from "node:path";
 import { chromium } from "../../webapp/node_modules/playwright/index.mjs";
 
 const ROOT = new URL("..", import.meta.url).pathname;
-const OUT = join(ROOT, "saip");
+const OUT = join(ROOT, "docs/saip");
 const SHOTS = join(OUT, "screens");
 const SITE = process.env.SAIP_SITE || "https://mokawlon.com";
 
