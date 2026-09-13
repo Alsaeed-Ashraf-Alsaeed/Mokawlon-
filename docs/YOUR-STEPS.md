@@ -239,23 +239,55 @@ displays it** (`mokawlon-2f` found the channel, `mokawlon-52` mapped it). Not th
 same as AQ: those are contractors' numbers, published on purpose. These are the
 numbers people LOG IN with, including customers who advertised nothing.
 
-`ModerationMenuLive` and `BumpPropertyViews` are client components, and a client
-component cannot take a prop from a server component without that value being
-serialised into the page — that is what the boundary is. Both take a phone. Six
-pages pass one, all cached and crawlable (`revalidate` 900 or 3600):
+A client component cannot take a prop from a server component without that value
+being serialised into the page — that is what the boundary is. Swept properly,
+**twelve call sites across six pages**, all cached and crawlable (`revalidate`
+900 or 3600):
 
-| page | ships | whose number |
+| page | sites | whose number |
 | --- | --- | --- |
-| `requests/[slug]` | `customerPhone` | **a customer's login number** — they posted a job, not an advert |
-| `marketplace/[slug]` | `ownerPhone` | the seller's login number, NOT the one they advertised |
-| `properties/[id]` | `ownerPhone` | same, and twice — the view counter takes it too |
-| `ads/[id]` | `publisherPhone` | the advertiser's |
-| `ideas/[id]` | `contractorPhone` | a contractor's (AQ territory) |
-| `contractor/[phone]` | `worker.phone` | already the URL — AQ, not this |
+| `requests/[slug]` | ×3 | `customerPhone` — **a customer's login number**, they posted a job not an advert |
+| `properties/[id]` | ×2 | `ownerPhone` — the seller's login number, and the view counter takes it too |
+| `marketplace/[slug]` | ×1 | `ownerPhone` — NOT the number they advertised |
+| `ads/[id]` | ×1 | `publisherPhone` — the advertiser's |
+| `ideas/[id]` | ×1 | `contractorPhone` — a contractor's (AQ territory) |
+| `contractor/[phone]` | ×4 | `worker.phone` — already the URL. AQ, not this |
 
 The first three are the ones with no defence: `listing-detail.ts:228` refuses
 exactly the seller-login number, and a customer posting «أحتاج سباك» is
 advertising nothing at all.
+
+**AND `requests/[slug]` SHIPS IT THREE TIMES, through three different components
+with three different reasons.** "Fix the requests page" is three changes, not one,
+and only two of them are the same change:
+
+| | component | why it has the number |
+| --- | --- | --- |
+| `:127` | `BumpRequestViews` | a comparison — are you the poster? |
+| `:341` | `ModerationMenuLive` | a comparison, plus the report's payload |
+| `:314` | `OfferFormLive` | **a document path**, not a comparison |
+
+The third is the one that would be left behind, and it is also the one that
+cannot be fixed by any of the four options below. `OfferFormLive:294` writes
+`doc(db, "users", customerPhone, "askedServices", serviceDate)` — in Firestore a
+request LIVES UNDER its customer's account, so a contractor cannot file an offer
+without the customer's phone. It is structural, not an oversight.
+
+That is the strongest argument for the last row of the table. Postgres removes
+the need entirely: D13 is `PUT /requests/:id/applications/me`, the request has an
+id of its own, and the customer's phone appears nowhere in it. No pre-cutover fix
+can achieve that on this page.
+
+**A NOTE ON HOW IT WAS NEARLY MISSED, because it is the reusable half.** The
+first sweep grepped the two prop NAMES already seen — `reportedPhone`,
+`ownerPhone` — and reported four sites. That is the projection, not the property.
+The property is "a phone-bearing value crossing into a client component", and
+this page calls it `customerPhone` while `ideas/[id]` calls it `contractorPhone`,
+so both were invisible. Searching for the names you have already found tells you
+where you have already looked. The `/me/*` hits the wider sweep turns up are the
+VIEWER'S OWN number on their own authenticated pages and are correctly out of
+scope — checked rather than assumed, since `phone={phone}` looks identical to the
+grep either way.
 
 **WHAT WAS MEASURED AND WHAT WAS NOT.** Measured: the `"use client"` directives,
 all six call sites, the prop names, that the fields are populated from Firestore
