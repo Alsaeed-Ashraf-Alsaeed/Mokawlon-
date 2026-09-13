@@ -71,6 +71,9 @@
 // (`mokawlon-2f`, who attacked the reasoning I asked them to attack and found
 // the comparison false at the join.)
 import { type Queryer } from './properties.ts';
+import {
+  type Catalogue, readCatalogue, compose, filterValues,
+} from './spec-filter.ts';
 
 /** How the caller's address matched. Anything but `slug` wants a 301. */
 export type MatchedBy = 'id' | 'slug' | 'legacy';
@@ -132,19 +135,11 @@ export async function resolveProperty(
 // The spec catalogue
 // ---------------------------------------------------------------------------
 
-type SpecKind = 'integer' | 'decimal' | 'boolean' | 'choice' | 'multiChoice' | 'text';
-interface SpecField {
-  kind: SpecKind;
-  options: readonly string[];
-  min: number | null;
-  max: number | null;
-}
-export interface Catalogue {
-  /** Keyed by `owner_key`, which includes the three pseudo-groups. */
-  byOwner: Map<string, Map<string, SpecField>>;
-  /** A real property type's group, for the `isBuilt` rule. */
-  groupOf: Map<string, string>;
-}
+// The shapes and the value check now live in `spec-filter.ts`, shared with D2.
+// What stays here is the PROPERTY composition rule, because it mirrors
+// `fieldsFor` in `propertySchema.ts` and the project rule mirrors a different
+// function with six pseudo-groups instead of three.
+export type { Catalogue, SpecField, SpecKind } from './spec-filter.ts';
 
 /**
  * Loaded once per process, because it is reference data that changes only when
@@ -234,25 +229,8 @@ const UNBUILT_GROUPS = new Set(['land', 'space']);
 
 export async function loadSpecCatalogue(db: Queryer): Promise<Catalogue> {
   if (catalogue) return catalogue;
-  const { rows } = await db.query(
-    `SELECT owner_key, key, kind, options, min_value, max_value
-       FROM spec_fields WHERE catalogue = 'property'`);
-  const groups = await db.query('SELECT key, group_key FROM property_types');
-  const map: Catalogue = { byOwner: new Map(), groupOf: new Map() };
-  for (const g of groups.rows) map.groupOf.set(String(g.key), String(g.group_key));
-  for (const r of rows) {
-    const type = String(r.owner_key);
-    if (!map.byOwner.has(type)) map.byOwner.set(type, new Map());
-    map.byOwner.get(type)!.set(String(r.key), {
-      kind: String(r.kind) as SpecKind,
-      options: Array.isArray(r.options) ? r.options.map((o) => String(o)) : [],
-      // `numeric` arrives from `pg` as a string, so this is Number(), not a cast.
-      min: r.min_value === null || r.min_value === undefined ? null : Number(r.min_value),
-      max: r.max_value === null || r.max_value === undefined ? null : Number(r.max_value),
-    });
-  }
-  catalogue = map;
-  return map;
+  catalogue = await readCatalogue(db, 'property', 'property_types', 'group_key');
+  return catalogue;
 }
 
 /** For the tests, which must not inherit a cache from another case. */
@@ -273,147 +251,28 @@ export function filterSpecs(
   cat: Catalogue, propertyType: string | null, offerGroup: string | null,
   specs: unknown,
 ): Record<string, unknown> {
-  if (specs === null || typeof specs !== 'object' || Array.isArray(specs)) return {};
-  // AN UNKNOWN TYPE PUBLISHES NOTHING. A property whose `property_type` is not
-  // in the catalogue has no declared key set, so there is no basis on which any
-  // of its specs is permitted. Failing closed costs a page some rows; failing
-  // open publishes whatever a client managed to store.
-  //
-  // `groupOf` IS THE TEST OF A REAL TYPE, not `byOwner`. `byOwner` is keyed by
-  // `owner_key` and the three pseudo-groups are in it, so a `property_type` of
-  // `COMMON` would find a key set and collect every shared field — the union
-  // this composition exists to avoid handing out. `groupOf` comes from
-  // `property_types`, so it holds the 45 real types and nothing else.
-  //
-  // The database already refuses that row: `properties.property_type` carries a
-  // FK to `property_types(key)`, so `COMMON` cannot be stored. This is the
-  // second lock on a door the schema shuts, and it is here because the argument
-  // for the composition is that the pseudo-groups are NOT types — a function
-  // that treats one as a type contradicts the reason it merges them at all.
-  if (propertyType === null || !cat.groupOf.has(propertyType)) return {};
-  const own = cat.byOwner.get(propertyType);
-  if (!own) return {};
+  if (propertyType === null) return {};
 
-  // COMPOSED THE WAY THE FORM COMPOSES IT, not read from one owner. See
-  // `NOT_A_TYPE`: a type's own fields, plus BUILT unless it is land or space,
-  // plus COMMON always, plus RENT when the offer is a rental.
+  // COMPOSED THE WAY THE FORM COMPOSES IT. `fieldsFor` in
+  // `webapp/src/lib/generated/propertySchema.ts` reads
   //
-  // Later sources do not override earlier ones, AND THAT RULE IS CURRENTLY
-  // NEVER EXERCISED — which is the honest statement of it. The first version of
-  // this comment said the order was safe because "a key declared twice is the
-  // same field, and they agree". That reason is false: `unitTypes` is
-  // `multiChoice` under both `compound` and `offPlanProject` with DIFFERENT
-  // option lists, and `unitsCount` is 1..10000 under `compound` and `mall` but
-  // 1..100000 under `offPlanProject`.
+  //     spec.fields + (isBuilt(group) ? BUILT : []) + COMMON
+  //                 + (offer.group === 'rent' ? RENT : [])
   //
-  // The conclusion survives for a different reason. Those disagreements are
-  // between two real TYPES, and `byOwner` keys per owner, so each type reads its
-  // own row and no merge happens. What the merge arbitrates is a key declared
-  // under both a type and a pseudo-group — and measured, there are none, nor any
-  // key under two pseudo-groups. So `!allowed.has(k)` never fires as a tie-break.
-  //
-  // Pinned in the db suite, because the day a seed introduces an overlap this
-  // becomes a live decision about whose min/max wins, and it should be made
-  // deliberately rather than inherited from the order of four lines below.
-  const allowed = new Map(own);
-  const group = cat.groupOf.get(propertyType)!;
-  const merge = (owner: string) => {
-    for (const [k, f] of cat.byOwner.get(owner) ?? []) if (!allowed.has(k)) allowed.set(k, f);
-  };
-  if (!UNBUILT_GROUPS.has(group)) merge(NOT_A_TYPE.built);
-  merge(NOT_A_TYPE.common);
-  if (offerGroup === 'rent') merge(NOT_A_TYPE.rent);
+  // and `isBuilt(group)` is `!['land','space'].includes(group)`. The group comes
+  // from `property_types`, and `offerGroup` from the row's own column — which is
+  // the same signal the form tests, because a composite FK to
+  // `property_offer_types(key, group_key)` forces the pair to agree and all
+  // three columns are NOT NULL.
+  const group = cat.groupOf.get(propertyType);
+  const owners: string[] = [];
+  if (group !== undefined && !UNBUILT_GROUPS.has(group)) owners.push(NOT_A_TYPE.built);
+  owners.push(NOT_A_TYPE.common);
+  if (offerGroup === 'rent') owners.push(NOT_A_TYPE.rent);
 
-  const out: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(specs as Record<string, unknown>)) {
-    const field = allowed.get(k);
-    if (field === undefined) continue;
-    if (v === null || v === undefined) continue;
-    switch (field.kind) {
-      case 'integer':
-      case 'decimal': {
-        // A JSON number, or nothing. `specs` is written verbatim from Firestore
-        // so a numeric field may hold the STRING "3" — a loader-shaped value,
-        // admitted only when the whole string is a number.
-        //
-        // AND IT MUST BE IN RANGE, WHICH IS THE HALF THAT STOPS A PHONE. Being
-        // a number is not enough: a Saudi mobile is ten digits and nothing else,
-        // so `"0500000789"` matches the numeric test, takes this branch, and
-        // publishes as `500000789` with the leading zero stripped — the only
-        // thing that had distinguished it from the number it now claims to be.
-        // `mokawlon-3a` planted one in a key of each kind and measured that
-        // integer, decimal, choice and text all carried it through; only boolean
-        // refused.
-        //
-        // `spec_fields` declares `min_value` and `max_value` on all 253 numeric
-        // rows, so the fix needed no new data: `bathrooms` is 0..100 and a phone
-        // is not in it. Measured, the range check closes 246 of the 253.
-        //
-        // THE SEVEN IT DOES NOT CLOSE ARE ONE KEY, `annualIncome`, whose range is
-        // 0..100,000,000,000 — a nine-digit value is inside it, so a phone there
-        // is indistinguishable from a large rental income. That is a catalogue
-        // question, not a code one: no filter can separate two numbers that are
-        // both plausible. Named rather than rounded away.
-        //
-        // AND A PHONE IS NOT THE WORST THING THAT FITS. `mokawlon-e6` enumerated
-        // all 253: a Saudi national id is ten digits in 1e9..3e9, which 1e11
-        // swallows whole, and a national id read as «الدخل السنوي» is a more
-        // sensitive disclosure than a mobile. So the honest statement of what
-        // this row admits is "any 9–10 digit identifier", not "a mobile".
-        //
-        // THE BOUND IS ON MAGNITUDE, NEVER ON MEANING — that is the general
-        // form, and it is why 151 of the 253 rows are safe by construction
-        // rather than by intent: their max is below 1000. A value that fits and
-        // happens to be an identifier is admitted, so ~65 area and capacity
-        // fields spanning five digits will hold a postcode. Left alone: a
-        // five-digit number renders as an area or a headcount and a Saudi
-        // postcode is weak PII, so acting on it would widen the code to chase
-        // what the catalogue should say. Narrowing `annualIncome` — a real
-        // income ceiling is not a hundred billion — closes the phone and the
-        // national id together, in one row, with no code change at all.
-        const n = typeof v === 'number' && Number.isFinite(v) ? v
-          : typeof v === 'string' && /^-?\d+(\.\d+)?$/.test(v.trim()) ? Number(v.trim())
-          : null;
-        if (n === null) break;
-        if (field.min !== null && n < field.min) break;
-        if (field.max !== null && n > field.max) break;
-        out[k] = n;
-        break;
-      }
-      case 'boolean':
-        if (typeof v === 'boolean') out[k] = v;
-        else if (v === 'true' || v === 'false') out[k] = v === 'true';
-        break;
-      case 'choice':
-        // AGAINST THE DECLARED OPTIONS, not merely "is a string". This arm was
-        // byte-for-byte identical to `text` and therefore no check at all — so
-        // the count in the header, "118 typed", silently included 12 keys with
-        // no protection. `mokawlon-2f` measured it, and measured that all 69
-        // `choice` rows carry a non-empty `options` array, so closing it needed
-        // no new data and no new decision: the declaration was already loaded.
-        if (typeof v === 'string' && field.options.includes(v)) out[k] = v;
-        break;
-      case 'multiChoice':
-        // Same rule, per element. An array of arbitrary strings was the same
-        // hole one container deeper.
-        if (Array.isArray(v)
-            && v.length > 0
-            && v.every((x) => typeof x === 'string' && field.options.includes(x))) {
-          out[k] = v;
-        }
-        break;
-      case 'text':
-        // FREE TEXT, AND THE FILTER STOPS HERE. 18 of 139 keys — `paymentPlan`,
-        // `trafficNotes`, `developer`, the licence numbers. A phone typed into
-        // one of these reaches the page, exactly as one typed into `description`
-        // does, and for the same reason: it is seller-written prose on a public
-        // advert. `P1` exempts that class as published and the remedy is the
-        // reports-and-takedown path, not a serialiser.
-        if (typeof v === 'string') out[k] = v;
-        break;
-    }
-  }
-  return out;
+  const allowed = compose(cat, propertyType, owners);
+  if (allowed === null) return {};
+  return filterValues(allowed, specs);
 }
 
 // ---------------------------------------------------------------------------

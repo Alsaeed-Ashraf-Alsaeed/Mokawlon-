@@ -1,0 +1,195 @@
+// منصة مقاولون — the shared half of publishing a `specs` blob.
+//
+// `specs` is `jsonb` written verbatim from Firestore under a CHECK that asks
+// only for an object of at most 40 keys, so anything a client posted is in
+// there. Two endpoints have to publish one — G5 for a property, D2 for a
+// request — and `fast-json-stringify` cannot help, because the permitted key
+// set depends on the row: 139 keys across 45 property types, 93 across 15
+// project types. Declaring either union would admit every key to every row,
+// which is a filter in name only.
+//
+// So the catalogue is the filter, and this file is the part that does not vary:
+// loading `spec_fields`, knowing which owners are REAL types, composing an
+// allowed set from a list of owners, and validating one value against its
+// declared kind. What varies — WHICH owners compose a given row — stays with
+// the endpoint, because it mirrors a different function in the generated schema
+// for each catalogue.
+//
+// ## THE OWNER COLUMN IS NOT A TYPE COLUMN, in both catalogues
+//
+// `gen-seeds.mjs` writes each source of the generated form under its own
+// `owner_key`, and only some of those are types:
+//
+//     property   48 owners = 45 types + COMMON, BUILT, RENT
+//     project    21 owners = 15 types + COMMON, SITE, TIMELINE,
+//                            EXECUTION, SUPPLY_SCOPE, PROFESSIONAL
+//
+// Reading one owner's key set therefore misses every shared field, and the
+// population that goes missing is not marginal: 8 of 139 property keys and
+// **33 of 93 project keys** are declared under no real type at all. It fails
+// CLOSED, which is why nothing catches it — a request would simply publish a
+// third fewer specs than it holds, and no test that does not know the number
+// would notice. (`mokawlon-fa` found it on the property side; the project
+// figure is worse and is the reason this file exists rather than a second copy
+// of the same logic.)
+import { type Queryer } from './properties.ts';
+
+export type SpecKind = 'integer' | 'decimal' | 'boolean' | 'choice' | 'multiChoice' | 'text';
+
+export interface SpecField {
+  kind: SpecKind;
+  options: readonly string[];
+  min: number | null;
+  max: number | null;
+}
+
+export interface Catalogue {
+  /** Keyed by `owner_key`, which includes the pseudo-groups. */
+  byOwner: Map<string, Map<string, SpecField>>;
+  /**
+   * The REAL types, and their group.
+   *
+   * This is the test of whether an owner key is a type — `byOwner` is not,
+   * because the pseudo-groups are in it. Without the distinction a row whose
+   * type column said `COMMON` would find a key set and collect every shared
+   * field, which is the union this composition exists to avoid handing out.
+   */
+  groupOf: Map<string, string>;
+}
+
+/**
+ * Read one catalogue and the types it belongs to.
+ *
+ * `typesTable` and `groupColumn` are interpolated into the statement and are
+ * therefore taken from a CLOSED SET in the caller, never from a request. They
+ * are identifiers, which cannot be parameters.
+ */
+export async function readCatalogue(
+  db: Queryer, catalogue: 'property' | 'project',
+  typesTable: 'property_types' | 'project_types', groupColumn: string,
+): Promise<Catalogue> {
+  const { rows } = await db.query(
+    `SELECT owner_key, key, kind, options, min_value, max_value
+       FROM spec_fields WHERE catalogue = $1`, [catalogue]);
+  const groups = await db.query(`SELECT key, ${groupColumn} FROM ${typesTable}`);
+
+  const cat: Catalogue = { byOwner: new Map(), groupOf: new Map() };
+  // BY THE COLUMN'S OWN NAME, NOT THROUGH AN ALIAS. The first version selected
+  // `${groupColumn} AS grp` and read `row.grp`, which is correct against a real
+  // database and wrong against every test fake — a fake hands back the rows the
+  // REAL query returns, keyed `group_key`, so `String(row.grp)` was the string
+  // 'undefined' and every type's group became that. Two of G5's tests caught it,
+  // which is the value of extracting under an existing suite.
+  for (const g of groups.rows) cat.groupOf.set(String(g.key), String(g[groupColumn]));
+  for (const r of rows) {
+    const owner = String(r.owner_key);
+    if (!cat.byOwner.has(owner)) cat.byOwner.set(owner, new Map());
+    cat.byOwner.get(owner)!.set(String(r.key), {
+      kind: String(r.kind) as SpecKind,
+      options: Array.isArray(r.options) ? r.options.map((o) => String(o)) : [],
+      // `numeric` arrives from `pg` as a string, so this is Number(), not a cast.
+      min: r.min_value === null || r.min_value === undefined ? null : Number(r.min_value),
+      max: r.max_value === null || r.max_value === undefined ? null : Number(r.max_value),
+    });
+  }
+  return cat;
+}
+
+/**
+ * The allowed key set for one row: its own type's fields plus each named
+ * pseudo-group, in order.
+ *
+ * FIRST DECLARATION WINS, and that rule is currently never exercised in either
+ * catalogue — measured, no key is declared under both a real type and a
+ * pseudo-group, nor under two pseudo-groups. So the order below decides nothing
+ * today. It is pinned in the db suites, because the day a seed introduces an
+ * overlap this becomes a live decision about whose min/max applies and it should
+ * be made deliberately rather than inherited from the order of a few lines.
+ */
+export function compose(
+  cat: Catalogue, type: string, extraOwners: readonly string[],
+): Map<string, SpecField> | null {
+  // AN OWNER THAT IS NOT A TYPE PUBLISHES NOTHING. `groupOf` holds only real
+  // types, so a row claiming to be a `COMMON` gets no key set at all rather than
+  // every shared field. Both tables carry a FK that already refuses such a row;
+  // this is the second lock, and it is here because a function that treated a
+  // pseudo-group as a type would contradict its own reason for merging them.
+  if (!cat.groupOf.has(type)) return null;
+  const own = cat.byOwner.get(type);
+  const allowed = new Map(own ?? []);
+  for (const owner of extraOwners) {
+    for (const [k, f] of cat.byOwner.get(owner) ?? []) if (!allowed.has(k)) allowed.set(k, f);
+  }
+  return allowed;
+}
+
+/**
+ * Keep only what the allowed set declares, and only where the value matches the
+ * declared kind.
+ *
+ * THE KIND CHECK IS THE HALF THAT HARDENS, and it is not the whole of it. A
+ * phone typed into `bathrooms` does not survive, but the KIND is not what stops
+ * it — a ten-digit mobile is a valid integer. The RANGE does. `choice` and
+ * `multiChoice` are checked against their declared options. What is left is
+ * `text`, where a phone reaches the page exactly as one typed into `description`
+ * does — see the note in `property-detail.ts` for why that is a measured
+ * coverage gap rather than an exemption anybody granted.
+ */
+export function filterValues(
+  allowed: Map<string, SpecField>, specs: unknown,
+): Record<string, unknown> {
+  if (specs === null || typeof specs !== 'object' || Array.isArray(specs)) return {};
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(specs as Record<string, unknown>)) {
+    const field = allowed.get(k);
+    if (field === undefined) continue;
+    if (v === null || v === undefined) continue;
+    switch (field.kind) {
+      case 'integer':
+      case 'decimal': {
+        // A JSON number, or a loader-shaped numeric string — `specs` is written
+        // verbatim from Firestore, so a numeric field may hold the STRING "3".
+        //
+        // AND IT MUST BE IN RANGE, WHICH IS THE HALF THAT STOPS A PHONE. Being a
+        // number is not enough: a Saudi mobile is ten digits and nothing else,
+        // so `"0500000789"` matches the numeric test and would publish as
+        // `500000789` with the leading zero stripped — the only thing that had
+        // distinguished it from the number it now claims to be.
+        //
+        // THE BOUND IS ON MAGNITUDE, NEVER ON MEANING. A value that fits and
+        // happens to be an identifier is admitted; what the declared range buys
+        // is that most fields are far too narrow to hold one.
+        const n = typeof v === 'number' && Number.isFinite(v) ? v
+          : typeof v === 'string' && /^-?\d+(\.\d+)?$/.test(v.trim()) ? Number(v.trim())
+          : null;
+        if (n === null) break;
+        if (field.min !== null && n < field.min) break;
+        if (field.max !== null && n > field.max) break;
+        out[k] = n;
+        break;
+      }
+      case 'boolean':
+        if (typeof v === 'boolean') out[k] = v;
+        else if (v === 'true' || v === 'false') out[k] = v === 'true';
+        break;
+      case 'choice':
+        // AGAINST THE DECLARED OPTIONS, not merely "is a string". This arm was
+        // once byte-for-byte identical to `text` and therefore no check at all.
+        if (typeof v === 'string' && field.options.includes(v)) out[k] = v;
+        break;
+      case 'multiChoice':
+        // The same rule per element: an array of arbitrary strings is the same
+        // hole one container deeper.
+        if (Array.isArray(v)
+            && v.length > 0
+            && v.every((x) => typeof x === 'string' && field.options.includes(x))) {
+          out[k] = v;
+        }
+        break;
+      case 'text':
+        if (typeof v === 'string') out[k] = v;
+        break;
+    }
+  }
+  return out;
+}
