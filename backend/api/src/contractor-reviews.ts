@@ -42,7 +42,24 @@ import { BadCursorError, encodeCursor, decodeCursor } from './cursor.ts';
 export const MAX_LIMIT = 50;
 export const DEFAULT_LIMIT = 15;
 
-/** The four the enum declares. Pinned against `pg_enum` in the db suite. */
+/**
+ * The four `review_criterion` declares.
+ *
+ * HAND-COPIED OUT OF NECESSITY: `backend/db/schema.ts` cannot be imported from
+ * this package in either direction — TS1294 under `erasableSyntaxOnly` for its
+ * runtime enums, TS2307 for its kysely and postgres-interval imports, both
+ * documented in `contractors.ts`. So this is a third copy of a list that also
+ * lives in Postgres and in the Dart catalogue, and the only guard available is a
+ * catalogue assertion.
+ *
+ * It is pinned in `contractor-reviews.db.test.ts`. That sentence was in this
+ * comment before the pin existed (`mokawlon-2f`), and the gap it described is
+ * the failure the pin now prevents: a fifth label would be dropped BOTH by the
+ * filter below and by the response schema, so a score that exists in the
+ * database would show as four of five on a public page — and adding the label to
+ * Postgres and Dart together, which `0015_enums.test.mjs` does check, leaves
+ * every suite green.
+ */
 export const CRITERIA = ['workmanship', 'punctuality', 'cleanliness', 'priceAccuracy'] as const;
 
 export interface Review {

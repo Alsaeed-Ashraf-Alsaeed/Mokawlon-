@@ -1,0 +1,236 @@
+// منصة مقاولون — C3 and C4 against the schema, and against rows that exist.
+//
+// THE UNIT SUITE CANNOT SEE AN ORDER. Its `spy()` fake returns its fixed rows
+// whatever the SQL says, so `ORDER BY` is never executed by Postgres and
+// "newest first" — the headline of both endpoints — is unasserted. `mokawlon-2f`
+// measured three mutants against that suite: the sort key dropped from both
+// ORDER BYs, and C3 paged OLDEST first, were both fully green; only the cursor
+// mutant was caught, and only by a SQL-TEXT assertion, which is why it survived
+// a fake at all.
+//
+// That is C1's shape one level out. There the fixture had the power and no
+// assertion spent it; here no fixture reaches the database, so there is nothing
+// to spend. What closed it for G1, H1 and C1 is what closes it here: a walk over
+// an ANTI-CORRELATED fixture, `written_at` counting DOWN as the uuidv7 ids count
+// up, so newest-first is the exact reverse of id DESC and an implementation that
+// ignores the column produces the opposite list rather than the same one.
+import { test, describe, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import pg from 'pg';
+import { contractorReviews, contractorPhotos, CRITERIA } from '../src/contractor-reviews.ts';
+import { describeRejection } from '../src/health.ts';
+
+const CONN = process.env.DATABASE_URL ?? '';
+const REQUIRED = process.env.MK_DB_OPTIONAL !== '1';
+let pool: pg.Pool | null = null, why = '';
+
+before(async () => {
+  if (!CONN) {
+    why = 'DATABASE_URL is not set';
+    if (REQUIRED) throw new Error(`no database was reached (${why})`);
+    return;
+  }
+  try {
+    pool = new pg.Pool({ connectionString: CONN.replace('mokawlon_owner', 'mokawlon_app') });
+    await pool.query('SELECT 1');
+  } catch (err) {
+    pool = null; why = describeRejection(err);
+    throw new Error(`DATABASE_URL names a database and it could not be reached (${why})`);
+  }
+  const who = (await pool.query('SELECT current_user')).rows[0].current_user;
+  if (who !== 'mokawlon_app') {
+    throw new Error(`these tests certify the app role's access, connected as '${who}'`);
+  }
+});
+after(async () => { await pool?.end(); });
+
+function needDb(t: { skip(reason: string): void }): boolean {
+  if (pool) return false;
+  console.log(`NO DATABASE — C3/C4 SQL is NOT checked (${why})`);
+  t.skip(`no database: ${why}`); return true;
+}
+const via = (c: pg.Pool | pg.Client) => ({
+  query: async (sql: string, params: readonly unknown[] = []) =>
+    ({ rows: (await c.query(sql, params as unknown[])).rows as Record<string, unknown>[] }),
+});
+
+describe('the API s hand-copied enum lists match the database', () => {
+  test('CRITERIA IS EXACTLY review_criterion, which nothing pinned before', async (t) => {
+    if (needDb(t)) return;
+    // `contractor-reviews.ts` claimed this pin existed and it did not
+    // (`mokawlon-2f`). The chain that DOES exist is `pg_enum` <-> the Dart enum,
+    // in `0015_enums.test.mjs`; the API's copy was a third list attached to
+    // nothing, and the unit test that reads like an enum test compares the
+    // response schema to `CRITERIA` — both hand-written in one module.
+    //
+    // WHY A HAND-COPY IS UNAVOIDABLE, so nobody deletes the constant instead:
+    // `backend/db/schema.ts` cannot be imported from `backend/api` in either
+    // direction — TS1294 under `erasableSyntaxOnly` because it carries runtime
+    // enums, and TS2307 independently because it imports kysely and
+    // postgres-interval. `contractors.ts` documents both. So the API MUST copy
+    // every enum-derived list, and a catalogue assertion is the only guard.
+    //
+    // The failure it prevents is silent in both halves: a fifth label would be
+    // dropped by the filter AND absent from the response schema, so a score that
+    // exists in the database shows as four of five on a public page with nothing
+    // red — add the label to Postgres and Dart together and every other suite
+    // stays green.
+    const { rows } = await pool!.query(
+      `SELECT enumlabel FROM pg_enum WHERE enumtypid = 'review_criterion'::regtype
+        ORDER BY enumsortorder`);
+    assert.deepEqual(rows.map((r) => String(r.enumlabel)).sort(), [...CRITERIA].sort(),
+      'review_criterion and the API CRITERIA list have diverged — a score would be '
+      + 'silently dropped from every review');
+    // The control: the query found an enum at all. An empty result would satisfy
+    // nothing above only because CRITERIA is non-empty, but a renamed TYPE would
+    // return zero rows and this says so in its own words.
+    assert.ok(rows.length >= 4, `review_criterion has ${rows.length} labels`);
+  });
+
+  test('and the listing_condition list the route validates against', async (t) => {
+    if (needDb(t)) return;
+    // Found by the same sweep and it fails the OTHER way: a seventh condition
+    // label would be REFUSED at the door with a 400 rather than dropped from a
+    // body. Louder for the caller, equally silent for the suite.
+    const { rows } = await pool!.query(
+      `SELECT enumlabel FROM pg_enum WHERE enumtypid = 'listing_condition'::regtype
+        ORDER BY enumsortorder`);
+    const declared = rows.map((r) => String(r.enumlabel)).sort();
+    const inRoute = (await import('../src/server.ts')).LISTING_CONDITIONS;
+    assert.deepEqual([...inRoute].sort(), declared,
+      'listing_condition and the route enum have diverged — a valid condition '
+      + 'would be refused with a 400');
+  });
+});
+
+describe('C3 and C4 page over real rows, newest first', () => {
+  let client: pg.Client | null = null;
+  let subject = '';
+  const raters: string[] = [];
+  const reviewIds: string[] = [];
+  const photoIds: string[] = [];
+
+  before(async () => {
+    if (!CONN) return;
+    client = new pg.Client({ connectionString: CONN });
+    await client.connect();
+    await client.query('BEGIN');
+    // THE ETL ROLE, because the review gate refuses everything else. It insists
+    // `rater_id = app_account_id()` — a review is filed by the person who wrote
+    // it — and separately that only the migration may write a `legacy` one. Both
+    // lift under `app_is_etl()`, which is `session_user = 'mokawlon_owner' AND
+    // app_role() = 'etl'`. This connection is the owner's for exactly that
+    // reason, and the READS below still go through `via(client)` so the SQL under
+    // test is unchanged; what the role buys is the ability to CREATE the rows,
+    // not to read them differently. The app role's access is what the other
+    // suites certify.
+    await client.query("SET LOCAL app.role = 'etl'");
+
+    const { rows: [s] } = await client.query(
+      `INSERT INTO accounts (phone, name, slug)
+       VALUES ('+966590007001','مقاول الاختبار','c3-subject') RETURNING id`);
+    subject = s.id;
+    await client.query('INSERT INTO contractor_profiles (account_id) VALUES ($1)', [subject]);
+
+    // ANTI-CORRELATED, deliberately: `k` counts UP with insertion order and is
+    // SUBTRACTED, so the first row written is the NEWEST and newest-first is the
+    // exact reverse of id DESC. A fixture whose timestamps ascend with insertion
+    // order lets an implementation that ignores the column produce the same list.
+    // WRITTEN OUT IN FULL, NOT ASSEMBLED IN THE LOOP. `+96659000800${k}` builds
+    // the same five numbers and no complete one appears in the source, so the
+    // pushed-range scanner cannot see them — a guard whose entire job is to
+    // notice a Saudi mobile arriving in a tracked file. The interpolation was
+    // not an evasion and the effect is the same as one, which is the point:
+    // these are declared in `known-numbers.txt` and therefore have to be
+    // legible to the thing that reads it.
+    const RATERS = ['+966590008000', '+966590008001', '+966590008002',
+                    '+966590008003', '+966590008004'];
+    for (let k = 0; k < 5; k += 1) {
+      const { rows: [r] } = await client.query(
+        `INSERT INTO accounts (phone, name, slug)
+         VALUES ($1, $2, $3) RETURNING id`,
+        [RATERS[k], `عميل ${k}`, `c3-rater-${k}`]);
+      raters.push(r.id);
+      // `legacy` reviews: the CHECK is `legacy OR engagement_id IS NOT NULL`, and
+      // a non-legacy review needs a real engagement behind it — which is the
+      // review gate this fixture has no reason to reproduce.
+      const { rows: [rev] } = await client.query(
+        `INSERT INTO reviews (subject_id, rater_id, legacy, rate, body, written_at)
+         VALUES ($1, $2, true, 4, $3, now() - ($4::int * interval '1 day'))
+         RETURNING id`,
+        [subject, r.id, `مراجعة ${k}`, k]);
+      reviewIds.push(rev.id);
+    }
+
+    for (let k = 0; k < 5; k += 1) {
+      const { rows: [p] } = await client.query(
+        `INSERT INTO contractor_portfolio
+           (account_id, ordinal, title, image_url, trade_ids, city_id, created_at)
+         VALUES ($1, $2, $3, $4, ARRAY[7::smallint], 3,
+                 now() - ($5::int * interval '1 day')) RETURNING id`,
+        [subject, k + 1, `مشروع ${k}`, `https://x/${k}.webp`, k]);
+      photoIds.push(p.id);
+    }
+  });
+  after(async () => { if (client) { await client.query('ROLLBACK'); await client.end(); } });
+
+  const walk = async (run: (q: unknown, id: string, o: unknown) => Promise<{
+    items: { id: string }[]; nextCursor: string | null }>) => {
+    const q = via(client!);
+    const seen: string[] = [];
+    let cursor: string | undefined;
+    for (let guard = 0; guard < 10; guard += 1) {
+      const page = await run(q, subject, { limit: 2, cursor });
+      seen.push(...page.items.map((i) => i.id));
+      if (!page.nextCursor) break;
+      cursor = page.nextCursor;
+    }
+    return seen;
+  };
+
+  test('C3 SERVES NEWEST FIRST, and paging reproduces it exactly', async (t) => {
+    if (needDb(t)) return;
+    const seen = await walk(contractorReviews as never);
+    // Written from the fixture's construction: row 0 is `now()`, row 4 is four
+    // days old, ids ascend. Newest-first is 0 1 2 3 4 — the REVERSE of id DESC.
+    assert.deepEqual(seen, reviewIds,
+      `C3 served the reviews in the wrong order.\n  got      `
+      + `${seen.map((id) => reviewIds.indexOf(id)).join(' ')}\n  expected 0 1 2 3 4`);
+    assert.equal(new Set(seen).size, seen.length, 'a review was served twice');
+  });
+
+  test('C4 SERVES NEWEST FIRST, and paging reproduces it exactly', async (t) => {
+    if (needDb(t)) return;
+    const seen = await walk(contractorPhotos as never);
+    assert.deepEqual(seen, photoIds,
+      `C4 served the photos in the wrong order.\n  got      `
+      + `${seen.map((id) => photoIds.indexOf(id)).join(' ')}\n  expected 0 1 2 3 4`);
+    assert.equal(new Set(seen).size, seen.length, 'a photo was served twice');
+  });
+
+  test('the reviewer is named from a row the policy admits', async (t) => {
+    if (needDb(t)) return;
+    // `accounts_read`'s third arm exists for exactly this: an account becomes
+    // visible by having WRITTEN a review. These raters are customers with no
+    // contractor profile, so no other arm would admit them and the LEFT join
+    // would return null for every one.
+    const page = await contractorReviews(via(client!), subject, { limit: 5 });
+    const named = page.items.filter((r) => r.raterName !== '');
+    assert.equal(named.length, 5,
+      `${5 - named.length} of 5 reviewers came back unnamed — the policy arm that `
+      + 'admits a reviewer may have changed');
+    assert.equal(page.items[0].raterName, 'عميل 0');
+  });
+
+  test('a hidden portfolio item is not served', async (t) => {
+    if (needDb(t)) return;
+    await client!.query('UPDATE contractor_portfolio SET is_hidden = true WHERE id = $1',
+      [photoIds[0]]);
+    const page = await contractorPhotos(via(client!), subject, { limit: 10 });
+    const ids = page.items.map((p) => p.id);
+    assert.ok(!ids.includes(photoIds[0]), 'a hidden item was published');
+    assert.equal(ids.length, 4, `expected the other four, got ${ids.length}`);
+    await client!.query('UPDATE contractor_portfolio SET is_hidden = false WHERE id = $1',
+      [photoIds[0]]);
+  });
+});

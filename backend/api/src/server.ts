@@ -87,6 +87,23 @@ const ERROR_ONLY = {
   required: ['error'],
 } as const;
 
+/**
+ * `listing_condition`, hand-copied because `backend/db/schema.ts` cannot be
+ * imported from here — TS1294 under `erasableSyntaxOnly` for its runtime enums,
+ * and TS2307 for its kysely and postgres-interval imports, both documented in
+ * `contractors.ts`. So every enum-derived list in this package is a copy, and a
+ * catalogue assertion is the only thing that can hold it to the database.
+ *
+ * This one fails in the OPPOSITE direction to a response list: a seventh label
+ * added to the type would be REFUSED at the door with a 400 rather than dropped
+ * from a body. Louder for the caller, equally silent for the suite.
+ * (`mokawlon-2f` found it by widening the sweep rather than extending a list.)
+ * Pinned in `contractor-reviews.db.test.ts`.
+ */
+export const LISTING_CONDITIONS = [
+  'isNew', 'likeNew', 'used', 'refurbished', 'scrap', 'unstated',
+] as const;
+
 export function buildServer(deps: ServerDeps): FastifyInstance {
   const app = Fastify({
     logger: false,
@@ -545,7 +562,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
           region: { type: 'integer', minimum: 1 },
           district: { type: 'integer', minimum: 1 },
           condition: { type: 'string',
-                       enum: ['isNew', 'likeNew', 'used', 'refurbished', 'scrap', 'unstated'] },
+                       enum: [...LISTING_CONDITIONS] },
           brand: { type: 'string', maxLength: 60 },
           deliveryOnly: { type: 'boolean' },
           qtyMin: { type: 'number', minimum: 0 },
