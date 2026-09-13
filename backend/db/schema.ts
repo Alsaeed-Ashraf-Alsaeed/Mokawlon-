@@ -713,7 +713,6 @@ export interface ContractorDirectory {
   nafathVerifiedAt: Timestamp | null;
   name: string | null;
   nameFolded: string | null;
-  phone: string | null;
   ratingAvg: Numeric | null;
   ratingCount: number | null;
   ratingScore: Numeric | null;

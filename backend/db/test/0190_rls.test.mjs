@@ -389,11 +389,24 @@ describe('which tables have a real security barrier, and which have none', () =>
   // no row-level protection. "`contractor_portfolio_read` is `USING (true)`" and
   // "nineteen tables have no read barrier" are the same fact, and only the second
   // is the size of the decision. Raised as YOUR-STEPS AO with the count attached.
+  //
+  // SEVENTEEN, DOWN FROM NINETEEN (owner decision AO, 14 September 2026).
+  // `contractor_portfolio` and `contractor_comments_legacy` left this list in
+  // `0201_contractor_visibility_policies.sql`, because each has a real
+  // visibility rule — `is_hidden` and `deleted_at` — that lived only in whichever
+  // query remembered it, and one of them had ALREADY been forgotten: the
+  // contractor detail page published photographs their owner had hidden, and
+  // nothing in the database could stop it.
+  //
+  // The other six contractor tables stay. They are a public directory — trades,
+  // service areas, jobs done, criteria averages — where `USING (true)` is the
+  // correct spelling of "this is public", and a predicate invented for them
+  // would cost query plans and protect nobody.
   const COLLAPSED = [
     'app_config', 'app_version', 'complaint_actions', 'complaint_categories',
-    'complaint_statuses', 'content_view_counts', 'contractor_comments_legacy',
+    'complaint_statuses', 'content_view_counts',
     'contractor_criteria_avg', 'contractor_jobs_done',
-    'contractor_legacy_assessments', 'contractor_portfolio',
+    'contractor_legacy_assessments',
     'contractor_profiles', 'contractor_service_areas', 'contractor_trades',
     'registry_decisions', 'report_reasons', 'report_targets',
     'stage_transitions', 'view_targets',
@@ -428,6 +441,13 @@ describe('which tables have a real security barrier, and which have none', () =>
     const rows = await sweep();
     const barriers = rows.filter((r) => !(r.has_true && !r.has_restrictive));
     assert.ok(rows.length >= 60, `the sweep saw only ${rows.length} tables with RLS`);
+    // The two that LEFT the collapsed set must be barriers, or AO's backstop is
+    // not there. Named, because "17 instead of 19" is satisfied by any two.
+    for (const name of ['contractor_portfolio', 'contractor_comments_legacy']) {
+      assert.ok(barriers.some((r) => r.relname === name),
+        `${name} has no read barrier — AO's visibility policy is gone, and a query `
+        + 'that forgets is_hidden/deleted_at can publish again');
+    }
     assert.ok(barriers.length > 0, 'every table came back collapsed, which is the query failing');
     for (const name of ['properties', 'listings', 'accounts', 'requests', 'reviews']) {
       assert.ok(barriers.some((r) => r.relname === name),

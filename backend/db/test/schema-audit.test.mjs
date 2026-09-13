@@ -432,7 +432,28 @@ describe('every table can be addressed and secured', () => {
     // And `accounts` was still on the MIGRATION's copy until `mokawlon-90`
     // diffed the two, because the commit that removed it here — `72ba05b`, «The
     // allowlist outlived the policy» — touched only one of them.
-      const PUBLIC_BY_DESIGN = new Set(publicByDesignFromMigration());
+      // ## WHAT 0190 OPENS IS NOT WHAT IS STILL OPEN
+      //
+      // `publicByDesignFromMigration()` reads the array in `0190_rls.sql`, and
+      // that array is a statement about what THAT MIGRATION creates — it sits
+      // inside 0190's own self-check, which refuses to apply if a policy it
+      // makes filters nothing without being named. So a name cannot be removed
+      // from it when a LATER migration scopes the table: 0190 would fail to
+      // apply. Measured, by trying it — the rebuild raised out of
+      // `exec_stmt_raise` on a from-empty run.
+      //
+      // So the allowlist for "is still open" is the migration's list minus what
+      // later migrations scoped, and that subtraction is declared here.
+      const SCOPED_LATER = new Map([
+        ['contractor_portfolio',
+         '0201: USING (NOT is_hidden) — the contractor detail page had already '
+         + 'published work its owner had hidden, and nothing could stop it'],
+        ['contractor_comments_legacy',
+         '0201: USING (deleted_at IS NULL) — a soft delete that lived only in '
+         + 'whichever query remembered it'],
+      ]);
+      const PUBLIC_BY_DESIGN = new Set(
+        publicByDesignFromMigration().filter((t) => !SCOPED_LATER.has(t)));
     const open = (await rows(`
       SELECT tablename AS t, policyname AS p FROM pg_policies
        WHERE schemaname = 'public' AND qual = 'true' ORDER BY 1, 2`))
@@ -453,6 +474,16 @@ describe('every table can be addressed and secured', () => {
       const withOpen = new Set((await rows(
         "SELECT tablename AS t FROM pg_policies WHERE schemaname = 'public' AND qual = 'true'"))
         .map((r) => r.t));
+      // AND THE SUBTRACTION HAS THE SAME STALENESS PROBLEM IT SOLVES. An entry
+      // in `SCOPED_LATER` claims a table was scoped away; if one is still open,
+      // the claim is false and the subtraction is silently widening the
+      // allowlist — which is the exact failure the check below exists for, one
+      // level up. So it is asserted in both directions.
+      const wronglyScoped = [...SCOPED_LATER.keys()].filter((t) => withOpen.has(t));
+      assert.deepEqual(wronglyScoped, [],
+        'these are recorded as scoped by a later migration and still carry an open '
+        + `policy: ${wronglyScoped.join(', ')}`);
+
       const staleOpen = [...PUBLIC_BY_DESIGN].filter((t) => !withOpen.has(t));
       assert.deepEqual(staleOpen, [],
         'these tables are allowlisted to carry an open policy and carry none — an entry here '
@@ -485,7 +516,20 @@ describe('every table can be addressed and secured', () => {
       ['report_reasons', 'a vocabulary; the reports referencing it are private'],
       ['report_targets', 'a vocabulary; the reports referencing it are private'],
       ['view_targets', 'a vocabulary; content_views rows are per-viewer'],
-      ['contractor_portfolio', 'a published photo; the ideabook entry naming it is private'],
+      // `contractor_portfolio` WAS HERE and left on 14 September 2026: it is no
+      // longer a public parent, because `0201` scoped its read arm on
+      // `is_hidden`. The staleness check below is what said so — an exemption
+      // describing a pair that no longer exists is an exemption nobody
+      // rechecked, and this one stopped describing anything the moment the
+      // table it excused stopped being open.
+      //
+      // AO, 14 September 2026. `contractor_profiles` is the public directory row
+      // and stays open; `contractor_portfolio`, which references it, is now
+      // scoped on `is_hidden`. The asymmetry is the right way round — the child
+      // holds work its owner may hide, the parent holds the listing everyone can
+      // see — and it is the DELIBERATE case this check asks to have explained
+      // rather than the accidental one it is looking for.
+      ['contractor_profiles', 'the public directory row; the portfolio beneath it is hideable'],
     ]);
     const pairs = await rows(`
       SELECT parent.relname AS parent, child.relname AS child

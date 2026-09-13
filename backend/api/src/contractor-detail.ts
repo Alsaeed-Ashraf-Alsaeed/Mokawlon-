@@ -8,12 +8,19 @@
 // route to a number — while the live site has always put it on the profile, in
 // the call button and in the structured data. The owner chose the live design.
 //
-// `0200_contractor_directory_phone.sql` adds the column and carries the full
-// argument, including why it is `accounts.phone` and not
-// `contractor_profiles.contact_phone`: a contractor has only ONE number today,
-// because nothing writes the two profile columns and the Firestore source has a
-// single phone per user. When something writes `contact_phone`, the view is
-// where the coalesce goes.
+// `0200_contractor_directory_phone.sql` carries the full argument, including why
+// it is `accounts.phone` and not `contractor_profiles.contact_phone`: a
+// contractor has only ONE number today, because nothing writes the two profile
+// columns and the Firestore source has a single phone per user.
+//
+// `0202` then took the column back OUT of the shared view and this route reads
+// it from `accounts` directly. The reason is worth carrying here because it
+// generalises: `contractor_directory` is `security_invoker`, `0020` hides
+// `phone` from `mokawlon_ro`, and a caller lacking one column a view SELECTs is
+// refused the view entire — so adding the column made a bare
+// `count(*) FROM contractor_directory` fail for the reporting role
+// (`mokawlon-2f` measured it). A shared view is the wrong place for a column not
+// every reader of it may see.
 //
 // THIS IS NOT THE SELLER RULE REVERSED, and the distinction matters because the
 // two look identical from a distance. `listing-detail.ts:228` refuses to fall
@@ -331,7 +338,17 @@ export async function contractorById(
   // client that trusted the declared array type would read `null.length`.
   const { rows } = await db.query(
     `SELECT d.id, d.slug, d.name, d.image_url, d.about_me, d.city_id, d.region_id,
-            d.phone,
+            -- THE PHONE COMES FROM accounts, NOT FROM THE VIEW, and that is
+            -- not a style choice. 0200 put it in contractor_directory and made
+            -- the whole view unreadable to mokawlon_ro: 0020 hides phone from
+            -- the reporting role, the view is security_invoker, and a caller who
+            -- lacks ONE column a view selects is refused the view entire, bare
+            -- count included. 0202 took it back out.
+            --
+            -- A shared view is the wrong place for a column not every reader
+            -- may see. This subquery is one primary-key lookup on the single row
+            -- this route already fetched, and only mokawlon_app can run it.
+            (SELECT a.phone FROM accounts a WHERE a.id = d.id) AS phone,
             d.verification_status, d.nafath_verified_at, d.created_at,
             d.is_available, d.rating_count, d.rating_avg,
             d.avg_response_minutes, d.hourly_rate_minor, d.hourly_rate_text,

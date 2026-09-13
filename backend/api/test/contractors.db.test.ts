@@ -509,28 +509,58 @@ describe('the directory query is valid against the schema it describes', () => {
       } finally { await owner.query('ROLLBACK'); await owner.end(); }
     });
 
-  test('THE VIEW CARRIES EXACTLY ONE PHONE, and it is the declared one', async (t) => {
+  test('THE VIEW CARRIES NO PHONE, and the reason changed underneath it', async (t) => {
     if (needDb(t)) return;
-    // This asserted the view carried NO phone at all, and that was its whole
-    // value: a belt to the shaping's braces, red before any route had to be
-    // careful. YOUR-STEPS AQ removed the belt on purpose — the owner was asked
-    // whether a contractor's phone is public and said yes, so
-    // `0200_contractor_directory_phone.sql` added `a.phone`.
+    // A belt to the shaping's braces, asserted where it is true rather than
+    // where it is convenient: if a phone ever appears in this view, this reds
+    // before any route has to be careful about it.
     //
-    // The assertion is narrowed rather than deleted, because everything it
-    // caught EXCEPT that one column is still worth catching. `email`,
-    // `national`, `suspend` and `deleted` have not become public, and
-    // `contractor_profiles.contact_phone`/`whatsapp_phone` sit on the very table
-    // this view joins — so "the view grew a second phone" is now the failure
-    // this stands guard over, and it is a likelier accident than the first was.
+    // IT BRIEFLY CARRIED ONE AND THE ROUND TRIP IS THE LESSON. YOUR-STEPS AQ
+    // answered that a contractor's phone is public, so `0200` added `a.phone`
+    // here and this assertion was NARROWED to "exactly one phone". `0202` took
+    // it straight back out, because the view is `security_invoker` and `0020`
+    // hides `phone` from `mokawlon_ro` — so a caller lacking that one column was
+    // refused the whole view, bare `count(*)` included (`mokawlon-2f` measured
+    // it on a from-empty build).
+    //
+    // The decision stands and the DELIVERY changed: C2 reads the number from
+    // `accounts` with a subquery, where only the app role can. A shared view is
+    // the wrong place for a column not every reader of it may see, and this
+    // assertion is what enforces that here.
     const { rows } = await pool!.query(
       `SELECT column_name FROM information_schema.columns
         WHERE table_name = 'contractor_directory'
-          AND column_name ~ 'phone|email|national|suspend|deleted'
-        ORDER BY column_name`);
-    assert.deepEqual(rows.map((r) => r.column_name), ['phone'],
-      'contractor_directory carries a contact column it should not — only `phone` '
-      + 'is public, and only by the decision in YOUR-STEPS AQ');
+          AND column_name ~ 'phone|email|national|suspend|deleted'`);
+    assert.deepEqual(rows, [], 'contractor_directory grew a contact column');
+  });
+
+  test('AND THE REPORTING ROLE CAN STILL READ IT — the guard that was missing', async (t) => {
+    if (needDb(t)) return;
+    // Nothing read this view as `mokawlon_ro`. Thirteen db test files mention
+    // the role and none for this view, so `0200` broke it invisibly: the guard
+    // and the fixture absent in the same place, for the third time on this
+    // branch.
+    //
+    // WHAT IS ASSERTED IS THE COLUMN PRIVILEGE, not a successful read. `ro`
+    // cannot in fact SELECT from this view today, and that is a SEPARATE and
+    // pre-existing defect: `accounts_read`'s disjunction references
+    // `engagement_parties`, which `ro` has no grant on, so it is refused before
+    // any column matters. Asserting "ro can read it" would therefore fail for a
+    // reason this test is not about, and asserting "ro cannot" would freeze a
+    // defect into a guard. So this asserts the thing `0200` actually broke:
+    // every `accounts` column the view selects is one `ro` holds.
+    const { rows } = await pool!.query(
+      `SELECT a.attname AS col
+         FROM pg_depend d
+         JOIN pg_rewrite r ON r.oid = d.objid
+         JOIN pg_attribute a ON a.attrelid = d.refobjid AND a.attnum = d.refobjsubid
+        WHERE r.ev_class = 'contractor_directory'::regclass
+          AND d.refobjid = 'accounts'::regclass AND d.refobjsubid > 0
+          AND NOT has_column_privilege('mokawlon_ro', 'accounts', a.attname, 'SELECT')
+        ORDER BY 1`);
+    assert.deepEqual(rows.map((r) => r.col), [],
+      'contractor_directory selects an accounts column mokawlon_ro cannot read, so that '
+      + 'role is refused the entire view — including a bare count. See 0202.');
   });
 
   test('AND C1 STILL DOES NOT SELECT IT, though the view now offers it', async (t) => {

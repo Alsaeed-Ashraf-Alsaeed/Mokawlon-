@@ -93,31 +93,60 @@
 // rule is real and it governs the property board's numeric ranges and G3's
 // bbox. IT DOES NOT BIND HERE, and `mokawlon-2f` caught it.
 //
-// `contractor_portfolio` has two PERMISSIVE policies —
+// `contractor_portfolio` HAD two PERMISSIVE policies —
 // `contractor_portfolio_read USING (true)` and
 // `contractor_portfolio_own USING (account_id = app_account_id())`. Permissive
-// policies are OR'd, so the security qual is `true OR …`: constant true. There
-// is no barrier for a user qual to sink beneath, so leakproofness has nothing to
-// bind on. Reproduced here on 5,000 photos as `mokawlon_app`, RLS active, with
-// no ORDER BY:
+// policies are OR'd, so the security qual WAS `true OR …`: constant true, no
+// barrier for a user qual to sink beneath, and leakproofness with nothing to
+// bind on. Reproduced at the time on 5,000 photos as `mokawlon_app`, RLS active,
+// with no ORDER BY:
 //
 //   Bitmap Heap Scan on contractor_portfolio p
 //     Recheck Cond: (trade_ids @> '{8}'::smallint[])
 //     ->  Bitmap Index Scan on contractor_portfolio_trades
 //           Index Cond: (trade_ids @> '{8}'::smallint[])
 //
-// A non-leakproof operator AS AN INDEX CONDITION, on this table, under RLS. The
-// honest account of the 20,106 is that the planner preferred to satisfy
+// A non-leakproof operator AS AN INDEX CONDITION, on this table, under RLS. So
+// the honest account of the 20,106 was that the planner preferred to satisfy
 // `ORDER BY created_at DESC … LIMIT 25` from an ordered path and apply `@>` as a
-// filter; the same query shape reproduces as a Seq Scan removing all 5,000. A
-// plan chosen, not a plan forbidden.
+// filter — a plan chosen, not a plan forbidden.
+//
+// ## THAT STOPPED BEING TRUE ON 14 SEPTEMBER 2026, and it was made untrue
+//
+// `0201_contractor_visibility_policies.sql` (owner decision AO) narrowed the read
+// arm to `USING (NOT is_hidden)`, because that visibility rule lived only in
+// whichever query remembered it and the contractor detail page had already
+// forgotten — publishing photographs their owner had hidden, with nothing in the
+// database able to stop it. So this table now HAS a real barrier and the
+// leakproofness rule binds on it. Re-measured after the migration, same shape:
+//
+//   Seq Scan on contractor_portfolio
+//     Filter: ((NOT is_hidden) OR account_id = …) AND (trade_ids @> '{8}')
+//
+// The `@>` is no longer an index condition. So `contractor_portfolio_trades` is
+// now unreachable AND useless — the second because nothing writes the column,
+// which was always the real reason to abandon that filter.
+//
+// C7'S OWN SHAPE IS UNAFFECTED, checked rather than assumed: with the barrier in
+// place, `NOT p.is_hidden` ordered by `created_at DESC, id DESC` still plans as
+// an Index Scan on `contractor_portfolio_gallery` under an Incremental Sort. A
+// bare boolean has no operator function to be non-leakproof, and the gallery
+// index is PARTIAL on that same predicate — an index predicate is a plan-time
+// implication proof, never a qual, so leakproofness has no say in it.
+//
+// THE MORAL OF THE PAIR, which is why both halves are kept rather than the
+// second replacing the first: this header asserted that a rule did not apply to a
+// table, and a later decision made it apply. A claim about a POLICY is a claim
+// about something somebody may deliberately change, so it dates.
+// `0190_rls.test.mjs` pins which tables are which and is the thing to read.
 //
 // AND THE PART I RETRACTED WAS THE TRUE PART. An earlier version blamed the cost
 // on `contractor_portfolio_read` being `USING (true)`, and I withdrew that in
 // favour of leakproofness — backwards in a single move, because `USING (true)`
 // is exactly what makes the leakproofness argument inapplicable to this table.
-// It is not "still worth the owner's attention" as a separate matter; it is the
-// reason the mechanism I named is switched off here.
+// It is not "still worth the owner's attention" as a separate matter; it was the
+// reason the mechanism I named was switched off here — and the owner has since
+// attended to it, which is what the section above records.
 //
 // THE RULE STILL HOLDS WHERE IT HOLDS, and the boundary is pinned rather than
 // described. One permissive `USING (true)` beside other permissive policies makes

@@ -179,12 +179,44 @@ because none could.
 **This is not a live exposure and it is not urgent.** It is a question about where
 the protection is supposed to live. The plan says RLS on all 61 domain tables;
 these nineteen have the policy and not the protection, which is the most expensive
-arrangement — the reviewing cost of RLS with none of its backstop. **Your part:**
-decide whether that is intended for the contractor tables (public directory data,
-protection in the query, and the query is the reviewed artefact) or whether they
-should carry a real predicate. If it is intended, saying so once is worth more than
-the eight of us re-deriving it; the pin will then record a decision rather than a
-state.
+arrangement — the reviewing cost of RLS with none of its backstop.
+
+**ANSWERED 14 September 2026 — "do the best".** Done in
+`0201_contractor_visibility_policies.sql`, and the best was NOT a predicate on
+all eight.
+
+Six of them are a public directory — a contractor's trades, service areas, jobs
+done, criteria averages. `USING (true)` is the correct and deliberate spelling of
+"this is public"; inventing a predicate there would cost query plans and protect
+nobody.
+
+**TWO HAVE A REAL VISIBILITY RULE that lived only in whichever query remembered
+it**, and one had already been forgotten:
+
+    contractor_portfolio.is_hidden        a contractor's own switch for work
+                                          they no longer want shown
+    contractor_comments_legacy.deleted_at a soft delete
+
+The contractor detail page selected the portfolio strip AND its count with no
+`is_hidden` clause, so hidden photographs were on a public profile. Fixed in the
+code last week; nothing in the database could have stopped it.
+
+Both read policies now carry their rule. Each table keeps its owner arm, so a
+contractor still sees their own hidden work and their own deleted comments;
+nobody else can reach either, **however a query is written**. Proved as the app
+role with a query containing no filter at all: the owner sees two photographs,
+the app role sees one.
+
+The pinned count moves from nineteen to seventeen, and the two are named in the
+assertion so "17 instead of 19" cannot be satisfied by any other two leaving.
+
+One consequence, measured rather than assumed: these two tables are now real
+barriers, so the leakproofness rule binds on them — `trade_ids @>` no longer
+reaches its GIN index. Nothing depends on that, and C7's actual query still plans
+as an Index Scan on `contractor_portfolio_gallery`. The note in `ideas.ts` saying
+the rule does not bind here was true when written and is now corrected in place,
+with both halves kept: a claim about a POLICY is a claim about something somebody
+may deliberately change.
 
 **AP · four columns and one enum label exist with nothing on either side of
 them** (`mokawlon-3a` and `mokawlon-2f` across the C7/C8 and H12 rounds;
