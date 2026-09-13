@@ -368,10 +368,26 @@ describe("C2's collections come back in the shape the route promises", () => {
       // This route published hidden photographs on a public page and counted
       // them in the total, and nothing here went red, because the fixture had
       // none hidden — the guard was missing AND the thing that would have caught
-      // it was missing in the same place (`mokawlon-2f` found it by reading C2
-      // while checking something else). RLS is no backstop:
+      // it was missing in the same place. RLS is no backstop:
       // `contractor_portfolio_read` is `USING (true)`, so the app role sees every
       // row and the query is the only filter there is.
+      //
+      // `mokawlon-2f` measured the two runs that state the failure exactly, and
+      // they are worth keeping as a pair rather than as one number:
+      //
+      //   NEW test vs the PRE-FIX shipped source   5 / 1   catches what shipped
+      //   OLD test vs the PRE-FIX shipped source   6 / 0   why nothing went red
+      //
+      // The second line is the one that matters. The shipped code passed the
+      // shipped test; a green suite was not evidence of anything here.
+      //
+      // ON HOW IT WAS FOUND, because the near-miss is the useful part. 2f read
+      // this exact SELECT while checking which COLUMNS it published, quoted four
+      // of its lines, and did not ask which ROWS it returned — on a public route,
+      // on a table they had just established has no RLS barrier, which is the
+      // combination that makes the query the only filter. Right file, wrong
+      // question. Two questions, then, of any SELECT on a barrier-less table:
+      // which columns, and which rows.
       const shown = body.portfolio.map((p) => p.id);
       const { rows: hiddenRows } = await owner.query(
         `SELECT id FROM contractor_portfolio

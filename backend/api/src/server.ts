@@ -58,6 +58,7 @@ import {
   listIdeas, ideaByAddress, IDEA_PAGE_SCHEMA, IDEA_ITEM_SCHEMA,
   MAX_LIMIT as IDEA_MAX_LIMIT,
 } from './ideas.ts';
+import { contractorGeo, GEO_INDEX_SCHEMA } from './contractor-geo.ts';
 import { BadCursorError } from './cursor.ts';
 
 export interface ServerDeps {
@@ -420,6 +421,32 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
       }
     });
   }
+
+  // ---------------------------------------------------------------- C6
+  //
+  // The city and city×trade index behind the landing pages. Registered BEFORE
+  // `/contractors/:slugOrId` in this file for readability only — find-my-way
+  // matches a static segment ahead of a parametric one regardless of order, so
+  // `geo` can never be read as a slug. `contractors.db.test.ts` holds that.
+  //
+  // No `MIN_FOR_PAGE` parameter: the floor is a product rule the caller applies,
+  // for G4's reason — the sitemap wants the pairs above it and the directory
+  // wants every pair that exists, and an endpoint that filtered could serve only
+  // one of them.
+  app.get('/api/v1/contractors/geo', {
+    schema: {
+      querystring: {
+        type: 'object',
+        additionalProperties: false,
+        properties: { city: { type: 'integer', minimum: 1 } },
+      },
+      response: { 200: GEO_INDEX_SCHEMA, 400: ERROR_ONLY, 503: ERROR_ONLY },
+    },
+  }, async (req, reply) => {
+    if (!deps.db) return reply.code(503).send({ error: { code: 'not_configured' } });
+    const { city } = req.query as { city?: number };
+    return await contractorGeo(deps.db, city);
+  });
 
   // ---------------------------------------------------------------- C7, C8
   //
