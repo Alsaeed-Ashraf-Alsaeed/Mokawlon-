@@ -297,10 +297,27 @@ describe('the directory query is valid against the schema it describes', () => {
           `the fixture inserts rows and is connected as '${asWho}'`);
         await owner.query('BEGIN');
         const inserted: string[] = [];
+        // FOUR TIED AND THREE DISTINCT, which is the shape neither extreme has.
+        //
+        // The comment above is right that a shared `created_at` is what the
+        // importer produces and right that it is adversarial — for the TIEBREAK.
+        // `mokawlon-2f` measured the other half: making EVERY row tie is the
+        // strongest possible test of tie-breaking and the weakest possible test
+        // of ordering, because with one distinct value the id decides everything
+        // and an implementation that ignores `created_at` sorts identically.
+        // The two goals pull in opposite directions on one column.
+        //
+        // So rows 0–3 keep the shared timestamp the importer really produces,
+        // and rows 4–6 are pushed back a day each — which is also what the
+        // importer produces, since it wraps every LOADER in its own transaction
+        // and rows from different loaders differ. Seven rows is enough for both
+        // properties, and the `newest` ordering now distinguishes an
+        // implementation that reads the column from one that does not.
         for (let i = 0; i < 7; i++) {
           const { rows } = await owner.query(
-            'INSERT INTO accounts (phone) VALUES ($1) RETURNING id',
-            [FIXTURE_PHONES[i]]);
+            `INSERT INTO accounts (phone, created_at)
+             VALUES ($1, now() - ($2::int * interval '1 day')) RETURNING id`,
+            [FIXTURE_PHONES[i], i < 4 ? 0 : i - 3]);
           inserted.push(rows[0].id as string);
           // `(rating_count = 0) = (rating_score IS NULL)` and the same for
           // `rating_avg`, so a rated row needs all three or none. My first

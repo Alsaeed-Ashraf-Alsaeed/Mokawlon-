@@ -87,6 +87,37 @@ REVOKE SELECT (previous_phone, location_raw, email,
                suspension_reason, deletion_reason)
   ON accounts FROM mokawlon_app;
 
+-- ## THIS ARMS A TRAP ON `accounts`, and it is the one `listings` already sprang
+--
+-- `mokawlon-2f` measured what the REVOKE does to the grant's SHAPE, having
+-- expected the whole migration to be a no-op — their understanding was that a
+-- column-level revoke cannot remove access conferred at table level, which would
+-- have made this a privacy fix that changes nothing. Wrong, and measured:
+-- Postgres EXPANDS the table grant into per-column grants and removes the named
+-- ones.
+--
+--     relacl before   mokawlon_owner=… | mokawlon_app=r/mokawlon_owner
+--     relacl after    mokawlon_owner=…            <- the table grant is GONE
+--     app can read    37 of 43 columns
+--
+-- So `accounts` has moved from one table grant to 37 per-column grants — exactly
+-- the state `listings` was in when `brand_folded` was added, and the reason that
+-- migration needed `GRANT SELECT (brand_folded) … TO mokawlon_app` beside the
+-- column.
+--
+-- EVERY FUTURE COLUMN ON `accounts` IS NOW INVISIBLE TO THE APP BY DEFAULT. It
+-- does not error when added and it does not error at grant time; the first
+-- symptom is a view that fails to resolve or a response field that is silently
+-- absent. Column and grant in one migration is now REQUIRED on this table where
+-- it used to be free.
+--
+-- The whole-row door is live here in a way it was not before, too: a whole-row
+-- reference to `accounts` in an INVOKER context needs SELECT on every column and
+-- there are now six the app lacks. The one caller that mattered uses the
+-- two-argument overload; anything new taking `accounts` as a row type fails for
+-- the app role and succeeds for the owner, which is the hardest version of that
+-- bug to see.
+
 -- WHEN /me LANDS, DO NOT REOPEN THIS. A self-service path needs the caller's own
 -- phone and email, and the grant-shaped answer — hand the table back to the app
 -- "because /me needs it" — puts every public contractor's phone one careless

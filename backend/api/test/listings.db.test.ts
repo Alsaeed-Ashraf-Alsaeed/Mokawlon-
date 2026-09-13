@@ -261,16 +261,34 @@ describe('the board pages over real rows, and an unpriced listing is not free', 
       ['h1-a', 1000], ['h1-b', 2000], ['h1-c', 2000], ['h1-d', 3000],
       ['h1-e', null], ['h1-f', null], ['h1-g', null],
     ];
+    // `posted_at` IS SET, ANTI-CORRELATED WITH INSERTION ORDER — the same edit
+    // `properties.db.test.ts` needed, because the two suites were written from
+    // one template and the template never touched the column. Every row took
+    // `DEFAULT now()`, which is the TRANSACTION timestamp and therefore identical
+    // for all seven, so `id DESC` alone decided the order and `id` is uuidv7.
+    // `mokawlon-2f` measured three wrong implementations passing: the ordering
+    // ignoring `posted_at`, the ordering reversed, and — the one that matters —
+    // the keyset cursor dropping the timestamp from its tuple, which is the bug
+    // shipped once in `contractors.ts` and again in `requests.ts`.
+    //
+    // `k` counts UP with insertion order so `h1-a` is `now()` and `h1-g` six days
+    // old: newest-first is a…g, the exact reverse of id DESC, so an
+    // implementation that ignores the column produces the opposite list rather
+    // than the same one. Set at INSERT rather than in the approval UPDATE below,
+    // because a column written after approval reads as a seller edit.
+    let k = -1;
     for (const [slug, price] of rows) {
+      k += 1;
       const id = (await client.query(
         `INSERT INTO listings (owner_id, slug, title, category_key, offer_type,
-                               offer_group, price, price_text, quantity)
-         VALUES ($1,$2,'أسمنت مقاوم للكبريتات','cement','sale','sale',$3,$4,$5)
+                               offer_group, price, price_text, quantity, posted_at)
+         VALUES ($1,$2,'أسمنت مقاوم للكبريتات','cement','sale','sale',$3,$4,$5,$6)
          RETURNING id`,
         [slug.endsWith('a') ? a : b, slug, price,
          price === null ? 'السعر بعد المعاينة' : '',
          // One with an unstated quantity, for the sentinel test below.
-         slug === 'h1-a' ? 0 : 500])).rows[0].id;
+         slug === 'h1-a' ? 0 : 500,
+         new Date(Date.now() - k * 86_400_000)])).rows[0].id;
       await client.query(
         `INSERT INTO listing_images (listing_id, ordinal, url) VALUES ($1,1,'https://x/1.webp')`,
         [id]);

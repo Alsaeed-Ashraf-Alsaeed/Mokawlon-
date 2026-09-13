@@ -250,15 +250,56 @@ describe('the board pages over real rows without dropping or repeating one', () 
       ['g1-c', 2_000_000, 'sale'], ['g1-d', 3_000_000, 'sale'],
       ['g1-e', null, 'wanted'], ['g1-f', null, 'wanted'], ['g1-g', null, 'wanted'],
     ];
+    // AND `posted_at` IS SET, ANTI-CORRELATED WITH INSERTION ORDER, which is the
+    // difference between a paging test and a paging-shaped test.
+    //
+    // This fixture never touched the column, so every row took `DEFAULT now()`
+    // — and `now()` is the TRANSACTION timestamp, identical for all seven.
+    // `mokawlon-2f` measured what that let through: with every timestamp equal,
+    // `id DESC` alone determines the order, and `id` is uuidv7 so it follows
+    // insertion order. THREE wrong implementations passed —
+    //
+    //     posted_at ignored entirely        same page
+    //     posted_at ASC instead of DESC     same page
+    //     the cursor dropping the timestamp from its tuple      same page 2
+    //
+    // — and the third is the bug this project has shipped twice, in
+    // `contractors.ts` and again in `requests.ts`. The row comparison degenerates
+    // to `id < $2` when every key ties, so the component the test exists to guard
+    // is never exercised.
+    //
+    // DISTINCTNESS ALONE IS NOT ENOUGH. If the timestamps ascend with insertion
+    // order then `posted_at DESC` and `id DESC` agree again and the first two
+    // mutants come back. `k` counts UP with insertion order, so `g1-a` is
+    // `now()` and `g1-g` is six days old — newest-first is a…g, the exact
+    // REVERSE of id DESC.
+    //
+    // I WROTE THIS BACKWARDS FIRST and the mutants nearly passed it. With `k`
+    // counting down, `g1-g` was newest, `posted_at DESC` agreed with `id DESC`
+    // again, and the degeneracy this edit removes was restored in a different
+    // spelling. Mutants A and B still went red — which read as proof — because
+    // they also break the price sorts' NULLS LAST, nothing to do with this
+    // column. Only mutant C, the cursor dropping its timestamp, actually tests
+    // it, and it survived. A mutation that reds for the wrong reason is
+    // indistinguishable from one that reds for the right reason unless you read
+    // WHICH test failed.
+    let k = -1;
     for (const [slug, price, group] of rows) {
+      k += 1;
       // OMITTED, NOT NULL, for the licence columns on a «مطلوب». Measured:
       // `ad_license_number` is NOT NULL **with a default**, so passing null is a
       // 23502 while leaving it out takes the default. `wanted` is exempt from the
       // photo floor and from the view's expiry check, not from the column. Two
       // fixture refusals in a row here, both of them the schema telling me
       // something the route's code had assumed.
+      // SET IN THE INSERT, NOT IN THE UPDATE BELOW, and the first attempt taught
+      // me why: `trg_properties_owner_edit` treats a changed column as a seller
+      // edit and sends the advert back to `pending`, so adding `posted_at` to
+      // the approval UPDATE left one row of seven live. Same shape as the
+      // listings publish trigger, which `0198` had to add a column to. A column
+      // written after approval is an edit; a column written at insert is data.
       const cols = ['owner_id', 'slug', 'title', 'property_type', 'offer_type',
-                    'offer_group', 'price'];
+                    'offer_group', 'price', 'posted_at'];
       const vals: unknown[] = [slug.endsWith('a') ? a : b, slug,
                                'فيلا للبيع بحي الملقا', 'villa',
                                // THE PAIR COMES FROM THE CATALOGUE, and it is a
@@ -270,7 +311,8 @@ describe('the board pages over real rows without dropping or repeating one', () 
                                // time the schema knew something the route's
                                // author had assumed.
                                group === 'wanted' ? 'wantedBuy' : 'sale',
-                               group === 'wanted' ? 'wanted' : 'sale', price];
+                               group === 'wanted' ? 'wanted' : 'sale', price,
+                               new Date(Date.now() - k * 86_400_000)];
       if (group !== 'wanted') {
         cols.push('ad_license_number', 'ad_license_expiry');
         vals.push('7200012345', '2027-01-01');
