@@ -169,8 +169,10 @@ export function startFailureCode(err: {
 
   const code = err?.code ?? "";
   // `httpsCallable` prefixes the class with the Firebase ERROR CODE namespace,
-  // not a directory. A repo reorganisation has rewritten that prefix here twice,
-  // reading it as a path.
+  // not a directory. A repo reorganisation has rewritten this prefix twice —
+  // once in the error codes the test feeds in, once in the sentence describing
+  // them. (A commit message from that day says "a third time"; it was counting
+  // the same class of mistake elsewhere in the repo, not this file.)
   //
   // THE REGEX BELOW IS PARTLY SELF-PROTECTING and the danger is not where the
   // previous version of this comment said it was. There are no error-code
