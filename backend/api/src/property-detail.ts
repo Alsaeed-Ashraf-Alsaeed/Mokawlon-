@@ -184,10 +184,24 @@ export interface Catalogue {
  * nothing announces it. That is the same shape as the finding itself: the repair
  * lever is reachable without the thing that would refresh the cache.
  *
- * Still not fixed structurally — a TTL or a `LISTEN`/version check is a real
- * cost on a read path this hot, and the call is the owner's. Written down
- * accurately so the next person weighs it against what re-seeding actually
- * does, rather than against a chain of implications that does not hold.
+ * AND IT IS A STALE RULE, NOT A STALE RANGE. `mokawlon-2f`'s sharpening, and it
+ * is what makes this worth a decision rather than a note. The seed's conflict
+ * clause reads
+ *
+ *     ON CONFLICT (catalogue, owner_key, key) DO UPDATE SET
+ *       label, kind, options, unit, min_value, max_value, required, ordinal
+ *
+ * — `kind`, `options`, `min_value` and `max_value` are every input this filter
+ * validates against. So an operator removing a choice that should no longer be
+ * selectable, which is exactly the repair a seed edit is FOR, updates the row,
+ * sees it updated, and every running process goes on accepting the removed
+ * option. What is stale is not a number the page displays; it is the rule
+ * deciding what may be published.
+ *
+ * Still not fixed here — a TTL or a `LISTEN`/version check is a real cost on a
+ * read path this hot, and the call is the owner's. But the thing being weighed
+ * is "a stale validation rule until the next restart, after a repair that looked
+ * complete", not "a stale range until the next deploy".
  */
 let catalogue: Catalogue | null = null;
 
