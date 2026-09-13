@@ -20,7 +20,7 @@ import { mkdirSync, writeFileSync, copyFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { chromium } from "../../webapp/node_modules/playwright/index.mjs";
 
-const ROOT = new URL("..", import.meta.url).pathname;
+const ROOT = new URL("../..", import.meta.url).pathname;
 const OUT = join(ROOT, "rega-evidence");
 const SITE = process.env.SITE || "https://mokawlon.com";
 

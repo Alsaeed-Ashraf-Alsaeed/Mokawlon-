@@ -89,6 +89,16 @@ let catalogue: Catalogue | null = null;
  * catalogue — see `property-detail.ts`, where the argument is written out: a
  * re-seed is a live data operation that restarts nothing, and what goes stale
  * is the validation rule rather than a displayed number.
+ *
+ * AND THERE ARE NOW TWO OF THEM, which is the part the extraction added.
+ * `readCatalogue` holds no cache of its own — deliberately, since a shared one
+ * would serve the PROJECT catalogue to a PROPERTY request — so each caller keeps
+ * its own, and an operator re-seeding a PROJECT spec range hits the same stale
+ * window `property-detail.ts` describes. There are three caches a restart has to
+ * clear between them: `resetSpecCatalogue`, `resetProjectCatalogue` and
+ * `resetScopeGroups`. (`mokawlon-3a`, who went looking for the shared-cache
+ * collision, found it absent, and noticed the hazard had been duplicated
+ * instead.)
  */
 export async function loadProjectCatalogue(db: Queryer): Promise<Catalogue> {
   if (catalogue) return catalogue;

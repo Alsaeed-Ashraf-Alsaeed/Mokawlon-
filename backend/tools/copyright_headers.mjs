@@ -20,7 +20,7 @@
 import { readdirSync, statSync, readFileSync, writeFileSync } from "node:fs";
 import { join, extname } from "node:path";
 
-const ROOT = new URL("..", import.meta.url).pathname;
+const ROOT = new URL("../..", import.meta.url).pathname;
 const CHECK = process.argv.includes("--check");
 
 const AUTHOR = process.env.SAIP_AUTHOR || "السيد بدير";

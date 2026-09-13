@@ -28,7 +28,7 @@ import { readFileSync, writeFileSync, mkdirSync, readdirSync, statSync } from "n
 import { join, relative, extname } from "node:path";
 import { chromium } from "../../webapp/node_modules/playwright/index.mjs";
 
-const ROOT = new URL("..", import.meta.url).pathname;
+const ROOT = new URL("../..", import.meta.url).pathname;
 const OUT = join(ROOT, "docs/saip");
 
 /**

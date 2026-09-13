@@ -38,7 +38,7 @@ import {
   intConst,
 } from './lib/dart_catalogue.mjs';
 
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const DART = join(ROOT, 'mobile-app/lib/data/marketplace/listing_schema.dart');
 const OUT = join(ROOT, 'webapp/src/lib/generated/listingSchema.ts');
 
