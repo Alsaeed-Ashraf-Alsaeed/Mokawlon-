@@ -34,6 +34,9 @@ import {
   MAX_LIMIT as LIST_MAX_LIMIT, DEFAULT_LIMIT as LIST_DEFAULT_LIMIT,
   type Sort as ListSort,
 } from './listings.ts';
+import {
+  resolveProperty, propertyById, PROPERTY_DETAIL_SCHEMA,
+} from './property-detail.ts';
 import { BadCursorError } from './cursor.ts';
 
 export interface ServerDeps {
@@ -523,6 +526,76 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
       }
       throw err;
     }
+  });
+
+  // ---------------------------------------------------------------------
+  // G5 — one property's page
+  // ---------------------------------------------------------------------
+  // The click-through from G1, and the endpoint the view/response split was
+  // designed around: `contact_phone`, `national_address`, `location_url` and the
+  // licence numbers are carried HERE and dropped on the board. A buyer deciding
+  // needs the number to call and the licence to check; a card in a grid needs
+  // neither.
+  //
+  // A LEGACY ADDRESS GETS A REDIRECT AND NO BODY, exactly as C2 does. Whoever
+  // follows an old marketplace link needs to be told where it went, and the
+  // canonical address serves the page. `/properties/{firestoreId}` is one of the
+  // legacy forms the ETL records.
+  //
+  // 404 IS THE SAME ANSWER FOR EVERY REASON — rejected, expired, sold, deleted,
+  // a lapsed advertising licence, a suspended owner, or a typo. `properties_live`
+  // carries seven conditions and a caller cannot tell which one refused them,
+  // which is the point.
+  app.get('/api/v1/properties/:slugOrId', {
+    schema: {
+      params: {
+        type: 'object',
+        // Bounded because this string reaches `slug_resolve` as a parameter.
+        properties: { slugOrId: { type: 'string', minLength: 1, maxLength: 200 } },
+        required: ['slugOrId'],
+      },
+      response: {
+        200: PROPERTY_DETAIL_SCHEMA,
+        // All declared: an undeclared status is serialised by no schema at all,
+        // and this is a route whose body carries a contact number.
+        301: {
+          type: 'object',
+          properties: { error: { type: 'object', properties: { code: { type: 'string' } },
+                                 required: ['code'] } },
+          required: ['error'],
+        },
+        404: {
+          type: 'object',
+          properties: { error: { type: 'object', properties: { code: { type: 'string' } },
+                                 required: ['code'] } },
+          required: ['error'],
+        },
+        503: {
+          type: 'object',
+          properties: { error: { type: 'object', properties: { code: { type: 'string' } },
+                                 required: ['code'] } },
+          required: ['error'],
+        },
+      },
+    },
+  }, async (req, reply) => {
+    if (!deps.db) return reply.code(503).send({ error: { code: 'not_configured' } });
+    const { slugOrId } = req.params as { slugOrId: string };
+
+    const hit = await resolveProperty(deps.db, slugOrId);
+    if (hit === null) return reply.code(404).send({ error: { code: 'not_found' } });
+
+    if (hit.matchedBy === 'legacy' && hit.slug !== null) {
+      // 301, not 302: the address moved at cutover and will not move back.
+      return reply
+        .code(301)
+        .header('location', `/api/v1/properties/${encodeURIComponent(hit.slug)}`)
+        .send({ error: { code: 'moved' } });
+    }
+
+    const body = await propertyById(deps.db, hit.id);
+    if (body === null) return reply.code(404).send({ error: { code: 'not_found' } });
+    return body;
   });
 
   return app;
