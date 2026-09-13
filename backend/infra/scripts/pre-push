@@ -66,13 +66,30 @@ run "workflows parse"     ruby backend/infra/scripts/check-workflows.rb
 # 41 and reported ok. Fifteen files stopped being parse-checked and the gate said
 # nothing. (`mokawlon-2f`.)
 #
-# `pipefail` alone would not be enough, because `find` exits 0 for a path that
-# exists and matches nothing — a directory left as an empty shell passes it. The
-# floor is what distinguishes "everything parses" from "almost nothing was looked
-# for", and it is the same assertion the partial-index guard makes with
-# `rows.length > 30`. Raise it when the population grows; a floor that never moves
-# is one somebody will forget is there.
-run "legacy JS parses"    sh -c "set -o pipefail
+# AND `set -o pipefail` IS NOT THE ANSWER, which is why it is not here. It was,
+# for one commit. Measured: `xargs` is the LAST stage, so its status is already
+# the pipeline's, and a genuine parse error fails the gate without it —
+# `node --check` on a broken file exits 1 and the pipeline exits 1, with the
+# control that `find` really located the file. The only non-last-stage failure
+# pipefail would add is `find`'s, and that is exactly what the floor catches by
+# counting, so the two overlap completely.
+#
+# It was also the only bashism in an `sh -c` in this file. `dash -c 'set -o
+# pipefail'` answers "Illegal option" — measured, not assumed — and `/bin/sh` is
+# dash on Debian and Ubuntu, so this gate would have died on its first line with
+# a message about nothing to do with JS. It passes here because macOS `sh`
+# accepts it silently, which is the worst way for a portability bug to behave.
+# Fail-closed, so nobody would ship a parse error over it, but somebody loses an
+# hour. (`mokawlon-2f`, who also noted a redundant safety line invites the next
+# reader to think it is load-bearing.)
+#
+# `pipefail` would not have been enough anyway: `find` exits 0 for a path that
+# exists and matches nothing, so a directory left as an empty shell passes it.
+# The floor is what distinguishes "everything parses" from "almost nothing was
+# looked for", and it is the same assertion the partial-index guard makes with
+# `rows.length > 30`. Raise it when the population grows; a floor that never
+# moves is one somebody will forget is there.
+run "legacy JS parses"    sh -c "
   files=\$(find backend/functions backend/tools backend/rules-tests -name '*.js' -not -path '*/node_modules/*' -print | wc -l)
   if [ \"\$files\" -lt 38 ]; then
     echo \"only \$files legacy JS files found, expected at least 38 — a directory moved and this gate stopped looking\" >&2
