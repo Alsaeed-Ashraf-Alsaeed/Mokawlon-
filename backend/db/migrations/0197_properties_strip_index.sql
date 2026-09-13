@@ -139,5 +139,28 @@
 -- attached, for whoever makes that decision.
 -- ############################################################################
 
+-- ## AND THIS INDEX'S OWN PREDICATE NEEDS NO CAST, which is the question the
+-- paragraph above will raise for whoever acts on it
+--
+-- The predicate below carries `status = 'approved'` — `enum_eq`, which is not
+-- leakproof either. It does not matter, and it is worth saying why before
+-- somebody "fixes" it symmetrically.
+--
+-- An index predicate is never evaluated against rows. The planner proves at plan
+-- time that the query's quals IMPLY it, and if that proof succeeds the index's
+-- contents already satisfy it — there is no row-by-row evaluation, so there is
+-- no channel through which a non-leakproof function could leak anything, so
+-- leakproofness has nothing to gate. What leakproofness governs is exactly one
+-- thing: whether a QUAL may be evaluated before the RLS security quals it would
+-- otherwise sit above. `status = 'approved'` here is a premise in a proof;
+-- `deal_status <> 'closed'` in the view is a filter on rows. Same operator
+-- class, different machinery, and only the second can be pushed anywhere.
+--
+-- Measured rather than argued: 22 buffers with the view's conjunct cast and this
+-- predicate untouched. So the fix is narrower than it looks — one conjunct in
+-- one view, and nothing here. (`mokawlon-3a` supplied the mechanism after two
+-- reviewers had disagreed about whether the predicates needed keeping in sync;
+-- they do not, and neither does any other index — zero mention `deal_status`.)
+
 CREATE INDEX properties_strip ON properties (posted_at DESC, id)
   WHERE status = 'approved' AND is_active AND owner_visible AND deleted_at IS NULL;
