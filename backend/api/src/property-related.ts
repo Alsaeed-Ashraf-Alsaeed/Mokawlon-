@@ -1,0 +1,159 @@
+// منصة مقاولون — G2 and G6: the two property lists that are not the board.
+//
+// Both serve `PropertyCard`, both read `properties_live`, and neither takes a
+// cursor. They are together because that is the whole of what they share with
+// each other and with G1 — one reviewed column list, `CARD_COLUMNS`, which is
+// the point of importing it rather than writing two more SELECTs. The view
+// carries `contact_phone`, `owner_id` and `location`; the card is the list that
+// says which columns a grid of adverts may publish, and it should be one list.
+//
+// ## What each is for
+//
+// G2 is the home strip — the newest live adverts, six of them, no filters. It
+// is the first thing a visitor sees and the reason `properties-are-the-lead-
+// product` puts the board above the contractor directory.
+//
+// G6 is the rail under one advert: other properties of the same type, same
+// offer group, same city. It exists because a buyer who has rejected this villa
+// wants the next villa, not the next advert.
+//
+// ## Neither over-fetches, and that is the migration paying
+//
+// The Firestore versions both read more rows than they served and threw the
+// rest away, because liveness could not be expressed in the query.
+// `liveProperties` asked for `limit * 3` and filtered in JS; `similarProperties`
+// asked for 5 to serve 4, then filtered. That is the `limit*2` pattern the plan
+// names as a reason to leave — over-fetching is how you pay Firestore for a
+// WHERE clause it cannot run.
+//
+// `properties_live` runs all seven liveness conditions inside the query, so
+// `LIMIT n` returns n live rows and the multiplier is gone. G6 keeps a `+ 1`,
+// and that is NOT the same thing: it excludes the subject property, which the
+// database can only do after it has the row, so one extra row is the exact cost
+// of `id <> $1` rather than a guess at how many will be filtered.
+//
+// ## The strip needed an index and the rail must NOT have one
+//
+// Every board index leads with `offer_group`, which is the one column G2
+// deliberately does not filter on, so the strip read every live row and top-N
+// sorted it: 20,000 rows and 1,779 buffers to return six. `0197` adds
+// `properties_strip (posted_at DESC, id)` over the same partial predicate and
+// takes it to 7 rows and 3 buffers.
+//
+// The rail looks like it wants the mirror of that — an index on its three match
+// columns plus the date — and measured, that index makes it six times worse:
+// 957 buffers against 36, because `city_id IS NOT DISTINCT FROM` is not
+// btree-indexable, so the planner wins the predicate and loses the ORDERING it
+// was relying on to stop at four. The reasoning and both plans are in the
+// migration; the short version is that the absent rail index is a decision.
+import {
+  type Queryer, type PropertyCard, CARD_COLUMNS, card,
+} from './properties.ts';
+
+/** Six, matching what the home page renders. Bounded so the route cannot ask for a board. */
+export const STRIP_LIMIT = 6;
+export const STRIP_MAX = 24;
+/** Four, matching the rail. */
+export const SIMILAR_LIMIT = 4;
+
+/**
+ * G2. The newest live adverts, across every offer group.
+ *
+ * NO OFFER FILTER, DELIBERATELY. The home strip is a sample of the board, not a
+ * tab of it — a visitor who has not chosen «للبيع» or «للإيجار» should see
+ * whichever adverts are newest. G1 is where the choice is made.
+ */
+export async function propertyStrip(
+  db: Queryer, limit: number = STRIP_LIMIT,
+): Promise<PropertyCard[]> {
+  const n = Number.isInteger(limit) && limit > 0 ? Math.min(limit, STRIP_MAX) : STRIP_LIMIT;
+  const { rows } = await db.query(
+    `SELECT ${CARD_COLUMNS}
+       FROM properties_live p
+      ORDER BY p.posted_at DESC, p.id DESC
+      LIMIT $1`, [n]);
+  return rows.map(card);
+}
+
+/**
+ * G6. Other adverts like this one.
+ *
+ * THE SUBJECT IS READ FROM THE DATABASE, NOT FROM THE CALLER. The Firestore
+ * version took a whole `Property` object and read `p.city`, `p.offerGroup` and
+ * `p.propertyType` off it, because the caller already had the document. Here the
+ * caller has an id, and taking the three match keys as parameters would let a
+ * client ask "what is similar to a villa in Riyadh" for a property it never
+ * loaded — which is a different endpoint, and one nobody asked for.
+ *
+ * More importantly it would let the ROW and the KEYS disagree. The subject is
+ * looked up in `properties_live`, so a property that is not itself live returns
+ * nothing rather than seeding a rail from an advert the caller may not see.
+ *
+ * ONE STATEMENT, NOT TWO. The subject lookup is a CTE, so there is no window in
+ * which the subject is live and the neighbours are read against a later state,
+ * and no round trip to spend on a rail.
+ */
+export async function similarProperties(
+  db: Queryer, id: string, limit: number = SIMILAR_LIMIT,
+): Promise<PropertyCard[]> {
+  const n = Number.isInteger(limit) && limit > 0 ? Math.min(limit, STRIP_MAX) : SIMILAR_LIMIT;
+  const { rows } = await db.query(
+    `WITH subject AS (
+       SELECT property_type, offer_group, city_id
+         FROM properties_live WHERE id = $1::uuid
+     )
+     SELECT ${CARD_COLUMNS}
+       FROM properties_live p, subject s
+      WHERE p.id <> $1::uuid
+        AND p.property_type = s.property_type
+        AND p.offer_group   = s.offer_group
+        -- IS NOT DISTINCT FROM rather than a plain equals. city_id is nullable
+        -- -- the ETL leaves it null for «الكل» and for a city it could not fold
+        -- -- and equality would make every such advert similar to nothing,
+        -- including to the other adverts with no city. The Firestore version
+        -- returned [] outright when the subject had no city; matching null to
+        -- null is strictly more useful and cannot widen the rail, because a
+        -- null matches only a null.
+        AND p.city_id IS NOT DISTINCT FROM s.city_id
+      ORDER BY p.posted_at DESC, p.id DESC
+      LIMIT $2`, [id, n]);
+  return rows.map(card);
+}
+
+/**
+ * The response schemas.
+ *
+ * A BARE ARRAY, NOT `{items}`. Neither of these pages, so there is no cursor to
+ * carry and no envelope to put one in. G1 returns `{items, nextCursor}` because
+ * it has a second thing to say; saying `{items}` here would imply a `nextCursor`
+ * is coming.
+ */
+const CARD_SCHEMA = {
+  type: 'object',
+  properties: {
+    id: { type: 'string' }, slug: { type: ['string', 'null'] },
+    title: { type: 'string' }, description: { type: 'string' },
+    propertyType: { type: ['string', 'null'] },
+    offerType: { type: ['string', 'null'] },
+    offerGroup: { type: ['string', 'null'] },
+    advertiserRole: { type: ['string', 'null'] },
+    cityId: { type: ['integer', 'null'] },
+    regionId: { type: ['integer', 'null'] },
+    districtId: { type: ['integer', 'null'] },
+    districtRaw: { type: ['string', 'null'] },
+    area: { type: ['number', 'null'] },
+    price: { type: ['number', 'null'] },
+    priceNegotiable: { type: 'boolean' },
+    dealStatus: { type: ['string', 'null'] },
+    adLicenseNumber: { type: ['string', 'null'] },
+    coverImage: { type: ['string', 'null'] },
+    postedAt: { type: 'string' },
+  },
+  required: ['id', 'title', 'postedAt'],
+} as const;
+
+export const PROPERTY_LIST_SCHEMA = {
+  type: 'object',
+  properties: { items: { type: 'array', items: CARD_SCHEMA } },
+  required: ['items'],
+} as const;

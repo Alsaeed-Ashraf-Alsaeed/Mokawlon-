@@ -1,0 +1,66 @@
+-- منصة مقاولون — G2's ordering had no index, and every board index starts with
+-- the column G2 deliberately does not filter on.
+--
+-- `properties_board` and its three siblings all lead with `offer_group`:
+--
+--     properties_board       (offer_group, posted_at DESC, id)
+--     properties_board_city  (offer_group, city_id, posted_at DESC, id)
+--     properties_board_type  (offer_group, property_type, posted_at DESC, id)
+--     properties_board_dist  (offer_group, district_id, posted_at DESC, id)
+--
+-- which is right for G1, where the offer tab is always chosen. G2 is the home
+-- strip and has no tab: a visitor who has not picked «للبيع» or «للإيجار» is
+-- shown whichever adverts are newest. A btree led by `offer_group` cannot serve
+-- an ordering that ignores its leading column, so the strip fell back to reading
+-- every live row and top-N sorting it.
+--
+-- MEASURED at 20,000 live rows with 20,000 DISTINCT `posted_at` values — a bulk
+-- insert takes `DEFAULT now()` once, and a fixture degenerate on the sort key is
+-- how a plausible wrong plan gets believed:
+--
+--     SELECT id FROM properties_live ORDER BY posted_at DESC, id DESC LIMIT 6
+--
+--     before   Seq Scan, 20,000 rows examined, 1,779 buffers, top-N heapsort
+--     after    Index Scan, 7 rows examined, 3 buffers, incremental sort
+--
+-- Pages touched, not milliseconds: the ratio is what survives a different
+-- machine. At today's twenty properties neither plan is measurable; the index is
+-- cheap and the board is the lead product, so it is written before the query
+-- needs it rather than after somebody notices.
+--
+-- ## The predicate is the four conditions the other four use, and no more
+--
+-- `properties_live` applies SEVEN conditions. Only these four are index
+-- predicates on the existing indexes, and matching them exactly is deliberate:
+-- the other three are time-dependent (`expires_at > now()`, the licence clock in
+-- Asia/Riyadh) or a value test (`deal_status <> 'closed'`), and a partial index
+-- may not carry a non-IMMUTABLE predicate. They remain as a Filter above the
+-- index scan, which the plan above shows costs nothing at LIMIT 6 — the scan
+-- walks in date order and stops as soon as six rows pass.
+--
+-- ## THERE IS DELIBERATELY NO INDEX HERE FOR G6, and the measurement is why
+--
+-- The similar-properties rail matches `property_type`, `offer_group` and
+-- `city_id` and orders by `posted_at DESC`, so the obvious companion is
+--
+--     (property_type, offer_group, city_id, posted_at DESC, id)
+--
+-- It makes the rail SIX TIMES WORSE. Measured on the same fixture, the rail's
+-- real parameterised shape:
+--
+--     with this index only      36 buffers, 599 rows examined, Incremental Sort
+--     plus the "obvious" one   957 buffers, 4,000 rows scanned then filtered
+--                              to 199, top-N Sort
+--
+-- The cause is that `city_id` is nullable and the rail matches it with
+-- `IS NOT DISTINCT FROM`, which is not a btree-indexable operator. So the
+-- planner uses the first two columns as an index condition, loses `city_id` and
+-- `posted_at` to a filter, and with them loses the ORDERING — it must now find
+-- every candidate before it can sort, where the date index walks in order and
+-- stops at four. An index that matches the predicate better can still be the
+-- slower plan when it costs the ordering, and that is the whole trade here.
+--
+-- Written down because the missing rail index looks like an oversight, and the
+-- next person to notice it should see the number rather than repeat the work.
+CREATE INDEX properties_strip ON properties (posted_at DESC, id)
+  WHERE status = 'approved' AND is_active AND owner_visible AND deleted_at IS NULL;

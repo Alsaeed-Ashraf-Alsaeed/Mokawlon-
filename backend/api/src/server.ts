@@ -37,6 +37,9 @@ import {
 import {
   resolveProperty, propertyById, PROPERTY_DETAIL_SCHEMA,
 } from './property-detail.ts';
+import {
+  propertyStrip, similarProperties, PROPERTY_LIST_SCHEMA, STRIP_MAX,
+} from './property-related.ts';
 import { BadCursorError } from './cursor.ts';
 
 export interface ServerDeps {
@@ -47,6 +50,28 @@ export interface ServerDeps {
   /** The database. Absent in the unit suite, which drives the routes without one. */
   db?: Queryer;
 }
+
+/**
+ * The error envelope, once.
+ *
+ * Every non-2xx response in this file is `{error:{code}}` and it was written out
+ * at each of them -- ten copies. An UNDECLARED status is serialised by no schema
+ * at all, which on a route whose 200 carries a contact number is the difference
+ * between a 404 body and a leak, so declaring them is not optional. That is
+ * exactly why it should not cost five lines of boilerplate each time: the
+ * cheapest thing to skip should not be the thing that fails open.
+ */
+const ERROR_ONLY = {
+  type: 'object',
+  properties: {
+    error: {
+      type: 'object',
+      properties: { code: { type: 'string' } },
+      required: ['code'],
+    },
+  },
+  required: ['error'],
+} as const;
 
 export function buildServer(deps: ServerDeps): FastifyInstance {
   const app = Fastify({
@@ -209,12 +234,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
       // is the one place this route could return an unfiltered object.
       response: {
         200: CONTRACTOR_PAGE_SCHEMA,
-        503: {
-          type: 'object',
-          properties: { error: { type: 'object', properties: { code: { type: 'string' } },
-                                 required: ['code'] } },
-          required: ['error'],
-        },
+        503: ERROR_ONLY,
       },
     },
   }, async (req, reply) => {
@@ -263,24 +283,9 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
         // All of them declared, for the reason C1 records: an undeclared status
         // is serialised by no schema at all, and this is the route whose body
         // must never be serialised by no schema at all.
-        301: {
-          type: 'object',
-          properties: { error: { type: 'object', properties: { code: { type: 'string' } },
-                                 required: ['code'] } },
-          required: ['error'],
-        },
-        404: {
-          type: 'object',
-          properties: { error: { type: 'object', properties: { code: { type: 'string' } },
-                                 required: ['code'] } },
-          required: ['error'],
-        },
-        503: {
-          type: 'object',
-          properties: { error: { type: 'object', properties: { code: { type: 'string' } },
-                                 required: ['code'] } },
-          required: ['error'],
-        },
+        301: ERROR_ONLY,
+        404: ERROR_ONLY,
+        503: ERROR_ONLY,
       },
     },
   }, async (req, reply) => {
@@ -353,12 +358,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
           }, required: ['code'] } },
           required: ['error'],
         },
-        503: {
-          type: 'object',
-          properties: { error: { type: 'object', properties: { code: { type: 'string' } },
-                                 required: ['code'] } },
-          required: ['error'],
-        },
+        503: ERROR_ONLY,
       },
     },
   }, async (req, reply) => {
@@ -432,12 +432,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
           }, required: ['code'] } },
           required: ['error'],
         },
-        503: {
-          type: 'object',
-          properties: { error: { type: 'object', properties: { code: { type: 'string' } },
-                                 required: ['code'] } },
-          required: ['error'],
-        },
+        503: ERROR_ONLY,
       },
     },
   }, async (req, reply) => {
@@ -502,12 +497,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
           }, required: ['code'] } },
           required: ['error'],
         },
-        503: {
-          type: 'object',
-          properties: { error: { type: 'object', properties: { code: { type: 'string' } },
-                                 required: ['code'] } },
-          required: ['error'],
-        },
+        503: ERROR_ONLY,
       },
     },
   }, async (req, reply) => {
@@ -546,6 +536,58 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
   // a lapsed advertising licence, a suspended owner, or a typo. `properties_live`
   // carries seven conditions and a caller cannot tell which one refused them,
   // which is the point.
+  // G2 AND G6, DECLARED BEFORE `:slugOrId` — and the order is for the READER.
+  //
+  // `/properties/strip` also matches `/properties/:slugOrId`, and Fastify's
+  // router resolves that by segment specificity rather than by declaration
+  // order, so a static segment wins wherever it is written. Writing them here
+  // costs nothing and stops the next person moving the detail route above them
+  // and wondering whether they have broken something. The property that a static
+  // path beats the parameter is asserted in the route tests rather than trusted,
+  // because "the router prefers static" is a claim about a dependency.
+  app.get('/api/v1/properties/strip', {
+    schema: {
+      querystring: {
+        type: 'object',
+        properties: { limit: { type: 'integer', minimum: 1, maximum: STRIP_MAX } },
+        additionalProperties: false,
+      },
+      response: {
+        200: PROPERTY_LIST_SCHEMA,
+        503: ERROR_ONLY,
+      },
+    },
+  }, async (req, reply) => {
+    if (!deps.db) return reply.code(503).send({ error: { code: 'not_configured' } });
+    const { limit } = req.query as { limit?: number };
+    return { items: await propertyStrip(deps.db, limit) };
+  });
+
+  // G6. The subject is resolved the same way G5 resolves it, so a legacy address
+  // or a slug reaches its rail — and an id that is not live yields an empty rail
+  // rather than a 404, because the rail is a fragment of a page that has already
+  // decided whether it exists.
+  app.get('/api/v1/properties/:slugOrId/similar', {
+    schema: {
+      params: {
+        type: 'object',
+        properties: { slugOrId: { type: 'string', minLength: 1, maxLength: 200 } },
+        required: ['slugOrId'],
+      },
+      response: {
+        200: PROPERTY_LIST_SCHEMA,
+        404: ERROR_ONLY,
+        503: ERROR_ONLY,
+      },
+    },
+  }, async (req, reply) => {
+    if (!deps.db) return reply.code(503).send({ error: { code: 'not_configured' } });
+    const { slugOrId } = req.params as { slugOrId: string };
+    const hit = await resolveProperty(deps.db, slugOrId);
+    if (hit === null) return reply.code(404).send({ error: { code: 'not_found' } });
+    return { items: await similarProperties(deps.db, hit.id) };
+  });
+
   app.get('/api/v1/properties/:slugOrId', {
     schema: {
       params: {
@@ -558,24 +600,9 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
         200: PROPERTY_DETAIL_SCHEMA,
         // All declared: an undeclared status is serialised by no schema at all,
         // and this is a route whose body carries a contact number.
-        301: {
-          type: 'object',
-          properties: { error: { type: 'object', properties: { code: { type: 'string' } },
-                                 required: ['code'] } },
-          required: ['error'],
-        },
-        404: {
-          type: 'object',
-          properties: { error: { type: 'object', properties: { code: { type: 'string' } },
-                                 required: ['code'] } },
-          required: ['error'],
-        },
-        503: {
-          type: 'object',
-          properties: { error: { type: 'object', properties: { code: { type: 'string' } },
-                                 required: ['code'] } },
-          required: ['error'],
-        },
+        301: ERROR_ONLY,
+        404: ERROR_ONLY,
+        503: ERROR_ONLY,
       },
     },
   }, async (req, reply) => {

@@ -206,7 +206,41 @@ function iso(v: unknown): string {
   return v === null || v === undefined ? '' : String(v);
 }
 
-function card(r: Record<string, unknown>): PropertyCard {
+/**
+ * THE CARD'S COLUMN LIST, IN ONE PLACE, because a public surface is a reviewed
+ * column list and three endpoints now serve this shape.
+ *
+ * G1 is the board, G2 the home strip and G6 the similar-properties rail. All
+ * three publish a card and all three read `properties_live`, which carries
+ * `contact_phone`, `owner_id` and `location` — the three things the card exists
+ * to withhold. If each endpoint wrote its own SELECT, "the card's public
+ * surface" would be three lists that happen to agree today, and widening one
+ * would be a one-word edit in a file nobody reviews as a disclosure.
+ *
+ * Written as a constant rather than a view because the alias `p` and the cover
+ * subquery are part of it, and because a diff that adds a column here shows up
+ * next to `PROPERTY_CARD_COLUMNS` in every route that serves one.
+ */
+export const CARD_COLUMNS = `p.id, p.slug, p.title, p.description, p.property_type,
+            p.offer_type, p.offer_group, p.advertiser_role, p.city_id, p.region_id,
+            p.district_id, p.district_raw, p.area, p.price, p.price_negotiable,
+            p.deal_status, p.ad_license_number, p.posted_at,
+            -- LATERAL, not a JOIN. A property has up to 30 photos and a join
+            -- would return the row once per photo: the page would carry
+            -- duplicates and the keyset would step over rows it had already
+            -- shown. Same reason D1 uses EXISTS for the trade filter.
+            (SELECT i.url FROM property_images i
+              WHERE i.property_id = p.id ORDER BY i.ordinal LIMIT 1) AS cover_image`;
+
+/** The keys `CARD_COLUMNS` yields, for the guard that holds it to them. */
+export const PROPERTY_CARD_COLUMNS = [
+  'id', 'slug', 'title', 'description', 'property_type', 'offer_type',
+  'offer_group', 'advertiser_role', 'city_id', 'region_id', 'district_id',
+  'district_raw', 'area', 'price', 'price_negotiable', 'deal_status',
+  'ad_license_number', 'posted_at', 'cover_image',
+] as const;
+
+export function card(r: Record<string, unknown>): PropertyCard {
   const num = (v: unknown): number | null =>
     v === null || v === undefined ? null : Number(v);
   const str = (v: unknown): string | null =>
@@ -337,16 +371,7 @@ export async function listProperties(
   const over = push(limit + 1);
 
   const { rows } = await db.query(
-    `SELECT p.id, p.slug, p.title, p.description, p.property_type, p.offer_type,
-            p.offer_group, p.advertiser_role, p.city_id, p.region_id,
-            p.district_id, p.district_raw, p.area, p.price, p.price_negotiable,
-            p.deal_status, p.ad_license_number, p.posted_at,
-            -- LATERAL, not a JOIN. A property has up to 30 photos and a join
-            -- would return the row once per photo: the page would carry
-            -- duplicates and the keyset would step over rows it had already
-            -- shown. Same reason D1 uses EXISTS for the trade filter.
-            (SELECT i.url FROM property_images i
-              WHERE i.property_id = p.id ORDER BY i.ordinal LIMIT 1) AS cover_image
+    `SELECT ${CARD_COLUMNS}
        -- ::text, and see cursor.ts for why every paged query selects its sort
        -- column a second time. pg parses timestamptz into a JS Date, which holds
        -- milliseconds, so a cursor minted from the display value asks for rows
