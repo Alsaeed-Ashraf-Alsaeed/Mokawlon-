@@ -59,7 +59,26 @@ run "flutter analyze"     sh -c 'cd mobile-app && flutter analyze lib test'
 # than assumed. The check walks for repeated keys, which is the only thing that
 # does.
 run "workflows parse"     ruby backend/infra/scripts/check-workflows.rb
-run "legacy JS parses"    sh -c "find functions tools backend/rules-tests -name '*.js' -not -path '*/node_modules/*' -print0 | xargs -0 -n1 -P4 node --check"
+# A FLOOR ON THE COUNT, not just the parse. `find` is the FIRST stage of a pipe,
+# so the pipeline's status is `xargs`'s — and `xargs` succeeds happily on however
+# few files it was handed. When `backend/` was created this line still said
+# `find functions tools`, both of which had moved: it checked 26 files instead of
+# 41 and reported ok. Fifteen files stopped being parse-checked and the gate said
+# nothing. (`mokawlon-2f`.)
+#
+# `pipefail` alone would not be enough, because `find` exits 0 for a path that
+# exists and matches nothing — a directory left as an empty shell passes it. The
+# floor is what distinguishes "everything parses" from "almost nothing was looked
+# for", and it is the same assertion the partial-index guard makes with
+# `rows.length > 30`. Raise it when the population grows; a floor that never moves
+# is one somebody will forget is there.
+run "legacy JS parses"    sh -c "set -o pipefail
+  files=\$(find backend/functions backend/tools backend/rules-tests -name '*.js' -not -path '*/node_modules/*' -print | wc -l)
+  if [ \"\$files\" -lt 38 ]; then
+    echo \"only \$files legacy JS files found, expected at least 38 — a directory moved and this gate stopped looking\" >&2
+    exit 1
+  fi
+  find backend/functions backend/tools backend/rules-tests -name '*.js' -not -path '*/node_modules/*' -print0 | xargs -0 -n1 -P4 node --check"
 # Both drill suites, because they are seconds and because the thing they guard
 # is the one piece of this system that has never been run for real.
 # THE ETL SUITE, and the reason it is here rather than only in CI: it holds the
