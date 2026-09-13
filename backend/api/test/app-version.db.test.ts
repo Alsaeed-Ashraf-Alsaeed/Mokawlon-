@@ -49,14 +49,35 @@ function needDb(t: { skip(reason: string): void }): boolean {
  * Put a platform's row where this file needs it, and refuse to do nothing.
  *
  * THIS FILE USED TO `UPDATE app_version … WHERE platform = 'ios'` AND ASSUME THE
- * SEEDED ROW WAS THERE. In CI it is not. `ci.yml` runs one database through
- * `backend/db`'s suite before `backend/api`'s, and two files there —
- * `0020_identity.test.mjs:44` and `0175_account_deletion.test.mjs:26` — run
- * `TRUNCATE accounts … CASCADE`, which reaches `app_version` through
- * `updated_by`. CASCADE truncates every referencing table whatever its ON DELETE
- * action, so `ON DELETE SET NULL` does not protect the rows, and
- * `0170_config.sql` warns about exactly this beside its own INSERT. Measured:
- * 3 rows, run `0020_identity` alone, 0 rows.
+ * SEEDED ROW WAS THERE. `ci.yml` runs one database through `backend/db`'s suite
+ * before `backend/api`'s, and two files there — `0020_identity.test.mjs:44` and
+ * `0175_account_deletion.test.mjs:26` — run `TRUNCATE accounts … CASCADE`, which
+ * reaches `app_version` through `updated_by`. CASCADE truncates every
+ * referencing table whatever its ON DELETE action, so `ON DELETE SET NULL` does
+ * not protect the rows, and `0170_config.sql` warns about exactly this beside
+ * its own INSERT.
+ *
+ * IT WOULD NOT HAVE GONE RED IN CI, and the reason is worse than if it had.
+ * `mokawlon-2f` first reported it as a live CI failure and then corrected
+ * themselves; I reproduced the correction. Three OTHER files insert into
+ * `app_version` for their own fixtures and leave the rows behind — measured,
+ * each starting from an empty table:
+ *
+ *     0020_identity           leaves 0 rows
+ *     0175_account_deletion   leaves 0 rows
+ *     0170_config             leaves 3
+ *     0190_rls                leaves 3
+ *     as-the-app-role         leaves 3
+ *
+ * `backend/db`'s test script pins `--test-concurrency=1`, so the order is fixed
+ * and `0190_rls` runs after `0175_account_deletion`: the last word always
+ * belongs to a file that recreates the rows. So this test was passing on another
+ * file's leftovers, DETERMINISTICALLY, and CI could never have surfaced it. It
+ * bites only someone running a single file — which is how it was found.
+ *
+ * That is the argument for "own your rows" rather than "beware TRUNCATE":
+ * beware-truncate implies the danger is visible, and this one is invisible
+ * precisely because the suite hides it.
  *
  * AND THE RED IT PRODUCED POINTED AT THE WRONG THING, which is why this is a
  * helper rather than a one-line fix. An UPDATE matching nothing raises nothing,

@@ -62,6 +62,10 @@ import {
 import { contractorGeo, GEO_INDEX_SCHEMA } from './contractor-geo.ts';
 import { siteStats, SITE_STATS_SCHEMA } from './contractor-stats.ts';
 import { appVersion, APP_VERSION_SCHEMA } from './app-version.ts';
+import {
+  adStrip, resolveAd, adById, AD_LIST_SCHEMA, AD_DETAIL_SCHEMA,
+  STRIP_MAX as AD_STRIP_MAX,
+} from './ads.ts';
 import { BadCursorError } from './cursor.ts';
 
 export interface ServerDeps {
@@ -424,6 +428,63 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
       }
     });
   }
+
+  // ---------------------------------------------------------------- I1, I2
+  //
+  // The sponsored strip and one sponsored advert.
+  //
+  // I1 TAKES A CITY WHERE G2 AND H2 TAKE NOTHING. An advertiser buys a city, so
+  // a Riyadh reader shown a Jeddah advertiser has been served neither, and
+  // `sponsored_ads_strip_city` exists for it. See `ads.ts` for why the other two
+  // strips are right to refuse a filter and this one is right to take one.
+  app.get('/api/v1/ads/strip', {
+    schema: {
+      querystring: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          limit: { type: 'integer', minimum: 1, maximum: AD_STRIP_MAX },
+          city: { type: 'integer', minimum: 1 },
+        },
+      },
+      response: { 200: AD_LIST_SCHEMA, 400: ERROR_ONLY, 503: ERROR_ONLY },
+    },
+  }, async (req, reply) => {
+    if (!deps.db) return reply.code(503).send({ error: { code: 'not_configured' } });
+    return await adStrip(deps.db, req.query as { limit?: number; city?: number });
+  });
+
+  app.get('/api/v1/ads/:slugOrId', {
+    schema: {
+      params: {
+        type: 'object',
+        properties: { slugOrId: { type: 'string', minLength: 1, maxLength: 200 } },
+        required: ['slugOrId'],
+      },
+      response: { 200: AD_DETAIL_SCHEMA, 301: ERROR_ONLY, 404: ERROR_ONLY, 503: ERROR_ONLY },
+    },
+  }, async (req, reply) => {
+    if (!deps.db) return reply.code(503).send({ error: { code: 'not_configured' } });
+    const { slugOrId } = req.params as { slugOrId: string };
+
+    const hit = await resolveAd(deps.db, slugOrId);
+    if (hit === null) return reply.code(404).send({ error: { code: 'not_found' } });
+
+    // 301 to the canonical slug and no body, as G5 and H3 do. The legacy address
+    // an advert was minted under is not a phone here — `sponsoredAd` legacy keys
+    // are Firestore ids — but the reply carrying no body keeps one rule for all
+    // three detail routes rather than three rules a reader has to check.
+    if (hit.matchedBy === 'legacy' && hit.slug !== null) {
+      return reply
+        .code(301)
+        .header('location', `/api/v1/ads/${encodeURIComponent(hit.slug)}`)
+        .send({ error: { code: 'moved' } });
+    }
+
+    const body = await adById(deps.db, hit.id);
+    if (body === null) return reply.code(404).send({ error: { code: 'not_found' } });
+    return body;
+  });
 
   // ---------------------------------------------------------------- S1
   //

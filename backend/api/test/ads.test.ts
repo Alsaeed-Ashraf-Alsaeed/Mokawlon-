@@ -1,0 +1,268 @@
+// منصة مقاولون — I1 and I2, without a database.
+import { test, describe } from 'node:test';
+import assert from 'node:assert/strict';
+import { buildServer } from '../src/server.ts';
+import { type Queryer } from '../src/properties.ts';
+import {
+  adStrip, resolveAd, adById, STRIP_LIMIT, STRIP_MAX,
+  AD_CARD_SCHEMA, AD_LIST_SCHEMA, AD_DETAIL_SCHEMA,
+} from '../src/ads.ts';
+
+const ID = '01890a5d-ac96-774b-bcce-b302099d0001';
+/** Phone-SHAPED and not dialable: the X's are not digits. */
+const LEAK = '+9665XXXXXXXX';
+
+function spy(...results: Record<string, unknown>[][]) {
+  const seen: { sql: string; params: readonly unknown[] }[] = [];
+  const db: Queryer = {
+    query: async (sql, params = []) => {
+      seen.push({ sql, params });
+      return { rows: results.length === 1 ? results[0] : (results[seen.length - 1] ?? []) };
+    },
+  };
+  return { db, seen };
+}
+
+const ad = (over: Record<string, unknown> = {}) => ({
+  id: ID, slug: 'maadd-riyadh-4k2p', title: 'مواد بناء', details: 'توريد',
+  kind: 'offering', city_id: 3, region_id: 1, district_id: 42, district_raw: '',
+  price: '5000.00', price_text: '', posted_at: new Date('2026-03-04T09:00:00Z'),
+  expires_at: new Date('2026-06-04T09:00:00Z'),
+  cover_image: 'https://files.mokawlon.com/public/images/a.webp',
+  trade_ids: [7, 3], ...over,
+});
+
+describe('I1 orders by what the platform sold', () => {
+  test('PRIORITY FIRST, matching sponsored_ads_strip exactly', async () => {
+    // Every other board here is newest-first. A paid placement is not, and an
+    // ordering that misses this index falls to a sort over every live advert on
+    // a strip that sits on pages about something else.
+    const { db, seen } = spy([]);
+    await adStrip(db);
+    assert.ok(seen[0].sql.includes('ORDER BY a.priority DESC, a.posted_at DESC, a.id'),
+      'the strip does not order the way the index is built');
+    assert.ok(!/a\.id DESC/.test(seen[0].sql),
+      'the id tiebreak is reversed against the index, which costs a sort');
+  });
+
+  test('PRIORITY IS NOT PUBLISHED, on either endpoint', async () => {
+    // It is what an advertiser paid for. The ORDER is the answer a reader needs;
+    // the number would let anyone read the rate card off the API.
+    const { db } = spy([ad({ priority: 9 })]);
+    const item = (await adStrip(db))[0] as unknown as Record<string, unknown>;
+    assert.equal(item.priority, undefined, 'the strip published the ranking');
+    const cardProps = AD_CARD_SCHEMA.properties as Record<string, unknown>;
+    assert.equal(cardProps.priority, undefined);
+    assert.equal((AD_DETAIL_SCHEMA.properties as Record<string, unknown>).priority, undefined);
+  });
+
+  test('THE STRIP CARRIES NO PHONE, and the detail page does', async () => {
+    const { db, seen } = spy([ad({ contact_phone: LEAK, legacy_contact_phone: LEAK })]);
+    const item = (await adStrip(db))[0] as unknown as Record<string, unknown>;
+    for (const gone of ['contactPhone', 'contact_phone', 'legacyContactPhone', 'locationUrl']) {
+      assert.equal(item[gone], undefined, `the strip published ${gone}`);
+    }
+    assert.ok(!JSON.stringify(item).includes('XXXX'), 'a phone reached a strip card');
+
+    // AND THE STATEMENT DOES NOT ASK FOR IT. Added because the mutant that puts
+    // `a.contact_phone` into `CARD_COLUMNS` SURVIVED every assertion above:
+    // `cardOf` does not map it and the schema does not name it, so it would be
+    // fetched, cross the wire into this process, and be dropped twice — invisible
+    // until someone writes `...r` in the mapper or adds the key to the schema.
+    // Three layers deep is not the same as absent, and the comment in `ads.ts`
+    // claims absent.
+    assert.ok(!seen[0].sql.includes('contact_phone'),
+      'the strip selects the phone even though it does not publish it');
+    assert.ok(!seen[0].sql.includes('location_url'),
+      'the strip selects the maps link even though it does not publish it');
+  });
+
+  test('the advertiser is not identified by account', async () => {
+    // The view carries `publisher_id` and nothing here needs it. Publishing it
+    // would let anyone group every advert one account ever paid for — C3's
+    // argument about `rater_id`, applied to a commercial relationship.
+    const { db, seen } = spy([ad({ publisher_id: ID })]);
+    const item = (await adStrip(db))[0] as unknown as Record<string, unknown>;
+    assert.equal(item.publisherId, undefined);
+    assert.ok(!seen[0].sql.includes('publisher_id'), 'the column is still selected');
+  });
+});
+
+describe('I1 narrows by city, and this strip is right to', () => {
+  test('A NATIONAL ADVERT IS SERVED TO EVERY CITY', async () => {
+    // An advertiser who bought the Kingdom has `city_id IS NULL`. Dropping those
+    // from a city strip would make them appear nowhere at all.
+    const { db, seen } = spy([]);
+    await adStrip(db, { city: 3 });
+    assert.ok(seen[0].sql.includes('a.city_id IS NULL'),
+      'a national placement is dropped from every city strip');
+    assert.ok(seen[0].params.includes(3));
+  });
+
+  test('and with no city there is no WHERE at all', async () => {
+    const { db, seen } = spy([]);
+    await adStrip(db);
+    const body = seen[0].sql.slice(seen[0].sql.indexOf('FROM sponsored_ads_live'));
+    assert.ok(!/\bWHERE\b/.test(body), 'an unfiltered strip narrowed anyway');
+  });
+
+  test('a non-integer city is ignored rather than half-applied', async () => {
+    const { db, seen } = spy([]);
+    await adStrip(db, { city: Number.NaN });
+    assert.equal(seen[0].params.length, 1, 'a bad city reached the statement');
+  });
+
+  test('the limit is defaulted, capped, and never zero', async () => {
+    for (const [given, want] of [[undefined, STRIP_LIMIT], [2, 2],
+                                 [STRIP_MAX + 9, STRIP_MAX], [0, STRIP_LIMIT],
+                                 [-3, STRIP_LIMIT]] as const) {
+      const { db, seen } = spy([]);
+      await adStrip(db, { limit: given as number | undefined });
+      assert.equal(seen[0].params[seen[0].params.length - 1], want,
+        `limit ${String(given)} became ${seen[0].params[seen[0].params.length - 1]}`);
+    }
+  });
+
+  test('it reads the live view, not the base table', async () => {
+    const { db, seen } = spy([]);
+    await adStrip(db);
+    assert.ok(seen[0].sql.includes('FROM sponsored_ads_live'));
+    assert.ok(!/FROM sponsored_ads\b(?!_live)/.test(seen[0].sql),
+      'the strip re-decides liveness instead of leaving it to the view');
+  });
+});
+
+describe('I2 serves the advert the advertiser paid to have answered', () => {
+  test('THE PHONE AND THE MAPS LINK ARE PUBLISHED', async () => {
+    // G5 and H3 settled this: a number typed into an advertisement so people
+    // will ring it, and an advert nobody can answer is not an advert.
+    const { db } = spy([ad({ contact_phone: LEAK, location_url: 'https://maps.example/x',
+                             images: ['https://files.mokawlon.com/public/images/a.webp'] })]);
+    const body = await adById(db, ID);
+    assert.equal(body?.contactPhone, LEAK);
+    assert.equal(body?.locationUrl, 'https://maps.example/x');
+    assert.deepEqual(body?.images, ['https://files.mokawlon.com/public/images/a.webp']);
+  });
+
+  test('LEGACY_CONTACT_PHONE IS UNREACHABLE, and the view is what makes it so', async () => {
+    // The base table has both columns and only one is a decision anybody made.
+    // `sponsored_ads_live` omits the legacy one, so this file could not publish
+    // it even by mistake — asserted here so a future edit that reads the base
+    // table instead has something to break.
+    const { db, seen } = spy([ad({ legacy_contact_phone: LEAK })]);
+    const body = await adById(db, ID) as unknown as Record<string, unknown>;
+    assert.equal(body.legacyContactPhone, undefined);
+    assert.ok(!seen[0].sql.includes('legacy_contact_phone'));
+    assert.ok(seen[0].sql.includes('FROM sponsored_ads_live'),
+      'the detail read the base table, where the legacy phone is reachable');
+  });
+
+  test('a uuid, a slug and a legacy address each say how they matched', async () => {
+    const byId = spy([ad()]);
+    assert.equal((await resolveAd(byId.db, ID))?.matchedBy, 'id');
+    assert.ok(byId.seen[0].sql.includes('id = $1::uuid'));
+
+    const bySlug = spy([ad()]);
+    assert.equal((await resolveAd(bySlug.db, 'maadd-riyadh-4k2p'))?.matchedBy, 'slug');
+
+    const byLegacy = spy([], [{ id: ID }], [ad()]);
+    const hit = await resolveAd(byLegacy.db, 'aBcD1234legacyFirestoreId');
+    assert.equal(hit?.matchedBy, 'legacy');
+    assert.ok(byLegacy.seen[1].sql.includes("slug_resolve('sponsoredAd'"),
+      'the legacy arm does not go through the resolver');
+  });
+
+  test('A LEGACY ADDRESS IS RE-CHECKED AGAINST THE LIVE VIEW', async () => {
+    // `legacy_slugs` outlives the advert it names — that is what it is for — so a
+    // row there says an address once existed, never that it still resolves to
+    // something a reader may see. Third statement returns nothing: expired.
+    const { db, seen } = spy([], [{ id: ID }], []);
+    assert.equal(await resolveAd(db, 'aBcD1234legacyFirestoreId'), null,
+      'an expired advert is still reachable by its old address');
+    assert.equal(seen.length, 3, 'the live view was not consulted after the resolver');
+    assert.ok(seen[2].sql.includes('FROM sponsored_ads_live'));
+  });
+
+  test('an address nobody minted is null', async () => {
+    const { db } = spy([], [{ id: null }]);
+    assert.equal(await resolveAd(db, 'nothing-here'), null);
+  });
+
+  test('the detail is null when the advert went between the two statements', async () => {
+    const { db } = spy([]);
+    assert.equal(await adById(db, ID), null);
+  });
+});
+
+describe('the routes serve the schemas and nothing else', () => {
+  const boot = async (...r: Record<string, unknown>[][]) =>
+    buildServer({ probes: [], keys: [], db: spy(...r).db });
+
+  test('THE SERIALISER DROPS WHAT THE SCHEMA DOES NOT NAME, on the strip', async () => {
+    const app = await boot([ad({ contact_phone: LEAK, priority: 9, publisher_id: ID })]);
+    const res = await app.inject({ method: 'GET', url: '/api/v1/ads/strip' });
+    assert.equal(res.statusCode, 200);
+    assert.ok(Array.isArray(res.json()), 'a strip came back wrapped');
+    const body = JSON.stringify(res.json());
+    assert.ok(!body.includes('XXXX'), 'the route served a phone on the strip');
+    assert.ok(!body.includes('priority'), 'the route served the ranking');
+    await app.close();
+  });
+
+  test('strip is not read as an advert slug', async () => {
+    const app = await boot([ad()]);
+    const res = await app.inject({ method: 'GET', url: '/api/v1/ads/strip' });
+    assert.equal(res.statusCode, 200);
+    assert.ok(Array.isArray(res.json()), 'the detail route answered instead');
+    await app.close();
+  });
+
+  test('the detail route serves the phone', async () => {
+    const app = await boot([ad({ contact_phone: LEAK, images: [] })]);
+    const res = await app.inject({ method: 'GET', url: `/api/v1/ads/${ID}` });
+    assert.equal(res.statusCode, 200);
+    assert.equal(res.json().contactPhone, LEAK);
+    await app.close();
+  });
+
+  test('a legacy address is a 301 with no body', async () => {
+    const app = await boot([], [{ id: ID }], [ad()]);
+    const res = await app.inject({ method: 'GET', url: '/api/v1/ads/aBcD1234legacyId' });
+    assert.equal(res.statusCode, 301);
+    assert.equal(res.headers.location, '/api/v1/ads/maadd-riyadh-4k2p');
+    assert.equal(res.json().error.code, 'moved');
+    assert.equal(res.json().contactPhone, undefined, 'a redirect carried the advert');
+    await app.close();
+  });
+
+  test('an unknown advert is 404', async () => {
+    const app = await boot([], [{ id: null }]);
+    const res = await app.inject({ method: 'GET', url: '/api/v1/ads/nothing' });
+    assert.equal(res.statusCode, 404);
+    await app.close();
+  });
+
+  test('an unknown filter is refused', async () => {
+    const app = await boot([]);
+    const res = await app.inject({ method: 'GET', url: '/api/v1/ads/strip?trade=7' });
+    assert.equal(res.statusCode, 400, 'a filter was accepted that the endpoint does not apply');
+    await app.close();
+  });
+
+  test('without a database both are 503', async () => {
+    const app = await buildServer({ probes: [], keys: [] });
+    for (const url of ['/api/v1/ads/strip', `/api/v1/ads/${ID}`]) {
+      assert.equal((await app.inject({ method: 'GET', url })).statusCode, 503, url);
+    }
+    await app.close();
+  });
+
+  test('the card schema is shared, and the detail extends it', async () => {
+    assert.strictEqual(AD_LIST_SCHEMA.items, AD_CARD_SCHEMA,
+      'the strip and the card schema can drift apart');
+    for (const k of Object.keys(AD_CARD_SCHEMA.properties)) {
+      assert.ok(k in AD_DETAIL_SCHEMA.properties,
+        `the detail page drops ${k}, which the strip publishes`);
+    }
+  });
+});

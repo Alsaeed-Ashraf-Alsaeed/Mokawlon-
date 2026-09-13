@@ -65,6 +65,30 @@ CREATE TABLE app_version (
 -- `updated_by` makes these tables dependents of `accounts`, so a
 -- `TRUNCATE accounts CASCADE` — which no production path does and every test
 -- file does — takes the lever's rows with it.
+--
+-- AND THREE TEST FILES PUT THEM BACK, which is why a test that reads this table
+-- must OWN ITS ROWS rather than merely beware of TRUNCATE. Measured, each file
+-- run alone against an empty `app_version` (`mokawlon-2f` and `mokawlon-52`,
+-- independently):
+--
+--     0020_identity           leaves 0 rows   (TRUNCATE accounts … CASCADE)
+--     0175_account_deletion   leaves 0 rows   (same)
+--     0170_config             leaves 3
+--     0190_rls                leaves 3        -- inserts for its own fixture
+--     as-the-app-role         leaves 3        -- same
+--
+-- `backend/db`'s test script pins `--test-concurrency=1`, so the order is fixed
+-- and `0190_rls` runs after `0175_account_deletion`: the last word always
+-- belongs to a file that recreates the rows. A test reading this table therefore
+-- sees a state decided by which files ran before it, the standard order happens
+-- to end in a restore, and CI can never surface the dependency. It bites only
+-- someone running a single file.
+--
+-- So the rule is INSERT … ON CONFLICT in the test that needs the rows, not a
+-- restore added to the files that truncate — adding restores there would make
+-- the masking stronger. `backend/api/test/app-version.db.test.ts` carries the
+-- worked example, including why the resulting failure accused a CHECK
+-- constraint that was never absent.
 INSERT INTO app_version (platform, min_build, note) VALUES
   ('ios',     0, 'يُرفع يوم التحويل بعد نشر البناء في المتجر'),
   ('android', 0, 'يُرفع يوم التحويل بعد نشر البناء في المتجر'),
