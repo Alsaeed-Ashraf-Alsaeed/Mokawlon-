@@ -1,0 +1,96 @@
+-- منصة مقاولون — the app role can read six PII columns on `accounts` that no
+-- endpoint reads, and analytics already cannot.
+--
+-- `mokawlon-e6` censused all 43 columns against what C1–C8 actually need. The
+-- measured answer is that the sensitive ones are pure LATENT surface:
+--
+--     hidden from mokawlon_ro      7 columns
+--     readable by mokawlon_app     6 of those 7 (all but `legacy_phone`)
+--     read by any endpoint         none directly — but see `phone` below, which
+--                                  two moderator VIEWS do read
+--
+-- There is no `FROM accounts` anywhere in `backend/api/src`. Every contractor
+-- surface goes through a curated view — `contractor_directory` for the directory,
+-- stats and geo, `review_feed` for C3, `ideabook_contents` for the ideas — and
+-- none of the three exposes any of the seven. So the app's read of these columns
+-- is reachable only by a route that does not exist.
+--
+-- WHICH IS EXACTLY WHY IT IS WORTH CLOSING NOW. `accounts_read`'s directory arm
+-- makes every public contractor's row visible to any app session, so the grant
+-- is the only thing between `SELECT phone, email FROM accounts` and the wire —
+-- and `has_column_privilege('mokawlon_app','accounts','phone')` is true today.
+-- Nothing exploits it because every route happens to read a view, which is the
+-- response-layer-only protection this codebase keeps finding, on the table with
+-- the most sensitive columns.
+--
+-- FIVE, NOT SIX — `phone` STAYS, and finding out why is the reason this file
+-- says "checked" rather than "reviewed".
+--
+-- The census named three views. Sweeping ALL of them, as the app role, found two
+-- more that read `accounts` and both broke on the revoke:
+--
+--     verification_queue    SELECTs a.phone
+--     report_queue          SELECTs a.phone
+--
+-- Both are moderator queues, both are `security_invoker`, and both are gated by
+-- RLS on the table beneath (`verification_requests_own`, `reports_triage`) rather
+-- than by anything in the view. Moderators are served BY the app role — there is
+-- no separate moderator login — so the column grant is what makes those queues
+-- work at all, and a moderator reviewing a verification request legitimately
+-- needs the number.
+--
+-- So `phone` is not latent surface; it is load-bearing for two surfaces that
+-- exist. Revoking it would have broken both, and neither appears in a list of
+-- "the views the contractor endpoints use", which is where the census looked.
+--
+-- Closing it properly is a design change rather than a grant: those two queues
+-- want a SECURITY DEFINER read gated on `app_is_moderator()`, the same door the
+-- self-service note below describes. Left open, named, and not bundled into a
+-- migration about analytics parity.
+--
+-- ZERO BREAKAGE FOR THE FIVE, and each path checked rather than assumed:
+--
+--     no endpoint reads the table            grep, `backend/api/src`
+--     EVERY view in the schema, as the app   queried each one; only the two
+--                                            named above failed, and only on
+--                                            `phone`
+--     contractor_directory's WHERE           uses the TWO-COLUMN form
+--                                            `account_is_suspended(a.suspended_at,
+--                                            a.suspended_until)`, so it needs
+--                                            neither column being revoked
+--     the whole-row form's callers           `account_is_live`, `session_start`,
+--                                            `trg_set_owner_visible` — all
+--                                            SECURITY DEFINER, so grant-exempt
+--     no RLS policy passes a whole row       pg_policy scan, empty
+--
+-- THE WHOLE-ROW CHECK IS THE ONE THAT MATTERS and it is why this file lists it.
+-- `f(a)` needs SELECT on EVERY column of `a`, so hiding one column breaks a view
+-- that never names it and the error names the TABLE rather than the column. That
+-- happened on this exact table earlier in the migration: hiding one `accounts`
+-- column broke `contractor_directory`, which names eighteen columns and not that
+-- one. `account_is_suspended` still HAS a whole-row overload and it is NOT
+-- SECURITY DEFINER — it is safe here only because every caller of that form is.
+--
+-- ## Why an explicit REVOKE and not `app_hide_cols`
+--
+-- Because the helper refuses this target, correctly. It ASSIGNS the readable set
+-- rather than subtracting from it, so on a role holding no TABLE-level SELECT it
+-- becomes a pure grant — and `mokawlon_app` holds no table grant on `accounts`,
+-- only 42 per-column ones. Calling it here would have raised; had it not, it
+-- would have GRANTED `legacy_phone` back, since that column is not in the list
+-- of six and the helper grants everything it is not told to hide.
+--
+-- That is the sign-reversal the helper's own comment records, arriving from the
+-- other direction: not "the target holds nothing" but "the target holds
+-- per-column grants and the hidden list is shorter than the difference".
+REVOKE SELECT (previous_phone, location_raw, email,
+               suspension_reason, deletion_reason)
+  ON accounts FROM mokawlon_app;
+
+-- WHEN /me LANDS, DO NOT REOPEN THIS. A self-service path needs the caller's own
+-- phone and email, and the grant-shaped answer — hand the table back to the app
+-- "because /me needs it" — puts every public contractor's phone one careless
+-- SELECT from the wire, which is the state this migration is leaving. The
+-- pattern that fits is the one the rest of the schema already uses: a SECURITY
+-- DEFINER function keyed on `app_account_id()` that returns the caller's OWN
+-- row, grant- and RLS-exempt, narrow by construction. (`mokawlon-e6`.)
