@@ -157,7 +157,22 @@ export default async function ListingPage({ params }: Params) {
   const specs = answeredSpecs(l);
   const spec = typeSpec(l.category);
   const family = groupInfo(spec?.group ?? "")?.family;
-  const contact = (l.contactPhone || l.ownerPhone).replace(/\D/g, "");
+  // NO FALLBACK TO THE OWNER'S LOGIN NUMBER. This was
+  // `(l.contactPhone || l.ownerPhone)`, so whenever a seller left the advert's
+  // contact blank the page published the number they LOG IN with — a credential
+  // chosen for authentication, not for publication, and a different number from
+  // the one they chose to advertise.
+  //
+  // `backend/api/src/listing-detail.ts:228` refuses exactly this in capitals:
+  // "A null contact means no call button, not the login." The API had the same
+  // trap and it was closed there; the fallback survived here, where
+  // `diff_boards` cannot see it — that gate compares which rows a LIST serves
+  // and in what order, and this is a detail-page column.
+  //
+  // It also only fired on the SUBSET of adverts with a blank contact, so a spot
+  // check landing on populated rows saw nothing. (`mokawlon-e6`, who found it on
+  // both sides.)
+  const contact = l.contactPhone.replace(/\D/g, "");
 
   const jsonLd = {
     "@context": "https://schema.org",
@@ -319,16 +334,21 @@ export default async function ListingPage({ params }: Params) {
             </dl>
 
             <div className="mt-6 flex flex-wrap gap-3">
-              <a
-                href={`https://wa.me/${contact}`}
-                className="btn btn-primary"
-                rel="nofollow"
-              >
-                تواصل عبر واتساب
-              </a>
-              <a href={`tel:${contact}`} className="btn btn-outline">
-                اتصال
-              </a>
+              {/* No number, no buttons — rather than a `tel:` to nothing. */}
+              {contact && (
+                <>
+                  <a
+                    href={`https://wa.me/${contact}`}
+                    className="btn btn-primary"
+                    rel="nofollow"
+                  >
+                    تواصل عبر واتساب
+                  </a>
+                  <a href={`tel:${contact}`} className="btn btn-outline">
+                    اتصال
+                  </a>
+                </>
+              )}
               <ModerationMenu
                 kind="good"
                 reportedPhone={l.ownerPhone}

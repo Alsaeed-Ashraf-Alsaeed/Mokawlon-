@@ -229,18 +229,37 @@ export default async function RequestPage({ params }: Params) {
             alt="صورة مرجعية للتصميم المطلوب"
           />
 
-          {request.locationUrl && (
-            <p>
-              <a
-                href={request.locationUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="link-rule font-semibold text-accent"
-              >
-                موقع المشروع على الخريطة
-              </a>
-            </p>
-          )}
+          {/*
+            THE MAPS PIN IS NOT PUBLISHED, and its absence is the decision.
+
+            This rendered `request.locationUrl` as «موقع المشروع على الخريطة» on a
+            page that is INDEXABLE while the request is open (see `robots` in
+            `generateMetadata` above, with `revalidate = 900`). So an open request
+            got a crawlable page carrying a maps link to the home of the person
+            who posted it.
+
+            A REQUEST'S LOCATION IS A PERSON'S, NOT A PRODUCT'S.
+            `backend/api/src/request-detail.ts:7-17` argues it at length and gives
+            the opposite answer to the property board on purpose: a villa's pin IS
+            the advert and a buyer cannot evaluate it without one, while «أحتاج
+            سباك» is somebody asking a stranger to come to where they live. Core's
+            `RequestDetail` has no `locationUrl`, `request_board` excludes it, and
+            the comment says in terms that this is "not an oversight to be
+            corrected".
+
+            The city and the district stay — enough for a contractor to judge
+            whether the job is near them, which is what the field is for. What is
+            gone is the precise point. (`mokawlon-e6`, sweeping the webapp's
+            columns against core's.)
+
+            THE FIELD IS STILL LOADED AND STILL SCORED: `askedService.ts:213`
+            populates it and `completeness.ts:198` counts it toward a request
+            looking complete. Neither is touched here — a customer entering a pin
+            so a hired contractor can find them is reasonable, and the party who
+            has been hired is not the party this page shows it to. Whether the
+            pin should reach an approved contractor is a Phase D question about
+            `RequestParty`, not a reason to keep publishing it to everybody.
+          */}
         </div>
 
         <aside className="lg:sticky lg:top-[calc(var(--header-h)+1.5rem)] lg:self-start">

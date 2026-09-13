@@ -11,6 +11,7 @@ import {
 import { jwkSet, KeyInvalidError, type SigningKey } from './jwks.ts';
 import {
   listContractors, CONTRACTOR_PAGE_SCHEMA, MAX_LIMIT, DEFAULT_LIMIT, SORTS,
+  CONTRACTOR_QUERY_SCHEMA,
   type Queryer, type Sort,
 } from './contractors.ts';
 import {
@@ -261,19 +262,11 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
   // number — the reason the handler can treat these as typed at all.
   app.get('/api/v1/contractors', {
     schema: {
-      querystring: {
-        type: 'object',
-        additionalProperties: false,
-        properties: {
-          trade: { type: 'integer', minimum: 1 },
-          city: { type: 'integer', minimum: 1 },
-          verified: { type: 'boolean' },
-          minRating: { type: 'number', minimum: 1, maximum: 5 },
-          sort: { type: 'string', enum: [...SORTS] },
-          limit: { type: 'integer', minimum: 1, maximum: MAX_LIMIT, default: DEFAULT_LIMIT },
-          cursor: { type: 'string', maxLength: 200 },
-        },
-      },
+      // Declared in `contractors.ts` rather than here, because C6's disclosure
+      // invariant reads it: the geo index may group only by dimensions this
+      // route can filter, and that check must consult THIS declaration rather
+      // than a list beside C6.
+      querystring: CONTRACTOR_QUERY_SCHEMA,
       // The 503 is declared as well as the 200. Without it Fastify types
       // `reply.code()` to the only status the schema names, and — more to the
       // point — an undeclared status is serialised by no schema at all, which

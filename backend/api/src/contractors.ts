@@ -292,3 +292,32 @@ export const CONTRACTOR_PAGE_SCHEMA = {
   },
   required: ['items', 'nextCursor'],
 } as const;
+
+/**
+ * C1's querystring — the declared filters, hoisted so another endpoint can ask.
+ *
+ * IT LIVES HERE BECAUSE C6 DEPENDS ON IT. `contractor-geo.ts` may group only by
+ * dimensions this route can FILTER — the disclosure invariant its header sets
+ * out — and the honest way to check that is to read this declaration rather than
+ * a list written beside C6.
+ *
+ * `sort`, `limit` and `cursor` are in it and are not filters; the invariant asks
+ * whether a dimension can NARROW the population, and paging cannot. The test
+ * that consumes this knows the difference and says so.
+ */
+export const CONTRACTOR_QUERY_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    trade: { type: 'integer', minimum: 1 },
+    city: { type: 'integer', minimum: 1 },
+    verified: { type: 'boolean' },
+    minRating: { type: 'number', minimum: 1, maximum: 5 },
+    sort: { type: 'string', enum: [...SORTS] },
+    limit: { type: 'integer', minimum: 1, maximum: MAX_LIMIT, default: DEFAULT_LIMIT },
+    cursor: { type: 'string', maxLength: 200 },
+  },
+} as const;
+
+/** The subset of the above that NARROWS the population, as opposed to paging it. */
+export const CONTRACTOR_FILTERS = ['trade', 'city', 'verified', 'minRating'] as const;

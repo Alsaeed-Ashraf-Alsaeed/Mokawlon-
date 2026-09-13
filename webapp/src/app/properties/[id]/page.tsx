@@ -120,7 +120,11 @@ export default async function PropertyPage({ params }: Params) {
       : {}),
   };
 
-  const contact = (p.contactPhone || p.ownerPhone).trim();
+  // NO FALLBACK TO THE OWNER'S LOGIN NUMBER — see the same note on the
+  // marketplace detail page. `backend/api/src/property-detail.ts` serves
+  // `contactPhone` and carries no owner-login field at all; this page reached
+  // for one whenever the advertised contact was blank.
+  const contact = p.contactPhone.trim();
 
   return (
     <main>
@@ -373,17 +377,22 @@ export default async function PropertyPage({ params }: Params) {
               </p>
 
               <div className="mt-6 space-y-2.5">
-                <a
-                  href={`https://wa.me/${contact.replace(/\D/g, "")}?text=${encodeURIComponent(`مرحبا، أتواصل معك بخصوص «${p.title}» عبر منصة مقاولون`)}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="btn btn-primary w-full"
-                >
-                  واتساب المعلن
-                </a>
-                <a href={`tel:${contact}`} className="btn btn-outline w-full">
-                  اتصال
-                </a>
+                {/* No number, no buttons — rather than a `tel:` to nothing. */}
+                {contact && (
+                  <>
+                    <a
+                      href={`https://wa.me/${contact.replace(/\D/g, "")}?text=${encodeURIComponent(`مرحبا، أتواصل معك بخصوص «${p.title}» عبر منصة مقاولون`)}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="btn btn-primary w-full"
+                    >
+                      واتساب المعلن
+                    </a>
+                    <a href={`tel:${contact}`} className="btn btn-outline w-full">
+                      اتصال
+                    </a>
+                  </>
+                )}
                 <div className="flex gap-2.5">
                   <SavePropertyToggle propertyId={p.id} />
                   <ShareButton title={p.title} className="btn btn-quiet flex-1" />

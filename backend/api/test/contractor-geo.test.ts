@@ -6,6 +6,7 @@ import { type Queryer } from '../src/properties.ts';
 import {
   contractorGeo, MIN_FOR_PAGE, GEO_INDEX_SCHEMA, GROUPED_BY,
 } from '../src/contractor-geo.ts';
+import { CONTRACTOR_FILTERS, CONTRACTOR_QUERY_SCHEMA } from '../src/contractors.ts';
 
 /** A fake that answers each statement in turn, so the three are distinguishable. */
 function spy(...results: Record<string, unknown>[][]) {
@@ -205,17 +206,58 @@ describe('C6 groups only by dimensions the public directory can filter', () => {
   // `mokawlon-2f` measured that it does not bind today and named the condition
   // under which it would.)
 
-  test('EVERY GROUPED DIMENSION IS ONE C1 ACCEPTS, asked of C1 rather than assumed', async () => {
-    // Asked of the ROUTE, not read from a list beside it: a test that compared
-    // two hand-written arrays would agree with itself. `removeAdditional: false`
-    // makes an unknown parameter a 400, so "C1 accepts it" is a real answer.
+  test('EVERY GROUPED DIMENSION IS A DECLARED FILTER OF C1', async () => {
+    // READ FROM C1'S OWN SCHEMA, which is why that schema is hoisted into
+    // `contractors.ts` instead of sitting inline in the route. Comparing two
+    // hand-written arrays would be a list agreeing with itself; this asks the
+    // other endpoint's declaration.
+    //
+    // AN INJECTION PROBE WAS THE FIRST VERSION AND IT TESTED THE VALUE, NOT THE
+    // DIMENSION. It sent `?<dim>=1` and required no 400, which passed only
+    // because `city` and `trade` are both integers. Measured against C1:
+    //
+    //     ?city=1        200      ?verified=1      400   <- a REAL filter
+    //     ?trade=1       200      ?verified=true   200   <- the same filter
+    //     ?minRating=1   200      ?bogus=1         400   <- genuinely not one
+    //
+    // So it could not tell "C1 does not filter this" from "C1 does not accept 1
+    // as this one's value", and the first grouping by a boolean or enum
+    // dimension would have red with a message saying the small-cell question was
+    // live when it was not — inviting either a suppression nothing needs or the
+    // deletion of this assertion. (`mokawlon-2f`, walking back their own
+    // suggestion after measuring it.)
+    const filters = new Set<string>(CONTRACTOR_FILTERS);
+    for (const dim of GROUPED_BY) {
+      assert.ok(filters.has(dim),
+        `C6 groups by '${dim}' and C1 does not filter by it, so a cell of one in `
+        + 'this index is a fact no public list will give up — the small-cell '
+        + 'question is live and this endpoint has to manage it');
+    }
+  });
+
+  test('and C1 really declares those filters — the schema is the route s', async () => {
+    // The structural check above trusts `CONTRACTOR_FILTERS`, a hand-written
+    // subset. Two things keep it honest: every name in it must be a property of
+    // the schema the route actually serves, and the integer ones must behave —
+    // an injection control, valid only where the value type makes it valid.
+    const declared = Object.keys(CONTRACTOR_QUERY_SCHEMA.properties);
+    for (const f of CONTRACTOR_FILTERS) {
+      assert.ok(declared.includes(f), `'${f}' is listed as a filter and C1 does not declare it`);
+    }
+    // Paging is declared and is not a filter; saying so stops the subset being
+    // "widened" to the whole schema by someone tidying.
+    for (const paging of ['sort', 'limit', 'cursor']) {
+      assert.ok(declared.includes(paging));
+      assert.ok(!(CONTRACTOR_FILTERS as readonly string[]).includes(paging),
+        `'${paging}' pages the population, it does not narrow it`);
+    }
+
     const app = await buildServer({ probes: [], keys: [], db: spy([], [], [{ n: '0' }]).db });
     for (const dim of GROUPED_BY) {
       const res = await app.inject({ method: 'GET', url: `/api/v1/contractors?${dim}=1` });
       assert.notEqual(res.statusCode, 400,
-        `C6 groups by '${dim}' and C1 refuses it as a filter, so a cell of one in `
-        + 'this index is a fact no public list will give up — the small-cell '
-        + 'question is live and this endpoint has to manage it');
+        `C1 refused ?${dim}=1 — either it stopped declaring the filter, or this `
+        + 'control has outlived the assumption that every grouped dimension is an integer');
     }
     await app.close();
   });
