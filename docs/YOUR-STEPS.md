@@ -512,10 +512,34 @@ that touches the actual exposure. The other three reduce indexing.
 
 **REMAINING, in the order e6 recommends and for their reasons:**
 
-1. **`ModerationMenu`'s contract** — it takes `reportedPhone` on requests,
-   properties, marketplace, ads AND ideas. Five public pages, ONE component, and
-   `contentId` is already passed at every call site. Changing it to resolve the
-   subject server-side closes four leaks in one change.
+1. **`ModerationMenu`'s contract — BIGGER THAN IT LOOKS, and `mokawlon-e6`
+   stopped at the boundary rather than guess.** It takes `reportedPhone` on
+   requests, properties, marketplace, ads AND ideas: five public pages, one
+   component. The tempting read is "`contentId` is already there, resolve the
+   subject server-side, four leaks in one change". That is not what it is.
+
+   `reportedPhone` does THREE jobs, not one: the self-check, the `reportedPhone`
+   field on the report document, and — the one that decides it — the BLOCK
+   DOCUMENT'S KEY, `users/{me}/blocked/{reportedPhone}`. A stored key, the same
+   shape as `SaveToggle`'s.
+
+   And for requests there is nothing to resolve FROM: `contentId` is the date,
+   while the document lives at `users/{customerPhone}/askedServices/{date}`. The
+   trick that fixed `BumpPropertyViews` — read the document you were about to
+   write to — has nothing to read here, because you need the phone to name the
+   document.
+
+   So this is the addressing migration, not an edit, and doing it properly
+   touches `firestore.rules` and a stored block key — which per AGENTS.md means
+   rules plus denial tests in the same change.
+
+   **THE END STATE IS H12'S SHAPE, and the two problems have one answer.** A
+   signed-in client obtains the subject on demand from an authenticated server
+   resolver — `POST`, target type and id, the phone in a body and never in a URL
+   — which is exactly what `/api/v1/resolve` already is. The addressable kinds
+   (profile, idea, property, listing, ad) can resolve from `contentId` today;
+   `askedService` is the one that needs the resolver, and it is also the one with
+   the live leak.
 2. **`requests/[slug]`'s `OfferForm`** — structural: `OfferFormLive:294` writes
    `doc(db, "users", customerPhone, "askedServices", serviceDate)`, so a
    contractor cannot file an offer without the customer's number. Only the
@@ -524,11 +548,27 @@ that touches the actual exposure. The other three reduce indexing.
    `` `${phone}|${date}` ``, so the phone is inside a SAVED KEY. That is a stored-data
    migration rather than an edit.
 
-**AND THE GATE THAT PROVES ANY OF IT.** A page-level test must assert against the
-RAW RESPONSE BODY, not the rendered DOM — a `getByText` check sees "nothing is
-displayed" and passes on every one of these. `mokawlon-e6` has offered to draft
-it together with the `ModerationMenu` contract change, since the gate is what
-shows the contract change worked.
+**THE GATE IS BUILT, RED, AND DELIBERATELY NOT COMMITTED.** `mokawlon-e6` wrote
+it: renders `requests/[slug]` with a fixture whose withheld fields carry
+sentinels, stubs each client component so the props it receives land in the
+markup, and asserts no sentinel appears anywhere in the resulting string. It
+names all four crossing points, and shows `SaveToggle.itemId` as
+`"<phone>|2026-09-01…"` — the phone INSIDE the stored key, visible rather than
+argued.
+
+It is not in the tree because a red test blocks four sessions that pull from it,
+and the two honest ways to make it green are both wrong: pinning a known leak as
+acceptable, or committing something half-working that reads as coverage. It lands
+the moment the fix does, and becomes a permanent ratchet then.
+
+**It also independently verified the `locationUrl` decision**: the maps URL is in
+the fixture, reaches the page, and appears nowhere in the response. Keeping the
+field collected and scored while never publishing it is exactly right.
+
+Three controls, one of which caught a real trap: `askedServiceFromJson` runs
+`locationUrl` through `safeMapsUrl`, which blanks anything that is not a known
+maps host — so the first sentinel was dropped at PARSE time and the location
+assertion would have passed on a value that never existed.
 
 **F7, raised and NOT closed by AQ:** `ads/[id]` ships `publisherPhone`, which is
 the LOGIN identity (`sponsoredAd.ts:13` uses it as `isOwner(publisherPhone)`), not

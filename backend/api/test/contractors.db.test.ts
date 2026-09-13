@@ -580,5 +580,26 @@ describe('the directory query is valid against the schema it describes', () => {
       assert.equal((item as unknown as Record<string, unknown>).phone, undefined,
         'the board declared a phone field');
     }
+
+    // AND THE STATEMENT DOES NOT ASK FOR ONE, which the assertions above cannot
+    // see. `mokawlon-2f` measured the mutant: add
+    // `(SELECT a.phone FROM accounts a WHERE a.id = d.id) AS phone` to the board
+    // and map nothing — 19/19 green. The value crosses the wire into this
+    // process and is dropped by the mapper, invisible from the response.
+    //
+    // The ads strip has the same guard for the same reason. What makes this one
+    // sharper is `0202`: the phone is off `contractor_directory` now, so the
+    // obvious mutation (`d.phone`) is a loud 42703, and the LIVE mutant has to
+    // reach past the view to `accounts` — which is exactly what the next person
+    // wanting a number on the board would write, because the view no longer
+    // offers one. The defence that removed the column is what makes the
+    // surviving mutant the realistic one. (`mokawlon-e6` named the class.)
+    const capture: string[] = [];
+    await listContractors(
+      { query: async (sql: string) => { capture.push(sql); return { rows: [] }; } },
+      { limit: 5 });
+    assert.ok(!/\bphone\b/.test(capture[0]),
+      'the board SELECTs a phone it does not publish — fetched, mapped by nothing, '
+      + 'and one mapper edit away from being served');
   });
 });
