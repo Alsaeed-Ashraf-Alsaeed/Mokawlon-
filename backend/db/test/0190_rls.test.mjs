@@ -340,6 +340,76 @@ describe('the three ways a policy is worse than none', () => {
   });
 });
 
+describe('which tables have a real security barrier, and which have none', () => {
+  // PERMISSIVE POLICIES ARE OR'D, so one `USING (true)` beside any number of
+  // others makes a table's read security qual constant true. The table still
+  // reports `relrowsecurity = true` and `schema-audit` still finds its policies
+  // named, so nothing about it looks unusual — but there is then no barrier, and
+  // a user qual no longer has to be LEAKPROOF to be pushed beneath one. Measured
+  // on `contractor_portfolio`: `trade_ids @> '{8}'` — `arraycontains`, NOT
+  // leakproof — became an `Index Cond` on a GIN index as `mokawlon_app` with RLS
+  // active, which the rule says cannot happen behind a real barrier.
+  //
+  // WHY THIS IS A PINNED LIST RATHER THAN A SENTENCE IN A COMMENT. `ideas.ts`
+  // carried exactly such a sentence, naming three collapsing tables and five
+  // barriers, and instructing the reader to "check which list it is in". The
+  // sweep behind it covered eight hand-picked tables and the sentence read as
+  // exhaustive; `mokawlon-2f` found nineteen collapse, not three, so a reader
+  // looking up any of the other sixteen was back to guessing — which is what the
+  // sweep was supposed to end. A comment cannot red when a policy changes and
+  // this can.
+  //
+  // It is also a catalogue fact with NO BEHAVIOURAL SHADOW: adding a
+  // `USING (true)` to a table below changes no query result — every row was
+  // already visible — so no functional test anywhere would notice. That is the
+  // same reason the enum lists are pinned.
+  const COLLAPSED = [
+    'app_config', 'app_version', 'complaint_actions', 'complaint_categories',
+    'complaint_statuses', 'content_view_counts', 'contractor_comments_legacy',
+    'contractor_criteria_avg', 'contractor_jobs_done',
+    'contractor_legacy_assessments', 'contractor_portfolio',
+    'contractor_profiles', 'contractor_service_areas', 'contractor_trades',
+    'registry_decisions', 'report_reasons', 'report_targets',
+    'stage_transitions', 'view_targets',
+  ];
+
+  const sweep = async () => (await own.query(`
+    SELECT c.relname,
+           bool_or(p.polpermissive AND pg_get_expr(p.polqual, p.polrelid) = 'true')
+             AS has_true,
+           bool_or(NOT p.polpermissive) AS has_restrictive
+      FROM pg_class c
+      JOIN pg_namespace n ON n.oid = c.relnamespace AND n.nspname = 'public'
+      JOIN pg_policy p ON p.polrelid = c.oid
+     WHERE c.relrowsecurity AND p.polcmd IN ('r', '*')
+     GROUP BY c.relname ORDER BY c.relname`)).rows;
+
+  test('EXACTLY THESE TABLES HAVE NO READ BARRIER, and no others', async () => {
+    const rows = await sweep();
+    // A RESTRICTIVE policy would reinstate a barrier however permissive the rest
+    // are, so "has a `USING (true)`" is not on its own the question.
+    const collapsed = rows.filter((r) => r.has_true && !r.has_restrictive)
+      .map((r) => r.relname);
+    assert.deepEqual(collapsed, COLLAPSED,
+      'the set of tables with no read barrier changed.\n'
+      + '  If a table was ADDED, any leakproofness reasoning about it is void and\n'
+      + '  `ideas.ts` names the consequence. If one was REMOVED, a barrier appeared\n'
+      + '  and a qual that used to reach an index may no longer.');
+  });
+
+  test('and the sweep is not vacuous — it sees both kinds', async () => {
+    // Without this, an empty COLLAPSED list and a broken query agree.
+    const rows = await sweep();
+    const barriers = rows.filter((r) => !(r.has_true && !r.has_restrictive));
+    assert.ok(rows.length >= 60, `the sweep saw only ${rows.length} tables with RLS`);
+    assert.ok(barriers.length > 0, 'every table came back collapsed, which is the query failing');
+    for (const name of ['properties', 'listings', 'accounts', 'requests', 'reviews']) {
+      assert.ok(barriers.some((r) => r.relname === name),
+        `${name} lost its read barrier — G2/G3/H1 reason from it having one`);
+    }
+  });
+});
+
 describe('what row-level security does not cover, said plainly', () => {
   test('the owner is not filtered, and FORCE is deliberately off', async () => {
     const forced = (await own.query(`

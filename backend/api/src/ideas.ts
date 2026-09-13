@@ -119,14 +119,26 @@
 // It is not "still worth the owner's attention" as a separate matter; it is the
 // reason the mechanism I named is switched off here.
 //
-// THE RULE STILL HOLDS WHERE IT HOLDS, and the boundary is measured now rather
-// than assumed. Read policies whose security qual collapses to constant true:
-// `contractor_portfolio`, `contractor_profiles`, `contractor_trades`. Real
-// barriers: `properties`, `listings`, `accounts`, `requests`, `reviews`. G2, G3
-// and H1 are therefore untouched — every one of them is on a table in the second
-// list. Before invoking leakproofness about any table, check which list it is
-// in: one permissive `USING (true)` beside other permissive policies makes RLS
-// pushdown-transparent, and the rule then explains nothing.
+// THE RULE STILL HOLDS WHERE IT HOLDS, and the boundary is pinned rather than
+// described. One permissive `USING (true)` beside other permissive policies makes
+// RLS pushdown-transparent, and the rule then explains nothing about that table.
+// Which tables those are is asserted in `backend/db/test/0190_rls.test.mjs` —
+// "exactly these tables have no read barrier, and no others" — because a list in
+// a comment cannot red when a policy changes. At the time of writing: 19 of the
+// 65 tables with RLS collapse, 46 keep a barrier, and `properties`, `listings`,
+// `accounts`, `requests` and `reviews` are all in the second group, so G2, G3 and
+// H1 are untouched.
+//
+// THIS SENTENCE PREVIOUSLY NAMED THREE COLLAPSING TABLES AND READ AS EXHAUSTIVE.
+// The sweep behind it covered eight tables I had picked by hand, and I wrote the
+// result without its scope. `mokawlon-2f` swept properly: nineteen, five of which
+// `backend/api/src` reads — the three named here plus `contractor_jobs_done` and
+// `contractor_service_areas`. A reader looking up either of those found them on
+// neither list and was back to guessing, which is what the sweep was for. The
+// same error one level up from the one this section already documents: there a
+// number invited a mechanism, here a correct query invited a summary, and the
+// summary is what shipped. Write the scope beside the result, and where the
+// result is a catalogue fact, pin it instead of describing it.
 //
 // NONE OF THIS CHANGES THE FILTER, because the reason to abandon
 // `p.trade_ids @>` was never its cost. The column is empty, so it returns
