@@ -2730,103 +2730,138 @@ describe('the migration set stays runnable', () => {
 // ---------------------------------------------------------------------------
 
 describe('a partial index a route cannot prove it stays inside is not an index', () => {
-  // WRITTEN AFTER ONE COST 13x AND WAS NEARLY MISSED TWICE.
+  // WRITTEN AFTER ONE COST 13x, THEN REWRITTEN AFTER IT MISSED ONE COSTING 44x.
   //
-  // `listings_brand_trgm` is `gin (ar_fold(brand) gin_trgm_ops) WHERE brand <> ''`
-  // — an index on exactly the expression H1's brand filter writes, which the
-  // route could not use. A PARTIAL index only serves a query the planner can
-  // prove stays inside the predicate, and it will not infer `brand <> ''` from
-  // `ar_fold(brand) = ar_fold($1)`. Measured at 30,000 live listings, same 150
-  // rows: Seq Scan 45.2 ms against Bitmap Index Scan 3.5 ms.
+  // A PARTIAL index only serves a query the planner can prove stays inside its
+  // predicate. `listings_brand_trgm` is `WHERE brand <> ''` and H1's filter did
+  // not say so: Seq Scan 45.2 ms against Bitmap Index Scan 3.5 ms, same 150 rows.
   //
-  // It was nearly missed twice, in opposite directions: I guessed there was no
-  // index, and `mokawlon-2f` first measured a Seq Scan for BOTH the equality and
-  // the LIKE form and nearly concluded the index served neither — two arms
-  // agreeing because they shared the same upstream blocker.
+  // The first version of this test exempted three shapes, and the third was
+  // "a bare boolean column the route names directly" — which asserted something
+  // it did not check. `contractor_profiles_rank` is `WHERE is_available`, and
+  // `is_available` appears in `contractors.ts` twice, in the SELECT list and in
+  // the card, never in a WHERE. Selecting a column proves nothing to the planner.
+  // Measured on 20,001 directory rows:
   //
-  // ## The class, so the next one is recognisable
+  //     C1's rating sort as emitted   Seq Scan x2 + full Sort   40,004 rows  22.9 ms
+  //     the same with `is_available`  Index Only Scan on the
+  //                                   rank index, Presorted Key      23 rows   0.5 ms
   //
-  // 2f swept all 48 partial indexes on the route-queried tables. A predicate is
-  // already reachable when it is
+  // The index was built for that exact sort, NULLS placement and all, and has
+  // never been usable. A grep for the column would have agreed with the arm.
   //
-  //   (a) IMPLIED BY THE VIEW — every board/strip/geo predicate is a subset of
-  //       the matching `_live` view's WHERE, so any route on the view has it free;
-  //   (b) A NULLNESS FACT FROM A STRICT FILTER — `col = $1` proves
-  //       `col IS NOT NULL` because `=` is strict, which is why
-  //       `properties_board_dist` needs nothing added; or
-  //   (c) TEXTUALLY THE ROUTE'S OWN CLAUSE — `listings_board_deliv` predicates on
-  //       `delivery_available` and the route emits exactly that.
+  // ## So the only mechanical exemption left is the one this test can verify
   //
-  // What is left is a VALUE-DOMAIN predicate: neither implied, nor a nullness
-  // consequence, nor a direct match. `brand <> ''` is one because deriving it
-  // needs to know what `ar_fold` does to an empty string. In this schema there
-  // was exactly one, and this test is what makes the next one arrive as a red
-  // rather than as a 45 ms scan nobody profiles.
+  // Arms about Postgres are safe: a predicate whose every conjunct also appears
+  // in the `_live` view's WHERE is carried for free by any route on that view.
+  // Arms about ROUTES are not, because this test cannot see the routes — that
+  // was true of the old arm (c), and equally of "a nullness fact a strict filter
+  // proves", which is only true if some route actually filters that column.
   //
-  // Verified rather than trusted, since we had just been wrong about
-  // `gin_trgm_ops`: with `enable_seqscan = off`, which separates "chose not to"
-  // from "cannot", `condition = 'used'` and `delivery_available` both reach their
-  // indexes, and brand without its conjunct refuses `listings_brand_trgm` and
-  // falls to `listings_geo`. That last one is the control. (`mokawlon-2f`.)
+  // Everything else is NAMED below, with how a route reaches it or why nothing
+  // does. Twenty-five entries is the honest size of the question.
+  // (`mokawlon-2f` found both instances, and declined to pick the fix for the
+  // second — see `contractor_profiles_rank`.)
   const ROUTED = ['listings', 'properties', 'sponsored_ads', 'requests',
                   'contractor_profiles', 'accounts'];
 
-  // Value-domain predicates that are known and accounted for. NOT a list of
-  // indexes — a list of the ones a route must carry a clause for, or that no
-  // route queries at all.
-  const ACCOUNTED = new Map([
-    ['listings_brand_trgm',
-      "H1 writes `l.brand <> ''` beside the equality; pinned in listings.db.test.ts"],
-    // The ETL's own worklists. No route reads them; they exist so a human can
-    // find the rows the loaders could not resolve.
-    ['requests_unresolved_city', 'an ETL worklist, queried by hand and by verifiers'],
-    ['accounts_unresolved_city', 'an ETL worklist, queried by hand and by verifiers'],
-    ['accounts_unresolved_phone', 'an ETL worklist, queried by hand and by verifiers'],
-    // Orders by `rating_count`, which no route sorts on — C1 sorts by
-    // `rating_score`. Not a reachability problem: nothing wants it.
-    ['contractor_profiles_rated', 'orders by rating_count, which no route sorts on'],
+  // The conjuncts a `_live` view's own WHERE contains. A predicate built only
+  // from these is a subset of the view's filter, so a route on the view has it.
+  const LIVE_IMPLIED = new Set([
+    "status = 'approved'::moderation_status", 'is_active', 'owner_visible',
+    'deleted_at IS NULL', "status = 'open'::request_status",
   ]);
 
-  test('every value-domain partial predicate is named, with how a route reaches it',
+  const A_QUEUE = 'the moderation queue; the admin route filters status verbatim (unbuilt)';
+  const A_SWEEP = "the worker's cron, which filters this column verbatim (unbuilt)";
+  const AN_ETL = 'an ETL worklist: no route reads it, verifiers and humans do';
+
+  const ACCOUNTED = new Map([
+    // Reached today, by a route that carries the clause.
+    ['listings_brand_trgm',
+      "H1 writes `l.brand <> ''` beside the equality; pinned in listings.db.test.ts"],
+    ['listings_board_cond', 'H1 filters `l.condition = $1`, and `=` is strict'],
+    ['listings_board_deliv', 'H1 emits `l.delivery_available`, the same generated column'],
+    ['properties_board_dist', 'G1 filters `p.district_id = $1`, and `=` is strict'],
+
+    // THE OPEN ONE. See the measurement above. Adding `WHERE d.is_available` to
+    // C1 would reach the index AND hide every unavailable contractor from the
+    // directory — a behaviour change, not a perf patch, because the index's
+    // predicate encodes "the directory lists available contractors" and the
+    // route implements "list everyone and let the client render availability".
+    // Either the product decision changes and the clause is added, or the index
+    // is wrong to be partial and should be reissued without the WHERE. Held for
+    // the owner; NOT resolved by whichever makes the plan prettier.
+    ['contractor_profiles_rank',
+      'UNREACHABLE BY C1 AND THAT IS A PRODUCT DECISION, not a bug: see the note above'],
+
+    // Indexes nothing queries. Not reachability problems — there is no consumer.
+    ['contractor_profiles_newest',
+      'indexes contractor_profiles.created_at; C1 sorts on the ACCOUNT created_at, '
+      + 'which already runs on accounts_created'],
+    ['contractor_profiles_rated', 'orders by rating_count, which no route sorts on'],
+    ['requests_board_urgent', 'D1 offers no is_urgent filter, so nothing asks for this'],
+    ['listings_unit', 'no route filters unit_key'],
+    ['sponsored_ads_district', 'no ads route exists yet'],
+
+    // Admin and cron surfaces, none of them built yet. Each will have to carry
+    // its predicate when it is, which is what these entries are here to say.
+    ['listings_queue', A_QUEUE], ['properties_queue', A_QUEUE],
+    ['requests_queue', A_QUEUE], ['sponsored_ads_queue', A_QUEUE],
+    ['listings_reviewer', A_QUEUE], ['properties_reviewer', A_QUEUE],
+    ['requests_reviewer', A_QUEUE], ['sponsored_ads_reviewer', A_QUEUE],
+    ['listings_expiry', A_SWEEP], ['sponsored_ads_expiry', A_SWEEP],
+    ['accounts_suspended', A_SWEEP], ['accounts_suspended_by', A_SWEEP],
+    // `offer_group <> 'wanted'` is VALUE-DOMAIN and is not implied by
+    // `properties_live`, whose predicate carries the opposite arm. No live
+    // consequence — the sweep is the only consumer and it filters verbatim — but
+    // it is the same shape as brand, one table over, and the old arm (a)
+    // exempted it by substring rather than by subset.
+    ['properties_licence_sweep', A_SWEEP],
+
+    ['requests_unresolved_city', AN_ETL], ['accounts_unresolved_city', AN_ETL],
+    ['accounts_unresolved_phone', AN_ETL],
+  ]);
+
+  test('every partial predicate is implied by its view, or named with how a route reaches it',
     async () => {
-      const rows = await (async () => (await db.query(`
+      const { rows } = await db.query(`
         SELECT c.relname AS tbl, x.relname AS idx,
                pg_get_expr(i.indpred, i.indrelid) AS pred
           FROM pg_index i
           JOIN pg_class c ON c.oid = i.indrelid
           JOIN pg_class x ON x.oid = i.indexrelid
           JOIN pg_namespace n ON n.oid = c.relnamespace AND n.nspname = 'public'
-         WHERE i.indpred IS NOT NULL AND c.relname = ANY($1)`, [ROUTED])).rows)();
+         WHERE i.indpred IS NOT NULL AND c.relname = ANY($1)`, [ROUTED]);
 
-      // POSITIVE CONTROL FIRST: every assertion below is about a filtered subset,
-      // and an empty scan satisfies all of them.
+      // POSITIVE CONTROL FIRST: every assertion below is about a filtered
+      // subset, and an empty scan satisfies all of them.
       assert.ok(rows.length > 30,
         `the scan found ${rows.length} partial indexes on the routed tables; `
         + 'the table list or the catalogue query is wrong');
 
-      const valueDomain = rows.filter((r) => {
-        const p = String(r.pred);
-        // (a) the board/queue family: a subset of the `_live` view's own WHERE.
-        if (/approved|pending|deleted_at IS NULL/.test(p)) return false;
-        // (b) a nullness fact a strict filter proves.
-        if (/^\(?[a-z_]+ IS NOT NULL\)?$/.test(p)) return false;
-        // (c) a bare boolean column the route names directly.
-        if (/^\(?[a-z_]+\)?$/.test(p)) return false;
-        return true;
-      });
+      // SUBSET, NOT SUBSTRING. The old arm tested the whole predicate against
+      // `/approved|pending|deleted_at IS NULL/`, so a predicate that merely
+      // CONTAINED one of those words was exempted along with whatever else it
+      // carried — which is how `properties_licence_sweep`'s value-domain
+      // `offer_group <> 'wanted'` slipped through. Split and check every part.
+      const conjuncts = (pred) => String(pred).split(' AND ')
+        .map((c) => c.replace(/^[\s(]+|[\s)]+$/g, ''));
 
-      const unnamed = valueDomain.filter((r) => !ACCOUNTED.has(String(r.idx)))
+      const unnamed = rows
+        .filter((r) => !conjuncts(r.pred).every((c) => LIVE_IMPLIED.has(c)))
+        .filter((r) => !ACCOUNTED.has(String(r.idx)))
         .map((r) => `${r.idx} ON ${r.tbl}  ${r.pred}`);
       assert.deepEqual(unnamed, [],
-        `these partial indexes have a VALUE-DOMAIN predicate and nobody has said how a `
-        + `route reaches it:\n  ${unnamed.join('\n  ')}\n`
-        + 'Postgres will not infer a value predicate from a filter on the same column. '
-        + 'Either the route must carry the clause verbatim, or say here that no route '
-        + 'queries this index. Do not assume: measure with enable_seqscan = off, which '
-        + 'separates "chose not to" from "cannot".');
+        `these partial indexes carry a predicate no view implies, and nobody has said `
+        + `how a route reaches it:\n  ${unnamed.join('\n  ')}\n`
+        + 'Postgres proves nothing from a column merely being SELECTed, and nothing '
+        + 'about a value predicate from a filter on the same column. Either a route '
+        + 'carries the clause verbatim, or say here that none does. Measure with '
+        + 'enable_seqscan = off, which separates "chose not to" from "cannot".');
 
-      // And the list does not rot: an entry whose index is gone would otherwise
-      // read as a decision about something that no longer exists.
+      // And the list does not rot: an entry whose index is gone would read as a
+      // decision about something that no longer exists.
       const alive = new Set(rows.map((r) => String(r.idx)));
       const dead = [...ACCOUNTED.keys()].filter((k) => !alive.has(k));
       assert.deepEqual(dead, [], `named here, but the index is gone: ${dead.join(', ')}`);
