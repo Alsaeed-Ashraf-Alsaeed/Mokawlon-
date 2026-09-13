@@ -462,3 +462,66 @@ describe('capacity that is new is empty and says so', () => {
        VALUES ($1, 500000, 1000)`, [c]), (e) => e.code === '23514');
   });
 });
+
+// ---------------------------------------------------------------------------
+
+describe('the directory lists everyone, and its rating order can reach an index', () => {
+  // TWO HALVES OF ONE DECISION, and they have to be pinned together because
+  // either one alone can be satisfied by breaking the other.
+  //
+  // `contractor_profiles_rank` was `WHERE is_available`, built for exactly C1's
+  // `rating_score DESC NULLS LAST, id DESC` — and unusable, because neither the
+  // route nor `contractor_directory` filters that column. Selecting it, which
+  // `contractors.ts` does twice, proves nothing to the planner. Measured on
+  // 20,001 directory rows: 40,004 rows scanned and a full sort, against 22 rows
+  // through the index once it is reachable.
+  //
+  // The two ways to fix it were opposites. Adding `WHERE is_available` to C1
+  // reaches the index and drops every unavailable contractor off the board;
+  // reissuing the index without the predicate reaches it and changes nothing a
+  // visitor sees. The owner chose the second: the directory lists everyone and
+  // returns `isAvailable` for the client to render.
+  //
+  // So a later hand "restoring" the predicate would make the first test pass and
+  // the second fail, and adding the clause to C1 would do the reverse.
+  test('the rating index is not partial, so the sort can use it', async () => {
+    const { rows } = await db.query(
+      `SELECT pg_get_expr(i.indpred, i.indrelid) AS pred
+         FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
+        WHERE c.relname = 'contractor_profiles_rank'`);
+    assert.equal(rows.length, 1, 'contractor_profiles_rank is gone');
+    assert.equal(rows[0].pred, null,
+      `contractor_profiles_rank is partial again (${rows[0].pred}); C1 does not filter `
+      + 'that column, so the index is unusable and the rating board sorts every row');
+    // The control: the index still orders the way the route asks, or reaching it
+    // buys nothing. `indoption` 1 is DESC NULLS LAST, measured not remembered.
+    const key = await db.query(
+      `SELECT pg_get_indexdef(i.indexrelid, 1, true) AS k, i.indoption[0] AS opt
+         FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
+        WHERE c.relname = 'contractor_profiles_rank'`);
+    assert.equal(key.rows[0].k, 'rating_score');
+    assert.equal(Number(key.rows[0].opt), 1, 'the rating index is no longer DESC NULLS LAST');
+  });
+
+  test('and an unavailable contractor is still on the board', async () => {
+    // The half the index change was chosen to protect. `is_available` is a field
+    // the client renders, not a filter the server applies.
+    await db.query('BEGIN');
+    try {
+      const { rows: [a] } = await db.query(
+        `INSERT INTO accounts (phone, name, slug)
+         VALUES ('+966559000731','مقاول','ct-unavail') RETURNING id`);
+      await db.query(
+        'INSERT INTO contractor_profiles (account_id, is_available) VALUES ($1, false)',
+        [a.id]);
+      const { rows } = await db.query(
+        "SELECT is_available FROM contractor_directory WHERE slug = 'ct-unavail'");
+      assert.equal(rows.length, 1,
+        'an unavailable contractor dropped off the directory');
+      assert.equal(rows[0].is_available, false,
+        'the row is there but the flag is wrong, so a client cannot render the state');
+    } finally {
+      await db.query('ROLLBACK');
+    }
+  });
+});

@@ -107,10 +107,41 @@ CREATE TABLE contractor_profiles (
          OR max_project_value >= min_project_value)
 );
 
--- The directory's two orders. Both partial on `is_available`, because a
--- contractor who is not taking work is not what the board is for.
+-- The directory's rating order.
+--
+-- NOT PARTIAL ON `is_available` ANY MORE, and the sentence that used to be here
+-- was the reason: "a contractor who is not taking work is not what the board is
+-- for". That is a product assumption, C1 never implemented it, and the owner has
+-- now decided against it — the directory lists everyone and returns
+-- `isAvailable` for the client to render.
+--
+-- While the two disagreed, this index could not be used AT ALL.
+-- `contractor_directory` does not filter `is_available` and neither does the
+-- route, so the planner could not prove a query stayed inside the predicate —
+-- and it is otherwise built for exactly C1's rating sort, NULLS placement
+-- included. Measured on 20,001 directory rows:
+--
+--     ORDER BY rating_score DESC NULLS LAST, id DESC   40,004 rows   22.9 ms
+--     the same once the index is reachable                 23 rows    0.5 ms
+--
+-- `mokawlon-2f` found it hiding behind an arm of the very guard written to catch
+-- this class — the arm exempted "a bare boolean the route names directly", and
+-- `is_available` DOES appear in `contractors.ts`, in the SELECT list and in the
+-- card, never in a WHERE. Selecting a column proves nothing to the planner, and
+-- a grep would have agreed with the arm.
+--
+-- The other resolution was to add `WHERE d.is_available` to C1 and keep the
+-- index as it was. Same speedup, and it would have dropped every unavailable
+-- contractor off the board — a behaviour change bought for a plan shape. The
+-- owner chose the board it already had.
 CREATE INDEX contractor_profiles_rank
-  ON contractor_profiles (rating_score DESC NULLS LAST, account_id) WHERE is_available;
+  ON contractor_profiles (rating_score DESC NULLS LAST, account_id);
+-- STILL PARTIAL, AND STILL WITHOUT A CONSUMER, which are two different facts.
+-- This indexes `contractor_profiles.created_at`; C1's newest sort is on the
+-- ACCOUNT's `created_at`, which `contractor_directory` exposes and
+-- `accounts_created` already serves at 0.5 ms. So nothing asks for it in either
+-- shape, and un-partialing it would buy a bigger index for the same nobody.
+-- Named as consumerless in `schema-audit`'s partial-index list.
 CREATE INDEX contractor_profiles_newest
   ON contractor_profiles (created_at DESC, account_id) WHERE is_available;
 CREATE INDEX contractor_profiles_rated

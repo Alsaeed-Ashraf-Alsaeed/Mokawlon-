@@ -2784,16 +2784,13 @@ describe('a partial index a route cannot prove it stays inside is not an index',
     ['listings_board_deliv', 'H1 emits `l.delivery_available`, the same generated column'],
     ['properties_board_dist', 'G1 filters `p.district_id = $1`, and `=` is strict'],
 
-    // THE OPEN ONE. See the measurement above. Adding `WHERE d.is_available` to
-    // C1 would reach the index AND hide every unavailable contractor from the
-    // directory — a behaviour change, not a perf patch, because the index's
-    // predicate encodes "the directory lists available contractors" and the
-    // route implements "list everyone and let the client render availability".
-    // Either the product decision changes and the clause is added, or the index
-    // is wrong to be partial and should be reissued without the WHERE. Held for
-    // the owner; NOT resolved by whichever makes the plan prettier.
-    ['contractor_profiles_rank',
-      'UNREACHABLE BY C1 AND THAT IS A PRODUCT DECISION, not a bug: see the note above'],
+    // `contractor_profiles_rank` IS NO LONGER ON THIS LIST, and how it left is
+    // the useful part. It was `WHERE is_available`, unreachable by C1, and the
+    // two resolutions were "add the clause to the route" and "reissue the index
+    // without the predicate" — same 44x, opposite effects on what the board
+    // shows. The owner chose: the directory lists everyone, so the index was
+    // wrong to be partial. It is now unconditional and does not belong here.
+    // Held as a decision rather than patched to whichever made the plan prettier.
 
     // Indexes nothing queries. Not reachability problems — there is no consumer.
     ['contractor_profiles_newest',
