@@ -271,7 +271,7 @@ it. That is the argument for the test in one line.
 
 **Compare digits, never text.** Map Arabic-Indic to ASCII, drop every
 non-digit from both sides, then test whether one contains the other. That is
-what `npm test -w @mokawlon/etl` now does on every run, against the export when
+what `cd backend/etl && npm test` now does on every run, against the export when
 one is on disk — so this is enforced rather than remembered. If it ever fails,
 it prints the file and line, and the fix is the fixture, never the test.
 

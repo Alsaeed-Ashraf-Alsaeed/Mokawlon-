@@ -112,7 +112,7 @@ for (const plan of ranges) {
     console.error('  a commit that a later commit removes, or the tip ratchet calls it stale.');
     if (!checkedRealness) {
       console.error('  NO EXPORT ON DISK, so this run could not tell a fixture from a real');
-      console.error('  subscriber. Run `npm run export -w @mokawlon/etl` on a machine that can.');
+      console.error('  subscriber. Run `cd backend/etl && npm run export` on a machine that can.');
     }
   }
 }

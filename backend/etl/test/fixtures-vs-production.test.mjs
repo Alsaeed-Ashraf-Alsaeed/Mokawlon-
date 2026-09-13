@@ -75,7 +75,7 @@ test('no tracked file carries a phone number that is in the production export', 
     // Not `t.skip()` with a shrug: say what was not checked, so a green run
     // never reads as "verified" when nothing was verified.
     t.diagnostic('NO EXPORT ON DISK — this check did NOT run.');
-    t.diagnostic(`Put one at ${EXPORT_DIR} (npm run export -w @mokawlon/etl) to enforce it.`);
+    t.diagnostic(`Put one at ${EXPORT_DIR} (cd backend/etl && npm run export) to enforce it.`);
     return t.skip('no production export available to compare against');
   }
 
