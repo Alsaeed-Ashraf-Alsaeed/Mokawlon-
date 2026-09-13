@@ -191,6 +191,49 @@ indexes is free and dropping the columns is a migration. Either answer is fine;
 what costs is that today they read as an oversight and three separate sessions
 have now stopped to check whether they were.
 
+**AQ · THE WEBSITE AND THE NEW API DISAGREE ABOUT WHETHER A CONTRACTOR'S PHONE
+IS PUBLIC, and one of them has to win before cutover** (`mokawlon-e6` swept it,
+`mokawlon-52` raising it). This is a product decision, not a defect, which is why
+it is here rather than fixed.
+
+**The site today publishes it, deliberately and everywhere.**
+`/contractor/{phone}` IS the URL; `page.tsx:77` declares that phone URL the
+canonical one, `:110` publishes the number as `telephone` in the structured data,
+`:404`/`:411` render `tel:` and WhatsApp buttons, `:213` falls back to the number
+as the page heading when a name is blank, and `sitemap.ts:64` submits 2,513 of
+them to Google. `ContractorCard` links the same phone URL from the home page,
+`/contractors`, every city page and all 80 `/trades/*` pages — so it is every
+contractor surface on the site, not one page.
+
+**The new API withholds it entirely.** `ContractorDetail` has no phone field at
+all, and the endpoint accepts the legacy `/contractor/+9665…` address only to
+**301 it away** to a slug URL. `contractors.ts:26-43` calls the phone "a DESIGN
+boundary". The intended replacement is C9 — `POST /contractors/:id/contact`, a
+signed-in call, blocked-checked, capped at 30 a day, which hands over the number
+and a WhatsApp link. That is the lead-gated design.
+
+Both are coherent. They are opposites.
+
+| | publish the phone (today) | withhold and lead-gate (the API) |
+| --- | --- | --- |
+| A contractor gets calls from | anyone, including someone who never visited | signed-in users only |
+| Scraping | 2,513 numbers are in the sitemap | requires an account and hits a 30/day cap |
+| Search | «سباك الرياض» pages rank with the number on them | same pages, contact behind a click |
+| Blocking | a blocked user still has the number | the block is enforced at the call |
+| Existing links | every one keeps working | 301s to the slug, ranking dips for a while |
+
+**Your part:** say which one the rebuilt site follows. It is not reversible
+cheaply either way — publishing numbers you later withhold does not un-publish
+them, and withholding numbers contractors expect to be published is a change they
+will notice. Nothing more can be done on the contractor pages until this is
+answered, and `diff_boards` will go green on either answer, so the gate will not
+decide it for you.
+
+Two smaller things ride on the same answer: the ads page links
+`/contractor/{publisher.phone}` (the API withholds publisher identity entirely),
+and `ContractorCard` shows the bare number as the visible label when a contractor
+has no name.
+
 **AK · a contractor who withdraws a refused request keeps «مرفوض» on a public
 page** (found by `mokawlon-3a` while auditing the badge work; not a defect, and
 not new). When a verification request is deleted the badge is now taken back —
