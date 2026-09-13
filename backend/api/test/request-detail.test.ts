@@ -1,0 +1,269 @@
+// منصة مقاولون — D2, without a database.
+import { test, describe, beforeEach } from 'node:test';
+import assert from 'node:assert/strict';
+import { buildServer } from '../src/server.ts';
+import { type Queryer } from '../src/properties.ts';
+import { readCatalogue } from '../src/spec-filter.ts';
+import {
+  filterRequestSpecs, resolveRequest, requestById, resetProjectCatalogue,
+  resetScopeGroups, REQUEST_DETAIL_SCHEMA,
+} from '../src/request-detail.ts';
+
+const ID = '01890a5d-ac96-774b-bcce-b302099c0001';
+/** Phone-SHAPED and deliberately not dialable: the X's are not digits. */
+const LEAK = '+9665XXXXXXXX';
+
+/** The catalogue as `spec_fields` returns it for `catalogue = 'project'`. */
+const CATALOGUE = [
+  { owner_key: 'plumbing', key: 'fixtureCount', kind: 'integer', options: null,
+    min_value: '0', max_value: '500' },
+  { owner_key: 'plumbing', key: 'pipeMaterial', kind: 'choice',
+    options: ['نحاس', 'بولي بروبلين'] },
+  { owner_key: 'painting', key: 'wallArea', kind: 'decimal', options: null,
+    min_value: '1', max_value: '100000' },
+  // The pseudo-groups. Every key here is declared under no real type — the
+  // population that a read by `owner_key` alone would silently drop.
+  { owner_key: 'COMMON', key: 'budgetNote', kind: 'text', options: null },
+  { owner_key: 'SITE', key: 'floorNumber', kind: 'integer', options: null,
+    min_value: '0', max_value: '200' },
+  { owner_key: 'TIMELINE', key: 'startWithin', kind: 'choice',
+    options: ['فوراً', 'خلال أسبوع'] },
+  { owner_key: 'EXECUTION', key: 'labourOnlyRate', kind: 'decimal', options: null,
+    min_value: '0', max_value: '100000' },
+  { owner_key: 'SUPPLY_SCOPE', key: 'deliveryTerms', kind: 'choice',
+    options: ['تسليم بالموقع', 'استلام من المستودع'] },
+  { owner_key: 'PROFESSIONAL', key: 'drawingSet', kind: 'choice',
+    options: ['معماري', 'إنشائي'] },
+];
+const TYPES = [
+  { key: 'plumbing', family_key: 'mep' },
+  { key: 'painting', family_key: 'finishes' },
+];
+const SCOPES = [
+  { key: 'labourOnly', group_key: 'execution' },
+  { key: 'supplyOnly', group_key: 'supply' },
+  { key: 'designOnly', group_key: 'professional' },
+];
+
+const answering = (byTable: Record<string, Record<string, unknown>[]>): Queryer => ({
+  query: async (sql) => {
+    const hit = Object.keys(byTable).filter((t) => sql.includes(t));
+    if (hit.length !== 1) {
+      throw new Error(
+        `the fake answers for [${Object.keys(byTable)}] and this query matched `
+        + `${hit.length} of them: ${sql}`);
+    }
+    return { rows: byTable[hit[0]] };
+  },
+});
+
+const load = async () => {
+  resetProjectCatalogue();
+  return readCatalogue(
+    answering({ spec_fields: CATALOGUE, project_types: TYPES }),
+    'project', 'project_types', 'family_key');
+};
+const groups = new Map(SCOPES.map((s) => [s.key, s.group_key]));
+
+beforeEach(() => { resetProjectCatalogue(); resetScopeGroups(); });
+
+describe('a project composes four sources, and the fourth depends on the SCOPE', () => {
+  test('THE THREE UNCONDITIONAL BLOCKS REACH EVERY REQUEST', async () => {
+    // 33 of the real catalogue's 93 keys are declared under no type at all.
+    // Reading by `owner_key` alone drops them and fails closed, which is why
+    // nothing would notice.
+    const cat = await load();
+    const out = filterRequestSpecs(cat, groups, 'plumbing', 'labourOnly', {
+      fixtureCount: 3, budgetNote: 'ميزانية مرنة', floorNumber: 2,
+      startWithin: 'فوراً',
+    });
+    assert.deepEqual(out, {
+      fixtureCount: 3, budgetNote: 'ميزانية مرنة', floorNumber: 2,
+      startWithin: 'فوراً',
+    }, 'COMMON, SITE or TIMELINE did not reach a request');
+  });
+
+  test('AND EXACTLY ONE CONTRACT BLOCK, CHOSEN BY THE SCOPE S GROUP', async () => {
+    // The conditional that keys off something other than the type, which is what
+    // makes it easy to get wrong: every other conditional in this codebase reads
+    // the type. `supply` selects `SUPPLY_SCOPE`, so the mapping cannot be an
+    // upper-case of the group name — that works for two of three.
+    const cat = await load();
+    const all = { labourOnlyRate: 90, deliveryTerms: 'تسليم بالموقع', drawingSet: 'معماري' };
+    assert.deepEqual(filterRequestSpecs(cat, groups, 'plumbing', 'labourOnly', all),
+      { labourOnlyRate: 90 }, 'an execution scope did not get exactly EXECUTION');
+    assert.deepEqual(filterRequestSpecs(cat, groups, 'plumbing', 'supplyOnly', all),
+      { deliveryTerms: 'تسليم بالموقع' }, 'a supply scope did not get SUPPLY_SCOPE');
+    assert.deepEqual(filterRequestSpecs(cat, groups, 'plumbing', 'designOnly', all),
+      { drawingSet: 'معماري' }, 'a professional scope did not get PROFESSIONAL');
+  });
+
+  test('a missing or unknown scope keeps the three and loses only the block', async () => {
+    // `sectionsFor` builds the first three sections before it looks at the scope,
+    // so the site and timing questions were asked and answered regardless.
+    // Dropping everything would be a different and worse answer.
+    const cat = await load();
+    const given = { floorNumber: 2, labourOnlyRate: 90 };
+    for (const scope of [null, 'noSuchScope']) {
+      assert.deepEqual(filterRequestSpecs(cat, groups, 'plumbing', scope, given),
+        { floorNumber: 2 }, `scope ${String(scope)} lost the unconditional blocks`);
+    }
+  });
+
+  test("ANOTHER TYPE'S KEY IS UNDECLARED HERE", async () => {
+    const cat = await load();
+    assert.deepEqual(filterRequestSpecs(cat, groups, 'plumbing', 'labourOnly', { wallArea: 40 }), {});
+    assert.deepEqual(filterRequestSpecs(cat, groups, 'painting', 'labourOnly', { wallArea: 40 }),
+      { wallArea: 40 });
+  });
+
+  test('AN UNKNOWN TYPE, AND A PSEUDO-GROUP POSING AS ONE, PUBLISH NOTHING', async () => {
+    const cat = await load();
+    assert.deepEqual(filterRequestSpecs(cat, groups, 'timeTravel', 'labourOnly', { floorNumber: 2 }), {});
+    assert.deepEqual(filterRequestSpecs(cat, groups, null, 'labourOnly', { floorNumber: 2 }), {});
+    // The control: an owner key that IS in the catalogue but is not a type. A
+    // request claiming to be a COMMON would otherwise collect every shared key.
+    for (const pseudo of ['COMMON', 'SITE', 'TIMELINE', 'EXECUTION', 'SUPPLY_SCOPE', 'PROFESSIONAL']) {
+      assert.deepEqual(filterRequestSpecs(cat, groups, pseudo, 'labourOnly', { floorNumber: 2 }), {},
+        `${pseudo} was addressable as a project type`);
+    }
+  });
+
+  test('and the value checks are the shared ones', async () => {
+    const cat = await load();
+    // A phone is a valid integer; the declared RANGE is what refuses it.
+    assert.deepEqual(filterRequestSpecs(cat, groups, 'plumbing', 'labourOnly',
+      { fixtureCount: '0500000789' }), {});
+    assert.deepEqual(filterRequestSpecs(cat, groups, 'plumbing', 'labourOnly',
+      { fixtureCount: '3' }), { fixtureCount: 3 });
+    // A choice must be one of its declared options.
+    assert.deepEqual(filterRequestSpecs(cat, groups, 'plumbing', 'labourOnly',
+      { pipeMaterial: LEAK }), {});
+    assert.deepEqual(filterRequestSpecs(cat, groups, 'plumbing', 'labourOnly',
+      { pipeMaterial: 'نحاس' }), { pipeMaterial: 'نحاس' });
+  });
+});
+
+describe('the request page carries no handle on the household', () => {
+  const row = (over: Record<string, unknown> = {}) => ({
+    id: ID, slug: 'plumbing-riyadh-7h3k9q', details: 'تسريب في المطبخ',
+    city_id: 3, region_id: 1, district_id: 42, project_type_key: 'plumbing',
+    contract_scope: 'labourOnly', budget_min: '500.00', budget_max: '2000.00',
+    is_urgent: true, applications_count: 4, views: 51,
+    published_at: new Date('2026-03-04T09:00:00Z'),
+    specs: { fixtureCount: 3, floorNumber: 2, callMe: LEAK },
+    trades: [7, 3], site_photos: ['https://x/site1.webp'],
+    inspiration_photos: ['https://x/insp1.webp'],
+    ...over,
+  });
+
+  test('A LOCATION IS A PERSON HERE, NOT A PRODUCT', async () => {
+    // G5 publishes `location_url` and G3 the coordinate itself, because a
+    // property's location IS the advert. A request is somebody asking a stranger
+    // to come to where they live, so the city and district are the whole of it.
+    resetProjectCatalogue(); resetScopeGroups();
+    const db = answering({
+      request_board: [row({ location: '(46,24)', location_url: 'https://maps.example/x',
+                            location_raw: 'خلف المسجد', customer_id: ID })],
+      spec_fields: CATALOGUE, project_types: TYPES, project_scopes: SCOPES,
+    });
+    const body = (await requestById(db, ID))!;
+    const shape = body as unknown as Record<string, unknown>;
+    for (const gone of ['location', 'locationUrl', 'location_url', 'locationRaw',
+                        'customerId', 'customer_id', 'contactPhone']) {
+      assert.equal(shape[gone], undefined, `the request page carries ${gone}`);
+    }
+    assert.equal(body.details, 'تسريب في المطبخ', 'the body is empty; this proves nothing');
+    assert.equal(body.cityId, 3, 'the city is what a contractor needs and it is gone');
+  });
+
+  test('the specs are filtered on the way through, and both photo kinds stay apart',
+    async () => {
+      resetProjectCatalogue(); resetScopeGroups();
+      const db = answering({
+        request_board: [row()], spec_fields: CATALOGUE,
+        project_types: TYPES, project_scopes: SCOPES,
+      });
+      const body = (await requestById(db, ID))!;
+      assert.deepEqual(body.specs, { fixtureCount: 3, floorNumber: 2 });
+      assert.deepEqual(body.sitePhotos, ['https://x/site1.webp']);
+      assert.deepEqual(body.inspirationPhotos, ['https://x/insp1.webp']);
+      assert.deepEqual(body.trades, [7, 3], 'the trades lost the order the customer chose');
+    });
+
+  test('ONE STATEMENT FOR THE ROW AND ITS CHILDREN', async () => {
+    resetProjectCatalogue(); resetScopeGroups();
+    const seen: string[] = [];
+    const db: Queryer = {
+      query: async (sql) => {
+        seen.push(sql);
+        if (sql.includes('request_board')) return { rows: [row()] };
+        if (sql.includes('spec_fields')) return { rows: CATALOGUE };
+        if (sql.includes('project_types')) return { rows: TYPES };
+        return { rows: SCOPES };
+      },
+    };
+    await requestById(db, ID);
+    const board = seen.filter((s) => s.includes('request_board'));
+    assert.equal(board.length, 1, 'the body cost more than one read of the row');
+    for (const child of ['request_trades', 'request_photos']) {
+      assert.ok(board[0].includes(child), `${child} is not in the same statement`);
+    }
+    // The kinds are split in SQL, not in JS: a client rendering them in one
+    // strip would show somebody's kitchen beside the kitchen they want.
+    assert.ok(board[0].includes("p.kind = 'site'") && board[0].includes("p.kind = 'inspiration'"),
+      'the photo kinds are not separated in the query');
+  });
+});
+
+describe('the D2 route answers', () => {
+  const serve = async (deps: Record<string, unknown> = {}) =>
+    buildServer({ probes: [], keys: [], ...deps } as Parameters<typeof buildServer>[0]);
+
+  test('503 without a database, 404 for anything unresolvable', async () => {
+    const bare = await serve();
+    const res = await bare.inject({ method: 'GET', url: '/api/v1/requests/anything' });
+    await bare.close();
+    assert.equal(res.statusCode, 503);
+
+    const app = await serve({ db: answering({ request_board: [], slug_resolve: [{ id: null }] }) });
+    const miss = await app.inject({ method: 'GET', url: '/api/v1/requests/nothing-here' });
+    await app.close();
+    assert.equal(miss.statusCode, 404);
+  });
+
+  test('a malformed uuid never reaches a ::uuid cast', async () => {
+    const seen: string[] = [];
+    const db: Queryer = {
+      query: async (sql) => { seen.push(sql); return { rows: [] }; },
+    };
+    await resolveRequest(db, "'; DROP TABLE requests--");
+    assert.ok(!seen[0].includes('id = $1::uuid'),
+      `a malformed address reached the uuid cast: ${seen[0]}`);
+    assert.ok(seen[0].includes('slug = $1'));
+  });
+
+  test('A LEGACY ADDRESS IS CHECKED AGAINST THE VIEW AGAIN, then 301s', async () => {
+    let call = 0;
+    const db: Queryer = {
+      query: async () => {
+        call += 1;
+        if (call === 1) return { rows: [] };                 // not a canonical slug
+        if (call === 2) return { rows: [{ id: ID }] };        // slug_resolve finds it
+        return { rows: [] };                                  // the view declines
+      },
+    };
+    assert.equal(await resolveRequest(db, '2026-01-02 10:00:00'), null);
+    assert.equal(call, 3, 'the second look at the view was skipped');
+  });
+
+  test('and the response schema names no handle on the customer', () => {
+    const declared = Object.keys(REQUEST_DETAIL_SCHEMA.properties as Record<string, unknown>);
+    for (const gone of ['location', 'locationUrl', 'locationRaw', 'customerId',
+                        'contactPhone', 'legacyKey', 'reviewNote', 'status']) {
+      assert.ok(!declared.includes(gone), `the schema names ${gone}`);
+    }
+    assert.ok(declared.includes('cityId') && declared.includes('details'),
+      `the schema was not read: ${declared}`);
+  });
+});

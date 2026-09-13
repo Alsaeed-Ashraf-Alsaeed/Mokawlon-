@@ -42,6 +42,9 @@ import {
 } from './property-related.ts';
 import { propertyPlaces, PLACE_INDEX_SCHEMA } from './property-places.ts';
 import {
+  resolveRequest, requestById, REQUEST_DETAIL_SCHEMA,
+} from './request-detail.ts';
+import {
   propertyPins, parseBbox, PIN_LIMIT, PIN_COLLECTION_SCHEMA,
 } from './property-pins.ts';
 import { BadCursorError } from './cursor.ts';
@@ -540,6 +543,42 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
   // a lapsed advertising licence, a suspended owner, or a typo. `properties_live`
   // carries seven conditions and a caller cannot tell which one refused them,
   // which is the point.
+  // D2. One request's page — the click-through from D1.
+  app.get('/api/v1/requests/:slugOrId', {
+    schema: {
+      params: {
+        type: 'object',
+        // Bounded because this string reaches `slug_resolve` as a parameter.
+        properties: { slugOrId: { type: 'string', minLength: 1, maxLength: 200 } },
+        required: ['slugOrId'],
+      },
+      response: {
+        200: REQUEST_DETAIL_SCHEMA,
+        301: ERROR_ONLY,
+        404: ERROR_ONLY,
+        503: ERROR_ONLY,
+      },
+    },
+  }, async (req, reply) => {
+    if (!deps.db) return reply.code(503).send({ error: { code: 'not_configured' } });
+    const { slugOrId } = req.params as { slugOrId: string };
+
+    const hit = await resolveRequest(deps.db, slugOrId);
+    if (hit === null) return reply.code(404).send({ error: { code: 'not_found' } });
+
+    if (hit.matchedBy === 'legacy' && hit.slug !== null) {
+      // 301, not 302: the address moved at cutover and will not move back.
+      return reply
+        .code(301)
+        .header('location', `/api/v1/requests/${encodeURIComponent(hit.slug)}`)
+        .send({ error: { code: 'moved' } });
+    }
+
+    const body = await requestById(deps.db, hit.id);
+    if (body === null) return reply.code(404).send({ error: { code: 'not_found' } });
+    return body;
+  });
+
   // G3. The map's viewport query.
   app.get('/api/v1/properties/pins', {
     schema: {
