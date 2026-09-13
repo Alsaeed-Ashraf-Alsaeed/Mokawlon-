@@ -484,6 +484,32 @@ owner check did not go; it moved to where the owner is known — `Live` already
 writes to `properties/{id}` and now reads that document to compare. One read, for
 signed-in viewers only, once per tab.
 
+**AND HERE IS WHAT THAT DOES NOT DO, because "fixed" would otherwise read as
+"private" and it is not** (`mokawlon-2f` measured it; verified here):
+
+    firestore.rules:1991   match /properties/{propertyId}   allow read: if true
+    firestore.rules:2626   match /listings/{listingId}      allow read: if true
+    firestore.rules:1006   match /askedServices/{date}      allow read: if true
+    sitemap.ts:78          every property id is published in the sitemap
+
+The documents themselves are world-readable, and they carry the phone. So anyone
+who takes an id from the sitemap and calls Firestore directly gets the number —
+no account, no page, no scraping. That is true of the seller and customer numbers
+in the rest of this item too. No staged ruleset narrows any of it.
+
+**The fix is still worth having, and the honest description of it is a change of
+degree.** Taking the number out of the HTML takes it out of what search engines
+INDEX and out of what a page scrape yields — the difference between "in every
+crawler's index" and "reachable by someone who decides to go and get it". That is
+a real reduction and it is not privacy.
+
+**Which settles the fourth option rather than merely favouring it.** The root
+cause is that the phone is BOTH the address (Firestore paths are phone-keyed) AND
+a published field (the documents are public). A local fix can only ever reach the
+first. Only the cutover reaches both — uuid addressing plus row-level security —
+so "wait for Phase D" is not the patient option among four, it is the only one
+that touches the actual exposure. The other three reduce indexing.
+
 **REMAINING, in the order e6 recommends and for their reasons:**
 
 1. **`ModerationMenu`'s contract** — it takes `reportedPhone` on requests,
