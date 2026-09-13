@@ -188,10 +188,22 @@ CREATE TABLE property_images (
 -- button — and the line between it and the login number is the one the schema
 -- already draws.
 --
--- KEPT BUT WORTH A LATER LOOK: `review_note`, `reviewed_at` and `reviewed_by`
--- are moderator fields. On an approved-only view they carry an approval note
--- rather than a rejection, so the exposure is small; naming them here is what
--- makes that a decision somebody can revisit rather than a wildcard's leftover.
+-- THE MODERATION TRIO IS GONE FROM THIS VIEW. `review_note`, `reviewed_at` and
+-- `reviewed_by` were kept with a comment saying they were "worth a later look",
+-- on the reasoning that an approved-only view carries an approval note rather
+-- than a rejection, so the exposure is small. That is true and it is not the
+-- test: a moderator's note and a moderator's IDENTITY have no consumer on any
+-- public route. `contact_phone` stays because the detail page exists to serve
+-- it; these three have no such endpoint, now or planned.
+--
+-- DROPPED FROM THE VIEW, NOT HIDDEN WITH `app_hide_cols`, and the distinction is
+-- one this schema has already paid for: hiding a column a `security_invoker`
+-- view still SELECTs makes the WHOLE view unreadable, because the view is
+-- permission-checked against its own definition. Removing them costs nothing and
+-- shrinks the surface that depends on every future route remembering to omit
+-- them. Nothing in `apps/` or `webapp/` reads them from here.
+-- (`mokawlon-e6`, who measured all three `_live` views and found the trio in
+-- each, and took the schema's own "worth a later look" as an invitation.)
 -- KNOWN GAP, same as `sponsored_ads_live`: this view never asks whether the
 -- advert's owner still exists, so a suspended seller's adverts stay public. The
 -- reasoning, the measured cost of the obvious fix, and the shape that keeps the
@@ -203,7 +215,7 @@ CREATE VIEW properties_live WITH (security_invoker = true) AS
          p.location_url, p.national_address, p.area, p.price, p.price_negotiable,
          p.specs, p.ad_license_number, p.ad_license_expiry, p.fal_license_number,
          p.extra_license_number, p.has_disputes, p.rights_notes, p.status,
-         p.deal_status, p.review_note, p.reviewed_at, p.reviewed_by, p.is_active,
+         p.deal_status, p.is_active,
          p.posted_at, p.legacy_date_text, p.expires_at, p.updated_at, p.deleted_at,
          p.licence_retired_at, p.licence_retired_expiry
     FROM properties p

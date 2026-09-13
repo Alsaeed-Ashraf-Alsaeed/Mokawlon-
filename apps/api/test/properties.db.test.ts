@@ -14,7 +14,7 @@ import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import pg from 'pg';
 import { listProperties, type Sort } from '../src/properties.ts';
-import { encodeCursor } from '../src/cursor.ts';
+import { encodeCursor, decodeCursor } from '../src/cursor.ts';
 import { describeRejection } from '../src/health.ts';
 
 const CONN = process.env.DATABASE_URL ?? '';
@@ -207,10 +207,30 @@ describe('the board pages over real rows without dropping or repeating one', () 
     // fixture first tried NULL and Postgres refused with 23502, which is how the
     // route's original NULLS LAST machinery was found to be guarding a state the
     // schema forbids.
+    //
+    // THREE UNPRICED, NOT ONE, AND THE NUMBER IS LOAD-BEARING. The tail arm —
+    // `cursor.key === null`, `p.price = 0 AND p.id < …` — is only reached when
+    // a page boundary falls INSIDE the tail, because that is the only way a
+    // null-key cursor gets minted. `mokawlon-fa` walked it:
+    //
+    //     1 unpriced  [[a,c],[b,d],[e]]        tail branch reached: false
+    //     2 unpriced  [[a,c],[b,d],[f,e]]      tail branch reached: false
+    //     3 unpriced  [[a,c],[b,d],[g,f],[e]]  tail branch reached: TRUE
+    //
+    // Two is not enough: both fit on the last page, so `rows.length > limit` is
+    // false and no cursor is minted at all. They predicted two would do it and
+    // were wrong, which is how the boundary was found.
+    //
+    // And the mutation is what makes the count worth defending. Flip that arm's
+    // tiebreak to `p.id > cursor.id` — the exact defect its own comment says
+    // `contractors.ts` shipped once — and with one or two unpriced rows every
+    // assertion still passes. With three, the walk serves one row twice and
+    // never serves another. A guarded branch no fixture can enter is the same
+    // green-by-absence this file's other controls exist to refuse.
     const rows: [string, number, string][] = [
       ['g1-a', 1_000_000, 'sale'], ['g1-b', 2_000_000, 'sale'],
       ['g1-c', 2_000_000, 'sale'], ['g1-d', 3_000_000, 'sale'],
-      ['g1-e', 0, 'wanted'],
+      ['g1-e', 0, 'wanted'], ['g1-f', 0, 'wanted'], ['g1-g', 0, 'wanted'],
     ];
     for (const [slug, price, group] of rows) {
       // OMITTED, NOT NULL, for the licence columns on a «مطلوب». Measured:
@@ -256,8 +276,12 @@ describe('the board pages over real rows without dropping or repeating one', () 
     if (client) { await client.query('ROLLBACK'); await client.end(); }
   });
 
+  /** The route's own function, at a limit that cannot page. */
+  const q0 = (q: ReturnType<typeof via>, filters: Parameters<typeof listProperties>[1]) =>
+    listProperties(q, { ...filters, limit: 50 });
+
   for (const sort of ['newest', 'priceAsc', 'priceDesc'] as Sort[]) {
-    test(`${sort}: two pages of two cover the same rows as one page of five, once each`,
+    test(`${sort}: paging in twos reproduces the single page exactly, tail included`,
       async (t) => {
         if (needDb(t)) return;
         // THE FIXTURES ARE IN AN UNCOMMITTED TRANSACTION on `client`, so the
@@ -269,15 +293,17 @@ describe('the board pages over real rows without dropping or repeating one', () 
         const mine = (p: { items: { slug: string | null }[] }) =>
           p.items.map((i) => i.slug).filter((s): s is string => !!s?.startsWith('g1-'));
         const all = mine(whole);
-        assert.equal(all.length, 5, `the fixtures are not all live: ${all}`);
+        assert.equal(all.length, 7, `the fixtures are not all live: ${all}`);
 
         const walked: string[] = [];
+        const minted: string[] = [];
         let cursor: string | undefined;
         for (let guard = 0; guard < 10; guard++) {
           const page: { items: { slug: string | null }[]; nextCursor: string | null } =
             await listProperties(q, { sort, limit: 2, cursor });
           walked.push(...mine(page));
           if (!page.nextCursor) break;
+          minted.push(page.nextCursor);
           cursor = page.nextCursor;
         }
         // ORDER TOO, not just membership. A predicate that pages correctly and
@@ -287,8 +313,44 @@ describe('the board pages over real rows without dropping or repeating one', () 
           `paging ${sort} in twos did not reproduce the single page — dropped or repeated`);
         assert.equal(new Set(walked).size, walked.length,
           `paging ${sort} served a row twice: ${walked}`);
+        // AND THE TAIL ARM WAS ENTERED, for the price sorts. Asserting the walk
+        // is correct says nothing about WHICH code produced it — a fixture that
+        // never mints a null-key cursor walks correctly through a branch that
+        // was never run, which is how the mutant above stayed invisible. This
+        // reads the cursors the route actually minted.
+        if (sort !== 'newest') {
+          assert.ok(minted.some((c) => decodeCursor(c, sort)?.key === null),
+            `no null-key cursor was minted, so the unpriced tail arm never ran: ${minted.length} pages`);
+        }
       });
   }
+
+  test('AND IS IN NO PRICE RANGE AT ALL, which the ordering alone did not settle',
+    async (t) => {
+      if (needDb(t)) return;
+      // `mokawlon-2f`'s measurement, against the real statement. Before this,
+      // `priceMax=100` returned the unpriced advert — a caller asking for
+      // properties under 100 riyals was served a villa priced «بعد المعاينة», as
+      // the only result — and `priceMin=1` removed every unpriced advert from
+      // every filtered search without saying so.
+      const q = via(client!);
+      const mine = (p: { items: { slug: string | null }[] }) =>
+        p.items.map((i) => i.slug).filter((x): x is string => !!x?.startsWith('g1-'));
+
+      assert.deepEqual(mine(await q0(q, { priceMax: 100 })), [],
+        'a price ceiling admitted an advert with no price stated');
+      assert.deepEqual(mine(await q0(q, { priceMin: 1, priceMax: 100 })), [],
+        'a floor and a ceiling disagree about the unpriced advert');
+      // THE CONTROL, in both directions: the filter works on adverts that DO
+      // have a price, so the two empties above are about the sentinel and not
+      // about a predicate that matches nothing.
+      assert.deepEqual(mine(await q0(q, { priceMin: 900_000, priceMax: 1_100_000 })),
+        ['g1-a'], 'the price range matched nothing at all, so the checks above said nothing');
+      // And the unpriced advert is still ON the board when nobody filters by
+      // price — excluded from a RANGE, not hidden from the product.
+      assert.ok(mine(await q0(q, {})).includes('g1-e'),
+        'the unpriced advert left the board entirely');
+    });
 
   test('the unpriced advert sorts last under both price orders, and is reached', async (t) => {
     if (needDb(t)) return;
@@ -303,8 +365,8 @@ describe('the board pages over real rows without dropping or repeating one', () 
     for (const sort of ['priceAsc', 'priceDesc'] as Sort[]) {
       const whole = await listProperties(q, { sort, limit: 50 });
       const mine = whole.items.map((i) => i.slug).filter((s) => s?.startsWith('g1-'));
-      assert.equal(mine[mine.length - 1], 'g1-e',
-        `${sort} did not put the unpriced advert last: ${mine}`);
+      assert.deepEqual(mine.slice(-3).sort(), ['g1-e', 'g1-f', 'g1-g'],
+        `${sort} did not put the three unpriced adverts last: ${mine}`);
     }
   });
 });

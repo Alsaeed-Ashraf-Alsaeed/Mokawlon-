@@ -286,7 +286,7 @@ CREATE VIEW listings_live WITH (security_invoker = true) AS
          l.min_order, l.price, l.price_unit, l.price_negotiable, l.price_text,
          l.vat_included, l.city_id, l.region_id, l.district_id, l.district_raw,
          l.location, l.location_url, l.delivery_scope, l.delivery_available,
-         l.specs, l.status, l.deal_status, l.review_note, l.reviewed_at, l.reviewed_by,
+         l.specs, l.status, l.deal_status,
          l.is_active, l.posted_at, l.legacy_date_text, l.expires_at, l.updated_at,
          l.deleted_at
     FROM listings l
@@ -645,7 +645,7 @@ CREATE VIEW listings_awaiting_category WITH (security_invoker = true) AS
          l.min_order, l.price, l.price_unit, l.price_negotiable, l.price_text,
          l.vat_included, l.city_id, l.region_id, l.district_id, l.district_raw,
          l.location, l.location_url, l.delivery_scope, l.delivery_available,
-         l.specs, l.status, l.deal_status, l.review_note, l.reviewed_at, l.reviewed_by,
+         l.specs, l.status, l.deal_status,
          l.is_active, l.posted_at, l.legacy_date_text, l.expires_at, l.updated_at,
          l.deleted_at
     FROM listings l

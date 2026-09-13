@@ -85,6 +85,28 @@ describe('a property card carries what a buyer needs, and nothing about the sell
       `the schema was not read, so the absences above checked nothing: ${declared}`);
   });
 
+  test('A ZERO PRICE OR AREA REACHES THE CLIENT AS null, NOT AS ZERO', async () => {
+    // `price` and `area` are `numeric NOT NULL DEFAULT 0`, so 0 is the sentinel
+    // for "not stated" — «السعر بعد المعاينة» lands there. A client cannot tell
+    // 0 from free, and `priceNegotiable` is a separate boolean so it cannot
+    // infer it. `PropertyCard` already declared `number | null`.
+    //
+    // THIS IS THE THIRD OF THE SENTINEL'S FIVE READERS. The ordering was fixed
+    // first because that is where zero looked wrong; `mokawlon-2f` measured the
+    // filters and this one still emitting it. `area` is the same column shape
+    // and no sort makes it visible, which is why it went unnoticed twice.
+    const { db } = fakeDb([row({ price: '0.00', area: '0.00' })]);
+    const [card] = (await listProperties(db, {})).items;
+    assert.equal(card.price, null);
+    assert.equal(card.area, null);
+    // The control: a real value still arrives as a number, so the mapper is not
+    // simply nulling everything.
+    const { db: db2 } = fakeDb([row()]);
+    const [real] = (await listProperties(db2, {})).items;
+    assert.equal(real.price, 2500000);
+    assert.equal(real.area, 400);
+  });
+
   test('prices and areas arrive as numbers, not the strings pg hands back', async () => {
     // `numeric` comes back from `pg` as a STRING, because a JS number cannot
     // hold every value a numeric can. A card that passed it through would give
@@ -153,6 +175,25 @@ describe('the filters that reach SQL are the filters that were asked for', () =>
     assert.ok(!sql.includes('villa') && !sql.includes("'sale'"),
       `a filter value was concatenated into the SQL: ${sql}`);
     assert.equal(params.length, 11, `ten filters and a limit: ${params.join(', ')}`);
+  });
+
+  test('a price or area range asks about the STATED value, not the sentinel', async () => {
+    // Measured by `mokawlon-2f` on real rows before this changed:
+    //   priceMax=100                 -> returned the unpriced advert, alone
+    //   priceMin=1 AND priceMax=100  -> returned nothing
+    // So a ceiling admitted an advert priced «بعد المعاينة» and a floor of 1
+    // silently removed every unpriced advert from every filtered search — which
+    // made a UI slider's minimum decide whether that whole class existed.
+    // `nullif` makes a floor and a ceiling agree: neither matches an unstated
+    // value, because a NULL comparison is not true.
+    for (const [q, col] of [
+      [{ priceMin: 1 }, 'price'], [{ priceMax: 100 }, 'price'],
+      [{ areaMin: 1 }, 'area'], [{ areaMax: 100 }, 'area'],
+    ] as const) {
+      const { sql } = await asked(q);
+      assert.ok(topLevelWhere(sql).includes(`nullif(p.${col}, 0)`),
+        `${Object.keys(q)[0]} compares the raw column: ${topLevelWhere(sql)}`);
+    }
   });
 
   test('SORT IS CHOSEN FROM A CONSTANT, and an unknown one falls back to newest',

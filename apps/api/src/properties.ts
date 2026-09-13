@@ -15,6 +15,28 @@
 // than a board may publish, and unlike `request_board` that is correct — the
 // same view serves the detail page, which needs what a card must not show.
 //
+// SO NAME THE ASSUMPTION PRECISELY, because "we assume nobody wildcards it"
+// reads as the bet `f0a8b4f` lost and is not that bet. What `f0a8b4f` was about
+// is a view written `SELECT alias.*`, which inherits every column the TABLE
+// grows afterwards — a disclosure decided in a migration nobody is reading, by
+// somebody adding a column. `properties_live` names its thirty-eight columns, so
+// that mechanism cannot recur here at all. What remains is a future ROUTE
+// writing `SELECT * FROM properties_live`, and that is visible in the diff of
+// the route's own file, next to the schema that would also have to be widened to
+// serve it. A weaker exposure, and a different one. (`mokawlon-2f` drew the
+// distinction; the comment previously blurred them.)
+//
+// AND IT IS NO LONGER A HOPE. `mokawlon-3a` pointed out the asymmetry that
+// matters: for `listings` the login phone is REVOKED from `mokawlon_app`, so a
+// careless wildcard view fails closed with "permission denied" — a mechanism.
+// These five columns cannot be revoked, because G5 is the endpoint that serves
+// them. So the belt is a catalogue guard instead:
+// `packages/db/test/0080_properties.test.mjs` holds each of them to appearing in
+// a NAMED view and no other, read through `pg_depend`/`pg_rewrite` — which is the
+// only instrument that works, since Postgres expands a wildcard at CREATE VIEW
+// and the stored definition never contains one. A new view over `properties`
+// that carries a contact number reds there.
+//
 //   contact_phone     the advertiser's number. A card does not dial anybody; the
 //                     detail page does. Leaving it in the view and out of this
 //                     schema is the deliberate split, and it is the opposite of
@@ -129,6 +151,44 @@ export interface PropertyPage { items: PropertyCard[]; nextCursor: string | null
 export const MAX_LIMIT = 50;
 export const DEFAULT_LIMIT = 15;
 
+/**
+ * ZERO IS A SENTINEL ON THIS TABLE, AND IT HAS FIVE READERS.
+ *
+ * `price` and `area` are both `numeric NOT NULL DEFAULT 0`, so "no price stated"
+ * and "area not given" are stored as 0 rather than as absence. The ETL's own
+ * notes list the phrases that get there: «السعر بعد المعاينة», «على السوم»,
+ * «عند الطلب», «حسب الطلب».
+ *
+ * I fixed the ORDERING first, because that is where zero LOOKED wrong — an
+ * unpriced advert leading the cheapest-first page. `mokawlon-2f` then measured
+ * the other readers on the same rows:
+ *
+ *     priceMax=100                 ->  returns the unpriced advert
+ *     priceMin=1 AND priceMax=100  ->  returns nothing
+ *
+ * So a caller asking for properties under 100 riyals was served a villa whose
+ * price is "after viewing", as the ONLY result — and adding a floor of 1
+ * silently removed every unpriced advert from every filtered search, which made
+ * a UI slider's minimum decide whether a whole class of adverts exists. The
+ * response was the third: `price: 0` reaches a client that cannot tell it from
+ * free, when `PropertyCard` already declares `number | null`.
+ *
+ * `area` is the same column shape and 2f did not name it, because no sort makes
+ * it visible. Same two defects, in the filters and the response.
+ *
+ * Hence one definition each, used by every reader. A sentinel understood in one
+ * place of five is the fix going where the symptom was — which is the third time
+ * that shape has cost this week.
+ */
+const stated = (col: string) => `nullif(p.${col}, 0)`;
+
+/** The same rule on the way out: the sentinel never reaches a client. */
+const statedNum = (v: unknown): number | null => {
+  if (v === null || v === undefined) return null;
+  const n = Number(v);
+  return n === 0 ? null : n;
+};
+
 export const encodeCursor = (sort: Sort, key: string | null, id: string): string =>
   encode(sort, key, id);
 
@@ -159,8 +219,12 @@ function card(r: Record<string, unknown>): PropertyCard {
     regionId: num(r.region_id),
     districtId: num(r.district_id),
     districtRaw: str(r.district_raw),
-    area: num(r.area),
-    price: num(r.price),
+    // `statedNum`, not `num`: the sentinel stops here. A client cannot tell 0
+    // from free, and `priceNegotiable` is a separate boolean so it cannot infer
+    // it either. `PropertyCard` already declared `number | null`, so `null` was
+    // always the honest value and the type was ahead of the code.
+    area: statedNum(r.area),
+    price: statedNum(r.price),
     priceNegotiable: r.price_negotiable === true,
     dealStatus: str(r.deal_status),
     adLicenseNumber: str(r.ad_license_number),
@@ -210,7 +274,7 @@ export async function listProperties(
   // cannot occur, and no test could ever have failed on it. The fixture insert
   // is what said so, with a 23502. Same mechanism, now for a condition the data
   // actually produces.
-  const keyCol = byPrice ? 'nullif(p.price, 0)' : 'p.posted_at';
+  const keyCol = byPrice ? stated('price') : 'p.posted_at';
   const dir = sort === 'priceAsc' ? 'ASC' : 'DESC';
   const cmp = sort === 'priceAsc' ? '>' : '<';
 
@@ -223,10 +287,15 @@ export async function listProperties(
   if (q.city !== undefined) where.push(`p.city_id = ${push(q.city)}`);
   if (q.region !== undefined) where.push(`p.region_id = ${push(q.region)}`);
   if (q.district !== undefined) where.push(`p.district_id = ${push(q.district)}`);
-  if (q.priceMin !== undefined) where.push(`p.price >= ${push(q.priceMin)}`);
-  if (q.priceMax !== undefined) where.push(`p.price <= ${push(q.priceMax)}`);
-  if (q.areaMin !== undefined) where.push(`p.area >= ${push(q.areaMin)}`);
-  if (q.areaMax !== undefined) where.push(`p.area <= ${push(q.areaMax)}`);
+  // THROUGH `stated`, so an advert with no price is not in ANY price range —
+  // a NULL comparison is NULL, which is not true, so it is excluded by a floor
+  // and by a ceiling alike. That is the answer a caller who named a price range
+  // is asking for, and it is consistent in both directions: as shipped, a
+  // ceiling admitted the unpriced and a floor of 1 excluded them.
+  if (q.priceMin !== undefined) where.push(`${stated('price')} >= ${push(q.priceMin)}`);
+  if (q.priceMax !== undefined) where.push(`${stated('price')} <= ${push(q.priceMax)}`);
+  if (q.areaMin !== undefined) where.push(`${stated('area')} >= ${push(q.areaMin)}`);
+  if (q.areaMax !== undefined) where.push(`${stated('area')} <= ${push(q.areaMax)}`);
   if (q.postedAfter !== undefined) where.push(`p.posted_at > ${push(q.postedAfter)}`);
 
   const cursor = q.cursor === undefined ? null : decodeCursor(q.cursor, sort);
@@ -250,7 +319,7 @@ export async function listProperties(
     } else {
       const k = push(cursor.key);
       const i = push(cursor.id);
-      where.push(`(nullif(p.price, 0) ${cmp} ${k}::numeric
+      where.push(`(${stated('price')} ${cmp} ${k}::numeric
                    OR (p.price = ${k}::numeric AND p.id < ${i}::uuid)
                    OR p.price = 0)`);
     }

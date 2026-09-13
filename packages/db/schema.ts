@@ -1038,9 +1038,6 @@ export interface ListingsAwaitingCategory {
   priceUnit: PriceUnit | null;
   quantity: Numeric | null;
   regionId: number | null;
-  reviewedAt: Timestamp | null;
-  reviewedBy: string | null;
-  reviewNote: string | null;
   slug: string | null;
   specs: Json | null;
   status: ModerationStatus | null;
@@ -1084,9 +1081,6 @@ export interface ListingsLive {
   priceUnit: PriceUnit | null;
   quantity: Numeric | null;
   regionId: number | null;
-  reviewedAt: Timestamp | null;
-  reviewedBy: string | null;
-  reviewNote: string | null;
   slug: string | null;
   specs: Json | null;
   status: ModerationStatus | null;
@@ -1433,9 +1427,6 @@ export interface PropertiesLive {
   priceNegotiable: boolean | null;
   propertyType: string | null;
   regionId: number | null;
-  reviewedAt: Timestamp | null;
-  reviewedBy: string | null;
-  reviewNote: string | null;
   rightsNotes: string | null;
   slug: string | null;
   specs: Json | null;
@@ -1836,9 +1827,6 @@ export interface SponsoredAdsLive {
   priority: number | null;
   publisherId: string | null;
   regionId: number | null;
-  reviewedAt: Timestamp | null;
-  reviewedBy: string | null;
-  reviewNote: string | null;
   slug: string | null;
   status: ModerationStatus | null;
   title: string | null;

@@ -229,8 +229,8 @@ CREATE INDEX sponsored_ad_trades_trade ON sponsored_ad_trades (trade_id, ad_id);
 CREATE VIEW sponsored_ads_live WITH (security_invoker = true) AS
   SELECT a.id, a.publisher_id, a.slug, a.title, a.details, a.kind, a.contact_phone,
          a.city_id, a.region_id, a.district_id, a.district_raw, a.location_url,
-         a.price_text, a.price, a.status, a.is_active, a.review_note, a.reviewed_at,
-         a.reviewed_by, a.priority, a.posted_at, a.legacy_date_text, a.expires_at,
+         a.price_text, a.price, a.status, a.is_active,
+         a.priority, a.posted_at, a.legacy_date_text, a.expires_at,
          a.updated_at, a.deleted_at
     FROM sponsored_ads a
    WHERE a.status = 'approved' AND a.is_active AND a.deleted_at IS NULL

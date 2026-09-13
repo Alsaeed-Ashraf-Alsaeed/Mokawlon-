@@ -448,3 +448,103 @@ describe('the property document is fully covered', () => {
     assert.match(sql, /ordinal BETWEEN 1 AND 10/);
   });
 });
+
+// ---------------------------------------------------------------------------
+
+describe('a column the app may read is confined to the views that were reviewed', () => {
+  // WHY THIS EXISTS: PROPERTIES HAS NO BELT AND LISTINGS DOES.
+  //
+  // `f0a8b4f` closed a real leak by REVOKING `legacy_slug`, `legacy_key` and
+  // `legacy_contact_phone` from `mokawlon_app`. That revoke is a mechanism: a
+  // careless `SELECT l.*` view over `listings` afterwards fails closed with
+  // "permission denied for table listings", loudly, at CREATE VIEW time.
+  //
+  // The columns G1 keeps out of its response have no such belt, and cannot have
+  // one. `contact_phone`, `national_address`, `location` and `specs` are what
+  // G5 — the detail page — exists to serve, so revoking them from the app role
+  // would break the endpoint they are for. `properties_live` names its columns,
+  // so the wildcard-in-a-VIEW mechanism cannot recur; what is left is a NEW view
+  // written over `properties` somewhere else, which nothing would catch.
+  //
+  // So the mitigation has to be a catalogue guard rather than a grant. The
+  // declaration below says which views may carry each of these, and a view that
+  // is not on the list reds here rather than shipping. That is the shape
+  // `mokawlon-3a` proposed after observing that "we assume no future route
+  // wildcards this view" is a hope where listings has a mechanism — and a hope
+  // is what `f0a8b4f` was about.
+  //
+  // NOT A REVOKE, AND THE DIFFERENCE IS WORTH KNOWING: this catches the column
+  // reaching a new VIEW. It does not catch a handler selecting the column
+  // directly, which is visible in the route's own diff beside the response
+  // schema that would also have to name it.
+  const CONFINED = {
+    'properties.contact_phone':    ['properties_live'],
+    'properties.national_address': ['properties_live'],
+    'properties.location':         ['properties_live'],
+    'properties.specs':            ['properties_live'],
+    'listings.contact_phone':      ['listings_live', 'listings_awaiting_category'],
+    'listings.location':           ['listings_live', 'listings_awaiting_category'],
+    'listings.specs':              ['listings_live', 'listings_awaiting_category'],
+    'sponsored_ads.contact_phone': ['sponsored_ads_live'],
+  };
+
+  test('each of them appears in the views named here and in no other', async () => {
+    // `pg_depend` -> `pg_rewrite`, which ties a view to the COLUMN it selects.
+    // A catalogue scan for `*` cannot do this: Postgres expands the wildcard at
+    // CREATE VIEW, so the stored definition never contains one.
+    const { rows } = await db.query(`
+      SELECT t.relname || '.' || a.attname AS col, v.relname AS view
+        FROM pg_depend d
+        JOIN pg_rewrite r ON r.oid = d.objid
+        JOIN pg_class v ON v.oid = r.ev_class AND v.relkind = 'v'
+        JOIN pg_class t ON t.oid = d.refobjid
+        JOIN pg_namespace n ON n.oid = t.relnamespace AND n.nspname = 'public'
+        JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = d.refobjsubid
+       WHERE d.classid = 'pg_rewrite'::regclass
+         AND d.refclassid = 'pg_class'::regclass
+         AND v.relname <> t.relname
+       ORDER BY 1, 2`);
+
+    const found = new Map();
+    for (const r of rows) {
+      if (!(r.col in CONFINED)) continue;
+      if (!found.has(r.col)) found.set(r.col, new Set());
+      found.get(r.col).add(r.view);
+    }
+
+    // POSITIVE CONTROL FIRST. Every assertion below is "no view outside the
+    // list", and a query returning nothing satisfies all of them — the scan
+    // joining wrongly, a renamed catalogue, `refobjsubid` meaning something
+    // else. So require that the instrument SAW each column somewhere.
+    for (const col of Object.keys(CONFINED)) {
+      assert.ok(found.has(col),
+        `the dependency scan found no view carrying ${col}, so it checked nothing — `
+        + 'either the column left the schema or the query is wrong');
+    }
+
+    const stray = [];
+    for (const [col, views] of found) {
+      for (const v of views) {
+        if (!CONFINED[col].includes(v)) stray.push(`${v} carries ${col}`);
+      }
+    }
+    assert.deepEqual(stray, [],
+      `a view outside the reviewed set carries a column the app role can read and a `
+      + `public surface must not publish:\n  ${stray.join('\n  ')}\n`
+      + 'Name the columns in that view, or add it above with the reason it may.');
+  });
+
+  test('and the list has no entry for a view or column that is gone', async () => {
+    // The other direction, so the declaration cannot rot into a region that
+    // means nothing — the same failure the `P2` allow-list has a check for.
+    const { rows } = await db.query(
+      `SELECT relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname = 'public' AND c.relkind = 'v'`);
+    const views = new Set(rows.map((r) => r.relname));
+    const dead = [];
+    for (const [col, allowed] of Object.entries(CONFINED)) {
+      for (const v of allowed) if (!views.has(v)) dead.push(`${col} -> ${v}`);
+    }
+    assert.deepEqual(dead, [], `named as permitted, but the view is gone: ${dead.join(', ')}`);
+  });
+});
