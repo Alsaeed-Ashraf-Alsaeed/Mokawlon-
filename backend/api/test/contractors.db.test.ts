@@ -328,17 +328,60 @@ describe('the directory query is valid against the schema it describes', () => {
           // the NULL tail, which is every contractor until somebody reviews
           // them, and the rated ones exercise the non-null branch that
           // `mokawlon-2f` disclosed they had not reached.
-          const rated = i >= 4;
+          // THE SCORE IS COMPUTED BY THE PRODUCT'S OWN FUNCTION, from a
+          // (count, avg) pair the product could really produce.
+          //
+          // My first fix wrote 3, 2, 1 directly, which fixed the degeneracy and
+          // invented a state the product cannot reach: `trg_reviews_aggregate`
+          // sets `rating_score(n, avg)`, which is
+          // `round((avg*n + 4.0*5)/(n+5), 4)`, and with `rating_avg = 4` on all
+          // three rated rows the real value is 4.0000 for every one of them.
+          // Nothing overwrites a direct profile insert, so the invented numbers
+          // survived and the arithmetic worked — but a fixture standing in for a
+          // state the system cannot produce is testing a board that cannot
+          // exist. (`mokawlon-2f`, applying this file's own importer argument to
+          // the column that argument did not cover.)
+          //
+          // Varying `rating_avg` gives the same descending order for free:
+          //
+          //     i=4  count 4, avg 5  ->  4.4444
+          //     i=6  count 5, avg 4  ->  4.0000   <- the tie, deliberately
+          //     i=5  count 5, avg 4  ->  4.0000   <-
+          //     i=3  count 6, avg 3  ->  3.4545
+          //
+          // AND THE TIE HAS TO STRADDLE A PAGE BOUNDARY, which is a fact about
+          // the WALK and not about the data. My first placement put the two tied
+          // rows at positions 3 and 4; the walk pages in twos, so they arrived
+          // together inside page 2 and the cursor never landed ON a tied row.
+          // Measured: dropping the id from term 1 entirely — `score < key` — was
+          // still green, because a tie the cursor does not stop inside is not a
+          // tie the tuple comparison has to resolve. At positions 2 and 3 the
+          // cursor is minted from the first tied row and the second can only be
+          // reached by the id term.
+          //
+          // AND THE FOURTH RATED ROW IS THE POINT OF THE PAIR. Three distinct
+          // scores left the rated region with NO tie, so term 1 of the cursor's
+          // three-term predicate — the tuple comparison `(score, id) < (key, id)`
+          // whose whole purpose is a tie in the key — was never exercised with
+          // one. That is the imbalance this file fixed for `created_at` by making
+          // it four-tied-and-three-distinct, reappearing in the other sort from
+          // the other end. `i=3` repeats `i=6`'s pair, so the rated region now
+          // has both a real tie and real distinctness.
+          //
+          // Calling `rating_score` rather than hardcoding its output is
+          // deliberate: the value is producible BY CONSTRUCTION, and if the
+          // formula ever changes so that this order flips, this test reds — which
+          // is right, because the board's order would really have changed.
+          const RATED: Record<number, [number, number]> = {
+            3: [6, 3], 4: [4, 5], 5: [5, 4], 6: [5, 4],
+          };
+          const pair = RATED[i];
           await owner.query(
             `INSERT INTO contractor_profiles
                (account_id, rating_count, rating_avg, rating_score)
-             VALUES ($1, $2, $3, $4)`,
-            // `7 - i` RATHER THAN `i - 3`, so the scores DESCEND as the ids
-            // ascend: i=4 scores 3, i=6 scores 1. Ascending scores made
-            // `rating DESC NULLS LAST, id DESC` byte-identical to plain
-            // `id DESC` — the same degeneracy as the timestamp column, in the
-            // other sort, and `mokawlon-2f` measured both pages matching.
-            [rows[0].id, rated ? i : 0, rated ? 4 : null, rated ? 7 - i : null]);
+             VALUES ($1, $2, $3, CASE WHEN $2::int = 0 THEN NULL
+                                      ELSE rating_score($2::int, $3::numeric) END)`,
+            [rows[0].id, pair ? pair[0] : 0, pair ? pair[1] : null]);
         }
         const via = {
           query: async (sql: string, params: readonly unknown[] = []) =>
@@ -423,7 +466,7 @@ describe('the directory query is valid against the schema it describes', () => {
           // one that does not.
           const order = sort === 'newest'
             ? [3, 2, 1, 0, 4, 5, 6]
-            : [4, 5, 6, 3, 2, 1, 0];
+            : [4, 6, 5, 3, 2, 1, 0];
           const expected = order.map((i) => inserted[i]);
           // Filtered to the fixture's own rows, in the order the walk served
           // them: the view may hold rows this test did not create, and their
