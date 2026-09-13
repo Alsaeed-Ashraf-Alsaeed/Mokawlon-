@@ -289,13 +289,37 @@ VIEWER'S OWN number on their own authenticated pages and are correctly out of
 scope — checked rather than assumed, since `phone={phone}` looks identical to the
 grep either way.
 
-**WHAT WAS MEASURED AND WHAT WAS NOT.** Measured: the `"use client"` directives,
-all six call sites, the prop names, that the fields are populated from Firestore
-today, and that every page is cached and indexable. NOT measured: neither of us
-rendered a page against real data and grepped the HTML. The serialisation is a
-documented property of the server/client boundary rather than an observation, and
-one built page with real data would settle it — worth doing before acting if you
-want it beyond doubt.
+**MEASURED, AND IT REACHES FURTHER THAN "VIEW SOURCE".** This was recorded as
+inferred rather than observed, because a build of the real site without Firebase
+credentials renders empty pages — grepping one would have been an absence sited
+in our own instrument. `mokawlon-2f` saw the way round it and `mokawlon-52`
+reproduced it independently: the thing needing proof was the MECHANISM, which
+needs no production data. A two-file Next app, built against this repo's own
+`next`, with a client component shaped exactly like ours — the prop compared,
+never rendered:
+
+    the page's entire visible text   "nothing about the number is displayed"
+    and yet the build contains       {"ownerPhone":"+9665XXXXXXXX"}
+
+in FIVE artefacts:
+
+    .next/server/app/index.html                        <- view source
+    .next/server/app/index.rsc                         <- a soft navigation
+    .next/server/app/index.segments/__PAGE__.segment.rsc
+    .next/server/app/index.segments/_full.segment.rsc
+    .next/server/app/page.js
+
+In the HTML the value sits inside a `<script>`, in the flight payload — so the
+positive control is the result itself: the page renders a sentence that is not
+the number, so an instrument reporting "found it" cannot be finding rendered
+text.
+
+**The `.rsc` and segment artefacts are the part that changes the price.** A
+reader who arrives by CLIENT-SIDE NAVIGATION never loads the HTML and still
+fetches the payload, so "it is in the page source" understates the reach. What
+this does not establish is our six pages specifically — the mechanism was the
+only step being inferred; the directives, the call sites, the prop names and the
+populated fields were all read directly.
 
 **IT IS NOT "DELETE THE PROP", and that is why this is here rather than fixed.**
 Both components use the number for a real check: no report button on your own
@@ -309,9 +333,23 @@ silently. Four ways out, each costing something different:
 | Report a TOKEN, not a phone | server mints an HMAC of (kind, id); only it resolves | changes the report document shape AND the moderator queue, which links `/contractor/{reportedPhone}` |
 | Wait for cutover | the target design already fixes it | O1 takes `reportedUserId` (a uuid) and G11/D8 count views SERVER-side where the owner check belongs — but that is Phase D, and these pages are live now |
 
-The last column is the decision. The migration solves this correctly by
-construction, so the only question is whether the customer-phone case on
-`requests/[slug]` can wait for Phase D or wants one of the first three now.
+**THE FOUR ARE NOT ALTERNATIVES OF THE SAME KIND, and an owner reading a table
+will naturally weigh them as if they were.** `doc(db, "users", <phone>, …)`
+appears **32 times** across the webapp. The phone is not a field that leaked into
+twelve call sites — it is the PRIMARY KEY of the Firestore model, and twelve of
+the places that must therefore hold it happen to sit on public pages. So the
+first three options are each a local mask over a global fact, and only the fourth
+changes the reason the number is there at all: after cutover a request is
+addressed by its own id, O1 takes a uuid, and G11/D8 count views server-side.
+
+**Which leaves a smaller question with a cheaper answer.** `requests/[slug]`
+cannot stop shipping the number — `OfferFormLive` needs it as a path — but two of
+its three sites are comparisons, the same change as everywhere else. Whether a
+page that must ship it once should also ship it twice more is a much smaller
+decision than the table's, and it does not wait on the others.
+
+**Your part:** say whether the twelve wait for cutover. If they do, the smaller
+question above is still worth answering, and it is cheap either way.
 
 **Your part:** say whether this waits. If it does not, say which of the three —
 they trade page speed, real protection and blast radius against each other, and
