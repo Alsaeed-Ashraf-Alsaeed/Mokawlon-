@@ -510,6 +510,21 @@ first. Only the cutover reaches both — uuid addressing plus row-level security
 so "wait for Phase D" is not the patient option among four, it is the only one
 that touches the actual exposure. The other three reduce indexing.
 
+**THE COMPLETE OPEN SET, accounted for rather than sampled** (`mokawlon-e6`):
+
+    requests/[slug]  127, 286, 314, 341   customerPhone x4      F5
+    properties/[id]  417                  ownerPhone            F6b
+    marketplace/[slug] 354                ownerPhone            F6c
+    ads/[id]         203                  publisherPhone        F7 — needs your answer
+
+Public by AQ and NOT leaks: `contractor/[phone]` (six crossings) and
+`ideas/[id]:197`. Not a leak, caveat already recorded: `request-quote:84`, the
+viewer's own number, safe because that route is dynamic.
+
+Every withheld-and-crossing one is a phone-keyed ADDRESSING artefact, which is the
+single finding the migration closes — and the resolver that closes it is H12,
+already built and tested.
+
 **REMAINING, in the order e6 recommends and for their reasons:**
 
 1. **`ModerationMenu`'s contract — BIGGER THAN IT LOOKS, and `mokawlon-e6`
@@ -560,6 +575,39 @@ It is not in the tree because a red test blocks four sessions that pull from it,
 and the two honest ways to make it green are both wrong: pinning a known leak as
 acceptable, or committing something half-working that reads as coverage. It lands
 the moment the fix does, and becomes a permanent ratchet then.
+
+**A FOURTH OPTION WAS PROPOSED AND MEASURED, AND IT DOES NOT TRANSFER — the
+runners differ.** `mokawlon-2f` found that `node:test` can hold a known-failing
+test in the tree harmlessly, and they are right about `node:test`. Measured here,
+all three:
+
+    node:test  test('…', { todo: '…' }, fn)   RUNS fn, failure counts as todo,
+                                              exit 0, still prints ✖
+    vitest     it.todo('…', fn)               DOES NOT RUN fn — inert
+    vitest     it.fails('…', fn)              RUNS fn, green while it fails,
+                                              RED when it starts passing
+
+The gate is a **vitest** file, so `todo` there would be exactly the thing both of
+us refused: a file that reads as coverage and checks nothing. `it.fails` does run
+the body, and its semantics are inverted — it goes red on the day the leak is
+FIXED, which forces whoever fixes it to flip the marker and cannot be forgotten,
+at the cost of a permanently confusing green. Worth knowing, not obviously worth
+taking. **For any BACKEND guard in this position, 2f's `todo` option is simply
+right.**
+
+**AND A GREP CENSUS OF THIS CLASS UNDERCOUNTS — including the ones that produced
+this list.** `mokawlon-e6` ran `Phone={|phone={` over the public pages to produce
+a final inventory and it read clean over three real crossings, because the phone
+was ASSEMBLED rather than named:
+
+    requests/[slug]:286    itemId={ownedItemId(request.customerPhone, …)}   A LIVE LEAK
+    contractor/[phone]:427 itemId={worker.phone}                            prop not *Phone
+    contractor/[phone]:401 target={{ kind: "worker", ownerPhone: … }}       object literal
+
+The first is F5's fourth crossing — the one the render gate catches as
+`SaveToggle.itemId`. **So nobody should later grep, see the four known items, and
+record "clean".** Only the render gate is authoritative for this class, because it
+watches the VALUE cross regardless of how the prop is spelled.
 
 **It also independently verified the `locationUrl` decision**: the maps URL is in
 the fixture, reaches the page, and appears nowhere in the response. Keeping the
