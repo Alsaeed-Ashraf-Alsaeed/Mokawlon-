@@ -20,13 +20,26 @@
 // `gen-seeds.mjs` writes each source of the generated form under its own
 // `owner_key`, and only some of those are types:
 //
-//     property   48 owners = 45 types + COMMON, BUILT, RENT
-//     project    21 owners = 15 types + COMMON, SITE, TIMELINE,
-//                            EXECUTION, SUPPLY_SCOPE, PROFESSIONAL
+//     property    48 owners =  45 types + COMMON, BUILT, RENT
+//     project     21 owners =  15 types + COMMON, SITE, TIMELINE,
+//                              EXECUTION, SUPPLY_SCOPE, PROFESSIONAL
+//     listing    150 owners = 144 types + COMMON, MACHINE, UNIT,
+//                              SUPPLY, RENT, WANTED
 //
 // Reading one owner's key set therefore misses every shared field, and the
-// population that goes missing is not marginal: 8 of 139 property keys and
-// **33 of 93 project keys** are declared under no real type at all. It fails
+// population that goes missing is not marginal: 8 of 139 property keys, 33 of
+// 93 project keys and 33 of 221 listing keys are declared under no real type.
+//
+// ONE KEY IN ONE CATALOGUE SPANS THE BOUNDARY, and it is why `compose`'s
+// first-declaration-wins rule is not merely unexercised. `listing.powerSource`
+// is declared under MACHINE and under five real types, so the merge really does
+// arbitrate it — and all six declarations are byte-identical, so the order
+// decides nothing. Measured across all three catalogues: 4 keys carry
+// disagreeing declarations (`listing.application`, `project.bathroomCount`,
+// `property.unitTypes`, `property.unitsCount`) and every one of them is
+// type-versus-type, which `byOwner` keeps apart. So the invariant that makes the
+// merge safe is not "no key spans the boundary" — that is false for listings —
+// but "every key that DOES span it agrees with itself". It fails
 // CLOSED, which is why nothing catches it — a request would simply publish a
 // third fewer specs than it holds, and no test that does not know the number
 // would notice. (`mokawlon-fa` found it on the property side; the project
@@ -65,8 +78,9 @@ export interface Catalogue {
  * are identifiers, which cannot be parameters.
  */
 export async function readCatalogue(
-  db: Queryer, catalogue: 'property' | 'project',
-  typesTable: 'property_types' | 'project_types', groupColumn: string,
+  db: Queryer, catalogue: 'property' | 'project' | 'listing',
+  typesTable: 'property_types' | 'project_types' | 'listing_types',
+  groupColumn: string,
 ): Promise<Catalogue> {
   const { rows } = await db.query(
     `SELECT owner_key, key, kind, options, min_value, max_value

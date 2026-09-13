@@ -1,0 +1,365 @@
+// منصة مقاولون — H3, one listing's page.
+//
+// The click-through from H1, and the listings analogue of G5. Same split: the
+// board carries what a grid tile needs, the detail page carries what a buyer
+// needs to act — the contact number, the seller's maps link, the full image set
+// and the specs.
+//
+// ## The phone is published here, and it is the same argument as G5's
+//
+// H1 withholds `contact_phone`; this endpoint serves it. A listing is somebody
+// advertising goods and the number is how you buy them — the product-versus-
+// person test lands on "product", exactly as it does for a property advert and
+// unlike a request, where the location and the phone belong to a household that
+// wants work done rather than to a thing being sold.
+//
+// ## THE ADDRESS ITSELF CAN BE A PHONE NUMBER, which is new
+//
+// H3 resolves two legacy forms, and one of them embeds the seller's number:
+//
+//     /marketplace/{ownerPhone}__{date}    624 sitemap URLs
+//     /marketplace/{sha1-20}
+//
+// So for this endpoint the phone is in the REQUEST PATH, somewhere no response
+// schema reaches. `mokawlon-e6` traced the whole path before this file existed
+// and the answer is that the hazard is real and is NOT here:
+//
+//     the API           does not log request paths at all — `server.ts` sets
+//                       `logger: false`, and the error handler takes `_req`
+//                       unused, so not even an error carries the url
+//     Caddy             fronts only the MinIO store, no `log` directive
+//     the Referer       `Referrer-Policy: strict-origin-when-cross-origin`
+//                       (next.config.ts), so the redirect's next request and any
+//                       third-party subresource get the origin only
+//     Vercel            YES. `proxy.ts` resolves `{phone}__{date}` in the Next
+//                       middleware, so the phone-URL is a WEBAPP request and
+//                       Vercel's platform log records the path. That is a layer
+//                       no pino redact list touches, because it is the platform
+//                       logging a URL rather than a named field.
+//
+// So the plan's §3 mitigation — pino redacting phone/code/refreshToken — is moot
+// for this endpoint and would have read as coverage. The live seam is retention
+// rather than disclosure: the 624 phone-URLs are already-public sitemap
+// addresses, so the phone in the path is nothing new, but a request LOG RETAINS
+// it, and a deleted account's phone-URL persists in access logs after the
+// deletion that was supposed to erase the number. That is a PDPL question in
+// Vercel's configuration, one layer out from this schema, and it is with the
+// owner.
+//
+// What this file can do is answer a legacy address with a 301 to the canonical
+// slug and never echo the address back in a body. It does both.
+//
+// `listings_live` does NOT carry `legacy_slug`, so the phone-bearing form cannot
+// reach a response by inheritance — that hazard is already closed at the view,
+// and this endpoint inherits the closure rather than re-implementing it.
+//
+// ## The specs are the third catalogue and the largest
+//
+//     property   48 owners = 45 types + 3 pseudo-groups   139 keys
+//     project    21 owners = 15 types + 6                  93 keys
+//     listing   150 owners = 144 types + 6                 221 keys
+//
+// And its composition is the only one with TWO axes. `fieldsFor` in
+// `listingSchema.ts` reads:
+//
+//     spec.fields + COMMON
+//                 + (family === 'equipment' ? MACHINE : UNIT)
+//                 + (group !== 'wanted' ? SUPPLY : [])
+//                 + (group === 'rent'    ? RENT   : [])
+//                 + (group === 'wanted'  ? WANTED : [])
+//
+// The first conditional keys off the TYPE's family, the rest off the OFFER's
+// group — and `family` is two hops from the type: `listing_types.group_key` then
+// `listing_groups.family_key`. 33 of the 221 keys are declared under no real
+// type, so a read by `owner_key` alone drops them exactly as it would elsewhere.
+import { type Queryer } from './properties.ts';
+import {
+  type Catalogue, readCatalogue, compose, filterValues,
+} from './spec-filter.ts';
+
+/** How the caller's address matched. Anything but `slug` wants a 301. */
+export type MatchedBy = 'id' | 'slug' | 'legacy';
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * The six owner keys that are not listing types, and how each is selected.
+ *
+ * Written out rather than derived, for the reason D2's mapping is: the group
+ * names and the owner keys are not the same strings in every case, and a
+ * transformation that works for five of six fails silently on the sixth.
+ */
+const NOT_A_TYPE = {
+  common: 'COMMON', machine: 'MACHINE', unit: 'UNIT',
+  supply: 'SUPPLY', rent: 'RENT', wanted: 'WANTED',
+} as const;
+
+let catalogue: Catalogue | null = null;
+/** `listing_groups.key` -> `family_key`. The second hop the composition needs. */
+let familyOf: Map<string, string> | null = null;
+
+/**
+ * Loaded once per process. The deploy-time-snapshot caveat is argued in
+ * `property-detail.ts` and applies identically; this is the third pair of caches
+ * a restart has to clear.
+ */
+export async function loadListingCatalogue(db: Queryer): Promise<Catalogue> {
+  if (catalogue) return catalogue;
+  // `groupOf` here is the type's GROUP, which is only half of what the
+  // composition needs — the family is one hop further, in `listing_groups`.
+  catalogue = await readCatalogue(db, 'listing', 'listing_types', 'group_key');
+  return catalogue;
+}
+export async function loadFamilies(db: Queryer): Promise<Map<string, string>> {
+  if (familyOf) return familyOf;
+  const { rows } = await db.query('SELECT key, family_key FROM listing_groups');
+  familyOf = new Map(rows.map((r) => [String(r.key), String(r.family_key)]));
+  return familyOf;
+}
+export const resetListingCatalogue = () => { catalogue = null; familyOf = null; };
+
+/**
+ * Keep only what the catalogue says this listing type may have.
+ *
+ * SUPPLY AND WANTED ARE MUTUALLY EXCLUSIVE and RENT is not. `group !== 'wanted'`
+ * and `group === 'wanted'` partition the space, so exactly one of those two
+ * always applies; `rent` adds a third block on top of SUPPLY. Reading the
+ * generated function as "one of three" would be wrong — a rental gets SUPPLY and
+ * RENT both.
+ *
+ * AN UNKNOWN FAMILY FALLS TO UNIT, matching `groupInfo(spec.group)?.family ??
+ * "materials"` in the generated code: everything that is not equipment is
+ * counted in units, and a group whose family cannot be resolved is not
+ * equipment. That is a fallback rather than a guess — the alternative, dropping
+ * both blocks, would lose the quantity questions every non-equipment listing
+ * answers.
+ */
+export function filterListingSpecs(
+  cat: Catalogue, families: Map<string, string>,
+  categoryKey: string | null, offerGroup: string | null, specs: unknown,
+): Record<string, unknown> {
+  if (categoryKey === null) return {};
+  const group = cat.groupOf.get(categoryKey);
+  const family = group === undefined ? undefined : families.get(group);
+
+  const owners: string[] = [NOT_A_TYPE.common];
+  owners.push(family === 'equipment' ? NOT_A_TYPE.machine : NOT_A_TYPE.unit);
+  if (offerGroup !== 'wanted') owners.push(NOT_A_TYPE.supply);
+  if (offerGroup === 'rent') owners.push(NOT_A_TYPE.rent);
+  if (offerGroup === 'wanted') owners.push(NOT_A_TYPE.wanted);
+
+  const allowed = compose(cat, categoryKey, owners);
+  if (allowed === null) return {};
+  return filterValues(allowed, specs);
+}
+
+/**
+ * Resolve an address to a listing the public may see.
+ *
+ * Mirrors `resolveProperty`, including the second look at the view after
+ * `slug_resolve` answers. The legacy table records where an address WENT;
+ * whether the destination may be shown is the view's question, and a listing
+ * that has since sold, expired or whose seller was suspended resolves to an id
+ * `listings_live` declines.
+ */
+export async function resolveListing(
+  db: Queryer, address: string,
+): Promise<{ id: string; slug: string | null; matchedBy: MatchedBy } | null> {
+  const seen = (r: Record<string, unknown>, matchedBy: MatchedBy) => ({
+    id: String(r.id),
+    slug: r.slug === null || r.slug === undefined ? null : String(r.slug),
+    matchedBy,
+  });
+
+  if (UUID.test(address)) {
+    const { rows } = await db.query(
+      'SELECT id, slug FROM listings_live WHERE id = $1::uuid', [address]);
+    return rows.length > 0 ? seen(rows[0], 'id') : null;
+  }
+
+  const { rows } = await db.query(
+    'SELECT id, slug FROM listings_live WHERE slug = $1', [address]);
+  if (rows.length > 0) return seen(rows[0], 'slug');
+
+  // Both legacy forms go through the same door: `slug_resolve` looks up
+  // `legacy_slugs`, which the ETL filled with the `{phone}__{date}` and sha1-20
+  // addresses alike. Neither shape is parsed here — an address this endpoint
+  // does not recognise is a row in a table, not a pattern to match.
+  const legacy = await db.query(
+    "SELECT slug_resolve('listing'::notification_target, $1) AS id", [address]);
+  const id = legacy.rows[0]?.id;
+  if (id === null || id === undefined) return null;
+
+  const live = await db.query(
+    'SELECT id, slug FROM listings_live WHERE id = $1::uuid', [String(id)]);
+  return live.rows.length > 0 ? seen(live.rows[0], 'legacy') : null;
+}
+
+export interface ListingDetail {
+  id: string;
+  slug: string | null;
+  title: string;
+  description: string;
+  categoryKey: string | null;
+  offerType: string | null;
+  offerGroup: string | null;
+  condition: string | null;
+  brand: string | null;
+  model: string | null;
+  quantity: number | null;
+  minOrder: number | null;
+  unitKey: string | null;
+  unitRaw: string | null;
+  price: number | null;
+  priceText: string;
+  priceUnit: string | null;
+  priceNegotiable: boolean;
+  vatIncluded: boolean;
+  cityId: number | null;
+  regionId: number | null;
+  districtId: number | null;
+  districtRaw: string | null;
+  deliveryScope: string | null;
+  deliveryAvailable: boolean;
+  dealStatus: string | null;
+  /**
+   * The reason this endpoint exists — how a buyer reaches the seller.
+   *
+   * NEVER FALLS BACK TO THE OWNER'S LOGIN NUMBER. `contact_phone` is the number
+   * the seller chose to publish; `accounts.phone` is the one they log in with,
+   * and G5's detail page had exactly this trap. A null contact means no call
+   * button, not the login. The column is `NOT NULL DEFAULT ''` so the empty
+   * string is the absence, and `String(… ?? '')` below cannot reach for
+   * anything else. (`mokawlon-e6`.)
+   */
+  contactPhone: string;
+  /** The seller's own maps link. The coordinate itself is published nowhere. */
+  locationUrl: string;
+  specs: Record<string, unknown>;
+  images: string[];
+  postedAt: string;
+}
+
+function iso(v: unknown): string {
+  if (v instanceof Date) return v.toISOString();
+  return v === null || v === undefined ? '' : String(v);
+}
+
+/**
+ * H3's body.
+ *
+ * `location` — the coordinate — is absent, and unlike G5 there is no sibling
+ * endpoint that publishes it. Properties have G3, which is why G5 can point at
+ * it; listings have no pins endpoint at all, so a precise point here would be
+ * the only place a listing's coordinate is published and nobody has asked for
+ * one. `location_url` is carried for G5's reason: it is what the seller chose to
+ * publish and it is what the current page shows.
+ */
+export async function listingById(
+  db: Queryer, id: string,
+): Promise<ListingDetail | null> {
+  const { rows } = await db.query(
+    `SELECT l.id, l.slug, l.title, l.description, l.category_key, l.offer_type,
+            l.offer_group, l.condition, l.brand, l.model, l.quantity, l.min_order,
+            l.unit_key, l.unit_raw, l.price, l.price_text, l.price_unit,
+            l.price_negotiable, l.vat_included, l.city_id, l.region_id,
+            l.district_id, l.district_raw, l.delivery_scope, l.delivery_available,
+            l.deal_status, l.contact_phone, l.location_url, l.specs, l.posted_at,
+            COALESCE((SELECT array_agg(i.url ORDER BY i.ordinal)
+                        FROM listing_images i WHERE i.listing_id = l.id),
+                     '{}') AS images
+       FROM listings_live l
+      WHERE l.id = $1::uuid`, [id]);
+  if (rows.length === 0) return null;
+  const r = rows[0];
+
+  const cat = await loadListingCatalogue(db);
+  const families = await loadFamilies(db);
+  const num = (v: unknown): number | null =>
+    v === null || v === undefined ? null : Number(v);
+  const str = (v: unknown): string | null =>
+    v === null || v === undefined ? null : String(v);
+  // `quantity` and `min_order` are `NOT NULL DEFAULT 0`, so zero is the sentinel
+  // for "not stated" — the same manufactured-absence H1 argues about at length.
+  const stated = (v: unknown): number | null => {
+    const n = num(v);
+    return n === null || n === 0 ? null : n;
+  };
+
+  return {
+    id: String(r.id),
+    slug: str(r.slug),
+    title: String(r.title ?? ''),
+    description: String(r.description ?? ''),
+    categoryKey: str(r.category_key),
+    offerType: str(r.offer_type),
+    offerGroup: str(r.offer_group),
+    condition: str(r.condition),
+    brand: str(r.brand),
+    model: str(r.model),
+    quantity: stated(r.quantity),
+    minOrder: stated(r.min_order),
+    unitKey: str(r.unit_key),
+    unitRaw: str(r.unit_raw),
+    price: num(r.price),
+    priceText: String(r.price_text ?? ''),
+    priceUnit: str(r.price_unit),
+    priceNegotiable: r.price_negotiable === true,
+    vatIncluded: r.vat_included === true,
+    cityId: num(r.city_id),
+    regionId: num(r.region_id),
+    districtId: num(r.district_id),
+    districtRaw: str(r.district_raw),
+    deliveryScope: str(r.delivery_scope),
+    deliveryAvailable: r.delivery_available === true,
+    dealStatus: str(r.deal_status),
+    contactPhone: String(r.contact_phone ?? ''),
+    locationUrl: String(r.location_url ?? ''),
+    specs: filterListingSpecs(cat, families, str(r.category_key),
+                              str(r.offer_group), r.specs),
+    images: Array.isArray(r.images) ? r.images.map((u) => String(u)) : [],
+    postedAt: iso(r.posted_at),
+  };
+}
+
+/**
+ * The response schema.
+ *
+ * `specs` is `additionalProperties: true` for the reason argued in
+ * `property-detail.ts` — the serialiser cannot vary its shape per listing type,
+ * and 221 keys across 144 types is the largest union of the three, so a static
+ * declaration would be the emptiest possible filter.
+ */
+export const LISTING_DETAIL_SCHEMA = {
+  type: 'object',
+  properties: {
+    id: { type: 'string' }, slug: { type: ['string', 'null'] },
+    title: { type: 'string' }, description: { type: 'string' },
+    categoryKey: { type: ['string', 'null'] },
+    offerType: { type: ['string', 'null'] },
+    offerGroup: { type: ['string', 'null'] },
+    condition: { type: ['string', 'null'] },
+    brand: { type: ['string', 'null'] }, model: { type: ['string', 'null'] },
+    quantity: { type: ['number', 'null'] },
+    minOrder: { type: ['number', 'null'] },
+    unitKey: { type: ['string', 'null'] }, unitRaw: { type: ['string', 'null'] },
+    price: { type: ['number', 'null'] },
+    priceText: { type: 'string' },
+    priceUnit: { type: ['string', 'null'] },
+    priceNegotiable: { type: 'boolean' },
+    vatIncluded: { type: 'boolean' },
+    cityId: { type: ['integer', 'null'] },
+    regionId: { type: ['integer', 'null'] },
+    districtId: { type: ['integer', 'null'] },
+    districtRaw: { type: ['string', 'null'] },
+    deliveryScope: { type: ['string', 'null'] },
+    deliveryAvailable: { type: 'boolean' },
+    dealStatus: { type: ['string', 'null'] },
+    contactPhone: { type: 'string' },
+    locationUrl: { type: 'string' },
+    specs: { type: 'object', additionalProperties: true },
+    images: { type: 'array', items: { type: 'string' } },
+    postedAt: { type: 'string' },
+  },
+  required: ['id', 'title', 'postedAt', 'specs', 'images'],
+} as const;

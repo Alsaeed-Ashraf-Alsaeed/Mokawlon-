@@ -45,6 +45,9 @@ import {
   resolveRequest, requestById, REQUEST_DETAIL_SCHEMA,
 } from './request-detail.ts';
 import {
+  resolveListing, listingById, LISTING_DETAIL_SCHEMA,
+} from './listing-detail.ts';
+import {
   propertyPins, parseBbox, PIN_LIMIT, PIN_COLLECTION_SCHEMA,
 } from './property-pins.ts';
 import { BadCursorError } from './cursor.ts';
@@ -543,6 +546,48 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
   // a lapsed advertising licence, a suspended owner, or a typo. `properties_live`
   // carries seven conditions and a caller cannot tell which one refused them,
   // which is the point.
+  // H3. One listing's page — the click-through from H1, and the endpoint whose
+  // ADDRESS can be a phone number. See `listing-detail.ts`: the legacy
+  // `{phone}__{date}` form is resolved here and answered with a 301, and the
+  // exposure that matters is the webapp's platform log rather than anything
+  // this handler writes — the API logs no request paths at all.
+  app.get('/api/v1/listings/:slugOrId', {
+    schema: {
+      params: {
+        type: 'object',
+        // Bounded because this string reaches `slug_resolve` as a parameter, and
+        // the legacy forms are long: `{phone}__{date}` runs to about 40 chars.
+        properties: { slugOrId: { type: 'string', minLength: 1, maxLength: 200 } },
+        required: ['slugOrId'],
+      },
+      response: {
+        200: LISTING_DETAIL_SCHEMA,
+        301: ERROR_ONLY,
+        404: ERROR_ONLY,
+        503: ERROR_ONLY,
+      },
+    },
+  }, async (req, reply) => {
+    if (!deps.db) return reply.code(503).send({ error: { code: 'not_configured' } });
+    const { slugOrId } = req.params as { slugOrId: string };
+
+    const hit = await resolveListing(deps.db, slugOrId);
+    if (hit === null) return reply.code(404).send({ error: { code: 'not_found' } });
+
+    if (hit.matchedBy === 'legacy' && hit.slug !== null) {
+      // 301 to the canonical slug, and no body. The address that arrived may
+      // contain the seller's phone; the reply must not repeat it.
+      return reply
+        .code(301)
+        .header('location', `/api/v1/listings/${encodeURIComponent(hit.slug)}`)
+        .send({ error: { code: 'moved' } });
+    }
+
+    const body = await listingById(deps.db, hit.id);
+    if (body === null) return reply.code(404).send({ error: { code: 'not_found' } });
+    return body;
+  });
+
   // D2. One request's page — the click-through from D1.
   app.get('/api/v1/requests/:slugOrId', {
     schema: {
