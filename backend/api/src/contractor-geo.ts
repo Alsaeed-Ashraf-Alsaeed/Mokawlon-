@@ -87,6 +87,39 @@
 // building before the number says so.
 import { type Queryer } from './properties.ts';
 
+/**
+ * The dimensions this endpoint GROUPS BY, and it is a disclosure invariant.
+ *
+ * ## EVERY DIMENSION C6 GROUPS BY MUST BE ONE C1 CAN FILTER
+ *
+ * `mokawlon-e6` raised the small-cell question on this endpoint: a city×trade
+ * pair with a count of 1 says there is exactly one contractor in that city
+ * holding that trade. `mokawlon-2f` measured whether that discloses anything and
+ * it does not — C1 already filters the public directory by those same two
+ * dimensions (`contractors.ts:166,168`), so a reader who learns the count can
+ * call `GET /api/v1/contractors?city=7&trade=8` and be handed that contractor's
+ * name, slug, city and rating directly. The aggregate gives up nothing the
+ * enumeration does not already serve, and suppressing the cell would hide a
+ * landing page from a contractor who exists rather than protect anyone.
+ *
+ * k-anonymity binds when an aggregate is the ONLY access to a population. Here
+ * the population is listable with the same predicates, so it does not bind.
+ *
+ * WHICH IS A CONDITION, NOT A PROPERTY OF COUNTS — and this is why the list
+ * below exists rather than a paragraph. The moment this endpoint groups by a
+ * dimension C1 CANNOT filter, the aggregate becomes the only access and a count
+ * of 1 becomes a fact about an identifiable person that no public list will give
+ * up. Verification status, a rating band, whether they hold a portfolio: any of
+ * those would flip it.
+ *
+ * So the rule is not "watch the cell size", which is unfalsifiable prose. It is
+ * "every dimension here must be filterable there", which
+ * `contractor-geo.test.ts` checks by ASKING C1 — injecting each dimension as a
+ * querystring parameter and requiring the route not to refuse it. Adding a
+ * `GROUP BY` without the matching filter reds.
+ */
+export const GROUPED_BY = ['city', 'trade'] as const;
+
 /** Below this, a pair is served by the directory's filter and gets no page. */
 export const MIN_FOR_PAGE = 2;
 

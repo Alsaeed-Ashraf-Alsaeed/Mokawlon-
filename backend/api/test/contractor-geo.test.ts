@@ -3,7 +3,9 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildServer } from '../src/server.ts';
 import { type Queryer } from '../src/properties.ts';
-import { contractorGeo, MIN_FOR_PAGE, GEO_INDEX_SCHEMA } from '../src/contractor-geo.ts';
+import {
+  contractorGeo, MIN_FOR_PAGE, GEO_INDEX_SCHEMA, GROUPED_BY,
+} from '../src/contractor-geo.ts';
 
 /** A fake that answers each statement in turn, so the three are distinguishable. */
 function spy(...results: Record<string, unknown>[][]) {
@@ -187,5 +189,62 @@ describe('the route serves the schema and nothing else', () => {
     for (const k of Object.keys(geo.pairs[0])) {
       assert.ok(k in pairProps, `the serialiser will drop pairs[].${k}`);
     }
+  });
+});
+
+describe('C6 groups only by dimensions the public directory can filter', () => {
+  // The disclosure invariant, checkable rather than described. A cell of 1 in
+  // this index says "one contractor in this city holds this trade" — which is
+  // not a disclosure only because C1 will hand that contractor over to anyone
+  // who asks with the same two predicates. k-anonymity binds when an aggregate
+  // is the ONLY access to a population; here it is not.
+  //
+  // The moment this endpoint groups by something C1 cannot filter — verification
+  // status, a rating band — the aggregate becomes the only access and a count of
+  // 1 becomes a fact about an identifiable person. (`mokawlon-e6` raised it,
+  // `mokawlon-2f` measured that it does not bind today and named the condition
+  // under which it would.)
+
+  test('EVERY GROUPED DIMENSION IS ONE C1 ACCEPTS, asked of C1 rather than assumed', async () => {
+    // Asked of the ROUTE, not read from a list beside it: a test that compared
+    // two hand-written arrays would agree with itself. `removeAdditional: false`
+    // makes an unknown parameter a 400, so "C1 accepts it" is a real answer.
+    const app = await buildServer({ probes: [], keys: [], db: spy([], [], [{ n: '0' }]).db });
+    for (const dim of GROUPED_BY) {
+      const res = await app.inject({ method: 'GET', url: `/api/v1/contractors?${dim}=1` });
+      assert.notEqual(res.statusCode, 400,
+        `C6 groups by '${dim}' and C1 refuses it as a filter, so a cell of one in `
+        + 'this index is a fact no public list will give up — the small-cell '
+        + 'question is live and this endpoint has to manage it');
+    }
+    await app.close();
+  });
+
+  test('and the declared list is what the statements actually group by', async () => {
+    // The other half. The assertion above is worthless if `GROUPED_BY` has gone
+    // stale against the SQL — a `GROUP BY` added without touching the list would
+    // slip past it, which is the failure mode of every list written beside the
+    // code it describes.
+    const { db, seen } = spy([], [], [{ n: '0' }]);
+    await contractorGeo(db);
+    const grouped = seen
+      .map((s) => s.sql.slice(s.sql.indexOf('GROUP BY')))
+      .filter((g) => g.startsWith('GROUP BY'))
+      .join(' ');
+
+    // `city_id` and `trade_id` are how the columns are spelled; the outward
+    // names are what C1 takes.
+    const spelled: Record<string, string> = { city: 'city_id', trade: 'trade_id' };
+    for (const dim of GROUPED_BY) {
+      assert.ok(grouped.includes(spelled[dim]), `'${dim}' is declared and never grouped by`);
+    }
+    // And nothing is grouped by that is not declared. `c.name_ar`/`c.region_id`
+    // ride along for the select list rather than being dimensions — they are
+    // functionally determined by `city_id`, so they add no cell.
+    const columns = grouped.match(/\b[a-z]+\.[a-z_]+\b/g) ?? [];
+    const undeclared = columns.filter(
+      (c) => !['d.city_id', 'ct.trade_id', 'c.name_ar', 'c.region_id', 't.label'].includes(c));
+    assert.deepEqual(undeclared, [],
+      `these are grouped by and not declared in GROUPED_BY: ${undeclared.join(', ')}`);
   });
 });
