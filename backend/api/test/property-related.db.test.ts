@@ -59,6 +59,16 @@ describe('G2 and G6 are valid against the schema, and the app role may run them'
     assert.ok(Array.isArray(strip));
     const rail = await similarProperties(via(pool!), '01890a5d-ac96-774b-bcce-ffffffffff01');
     assert.deepEqual(rail, [], 'a subject that does not exist seeded a rail');
+    // And the neighbour statement itself, which the line above never reaches
+    // because it returns early on an absent subject. Planning it is the point:
+    // this is where a renamed column in the second query would show up.
+    const live = await pool!.query(
+      `SELECT p.id FROM properties_live p
+        WHERE p.id <> $1::uuid AND p.property_type = $2 AND p.offer_group = $3
+          AND p.city_id IS NOT DISTINCT FROM $4
+        ORDER BY p.posted_at DESC, p.id DESC LIMIT $5`,
+      ['01890a5d-ac96-774b-bcce-ffffffffff01', 'villa', 'sale', null, 4]);
+    assert.deepEqual(live.rows, []);
   });
 });
 

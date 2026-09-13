@@ -79,34 +79,68 @@ export async function propertyStrip(
  * G6. Other adverts like this one.
  *
  * THE SUBJECT IS READ FROM THE DATABASE, NOT FROM THE CALLER. The Firestore
- * version took a whole `Property` object and read `p.city`, `p.offerGroup` and
+ * version took a whole `Property` and read `p.city`, `p.offerGroup` and
  * `p.propertyType` off it, because the caller already had the document. Here the
- * caller has an id, and taking the three match keys as parameters would let a
+ * caller has an id, and taking the three match keys as arguments would let a
  * client ask "what is similar to a villa in Riyadh" for a property it never
- * loaded — which is a different endpoint, and one nobody asked for.
+ * loaded — a different endpoint, and one nobody asked for. The subject is looked
+ * up in `properties_live`, so a property the caller may not see seeds nothing.
  *
- * More importantly it would let the ROW and the KEYS disagree. The subject is
- * looked up in `properties_live`, so a property that is not itself live returns
- * nothing rather than seeding a rail from an advert the caller may not see.
+ * ## TWO STATEMENTS, AND THE FIRST VERSION'S ARGUMENT FOR ONE WAS WRONG
  *
- * ONE STATEMENT, NOT TWO. The subject lookup is a CTE, so there is no window in
- * which the subject is live and the neighbours are read against a later state,
- * and no round trip to spend on a rail.
+ * This was a single statement with the subject in a CTE, justified as leaving no
+ * window in which the subject is live and the neighbours are read against a
+ * later state. That reason does not survive contact with the route: the handler
+ * ALREADY calls `resolveProperty` before it gets here, which reads
+ * `properties_live` for the id. So there were always two reads, and the CTE made
+ * the second one internally atomic against nothing the first had not already
+ * exposed. It bought no consistency and cost the plan.
+ *
+ * `mokawlon-2f` measured the cost, and it is unbounded rather than merely large.
+ * The CTE's values are not known at plan time, so the planner cannot use them as
+ * an index condition; it walks `properties_strip` in date order and applies the
+ * match as a FILTER, stopping only when it has four. The rarer the combination,
+ * the further it walks — and for a combination no other advert shares, it walks
+ * the entire live table to return nothing. Measured at 40,000 live rows, on the
+ * 7th execution of a prepared statement so the plan is the generic one:
+ *
+ *     CTE, rare subject       40,000 rows examined, 2,022 buffers, 0 returned
+ *     two queries, rare            1 row  examined,     4 buffers, 0 returned
+ *     two queries, common        100 rows examined,    27 buffers, 4 returned
+ *
+ * Unauthenticated, on the detail page of every property, and worst for exactly
+ * the advert a buyer is most curious about — a `palace` in a small city is rare
+ * by construction. That is the shape to refuse: work proportional to the table
+ * for a request whose answer is four rows.
+ *
+ * AND IT NEEDS NO NEW INDEX, which is the part worth checking before writing a
+ * migration. Bound values turn the match into an index condition, and
+ * `properties_board_type (offer_group, property_type, posted_at DESC, id)` —
+ * built for G1 — already provides both the condition and the ordering. 2f
+ * proposed an application change plus an index and I measured the index out: the
+ * existing one serves it, and `0197`'s note that the board's four "serve G1
+ * alone" is wrong in the direction that saves work.
+ *
+ * The staleness this admits is a rail computed from an advert that went non-live
+ * between the two reads. It shows one extra card on a page that has already been
+ * decided to exist, which is why the atomicity was never worth a plan.
  */
 export async function similarProperties(
   db: Queryer, id: string, limit: number = SIMILAR_LIMIT,
 ): Promise<PropertyCard[]> {
   const n = Number.isInteger(limit) && limit > 0 ? Math.min(limit, STRIP_MAX) : SIMILAR_LIMIT;
+  const subject = await db.query(
+    `SELECT property_type, offer_group, city_id
+       FROM properties_live WHERE id = $1::uuid`, [id]);
+  const s = subject.rows[0];
+  if (s === undefined) return [];
+
   const { rows } = await db.query(
-    `WITH subject AS (
-       SELECT property_type, offer_group, city_id
-         FROM properties_live WHERE id = $1::uuid
-     )
-     SELECT ${CARD_COLUMNS}
-       FROM properties_live p, subject s
+    `SELECT ${CARD_COLUMNS}
+       FROM properties_live p
       WHERE p.id <> $1::uuid
-        AND p.property_type = s.property_type
-        AND p.offer_group   = s.offer_group
+        AND p.property_type = $2
+        AND p.offer_group   = $3
         -- IS NOT DISTINCT FROM rather than a plain equals. city_id is nullable
         -- -- the ETL leaves it null for «الكل» and for a city it could not fold
         -- -- and equality would make every such advert similar to nothing,
@@ -114,9 +148,14 @@ export async function similarProperties(
         -- returned [] outright when the subject had no city; matching null to
         -- null is strictly more useful and cannot widen the rail, because a
         -- null matches only a null.
-        AND p.city_id IS NOT DISTINCT FROM s.city_id
+        --
+        -- It is also the one term the index cannot take, which is why it is
+        -- third: the first two are the index condition and this filters the
+        -- handful of rows they return, in date order, stopping at the limit.
+        AND p.city_id IS NOT DISTINCT FROM $4
       ORDER BY p.posted_at DESC, p.id DESC
-      LIMIT $2`, [id, n]);
+      LIMIT $5`,
+    [id, s.property_type, s.offer_group, s.city_id, n]);
   return rows.map(card);
 }
 

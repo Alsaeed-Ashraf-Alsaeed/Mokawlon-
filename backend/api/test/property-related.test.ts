@@ -121,41 +121,56 @@ describe('G2, the home strip', () => {
 });
 
 describe('G6, the similar rail', () => {
-  test('THE SUBJECT IS READ FROM THE DATABASE, and in the same statement', async () => {
-    // Taking the three match keys as arguments would let a caller ask what is
-    // similar to a property it never loaded, and would let the row and the keys
-    // disagree. One statement, so there is no window between reading the subject
-    // and reading its neighbours.
-    const { db, seen } = spy([row({ id: OTHER })]);
+  test('THE MATCH KEYS REACH SQL AS BOUND VALUES, not as a join to a CTE', async () => {
+    // The property this test exists for, and it is about the PLAN. Values from a
+    // CTE are not known when the statement is planned, so the match cannot be an
+    // index condition and becomes a filter over a date-ordered walk — which
+    // stops only when it has found `limit` matches, i.e. never, for a rare
+    // combination. Bound values make the same match an index condition on an
+    // index that already exists. 40,000 rows examined became 1.
+    //
+    // Asserted on the PARAMETERS rather than on the absence of the string
+    // 'WITH', because what fixes the plan is the values being bound, and a
+    // future rewrite could drop the CTE without binding them.
+    const { db, seen } = spy([{ property_type: 'villa', offer_group: 'sale', city_id: 3 }]);
     await similarProperties(db, ID);
-    assert.equal(seen.length, 1, 'the rail cost two round trips');
-    assert.ok(seen[0].sql.includes('WITH subject'),
-      'the subject is not resolved inside the statement');
-    assert.ok(seen[0].sql.includes('FROM properties_live WHERE id = $1::uuid'),
-      'the subject is not read from the liveness view');
+    assert.equal(seen.length, 2, `the rail issued ${seen.length} queries, expected 2`);
+    assert.deepEqual(seen[0].params, [ID], 'the subject is not looked up by id alone');
+    assert.deepEqual(seen[1].params, [ID, 'villa', 'sale', 3, SIMILAR_LIMIT],
+      'the match keys did not reach the second statement as bound values');
+  });
+
+  test('AN ABSENT SUBJECT COSTS ONE QUERY AND RETURNS NOTHING', async () => {
+    // Fails closed and fails early: a property that is not live seeds no rail,
+    // and the second statement is never issued.
+    const { db, seen } = spy([]);
+    const got = await similarProperties(db, ID);
+    assert.deepEqual(got, []);
+    assert.equal(seen.length, 1, 'the neighbours were read for a subject that does not exist');
   });
 
   test('it excludes itself, and asks for exactly what it serves', async () => {
-    const { db, seen } = spy();
+    const { db, seen } = spy([{ property_type: 'villa', offer_group: 'sale', city_id: 3 }]);
     await similarProperties(db, ID);
-    assert.ok(seen[0].sql.includes('p.id <> $1::uuid'),
+    assert.ok(seen[1].sql.includes('p.id <> $1::uuid'),
       'the rail can return the property it is a rail for');
     // No `+1` guess: `id <> $1` is done by the database, so LIMIT n yields n.
-    assert.deepEqual(seen[0].params, [ID, SIMILAR_LIMIT]);
+    assert.equal(seen[1].params[4], SIMILAR_LIMIT);
   });
 
   test('MATCHES ON ALL THREE KEYS, and null-to-null on the city', async () => {
-    const { db, seen } = spy();
+    const { db, seen } = spy([{ property_type: 'villa', offer_group: 'sale', city_id: null }]);
     await similarProperties(db, ID);
-    for (const key of ['p.property_type = s.property_type',
-                       'p.offer_group   = s.offer_group']) {
-      assert.ok(seen[0].sql.includes(key), `the rail does not match on ${key}`);
+    for (const key of ['p.property_type = $2', 'p.offer_group   = $3']) {
+      assert.ok(seen[1].sql.includes(key), `the rail does not match on ${key}`);
     }
     // `=` would make an advert with no city similar to nothing, including to
     // the other adverts with no city — and `city_id` is null for «الكل» and for
-    // any city the ETL could not fold.
-    assert.ok(seen[0].sql.includes('p.city_id IS NOT DISTINCT FROM s.city_id'),
+    // any city the ETL could not fold. The null is carried through as a
+    // parameter, so the operator is what has to be right.
+    assert.ok(seen[1].sql.includes('p.city_id IS NOT DISTINCT FROM $4'),
       'a plain equality on a nullable city empties the rail for every unfolded city');
+    assert.equal(seen[1].params[3], null, 'a null city was not passed through');
   });
 });
 

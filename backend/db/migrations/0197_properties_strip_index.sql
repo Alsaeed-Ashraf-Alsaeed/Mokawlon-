@@ -38,29 +38,45 @@
 -- index scan, which the plan above shows costs nothing at LIMIT 6 — the scan
 -- walks in date order and stops as soon as six rows pass.
 --
--- ## THERE IS DELIBERATELY NO INDEX HERE FOR G6, and the measurement is why
+-- ## THERE IS DELIBERATELY NO INDEX HERE FOR G6, and the reason CHANGED
 --
--- The similar-properties rail matches `property_type`, `offer_group` and
--- `city_id` and orders by `posted_at DESC`, so the obvious companion is
+-- Read this whole section before adding one; the first version of it reached
+-- the right conclusion from a premise that no longer holds.
 --
---     (property_type, offer_group, city_id, posted_at DESC, id)
+-- AS WRITTEN, when the rail matched its subject through a CTE join, the obvious
+-- companion index — (property_type, offer_group, city_id, posted_at DESC, id) —
+-- made the rail six times worse: 957 buffers against 36, because
+-- `city_id IS NOT DISTINCT FROM` is not btree-indexable, so the planner won the
+-- predicate, lost `posted_at` to a filter, and with it the ordering that let it
+-- stop at four.
 --
--- It makes the rail SIX TIMES WORSE. Measured on the same fixture, the rail's
--- real parameterised shape:
+-- THAT WAS TRUE AND IT WAS NOT THE WORST OF IT. `mokawlon-2f` measured the CTE
+-- form's actual failure: values from a CTE are not known at plan time, so the
+-- match could not be an index condition AT ALL and became a filter over a
+-- date-ordered walk that stops only when it has found four. For a combination no
+-- other advert shares it walks the whole live table and returns nothing —
+-- 40,000 rows and 2,022 buffers at 40,000 live rows, on an unauthenticated
+-- endpoint reached from every detail page, worst for the rarest advert.
 --
---     with this index only      36 buffers, 599 rows examined, Incremental Sort
---     plus the "obvious" one   957 buffers, 4,000 rows scanned then filtered
---                              to 199, top-N Sort
+-- So the rail now resolves its subject in a separate statement and passes the
+-- three keys as BOUND parameters, and the whole question dissolves: bound values
+-- are an index condition, and `properties_board_type` — which exists, for G1 —
+-- serves both the condition and the ordering. Measured on the 7th execution of a
+-- prepared statement, so the plan is the generic one rather than a custom plan
+-- fitted to the values:
 --
--- The cause is that `city_id` is nullable and the rail matches it with
--- `IS NOT DISTINCT FROM`, which is not a btree-indexable operator. So the
--- planner uses the first two columns as an index condition, loses `city_id` and
--- `posted_at` to a filter, and with them loses the ORDERING — it must now find
--- every candidate before it can sort, where the date index walks in order and
--- stops at four. An index that matches the predicate better can still be the
--- slower plan when it costs the ordering, and that is the whole trade here.
+--     CTE form, rare subject        40,000 rows examined, 2,022 buffers
+--     bound form, rare subject           1 row  examined,     4 buffers
+--     bound form, common subject       100 rows examined,    27 buffers
 --
--- Written down because the missing rail index looks like an oversight, and the
--- next person to notice it should see the number rather than repeat the work.
+-- Still no new index, then, but for a better reason than the original: not "the
+-- obvious one is harmful" but "an existing one already serves it". I had written
+-- here that the board's four indexes serve G1 alone. They do not — G6 rides
+-- `properties_board_type` — and checking that before writing a second migration
+-- is what made this file shorter rather than longer.
+--
+-- The lesson that generalises: an index cannot fix a plan chosen on an estimate
+-- the planner was never given. Bind the value first, then ask whether an index
+-- is missing.
 CREATE INDEX properties_strip ON properties (posted_at DESC, id)
   WHERE status = 'approved' AND is_active AND owner_visible AND deleted_at IS NULL;
