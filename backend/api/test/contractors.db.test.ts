@@ -433,6 +433,35 @@ describe('the directory query is valid against the schema it describes', () => {
           assert.equal(seen.length, total,
             `${sort}: paging served ${seen.length} of ${total} rows`);
 
+          // TWO ASSERTION FAMILIES, TWO DISJOINT MUTANT CLASSES, and a reader
+          // checking this later will otherwise assume the newer one does all the
+          // work. It does not (`mokawlon-2f`):
+          //
+          //     term 1 loses its id tiebreak    -> `missing`, above.
+          //                                        The second tied row becomes
+          //                                        UNREACHABLE, so the walk LOSES
+          //                                        it, and row loss is what the
+          //                                        partition assertions already
+          //                                        covered. What the fixture
+          //                                        change did was make that loss
+          //                                        REACHABLE at all.
+          //     the key ignored entirely        -> the order assertion, below.
+          //                                        Nothing is lost — every row
+          //                                        comes back exactly once — and
+          //                                        the sequence is wrong.
+          //
+          // Neither is redundant and neither covers the other's class.
+          //
+          // AND BUILDING THE SECOND MUTANT TOOK THREE ATTEMPTS, all of which
+          // "went red". `keyCol = 'id'` alone reds on `operator does not exist:
+          // uuid < timestamp with time zone`, because the cursor still casts to
+          // timestamptz. Fixing the predicate but not `params.push` reds on
+          // `could not determine data type of parameter $1`, orphaned. Only the
+          // third — order by id, cursor on id, one parameter — is
+          // self-consistent, and it is the only one whose red is about ordering.
+          // Two reds for the wrong reason before one for the right one, on a
+          // mutation I had already reported as evidence.
+          //
           // AND THE ORDER, which none of the three assertions above reads.
           //
           // They are all PARTITION properties — nothing missing, nothing twice,
