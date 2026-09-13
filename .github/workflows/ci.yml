@@ -11,7 +11,7 @@
 # What it is instead is the fastest signal that main is broken, which on a
 # single-maintainer repository with several agents committing directly is worth
 # having under its own name. The `legacy` job earns its place twice over: the
-# schema's drift tests read `functions/` and the Dart at runtime, so a change
+# schema's drift tests read `backend/functions/` and the Dart at runtime, so a change
 # there that nobody notices is a schema that silently disagrees with the
 # product.
 #

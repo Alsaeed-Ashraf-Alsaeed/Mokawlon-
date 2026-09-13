@@ -60,8 +60,8 @@ backend/functions/node_modules/
 
 # Credentials, wherever they land. Nothing tracked matches these; they are here
 # so a secret written anywhere in the repository is not one `git add .` from a
-# commit — `packages/etl` and `tools/` both read production credentials, and
-# only `webapp/` and `functions/` had rules of their own. The Android upload
+# commit — `backend/etl` and `backend/tools/` both read production credentials, and
+# only `webapp/` and `backend/functions/` had rules of their own. The Android upload
 # key is deliberately not listed: it is committed on purpose (see AGENTS.md).
 .env
 .env.*
@@ -77,7 +77,7 @@ backend/tools/node_modules/
 # Firebase CLI deploy cache
 .firebase/
 
-# Review backups written by tools/wipe_legacy_reviews.js.
+# Review backups written by backend/tools/wipe_legacy_reviews.js.
 # Every line carries a real phone number — this is user data, and the repo is
 # not where it belongs. The files stay on the machine that ran the wipe.
 backend/tools/backups/
@@ -105,12 +105,12 @@ service-account.json
 serviceAccountKey*.json
 .vercel
 
-# SAIP filing packages — build output of tools/saip_package.mjs.
+# SAIP filing packages — build output of backend/tools/saip_package.mjs.
 # Regenerated before filing; the generator is versioned, the 5 MB PDFs are not.
 saip/*.pdf
 saip/*.html
 
-# REGA evidence pack — regenerate with tools/rega_evidence.mjs before sending.
+# REGA evidence pack — regenerate with backend/tools/rega_evidence.mjs before sending.
 rega-evidence/*.png
 rega-evidence/*.pdf
 rega-evidence/*.html

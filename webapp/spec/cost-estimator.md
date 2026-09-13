@@ -23,7 +23,7 @@ hand-off opens), `lib/ui/widgets/profile/profile_shell.dart` (`ProfileTile`),
 `lib/logic/users_cubit/user_cubit.dart` (`uploadAskedService`),
 `lib/data/web_services/users_firestore/users_firestore.dart` (`addAskedService`),
 `lib/data/models/asked_service_model.dart` (`budgetMin` / `budgetMax`),
-`pubspec.yaml`, `firestore.rules`, `firestore.rules.next`, `functions/`.
+`pubspec.yaml`, `firestore.rules`, `firestore.rules.next`, `backend/functions/`.
 
 Framework sources consulted to pin exact runtime behaviour (Flutter 3.47.2 /
 Dart 3.13.2, `flutter_screenutil` 5.9.3): `widgets/animated_switcher.dart`,

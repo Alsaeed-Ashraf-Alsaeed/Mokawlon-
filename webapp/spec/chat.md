@@ -1,7 +1,7 @@
 # Chat threads and messaging — behavioural specification
 
 Reverse-engineered from the Flutter app at `mobile-app/` and the Cloud Functions
-at `functions/`, for a 1:1 rebuild in Next.js/React.
+at `backend/functions/`, for a 1:1 rebuild in Next.js/React.
 
 Everything below was read from source. Anything not verified is in
 [Open questions](#open-questions) rather than asserted.
@@ -1644,7 +1644,7 @@ Things I could not verify from the code and did not want to assert:
    newest end immediately or flashes at the oldest end for one frame. Worth
    testing against the emulator before choosing whether the web build needs an
    explicit optimistic bubble.
-2. **Whether `chats` documents are ever cleaned up.** Nothing in `functions/` or
+2. **Whether `chats` documents are ever cleaned up.** Nothing in `backend/functions/` or
    `lib/` deletes a thread or a message, and `deleteAccount` skips `chats`
    entirely. I found no TTL policy in `firestore.indexes.json`
    (`fieldOverrides` set `ttl: false` for the fields it names, none of them

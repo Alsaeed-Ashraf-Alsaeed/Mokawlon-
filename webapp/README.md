@@ -9,7 +9,7 @@ a second output of that one codebase rather than a rewrite. That is the only
 route that keeps behaviour identical to the phone app, which is the requirement
 this split was made to serve.
 
-The Firebase backend is deliberately *not* under either app. `functions/`,
+The Firebase backend is deliberately *not* under either app. `backend/functions/`,
 `firestore.rules`, `storage.rules` and `firestore.indexes.json` sit at the repo
 root because both the phone app and the browser app talk to the same Firestore,
 the same Cloud Functions and the same rules. There is one backend and two

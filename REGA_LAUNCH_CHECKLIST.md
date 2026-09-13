@@ -267,7 +267,7 @@ for. SAIP's own guidance recommends it explicitly.
   project that means:
   - **Work 1:** the Flutter app (`mobile-app/lib`) — Dart covers Android and
     iOS in one work
-  - **Work 2:** the website and backend (`webapp/src`, `functions/`) —
+  - **Work 2:** the website and backend (`webapp/src`, `backend/functions/`) —
     TypeScript/JavaScript
 - [ ] **Author name must match the code.** *"يجب أن يتطابق اسم المبرمج في
   المصنَّف مع اسم المؤلف في الطلب."* Add copyright/author headers to the source

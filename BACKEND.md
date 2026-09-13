@@ -31,7 +31,7 @@ system, and the reason for everything in section 2.
 | Piece | Size | What it does |
 |---|---|---|
 | `firestore.rules` | 2,748 lines | The **entire** permission and validation layer. If a rule does not refuse something, nothing does. |
-| `functions/` | 31 Cloud Functions | The jobs a client cannot be trusted to do: OTP, verification, notifications, complaints, account deletion, Nafath. |
+| `backend/functions/` | 31 Cloud Functions | The jobs a client cannot be trusted to do: OTP, verification, notifications, complaints, account deletion, Nafath. |
 | `firestore.indexes.json` | 58 indexes | Every query shape the boards use. A missing one is a broken page. |
 | `storage.rules` | 159 lines | Who may upload and read files. |
 | `backend/rules-tests/` | 25 suites | What proves the rules actually refuse what they claim to. |

@@ -60,9 +60,9 @@ The repo holds two front ends over one backend:
 * `webapp/` — the site: a Next.js App Router project in TypeScript, deployed on
   Vercel. It is a separate implementation of the same product, not a build
   output of `mobile-app` (its README still says otherwise and is wrong).
-* the root — the shared Firebase backend (`functions/`, `firestore.rules`,
+* the root — the shared Firebase backend (`backend/functions/`, `firestore.rules`,
   `storage.rules`, `firestore.indexes.json`, `backend/rules-tests/`) plus `site/` and
-  `tools/`. Both front ends talk to it, so it belongs to neither.
+  `backend/tools/`. Both front ends talk to it, so it belongs to neither.
 
 And the backend that is replacing it, which this section did not mention at all
 while two of its three directories already existed:
@@ -119,7 +119,7 @@ So when you add or alter a feature:
 
 * land it in `mobile-app/lib` **and** `webapp/src` in the same session, and say
   in the commit message that both were done;
-* if the backend moved with it — `firestore.rules`, `functions/`,
+* if the backend moved with it — `firestore.rules`, `backend/functions/`,
   `firestore.indexes.json` — remember both front ends read those, and check the
   other one still works against the new rules rather than assuming it does;
 * if the two genuinely cannot match yet (a platform can't do it, or the port is

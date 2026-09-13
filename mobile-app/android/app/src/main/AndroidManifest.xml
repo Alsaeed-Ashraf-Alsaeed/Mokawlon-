@@ -170,7 +170,7 @@
 
           Android 8+ refuses to display a notification whose channel does not
           exist. This value must stay identical to the `channelId` the
-          `pushToUser` helper in functions/index.js sends — if the two drift,
+          `pushToUser` helper in backend/functions/index.js sends — if the two drift,
           notifications are accepted by the device and never shown.
         -->
         <meta-data

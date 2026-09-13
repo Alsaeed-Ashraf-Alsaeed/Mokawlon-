@@ -88,7 +88,7 @@ import UserNotifications
   /// Clears the icon badge every time the app comes to the foreground.
   ///
   /// iOS *sets* the badge to whatever an APNs payload carries; it never counts
-  /// anything and never decrements. `pushToUser` in functions/index.js used to
+  /// anything and never decrements. `pushToUser` in backend/functions/index.js used to
   /// send a hardcoded `badge: 1` on every push, so the first notification an
   /// install ever received left a "1" on the icon — and because nothing in the
   /// app cleared it, it stayed there for the life of that install whether or

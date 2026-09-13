@@ -168,7 +168,10 @@ export function startFailureCode(err: {
   if (message && message in NAFATH_MESSAGE) return message;
 
   const code = err?.code ?? "";
-  // `httpsCallable` prefixes the class with `functions/`.
+  // `httpsCallable` prefixes the class with `functions/` — the Firebase ERROR
+  // CODE namespace, not a directory. Do not let a path rewrite touch it: this
+  // line has now been corrupted twice by directory sweeps that could not tell
+  // `functions/not-found` from a file path.
   const bare = code.replace(/^functions\//, "");
   if (bare === "not-found" || bare === "failed-precondition") {
     return "not_configured";

@@ -1926,7 +1926,7 @@ rather than an empty list.
    `mokawlon-2c4da.appspot.com`.** `backend/infra/README.md` names that bucket, and
    `scanDocument` builds `gs://{admin.storage().bucket().name}/{objectPath}`
    from the runtime default — I did not find the default bucket declared
-   explicitly in `functions/`.
+   explicitly in `backend/functions/`.
 6. **Whether Cloud Vision is actually enabled on the project.** The client is
    constructed lazily so a deploy does not require it; a submission with a photo
    on a project without the API enabled would take the `scan.ok === false` path.
@@ -1936,7 +1936,7 @@ rather than an empty list.
 8. **Whether the moderator list is ever expected to change.** It is hard-coded in
    four files, three of which are deployment artefacts.
 9. **Whether the orphaned `verificationDocs/{phone}/` objects are cleaned up
-   out of band.** Nothing in `functions/` or `mobile-app/lib` deletes them, and
+   out of band.** Nothing in `backend/functions/` or `mobile-app/lib` deletes them, and
    `deleteAccount` does not (9.10). `infra/` holds only `storage-cors.json` and
    its README, so there is no lifecycle/retention rule in the repo — whether one
    exists in the console is unknown.

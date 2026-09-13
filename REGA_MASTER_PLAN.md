@@ -133,7 +133,7 @@ Everything here can be done now, in parallel with Phase 0's queues.
 - [ ] **P2-8** Produce **Work 1 — the Flutter app**: `mobile-app/lib` only, as
       a PDF. Exclude `build/`, `.dart_tool/`, generated files and packages
 - [ ] **P2-9** Produce **Work 2 — the website and backend**: `webapp/src` and
-      `functions/` (excluding `node_modules`, `.next`, generated files), as a
+      `backend/functions/` (excluding `node_modules`, `.next`, generated files), as a
       PDF. **Two separate applications** — SAIP does not accept app code and
       web code in one request unless a single language joins them
 - [ ] **P2-10** **Exclude what SAIP will not register**: HTML/CSS interface

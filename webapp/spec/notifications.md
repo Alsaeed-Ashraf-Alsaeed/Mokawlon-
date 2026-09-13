@@ -1,7 +1,7 @@
 # Notifications and push — behavioural specification
 
 Reverse-engineered from the Flutter app at `mobile-app/` and the Cloud Functions
-at `functions/`, for a 1:1 rebuild in Next.js/React.
+at `backend/functions/`, for a 1:1 rebuild in Next.js/React.
 
 Everything below was read from source. Anything not verified is listed under
 [Open questions](#open-questions) rather than asserted.

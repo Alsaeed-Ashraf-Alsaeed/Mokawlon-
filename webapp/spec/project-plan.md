@@ -1437,8 +1437,8 @@ Two deliberate LTR islands to preserve:
    describes `.next` as gated on an adoption threshold. I did not check the live
    project's deployed ruleset.
 3. **Does anything else write `…/plan/agreement`?** I grepped `lib/`, `test/` and
-   `functions/` and found only `ProjectPlanFirestore` (plus the account-deletion
-   purge). I did not audit the `tools/` directory or any one-off migration
+   `backend/functions/` and found only `ProjectPlanFirestore` (plus the account-deletion
+   purge). I did not audit the `backend/tools/` directory or any one-off migration
    scripts.
 4. **Exact `flutter_styled_toast` animation.** I read the call sites
    (`shared.dart:100-116`: 4 s, top, red/green, 20 px margin) but not the

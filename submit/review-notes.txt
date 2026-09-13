@@ -4,7 +4,7 @@ LOGIN NEEDS NO OTHER APP (4.2.3(i)). Under the phone field, "طريقة استل
 
 DEMO ACCOUNTS. Both accounts below accept a FIXED, reusable code on either channel. No message is sent and none needs to arrive.
 
-  Code for both accounts: <<DEMO CODE — paste from functions/.env before submitting>>
+  Code for both accounts: <<DEMO CODE — paste from backend/functions/.env before submitting>>
   CONTRACTOR: +20 (Egypt) 1555767011
   CUSTOMER:   +20 (Egypt) 1555767012
 

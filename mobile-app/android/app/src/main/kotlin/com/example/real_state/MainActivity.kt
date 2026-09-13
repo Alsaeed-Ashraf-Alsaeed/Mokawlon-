@@ -100,7 +100,7 @@ class MainActivity : FlutterActivity() {
      *  - this id,
      *  - `com.google.firebase.messaging.default_notification_channel_id` in
      *    AndroidManifest.xml,
-     *  - the `channelId` sent by `pushToUser` in functions/index.js.
+     *  - the `channelId` sent by `pushToUser` in backend/functions/index.js.
      *
      * Declaring the channel in the manifest does not create it; only this does.
      * Without it, Android 8+ drops a message whose channel is unknown into a

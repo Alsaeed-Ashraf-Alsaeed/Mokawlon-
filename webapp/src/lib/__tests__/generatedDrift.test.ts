@@ -13,7 +13,7 @@ import { PRIVACY, TERMS } from "@/lib/generated/legal";
 /**
  * `src/lib/generated/` is copied by hand from the Flutter source. Its headers
  * say "GENERATED" and "Do not hand-edit … Regenerate rather than tidy", but
- * there is no generator: no script in `tools/`, no npm script, no CI step. The
+ * there is no generator: no script in `backend/tools/`, no npm script, no CI step. The
  * copy is a person remembering.
  *
  * That is only safe if divergence is loud, and it was not. The guard was
