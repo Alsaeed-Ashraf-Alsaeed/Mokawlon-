@@ -23,16 +23,34 @@ export type MatchedBy = 'id' | 'slug' | 'legacy';
 export interface Trade { tradeId: number; ordinal: number; isPrimary: boolean }
 export interface ServiceArea { cityId: number; isPrimary: boolean }
 
+/**
+ * One photograph on the detail page's strip.
+ *
+ * FOUR FIELDS WERE REMOVED HERE, and the reason is one decision arriving late at
+ * a third surface (`mokawlon-2f` found it). C4 and C7 publish a photograph too,
+ * and a commit that made both of them describe one the same way missed this one —
+ * so C2 served `tradeIds: []` and `cityId: null` for the very photograph the
+ * other two described with the contractor's real trades and city.
+ *
+ * They are not re-sourced here, they are GONE, because this response already
+ * carries both for the account: `trades` and `cityId` sit at the top level, and
+ * every photograph of one contractor has the same values by definition. C4 and C7
+ * keep them because their items travel alone in a page with no parent to carry
+ * them.
+ *
+ * `completedOn` and `projectValue` are gone for the reason C4 and C7 already
+ * record: `completed_on` and `project_value` have no writer anywhere, so both
+ * were null for every row in existence. `projectValue` is the one that mattered —
+ * C7 withheld it because it is a bigint with no unit stated anywhere in the
+ * schema, on the argument that the ambiguity is free to fix while no row exists.
+ * It was already on this public surface, so it was not free; it is now.
+ */
 export interface PortfolioItem {
   id: string;
   ordinal: number;
   title: string;
   note: string;
   imageUrl: string;
-  tradeIds: number[];
-  cityId: number | null;
-  completedOn: string | null;
-  projectValue: number | null;
 }
 
 export interface ContractorDetail {
@@ -289,16 +307,24 @@ export async function contractorById(
                       'cityId', s.city_id, 'isPrimary', s.is_primary)
                       ORDER BY s.is_primary DESC, s.city_id), '[]'::json)
                FROM contractor_service_areas s WHERE s.account_id = d.id) AS service_areas,
+            -- NOT c.is_hidden ON BOTH, AND IT WAS MISSING FROM BOTH. This is a
+            -- public page and is_hidden is the contractor's own switch for a
+            -- photograph they no longer want shown; C4 and C7 have written the
+            -- clause out from the start and this route never had it, so hidden
+            -- work was published here and counted in the total. RLS does not
+            -- cover for it either: contractor_portfolio_read is USING (true), so
+            -- the app role sees every row and the query is the only filter there
+            -- is. The count needs the clause as much as the strip does -- a total
+            -- that includes what the strip may not show sends the reader to a
+            -- paged route (C4) that will serve them fewer.
             (SELECT coalesce(json_agg(p), '[]'::json) FROM (
-               SELECT c.id, c.ordinal, c.title, c.note, c.image_url AS "imageUrl",
-                      c.trade_ids AS "tradeIds", c.city_id AS "cityId",
-                      c.completed_on AS "completedOn", c.project_value AS "projectValue"
+               SELECT c.id, c.ordinal, c.title, c.note, c.image_url AS "imageUrl"
                  FROM contractor_portfolio c
-                WHERE c.account_id = d.id
+                WHERE c.account_id = d.id AND NOT c.is_hidden
                 ORDER BY c.ordinal
                 LIMIT ${PORTFOLIO_PREVIEW}) p) AS portfolio,
             (SELECT count(*) FROM contractor_portfolio c
-              WHERE c.account_id = d.id)::int AS portfolio_total,
+              WHERE c.account_id = d.id AND NOT c.is_hidden)::int AS portfolio_total,
             (SELECT count(*) FROM contractor_jobs_done j
               WHERE j.account_id = d.id)::int AS jobs_done_count
        FROM contractor_directory d
@@ -366,10 +392,7 @@ export const CONTRACTOR_DETAIL_SCHEMA = {
           id: { type: 'string' }, ordinal: { type: 'integer' },
           title: { type: 'string' }, note: { type: 'string' },
           imageUrl: { type: 'string' },
-          tradeIds: { type: 'array', items: { type: 'integer' } },
-          cityId: { type: ['integer', 'null'] },
-          completedOn: { type: ['string', 'null'] },
-          projectValue: { type: ['integer', 'null'] },
+
         },
         required: ['id', 'imageUrl'],
       },

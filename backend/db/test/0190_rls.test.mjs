@@ -363,6 +363,32 @@ describe('which tables have a real security barrier, and which have none', () =>
   // `USING (true)` to a table below changes no query result — every row was
   // already visible — so no functional test anywhere would notice. That is the
   // same reason the enum lists are pinned.
+  //
+  // ## "IS THIS OPERATOR LEAKPROOF" IS THE WRONG FIRST QUESTION
+  //
+  // `mokawlon-3a` joined the two halves. The first question is whether the table
+  // has a barrier AT ALL, and this assertion is where that answer lives:
+  //
+  //   no barrier (the list below)  leakproofness is irrelevant. ANY operator can
+  //                                be an index condition, `arraycontains` and
+  //                                numeric comparison included.
+  //   real barrier                 leakproofness governs pushdown, and a
+  //                                non-leakproof operator costs a scan.
+  //
+  // This matters for work ahead rather than work behind. Every performance
+  // finding on this branch started from leakproofness — G2 newest, G1 price, G3
+  // bbox, the `deal_status` cast — and all four are on `properties`, which HAS a
+  // barrier. Carry that reasoning to one of the tables below and you will predict
+  // a sequential scan, measure an index scan, and most likely conclude the rule
+  // is unreliable rather than that it was applied to a table it does not govern.
+  // That is exactly the sequence `ideas.ts` went through.
+  //
+  // ## AND THE SAME FACT IS AN OWNER QUESTION, AT A SIZE THE PER-TABLE VIEW HIDES
+  //
+  // `USING (true)` is both why an index works on these tables and why they have
+  // no row-level protection. "`contractor_portfolio_read` is `USING (true)`" and
+  // "nineteen tables have no read barrier" are the same fact, and only the second
+  // is the size of the decision. Raised as YOUR-STEPS AO with the count attached.
   const COLLAPSED = [
     'app_config', 'app_version', 'complaint_actions', 'complaint_categories',
     'complaint_statuses', 'content_view_counts', 'contractor_comments_legacy',

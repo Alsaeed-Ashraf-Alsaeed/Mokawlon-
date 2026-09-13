@@ -302,11 +302,20 @@ describe("C2's collections come back in the shape the route promises", () => {
       const PHOTOS = 14;
       for (let i = 1; i <= PHOTOS; i++) {
         await owner.query(
-          `INSERT INTO contractor_portfolio (account_id, ordinal, title, image_url, trade_ids)
-           VALUES ($1, $2, $3, $4, $5)`,
-          [id, i, `عمل ${i}`, `https://files.mokawlon.com/public/images/x${i}.webp`,
-           [trades[0].id]]);
+          `INSERT INTO contractor_portfolio (account_id, ordinal, title, image_url)
+           VALUES ($1, $2, $3, $4)`,
+          [id, i, `عمل ${i}`, `https://files.mokawlon.com/public/images/x${i}.webp`]);
       }
+      // TWO HIDDEN PHOTOGRAPHS, and they sit at ordinals 2 and 3 rather than at
+      // the end — inside the preview window, so a route that ignores the switch
+      // publishes them rather than merely miscounting. This route did: it had no
+      // `is_hidden` clause at all, on either the strip or the total, and no test
+      // here noticed because the fixture had nothing hidden in it. The fixture
+      // gaining the power is what makes the assertions below able to fail.
+      await owner.query(
+        `UPDATE contractor_portfolio SET is_hidden = true
+          WHERE account_id = $1 AND ordinal IN (2, 3)`, [id]);
+      const HIDDEN = 2;
       await owner.query(
         `INSERT INTO contractor_jobs_done (account_id, legacy_job_id, title)
          VALUES ($1, $2, $3)`, [id, 'job-1', 'مشروع']);
@@ -339,16 +348,54 @@ describe("C2's collections come back in the shape the route promises", () => {
       assert.equal(body.trades[0].isPrimary, true, 'trades are not ordered by ordinal');
       assert.equal(body.serviceAreas.length, 2);
       assert.equal(body.portfolio.length, 12, 'the portfolio preview is not capped');
-      assert.equal(body.portfolioTotal, PHOTOS, 'the total counts the preview, not the album');
+      assert.equal(body.portfolioTotal, PHOTOS - HIDDEN,
+        'the total counts hidden work, so it disagrees with what C4 will serve');
       assert.equal(body.jobsDoneCount, 1);
       assert.equal(body.ratingCount, 3);
       assert.equal(body.ratingAvg, 4.5);
-      // The photos come back in album order, not whatever the planner chose.
+      // The photos come back in album order, not whatever the planner chose —
+      // and 2 and 3 are absent because they are hidden, so this one assertion
+      // carries the order AND the switch.
       assert.deepEqual(body.portfolio.map((p) => p.ordinal),
-        [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+        [1, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]);
       // And a real URL survived the json round trip as itself.
       assert.equal(body.portfolio[0].imageUrl,
         'https://files.mokawlon.com/public/images/x1.webp');
+
+      // HIDDEN WORK IS ABSENT FROM BOTH HALVES, asserted by name so a failure
+      // says which property broke rather than only that a list changed.
+      //
+      // This route published hidden photographs on a public page and counted
+      // them in the total, and nothing here went red, because the fixture had
+      // none hidden — the guard was missing AND the thing that would have caught
+      // it was missing in the same place (`mokawlon-2f` found it by reading C2
+      // while checking something else). RLS is no backstop:
+      // `contractor_portfolio_read` is `USING (true)`, so the app role sees every
+      // row and the query is the only filter there is.
+      const shown = body.portfolio.map((p) => p.id);
+      const { rows: hiddenRows } = await owner.query(
+        `SELECT id FROM contractor_portfolio
+          WHERE account_id = $1 AND is_hidden`, [id]);
+      assert.equal(hiddenRows.length, HIDDEN, 'the fixture hid nothing, so this proves nothing');
+      for (const h of hiddenRows) {
+        assert.ok(!shown.includes(h.id as string),
+          'a photograph the contractor hid is on their public page');
+      }
+
+      // AND THE FOUR FIELDS THAT DESCRIBED A PHOTOGRAPH DIFFERENTLY ARE GONE.
+      // C4 and C7 publish the same photograph; this route served `tradeIds: []`
+      // and `cityId: null` from columns nothing writes while the other two served
+      // the account's real trades and city. They are removed rather than
+      // re-sourced, because this response already carries both for the account
+      // at the top level — every photograph of one contractor has the same
+      // values by definition.
+      const item = body.portfolio[0] as unknown as Record<string, unknown>;
+      for (const gone of ['tradeIds', 'cityId', 'completedOn', 'projectValue']) {
+        assert.equal(item[gone], undefined,
+          `the detail page still publishes ${gone} per photograph`);
+      }
+      assert.ok(body.trades.length > 0, 'the account-level trades went with them');
+      assert.ok(body.cityId !== null, 'the account-level city went with them');
 
       // THE VISIBILITY FILTER IS THE VIEW'S AND NOT THE ROUTE'S, which is worth
       // one assertion because the route contains no `WHERE deleted_at IS NULL`

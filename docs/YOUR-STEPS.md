@@ -125,6 +125,42 @@ and because it decouples from the ETL's own ordering. **Your part:** confirm thi
 is in scope for the storage migration and owned by someone, alongside AA's purge
 — they are one storage migration seen from two ends.
 
+**AO · NINETEEN TABLES OF SIXTY-FIVE HAVE NO ROW-LEVEL SECURITY BARRIER AT ALL,
+and each one looks protected** (`mokawlon-2f` swept it, `mokawlon-52` raising it;
+pinned in `backend/db/test/0190_rls.test.mjs`). Permissive policies are OR'd, so a
+single `USING (true)` beside any number of others makes a table's read qual
+constant true. The table still reports `relrowsecurity = true`, its policies are
+still named and reviewed, and `schema-audit` still passes — there is simply no
+filtering. The nineteen:
+
+> app_config, app_version, complaint_actions, complaint_categories,
+> complaint_statuses, content_view_counts, contractor_comments_legacy,
+> contractor_criteria_avg, contractor_jobs_done, contractor_legacy_assessments,
+> contractor_portfolio, contractor_profiles, contractor_service_areas,
+> contractor_trades, registry_decisions, report_reasons, report_targets,
+> stage_transitions, view_targets
+
+Most are reference or catalogue tables where public read is the intent and
+`USING (true)` is the correct, deliberate spelling of it. The ones worth your eye
+are the contractor tables — `contractor_portfolio`, `contractor_profiles`,
+`contractor_trades`, `contractor_service_areas`, `contractor_jobs_done`,
+`contractor_comments_legacy`, `contractor_criteria_avg`,
+`contractor_legacy_assessments` — because those hold a person's data and the
+protection is entirely in the QUERY, never in the database. Today every route that
+reads them does filter correctly, and one did not until this week: the contractor
+detail page published photographs their owner had hidden, and no policy stopped it
+because none could.
+
+**This is not a live exposure and it is not urgent.** It is a question about where
+the protection is supposed to live. The plan says RLS on all 61 domain tables;
+these nineteen have the policy and not the protection, which is the most expensive
+arrangement — the reviewing cost of RLS with none of its backstop. **Your part:**
+decide whether that is intended for the contractor tables (public directory data,
+protection in the query, and the query is the reviewed artefact) or whether they
+should carry a real predicate. If it is intended, saying so once is worth more than
+the eight of us re-deriving it; the pin will then record a decision rather than a
+state.
+
 **AK · a contractor who withdraws a refused request keeps «مرفوض» on a public
 page** (found by `mokawlon-3a` while auditing the badge work; not a defect, and
 not new). When a verification request is deleted the badge is now taken back —
