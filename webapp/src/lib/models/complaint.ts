@@ -4,7 +4,7 @@
 /**
  * The complaints register, on the client side.
  *
- * Everything here has a twin in `functions/complaints.js` and in
+ * Everything here has a twin in `backend/functions/complaints.js` and in
  * `mobile-app/lib/data/models/complaint.dart`. Three copies is two more than
  * anyone wants, and the reason is the one that governs `Moderators.phones`:
  * the clients draw the pickers, the server validates them, and a value the two
@@ -411,7 +411,7 @@ export const COMPLAINT_POLICY: { title: string; body: string[] }[] = [
 ];
 
 /**
- * Field ceilings, mirroring `COMPLAINT_LIMITS` in `functions/complaints.js`.
+ * Field ceilings, mirroring `COMPLAINT_LIMITS` in `backend/functions/complaints.js`.
  * The form enforces these so a refusal appears under the field that caused it,
  * while the user still has it in front of them, rather than after a round trip.
  */

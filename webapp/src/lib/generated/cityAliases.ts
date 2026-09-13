@@ -1,5 +1,5 @@
 /**
- * City spelling variants, GENERATED from `tools/normalize_cities.js`.
+ * City spelling variants, GENERATED from `backend/tools/normalize_cities.js`.
  *
  * Every city filter compares by **equality** against an `AllCities.cities`
  * entry, so a document spelled differently is invisible to that filter rather

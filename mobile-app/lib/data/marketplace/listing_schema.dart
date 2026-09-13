@@ -8,7 +8,7 @@
 /// way `properties/property_schema.dart` is for العقارات. Both publish forms
 /// are *generated* from it — pick a type, get that type's questions — and
 /// `webapp/src/lib/generated/listingSchema.ts` is a mirror produced by
-/// `tools/generate_listing_schema.mjs` and pinned by a drift test on the web
+/// `backend/tools/generate_listing_schema.mjs` and pinned by a drift test on the web
 /// side. Change a key here and re-run the generator in the same session.
 ///
 /// ## Why this exists
@@ -135,7 +135,7 @@ extension ListingFamilyLabel on ListingFamily {
 /// a wrong one, which is what a closed catalogue with no door gets you.
 ///
 /// They stay OUT of the enum's comment block: `enumMembers` in
-/// `tools/generate_listing_schema.mjs` splits this body on commas and keeps
+/// `backend/tools/generate_listing_schema.mjs` splits this body on commas and keeps
 /// bare words, so a comma inside a comment here silently drops the member
 /// after it from the site's mirror.
 enum ListingGroup {

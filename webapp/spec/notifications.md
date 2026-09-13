@@ -23,11 +23,11 @@ Everything below was read from source. Anything not verified is listed under
 | Bell + badge + route helper | `mobile-app/lib/ui/widgets/notifications/notifications_bell.dart` (142) |
 | Foreground banner | `mobile-app/lib/ui/widgets/notifications/push_banner.dart` (224) |
 | Arabic date/relative time | `mobile-app/lib/ui/widgets/notifications/arabic_relative_time.dart` (123) |
-| Push fan-out | `functions/index.js` → `onNotificationCreated` (:693-:742), `pushToUser` (:620), `tokensFor` (:561), `hasBlocked` (:593), `stringifyData` (:607) |
-| Server-written inbox rows | `functions/index.js` → `onAskedServiceCreated` (:1160), `onReviewWritten` (:1899-:1935), `onVerificationRequestCreated` (:1009), `onVerificationRequestDecided` (:1107) |
-| Push-only events | `functions/index.js` → `onChatMessageCreated` (:1324), `onContentReportCreated` (:1404) |
+| Push fan-out | `backend/functions/index.js` → `onNotificationCreated` (:693-:742), `pushToUser` (:620), `tokensFor` (:561), `hasBlocked` (:593), `stringifyData` (:607) |
+| Server-written inbox rows | `backend/functions/index.js` → `onAskedServiceCreated` (:1160), `onReviewWritten` (:1899-:1935), `onVerificationRequestCreated` (:1009), `onVerificationRequestDecided` (:1107) |
+| Push-only events | `backend/functions/index.js` → `onChatMessageCreated` (:1324), `onContentReportCreated` (:1404) |
 | Rules | `firestore.rules` (deployed, :560-:637), `firestore.rules.next` (staged, :803-:870) |
-| Rules tests | `rules-tests/auth-rules.test.js` (:87-:125), `rules-tests/fanout.test.js` |
+| Rules tests | `backend/rules-tests/auth-rules.test.js` (:87-:125), `backend/rules-tests/fanout.test.js` |
 | Unit tests | `mobile-app/test/notification_events_test.dart` |
 | Integration points | `main.dart` (:86, :128, :156, :170), `home_page.dart` (:84, :89), `splash_page.dart` (:238-:247), `profile_page.dart` (:135, :300-:307, :835, :875) |
 
@@ -763,7 +763,7 @@ bug.
 `serviceRequested`, `matchingProjects` was reachable from no type at all, and
 the first switch on the settings screen did nothing whatsoever
 (`notification_model.dart:15-31`, `notification_prefs.dart:94-102`,
-`functions/index.js:1265-1275`).
+`backend/functions/index.js:1265-1275`).
 
 `NotificationPrefs` (a `ChangeNotifier` singleton, `:128-200`):
 
@@ -854,7 +854,7 @@ every writer then overwrites that key with `FieldValue.serverTimestamp()`.
   returns `null` for that, so the highest-volume notification in the app
   resolved to nothing and answered every tap with "لم يعد هذا العنصر متاحا".
   Asserted on both sides now (`test/notification_events_test.dart:150-186`,
-  `rules-tests/fanout.test.js`).
+  `backend/rules-tests/fanout.test.js`).
 
 ---
 
@@ -987,7 +987,7 @@ users .where('wasCustomer','==',false)
 Server-side writes are in §5.
 
 `deleteAccount` (callable) purges `notifications` and `fcmTokens` among
-`ACCOUNT_SUBCOLLECTIONS` (`functions/index.js:2164-2177`), 300 documents per
+`ACCOUNT_SUBCOLLECTIONS` (`backend/functions/index.js:2164-2177`), 300 documents per
 commit, 45 s budget, resumable.
 
 ### 4.5 Pagination cursor model, precisely
@@ -1017,11 +1017,11 @@ posted to `https://fcm.googleapis.com/fcm/send`, an endpoint decommissioned in
 June 2024 (`notification_model.dart:163-181`).
 
 All triggers are v2, `region: 'us-central1'` (`TRIGGER_REGION`,
-`functions/index.js:504`).
+`backend/functions/index.js:504`).
 
 ### 5.1 `onNotificationCreated` — the single fan-out point
 
-`functions/index.js:693-742`. Trigger:
+`backend/functions/index.js:693-742`. Trigger:
 `onDocumentCreated('users/{phone}/notifications/{notificationId}')`.
 
 ```
@@ -1051,7 +1051,7 @@ send time, failing the whole multicast rather than one field.
 
 ### 5.2 `pushToUser(phone, {title, body, data})`
 
-`functions/index.js:620-690`. Returns the number of devices that accepted.
+`backend/functions/index.js:620-690`. Returns the number of devices that accepted.
 
 1. `tokensFor(phone)` — reads **all** of `users/{phone}/fcmTokens`, keeping
    `{token, ref}` pairs for string, non-empty `token` fields. The refs come back
@@ -1105,7 +1105,7 @@ DEAD_TOKEN_CODES = new Set([
 
 ### 5.3 `hasBlocked(recipient, actor)`
 
-`functions/index.js:593-605`. `false` immediately when either is falsy or they
+`backend/functions/index.js:593-605`. `false` immediately when either is falsy or they
 are equal. Otherwise reads `users/{recipient}/blocked/{actor}` and returns
 `doc.exists`.
 
@@ -1120,7 +1120,7 @@ whether or not the app is running (App Store Guideline 1.2).
 
 ### 5.4 `onAskedServiceCreated` — the matching-projects fan-out
 
-`functions/index.js:1160-1310`. Trigger:
+`backend/functions/index.js:1160-1310`. Trigger:
 `onDocumentCreated('users/{phone}/askedServices/{serviceDate}')`.
 
 Bounds (`:513-516`): `MAX_TRADES_PER_PROJECT = 5`, `PER_TRADE_LIMIT = 12`,
@@ -1143,7 +1143,7 @@ users.where('wasCustomer','==',false)
    `contractor.isAvailable === false`, or already matched.
    **`isAvailable` is filtered in JS, not in the query**, because Firestore
    excludes documents missing a field entirely and every account predates the
-   flag (`:1225-1228`; asserted in `rules-tests/fanout.test.js`).
+   flag (`:1225-1228`; asserted in `backend/rules-tests/fanout.test.js`).
 4. `matched` is a `Map<phone, trade>` — a كهربائي does not need telling that a
    project also wants a plasterer, and it deduplicates across trades.
 5. Nothing matched → log and return.
@@ -1183,7 +1183,7 @@ that exists twice" (`notification_events.dart:205-215`).
 
 ### 5.5 `onChatMessageCreated` — push with **no** inbox document
 
-`functions/index.js:1324-1382`. Trigger:
+`backend/functions/index.js:1324-1382`. Trigger:
 `onDocumentCreated('chats/{chatId}/messages/{messageId}')`.
 
 Chat is deliberately the one event that does not write into
@@ -1208,7 +1208,7 @@ bury every other kind of notification under conversation.
 
 ### 5.6 `onContentReportCreated` — the moderator doorbell
 
-`functions/index.js:1404-1471`. Trigger: `onDocumentCreated('reports/{reportId}')`.
+`backend/functions/index.js:1404-1471`. Trigger: `onDocumentCreated('reports/{reportId}')`.
 
 Push rather than an inbox document, deliberately: a moderator's inbox is their
 own notifications feed, and filing reports into it would bury the personal
@@ -1258,7 +1258,7 @@ notifications they are also a normal user of.
 
 ### 5.7 `onReviewWritten` — the newRating row
 
-`functions/index.js:1702` onwards; the notification half is `:1882-1935`.
+`backend/functions/index.js:1702` onwards; the notification half is `:1882-1935`.
 
 * Only a **brand-new** review notifies: `if (before || !after) return;` — a
   reply-only edit returned earlier, a moderator's delete is not news, and a
@@ -1309,8 +1309,8 @@ Neither writes `actorPhone`, so neither can be block-suppressed.
 
 ### 5.9 `createdAt` must be a `Timestamp`, never an ISO string
 
-Repeated in four places in `functions/index.js` (`:1015-1020`, `:1111-1112`,
-`:1281-1283`, `:1911-1921`) and asserted in `rules-tests/fanout.test.js`:
+Repeated in four places in `backend/functions/index.js` (`:1015-1020`, `:1111-1112`,
+`:1281-1283`, `:1911-1921`) and asserted in `backend/rules-tests/fanout.test.js`:
 
 > The inbox is `orderBy('createdAt', descending: true)`, and **Firestore orders
 > across types before it orders within one** — strings sort *after* timestamps,
@@ -1449,7 +1449,7 @@ fcmTokens:      create, update, delete: isOwner(phone) && <same shape checks>
 request.auth.uid == phone`. `create` cannot be `isOwner` because notifications
 are delivered *by other people*.
 
-Verified by `rules-tests/auth-rules.test.js:87-125`:
+Verified by `backend/rules-tests/auth-rules.test.js:87-125`:
 * a push token cannot be planted on another account;
 * a signed-in stranger may deliver a notification, an anonymous caller may not;
 * only the owner may delete one;
@@ -2039,7 +2039,7 @@ Things I could not verify from the source and did not assert above.
    `Phoenix.rebirth` rebuilding the provider tree instead. If the web app does
    not do a full reload on sign-out, `stop()` must be wired in explicitly.
 8. **The `matchingRequest` copy divergence.** The Dart factory excerpts the trade
-   to 30 chars, `announceBody` in `functions/index.js` does not. Since the client
+   to 30 chars, `announceBody` in `backend/functions/index.js` does not. Since the client
    never sends this event, the server's string is what users see — but the two
    are documented as "keep in sync" and currently are not.
 9. **`unbind()` clears `_phone`/`_token` before awaiting the delete.** A failed

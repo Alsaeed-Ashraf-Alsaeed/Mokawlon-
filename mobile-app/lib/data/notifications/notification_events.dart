@@ -225,7 +225,7 @@ class NotificationEvents {
   /// It stays here because this file is meant to be the complete answer to
   /// "what does مقاولون notify people about?", and an event missing from the
   /// list is invisible. Kept in sync by hand with `announceBody()` in
-  /// `functions/index.js`: **if you change the copy, change it in both** — this
+  /// `backend/functions/index.js`: **if you change the copy, change it in both** — this
   /// is the only string in the app that exists twice, and it is the price of
   /// moving the fan-out server-side.
   static NotificationEvent matchingRequest({
@@ -730,7 +730,7 @@ class NotificationEvents {
 
   /// An admin let a listing through. -> its author.
   ///
-  /// SENT SERVER-SIDE: `onPropertyDecided` in `functions/index.js` writes
+  /// SENT SERVER-SIDE: `onPropertyDecided` in `backend/functions/index.js` writes
   /// this row with a deterministic id (idempotent against redelivery), so no
   /// client calls this factory today. It stays as the canonical copy the
   /// function's strings must match — KEEP THE TWO IN SYNC.
@@ -796,7 +796,7 @@ class NotificationEvents {
 
   /// An admin let a listing through. -> its seller.
   ///
-  /// SENT SERVER-SIDE: `onListingDecided` in `functions/index.js` writes this
+  /// SENT SERVER-SIDE: `onListingDecided` in `backend/functions/index.js` writes this
   /// row with a deterministic id, so no client calls this factory today. It
   /// stays as the canonical copy the function's strings must match — KEEP THE
   /// TWO IN SYNC, exactly as [propertyApproved] does.

@@ -157,7 +157,7 @@ void main() {
   // nothing caught it.
   //
   // This is that assertion. Its counterpart lives in
-  // `rules-tests/fanout.test.js`, which runs the real function against the
+  // `backend/rules-tests/fanout.test.js`, which runs the real function against the
   // emulator and checks the id it produces takes this shape.
   group('the wire format the server has to match', () {
     test('is the two halves joined by a single forward slash', () {

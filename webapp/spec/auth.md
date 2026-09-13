@@ -1,7 +1,7 @@
 # Authentication, OTP and session — behavioural specification
 
 Reverse-engineered from the Flutter app at `mobile-app/` and the Cloud Functions
-at `functions/index.js`, at commit `24345d3` (`version: 1.2.2+24`).
+at `backend/functions/index.js`, at commit `24345d3` (`version: 1.2.2+24`).
 
 Everything below was read from source. Anything not verified is in
 § Open questions at the end, not asserted in the body.
@@ -30,7 +30,7 @@ Primary sources:
 | `mobile-app/lib/ui/widgets/city_picker.dart` | 302 |
 | `mobile-app/lib/main.dart` | 316 |
 | `mobile-app/lib/ui/pages/splash_page.dart` | 527 |
-| `functions/index.js` | 1–472 (the OTP half) |
+| `backend/functions/index.js` | 1–472 (the OTP half) |
 
 ---
 
@@ -695,8 +695,8 @@ do.
 There is no client-side journey any more. `+201555767011` (contractor) and
 `+201555767012` (customer) are ordinary numbers as far as this app is concerned,
 and signing into one is Journey 2, unmodified. The only difference is on the
-server: `DEFAULT_DEMO_ACCOUNTS` in `functions/index.js` maps both to the fixed
-code held in `functions/.env` (`DEMO_ACCOUNTS`), which `requestOtp` arms
+server: `DEFAULT_DEMO_ACCOUNTS` in `backend/functions/index.js` maps both to the fixed
+code held in `backend/functions/.env` (`DEMO_ACCOUNTS`), which `requestOtp` arms
 without sending a WhatsApp message and
 `verifyOtp` accepts without consulting the `otp_requests` record — still minting
 the same custom token as any real verification.
@@ -950,7 +950,7 @@ case `UpdateRequiredPage` explains without offering a dead button.
 
 ### 4.7 Server-side collections (Admin SDK only — no rules cover them)
 
-Written by `functions/index.js` through the Admin SDK, which bypasses rules.
+Written by `backend/functions/index.js` through the Admin SDK, which bypasses rules.
 Neither collection appears in `firestore.rules` or `firestore.rules.next`, so
 the catch-all `match /{document=**} { allow read, write: if false; }`
 (`firestore.rules:925-926`) denies **all client access** to both.
@@ -1102,7 +1102,7 @@ constant for nothing at all (the OTP page shows no expiry countdown).
    **The hash and expiry are deliberately left intact** so a retry after a lost
    response still succeeds — the replay window is exactly the five minutes the
    code was already valid for (`index.js:436-455`; pinned by
-   `rules-tests/otp-idempotency.test.js`).
+   `backend/rules-tests/otp-idempotency.test.js`).
 8. `uid = '+' + digits`; `token = await admin.auth().createCustomToken(uid, {phone: uid})`.
    A mint failure is logged and `token` stays `null` — the verification still
    reports success.
@@ -1574,7 +1574,7 @@ both gain `isOwner(phone)`, plus `serverOwnedOnCreate` guards on
 `commulativeRating`, `ratingCount`, `ratingScore`, `criteriaAvg`,
 `ratingUpdatedAt`, `assessments`, `comments`.
 
-Pinned by `rules-tests/auth-rules.test.js`:
+Pinned by `backend/rules-tests/auth-rules.test.js`:
 
 * an anonymous caller can still **read** a user document (guest browsing is the product);
 * an anonymous caller can **no longer create** an account;
@@ -1678,7 +1678,7 @@ immediately after signing in.
     destroyed on success, so a retry after a lost response succeeds and mints a
     fresh token. `attempts` is reset to 0 on success, so a correct code
     effectively refreshes the guess budget. Verified end to end by
-    `rules-tests/otp-idempotency.test.js` — including that the window is still
+    `backend/rules-tests/otp-idempotency.test.js` — including that the window is still
     the original five minutes, that a wrong code is still wrong after a success,
     and that guessing is still capped at 5.
 
@@ -1899,7 +1899,7 @@ Things not verified from source, and therefore not asserted above:
 2. **`PushService.bind` / `unbind` internals** — read only at their call sites.
    Whether `unbind` can leave a token behind on failure is not established here.
 3. **Exactly which environment `OTP_PROVIDER` is set to in production.** The
-   default is `appsenders`; `functions/.env` was not read.
+   default is `appsenders`; `backend/functions/.env` was not read.
 4. **Whether `assets/images/const.png` and `owner1.png` exist and what they
    depict** — only their paths were read.
 5. **`NotificationModel.toJson()` field names** — only that `createdAt` is

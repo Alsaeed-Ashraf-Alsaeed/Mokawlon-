@@ -98,7 +98,7 @@ a fixed code instead — `+201555767011` (contractor) and `+201555767012`
 (customer) — one for each account type the app has. Put both in the App Store
 Connect review notes with exact steps: choose +20 (Egypt), type the subscriber
 number, tap تسجيل الدخول, type the fixed code, tap تأكيد. The code itself lives
-in `functions/.env` (`DEMO_ACCOUNTS`) and must not be written into a tracked
+in `backend/functions/.env` (`DEMO_ACCOUNTS`) and must not be written into a tracked
 file. Also state that the app is
 Arabic and serves the Saudi construction market.
 

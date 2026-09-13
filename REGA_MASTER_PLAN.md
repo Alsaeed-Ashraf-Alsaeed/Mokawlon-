@@ -212,7 +212,7 @@ staging database first.
 ### 3c — Move the compute
 
 - [ ] **P3-9** Change `FUNCTIONS_REGION` and `TRIGGER_REGION` in
-      `functions/index.js` to `me-central2`. Every function here is already
+      `backend/functions/index.js` to `me-central2`. Every function here is already
       2nd-gen, which is what that region requires
 - [ ] **P3-10** Add `database: 'mokawlon-ksa'` to every Firestore trigger —
       `onNotificationCreated`, `onVerificationRequestCreated`,
@@ -222,7 +222,7 @@ staging database first.
       `onComplaintCreated`, `onComplaintDecided`
       *(supported by `firebase-functions` ^6.3.0 — verified)*
 - [ ] **P3-11** Point the Admin SDK at the named database and the new bucket
-      in `functions/index.js` and `webapp/src/lib/firebase/admin.ts`
+      in `backend/functions/index.js` and `webapp/src/lib/firebase/admin.ts`
 - [ ] **P3-12** Redeploy all 22 functions to `me-central2`; delete the old
       `us-central1` deployments **only after** the new ones are verified
 - [ ] **P3-13** Update every function URL: `webapp/.env*`
@@ -299,7 +299,7 @@ staging database first.
       its scope decides how much of this phase is work
 - [ ] **P5-2** Register the platform with REGA and obtain integration
       credentials (٨/١)
-- [ ] **P5-3** Build the REGA client — a new module beside `functions/wathq.js`
+- [ ] **P5-3** Build the REGA client — a new module beside `backend/functions/wathq.js`
       (which is the **Wathq** commercial-registry integration for contractor
       CRs, a different system)
 - [ ] **P5-4** (٨/٣) On entering an ad licence number, fetch the authoritative

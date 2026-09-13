@@ -179,7 +179,7 @@ class ChatFirestore {
   }
 
   /// What the thread list shows for a photo message. Also what the push
-  /// notification says — `functions/index.js` carries its own copy, because
+  /// notification says — `backend/functions/index.js` carries its own copy, because
   /// the function cannot import Dart. KEEP THE TWO IN SYNC.
   static const String imagePreviewText = '📷 صورة';
 

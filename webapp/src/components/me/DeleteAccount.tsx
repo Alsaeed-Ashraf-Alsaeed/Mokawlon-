@@ -28,7 +28,7 @@ import { getFunctions, httpsCallable } from "firebase/functions";
 import { firebaseApp } from "@/lib/firebase/client";
 import { signOut } from "@/lib/auth/session";
 
-/** Matches `TRIGGER_REGION` in `functions/index.js`. */
+/** Matches `TRIGGER_REGION` in `backend/functions/index.js`. */
 const REGION = "us-central1";
 
 /** The same ceiling the app uses. */

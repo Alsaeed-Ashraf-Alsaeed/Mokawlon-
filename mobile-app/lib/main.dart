@@ -65,7 +65,7 @@ void main() async {
   //
   // Every rule in `firestore.rules` authenticates a USER and stops there.
   // Nothing establishes the CLIENT, which is why the per-address ceilings in
-  // `functions/index.js` say they "throttle rather than authorise" and name
+  // `backend/functions/index.js` say they "throttle rather than authorise" and name
   // this as the thing that would make them a guarantee.
   //
   // ## Activated here, enforced nowhere yet, and that order matters
@@ -75,7 +75,7 @@ void main() async {
   // console, and with `APPCHECK_ENFORCE=true` on the functions. Doing that
   // before this build is in most people's hands would lock every user on an
   // older binary out of sign-in at once, from an endpoint that has no
-  // fallback. See the rollout order in `functions/.env.example`.
+  // fallback. See the rollout order in `backend/functions/.env.example`.
   //
   // `androidDebugProvider`/`appleProvider: debug` in a debug build so a
   // simulator, which has no App Attest and no Play Integrity, still gets a

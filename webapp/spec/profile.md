@@ -16,7 +16,7 @@ Primary sources:
 - `lib/logic/users_cubit/user_cubit.dart` (2270)
 - `lib/data/web_services/users_firestore/users_firestore.dart` (1166)
 - `lib/data/web_services/users_firestore/firebase_storage.dart`, `session.dart`, `functions_api.dart`
-- `firestore.rules`, `firestore.rules.next`, `storage.rules`, `functions/index.js`
+- `firestore.rules`, `firestore.rules.next`, `storage.rules`, `backend/functions/index.js`
 
 ---
 
@@ -605,10 +605,10 @@ empty growable lists, and `isAvailable` defaults to `true` when absent.
 
 ### 5.1 `deleteAccount` — callable, the only one this area invokes
 
-- Region pinned to `us-central1` (`FunctionsApi.region`, matching `TRIGGER_REGION` at `functions/index.js:504`), timeout 2 minutes per call.
+- Region pinned to `us-central1` (`FunctionsApi.region`, matching `TRIGGER_REGION` at `backend/functions/index.js:504`), timeout 2 minutes per call.
 - **Request**: no payload at all. The server reads `request.auth.uid` and nothing else —
   "there is no 'delete somebody else's account' parameter to get wrong"
-  (`functions/index.js:2270-2276`).
+  (`backend/functions/index.js:2270-2276`).
 - **Response**: `{done: boolean, deleted: number}`.
 - **Client loop** (`functions_api.dart:32-44`): call repeatedly until `data['done'] == true`,
   max 25 rounds, then `throw StateError('deleteAccount never finished after 25 rounds')`.
@@ -1074,7 +1074,7 @@ caller can write any user document that satisfies the shape checks. Do not port 
 4. Exact behaviour of `PushService.instance.unbind()` (which token document it deletes) —
    I read only its call sites, not `lib/logic/push/push_service.dart`.
 5. Whether any server-side job enforces the 10-service cap or the `jobs` whitelist. I found
-   no rule and no function that does, but I did not read `functions/index.js` in full.
+   no rule and no function that does, but I did not read `backend/functions/index.js` in full.
 6. What `serial` (the commercial-registration number captured at contractor signup) is used
    for after signup. It is on the model and written at signup, but I found no read of it in
    the profile area.

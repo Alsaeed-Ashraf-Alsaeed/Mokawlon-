@@ -56,7 +56,7 @@ app.*.map.json
 /mobile-app/android/app/release
 
 # Cloud Functions dependencies
-functions/node_modules/
+backend/functions/node_modules/
 
 # Credentials, wherever they land. Nothing tracked matches these; they are here
 # so a secret written anywhere in the repository is not one `git add .` from a
@@ -71,8 +71,8 @@ functions/node_modules/
 *.p12
 
 # Security-rules test dependencies
-rules-tests/node_modules/
-tools/node_modules/
+backend/rules-tests/node_modules/
+backend/tools/node_modules/
 
 # Firebase CLI deploy cache
 .firebase/
@@ -80,7 +80,7 @@ tools/node_modules/
 # Review backups written by tools/wipe_legacy_reviews.js.
 # Every line carries a real phone number — this is user data, and the repo is
 # not where it belongs. The files stay on the machine that ran the wipe.
-tools/backups/
+backend/tools/backups/
 
 # Apple APNs auth keys. A .p8 is a private key that can send a push to every
 # user of every app in the team, it cannot be re-downloaded from Apple, and it
@@ -119,8 +119,8 @@ rega-evidence/*.html
 saip/screens/
 
 # Postgres package dependencies
-packages/*/node_modules/
+backend/*/node_modules/
 
 # `packages/*/node_modules/` above does not reach here, and a new deployable
 # under `apps/` would otherwise commit its dependencies.
-apps/*/node_modules/
+backend/*/*/node_modules/

@@ -183,7 +183,7 @@ class AllCities {
   /// Anything asking a person where they live or work offers this, never
   /// [cities]. Offering the sentinel is how 451 contractor accounts came to hold
   /// 'الكل' as their location — unreachable by every city filter and by the
-  /// notification fan-out in `functions/index.js`, which is every route the
+  /// notification fan-out in `backend/functions/index.js`, which is every route the
   /// product has for finding a contractor.
   static final List<String> places =
       cities.where((String c) => c != allSentinel).toList(growable: false);
@@ -824,7 +824,7 @@ class Moderators {
   static const List<String> phones = <String>[
     '+966559020008',
     '+966539783865',
-    // The owner's second number — see the note in `functions/index.js`.
+    // The owner's second number — see the note in `backend/functions/index.js`.
     '+393802027466',
   ];
 

@@ -126,7 +126,7 @@ class UsersFirestore {
   // sit here, feeding the client-side account purge. That walk is gone —
   // deletion goes through the `deleteAccount` callable, and the authoritative
   // list of what hangs off an account lives beside the walker that uses it:
-  // `ACCOUNT_SUBCOLLECTIONS` in `functions/index.js`.
+  // `ACCOUNT_SUBCOLLECTIONS` in `backend/functions/index.js`.
 
   /// The signed-in user's phone, or a clear failure for guests.
   ///
@@ -737,7 +737,7 @@ class UsersFirestore {
   /// than showing it as open.
   ///
   /// That is fixed at the data, not worked around here:
-  /// `tools/backfill_asked_service_status.js` wrote `isOpen` and `status` onto
+  /// `backend/tools/backfill_asked_service_status.js` wrote `isOpen` and `status` onto
   /// every document missing either, deriving the value from whichever field was
   /// present so nothing changed on screen. Both front ends have written both on
   /// create since. **The `where` below is only correct because that backfill
@@ -1239,7 +1239,7 @@ class UsersFirestore {
   // `recordHire` is deliberately absent. `hires` is `allow write: if false` to
   // every client (see the hires section of `firestore.rules`), so the write
   // this used to make could only ever be refused. `onApplicationApproved` owns
-  // it; `tools/migrate_reviews.js` phase 1 repairs history.
+  // it; `backend/tools/migrate_reviews.js` phase 1 repairs history.
 
   /// The hire this customer has of [contractorPhone], or `null`.
   ///

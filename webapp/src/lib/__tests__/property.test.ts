@@ -37,7 +37,7 @@ import {
  * The drift half is the web's guarantee that `propertySchema.ts` was
  * regenerated after the Dart catalogue changed: it re-reads the Dart source
  * off disk and compares the load-bearing surfaces (type keys, spec keys,
- * offer enum, ceilings). `node tools/generate_property_schema.mjs` is the
+ * offer enum, ceilings). `node backend/tools/generate_property_schema.mjs` is the
  * fix when it fails.
  */
 

@@ -24,7 +24,7 @@ an absence.
   makes `registerForRemoteNotifications` return a device token.
 - `lib/logic/push/push_service.dart` requests permission, reads the FCM token,
   files it at `users/{phone}/fcmTokens`, and renews it on `onTokenRefresh`.
-- `functions/index.js` sends every push through `pushToUser()` using the Admin
+- `backend/functions/index.js` sends every push through `pushToUser()` using the Admin
   SDK. No credential ships in the app.
 - Deliberately **no** `UIBackgroundModes` / `remote-notification`. Every push
   this app sends carries a `notification` block that the system draws itself,

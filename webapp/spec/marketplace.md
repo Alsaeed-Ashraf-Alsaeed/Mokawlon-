@@ -15,9 +15,9 @@ what fits none of the four. Every list of choices in the catalogue offers
 board enums, where an unfoldable answer is stored as `''` and disappears from
 the filter that asked it. Mirrored to
 `webapp/src/lib/generated/listingSchema.ts` by
-`node tools/generate_listing_schema.mjs` and pinned by the drift test in
+`node backend/tools/generate_listing_schema.mjs` and pinned by the drift test in
 `webapp/src/lib/__tests__/listing.test.ts`. The Dart-parsing half of that
-generator is shared with the property catalogue's in `tools/lib/dart_catalogue.mjs`.
+generator is shared with the property catalogue's in `backend/tools/lib/dart_catalogue.mjs`.
 
 Two ceilings govern the shape, and neither errors when crossed — they just
 lose listings quietly, so both are pinned by tests:
@@ -36,7 +36,7 @@ The previous feature was `users/{sellerPhone}/goods/{date}`: **ten fields, one
 image, no category beyond a `wasLargeEquipment` boolean, no quantity, no unit,
 no condition, no brand, no delivery, no availability — and no moderation of any
 kind.** Two measurements from the production data, taken by
-`tools/migrate_goods.mjs --phase audit` over all 624 documents:
+`backend/tools/migrate_goods.mjs --phase audit` over all 624 documents:
 
 * **623 of 624 carry the literal string `comment` as their description**,
   because the app's publish sheet hardcoded `comment: 'comment'`.
@@ -226,7 +226,7 @@ ruleset govern both the 624 migrated documents, which have nothing to say about
 their condition, and new ones, with no grandfather branch.
 
 Notifications allowlist grew `listingUpdate` + target `listing`. Tests:
-`rules-tests/listings.test.js` (`npm --prefix rules-tests run test:listings`,
+`backend/rules-tests/listings.test.js` (`npm --prefix rules-tests run test:listings`,
 31 cases — including that a price as a STRING is refused, that `condition: ''`
 is ALLOWED, and that 42 spec entries fit).
 
@@ -279,7 +279,7 @@ Numbers via `toLocaleString("en-US")`.
 
 ## 11. Outstanding
 
-* `tools/migrate_goods.mjs --phase purge` is held back 90 days — the legacy
+* `backend/tools/migrate_goods.mjs --phase purge` is held back 90 days — the legacy
   `goods` documents are the rollback. Until it runs, the three `goods` indexes
   and their `fieldOverrides` stay, and the old Flutter screens
   (`goodes_page`, `full_good_page`, `my_goods_page`, `good_card`,

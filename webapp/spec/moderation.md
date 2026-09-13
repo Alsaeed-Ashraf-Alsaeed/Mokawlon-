@@ -269,7 +269,7 @@ the same singleton):
 | Home sponsored strip | `visibleStrip` re-derived on `notifyListeners` | `sponsored_cubit.dart:119,144` |
 | Chat thread list | filtered **on emit**, not on fetch | `chat_cubit.dart:129-131` |
 | Notifications inbox + unread badge | `_visible()` filters `actorPhone` | `notifications_cubit.dart:183` |
-| Push notifications | server-side `hasBlocked()` | `functions/index.js:593-604` |
+| Push notifications | server-side `hasBlocked()` | `backend/functions/index.js:593-604` |
 
 `ChatCubit` and `NotificationsCubit` and `SponsoredCubit` each register a
 listener on `BlockedUsers.instance` in their constructor/`start`/`bind`
@@ -821,7 +821,7 @@ field: unknown `kind` → `profile`, unknown `reason` → `other`, unknown/absen
   (`moderation_firestore.dart:78-83`). No query, no ordering, no limit.
 * Both writes short-circuit when either phone is empty.
 * Server reads one document by path: `users/{recipient}/blocked/{actor}.get()`
-  (`functions/index.js:596-598`) — "one document read by a known path — no query,
+  (`backend/functions/index.js:596-598`) — "one document read by a known path — no query,
   no index."
 
 ### 4.3 `verificationRequests/{contractorPhone}`
@@ -862,13 +862,13 @@ Doc id **is** the contractor's phone, so re-submitting replaces rather than queu
 
 ## 5. Cloud Function calls (name, request shape, response shape, failure handling)
 
-All functions are deployed in **`us-central1`** (`functions/index.js:504`,
+All functions are deployed in **`us-central1`** (`backend/functions/index.js:504`,
 `TRIGGER_REGION`); the client pins the same region for callables
 (`lib/data/web_services/functions_api.dart:12`).
 
 ### 5.1 `onContentReportCreated` — Firestore trigger (not callable)
 
-`functions/index.js:1404-1462`. `onDocumentCreated({document: 'reports/{reportId}', region: 'us-central1'})`.
+`backend/functions/index.js:1404-1462`. `onDocumentCreated({document: 'reports/{reportId}', region: 'us-central1'})`.
 
 **Input:** the created report document. All fields defensively defaulted:
 `reportedPhone || ''`, `kind || 'unknown'`, `reason || 'unknown'`,
@@ -919,7 +919,7 @@ labels and **differ from them in two places**:
 
 ### 5.2 `onVerificationRequestDecided` — Firestore trigger
 
-`functions/index.js:1058-1128`. `onDocumentWritten({document: 'verificationRequests/{contractorPhone}'})`.
+`backend/functions/index.js:1058-1128`. `onDocumentWritten({document: 'verificationRequests/{contractorPhone}'})`.
 
 **Guards, in order:**
 1. no `after` snapshot or it does not exist → return (the request was withdrawn)
@@ -944,7 +944,7 @@ labels and **differ from them in two places**:
 
 ### 5.3 `deleteReview` — HTTPS callable, **moderators only**
 
-`functions/index.js:2113-2154`. `onCall({region: 'us-central1'})`.
+`backend/functions/index.js:2113-2154`. `onCall({region: 'us-central1'})`.
 
 **Request:** `{ subjectPhone: string, reviewId: string }`
 **Response:** `{ deleted: true }`
@@ -972,7 +972,7 @@ here — `onReviewWritten` fires on the delete and recomputes them.
 
 ### 5.4 `hasBlocked` — shared server helper (no direct call, but load-bearing)
 
-`functions/index.js:593-604`. Reads `users/{recipient}/blocked/{actor}`.
+`backend/functions/index.js:593-604`. Reads `users/{recipient}/blocked/{actor}`.
 Returns `false` for equal or missing phones. **Fails open** on any error: "a
 Firestore blip must not silence every notification in the app."
 
@@ -1192,7 +1192,7 @@ Two hardcoded phone numbers, duplicated in **four** places that must stay in syn
 | `mobile-app/lib/data.dart:530-538` — `Moderators.phones` | decides whether the app **draws** the control |
 | `firestore.rules:68-71` — `isModerator()` | decides whether the write **lands** |
 | `firestore.rules.next:129-132` — `isModerator()` | same, under the staged ruleset |
-| `functions/index.js:73` — `MODERATOR_PHONES` | who gets the report push; who may `deleteReview`; who `onVerificationRequestDecided` will honour |
+| `backend/functions/index.js:73` — `MODERATOR_PHONES` | who gets the report push; who may `deleteReview`; who `onVerificationRequestDecided` will honour |
 | `storage.rules:62-63` | who may read `verificationDocs/**` |
 
 ```dart
@@ -1564,7 +1564,7 @@ The only server-side enforcement is push suppression (§5.4).
    defaults and are **not** set in app code, so they are not asserted above.
 6. Whether `reports` documents are ever cleaned up (the App Store notes mention a
    test report still sitting in the collection, removable only from the Firebase
-   console) — there is no retention job in `functions/index.js` that was found.
+   console) — there is no retention job in `backend/functions/index.js` that was found.
 7. `arabicRelativeTime` is used for report ages; whether the moderator queue is
    expected to show absolute timestamps anywhere could not be verified — only the
    relative form appears in the code.

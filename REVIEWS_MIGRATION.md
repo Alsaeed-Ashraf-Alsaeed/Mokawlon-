@@ -31,10 +31,10 @@ step 1.**
 |---|---|
 | ✅ | `firestore.rules` (permissive) — emulator-tested, **deployed** |
 | ✅ | `firestore.rules.next` — reviews, hires, server-owned aggregates, moderators, and every cross-user write it used to break |
-| ✅ | `rules-tests/reviews.test.js` — 27 cases |
+| ✅ | `backend/rules-tests/reviews.test.js` — 27 cases |
 | ✅ | Client (build 20) — reviews subcollection, served aggregates, identity from the session, report affordance |
-| ✅ | `functions/index.js` — `onReviewWritten`, `onApplicationApproved`, `deleteReview`, `deleteAccount` |
-| ✅ | `tools/migrate_reviews.js` — phases audit / hires / reviews / aggregates / freeze |
+| ✅ | `backend/functions/index.js` — `onReviewWritten`, `onApplicationApproved`, `deleteReview`, `deleteAccount` |
+| ✅ | `backend/tools/migrate_reviews.js` — phases audit / hires / reviews / aggregates / freeze |
 | ✅ | `firestore.indexes.json` — `ratingScore` composite, and the two collection-group overrides `deleteAccount` needs |
 | ⬜ | **Nothing deployed.** Run the ordered steps below. |
 
@@ -123,7 +123,7 @@ it from the approval — a fact the customer cannot author.
 ## What `.next` used to break, and now doesn't
 
 Each of these was a live feature that a naive owner-only rule denied silently.
-All are covered by `rules-tests/reviews.test.js`.
+All are covered by `backend/rules-tests/reviews.test.js`.
 
 | Break | Fix |
 |---|---|
@@ -283,8 +283,8 @@ customers use to choose who builds their house.
 
 **What was done.**
 
-1. `tools/wipe_legacy_reviews.js --commit` — deleted all 18 review documents.
-   It writes `tools/backups/reviews-<stamp>.jsonl` before deleting, on a dry run
+1. `backend/tools/wipe_legacy_reviews.js --commit` — deleted all 18 review documents.
+   It writes `backend/tools/backups/reviews-<stamp>.jsonl` before deleting, on a dry run
    too, and never touches the `assessments` arrays the rows were migrated from.
    Both make this reversible.
 2. `--phase aggregates --commit` — recomputed every subject, clearing
@@ -300,7 +300,7 @@ uid so `allow create` enforces once-per-project in the database. Every review
 written from here on means what the badge says it means.
 
 **The prior.** `RATING_PRIOR_WEIGHT` moved 0 → 5 in the same pass (both
-`functions/index.js` and `tools/migrate_reviews.js`, which must always agree or
+`backend/functions/index.js` and `backend/tools/migrate_reviews.js`, which must always agree or
 new reviews rescore a contractor onto a different scale than the backfill gave
 them). At 0 the score was the plain average, so a single five-star tap scored a
 perfect 5.00 and outranked a contractor with fifty reviews averaging 4.90. At 5,

@@ -24,7 +24,7 @@ export 'package:real_state/logic/auth_cubit/otp_challenge.dart'
 
 // The store-review bypass used to live here, as a hard-coded number this cubit,
 // the login screen and the OTP screen each checked for. It is gone, and the
-// demo accounts it existed for now live in `functions/index.js` — see the
+// demo accounts it existed for now live in `backend/functions/index.js` — see the
 // `DEFAULT_DEMO_ACCOUNTS` block there.
 //
 // It had to move because skipping `verifyOtp` is also what skips the only call

@@ -241,7 +241,7 @@ class ProjectPlanFirestore {
     // note and evidence.
     //
     // `moveProjectStage` does the same read-check-write inside a transaction
-    // server-side, against the matrix in `functions/index.js`, and touches only
+    // server-side, against the matrix in `backend/functions/index.js`, and touches only
     // the stage being moved. `firestore.rules` now refuses `stages` from every
     // client, so this is not merely the preferred path — it is the only one.
     await _functions.moveProjectStage(

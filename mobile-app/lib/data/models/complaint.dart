@@ -3,7 +3,7 @@
 // المؤلف: السيد بدير
 /// The complaints register, on the phone.
 ///
-/// Twin of `webapp/src/lib/models/complaint.ts` and of `functions/complaints.js`.
+/// Twin of `webapp/src/lib/models/complaint.ts` and of `backend/functions/complaints.js`.
 /// Three copies of the category, status and action keys, and the reason is the
 /// one that governs `Moderators.phones`: the clients draw the pickers, the
 /// server validates them, and a value they disagree on is a form that fails on
@@ -57,7 +57,7 @@ enum ComplaintCategory {
 
   const ComplaintCategory(this.key, this.label, this.shortLabel, this.hint);
 
-  /// The wire value. `COMPLAINT_CATEGORIES` in `functions/complaints.js`
+  /// The wire value. `COMPLAINT_CATEGORIES` in `backend/functions/complaints.js`
   /// refuses anything else.
   final String key;
 
@@ -223,7 +223,7 @@ class TrackedComplaint {
 
   /// The register's own number, e.g. `MK-2026-000123-K4QM` — year, sequence,
   /// and four random characters. The token is half of the credential that
-  /// guards a case; see `formatCaseNumber` in `functions/complaints.js`.
+  /// guards a case; see `formatCaseNumber` in `backend/functions/complaints.js`.
   final String caseNumber;
 
   /// The registration date, Riyadh wall-clock, server-stamped.
@@ -431,7 +431,7 @@ const List<ComplaintPolicySection> complaintPolicy = <ComplaintPolicySection>[
   ]),
 ];
 
-/// Field ceilings, mirroring `COMPLAINT_LIMITS` in `functions/complaints.js`.
+/// Field ceilings, mirroring `COMPLAINT_LIMITS` in `backend/functions/complaints.js`.
 abstract class ComplaintLimits {
   static const int name = 80;
   static const int phone = 20;

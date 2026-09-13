@@ -21,7 +21,7 @@ Both claims below are code in this build, not intentions.
 
 | Rejection | Fix | Where |
 |---|---|---|
-| 4.2.3(i) — WhatsApp required to log in | SMS via Firebase Phone Auth, default; channel picker on sign-in and both sign-up screens | `phone_sms_auth.dart`, `otp_channel_picker.dart`, `exchangePhoneSession` in `functions/index.js` |
+| 4.2.3(i) — WhatsApp required to log in | SMS via Firebase Phone Auth, default; channel picker on sign-in and both sign-up screens | `phone_sms_auth.dart`, `otp_channel_picker.dart`, `exchangePhoneSession` in `backend/functions/index.js` |
 | 4.2.2 — "only offer services via phone and WhatsApp" | مراسلة (in-app chat) is the primary action on contractor profiles, goods listings and property listings | `each_worker_page.dart`, `full_good_page.dart`, `property_page.dart` |
 
 ## Verify before sending
@@ -80,7 +80,7 @@ Tap الدخول كزائر (Continue as guest) on the first screen:
 
 4. THE FULL TRANSACTION, WITH THE DEMO ACCOUNTS
 
-  Code for both accounts: <<DEMO CODE — paste from functions/.env before sending>>
+  Code for both accounts: <<DEMO CODE — paste from backend/functions/.env before sending>>
   CUSTOMER    +20 (Egypt) 1555767012
   CONTRACTOR  +20 (Egypt) 1555767011
 

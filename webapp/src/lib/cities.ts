@@ -38,7 +38,7 @@ export const ALL_CITIES_SENTINEL = "الكل";
  * inherited it (measured 2026-09-03). It is a value no city filter can return
  * (`geoIndex`
  * skips it outright) and that the notification fan-out in
- * `functions/index.js` can never match, so those accounts are unreachable by
+ * `backend/functions/index.js` can never match, so those accounts are unreachable by
  * every route the product has for finding a contractor.
  *
  * Filtered by value rather than `slice(1)`: a positional skip is only correct

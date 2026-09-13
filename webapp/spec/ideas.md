@@ -37,7 +37,7 @@ Files this area is made of:
 | `mobile-app/lib/ui/widgets/home/rated_workers_carousel.dart` | a second consumer of `IdeaPhoto.fromContractor` |
 | `mobile-app/lib/ui/widgets/profile/profile_sheets.dart` | `showAskServiceSheet` — where a book becomes a request |
 | `firestore.rules` / `firestore.rules.next` | `users/{phone}/ideabooks/{bookId}` |
-| `functions/index.js` | `deleteAccount` purge, `onContentReportCreated` |
+| `backend/functions/index.js` | `deleteAccount` purge, `onContentReportCreated` |
 
 ---
 
@@ -1020,7 +1020,7 @@ The shelf has **no cursor at all**: `fetchAll` is a single capped `get()`.
 **This area calls no Cloud Function directly.** Every read and write above is a
 direct Firestore operation. Four functions touch it indirectly:
 
-1. **`deleteAccount`** (`onCall`, `functions/index.js:2267`). The client wrapper
+1. **`deleteAccount`** (`onCall`, `backend/functions/index.js:2267`). The client wrapper
    `FunctionsApi.deleteAccount()` (`functions_api.dart:32-44`) calls it with
    **no arguments** — "there is no 'delete somebody else's account' parameter to
    get wrong" — a 2-minute timeout, and loops up to **25 rounds** until the
@@ -1284,7 +1284,7 @@ The rules cannot look **inside** `items`, so the cap that holds is the size one;
 true; }` (`firestore.rules:283-284`) — the directory is public because browsing
 contractors is the point of the app and happens before anyone signs in.
 
-Rules coverage lives in `rules-tests/rules.test.js:152-208`: a book is
+Rules coverage lives in `backend/rules-tests/rules.test.js:152-208`: a book is
 accepted, an empty book is accepted, edit and delete round-trip, **61 items is
 refused**, a 61-character title is refused, a non-list `items` is refused, and
 anyone may read one.

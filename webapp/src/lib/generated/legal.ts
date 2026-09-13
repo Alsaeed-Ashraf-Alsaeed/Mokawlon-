@@ -4,7 +4,7 @@
  *   TERMS   <- mobile-app/lib/data.dart  (`conditions`), the same string the
  *              signup dialog requires acceptance of
  *   PRIVACY <- mobile-app/lib/data/privacy_policy.dart (`privacyPolicy`), the
- *              body tools/build_site.mjs compiles the hosted page from. It
+ *              body backend/tools/build_site.mjs compiles the hosted page from. It
  *              was copied from that page's HTML once, and drifted under the
  *              same «آخر تحديث» (`mokawlon-2f`); the page puts the wrapper
  *              back itself.

@@ -8,7 +8,7 @@
 /// .dart` and `marketplace/listing_schema.dart`, and it works exactly as they
 /// do: the publish form is *generated* from it — pick a type, get that type's
 /// questions — and `webapp/src/lib/generated/projectSchema.ts` is a mirror
-/// produced by `tools/generate_project_schema.mjs` and pinned by a drift test
+/// produced by `backend/tools/generate_project_schema.mjs` and pinned by a drift test
 /// on the web side. Change a key here and re-run the generator in the same
 /// session.
 ///

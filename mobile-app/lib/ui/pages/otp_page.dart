@@ -342,7 +342,7 @@ class _OtpPageState extends State<OtpPage> {
     // verified code into a Firebase session — so the bypass handed the reviewer
     // an app in which nothing could be written. The demo accounts now live on
     // the server and answer a fixed code with a real token; see the
-    // `DEFAULT_DEMO_ACCOUNTS` block in `functions/index.js`.
+    // `DEFAULT_DEMO_ACCOUNTS` block in `backend/functions/index.js`.
     final String input = controller.text.trim();
     if (input.isEmpty) {
       showAlertToast('برجاء إدخال الكود', context);

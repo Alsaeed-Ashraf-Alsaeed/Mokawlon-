@@ -10,9 +10,9 @@ assume about them.
 | `/Users/elsaid/me/Mokawlon-/firestore.rules` | 929 | **DEPLOYED TODAY** (`firebase.json:31` names it) |
 | `/Users/elsaid/me/Mokawlon-/firestore.rules.next` | 1149 | Staged, strict, **not deployed** |
 | `/Users/elsaid/me/Mokawlon-/storage.rules` | 76 | Deployed (`firebase.json:46`) |
-| `/Users/elsaid/me/Mokawlon-/rules-tests/*.js` | 13 suites | Executable statement of intent |
+| `/Users/elsaid/me/Mokawlon-/backend/rules-tests/*.js` | 13 suites | Executable statement of intent |
 | `/Users/elsaid/me/Mokawlon-/firestore.indexes.json` | 466 | Index shapes the rules' queries need |
-| `/Users/elsaid/me/Mokawlon-/functions/index.js` | 2392 | The Admin-SDK side of every server-owned field |
+| `/Users/elsaid/me/Mokawlon-/backend/functions/index.js` | 2392 | The Admin-SDK side of every server-owned field |
 | `/Users/elsaid/me/Mokawlon-/REVIEWS_MIGRATION.md` | — | The cutover runbook `.next` is gated behind |
 
 Supporting Dart read for call sites: `mobile-app/lib/data.dart`,
@@ -121,25 +121,25 @@ the write from landing, so this is a client-side obligation, not a rule.
 
 ### Journey 2 — Sign-in mints the identity
 
-1. Client POSTs to `requestOtp` (`functions/index.js:327`), a WhatsApp code goes
+1. Client POSTs to `requestOtp` (`backend/functions/index.js:327`), a WhatsApp code goes
    out, `otp_requests/{digits}` holds `{codeHash, expiresAt, attempts, lastSentAt, verified}`
    (`otp-idempotency.test.js:66-72`). Note the doc id is **digits only, no `+`**
-   (`functions/index.js:482-483` — `normalizePhone` strips the `+`).
+   (`backend/functions/index.js:482-483` — `normalizePhone` strips the `+`).
 2. Client POSTs `verifyOtp`. The handler compares
    `HMAC-SHA256(pepper, "{phone}:{code}")` in constant time
-   (`functions/index.js:434`, `otp-idempotency.test.js:40-42`).
+   (`backend/functions/index.js:434`, `otp-idempotency.test.js:40-42`).
 3. On match it does **not** burn the hash — it sets
-   `{verified:true, verifiedAt, attempts:0}` (`functions/index.js:461`) so a
+   `{verified:true, verifiedAt, attempts:0}` (`backend/functions/index.js:461`) so a
    dropped response can be retried. Replay window = the original 5 minutes
    (`otp-idempotency.test.js:104-111`).
-4. **The uid is minted as `` `+${phone}` `` (`functions/index.js:484`)** —
+4. **The uid is minted as `` `+${phone}` `` (`backend/functions/index.js:484`)** —
    `+` then digits, byte-identical to the Firestore document key
    (`users/+966500000185`, never `966500000185`). A one-character disagreement
    would deny every write for every user once `.next` lands
-   (`functions/index.js:478-483`).
-5. `createCustomToken(uid, {phone: uid})` (`functions/index.js:488`). Mint
+   (`backend/functions/index.js:478-483`).
+5. `createCustomToken(uid, {phone: uid})` (`backend/functions/index.js:488`). Mint
    failure is swallowed and `token: null` is returned — a correct code must
-   never read as wrong (`functions/index.js:490-494`).
+   never read as wrong (`backend/functions/index.js:490-494`).
 6. Client exchanges it: `Session.signIn` →
    `FirebaseAuth.signInWithCustomToken` (`session.dart:60`).
 7. **`AuthCubit.verifyCode` now FAILS THE LOGIN when no session comes back**
@@ -172,7 +172,7 @@ There is no journey. Moderators are **two hardcoded phone numbers**, in
 | `mobile-app/lib/data.dart:531-534` `Moderators.phones` | `['+966559020008', '+966539783865']` |
 | `firestore.rules:68-70` `isModerator()` | same two, against `request.auth.uid` |
 | `firestore.rules.next:129-131` `isModerator()` | same two |
-| `functions/index.js:99` `MODERATOR_PHONES` | same two |
+| `backend/functions/index.js:99` `MODERATOR_PHONES` | same two |
 | `storage.rules:63` (inline, not a function) | same two |
 
 That is **five** lists in practice. Two rules tests assert the rules list is a
@@ -196,8 +196,8 @@ open questions.
 4. **`.next` requires `signedIn()`** (`firestore.rules.next:1058`). **A guest
    can no longer file a report after the cutover.** This is a real behavioural
    regression the migration doc does not list — see §9.
-5. `onContentReportCreated` (`functions/index.js:1430`) pushes an inbox row to
-   every phone in `MODERATOR_PHONES` (`functions/index.js:1460`).
+5. `onContentReportCreated` (`backend/functions/index.js:1430`) pushes an inbox row to
+   every phone in `MODERATOR_PHONES` (`backend/functions/index.js:1460`).
 6. The reporter can **never** read the report back
    (`rules.test.js:464-473`), and **nobody can delete one, moderators included**
    (`allow delete: if false`, `admin-triage.test.js:138-140`).
@@ -247,7 +247,7 @@ open questions.
    Deployed rules do **not** check who submits. `.next` adds
    `isOwner(contractorPhone)` (`firestore.rules.next:1018`,
    `auth-rules.test.js:154-166`).
-5. `onVerificationRequestCreated` (`functions/index.js:896`) decides format,
+5. `onVerificationRequestCreated` (`backend/functions/index.js:896`) decides format,
    optionally calls Wathq, and writes `verificationStatus` on the **user**
    document through the Admin SDK. It **never** grants `verified` without a
    registry confirmation (`verification-trigger.test.js:119-126`).
@@ -263,14 +263,14 @@ open questions.
    A moderator therefore **cannot touch `documentNumber`**
    (`admin-triage.test.js:173-181`) and cannot use a verdict outside the two
    (`admin-triage.test.js:183-190`).
-9. `onVerificationRequestDecided` (`functions/index.js:1085`) re-checks
+9. `onVerificationRequestDecided` (`backend/functions/index.js:1085`) re-checks
    `MODERATOR_PHONES.includes(decidedBy)` server-side —
    *"rules can be redeployed wrong and this function is the last line in front
-   of the trust badge"* (`functions/index.js:1076-1078`) — then merges
+   of the trust badge"* (`backend/functions/index.js:1076-1078`) — then merges
    `{verificationStatus, verificationNote, verifiedAt}` onto `users/{phone}`.
 10. Notification id is deterministic: `` `verifDecision|${phone}|${decidedAt || status}` ``
     with `.create()` so an Eventarc replay is absorbed
-    (`functions/index.js:1134-1153`).
+    (`backend/functions/index.js:1134-1153`).
 
 ### Journey 7 — Sponsored ad, the one fully-modelled authorisation flow
 
@@ -352,7 +352,7 @@ Under `.next` (`firestore.rules.next:476-528`):
    `reply is string`, `size() > 0`, `size() <= 300`.
 7. **`allow delete: if false` for everyone — author, subject, and moderator**
    (`reviews.test.js:282-294`). Removal goes through the `deleteReview`
-   callable (`functions/index.js:2138`).
+   callable (`backend/functions/index.js:2138`).
 
 ---
 
@@ -363,8 +363,8 @@ Under `.next` (`firestore.rules.next:476-528`):
 | Field | Value | Where set |
 |---|---|---|
 | `request.auth` | `null` for guests and for every pre-sign-in build | — |
-| `request.auth.uid` | **the phone number, `+` then digits**, e.g. `+966500000001` | `functions/index.js:484` |
-| `request.auth.token.phone` | the same string, as a custom claim | `functions/index.js:488` |
+| `request.auth.uid` | **the phone number, `+` then digits**, e.g. `+966500000001` | `backend/functions/index.js:484` |
+| `request.auth.token.phone` | the same string, as a custom claim | `backend/functions/index.js:488` |
 | `request.auth.token.*` | nothing else app-specific. **There is no `moderator` claim.** | — |
 
 `Session.phone` in the client is exactly `request.auth.uid` (`session.dart:41`).
@@ -515,7 +515,7 @@ cannot; and **not even the customer who owns the subtree may write one**.
 Note `serviceDates` is a **list**, and that is load-bearing
 (`firestore.rules.next:243-254`): a customer who hires the same contractor
 twice must be able to review both jobs. `serviceDate` (singular) is the display
-pointer, only ever advanced (`functions/index.js:2044-2058`).
+pointer, only ever advanced (`backend/functions/index.js:2044-2058`).
 
 ### 4.4 `users/{phone}/reviews/{reviewId}` — **absent from the deployed file**
 
@@ -686,7 +686,7 @@ Conditions: `sizeOk()`, `isString('name',200)`, `('comment',4000)`,
 
 `isAvailable` typing is the bug the suite caught: it *"was validated on neither
 create nor update … Anyone could have stored `isAvailable: "sold"` on any
-account"* (`rules-tests/README.md:90-94`).
+account"* (`backend/rules-tests/README.md:90-94`).
 
 ### 4.11 `users/{phone}/notifications/{notificationId}`
 
@@ -907,7 +907,7 @@ are not (`:138-141`).
 Thread list query: `where('participants', array-contains, myPhone)
 .orderBy('lastMessageAt', desc)` (`chat_firestore.dart:97-98`), index at
 `firestore.indexes.json:3-21`. **A missing composite index here already emptied
-the chat tab for every user once** (`rules-tests/README.md:16`).
+the chat tab for every user once** (`backend/rules-tests/README.md:16`).
 
 Error copy: `'لا تملك صلاحية للوصول إلى هذه المحادثة'` (`chat_cubit.dart:341-342`).
 
@@ -954,7 +954,7 @@ in `DEFAULT_CONFIG` (`verification.test.js:260-269`).
 
 Never matched by either rules file, so the catch-all denies it in both
 directions. Written only by `requestOtp`/`verifyOtp` through the Admin SDK
-(`functions/index.js:77`). **Note the id is digits without the `+`** — the one
+(`backend/functions/index.js:77`). **Note the id is digits without the `+`** — the one
 place in the system where the phone is not in `+` form.
 
 ### 4.21 The catch-all
@@ -997,7 +997,7 @@ a `text/html` upload refused (`:75-78`), 9 MB refused (`:80-84`), and
 
 ### 5.1 Callables (client-invocable, region `us-central1`)
 
-**`deleteAccount`** — `functions/index.js:2293`
+**`deleteAccount`** — `backend/functions/index.js:2293`
 
 - Request: `{}` — **no parameters at all**. *"There is no 'delete somebody
   else's account' parameter to get wrong"* (`:2296-2299`). The target is
@@ -1024,7 +1024,7 @@ a `text/html` upload refused (`:75-78`), 9 MB refused (`:80-84`), and
   sweeps therefore live in their own `try/catch` that returns a **partial**
   result rather than throwing (`:2328-2339, 2381-2387`).
 
-**`deleteReview`** — `functions/index.js:2138`
+**`deleteReview`** — `backend/functions/index.js:2138`
 
 - Request: `{subjectPhone: string, reviewId: string}`.
 - Response: `{deleted: true}`.
@@ -1149,7 +1149,7 @@ checks and adds two `counterMovesForward`.
 | generic | `حدث خطأ، حاول مرة أخرى` | `notifications_page.dart:395` |
 
 Verification-decision notification bodies written by the trigger
-(`functions/index.js:1117-1139`):
+(`backend/functions/index.js:1117-1139`):
 `'تم توثيق حسابك'` / `'تم توثيق حسابك بعد المراجعة'`,
 `'لم يتم قبول طلب التوثيق'` / `'لم يتم قبول طلب التوثيق بعد المراجعة'`.
 
@@ -1172,7 +1172,7 @@ as best-effort produces silence:
   (`moderation_firestore.dart:53-57`).
 - `Session.signOut` never throws (`session.dart:152-157`).
 - A **collection-group rule that goes missing renders an entire screen empty
-  with no error**, which has already shipped once (`rules-tests/README.md:13-16`).
+  with no error**, which has already shipped once (`backend/rules-tests/README.md:13-16`).
 
 ---
 
@@ -1207,7 +1207,7 @@ Implications for web:
   binary and is already on every device."*
 - **Revoking a moderator requires editing and deploying five artifacts**:
   `firestore.rules`, `firestore.rules.next`, `storage.rules`,
-  `functions/index.js`, and the client's own list.
+  `backend/functions/index.js`, and the client's own list.
 - The client's list only decides whether a **control is drawn**. The rules
   decide whether the **write lands**. A disagreement produces a button that
   fails silently.
@@ -1387,7 +1387,7 @@ harmless."*
 13. **`onApplicationApproved` withdrawal race.** Handled in a transaction rather
     than a bare `arrayRemove`, because *"a read-then-write outside one can race a
     second approval into deleting a hire that was just re-created"*
-    (`functions/index.js:2076-2079`). The display pointer `serviceDate` is only
+    (`backend/functions/index.js:2076-2079`). The display pointer `serviceDate` is only
     ever **advanced** (`:2041-2058`), so approvals arriving out of project order
     do not drag the profile backwards.
 
@@ -1402,7 +1402,7 @@ harmless."*
 15. **`verifyOtp` is idempotent by design.** The hash is not burned on success,
     so a dropped response can be retried and mints a fresh session. Replay
     window equals the original five minutes; `attempts` still caps guessing at
-    5 (`functions/index.js:443-461`, `otp-idempotency.test.js:86-123`).
+    5 (`backend/functions/index.js:443-461`, `otp-idempotency.test.js:86-123`).
 
 16. **`AppVersionGate` fails open on every path** — offline, timeout, malformed
     document, unparseable build number, zero minimum, wrong platform field

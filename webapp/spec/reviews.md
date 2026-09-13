@@ -1,7 +1,7 @@
 # Reviews and ratings
 
 Reverse-engineered from the Flutter app at `mobile-app/`, the Cloud Functions at
-`functions/index.js`, the migration tooling at `tools/migrate_reviews.js`, the
+`backend/functions/index.js`, the migration tooling at `backend/tools/migrate_reviews.js`, the
 rules at `firestore.rules` / `firestore.rules.next`, the index manifest at
 `firestore.indexes.json`, and the runbook at `REVIEWS_MIGRATION.md`. Every claim
 below is traceable to a file and line quoted in place. Anything not verified is
@@ -463,7 +463,7 @@ The standing footer is shown to **everyone**, whatever the state
 ### 2.9 A moderator removes a review
 
 Not reachable from the app. A moderator calls the `deleteReview` callable
-directly (`functions/index.js:2112-2155`) with
+directly (`backend/functions/index.js:2112-2155`) with
 `{subjectPhone, reviewId}`. The function checks `request.auth.uid` against the
 hardcoded `MODERATOR_PHONES`, rejects a `/` in either id, deletes the one
 document, and returns `{deleted: true}`. The delete fires `onReviewWritten`,
@@ -472,7 +472,7 @@ which recomputes the subject's aggregates.
 ### 2.10 The aggregates recompute (server)
 
 Any write under `users/{phone}/reviews/{reviewId}` fires `onReviewWritten`
-(`functions/index.js:1702-1937`). Full walk-through in §5.1. The short version:
+(`backend/functions/index.js:1702-1937`). Full walk-through in §5.1. The short version:
 
 1. **Early exit** when `before && after && before.rate === after.rate` — a
    reply-only edit costs nothing.
@@ -499,7 +499,7 @@ Any write under `users/{phone}/reviews/{reviewId}` fires `onReviewWritten`
 
 ### 2.11 A hire is created or withdrawn (the entitlement)
 
-`onApplicationApproved` (`functions/index.js:1956-2098`) watches
+`onApplicationApproved` (`backend/functions/index.js:1956-2098`) watches
 `users/{phone}/askedServices/{serviceDate}/applications/{contractorPhone}` and
 acts **only when `status === 'approved'` crosses the boundary**:
 
@@ -524,7 +524,7 @@ window.
 
 ### 2.12 An account is deleted
 
-`deleteAccount` (`functions/index.js:2263-2392`) purges the account's own
+`deleteAccount` (`backend/functions/index.js:2263-2392`) purges the account's own
 subtree including `reviews` (reviews **about** them) and `hires`, then runs two
 collection-group sweeps:
 
@@ -555,7 +555,7 @@ Firestore's `orderBy` excludes documents that lack the field, and
 `onReviewWritten` **deletes** `ratingScore` when the count reaches zero, unrated
 contractors fall out of the feed for free — no `isNull` clause, no extra index.
 This is the reason the zero-review shape writes a delete, not a `0`
-(`functions/index.js:1820-1846`).
+(`backend/functions/index.js:1820-1846`).
 
 ### 2.14 Guests, contractors, self-view
 
@@ -791,7 +791,7 @@ failed signup outright.
 
 Migration-created ids do **not** follow the composite shape: legacy rows are
 `{rater}|legacy-{date}` and duplicates get `|2`, `|3`
-(`tools/migrate_reviews.js:1300-1307`). This is why `RateModel` carries the id
+(`backend/tools/migrate_reviews.js:1300-1307`). This is why `RateModel` carries the id
 from the snapshot instead of deriving it.
 
 ### 4.2 Document shape — `users/{customerPhone}/hires/{contractorPhone}`
@@ -954,17 +954,17 @@ automatic single-field indexes are collection-scoped only.
 ## 5. Cloud Function calls (name, request shape, response shape, failure handling)
 
 All functions are pinned to `TRIGGER_REGION = 'us-central1'`
-(`functions/index.js:504`); the client mirrors it as `FunctionsApi.region`
+(`backend/functions/index.js:504`); the client mirrors it as `FunctionsApi.region`
 (`mobile-app/lib/data/web_services/functions_api.dart:12`) because a callable
 invoked in the wrong region returns `not-found`.
 
-### 5.1 `onReviewWritten` — Firestore trigger (`functions/index.js:1702-1937`)
+### 5.1 `onReviewWritten` — Firestore trigger (`backend/functions/index.js:1702-1937`)
 
 **Trigger:** `onDocumentWritten('users/{phone}/reviews/{reviewId}')`.
 Fires on create, update **and** delete. Not callable from the client.
 
 **Constants** it depends on (all must stay in lockstep with
-`tools/migrate_reviews.js`, which the file says repeatedly):
+`backend/tools/migrate_reviews.js`, which the file says repeatedly):
 
 ```js
 RATING_PRIOR_MEAN         = 4.0    // :1498
@@ -1083,7 +1083,7 @@ the UI shows — is always the plain average; only `ratingScore` is shrunk.**
 
 **Response shape:** none — it is a trigger. Nothing the client does waits on it.
 
-### 5.2 `onApplicationApproved` — Firestore trigger (`functions/index.js:1956-2098`)
+### 5.2 `onApplicationApproved` — Firestore trigger (`backend/functions/index.js:1956-2098`)
 
 **Trigger:**
 `onDocumentWritten('users/{phone}/askedServices/{serviceDate}/applications/{contractorPhone}')`.
@@ -1121,7 +1121,7 @@ boundary does anything, which makes every redelivery free.
    serviceDate: remaining.slice().sort()[remaining.length-1]}` (outcome
    `removed`).
 
-### 5.3 `deleteReview` — callable (`functions/index.js:2112-2155`)
+### 5.3 `deleteReview` — callable (`backend/functions/index.js:2112-2155`)
 
 **Request:** `{ subjectPhone: string, reviewId: string }`.
 
@@ -1136,7 +1136,7 @@ boundary does anything, which makes every redelivery free.
 | the delete itself | `HttpsError('internal', 'delete failed')` |
 
 `MODERATOR_PHONES = ['+966559020008', '+966539783865']`
-(`functions/index.js:73`). **Three lists must stay in sync**: this one,
+(`backend/functions/index.js:73`). **Three lists must stay in sync**: this one,
 `Moderators.phones` (`mobile-app/lib/data.dart:531-534`), and `isModerator()` in
 `firestore.rules.next`.
 
@@ -1148,7 +1148,7 @@ what stops the two disagreeing.
 
 **No Dart caller exists.**
 
-### 5.4 `deleteAccount` — callable (`functions/index.js:2263-2392`)
+### 5.4 `deleteAccount` — callable (`backend/functions/index.js:2263-2392`)
 
 Not a reviews feature, but it is the only route by which a review is removed
 other than `deleteReview`.
@@ -1160,7 +1160,7 @@ up to 25 rounds (`functions_api.dart:32-44`) and throws
 finishes.
 
 `ACCOUNT_SUBCOLLECTIONS` includes `hires` and `reviews`
-(`functions/index.js:2157-2176`) — both are things no client can delete under
+(`backend/functions/index.js:2157-2176`) — both are things no client can delete under
 `firestore.rules.next`. The two collection-group sweeps run **after** the subtree
 is gone and therefore return a partial result on failure instead of throwing
 (`:2299-2350`).
@@ -1479,7 +1479,7 @@ the permissive rules are deployed and is scheduled for removal.
 
 ### 8.7 Rules coverage that exists as tests
 
-`rules-tests/reviews.test.js` (27 cases, run with
+`backend/rules-tests/reviews.test.js` (27 cases, run with
 `npm --prefix rules-tests run test:reviews` against the emulator on
 `127.0.0.1:8085`) pins, among others:
 
@@ -1548,12 +1548,12 @@ the permissive rules are deployed and is scheduled for removal.
    removed; only the trigger writes the inbox row, at
    `notifications/review|{reviewId}`, with `create()` so a replay is refused.
    A client auto-id could never have collided with it — "two rows, two pushes,
-   one review" (`each_worker_page.dart:891-895`, `functions/index.js:1889-1896`).
+   one review" (`each_worker_page.dart:891-895`, `backend/functions/index.js:1889-1896`).
 
 9. **Eventarc at-least-once delivery.** `onReviewWritten` **recomputes from
    scratch** every time rather than incrementing, precisely because a replay
    would double-count and a lost event would under-count, and nothing in the
-   system could tell (`functions/index.js:1685-1700`).
+   system could tell (`backend/functions/index.js:1685-1700`).
 
 10. **A reply triggering an aggregation.** Short-circuited by
     `before.get('rate') === after.get('rate')` (`:1722`). Safe only because the
@@ -1578,7 +1578,7 @@ the permissive rules are deployed and is scheduled for removal.
 
 14. **The zero-review shape.** `ratingScore` is **deleted**, not written as `0`.
     Writing `0` would put every account into the top-rated feed showing no stars,
-    rather than removing them from it (`functions/index.js:1817-1846`). The
+    rather than removing them from it (`backend/functions/index.js:1817-1846`). The
     backfill writes the identical shape; the two must never drift.
 
 15. **Count and average over different bases.** Both aggregates read
@@ -1591,13 +1591,13 @@ the permissive rules are deployed and is scheduled for removal.
     aggregation) but **not** to `criteriaAvg`, and it is invisible in the
     client's `fetchReviews` list too. The migration writes `date` on every row it
     creates so that set stays empty (`:1608-1615`,
-    `tools/migrate_reviews.js:1490-1516`).
+    `backend/tools/migrate_reviews.js:1490-1516`).
 
 17. **Clamping disagreements.** Nothing clamps. A stray `7` is skipped by the
     count **and** the average on both the trigger and the migration side. Clamping
     on one side while dropping on the other would move a contractor's average by
     an amount that depends on which writer touched the document last
-    (`functions/index.js:1568-1578`).
+    (`backend/functions/index.js:1568-1578`).
 
 18. **Re-hiring the same contractor.** `serviceDates` accumulates via
     `arrayUnion` on both the client and the server path, so the right to review
@@ -1606,7 +1606,7 @@ the permissive rules are deployed and is scheduled for removal.
 19. **Approvals arriving out of project order.** The display pointer
     `serviceDate` is **only ever advanced** (`serviceDate > stored`), so
     accepting an offer on an older project after a newer one does not drag the
-    named job backwards (`functions/index.js:2013-2031`).
+    named job backwards (`backend/functions/index.js:2013-2031`).
 
 20. **A withdrawn approval leaving an entitlement.** `onApplicationApproved`
     handles both directions; an emptied `serviceDates` **deletes** the hire

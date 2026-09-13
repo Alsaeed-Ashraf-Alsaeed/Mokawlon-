@@ -28,7 +28,7 @@ import {
  * directly: the complainant may be signed out, and `storage.rules` cannot
  * authorise an anonymous write to one specific case's prefix. The function can,
  * because it checks the case number against the phone the case was filed
- * under. See `attachComplaintEvidence` in `functions/complaints.js`.
+ * under. See `attachComplaintEvidence` in `backend/functions/complaints.js`.
  */
 export function EvidenceUploader({
   caseNumber,

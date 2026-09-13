@@ -1,7 +1,7 @@
 # Contractor verification and Wathq
 
 Reverse-engineered from the Flutter app at `mobile-app/`, the Cloud Functions at
-`functions/index.js` and `functions/wathq.js`, and `firestore.rules` /
+`backend/functions/index.js` and `backend/functions/wathq.js`, and `firestore.rules` /
 `firestore.rules.next` / `firestore.indexes.json` / `storage.rules` at the repo
 root. Every claim below is traceable to a file and line quoted in place.
 Anything not verified is listed under *Open questions* at the end of section 10.
@@ -25,7 +25,7 @@ can file a claim (`verificationRequests/{phone}`) and nothing more; only the
 Admin SDK — i.e. the two Cloud Function triggers, or a human in the Firebase
 console — can move the badge. `mobile-app/lib/data/models/verification.dart:94-110`
 states this in prose; `firestore.rules:295-297,307-309` enforces it;
-`rules-tests/verification.test.js:62-161` pins it.
+`backend/rules-tests/verification.test.js:62-161` pins it.
 
 **Vocabulary.**
 
@@ -464,7 +464,7 @@ withdraw the request from the UI (the rules allow a delete — `firestore.rules:
 
 ### Journey 3 — the server decides (`onVerificationRequestCreated`)
 
-`functions/index.js:870-1036`. Trigger: `onDocumentWritten` on
+`backend/functions/index.js:870-1036`. Trigger: `onDocumentWritten` on
 `verificationRequests/{contractorPhone}`, region `us-central1`
 (`index.js:504`), with the `WATHQ_API_KEY` secret bound.
 
@@ -482,7 +482,7 @@ withdraw the request from the UI (the rules allow a delete — `firestore.rules:
    `problem = describeNumberProblem(digits, document)` (section 6.2).
 6. `users/{phone}` `.get()`. If it does not exist → `console.warn` and **return**.
    Nothing is written; the request document stays exactly as the client left it.
-   Pinned by `rules-tests/verification-trigger.test.js:175-183`.
+   Pinned by `backend/rules-tests/verification-trigger.test.js:175-183`.
 7. `decided = problem ? 'rejected' : 'pending'`;
    `note = problem || 'تم استلام طلبك وهو قيد المراجعة'`.
 8. **OCR branch** — runs only when `!problem && request.documentPath`
@@ -536,7 +536,7 @@ withdraw the request from the UI (the rules allow a delete — `firestore.rules:
 
 ### Journey 4 — the Wathq lookup
 
-`functions/wathq.js:305-388`, called from `index.js:950-952`.
+`backend/functions/wathq.js:305-388`, called from `index.js:950-952`.
 
 1. `wathq.loadConfig(db)` reads `serverConfig/wathq` **fresh on every
    submission**, deliberately uncached (`wathq.js:98-113`): `enabled` is an
@@ -594,7 +594,7 @@ withdraw the request from the UI (the rules allow a delete — `firestore.rules:
 require that **every** token from the app-side name appears in the registry
 name's token set **and** that there are at least two of them. "A single shared
 common name is not identification" — `محمد` alone must never be enough
-(`rules-tests/wathq.test.js:86-93`).
+(`backend/rules-tests/wathq.test.js:86-93`).
 
 `nameTokens` (`wathq.js:219-225`): fold Arabic (`wathq.js:205-216` — drop tatweel
 `U+0640` and harakat `U+064B`–`U+0652`; map `أ إ آ ٱ ء → ا`, `ة → ه`,
@@ -663,7 +663,7 @@ length ≤ 1, and drop the legal-form noise list (`wathq.js:198-203`):
 
 ### Journey 6 — the server applies the moderator's verdict
 
-`onVerificationRequestDecided`, `functions/index.js:1059-1131`. Same trigger
+`onVerificationRequestDecided`, `backend/functions/index.js:1059-1131`. Same trigger
 path and region as journey 3; **no secrets bound**.
 
 1. `if (!afterSnap || !afterSnap.exists) return;`
@@ -800,7 +800,7 @@ This is **optimistic and local only**. `UserModel.toJson()` omits
 `verificationStatus`, `verifiedAt` and `verificationNote`
 (`company_model.dart:180-190`), so the mirror can never leak back to Firestore —
 and if it did, `firestore.rules` would reject every subsequent profile save
-(`rules-tests/verification.test.js:50-62`).
+(`backend/rules-tests/verification.test.js:50-62`).
 
 `ProfilePage` subscribes with
 `BlocBuilder<UsersCubit, UserStates>(buildWhen: (p, c) => c is UserDataStates)`
@@ -1065,7 +1065,7 @@ backend inherits exactly that: submit = one Firestore write, decide = one
 Firestore update, and everything else is asynchronous.
 
 ### 5.1 `onVerificationRequestCreated`
-`functions/index.js:870-1036`.
+`backend/functions/index.js:870-1036`.
 
 ```js
 exports.onVerificationRequestCreated = onDocumentWritten(
@@ -1090,7 +1090,7 @@ exports.onVerificationRequestCreated = onDocumentWritten(
   Eventarc retries (which is why the loop guard and the mirror matter).
 
 ### 5.2 `onVerificationRequestDecided`
-`functions/index.js:1059-1131`. Same document path and region; **no secrets**.
+`backend/functions/index.js:1059-1131`. Same document path and region; **no secrets**.
 
 - **Effects**: writes `users/{phone}` (merge), and `.create()`s one inbox row at
   a deterministic id.
@@ -1103,7 +1103,7 @@ exports.onVerificationRequestCreated = onDocumentWritten(
   retried, and the merge is idempotent.
 
 ### 5.3 `wathq.lookupCommercialRegistration(crNumber, appName, config)`
-`functions/wathq.js:305-388`. Not a Cloud Function — a plain module function,
+`backend/functions/wathq.js:305-388`. Not a Cloud Function — a plain module function,
 called only from `onVerificationRequestCreated`.
 
 **Request** (all parts configurable from `serverConfig/wathq`):
@@ -1147,17 +1147,17 @@ enabled:     true,
 uncertain outcome resolves to 'a human should look', never to a rejection… The
 only automatic refusals are the two that are unambiguous: the registration does
 not exist, or it exists and is not active." Verified end-to-end against a fake
-registry in `rules-tests/wathq-decisions.test.js:174-210`.
+registry in `backend/rules-tests/wathq-decisions.test.js:174-210`.
 
 ### 5.4 Google Cloud Vision
-`functions/index.js:793-800,821-841`. `ImageAnnotatorClient` is constructed
+`backend/functions/index.js:793-800,821-841`. `ImageAnnotatorClient` is constructed
 lazily on first use so a deploy that never scans does not require the API to be
 enabled. Call: `.textDetection('gs://{defaultBucket}/{objectPath}')`. Result read
 as `result.fullTextAnnotation.text`. Every failure mode returns
 `{ok: false, matched: false, reason}` and is never held against the contractor.
 
 ### 5.5 `deleteAccount` (adjacent, and relevant)
-`functions/index.js:2267-2385`, an `onCall` in `us-central1`. Its
+`backend/functions/index.js:2267-2385`, an `onCall` in `us-central1`. Its
 `ACCOUNT_SUBCOLLECTIONS` list (`index.js:2164-2176`) is `goods, notifications,
 fcmTokens, blocked, saved, savedGoods, savedRequests, ideabooks, hires, reviews`.
 It **does not delete `verificationRequests/{phone}` and does not delete anything
@@ -1167,7 +1167,7 @@ under `verificationDocs/{phone}/`** — see section 9.10.
 
 ```
 firebase functions:secrets:set WATHQ_API_KEY
-# functions/.env, only if the contract differs from the defaults:
+# backend/functions/.env, only if the contract differs from the defaults:
 WATHQ_BASE_URL=https://api.wathq.sa
 WATHQ_CR_PATH=/v5/commercialregistration/info
 ```
@@ -1178,7 +1178,7 @@ value" — hence the explicit sentinel `DISABLED = 'disabled'`
 that database are world-readable by design, so a key stored there is a published
 key (`wathq.js:38-44`), and there is a test that fails if a credential-shaped
 field ever appears in `DEFAULT_CONFIG`
-(`rules-tests/verification.test.js:260-269`).
+(`backend/rules-tests/verification.test.js:260-269`).
 
 ---
 
@@ -1213,7 +1213,7 @@ commercial registration is ten digits; confirming that a given ten digits belong
 to this contractor needs the national registry (Wathq)."
 
 ### 6.3 Number format — server (`describeNumberProblem`)
-`functions/index.js:739-767`. Same thresholds (`CR_DIGITS = 10`,
+`backend/functions/index.js:739-767`. Same thresholds (`CR_DIGITS = 10`,
 `FREELANCE_MIN = 6`, `FREELANCE_MAX = 20`), **one different string**:
 
 | Condition | Server message | Client message |
@@ -1491,7 +1491,7 @@ The `verificationStatus` lock and the moderator branch are **identical in both**
 | --- | --- |
 | The `موثق` badge | **everyone, including signed-out guests** — `users/{phone}` is `allow read: if true` (`firestore.rules:284`), because "a badge has to be public to be worth anything" (`firestore.rules:803-805`) |
 | `VerificationStatusCard` (all four states, including the rejection reason) | only the contractor themselves, on their own profile tab. It is rendered from `usersCubit.currentUserModel`, never from another user's document |
-| `verificationRequests/*` (CR numbers, names, document paths) | **moderators only** — `allow read: if isModerator()` (`firestore.rules:808`). Rules-tested at `rules-tests/verification.test.js:200-206` |
+| `verificationRequests/*` (CR numbers, names, document paths) | **moderators only** — `allow read: if isModerator()` (`firestore.rules:808`). Rules-tested at `backend/rules-tests/verification.test.js:200-206` |
 | The uploaded document image | **the two moderator uids only** — `storage.rules:62-63`. Everyone else, including the contractor who uploaded it, is denied |
 | `serverConfig/wathq` | **nobody** — `allow read, write: if false` (`firestore.rules:787-789`) |
 
@@ -1507,7 +1507,7 @@ function isModerator() {
 The same two numbers are hard-coded in **three** places and the comments demand
 they stay in sync: `firestore.rules:68-71`, `storage.rules:62-63`, and
 `Moderators.phones` in `mobile-app/lib/data.dart:531-534`. A fourth copy lives
-server-side as `MODERATOR_PHONES` in `functions/index.js:73`.
+server-side as `MODERATOR_PHONES` in `backend/functions/index.js:73`.
 
 ### 8.3 Who can act
 
@@ -1542,11 +1542,11 @@ Consequences worth knowing before rebuilding the web client:
 
 - **Create**: `verificationStatus` may be absent or exactly `'unverified'`;
   `verifiedAt` and `verificationNote` may be absent or exactly `''`. Creating an
-  account as `'pending'` is refused (`rules-tests/verification.test.js:68-73`).
+  account as `'pending'` is refused (`backend/rules-tests/verification.test.js:68-73`).
 - **Update**: the field must be present in *both* the stored document and the
   incoming one and equal, **or absent from both**. A whole-document `.set()`
   that drops the field from an already-verified account is therefore **refused**
-  (`rules-tests/verification.test.js:136-143`). This is why
+  (`backend/rules-tests/verification.test.js:136-143`). This is why
   `UserModel.toJson()` omitting the fields works only in combination with
   `.update()`-style writes and merges — and why the test at
   `verification.test.js:126-134` exists.
@@ -1708,8 +1708,8 @@ it doing exactly that."
 rejects on `active === false` (`wathq.js:293-300`, `wathq.js:365`). Collapsing
 that distinction would auto-reject every contractor whose registry response used
 an unexpected status field name. Pinned twice:
-`rules-tests/wathq.test.js:123-129` and
-`rules-tests/wathq-decisions.test.js:202-210`.
+`backend/rules-tests/wathq.test.js:123-129` and
+`backend/rules-tests/wathq-decisions.test.js:202-210`.
 
 ### 9.15 Freelance certificates never reach Wathq
 The registry branch requires `document === 'commercialRegistration'`
@@ -1787,7 +1787,7 @@ margin, green `#4CAF50` / red `#FF5252`. Any toast library works; keep the
 position, duration and colours.
 
 **Cloud Storage CORS.** The bucket has no CORS policy today — the phone app never
-needed one (`infra/README.md`). Until `infra/storage-cors.json` is applied to
+needed one (`backend/infra/README.md`). Until `backend/infra/storage-cors.json` is applied to
 `gs://mokawlon-2c4da.appspot.com`, a browser can neither upload the certificate
 photo nor `getBytes` it in the triage screen. The committed policy allows
 `http://localhost:3000` and `https://mokawlon.vercel.app` for
@@ -1856,7 +1856,7 @@ so nothing depends on the scaling being exact.
 
 **Moderator gating.** `Moderators.phones` is a hard-coded two-element list read
 in four places. On the web, read it from one module and keep it in sync with
-`firestore.rules`, `storage.rules` and `functions/index.js`. Do **not** gate on
+`firestore.rules`, `storage.rules` and `backend/functions/index.js`. Do **not** gate on
 anything softer: the rules are what actually hold the door
 (`admin_firestore.dart:10-14`).
 
@@ -1872,7 +1872,7 @@ spec.
    write, and — worse — a `.set()` that *drops* the field from a verified account
    is also refused, so a careless whole-document save will break profile editing
    for exactly the users who have a badge
-   (`rules-tests/verification.test.js:136-143`).
+   (`backend/rules-tests/verification.test.js:136-143`).
 2. **`pending` renders nothing to third parties.** Only `verified` draws a badge.
    A "verification in progress" chip on a public profile is exactly the
    half-badge the feature exists to remove (`verified_badge.dart:18-20`).
@@ -1911,7 +1911,7 @@ rather than an empty list.
 2. **Whether `WATHQ_API_KEY` is set in the live project at all.** If it is unset
    or `'disabled'`, `isConfigured()` is false, no registry call ever happens, and
    `verified` is only ever reachable through the moderator queue or the Firebase
-   console. `rules-tests/wathq.test.js:166-169` asserts `isConfigured() === false`
+   console. `backend/rules-tests/wathq.test.js:166-169` asserts `isConfigured() === false`
    in the test environment, which says nothing about production.
 3. **Whether `firestore.rules.next` is ever deployed.** `firebase.json:31` points
    at `firestore.rules`. If `.next` lands, submission and withdrawal become
@@ -1923,7 +1923,7 @@ rather than an empty list.
    `flutter_styled_toast`'s enter/exit). None are configured in this repository,
    so their exact durations and curves are not verifiable here.
 5. **Whether `admin.storage().bucket()` resolves to
-   `mokawlon-2c4da.appspot.com`.** `infra/README.md` names that bucket, and
+   `mokawlon-2c4da.appspot.com`.** `backend/infra/README.md` names that bucket, and
    `scanDocument` builds `gs://{admin.storage().bucket().name}/{objectPath}`
    from the runtime default — I did not find the default bucket declared
    explicitly in `functions/`.

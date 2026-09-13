@@ -49,7 +49,7 @@ service cloud.firestore {
     //
     // [isString] plus one refusal: 'الكل' ("all") is the value that *clears* a
     // city filter, not a place. Stored as a location it is unreachable by every
-    // city query and by the matching-projects fan-out in `functions/index.js`,
+    // city query and by the matching-projects fan-out in `backend/functions/index.js`,
     // which between them are every route the product has for finding anyone.
     // 451 accounts are already in that state (measured 2026-09-03), because
     // the web signup form offered the whole list, sentinel included.
@@ -165,7 +165,7 @@ service cloud.firestore {
     // identity; it is THE attack on one.
     //
     // `modUntil` is the second factor's residue. `elevateModerator` — a
-    // callable in `functions/index.js` — checks a TOTP code against a secret
+    // callable in `backend/functions/index.js` — checks a TOTP code against a secret
     // held in `serverConfig`, which this file denies to every client in both
     // directions, and writes an absolute expiry into the caller's custom
     // claims. Someone holding the SIM gets a session. They do not get this.
@@ -175,7 +175,7 @@ service cloud.firestore {
     // and write, and twelve hours after the code was entered it simply stops
     // being true.
     //
-    // KEEP IN SYNC with `isElevated()` in `functions/index.js` and the
+    // KEEP IN SYNC with `isElevated()` in `backend/functions/index.js` and the
     // `elevated` check in `webapp/src/lib/auth/moderators.ts`. The rules gate
     // what a client may do; those gate the two things no rule can see — the
     // Admin SDK reads behind `/admin`, and `deleteReview`.
@@ -1414,7 +1414,7 @@ service cloud.firestore {
           //   3. only then deploy this block.
           // The site can go at step 1: its PlanBoard already calls them.
           //
-          // `moveProjectStage` and `savePlanStages` in `functions/index.js`
+          // `moveProjectStage` and `savePlanStages` in `backend/functions/index.js`
           // are the only writers now. Absent on create, unchanged on update —
           // which also ends the whole-array rewrite both clients were doing
           // from a stale local copy, where your next tap silently reverted the
@@ -2198,7 +2198,7 @@ service cloud.firestore {
     //
     // The complaints register REGA refused the FAL licence for not having.
     //
-    // Read the header of the Complaints section in `functions/index.js` first;
+    // Read the header of the Complaints section in `backend/functions/index.js` first;
     // this file only enforces what that design already decided. Three
     // properties are worth stating here because they are unusual for this
     // database:
@@ -2253,7 +2253,7 @@ service cloud.firestore {
       // a complaint against the platform on the complainant's behalf.
       //
       // `lastAction` is **الإجراءات التي تمت بشأنها** — the action taken, from
-      // the closed vocabulary in `functions/complaints.js`. Unvalidated here
+      // the closed vocabulary in `backend/functions/complaints.js`. Unvalidated here
       // on purpose: the rules language cannot hold a fourteen-value list
       // without becoming a second place to forget to update it, and the
       // trigger refuses anything outside `COMPLAINT_ACTIONS` before it reaches

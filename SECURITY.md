@@ -125,7 +125,7 @@ Do it in this order:
    shown once and nothing can read it back.
    ```bash
    GOOGLE_APPLICATION_CREDENTIALS=webapp/service-account.json \
-     node tools/enrol-moderator.mjs +966559020008
+     node backend/tools/enrol-moderator.mjs +966559020008
    ```
    Repeat for `+966539783865` and `+393802027466`.
 
@@ -176,11 +176,11 @@ It issues a new secret and invalidates the old one.
 ## 3. App Check is in MONITOR mode. Do not switch it on yet
 
 The clients attach an App Check token and the server logs what it sees. Nothing
-is refused. `APPCHECK_ENFORCE=true` in `functions/.env` is the switch, and
+is refused. `APPCHECK_ENFORCE=true` in `backend/functions/.env` is the switch, and
 turning it on early takes sign-in down for everyone on an older binary at once,
 from an endpoint with no fallback.
 
-The order is in `functions/.env.example` above `APPCHECK_ENFORCE`. The short
+The order is in `backend/functions/.env.example` above `APPCHECK_ENFORCE`. The short
 version: register the apps in the console, ship a web deploy with
 `NEXT_PUBLIC_APPCHECK_SITE_KEY` and app builds carrying `firebase_app_check`,
 **wait for the console's "unverified requests" to fall to about zero**, and only
@@ -196,7 +196,7 @@ one.
 | What | Where it lives |
 |---|---|
 | Android upload keystore + its passwords | Committed on purpose — a maintainer decision, see `AGENTS.md` |
-| App Store demo sign-in code | `functions/.env` (`DEMO_ACCOUNTS`), gitignored |
+| App Store demo sign-in code | `backend/functions/.env` (`DEMO_ACCOUNTS`), gitignored |
 | OTP pepper, WhatsApp token | Secret Manager (`firebase functions:secrets:set`) |
 | Service account JSON | `webapp/service-account.json`, gitignored; `/opt/mokawlon/` on the server, 600 |
 | Moderator TOTP secrets | `serverConfig/moderatorTotp`, denied to every client |
@@ -208,12 +208,12 @@ one.
 Every entry above is a credential. The list was written by asking "what could
 somebody use to break in", and personal data is not that, so it was not
 considered — and on 10 September 2026 a schema profiler wrote a summary of
-production Firestore into `packages/etl/out/` and it was committed and pushed:
+production Firestore into `backend/etl/out/` and it was committed and pushed:
 37 phone numbers that exist in production (35 besides the owner's own two),
 hundreds of names, and the `documentNumber` of seven verification requests —
 national ID, iqama and registration numbers. Across everything pushed, 40
 production numbers appear, 38 besides the owner's. Those figures are measured
-against the production export with `packages/etl/src/phone-census.mjs`. This
+against the production export with `backend/etl/src/phone-census.mjs`. This
 paragraph used to say 152 and YOUR-STEPS said 32, and a reviewer found the two
 documents, and the row above, disagreeing with each other and with the data. The repository
 is private, and that is mitigation rather than absolution.
@@ -221,7 +221,7 @@ is private, and that is mitigation rather than absolution.
 The two numbers counted as the owner's are confirmed: on 11 September 2026 the
 owner answered that both are theirs (YOUR-STEPS.md, item E). They are the
 platform's own published contact numbers, allowed by name in
-`packages/etl/src/phone-census.mjs` (`OURS`). If either ever stops being the
+`backend/etl/src/phone-census.mjs` (`OURS`). If either ever stops being the
 owner's, delete its entry there and let the census go red.
 
 The rule, stated so the next tool does not have to rediscover it: **no output
@@ -234,7 +234,7 @@ What makes this trap easy to walk into is that the tool was correct. A profiler
 that reads production and writes nothing to it is exactly the right shape; the
 failure was treating its OUTPUT as a build artefact rather than as a copy of
 the thing it summarised. So the defence is at the source rather than at the
-sink: `packages/etl/src/profile.mjs` reduces every string to its shape —
+sink: `backend/etl/src/profile.mjs` reduces every string to its shape —
 digits to 9, Arabic to ا, Latin to a — before recording it, so
 `+966551234567` is stored as `+9999999999999`, which still says "E.164,
 thirteen characters" and no longer says whose. Document ids get the same

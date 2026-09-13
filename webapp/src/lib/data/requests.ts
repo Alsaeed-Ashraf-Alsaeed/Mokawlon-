@@ -159,7 +159,7 @@ export async function listRequests(
   // field: Firestore does not index a missing field, so such a row is not
   // "false", it is invisible. Every request written before the lifecycle
   // shipped lacked it, which is why this whole file filtered in memory for so
-  // long. `tools/backfill_asked_service_status.js` put `isOpen` and `status` on
+  // long. `backend/tools/backfill_asked_service_status.js` put `isOpen` and `status` on
   // all of them, and both front ends have written both on create since;
   // `openIsIndexed` is only true because that backfill has run.
   //

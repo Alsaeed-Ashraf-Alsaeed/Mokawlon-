@@ -27,7 +27,7 @@ import 'package:real_state/ui/pages/complaints_policy_page.dart';
 ///   flutter test test/complaints_goldens_test.dart --update-goldens
 ///
 /// The images land in `test/goldens/` and are copied into the evidence pack by
-/// `tools/rega_evidence.mjs`.
+/// `backend/tools/rega_evidence.mjs`.
 /// Loads the app's own Arabic font into the test renderer.
 ///
 /// Without this the goldens come out as rows of tofu boxes: Flutter's test

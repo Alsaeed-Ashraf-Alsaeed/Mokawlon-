@@ -5,7 +5,7 @@
 // GENERATED — do not edit.
 //
 // Source:    mobile-app/lib/data/marketplace/listing_schema.dart
-// Generator: tools/generate_listing_schema.mjs
+// Generator: backend/tools/generate_listing_schema.mjs
 // Pinned by: src/lib/__tests__/listing.test.ts
 //
 // Edit the Dart catalogue and re-run the generator in the same session. The

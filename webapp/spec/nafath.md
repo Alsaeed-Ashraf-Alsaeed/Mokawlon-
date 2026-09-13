@@ -49,8 +49,8 @@ their identity to yourself.
 
 ## Server
 
-`functions/nafath.js` — provider selection, config, claims, tokens, the identity
-key. Shaped on `functions/wathq.js`, the existing government-registry client.
+`backend/functions/nafath.js` — provider selection, config, claims, tokens, the identity
+key. Shaped on `backend/functions/wathq.js`, the existing government-registry client.
 
 * Config lives in `serverConfig/nafath`, merged over in-code defaults and **read
   fresh on every call**. `wathq.js` records why: a five-minute cache made an
@@ -109,7 +109,7 @@ Two additions specific to this feature:
 5. **The mock refuses to run in production.** It needs `provider: 'mock'` in the
    config *and* `NAFATH_ALLOW_MOCK` in the environment, which is unset there.
    Absent, `nafathStart` returns `not_configured` and logs — it does not
-   silently succeed. `rules-tests/nafath-provider.test.js` pins this; the demo
+   silently succeed. `backend/rules-tests/nafath-provider.test.js` pins this; the demo
    accounts have no such test and are guarded only by construction, and this
    should not be the standard twice.
 
@@ -212,11 +212,11 @@ then, guessing would be worse than asking.
 
 | Suite | What it pins |
 |---|---|
-| `rules-tests/nafath.test.js` (8) | both collections refuse read and write to owner, stranger and elevated moderator; the gate still ships off |
-| `rules-tests/nafath-provider.test.js` (16) | **the mock cannot run without `NAFATH_ALLOW_MOCK`**; single-use, expiring transactions; claim mapping; the identity HMAC; the authorize URL |
-| `rules-tests/nafath-parity.test.js` (3) | that the app and the site say the same Arabic, word for word — both the twelve refusal codes and the two copy states. Reads both source files, because Dart and TypeScript share no module. Mutation-tested: changing one Arabic string in the Dart makes it fail |
-| `rules-tests/nafath-writes.test.js` (6) | the callback's WRITES against a real Firestore: the badge is a boolean on the account, the number reaches only the private subtree, the HMAC index holds neither, one identity cannot take a second account, and re-running it is idempotent. It transcribes the write step rather than importing it — importing would pull 26 triggers and a secrets binding into a rules test — so the last case greps `nafathCallback` for every field asserted, and fails when it drifts |
-| `rules-tests/properties.test.js` (6 of 53) | the gate, both directions |
+| `backend/rules-tests/nafath.test.js` (8) | both collections refuse read and write to owner, stranger and elevated moderator; the gate still ships off |
+| `backend/rules-tests/nafath-provider.test.js` (16) | **the mock cannot run without `NAFATH_ALLOW_MOCK`**; single-use, expiring transactions; claim mapping; the identity HMAC; the authorize URL |
+| `backend/rules-tests/nafath-parity.test.js` (3) | that the app and the site say the same Arabic, word for word — both the twelve refusal codes and the two copy states. Reads both source files, because Dart and TypeScript share no module. Mutation-tested: changing one Arabic string in the Dart makes it fail |
+| `backend/rules-tests/nafath-writes.test.js` (6) | the callback's WRITES against a real Firestore: the badge is a boolean on the account, the number reaches only the private subtree, the HMAC index holds neither, one identity cannot take a second account, and re-running it is idempotent. It transcribes the write step rather than importing it — importing would pull 26 triggers and a secrets binding into a rules test — so the last case greps `nafathCallback` for every field asserted, and fails when it drifts |
+| `backend/rules-tests/properties.test.js` (6 of 53) | the gate, both directions |
 | `webapp/src/lib/__tests__/nafath.test.ts` (19) | `gateFrom` off for everything but `true`; the two copy states; the cookie's three states; the strict badge; and that a callable which is **not deployed** reads as «غير متاحة حالياً» rather than «حاول مرة أخرى» |
 | `mobile-app/test/nafath_gate_test.dart` (17) | the same decisions in Dart, plus that the badge never appears in `toJson` and the national ID never reaches the model |
 

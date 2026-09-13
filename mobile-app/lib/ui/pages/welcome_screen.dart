@@ -423,7 +423,7 @@ class _WelcomePageState extends State<WelcomePage> {
   // four shapes and skipping both validation and the existence check. It is
   // gone: the demo accounts are ordinary accounts now, and signing into one is
   // the same three taps as signing into any other. What makes them demo
-  // accounts lives in `functions/index.js`, which answers their fixed code
+  // accounts lives in `backend/functions/index.js`, which answers their fixed code
   // without sending a WhatsApp message — and, crucially, still mints the
   // session the old shortcut skipped.
 

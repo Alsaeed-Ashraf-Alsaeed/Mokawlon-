@@ -12,7 +12,7 @@ enforced.
 Source of truth for the catalogue (types → questions):
 `mobile-app/lib/data/properties/property_schema.dart`, mirrored to
 `webapp/src/lib/generated/propertySchema.ts` by
-`node tools/generate_property_schema.mjs` and pinned by the drift test in
+`node backend/tools/generate_property_schema.mjs` and pinned by the drift test in
 `webapp/src/lib/__tests__/property.test.ts`.
 
 ## 1. Screens and entry points
@@ -147,7 +147,7 @@ pending / moderator's four fields, validated inline) — the heavy
 validation runs only on the owner-edit branch after the first draft
 tripped Firestore's 1,000-expression evaluation ceiling. Delete: owner or
 moderator. Zero `get()`s. Notifications allowlist grew `propertyUpdate` +
-target `property`. Tests: `rules-tests/properties.test.js`
+target `property`. Tests: `backend/rules-tests/properties.test.js`
 (`npm --prefix rules-tests run test:properties`, 34 cases including the
 wanted-post ACCEPTANCE twin and the offer-pair denial).
 

@@ -1535,7 +1535,7 @@ class UsersCubit extends Cubit<UserStates> {
   // `onApplicationApproved` writes it instead, from the approval itself, which
   // is a fact the customer cannot author; it also removes the project again
   // when an acceptance is withdrawn. Approvals predating that trigger are
-  // repaired by phase 1 of `tools/migrate_reviews.js`, which runs on the Admin
+  // repaired by phase 1 of `backend/tools/migrate_reviews.js`, which runs on the Admin
   // SDK and is the only thing that can write this collection.
   //
   // A `_recordHire` and a `_backfillHires` used to live here and call
@@ -2123,7 +2123,7 @@ class UsersCubit extends Cubit<UserStates> {
     await usersFirestore.addAskedService(askedService);
     // Telling matching contractors is a Cloud Function's job, and it now fires
     // on APPROVAL rather than on this write — see `onAskedServiceReviewed` in
-    // `functions/index.js`. Notifying on create would have sent every matching
+    // `backend/functions/index.js`. Notifying on create would have sent every matching
     // contractor to a project no admin had passed and no board would show them.
     //
     // It used to happen on the device, and the customer paid for it: up to five

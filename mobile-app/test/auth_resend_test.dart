@@ -14,7 +14,7 @@ import 'package:real_state/logic/auth_cubit/auth_cubit.dart';
 /// There is no longer a store-review short-circuit to cover. It used to be the
 /// first branch of this method, and it was removed along with the rest of the
 /// client-side bypass — a demo account is an ordinary number here now, and
-/// `functions/index.js` is what knows it is special.
+/// `backend/functions/index.js` is what knows it is special.
 ///
 /// That these tests can construct an `AuthCubit` at all is itself the point of
 /// the lazy Firestore binding — this used to throw without a live Firebase.

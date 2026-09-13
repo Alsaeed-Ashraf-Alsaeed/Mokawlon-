@@ -94,7 +94,7 @@ contractor, property owner, broker, moderator) and ask whether it makes sense.
 - **Verify by running, not by reading.** Reproduce every finding on your own
   container and paste the output. Re-verify every fix the same way.
 - **Check before reporting.** Search the whole schema, not one table; read
-  `packages/db/README.md` "Carried debt" so known debt is not re-reported.
+  `backend/db/README.md` "Carried debt" so known debt is not re-reported.
 - **Say what is confirmed good** as well as what is broken, so the implementer
   knows where you have been.
 - **When a fix needs a product decision, name the decision** instead of

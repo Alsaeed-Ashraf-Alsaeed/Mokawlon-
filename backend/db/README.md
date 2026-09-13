@@ -1,0 +1,838 @@
+# `@mokawlon/db`
+
+The Postgres schema: a superuser bootstrap, forward-only SQL migrations, and
+the tests that pin them against the Firebase code they are ported from.
+
+## Performance is a design constraint, decided before the query is written
+
+This schema is being built to be fast at a size the product has not reached
+yet. Firestore made that impossible to plan for — you paid per document and
+tuned by *reading less* — and Postgres makes it a matter of getting the index
+right once. The rules below are not advice; they are what a migration is
+reviewed against, and `test/schema-audit.test.mjs` enforces the checkable ones
+on every run.
+
+## Check the artefact, not the description of it
+
+Five reviewer sessions went through every migration here against databases
+rebuilt from empty. Almost none of what they found was wrong SQL. What was
+wrong, every time, was a description of something written by someone who had
+not opened the thing being described:
+
+- a comment claiming EXECUTE was revoked, where no REVOKE existed
+- an exemption list whose stated reason covered one of the two tables on it
+- a test whose name promised a guarantee its assertion did not check
+- a commit message reporting a fix whose edit had silently not applied
+- a reviewer certifying a document they had inferred from its commit history
+
+The last two are this file. They are the same mistake as the first three, made
+by the people correcting them, which is the strongest evidence available that
+it is not carelessness. A description is simply easier to reach than the thing
+— the comment is right there, the commit message is already written, the diff
+already scrolled past — and reaching for it feels like checking.
+
+So: open the file. Run the query. Read the plan as a tree. Assert the edit
+applied. When a sentence here claims the database refuses something, there
+should be a test that makes the database refuse it, and when there is not, the
+sentence is a wish. That is the one rule from this package worth carrying into
+`backend/etl` and the API, where nothing refuses you at compile time.
+
+By its own standard that paragraph is a description, so here is the mechanism
+that enforces it. When a claim names a file and a string, pin it:
+
+```js
+assert.match(read('firestore.rules'), /allow get: if true;/);
+assert.match(read('backend/db/migrations/0190_rls.sql'),
+             /strictly stronger than the rule it ports/);
+```
+
+The claim now fails when its source stops saying what it reported. The suite is
+full of these — most heavily against `firestore.rules` and `backend/functions/index.js`,
+the two files this schema is a port of, and a good number against this package's
+own migrations, which is prose holding itself to account. It is the only
+construct here that makes a *comment* falsifiable, and it does for prose what
+the drift tests do for the Dart enums.
+
+An earlier version of this paragraph gave exact counts. They were wrong, and
+more to the point they were unpinnable: a count names no file and no string, so
+nothing here can fail when the suite grows, and it grows most days. Worse, no
+count of this kind is even obtainable — under half the `read()` calls in the
+suite take a literal path, and the rest are variables or built paths that no
+search can attribute. The numbers were doing rhetorical work, making the
+mechanism sound established, which is the exact thing this section warns about
+paying for in claims nobody will re-check (`mokawlon-40`, who counted them).
+
+`assert.match` is the right primitive specifically because it fails on a miss.
+`replace`, `filter`, `find` and `grep` all return something plausible when they
+match nothing, which is the silent-success class behind the unapplied edit and
+both extractor bugs above. It will not cover every sentence and should not try —
+but a comment asserting a grant, an exemption stating a reason, or a header
+claiming a control all name a file and a string, and that is exactly what can be
+pinned. "Open the file" is advice; this is the thing that does it when nobody is
+looking. (`mokawlon-40`.)
+
+**1. No index without a query, no query without an index.**
+Every filter, sort and pagination shape the product actually issues has an
+index that serves it end to end. An index nobody queries is write amplification
+on every INSERT; a board query with no index is a sequential scan that gets
+slower every month. Name the query in a comment above the index.
+
+**2. Composite index column order is equality, then range, then sort.**
+`(offer_group, city_id, posted_at DESC)` serves "for sale, in Riyadh, newest
+first" and also "for sale, newest first" — a prefix is a usable index. The
+reverse order serves neither. Get this wrong and Postgres reads the whole index.
+
+**3. Partial indexes for every board.**
+`WHERE status = 'approved'` on the index, not just in the query. A marketplace
+accumulates rejected and expired rows forever and shows neither, so the index
+that serves the board should hold only what the board can return. It stays
+small, stays in cache, and does not grow with the graveyard.
+
+**4. Keyset pagination, never OFFSET.**
+`WHERE (sort_key, id) < ($1, $2) ORDER BY sort_key DESC, id DESC LIMIT n`.
+OFFSET reads and discards every row it skips, so page 50 costs fifty times page
+1. The `id` tiebreak is not optional: without it, two rows sharing a timestamp
+make a page boundary that skips or repeats. **Every sort index therefore ends
+in `id`.**
+
+**5. Counters are maintained, never counted.**
+`COUNT(*)` on a hot path is a scan. `applications_count` is a column a trigger
+moves inside the same transaction as the row it counts, so it cannot drift and
+cannot be slow. This is the one habit worth carrying over from the Firestore
+design intact — `AGENTS.md` calls it "store the answer, don't compute it".
+
+**6. Generated STORED columns instead of expressions in WHERE.**
+`name_folded` and `search` are computed on write. An expression in a predicate
+is computed per row per query and cannot use an ordinary index; a stored column
+is computed once and indexed.
+
+**7. The right index type for the question.**
+B-tree for equality, ranges and sorts. **GIN** for `tsvector` full text, for
+`pg_trgm` substring and fuzzy matching on Arabic names, and for `jsonb`/array
+containment. **GiST** for geography — a map viewport is a bounding-box
+containment query, not four comparisons. A trigram index is what makes
+"contractor called ضحى" a query instead of `String.contains` over the page you
+already fetched.
+
+**8. Index the referencing side of every foreign key.**
+Postgres indexes the referenced side automatically and the child never. Without
+one, `DELETE FROM accounts` scans every child table in full — and account
+deletion cascades through a dozen. The audit fails on a missing one.
+
+**9. Measure before believing.**
+`EXPLAIN (ANALYZE, BUFFERS)` on every board query before it ships, against data
+of a realistic size — a plan chosen over ten rows tells you nothing.
+`log_min_duration_statement = 200` and `pg_stat_statements` are on in every
+environment, so a query that got slow says so rather than waiting to be noticed.
+
+**10. Bound everything.**
+Every list query has a `LIMIT`. Every text column has a length. An unbounded
+query is a cost bug even when the table is small today, because tables grow and
+the query does not get re-reviewed.
+
+
+Nothing in here touches production. Running the ETL against real data is gated
+behind Phase 0 of the migration plan — backups with a *timed* restore, CI,
+credential rotation — because this repo has already had one migration produce
+two data-loss defects that the emulator did not catch.
+
+## Getting a database
+
+```bash
+cd backend/db
+npm install
+./sql/dev-up.sh                                                   # container -> bootstrap -> migrate -> seed
+DATABASE_URL=postgres://mokawlon_owner:dev@localhost:55432/mokawlon npm test
+```
+
+`dev-up.sh` is destructive on purpose: it drops the container and rebuilds, so
+what you test against is what the migrations produce and never a schema that
+accumulated by hand — **but only a container it created itself.** Hand it any
+other name and it refuses, changes nothing, and tells you how to proceed. That
+guard exists because the previous behaviour force-removed whatever name it was
+given and swallowed the error, so a mistyped PORT failed harmlessly while a
+mistyped NAME silently destroyed somebody else's database. A container made
+before the guard carries no mark of ownership, so its first reset refuses too:
+remove it once by hand and rebuild.
+
+## The three roles, and why the split is the security model
+
+| role | what it is | what it may do |
+|---|---|---|
+| `mokawlon_owner` | owns every object; runs migrations; the ETL | everything |
+| `mokawlon_app` | the API | DML only, no DDL, minus every column lock below |
+| `mokawlon_worker` | the outbox worker and the cron jobs | SELECT and EXECUTE, and no write grant of its own |
+| `mokawlon_ro` | analytics | SELECT, minus every personal-data column |
+
+`mokawlon_app` owns nothing, and that is the point: a table's owner bypasses
+its own row-level policies, so an app role that could create a table could
+create one nothing constrains.
+
+**Row-level security landed in `0190_rls`**: 74 tables, 83 policies. It
+constrains `mokawlon_app`, `mokawlon_worker` and `mokawlon_ro` — every login the
+API, the worker and analytics connect as — so a handler that forgets a `WHERE`
+cannot read another account's rows.
+
+It does **not** constrain `mokawlon_owner`, and `FORCE ROW LEVEL SECURITY` is
+deliberately off. The owner is the ETL and every `SECURITY DEFINER` function,
+each of which authorises its own caller — enforced by a standing audit rather
+than by intention. Forcing it would filter those functions too, replacing a
+checked mechanism with an unchecked one.
+
+The ETL is the owner **and has to say so**: `app_is_etl()` is
+`session_user = 'mokawlon_owner' AND app_role() = 'etl'`. Neither half alone —
+`app.role` is a parameter any role may set, and ownership is inherited by every
+psql session. `session_user`, not `current_user`, because inside a
+`SECURITY DEFINER` function `current_user` is the definer, which makes any
+predicate written that way true for every caller.
+
+The app role defaults to `app.role = 'anon'`, so a connection that forgets to
+set a request context is treated as a stranger rather than as a trusted caller.
+
+## Layout
+
+```
+sql/bootstrap.sql       roles, extensions, ownership, default privileges.
+                        Superuser, once per database, at provisioning — NOT a
+                        migration, because mokawlon_owner cannot create the
+                        role it runs as.
+sql/dev-passwords.sql   local only. Production sets the same three passwords
+                        from sops, which is why bootstrap creates the roles
+                        without any and no secret reaches git.
+sql/dev-up.sh           container → bootstrap → migrate → seed, from scratch.
+migrations/NNNN_*.sql   forward-only, run as mokawlon_owner, in filename order.
+seeds/gen-seeds.mjs     compiles the reference catalogue into SQL.
+seeds/NNNN_*.sql        GENERATED, committed. Do not edit.
+seeds/ts-alias-hook.mjs lets Node resolve the site's `@/` imports.
+test/*.test.mjs         drift tests. See below.
+```
+
+## The reference catalogue and its seed
+
+`0010_reference` holds the 25 tables every later foreign key points at:
+places, trades, and the property / listing / project taxonomies. The data is
+generated, not hand-written:
+
+```
+mobile-app/lib/data/**          the source of truth, in Dart
+  → backend/tools/generate_*_schema.mjs
+    → webapp/src/lib/generated/*.ts
+      → seeds/gen-seeds.mjs
+        → seeds/0010_reference.sql          committed, 25 tables, 4,755 rows
+```
+
+The generator reads the **TypeScript**, not the Dart, because
+`backend/tools/generate_*_schema.mjs` already parses the Dart and a third parser would
+be a third thing to drift. Change the Dart, regenerate the TypeScript, then:
+
+```bash
+npm run seed:gen        # rewrite seeds/0010_reference.sql
+npm test                # fails if the committed file is not what the generator emits
+```
+
+The output is committed so a deploy is `psql -f` rather than a build step, so a
+catalogue change reviews as a data diff, and so CI can check the file against
+its source without a database.
+
+### What the table set buys
+
+`جدة` and `جده` are two cities in Firestore today, holding 192 and 95
+contractors who cannot find each other. Here there is one row per city, a
+`place_aliases` table keyed on the **folded** spelling, and a foreign key: a
+location that is not a city cannot be written at all. Folding also merged five
+of the seventeen alias spellings, because pairs like `المدينه المنوره` and
+`المدينه المنورة` only ever needed separate rows for want of a fold.
+
+The aliases are staged into a temp table and folded **by the database**, not by
+a JavaScript copy of `ar_fold`. One implementation, and the seed fails loudly
+if a folded spelling would ever name two different cities.
+
+`الكل` — the sentinel 451 accounts and 189 listings store as their location —
+deliberately gets no row. It is not a place, it is the absence of an answer, so
+the ETL has nothing to point those rows at and quarantines them instead.
+
+### Spec fields are keyed per owner, and have to be
+
+45 property types, 146 listing types and 15 project types each ask their own
+questions, and the answers live in a `specs` JSONB column. `spec_fields` is the
+schema for that column, keyed `(catalogue, owner_key, key)`.
+
+The compound key is not tidiness. The same field key means different things on
+different types: `application` on `ceramicPorcelain` is a list of surfaces
+(واجهات, أرضيات داخلية) and on `pipesFittings` a list of fluids (صرف صحي, مياه
+شرب). A global field registry would merge them and validate a pipe against a
+tile's options.
+
+`owner_key` is either a type key or an UPPER_CASE shared block the form appends
+conditionally — `COMMON`, `RENT`, `SITE`, `MACHINE`. Upper case because a
+generated type key is always lowerCamel, so the two can never collide.
+
+### Filenames are numbers, not timestamps — on purpose
+
+`node-pg-migrate` prints `Can't determine timestamp for 0001` on every run and
+that is expected. It orders by filename, and zero-padded numbers sort
+correctly, so ordering is unaffected. Numbers are used because this schema is
+read as a dependency chain — `0010` reference tables, `0020` identity, `0040`
+requests, `0050` engagements — and a timestamp prefix would scramble that back
+into arrival order. Do not rename them to silence the warning.
+
+### When these files freeze
+
+Nine applied migrations were edited in place in one commit, deliberately, and
+that is allowed **until the first ETL run against real data** and forbidden
+afterwards.
+
+**Both halves of the old argument for that have moved, and both moved in the
+safe direction** — said plainly because a reader who notices the paragraph is
+stale could reasonably conclude the opposite. It used to read: `node-pg-migrate`
+matches applied migrations by name and keeps no checksum, so a database that ran
+the old file sees nothing to do, which is survivable while every database is one
+`./sql/dev-up.sh` away from being rebuilt from empty.
+
+The first half is still true of the TOOL and no longer true as a risk.
+`migration_files` records a sha256 of every migration as it is applied
+(`0170_config.sql`), and the test **"every applied migration is the file that is
+on disk now"** compares each against the file on disk — so drift is now detected
+rather than silent, and since the database block of the push gate
+runs by default it is detected on every push. It is a byte comparison, so a
+comment-only edit trips it with the schema unchanged; that is deliberate, because
+a pin that tried to judge which edits were harmless would be a pin somebody could
+argue with.
+
+The second half is now slightly less true. Rebuilding is one command only for a
+container `dev-up.sh` created; anything older needs a `docker rm -f` first. That
+is the ownership guard above, and it matters here because "one command away" was
+the ARGUMENT for allowing in-place edits at all — the rule is no less safe, but
+its cheapness is not quite what the sentence claimed.
+
+What has not changed is the line the rule draws: editing an applied migration is
+data corruption once one of these databases holds the only copy of anything, and
+that is what the first ETL run against real data creates.
+
+`ar_fold` is the case that makes the rule concrete: it is frozen into ten
+generated STORED columns across eight tables, Postgres does not recompute a
+STORED column when the function under it changes, and the schema-audit test
+`every generated column matches the expression that generates it` is what tells
+a stale database from a fresh one. Before the ETL, changing it is one line.
+After it, it is a rewrite of the three advert boards.
+
+### Forward-only, expand/contract
+
+Migrations have no `Down`. Rolling back a deploy must never mean rolling back
+the schema, because the two cannot be made atomic across a container swap. So a
+migration may add a column, a table or an index; a migration that drops or
+renames one ships only after the code that stopped using the old shape has been
+live for a deploy. `deploy.yml` runs `npm run migrate` *before* the swap, and
+that script also records each applied migration's checksum — deliberately part
+of `migrate` rather than of `dev-up.sh`, so the protection follows the act of
+migrating rather than the environment. The db box is the one database that
+cannot be rebuilt to settle a disagreement, and it was the one a dev-only
+recorder would never have covered.
+the swap's rollback is `docker compose up -d` on the previous tag — which is
+only safe because the new schema still serves the old code.
+
+## The closed vocabularies
+
+`0015_enums` is 35 Postgres types, 27 of them ports of an `enum` in
+`mobile-app/lib/**`. Today each of those lives in three places: the Dart, an
+`in [...]` list in `firestore.rules` that the write must satisfy, and a union
+type in `webapp/src/lib/models`. `firestore.rules:1558` says what that costs:
+
+> A value added to the enum and not added here is a notification the app
+> composes and the database refuses.
+
+`test/0015_enums.test.mjs` reads the Dart declarations at run time and compares
+value for value **and in order** — enum values sort in declaration order, so
+`ORDER BY status` gives the lifecycle rather than the alphabet, and a queue
+ordered pending, open, inProgress reads correctly only because of it.
+
+Four types have no source anywhere and are named as inventions in that test
+(`request_photo_kind`, `saved_kind`, `device_platform`, `outbox_status`); an
+enum nobody can point at a source for is one somebody made up, and the test
+fails if a new one appears unaccounted for.
+
+Three deliberate divergences, each with a test that pins it as a decision:
+
+- **`deal_status` is two enums.** A property is `closed`, a listing is `sold`.
+  Merged into one four-value type with a CHECK per table, a query for sold
+  properties would return silence instead of an error.
+- **`registry_outcome` has six values, not seven.** The Wathq client returns
+  six; "the scan never ran" is the column being NULL. Conflating them would
+  make a registry that was unreachable indistinguishable from one nobody asked.
+- **`notification_target` has six, where the Dart declares seven.** `chat`
+  rides only on push payloads and is never written to the inbox, because chat
+  creates no notification documents — which is exactly what the rules allow.
+
+Numbered 0015 rather than 0004 as the plan had it, because 0010 was already
+applied and a migration inserted below the highest applied one runs out of
+order. **Never take a number lower than a migration that has shipped.**
+
+## Completeness: every column has a stated origin
+
+From `0020_identity` on, every column is marked in the migration as one of:
+
+- **`[doc]`** — the field exists in the Firestore document today; the ETL fills it.
+- **`[derived]`** — computed from something that does: a folded name, a city id
+  resolved from a stored string, a timestamp parsed from a stamp.
+- **`[new]`** — capacity this product needs and has nowhere to put today. It is
+  NULL after the ETL and stays NULL until something writes it.
+
+The third mark is the one that earns its keep. A nullable column nobody writes
+looks exactly like a column nobody has written *yet*, and the difference
+between "not implemented" and "genuinely empty" is not recoverable later.
+Suspension, email, versioned consent and phone-change history are all `[new]`:
+the terms of use already promise account suspension
+(`data.dart:528` — «يحق للمنصة إيقاف حسابك»), and there is no field for it, so
+today a suspension is a moderator remembering.
+
+### The coverage ledger
+
+`test/0020_identity.test.mjs` opens with a ledger over the live user document.
+Every field `CompanyModel.fromJson` reads is listed as landing in a named
+column, deferred to a named later migration, or dropped with a reason — and the
+test fails three ways:
+
+1. a document field in none of the three lists (**nothing has nowhere to go**);
+2. a ledger entry naming a field the model does not read (no phantom columns);
+3. a promised column that does not exist.
+
+The ledger is read from the model rather than written beside it, so a field
+added to the app later cannot quietly have no home. Every domain migration from
+here carries the same block.
+
+### Element-level coverage
+
+For a field that is an array of maps — `projects`, `jobsDone`, `comments` — "the
+field has a table" is not the guarantee wanted. Every KEY of every element needs
+a column, or the ETL silently drops half a portfolio entry. `0030`'s ledger
+therefore reads each element shape out of its own model (`ProjectEntry`,
+`CommentModel`, and the literal `recordCompletedJob` writes) and checks them key
+by key, failing if a key is unaccounted for **or** if the ledger names one the
+model does not have.
+
+That test caught its own bug twice, both the same shape: a lazy regex over Dart
+matched the closing brace of the named-PARAMETER list rather than the method
+body, parsed clean, and reported zero keys. A coverage test that finds nothing
+and passes is worse than no coverage test, so it now asserts the extracted body
+contains what it must before trusting it.
+
+## Running the suite twice
+
+`npm test` is re-runnable without resetting the container. Two things make it so,
+and both were failures first:
+
+- **`--test-concurrency=1`.** Node runs test files in parallel processes by
+  default, and they share one database. `backend/rules-tests/package.json` serialises
+  for the same reason.
+- **Each suite truncates what it uses.** Fixtures use fixed phone numbers, so a
+  second run collides with the first. `TRUNCATE accounts CASCADE` does not reach
+  `signup_tickets` or `rate_limits` — neither carries a foreign key to an
+  account, by design: a limiter keyed on an IP has no account, and a ticket
+  exists precisely because there is not one yet.
+
+## The tests read the original rather than restating it
+
+Every helper in `0001` is a port of code that is still live in `functions/` or
+`mobile-app/lib`, and stays live until cutover. Two implementations of one rule
+is the arrangement this repo already distrusts — `backend/rules-tests/city-aliases-drift.test.js`
+exists for the same reason — so the tests do not hand-write the expected
+answers. They extract the original function out of its source file at run time
+and compare the two across a corpus.
+
+A change to `normalizePhone` that is not mirrored in SQL fails here. So does
+the reverse. And when the Firebase code is finally deleted, these tests are the
+record of what it did.
+
+## What `0001` deliberately reproduces, bugs included
+
+The ETL has to land the accounts Firebase actually produced, not the ones a
+better `normalizePhone` would have produced. Three behaviours are faithful on
+purpose and each says so at the call site:
+
+1. **`norm_phone` does not compose Saudi local forms.** `0512345678` becomes
+   `+0512345678`, matching production. Inventing the conversion would silently
+   merge two accounts Firestore has always kept apart. Composition is correct
+   in exactly one place — the complaint form, which has no country picker — and
+   it is a separate function there too (`complaint_phone`).
+2. **It strips non-ASCII digits rather than converting them**, because JS `\D`
+   does. Callers hand it text the client already ran through `toLatinDigits`.
+3. **`add_business_days` models no public holidays.** Eid moves with the lunar
+   calendar and a hardcoded table goes stale silently, which is worse than a
+   due date that is occasionally strict. Adding one changes a published SLA and
+   needs its own decision.
+
+Improvements to any of these are welcome — as their own change, with their own
+test, after the data has landed.
+
+## `schema.ts` is generated, and `npm run db:types` is what generates it
+
+2,039 lines of TypeScript describing every table, plus the `kysely`,
+`kysely-codegen` and `typescript` dependencies, arrived inside `3e20242` — a
+commit whose message is entirely about three-valued logic. `mokawlon-90` found
+it and asked the right question, which was not "is it correct" (it was) but
+**what in this repository can produce it again**. Nothing could: no npm script,
+no test, no CI step, no line in `pre-push`, no mention in any document. They
+checked all five.
+
+```
+npm run db:types          # needs DATABASE_URL; rewrites schema.ts in place
+```
+
+The flags are not decoration and each one changes the output:
+
+| flag | why |
+|---|---|
+| `--runtime-enums` | the 27 enums become real TS enums both clients can import, rather than string unions that exist only at compile time |
+| `--camel-case` | the database is `snake_case` and the API contract is `camelCase`; doing it here means no mapping layer and no place for the two to disagree |
+| `--exclude-pattern` | see below |
+| `--out-file schema.ts` | **without it, `kysely-codegen` writes into `node_modules/kysely-codegen/dist/db.d.ts` and leaves `schema.ts` untouched.** The first attempt to reproduce this file omitted it, then diffed the file against itself and reported BYTE-IDENTICAL |
+
+**What the exclusion covers, and why.** Six tables: `pgmigrations` and
+`migration_files` (migration bookkeeping), `migration_runs`, `migration_id_map`
+and `migration_quarantine` (the ETL's own records — the loaders are `.mjs` and
+use no types at all), and `app_write_surface` (a test artefact read by the
+audit suite). None is reachable from a request handler, and a generated type
+for a table the API must never touch is an invitation rather than a
+convenience.
+
+`test/schema-types.test.mjs` runs **the npm script**, not a re-spelling of it,
+and then `git diff --exit-code`. Re-spelling the flags in the test would have
+been a second definition of the artefact, drifting silently from the first —
+the bug one layer above the one being fixed. It rewrites the tracked file on
+purpose: when the schema has moved, the useful state to be left in is one where
+the regenerated types are sitting in the working tree ready to read and commit.
+
+No separate CI step, deliberately. The `db` job already runs `npm test`, and a
+CI-only path to this check would be a second definition of when it runs — the
+same argument the workflow makes for building the database with `dev-up.sh`
+rather than a `services:` block.
+
+**Nothing imports `schema.ts` yet**, because `backend/api` does not exist. That is
+the argument for the check rather than against it: a drift between the schema
+and these types would stay invisible until the first handler is written, and
+would then read as the handler being wrong. A generated artefact with no
+consumer is the one that most needs checking, because nothing else exercises it.
+
+## What has not landed yet
+
+Every Firestore collection now has a table. What remains is outside this
+package: the ETL that fills them, the API that serves them, and Phase 0 — backups
+with a timed restore, CI, credential rotation, the REGA letter — which the plan
+makes a hard gate before any of this meets real data.
+
+`goods` is not on the list: it folds into `listings` read-only, and
+`listings_awaiting_category` is where its 624 rows surface for a category they
+never had.
+
+### What the API must do that the database cannot
+
+The database refuses what it can see. These it cannot, so they belong to the API,
+and each is written here so that it is an obligation with an owner rather than a
+silence:
+
+- **A7 verifies the TOTP code before it elevates.** `moderator_totp_challenge()`
+  counts the attempt and returns the encrypted secret; the process holding
+  `TOTP_KEK` checks the code; `moderator_elevate(challenge, step)` then spends the
+  challenge. The database cannot tell a verified code from an unverified one, so
+  a handler that forgets the comparison elevates anyway. The A7 route's test
+  owns this: a wrong code never elevates, and is recorded with
+  `moderator_totp_fail`. (`mokawlon-e6` accepted the design on exactly that
+  condition; verifying in SQL would put the key in the statement logs.)
+- **Every request sets `app.session_id` beside `app.account_id`**, from the access
+  token's `sid` and from nothing else. Without it `app_is_moderator()` is false
+  for everyone, which fails closed. The database trusts it exactly as it trusts
+  `app.account_id`: an API that took it from anywhere but a verified token could
+  name a real elevated session, and no schema can see that.
+- **Sessions go through `session_start`, `session_rotate`, `session_logout`,
+  `session_logout_all` and the worker's `session_expire_due`. Nothing else
+  writes `sessions`, and the refresh hash cannot be read back** (`mokawlon-2f`,
+  `mokawlon-e6`).
+  - A2/A3 call `session_start` after `otp_verify`: it spends the verification of
+    the account's own number (within fifteen minutes, once). A response lost
+    after it ran means asking for a new code; the verify idempotency still
+    covers a failure before it.
+  - A4 calls `session_rotate` with the refresh token's hash and no account
+    context, and maps the outcome: `rotated` mints tokens for the session it
+    returns; `reuse` answers `session_revoked {reason: 'reuse'}` (the family is
+    already revoked, and the account can be told); `revoked`, `expired` and
+    `unknown` answer 401. The same token presented again within thirty seconds
+    of its first refresh gets a sibling, at most two of them. That grace is for
+    what a single flight cannot cover — a response lost on its way to a native
+    client, two web instances before they share a lock — and is no substitute
+    for one: the web tier makes EVERY sign-in's refreshes single-flight per
+    family, server-side. It resolves the family from the presented token's
+    hash and takes the lock on `family_id`, not on the cookie's value, because
+    a request already carrying the successor would take a different lock; and
+    it hands every waiter the family's CURRENT head cookie rather than the one
+    the first request set. Without that, parallel responses landing out of
+    order can leave a browser holding a sibling that was already retired, and
+    presenting it is reuse, which signs the whole family out (`mokawlon-2f`).
+    A sign-in holding a live elevation gets no grace at all, and two /admin
+    tabs share one cookie, so for a moderator the flight is all that stands
+    between a second tab and being signed out (`mokawlon-e6`). The refresh
+    route's test owns it: two concurrent refreshes presenting DIFFERENT tokens
+    of one elevated family, a parent and its successor, make one rotation and
+    no revocation, and both responses carry the same newest cookie. Hashing
+    stays in the API: the raw token never enters SQL, where slow statements
+    are logged with their parameters.
+  - A1/A2 normalise the number once, with the same function that wrote
+    `accounts.phone`: the sign-in proof compares the two. `otp_issue` refuses a
+    number that is not E.164, so a local form fails when the code is issued
+    rather than reading as "no proof" at sign-in (`mokawlon-2f`).
+  - A5 is `session_logout()`, which ends the whole family from whichever of its
+    rows the token names (`mokawlon-e6`) and answers 0 when it had already
+    ended. `session_invalid` means the row is gone or not the caller's, and the
+    API says so rather than reporting a sign-out that did not happen. A6 is
+    `session_logout_all()`, from a live session.
+  - **Never purge a replaced row younger than an access token's life plus clock
+    skew**, or a logout carrying that row's id finds nothing to end.
+- **Q2–Q6 carry the per-address ceiling, all five of them**, not only Q1. The
+  pair (case number, phone) is the credential, and the database answers a wrong
+  pair with the same nothing as a missing case, which stops enumeration by
+  message, not by volume. (`mokawlon-2f`.)
+- **An uploaded paper is never overwritten.** The schema pins which object a
+  verification request or a complaint points at: `verification_documents.object_path`
+  cannot be re-pointed and the row cannot be deleted, and complaint evidence keys
+  are fixed as `evidence/<case>/<n>.<ext>`. It cannot see the bytes at that path,
+  and a moderator who verified a registration verified the file that was there
+  at the time. So every verification upload gets a fresh key that is never
+  reused, and the bucket refuses a PUT to a key that already exists (object
+  lock, or an upload policy with no overwrite). That matters most for the
+  complaint keys, because they are predictable. (`mokawlon-2f`.)
+- **A resubmission that is refused says why, beside the field.** A verified
+  contractor who mistypes their number is rejected at once, badge included,
+  until they resubmit: the badge honestly following the request. The request's
+  `note` carries the reason (`verification_number_problem`), so the app shows it
+  where the number is typed rather than as a lost badge. (`mokawlon-e6`.)
+- **A verdict carries back what it judged.** The moderator screen passes the
+  `submissions` the queue showed to `verification_decide`, and "the request
+  changed after it was opened" means reload, not retry. The worker claims a
+  paid job with `verification_claim_scan(account, submissions)` before it
+  spends anything, and pays only when it gets a claim id back (NULL means
+  lost): the claim is the ten-minute window's charge, one claim wins per window
+  however many jobs race for it, and no answer charges anything. So a number
+  corrected inside the window of a paid check gets no automatic check, and
+  goes to a moderator. (`mokawlon-e6`.) The answers carry that id,
+  `verification_record_scan(account, claim, ordinal, …)` and
+  `verification_record_registry(account, claim, …)`, and count only for the
+  live claim, while the submission it was taken for is still the request's,
+  inside its window, on a request still pending. A false or NULL answer means
+  the claim was overtaken or the request moved on: drop it, since whatever
+  moved on has queued a job of its own. (`mokawlon-2f`.) One claim buys one
+  answer of each kind that counts: a scan that worked, or a registry outcome
+  that says something about the registration, ends that kind's answers under
+  the claim, while a failure (`scan_ok` false, or an outcome
+  `registry_decisions` marks `transient`) leaves room for a retry under the
+  same claim, inside its window, and the worker bounds those retries. The decision
+  takes both answers under one claim, in either order: a mismatch rejects, the
+  registry's notFound or inactive reject, and a confirmation verifies only
+  together with a scan that worked under the same claim, whichever arrives
+  second. With no document, or no scan that worked, a confirmation is recorded
+  and the request waits for a person, because a number and a registered name
+  are public; and a scan never files onto a request already decided.
+  (`mokawlon-e6`, `mokawlon-2f`.) The triage screen
+  reads the scan from
+  `verification_queue`, never from `verification_documents`: the view shows a
+  scan only beside the submission it answered (`scan_submissions`), so a
+  resubmission that kept the file reads "not scanned" until its own scan lands.
+  (`mokawlon-e6`.)
+- **An account is made with `account_register(ticket, signed_up_as, slug)`**,
+  never by INSERT, and nothing deletes one until decision L's tombstone exists.
+  A2 mints a random proof and passes its hash to `otp_verify(phone, code hash,
+  proof hash)`, which records it only for a matching code. For a number with an
+  account, A2 then calls `session_start(refresh hash, proof hash)`; for a new
+  number, `signup_ticket_issue(phone, proof hash, ticket hash)`, which refuses
+  without the proof of a verification in the last fifteen minutes that has not
+  signed in. The ticket lasts until fifteen minutes after that verification. A3
+  spends it: the account is made for the ticket's number, and in the same
+  transaction the API names the id it got back, writes the profile with an
+  UPDATE and calls `session_start(refresh hash, ticket hash)`. Refusals:
+  `ticket_invalid` and `proof_missing` (42501) mean verify the number again;
+  `already_registered` (23505) means sign in instead; `slug_invalid` (22023) and
+  `slug_taken` (23505) mean choose another address. Addresses are not checked
+  against the website's route names, because no slug is a top-level route
+  today; if one ever becomes one, reserve those names. (`mokawlon-2f`,
+  `mokawlon-e6`.)
+- **Consent is recorded where each text is shown.** The screen that shows the
+  terms calls `account_record_consent('terms', version)`, and the one that
+  shows the privacy policy calls `account_record_consent('privacy', version)`,
+  each with the version it showed, read from `app_config.legal` (`terms`,
+  `privacy`). A 23514 means the published text changed under the screen: show
+  the current one again. A 22023 is a bug in the caller, never a reason to show
+  the text again. Accepting a version already accepted returns its first date.
+  Every acceptance stays in `account_consents`; the `accounts` columns hold the
+  current one of each, and cannot be written any other way. (`mokawlon-3a`,
+  `mokawlon-2f`, `mokawlon-e6`.)
+- **Verifying an email binds the code to the address it was sent to**, in one
+  statement: `UPDATE accounts SET email_verified_at = now() WHERE id = me AND
+  email = <the address the code went to>`. An address changed between sending
+  and confirming then verifies nothing, and an old stamp copied across to a new
+  address is cleared by `accounts_email_unverified`. (`mokawlon-e6`,
+  `mokawlon-2f`.)
+- **Nafath answers one of three ways, and none is an error.** `nafath_assert`
+  returns `verified`; `identity_taken` when another account holds that
+  identity, including one claiming it at the same moment; or
+  `identity_mismatch` when this account is already bound to a different
+  identity, refused until the owner decides otherwise (YOUR-STEPS, "Still to
+  ask"). The callback records the outcome in `nafath_transactions.outcome` and
+  shows each its own words. (`mokawlon-e6`.)
+
+### Carried debt inside this package
+
+Named rather than fixed, in rough order of how much it would cost to be wrong.
+None of it blocks the ETL; all of it is cheaper to do before real data than
+after, because §"When these files freeze" stops allowing in-place edits at the
+first ETL run.
+
+- **`request_status.closed` has no writer.** Every other status has a function or
+  a trigger that sets it. This one is reachable only by the owner, which means
+  either the product never closes a request without deleting it, or a writer is
+  missing. Decide it at ETL time, when the real distribution of statuses is in
+  front of you rather than guessed at.
+- **The `0090` price test compares SQL against a reimplementation of the SQL.**
+  `parse_loose_price` was ported from `json_parsing.dart` and its test asserts the
+  port matches a second port written in the test file. Both could be wrong the
+  same way — and one already was: `'5.000.000'` parsed as 5, stored, indexed and
+  sorted as 5, against an assertion that could not have failed. It came out of
+  the parallel review round that 032fd57 closes, whose message does not record
+  which of the five sessions found what. The drift tests elsewhere in this
+  package read the live Dart at runtime; this one should too.
+- ~~**`retire_expired_listings` and `retire_expired_properties` want
+  `app_is_system()` and `least(p_limit, 1000)`.**~~ **Closed**, and the entry was
+  short by one function: `retire_expired_ads` had the same two holes. The limit
+  is `app_batch(p_limit, 200)` — a function rather than three copies of a guard,
+  because all three were `LANGUAGE sql` and had nowhere to put an `IF`, which is
+  also why the bare `LIMIT p_limit` was in these three and the clamp was in
+  `outbox_claim`. `LIMIT NULL` is no limit, measured at 9 of 9 rows retired. The
+  caller check is `app_is_system()`, and it cannot fire today because the only
+  roles that would fail it have no EXECUTE — it is asserted alongside the grant
+  in `schema-audit` so that widening the grant does not silently remove the
+  protection.
+- **`0030`–`0080` have no "where every field lands" ledger.** `0180_grants` has
+  `app_write_surface` and the counter tables have their sweep; the five middle
+  migrations have nothing that fails when a Firestore field has no column. That
+  gap is how a missing column reaches the ETL as a surprise.
+- **The counter-sweep exemption list is 28 tables in three categories** and is
+  written as a list of names, not as a reason a test can check. `mokawlon-90`
+  proposed the sharper version: tables with zero INSERT column grants.
+- ~~The caller-check sweep's `OPEN_BY_DESIGN` list had no staleness assertion.~~
+  **Closed.** It had five dead entries, for three different reasons, and none
+  was visible by reading it — every reason on the list was still a true sentence
+  about its function. Two of the five name functions that are not `SECURITY
+  DEFINER` and so never enter the sweep; two are already cleared by the
+  derives-the-caller rule; three gained `app_is_system()` and kept an exemption
+  that stayed true and stopped being the reason. That last shape is the one to
+  watch for elsewhere: a reason that is true and no longer load-bearing cannot
+  be found by re-reading it.
+- **The 182 view counts in the export are dropped, and this is the only place
+  that says so.** `mokawlon-3a` swept the whole export against the loaders:
+  `content_view_counts` is never populated, no loader reads `views`, and
+  `request_board.views` has no source. The magnitude is trivial — 42 across 20
+  sponsored ads, 125 across 6 requests, 14 across 8 properties, 1 listing — and
+  that is exactly why it needs a line rather than a loader. «The source said
+  zero» and «we dropped it» are different claims, the `ratingCount` comment two
+  files over already distinguishes them, and before this neither was written
+  down. If the boards should carry their history, the loader is one INSERT per
+  row into `content_view_counts`; if not, this paragraph is the decision.
+- **Query plans are measured for `accounts`, and for nothing else.** At 50,004
+  accounts, 12,502 contractors and 100k conversations, `ANALYZE`d, read as
+  `mokawlon_app` with a stranger's context:
+
+  | | |
+  |---|---|
+  | targeted read of a contractor | short-circuits — four of six arms `never executed` |
+  | targeted read of a customer, no relationship | 0.094 ms, every arm runs, 0 rows |
+  | chat counterparty, caller holding 500 threads | 0.044 ms, Index Only Scan on `(party_low, party_high)` |
+  | a `WHERE`-less `SELECT * FROM accounts` | 552 ms, **12,504 rows not 50,004** |
+
+  The last row is the file's whole thesis as a number: a forgotten `WHERE` now
+  returns the public directory instead of the customer database, and is slow
+  enough to be its own alarm.
+
+  **The contractor board is one query with two plans**, and the planner chooses
+  between them from its estimate of how selective the facet is. Twelve facet
+  sizes, medians of seven samples, rank independent of facet:
+
+  | facet | | plan | rows into `ORDER BY` | probes | median | range |
+  |---|---|---|---|---|---|---|
+  | 6,531 | 52% | walk rank index | 41 | 20 | 0.126 ms | 0.12–0.41 |
+  | 3,328 | 27% | walk rank index | 56 | 20 | 0.132 ms | 0.12–0.22 |
+  | 1,275 | 10% | walk rank index | 145 | 20 | 0.189 ms | 0.18–0.30 |
+  | 621 | 5.0% | walk rank index | 457 | 20 | 0.409 ms | 0.39–0.55 |
+  | 213 | 1.7% | walk rank index | 910 | 20 | 0.682 ms | 0.66–0.83 |
+  | 138 | 1.1% | walk rank index | 2,113 | 20 | 1.434 ms | 1.42–1.63 |
+  | 117 | 0.94% | walk rank index | 1,584 | 20 | 1.103 ms | 1.08–1.18 |
+  | 83 | 0.66% | walk rank index | 3,090 | 20 | 2.068 ms | 2.05–2.19 |
+  | **77** | **0.62%** | walk rank index | **3,282** | 20 | **2.190 ms** | 2.17–2.21 |
+  | 53 | 0.42% | facet-first → sort | 53 | 53 | 0.180 ms | 0.17–0.32 |
+  | 48 | 0.38% | facet-first → sort | 48 | 48 | 0.168 ms | 0.16–0.24 |
+  | 17 | 0.14% | facet-first → sort | 17 | 17 | 0.109 ms | 0.10–0.14 |
+
+  Three things, none of which is "rare facets are expensive" or "rare facets are
+  cheap". Both of those were written here in earlier versions and both are
+  wrong-by-omission: they are true on opposite sides of a switch point.
+
+  **Cost is not monotonic.** It climbs as the facet gets rarer, peaks just
+  before the planner changes its mind, and falls twelvefold on the other side.
+  The expensive region is the band around the crossover — here between 0.42%
+  and 0.62% — not either tail.
+
+  **Rows walked is not a function of facet size.** `page ÷ facet fraction` is
+  only its expectation: the 138-member facet walked 2,113 rows and the
+  117-member one walked 1,584, because what matters is where *that* facet's
+  members happen to fall in the ranking, not how many there are. `mokawlon-40`
+  saw the same thing as a 2× spread across twelve facets of near-identical size.
+  Within a single facet the measurement is stable to about ±10%, so this is a
+  property of the data, not of the clock.
+
+  **The switch point moves with the planner's estimate**, so a stale `ANALYZE`
+  on `contractor_trades` relocates it. A board slow for that reason is a
+  statistics problem, and no amount of reading the query will show it
+  (`mokawlon-40`).
+
+  The shortest correct rule is two numbers: **actual rows into whatever supplies
+  the `ORDER BY`, and `Actual Loops` on the policy's own `SubPlan`.** The first
+  is the work, the second the policy's share of it — pinned at a page in the
+  first plan, equal to the surviving set in the second. Reading either alone
+  gives a plausible wrong answer; an earlier version of this entry said "read
+  the probe count", which is constant at 20 across a 17× spread in cost. Note
+  that the node supplying the order changes identity between plans: the
+  `Index Only Scan` on `contractor_profiles_rank` in one, the `Sort`'s input in
+  the other.
+
+  Dropping `WHERE is_available` forces the second plan with nothing filtering
+  it, which is the genuine worst case: 12,502 rows in, 12,502 probes, 27 ms.
+
+  Read plans with `EXPLAIN (ANALYZE, FORMAT JSON)` and address nodes by their
+  position in the tree. Both of us produced believable wrong numbers from
+  regexes over the text form — an estimate read as an actual, a probe count
+  taken from the query's own scan instead of the policy's subplan, an empty
+  match reported as a value. None of them threw. A plan is a tree, and matching
+  the first line that looks right is how it stops being one.
+
+  Still unmeasured: the `engagement_parties`, `applications`/`requests` and
+  `reviews` arms, which had only test-sized tables here and correctly chose
+  sequential scans for their size. Re-measure against `mokawlon_staging` once
+  the ETL has filled them — and re-measure every board, not just this one.
+- ~~**"Load `legacy_slugs` early" lives in a SQL comment**~~ — CLOSED, and the
+  item was understating it. There was no code to sequence: nothing anywhere wrote
+  `legacy_slugs`, so after a full ETL the table was empty, and the line read as
+  advice about efficiency when it was about whether the control existed at all.
+  Two consequences, in the order they arrive. With zero rows there are no 301s,
+  so every published address 404s on day one — 3,071 contractor addresses and
+  1,247 marketplace ones, no attacker needed. And `trg_slug_not_reserved` reads
+  this table, so an empty one lets any of those be adopted by a live row;
+  `accounts.slug UNIQUE` hides that while the ORIGINAL row still holds the
+  address, which is to say the protection is present exactly when it is
+  unnecessary. `backend/etl/src/load/legacy-slugs.mjs` and `L17` close it.
+- **The ordering claim about it was wrong, and the reason is worth keeping.** A
+  reviewer argued `legacy_slugs` must load FIRST or the reservation cannot
+  protect rows already written. The timing is right — the trigger is BEFORE
+  INSERT/UPDATE — but `trg_slug_not_reserved` opens with `IF app_is_etl() THEN
+  RETURN NEW`, so ETL-assigned slugs are never checked against this table
+  whatever the order, and the guard's job begins at cutover. It also cannot load
+  first: `entity_id` is a uuid that does not exist until its own loader has run.
+  The one thing the bypass could hide — a generated slug equal to a reserved
+  address — is asserted by `L17` rather than assumed.
+- **Calling `mokawlon_no_public_functions()` directly should raise** — it is an
+  event-trigger function and nothing asserts it refuses a direct call.

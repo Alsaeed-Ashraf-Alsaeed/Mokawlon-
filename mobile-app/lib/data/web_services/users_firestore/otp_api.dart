@@ -82,7 +82,7 @@ class OtpApi {
 
   /// `{'X-Firebase-AppCheck': token}`, or empty when there is none to send.
   ///
-  /// `appCheckOk` in `functions/index.js` reads this header off the three OTP
+  /// `appCheckOk` in `backend/functions/index.js` reads this header off the three OTP
   /// endpoints, and the SDK does not attach it to a hand-written `http.post`
   /// the way it does to Firestore and callables — so these requests have never
   /// carried a token, and the day `APPCHECK_ENFORCE=true` is set every sign-in
@@ -148,7 +148,7 @@ class OtpApi {
 
   /// Trades a Firebase phone-auth ID token for this app's phone-keyed session.
   ///
-  /// See `exchangePhoneSession` in `functions/index.js` for why the Phone Auth
+  /// See `exchangePhoneSession` in `backend/functions/index.js` for why the Phone Auth
   /// session cannot be used directly: its uid is a random string, and every
   /// document, rule and chat id in this project is keyed by `+digits`.
   static Future<OtpApiResult> exchangePhoneSession(String idToken) =>

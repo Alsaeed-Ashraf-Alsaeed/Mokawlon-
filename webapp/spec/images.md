@@ -16,7 +16,7 @@ Primary sources, read in full:
 - `lib/ui/widgets/request/site_photos.dart` (627) — `SitePhotoPicker`, `SitePhotoStrip`,
   `SitePhotoViewer`, `SitePhotoThumbnail`
 - `storage.rules` (79) — the bucket's two prefixes
-- `rules-tests/storage.test.js` (131) — the emulator proof behind the tokenless-URL scheme
+- `backend/rules-tests/storage.test.js` (131) — the emulator proof behind the tokenless-URL scheme
 - `test/image_compression_test.dart` (206) — the ladder's behavioural contract
 - `test/remote_image_test.dart` (143) — the renderer's behavioural contract
 - `lib/styles/motion.dart` (203) — every duration and curve named below
@@ -39,7 +39,7 @@ upload paths), `lib/logic/chat_cubit/chat_cubit.dart` (`sendImage`),
 `lib/data/models/{asked_service,sponsored_ad,idea,chat_message,good,project,company}_model.dart`,
 `lib/data/models/json_parsing.dart`, `lib/data/privacy_policy.dart`,
 `lib/styles/app_theme.dart`, `lib/styles/my_style.dart`, `lib/main.dart`,
-`functions/index.js`, `firestore.rules`, `firebase.json`, `pubspec.yaml`,
+`backend/functions/index.js`, `firestore.rules`, `firebase.json`, `pubspec.yaml`,
 `test/site_photos_test.dart`, `AGENTS.md`, `webapp/README.md`.
 
 ---
@@ -547,7 +547,7 @@ Two functions touch stored objects, both server-side and both on the verificatio
 
 ### 5.1 `scanDocument(objectPath, expectedDigits)` — internal helper
 
-`functions/index.js:821-843`. Not callable; invoked from the trigger below.
+`backend/functions/index.js:821-843`. Not callable; invoked from the trigger below.
 
 - **Reads**: `gs://{admin.storage().bucket().name}/{objectPath}` via
   `visionClient().textDetection(...)`. The Admin SDK bypasses `storage.rules`, which is how
@@ -570,7 +570,7 @@ Two functions touch stored objects, both server-side and both on the verificatio
 
 ### 5.2 `onVerificationRequestCreated` — Firestore trigger
 
-`functions/index.js:870-…`, `onDocumentWritten('verificationRequests/{contractorPhone}')`.
+`backend/functions/index.js:870-…`, `onDocumentWritten('verificationRequests/{contractorPhone}')`.
 Image-relevant part only:
 
 - **Loop guard** (`:884-897`): returns if `previous.submittedAt === request.submittedAt`.
@@ -582,7 +582,7 @@ Image-relevant part only:
   `'رقم الوثيقة لا يطابق الصورة المرفقة. تأكد من الرقم ومن وضوح الصورة.'` (`:929-934`).
 - Otherwise the request stays `pending` for a human.
 
-**No function ever deletes a storage object.** `grep -n 'storage' functions/index.js`
+**No function ever deletes a storage object.** `grep -n 'storage' backend/functions/index.js`
 returns exactly one hit — line 825, inside `scanDocument`. In particular `exports.deleteAccount`
 (`:2267-2390`) purges Firestore documents and the Auth user and leaves every uploaded photo
 in the bucket. See §9.7.
@@ -630,7 +630,7 @@ in the bucket. See §9.7.
 | `صورة الموقع` / `صور الموقع ({n})` | `site_photos.dart:336-337` | strip heading, singular / plural |
 | `اختياري — حتى 4 صور، ويمكن إضافة صور GIF متحركة (حتى 8 ميجا). الصور العريضة (بالعرض) تظهر أفضل في الغلاف` | `sponsored_ad_form_page.dart:363-364` | ad form photo section |
 | `أرفق صوره للسلعه` / `قم بأضافه صوره مشروعك` / `تغيير الصورة` | `profile_sheets.dart:1260,1430`; `profile_shell.dart:801` | `ProfileImagePicker` label |
-| `📷 صورة` | `chat_firestore.dart:181` | thread-list preview and push body for a photo with no caption; **duplicated** in `functions/index.js` — the comment at `:178-180` says KEEP THE TWO IN SYNC |
+| `📷 صورة` | `chat_firestore.dart:181` | thread-list preview and push body for a photo with no caption; **duplicated** in `backend/functions/index.js` — the comment at `:178-180` says KEEP THE TWO IN SYNC |
 | `تُزال بيانات EXIF المرفقة بالصورة قبل الرفع، بما فيها إحداثيات الموقع التي تسجّلها الكاميرا.` | `privacy_policy.dart` §3 | the privacy promise `keepExif: false` keeps |
 
 Note the two spellings in the profile sheets: `تعذر رفع الصورة, برجاء…` uses a **Latin
@@ -735,11 +735,11 @@ match /images/{objectId} {
 
 - **Anyone, including a signed-out guest, can read any object.** That is the point:
   "they are rendered to browsers and guests who have no identity at all" (`:19-22`).
-  `rules-tests/storage.test.js:63-68` guards it with the comment "If this ever fails, every
+  `backend/rules-tests/storage.test.js:63-68` guards it with the comment "If this ever fails, every
   image in the app goes blank at once."
 - **Anyone can write.** The app has no Firebase Auth, so "the only available protection is
   making a junk upload cheap to absorb rather than impossible" (`:15-18`).
-- `rules-tests/storage.test.js:70-84` also pins that a suffixed sibling reads the same way,
+- `backend/rules-tests/storage.test.js:70-84` also pins that a suffixed sibling reads the same way,
   that `text/html` is refused, and that 9 MiB is refused.
 
 **This public-read grant is the load-bearing assumption behind the entire variant scheme.**
@@ -775,7 +775,7 @@ allow write: if request.resource == null
   `Moderators.phones` in `lib/data.dart` and `isModerator()` in `firestore.rules`
   ("KEEP THE THREE IN SYNC", `:59-64`).
 - Write is open, same as `images/` — a contractor has no identity to check.
-- `rules-tests/storage.test.js:94-112` is titled "THE ONE THAT MATTERS: nobody can read one
+- `backend/rules-tests/storage.test.js:94-112` is titled "THE ONE THAT MATTERS: nobody can read one
   back", and additionally proves that not even the uploading contractor can, and that one
   contractor cannot read another's.
 - The Admin SDK bypasses all of this, which is how `scanDocument` reads the object.
@@ -786,7 +786,7 @@ allow write: if request.resource == null
 match /{allPaths=**} { allow read, write: if false; }
 ```
 `storage.rules:71-76` — "so a future prefix added by a typo fails closed rather than
-inheriting an open rule." `rules-tests/storage.test.js:120-130` proves both an undeclared
+inheriting an open rule." `backend/rules-tests/storage.test.js:120-130` proves both an undeclared
 prefix and the bucket root are refused.
 
 ### 8.4 What this means for a viewer
@@ -902,7 +902,7 @@ wants intrinsic sizing has to solve this from scratch (§10.6).
 
 - Removing a photo from a picker (`site_photos.dart:160-164`) rewrites the array only.
 - Deleting a listing, request, ad or message deletes the Firestore document only.
-- `exports.deleteAccount` (`functions/index.js:2267-2390`) purges Firestore and the Auth user
+- `exports.deleteAccount` (`backend/functions/index.js:2267-2390`) purges Firestore and the Auth user
   and never touches Storage.
 - There is no `deleteObject` / `ref().delete()` call anywhere in `lib/`.
 
@@ -920,7 +920,7 @@ way of reclaiming space, not the server's.
 | `.take(_remaining)` | `site_photos.dart:111` | the OS picker returning more than the ceiling |
 | `if (!mounted) return;` after every await | `site_photos.dart:141`, `profile_sheets.dart:1168` etc. | `setState` on a popped sheet |
 | `busy ? null : onPick` | `profile_shell.dart:788` | a second pick while one uploads |
-| `submittedAt` equality | `functions/index.js:895-897` | the verification trigger re-triggering on its own write |
+| `submittedAt` equality | `backend/functions/index.js:895-897` | the verification trigger re-triggering on its own write |
 
 ### 9.9 The `pathFor` string surgery, precisely
 

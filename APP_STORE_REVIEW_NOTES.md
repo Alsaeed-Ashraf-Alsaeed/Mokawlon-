@@ -36,7 +36,7 @@ LOGIN NEEDS NO OTHER APP (4.2.3(i)). Under the phone field, "طريقة استل
 
 DEMO ACCOUNTS. Both accounts below accept a FIXED, reusable code on either channel. No message is sent and none needs to arrive.
 
-  Code for both accounts: <<DEMO CODE — paste from functions/.env before submitting>>
+  Code for both accounts: <<DEMO CODE — paste from backend/functions/.env before submitting>>
   CONTRACTOR: +20 (Egypt) 1555767011
   CUSTOMER:   +20 (Egypt) 1555767012
 
@@ -259,7 +259,7 @@ access to the Apple Developer account and the Firebase console.
       promises. The trigger removes the need to remember to look; it does not
       review anything.
 
-      Two housekeeping notes. `MODERATOR_PHONES` in `functions/index.js` must be
+      Two housekeeping notes. `MODERATOR_PHONES` in `backend/functions/index.js` must be
       kept in step with `Moderators.phones` in `lib/data.dart` — same list, two
       runtimes, no shared source. And the test report above is still in the
       collection: `firestore.rules` denies client deletes, so it can only be
@@ -287,10 +287,10 @@ access to the Apple Developer account and the Firebase console.
       it — which also skipped the only call that mints a Firebase session, so
       the reviewer signed in with no `request.auth.uid` and had every write
       refused by `firestore.rules`. See `DEFAULT_DEMO_ACCOUNTS` in
-      `functions/index.js`.
+      `backend/functions/index.js`.
 - [ ] **After approval, decide what to do with the demo accounts.** They are
       configuration now, so switching them off is a `DEMO_ACCOUNTS=` line in
-      `functions/.env.mokawlon-2c4da` and a redeploy of `requestOtp` and
+      `backend/functions/.env.mokawlon-2c4da` and a redeploy of `requestOtp` and
       `verifyOtp` — no app update, no submission. Leaving them on is the usual
       choice, because the next submission needs them again; rotate the code
       instead if it leaks. Keep whatever data lives on those accounts

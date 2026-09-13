@@ -1,7 +1,7 @@
 # Contractor discovery and profiles
 
 Reverse-engineered from the Flutter app at `mobile-app/`, the Cloud Functions at
-`functions/index.js` and the rulesets at the repo root. Everything below was read
+`backend/functions/index.js` and the rulesets at the repo root. Everything below was read
 from source. Anything that could not be verified in code is flagged inline as an
 open question rather than asserted.
 
@@ -487,7 +487,7 @@ white avatar ring.
      it server-side.
    * **No notification is sent from the client.** `onReviewWritten` writes
      `users/{phone}/notifications/review|{reviewId}` with a deterministic id
-     (`each_worker_page.dart:892-896`, `functions/index.js:1900`).
+     (`each_worker_page.dart:892-896`, `backend/functions/index.js:1900`).
 
 ### Journey 9 — The contractor's right of reply
 
@@ -713,9 +713,9 @@ collection('users')
   [.startAfterDocument(lastDoc)]
 ```
 `ratingScore` is written only by `onReviewWritten` and **deleted** when a contractor's review
-count reaches zero (`functions/index.js:1845-1846`). Firestore's `orderBy` excludes documents
+count reaches zero (`backend/functions/index.js:1845-1846`). Firestore's `orderBy` excludes documents
 missing the field, so unrated accounts drop out for free — no `isNull` clause, no extra index
-(`users_firestore.dart:255-260`, `functions/index.js:1829-1835`).
+(`users_firestore.dart:255-260`, `backend/functions/index.js:1829-1835`).
 
 **Composite indexes** (`firestore.indexes.json`, all COLLECTION scope on `users`):
 * `wasCustomer ASC, date DESC, __name__ DESC`
@@ -820,7 +820,7 @@ Wathq verification).
 ### 5.2 Triggers this area depends on
 
 **`onReviewWritten`** — `onDocumentWritten('users/{phone}/reviews/{reviewId}')`,
-`functions/index.js:1702-1939`.
+`backend/functions/index.js:1702-1939`.
 
 * Early return when `before.get('rate') === after.get('rate')` on an update — so the
   contractor's reply costs no aggregation (`:1722`).
@@ -854,7 +854,7 @@ Wathq verification).
 
 **`onApplicationApproved`** — writes `users/{customerPhone}/hires/{contractorPhone}` from
 the approval, and removes the project again if the approval is withdrawn
-(`functions/index.js:1941+`, and `firestore.rules.next:455-458`). Under `firestore.rules.next`
+(`backend/functions/index.js:1941+`, and `firestore.rules.next:455-458`). Under `firestore.rules.next`
 this collection is `allow write: if false` to every client, because a client-written hire
 would be a customer forging their own entitlement to review anyone.
 

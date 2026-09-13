@@ -5,7 +5,7 @@
  * GENERATED — do not edit by hand.
  *
  * Source: `mobile-app/lib/data/projects/project_schema.dart`
- * Regenerate: `node tools/generate_project_schema.mjs`
+ * Regenerate: `node backend/tools/generate_project_schema.mjs`
  *
  * Edit the Dart catalogue and re-run the generator in the same session. The
  * drift test (`src/lib/__tests__/project.test.ts`) re-reads the Dart off disk

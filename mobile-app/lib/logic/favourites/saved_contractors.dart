@@ -220,7 +220,7 @@ abstract class SavedGoods {
 /// `savedGoods` preferences key — deliberately, so a shortlist saved before the
 /// migration is still a shortlist after it. What changed is only the id:
 /// `listings` is a top-level collection, so an owner prefix is no longer needed
-/// to make one unique, and `tools/migrate_goods.mjs --phase saved` rewrote the
+/// to make one unique, and `backend/tools/migrate_goods.mjs --phase saved` rewrote the
 /// stored ids onto the new listing ids in the same pass that copied the
 /// documents.
 ///

@@ -28,7 +28,7 @@
 ///   * analytics                -> `firebase_analytics`, IDFA explicitly
 ///                                 excluded in `ios/Podfile`
 ///   * OTP delivery             -> the WhatsApp gateway in `AuthCubit`
-///   * registry check           -> `functions/wathq.js` (CR number only)
+///   * registry check           -> `backend/functions/wathq.js` (CR number only)
 ///
 /// If any of those change, this text is wrong and must change with them.
 ///

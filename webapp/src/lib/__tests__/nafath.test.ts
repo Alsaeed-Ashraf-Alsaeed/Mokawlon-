@@ -88,7 +88,7 @@ describe("the server's refusals", () => {
   });
 
   it("has Arabic for every code the server can send", () => {
-    // Transcribed from `functions/index.js`. A code with no entry would reach a
+    // Transcribed from `backend/functions/index.js`. A code with no entry would reach a
     // user as the generic fallback and hide what actually happened — so the
     // assertion is that each one is a KEY, not merely that it renders. `error`
     // is itself the fallback, which is why "differs from the fallback" would be

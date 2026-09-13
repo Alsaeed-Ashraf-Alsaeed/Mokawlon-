@@ -76,7 +76,7 @@ void main() {
 
   group('the server vocabulary', () {
     test('every code the functions can return has Arabic', () {
-      // Transcribed from `functions/index.js` and `functions/nafath.js`. A code
+      // Transcribed from `backend/functions/index.js` and `backend/functions/nafath.js`. A code
       // missing here reaches a user as the fallback, which is honest but says
       // nothing useful — and `identity_taken` in particular has to explain
       // itself or it reads as a bug.

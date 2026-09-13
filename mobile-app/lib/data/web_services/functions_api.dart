@@ -8,7 +8,7 @@ import '../nafath/nafath_gate.dart';
 
 /// The app's callable Cloud Functions, behind one seam.
 ///
-/// Region is pinned to `TRIGGER_REGION` in `functions/index.js` — a callable
+/// Region is pinned to `TRIGGER_REGION` in `backend/functions/index.js` — a callable
 /// invoked in the wrong region is a 404 dressed as `not-found`, and the
 /// default (`us-central1`) matching today is a coincidence this constant
 /// refuses to depend on.
@@ -258,5 +258,5 @@ class NafathStartFailure implements Exception {
 ///
 /// `notEnrolled` is separate from `wrongCode` because only one of them is
 /// fixable by typing more carefully — the other needs
-/// `tools/enrol-moderator.mjs` run from a laptop.
+/// `backend/tools/enrol-moderator.mjs` run from a laptop.
 enum ModeratorElevation { ok, wrongCode, notEnrolled, tooManyAttempts, failed }

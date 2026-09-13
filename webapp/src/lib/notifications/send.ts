@@ -8,7 +8,7 @@
  * ## One write buys both halves
  *
  * `users/{phone}/notifications/{id}` is the in-app inbox row **and** the trigger
- * for push delivery: `onNotificationCreated` in `functions/index.js` watches the
+ * for push delivery: `onNotificationCreated` in `backend/functions/index.js` watches the
  * subcollection and fans the same title and body out to every device that
  * account has registered, Android and iOS alike. So a call site here never
  * touches a device token, FCM, or an API key — and the notification reaches the

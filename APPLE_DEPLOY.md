@@ -95,7 +95,7 @@ Everything App Store Connect asks for that is already decided:
 | Support phones | `+966559020008`, `+966539783865` |
 | Demo contractor | `+201555767011`, code `<<DEMO CODE>>` |
 | Demo customer | `+201555767012`, code `<<DEMO CODE>>` |
-| | ↑ the live value is in `functions/.env` (`DEMO_ACCOUNTS`), which is gitignored. **Never write it into a tracked file** — it is a working password to two real accounts. |
+| | ↑ the live value is in `backend/functions/.env` (`DEMO_ACCOUNTS`), which is gitignored. **Never write it into a tracked file** — it is a working password to two real accounts. |
 
 ---
 
@@ -208,7 +208,7 @@ sink submissions:
   it the app is removed from EU storefronts.
 * **URLs** — the two at the top of this file.
 * **App Review Information** — demo number `+201555767011` with the password
-  from `functions/.env` (`DEMO_ACCOUNTS`), and paste section 1 of
+  from `backend/functions/.env` (`DEMO_ACCOUNTS`), and paste section 1 of
   [`APP_STORE_REVIEW_NOTES.md`](APP_STORE_REVIEW_NOTES.md) **verbatim**; the
   second demo account, the customer one, exists only in those notes because the
   form has room for one. Re-read the sign-in steps against the running app
@@ -221,7 +221,7 @@ sink submissions:
   ```bash
   firebase deploy --only functions:requestOtp,functions:verifyOtp \
       --project mokawlon-2c4da
-  node tools/seed_demo_accounts.js check
+  node backend/tools/seed_demo_accounts.js check
   ```
 
 ---
@@ -347,7 +347,7 @@ the day before you submit.
 ## After approval
 
 * **The reviewer bypass is already closed.** It moved into `verifyOtp` — see
-  `DEFAULT_DEMO_ACCOUNTS` in `functions/index.js`. Nothing in the shipped binary
+  `DEFAULT_DEMO_ACCOUNTS` in `backend/functions/index.js`. Nothing in the shipped binary
   treats any number specially any more, and the demo accounts can be turned off
   or re-coded with a `DEMO_ACCOUNTS=` line and a redeploy of the two OTP
   functions, without an app update.

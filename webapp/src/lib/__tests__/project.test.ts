@@ -38,7 +38,7 @@ import { TRADES } from "@/lib/generated/services";
  * half re-reads the Dart off disk and compares the load-bearing surfaces, so a
  * catalogue edited without re-running the generator fails the build rather than
  * shipping a browser that asks different questions from the phone.
- * `node tools/generate_project_schema.mjs` is the fix when it fails.
+ * `node backend/tools/generate_project_schema.mjs` is the fix when it fails.
  */
 
 const ALL = Object.values(PROJECT_TYPES);

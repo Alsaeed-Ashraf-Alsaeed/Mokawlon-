@@ -27,7 +27,7 @@ import {
 } from "@/lib/nafath";
 
 
-/** Matches `TRIGGER_REGION` in `functions/index.js`. */
+/** Matches `TRIGGER_REGION` in `backend/functions/index.js`. */
 const REGION = "us-central1";
 
 export function NafathPanel({

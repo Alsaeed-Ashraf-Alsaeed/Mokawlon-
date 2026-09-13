@@ -69,7 +69,7 @@ enum NotificationType {
   /// Its own type rather than [goodInterest], which is a *lead* on somebody
   /// else's item and belongs to a different settings channel: a decision on
   /// something of yours is not a buyer knocking. `onListingDecided` in
-  /// `functions/index.js` writes this literal string — the two have to move
+  /// `backend/functions/index.js` writes this literal string — the two have to move
   /// together.
   listingUpdate,
 

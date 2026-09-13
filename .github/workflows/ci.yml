@@ -16,12 +16,12 @@
 # product.
 #
 # To actually refuse a bad push, the check has to run before it — see
-# `infra/scripts/pre-push`, which is offered rather than installed.
+# `backend/infra/scripts/pre-push`, which is offered rather than installed.
 #
 # Every command here was run locally first. That was necessary and not
 # sufficient: the first run was red on two jobs, both because the runner lacked
 # something this laptop had — macOS-rendered golden images, and an installed
-# `functions/node_modules`. Verified locally now means verified on Linux too.
+# `backend/functions/node_modules`. Verified locally now means verified on Linux too.
 
 name: ci
 
@@ -43,7 +43,7 @@ jobs:
   db:
     # 776 tests. Grants and row-level security are only real when the connection
     # is not the owner, so the suite connects as all four roles.
-    name: packages/db — schema, grants, RLS
+    name: backend/db — schema, grants, RLS
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -51,9 +51,9 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: npm
-          cache-dependency-path: packages/db/package-lock.json
+          cache-dependency-path: backend/db/package-lock.json
       - run: npm ci
-        working-directory: packages/db
+        working-directory: backend/db
       # Deliberately the same script a developer runs, rather than a `services:`
       # block that does the same thing differently. A CI-only path to the
       # database is a second definition of the schema's starting state, and the
@@ -84,14 +84,14 @@ jobs:
       - uses: dart-lang/setup-dart@v1
       - name: Build the database from empty
         run: ./sql/dev-up.sh
-        working-directory: packages/db
+        working-directory: backend/db
       # No separate regenerate-and-diff step for `schema.ts`: the suite below
       # runs `npm run db:types` and `git diff --exit-code` itself. A CI-only
       # path to that check would be a second definition of when it runs, which
       # is the same argument as building the database with `dev-up.sh` above.
       - name: Migrations, seeds, grants, policies, drift, generated types
         run: npm test
-        working-directory: packages/db
+        working-directory: backend/db
         env:
           # 55432 HERE IS THE RUNNER'S OWN DATABASE, built by `dev-up.sh` in the
           # step above and belonging to this job alone. The identical string on
@@ -125,25 +125,25 @@ jobs:
       # is why there is no default any more.) It runs in `pre-push` too, behind
       # the same opt-in that builds a database of its own.
       - run: npm ci
-        working-directory: packages/etl
-      - name: packages/etl — the loader tests that need a schema
+        working-directory: backend/etl
+      - name: backend/etl — the loader tests that need a schema
         run: npm run test:db
-        working-directory: packages/etl
+        working-directory: backend/etl
         env:
           DATABASE_URL: postgres://mokawlon_owner:dev@localhost:55432/mokawlon
 
       # AND THE API'S SQL, here for the same reason: this job has the schema.
-      # `apps/api` cannot import the generated types — `schema.ts` carries
+      # `backend/api` cannot import the generated types — `schema.ts` carries
       # runtime enums that `erasableSyntaxOnly` refuses, and imports two
       # packages that are not installed there — so no compiler relates the
       # route's column names to the columns that exist. Its other tests all
       # drive an injected fake and would survive a rename. This one runs the
       # real statement and lets Postgres answer.
       - run: npm ci
-        working-directory: apps/api
-      - name: apps/api — the contractors SQL against a real schema
+        working-directory: backend/api
+      - name: backend/api — the contractors SQL against a real schema
         run: npm run test:db
-        working-directory: apps/api
+        working-directory: backend/api
         env:
           DATABASE_URL: postgres://mokawlon_owner:dev@localhost:55432/mokawlon
 
@@ -196,7 +196,7 @@ jobs:
     # not there before, which makes it a visible edit to a list rather than a
     # line in a diff. And the export-backed check now runs in `pre-push`, on the
     # machine that has the data to prove it with.
-    name: packages/etl — loaders, verifiers, fixtures
+    name: backend/etl — loaders, verifiers, fixtures
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -204,12 +204,12 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: npm
-          cache-dependency-path: packages/etl/package-lock.json
+          cache-dependency-path: backend/etl/package-lock.json
       - run: npm ci
-        working-directory: packages/etl
+        working-directory: backend/etl
       - name: Tests
         run: npm test
-        working-directory: packages/etl
+        working-directory: backend/etl
 
   api:
     # The read-side API. Nothing here touches a database or a network:
@@ -221,7 +221,7 @@ jobs:
     # not exist yet — so both are built to REFUSE when unconfigured, and a suite
     # that needed a live database to prove it would be one more thing that
     # skips. Every test in this job is a refusal case.
-    name: apps/api — health and JWKS
+    name: backend/api — health and JWKS
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -229,18 +229,18 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: npm
-          cache-dependency-path: apps/api/package-lock.json
+          cache-dependency-path: backend/api/package-lock.json
       - run: npm ci
-        working-directory: apps/api
+        working-directory: backend/api
       # Typecheck AND test, because they answer different questions: Node strips
       # the annotations and runs the file, so a type error never reaches the
       # suite. Neither subsumes the other, and only one of them is a compiler.
       - name: Typecheck
         run: npm run typecheck
-        working-directory: apps/api
+        working-directory: backend/api
       - name: Tests
         run: npm test
-        working-directory: apps/api
+        working-directory: backend/api
 
   mobile:
     # Analyze clean, 949 tests here and 959 locally; the difference is goldens. The Flutter version is pinned rather than
@@ -282,15 +282,15 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: npm
-          cache-dependency-path: rules-tests/package-lock.json
+          cache-dependency-path: backend/rules-tests/package-lock.json
       - run: npm ci
-        working-directory: rules-tests
-      # `functions/wathq.js` requires `firebase-functions/params`, so the suite
+        working-directory: backend/rules-tests
+      # `backend/functions/wathq.js` requires `firebase-functions/params`, so the suite
       # that tests it needs the functions' own dependencies. Missing this is
       # what made the first run red: the test passes on a laptop where
-      # `functions/node_modules` has been sitting for months.
+      # `backend/functions/node_modules` has been sitting for months.
       - run: npm ci
-        working-directory: functions
+        working-directory: backend/functions
       # 68 tests across six suites. The other nineteen need the Firebase
       # emulator and are not run here; that is a gap, named rather than hidden,
       # and it closes when those suites port to the API in Phase D.
@@ -302,7 +302,7 @@ jobs:
           npm run test:aliases
           npm run test:totp
           npm run test:plan-matrix
-        working-directory: rules-tests
+        working-directory: backend/rules-tests
       # `xargs` rather than `find -exec`, because `-exec` reports only the last
       # file's status and a syntax error in the middle would pass.
       - name: Every legacy JS file still parses
@@ -317,7 +317,7 @@ jobs:
     # layer, could ship with every automated check green.
     #
     # Answered "add it, red builds and all", and that is the honest framing: this
-    # job cannot be rehearsed on a laptop. `rules-tests/package.json` shells out
+    # job cannot be rehearsed on a laptop. `backend/rules-tests/package.json` shells out
     # to a BARE `firebase emulators:exec`, so the CLI is assumed present rather
     # than declared as a dependency anywhere in the repository. Its first real
     # run is its first test.
@@ -338,18 +338,18 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: npm
-          cache-dependency-path: rules-tests/package-lock.json
+          cache-dependency-path: backend/rules-tests/package-lock.json
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '21'
       - run: npm ci
-        working-directory: rules-tests
+        working-directory: backend/rules-tests
       # As in `legacy` above: the fanout and trigger suites load the functions'
-      # own dependencies, and a laptop where `functions/node_modules` has sat
+      # own dependencies, and a laptop where `backend/functions/node_modules` has sat
       # for months hides that.
       - run: npm ci
-        working-directory: functions
+        working-directory: backend/functions
       - run: npm i -g firebase-tools@15.29.0
       # Each script boots its own emulator set against its own project id — the
       # ids differ on purpose, so a suite cannot inherit rule state another one
@@ -382,7 +382,7 @@ jobs:
       # `test:emulator` from the list below — one boot and seven repeat
       # executions per push — and NOT to delete any of the seven named scripts,
       # which are the isolated pass. Note also that `test:all` in
-      # `rules-tests/package.json` names nineteen entries, of which this wrapper
+      # `backend/rules-tests/package.json` names nineteen entries, of which this wrapper
       # is one: nineteen suites, twenty invocations, and the two numbers have
       # confused a reader already.
       - name: Firestore rules suites
@@ -401,7 +401,7 @@ jobs:
           npm run test:otp
           npm run test:emulator
           npm run test:nafath-writes
-        working-directory: rules-tests
+        working-directory: backend/rules-tests
       - name: Suites that also need functions or storage
         run: |
           npm run test:fanout
@@ -410,7 +410,7 @@ jobs:
           npm run test:expiry
           npm run test:storage
           npm run test:complaints
-        working-directory: rules-tests
+        working-directory: backend/rules-tests
 
   db-solo:
     # The same files, one at a time, each against a database built from empty.
@@ -424,7 +424,7 @@ jobs:
     # Its own job because it is slow — a real rebuild per file rather than a
     # cheaper reset that would be a second definition of the starting state.
     # Slow in parallel costs nothing.
-    name: packages/db — every file, alone
+    name: backend/db — every file, alone
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -432,11 +432,11 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: npm
-          cache-dependency-path: packages/db/package-lock.json
+          cache-dependency-path: backend/db/package-lock.json
       - run: npm ci
-        working-directory: packages/db
+        working-directory: backend/db
       - run: ./test/run-each-alone.sh
-        working-directory: packages/db
+        working-directory: backend/db
 
   infra:
     # Both drill suites, each asserting its own assertion count in its own tail
@@ -460,9 +460,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: The ratchet, and the file format that defends itself
-        run: bash infra/scripts/test/restore-drill-ratchet.test.sh
+        run: bash backend/infra/scripts/test/restore-drill-ratchet.test.sh
       - name: The whole drill, against fakes
-        run: bash infra/scripts/test/restore-drill-e2e.test.sh
+        run: bash backend/infra/scripts/test/restore-drill-e2e.test.sh
       # By shebang, not by extension, and not by a hand-kept tail beside it.
       # Eight bash scripts here have no `.sh`: `alert`, `pre-push`, and the six
       # fakes the job above rests on. The first two were named by hand and the
@@ -478,7 +478,7 @@ jobs:
       # `legacy_slug` once ended up beside `slug` on an exclusion list.
       - name: Every infra script still parses
         run: |
-          scripts=$(grep -rl '^#!.*bash' infra/scripts)
+          scripts=$(grep -rl '^#!.*bash' backend/infra/scripts)
           [ -n "$scripts" ] || { echo 'no scripts matched — this step is checking nothing' >&2; exit 1; }
           echo "$scripts" | xargs -n1 bash -n
           echo "$scripts" | wc -l | xargs echo 'parsed scripts:'

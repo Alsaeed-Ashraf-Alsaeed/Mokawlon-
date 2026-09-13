@@ -16,7 +16,7 @@ Primary sources:
 | Data access | `mobile-app/lib/data/web_services/users_firestore/chat_firestore.dart` (246) |
 | Models | `mobile-app/lib/data/models/chat_message_model.dart` (77), `chat_thread_model.dart` (117) |
 | Entry points | `mobile-app/lib/ui/widgets/applications_section.dart` (chat opens at :512 and :566), `mobile-app/lib/logic/push/push_service.dart` (`_handleTap` :344, `_openChat` :419-:452) |
-| Push fan-out | `functions/index.js` → `exports.onChatMessageCreated` (:1324-:1382), `pushToUser` (:620), `hasBlocked` (:593) |
+| Push fan-out | `backend/functions/index.js` → `exports.onChatMessageCreated` (:1324-:1382), `pushToUser` (:620), `hasBlocked` (:593) |
 | Blocking | `mobile-app/lib/logic/moderation/blocked_users.dart`, `moderation_firestore.dart`, `ui/widgets/moderation/moderation_menu.dart`, `report_sheet.dart` |
 | Word filter | `mobile-app/lib/logic/moderation/content_filter.dart` |
 | Photo upload | `mobile-app/lib/data/web_services/users_firestore/firebase_storage.dart`, `lib/data/images/image_variants.dart` |
@@ -323,7 +323,7 @@ Inside: black `Scaffold`, `InteractiveViewer(minScale: 1, maxScale: 4)`,
 
 ### Journey 10 — Open a chat from a push notification
 
-1. FCM payload (`functions/index.js:1372-1379`) carries
+1. FCM payload (`backend/functions/index.js:1372-1379`) carries
    `{type: 'newMessage', targetType: 'chat', targetId: <chatId>,
    senderPhone, senderName}`, plus `notification: {title, body}`.
 2. **App in foreground:** `_handleForeground` (`push_service.dart:300-336`).
@@ -782,8 +782,8 @@ jump it to the wrong end of the list (`test/chat_test.dart:237-246`).
 | `users/{owner}/blocked/{blockedPhone}` | `delete` | `ModerationFirestore.unblock` |
 | `users/{owner}/blocked` | `getDocs` (ids only) | `BlockedUsers.syncFromServer` at sign-in |
 | `reports/{auto}` | `add(...)` | report sheet |
-| `users/{phone}/fcmTokens/*` | read (Admin SDK) | `functions/index.js:tokensFor` |
-| `users/{recipient}/blocked/{sender}` | read (Admin SDK) | `functions/index.js:hasBlocked` |
+| `users/{phone}/fcmTokens/*` | read (Admin SDK) | `backend/functions/index.js:tokensFor` |
+| `users/{recipient}/blocked/{sender}` | read (Admin SDK) | `backend/functions/index.js:hasBlocked` |
 
 Chat **never** writes into `users/{phone}/notifications` — see §5.1.
 
@@ -793,12 +793,12 @@ Chat **never** writes into `users/{phone}/notifications` — see §5.1.
 
 ### 5.1 `onChatMessageCreated` — Firestore trigger, not a callable
 
-`functions/index.js:1324-1382`.
+`backend/functions/index.js:1324-1382`.
 
 ```
 trigger : onDocumentCreated('chats/{chatId}/messages/{messageId}')
 region  : us-central1   (TRIGGER_REGION — must match the nam5 database's
-                         Eventarc location; functions/index.js:99-123)
+                         Eventarc location; backend/functions/index.js:99-123)
 ```
 
 The client never invokes this. It fires from the message write itself. There is
@@ -815,11 +815,11 @@ Flow:
 5. `recipient = chat.participants.find(p => p !== senderPhone)`; return if none.
    The recipient is read from `participants` rather than parsed out of the id —
    a phone number contains no separator this code should be guessing at
-   (`functions/index.js:1345-1347`).
+   (`backend/functions/index.js:1345-1347`).
 6. `if (await hasBlocked(recipient, senderPhone)) return` — logs
    `onChatMessageCreated suppressed by block`. **The message is still written**;
    the thread is a shared record and the sender is not told they have been
-   blocked (`functions/index.js:1350-1352`). Only the push is suppressed.
+   blocked (`backend/functions/index.js:1350-1352`). Only the push is suppressed.
 7. `senderName = chat.participantNames[senderPhone] || 'رسالة جديدة'`.
 8. `pushToUser(recipient, {...})`.
 9. Log `{chatId, delivered}`.
@@ -845,25 +845,25 @@ Push payload:
 }
 ```
 
-`'📷 صورة'` is duplicated between `functions/index.js:1370` and
+`'📷 صورة'` is duplicated between `backend/functions/index.js:1370` and
 `ChatFirestore.imagePreviewText` (`chat_firestore.dart:181`) because the function
 cannot import Dart. Both files carry a **KEEP THE TWO IN SYNC** comment.
 
-`stringifyData` (`functions/index.js:604-612`) coerces every data value to a
+`stringifyData` (`backend/functions/index.js:604-612`) coerces every data value to a
 string and drops `undefined`/`null` — FCM's data payload must be flat strings.
 
 Chat is **the one event in the app that does not write an inbox document**
-(`functions/index.js:1317-1322`): a thread already carries its own unread
+(`backend/functions/index.js:1317-1322`): a thread already carries its own unread
 counter, so an inbox row per message would double the write cost of sending a
 message and bury every other kind of notification under conversation.
 
-`pushToUser` (`functions/index.js:620-681`) reads
+`pushToUser` (`backend/functions/index.js:620-681`) reads
 `users/{phone}/fcmTokens`, multicasts in chunks of 500
 (`FCM_MULTICAST_LIMIT`), counts successes, and deletes tokens whose error code
 is in `DEAD_TOKEN_CODES`. A whole-batch failure is logged and never deletes
 tokens.
 
-`hasBlocked` (`functions/index.js:593-602`) is one document read by known path,
+`hasBlocked` (`backend/functions/index.js:593-602`) is one document read by known path,
 and **fails open**: a Firestore blip must not silence every notification in the
 app.
 
@@ -1081,7 +1081,7 @@ match /chats/{chatId} {
 * `imageUrl` is *validated*, not required, precisely because text messages omit
   it.
 
-Rules tests: `rules-tests/rules.test.js:435-459` pins that a thread with a
+Rules tests: `backend/rules-tests/rules.test.js:435-459` pins that a thread with a
 project label is accepted, a 201-character `projectSummary` is refused, and a
 one-participant thread is refused.
 
@@ -1319,7 +1319,7 @@ Firebase Auth on this path, so `request.auth` is null and no rule can express
   `users/{owner}/blocked/{blocked}` for signed-in users, and honoured by
   `onChatMessageCreated` for push suppression.
 * **Nobody can delete a message or a thread**, including via account deletion:
-  `deleteAccount` (`functions/index.js:2267`) purges
+  `deleteAccount` (`backend/functions/index.js:2267`) purges
   `ACCOUNT_SUBCOLLECTIONS = [goods, notifications, fcmTokens, blocked, saved,
   savedGoods, savedRequests, ideabooks, hires, reviews]` plus `askedServices`,
   and sweeps `reviews`/`hires` by collection group. **`chats` is not in that
@@ -1440,10 +1440,10 @@ Ordered roughly by how likely they are to be missed in a rebuild.
 18. **Block fails open server-side.** `hasBlocked` returns `false` on a
     Firestore error, so a blip costs one push that should have been suppressed
     rather than silencing the whole notification system
-    (`functions/index.js:589-592`).
+    (`backend/functions/index.js:589-592`).
 
 19. **The blocked sender is not told.** The message is written and appears in
-    the thread; only the push is suppressed (`functions/index.js:1350-1352`).
+    the thread; only the push is suppressed (`backend/functions/index.js:1350-1352`).
 
 20. **`markRead` failures are swallowed.** `ChatCubit.markRead` catches
     everything and emits nothing — "cosmetic only; never surface a failure to

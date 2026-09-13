@@ -48,7 +48,7 @@ import {
  * (`MK-2026-000123-K4QM`) precisely because the pair is the whole credential:
  * a bare sequence made one half of it free, and this platform publishes phone
  * numbers, which is most of the other half. See `formatCaseNumber` in
- * `functions/complaints.js`.
+ * `backend/functions/complaints.js`.
  */
 
 const TONE_CLASS: Record<string, string> = {

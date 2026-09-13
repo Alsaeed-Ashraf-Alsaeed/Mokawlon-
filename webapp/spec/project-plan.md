@@ -25,7 +25,7 @@ Secondary sources read for the edges this area touches:
 - `lib/data/models/rate__model.dart`, `asked_service_model.dart`, `json_parsing.dart`
 - `lib/styles/app_theme.dart`, `lib/styles/my_style.dart`, `lib/styles/motion.dart`,
   `lib/ui/widgets/home/animations.dart`
-- `firestore.rules`, `firestore.rules.next`, `firestore.indexes.json`, `functions/index.js`
+- `firestore.rules`, `firestore.rules.next`, `firestore.indexes.json`, `backend/functions/index.js`
 - `test/plan_completion_test.dart`, `test/plan_rating_cubit_test.dart`,
   `test/completed_jobs_test.dart`, `test/feed_search_test.dart` (planAsText group)
 
@@ -768,13 +768,13 @@ helpers in `lib/data/models/json_parsing.dart`:
 ### 5.1 Direct calls: none
 
 This area makes **no `httpsCallable` call**. Everything is direct Firestore
-access. `functions/index.js` contains no `plan`-specific trigger.
+access. `backend/functions/index.js` contains no `plan`-specific trigger.
 
 ### 5.2 Triggers this area fires indirectly
 
 Every notification below is one client write to
 `users/{recipient}/notifications/{autoId}`, which fires
-`onNotificationCreated` (`functions/index.js:686-733`) — the single fan-out
+`onNotificationCreated` (`backend/functions/index.js:686-733`) — the single fan-out
 point for push in the whole app except chat. It reads `title`/`body`, suppresses
 the push (but keeps the inbox row) when `hasBlocked(recipient, actorPhone)`, and
 otherwise pushes with `data: {type, targetId, targetType, notificationId}`.
@@ -814,13 +814,13 @@ Other triggers reached transitively:
 - `setAskedServiceStatus` writes the request document. `onAskedServiceCreated`
   is `onDocumentCreated` only, so an update fires nothing.
 - `createReview` writes `users/{subject}/reviews/{id}`, which fires
-  `onReviewWritten` (`functions/index.js:1702+`) — that is what recomputes
+  `onReviewWritten` (`backend/functions/index.js:1702+`) — that is what recomputes
   `commulativeRating`, `ratingCount`, `ratingScore`, `criteriaAvg`,
   `ratingUpdatedAt` and sends its own notification. The plan page never touches
   those aggregates.
 - Account deletion: `deleteAccount` purges `plan` as one of
   `ASKED_SERVICE_SUBCOLLECTIONS = ['applications', 'plan']`
-  (`functions/index.js:2179`, `purgeAskedServices` at `:2214-2242`), because
+  (`backend/functions/index.js:2179`, `purgeAskedServices` at `:2214-2242`), because
   Firestore never cascades a subcollection with its parent.
 
 ### 5.3 Failure handling
@@ -1109,7 +1109,7 @@ Three companion writes this area makes are specifically accommodated in `.next`:
   passes for both directions: the customer→contractor rating via
   `users/{customer}/hires/{contractor}`, and the contractor→customer rating via
   the same document read the other way round. That hire index is written
-  server-side by `onApplicationApproved` (`functions/index.js:1955-2020`) and is
+  server-side by `onApplicationApproved` (`backend/functions/index.js:1955-2020`) and is
   `allow write: if false` to every client.
 
 ### 8.5 A shipped consequence of the *current* rules

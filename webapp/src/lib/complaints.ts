@@ -11,7 +11,7 @@
  * Why not Firestore writes like every other form on this site: intake has to
  * work for a **signed-out** visitor, and it has to return a case number the
  * client did not choose. `firestore.rules` can express neither — see the
- * header of `functions/complaints.js`. The endpoints are the only door, and
+ * header of `backend/functions/complaints.js`. The endpoints are the only door, and
  * `allow create: if false` on `complaints` is the wall around it.
  *
  * Every case action below authenticates the same way: the case number **and**
@@ -27,7 +27,7 @@ import {
   asComplaintStatus,
 } from "@/lib/models/complaint";
 
-/** The server's `error` strings, from `functions/complaints.js`. */
+/** The server's `error` strings, from `backend/functions/complaints.js`. */
 export type ComplaintErrorCode =
   | "invalid_name"
   | "invalid_phone"

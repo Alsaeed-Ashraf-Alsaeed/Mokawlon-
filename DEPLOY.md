@@ -64,20 +64,20 @@ Or paste them in the dashboard under Settings → Environment Variables. The lis
    Authorized domains → add the deployed domain. Sign-in fails without it, and
    it fails quietly.
 
-2. **The OTP CORS allowlist.** `functions/index.js` reads `WEB_ORIGINS`, which
+2. **The OTP CORS allowlist.** `backend/functions/index.js` reads `WEB_ORIGINS`, which
    currently holds `http://localhost:3000,https://mokawlon-elsaid-s-projects.vercel.app`. If the
    real domain differs, update it and redeploy the two functions:
 
    ```bash
-   firebase functions:config:set --project mokawlon-2c4da   # or edit functions/.env.mokawlon-2c4da
+   firebase functions:config:set --project mokawlon-2c4da   # or edit backend/functions/.env.mokawlon-2c4da
    firebase deploy --only functions:requestOtp,functions:verifyOtp --project mokawlon-2c4da
    ```
 
-3. **Cloud Storage CORS.** `infra/storage-cors.json` lists the same origins. Add
+3. **Cloud Storage CORS.** `backend/infra/storage-cors.json` lists the same origins. Add
    the real domain and re-apply, or every image fails to load:
 
    ```bash
-   gsutil cors set infra/storage-cors.json gs://mokawlon-2c4da.appspot.com
+   gsutil cors set backend/infra/storage-cors.json gs://mokawlon-2c4da.appspot.com
    ```
 
 ## Then

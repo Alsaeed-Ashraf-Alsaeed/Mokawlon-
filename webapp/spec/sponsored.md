@@ -21,11 +21,11 @@ Primary sources, all read in full:
 - `lib/ui/widgets/request/trade_picker.dart` (253), `lib/ui/widgets/city_picker.dart` (302), `lib/ui/widgets/custom_textformfield.dart` (106), `lib/ui/widgets/list_footer.dart` (143)
 - `lib/ui/widgets/moderation/moderation_menu.dart` (154), `lib/logic/moderation/content_filter.dart` (152), `lib/logic/moderation/blocked_users.dart` (140)
 - `lib/data/web_services/users_firestore/session.dart` (159), `lib/shared.dart` (116), `lib/ui/pages/admin_hub_page.dart` (131), `lib/styles/motion.dart` (~200)
-- `test/sponsored_ads_test.dart` (279), `test/sponsored_screens_test.dart` (431), `test/sponsored_widgets_test.dart` (334), `rules-tests/sponsored-ads-live.test.js` (273)
+- `test/sponsored_ads_test.dart` (279), `test/sponsored_screens_test.dart` (431), `test/sponsored_widgets_test.dart` (334), `backend/rules-tests/sponsored-ads-live.test.js` (273)
 
 Read in the relevant part: `firestore.rules` (`match /sponsoredAds` at 681–755 plus its
 helpers at 56–237), `firestore.rules.next` (923–988), `firestore.indexes.json` (213–250),
-`functions/index.js` (`onNotificationCreated` 693–735, `onContentReportCreated` 1404–1466,
+`backend/functions/index.js` (`onNotificationCreated` 693–735, `onContentReportCreated` 1404–1466,
 `deleteAccount` 2267–2390, `KIND_LABELS` 91–100), `lib/main.dart`,
 `lib/ui/pages/home_page.dart`, `lib/ui/widgets/home/home_feed.dart`,
 `lib/ui/pages/profile_page.dart`, `lib/ui/pages/notifications_page.dart`,
@@ -194,7 +194,7 @@ Opens on the `قيد المراجعة` filter (`sponsored_admin_page.dart:63`).
   the same amber as the badge, deliberately.
 - **Report sheet.** `ReportedContentKind.sponsoredAd`, label `إعلان ممول`
   (`content_report_model.dart:96, 118`); the Cloud Function's push label is the same
-  string (`functions/index.js:99`).
+  string (`backend/functions/index.js:99`).
 
 ---
 
@@ -772,7 +772,7 @@ Firestore read/write. Three functions nonetheless participate.
 
 ### 5.1 `onNotificationCreated` — Firestore trigger
 
-`functions/index.js:693-735`.
+`backend/functions/index.js:693-735`.
 
 - Trigger: `onDocumentCreated('users/{phone}/notifications/{notificationId}')`,
   region `TRIGGER_REGION`.
@@ -786,7 +786,7 @@ Firestore read/write. Three functions nonetheless participate.
 
 ### 5.2 `onContentReportCreated` — Firestore trigger
 
-`functions/index.js:1404-1466`.
+`backend/functions/index.js:1404-1466`.
 
 - Trigger: `onDocumentCreated('reports/{reportId}')`.
 - Pushes to **both** hard-coded moderator phones
@@ -799,7 +799,7 @@ Firestore read/write. Three functions nonetheless participate.
 
 ### 5.3 `deleteAccount` — callable, and what it does **not** do
 
-`functions/index.js:2267-2390`. Request `{}` (the uid is the only input, taken from
+`backend/functions/index.js:2267-2390`. Request `{}` (the uid is the only input, taken from
 `request.auth.uid`); response `{done: boolean, deleted: number}`; throws
 `HttpsError('unauthenticated')` with no session and `HttpsError('internal', 'purge failed')`
 on a subtree failure.
@@ -819,7 +819,7 @@ account therefore leaves that account's sponsored ads in the collection — see 
 ### 6.1 Hard field ceilings
 
 Declared once in `sponsored_ad_form_page.dart:29-57` (`_Limits`) and mirrored in **both**
-rulesets. `rules-tests/sponsored-ads-live.test.js:232-273` asserts all three copies agree.
+rulesets. `backend/rules-tests/sponsored-ads-live.test.js:232-273` asserts all three copies agree.
 
 | Field | Client cap | Enforced by | Rules cap |
 |---|---|---|---|
@@ -1012,14 +1012,14 @@ is still unauthenticated. For this feature that means the deployed rules and the
 
 Moderators are two hard-coded phone numbers, duplicated in three places that must stay in
 sync — `Moderators.phones` in `lib/data.dart:531-534`, `isModerator()` in
-`firestore.rules:68-71`, and `MODERATOR_PHONES` in `functions/index.js:73`:
+`firestore.rules:68-71`, and `MODERATOR_PHONES` in `backend/functions/index.js:73`:
 
 ```
 +966559020008
 +966539783865
 ```
 
-`rules-tests/sponsored-ads-live.test.js:216-228` fails the build if the rules list drifts
+`backend/rules-tests/sponsored-ads-live.test.js:216-228` fails the build if the rules list drifts
 from the Dart one.
 
 ### 8.2 What each role may do
@@ -1068,7 +1068,7 @@ three branches**:
 
 **Delete**: `isOwner(resource.data.publisherPhone) || isModerator()`.
 
-`rules-tests/sponsored-ads-live.test.js` proves each of: an ad cannot be born approved,
+`backend/rules-tests/sponsored-ads-live.test.js` proves each of: an ad cannot be born approved,
 born with a view count or a verdict; oversize title/details/price refused; >3 trades or
 >4 photos refused; unknown `kind` or `status` refused; `views` can only step forward by
 one; an author cannot approve their own ad; a stranger cannot approve; an author cannot
@@ -1181,7 +1181,7 @@ Uploads are capped at 8 MB for GIFs client-side to match the rules.
 20. **A blocked advertiser's inbox row survives.** `onNotificationCreated` suppresses only
     the push and deliberately leaves the document, because the client-side block list is
     local-first and works offline and for guests, and deleting the record would destroy it
-    if the user later unblocks (`functions/index.js:709-718`).
+    if the user later unblocks (`backend/functions/index.js:709-718`).
 21. **The admin fan-out is never awaited into the publish result.** An ad that saved but
     failed to notify anybody is still an ad and will be found in the queue next time
     (`sponsored_cubit.dart:411-414`). `_notifyAdmins` and `_notifyAuthor` both catch and
@@ -1191,7 +1191,7 @@ Uploads are capped at 8 MB for GIFs client-side to match the rules.
     notify themselves (`:593`).
 23. **`deleteAccount` does not remove `sponsoredAds`.** The subtree walk covers
     `users/{phone}/…` and the two collection-group sweeps cover `reviews` and `hires` only
-    (`functions/index.js:2164-2176, 2325-2352`). A deleted account's ads stay in the
+    (`backend/functions/index.js:2164-2176, 2325-2352`). A deleted account's ads stay in the
     collection with a `publisherPhone` that no longer resolves; the strip keeps showing
     them until they expire, and tapping the publisher row gives
     `حساب المعلن غير متاح`. Nobody can then delete them except a moderator, because

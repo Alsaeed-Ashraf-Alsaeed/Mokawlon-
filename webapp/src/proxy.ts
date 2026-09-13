@@ -27,7 +27,7 @@ const SESSION_COOKIE = "mokawlon_session";
  *
  * Recomputed here rather than looked up, which is what lets this run in
  * middleware at all — no database, no credentials, no cold start. It has to
- * stay in step with `listingId()` in `tools/migrate_goods.mjs`; both are one
+ * stay in step with `listingId()` in `backend/tools/migrate_goods.mjs`; both are one
  * line and neither will change, because changing it would orphan every
  * migrated document.
  */

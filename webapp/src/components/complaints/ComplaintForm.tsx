@@ -35,7 +35,7 @@ import {
  * filter on it. A signed-in visitor gets their phone prefilled; nothing else
  * differs.
  *
- * Validation is duplicated from `functions/complaints.js` deliberately. The
+ * Validation is duplicated from `backend/functions/complaints.js` deliberately. The
  * server's copy decides; this one exists so a refusal appears under the field
  * that caused it while the user still has it in front of them.
  */

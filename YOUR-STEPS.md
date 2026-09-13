@@ -69,7 +69,7 @@ sweep. The objects are the scanned commercial-registration certificates, which t
 door itself calls "the most sensitive thing the account holds," stored under
 `verificationDocs/{phone}/` (confirmed from the export). The live app already
 meets this: `deleteAccount` runs `deleteFiles({prefix: 'verificationDocs/{phone}/'})`
-(`functions/index.js:3899`), which is the App-Store / PDPL 5.1.1(v) deletion the
+(`backend/functions/index.js:3899`), which is the App-Store / PDPL 5.1.1(v) deletion the
 button exists to perform. Its Postgres replacement deletes the rows and leaves
 every certificate in MinIO — and because the rows go exactly as a row-count
 verifier expects, no test sees it. Not blocking today (nothing runs the door in
@@ -355,11 +355,11 @@ rewrite aimed at one reaches neither of the others.
 
 | | where | how big | what reaches it |
 |---|---|---|---|
-| 1 | the blob — `packages/etl/out/firestore-profile.json` | 2 commits | deleting that path from history |
-| 2 | real numbers **inside files that are still tracked** — `functions/index.js`, `webapp/spec/*.md`, three migrations, four audit scripts, several tests | 15 commits, 19 paths | replacing the digits in file contents |
+| 1 | the blob — `backend/etl/out/firestore-profile.json` | 2 commits | deleting that path from history |
+| 2 | real numbers **inside files that are still tracked** — `backend/functions/index.js`, `webapp/spec/*.md`, three migrations, four audit scripts, several tests | 15 commits, 19 paths | replacing the digits in file contents |
 | 3 | **the commit messages themselves** | 4 commits | replacing the digits in messages |
 
-Row 2 is the one that surprised me. You cannot delete `functions/index.js`
+Row 2 is the one that surprised me. You cannot delete `backend/functions/index.js`
 from history to get a phone number out of it — the file has to keep existing —
 so the technique that fixes row 1 does nothing here. Row 3 is worse in kind:
 a message is not a file, so a tool told to rewrite file contents will leave
@@ -454,7 +454,7 @@ The three that took care:
 - one was a live URL in four audit scripts, so it now points at the business's
   own contractor page rather than a customer's;
 - one was yours, described above;
-- one was the canonical example in nine files including `functions/index.js`
+- one was the canonical example in nine files including `backend/functions/index.js`
   and three `webapp/spec/*.md`.
 
 The activity footprint is worth seeing, because it answers what "is this a
@@ -471,7 +471,7 @@ below, so all the decisions sit together. Both are almost certainly yours — a 
 January 2024, and one in moderator tooling across 55 files. One of them has 38
 properties, 21 sponsored adverts and 8 verification requests in production,
 which is the footprint of the business account. Both are enrolled as
-moderators by `tools/enrol-moderator.mjs`, alongside the Italian number now
+moderators by `backend/tools/enrol-moderator.mjs`, alongside the Italian number now
 known to be yours — which is decent evidence on its own, but enrolment says
 who holds the account, not who holds the SIM, so I would rather you said it.
 
@@ -569,7 +569,7 @@ Seven rows, and I can show you which profiles.
 
 ## E · Are these two numbers yours?
 
-**Decided 11 Sep 2026:** both are the owner's. Recorded in `SECURITY.md` and `packages/etl/src/phone-census.mjs`.
+**Decided 11 Sep 2026:** both are the owner's. Recorded in `SECURITY.md` and `backend/etl/src/phone-census.mjs`.
 
 `+966559020008` — the support number in the site footer since January 2024 —
 and `+966539783865`. Both are enrolled as moderators, and one has 38 properties
@@ -817,7 +817,7 @@ register records an outcome without touching the plan.
 **Decided 11 Sep 2026:** add the emulator job to CI.
 
 `firestore.rules` is the whole security layer of the app people use today, and
-`rules-tests/` has twenty-five test suites for it. Nineteen of those need the
+`backend/rules-tests/` has twenty-five test suites for it. Nineteen of those need the
 Firebase emulator, and they run only when someone runs them by hand: CI runs the
 other six, and the pre-push hook only checks that the files parse. The CI file
 already says so — «a gap, named rather than hidden» — and expects it to close in
@@ -830,7 +830,7 @@ green.
 | option | cost |
 |---|---|
 | **Add an emulator job to CI** (my recommendation) | a few minutes of GitHub Actions per push |
-| **Run `npm run test:all` in `rules-tests/` by hand** before every rules deploy | nothing, until the one time it's skipped |
+| **Run `npm run test:all` in `backend/rules-tests/` by hand** before every rules deploy | nothing, until the one time it's skipped |
 
 **What I need from you:** yes or no to the CI job. The minutes are free on a
 public repository and count against the monthly allowance on a private one.
@@ -1162,7 +1162,7 @@ ready to soak somewhere — realistically several weeks.
 > fix it. Do not work around it — a workaround produces a box nobody can
 > rebuild, including us.
 >
-> This is the same table `infra/README.md` keeps for engineers. It belongs here
+> This is the same table `backend/infra/README.md` keeps for engineers. It belongs here
 > too, because you are the one being asked to run the code and you are the one
 > who cannot check the claim. (`mokawlon-40` pointed out that an earlier version
 > of this file said "written and tested" on line 4 and then asked you to run
@@ -1254,10 +1254,10 @@ Only after `ping 10.8.0.2` works, and only once we have decided how many boxes t
 
 ```bash
 # on the db box
-./infra/scripts/provision-db.sh
+./backend/infra/scripts/provision-db.sh
 
 # on the store box
-./infra/scripts/provision-store.sh
+./backend/infra/scripts/provision-store.sh
 ```
 
 Each installs its packages, closes the firewall to everything but SSH and
@@ -1422,7 +1422,7 @@ blocks Phase D, not Phase 0.
 
 ## What happens on my side
 
-While you work through these I am building `packages/etl` — the code that reads
+While you work through these I am building `backend/etl` — the code that reads
 every Firestore collection and loads it into Postgres, with the verifiers that
 refuse to let a load complete if a single row went missing. That needs no
 server, so the two tracks run in parallel.

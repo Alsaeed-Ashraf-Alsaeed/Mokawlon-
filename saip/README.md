@@ -3,9 +3,9 @@
 كل ما في هذا المجلد جاهز للرفع كما هو. أعِد توليده بعد أي تعديل على الكود:
 
 ```bash
-node tools/saip_package.mjs        # الأكواد
-node tools/saip_manual.mjs         # دليل الاستخدام
-node tools/saip_declarations.mjs   # التنازل والسرية
+node backend/tools/saip_package.mjs        # الأكواد
+node backend/tools/saip_manual.mjs         # دليل الاستخدام
+node backend/tools/saip_declarations.mjs   # التنازل والسرية
 ```
 
 ## طلبان لا طلب واحد
@@ -51,7 +51,7 @@ Android و iOS معاً، وهو الاستثناء المذكور. الموقع
 
 ```bash
 SAIP_AUTHOR="…" SAIP_OWNER="…" SAIP_CR="رقم السجل" SAIP_ID="رقم الهوية" \
-  node tools/saip_package.mjs && node tools/saip_declarations.mjs
+  node backend/tools/saip_package.mjs && node backend/tools/saip_declarations.mjs
 ```
 
 تمرير `SAIP_CR` و`SAIP_ID` يملأ رقمي السجل والهوية في عقد التنازل بدل النقاط.

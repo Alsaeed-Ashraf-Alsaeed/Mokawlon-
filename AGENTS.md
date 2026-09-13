@@ -61,18 +61,18 @@ The repo holds two front ends over one backend:
   Vercel. It is a separate implementation of the same product, not a build
   output of `mobile-app` (its README still says otherwise and is wrong).
 * the root — the shared Firebase backend (`functions/`, `firestore.rules`,
-  `storage.rules`, `firestore.indexes.json`, `rules-tests/`) plus `site/` and
+  `storage.rules`, `firestore.indexes.json`, `backend/rules-tests/`) plus `site/` and
   `tools/`. Both front ends talk to it, so it belongs to neither.
 
 And the backend that is replacing it, which this section did not mention at all
 while two of its three directories already existed:
 
-* `packages/db` — the Postgres schema: numbered forward-only migrations, the
+* `backend/db` — the Postgres schema: numbered forward-only migrations, the
   seeds, and the suite that connects as all four roles because grants and
   row-level security are only real when the connection is not the owner.
-* `packages/etl` — Firestore → Postgres. Exports each collection to disk, checks
+* `backend/etl` — Firestore → Postgres. Exports each collection to disk, checks
   those files, loads them, then checks the database against the files.
-* `apps/api` — the Fastify service both front ends will talk to instead of the
+* `backend/api` — the Fastify service both front ends will talk to instead of the
   Firestore client SDK. TypeScript run directly: Node strips the types, so there
   is no build step and no `tsconfig` to drift from what actually runs.
 
@@ -85,7 +85,7 @@ while two of its three directories already existed:
   A parameter property cost that package a red suite; this note is here rather
   than only in its README so a reader meets it before the failure does.
 
-  The same rule puts `packages/db/schema.ts` **out of reach from there
+  The same rule puts `backend/db/schema.ts` **out of reach from there
   entirely, types included**. A type-only import still pulls the file into the
   compiler's program, and its generated `export enum`s are errors under
   `erasableSyntaxOnly` even though the import erases and Node never loads it. A
@@ -169,16 +169,16 @@ of a new screen is. If the cheap shape needs a schema change or a new trigger,
 that is the right amount of work — do it, rather than shipping the expensive
 query and leaving the bill running.
 
-Cloud Functions are billed too, and `functions/index.js` already carries 7
+Cloud Functions are billed too, and `backend/functions/index.js` already carries 7
 `onDocumentWritten` and 4 `onDocumentCreated` triggers, with one more of each
-in `functions/complaints.js`. A trigger that writes a
+in `backend/functions/complaints.js`. A trigger that writes a
 document which fires another trigger is how a small feature turns into a runaway
 loop, so check what your write wakes up before you add one.
 
 ## The backend is moving to Postgres, and it has to be fast at scale
 
-`packages/db` holds the Postgres schema that replaces Firestore — see
-[packages/db/README.md](packages/db/README.md) before touching it, and the
+`backend/db` holds the Postgres schema that replaces Firestore — see
+[backend/db/README.md](backend/db/README.md) before touching it, and the
 migration plan for why. Nothing there is live yet; both front ends still read
 Firebase, and the two cost rules above still govern everything that does.
 
@@ -212,11 +212,11 @@ and everything for the wrong plan, so the work moves from *rationing reads* to
 * **`EXPLAIN (ANALYZE, BUFFERS)` before shipping a board query**, against data
   of a realistic size. A plan chosen over ten rows tells you nothing.
 
-`packages/db/test/schema-audit.test.mjs` enforces the checkable half of that on
+`backend/db/test/schema-audit.test.mjs` enforces the checkable half of that on
 every run — unindexed foreign keys, duplicate indexes, missing tiebreaks,
 unbounded text, privileges that do not say what they mean — so a migration that
 drifts fails rather than waiting to be noticed. Run `npm test` from
-`packages/db`; the README explains how to get a database in one command.
+`backend/db`; the README explains how to get a database in one command.
 
 ## Security rules are part of the feature, not paperwork
 
@@ -227,7 +227,7 @@ written in the same change, and it must be the narrow rule — the specific
 fields, for the specific owner, in the specific state — never a broad `allow`
 that happens to make the screen work.
 
-`rules-tests/` exists for exactly this, and has 19 suites in it. Add cases for
+`backend/rules-tests/` exists for exactly this, and has 19 suites in it. Add cases for
 what your feature allows *and* for what it must refuse, then run them. A rule
 change nobody wrote a denial test for is an untested rule.
 

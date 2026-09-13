@@ -278,7 +278,7 @@ export function OfferFormLive({
       //
       // The counter was never written from here at all. The comment that used
       // to stand here said a trigger bumped it; no such trigger exists in
-      // `functions/index.js`, and the app has always incremented it
+      // `backend/functions/index.js`, and the app has always incremented it
       // client-side. So every offer filed from the site left
       // `applicationsCount` where it was, and the number both stacks render on
       // the project card — «العروض المقدمة» — silently undercounted by exactly

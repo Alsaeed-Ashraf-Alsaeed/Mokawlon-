@@ -28,7 +28,7 @@ import { MockConsent } from "./MockConsent";
  * to read the disclaimer first.
  *
  * The gate is deliberately **the same environment variable the server uses**
- * (`providerFor` in `functions/nafath.js`). One name, one meaning on both
+ * (`providerFor` in `backend/functions/nafath.js`). One name, one meaning on both
  * sides: the mock exists only where somebody has explicitly permitted it, and
  * production permits it nowhere. It is read on the server, so it is a plain
  * environment variable rather than a `NEXT_PUBLIC_` one — nothing about the

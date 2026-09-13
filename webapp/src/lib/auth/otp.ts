@@ -18,7 +18,7 @@
  */
 import { appCheckHeader } from "@/lib/firebase/client";
 
-/** The server's `error` strings, from `functions/index.js`. */
+/** The server's `error` strings, from `backend/functions/index.js`. */
 export type OtpErrorCode =
   | "invalid_phone"
   | "cooldown"
@@ -86,7 +86,7 @@ function endpoint(name: "requestOtp" | "verifyOtp"): string {
 
 async function post(url: string, body: unknown): Promise<OtpResult> {
   let res: Response;
-  // `appCheckOk` in `functions/index.js` reads `x-firebase-appcheck` off these
+  // `appCheckOk` in `backend/functions/index.js` reads `x-firebase-appcheck` off these
   // requests, and the SDK does not attach it to a hand-written `fetch` the way
   // it does to Firestore and callables. Without this the endpoints have never
   // received a token from the site, so `APPCHECK_ENFORCE=true` — the console

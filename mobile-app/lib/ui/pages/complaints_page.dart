@@ -102,7 +102,7 @@ class _ComplaintsPageState extends State<ComplaintsPage> {
 
   /// The client's copy of the server's rules. Returns Arabic, or null.
   ///
-  /// Duplicated from `functions/complaints.js` deliberately: the server's copy
+  /// Duplicated from `backend/functions/complaints.js` deliberately: the server's copy
   /// decides, and this one exists so a refusal appears while the user still has
   /// the field in front of them rather than after a round trip.
   String? _localProblem() {

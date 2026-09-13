@@ -57,7 +57,7 @@ The full article, audited against the codebase.
 
 **Not started.** This is the technical integration with REGA's systems, and it
 is gated on the Business Center authentication (D-2). There is no REGA API
-client in this codebase — `functions/wathq.js` integrates **Wathq**, the
+client in this codebase — `backend/functions/wathq.js` integrates **Wathq**, the
 commercial-registry service used to verify contractors' CRs, which is a
 different system entirely.
 
@@ -74,7 +74,7 @@ over WhatsApp/SMS (`requestOtp` / `verifyOtp`, uid = phone number); النفاذ
 the server writes a badge. المادة الثامنة/٢ asks that a publisher be
 *identified* through النفاذ, not that they log in with it.
 
-Server: `functions/nafath.js`, `nafathStart`, `nafathCallback`. Clients: a
+Server: `backend/functions/nafath.js`, `nafathStart`, `nafathCallback`. Clients: a
 skippable post-sign-in introduction, a profile banner, a red dot on the account
 tab, and a publish interception — all four in both the app and the site. Runs
 today against a mock provider that **cannot be reached in production**: it needs

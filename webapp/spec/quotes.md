@@ -1,7 +1,7 @@
 # Quotes, bids and hiring
 
 Reverse-engineered from the Flutter app at `mobile-app/`, the Cloud Functions at
-`functions/index.js`, and `firestore.rules` / `firestore.rules.next` /
+`backend/functions/index.js`, and `firestore.rules` / `firestore.rules.next` /
 `firestore.indexes.json` at the repo root. Every claim below is traceable to a
 file and line quoted in place. Anything not verified is listed under
 *Open questions* at the end of section 10.
@@ -1309,14 +1309,14 @@ Firestore hard-caps a batch at 500 operations.
 
 **No `httpsCallable` is invoked anywhere in this area.** The app's only
 callables are `deleteAccount` and `deleteReview`
-(`functions/index.js:2112, 2267`; the client wrapper is
+(`backend/functions/index.js:2112, 2267`; the client wrapper is
 `mobile-app/lib/data/web_services/functions_api.dart`), and neither is reachable
 from a quote, a bid, a hire or a site visit. Everything server-side here is a
-**Firestore trigger**, region `us-central1` (`functions/index.js:504`).
+**Firestore trigger**, region `us-central1` (`backend/functions/index.js:504`).
 
 ### 5.1 `onApplicationApproved` — the hire index
 
-`functions/index.js:1956-2097`.
+`backend/functions/index.js:1956-2097`.
 
 ```
 trigger: onDocumentWritten
@@ -1387,7 +1387,7 @@ belt-and-braces copy while the deployed rules still permit a client hire write.
 
 ### 5.2 `onNotificationCreated` — push fan-out
 
-`functions/index.js:693-736`.
+`backend/functions/index.js:693-736`.
 
 ```
 trigger: onDocumentCreated

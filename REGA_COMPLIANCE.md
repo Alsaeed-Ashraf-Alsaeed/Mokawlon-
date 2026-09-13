@@ -117,7 +117,7 @@ has quietly given itself two extra days over every weekend.
 
 ## How it is built
 
-**Intake is server-side** (`functions/complaints.js`), for three reasons that
+**Intake is server-side** (`backend/functions/complaints.js`), for three reasons that
 each independently rule out a client write:
 
 1. **Anyone may complain.** Someone harmed by a listing here may have no
@@ -150,8 +150,8 @@ maintains is not evidence. Complaints can never be deleted.
 
 | Layer | Path |
 |---|---|
-| The register: endpoints, triggers, SLA clock, vocabulary | `functions/complaints.js` |
-| Wiring and the plain-text WhatsApp sender | `functions/index.js` — the Complaints section |
+| The register: endpoints, triggers, SLA clock, vocabulary | `backend/functions/complaints.js` |
+| Wiring and the plain-text WhatsApp sender | `backend/functions/index.js` — the Complaints section |
 | Access rules | `firestore.rules` — `match /complaints/{caseNumber}` |
 | Evidence storage | `storage.rules` — `match /complaintEvidence/...` |
 | Index | `firestore.indexes.json` — `complaints (status, createdAt)` |
@@ -274,7 +274,7 @@ in `/config/nafath` — not a rules deploy on the day the Authority is waiting.
 
 **The gate ships switched off, deliberately.** Nobody carries the badge yet, so
 a gate switched on before the integration is live would refuse every publisher
-on the platform at once. `rules-tests/properties.test.js` pins both directions.
+on the platform at once. `backend/rules-tests/properties.test.js` pins both directions.
 
 ---
 

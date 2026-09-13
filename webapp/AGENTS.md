@@ -63,7 +63,7 @@ The repo holds two front ends over one backend:
   Vercel. It is a separate implementation of the same product, not a build
   output of `mobile-app` (its README still says otherwise and is wrong).
 * the root — the shared Firebase backend (`functions/`, `firestore.rules`,
-  `storage.rules`, `firestore.indexes.json`, `rules-tests/`) plus `site/` and
+  `storage.rules`, `firestore.indexes.json`, `backend/rules-tests/`) plus `site/` and
   `tools/`. Both front ends talk to it, so it belongs to neither.
 
 ## A feature is not done until it is in both
@@ -104,7 +104,7 @@ The cheap shape is almost always the same one, and this repo already uses it:
 
 * **Store the answer, don't compute it.** `applicationsCount` and `ratingCount`
   are fields on the parent document, maintained by `FieldValue.increment` in a
-  `functions/index.js` trigger. One read gets you the number. Never
+  `backend/functions/index.js` trigger. One read gets you the number. Never
   `getDocs()`/`.get()` a collection so you can take its `.length`, and reach for
   `count()`/`getCountFromServer()` only when a stored counter genuinely cannot
   work — it is cheaper than reading the docs, but a stored field is cheaper
@@ -131,7 +131,7 @@ of a new screen is. If the cheap shape needs a schema change or a new trigger,
 that is the right amount of work — do it, rather than shipping the expensive
 query and leaving the bill running.
 
-Cloud Functions are billed too, and `functions/index.js` already carries 6
+Cloud Functions are billed too, and `backend/functions/index.js` already carries 6
 `onDocumentWritten` and 5 `onDocumentCreated` triggers. A trigger that writes a
 document which fires another trigger is how a small feature turns into a runaway
 loop, so check what your write wakes up before you add one.
@@ -145,7 +145,7 @@ written in the same change, and it must be the narrow rule — the specific
 fields, for the specific owner, in the specific state — never a broad `allow`
 that happens to make the screen work.
 
-`rules-tests/` exists for exactly this, and has 16 suites in it. Add cases for
+`backend/rules-tests/` exists for exactly this, and has 16 suites in it. Add cases for
 what your feature allows *and* for what it must refuse, then run them. A rule
 change nobody wrote a denial test for is an untested rule.
 

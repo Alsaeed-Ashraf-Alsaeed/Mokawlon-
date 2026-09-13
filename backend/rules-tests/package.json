@@ -1,0 +1,43 @@
+{
+  "name": "mokawlon-rules-tests",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Security-rules tests for firestore.rules, run against the Firestore emulator.",
+  "scripts": {
+    "test": "node --test --test-concurrency=1 auth-rules.test.js chat-privacy.test.js reviews.test.js properties.test.js sponsored-ads.test.js sponsored-ads-live.test.js city-vocabulary.test.js",
+    "test:emulator": "cd .. && firebase emulators:exec --only firestore --project mokawlon-test \"npm --prefix rules-tests test\"",
+    "test:all": "npm run test:emulator && npm run test:listings && npm run test:storage && npm run test:admin && npm run test:fanout && npm run test:verification && npm run test:complaints && npm run test:expiry && npm run test:wathq-decisions && npm run test:otp && npm run test:wathq && npm run test:aliases && npm run test:totp && npm run test:plan-matrix && npm run test:project-review && npm run test:nafath && npm run test:nafath-provider && npm run test:nafath-parity && npm run test:nafath-writes",
+    "test:fanout": "cd .. && firebase emulators:exec --only firestore,functions --project mokawlon-test \"node --test backend/rules-tests/fanout.test.js\"",
+    "test:storage": "cd .. && firebase emulators:exec --only storage --project mokawlon-test \"node --test backend/rules-tests/storage.test.js\"",
+    "test:wathq": "node --test wathq.test.js",
+    "test:nafath-provider": "node --test nafath-provider.test.js",
+    "test:nafath-parity": "node --test nafath-parity.test.js",
+    "test:nafath-writes": "cd .. && firebase emulators:exec --only firestore --project mokawlon-nafath-writes \"node --test backend/rules-tests/nafath-writes.test.js\"",
+    "test:verification": "cd .. && firebase emulators:exec --only firestore,functions --project mokawlon-test \"node --test backend/rules-tests/verification-trigger.test.js\"",
+    "test:complaints": "cd .. && firebase emulators:exec --only firestore,functions,storage --project mokawlon-test \"node --test backend/rules-tests/complaints-register.test.js\"",
+    "test:auth": "cd .. && firebase emulators:exec --only firestore --project mokawlon-rules-auth \"node --test backend/rules-tests/auth-rules.test.js\"",
+    "test:chat": "cd .. && firebase emulators:exec --only firestore --project mokawlon-rules-chat \"node --test --test-concurrency=1 backend/rules-tests/chat-privacy.test.js\"",
+    "test:wathq-decisions": "cd .. && firebase emulators:exec --only firestore,functions --project mokawlon-test \"node --test backend/rules-tests/wathq-decisions.test.js\"",
+    "test:reviews": "cd .. && firebase emulators:exec --only firestore --project mokawlon-rules-reviews \"node --test backend/rules-tests/reviews.test.js\"",
+    "test:otp": "cd .. && firebase emulators:exec --only firestore --project mokawlon-test \"node --test backend/rules-tests/otp-idempotency.test.js\"",
+    "test:properties": "cd .. && firebase emulators:exec --only firestore --project mokawlon-rules-properties \"node --test backend/rules-tests/properties.test.js\"",
+    "test:ads": "cd .. && firebase emulators:exec --only firestore --project mokawlon-rules-ads \"node --test backend/rules-tests/sponsored-ads.test.js\"",
+    "test:ads-live": "cd .. && firebase emulators:exec --only firestore --project mokawlon-rules-ads-live \"node --test backend/rules-tests/sponsored-ads-live.test.js\"",
+    "test:admin": "cd .. && firebase emulators:exec --only firestore --project mokawlon-rules-admin \"node --test backend/rules-tests/admin-triage.test.js\"",
+    "test:cities": "cd .. && firebase emulators:exec --only firestore --project mokawlon-rules-cities \"node --test backend/rules-tests/city-vocabulary.test.js\"",
+    "test:aliases": "node --test city-aliases-drift.test.js",
+    "test:expiry": "cd .. && firebase emulators:exec --only firestore,functions --project mokawlon-test \"node --test backend/rules-tests/listing-expiry.test.js\"",
+    "test:listings": "cd .. && firebase emulators:exec --only firestore --project mokawlon-rules-listings \"node --test backend/rules-tests/listings.test.js\"",
+    "test:nafath": "cd .. && firebase emulators:exec --only firestore --project mokawlon-rules-nafath \"node --test backend/rules-tests/nafath.test.js\"",
+    "test:totp": "node --test totp.test.js",
+    "test:project-review": "cd .. && firebase emulators:exec --only firestore --project mokawlon-rules-project-review \"node --test backend/rules-tests/project-review.test.js\"",
+    "test:plan-matrix": "node --test plan-stage-matrix.test.js"
+  },
+  "dependencies": {
+    "@firebase/rules-unit-testing": "^3.0.4",
+    "firebase": "^10.13.2"
+  },
+  "devDependencies": {
+    "firebase-admin": "^13.10.0"
+  }
+}

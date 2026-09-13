@@ -39,16 +39,16 @@ import { useRouter } from "next/navigation";
 import { getFunctions, httpsCallable, type FunctionsError } from "firebase/functions";
 import { auth, firebaseApp } from "@/lib/firebase/client";
 
-/** Matches `TRIGGER_REGION` in `functions/index.js`. */
+/** Matches `TRIGGER_REGION` in `backend/functions/index.js`. */
 const REGION = "us-central1";
 
 const MESSAGES: Record<string, string> = {
   wrong_code: "الرمز غير صحيح، تأكد من التطبيق وحاول مرة أخرى",
   not_enrolled:
-    "لم يتم تفعيل التحقق بخطوتين لهذا الحساب بعد. شغّل tools/enrol-moderator.mjs.",
+    "لم يتم تفعيل التحقق بخطوتين لهذا الحساب بعد. شغّل backend/tools/enrol-moderator.mjs.",
   "permission-denied": "الرمز غير صحيح، تأكد من التطبيق وحاول مرة أخرى",
   "failed-precondition":
-    "لم يتم تفعيل التحقق بخطوتين لهذا الحساب بعد. شغّل tools/enrol-moderator.mjs.",
+    "لم يتم تفعيل التحقق بخطوتين لهذا الحساب بعد. شغّل backend/tools/enrol-moderator.mjs.",
   unauthenticated: "انتهت الجلسة، سجّل الدخول مرة أخرى",
   // Five guesses per fifteen minutes, per moderator. Its own message rather
   // than the generic one: the window refills on its own, so the moderator has

@@ -45,7 +45,7 @@ export const firebaseApp: FirebaseApp = getApps().length
  * token Firebase signed — and that is the whole of it. Nothing anywhere
  * establishes that the caller is this website or the phone app rather than a
  * script holding the same public config, and the public config ships to every
- * visitor by design. Every per-address ceiling in `functions/index.js` says as
+ * visitor by design. Every per-address ceiling in `backend/functions/index.js` says as
  * much out loud: `callerIp` "throttles rather than authorises", and the note
  * above it names App Check as the thing that would make it a guarantee.
  *

@@ -31,9 +31,9 @@ Read in part: `lib/main.dart`, `lib/ui/pages/profile_page.dart`,
 `lib/ui/pages/each_worker_page.dart`, `lib/ui/pages/full_asked_service_page.dart`,
 `lib/ui/pages/otp_page.dart`, `lib/ui/widgets/good_card.dart`,
 `lib/ui/widgets/home/rated_workers_carousel.dart`,
-`lib/ui/widgets/profile/profile_shell.dart`, `functions/index.js`,
+`lib/ui/widgets/profile/profile_shell.dart`, `backend/functions/index.js`,
 `firestore.rules`, `firestore.rules.next`, `firestore.indexes.json`,
-`rules-tests/rules.test.js`, `rules-tests/auth-rules.test.js`.
+`backend/rules-tests/rules.test.js`, `backend/rules-tests/auth-rules.test.js`.
 
 ---
 
@@ -584,12 +584,12 @@ The whole set is rewritten on every mutation (`_persist`), never appended.
 client-SDK Firestore traffic.
 
 One function touches the data: `deleteAccount`
-(`functions/index.js:2261-2320+`, region `us-central1` — `TRIGGER_REGION` at
-`functions/index.js:504`, mirrored as `FunctionsApi.region` in
+(`backend/functions/index.js:2261-2320+`, region `us-central1` — `TRIGGER_REGION` at
+`backend/functions/index.js:504`, mirrored as `FunctionsApi.region` in
 `lib/data/web_services/functions_api.dart:12`).
 
 - **Request shape:** none. `callable.call()` with no payload; identity is
-  `request.auth.uid`, which *is* the phone number (`functions/index.js:2265-2272`).
+  `request.auth.uid`, which *is* the phone number (`backend/functions/index.js:2265-2272`).
 - **Response shape:** `{done: boolean, deleted: number}`.
 - **Client handling** (`functions_api.dart:32-44`): a 2-minute
   `HttpsCallableOptions(timeout:)`, looped up to **25 rounds** until
@@ -599,7 +599,7 @@ One function touches the data: `deleteAccount`
   purge throws. `profile_page.dart:884-891` catches any throw, resets
   `isDeletingAccount`, and shows `تعذر حذف الحساب, برجاء المحاولة مرة أخرى`.
 - **What it does to this feature:** `ACCOUNT_SUBCOLLECTIONS`
-  (`functions/index.js:2164-2176`) includes `'saved'`, `'savedGoods'` and
+  (`backend/functions/index.js:2164-2176`) includes `'saved'`, `'savedGoods'` and
   `'savedRequests'`; each is walked by `purgeQuery` in pages of `PURGE_PAGE = 300`
   under a `PURGE_TIME_BUDGET_MS = 45_000` deadline, batch-deleted, and resumable
   because it re-enumerates rather than using a cursor.
@@ -798,7 +798,7 @@ match /savedRequests/{itemId} {
   `savedGoods`/`savedRequests` cannot use it because their ids are composite
   (`firestore.rules:360-363`).
 - **Anyone can read anyone's shortlists, and today anyone can write into anyone's.**
-  Covered by `rules-tests/rules.test.js:114-149`, which asserts an
+  Covered by `backend/rules-tests/rules.test.js:114-149`, which asserts an
   unauthenticated client succeeds at exactly that.
 
 ### 8.3 What the rules will enforce — `firestore.rules.next` (staged, not deployed)
@@ -817,7 +817,7 @@ match /saved/{contractorPhone} {
 (`firestore.rules:60-62`), and the uid **is** the phone number, minted by
 `verifyOtp` as a custom token (`session.dart:14-19`, `:36-40`). `savedGoods` and
 `savedRequests` get `isOwner(phone) && sizeOk()` with no id check.
-`rules-tests/auth-rules.test.js:82-85` asserts a signed-in stranger fails to write
+`backend/rules-tests/auth-rules.test.js:82-85` asserts a signed-in stranger fails to write
 into someone else's `saved`.
 
 Reads stay world-open in both files. **Shortlists are public data**: anyone who

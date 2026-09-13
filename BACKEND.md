@@ -34,7 +34,7 @@ system, and the reason for everything in section 2.
 | `functions/` | 31 Cloud Functions | The jobs a client cannot be trusted to do: OTP, verification, notifications, complaints, account deletion, Nafath. |
 | `firestore.indexes.json` | 58 indexes | Every query shape the boards use. A missing one is a broken page. |
 | `storage.rules` | 159 lines | Who may upload and read files. |
-| `rules-tests/` | 25 suites | What proves the rules actually refuse what they claim to. |
+| `backend/rules-tests/` | 25 suites | What proves the rules actually refuse what they claim to. |
 
 **Why we are leaving it.** The rules language cannot express the domain. It
 cannot loop over a list, look inside a map, or compare a date to now — so
@@ -49,7 +49,7 @@ write.
 
 ## 2. The new backend: three pieces
 
-### `packages/db` — the database
+### `backend/db` — the database
 
 PostgreSQL 18. This is where most of the old `firestore.rules` went: not
 rewritten as code, but turned into structure the database enforces itself.
@@ -117,7 +117,7 @@ check the refusal. An honest per-object coverage figure would have to be
 measured by disabling each policy and seeing whether a test notices, and that
 has not been done.
 
-### `packages/etl` — moving the data across
+### `backend/etl` — moving the data across
 
 Reads every Firestore collection to files, checks those files, loads them into
 Postgres, then checks the database against the files.
@@ -153,7 +153,7 @@ again at cutover, so it starts empty. (Reference data such as cities and trades
 is seeded from the catalogue rather than imported, and tables that only exist at
 runtime, like rate limits, have nothing to import.)
 
-### `apps/api` — the new server
+### `backend/api` — the new server
 
 Fastify, TypeScript, talking to Postgres. This is the newest piece and it is
 just beginning.
@@ -275,14 +275,14 @@ here because they are backend decisions:
 ## 6. Running each piece
 
 ```
-packages/db     ./sql/dev-up.sh          build a database from empty
+backend/db     ./sql/dev-up.sh          build a database from empty
                 npm test                 the whole suite; needs DATABASE_URL
 
-packages/etl    npm test                 the suite; the db ones skip without a database
+backend/etl    npm test                 the suite; the db ones skip without a database
                 node src/load.mjs <name> load one collection (dry unless --commit)
                 node src/verify.mjs      every check, fails on any skip
 
-apps/api        npm test                 everything; the db ones skip without a database
+backend/api        npm test                 everything; the db ones skip without a database
                 npm run test:db          just those; REFUSES if it cannot connect
                 npm run typecheck        the compiler
                 npm run dev              run it locally

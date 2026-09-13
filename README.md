@@ -6,7 +6,7 @@ Two front ends over one Firebase backend.
 mobile-app/   the Flutter app — Android and iOS, and the source the web build compiles from
 webapp/       the browser build and its Vercel deployment
 functions/    Cloud Functions
-rules-tests/  security-rules tests, run against the Firestore emulator
+backend/rules-tests/  security-rules tests, run against the Firestore emulator
 site/         the privacy and support pages served by Firebase Hosting
 tools/        one-off migration and seeding scripts
 ```

@@ -214,7 +214,7 @@ describe("generated/legal.ts", () => {
     expect(TERMS).toBe(tripleQuoted(dart, "String conditions = '''"));
   });
 
-  it("holds the privacy policy the app shows, as tools/build_site.mjs extracts it", () => {
+  it("holds the privacy policy the app shows, as backend/tools/build_site.mjs extracts it", () => {
     const dart = readFileSync(repo("mobile-app/lib/data/privacy_policy.dart"), "utf8");
     const stamp = /const String privacyPolicyUpdatedAt = '([^']+)'/.exec(dart);
     if (!stamp) throw new Error("privacyPolicyUpdatedAt not found — the Dart moved");

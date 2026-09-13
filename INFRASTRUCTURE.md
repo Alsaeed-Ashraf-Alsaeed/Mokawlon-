@@ -86,7 +86,7 @@ Caddy, so the app is never exposed without TLS in front of it.
 ## Deploying
 
 ```bash
-tools/deploy-ksa.sh root@130.94.59.228 mokawlon.com
+backend/tools/deploy-ksa.sh root@130.94.59.228 mokawlon.com
 ```
 
 Builds the image locally, ships it over SSH, runs it, installs Caddy, and
@@ -123,7 +123,7 @@ The apex is canonical because `layout.tsx` builds every canonical URL from
 of the site on two hostnames is a duplicate-content problem, not a convenience.
 
 The `:80` preview block is gone. So is the single-block Caddyfile — see
-`tools/deploy-ksa.sh`, which now writes the two-block version.
+`backend/tools/deploy-ksa.sh`, which now writes the two-block version.
 
 ### What went wrong, so it does not go wrong again
 
@@ -173,7 +173,7 @@ answer and it is the one that counts.
 
 The registrant is a **Saudi** name and address (Madinah, SA), which is worth
 knowing before the Authority asks: the platform runs in Riyadh and the domain
-is held in the Kingdom. `node tools/domain_evidence.mjs` prints the record as
+is held in the Kingdom. `node backend/tools/domain_evidence.mjs` prints the record as
 the PDF the application asks for.
 
 ### Two things Vercel was doing that nobody was doing here
@@ -203,7 +203,7 @@ one too rather than assuming parity.
 
 ### The two documents the application asks for
 
-`node tools/hosting_evidence.mjs` and `node tools/domain_evidence.mjs` build
+`node backend/tools/hosting_evidence.mjs` and `node backend/tools/domain_evidence.mjs` build
 them into `rega-evidence/`. Re-run both before sending; expiry dates and
 routing move.
 

@@ -1,7 +1,7 @@
 # Service requests and offers
 
 Reverse-engineered from the Flutter app at `mobile-app/`, the Cloud Functions at
-`functions/index.js`, and `firestore.rules` / `firestore.rules.next` /
+`backend/functions/index.js`, and `firestore.rules` / `firestore.rules.next` /
 `firestore.indexes.json` at the repo root. Every claim below is traceable to a
 file:line quoted inline. Anything not verified is in §11 (open questions), not
 asserted here.
@@ -897,7 +897,7 @@ users/{customerPhone}/askedServices/{date}.delete()
 `addAskedService` / `removeAskedService`, `users_firestore.dart:623-631` and
 `:1149-1156`. The delete removes only the request document — its `applications`
 and `plan` subcollections are **orphaned** on the client path (the `deleteAccount`
-callable is the only thing that walks them, `functions/index.js:2179`).
+callable is the only thing that walks them, `backend/functions/index.js:2179`).
 
 Full request document shape (`AskedService.toJson`,
 `asked_service_model.dart:397-420`):
@@ -1007,12 +1007,12 @@ document triggers. (`FunctionsApi` — `lib/data/web_services/functions_api.dart
 45 lines — only carries `deleteAccount`.)
 
 ### 5.1 `onAskedServiceCreated`
-`functions/index.js:1160-1310`. Trigger:
+`backend/functions/index.js:1160-1310`. Trigger:
 `onDocumentCreated('users/{phone}/askedServices/{serviceDate}')`.
 
 **Input:** the created request document.
 **Behaviour:**
-Constants (`functions/index.js:510-516`): `FIRESTORE_BATCH_LIMIT = 500`,
+Constants (`backend/functions/index.js:510-516`): `FIRESTORE_BATCH_LIMIT = 500`,
 `MAX_TRADES_PER_PROJECT = 5`, `PER_TRADE_LIMIT = 12`,
 `MAX_ANNOUNCE_RECIPIENTS = 25`.
 
@@ -1039,7 +1039,7 @@ Constants (`functions/index.js:510-516`): `FIRESTORE_BATCH_LIMIT = 500`,
    targetType: 'request'
    actorPhone: customerPhone
    ```
-   `announceBody` (`functions/index.js:534-538`) produces
+   `announceBody` (`backend/functions/index.js:534-538`) produces
    `تم نشر مشروع "{trade}"[ في {city}][ بميزانية حتى {budgetMax} ريال]. قدّم عرضك الآن`,
    using a JS reimplementation of the same manual thousands-separator
    `formatRiyals` the Dart side uses.
@@ -1056,7 +1056,7 @@ notification settings unreachable; and `targetId` used `'|'`, which the client's
 to nothing and answered **لم يعد هذا العنصر متاحا**.
 
 ### 5.2 `onApplicationApproved`
-`functions/index.js:1956-2093`. Trigger:
+`backend/functions/index.js:1956-2093`. Trigger:
 `onDocumentWritten('users/{phone}/askedServices/{serviceDate}/applications/{contractorPhone}')`.
 
 **Guard:** `if (wasApproved === isApproved) return;` — every other write on an
@@ -1093,7 +1093,7 @@ be a customer forging unlimited entitlements to review anyone by inventing
 project dates.
 
 ### 5.3 `onNotificationCreated`
-`functions/index.js:693`. Watches `users/{phone}/notifications/{id}` and is the
+`backend/functions/index.js:693`. Watches `users/{phone}/notifications/{id}` and is the
 single push fan-out point for the whole app — blocks, dead-token pruning and the
 payload shape live there once. Nothing in this area pushes directly.
 

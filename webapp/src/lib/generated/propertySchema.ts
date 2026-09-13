@@ -1,7 +1,7 @@
 /**
  * The property catalogue, GENERATED from the Flutter source.
  *
- *   node tools/generate_property_schema.mjs
+ *   node backend/tools/generate_property_schema.mjs
  *
  * Source of truth: mobile-app/lib/data/properties/property_schema.dart.
  * Do not hand-edit — the drift test in src/lib/__tests__/property.test.ts

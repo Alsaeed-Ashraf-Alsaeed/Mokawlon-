@@ -8,8 +8,8 @@ write. This is the source for the Next.js app's TypeScript type layer.
 
 | File | Lines |
 |---|---|
-| `/Users/elsaid/me/Mokawlon-/functions/index.js` | 2392 |
-| `/Users/elsaid/me/Mokawlon-/functions/wathq.js` | 406 |
+| `/Users/elsaid/me/Mokawlon-/backend/functions/index.js` | 2392 |
+| `/Users/elsaid/me/Mokawlon-/backend/functions/wathq.js` | 406 |
 | `/Users/elsaid/me/Mokawlon-/mobile-app/lib/data/web_services/functions_api.dart` | 44 |
 | `/Users/elsaid/me/Mokawlon-/mobile-app/lib/data/models/json_parsing.dart` | 144 |
 | `/Users/elsaid/me/Mokawlon-/mobile-app/lib/data/models/*.dart` (20 models) | 4675 |
@@ -20,17 +20,17 @@ write. This is the source for the Next.js app's TypeScript type layer.
 | `/Users/elsaid/me/Mokawlon-/mobile-app/lib/data/web_services/users_firestore/push_tokens_firestore.dart` | 91 |
 | `/Users/elsaid/me/Mokawlon-/mobile-app/lib/data/web_services/users_firestore/moderation_firestore.dart` | 84 |
 | `/Users/elsaid/me/Mokawlon-/mobile-app/lib/data/arabic_text.dart` | 45 |
-| partial reads: `notifications_firestore.dart`, `chat_firestore.dart`, `users_firestore.dart`, `auth_cubit.dart`, `otp_challenge.dart`, `otp_page.dart`, `profile_page.dart`, `data.dart`, `firestore.rules.next`, `firestore.indexes.json`, `firebase.json`, `functions/package.json`, `functions/.env.example` | — |
+| partial reads: `notifications_firestore.dart`, `chat_firestore.dart`, `users_firestore.dart`, `auth_cubit.dart`, `otp_challenge.dart`, `otp_page.dart`, `profile_page.dart`, `data.dart`, `firestore.rules.next`, `firestore.indexes.json`, `firebase.json`, `backend/functions/package.json`, `backend/functions/.env.example` | — |
 
 **Project constants that everything below depends on**
 
 | Constant | Value | Source |
 |---|---|---|
 | Firebase project id | `mokawlon-2c4da` | `firebase.json` |
-| Functions region (all 12) | `us-central1` | `TRIGGER_REGION`, `functions/index.js:530`; `FunctionsApi.region`, `functions_api.dart:12` |
+| Functions region (all 12) | `us-central1` | `TRIGGER_REGION`, `backend/functions/index.js:530`; `FunctionsApi.region`, `functions_api.dart:12` |
 | HTTP base URL | `https://us-central1-mokawlon-2c4da.cloudfunctions.net` | `otp_api.dart:52-53` |
-| Firestore database location | `nam5` (US multi-region), addressed by Eventarc as `us-central1` | `functions/index.js:518-529` |
-| Node runtime | 22 | `functions/package.json` |
+| Firestore database location | `nam5` (US multi-region), addressed by Eventarc as `us-central1` | `backend/functions/index.js:518-529` |
+| Node runtime | 22 | `backend/functions/package.json` |
 | Moderator phones | `+966559020008`, `+966539783865` | `MODERATOR_PHONES` `index.js:99`; `Moderators.phones` `lib/data.dart:530-534`; `isModerator()` `firestore.rules.next:129-132` |
 | Firebase Auth uid | **is the phone number, `+` followed by digits** (`+966500000185`) | `verifyOtp`, `index.js:484` |
 
@@ -128,7 +128,7 @@ Everything in §2 follows from these, and the web app must preserve both:
     * `success && token` → `Session.signIn(token, expectedUid: phone)`; on `false` the login **fails** with `OtpResult.networkError` (`auth_cubit.dart:124-133`).
     * `wrong_code` → `OtpResult.wrongCode`; `expired` → `expired`; `too_many_attempts` → `tooManyAttempts`; `no_pending_code` → `noPendingCode`; `network` (a thrown fetch/JSON error) → `networkError`; **anything else, including `method_not_allowed` and `invalid_request`** → `serverError` (`auth_cubit.dart:136-155`).
 13. `Session.signIn` has a recovery branch: if `signInWithCustomToken` throws something other than `FirebaseAuthException` (observed: a Pigeon `TypeError` on a real Pixel *after* the sign-in succeeded), it re-reads `FirebaseAuth.instance.currentUser` and accepts it when the uid's digits equal `expectedUid`'s digits (`session.dart:66-96`).
-14. **Demo accounts are server-side, and the client has no bypass.** `DEFAULT_DEMO_ACCOUNTS` in `index.js` maps `+201555767011` (contractor) and `+201555767012` (customer) to a fixed code held in `functions/.env` (`DEMO_ACCOUNTS`) — never in a tracked file, because it is a working password to two real, listed accounts. `requestOtp` arms that code without sending a WhatsApp message; `verifyOtp` accepts it without consulting the `otp_requests` record and mints a session exactly as it does for any other number. **A demo account therefore gets a real Firebase session, and the web app needs no special case for it.** Set `DEMO_ACCOUNTS=` (empty) to switch demo sign-in off. This replaces a client-side skip that never minted a session — see §9.1 note 8.
+14. **Demo accounts are server-side, and the client has no bypass.** `DEFAULT_DEMO_ACCOUNTS` in `index.js` maps `+201555767011` (contractor) and `+201555767012` (customer) to a fixed code held in `backend/functions/.env` (`DEMO_ACCOUNTS`) — never in a tracked file, because it is a working password to two real, listed accounts. `requestOtp` arms that code without sending a WhatsApp message; `verifyOtp` accepts it without consulting the `otp_requests` record and mints a session exactly as it does for any other number. **A demo account therefore gets a real Firebase session, and the web app needs no special case for it.** Set `DEMO_ACCOUNTS=` (empty) to switch demo sign-in off. This replaces a client-side skip that never minted a session — see §9.1 note 8.
 
 ### Journey 3 — Contractor submits verification documents
 
@@ -816,7 +816,7 @@ different thread ids depending on whether one number carried a leading `+`
 | `imageUrl` | `String` | string, ≤ 2048 | **omitted from `toJson` when empty**, not written as `''` — absence is the canonical "no image" |
 
 `ChatFirestore.imagePreviewText = '📷 صورة'` — **duplicated verbatim in
-`functions/index.js:1397`**; keep in sync.
+`backend/functions/index.js:1397`**; keep in sync.
 
 Derived: `otherParticipant(myPhone)`; `otherName(myPhone)` (falls back to the
 phone); `unreadFor(myPhone)` = `unread[myPhone] ?? 0`; `hasImage`; `isMine(phone)`.
@@ -1256,7 +1256,7 @@ then the subtree is already gone and a throw would be indistinguishable from
 **No Flutter caller exists.** The web app is the first place this can be wired to a
 UI — see §10.
 
-### 5.13 `functions/wathq.js` — the registry module (not itself a function)
+### 5.13 `backend/functions/wathq.js` — the registry module (not itself a function)
 
 Exports `Outcome`, `DISABLED = 'disabled'`, `CONFIG_DOC = 'serverConfig/wathq'`,
 `DEFAULT_CONFIG`, `loadConfig`, `isConfigured`, `lookupCommercialRegistration`, plus
@@ -1483,7 +1483,7 @@ the same action (`index.js:2145-2149`):
 
 1. `Moderators.phones` in `lib/data.dart:530-534` — whether the app **draws** the control;
 2. `isModerator()` in `firestore.rules.next:129-132` — whether a client delete **lands**;
-3. `MODERATOR_PHONES` in `functions/index.js:99` — who gets the report push, whose verification verdict `onVerificationRequestDecided` will honour, and who may call `deleteReview`.
+3. `MODERATOR_PHONES` in `backend/functions/index.js:99` — who gets the report push, whose verification verdict `onVerificationRequestDecided` will honour, and who may call `deleteReview`.
 
 A disagreement produces a button that fails.
 
@@ -1535,8 +1535,8 @@ trigger at a server they control and have it confirm every submission
 13. **`onReviewWritten` vs `deleteAccount`.** `set(merge)` *creates* a document that does not exist, so a recompute racing the account purge would resurrect the account as a ghost row carrying nothing but a rating, in a world-readable directory. Guarded twice: once before the aggregate query, once **inside** the transaction (`index.js:1886-1893`).
 14. **`ratingScore` must be deleted, not zeroed.** Writing `0` would put all ~1,675 accounts into the top-rated feed, every one showing no stars.
 15. **`criteriaAvg` must be omitted, not `{}`, when the scan fails.** The write is a merge, so an empty map does not mean "unknown" — it erases the stored bars until somebody happens to review the account again.
-16. **`count()` and `average()` must read the same basis.** `count()` counts a document whose `rate` is missing; `average()` skips it. Both are filtered `rate >= 1 && rate <= 5`, which is `isValidScore` written as a query. One asymmetry is named in the code: `toFiniteNumber` in `tools/migrate_reviews.js` also accepts a numeric **string**, and this range does not — a string sorts outside it. It cannot bite today because the create rule requires `rate is number` (`index.js:1789-1795`).
-17. **The 500-document criteria window is mirrored, not dropped.** `criteriaWindow` in `tools/migrate_reviews.js` takes the same 500 newest by `date` descending, off the same constant name, and excludes a row with no usable `date` because the `orderBy` excludes it here. Change one, change the other, in the same commit (`index.js:1560-1570`).
+16. **`count()` and `average()` must read the same basis.** `count()` counts a document whose `rate` is missing; `average()` skips it. Both are filtered `rate >= 1 && rate <= 5`, which is `isValidScore` written as a query. One asymmetry is named in the code: `toFiniteNumber` in `backend/tools/migrate_reviews.js` also accepts a numeric **string**, and this range does not — a string sorts outside it. It cannot bite today because the create rule requires `rate is number` (`index.js:1789-1795`).
+17. **The 500-document criteria window is mirrored, not dropped.** `criteriaWindow` in `backend/tools/migrate_reviews.js` takes the same 500 newest by `date` descending, off the same constant name, and excludes a row with no usable `date` because the `orderBy` excludes it here. Change one, change the other, in the same commit (`index.js:1560-1570`).
 18. **`onAskedServiceCreated` filters `isAvailable` in code, not in the query**, because Firestore excludes documents missing a field entirely and `where('isAvailable','==',true)` would drop every account created before the flag existed.
 19. **`onApplicationApproved` only moves the display pointer forwards.** A customer with two open requests who accepts on the older one after accepting on the newer would otherwise drag the displayed hire backwards in time. `serviceDates` is untouched by that comparison — the entitlement to review the older project is exactly what must still be added.
 20. **A hire with an empty `serviceDates` must not survive.** `hireCovers` would pass the list check and fail on membership, but the profile would still find a document and offer to review a job that no longer exists — hence the `tx.delete(hireRef)`.
@@ -1637,7 +1637,7 @@ throttle rethought.
 8. **`location: string | null` on `GoodModel`** is the only nullable string in the model layer, and it means "unfiltered". Every other absent string is `''`.
 9. **The `deleteAccount` loop** is a `for (let i = 0; i < 25; i++)` calling `httpsCallable('deleteAccount')` on `getFunctions(app, 'us-central1')` until `data.done === true`. Keep the 2-minute per-call timeout and the 25-round cap, and keep the ordering: retire the push token → call the function → sign out → clear storage → hard reload.
 10. **`deleteReview` has no UI anywhere.** The web app is the first opportunity to build the moderator surface: a route guarded by `Moderators.contains(session.uid)` that calls `httpsCallable('deleteReview')({subjectPhone, reviewId})` and handles the five `HttpsError` codes in §5.12. The Firestore rules already deny a client delete, so this callable is the only route.
-11. **The three moderator lists** (§8.4) must become **one** in the web app — import a single `MODERATORS` constant — but it still has to agree with `functions/index.js:99` and `firestore.rules.next:131`, which are separate runtimes. Add a test that reads all three files and asserts equality.
+11. **The three moderator lists** (§8.4) must become **one** in the web app — import a single `MODERATORS` constant — but it still has to agree with `backend/functions/index.js:99` and `firestore.rules.next:131`, which are separate runtimes. Add a test that reads all three files and asserts equality.
 12. **Report labels are duplicated in JS and Dart and have already drifted** (§3.13). Define `REASON_LABELS`/`KIND_LABELS` once in TS, and **add the missing `review` entry** so a report on a review does not push the raw string `'review'` to a moderator.
 13. **`'📷 صورة'` exists in two files** (`chat_firestore.dart:181`, `index.js:1397`). Same treatment: one constant in the web app, still manually synced with the function.
 14. **Arabic text handling.** `normalizeArabic` and `foldArabic` iterate Dart *runes* (code points). In JS use `for (const ch of s)` or `Array.from(s)`, **never** `s[i]` — the latter iterates UTF-16 units and would split any astral character. All the folded characters are BMP, so the risk is only in text the user pastes, but the emoji in `'📷 صورة'` is astral.
@@ -1646,7 +1646,7 @@ throttle rethought.
 17. **`otp_requests`/`otp_ip_limits`/`serverConfig` are unreadable from any client.** A web admin page cannot show OTP state; it would need its own callable.
 18. **Rate limiting by IP will behave differently.** Behind Vercel/Cloudflare the `x-forwarded-for` chain is longer, and if the web app proxies OTP through its own route handler (§10.1) **every user shares the proxy's egress IP** — 40 sends/day for the entire site. Either forward the real client IP in the proxied request body/header and change `callerIp` to trust it (only safe if the endpoint is not otherwise reachable), or raise `MAX_SENDS_PER_IP_PER_DAY`, or drop the IP throttle in favour of the platform's own.
 19. **`Session.migrationRequired`** — the web app has no shipped-binary rollout window, so this flag can be `true` unconditionally from day one: no session ⇒ login screen.
-20. **The demo accounts need nothing from the web app.** They are `requestOtp`/`verifyOtp` behaviour now, so a web client that calls those two endpoints normally signs into `+201555767011` or `+201555767012` with the fixed code from `functions/.env` and gets a real session. Do not reintroduce a client-side skip: the Flutter app had one, it never minted a session, and it is what got the iOS submission rejected.
+20. **The demo accounts need nothing from the web app.** They are `requestOtp`/`verifyOtp` behaviour now, so a web client that calls those two endpoints normally signs into `+201555767011` or `+201555767012` with the fixed code from `backend/functions/.env` and gets a real session. Do not reintroduce a client-side skip: the Flutter app had one, it never minted a session, and it is what got the iOS submission rejected.
 
 ### 10.4 Suggested TypeScript file layout
 
@@ -1676,7 +1676,7 @@ rather than asserted anywhere above.
 
 1. **Is `firestore.rules` or `firestore.rules.next` deployed?** `firebase.json` points `firestore.rules` at the deployed file, and `.next` is a separate 60 KB file that is not referenced by any config. Every authorisation claim in §8 describes `.next`. Under the currently-deployed `firestore.rules`, `Moderators` "is worth nothing" and only decides whether the app draws the control (`lib/data.dart:509-515`). **Which one is live decides whether §8 is a description or a plan.**
 2. **Has `WATHQ_API_KEY` ever been set?** `wathq.js:12-27` states plainly that the endpoint path and every response field name were written without a Wathq account and have never run against the real service. Whether the registry branch of `onVerificationRequestCreated` has ever executed in production is unknown from the code.
-3. **Which OTP gateway is live?** `.env.example` sets `OTP_PROVIDER=appsenders`, but `functions/.env` (present, not read for this spec — it is untracked configuration) is what actually deploys. `index.js:151-155` notes that both WhatsApp secrets "sat at `PLACEHOLDER` for the whole of this project's life and every OTP failed that way".
+3. **Which OTP gateway is live?** `.env.example` sets `OTP_PROVIDER=appsenders`, but `backend/functions/.env` (present, not read for this spec — it is untracked configuration) is what actually deploys. `index.js:151-155` notes that both WhatsApp secrets "sat at `PLACEHOLDER` for the whole of this project's life and every OTP failed that way".
 4. **Should `deleteAccount` also purge `verificationRequests/{phone}`?** It holds the contractor's commercial registration number and survives the deletion today (§9.3.29). No code comment addresses it.
 5. **Should `deleteAccount` sweep `collectionGroup('applications').where('contractorPhone','==',phone)`?** The offers a deleted contractor filed on other customers' projects remain, carrying their name and photo. `reviews` and `hires` are swept for exactly this reason; `applications` is not, and nothing says whether that is deliberate.
 6. **Is `onAskedServiceCreated`'s lack of idempotency accepted?** It is the only fan-out with no deterministic id, and an Eventarc redelivery would produce a second set of up to 25 rows and pushes. Every other notification writer in the file carries one.

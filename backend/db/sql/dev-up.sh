@@ -1,0 +1,91 @@
+#!/usr/bin/env bash
+# منصة مقاولون — a local Postgres 18 matching production, from nothing.
+#
+# Idempotent and destructive: it drops the container and starts again, so the
+# schema you test against is the one the migrations produce and never one that
+# accumulated by hand. Run it from `backend/db`.
+#
+#   ./sql/dev-up.sh && npm test
+set -euo pipefail
+
+CONTAINER=${CONTAINER:-mk-pg}
+PORT=${PORT:-55432}
+IMAGE=${IMAGE:-postgres:18-alpine}
+
+# IT WILL ONLY DESTROY A CONTAINER IT MADE.
+#
+# This was an unconditional `docker rm -f "$CONTAINER" || true` on whatever name
+# the caller passed, with the error swallowed. On a machine where several agents
+# work at once that is a loaded gun: a PORT collision fails loudly and harmlessly,
+# and a NAME collision silently deletes somebody's live database, with `|| true`
+# hiding it. `mokawlon-2f` improvised `mk-pg-timing` on port 55498, hit the
+# harmless half — 55498 was another session's container and the bind failed — and
+# reported the near miss rather than the outcome. Had they improvised the NAME
+# instead, a database with hours of work in it would have gone without a message.
+#
+# So the script labels what it creates and refuses anything else. The failure
+# moves from silent and unrecoverable to loud and harmless, which is the same
+# trade as every other guard here.
+LABEL=mokawlon-devup
+if [ -n "$(docker ps -aq --filter "name=^${CONTAINER}$")" ] \
+   && [ "$(docker inspect -f "{{index .Config.Labels \"$LABEL\"}}" "$CONTAINER" 2>/dev/null)" != "1" ]; then
+  echo "refusing to reset '$CONTAINER': it exists and this script did not create it." >&2
+  echo "  Nothing has been changed. Either pick a name of your own, or — if it IS" >&2
+  echo "  yours and predates this check — remove it once by hand:" >&2
+  echo "      docker rm -f $CONTAINER" >&2
+  exit 1
+fi
+
+echo "==> resetting $CONTAINER"
+docker rm -f "$CONTAINER" >/dev/null 2>&1 || true
+docker run -d --name "$CONTAINER" --label "$LABEL=1" \
+  -e POSTGRES_PASSWORD=dev -e POSTGRES_DB=mokawlon \
+  -p "$PORT":5432 "$IMAGE" >/dev/null
+
+# `pg_isready` answers yes to the temporary server initdb runs on its own
+# socket, seconds before the real one exists — so this asks the database the
+# question the next line depends on instead of asking whether a port is open.
+#
+# AND IT ASKS OVER TCP. Over the socket the temporary server could answer this
+# too: the entrypoint creates `mokawlon` (POSTGRES_DB) on it before shutting it
+# down, so `SELECT 1` once succeeded on a server about to stop, and the
+# bootstrap below met "the database system is shutting down" and then no socket
+# at all (`mokawlon-e6`: one rebuild in about seven, and not reproducible on
+# demand, since one probe takes about as long as that server lives). The
+# temporary server listens on nothing but its socket (`listen_addresses=''`),
+# so an answer over TCP can only come from the real one: a fix by
+# construction, not by reproduction.
+printf '==> waiting for postgres'
+for _ in $(seq 1 60); do
+  docker exec "$CONTAINER" psql -h 127.0.0.1 -U postgres -d mokawlon -tAc 'SELECT 1' >/dev/null 2>&1 && break
+  printf '.'; sleep 1
+done
+echo " up: $(docker exec "$CONTAINER" psql -h 127.0.0.1 -U postgres -d mokawlon -tAc 'select version()' | cut -d, -f1)"
+
+echo "==> bootstrap (superuser)"
+docker exec -i "$CONTAINER" psql -U postgres -d mokawlon -q -v ON_ERROR_STOP=1 < sql/bootstrap.sql
+docker exec -i "$CONTAINER" psql -U postgres -d mokawlon -q -v ON_ERROR_STOP=1 < sql/dev-passwords.sql
+
+echo "==> migrations (mokawlon_owner)"
+DATABASE_URL="postgres://mokawlon_owner:dev@localhost:$PORT/mokawlon" npm run --silent migrate
+
+echo "==> reference seed"
+docker exec -i "$CONTAINER" psql -U mokawlon_owner -d mokawlon -q -v ON_ERROR_STOP=1 < seeds/0010_reference.sql
+# ANALYZE first: `reltuples` is -1 until autoanalyze runs, so straight after a
+# seed this block printed nothing at all — a seed that inserted nothing looked
+# exactly like one that worked.
+docker exec "$CONTAINER" psql -U mokawlon_owner -d mokawlon -qc 'ANALYZE' >/dev/null
+docker exec "$CONTAINER" psql -U mokawlon_owner -d mokawlon -tAc \
+  "SELECT '    ' || rpad(c.relname, 24) || to_char(c.reltuples::bigint, 'FM999G999')
+     FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE n.nspname = 'public' AND c.relkind = 'r' AND c.reltuples > 0 ORDER BY c.relname"
+
+cat <<MSG
+
+ready.
+  owner  postgres://mokawlon_owner:dev@localhost:$PORT/mokawlon
+  app    postgres://mokawlon_app:dev@localhost:$PORT/mokawlon
+  ro     postgres://mokawlon_ro:dev@localhost:$PORT/mokawlon
+
+  DATABASE_URL=postgres://mokawlon_owner:dev@localhost:$PORT/mokawlon npm test
+MSG
