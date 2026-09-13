@@ -1379,7 +1379,7 @@ export interface Properties {
   ownerId: string;
   ownerVisible: Generated<boolean>;
   postedAt: Generated<Timestamp>;
-  price: Generated<Numeric>;
+  price: Numeric | null;
   priceNegotiable: Generated<boolean>;
   propertyType: string;
   regionId: number | null;

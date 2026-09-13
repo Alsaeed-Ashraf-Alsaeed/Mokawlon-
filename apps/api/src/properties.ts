@@ -152,10 +152,13 @@ export const MAX_LIMIT = 50;
 export const DEFAULT_LIMIT = 15;
 
 /**
- * ZERO IS A SENTINEL ON THIS TABLE, AND IT HAS FIVE READERS.
+ * ZERO IS A SENTINEL ON THIS TABLE — FOR `area`, AND NO LONGER FOR `price`.
  *
- * `price` and `area` are both `numeric NOT NULL DEFAULT 0`, so "no price stated"
- * and "area not given" are stored as 0 rather than as absence. The ETL's own
+ * `area` is `numeric NOT NULL DEFAULT 0`, so "area not given" is stored as 0
+ * rather than as absence. `price` WAS the same and is now nullable: the owner
+ * aligned it with `listings.price` and `sponsored_ads.price`, which had both
+ * expressed absence as absence all along. So this helper now serves one column,
+ * and the price path reads `p.price` and `p.price IS NULL` directly. The ETL's own
  * notes list the phrases that get there: «السعر بعد المعاينة», «على السوم»,
  * «عند الطلب», «حسب الطلب».
  *
@@ -173,12 +176,14 @@ export const DEFAULT_LIMIT = 15;
  * response was the third: `price: 0` reaches a client that cannot tell it from
  * free, when `PropertyCard` already declares `number | null`.
  *
- * `area` is the same column shape and 2f did not name it, because no sort makes
- * it visible. Same two defects, in the filters and the response.
+ * `area` had the same two defects and nobody named it, because no sort makes it
+ * visible — which is why it keeps this treatment: it has no sibling to align
+ * with, and the decision the owner took was about `price`.
  *
- * Hence one definition each, used by every reader. A sentinel understood in one
- * place of five is the fix going where the symptom was — which is the third time
- * that shape has cost this week.
+ * THE ASYMMETRY IS THE DELIBERATE PART. `price` and `area` sit next to each
+ * other on the same table and are handled differently, so a reader "tidying"
+ * that up would either re-introduce the sentinel on price or invent one on a
+ * nullable column. One definition, one column, and the reason written down.
  */
 const stated = (col: string) => `nullif(p.${col}, 0)`;
 
@@ -224,7 +229,7 @@ function card(r: Record<string, unknown>): PropertyCard {
     // it either. `PropertyCard` already declared `number | null`, so `null` was
     // always the honest value and the type was ahead of the code.
     area: statedNum(r.area),
-    price: statedNum(r.price),
+    price: num(r.price),
     priceNegotiable: r.price_negotiable === true,
     dealStatus: str(r.deal_status),
     adLicenseNumber: str(r.ad_license_number),
@@ -240,16 +245,17 @@ function card(r: Record<string, unknown>): PropertyCard {
  * is the database's, not this file's. `posted_at` is `NOT NULL DEFAULT now()`, so
  * the newest ordering cannot meet a null key.
  *
- * `price` is `NOT NULL DEFAULT 0` — so the tail is not made of nulls, it is made
- * of ZEROS, and «السعر بعد المعاينة» is what puts a row in it. `nullif(price, 0)`
- * turns "no price stated" back into the absence it is, so those adverts sort
- * last under BOTH price orders instead of leading the cheapest-first page. That
- * is the same three-term predicate `contractors.ts` needs for its unrated tail:
- * term 1 walks the keyed rows, term 2 breaks ties on id, term 3 is the tail.
+ * `price` is nullable, so the tail is made of real nulls and «السعر بعد المعاينة»
+ * is what puts a row in it. NULLS LAST sorts those adverts last under BOTH price
+ * orders instead of leading the cheapest-first page, and the keyset needs the
+ * same three-term predicate `contractors.ts` needs for its unrated tail: term 1
+ * walks the keyed rows, term 2 breaks ties on id, term 3 is the tail.
  *
- * I wrote that machinery first believing `price` was nullable. It was
- * unreachable — a guard for a state the schema forbids, which no test could
- * fail on — and a fixture insert refusing with 23502 is what said so.
+ * THAT MACHINERY WAS RIGHT THE FIRST TIME AND WRONG FOR TWO COMMITS IN BETWEEN.
+ * I wrote it believing `price` was nullable; it was `NOT NULL DEFAULT 0`, so a
+ * fixture insert refused with 23502 and the tail became `price = 0` behind a
+ * `nullif`. The owner has now made the column what the code first assumed, and
+ * the expression is gone from the route and from both indexes.
  */
 export async function listProperties(
   db: Queryer, q: PropertyQuery = {},
@@ -274,7 +280,7 @@ export async function listProperties(
   // cannot occur, and no test could ever have failed on it. The fixture insert
   // is what said so, with a 23502. Same mechanism, now for a condition the data
   // actually produces.
-  const keyCol = byPrice ? stated('price') : 'p.posted_at';
+  const keyCol = byPrice ? 'p.price' : 'p.posted_at';
   const dir = sort === 'priceAsc' ? 'ASC' : 'DESC';
   const cmp = sort === 'priceAsc' ? '>' : '<';
 
@@ -292,8 +298,8 @@ export async function listProperties(
   // and by a ceiling alike. That is the answer a caller who named a price range
   // is asking for, and it is consistent in both directions: as shipped, a
   // ceiling admitted the unpriced and a floor of 1 excluded them.
-  if (q.priceMin !== undefined) where.push(`${stated('price')} >= ${push(q.priceMin)}`);
-  if (q.priceMax !== undefined) where.push(`${stated('price')} <= ${push(q.priceMax)}`);
+  if (q.priceMin !== undefined) where.push(`p.price >= ${push(q.priceMin)}`);
+  if (q.priceMax !== undefined) where.push(`p.price <= ${push(q.priceMax)}`);
   if (q.areaMin !== undefined) where.push(`${stated('area')} >= ${push(q.areaMin)}`);
   if (q.areaMax !== undefined) where.push(`${stated('area')} <= ${push(q.areaMax)}`);
   if (q.postedAfter !== undefined) where.push(`p.posted_at > ${push(q.postedAfter)}`);
@@ -315,13 +321,13 @@ export async function listProperties(
       // ALREADY IN THE UNPRICED TAIL. Only the id breaks ties, and it must move
       // in the SAME direction as the ORDER BY or the tail re-serves itself for
       // ever — the defect `contractors.ts` records having shipped once.
-      where.push(`p.price = 0 AND p.id < ${push(cursor.id)}::uuid`);
+      where.push(`p.price IS NULL AND p.id < ${push(cursor.id)}::uuid`);
     } else {
       const k = push(cursor.key);
       const i = push(cursor.id);
-      where.push(`(${stated('price')} ${cmp} ${k}::numeric
+      where.push(`(p.price ${cmp} ${k}::numeric
                    OR (p.price = ${k}::numeric AND p.id < ${i}::uuid)
-                   OR p.price = 0)`);
+                   OR p.price IS NULL)`);
     }
   }
 

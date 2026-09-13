@@ -84,7 +84,27 @@ CREATE TABLE properties (
 
   -- [doc] area / price / priceNegotiable
   area          numeric(12,2) NOT NULL DEFAULT 0 CHECK (area BETWEEN 0 AND 10000000),
-  price         numeric(15,2) NOT NULL DEFAULT 0 CHECK (price BETWEEN 0 AND 100000000000),
+  -- NULLABLE, AND IT IS THE SIBLINGS THAT SETTLED IT. This was
+  -- `NOT NULL DEFAULT 0`, which made zero a sentinel for "no price stated" —
+  -- «السعر بعد المعاينة», «على السوم» and «عند الطلب» all land there. The schema
+  -- never declared that, and three separate readers had to decode it: the
+  -- ordering, the range filters and the response. Only the first knew, for two
+  -- commits, and `priceMax=100` served an unpriced villa as the sole result.
+  --
+  -- `listings.price` is nullable with no default and `sponsored_ads.price` is a
+  -- nullable GENERATED column, so BOTH siblings already expressed absence as
+  -- absence, by two different mechanisms — this table was the outlier. The
+  -- loader agreed with them all along: `load/properties.mjs` writes
+  -- `price: data.price ?? null` and `insert.mjs` dropped that null onto the
+  -- default. The sentinel was manufactured at the boundary, not designed.
+  --
+  -- Owner decision, taken while it is free: `infra/README.md` still has the db
+  -- box as "to order", so every database is one `dev-up.sh` from empty.
+  --
+  -- `area` KEEPS ITS SENTINEL, and the asymmetry is deliberate: it has no
+  -- sibling to align with, and the question put to the owner was about `price`.
+  -- `nullif(area, 0)` therefore stays in G1, for that column alone.
+  price         numeric(15,2) CHECK (price IS NULL OR price BETWEEN 0 AND 100000000000),
   price_negotiable boolean NOT NULL DEFAULT false,
   -- [doc] specs — the per-type answers, ≤40 keys.
   specs         jsonb NOT NULL DEFAULT '{}'
@@ -254,87 +274,46 @@ CREATE INDEX properties_board_dist  ON properties (offer_group, district_id, pos
 -- FORCES dropping the `postedAfter` filter (`properties.ts:171`). Both here.
 -- Nullable sort key, same trap: see the note above the price indexes in
 -- `0090_listings` for the keyset predicate a page on this index needs.
--- ON `nullif(col, 0)`, NOT ON THE RAW COLUMN, BECAUSE THAT IS WHAT G1 ASKS.
+-- ON THE RAW COLUMN, AND IT TOOK THE COLUMN CHANGING TO GET HERE.
 --
--- Zero on this table is the sentinel for "not stated" — the ETL writes
--- `price: data.price ?? null` and this column's `NOT NULL DEFAULT 0` turns that
--- absence into a number. So the board orders and filters on `nullif(price, 0)`,
--- which sorts «السعر بعد المعاينة» last instead of leading cheapest-first.
---
--- An index on the bare column cannot serve that expression. Measured by
--- `mokawlon-2f` at 50,000 live rows, 5,000 of them unpriced, through
--- `properties_live` so the partial predicate is satisfied:
+-- These were `nullif(price, 0)` and `nullif(area, 0)`, because zero was the
+-- sentinel for "not stated" and an index on the bare column cannot serve that
+-- expression. `mokawlon-2f` measured the cost of the mismatch at 50,000 live
+-- rows, 5,000 unpriced, through `properties_live`:
 --
 --     ORDER BY price                 Index Scan + Incremental Sort   5,001 rows
 --     ORDER BY nullif(price,0) …     Parallel Seq Scan + full Sort  50,000 rows
---     WHERE price <= n               Bitmap Heap Scan
---     WHERE nullif(price,0) <= n     Seq Scan
 --
 -- READ THE PLAN AND THE RATIO, NOT THE CLOCK: 9.1 ms against 9.9 ms, because at
--- 50k on a cached table the seq scan keeps up. What diverges is the bound — the
--- index scan is bounded by the LIMIT and the seq scan by the table — plus two
--- parallel workers burned per board query, which a single-query timing hides
--- entirely. Same lesson as the `accounts_read` disjunction.
+-- 50k on a cached table a seq scan keeps up. What diverges is the bound — an
+-- index scan stopped by the LIMIT against one bounded by the table — plus two
+-- parallel workers per board query that a single-query timing hides. Same
+-- lesson as the `accounts_read` disjunction.
 --
--- The pairing is the fragile part and it has a test. Postgres matches an index
--- expression structurally, so the route's `nullif(p.price, 0)` and this
--- `nullif(price, 0)` are the same expression — but a route that wrapped it in
--- anything else would silently stop using this index, with no error and no red.
--- `properties.db.test.ts` EXPLAINs the statement the route actually emits and
--- fails if the plan stops naming this index.
-CREATE INDEX properties_board_price ON properties (offer_group, nullif(price, 0), id)
-  WHERE status = 'approved' AND is_active AND owner_visible AND deleted_at IS NULL;
--- AND A TWIN FOR THE OTHER DIRECTION, because NULLS PLACEMENT is structural.
+-- `price` is nullable now, so the expression is gone from both the route and
+-- these indexes and the pairing that had to be kept in step no longer exists.
+-- `area` still needs `nullif`, and its index below still carries it.
 --
--- A btree on `nullif(price, 0)` is ASC NULLS LAST, and read backwards it yields
--- DESC NULLS FIRST. The board's dearest-first asks DESC NULLS LAST — it has to,
--- because "no price stated" must sort last under BOTH orders — and no scan
--- direction of the ascending index provides that. So the planner cannot use it
--- AT ANY COST: with `enable_seqscan = off` it still declines, and falls to a
--- bitmap scan on `properties_geo` plus a full sort. Measured, both directions:
+-- WHAT DOES NOT GO AWAY IS THE DIRECTION, which is the part worth keeping. A
+-- btree is ASC NULLS LAST, and read backwards it yields DESC NULLS FIRST. The
+-- board's dearest-first asks DESC NULLS LAST — it must, because "no price
+-- stated" has to sort last under BOTH orders — and no scan direction of the
+-- ascending index provides that. The planner declines AT ANY COST: with
+-- `enable_seqscan = off` it still refuses and falls to a bitmap scan on
+-- `properties_geo` plus a full sort. Measured on the raw nullable column too,
+-- which is how we knew the nullable refactor would not retire the twin:
 --
---     DESC NULLS FIRST  -> Index Scan Backward using properties_board_price
+--     DESC NULLS FIRST  -> Index Scan Backward
 --     DESC NULLS LAST   -> Seq Scan + full Sort, every live row
 --
--- The `enable_seqscan` line is what makes it structural rather than a cost
--- crossover, and it is why table size is not the explanation.
---
--- I MISSED THIS AND REPORTED THE OPPOSITE. `9d7aa31` says "all three route
--- shapes come back Index Scan". Three shapes were measured — order, order plus
--- filter, and area — and every one of them was ASC. `priceDesc` was never run.
--- That is a plan legitimately using an index for a query nobody issues, which is
--- the same failure the test in `properties.db.test.ts` records as its own
--- attempt #1. (`mokawlon-2f` measured the disagreement and pushed back on it.)
---
--- `area` needs no twin: it is filter-only, and a range does not care about NULLS
--- placement. Verified that the twin does not steal the ascending plan.
---
--- AND NEITHER DOES `newest`, WHICH LOOKS LIKE THE SAME MISMATCH AND IS NOT.
--- `properties_board` is `(offer_group, posted_at DESC, id)` — id ASC — while the
--- board asks `posted_at DESC, id DESC`. Somebody will read that as the defect
--- above and add a third index. It is not, and the line between them is worth
--- having: for `newest` the LEADING key is suppliable by the index, so the plan
--- is an Incremental Sort over an Index Scan and only the tail is sorted, a
--- handful of rows. For `priceDesc` the leading key itself was unsuppliable —
--- NULLS placement, at any cost — so there was no pre-sorted prefix to build on
--- and the whole live partition went through a Sort. A direction-matched twin is
--- for the second case only.
---
--- HOW THAT WAS NEARLY MISREPORTED, because the method matters more than the
--- conclusion. `mokawlon-2f` measured `newest` at 50,000 rows and got a Parallel
--- Seq Scan, and was about to file the id-direction mismatch as real. Their
--- fixture had `distinct posted_at = 1`: a bulk INSERT takes `DEFAULT now()` once
--- for the whole statement, so every row shared a timestamp, and one giant tie on
--- the leading key leaves Incremental Sort nothing to work with. Spread over a
--- year it plans as described above.
---
--- So a plan measurement needs a fixture that is NON-DEGENERATE ON THE SORT KEY,
--- which is a separate requirement from having enough rows — 50,000 sounds immune
--- and was not. Count distinct on the sort key before trusting any plan taken over
--- it. My own 20,000-row probe had the identical defect and I never measured
--- `newest` at all, so the same wrong answer was one query away.
+-- `enable_seqscan` is what makes that structural rather than a cost crossover.
+-- `properties.db.test.ts` holds every sort the board offers to having an index
+-- in its own direction, matched by `indoption` bits.
+CREATE INDEX properties_board_price ON properties (offer_group, price, id)
+  WHERE status = 'approved' AND is_active AND owner_visible AND deleted_at IS NULL;
+-- The twin, in the other direction; see the paragraph above.
 CREATE INDEX properties_board_price_desc
-  ON properties (offer_group, nullif(price, 0) DESC NULLS LAST, id)
+  ON properties (offer_group, price DESC NULLS LAST, id)
   WHERE status = 'approved' AND is_active AND owner_visible AND deleted_at IS NULL;
 CREATE INDEX properties_board_area  ON properties (offer_group, nullif(area, 0), id)
   WHERE status = 'approved' AND is_active AND owner_visible AND deleted_at IS NULL;

@@ -85,7 +85,7 @@ describe('a property card carries what a buyer needs, and nothing about the sell
       `the schema was not read, so the absences above checked nothing: ${declared}`);
   });
 
-  test('A ZERO PRICE OR AREA REACHES THE CLIENT AS null, NOT AS ZERO', async () => {
+  test('A ZERO AREA REACHES THE CLIENT AS null, AND A ZERO PRICE DOES NOT', async () => {
     // `price` and `area` are `numeric NOT NULL DEFAULT 0`, so 0 is the sentinel
     // for "not stated" — «السعر بعد المعاينة» lands there. A client cannot tell
     // 0 from free, and `priceNegotiable` is a separate boolean so it cannot
@@ -95,10 +95,17 @@ describe('a property card carries what a buyer needs, and nothing about the sell
     // first because that is where zero looked wrong; `mokawlon-2f` measured the
     // filters and this one still emitting it. `area` is the same column shape
     // and no sort makes it visible, which is why it went unnoticed twice.
+    // `price` USED TO BE THE SAME AND IS NOW NULLABLE — the owner aligned it
+    // with `listings.price` and `sponsored_ads.price`. A zero price is a real
+    // price of zero and passes straight through; absence arrives as the null the
+    // column now stores. Two columns side by side, handled differently on
+    // purpose, and this is what stops the next reader tidying that away.
     const { db } = fakeDb([row({ price: '0.00', area: '0.00' })]);
     const [card] = (await listProperties(db, {})).items;
-    assert.equal(card.price, null);
-    assert.equal(card.area, null);
+    assert.equal(card.area, null, 'a zero area reached the client as a number');
+    assert.equal(card.price, 0, 'a real price of zero was read as "no price stated"');
+    assert.equal((await listProperties(fakeDb([row({ price: null })]).db, {}))
+      .items[0].price, null, 'a null price did not survive');
     // The control: a real value still arrives as a number, so the mapper is not
     // simply nulling everything.
     const { db: db2 } = fakeDb([row()]);
@@ -193,8 +200,12 @@ describe('the filters that reach SQL are the filters that were asked for', () =>
     // single filter the conjunct is the whole WHERE clause, so this is a string
     // equality with nothing to parse.
     for (const [q, clause] of [
-      [{ priceMin: 1 }, 'WHERE nullif(p.price, 0) >= $1'],
-      [{ priceMax: 100 }, 'WHERE nullif(p.price, 0) <= $1'],
+      // PRICE THROUGH THE COLUMN, AREA THROUGH `nullif`. `price` is nullable
+      // now, so a null is already outside every comparison and wrapping it would
+      // take the board off two indexes; `area` is still NOT NULL DEFAULT 0 and
+      // still needs the expression.
+      [{ priceMin: 1 }, 'WHERE p.price >= $1'],
+      [{ priceMax: 100 }, 'WHERE p.price <= $1'],
       [{ areaMin: 1 }, 'WHERE nullif(p.area, 0) >= $1'],
       [{ areaMax: 100 }, 'WHERE nullif(p.area, 0) <= $1'],
     ] as const) {
@@ -224,7 +235,7 @@ describe('the filters that reach SQL are the filters that were asked for', () =>
       const { sql } = await asked({ sort });
       const expected = sort === 'newest'
         ? 'ORDER BY p.posted_at DESC'
-        : `ORDER BY nullif(p.price, 0) ${sort === 'priceAsc' ? 'ASC' : 'DESC'} NULLS LAST`;
+        : `ORDER BY p.price ${sort === 'priceAsc' ? 'ASC' : 'DESC'} NULLS LAST`;
       assert.ok(sql.includes(expected), `${sort} ordered by something else: ${sql}`);
     });
   }
@@ -262,14 +273,13 @@ describe('the cursor names its sort, and a mismatch is refused', () => {
   });
 
   test('the null key is a legitimate cursor: it addresses the unpriced tail', async () => {
-    // `price` is NOT NULL DEFAULT 0, so the tail is made of zeros — and
-    // `nullif(price, 0)` renders the sort key as NULL for them. A decoder that
+    // `price` is nullable, so the tail is made of real nulls. A decoder that
     // refused a null key would make the tail unreachable after the first page.
     const c = encodeCursor('priceAsc', null, ID);
     assert.deepEqual(decodeCursor(c, 'priceAsc'), { key: null, id: ID });
     const { db, seen } = fakeDb([]);
     await listProperties(db, { sort: 'priceAsc', cursor: c });
-    assert.ok(seen[0].sql.includes('p.price = 0 AND p.id <'),
+    assert.ok(seen[0].sql.includes('p.price IS NULL AND p.id <'),
       `the tail arm was not used: ${seen[0].sql}`);
   });
 

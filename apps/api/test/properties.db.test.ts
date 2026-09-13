@@ -238,10 +238,17 @@ describe('the board pages over real rows without dropping or repeating one', () 
     // assertion still passes. With three, the walk serves one row twice and
     // never serves another. A guarded branch no fixture can enter is the same
     // green-by-absence this file's other controls exist to refuse.
-    const rows: [string, number, string][] = [
+    // THE UNPRICED THREE ARE REAL NULLS NOW. `price` is nullable — the owner
+    // aligned it with `listings.price` and `sponsored_ads.price` — so
+    // «السعر بعد المعاينة» is an absence again. This fixture held zeros for two
+    // commits, while the column was `NOT NULL DEFAULT 0`: it tried NULL first,
+    // Postgres refused with 23502, and that refusal is how the route's original
+    // NULLS LAST machinery was found to be guarding a state the schema forbade.
+    // The column is now what the code first assumed.
+    const rows: [string, number | null, string][] = [
       ['g1-a', 1_000_000, 'sale'], ['g1-b', 2_000_000, 'sale'],
       ['g1-c', 2_000_000, 'sale'], ['g1-d', 3_000_000, 'sale'],
-      ['g1-e', 0, 'wanted'], ['g1-f', 0, 'wanted'], ['g1-g', 0, 'wanted'],
+      ['g1-e', null, 'wanted'], ['g1-f', null, 'wanted'], ['g1-g', null, 'wanted'],
     ];
     for (const [slug, price, group] of rows) {
       // OMITTED, NOT NULL, for the licence columns on a «مطلوب». Measured:
@@ -403,10 +410,8 @@ describe('the board pages over real rows without dropping or repeating one', () 
       //     0 = ASC NULLS LAST   1 = DESC NULLS LAST   3 = DESC NULLS FIRST
       const EXPECTED = {
         newest:    { orderBy: 'p.posted_at DESC', key: 'posted_at', opt: 3 },
-        priceAsc:  { orderBy: 'nullif(p.price, 0) ASC NULLS LAST',
-                     key: 'NULLIF(price, 0::numeric)', opt: 0 },
-        priceDesc: { orderBy: 'nullif(p.price, 0) DESC NULLS LAST',
-                     key: 'NULLIF(price, 0::numeric)', opt: 1 },
+        priceAsc:  { orderBy: 'p.price ASC NULLS LAST',  key: 'price', opt: 0 },
+        priceDesc: { orderBy: 'p.price DESC NULLS LAST', key: 'price', opt: 1 },
       } as const;
 
       const { rows: keys } = await pool!.query(`
