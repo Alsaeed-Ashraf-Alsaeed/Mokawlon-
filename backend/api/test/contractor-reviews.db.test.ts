@@ -121,9 +121,17 @@ describe('C3 and C4 page over real rows, newest first', () => {
     // lift under `app_is_etl()`, which is `session_user = 'mokawlon_owner' AND
     // app_role() = 'etl'`. This connection is the owner's for exactly that
     // reason, and the READS below still go through `via(client)` so the SQL under
-    // test is unchanged; what the role buys is the ability to CREATE the rows,
-    // not to read them differently. The app role's access is what the other
-    // suites certify.
+    // test is unchanged; what the role buys is the ability to CREATE the rows.
+    //
+    // BUT IT ALSO BUYS A BYPASS, AND THIS BLOCK THEREFORE CERTIFIES ORDER AND NOT
+    // VISIBILITY. `relforcerowsecurity` is FALSE on `reviews`,
+    // `contractor_portfolio` and `accounts`, so the owner is exempt and every
+    // read below sees rows regardless of what the policies say. An earlier
+    // version of this comment claimed "the app role's access is what the other
+    // suites certify" — false for these two tables, because nothing anywhere
+    // read either of them as `mokawlon_app` (`mokawlon-2f`). The two index names
+    // in that commit's message are indexes, not views, so no grant test stood in
+    // either. The block below this one is that arm.
     await client.query("SET LOCAL app.role = 'etl'");
 
     const { rows: [s] } = await client.query(
@@ -233,4 +241,75 @@ describe('C3 and C4 page over real rows, newest first', () => {
     await client!.query('UPDATE contractor_portfolio SET is_hidden = false WHERE id = $1',
       [photoIds[0]]);
   });
+});
+
+describe('and the app role can actually SEE what C3 and C4 serve', () => {
+  // THE BLOCK ABOVE CANNOT ANSWER THIS. It connects as the owner, because the
+  // review gate refuses anyone else, and `relforcerowsecurity` is false on all
+  // three tables — so the owner is RLS-exempt and its greens are about ORDER
+  // only. Nothing else in the repository reads `reviews` or
+  // `contractor_portfolio` as `mokawlon_app`, so without this arm a change to
+  // `reviews_read` that excluded the public reader would empty C3 in production
+  // with every db test green.
+  //
+  // It needs COMMITTED rows, because a second connection cannot see another
+  // session's open transaction — which is the whole reason the arm did not exist.
+  // The cleanup is in a `finally` and keyed on the fixture's own slug prefix, so
+  // a failure mid-test cannot leave rows behind for the next suite to trip over.
+  let owner: pg.Client | null = null;
+  let subject = '';
+  const RATER = '+966590008005';
+  const SUBJECT_PHONE = '+966590007002';
+
+  before(async () => {
+    if (!CONN) return;
+    owner = new pg.Client({ connectionString: CONN });
+    await owner.connect();
+    await owner.query("SET app.role = 'etl'");
+    const { rows: [s] } = await owner.query(
+      `INSERT INTO accounts (phone, name, slug) VALUES ($1,'مقاول الرؤية','c3-vis-subject')
+       RETURNING id`, [SUBJECT_PHONE]);
+    subject = s.id;
+    await owner.query('INSERT INTO contractor_profiles (account_id) VALUES ($1)', [subject]);
+    const { rows: [r] } = await owner.query(
+      `INSERT INTO accounts (phone, name, slug) VALUES ($1,'عميل الرؤية','c3-vis-rater')
+       RETURNING id`, [RATER]);
+    await owner.query(
+      `INSERT INTO reviews (subject_id, rater_id, legacy, rate, body)
+       VALUES ($1, $2, true, 5, 'مراجعة الرؤية')`, [subject, r.id]);
+    await owner.query(
+      `INSERT INTO contractor_portfolio (account_id, ordinal, title, image_url)
+       VALUES ($1, 1, 'عمل الرؤية', 'https://x/vis.webp')`, [subject]);
+  });
+
+  after(async () => {
+    if (!owner) return;
+    try {
+      await owner.query("DELETE FROM accounts WHERE slug LIKE 'c3-vis-%'");
+    } finally { await owner.end(); }
+  });
+
+  test('a stranger on the app role sees the review, its author s name, and the work',
+    async (t) => {
+      if (needDb(t)) return;
+      // `pool` is the app role and a different connection, so it sees only what
+      // is committed and only what the policies admit.
+      const who = (await pool!.query('SELECT current_user')).rows[0].current_user;
+      assert.equal(who, 'mokawlon_app', 'this arm is not connected as the app role');
+
+      const reviews = await contractorReviews(via(pool!), subject, { limit: 10 });
+      assert.equal(reviews.items.length, 1,
+        'the app role cannot see a committed review — `reviews_read` may no longer '
+        + 'admit the public reader, which would empty C3 in production');
+      // THE NAME IS THE SHARPER HALF. The rater is a customer with no contractor
+      // profile, so only `accounts_read`'s third arm — visible by having WRITTEN a
+      // review — admits their row. This is that arm, built rather than argued.
+      assert.equal(reviews.items[0].raterName, 'عميل الرؤية',
+        'the reviewer came back unnamed: accounts_read no longer admits an author');
+
+      const photos = await contractorPhotos(via(pool!), subject, { limit: 10 });
+      assert.equal(photos.items.length, 1,
+        'the app role cannot see a committed portfolio item');
+      assert.equal(photos.items[0].title, 'عمل الرؤية');
+    });
 });
