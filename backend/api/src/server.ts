@@ -60,6 +60,7 @@ import {
 } from './ideas.ts';
 import { contractorGeo, GEO_INDEX_SCHEMA } from './contractor-geo.ts';
 import { siteStats, SITE_STATS_SCHEMA } from './contractor-stats.ts';
+import { appVersion, APP_VERSION_SCHEMA } from './app-version.ts';
 import { BadCursorError } from './cursor.ts';
 
 export interface ServerDeps {
@@ -422,6 +423,33 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
       }
     });
   }
+
+  // ---------------------------------------------------------------- S1
+  //
+  // The build gate's own configuration, and the one route an unsupported build
+  // must always reach. When the build gate lands (§3) this is on its exemption
+  // list beside `/health`, JWKS, T2 and the complaints routes — a wall whose door
+  // is behind the wall is not a door.
+  //
+  // 300 seconds, as the plan specifies: read on every launch, changed a handful
+  // of times in the product's life, and the one edit that matters is made hours
+  // before it needs to take effect (§13b step iii waits for the store pages).
+  app.get('/api/v1/config/app-version', {
+    schema: {
+      querystring: { type: 'object', additionalProperties: false, properties: {} },
+      response: { 200: APP_VERSION_SCHEMA, 400: ERROR_ONLY, 503: ERROR_ONLY },
+    },
+  }, async (_req, reply) => {
+    // 503 AND NOT A FABRICATED ZERO. Returning `minBuild: 0` here would be
+    // indistinguishable from a real answer meaning "no gate", so a database
+    // outage would silently disarm the gate for as long as it lasted. The client
+    // fails open on any error of its own accord — `app_version_gate.dart:23-29`
+    // — so the open outcome is reached either way, and this way it is reached
+    // by a client deciding rather than by a server asserting something untrue.
+    if (!deps.db) return reply.code(503).send({ error: { code: 'not_configured' } });
+    reply.header('cache-control', 'public, max-age=300');
+    return await appVersion(deps.db);
+  });
 
   // ---------------------------------------------------------------- C5
   //
