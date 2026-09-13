@@ -161,6 +161,36 @@ should carry a real predicate. If it is intended, saying so once is worth more t
 the eight of us re-deriving it; the pin will then record a decision rather than a
 state.
 
+**AP · four columns and one enum label exist with nothing on either side of
+them** (`mokawlon-3a` and `mokawlon-2f` across the C7/C8 and H12 rounds;
+`mokawlon-52` collecting). Not defects and not urgent — a list, because each one
+cost somebody a round to discover and the next person will pay the same:
+
+| | what it is | why it is dead |
+| --- | --- | --- |
+| `contractor_portfolio.trade_ids` | `smallint[] NOT NULL DEFAULT '{}'` | no writer anywhere; the source has no per-photo trade |
+| `contractor_portfolio.city_id` | nullable smallint | same; the source has no per-photo city |
+| `contractor_portfolio.completed_on` | date | no writer |
+| `contractor_portfolio.project_value` | bigint | no writer, and no unit is stated anywhere in the schema |
+| `notification_target` label `good` | enum value | the ETL stores goods' addresses under `listing`; nothing is ever written under `good`, though the app still SENDS it |
+
+Two INDEXES follow from the first two and are the only part with an ongoing cost:
+`contractor_portfolio_trades` is a GIN index over arrays that are always `'{}'`,
+and `contractor_portfolio_city` leads on a column that is always NULL. Both are
+reachable — a plan was produced showing the first serving an `Index Cond` — and
+neither can ever match a row, so both are write amplification on every portfolio
+insert for a benefit that cannot be obtained. Unlike `properties_strip` there is
+no one-line change that would redeem them; the blocker is that nothing writes the
+columns.
+
+**Your part:** decide whether these are columns waiting for a feature (a
+contractor tagging a photo with its trade and city, a completion date, a project
+value) or leftovers to drop. If they are waiting, the two indexes are correct in
+advance and the answer is "leave them". If they are leftovers, dropping the
+indexes is free and dropping the columns is a migration. Either answer is fine;
+what costs is that today they read as an oversight and three separate sessions
+have now stopped to check whether they were.
+
 **AK · a contractor who withdraws a refused request keeps «مرفوض» on a public
 page** (found by `mokawlon-3a` while auditing the badge work; not a defect, and
 not new). When a verification request is deleted the badge is now taken back —

@@ -554,8 +554,19 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
   // The homepage's trust strip. Static segment, so it cannot be read as a slug
   // for the same reason `geo` cannot.
   //
-  // NO PARAMETERS AT ALL, deliberately: every figure is site-wide, and a filter
-  // here would make it a different endpoint. Cache-Control is 300 seconds — the
+  // NO PARAMETERS AT ALL, AND THAT IS A DISCLOSURE BOUNDARY rather than an
+  // API-surface preference (`mokawlon-e6`). A count leaks about individuals when
+  // it can be SLICED: give a caller a predicate and a narrow cell reaching 1
+  // identifies a person — the small-cell question C6 has to manage, where `?city`
+  // can drive a city×trade pair to one. This endpoint forecloses it by
+  // construction: `siteStats(db)` takes no argument, the querystring schema
+  // declares no properties, and `removeAdditional: false` makes an unknown key a
+  // 400 rather than a silent strip. There is no cell to collapse because the SQL
+  // accepts no predicate.
+  //
+  // So the 400-on-a-parameter test is not tidiness either — it is what catches a
+  // slice being added quietly. Anyone adding `?city` here is opening the
+  // k-anonymity question, not extending a filter. Cache-Control is 300 seconds — the
   // figures move slowly, the query costs 30 ms of RLS evaluation at today's
   // directory size (see `contractor-stats.ts`), and a homepage is the most
   // crawled URL on the site. This is the caller-side cache G4 and C6 say belongs
