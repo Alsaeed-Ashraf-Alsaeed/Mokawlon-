@@ -59,6 +59,7 @@ import {
   MAX_LIMIT as IDEA_MAX_LIMIT,
 } from './ideas.ts';
 import { contractorGeo, GEO_INDEX_SCHEMA } from './contractor-geo.ts';
+import { siteStats, SITE_STATS_SCHEMA } from './contractor-stats.ts';
 import { BadCursorError } from './cursor.ts';
 
 export interface ServerDeps {
@@ -421,6 +422,28 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
       }
     });
   }
+
+  // ---------------------------------------------------------------- C5
+  //
+  // The homepage's trust strip. Static segment, so it cannot be read as a slug
+  // for the same reason `geo` cannot.
+  //
+  // NO PARAMETERS AT ALL, deliberately: every figure is site-wide, and a filter
+  // here would make it a different endpoint. Cache-Control is 300 seconds — the
+  // figures move slowly, the query costs 30 ms of RLS evaluation at today's
+  // directory size (see `contractor-stats.ts`), and a homepage is the most
+  // crawled URL on the site. This is the caller-side cache G4 and C6 say belongs
+  // to the caller; here the caller is every browser and the header IS the cache.
+  app.get('/api/v1/contractors/stats', {
+    schema: {
+      querystring: { type: 'object', additionalProperties: false, properties: {} },
+      response: { 200: SITE_STATS_SCHEMA, 400: ERROR_ONLY, 503: ERROR_ONLY },
+    },
+  }, async (_req, reply) => {
+    if (!deps.db) return reply.code(503).send({ error: { code: 'not_configured' } });
+    reply.header('cache-control', 'public, max-age=300');
+    return await siteStats(deps.db);
+  });
 
   // ---------------------------------------------------------------- C6
   //

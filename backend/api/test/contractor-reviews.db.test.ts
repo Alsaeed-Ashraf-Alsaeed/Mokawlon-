@@ -281,6 +281,17 @@ describe('and the app role can actually SEE what C3 and C4 serve', () => {
   // else here does — `reviews_read` and `contractor_portfolio_read` do not
   // consult it, so the arm still proves everything it exists to prove.
   //
+  // THAT PREDICATE IS PINNED IN `backend/db/test/0030_contractors.test.mjs`, and
+  // this is where to look before editing the view. `mokawlon-2f` dropped
+  // `NOT is_canary` from `contractor_directory` in their own container and ran
+  // everything: the whole api db suite was GREEN, including this arm, and only
+  // `0030_contractors` went red — 2 of its assertions. So the api suite is not
+  // what holds the predicate, and losing it here would not produce a red at all;
+  // it would produce the rare parallel flake described below. The view's WHERE is
+  // now load-bearing in four places — C1's listing, C2's detail, C6's two GROUP
+  // BYs, and this arm's isolation — and the database test is the only one of them
+  // that fails when it goes.
+  //
   // THAT HALF WAS MEASURED AFTERWARDS, and it is the half that matters. A fix
   // that changes the fixture's SHAPE can quietly change which policy arm admits
   // the row, leaving the arm green while it proves something weaker. `mokawlon-2f`

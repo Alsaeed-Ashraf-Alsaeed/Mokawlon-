@@ -27,9 +27,31 @@
 //
 //  1. THE CITY FOLD. `canonicalCity()` ran per document because 192 accounts are
 //     filed under «جده» and 95 under «جدة», and counting them apart builds two
-//     city pages each showing a third of the inventory. The ETL resolves that
-//     through `place_aliases` into one `city_id`, so the fold happened once at
-//     load rather than on every render.
+//     city pages each showing a third of the inventory.
+//
+//     THIS IS A SCHEMA PROPERTY, NOT A PROMISE ABOUT THE ETL, which is how it
+//     was first written here and is a weaker claim than the one available.
+//     `mokawlon-3a` gave the proof and `mokawlon-2f` measured its first step:
+//
+//       ar_fold('جده') = ar_fold('جدة')      the two spellings collapse BEFORE
+//                                            the alias table is consulted
+//       place_aliases.alias_folded is the PK  the alias -> city map is a FUNCTION;
+//                                            one alias cannot reach two cities
+//       cities.name_ar is UNIQUE              the taxonomy holds no duplicate city
+//                                            for two aliases to split across
+//       accounts.city_id is smallint REFERENCES cities
+//                                            the grouped column is an INTEGER, so
+//                                            no spelling can reach the GROUP BY
+//
+//     Together there is no pair of rows the old loop would have folded that this
+//     GROUP BY leaves apart, for every row anyone inserts later — the same
+//     construction-over-measurement move as `trade_ids` in `ideas.ts`. The db
+//     test exercises the GROUP BY, which was never the doubtful part.
+//
+//     WHAT NO CONSTRAINT COVERS is whether `place_aliases` maps each alias to the
+//     RIGHT city. That is content correctness, invisible to any schema rule — and
+//     the loop-body guard never covered it either, so removing the guard gave up
+//     nothing. A wrong alias produced a wrong city in both implementations.
 //
 //  2. FREETEXT CANNOT ENTER. `services` mixed taxonomy labels with free text —
 //     one account stores its whole company bio, with a phone number in it, as a

@@ -121,6 +121,14 @@ function needDb(t: { skip(reason: string): void }): boolean {
  * than by the primary key — the right red for the wrong reason, which would have
  * read as proof that duplicates are impossible while proving only that 99 is not
  * a valid ordinal.
+ *
+ * `mokawlon-2f` named the setup that makes it likely here rather than unlucky:
+ * this table carries TWO uniqueness rules — `contractor_trades_pkey
+ * (account_id, trade_id)` and `contractor_trades_account_id_ordinal_key UNIQUE
+ * (account_id, ordinal) DEFERRABLE` — plus the range CHECK. Any duplicate probe
+ * on a table with more than one uniqueness rule can be refused by the one it is
+ * not testing, and the more constraints a table has the more convincing the
+ * wrong red looks.
  */
 const refused = async (code: string, sql: string, params: unknown[], why: string) => {
   await client!.query('SAVEPOINT probe');
