@@ -40,6 +40,7 @@ import {
 import {
   propertyStrip, similarProperties, PROPERTY_LIST_SCHEMA, STRIP_MAX,
 } from './property-related.ts';
+import { propertyPlaces, PLACE_INDEX_SCHEMA } from './property-places.ts';
 import { BadCursorError } from './cursor.ts';
 
 export interface ServerDeps {
@@ -536,6 +537,24 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
   // a lapsed advertising licence, a suspended owner, or a typo. `properties_live`
   // carries seven conditions and a caller cannot tell which one refused them,
   // which is the point.
+  // G4. Static, so it sits with the other two above the parameter route.
+  app.get('/api/v1/properties/places', {
+    schema: {
+      querystring: {
+        type: 'object',
+        // `city` is a smallint FK. Bounded to the type's range so a caller
+        // cannot hand Postgres a value that overflows the comparison.
+        properties: { city: { type: 'integer', minimum: 1, maximum: 32767 } },
+        additionalProperties: false,
+      },
+      response: { 200: PLACE_INDEX_SCHEMA, 503: ERROR_ONLY },
+    },
+  }, async (req, reply) => {
+    if (!deps.db) return reply.code(503).send({ error: { code: 'not_configured' } });
+    const { city } = req.query as { city?: number };
+    return propertyPlaces(deps.db, city);
+  });
+
   // G2 AND G6, DECLARED BEFORE `:slugOrId` — and the order is for the READER.
   //
   // `/properties/strip` also matches `/properties/:slugOrId`, and Fastify's
