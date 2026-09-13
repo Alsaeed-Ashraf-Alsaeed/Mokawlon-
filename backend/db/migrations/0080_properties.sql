@@ -20,7 +20,8 @@
 --
 -- ## `placeTags` is not a field, it is an index
 --
--- `properties.ts:19` — the array holds "the listing's city plus its region",
+-- The webapp's `listProperties` (`webapp/src/lib/data/properties.ts`) says it
+-- in its header: the array holds "the listing's city plus its region",
 -- plus a `d:{city}:{district}` tag, and it exists because a region filter
 -- expands to a `whereIn` over its cities while the board ALSO sends a type
 -- `in`, and the two together "would blow Firestore's 30-combination ceiling".
@@ -271,7 +272,8 @@ CREATE INDEX properties_board_type  ON properties (offer_group, property_type, p
 CREATE INDEX properties_board_dist  ON properties (offer_group, district_id, posted_at DESC, id)
   WHERE status = 'approved' AND is_active AND owner_visible AND deleted_at IS NULL AND district_id IS NOT NULL;
 -- The price orders. Firestore allows ONE range field per query, so a price sort
--- FORCES dropping the `postedAfter` filter (`properties.ts:171`). Both here.
+-- FORCES dropping the `postedAfter` filter — `listProperties` in
+-- `webapp/src/lib/data/properties.ts` applies them one at a time. Both here.
 -- Nullable sort key, same trap: see the note above the price indexes in
 -- `0090_listings` for the keyset predicate a page on this index needs.
 -- ON THE RAW COLUMN, AND IT TOOK THE COLUMN CHANGING TO GET HERE.

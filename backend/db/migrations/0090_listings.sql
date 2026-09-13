@@ -300,7 +300,8 @@ CREATE VIEW listings_live WITH (security_invoker = true) AS
      AND l.deleted_at IS NULL
      AND (l.expires_at IS NULL OR l.expires_at > now());
 
--- The board. `listings.ts:9` counts what this replaces out loud: "2 (place or
+-- The board. The header of `webapp/src/lib/data/listings.ts` counts what this
+-- replaces out loud: "2 (place or
 -- not) x 2 (category or not) x 3 (orders) + 3 maintenance = 15 [composite
 -- indexes] … A third optional server-side filter would make it 24. That is why
 -- condition, brand, delivery and the quantity window refine each fetched page

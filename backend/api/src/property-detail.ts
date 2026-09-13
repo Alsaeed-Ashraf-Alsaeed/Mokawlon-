@@ -15,24 +15,61 @@
 //
 // `fast-json-stringify` drops what a schema does not name at every level, so a
 // static schema is a real defence — but a property's key set depends on its
-// TYPE, and there are 139 distinct keys across 48 types. Declaring the union
-// would admit all 139 to every property, which is a filter in name only.
+// TYPE, and there are 139 distinct keys spread over 48 `owner_key`s. Declaring
+// the union would admit all 139 to every property, which is a filter in name
+// only.
+//
+// THOSE 48 ARE 45 TYPES AND THREE THINGS THAT ARE NOT TYPES — see `NOT_A_TYPE`,
+// which is the whole reason `filterSpecs` composes rather than reads. An earlier
+// version of this header said "48 types" and that wording is what the bug looked
+// like from the outside: it treats the owner column as a type column, and once
+// you believe that, reading one owner's key set looks complete.
 //
 // So the filter is the catalogue itself. `spec_fields` says which keys a
 // `villa` may have and what KIND each is, and `filterSpecs` keeps only those —
 // and only when the value matches the kind. Measured, the shape of that
 // catalogue is what makes it worth doing:
 //
-//     integer 32 keys · boolean 51 · decimal 23 · choice 12   -> 118 typed
-//     text 18 · multiChoice 3                                 ->  21 free
+//     boolean 51 · integer 32 · decimal 23 · choice 12 · multiChoice 3
+//                                                        -> 121 value-checked
+//     text 18                                            ->  18 not
 //
-// A phone typed into `bathrooms` does not survive a kind check. A phone typed
-// into `paymentPlan` or `trafficNotes` does — those are free text, and they are
-// in exactly the same position as `description`: seller-written prose on a
-// public advert, which `P1` exempts as published and which is a moderation
-// matter with a reports-and-takedown path, not something a serialiser can fix.
-// Naming that boundary is the point; pretending the filter closes it would be
-// worse than not having one.
+// A phone typed into `bathrooms` does not survive, but the KIND check is not what
+// stops it — a ten-digit mobile is a valid integer. The RANGE does: `spec_fields`
+// declares min and max on all 253 numeric rows and `bathrooms` is 0..100.
+// `choice` and `multiChoice` are checked against their declared options, so one
+// typed into `finishing` is refused too — which is why the split above reads
+// 121/18 rather than the 118/21 it did when `multiChoice` was unchecked. What is
+// left is the 18 `text` keys —
+// `paymentPlan`, `trafficNotes`, `developer`, the licence numbers — and a phone
+// there reaches the page.
+//
+// THAT IS A COVERAGE GAP, NOT AN EXEMPTION, and the first version of this
+// comment had it wrong. It said the text specs were "in exactly the same
+// position as `description`, which P1 exempts as published". They are not.
+// `description` is EXEMPTED: P1 scans it and a human wrote a reason beside it in
+// the allow-list. P1 selects its columns with
+//
+//     data_type IN ('text', 'character varying')
+//
+// and `specs` is `jsonb` — the file mentions jsonb nowhere at all. So nothing
+// has ever looked inside a spec, on any table. An exemption is a decision
+// somebody made after seeing what a column holds; invisibility is not a decision
+// anyone made, and calling one the other is how a gap acquires a justification it
+// never earned.
+//
+// The precedent says the gap is worth closing rather than assuming empty:
+// `location_raw` is a free-text field P1 CAN see, and in production it carries
+// two Saudi mobiles and three identity-shaped values — recorded three times in
+// the migrations. A free-text field in this exact dataset demonstrably collects
+// phone numbers, and the only reason we know it about `location_raw` and not
+// about `paymentPlan` is which data type each happens to have.
+//
+// NOT A CLAIM THAT PHONES ARE THERE — nobody has looked. The claim is that
+// nobody CAN look with the instrument we have. Filed for `P1` to walk jsonb
+// string leaves; until it does, these 18 are unmeasured rather than cleared.
+// (`mokawlon-2f`, who attacked the reasoning I asked them to attack and found
+// the comparison false at the join.)
 import { type Queryer } from './properties.ts';
 
 /** How the caller's address matched. Anything but `slug` wants a 301. */
@@ -96,28 +133,94 @@ export async function resolveProperty(
 // ---------------------------------------------------------------------------
 
 type SpecKind = 'integer' | 'decimal' | 'boolean' | 'choice' | 'multiChoice' | 'text';
-type Catalogue = Map<string, Map<string, SpecKind>>;
+interface SpecField {
+  kind: SpecKind;
+  options: readonly string[];
+  min: number | null;
+  max: number | null;
+}
+export interface Catalogue {
+  /** Keyed by `owner_key`, which includes the three pseudo-groups. */
+  byOwner: Map<string, Map<string, SpecField>>;
+  /** A real property type's group, for the `isBuilt` rule. */
+  groupOf: Map<string, string>;
+}
 
 /**
  * Loaded once per process, because it is reference data that changes only when
- * a migration reseeds it — and a per-request read would be 48 types' worth of
+ * a migration reseeds it — and a per-request read would be 48 owners' worth of
  * rows on every property page.
  *
  * NOT a module-level `await`: the database is a dependency the server is handed,
  * and the unit suite builds a server without one. So the cache is filled on
  * first use and the caller passes the connection it already has.
+ *
+ * ## IT IS A DEPLOY-TIME SNAPSHOT, AND IT FAILS UNSAFELY IN ONE DIRECTION
+ *
+ * `mokawlon-3a`'s point, and it is worth the paragraph. A cache with no
+ * invalidation is fine for a catalogue that only ever GROWS: a key added by a
+ * migration is simply not served until the next restart, which is a missing
+ * field on a page.
+ *
+ * The removal direction is not symmetric. Narrowing a range, dropping an option
+ * from a `choice`, or deleting a key outright are precisely the edits somebody
+ * makes to CLOSE a leak — and every process already running keeps enforcing the
+ * old, wider declaration until it is restarted. The one lever this file offers
+ * for repairing a bad key (`annualIncome`'s range, above, is the live example)
+ * is the one the cache ignores.
+ *
+ * Deliberately not fixed here, because the fix is operational rather than
+ * structural: a `spec_fields` change is a migration, a migration is a deploy,
+ * and a deploy restarts the process. Written down so that whoever narrows a
+ * range in a hurry knows that editing the row is not the end of the job.
  */
 let catalogue: Catalogue | null = null;
+
+/**
+ * The three `owner_key`s that are NOT property types.
+ *
+ * `spec_fields` is seeded from the same generated schema the form uses, and that
+ * schema composes a type's questions from four sources — `gen-seeds.mjs` writes
+ * each source under its own owner:
+ *
+ *     fieldsFor(type, offer) = type's own fields
+ *                            + BUILT   when the type's group is not land/space
+ *                            + COMMON  always
+ *                            + RENT    when the offer's group is rent
+ *
+ * Reading `spec_fields` by `owner_key` alone therefore misses every shared
+ * field. `mokawlon-fa` measured the consequence: 8 keys — `deposit`,
+ * `paymentSchedule`, `minimumTermMonths`, `billsIncluded`, `utilities`,
+ * `ageYears`, `availableFrom`, `condition` — are declared ONLY under these three
+ * and under no real type, so `cat.get('villa')` could never contain them and G5
+ * dropped them from every property. A rent advert could not show its deposit.
+ *
+ * It failed CLOSED, so nothing leaked — which is why no test and no scan found
+ * it, and why it needed somebody to ask what the catalogue's shape means rather
+ * than what it contains.
+ */
+const NOT_A_TYPE = { common: 'COMMON', built: 'BUILT', rent: 'RENT' } as const;
+/** `isBuilt` in the generated schema: everything except these has a structure. */
+const UNBUILT_GROUPS = new Set(['land', 'space']);
 
 export async function loadSpecCatalogue(db: Queryer): Promise<Catalogue> {
   if (catalogue) return catalogue;
   const { rows } = await db.query(
-    `SELECT owner_key, key, kind FROM spec_fields WHERE catalogue = 'property'`);
-  const map: Catalogue = new Map();
+    `SELECT owner_key, key, kind, options, min_value, max_value
+       FROM spec_fields WHERE catalogue = 'property'`);
+  const groups = await db.query('SELECT key, group_key FROM property_types');
+  const map: Catalogue = { byOwner: new Map(), groupOf: new Map() };
+  for (const g of groups.rows) map.groupOf.set(String(g.key), String(g.group_key));
   for (const r of rows) {
     const type = String(r.owner_key);
-    if (!map.has(type)) map.set(type, new Map());
-    map.get(type)!.set(String(r.key), String(r.kind) as SpecKind);
+    if (!map.byOwner.has(type)) map.byOwner.set(type, new Map());
+    map.byOwner.get(type)!.set(String(r.key), {
+      kind: String(r.kind) as SpecKind,
+      options: Array.isArray(r.options) ? r.options.map((o) => String(o)) : [],
+      // `numeric` arrives from `pg` as a string, so this is Number(), not a cast.
+      min: r.min_value === null || r.min_value === undefined ? null : Number(r.min_value),
+      max: r.max_value === null || r.max_value === undefined ? null : Number(r.max_value),
+    });
   }
   catalogue = map;
   return map;
@@ -138,41 +241,104 @@ export const resetSpecCatalogue = () => { catalogue = null; };
  * number that needs parsing, it is a field somebody misused.
  */
 export function filterSpecs(
-  cat: Catalogue, propertyType: string | null, specs: unknown,
+  cat: Catalogue, propertyType: string | null, offerGroup: string | null,
+  specs: unknown,
 ): Record<string, unknown> {
   if (specs === null || typeof specs !== 'object' || Array.isArray(specs)) return {};
-  const allowed = propertyType === null ? undefined : cat.get(propertyType);
   // AN UNKNOWN TYPE PUBLISHES NOTHING. A property whose `property_type` is not
   // in the catalogue has no declared key set, so there is no basis on which any
   // of its specs is permitted. Failing closed costs a page some rows; failing
   // open publishes whatever a client managed to store.
-  if (!allowed) return {};
+  //
+  // `groupOf` IS THE TEST OF A REAL TYPE, not `byOwner`. `byOwner` is keyed by
+  // `owner_key` and the three pseudo-groups are in it, so a `property_type` of
+  // `COMMON` would find a key set and collect every shared field — the union
+  // this composition exists to avoid handing out. `groupOf` comes from
+  // `property_types`, so it holds the 45 real types and nothing else.
+  //
+  // The database already refuses that row: `properties.property_type` carries a
+  // FK to `property_types(key)`, so `COMMON` cannot be stored. This is the
+  // second lock on a door the schema shuts, and it is here because the argument
+  // for the composition is that the pseudo-groups are NOT types — a function
+  // that treats one as a type contradicts the reason it merges them at all.
+  if (propertyType === null || !cat.groupOf.has(propertyType)) return {};
+  const own = cat.byOwner.get(propertyType);
+  if (!own) return {};
+
+  // COMPOSED THE WAY THE FORM COMPOSES IT, not read from one owner. See
+  // `NOT_A_TYPE`: a type's own fields, plus BUILT unless it is land or space,
+  // plus COMMON always, plus RENT when the offer is a rental. Later sources do
+  // not override earlier ones — a key declared twice is the same field — so the
+  // order here only decides which duplicate's row is kept, and they agree.
+  const allowed = new Map(own);
+  const group = cat.groupOf.get(propertyType)!;
+  const merge = (owner: string) => {
+    for (const [k, f] of cat.byOwner.get(owner) ?? []) if (!allowed.has(k)) allowed.set(k, f);
+  };
+  if (!UNBUILT_GROUPS.has(group)) merge(NOT_A_TYPE.built);
+  merge(NOT_A_TYPE.common);
+  if (offerGroup === 'rent') merge(NOT_A_TYPE.rent);
 
   const out: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(specs as Record<string, unknown>)) {
-    const kind = allowed.get(k);
-    if (kind === undefined) continue;
+    const field = allowed.get(k);
+    if (field === undefined) continue;
     if (v === null || v === undefined) continue;
-    switch (kind) {
+    switch (field.kind) {
       case 'integer':
-      case 'decimal':
+      case 'decimal': {
         // A JSON number, or nothing. `specs` is written verbatim from Firestore
-        // so a numeric field may hold the STRING "3" — that is a loader-shaped
-        // value and it is admitted, but only when it is entirely a number.
-        if (typeof v === 'number' && Number.isFinite(v)) out[k] = v;
-        else if (typeof v === 'string' && /^-?\d+(\.\d+)?$/.test(v.trim())) {
-          out[k] = Number(v.trim());
-        }
+        // so a numeric field may hold the STRING "3" — a loader-shaped value,
+        // admitted only when the whole string is a number.
+        //
+        // AND IT MUST BE IN RANGE, WHICH IS THE HALF THAT STOPS A PHONE. Being
+        // a number is not enough: a Saudi mobile is ten digits and nothing else,
+        // so `"0500000789"` matches the numeric test, takes this branch, and
+        // publishes as `500000789` with the leading zero stripped — the only
+        // thing that had distinguished it from the number it now claims to be.
+        // `mokawlon-3a` planted one in a key of each kind and measured that
+        // integer, decimal, choice and text all carried it through; only boolean
+        // refused.
+        //
+        // `spec_fields` declares `min_value` and `max_value` on all 253 numeric
+        // rows, so the fix needed no new data: `bathrooms` is 0..100 and a phone
+        // is not in it. Measured, the range check closes 246 of the 253.
+        //
+        // THE SEVEN IT DOES NOT CLOSE ARE ONE KEY, `annualIncome`, whose range is
+        // 0..100,000,000,000 — a nine-digit value is inside it, so a phone there
+        // is indistinguishable from a large rental income. That is a catalogue
+        // question, not a code one: no filter can separate two numbers that are
+        // both plausible. Named rather than rounded away.
+        const n = typeof v === 'number' && Number.isFinite(v) ? v
+          : typeof v === 'string' && /^-?\d+(\.\d+)?$/.test(v.trim()) ? Number(v.trim())
+          : null;
+        if (n === null) break;
+        if (field.min !== null && n < field.min) break;
+        if (field.max !== null && n > field.max) break;
+        out[k] = n;
         break;
+      }
       case 'boolean':
         if (typeof v === 'boolean') out[k] = v;
         else if (v === 'true' || v === 'false') out[k] = v === 'true';
         break;
       case 'choice':
-        if (typeof v === 'string') out[k] = v;
+        // AGAINST THE DECLARED OPTIONS, not merely "is a string". This arm was
+        // byte-for-byte identical to `text` and therefore no check at all — so
+        // the count in the header, "118 typed", silently included 12 keys with
+        // no protection. `mokawlon-2f` measured it, and measured that all 69
+        // `choice` rows carry a non-empty `options` array, so closing it needed
+        // no new data and no new decision: the declaration was already loaded.
+        if (typeof v === 'string' && field.options.includes(v)) out[k] = v;
         break;
       case 'multiChoice':
-        if (Array.isArray(v) && v.every((x) => typeof x === 'string')) out[k] = v;
+        // Same rule, per element. An array of arbitrary strings was the same
+        // hole one container deeper.
+        if (Array.isArray(v)
+            && v.length > 0
+            && v.every((x) => typeof x === 'string' && field.options.includes(x))) {
+          out[k] = v;
+        }
         break;
       case 'text':
         // FREE TEXT, AND THE FILTER STOPS HERE. 18 of 139 keys — `paymentPlan`,
@@ -291,7 +457,7 @@ export async function propertyById(
     extraLicenseNumber: String(r.extra_license_number ?? ''),
     hasDisputes: r.has_disputes === true,
     rightsNotes: String(r.rights_notes ?? ''),
-    specs: filterSpecs(cat, str(r.property_type), r.specs),
+    specs: filterSpecs(cat, str(r.property_type), str(r.offer_group), r.specs),
     images: Array.isArray(r.images) ? r.images.map((u) => String(u)) : [],
     postedAt: iso(r.posted_at),
   };

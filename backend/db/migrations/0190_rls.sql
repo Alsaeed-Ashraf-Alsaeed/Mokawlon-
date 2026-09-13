@@ -190,7 +190,8 @@ END $$;
 -- ---------------------------------------------------------------------------
 -- The boards: live rows are public, the rest belong to their author
 -- ---------------------------------------------------------------------------
--- `properties.ts:235` runs `isLive` client-side on every board, on every page,
+-- `listProperties` in `webapp/src/lib/data/properties.ts` runs `isLive`
+-- client-side on every board, on every page,
 -- forever. Here the board is a view over the live rows and the policy is what
 -- makes a pending advert invisible to everybody but its owner.
 ALTER TABLE requests ENABLE ROW LEVEL SECURITY;

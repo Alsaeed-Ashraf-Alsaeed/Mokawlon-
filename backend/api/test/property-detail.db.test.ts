@@ -82,7 +82,7 @@ describe("G5's statements are valid against the schema they describe", () => {
     // would silently drop every value carrying it, so it must red here.
     resetSpecCatalogue();
     const cat = await loadSpecCatalogue(via(pool!));
-    const villa = cat.get('villa');
+    const villa = cat.byOwner.get('villa');
     assert.ok(villa && villa.size > 5, `villa has ${villa?.size ?? 0} declared spec keys`);
 
     const { rows } = await pool!.query(
@@ -90,6 +90,55 @@ describe("G5's statements are valid against the schema they describe", () => {
     assert.deepEqual(rows.map((r) => String(r.kind)).sort(),
       ['boolean', 'choice', 'decimal', 'integer', 'multiChoice', 'text'],
       'a spec kind the filter does not switch on drops every value carrying it');
+  });
+
+  test('THE PSEUDO-GROUPS ARE REAL IN THE SEEDED CATALOGUE, and composed from', async (t) => {
+    if (needDb(t)) return;
+    // The unit suite proves `filterSpecs` composes a FABRICATED catalogue. It
+    // cannot prove the real one needs composing — that claim is about seed data,
+    // and if `gen-seeds.mjs` ever wrote the shared fields under every type
+    // instead of under three owners, the composition would become dead code and
+    // every unit test would stay green.
+    //
+    // So this asserts the premise: there ARE owner_keys that are not types, and
+    // there ARE keys reachable only through them.
+    resetSpecCatalogue();
+    const cat = await loadSpecCatalogue(via(pool!));
+
+    const owners = [...cat.byOwner.keys()];
+    const pseudo = owners.filter((o) => !cat.groupOf.has(o)).sort();
+    assert.deepEqual(pseudo, ['BUILT', 'COMMON', 'RENT'],
+      `spec_fields owners that are not property types: ${pseudo}`);
+
+    // The 8 keys `mokawlon-fa` measured — declared under a pseudo-group and
+    // under no real type. If this is ever zero the composition is unnecessary,
+    // and it should be deleted rather than left as an unexercised branch.
+    const underType = new Set();
+    for (const [owner, fields] of cat.byOwner) {
+      if (!cat.groupOf.has(owner)) continue;
+      for (const k of fields.keys()) underType.add(k);
+    }
+    const onlyShared = new Set();
+    for (const o of pseudo) {
+      for (const k of cat.byOwner.get(o)!.keys()) if (!underType.has(k)) onlyShared.add(k);
+    }
+    assert.ok(onlyShared.size > 0,
+      'no key is reachable only through a pseudo-group; the composition is dead code');
+
+    // And it reaches a real advert — asserted over EVERY real type rather than
+    // one picked as representative, because "a representative type works" is the
+    // claim that was true of `villa` and false of the eight keys nobody checked.
+    // `deposit` is the key named in the finding: no rent advert could show it.
+    const noDeposit = [], leaked = [];
+    for (const type of cat.groupOf.keys()) {
+      if (!cat.byOwner.has(type)) continue;
+      const asRent = filterSpecs(cat, type, 'rent', { deposit: 5000 });
+      const asSale = filterSpecs(cat, type, 'sale', { deposit: 5000 });
+      if (asRent.deposit !== 5000) noDeposit.push(type);
+      if ('deposit' in asSale) leaked.push(type);
+    }
+    assert.deepEqual(noDeposit, [], `these rent adverts cannot show a deposit: ${noDeposit}`);
+    assert.deepEqual(leaked, [], `these SALE adverts were given a rental deposit: ${leaked}`);
   });
 });
 

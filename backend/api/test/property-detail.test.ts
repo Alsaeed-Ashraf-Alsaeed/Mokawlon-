@@ -28,18 +28,68 @@ function fakeDb(rows: Record<string, unknown>[]) {
 
 /** The catalogue as `spec_fields` returns it: one row per (type, key). */
 const CATALOGUE = [
-  { owner_key: 'villa', key: 'bathrooms', kind: 'integer' },
-  { owner_key: 'villa', key: 'builtArea', kind: 'decimal' },
-  { owner_key: 'villa', key: 'elevator', kind: 'boolean' },
-  { owner_key: 'villa', key: 'finishing', kind: 'choice' },
-  { owner_key: 'villa', key: 'amenities', kind: 'multiChoice' },
-  { owner_key: 'villa', key: 'paymentPlan', kind: 'text' },
-  { owner_key: 'shop', key: 'frontageWidth', kind: 'decimal' },
+  { owner_key: 'villa', key: 'bathrooms', kind: 'integer', options: null,
+    min_value: '0', max_value: '100' },
+  { owner_key: 'villa', key: 'builtArea', kind: 'decimal', options: null,
+    min_value: '1', max_value: '10000000' },
+  { owner_key: 'villa', key: 'elevator', kind: 'boolean', options: null },
+  { owner_key: 'villa', key: 'finishing', kind: 'choice',
+    options: ['superLux', 'lux', 'standard'] },
+  { owner_key: 'villa', key: 'amenities', kind: 'multiChoice',
+    options: ['pool', 'garden', 'gym'] },
+  { owner_key: 'villa', key: 'paymentPlan', kind: 'text', options: null },
+  { owner_key: 'shop', key: 'frontageWidth', kind: 'decimal', options: null,
+    min_value: '1', max_value: '500' },
+  { owner_key: 'plot', key: 'landArea', kind: 'decimal', options: null,
+    min_value: '1', max_value: '10000000' },
+  // The three pseudo-groups. These are NOT property types, and every key below
+  // is declared here and under no real type — which is exactly the population
+  // that used to be unreachable.
+  { owner_key: 'COMMON', key: 'availableFrom', kind: 'text', options: null },
+  { owner_key: 'BUILT', key: 'ageYears', kind: 'integer', options: null,
+    min_value: '0', max_value: '200' },
+  { owner_key: 'RENT', key: 'deposit', kind: 'decimal', options: null,
+    min_value: '0', max_value: '10000000' },
 ];
+
+/**
+ * Two queries now: the spec fields, then `property_types` for the group each
+ * type belongs to. The fake answers them in order, because `loadSpecCatalogue`
+ * needs to know whether a type is BUILT.
+ */
+const TYPE_GROUPS = [
+  { key: 'villa', group_key: 'residential' },
+  { key: 'shop', group_key: 'commercial' },
+  { key: 'plot', group_key: 'land' },
+];
+/**
+ * A fake that answers each query in turn, and REFUSES a query nobody declared
+ * an answer for.
+ *
+ * The previous fakes answered every query with the same rows, and that is how a
+ * real defect hid: once `loadSpecCatalogue` began reading `property_types`, the
+ * second query got the spec rows back, `groupOf` filled with the string
+ * `'undefined'` for every key, and the composition silently degraded. Nothing
+ * failed, because a fake that always has an answer can never say "you asked me
+ * something I was not set up for".
+ */
+const inOrder = (...answers: Record<string, unknown>[][]): Queryer => {
+  let call = 0;
+  return {
+    query: async (sql) => {
+      const rows = answers[call++];
+      if (rows === undefined) {
+        throw new Error(
+          `the fake holds ${answers.length} answers and was asked ${call} queries: ${sql}`);
+      }
+      return { rows };
+    },
+  };
+};
 
 const load = async () => {
   resetSpecCatalogue();
-  return loadSpecCatalogue(fakeDb(CATALOGUE).db);
+  return loadSpecCatalogue(inOrder(CATALOGUE, TYPE_GROUPS));
 };
 
 beforeEach(() => { resetSpecCatalogue(); });
@@ -47,7 +97,7 @@ beforeEach(() => { resetSpecCatalogue(); });
 describe('the spec filter keeps what the catalogue declares, and only that', () => {
   test('an undeclared key never reaches the page, whatever it holds', async () => {
     const cat = await load();
-    const out = filterSpecs(cat, 'villa', {
+    const out = filterSpecs(cat, 'villa', 'sale', {
       bathrooms: 3, callMe: LEAK, whatsapp: LEAK, __proto__: 'x', notes: 'anything',
     });
     assert.deepEqual(Object.keys(out).sort(), ['bathrooms']);
@@ -59,8 +109,8 @@ describe('the spec filter keeps what the catalogue declares, and only that', () 
     // shop's field, and a villa carrying one is a villa carrying something
     // nobody asked it for — which is exactly the shape an injected key has.
     const cat = await load();
-    assert.deepEqual(filterSpecs(cat, 'villa', { frontageWidth: 12 }), {});
-    assert.deepEqual(filterSpecs(cat, 'shop', { frontageWidth: 12 }), { frontageWidth: 12 });
+    assert.deepEqual(filterSpecs(cat, 'villa', 'sale', { frontageWidth: 12 }), {});
+    assert.deepEqual(filterSpecs(cat, 'shop', 'sale', { frontageWidth: 12 }), { frontageWidth: 12 });
   });
 
   test('AN UNKNOWN PROPERTY TYPE PUBLISHES NOTHING, rather than everything', async () => {
@@ -68,8 +118,8 @@ describe('the spec filter keeps what the catalogue declares, and only that', () 
     // client managed to store. A type absent from the catalogue has no declared
     // key set, so there is no basis on which any of its specs is permitted.
     const cat = await load();
-    assert.deepEqual(filterSpecs(cat, 'spaceStation', { bathrooms: 3, callMe: LEAK }), {});
-    assert.deepEqual(filterSpecs(cat, null, { bathrooms: 3 }), {});
+    assert.deepEqual(filterSpecs(cat, 'spaceStation', 'sale', { bathrooms: 3, callMe: LEAK }), {});
+    assert.deepEqual(filterSpecs(cat, null, 'sale', { bathrooms: 3 }), {});
   });
 
   test('A VALUE THAT IS NOT ITS DECLARED KIND IS DROPPED, NOT COERCED', async () => {
@@ -79,7 +129,7 @@ describe('the spec filter keeps what the catalogue declares, and only that', () 
     // a `bathrooms` of "٠٥٥١٢٣٤٥٦٧" is not a number needing parsing, it is a
     // field somebody misused.
     const cat = await load();
-    const out = filterSpecs(cat, 'villa', {
+    const out = filterSpecs(cat, 'villa', 'sale', {
       bathrooms: LEAK,
       builtArea: '٠٥٥١٢٣٤٥٦٧',
       elevator: LEAK,
@@ -93,11 +143,93 @@ describe('the spec filter keeps what the catalogue declares, and only that', () 
       // `specs` is written verbatim from Firestore, so a numeric field may hold
       // the STRING "3". That is a real value badly typed, unlike "3 or call me".
       const cat = await load();
-      assert.deepEqual(filterSpecs(cat, 'villa', { bathrooms: '3' }), { bathrooms: 3 });
-      assert.deepEqual(filterSpecs(cat, 'villa', { builtArea: ' 420.5 ' }), { builtArea: 420.5 });
-      assert.deepEqual(filterSpecs(cat, 'villa', { bathrooms: '3 ' + LEAK }), {});
-      assert.deepEqual(filterSpecs(cat, 'villa', { elevator: 'true' }), { elevator: true });
+      assert.deepEqual(filterSpecs(cat, 'villa', 'sale', { bathrooms: '3' }), { bathrooms: 3 });
+      assert.deepEqual(filterSpecs(cat, 'villa', 'sale', { builtArea: ' 420.5 ' }), { builtArea: 420.5 });
+      assert.deepEqual(filterSpecs(cat, 'villa', 'sale', { bathrooms: '3 ' + LEAK }), {});
+      assert.deepEqual(filterSpecs(cat, 'villa', 'sale', { elevator: 'true' }), { elevator: true });
     });
+
+  test("A TYPE'S SPECS ARE COMPOSED, NOT READ FROM ONE OWNER", async () => {
+    // `spec_fields` is seeded from the same generated schema the form uses, and
+    // that schema composes four sources: the type's own fields, BUILT unless the
+    // type is land or space, COMMON always, and RENT when the offer is a rental.
+    // Reading by `owner_key` alone missed every shared field — `mokawlon-fa`
+    // measured 8 keys declared only under the pseudo-groups, so a rent advert
+    // could never show its deposit. It failed CLOSED, which is why nothing
+    // caught it.
+    const cat = await load();
+    const villaSale = filterSpecs(cat, 'villa', 'sale', {
+      bathrooms: 4, availableFrom: 'فورًا', ageYears: 3, deposit: 5000,
+    });
+    assert.deepEqual(villaSale,
+      { bathrooms: 4, availableFrom: 'فورًا', ageYears: 3 },
+      'COMMON and BUILT must reach a residential sale; RENT must not');
+
+    const villaRent = filterSpecs(cat, 'villa', 'rent', { deposit: 5000 });
+    assert.deepEqual(villaRent, { deposit: 5000 }, 'a rental cannot show its deposit');
+
+    // AND `land` IS NOT BUILT, which is the one conditional that is about the
+    // TYPE rather than the offer. A plot has no age because it has no structure.
+    assert.deepEqual(filterSpecs(cat, 'plot', 'sale', { ageYears: 3, landArea: 900 }),
+      { landArea: 900 }, 'a plot was given a building\'s age');
+
+    // The control: the pseudo-groups are not themselves addressable as types, or
+    // an advert could claim to be a COMMON and collect every shared key.
+    assert.deepEqual(filterSpecs(cat, 'COMMON', 'sale', { availableFrom: 'x' }), {},
+      'a pseudo-group was reachable as a property type');
+  });
+
+  test('A TEN-DIGIT PHONE IS A VALID NUMBER, SO THE KIND CHECK ALONE LETS IT THROUGH',
+    async () => {
+      // The finding that this test exists for. `"0500000789"` matches the
+      // numeric test, so it took the Number() branch and published as
+      // 500000789 — the leading zero stripped, which is the only thing that had
+      // distinguished it from the number it now claims to be. `mokawlon-3a`
+      // planted one in a key of each kind: integer, decimal, choice and text all
+      // carried it, and only boolean refused.
+      //
+      // `spec_fields` declares a range on all 253 numeric rows, so `bathrooms`
+      // is 0..100 and a phone is not in it.
+      const cat = await load();
+      assert.deepEqual(filterSpecs(cat, 'villa', 'sale', { bathrooms: '0500000789' }), {});
+      assert.deepEqual(filterSpecs(cat, 'villa', 'sale', { bathrooms: 500000789 }), {});
+      assert.deepEqual(filterSpecs(cat, 'villa', 'sale', { builtArea: 500000789 }), {},
+        'an area of 500 million square metres is inside no declared range');
+
+      // THE CONTROL: a real value in range still arrives, so the three above are
+      // about the RANGE and not about a numeric arm that stopped working.
+      assert.deepEqual(filterSpecs(cat, 'villa', 'sale', { bathrooms: 4 }), { bathrooms: 4 });
+      assert.deepEqual(filterSpecs(cat, 'villa', 'sale', { builtArea: '420.5' }), { builtArea: 420.5 });
+      // And the boundaries are inclusive, since the catalogue states them as the
+      // permitted extremes rather than as exclusive bounds.
+      assert.deepEqual(filterSpecs(cat, 'villa', 'sale', { bathrooms: 100 }), { bathrooms: 100 });
+      assert.deepEqual(filterSpecs(cat, 'villa', 'sale', { bathrooms: 101 }), {});
+    });
+
+  test('A CHOICE IS CHECKED AGAINST ITS DECLARED OPTIONS, not merely "is a string"',
+    async () => {
+      // This arm was byte-for-byte identical to `text` and therefore no check at
+      // all, which silently put 12 keys in the pass-anything set while the header
+      // counted them as typed. `mokawlon-2f` measured that all 69 `choice` rows
+      // carry a non-empty `options` array, so the declaration needed to close it
+      // was already loaded.
+      const cat = await load();
+      assert.deepEqual(filterSpecs(cat, 'villa', 'sale', { finishing: 'lux' }), { finishing: 'lux' });
+      assert.deepEqual(filterSpecs(cat, 'villa', 'sale', { finishing: LEAK }), {});
+      assert.deepEqual(filterSpecs(cat, 'villa', 'sale', { finishing: 'notAnOption' }), {});
+    });
+
+  test('and a multiChoice is checked element by element', async () => {
+    // The same hole one container deeper: an array of arbitrary strings.
+    const cat = await load();
+    assert.deepEqual(filterSpecs(cat, 'villa', 'sale', { amenities: ['pool', 'gym'] }),
+      { amenities: ['pool', 'gym'] });
+    // ONE BAD ELEMENT DROPS THE WHOLE FIELD. Serving the good half would publish
+    // a list the seller never chose, and there is no way to say "and something
+    // else" in a fixed vocabulary.
+    assert.deepEqual(filterSpecs(cat, 'villa', 'sale', { amenities: ['pool', LEAK] }), {});
+    assert.deepEqual(filterSpecs(cat, 'villa', 'sale', { amenities: [] }), {});
+  });
 
   test('FREE TEXT PASSES, AND THE COMMENT SAYS SO RATHER THAN PRETENDING', async () => {
     // 18 of 139 keys are text — `paymentPlan`, `trafficNotes`, the licence
@@ -106,24 +238,47 @@ describe('the spec filter keeps what the catalogue declares, and only that', () 
     // rather than a gap somebody later discovers, and so that moving a key from
     // `text` to `choice` in the catalogue visibly changes this.
     const cat = await load();
-    assert.deepEqual(filterSpecs(cat, 'villa', { paymentPlan: `تقسيط — ${LEAK}` }),
+    assert.deepEqual(filterSpecs(cat, 'villa', 'sale', { paymentPlan: `تقسيط — ${LEAK}` }),
       { paymentPlan: `تقسيط — ${LEAK}` });
   });
 
   test('a non-object specs column cannot crash the page', async () => {
     const cat = await load();
     for (const junk of [null, undefined, 'a string', 42, [1, 2, 3]]) {
-      assert.deepEqual(filterSpecs(cat, 'villa', junk), {});
+      assert.deepEqual(filterSpecs(cat, 'villa', 'sale', junk), {});
     }
   });
 
   test('the catalogue is read once, not once per property', async () => {
     resetSpecCatalogue();
-    const { db, seen } = fakeDb(CATALOGUE);
+    const seen: string[] = [];
+    let call = 0;
+    const db: Queryer = {
+      query: async (sql) => {
+        seen.push(sql);
+        return { rows: call++ === 0 ? CATALOGUE : TYPE_GROUPS };
+      },
+    };
+
+    const first = await loadSpecCatalogue(db);
+    const afterOne = seen.length;
     await loadSpecCatalogue(db);
     await loadSpecCatalogue(db);
-    await loadSpecCatalogue(db);
-    assert.equal(seen.length, 1, 'the catalogue was re-read; it is reference data');
+
+    // COUNTED AGAINST THE FIRST LOAD, not against the literal 1. The subject is
+    // that loads two and three read nothing; how many statements ONE load costs
+    // is an implementation detail, and pinning it made this test fail the day
+    // `property_types` was added — a red that said "the cache broke" about a
+    // change that did not touch the cache.
+    //
+    // The two assertions above it are the positive control, and they are not
+    // decoration: an equal count is exactly what a `loadSpecCatalogue` that
+    // queried nothing at all would produce, so the first read has to be shown to
+    // have happened AND to have arrived somewhere.
+    assert.ok(afterOne > 0, 'the first load read nothing; this counter watches no load');
+    assert.equal(first.groupOf.get('villa'), 'residential',
+      'the first load did not populate the catalogue it is meant to cache');
+    assert.equal(seen.length, afterOne, 'the catalogue was re-read; it is reference data');
   });
 });
 
@@ -149,10 +304,7 @@ describe('the detail body carries what a buyer needs and no handle on the seller
       // is the reason this endpoint exists; `owner_id` and `location` are not
       // carried by either, for reasons that do not change between them.
       resetSpecCatalogue();
-      let call = 0;
-      const db: Queryer = {
-        query: async () => ({ rows: call++ === 0 ? [row({ owner_id: ID, location: '(46,24)' })] : CATALOGUE }),
-      };
+      const db = inOrder([row({ owner_id: ID, location: '(46,24)' })], CATALOGUE, TYPE_GROUPS);
       const body = (await propertyById(db, ID))!;
       assert.equal(body.contactPhone, '+966500000000');
       assert.equal(body.nationalAddress, 'RRRD2929');
