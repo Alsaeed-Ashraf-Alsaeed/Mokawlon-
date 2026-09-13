@@ -252,6 +252,18 @@ export async function listListings(
   // instead would put a second definition of the fold in a second language, and
   // make a silent mismatch the failure mode. One definition, in SQL, one value.
   //
+  // WHAT IS LEFT IN THE PLAN IS NOT THE INDEX, and it is worth naming so the
+  // next reader does not price it as one. `mokawlon-2f` broke the app role's
+  // 21 ms down: the index scan is 0.255 ms and the rest is the Bitmap Heap Scan
+  // evaluating the RLS policy per surviving row — `account_is_live(owner_id)` is
+  // a SECURITY DEFINER call inside the disjunction, and it runs for each row
+  // that reaches the heap. The same 100 rows cost the owner 0.7 ms.
+  //
+  // The SHAPE is what the fix changed. That cost used to scale with the TABLE,
+  // because every row was filtered; it now scales with ROWS RETURNED, which the
+  // page size bounds — about 3.5 ms at a 21-row page, and it stays there as the
+  // table grows. Not chased, and named so it is not mistaken for index cost.
+  //
   // `l.brand <> ''` IS STILL NOT REDUNDANT, and it is still the whole reason
   // this filter has an index: `listings_brand_folded` is PARTIAL on it. The
   // equality implies a non-empty brand — an empty one cannot equal a non-empty
