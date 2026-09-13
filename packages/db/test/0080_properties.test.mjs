@@ -548,3 +548,119 @@ describe('a column the app may read is confined to the views that were reviewed'
     assert.deepEqual(dead, [], `named as permitted, but the view is gone: ${dead.join(', ')}`);
   });
 });
+
+// ---------------------------------------------------------------------------
+
+describe('the nullable price reaches a database that already exists', () => {
+  // FOURTH TIME IN THIS SERIES, AND THE FIRST WHERE THE HALVES SHIP APART.
+  //
+  // `7d0b9f3` made `price` nullable by editing the CREATE TABLE in
+  // `0080_properties.sql`. `node-pg-migrate` matches by NAME, so that reaches a
+  // fresh database and no other — the same forward-only shape as `bootstrap.sql`,
+  // the `0180` revoke and the dated remedy string.
+  //
+  // The difference is that the route is CODE. `apps/api` deploys at once and
+  // starts reading `price` as nullable, while an existing database still stores
+  // absence as zero. `mokawlon-2f` measured it and I reproduced it: the unpriced
+  // advert leads the cheapest-first board and reaches the client as `0.00` —
+  // the original G1 defect, verbatim, reintroduced by the commit that removed
+  // it. A half-applied fix is worse than an unapplied one, and no test build can
+  // see it, because every one takes schema and code from the same commit.
+  //
+  // `0196` carries it, and it is the first in the series carrying DATA rather
+  // than only grants: every existing zero must become NULL, because until
+  // `7d0b9f3` the sentinel occupied the value and there was no other way to
+  // write "no price stated".
+  test('an old column and its zeros are brought to parity with a fresh build', async () => {
+    const shape = async () => ({
+      notnull: (await db.query(
+        `SELECT a.attnotnull AS v FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid
+          WHERE c.relname = 'properties' AND a.attname = 'price'`)).rows[0].v,
+      dflt: (await db.query(
+        `SELECT pg_get_expr(d.adbin, d.adrelid) AS v
+           FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid
+           LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
+          WHERE c.relname = 'properties' AND a.attname = 'price'`)).rows[0].v,
+      indexes: (await db.query(
+        `SELECT indexname, indexdef FROM pg_indexes
+          WHERE indexname LIKE 'properties_board_price%' ORDER BY 1`)).rows,
+    });
+
+    const fresh = await shape();
+    assert.equal(fresh.notnull, false, 'the settled column is not nullable');
+    assert.equal(fresh.dflt, null, 'the settled column still has a default');
+
+    await db.query('BEGIN');
+    try {
+      // 1. Put it back the way a pre-7d0b9f3 database is, rows and all.
+      await db.query('ALTER TABLE properties ALTER COLUMN price SET DEFAULT 0');
+      await db.query('UPDATE properties SET price = 0 WHERE price IS NULL');
+      await db.query('ALTER TABLE properties ALTER COLUMN price SET NOT NULL');
+      await db.query('DROP INDEX properties_board_price, properties_board_price_desc');
+      await db.query(`CREATE INDEX properties_board_price
+        ON properties (offer_group, nullif(price, 0), id)
+        WHERE status='approved' AND is_active AND owner_visible AND deleted_at IS NULL`);
+      await db.query(`CREATE INDEX properties_board_price_desc
+        ON properties (offer_group, nullif(price, 0) DESC NULLS LAST, id)
+        WHERE status='approved' AND is_active AND owner_visible AND deleted_at IS NULL`);
+
+      const { rows: [own] } = await db.query(
+        `INSERT INTO accounts (phone, name, slug)
+         VALUES ('+966559000742','مالك','pr-old') RETURNING id`);
+      await db.query(
+        `INSERT INTO properties (owner_id, slug, title, property_type, offer_type,
+                                 offer_group, expires_at)
+         VALUES ($1,'pr-old-unpriced','فيلا للبيع بحي الملقا','villa','wantedBuy',
+                 'wanted', now() + interval '60 days')`, [own.id]);
+      await db.query('SET CONSTRAINTS ALL IMMEDIATE');
+
+      // POSITIVE CONTROL: the old state was really reproduced. Without it the
+      // migration below could be repairing nothing and every assertion passes.
+      const before = await shape();
+      assert.equal(before.notnull, true, 'the pre-fix column was not reproduced');
+      assert.equal((await db.query(
+        "SELECT price FROM properties WHERE slug = 'pr-old-unpriced'")).rows[0].price,
+        '0.00', 'the loader\'s absent price did not land as the sentinel');
+
+      // 2. Exactly what `0196` applies, and nothing else.
+      await db.query('ALTER TABLE properties ALTER COLUMN price DROP DEFAULT');
+      await db.query('ALTER TABLE properties ALTER COLUMN price DROP NOT NULL');
+      await db.query('UPDATE properties SET price = NULL WHERE price = 0');
+      await db.query('DROP INDEX IF EXISTS properties_board_price');
+      await db.query('DROP INDEX IF EXISTS properties_board_price_desc');
+      await db.query(`CREATE INDEX properties_board_price ON properties (offer_group, price, id)
+        WHERE status='approved' AND is_active AND owner_visible AND deleted_at IS NULL`);
+      await db.query(`CREATE INDEX properties_board_price_desc
+        ON properties (offer_group, price DESC NULLS LAST, id)
+        WHERE status='approved' AND is_active AND owner_visible AND deleted_at IS NULL`);
+
+      // AGREEMENT WITH A FRESH BUILD, not a number moving the right way — the
+      // acceptance criterion `mokawlon-fa` set for `0195` and the one that
+      // caught a bit reading `true` for the wrong reason.
+      assert.deepEqual(await shape(), fresh,
+        'the upgraded database does not match a fresh one');
+      assert.equal((await db.query(
+        "SELECT price FROM properties WHERE slug = 'pr-old-unpriced'")).rows[0].price,
+        null, 'the DATA half did not run: the zeros are still sentinels');
+    } finally {
+      await db.query('ROLLBACK');
+    }
+
+    assert.deepEqual(await shape(), fresh, 'the transaction did not roll back cleanly');
+  });
+
+  test('and the migration that carries it is a NEW file, not an edit to 0080', () => {
+    // The behavioural test above issues the statements itself, so it proves they
+    // work and says nothing about the schema shipping them. This says where they
+    // live — and the file has to be one nothing has applied, because an edit to
+    // `0080_properties.sql` is exactly what could not reach an existing database.
+    const sql = read('packages/db/migrations/0196_properties_price_nullable.sql');
+    assert.match(sql, /ALTER COLUMN price DROP NOT NULL/);
+    assert.match(sql, /UPDATE properties SET price = NULL WHERE price = 0/,
+      'the data half is missing: the column would be nullable and every old row '
+      + 'would still hold the sentinel');
+    assert.match(sql, /CREATE INDEX properties_board_price_desc/,
+      'the indexes are not reissued, so an old database keeps them on nullif(price, 0) '
+      + 'and the route no longer emits that expression');
+  });
+});
