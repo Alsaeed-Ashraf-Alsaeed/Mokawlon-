@@ -1648,7 +1648,7 @@ describe('free text is bounded', () => {
     const EXEMPT = new Set([
       // Generated from a bounded column, so already bounded.
       'accounts.name_folded', 'cities.name_folded', 'districts.name_folded',
-      'trades.label_folded', 'complaints.case_number',
+      'trades.label_folded', 'complaints.case_number', 'listings.brand_folded',
       // Catalogue labels: written by a seed, never by a client.
       'countries.name_ar', 'countries.dial', 'countries.flag', 'regions.name_ar',
       'cities.name_ar', 'districts.name_ar', 'trades.label', 'trades.icon',
@@ -2257,7 +2257,12 @@ describe('a grant cannot be talked into anything', () => {
     // cities, districts and trades, which is where the live `ar_fold` problem
     // would have shown.
     const NO_ROWS_IN_A_FRESH_DATABASE = new Set([
-      'listings.search', 'listings.delivery_available',
+      // The three on `listings` are one decision, not three: a live listing needs
+      // an account, a category, a valid offer pair, a title over the length
+      // CHECK and photos that satisfy a DEFERRED floor, which is the fixture in
+      // `backend/api/test/listings.db.test.ts` and not something to duplicate
+      // here. `brand_folded` joins its two siblings for the same reason.
+      'listings.search', 'listings.delivery_available', 'listings.brand_folded',
       'properties.search', 'requests.search',
       'sponsored_ads.search', 'sponsored_ads.price',
       'contractor_portfolio.search', 'complaints.case_number',
@@ -2780,6 +2785,15 @@ describe('a partial index a route cannot prove it stays inside is not an index',
     // Reached today, by a route that carries the clause.
     ['listings_brand_trgm',
       "H1 writes `l.brand <> ''` beside the equality; pinned in listings.db.test.ts"],
+    // SAME PREDICATE, SAME ROUTE, AND IT REPLACES THE ONE ABOVE IN PRACTICE.
+    // `0198` added it because the trigram index is unusable by `mokawlon_app`:
+    // `ar_fold(brand)` applies a non-leakproof function to the COLUMN, and under
+    // RLS such a qual cannot sink below the security qual to reach an index.
+    // H1 now compares the stored fold instead and still writes the clause.
+    // `listings_brand_trgm` stays on this list only until it is dropped in a
+    // contract migration; nothing reaches it any more.
+    ['listings_brand_folded',
+      "H1 writes `l.brand <> ''` beside `brand_folded = ar_fold($n)`; pinned in listings.db.test.ts"],
     ['listings_board_cond', 'H1 filters `l.condition = $1`, and `=` is strict'],
     ['listings_board_deliv', 'H1 emits `l.delivery_available`, the same generated column'],
     ['properties_board_dist', 'G1 filters `p.district_id = $1`, and `=` is strict'],

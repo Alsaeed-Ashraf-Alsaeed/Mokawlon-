@@ -956,6 +956,7 @@ export interface ListingOfferTypes {
 
 export interface Listings {
   brand: Generated<string>;
+  brandFolded: Generated<string | null>;
   categoryKey: string;
   cityId: number | null;
   condition: ListingCondition | null;
@@ -1051,6 +1052,7 @@ export interface ListingsAwaitingCategory {
 
 export interface ListingsLive {
   brand: string | null;
+  brandFolded: string | null;
   categoryKey: string | null;
   cityId: number | null;
   condition: ListingCondition | null;

@@ -151,13 +151,24 @@ describe('the filters that reach SQL are the filters that were asked for', () =>
 
   test('brand is folded on both sides AND carries the index\'s own predicate', async () => {
     const { sql, params } = await asked({ brand: 'سامسونج' });
+    // THE FOLD IS ON THE STORED COLUMN, NOT ON `brand`, and that asymmetry is
+    // the whole point. `ar_fold` is not leakproof, so applied to the COLUMN the
+    // qual can never sink below the RLS policy and no index is reachable by
+    // `mokawlon_app` — measured, 5,111 buffers against the owner's 75. Applied
+    // to the PARAMETER it is constant-folded at plan time and harmless, which is
+    // why it stays there: the alternative is a second definition of the fold in
+    // TypeScript, and a silent mismatch as the failure mode.
+    //
     // `l.brand <> ''` looks redundant beside an equality with a non-empty term
-    // and is not: `listings_brand_trgm` is PARTIAL on `brand <> ''`, and the
+    // and is not: `listings_brand_folded` is PARTIAL on `brand <> ''`, and the
     // planner will not infer that from the equality — it would have to reason
-    // about `ar_fold('')`. Without the clause the filter is a 45 ms seq scan at
-    // 30k rows instead of a 3.5 ms bitmap scan, on the same 150 rows.
+    // about `ar_fold('')`.
     assert.equal(topLevelWhere(sql),
-      "WHERE l.brand <> '' AND ar_fold(l.brand) = ar_fold($1)");
+      "WHERE l.brand <> '' AND l.brand_folded = ar_fold($1)");
+    // The column side must NOT be a function call. Asserted separately from the
+    // string above so the reason survives a reformatting of the statement.
+    assert.ok(!sql.includes('ar_fold(l.brand)'),
+      'the fold is back on the column, which puts the index out of RLS reach');
     assert.equal(params[0], 'سامسونج', 'the value must still be bound, not concatenated');
   });
 

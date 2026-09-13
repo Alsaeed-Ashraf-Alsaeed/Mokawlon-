@@ -198,12 +198,28 @@ describe("H1's statement is valid against the schema it describes", () => {
          FROM pg_indexes x
          JOIN pg_class c ON c.relname = x.indexname
          JOIN pg_index i ON i.indexrelid = c.oid
-        WHERE x.tablename = 'listings' AND x.indexname = 'listings_brand_trgm'`);
-    assert.equal(rows.length, 1, 'listings_brand_trgm is gone; the filter has no index');
+        WHERE x.tablename = 'listings' AND x.indexname = 'listings_brand_folded'`);
+    assert.equal(rows.length, 1, 'listings_brand_folded is gone; the filter has no index');
     assert.equal(String(rows[0].pred), "(brand <> ''::text)",
       'the index predicate moved and the route still writes the old one');
-    assert.ok(emitted.includes("l.brand <> '' AND ar_fold(l.brand) = ar_fold("),
+    assert.ok(emitted.includes("l.brand <> '' AND l.brand_folded = ar_fold("),
       `the brand filter does not carry the index's predicate, so it is a full scan:\n${emitted}`);
+    // AND THE COLUMN SIDE IS NOT A FUNCTION CALL. This is the half that decides
+    // whether `mokawlon_app` can reach the index at all: under RLS a user qual
+    // sinks below the security qual only when leakproof, and `ar_fold` is not.
+    // On the column it is fatal, on the parameter it is constant-folded away.
+    assert.ok(!emitted.includes('ar_fold(l.brand)'),
+      'the fold moved back onto the column; the index is unreachable under RLS');
+    // The generated column exists and the view exposes it — without both, the
+    // assertion above passes while the statement cannot run.
+    const { rows: col } = await pool!.query(
+      `SELECT is_generated FROM information_schema.columns
+        WHERE table_name = 'listings' AND column_name = 'brand_folded'`);
+    assert.equal(col[0]?.is_generated, 'ALWAYS', 'brand_folded is not a generated column');
+    const { rows: viewCol } = await pool!.query(
+      `SELECT 1 FROM information_schema.columns
+        WHERE table_name = 'listings_live' AND column_name = 'brand_folded'`);
+    assert.equal(viewCol.length, 1, 'listings_live does not expose brand_folded');
     // CONTROL, and it is the distinction that bounds this to one filter: an
     // equality DOES reach a `NOT NULL` partial index unaided, because `=` is
     // strict and the planner proves non-nullness from the operator. So the

@@ -227,33 +227,50 @@ export async function listListings(
   // schema's own normaliser rather than comparing raw text, which is what makes
   // «سامسونج» and «سامسونغ» the same brand.
   //
-  // `l.brand <> ''` IS NOT REDUNDANT, and it is the whole reason this filter has
-  // an index. `listings_brand_trgm` is
+  // THE FOLD IS ON THE COLUMN'S STORED COPY, NOT ON THE COLUMN, and the whole
+  // reason is row-level security. This filter used to read
   //
-  //     gin (ar_fold(brand) gin_trgm_ops) WHERE (brand <> '')
+  //     ar_fold(l.brand) = ar_fold($n)
   //
-  // a PARTIAL index on exactly this expression. The equality implies a non-empty
-  // brand — an empty one cannot equal a non-empty search term — but that is an
-  // inference Postgres will not make, so without the clause it cannot prove the
-  // index covers the rows and falls back to a full scan. Measured at 30,000 live
-  // listings, same 150 rows either way:
+  // matching `listings_brand_trgm`, a GIN index on exactly that expression — and
+  // it worked, for `mokawlon_owner`. For `mokawlon_app`, the role the API
+  // connects as, the index was unreachable and every branded search was a full
+  // scan. Measured at 20,000 live listings across 200 brands:
   //
-  //     without   Seq Scan            45.2 ms
-  //     with      Bitmap Index Scan    3.5 ms
+  //     mokawlon_owner   Bitmap Index Scan on listings_brand_trgm      75 buffers
+  //     mokawlon_app     Seq Scan                                   5,111 buffers
+  //     mokawlon_app, after `0198`                                     43 buffers
+  //
+  // Under RLS a user qual sinks below the security qual only if it is LEAKPROOF,
+  // and `ar_fold` is not. Applied to the COLUMN that is fatal — the function
+  // touches every row, so the qual can never reach the index. Applied to the
+  // PARAMETER it is harmless: Postgres constant-folds `ar_fold('…')` at plan
+  // time and what remains is `col = 'literal'`, whose operator is leakproof.
+  //
+  // So `0198` stores the fold in a generated column and this compares against
+  // it. `ar_fold` stays on the parameter deliberately — folding in TypeScript
+  // instead would put a second definition of the fold in a second language, and
+  // make a silent mismatch the failure mode. One definition, in SQL, one value.
+  //
+  // `l.brand <> ''` IS STILL NOT REDUNDANT, and it is still the whole reason
+  // this filter has an index: `listings_brand_folded` is PARTIAL on it. The
+  // equality implies a non-empty brand — an empty one cannot equal a non-empty
+  // search term — but that is an inference Postgres will not make, so without
+  // the clause it cannot prove the index covers the rows.
   //
   // AND THE INFERENCE POSTGRES *WILL* MAKE IS THE INTERESTING HALF, because it
   // is why this is the only filter that needs it. `properties_board_dist` is
   // partial on `district_id IS NOT NULL`, and `district_id = $1` reaches it
   // unaided — `=` is strict, so the planner proves non-nullness from the operator
-  // alone. It cannot prove `ar_fold(brand) = ar_fold($1)` implies `brand <> ''`,
-  // because that needs reasoning about what `ar_fold` does to an empty string.
+  // alone. It cannot prove the brand equality implies `brand <> ''`, because that
+  // needs reasoning about what `ar_fold` does to an empty string.
   // Strictness is inferred; a value predicate has to be written.
   //
   // (`mokawlon-2f` found it after I flagged this as unchecked and guessed the
   // wrong way — I assumed no index, they assumed `gin_trgm_ops` could not serve
   // `=`. Both wrong, and only the plan settled it.)
   if (q.brand !== undefined) {
-    where.push(`l.brand <> '' AND ar_fold(l.brand) = ar_fold(${push(q.brand)})`);
+    where.push(`l.brand <> '' AND l.brand_folded = ar_fold(${push(q.brand)})`);
   }
   // `=== true`, so `false` adds NOTHING. An unticked box is "do not filter", not
   // a request for the complement — and here the schema settles what the
