@@ -52,6 +52,33 @@ function splitComposed(targetId: string): { owner: string; date: string } | null
  * handled correctly once and not the other time, which is the argument for one
  * `splitComposed` rather than two copies.
  *
+ * ## THREE OF THESE HREFS CARRY A PHONE, AND THE RULE IS ABOUT THE ADDRESS
+ *
+ * The first version of this comment framed the hazard as belonging to COMPOSED
+ * ids, which put `worker` outside it — and a `worker` target is a bare `+9665…`,
+ * so that href carries a phone too (`mokawlon-2f`). Composedness is not the
+ * property that matters; what matters is whether the phone is part of the
+ * canonical ADDRESS. Settled, one line each:
+ *
+ *   worker   KEEPS IT, and must. `/contractor/{phone}` IS the canonical URL —
+ *            `page.tsx:77` sets it as the canonical, `:110` publishes it as
+ *            `telephone` in the structured data, and `sitemap.ts:64` submits it.
+ *            A contractor's number is their business contact and the page exists
+ *            to publish it. Stripping it here would break every legacy worker
+ *            link and contradict the sitemap.
+ *   good     KEEPS IT, unavoidably. The legacy slug the ETL stored IS
+ *            `{ownerPhone}__{date}`, so a link to a pre-rebuild good cannot be
+ *            built without one.
+ *   request  DOES NOT, and did. Its canonical slug is the date alone, so the
+ *            phone was pure surplus — which is what made it a defect rather than
+ *            a trade-off.
+ *
+ * Both directions are pinned in the tests, because the danger here is symmetric:
+ * a reader who takes "no URL carries a phone" as general, sees
+ * `/contractor/+9665…` and helpfully strips it has destroyed the address. Same
+ * shape as tightening the `length <= 40` bound below — a well-meant fix at the
+ * symptom that takes out what the symptom was attached to.
+ *
  * A near-rescue worth naming so nobody fixes the wrong thing:
  * `parseRequestSlug` guards `length <= 40`, and a composite of a 13-character
  * Saudi number, a slash and a 26-character `DateTime.now().toString()` is

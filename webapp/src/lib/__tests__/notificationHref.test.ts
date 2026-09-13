@@ -7,8 +7,14 @@
 // This was inline in the component and untested, which is how the `request` arm
 // came to pass a composed `{customerPhone}/{date}` where a bare date was
 // expected — a dead link on every request notification, with the customer's
-// phone in the href. The two composed types are `good` and `request`
-// (`notification_model.dart:128-136`); only one of them was handled.
+// phone in the href.
+//
+// THREE OF THE SIX HREFS CARRY A PHONE and the rule is about the ADDRESS, not
+// about composedness: `worker` keeps one because `/contractor/{phone}` IS the
+// canonical, sitemapped URL; `good` keeps one because the legacy slug the ETL
+// stored is `{ownerPhone}__{date}`; `request` must not, because its slug is the
+// date alone. Both directions are asserted below — a test that only forbade
+// phones would invite someone to strip `worker`'s and break every legacy link.
 import { describe, it, expect } from "vitest";
 import { notificationHref } from "@/lib/models/notification";
 import { requestSlugFor, parseRequestSlug } from "@/lib/models/askedService";
@@ -76,7 +82,22 @@ describe("a good notification keeps the phone, because its slug is built from it
   });
 });
 
-describe("the four uncomposed types pass their id through whole", () => {
+describe("a worker link keeps the phone, because the phone IS the address", () => {
+  it("KEEPS IT, and this direction is pinned too", () => {
+    // The mirror of the `request` guard, and it exists because the danger is
+    // symmetric. `/contractor/{phone}` is the canonical URL — set as the
+    // canonical in `contractor/[phone]/page.tsx:77`, published as `telephone` in
+    // its structured data at :110, and submitted in `sitemap.ts:64`. A reader who
+    // takes "no URL carries a phone" as a general rule and helpfully strips it
+    // here would break every legacy worker link and contradict the sitemap.
+    // (`mokawlon-2f`, who checked the route before reporting the href as a leak.)
+    const to = notificationHref(row("worker", PHONE))!;
+    expect(to).toBe(`/contractor/${encodeURIComponent(PHONE)}`);
+    expect(to).toContain("XXXX");
+  });
+});
+
+describe("the uncomposed types pass their id through whole", () => {
   it.each([
     ["worker", "/contractor/"],
     ["property", "/properties/"],
