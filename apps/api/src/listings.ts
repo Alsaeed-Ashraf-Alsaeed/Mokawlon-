@@ -1,0 +1,336 @@
+// منصة مقاولون — H1, the public marketplace board.
+//
+// 623 rows in production, the largest body of real content in the migration,
+// and the surface with the most to gain from leaving Firestore. The three
+// defences are argued in `contractors.ts`; the view/response split is argued in
+// `properties.ts` and applies unchanged — `listings_live` carries what H3, the
+// detail page, needs, and this response names a card's worth of it.
+//
+// WHAT THIS BOARD DOES NOT PUBLISH: `contact_phone`, `location`, `location_url`,
+// `specs`, `owner_id`, and the `legacy_*` columns the app role cannot read at
+// all since `f0a8b4f`. `migrated`, `status`, `is_active`, `expires_at` and
+// `deleted_at` are the view's own predicate showing through and say nothing a
+// caller needs.
+//
+// ## Price needs none of what properties needed, and that is not luck
+//
+// `listings.price` is NULLABLE with no default, so "no price stated" is already
+// an absence rather than a zero. Both indexes exist and have since `7828099`:
+//
+//     listings_board_price        (offer_group, price, id)
+//     listings_board_price_desc   (offer_group, price DESC NULLS LAST, id)
+//
+// whose commit message is "Unpriced is not free, and the number cannot
+// contradict the words", and whose comment says the index "matches the order it
+// serves". `0030` says the same thing again for `rating_score DESC NULLS LAST`.
+//
+// So this board reads the raw column, sorts on it in both directions, and skips
+// the six commits `properties` spent on a sentinel and a missing descending
+// index — because the answer was written down in this file, twice, before either
+// of us went looking. (`mokawlon-2f`, who checked here BEFORE this route was
+// written rather than reviewing it afterwards, which is the only reason the
+// saving exists.)
+//
+// `price_text` rides along because it is what the site renders: the words
+// «السعر بعد المعاينة» are the answer when `price` is null, and a card that
+// carried only the number would have nothing to show.
+//
+// ## Quantity is the sentinel here, and the schema says so out loud
+//
+//     quantity  numeric NOT NULL DEFAULT 0
+//     min_order numeric NOT NULL DEFAULT 0
+//     CHECK (min_order <= quantity OR quantity = 0)
+//
+// That CHECK is the schema stating that `quantity = 0` means unspecified — more
+// than `properties.price` ever said about itself. And it is manufactured at the
+// boundary the same way: `load/listings.mjs` writes `quantity: data.quantity ??
+// null`, `insert.mjs` drops a null when the column has a default, and `DEFAULT
+// 0` turns the absence into a number.
+//
+// So the three readers get one answer, as they did for properties: the FILTER
+// asks about the stated value, the RESPONSE sends `null`, and there is no sort.
+// A `qtyMin` on the raw column would match every listing whose quantity nobody
+// gave — which on a marketplace is the answer to a question nobody asked.
+//
+// The one place this is cheaper than properties: there is NO index on `quantity`
+// or `min_order`, so a sentinel-aware filter defeats nothing. The plan question
+// that dominated three of the properties commits does not arrive with the
+// semantic one, and hesitating over a cost that is not there would be the wrong
+// lesson to carry across.
+import {
+  encodeCursor as encode, decodeCursor as decode, cursorFor, BadCursorError,
+} from './cursor.ts';
+
+export { BadCursorError };
+
+export interface Queryer { query(text: string, values?: unknown[]): Promise<{ rows: Record<string, unknown>[] }> }
+
+export interface ListingCard {
+  id: string;
+  slug: string | null;
+  title: string;
+  description: string;
+  categoryKey: string | null;
+  offerType: string | null;
+  offerGroup: string | null;
+  condition: string | null;
+  brand: string | null;
+  model: string | null;
+  quantity: number | null;
+  minOrder: number | null;
+  unitKey: string | null;
+  unitRaw: string | null;
+  price: number | null;
+  priceText: string;
+  priceUnit: string | null;
+  priceNegotiable: boolean;
+  vatIncluded: boolean;
+  cityId: number | null;
+  regionId: number | null;
+  districtId: number | null;
+  districtRaw: string | null;
+  deliveryScope: string | null;
+  deliveryAvailable: boolean;
+  dealStatus: string | null;
+  coverImage: string | null;
+  postedAt: string;
+}
+
+/**
+ * The orderings, and each has an index in its own direction — which `0090` had
+ * before this route existed. `properties` needed a twin added; this did not.
+ */
+export const SORTS = ['newest', 'priceAsc', 'priceDesc'] as const;
+export type Sort = (typeof SORTS)[number];
+
+export interface ListingQuery {
+  offerGroup?: string;
+  category?: string;
+  city?: number;
+  region?: number;
+  district?: number;
+  condition?: string;
+  brand?: string;
+  deliveryOnly?: boolean;
+  qtyMin?: number;
+  priceMin?: number;
+  priceMax?: number;
+  postedAfter?: string;
+  sort?: Sort;
+  limit?: number;
+  cursor?: string;
+}
+
+export interface ListingPage { items: ListingCard[]; nextCursor: string | null }
+
+export const MAX_LIMIT = 50;
+export const DEFAULT_LIMIT = 15;
+
+export const encodeCursor = (sort: Sort, key: string | null, id: string): string =>
+  encode(sort, key, id);
+
+export const decodeCursor = (raw: string, sort: Sort): { key: string | null; id: string } | null =>
+  decode(raw, sort);
+
+/**
+ * `nullif(col, 0)` for the two columns whose zero means "not stated". One
+ * definition, used by the filter and — through `statedNum` — by the response,
+ * because a sentinel understood in one reader of three is the shape that cost
+ * `properties` two rounds.
+ *
+ * `price` is deliberately absent from this: it is genuinely nullable.
+ */
+const stated = (col: string) => `nullif(l.${col}, 0)`;
+
+const statedNum = (v: unknown): number | null => {
+  if (v === null || v === undefined) return null;
+  const n = Number(v);
+  return n === 0 ? null : n;
+};
+
+/** `pg` gives a `Date`; `String(date)` would serialise the server's timezone. */
+function iso(v: unknown): string {
+  if (v instanceof Date) return v.toISOString();
+  return v === null || v === undefined ? '' : String(v);
+}
+
+function card(r: Record<string, unknown>): ListingCard {
+  const num = (v: unknown): number | null =>
+    v === null || v === undefined ? null : Number(v);
+  const str = (v: unknown): string | null =>
+    v === null || v === undefined ? null : String(v);
+  return {
+    id: String(r.id),
+    slug: str(r.slug),
+    title: String(r.title ?? ''),
+    description: String(r.description ?? ''),
+    categoryKey: str(r.category_key),
+    offerType: str(r.offer_type),
+    offerGroup: str(r.offer_group),
+    condition: str(r.condition),
+    brand: str(r.brand),
+    model: str(r.model),
+    // `statedNum`, because zero is "nobody said". `price` uses `num`: it is
+    // nullable, so a zero there is a real price of zero.
+    quantity: statedNum(r.quantity),
+    minOrder: statedNum(r.min_order),
+    unitKey: str(r.unit_key),
+    unitRaw: str(r.unit_raw),
+    price: num(r.price),
+    priceText: String(r.price_text ?? ''),
+    priceUnit: str(r.price_unit),
+    priceNegotiable: r.price_negotiable === true,
+    vatIncluded: r.vat_included === true,
+    cityId: num(r.city_id),
+    regionId: num(r.region_id),
+    districtId: num(r.district_id),
+    districtRaw: str(r.district_raw),
+    deliveryScope: str(r.delivery_scope),
+    deliveryAvailable: r.delivery_available === true,
+    dealStatus: str(r.deal_status),
+    coverImage: str(r.cover_image),
+    postedAt: iso(r.posted_at),
+  };
+}
+
+/**
+ * H1. Keyset paged, three orderings.
+ *
+ * `price` is nullable, so the price sorts carry the three-term NULLS LAST
+ * predicate — term 1 walks the keyed rows, term 2 breaks ties on id, term 3 is
+ * the unpriced tail. Same machinery `properties` needed and `contractors` needed
+ * before it; here the tail is real without any `nullif`, because the column says
+ * absent when it means absent.
+ */
+export async function listListings(
+  db: Queryer, q: ListingQuery = {},
+): Promise<ListingPage> {
+  // From a constant in this file, never interpolated from the query: `sort`
+  // reaches SQL as a column name and a direction.
+  const sort: Sort = SORTS.includes(q.sort as Sort) ? (q.sort as Sort) : 'newest';
+  const byPrice = sort !== 'newest';
+  const keyCol = byPrice ? 'l.price' : 'l.posted_at';
+  const dir = sort === 'priceAsc' ? 'ASC' : 'DESC';
+  const cmp = sort === 'priceAsc' ? '>' : '<';
+
+  const where: string[] = [];
+  const params: unknown[] = [];
+  const push = (v: unknown) => { params.push(v); return `$${params.length}`; };
+
+  if (q.offerGroup !== undefined) where.push(`l.offer_group = ${push(q.offerGroup)}`);
+  if (q.category !== undefined) where.push(`l.category_key = ${push(q.category)}`);
+  if (q.city !== undefined) where.push(`l.city_id = ${push(q.city)}`);
+  if (q.region !== undefined) where.push(`l.region_id = ${push(q.region)}`);
+  if (q.district !== undefined) where.push(`l.district_id = ${push(q.district)}`);
+  if (q.condition !== undefined) where.push(`l.condition = ${push(q.condition)}`);
+  // Trade names are typed by hand and matched by hand: fold both sides with the
+  // schema's own normaliser rather than comparing raw text, which is what makes
+  // «سامسونج» and «سامسونغ» the same brand.
+  if (q.brand !== undefined) where.push(`ar_fold(l.brand) = ar_fold(${push(q.brand)})`);
+  if (q.deliveryOnly === true) where.push('l.delivery_available');
+  // THROUGH `stated`: a listing whose quantity nobody gave is in no quantity
+  // range. The raw column would put every one of them in every range that
+  // includes zero, which is most of them.
+  if (q.qtyMin !== undefined) where.push(`${stated('quantity')} >= ${push(q.qtyMin)}`);
+  // NOT through `stated`: `price` is nullable, so a null is already absent from
+  // every comparison and a zero is a real price.
+  if (q.priceMin !== undefined) where.push(`l.price >= ${push(q.priceMin)}`);
+  if (q.priceMax !== undefined) where.push(`l.price <= ${push(q.priceMax)}`);
+  if (q.postedAfter !== undefined) where.push(`l.posted_at > ${push(q.postedAfter)}`);
+
+  const cursor = q.cursor === undefined ? null : decodeCursor(q.cursor, sort);
+  if (q.cursor !== undefined && cursor === null) throw new BadCursorError();
+  if (cursor) {
+    if (!byPrice) {
+      // Two terms: `posted_at` is NOT NULL DEFAULT now(), so this key cannot be
+      // null. Row comparison is lexicographic and matches the index order.
+      where.push(`(l.posted_at, l.id) < (${push(cursor.key)}::timestamptz, ${push(cursor.id)}::uuid)`);
+    } else if (cursor.key === null) {
+      // ALREADY IN THE UNPRICED TAIL. The id must move in the SAME direction as
+      // the ORDER BY or the tail re-serves itself for ever.
+      where.push(`l.price IS NULL AND l.id < ${push(cursor.id)}::uuid`);
+    } else {
+      const k = push(cursor.key);
+      const i = push(cursor.id);
+      where.push(`(l.price ${cmp} ${k}::numeric
+                   OR (l.price = ${k}::numeric AND l.id < ${i}::uuid)
+                   OR l.price IS NULL)`);
+    }
+  }
+
+  const limit = Math.min(Math.max(q.limit ?? DEFAULT_LIMIT, 1), MAX_LIMIT);
+  const over = push(limit + 1);
+
+  const { rows } = await db.query(
+    `SELECT l.id, l.slug, l.title, l.description, l.category_key, l.offer_type,
+            l.offer_group, l.condition, l.brand, l.model, l.quantity, l.min_order,
+            l.unit_key, l.unit_raw, l.price, l.price_text, l.price_unit,
+            l.price_negotiable, l.vat_included, l.city_id, l.region_id,
+            l.district_id, l.district_raw, l.delivery_scope, l.delivery_available,
+            l.deal_status, l.posted_at,
+            -- LATERAL, not a JOIN: a listing has many photos and a join would
+            -- return the row once per photo, so the page would carry duplicates
+            -- and the keyset would step over rows it had already shown.
+            (SELECT i.url FROM listing_images i
+              WHERE i.listing_id = l.id ORDER BY i.ordinal LIMIT 1) AS cover_image
+       -- ::text, and see cursor.ts. pg parses timestamptz into a JS Date, which
+       -- holds milliseconds, so a cursor minted from the display value asks for
+       -- rows below every tied row and page two comes back empty.
+       , ${keyCol}::text AS sort_key
+       FROM listings_live l
+       ${where.length > 0 ? 'WHERE ' + where.join(' AND ') : ''}
+      ORDER BY ${keyCol} ${dir} ${byPrice ? 'NULLS LAST' : ''}, l.id DESC
+      LIMIT ${over}`,
+    params);
+
+  const kept = rows.slice(0, limit);
+  const lastRow = kept.length > 0 ? kept[kept.length - 1] : null;
+  return {
+    items: kept.map(card),
+    nextCursor: rows.length > limit && lastRow !== null ? cursorFor(lastRow, sort) : null,
+  };
+}
+
+/** The response schema. Fastify drops every property this does not name. */
+export const LISTING_PAGE_SCHEMA = {
+  type: 'object',
+  properties: {
+    items: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          id: { type: 'string' }, slug: { type: ['string', 'null'] },
+          title: { type: 'string' }, description: { type: 'string' },
+          categoryKey: { type: ['string', 'null'] },
+          offerType: { type: ['string', 'null'] },
+          offerGroup: { type: ['string', 'null'] },
+          condition: { type: ['string', 'null'] },
+          brand: { type: ['string', 'null'] },
+          model: { type: ['string', 'null'] },
+          quantity: { type: ['number', 'null'] },
+          minOrder: { type: ['number', 'null'] },
+          unitKey: { type: ['string', 'null'] },
+          unitRaw: { type: ['string', 'null'] },
+          price: { type: ['number', 'null'] },
+          priceText: { type: 'string' },
+          priceUnit: { type: ['string', 'null'] },
+          priceNegotiable: { type: 'boolean' },
+          vatIncluded: { type: 'boolean' },
+          cityId: { type: ['integer', 'null'] },
+          regionId: { type: ['integer', 'null'] },
+          districtId: { type: ['integer', 'null'] },
+          districtRaw: { type: ['string', 'null'] },
+          deliveryScope: { type: ['string', 'null'] },
+          deliveryAvailable: { type: 'boolean' },
+          dealStatus: { type: ['string', 'null'] },
+          coverImage: { type: ['string', 'null'] },
+          postedAt: { type: 'string' },
+        },
+        required: ['id', 'title', 'postedAt'],
+      },
+    },
+    nextCursor: { type: ['string', 'null'] },
+  },
+  required: ['items', 'nextCursor'],
+} as const;

@@ -29,6 +29,11 @@ import {
 // `requests.ts`; a second paged route defining its own would have been a second
 // class, and `instanceof` is nominal — this handler would have matched one of
 // them and answered 500 to the other, on the only path a malformed cursor takes.
+import {
+  listListings, LISTING_PAGE_SCHEMA, SORTS as LIST_SORTS,
+  MAX_LIMIT as LIST_MAX_LIMIT, DEFAULT_LIMIT as LIST_DEFAULT_LIMIT,
+  type Sort as ListSort,
+} from './listings.ts';
 import { BadCursorError } from './cursor.ts';
 
 export interface ServerDeps {
@@ -442,6 +447,76 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
     };
     try {
       return await listProperties(deps.db, q);
+    } catch (err) {
+      if (err instanceof BadCursorError) {
+        return reply.code(400).send({ error: { code: err.code } });
+      }
+      throw err;
+    }
+  });
+
+  // ---------------------------------------------------------------------
+  // H1 — the marketplace board
+  // ---------------------------------------------------------------------
+  // 623 production rows, the largest body of real content in the migration.
+  //
+  // `condition` and `sort` are enum-constrained; `offerGroup`, `category` and
+  // `brand` are catalogue strings bound as parameters. `brand` is folded on both
+  // sides with `ar_fold` inside the query, so the schema's job here is only to
+  // bound its length.
+  app.get('/api/v1/listings', {
+    schema: {
+      querystring: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          offerGroup: { type: 'string', maxLength: 40 },
+          category: { type: 'string', maxLength: 60 },
+          city: { type: 'integer', minimum: 1 },
+          region: { type: 'integer', minimum: 1 },
+          district: { type: 'integer', minimum: 1 },
+          condition: { type: 'string',
+                       enum: ['isNew', 'likeNew', 'used', 'refurbished', 'scrap', 'unstated'] },
+          brand: { type: 'string', maxLength: 60 },
+          deliveryOnly: { type: 'boolean' },
+          qtyMin: { type: 'number', minimum: 0 },
+          priceMin: { type: 'number', minimum: 0 },
+          priceMax: { type: 'number', minimum: 0 },
+          postedAfter: { type: 'string', format: 'date-time' },
+          sort: { type: 'string', enum: [...LIST_SORTS] },
+          limit: { type: 'integer', minimum: 1, maximum: LIST_MAX_LIMIT,
+                   default: LIST_DEFAULT_LIMIT },
+          cursor: { type: 'string', maxLength: 200 },
+        },
+      },
+      response: {
+        200: LISTING_PAGE_SCHEMA,
+        400: {
+          type: 'object',
+          properties: { error: { type: 'object', properties: {
+            code: { type: 'string' },
+            issues: { type: 'array', items: { type: 'string' } },
+          }, required: ['code'] } },
+          required: ['error'],
+        },
+        503: {
+          type: 'object',
+          properties: { error: { type: 'object', properties: { code: { type: 'string' } },
+                                 required: ['code'] } },
+          required: ['error'],
+        },
+      },
+    },
+  }, async (req, reply) => {
+    if (!deps.db) return reply.code(503).send({ error: { code: 'not_configured' } });
+    const q = req.query as {
+      offerGroup?: string; category?: string; city?: number; region?: number;
+      district?: number; condition?: string; brand?: string; deliveryOnly?: boolean;
+      qtyMin?: number; priceMin?: number; priceMax?: number; postedAfter?: string;
+      sort?: ListSort; limit?: number; cursor?: string;
+    };
+    try {
+      return await listListings(deps.db, q);
     } catch (err) {
       if (err instanceof BadCursorError) {
         return reply.code(400).send({ error: { code: err.code } });

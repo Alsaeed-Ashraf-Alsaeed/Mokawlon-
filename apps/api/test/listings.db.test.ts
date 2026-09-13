@@ -1,0 +1,340 @@
+// منصة مقاولون — H1's SQL, against a real schema.
+//
+// Nothing relates this package's column names to the columns that exist, so a
+// migration renaming one leaves every unit test green. This runs the real
+// statement and lets Postgres be the judge. The role split and why a NAMED and
+// unreachable database is a failure rather than a skip are in
+// `contractors.db.test.ts`.
+//
+// FIXTURE NUMBERS ARE LITERALS AND ARE DECLARED, and different from every other
+// db test's: `node --test` runs files in parallel, and two rolled-back
+// transactions inserting the same phone would meet on the unique index.
+import { test, describe, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import pg from 'pg';
+import { listListings, SORTS, type Sort } from '../src/listings.ts';
+import { encodeCursor, decodeCursor } from '../src/cursor.ts';
+import { describeRejection } from '../src/health.ts';
+
+const CONN = process.env.DATABASE_URL ?? '';
+const REQUIRED = process.env.MK_DB_OPTIONAL !== '1';
+let pool: pg.Pool | null = null, why = '';
+
+const OWNER_A = '+966590005001';
+const OWNER_B = '+966590005002';
+
+before(async () => {
+  if (!CONN) {
+    why = 'DATABASE_URL is not set';
+    if (REQUIRED) throw new Error(`no database was reached (${why})`);
+    return;
+  }
+  try {
+    pool = new pg.Pool({ connectionString: CONN.replace('mokawlon_owner', 'mokawlon_app') });
+    await pool.query('SELECT 1');
+  } catch (err) {
+    pool = null;
+    why = describeRejection(err);
+    throw new Error(
+      `DATABASE_URL names a database and it could not be reached (${why}) — `
+      + 'the checks below would have skipped and the run would have exited 0.');
+  }
+  // WHO IS CONNECTED IS PART OF THE CLAIM.
+  const who = (await pool.query('SELECT current_user')).rows[0].current_user;
+  if (who !== 'mokawlon_app') {
+    throw new Error(`these tests certify the app role's access, connected as '${who}'`);
+  }
+});
+after(async () => { await pool?.end(); });
+
+function needDb(t: { skip(reason: string): void }): boolean {
+  if (pool) return false;
+  console.log(`NO DATABASE — H1's SQL is NOT checked (${why})`);
+  t.skip(`no database: ${why}`);
+  return true;
+}
+
+const via = (c: pg.Pool | pg.Client) => ({
+  query: async (sql: string, params: readonly unknown[] = []) =>
+    ({ rows: (await c.query(sql, params as unknown[])).rows as Record<string, unknown>[] }),
+});
+
+describe("H1's statement is valid against the schema it describes", () => {
+  test('every column it names exists, and the app role may read them', async (t) => {
+    if (needDb(t)) return;
+    const page = await listListings(via(pool!), {});
+    assert.ok(Array.isArray(page.items));
+  });
+
+  test('every filter is valid SQL, all twelve at once', async (t) => {
+    if (needDb(t)) return;
+    const page = await listListings(via(pool!), {
+      offerGroup: 'sale', category: 'cement', city: 1, region: 1, district: 1,
+      condition: 'used', brand: 'كاتربيلر', deliveryOnly: true, qtyMin: 1,
+      priceMin: 1, priceMax: 9_000_000, postedAfter: '2020-01-01T00:00:00Z',
+    });
+    assert.ok(Array.isArray(page.items));
+  });
+
+  test('the cursor predicate is valid SQL under every sort, including the null tail',
+    async (t) => {
+      if (needDb(t)) return;
+      // Minted by the encoder, never assembled inline: a hand-built cursor is a
+      // shape the code does not mint, which has made a test stay green while
+      // page two was a 500 and go red while the route was fine.
+      for (const sort of SORTS) {
+        const key = sort === 'newest' ? '2026-01-01 00:00:00.123456+00' : '2500.00';
+        const page = await listListings(via(pool!), {
+          sort, cursor: encodeCursor(sort, key, '01890a5d-ac96-774b-bcce-fffffffff101') });
+        assert.ok(Array.isArray(page.items), `${sort} paged cursor`);
+      }
+      for (const sort of ['priceAsc', 'priceDesc'] as Sort[]) {
+        const page = await listListings(via(pool!), {
+          sort, cursor: encodeCursor(sort, null, '01890a5d-ac96-774b-bcce-fffffffff102') });
+        assert.ok(Array.isArray(page.items), `${sort} null-key tail`);
+      }
+    });
+
+  test('AND THE BOARD PUBLISHES NO CONTACT, NO COORDINATE, NO SPECS', async (t) => {
+    if (needDb(t)) return;
+    // The view keeps them for H3, the detail page; the response is where they
+    // leave. Read from a page's shape so it follows the code — `card()` builds
+    // field by field, and a field added there without a decision shows here.
+    const page = await listListings(via(pool!), { limit: 1 });
+    const shape = Object.keys((page.items[0] ?? {
+      id: '', slug: null, title: '', description: '', categoryKey: null,
+      offerType: null, offerGroup: null, condition: null, brand: null, model: null,
+      quantity: null, minOrder: null, unitKey: null, unitRaw: null, price: null,
+      priceText: '', priceUnit: null, priceNegotiable: false, vatIncluded: false,
+      cityId: null, regionId: null, districtId: null, districtRaw: null,
+      deliveryScope: null, deliveryAvailable: false, dealStatus: null,
+      coverImage: null, postedAt: '',
+    }) as unknown as Record<string, unknown>);
+    for (const forbidden of ['contactPhone', 'contact_phone', 'location', 'locationUrl',
+                             'location_url', 'locationRaw', 'ownerId', 'owner_id',
+                             'specs', 'legacyKey', 'legacySlug', 'migrated', 'status']) {
+      assert.ok(!shape.includes(forbidden), `the board publishes ${forbidden}`);
+    }
+    // THE CONTROL: every assertion above is an absence and an empty shape
+    // satisfies all of them.
+    assert.ok(shape.includes('priceText') && shape.includes('title'),
+      `the card shape was not read, so the absences checked nothing: ${shape}`);
+  });
+
+  test('and the view it reads still hides the columns f0a8b4f took away', async (t) => {
+    if (needDb(t)) return;
+    const { rows } = await pool!.query(
+      `SELECT column_name FROM information_schema.columns WHERE table_name = 'listings_live'`);
+    const cols = rows.map((r) => String(r.column_name));
+    for (const forbidden of ['legacy_slug', 'legacy_key', 'legacy_contact_phone',
+                             'location_raw', 'review_note', 'reviewed_by']) {
+      assert.ok(!cols.includes(forbidden), `listings_live carries ${forbidden}`);
+    }
+    assert.ok(cols.includes('title') && cols.includes('price_text'),
+      `listings_live was not found, so the assertion checked nothing: ${cols}`);
+  });
+
+  test('BOTH PRICE DIRECTIONS ALREADY HAD AN INDEX, WITHOUT A nullif', async (t) => {
+    if (needDb(t)) return;
+    // The properties board needed `nullif(price, 0)` because its column is
+    // `NOT NULL DEFAULT 0`, and that took it off an index until a matching
+    // expression index and a descending twin were added. `listings.price` is
+    // NULLABLE, and `0090` declared both directions in `7828099` — whose message
+    // is "Unpriced is not free, and the number cannot contradict the words".
+    //
+    // Pinned so a later hand cannot make `listings` match `properties` by
+    // reflex: adding a `nullif` here would take THIS board off two indexes that
+    // already exist, which is the properties defect run in reverse.
+    //
+    //   indoption, measured: 0 = ASC NULLS LAST, 1 = DESC NULLS LAST
+    const EXPECTED = {
+      newest:    { orderBy: 'l.posted_at DESC', key: 'posted_at', opt: 3 },
+      priceAsc:  { orderBy: 'l.price ASC NULLS LAST', key: 'price', opt: 0 },
+      priceDesc: { orderBy: 'l.price DESC NULLS LAST', key: 'price', opt: 1 },
+    } as const;
+    const { rows: keys } = await pool!.query(`
+      SELECT c.relname AS index,
+             pg_get_indexdef(i.indexrelid, k.ord::int, true) AS keydef,
+             i.indoption[k.ord - 1] AS opt
+        FROM pg_index i
+        JOIN pg_class c ON c.oid = i.indexrelid
+        JOIN pg_class t ON t.oid = i.indrelid,
+             LATERAL generate_series(1, i.indnkeyatts) k(ord)
+       WHERE t.relname = 'listings' AND i.indpred IS NOT NULL`);
+
+    for (const sort of SORTS) {
+      const want = EXPECTED[sort as keyof typeof EXPECTED];
+      const emitted = await captureSql({ sort });
+      const orderKey = /ORDER BY (.+?), l\.id DESC/.exec(emitted)?.[1]?.trim();
+      assert.equal(orderKey, want.orderBy,
+        `${sort} orders by \`${orderKey}\`; an index covers \`${want.orderBy}\``);
+      assert.ok(keys.some((r) => String(r.keydef) === want.key && Number(r.opt) === want.opt),
+        `no partial index on listings has \`${want.key}\` with indoption ${want.opt}, so `
+        + `${sort} sorts the whole live partition on every page`);
+    }
+    // DISCRIMINATION CONTROL: the ascending index must not satisfy the
+    // descending requirement, or the direction half proves nothing.
+    const asc = keys.filter((r) => r.index === 'listings_board_price'
+      && String(r.keydef) === 'price');
+    assert.equal(asc.length, 1, 'listings_board_price was not found');
+    assert.notEqual(Number(asc[0].opt), EXPECTED.priceDesc.opt,
+      'the ascending index satisfies the descending requirement');
+  });
+});
+
+/** The statement the route emits, without running it. */
+async function captureSql(q: Parameters<typeof listListings>[1]): Promise<string> {
+  let sql = '';
+  await listListings({ query: async (text) => { sql = text; return { rows: [] }; } }, q);
+  return sql;
+}
+
+describe('the board pages over real rows, and an unpriced listing is not free', () => {
+  let client: pg.Client | null = null;
+
+  before(async () => {
+    if (!CONN) return;
+    // As the OWNER: the fixtures write columns `app_lock_cols` locks the app out
+    // of, and approving is a moderator's door. The reads under test still go
+    // through `listListings`, issuing exactly what the route issues.
+    client = new pg.Client({ connectionString: CONN });
+    await client.connect();
+    await client.query('BEGIN');
+    const own = async (phone: string) => (await client!.query(
+      `INSERT INTO accounts (phone, name, slug) VALUES ($1,'بائع',$2) RETURNING id`,
+      [phone, `own-h1-${phone.slice(-4)}`])).rows[0].id;
+    const a = await own(OWNER_A), b = await own(OWNER_B);
+    // Two rows TIE at 2000 so the id tiebreak is exercised, and THREE carry a
+    // null price so a page boundary at limit 2 falls inside the unpriced tail —
+    // the arm that is otherwise never entered, which `mokawlon-fa` established
+    // on the properties board by walking 1, 2 and 3 unpriced rows.
+    const rows: [string, number | null][] = [
+      ['h1-a', 1000], ['h1-b', 2000], ['h1-c', 2000], ['h1-d', 3000],
+      ['h1-e', null], ['h1-f', null], ['h1-g', null],
+    ];
+    for (const [slug, price] of rows) {
+      const id = (await client.query(
+        `INSERT INTO listings (owner_id, slug, title, category_key, offer_type,
+                               offer_group, price, price_text, quantity)
+         VALUES ($1,$2,'أسمنت مقاوم للكبريتات','cement','sale','sale',$3,$4,$5)
+         RETURNING id`,
+        [slug.endsWith('a') ? a : b, slug, price,
+         price === null ? 'السعر بعد المعاينة' : '',
+         // One with an unstated quantity, for the sentinel test below.
+         slug === 'h1-a' ? 0 : 500])).rows[0].id;
+      await client.query(
+        `INSERT INTO listing_images (listing_id, ordinal, url) VALUES ($1,1,'https://x/1.webp')`,
+        [id]);
+      await client.query(
+        `UPDATE listings SET status='approved', reviewed_at=now(),
+           expires_at = now() + interval '90 days' WHERE id=$1`, [id]);
+    }
+  });
+  after(async () => {
+    if (client) { await client.query('ROLLBACK'); await client.end(); }
+  });
+
+  const mine = (p: { items: { slug: string | null }[] }) =>
+    p.items.map((i) => i.slug).filter((s): s is string => !!s?.startsWith('h1-'));
+
+  for (const sort of SORTS) {
+    test(`${sort}: paging in twos reproduces the single page exactly, tail included`,
+      async (t) => {
+        if (needDb(t)) return;
+        // The fixtures are in an uncommitted transaction on `client`, so the
+        // reads run on it too — `pool` is a different connection and cannot see
+        // them. Still the app role's SQL.
+        const q = via(client!);
+        const all = mine(await listListings(q, { sort, limit: 50 }));
+        assert.equal(all.length, 7, `the fixtures are not all live: ${all}`);
+
+        const walked: string[] = [];
+        const minted: string[] = [];
+        let cursor: string | undefined;
+        for (let guard = 0; guard < 12; guard++) {
+          const page = await listListings(q, { sort, limit: 2, cursor });
+          walked.push(...mine(page));
+          if (!page.nextCursor) break;
+          minted.push(page.nextCursor);
+          cursor = page.nextCursor;
+        }
+        // ORDER, not membership: a set comparison passes on a board served
+        // backwards.
+        assert.deepEqual(walked, all,
+          `paging ${sort} in twos did not reproduce the single page`);
+        assert.equal(new Set(walked).size, walked.length,
+          `paging ${sort} served a row twice: ${walked}`);
+        // AND THE TAIL ARM RAN. A fixture that never mints a null-key cursor
+        // walks correctly through a branch that was never entered.
+        if (sort !== 'newest') {
+          assert.ok(minted.some((c) => decodeCursor(c, sort)?.key === null),
+            `no null-key cursor was minted, so the unpriced tail arm never ran`);
+        }
+      });
+  }
+
+  test('the unpriced listings sort last under both price orders', async (t) => {
+    if (needDb(t)) return;
+    const q = via(client!);
+    for (const sort of ['priceAsc', 'priceDesc'] as Sort[]) {
+      const got = mine(await listListings(q, { sort, limit: 50 }));
+      assert.deepEqual(got.slice(-3).sort(), ['h1-e', 'h1-f', 'h1-g'],
+        `${sort} did not put the three unpriced listings last: ${got}`);
+    }
+  });
+
+  test('A PRICE RANGE EXCLUDES THE UNPRICED, AND SO DOES A QUANTITY RANGE', async (t) => {
+    if (needDb(t)) return;
+    const q = via(client!);
+    // `price` is nullable, so a NULL is already outside every comparison and no
+    // `nullif` is needed. This pins the behaviour anyway, because the properties
+    // board reached the same answer through different machinery and a later hand
+    // could "align" them and break one of the two.
+    assert.deepEqual(mine(await listListings(q, { priceMax: 100, limit: 50 })), [],
+      'a price ceiling admitted a listing with no price');
+    assert.deepEqual(mine(await listListings(q, { priceMin: 900, priceMax: 1100, limit: 50 })),
+      ['h1-a'], 'the price range matched nothing, so the check above said nothing');
+
+    // `quantity` IS a sentinel: NOT NULL DEFAULT 0, and the schema's own
+    // `CHECK (min_order <= quantity OR quantity = 0)` says zero means
+    // unspecified. `h1-a` is the one with no stated quantity.
+    //
+    // A FLOOR OF ZERO IS THE DISCRIMINATING CASE, and a floor of 1 is not. This
+    // test first asked `qtyMin: 1` — which excludes a quantity of 0 whether or
+    // not the sentinel is understood, so the mutation that reads the raw column
+    // passed it. Exactly the trap `mokawlon-2f` found in the properties filter
+    // test, where `priceMin: 1` masked a `priceMax` leak: a bound that happens
+    // to exclude the sentinel by arithmetic cannot witness that anything
+    // excludes it on purpose.
+    //
+    // Zero is also the realistic query — it is where a UI slider starts, and it
+    // is what decides whether this whole class of listing exists for a caller
+    // who did not deliberately raise the floor.
+    const atZero = mine(await listListings(q, { qtyMin: 0, limit: 50 }));
+    assert.ok(!atZero.includes('h1-a'),
+      `a quantity floor of 0 matched a listing whose quantity nobody stated: ${atZero}`);
+    assert.equal(atZero.length, 6,
+      `the floor of 0 matched ${atZero.length} of the 6 with a stated quantity: ${atZero}`);
+    // And a real floor still filters, so the emptiness above is about the
+    // sentinel rather than about a predicate that matches nothing.
+    assert.deepEqual(mine(await listListings(q, { qtyMin: 501, limit: 50 })), [],
+      'a floor above every stated quantity still matched something');
+    assert.equal(mine(await listListings(q, { qtyMin: 500, limit: 50 })).length, 6,
+      'a floor at the stated quantity matched nothing, so the checks above said nothing');
+  });
+
+  test('and a zero quantity reaches the client as null, not as zero', async (t) => {
+    if (needDb(t)) return;
+    const q = via(client!);
+    const page = await listListings(q, { limit: 50 });
+    const a = page.items.find((i) => i.slug === 'h1-a');
+    const b = page.items.find((i) => i.slug === 'h1-b');
+    assert.equal(a?.quantity, null, 'an unstated quantity reached the client as 0');
+    assert.equal(b?.quantity, 500, 'a stated quantity did not survive, so the check above is vacuous');
+    // AND PRICE IS NOT TREATED THE SAME WAY, which is the difference from the
+    // properties board: a nullable column says absent when it means absent, so
+    // `card()` passes it through rather than reading zero as a sentinel.
+    assert.equal(page.items.find((i) => i.slug === 'h1-e')?.price, null);
+    assert.equal(page.items.find((i) => i.slug === 'h1-e')?.priceText, 'السعر بعد المعاينة');
+  });
+});

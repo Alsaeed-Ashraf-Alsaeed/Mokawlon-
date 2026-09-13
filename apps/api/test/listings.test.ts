@@ -1,0 +1,296 @@
+// منصة مقاولون — H1, without a database.
+//
+// These hand the query a fabricated row, so they say nothing about whether the
+// SQL is valid against the schema — `listings.db.test.ts` is the only thing that
+// does, and the only place the paging is exercised over real rows. What they
+// cover is which filters reach SQL, the sentinel that is here and the one that
+// is not, and the route's own answers.
+import { test, describe } from 'node:test';
+import assert from 'node:assert/strict';
+import { buildServer } from '../src/server.ts';
+import { type Queryer } from '../src/contractors.ts';
+import {
+  listListings, LISTING_PAGE_SCHEMA, MAX_LIMIT, SORTS, type Sort,
+} from '../src/listings.ts';
+import { encodeCursor, decodeCursor, BadCursorError } from '../src/cursor.ts';
+
+/** Phone-SHAPED and deliberately not dialable: the X's are not digits. */
+const LEAK = '+9665XXXXXXXX';
+const ID = '01890a5d-ac96-774b-bcce-b302099b0001';
+const ID2 = '01890a5d-ac96-774b-bcce-b302099b0002';
+
+function fakeDb(rows: Record<string, unknown>[]) {
+  const seen: { sql: string; params: readonly unknown[] }[] = [];
+  const db: Queryer = {
+    query: async (sql, params = []) => { seen.push({ sql, params }); return { rows }; },
+  };
+  return { db, seen };
+}
+
+const row = (over: Record<string, unknown> = {}) => ({
+  id: ID, slug: 'asmant-riyadh-7h3k9q', title: 'أسمنت مقاوم للكبريتات',
+  description: 'أسمنت سائب', category_key: 'cement', offer_type: 'sale',
+  offer_group: 'sale', condition: 'isNew', brand: 'اليمامة', model: null,
+  quantity: '500.000', min_order: '10.000', unit_key: 'ton', unit_raw: null,
+  price: '22.00', price_text: '', price_unit: 'perUnit', price_negotiable: false,
+  vat_included: true, city_id: 3, region_id: 1, district_id: 42, district_raw: null,
+  delivery_scope: 'city', delivery_available: true, deal_status: 'available',
+  cover_image: 'https://files.mokawlon.com/public/images/a.webp',
+  posted_at: new Date('2026-03-04T09:00:00Z'),
+  // BOTH, because the real query returns both and they differ: `posted_at` is a
+  // JS Date at millisecond precision, `sort_key` the `::text` rendering that
+  // keeps the microseconds. A fake row with only the Date would let the
+  // row-dropping cursor defect back in unnoticed.
+  sort_key: '2026-03-04 09:00:00.123456+00',
+  ...over,
+});
+
+describe('a listing card carries the goods and nothing about the seller', () => {
+  test('THE SHAPING DROPS WHAT THE VIEW CARRIES FOR THE DETAIL PAGE', async () => {
+    const { db } = fakeDb([row({
+      contact_phone: LEAK, location: '(46.6,24.7)', location_url: 'https://maps/x',
+      owner_id: ID2, specs: { grade: '42.5', callMe: LEAK }, migrated: true,
+      legacy_slug: 'x__y', legacy_key: 'x__y', legacy_contact_phone: LEAK,
+      status: 'approved', is_active: true, deleted_at: null,
+    })]);
+    const card = (await listListings(db, {})).items[0] as unknown as Record<string, unknown>;
+    for (const gone of ['contact_phone', 'contactPhone', 'location', 'location_url',
+                        'locationUrl', 'owner_id', 'ownerId', 'specs', 'migrated',
+                        'legacy_slug', 'legacy_key', 'legacy_contact_phone',
+                        'status', 'is_active', 'deleted_at']) {
+      assert.equal(card[gone], undefined, `the card carries ${gone}`);
+    }
+    // THE CONTROL: every assertion above is an absence, and an empty object
+    // satisfies all of them.
+    assert.equal(card.title, 'أسمنت مقاوم للكبريتات');
+    assert.equal(card.priceUnit, 'perUnit');
+  });
+
+  test('and the response schema drops them again, if the shaping ever stops', () => {
+    const declared = Object.keys(
+      LISTING_PAGE_SCHEMA.properties.items.items.properties as Record<string, unknown>);
+    for (const gone of ['contactPhone', 'location', 'locationUrl', 'ownerId',
+                        'specs', 'legacyKey', 'legacySlug', 'migrated', 'status']) {
+      assert.ok(!declared.includes(gone), `the response schema names ${gone}`);
+    }
+    assert.ok(declared.includes('priceText'),
+      `the schema was not read, so the absences checked nothing: ${declared}`);
+  });
+
+  test('QUANTITY IS A SENTINEL AND PRICE IS NOT, which is the whole difference',
+    async () => {
+      // `quantity` and `min_order` are `NOT NULL DEFAULT 0`, and the schema's own
+      // `CHECK (min_order <= quantity OR quantity = 0)` says zero means
+      // unspecified — so zero must not reach a client as a number.
+      //
+      // `price` is NULLABLE. A zero there is a real price of zero and passes
+      // through untouched. Treating it as a sentinel would be the properties
+      // handling applied by reflex to a column that does not need it, and it
+      // would turn a genuinely free item into an unpriced one.
+      const { db } = fakeDb([row({ quantity: '0.000', min_order: '0.000', price: '0.00' })]);
+      const [card] = (await listListings(db, {})).items;
+      assert.equal(card.quantity, null);
+      assert.equal(card.minOrder, null);
+      assert.equal(card.price, 0, 'a real price of zero was read as "no price stated"');
+
+      // The control, so none of the above is a mapper that nulls everything.
+      const [real] = (await listListings(fakeDb([row()]).db, {})).items;
+      assert.equal(real.quantity, 500);
+      assert.equal(real.price, 22);
+      assert.equal(real.postedAt, '2026-03-04T09:00:00.000Z');
+    });
+});
+
+describe('the filters that reach SQL are the filters that were asked for', () => {
+  const asked = async (q: Parameters<typeof listListings>[1]) => {
+    const { db, seen } = fakeDb([]);
+    await listListings(db, q);
+    return seen[0];
+  };
+  /**
+   * The statement's OWN where clause. Not `sql.includes('WHERE')`: the
+   * cover-image subquery has one of its own, and its ORDER BY sits BEFORE the
+   * outer FROM — both of which produced a wrong answer on the properties board
+   * before the helper was written this way.
+   */
+  const topLevelWhere = (sql: string) =>
+    sql.slice(sql.indexOf('FROM listings_live l'), sql.lastIndexOf('ORDER BY'))
+      .replace('FROM listings_live l', '').trim().replace(/\s+/g, ' ');
+
+  test('an absent filter adds no predicate and no parameter', async () => {
+    const { sql, params } = await asked({});
+    assert.equal(topLevelWhere(sql), '');
+    assert.equal(params.length, 1, 'one parameter, the LIMIT');
+  });
+
+  test('and one filter adds exactly one', async () => {
+    const { sql, params } = await asked({ city: 3 });
+    assert.equal(topLevelWhere(sql), 'WHERE l.city_id = $1');
+    assert.equal(params.length, 2);
+  });
+
+  test('A QUANTITY FLOOR ASKS THE STATED VALUE; A PRICE BOUND ASKS THE COLUMN',
+    async () => {
+      // One filter at a time, so the conjunct IS the whole WHERE clause and this
+      // is a string equality with nothing to parse. `includes` is what let a
+      // mutation through on the properties board.
+      //
+      // THROUGH `topLevelWhere`, and the first draft did not: `/WHERE [^\n]*/`
+      // matched the COVER-IMAGE SUBQUERY's where clause, which appears earlier
+      // in the statement than the board's own. Third time that subquery has
+      // caught a helper written without it in mind, which is the argument for
+      // having the helper rather than a regex at each call site.
+      assert.equal(topLevelWhere((await asked({ qtyMin: 1 })).sql),
+        'WHERE nullif(l.quantity, 0) >= $1');
+      // NOT wrapped: `price` is nullable, so a null is already outside every
+      // comparison. Wrapping it would take this board off two indexes that
+      // already exist — the properties defect run in reverse.
+      assert.equal(topLevelWhere((await asked({ priceMin: 1 })).sql), 'WHERE l.price >= $1');
+      assert.equal(topLevelWhere((await asked({ priceMax: 1 })).sql), 'WHERE l.price <= $1');
+    });
+
+  test('brand is folded on both sides, because it is typed by hand', async () => {
+    const { sql, params } = await asked({ brand: 'سامسونج' });
+    assert.equal(topLevelWhere(sql), 'WHERE ar_fold(l.brand) = ar_fold($1)');
+    assert.equal(params[0], 'سامسونج', 'the value must still be bound, not concatenated');
+  });
+
+  test('deliveryOnly adds a predicate only when true', async () => {
+    assert.equal(topLevelWhere((await asked({ deliveryOnly: true })).sql),
+      'WHERE l.delivery_available');
+    // FALSE MEANS "DO NOT FILTER", not "only listings without delivery". A
+    // checkbox that is off is not a request for the complement.
+    assert.equal(topLevelWhere((await asked({ deliveryOnly: false })).sql), '');
+  });
+
+  test('every filter value is bound, never concatenated', async () => {
+    const { sql, params } = await asked({
+      offerGroup: 'sale', category: 'cement', city: 3, region: 1, district: 42,
+      condition: 'used', brand: 'كات', deliveryOnly: true, qtyMin: 1,
+      priceMin: 1, priceMax: 2, postedAfter: '2026-01-01T00:00:00Z',
+    });
+    for (const v of ['cement', "'sale'", 'used', 'كات']) {
+      assert.ok(!sql.includes(v), `a filter value was concatenated into the SQL: ${v}`);
+    }
+    assert.equal(params.length, 12, `eleven filters and a limit: ${params.join(', ')}`);
+  });
+
+  test('SORT IS CHOSEN FROM A CONSTANT, and an unknown one falls back to newest',
+    async () => {
+      const { sql } = await asked({ sort: 'price; DROP TABLE listings--' as Sort });
+      assert.ok(sql.includes('l.posted_at DESC'), `an unknown sort was not refused: ${sql}`);
+      assert.ok(!sql.includes('DROP'), `the sort reached the statement: ${sql}`);
+    });
+
+  for (const sort of SORTS) {
+    test(`${sort} orders by its own key and nothing else`, async () => {
+      const { sql } = await asked({ sort });
+      const expected = sort === 'newest'
+        ? 'ORDER BY l.posted_at DESC'
+        : `ORDER BY l.price ${sort === 'priceAsc' ? 'ASC' : 'DESC'} NULLS LAST`;
+      assert.ok(sql.includes(expected), `${sort} ordered by something else: ${sql}`);
+    });
+  }
+
+  test('limit is clamped at both ends, and asks for one row more than it returns',
+    async () => {
+      const { params } = await asked({ limit: 9999 });
+      assert.equal(params[params.length - 1], MAX_LIMIT + 1);
+      const low = await asked({ limit: 0 });
+      assert.equal(low.params[low.params.length - 1], 2);
+    });
+});
+
+describe('the cursor names its sort, and a mismatch is refused', () => {
+  test('a cursor minted under one sort is not accepted under another', async () => {
+    const { db } = fakeDb([]);
+    const minted = encodeCursor('priceAsc', '22.00', ID);
+    await listListings(db, { sort: 'priceAsc', cursor: minted });
+    await assert.rejects(() => listListings(db, { sort: 'newest', cursor: minted }),
+      (e: unknown) => e instanceof BadCursorError);
+  });
+
+  test('a cursor the route did not mint is refused, not ignored', async () => {
+    const { db } = fakeDb([]);
+    for (const bad of ['', 'nonsense', Buffer.from('[1,2,3]').toString('base64url'),
+                       encodeCursor('newest', 'x', "'; DROP--")]) {
+      await assert.rejects(() => listListings(db, { cursor: bad }),
+        (e: unknown) => e instanceof BadCursorError, `accepted ${bad}`);
+    }
+  });
+
+  test('the null key addresses the unpriced tail, and it is a real column null here',
+    async () => {
+      const c = encodeCursor('priceAsc', null, ID);
+      assert.deepEqual(decodeCursor(c, 'priceAsc'), { key: null, id: ID });
+      const { db, seen } = fakeDb([]);
+      await listListings(db, { sort: 'priceAsc', cursor: c });
+      // `l.price IS NULL`, not `l.price = 0`: the tail on this board is made of
+      // genuine nulls, which is why the board needs no `nullif` anywhere.
+      assert.ok(seen[0].sql.includes('l.price IS NULL AND l.id <'),
+        `the tail arm was not used: ${seen[0].sql}`);
+    });
+
+  test('nextCursor is minted from sort_key, and is null on the last page', async () => {
+    const { db } = fakeDb([row(), row({ id: ID2 })]);
+    const page = await listListings(db, { limit: 1 });
+    assert.equal(page.items.length, 1);
+    assert.deepEqual(decodeCursor(page.nextCursor!, 'newest'),
+      // The microseconds, not the millisecond Date: minting from the display
+      // value is the defect that silently loses every tied row.
+      { key: '2026-03-04 09:00:00.123456+00', id: ID });
+    assert.equal((await listListings(fakeDb([row()]).db, { limit: 1 })).nextCursor, null);
+  });
+});
+
+describe('the route answers', () => {
+  const serve = async (deps: Partial<Parameters<typeof buildServer>[0]> = {}) =>
+    buildServer({ probes: [], keys: [], ...deps } as Parameters<typeof buildServer>[0]);
+
+  test('503 when there is no database, rather than a 500', async () => {
+    const app = await serve();
+    const res = await app.inject({ method: 'GET', url: '/api/v1/listings' });
+    await app.close();
+    assert.equal(res.statusCode, 503);
+    assert.equal(res.json().error.code, 'not_configured');
+  });
+
+  test('200, and the querystring reaches the query typed', async () => {
+    const { db, seen } = fakeDb([row()]);
+    const app = await serve({ db });
+    const res = await app.inject({
+      method: 'GET', url: '/api/v1/listings?city=3&priceMax=500&deliveryOnly=true' });
+    await app.close();
+    assert.equal(res.statusCode, 200);
+    assert.equal(res.json().items.length, 1);
+    // COERCED: ajv turns `city=3` into the integer 3 and `deliveryOnly=true`
+    // into a boolean; strings there would compare against the wrong types.
+    assert.deepEqual(seen[0].params.slice(0, 2), [3, 500]);
+  });
+
+  test('AN UNKNOWN FILTER IS A 400, NOT A SILENTLY WIDER BOARD', async () => {
+    // ajv's default is `removeAdditional`, which DELETES an unknown key and
+    // answers 200 — so a typo'd filter WIDENS: the caller asked for one category
+    // and gets every one, rendered as the answer.
+    const { db } = fakeDb([row()]);
+    const app = await serve({ db });
+    const res = await app.inject({ method: 'GET', url: '/api/v1/listings?categorie=cement' });
+    await app.close();
+    assert.equal(res.statusCode, 400);
+    assert.equal(res.json().error.code, 'validation_failed');
+  });
+
+  test('a bad cursor and a bad condition are both 400s, with different codes', async () => {
+    const { db } = fakeDb([row()]);
+    const app = await serve({ db });
+    const bad = await app.inject({ method: 'GET', url: '/api/v1/listings?cursor=nonsense' });
+    assert.equal(bad.statusCode, 400);
+    assert.equal(bad.json().error.code, 'bad_cursor');
+    // The enum refuses a condition the catalogue does not have, before the
+    // module has to.
+    const cond = await app.inject({ method: 'GET', url: '/api/v1/listings?condition=brandnew' });
+    await app.close();
+    assert.equal(cond.statusCode, 400);
+    assert.equal(cond.json().error.code, 'validation_failed');
+  });
+});
