@@ -169,9 +169,13 @@ export function startFailureCode(err: {
 
   const code = err?.code ?? "";
   // `httpsCallable` prefixes the class with `functions/` — the Firebase ERROR
-  // CODE namespace, not a directory. Do not let a path rewrite touch it: this
-  // line has now been corrupted twice by directory sweeps that could not tell
-  // `functions/not-found` from a file path.
+  // CODE namespace, not a directory. DO NOT LET A PATH REWRITE TOUCH IT.
+  //
+  // A directory sweep has already corrupted this file twice: once turning the
+  // error-code string literals below into `backend/functions/...`, where the
+  // comparison would simply never match again, and once turning this very
+  // sentence into a path. Both passed every test, because nothing exercises a
+  // comparison against a code that no longer arrives.
   const bare = code.replace(/^functions\//, "");
   if (bare === "not-found" || bare === "failed-precondition") {
     return "not_configured";
