@@ -476,9 +476,25 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
     const hit = await ideaByAddress(deps.db, address);
     if (hit === null) return reply.code(404).send({ error: { code: 'not_found' } });
 
-    // 301 to the id, and no body. The legacy address embeds the Firebase Storage
-    // host, so answering it with a 200 would keep a dying hostname alive in every
-    // client's cache and in every link that got copied out of one.
+    // 301 to the id, and no body — redirect hygiene, so a crawler or a cache
+    // learns the canonical address instead of keeping the computed one alive.
+    //
+    // AN EARLIER VERSION JUSTIFIED THIS AS KEEPING THE FIREBASE STORAGE HOST OUT
+    // OF CACHES, AND THAT WAS AIMED ONE LAYER AWAY FROM THE REAL PROBLEM
+    // (`mokawlon-e6`). `contractor_portfolio.image_url` is stored verbatim by the
+    // loader — no rewrite exists anywhere in the ETL — so every idea card C7
+    // serves, and the 200 body of this very route's canonical arm, already carry
+    // that hostname. Hiding it in the rare legacy 301 protects a string that is
+    // on every other response. Unlike H3, where the address may BE a phone, there
+    // is nothing here a reply must avoid repeating.
+    //
+    // Where the concern is real it is CUTOVER READINESS, not caching, and it is
+    // bigger than this route: e6 measured 1,901 contractor and portfolio URLs,
+    // all on `firebasestorage`, plus property images on Google hosts. The plan
+    // (§7) calls for a pure `rewrite_urls()` and none exists — `files.mokawlon.com`
+    // appears nowhere in the loader. The rows migrate perfectly and the object
+    // reference points off-platform, so no row-count check can see it. Raised for
+    // the phase, not fixed here.
     if (hit.matchedBy === 'legacy') {
       return reply
         .code(301)

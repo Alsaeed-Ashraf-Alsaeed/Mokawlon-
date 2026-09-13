@@ -67,7 +67,7 @@ describe('C7 publishes the maker, and never their number', () => {
 describe('C7 filters on the contractor, because a photo has neither field', () => {
   test('THE TRADE FILTER DOES NOT TOUCH THE DEAD COLUMN', async () => {
     // `contractor_portfolio.trade_ids` has no writer: the ETL's portfolio INSERT
-    // names seven columns and this is not one, and the Firestore source has no
+    // does not name it, and the Firestore source has no
     // per-photo trade to fill it from. Measured on 20,000 rows, `@>` walked all
     // 20,000, removed all 20,000, and served an empty gallery with a 200 for a
     // trade that 186 photos matched. That is a correctness failure first.
@@ -288,8 +288,11 @@ describe('the routes serve the schema and nothing else', () => {
   });
 
   test('a legacy address is answered with a 301 and no body', async () => {
-    // The legacy address embeds the Firebase Storage host. A 200 would keep a
-    // dying hostname alive in every cache and in every link copied out of one.
+    // Redirect hygiene: a crawler or cache should learn the canonical address.
+    // This asserted that the reply withheld the Firebase Storage host, which was
+    // protecting a string every idea card already carries — `image_url` is stored
+    // verbatim and published as `imageUrl`, including by this route's own 200
+    // arm. That assertion is gone rather than weakened; see the route comment.
     const app = await boot([photo()]);
     const res = await app.inject({
       method: 'GET',
@@ -298,8 +301,7 @@ describe('the routes serve the schema and nothing else', () => {
     assert.equal(res.statusCode, 301);
     assert.equal(res.headers.location, `/api/v1/ideas/${ID}`);
     assert.equal(res.json().error.code, 'moved');
-    assert.ok(!JSON.stringify(res.json()).includes('firebasestorage'),
-      'the reply repeated the dying host');
+    assert.equal(res.json().id, undefined, 'a redirect carried the item as well');
     await app.close();
   });
 

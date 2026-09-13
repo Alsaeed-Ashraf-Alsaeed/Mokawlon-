@@ -169,8 +169,7 @@ export async function contractorReviews(
  *
  * TRADES AND CITY COME FROM THE ACCOUNT, NOT FROM THE PHOTO ROW. This shipped
  * reading `p.trade_ids` and `p.city_id`, which are a denormalisation nothing
- * writes: the ETL's portfolio INSERT names seven columns and neither of these is
- * among them, and the Firestore source has no per-photo trade or city to fill
+ * writes: the ETL's portfolio INSERT does not name either of them, and the Firestore source has no per-photo trade or city to fill
  * them from — `photosFromContractor` copies `user.services` onto every photo of
  * that contractor. So both fields were `[]` and `null` for every row in
  * existence. Harmless here, where they are decoration; NOT harmless in C7, where

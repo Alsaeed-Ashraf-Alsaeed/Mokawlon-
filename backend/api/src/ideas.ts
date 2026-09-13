@@ -33,9 +33,25 @@
 // is why it matters:
 //
 //  1. NOTHING WRITES THEM. The loader's INSERT
-//     (`backend/etl/src/load/contractors.mjs`) names seven columns —
+//     (`backend/etl/src/load/contractors.mjs`) names eight columns —
 //     `account_id, ordinal, title, note, image_url, legacy_date_text,
-//     created_at` — and no other statement in the ETL touches these two. Every
+//     created_at, legacy_photo_id` — and neither of these two is among
+//     them, and no other statement in the ETL touches them.
+//
+//     SAY EIGHT, NOT SEVEN: `legacy_photo_id` IS written, by the same
+//     change that added C8, and it is the sole non-uuid path in
+//     `ideaByAddress` below. A reader who takes "nothing writes it" too
+//     broadly and tidies the column away kills the 301 for every old
+//     `/ideas/{url}` link. `mokawlon-3a` nearly filed the opposite finding
+//     here, by reading a multi-line INSERT through a line-oriented filter
+//     — the column sits on a continuation line, and only the first line
+//     carries the table name.
+//
+//     AND FOR THE TWO THAT ARE DEAD, CONSTRUCTION BEATS MEASUREMENT:
+//     `trade_ids` is `NOT NULL DEFAULT '{}'` with no writer, so
+//     `p.trade_ids @> ARRAY[n]` is false for EVERY row anyone will ever
+//     insert, not merely for the rows I measured. `city_id` is nullable
+//     with no writer, so it is always NULL. Every
 //     row in existence has `trade_ids = '{}'` and `city_id IS NULL`.
 //
 //     THAT SENTENCE IS LOAD-BEARING, so it is established three ways and not
@@ -69,30 +85,67 @@
 // column with no writer does not return "not many". It returns nothing, with a
 // 200.
 //
-// ## AND THE JOIN-SIDE FILTER CAN REACH AN INDEX, WHICH `@>` NEVER CAN
+// ## THE 20,106 IS A PLAN CHOICE, NOT A PROHIBITION — I had this backwards
 //
-// Under RLS a user qual is pushed beneath the security qual only if it is
-// LEAKPROOF, so a non-leakproof operator can never become an index condition —
-// the rule that also governs the property board's numeric ranges and G3's bbox.
-// `arraycontains` (`@>`) is not leakproof and `arrayoverlap` (`&&`) is not
-// either, so `contractor_portfolio_trades` is a GIN index no caller can use.
-// `int2eq` and `uuid_eq` both ARE, so the `contractor_trades` predicate is free
-// to become one, and the planner takes it when that pays — measured on the same
-// fixture with a trade held by 3 of the 2,000 contractors:
+// This header said, in two successive versions, that `@>` could never reach
+// `contractor_portfolio_trades`, because under RLS a user qual is pushed beneath
+// the security qual only if it is LEAKPROOF and `arraycontains` is not. That
+// rule is real and it governs the property board's numeric ranges and G3's
+// bbox. IT DOES NOT BIND HERE, and `mokawlon-2f` caught it.
 //
-//   trade 61 (rare)   45 buffers   Index Only Scan using contractor_trades_by_trade
+// `contractor_portfolio` has two PERMISSIVE policies —
+// `contractor_portfolio_read USING (true)` and
+// `contractor_portfolio_own USING (account_id = app_account_id())`. Permissive
+// policies are OR'd, so the security qual is `true OR …`: constant true. There
+// is no barrier for a user qual to sink beneath, so leakproofness has nothing to
+// bind on. Reproduced here on 5,000 photos as `mokawlon_app`, RLS active, with
+// no ORDER BY:
 //
-// Dense trade: drive the date index and filter. Rare trade: drive
-// `contractor_trades_by_trade` and sort 30 rows. Both are right, and the
-// planner picks. That choice is the thing leakproofness buys; `@>` would have
-// been 20,106 buffers either way.
+//   Bitmap Heap Scan on contractor_portfolio p
+//     Recheck Cond: (trade_ids @> '{8}'::smallint[])
+//     ->  Bitmap Index Scan on contractor_portfolio_trades
+//           Index Cond: (trade_ids @> '{8}'::smallint[])
 //
-// This makes an earlier note in this header WRONG, and it is retracted: it said
-// the trade filter's cost was imposed by `contractor_portfolio_read` being
-// `USING (true)` — a policy that grants nothing and charges for it. The policy
-// is still `USING (true)` and that is still worth the owner's attention, but it
-// is not what made the trade filter expensive here. The operator was, and the
-// fix was to stop using that operator, not to change the policy.
+// A non-leakproof operator AS AN INDEX CONDITION, on this table, under RLS. The
+// honest account of the 20,106 is that the planner preferred to satisfy
+// `ORDER BY created_at DESC … LIMIT 25` from an ordered path and apply `@>` as a
+// filter; the same query shape reproduces as a Seq Scan removing all 5,000. A
+// plan chosen, not a plan forbidden.
+//
+// AND THE PART I RETRACTED WAS THE TRUE PART. An earlier version blamed the cost
+// on `contractor_portfolio_read` being `USING (true)`, and I withdrew that in
+// favour of leakproofness — backwards in a single move, because `USING (true)`
+// is exactly what makes the leakproofness argument inapplicable to this table.
+// It is not "still worth the owner's attention" as a separate matter; it is the
+// reason the mechanism I named is switched off here.
+//
+// THE RULE STILL HOLDS WHERE IT HOLDS, and the boundary is measured now rather
+// than assumed. Read policies whose security qual collapses to constant true:
+// `contractor_portfolio`, `contractor_profiles`, `contractor_trades`. Real
+// barriers: `properties`, `listings`, `accounts`, `requests`, `reviews`. G2, G3
+// and H1 are therefore untouched — every one of them is on a table in the second
+// list. Before invoking leakproofness about any table, check which list it is
+// in: one permissive `USING (true)` beside other permissive policies makes RLS
+// pushdown-transparent, and the rule then explains nothing.
+//
+// NONE OF THIS CHANGES THE FILTER, because the reason to abandon
+// `p.trade_ids @>` was never its cost. The column is empty, so it returns
+// nothing however it is planned. What survives of the leakproof argument is a
+// reason to prefer the join-side predicate on a table that DOES have a barrier —
+// `int2eq` and `uuid_eq` are leakproof — and, measured on the 20,000-row
+// fixture, a trade held by 3 of 2,000 contractors drives
+// `contractor_trades_by_trade` at 45 buffers where the dense case walks the date
+// index at 2,295.
+//
+// TWO INDEXES ARE DEAD, which `mokawlon-3a` put most sharply.
+// `contractor_portfolio_trades` is a GIN index over arrays that are always `'{}'`
+// and `contractor_portfolio_city` leads on a column that is always NULL. Both
+// are REACHABLE — 2f's plan above proves the first is — and neither can ever
+// match a row, so both are write amplification on every portfolio insert for a
+// benefit that cannot be obtained. Unlike `properties_strip` there is no
+// one-line change that would redeem them, because the blocker is that nothing
+// writes the columns. Dropping them is an owner decision; it is raised, not
+// taken here.
 //
 // `completed_on` and `project_value` have no writer either. `project_value` is
 // withheld for the reason C3 withholds it. `completed_on` is simply not

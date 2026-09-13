@@ -120,7 +120,7 @@ describe('C4 pages one contractor s work', () => {
 
   test('TRADES AND CITY COME FROM THE ACCOUNT, not from the photo row', async () => {
     // `contractor_portfolio.trade_ids` and `.city_id` have no writer — the ETL's
-    // portfolio INSERT names seven columns and neither is among them, and the
+    // portfolio INSERT does not name either of them, and the
     // Firestore source has no per-photo trade or city to fill them from. Reading
     // them served `[]` and `null` for every row in existence.
     //

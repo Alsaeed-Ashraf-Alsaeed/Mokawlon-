@@ -94,6 +94,37 @@ the purge event can be an id or must snapshot the path. **Your part:** confirm t
 worker purge is in scope for cutover and owned by someone, since the worker lives
 in the infra you run.
 
+**AN · EVERY PUBLIC IMAGE ON THE REBUILT SITE STILL POINTS AT FIREBASE STORAGE,
+and the rows migrating perfectly is what hides it** (found by `mokawlon-e6`,
+routed here by `mokawlon-52`; the same shape as AA above, one layer wider). The
+loaders store `imageUrl` exactly as Firestore held it — no rewrite anywhere in
+`backend/etl`, and `files.mokawlon.com` appears nowhere in the loader source.
+Measured across the export: 1,901 contractor and portfolio URLs, all on
+`firebasestorage.googleapis.com`; property images on Google hosts as well.
+Those images are served by the new API today — the contractor directory, the
+portfolio, the ideas gallery, the property board.
+
+The migration plan asks for exactly this and it was never built: §7 specifies a
+pure `rewrite_urls()` with a vitest table of the real URL shapes
+(`firebasestorage.googleapis.com/v0/b/…/o/images%2F<id>` and
+`storage.googleapis.com/…/images/<id>` → `https://files.mokawlon.com/public/images/<id>`).
+
+WHY NO CHECK CATCHES IT: every verifier compares ROWS, and the rows are correct.
+The stale thing is a string inside a column that migrated faithfully. That is the
+same blind spot as AA — data right, object reference wrong — and it is why both
+were found by reading rather than by a suite going red.
+
+The consequence is not privacy, it is cutover: on the day Firebase Storage is
+archived (§13c, day 90), every one of those images breaks at once, site-wide. It
+is not urgent this week and it is a hard dependency of the decommission step. Two
+halves, and only the first is written down anywhere: the objects move to MinIO
+(the `rclone sync` in §8), and the STORED URLs get rewritten to the new host. The
+second is the unscheduled one. It can be done on load, or as a one-off `UPDATE`
+after the objects land — the second is probably better, because it can be re-run
+and because it decouples from the ETL's own ordering. **Your part:** confirm this
+is in scope for the storage migration and owned by someone, alongside AA's purge
+— they are one storage migration seen from two ends.
+
 **AK · a contractor who withdraws a refused request keeps «مرفوض» on a public
 page** (found by `mokawlon-3a` while auditing the badge work; not a defect, and
 not new). When a verification request is deleted the badge is now taken back —

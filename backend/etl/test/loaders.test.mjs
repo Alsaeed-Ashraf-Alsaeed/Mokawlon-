@@ -865,9 +865,18 @@ describe('a photograph keeps the address the old site gave it', () => {
     // literal.
     const src = readFileSync(
       new URL('../../../webapp/src/lib/models/idea.ts', import.meta.url), 'utf8');
-    const m = /export const photoIdFor = \(imageUrl: string\): string =>\s*([^;]+);/.exec(src);
-    assert.ok(m, 'photoIdFor is no longer declared the way this pin reads it');
-    assert.equal(m[1].trim(), 'encodeURIComponent(imageUrl.trim())',
+    // MATCHED GLOBALLY, AND THERE MUST BE EXACTLY ONE. `.exec` returns the FIRST
+    // match, so a second declaration — a deprecated `photoIdFor` kept through a
+    // transition — would be pinned instead of the live one and this test would
+    // pass while the real definition drifted. That is the only false-NEGATIVE
+    // path in this pin (`mokawlon-3a`); every other way it can go wrong reds,
+    // because `ok(found.length === 1)` runs before the equality.
+    const found = [...src.matchAll(
+      /export const photoIdFor = \(imageUrl: string\): string =>\s*([^;]+);/g)];
+    assert.equal(found.length, 1,
+      `expected exactly one photoIdFor declaration, found ${found.length} — `
+      + 'a second one means this pin may be reading the wrong definition');
+    assert.equal(found[0][1].trim(), 'encodeURIComponent(imageUrl.trim())',
       'the webapp changed how it addresses a photograph; the ETL still mints the old form');
   });
 
