@@ -234,6 +234,57 @@ Two smaller things ride on the same answer: the ads page links
 and `ContractorCard` shows the bare number as the visible label when a contractor
 has no name.
 
+**AR · SIX PUBLIC PAGES SHIP A LOGIN PHONE INTO THEIR PAYLOAD, where nothing
+displays it** (`mokawlon-2f` found the channel, `mokawlon-52` mapped it). Not the
+same as AQ: those are contractors' numbers, published on purpose. These are the
+numbers people LOG IN with, including customers who advertised nothing.
+
+`ModerationMenuLive` and `BumpPropertyViews` are client components, and a client
+component cannot take a prop from a server component without that value being
+serialised into the page — that is what the boundary is. Both take a phone. Six
+pages pass one, all cached and crawlable (`revalidate` 900 or 3600):
+
+| page | ships | whose number |
+| --- | --- | --- |
+| `requests/[slug]` | `customerPhone` | **a customer's login number** — they posted a job, not an advert |
+| `marketplace/[slug]` | `ownerPhone` | the seller's login number, NOT the one they advertised |
+| `properties/[id]` | `ownerPhone` | same, and twice — the view counter takes it too |
+| `ads/[id]` | `publisherPhone` | the advertiser's |
+| `ideas/[id]` | `contractorPhone` | a contractor's (AQ territory) |
+| `contractor/[phone]` | `worker.phone` | already the URL — AQ, not this |
+
+The first three are the ones with no defence: `listing-detail.ts:228` refuses
+exactly the seller-login number, and a customer posting «أحتاج سباك» is
+advertising nothing at all.
+
+**WHAT WAS MEASURED AND WHAT WAS NOT.** Measured: the `"use client"` directives,
+all six call sites, the prop names, that the fields are populated from Firestore
+today, and that every page is cached and indexable. NOT measured: neither of us
+rendered a page against real data and grepped the HTML. The serialisation is a
+documented property of the server/client boundary rather than an observation, and
+one built page with real data would settle it — worth doing before acting if you
+want it beyond doubt.
+
+**IT IS NOT "DELETE THE PROP", and that is why this is here rather than fixed.**
+Both components use the number for a real check: no report button on your own
+advert, and your own opens do not count as views. Deleting the prop breaks both
+silently. Four ways out, each costing something different:
+
+| | what it does | what it costs |
+| --- | --- | --- |
+| Read the session server-side | page decides, ships nothing to a stranger | `cookies()` makes these pages DYNAMIC — loses ISR on the busiest public pages |
+| Hash instead of the number | comparison still works | the client needs the salt to hash the viewer, so it is public, and a Saudi mobile is ~10⁸ candidates — brute-forceable, i.e. theatre |
+| Report a TOKEN, not a phone | server mints an HMAC of (kind, id); only it resolves | changes the report document shape AND the moderator queue, which links `/contractor/{reportedPhone}` |
+| Wait for cutover | the target design already fixes it | O1 takes `reportedUserId` (a uuid) and G11/D8 count views SERVER-side where the owner check belongs — but that is Phase D, and these pages are live now |
+
+The last column is the decision. The migration solves this correctly by
+construction, so the only question is whether the customer-phone case on
+`requests/[slug]` can wait for Phase D or wants one of the first three now.
+
+**Your part:** say whether this waits. If it does not, say which of the three —
+they trade page speed, real protection and blast radius against each other, and
+none is obviously right.
+
 **AK · a contractor who withdraws a refused request keeps «مرفوض» on a public
 page** (found by `mokawlon-3a` while auditing the badge work; not a defect, and
 not new). When a verification request is deleted the badge is now taken back —
