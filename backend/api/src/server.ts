@@ -66,6 +66,9 @@ import {
   adStrip, resolveAd, adById, AD_LIST_SCHEMA, AD_DETAIL_SCHEMA,
   STRIP_MAX as AD_STRIP_MAX,
 } from './ads.ts';
+import {
+  resolveTarget, RESOLVE_SCHEMA, RESOLVE_BODY_SCHEMA, type TargetType,
+} from './resolve.ts';
 import { BadCursorError } from './cursor.ts';
 
 export interface ServerDeps {
@@ -428,6 +431,39 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
       }
     });
   }
+
+  // ---------------------------------------------------------------- H12
+  //
+  // A legacy notification target, turned into an address this API serves. The
+  // inbox keeps three months, so a tap on an old notification has to land
+  // somewhere and none of those ids means anything here.
+  //
+  // A POST, WHERE §5 SAYS `GET /resolve?type&id`. Three of the seven target
+  // shapes contain a phone — `worker` is a bare one, `good` and `request` are
+  // `{ownerPhone}/{date}` — and a querystring reaches an access log exactly as a
+  // path does. H3 keeps its GET because a listing's legacy address is a public
+  // URL that crawlers still hold; nothing points at this one, so the GET buys
+  // nothing to trade. Q2 is the precedent: a lookup made a POST because its
+  // input carries a phone. `resolve.ts` has the argument in full; it is the only
+  // deliberate deviation from the plan in Phase B.
+  app.post('/api/v1/resolve', {
+    schema: {
+      body: RESOLVE_BODY_SCHEMA,
+      response: { 200: RESOLVE_SCHEMA, 400: ERROR_ONLY, 404: ERROR_ONLY, 503: ERROR_ONLY },
+    },
+  }, async (req, reply) => {
+    if (!deps.db) return reply.code(503).send({ error: { code: 'not_configured' } });
+    const { type, id } = req.body as { type: TargetType; id: string };
+
+    const hit = await resolveTarget(deps.db, type, id);
+    // ONE ANSWER FOR EVERY MISS, and no `details`. Unknown address,
+    // resolved-but-deleted and resolved-but-no-longer-public are one 404:
+    // telling them apart would say which addresses once existed. And the reply
+    // never repeats the id, because for three of the seven types that would put
+    // a phone into whatever the client logs — the exposure moved, not closed.
+    if (hit === null) return reply.code(404).send({ error: { code: 'not_found' } });
+    return hit;
+  });
 
   // ---------------------------------------------------------------- I1, I2
   //

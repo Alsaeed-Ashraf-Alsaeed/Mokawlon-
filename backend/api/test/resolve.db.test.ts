@@ -1,0 +1,153 @@
+// منصة مقاولون — H12 against the catalogue and against real rows.
+//
+// `TARGETS` is a hand-written table of two things a fake can never check: an
+// `entity` that must be a valid `notification_target` label, and a `view` name
+// interpolated into SQL. A misspelled entity is 22P02 at runtime; a misspelled
+// view is 42P01. Both are invisible to the unit suite, which only reads what the
+// statement SAYS.
+import { test, describe, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import pg from 'pg';
+import { resolveTarget, TARGETS, TARGET_TYPES, REFUSED } from '../src/resolve.ts';
+import { describeRejection } from '../src/health.ts';
+
+const CONN = process.env.DATABASE_URL ?? '';
+const REQUIRED = process.env.MK_DB_OPTIONAL !== '1';
+let client: pg.Client | null = null, why = '';
+
+const via = (c: pg.Client) => ({
+  query: async (sql: string, params: readonly unknown[] = []) =>
+    ({ rows: (await c.query(sql, params as unknown[])).rows as Record<string, unknown>[] }),
+});
+
+// Declared in `backend/etl/fixtures/known-numbers.txt`.
+const SUBJECT = '+966590007002';
+let accountId = '';
+
+before(async () => {
+  if (!CONN) {
+    why = 'DATABASE_URL is not set';
+    if (REQUIRED) throw new Error(`no database was reached (${why})`);
+    return;
+  }
+  try {
+    client = new pg.Client({ connectionString: CONN });
+    await client.connect();
+    await client.query('SELECT 1');
+  } catch (err) {
+    client = null; why = describeRejection(err);
+    throw new Error(`DATABASE_URL names a database and it could not be reached (${why})`);
+  }
+  await client.query('BEGIN');
+  await client.query("SET LOCAL app.role = 'etl'");
+
+  const { rows: [a] } = await client.query(
+    `INSERT INTO accounts (phone, name, slug) VALUES ($1,'مقاول','h12-subject') RETURNING id`,
+    [SUBJECT]);
+  await client.query('INSERT INTO contractor_profiles (account_id) VALUES ($1)', [a.id]);
+  accountId = a.id as string;
+  // The legacy address the old site gave this contractor: their phone.
+  await client.query(
+    `INSERT INTO legacy_slugs (entity, old_slug, entity_id)
+     VALUES ('worker'::notification_target, $1, $2)`, [SUBJECT, a.id]);
+});
+after(async () => { if (client) { await client.query('ROLLBACK'); await client.end(); } });
+
+function needDb(t: { skip(reason: string): void }): boolean {
+  if (client) return false;
+  console.log(`NO DATABASE — H12 SQL is NOT checked (${why})`);
+  t.skip(`no database: ${why}`); return true;
+}
+
+describe('H12 s hand-written table matches the catalogue', () => {
+  test('EVERY ENTITY IS A REAL notification_target LABEL', async (t) => {
+    if (needDb(t)) return;
+    // A label this file spells wrong is 22P02 the first time a user taps an old
+    // notification, and the two spellings live in different files.
+    const { rows } = await client!.query(
+      'SELECT unnest(enum_range(NULL::notification_target))::text AS v');
+    const labels = rows.map((r) => r.v as string);
+    for (const t2 of TARGET_TYPES) {
+      assert.ok(labels.includes(TARGETS[t2].entity),
+        `${t2} maps to entity '${TARGETS[t2].entity}', and the enum holds ${labels.join(', ')}`);
+    }
+    // AND `chat` IS DELIBERATELY NOT A LABEL, which is the stronger fact and the
+    // opposite of what this test first asserted. `notification_target` covers
+    // INBOX targets, and `notification_model.dart:144` says a chat target is
+    // "only ever carried by a push payload, never by an inbox document" — chat
+    // does not write into that collection at all. So there can be no
+    // `legacy_slugs` row for one, and refusing `chat` at the schema is not a
+    // policy this file chose but the only answer available.
+    for (const r of REFUSED) {
+      assert.ok(!labels.includes(r),
+        `'${r}' is a notification_target after all, so refusing it withholds `
+        + 'something the database could answer');
+    }
+
+    // `good` IS a label and nothing is ever stored under it — the ETL writes
+    // goods' addresses under `listing`, which is why `TARGETS.good.entity` is
+    // 'listing'. The label exists because the APP sends it.
+    assert.ok(labels.includes('good'), 'the app sends a target the enum does not name');
+    assert.equal(TARGETS.good.entity, 'listing');
+  });
+
+  test('EVERY VIEW EXISTS AND CARRIES id AND slug', async (t) => {
+    if (needDb(t)) return;
+    // The view name is interpolated. It comes only from this table, so the
+    // safety is that the table is right — which is a fact about the database.
+    for (const t2 of TARGET_TYPES) {
+      const view = TARGETS[t2].view;
+      const { rows } = await client!.query(
+        `SELECT count(*) FILTER (WHERE column_name = 'id')::int   AS has_id,
+                count(*) FILTER (WHERE column_name = 'slug')::int AS has_slug
+           FROM information_schema.columns WHERE table_name = $1`, [view]);
+      assert.equal(rows[0].has_id, 1, `${view} has no id column, so ${t2} is 42703`);
+      assert.equal(rows[0].has_slug, 1, `${view} has no slug column`);
+    }
+  });
+
+  test('and every answerable type is covered, so none is silently unroutable', async (t) => {
+    if (needDb(t)) return;
+    // The app can send seven target types. Six are answered and one is refused
+    // on purpose; a seventh appearing in the enum with no home here would be a
+    // notification that taps to nothing.
+    const { rows } = await client!.query(
+      'SELECT unnest(enum_range(NULL::notification_target))::text AS v');
+    const labels = rows.map((r) => r.v as string);
+    const handled = new Set<string>([...TARGET_TYPES, ...REFUSED]);
+    const orphans = labels.filter((l) => !handled.has(l));
+    assert.deepEqual(orphans, [],
+      `these notification targets resolve to nothing: ${orphans.join(', ')}`);
+  });
+});
+
+describe('H12 resolves a real legacy address', () => {
+  test('A PHONE RESOLVES TO A CONTRACTOR, through slug_resolve and the directory', async (t) => {
+    if (needDb(t)) return;
+    const hit = await resolveTarget(via(client!), 'worker', SUBJECT);
+    assert.equal(hit?.kind, 'contractor');
+    assert.equal(hit?.id, accountId);
+    assert.equal(hit?.slug, 'h12-subject', 'the canonical address did not come back');
+  });
+
+  test('AND STOPS RESOLVING WHEN THE CONTRACTOR LEAVES THE DIRECTORY', async (t) => {
+    if (needDb(t)) return;
+    // The `legacy_slugs` row is untouched — that table outlives what it names —
+    // so this is the live view refusing, which is the behaviour the module
+    // claims and the one a three-month-old notification actually needs.
+    await client!.query('UPDATE accounts SET deleted_at = now() WHERE id = $1', [accountId]);
+    assert.equal(await resolveTarget(via(client!), 'worker', SUBJECT), null,
+      'a deleted contractor is still reachable from an old notification');
+    const { rows } = await client!.query(
+      `SELECT count(*)::int AS n FROM legacy_slugs WHERE old_slug = $1`, [SUBJECT]);
+    assert.equal(rows[0].n, 1, 'the legacy row went too, so this proved the wrong thing');
+    await client!.query('UPDATE accounts SET deleted_at = NULL WHERE id = $1', [accountId]);
+  });
+
+  test('an address nobody minted is a miss, on every type', async (t) => {
+    if (needDb(t)) return;
+    for (const t2 of TARGET_TYPES) {
+      assert.equal(await resolveTarget(via(client!), t2, 'no-such-address'), null, t2);
+    }
+  });
+});
