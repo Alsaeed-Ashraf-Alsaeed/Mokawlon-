@@ -43,6 +43,19 @@
 // 33 of the catalogue's 93 keys are declared under no real type at all, so a
 // naive read by `owner_key` would drop a third of every request's answers and
 // fail closed while doing it.
+//
+// IN PRODUCTION THERE ARE NO SPECS AT ALL, ONE LAYER EARLIER THAN G5's ANSWER.
+// `mokawlon-e6` dumped all six `askedServices` documents: none carries a `specs`
+// field, none carries a spec-shaped blob, and the request loader has no specs
+// handling. So zero of the 93 keys is populated today and none of the 33 is
+// reachable-but-empty — there is nothing to be reachable. G5's properties at
+// least HAD specs with the free-text keys empty; requests have no specs object.
+//
+// That makes this filter entirely forward-looking, which is worth saying because
+// a reader measuring its effect today would find it filters nothing and could
+// reasonably conclude it is dead code. It is not: the form asks these questions
+// and the write path lands in Phase D, at which point the composition is what
+// decides whether a request shows two thirds of its answers or all of them.
 import { type Queryer } from './properties.ts';
 import {
   type Catalogue, readCatalogue, compose, filterValues,

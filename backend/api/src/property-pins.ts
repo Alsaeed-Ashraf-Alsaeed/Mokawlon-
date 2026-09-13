@@ -9,9 +9,12 @@
 // (`properties_map_page.dart`) mirrors that exact shape.
 //
 // So a precise coordinate per live advert is not a decision this endpoint gets
-// to make — it is the product, already shipped, on both clients. G3 is strictly
-// NARROWER: same cap, plus a viewport and an offer filter that can only remove
-// rows. Its own comment predicted this file: "at five hundred the section will
+// to make — it is the product, already shipped, on both clients. G3 is narrower
+// WITH a bbox and EQUAL without it: same cap of 500, plus a viewport and an
+// offer filter that can only remove rows, and the no-bbox path serves exactly
+// what the site serves today. "Strictly narrower" is what this said and it
+// overstated the unbounded case by the whole of it (`mokawlon-e6`), which
+// matters because that path is the default and the one a client hits first. Its own comment predicted this file: "at five hundred the section will
 // have outgrown one-shot loading and need a viewport query — a different index
 // and a different day".
 //
