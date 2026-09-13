@@ -121,9 +121,34 @@ halves, and only the first is written down anywhere: the objects move to MinIO
 (the `rclone sync` in §8), and the STORED URLs get rewritten to the new host. The
 second is the unscheduled one. It can be done on load, or as a one-off `UPDATE`
 after the objects land — the second is probably better, because it can be re-run
-and because it decouples from the ETL's own ordering. **Your part:** confirm this
-is in scope for the storage migration and owned by someone, alongside AA's purge
-— they are one storage migration seen from two ends.
+and because it decouples from the ETL's own ordering. **ANSWERED 14 September 2026 — KEEP THE IMAGES ON FIREBASE FOR NOW; the storage
+migration happens at the END.** The owner's words: "keep it in firebase we will
+do the migration at the end but document this."
+
+So this is no longer a question, it is a SCHEDULED DEPENDENCY, and what it needs
+is to be impossible to forget:
+
+* Nothing changes today. Images keep loading from
+  `firebasestorage.googleapis.com` and `storage.googleapis.com`, and the loaders
+  keep storing those URLs verbatim. That is now deliberate.
+* **IT IS A HARD BLOCKER ON DECOMMISSION, not on cutover.** The site works fine
+  with images on Firebase — that is what it does today. What cannot happen is
+  §13c's day-90 archive while those URLs are live: switch the bucket off and
+  every image on the site breaks at once, on every surface.
+* The work is two halves and BOTH must land before that day: `rclone sync` the
+  objects to MinIO (§8), and rewrite the stored URLs to
+  `https://files.mokawlon.com/public/images/<id>` (§7 specifies a pure
+  `rewrite_urls()` for it; it was never built). A post-load `UPDATE` is the
+  better shape than an on-load rewrite — re-runnable, and it decouples from the
+  ETL's ordering.
+* Scale, measured: 1,901 contractor and portfolio URLs, 42 sponsored-ad images,
+  properties on Google hosts. Every public image surface on the site.
+* **No verifier can catch it being forgotten.** Every check compares ROWS, and
+  the rows are correct — the stale thing is a string inside a column that
+  migrated faithfully. Same blind spot as AA.
+
+Nothing to do now. This entry exists so the day-90 step has a written
+precondition.
 
 **AO · NINETEEN TABLES OF SIXTY-FIVE HAVE NO ROW-LEVEL SECURITY BARRIER AT ALL,
 and each one looks protected** (`mokawlon-2f` swept it, `mokawlon-52` raising it;
@@ -222,12 +247,33 @@ Both are coherent. They are opposites.
 | Blocking | a blocked user still has the number | the block is enforced at the call |
 | Existing links | every one keeps working | 301s to the slug, ranking dips for a while |
 
-**Your part:** say which one the rebuilt site follows. It is not reversible
-cheaply either way — publishing numbers you later withhold does not un-publish
-them, and withholding numbers contractors expect to be published is a change they
-will notice. Nothing more can be done on the contractor pages until this is
-answered, and `diff_boards` will go green on either answer, so the gate will not
-decide it for you.
+**ANSWERED 14 September 2026 — THE PHONE STAYS PUBLIC.** Asked as "is a
+contractor's phone public?", answered "yes". So the rebuilt site follows today's
+design: a contractor's number is their business contact and the site publishes
+it.
+
+What that settles, and one thing it does not:
+
+* The API **serves** the contractor's phone on the contractor detail response.
+  It withheld it entirely; that was the half this answer reverses.
+* The site keeps its `tel:` and WhatsApp buttons, its structured data, and the
+  number as a heading fallback. `ContractorCard` keeps showing it.
+* C9 (`POST /contractors/:id/contact`, signed-in, blocked-checked, 30/day) is
+  **not** the gate to the number any more. It stays worth building as a
+  RATE-LIMITED convenience and an audit trail, but it is no longer the only way
+  to reach a contractor.
+* AR's `ideas/[id]` and `contractor/[phone]` rows are closed by this answer —
+  those ship a contractor's number, which is now public by decision.
+
+**NOT ANSWERED, and decided the cheaper way pending a word from you: the page
+ADDRESS.** "The phone is public" and "the phone is the URL" are separable, and
+only the first was asked. The slug stays the canonical address, with
+`/contractor/{phone}` 301-ing to it — already built, already tested, and it keeps
+every old link working. That takes 2,513 phone-shaped URLs out of the sitemap
+while the number itself stays on the page, which is strictly better for the
+contractor and costs contactability nothing. **Say the word if you want the phone
+back in the URL** — it is a one-line reversal of the canonical and the sitemap,
+and worth doing deliberately rather than by default.
 
 Two smaller things ride on the same answer: the ads page links
 `/contractor/{publisher.phone}` (the API withholds publisher identity entirely),

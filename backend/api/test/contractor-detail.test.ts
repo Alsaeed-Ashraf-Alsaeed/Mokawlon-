@@ -230,15 +230,33 @@ describe('what the route answers', () => {
     // the other as covered. C1 already had this split, with the reason in its
     // own comment — "without this the schema is asserted about a value that was
     // never there" — and I wrote the merged version anyway.
+    //
+    // `phone` LEFT THIS LIST ON 14 SEPTEMBER 2026 and the test is stronger for
+    // it. YOUR-STEPS AQ: the owner was asked whether a contractor's phone is
+    // public and said yes, so `d.phone` is now a declared field. The two
+    // columns beside it are NOT — `contractor_profiles.contact_phone` and
+    // `whatsapp_phone` sit on the table this view joins, `mokawlon_app` may
+    // read both, and nothing writes either.
+    //
+    // Which makes this a sharper adversarial case than it was. Before, every
+    // phone-shaped column had to vanish, and a test that drops everything
+    // cannot tell shaping from a typo. Now the row carries THREE numbers and
+    // exactly one must survive, so the assertion distinguishes "the shaping
+    // builds a declared field list" from "the shaping drops anything that looks
+    // like a phone".
+    const OWN = '+9665YYYYYYYY';
     const { db } = fake([[/portfolio_total/, [directoryRow({
-      contact_phone: LEAK, whatsapp_phone: LEAK, phone: LEAK,
+      contact_phone: LEAK, whatsapp_phone: LEAK, phone: OWN,
       email: 'x@y.z', suspension_reason: 'fraud', name_folded: 'x', search: 'x',
     })]]]);
     const body = await contractorById(db, ID, 'id') as unknown as Record<string, unknown>;
-    for (const leaked of ['contact_phone', 'whatsapp_phone', 'phone', 'email',
+    for (const leaked of ['contact_phone', 'whatsapp_phone', 'email',
                           'suspension_reason', 'name_folded', 'search']) {
       assert.equal(body[leaked], undefined, `the shaping passed ${leaked} through`);
     }
+    assert.equal(body.phone, OWN, 'the contractor s own number was dropped (AQ says it is public)');
+    assert.ok(!JSON.stringify(body).includes('XXXX'),
+      'a number the contractor never published reached the body');
     // The control: it did not simply return nothing.
     assert.equal(body.name, 'مؤسسة النصر');
     assert.equal(body.verified, true);
@@ -246,14 +264,24 @@ describe('what the route answers', () => {
 
   test('DEFENCE TWO: the response schema drops one the shaping let through',
     async () => {
-      // Tested with the shaping out of the way — a handler that returns the
-      // phone directly — so this asserts the schema and not `detail()`.
+      // Tested with the shaping out of the way — a handler that returns both
+      // kinds of number directly — so this asserts the schema and not `detail()`.
+      //
+      // `phone` IS DECLARED NOW (AQ, 14 September 2026) and `contactPhone` is
+      // not. So the schema must keep one and drop the other, which is a real
+      // test of the declaration rather than of the serialiser's appetite: a
+      // schema that dropped everything would pass the old version of this test.
+      const OWN = '+9665YYYYYYYY';
       const app = Fastify({ logger: false });
       app.get('/x', { schema: { response: { 200: CONTRACTOR_DETAIL_SCHEMA } } },
         async () => ({ id: 'a', matchedBy: 'id', name: 'n', verified: false,
-                       contactPhone: LEAK, phone: LEAK }));
+                       contactPhone: LEAK, whatsappPhone: LEAK, phone: OWN }));
       const res = await app.inject({ method: 'GET', url: '/x' });
-      assert.equal(res.body.includes('9665'), false, 'the response schema kept a phone');
+      assert.equal(res.body.includes('XXXX'), false,
+        'the response schema kept a number the contractor never published');
+      assert.equal(res.json().phone, OWN, 'the schema dropped the declared phone');
+      assert.equal(res.json().contactPhone, undefined);
+      assert.equal(res.json().whatsappPhone, undefined);
       assert.equal(res.json().name, 'n', 'the schema dropped everything');
       await app.close();
     });

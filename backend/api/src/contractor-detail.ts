@@ -1,12 +1,40 @@
 // منصة مقاولون — C2, one contractor's public page.
 //
-// The list route's three defences carry over unchanged and are documented in
-// `contractors.ts`: the view has no contact column, the database applies its
-// rules as the API's own login, and the response schema drops what it does not
-// name. None of the three is a permission — `contractor_profiles.contact_phone`
-// sits on the table this view joins and `mokawlon_app` may read it — so the
-// tests here are adversarial in the same way, putting a phone in and watching
-// something remove it.
+// ## THIS ROUTE PUBLISHES THE CONTRACTOR'S PHONE, by owner decision
+//
+// YOUR-STEPS AQ, answered 14 September 2026. Asked "is a contractor's phone
+// public?", answered yes. The migration had built the opposite — the view
+// selected no phone, this interface declared none, and C9 was to be the only
+// route to a number — while the live site has always put it on the profile, in
+// the call button and in the structured data. The owner chose the live design.
+//
+// `0200_contractor_directory_phone.sql` adds the column and carries the full
+// argument, including why it is `accounts.phone` and not
+// `contractor_profiles.contact_phone`: a contractor has only ONE number today,
+// because nothing writes the two profile columns and the Firestore source has a
+// single phone per user. When something writes `contact_phone`, the view is
+// where the coalesce goes.
+//
+// THIS IS NOT THE SELLER RULE REVERSED, and the distinction matters because the
+// two look identical from a distance. `listing-detail.ts:228` refuses to fall
+// back from a seller's published `contact_phone` to the number they log in with.
+// That still holds and is untouched. A seller's advert either carries a number
+// they chose or it carries none; a CONTRACTOR's account is itself the
+// advertisement, and the owner has decided the number on it is public.
+//
+// ## The other two defences stand, and one of them now matters more
+//
+// The database applies its rules as the API's own login, and the response schema
+// drops what it does not name. What has gone is the first of the three — the
+// view no longer lacks a contact column — so the schema is now the only thing
+// between `contractor_profiles.contact_phone`/`whatsapp_phone` and a response.
+// The adversarial tests stay for exactly that reason: they put a phone in and
+// watch something remove it, and there is one fewer layer to catch a mistake.
+//
+// THE LIST ROUTE IS NOT CHANGED. C1 selects its own columns from the same view
+// and still publishes no number: a list returns many rows per request, so a
+// phone there is a bulk-harvest surface in a way a detail page is not. A card
+// links to the profile and the profile carries the number.
 //
 // WHAT IS NEW HERE IS THE ADDRESS. This route resolves three forms, and the
 // third of them IS A PHONE NUMBER: the site's old contractor pages were
@@ -64,6 +92,12 @@ export interface ContractorDetail {
   regionId: number | null;
   verified: boolean;
   nafathVerified: boolean;
+  /**
+   * The contractor's business contact. Public by owner decision (AQ) — see the
+   * header. `''` when the account somehow has none, never a fallback to
+   * anything else.
+   */
+  phone: string;
   joinedAt: string;
   isAvailable: boolean;
   ratingCount: number;
@@ -241,6 +275,7 @@ function detail(r: Record<string, unknown>, matchedBy: MatchedBy): ContractorDet
     // account passed Nafath is the whole of the public fact, and the WHEN is
     // nobody's business.
     nafathVerified: r.nafath_verified_at !== null && r.nafath_verified_at !== undefined,
+    phone: String(r.phone ?? ''),
     joinedAt: iso(r.created_at),
     isAvailable: r.is_available === true,
     ratingCount: Number(r.rating_count ?? 0),
@@ -296,6 +331,7 @@ export async function contractorById(
   // client that trusted the declared array type would read `null.length`.
   const { rows } = await db.query(
     `SELECT d.id, d.slug, d.name, d.image_url, d.about_me, d.city_id, d.region_id,
+            d.phone,
             d.verification_status, d.nafath_verified_at, d.created_at,
             d.is_available, d.rating_count, d.rating_avg,
             d.avg_response_minutes, d.hourly_rate_minor, d.hourly_rate_text,
@@ -358,6 +394,7 @@ export const CONTRACTOR_DETAIL_SCHEMA = {
     regionId: { type: ['integer', 'null'] },
     verified: { type: 'boolean' },
     nafathVerified: { type: 'boolean' },
+    phone: { type: 'string' },
     joinedAt: { type: 'string' },
     isAvailable: { type: 'boolean' },
     ratingCount: { type: 'integer' },

@@ -509,15 +509,46 @@ describe('the directory query is valid against the schema it describes', () => {
       } finally { await owner.query('ROLLBACK'); await owner.end(); }
     });
 
-  test('and the view itself exposes no contact column', async (t) => {
+  test('THE VIEW CARRIES EXACTLY ONE PHONE, and it is the declared one', async (t) => {
     if (needDb(t)) return;
-    // Belt to the shaping's braces, asserted where it is true rather than
-    // where it is convenient: if a phone ever appears in this view, this reds
-    // before any route has to be careful about it.
+    // This asserted the view carried NO phone at all, and that was its whole
+    // value: a belt to the shaping's braces, red before any route had to be
+    // careful. YOUR-STEPS AQ removed the belt on purpose — the owner was asked
+    // whether a contractor's phone is public and said yes, so
+    // `0200_contractor_directory_phone.sql` added `a.phone`.
+    //
+    // The assertion is narrowed rather than deleted, because everything it
+    // caught EXCEPT that one column is still worth catching. `email`,
+    // `national`, `suspend` and `deleted` have not become public, and
+    // `contractor_profiles.contact_phone`/`whatsapp_phone` sit on the very table
+    // this view joins — so "the view grew a second phone" is now the failure
+    // this stands guard over, and it is a likelier accident than the first was.
     const { rows } = await pool!.query(
       `SELECT column_name FROM information_schema.columns
         WHERE table_name = 'contractor_directory'
-          AND column_name ~ 'phone|email|national|suspend|deleted'`);
-    assert.deepEqual(rows, [], 'contractor_directory grew a contact column');
+          AND column_name ~ 'phone|email|national|suspend|deleted'
+        ORDER BY column_name`);
+    assert.deepEqual(rows.map((r) => r.column_name), ['phone'],
+      'contractor_directory carries a contact column it should not — only `phone` '
+      + 'is public, and only by the decision in YOUR-STEPS AQ');
+  });
+
+  test('AND C1 STILL DOES NOT SELECT IT, though the view now offers it', async (t) => {
+    if (needDb(t)) return;
+    // The decision was "a contractor's phone is public", not "a contractor's
+    // phone is downloadable fifty at a time". A list endpoint returns many rows
+    // per request, so a number there is a bulk-harvest surface in a way a detail
+    // page is not — a card links to the profile and the profile carries it.
+    //
+    // Asserted on the RESPONSE and not on the statement, because that is what a
+    // caller receives: the row the query builds may carry anything.
+    const page = await listContractors(db(), { limit: 5 });
+    for (const item of page.items) {
+      const body = JSON.stringify(item);
+      assert.ok(!/\+?9665\d|XXXX|YYYY/.test(body),
+        `the board served a phone: ${body.slice(0, 160)}`);
+      assert.equal((item as unknown as Record<string, unknown>).phone, undefined,
+        'the board declared a phone field');
+    }
   });
 });
