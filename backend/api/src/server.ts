@@ -41,6 +41,9 @@ import {
   propertyStrip, similarProperties, PROPERTY_LIST_SCHEMA, STRIP_MAX,
 } from './property-related.ts';
 import { propertyPlaces, PLACE_INDEX_SCHEMA } from './property-places.ts';
+import {
+  propertyPins, parseBbox, PIN_LIMIT, PIN_COLLECTION_SCHEMA,
+} from './property-pins.ts';
 import { BadCursorError } from './cursor.ts';
 
 export interface ServerDeps {
@@ -537,6 +540,52 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
   // a lapsed advertising licence, a suspended owner, or a typo. `properties_live`
   // carries seven conditions and a caller cannot tell which one refused them,
   // which is the point.
+  // G3. The map's viewport query.
+  app.get('/api/v1/properties/pins', {
+    schema: {
+      querystring: {
+        type: 'object',
+        properties: {
+          // A string, parsed in code: `west,south,east,north`.
+          //
+          // `maxLength` ONLY, AND NO `minLength`. The length cap is a real guard
+          // — it bounds the string before `split(',')` runs on it — but a
+          // minimum is a content check wearing a size check's clothes, and it
+          // produced TWO error codes for one caller mistake: `bbox=1,2,3` was
+          // short enough to be refused by ajv as `validation_failed` while
+          // `bbox=nonsense` reached the parser and came back `invalid_bbox`. A
+          // client switching on the code would have to know which kinds of
+          // malformed are short. One owner for bbox validity, one code.
+          bbox: { type: 'string', maxLength: 64 },
+          offerGroup: { type: 'string', enum: ['sale', 'rent', 'wanted', 'other'] },
+          limit: { type: 'integer', minimum: 1, maximum: PIN_LIMIT },
+        },
+        additionalProperties: false,
+      },
+      response: {
+        200: PIN_COLLECTION_SCHEMA,
+        400: ERROR_ONLY,
+        503: ERROR_ONLY,
+      },
+    },
+  }, async (req, reply) => {
+    if (!deps.db) return reply.code(503).send({ error: { code: 'not_configured' } });
+    const q = req.query as { bbox?: string; offerGroup?: string; limit?: number };
+
+    // A BAD BBOX IS 400, NOT AN IGNORED FILTER. Dropping it would answer a
+    // question about one rectangle with pins from the whole Kingdom, and a map
+    // draws whatever it is sent — the caller could not tell.
+    let bbox;
+    if (q.bbox !== undefined) {
+      const parsed = parseBbox(q.bbox);
+      if (parsed === null) {
+        return reply.code(400).send({ error: { code: 'invalid_bbox' } });
+      }
+      bbox = parsed;
+    }
+    return propertyPins(deps.db, { bbox, offerGroup: q.offerGroup, limit: q.limit });
+  });
+
   // G4. Static, so it sits with the other two above the parameter route.
   app.get('/api/v1/properties/places', {
     schema: {
