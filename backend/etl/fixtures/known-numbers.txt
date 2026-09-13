@@ -20,7 +20,14 @@
 # reads — and the export-backed check, which CAN tell real from fake, still runs
 # wherever the data is: locally, and in pre-push.
 #
-# Regenerate with:  npm run numbers:refresh -w @mokawlon/etl
+# Regenerate with:  cd backend/etl && npm run numbers:refresh
+#
+# NOT from the repo root with `-w @mokawlon/etl`: there is no root
+# package.json, so npm has no workspace registry to resolve the name
+# against and dies with ENOENT on the missing file (exit 254). That is a
+# loud failure — but the push gate's own advice used to print the `-w`
+# form, and `--silent` swallows the error, so it reads as a command that
+# ran and changed nothing (`mokawlon-3a` found the cause).
 # Every entry is a fixture. If you are adding a real number, do not.
 500000000
 500000001

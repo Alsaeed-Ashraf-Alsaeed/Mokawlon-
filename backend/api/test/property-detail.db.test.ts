@@ -184,9 +184,18 @@ describe("G5's statements are valid against the schema they describe", () => {
     // with that sentence instead of quietly making the reachability question
     // untestable.
     const BUILT_PROBE = 'جديد';
+    //
+    // TWO SEED EDITS, TWO MESSAGES. `condition` leaving BUILT and the option
+    // being renamed are different repairs with different fixes, and a single
+    // assertion reports both as "no longer declares جديد: undefined" with the
+    // `undefined` as the only tell. BUILT holds exactly one key, so the first
+    // case empties this arm entirely — worth its own sentence for whoever meets
+    // it at 2am (`mokawlon-2f`).
     const builtField = cat.byOwner.get('BUILT')?.get('condition');
-    assert.ok(builtField?.options.includes(BUILT_PROBE),
-      `BUILT.condition no longer declares ${BUILT_PROBE}: ${builtField?.options}`);
+    assert.ok(builtField,
+      'BUILT no longer declares `condition` at all; this arm now tests nothing');
+    assert.ok(builtField.options.includes(BUILT_PROBE),
+      `BUILT.condition no longer declares ${BUILT_PROBE}: ${builtField.options}`);
 
     const wrongly = [], missing = [];
     let built = 0, unbuiltSeen = 0;

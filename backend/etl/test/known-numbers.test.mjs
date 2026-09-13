@@ -65,7 +65,7 @@ describe('no SAUDI MOBILE appears in a tracked file that was not there before', 
       .map(([n, files]) => `${n}  in ${[...files].slice(0, 3).join(', ')}`);
     assert.deepEqual(fresh, [],
       'these appeared in tracked files and are not in ' + LIST + ':\n  ' + fresh.join('\n  ')
-      + '\n\n  If one is a FIXTURE, add it: npm run numbers:refresh -w @mokawlon/etl'
+      + '\n\n  If one is a FIXTURE, add it: cd backend/etl && npm run numbers:refresh'
       + '\n  If one is REAL, it does not belong in the repository — and the export-backed'
       + '\n  check in fixtures-vs-production.test.mjs is what can tell you which it is,'
       + '\n  on a machine that has the export.');
@@ -79,7 +79,7 @@ describe('no SAUDI MOBILE appears in a tracked file that was not there before', 
     assert.deepEqual(stale, [],
       'these are listed and no longer appear anywhere, so the list is permitting '
       + 'numbers nothing uses:\n  ' + stale.join('\n  ')
-      + '\n  Refresh it: npm run numbers:refresh -w @mokawlon/etl');
+      + '\n  Refresh it: cd backend/etl && npm run numbers:refresh');
   });
 
   test('the scan reached enough of the repository to mean anything', () => {
