@@ -308,6 +308,31 @@ CREATE INDEX properties_board_price ON properties (offer_group, nullif(price, 0)
 --
 -- `area` needs no twin: it is filter-only, and a range does not care about NULLS
 -- placement. Verified that the twin does not steal the ascending plan.
+--
+-- AND NEITHER DOES `newest`, WHICH LOOKS LIKE THE SAME MISMATCH AND IS NOT.
+-- `properties_board` is `(offer_group, posted_at DESC, id)` — id ASC — while the
+-- board asks `posted_at DESC, id DESC`. Somebody will read that as the defect
+-- above and add a third index. It is not, and the line between them is worth
+-- having: for `newest` the LEADING key is suppliable by the index, so the plan
+-- is an Incremental Sort over an Index Scan and only the tail is sorted, a
+-- handful of rows. For `priceDesc` the leading key itself was unsuppliable —
+-- NULLS placement, at any cost — so there was no pre-sorted prefix to build on
+-- and the whole live partition went through a Sort. A direction-matched twin is
+-- for the second case only.
+--
+-- HOW THAT WAS NEARLY MISREPORTED, because the method matters more than the
+-- conclusion. `mokawlon-2f` measured `newest` at 50,000 rows and got a Parallel
+-- Seq Scan, and was about to file the id-direction mismatch as real. Their
+-- fixture had `distinct posted_at = 1`: a bulk INSERT takes `DEFAULT now()` once
+-- for the whole statement, so every row shared a timestamp, and one giant tie on
+-- the leading key leaves Incremental Sort nothing to work with. Spread over a
+-- year it plans as described above.
+--
+-- So a plan measurement needs a fixture that is NON-DEGENERATE ON THE SORT KEY,
+-- which is a separate requirement from having enough rows — 50,000 sounds immune
+-- and was not. Count distinct on the sort key before trusting any plan taken over
+-- it. My own 20,000-row probe had the identical defect and I never measured
+-- `newest` at all, so the same wrong answer was one query away.
 CREATE INDEX properties_board_price_desc
   ON properties (offer_group, nullif(price, 0) DESC NULLS LAST, id)
   WHERE status = 'approved' AND is_active AND owner_visible AND deleted_at IS NULL;
