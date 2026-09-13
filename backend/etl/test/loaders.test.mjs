@@ -23,6 +23,7 @@ import { REASONS, FLAGS, EXPECTED, Quarantine } from '../src/quarantine.mjs';
 import { NOT_YET_LOADED } from '../src/transitions.mjs';
 import { scanSql, scanMigrations } from '../src/trigger-scan.mjs';
 import { FIELDS as MODERATION } from '../src/load/moderation.mjs';
+import { legacyPhotoIdFor } from '../src/load/contractors.mjs';
 
 const UUID = '01a08c71-a615-7ee9-a609-ac975de7bbef';
 
@@ -844,5 +845,54 @@ describe('a migrated scan is tied to its request only where the scan’s own run
     assert.equal(f.scan_ok(failed), false);
     assert.equal(f.scan_matched(failed), null, 'a failure was loaded as "the number is not there"');
     assert.ok(f.scanned_at(failed), 'a scan that ran lost its time');
+  });
+});
+
+describe('a photograph keeps the address the old site gave it', () => {
+  // `/ideas/{id}` on the live site is `encodeURIComponent(imageUrl.trim())` —
+  // `photoIdFor` in `webapp/src/lib/models/idea.ts`. A project entry has no id
+  // of its own, so there is nothing in the export to carry and the rule has to
+  // be reproduced. Reproduced rules go stale, which is what the pin below is
+  // for.
+  const FIREBASE =
+    'https://firebasestorage.googleapis.com/v0/b/m/o/images%2Fa.jpg?alt=media';
+
+  test('THE TWO DEFINITIONS ARE PINNED AGAINST EACH OTHER', () => {
+    // Read from the webapp's source, not from our own import: the failure this
+    // catches is `photoIdFor` changing on the other side of the repo, which no
+    // test of our own copy could ever see. If this reds, the live addresses
+    // changed and `legacyPhotoIdFor` has to follow — do not just update the
+    // literal.
+    const src = readFileSync(
+      new URL('../../../webapp/src/lib/models/idea.ts', import.meta.url), 'utf8');
+    const m = /export const photoIdFor = \(imageUrl: string\): string =>\s*([^;]+);/.exec(src);
+    assert.ok(m, 'photoIdFor is no longer declared the way this pin reads it');
+    assert.equal(m[1].trim(), 'encodeURIComponent(imageUrl.trim())',
+      'the webapp changed how it addresses a photograph; the ETL still mints the old form');
+  });
+
+  test('A FIREBASE URL IS ESCAPED TWICE, which is the whole difficulty', () => {
+    // The object path already carries `%2F`; encoding the URL escapes the `%`
+    // again. A router that decodes the segment hands back one `%2F` — one decode
+    // short of the URL and one past the id — and decoding again produced a
+    // literal `/`, matched no photo, and 404'd every idea page on the live site.
+    const id = legacyPhotoIdFor(FIREBASE);
+    assert.ok(id.includes('%252F'), 'the double escape was lost, so the address is not the live one');
+    assert.equal(decodeURIComponent(id), FIREBASE, 'one decode does not return the URL');
+  });
+
+  test('it trims, because photoIdFor trims', () => {
+    assert.equal(legacyPhotoIdFor(`  ${FIREBASE}  `), legacyPhotoIdFor(FIREBASE),
+      'stray whitespace mints an address that matches no live link');
+  });
+
+  test('AN ENTRY WITH NO IMAGE GETS NULL, never the empty string', () => {
+    // It never had a page — the gallery skipped it. `''` would be the same
+    // non-address on every such row, so `/ideas/` could resolve to a photograph,
+    // and those rows would enter a partial index built on NOT NULL.
+    for (const nothing of ['', '   ', null, undefined]) {
+      assert.equal(legacyPhotoIdFor(nothing), null,
+        `an entry with ${JSON.stringify(nothing)} for an image was given an address`);
+    }
   });
 });

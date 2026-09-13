@@ -39,6 +39,25 @@ export const REASONS_HERE = ['third_party_number_redacted', 'account_not_loaded'
 export const FLAGS_HERE = ['counter_disagrees', 'field_truncated', 'unknown_trade'];
 const MAX_TRADES = 20;
 
+/**
+ * The address the old site gave a photograph.
+ *
+ * A Firestore project entry has no id, so `photoIdFor`
+ * (`webapp/src/lib/models/idea.ts`) made one out of the image URL —
+ * `encodeURIComponent(imageUrl.trim())` — and that string IS `/ideas/{id}` on
+ * the live site. This reproduces it, because there is nothing in the export to
+ * carry, and `loaders.test.mjs` pins the two definitions against each other.
+ *
+ * NULL, NOT `''`, WHEN THERE IS NOTHING TO ENCODE. An entry with no image never
+ * had a page — the gallery skipped it — and `''` would be the same non-address
+ * on every such row, so `/ideas/` could resolve to a photograph. NULL also keeps
+ * those rows out of `contractor_portfolio_legacy`, which is partial on NOT NULL.
+ */
+export function legacyPhotoIdFor(imageUrl) {
+  const trimmed = String(imageUrl ?? '').trim();
+  return trimmed === '' ? null : encodeURIComponent(trimmed);
+}
+
 export async function run({ sql, dir, runId, log }) {
   const places = await placeResolver(sql);
   const done = await alreadyLoaded(sql, 'contractor_profiles');
@@ -237,13 +256,34 @@ export async function run({ sql, dir, runId, log }) {
     }
 
     // --- portfolio, comments, assessments ---------------------------------
-    counts.portfolio += await loadArray(sql, q, d, data.projects, 'projects', async (p, i) =>
-      sql.query(
+    //
+    // `legacy_photo_id` IS THE ADDRESS THE OLD SITE GAVE THE PHOTOGRAPH, and it
+    // is computed here because it was computed there: a project entry has no id
+    // of its own, so `photoIdFor` (`webapp/src/lib/models/idea.ts`) made one out
+    // of the image URL — `encodeURIComponent(imageUrl.trim())` — and that string
+    // is the whole of `/ideas/{id}` on the live site. Reproduced rather than
+    // carried because there is nothing in the export to carry.
+    //
+    // TRIMMED, AND NULL WHEN THERE IS NOTHING TO ENCODE. `photoIdFor` trims, so
+    // an untrimmed copy would mint an address that does not match the live one
+    // for any entry with stray whitespace. And an entry with no image never had
+    // a page at all — the gallery skipped it — so an empty URL must store NULL
+    // rather than `''`: the empty string is not an address, it would be the SAME
+    // non-address on every such row, and `/ideas/` could then resolve to a
+    // photograph. NULL also keeps those rows out of the partial index.
+    //
+    // Without this column C8's legacy arm is a door onto an empty room: the
+    // query is correct, the index is there, and nothing has ever matched it.
+    counts.portfolio += await loadArray(sql, q, d, data.projects, 'projects', async (p, i) => {
+      const imageUrl = String(p.imageUrl ?? '');
+      return sql.query(
         `INSERT INTO contractor_portfolio
-           (account_id, ordinal, title, note, image_url, legacy_date_text, created_at)
-         VALUES ($1,$2,$3,$4,$5,$6, coalesce($7::timestamptz, now()))`,
+           (account_id, ordinal, title, note, image_url, legacy_date_text, created_at,
+            legacy_photo_id)
+         VALUES ($1,$2,$3,$4,$5,$6, coalesce($7::timestamptz, now()), $8)`,
         [account, i, String(p.name ?? '').slice(0, 120), String(p.comment ?? '').slice(0, 2000),
-         p.imageUrl ?? '', p.date ?? null, parseDate(p.date)]));
+         imageUrl, p.date ?? null, parseDate(p.date), legacyPhotoIdFor(imageUrl)]);
+    });
 
     counts.comments += await loadArray(sql, q, d, data.comments, 'comments', async (c, i) => {
       // A phone number in an author's name is somebody else's: measured, all

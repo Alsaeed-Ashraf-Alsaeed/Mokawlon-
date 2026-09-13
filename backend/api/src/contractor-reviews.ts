@@ -81,9 +81,9 @@ export interface PortfolioItem {
   title: string;
   note: string;
   imageUrl: string;
+  /** The CONTRACTOR's trades and city. See `contractorPhotos`. */
   tradeIds: number[];
   cityId: number | null;
-  completedOn: string | null;
   createdAt: string;
 }
 
@@ -166,6 +166,23 @@ export async function contractorReviews(
  * clause is not optional — and it is written out because
  * `contractor_portfolio_city` and `_gallery` are both PARTIAL on `NOT is_hidden`
  * and the planner will not infer it.
+ *
+ * TRADES AND CITY COME FROM THE ACCOUNT, NOT FROM THE PHOTO ROW. This shipped
+ * reading `p.trade_ids` and `p.city_id`, which are a denormalisation nothing
+ * writes: the ETL's portfolio INSERT names seven columns and neither of these is
+ * among them, and the Firestore source has no per-photo trade or city to fill
+ * them from — `photosFromContractor` copies `user.services` onto every photo of
+ * that contractor. So both fields were `[]` and `null` for every row in
+ * existence. Harmless here, where they are decoration; NOT harmless in C7, where
+ * the same columns were a filter and returned an empty gallery with a 200. Both
+ * surfaces now read the account, so a photo describes itself the same way
+ * wherever it appears. `ideas.ts` carries the measurement.
+ *
+ * `completedOn` is gone for the same reason and is not replaced: `completed_on`
+ * has no writer either, and a field null for every row that exists tells a
+ * client something about the shape of the data that has never been true.
+ * `createdAt` already carries the project's own date — the loader parses it
+ * there. Nothing consumes this API yet, so the removal costs no caller.
  */
 export async function contractorPhotos(
   db: Queryer, accountId: string, q: { limit?: number; cursor?: string } = {},
@@ -183,8 +200,11 @@ export async function contractorPhotos(
 
   const over = push(limit + 1);
   const { rows } = await db.query(
-    `SELECT p.id, p.title, p.note, p.image_url, p.trade_ids, p.city_id,
-            p.completed_on, p.created_at, p.created_at::text AS sort_key
+    `SELECT p.id, p.title, p.note, p.image_url, p.created_at,
+            p.created_at::text AS sort_key,
+            (SELECT coalesce(array_agg(ct.trade_id ORDER BY ct.ordinal), '{}')
+               FROM contractor_trades ct WHERE ct.account_id = p.account_id) AS trade_ids,
+            (SELECT a.city_id FROM contractor_directory a WHERE a.id = p.account_id) AS city_id
        FROM contractor_portfolio p
       WHERE ${where.join(' AND ')}
       ORDER BY p.created_at DESC, p.id DESC
@@ -200,9 +220,6 @@ export async function contractorPhotos(
       imageUrl: String(p.image_url ?? ''),
       tradeIds: Array.isArray(p.trade_ids) ? p.trade_ids.map((t) => Number(t)) : [],
       cityId: p.city_id === null || p.city_id === undefined ? null : Number(p.city_id),
-      // A date, not a timestamp — the seller states a month, not an instant.
-      completedOn: p.completed_on === null || p.completed_on === undefined
-        ? null : iso(p.completed_on).slice(0, 10),
       createdAt: iso(p.created_at),
     })),
     nextCursor: rows.length > limit && last !== null
@@ -268,7 +285,6 @@ export const PHOTO_PAGE_SCHEMA = {
           imageUrl: { type: 'string' },
           tradeIds: { type: 'array', items: { type: 'integer' } },
           cityId: { type: ['integer', 'null'] },
-          completedOn: { type: ['string', 'null'] },
           createdAt: { type: 'string' },
         },
         required: ['id', 'imageUrl', 'createdAt'],

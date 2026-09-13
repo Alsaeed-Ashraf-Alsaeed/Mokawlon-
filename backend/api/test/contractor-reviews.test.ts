@@ -118,11 +118,35 @@ describe('C4 pages one contractor s work', () => {
     assert.ok(!seen[0].sql.includes('project_value'), 'the column is still selected');
   });
 
-  test('completedOn is a date, and the trade ids survive their order', async () => {
-    const { db } = spy([photo()]);
+  test('TRADES AND CITY COME FROM THE ACCOUNT, not from the photo row', async () => {
+    // `contractor_portfolio.trade_ids` and `.city_id` have no writer — the ETL's
+    // portfolio INSERT names seven columns and neither is among them, and the
+    // Firestore source has no per-photo trade or city to fill them from. Reading
+    // them served `[]` and `null` for every row in existence.
+    //
+    // A fake db returns whatever it is handed, so it cannot tell the two sources
+    // apart by VALUE; the discriminator is which columns the statement names.
+    // `ideas.db.test.ts` holds the behaviour against a real table.
+    const { db, seen } = spy([photo()]);
     const page = await contractorPhotos(db, ID);
-    assert.equal(page.items[0].completedOn, '2026-02-01');
-    assert.deepEqual(page.items[0].tradeIds, [7, 3]);
+    const { sql } = seen[0];
+
+    assert.ok(!sql.includes('p.trade_ids'), 'still reading the dead photo column for trades');
+    assert.ok(!sql.includes('p.city_id'), 'still reading the dead photo column for the city');
+    assert.ok(sql.includes('contractor_trades'), 'the account is not the source of the trades');
+    assert.deepEqual(page.items[0].tradeIds, [7, 3], 'the aggregate lost its order');
+  });
+
+  test('completedOn is not published, because no row has ever had one', async () => {
+    // `completed_on` has no writer either. A field null for every row that
+    // exists tells a client something about the data that has never been true;
+    // `createdAt` carries the project date the loader actually parses.
+    const { db, seen } = spy([photo()]);
+    const page = await contractorPhotos(db, ID);
+    const item = page.items[0] as unknown as Record<string, unknown>;
+    assert.equal(item.completedOn, undefined, 'an always-null field was published');
+    assert.ok(!seen[0].sql.includes('completed_on'), 'the column is still selected');
+    assert.equal(page.items[0].createdAt, '2026-03-04T09:00:00.000Z');
   });
 
   test('the cap is bounded and n+1 is read, not served', async () => {

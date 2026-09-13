@@ -54,6 +54,10 @@ import {
 import {
   propertyPins, parseBbox, PIN_LIMIT, PIN_COLLECTION_SCHEMA,
 } from './property-pins.ts';
+import {
+  listIdeas, ideaByAddress, IDEA_PAGE_SCHEMA, IDEA_ITEM_SCHEMA,
+  MAX_LIMIT as IDEA_MAX_LIMIT,
+} from './ideas.ts';
 import { BadCursorError } from './cursor.ts';
 
 export interface ServerDeps {
@@ -416,6 +420,73 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
       }
     });
   }
+
+  // ---------------------------------------------------------------- C7, C8
+  //
+  // The gallery of finished work, and one photograph of it.
+  //
+  // `trade` and `city` select on the CONTRACTOR, because a photograph has never
+  // had either of its own — see the header of `ideas.ts` for the measurement and
+  // for why the photo row's own `trade_ids`/`city_id` columns are not read.
+  app.get('/api/v1/ideas', {
+    schema: {
+      querystring: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          trade: { type: 'integer', minimum: 1 },
+          city: { type: 'integer', minimum: 1 },
+          limit: { type: 'integer', minimum: 1, maximum: IDEA_MAX_LIMIT },
+          cursor: { type: 'string', minLength: 1, maxLength: 400 },
+        },
+      },
+      response: { 200: IDEA_PAGE_SCHEMA, 400: ERROR_ONLY, 503: ERROR_ONLY },
+    },
+  }, async (req, reply) => {
+    if (!deps.db) return reply.code(503).send({ error: { code: 'not_configured' } });
+    try {
+      return await listIdeas(deps.db, req.query as Record<string, never>);
+    } catch (err) {
+      if (err instanceof BadCursorError) {
+        return reply.code(400).send({ error: { code: 'bad_cursor' } });
+      }
+      throw err;
+    }
+  });
+
+  // ADDRESS may be a percent-encoded image URL — the id the old site computed
+  // from the photograph, since a photograph had no document to be identified by.
+  // The router hands it over DECODED, which is one decode past the stored id;
+  // `ideaByAddress` re-encodes rather than trusting either spelling. The bound
+  // is 900 rather than 200 because a Firebase Storage URL escaped twice is long,
+  // and a short bound would 400 exactly the addresses this arm exists for.
+  app.get('/api/v1/ideas/:address', {
+    schema: {
+      params: {
+        type: 'object',
+        properties: { address: { type: 'string', minLength: 1, maxLength: 900 } },
+        required: ['address'],
+      },
+      response: { 200: IDEA_ITEM_SCHEMA, 301: ERROR_ONLY, 404: ERROR_ONLY, 503: ERROR_ONLY },
+    },
+  }, async (req, reply) => {
+    if (!deps.db) return reply.code(503).send({ error: { code: 'not_configured' } });
+    const { address } = req.params as { address: string };
+
+    const hit = await ideaByAddress(deps.db, address);
+    if (hit === null) return reply.code(404).send({ error: { code: 'not_found' } });
+
+    // 301 to the id, and no body. The legacy address embeds the Firebase Storage
+    // host, so answering it with a 200 would keep a dying hostname alive in every
+    // client's cache and in every link that got copied out of one.
+    if (hit.matchedBy === 'legacy') {
+      return reply
+        .code(301)
+        .header('location', `/api/v1/ideas/${hit.item.id}`)
+        .send({ error: { code: 'moved' } });
+    }
+    return hit.item;
+  });
 
   app.get('/api/v1/requests', {
     schema: {
