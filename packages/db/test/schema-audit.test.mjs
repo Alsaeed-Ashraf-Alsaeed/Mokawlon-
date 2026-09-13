@@ -2445,17 +2445,34 @@ describe('the indexes are the ones the README promises', () => {
       'moderator_elevations_live',       // one row per session, read by account
       'contractor_profiles_rated',       // an aggregate, not a page
     ]);
+    // THE LAST KEY COLUMN FROM THE CATALOGUE, NOT FROM A REGEX OVER THE
+    // DEFINITION. This read `/\(([^)]*)\)/` over `indexdef`, and `[^)]*` stops at
+    // the FIRST close paren — so the first ordered index with a nested paren in
+    // an expression broke it. `properties_board_price_desc` is
+    // `(offer_group, NULLIF(price, (0)::numeric) DESC NULLS LAST, id)`; the
+    // regex read the column list as `offer_group, NULLIF(price, (0`, took `(0`
+    // as the last column and reported an index that ends in `id` as untied.
+    //
+    // It had been correct for every index in the schema, which is what a text
+    // parser buys: right until the first value it was not written against, and
+    // then confidently wrong. `pg_get_indexdef(oid, n, true)` returns one key
+    // column and does the parsing in the server.
+    //
+    // The scope also moves from `indexdef LIKE '%DESC%'` to the DESC bit of
+    // `indoption`, which is the same question asked of the catalogue: a string
+    // match would also find an index whose expression merely contains the word.
     const untied = (await rows(`
-      SELECT indexname AS n, indexdef AS d FROM pg_indexes
-       WHERE schemaname = 'public' AND indexdef LIKE '%DESC%'`))
-      .filter((r) => {
-        const cols = /\(([^)]*)\)/.exec(r.d.replace(/^CREATE[^(]*ON [^(]*/, ''))?.[1] ?? '';
-        const last = cols.split(',').pop().trim().split(' ')[0];
-        // `token` is the primary key of `push_tokens`, `content_id` of the
-        // view ledger: the tiebreak is whatever makes the row unique, not the
-        // word "id".
-        return !['id', 'account_id', 'ordinal', 'token', 'content_id'].includes(last);
-      })
+      SELECT c.relname AS n,
+             pg_get_indexdef(i.indexrelid, i.indnkeyatts::int, true) AS last_key
+        FROM pg_index i
+        JOIN pg_class c ON c.oid = i.indexrelid
+        JOIN pg_namespace ns ON ns.oid = c.relnamespace AND ns.nspname = 'public'
+       WHERE EXISTS (SELECT 1 FROM generate_series(0, i.indnkeyatts - 1) k
+                      WHERE (i.indoption[k] & 1) = 1)`))
+      // `token` is the primary key of `push_tokens`, `content_id` of the view
+      // ledger: the tiebreak is whatever makes the row unique, not the word "id".
+      .filter((r) => !['id', 'account_id', 'ordinal', 'token', 'content_id']
+        .includes(String(r.last_key).trim()))
       .map((r) => r.n).filter((n) => !EXEMPT.has(n));
     assert.deepEqual(untied, [],
       `ordered indexes with no tiebreak:\n  ${untied.join('\n  ')}`);

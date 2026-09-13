@@ -284,6 +284,33 @@ CREATE INDEX properties_board_dist  ON properties (offer_group, district_id, pos
 -- fails if the plan stops naming this index.
 CREATE INDEX properties_board_price ON properties (offer_group, nullif(price, 0), id)
   WHERE status = 'approved' AND is_active AND owner_visible AND deleted_at IS NULL;
+-- AND A TWIN FOR THE OTHER DIRECTION, because NULLS PLACEMENT is structural.
+--
+-- A btree on `nullif(price, 0)` is ASC NULLS LAST, and read backwards it yields
+-- DESC NULLS FIRST. The board's dearest-first asks DESC NULLS LAST — it has to,
+-- because "no price stated" must sort last under BOTH orders — and no scan
+-- direction of the ascending index provides that. So the planner cannot use it
+-- AT ANY COST: with `enable_seqscan = off` it still declines, and falls to a
+-- bitmap scan on `properties_geo` plus a full sort. Measured, both directions:
+--
+--     DESC NULLS FIRST  -> Index Scan Backward using properties_board_price
+--     DESC NULLS LAST   -> Seq Scan + full Sort, every live row
+--
+-- The `enable_seqscan` line is what makes it structural rather than a cost
+-- crossover, and it is why table size is not the explanation.
+--
+-- I MISSED THIS AND REPORTED THE OPPOSITE. `9d7aa31` says "all three route
+-- shapes come back Index Scan". Three shapes were measured — order, order plus
+-- filter, and area — and every one of them was ASC. `priceDesc` was never run.
+-- That is a plan legitimately using an index for a query nobody issues, which is
+-- the same failure the test in `properties.db.test.ts` records as its own
+-- attempt #1. (`mokawlon-2f` measured the disagreement and pushed back on it.)
+--
+-- `area` needs no twin: it is filter-only, and a range does not care about NULLS
+-- placement. Verified that the twin does not steal the ascending plan.
+CREATE INDEX properties_board_price_desc
+  ON properties (offer_group, nullif(price, 0) DESC NULLS LAST, id)
+  WHERE status = 'approved' AND is_active AND owner_visible AND deleted_at IS NULL;
 CREATE INDEX properties_board_area  ON properties (offer_group, nullif(area, 0), id)
   WHERE status = 'approved' AND is_active AND owner_visible AND deleted_at IS NULL;
 

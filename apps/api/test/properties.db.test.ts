@@ -13,7 +13,7 @@
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import pg from 'pg';
-import { listProperties, type Sort } from '../src/properties.ts';
+import { listProperties, SORTS, type Sort } from '../src/properties.ts';
 import { encodeCursor, decodeCursor } from '../src/cursor.ts';
 import { describeRejection } from '../src/health.ts';
 
@@ -363,90 +363,91 @@ describe('the board pages over real rows without dropping or repeating one', () 
         'the unpriced advert left the board entirely');
     });
 
-  test('AND AN INDEX COVERS THE EXPRESSION THE ROUTE ACTUALLY EMITS', async (t) => {
-    if (needDb(t)) return;
-    // THE COST OF THE SENTINEL FIX, AND THE PIN THAT KEEPS IT PAID.
-    // `nullif(price, 0)` is not sargable against an index on the bare column, so
-    // `dbeb04c` — right about the semantics — silently took the board off
-    // `properties_board_price`. `mokawlon-2f` measured it at 50,000 live rows,
-    // 5,000 of them unpriced, through `properties_live`:
-    //
-    //     ORDER BY price              Index Scan + Incremental Sort   5,001 rows
-    //     ORDER BY nullif(price,0)    Parallel Seq Scan + full Sort  50,000 rows
-    //     WHERE price <= n            Bitmap Heap Scan
-    //     WHERE nullif(price,0) <= n  Seq Scan
-    //
-    // and their note on how to read it is the part worth keeping: wall clock was
-    // 9.1 ms against 9.9 ms, because at 50k on a cached table a seq scan keeps
-    // up. The PLAN is the finding — a scan bounded by the LIMIT against one
-    // bounded by the table, diverging with the table rather than with each
-    // other, plus two parallel workers per board query that a single-query
-    // timing cannot show. I reproduced the fixed plans at 20,000 rows: all three
-    // route shapes come back `Index Scan … Presorted Key: (NULLIF(…))`, and the
-    // bare column falls back to a full sort, which is the control saying the
-    // index is what changed.
-    //
-    // THIS ASSERTS THE PAIRING, NOT THE PLAN, and the difference is a lesson.
-    // My first version EXPLAINed the route's statement and required a presorted
-    // key. It passed alone and failed in the glob: at seven fixture rows the
-    // planner picked `properties_geo` and sorted, because a cost-based choice
-    // among several usable indexes is noise at that size and parallel test files
-    // move the statistics under it. A plan test at fixture scale measures the
-    // fixture. What is stable is the CORRESPONDENCE — the expression the route
-    // emits, and an index that covers it — which is also the exact thing 2f
-    // warned would drift silently, since Postgres matches index expressions
-    // structurally and a route that wrapped the column differently would stop
-    // matching with no error.
-    const emitted = await captureSql({ sort: 'priceAsc', priceMin: 1, areaMin: 1 });
-    const { rows } = await pool!.query(
-      `SELECT indexname, indexdef FROM pg_indexes
-        WHERE tablename = 'properties' AND indexname LIKE 'properties_board%'`);
+  test('AND EVERY SORT THE BOARD OFFERS HAS AN INDEX IN ITS OWN DIRECTION',
+    async (t) => {
+      if (needDb(t)) return;
+      // THE COST OF THE SENTINEL FIX, AND THE PIN THAT KEEPS IT PAID.
+      // `nullif(price, 0)` is not sargable against an index on the bare column,
+      // so `dbeb04c` — right about the semantics — silently took the board off
+      // `properties_board_price`. `mokawlon-2f` measured it at 50,000 live rows,
+      // 5,000 unpriced, through `properties_live`:
+      //
+      //     ORDER BY price              Index Scan + Incremental Sort   5,001 rows
+      //     ORDER BY nullif(price,0)    Parallel Seq Scan + full Sort  50,000 rows
+      //
+      // and how to read that is the part worth keeping: wall clock was 9.1 ms
+      // against 9.9 ms, because at 50k on a cached table a seq scan keeps up.
+      // The PLAN is the finding — a scan stopped by the LIMIT against one bounded
+      // by the table, diverging with the table rather than with each other.
+      //
+      // DIRECTION IS PART OF THE PAIRING AND I LEFT IT OUT. `9d7aa31` claimed
+      // "all three route shapes come back Index Scan". Three shapes were
+      // measured and every one was ASC; `priceDesc` was never run. A btree on
+      // `nullif(price,0)` is ASC NULLS LAST and read backwards gives DESC NULLS
+      // FIRST — the board asks DESC NULLS LAST, which no scan direction of it
+      // provides, so the planner declines AT ANY COST: with `enable_seqscan =
+      // off` it still falls to a bitmap scan on `properties_geo` plus a full
+      // sort. Structural, not a cost crossover, which is why table size was not
+      // the explanation. Hence `properties_board_price_desc`.
+      //
+      // So this iterates EVERY sort. A pin that checks the one the author
+      // happened to try is the same defect as the plan test that passed on an
+      // index used for a query nobody issues.
+      //
+      // BOTH SIDES ARE LITERALS HERE. The expected ORDER BY is not read from the
+      // route and the expected direction bits are not read from the index —
+      // either would be the guard deriving its expectation from the thing it
+      // guards.
+      //
+      //   indoption, measured rather than remembered:
+      //     0 = ASC NULLS LAST   1 = DESC NULLS LAST   3 = DESC NULLS FIRST
+      const EXPECTED = {
+        newest:    { orderBy: 'p.posted_at DESC', key: 'posted_at', opt: 3 },
+        priceAsc:  { orderBy: 'nullif(p.price, 0) ASC NULLS LAST',
+                     key: 'NULLIF(price, 0::numeric)', opt: 0 },
+        priceDesc: { orderBy: 'nullif(p.price, 0) DESC NULLS LAST',
+                     key: 'NULLIF(price, 0::numeric)', opt: 1 },
+      } as const;
 
-    for (const col of ['price', 'area'] as const) {
-      const expr = `nullif(p.${col}, 0)`;
-      // EXACT, NOT `includes`, and the difference is a mutation that got through.
-      // `includes(expr)` is satisfied by `coalesce(nullif(p.price, 0), NULL)` —
-      // a wrapped expression no index covers — so the substring check passed on
-      // the precise drift this test exists for. What has to match is the whole
-      // sort key and the whole left-hand side of the range, because that is what
-      // Postgres matches an index expression against.
-      const orderKey = col === 'price'
-        ? /ORDER BY (.+?) (ASC|DESC)/.exec(emitted)?.[1]?.trim()
-        : null;
-      if (orderKey !== null) {
-        assert.equal(orderKey, expr,
-          `the board's sort key is \`${orderKey}\`, not \`${expr}\` — an index covers `
-          + 'the second and cannot cover the first');
+      const { rows: keys } = await pool!.query(`
+        SELECT c.relname AS index,
+               pg_get_indexdef(i.indexrelid, k.ord::int, true) AS keydef,
+               i.indoption[k.ord - 1] AS opt
+          FROM pg_index i
+          JOIN pg_class c ON c.oid = i.indexrelid
+          JOIN pg_class t ON t.oid = i.indrelid,
+               LATERAL generate_series(1, i.indnkeyatts) k(ord)
+         WHERE t.relname = 'properties' AND i.indpred IS NOT NULL`);
+
+      for (const sort of SORTS) {
+        const want = EXPECTED[sort as keyof typeof EXPECTED];
+        const emitted = await captureSql({ sort });
+        const orderKey = /ORDER BY (.+?), p\.id DESC/.exec(emitted)?.[1]?.trim();
+        assert.equal(orderKey, want.orderBy,
+          `${sort} orders by \`${orderKey}\`; an index covers \`${want.orderBy}\` and `
+          + 'Postgres matches an index expression structurally, so any other shape is a '
+          + 'silent full sort');
+
+        const covering = keys.filter((r) =>
+          String(r.keydef) === want.key && Number(r.opt) === want.opt);
+        assert.ok(covering.length > 0,
+          `no partial index on properties has \`${want.key}\` with indoption ${want.opt}, `
+          + `so ${sort} sorts the whole live partition on every page. Found:\n  `
+          + keys.filter((r) => String(r.keydef) === want.key)
+              .map((r) => `${r.index}: ${r.keydef} opt=${r.opt}`).join('\n  '));
       }
-      // THE FILTER HALF IS PINNED IN `properties.test.ts`, not parsed here.
-      // Three attempts at extracting the left-hand side from this statement went
-      // wrong in three ways — an optional keyword group that matched empty, a
-      // `.find()` on lines when the whole conjunction is one line, then a split
-      // that still needed the clause identified. Writing a SQL parser inside a
-      // test is the wrong shape, and the unit suite can ask the same question
-      // exactly: passing ONE filter makes the conjunct the whole WHERE clause,
-      // so it is a string equality with nothing to extract.
-      // Postgres renders it `NULLIF(price, (0)::numeric)`, so compare on the
-      // shape rather than the string the route wrote.
-      const covering = rows.filter((r) =>
-        new RegExp(`NULLIF\\(${col},`, 'i').test(String(r.indexdef)));
-      assert.ok(covering.length > 0,
-        `the route orders and filters on ${expr} and no properties_board index covers `
-        + `it, so every page sorts the whole live partition. Indexes found:\n  `
-        + rows.map((r) => r.indexdef).join('\n  '));
-    }
 
-    // DISCRIMINATION CONTROL. Every assertion above is a match, and a query that
-    // returned no index rows at all would fail loudly — but one that returned
-    // rows matching everything would pass silently. `properties_board` is the
-    // newest-first index and is deliberately NOT an expression one, so it must
-    // not match: that proves the regexp discriminates rather than accepting any
-    // index definition.
-    const plain = rows.filter((r) => r.indexname === 'properties_board');
-    assert.equal(plain.length, 1, 'properties_board was not found');
-    assert.doesNotMatch(String(plain[0].indexdef), /NULLIF/i,
-      'the matcher accepts an index with no NULLIF in it, so the checks above prove nothing');
-  });
+      // DISCRIMINATION CONTROL. Every assertion above is a match, and a matcher
+      // that accepted anything would satisfy them all. `properties_board_price`
+      // carries the ASC form, so it must NOT satisfy the DESC requirement —
+      // which is exactly the mistake this test exists to record.
+      const asc = keys.filter((r) => r.index === 'properties_board_price'
+        && String(r.keydef) === EXPECTED.priceDesc.key);
+      assert.equal(asc.length, 1, 'properties_board_price was not found');
+      assert.notEqual(Number(asc[0].opt), EXPECTED.priceDesc.opt,
+        'the ascending index satisfies the descending requirement, so the direction '
+        + 'half of this check proves nothing');
+    });
 
   test('the unpriced advert sorts last under both price orders, and is reached', async (t) => {
     if (needDb(t)) return;
