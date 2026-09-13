@@ -226,7 +226,35 @@ export async function listListings(
   // Trade names are typed by hand and matched by hand: fold both sides with the
   // schema's own normaliser rather than comparing raw text, which is what makes
   // «سامسونج» and «سامسونغ» the same brand.
-  if (q.brand !== undefined) where.push(`ar_fold(l.brand) = ar_fold(${push(q.brand)})`);
+  //
+  // `l.brand <> ''` IS NOT REDUNDANT, and it is the whole reason this filter has
+  // an index. `listings_brand_trgm` is
+  //
+  //     gin (ar_fold(brand) gin_trgm_ops) WHERE (brand <> '')
+  //
+  // a PARTIAL index on exactly this expression. The equality implies a non-empty
+  // brand — an empty one cannot equal a non-empty search term — but that is an
+  // inference Postgres will not make, so without the clause it cannot prove the
+  // index covers the rows and falls back to a full scan. Measured at 30,000 live
+  // listings, same 150 rows either way:
+  //
+  //     without   Seq Scan            45.2 ms
+  //     with      Bitmap Index Scan    3.5 ms
+  //
+  // AND THE INFERENCE POSTGRES *WILL* MAKE IS THE INTERESTING HALF, because it
+  // is why this is the only filter that needs it. `properties_board_dist` is
+  // partial on `district_id IS NOT NULL`, and `district_id = $1` reaches it
+  // unaided — `=` is strict, so the planner proves non-nullness from the operator
+  // alone. It cannot prove `ar_fold(brand) = ar_fold($1)` implies `brand <> ''`,
+  // because that needs reasoning about what `ar_fold` does to an empty string.
+  // Strictness is inferred; a value predicate has to be written.
+  //
+  // (`mokawlon-2f` found it after I flagged this as unchecked and guessed the
+  // wrong way — I assumed no index, they assumed `gin_trgm_ops` could not serve
+  // `=`. Both wrong, and only the plan settled it.)
+  if (q.brand !== undefined) {
+    where.push(`l.brand <> '' AND ar_fold(l.brand) = ar_fold(${push(q.brand)})`);
+  }
   if (q.deliveryOnly === true) where.push('l.delivery_available');
   // THROUGH `stated`: a listing whose quantity nobody gave is in no quantity
   // range. The raw column would put every one of them in every range that

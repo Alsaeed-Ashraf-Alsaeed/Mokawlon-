@@ -180,6 +180,39 @@ describe("H1's statement is valid against the schema it describes", () => {
     assert.notEqual(Number(asc[0].opt), EXPECTED.priceDesc.opt,
       'the ascending index satisfies the descending requirement');
   });
+
+  test("AND THE BRAND FILTER CARRIES ITS INDEX'S PARTIAL PREDICATE", async (t) => {
+    if (needDb(t)) return;
+    // A PARTIAL index is only usable by a query the planner can prove stays
+    // inside the predicate. `listings_brand_trgm` is `WHERE (brand <> '')`, and
+    // the equality alone does not prove it — measured at 30,000 live listings,
+    // same 150 rows: Seq Scan 45.2 ms without the clause, Bitmap Index Scan
+    // 3.5 ms with it.
+    //
+    // Pinned against the CATALOGUE rather than a plan, for the reason the
+    // properties pin records: a plan at fixture scale measures the fixture. Both
+    // sides are literals so neither derives from what it guards.
+    const emitted = await captureSql({ brand: 'براند' });
+    const { rows } = await pool!.query(
+      `SELECT indexname, pg_get_expr(i.indpred, i.indrelid) AS pred
+         FROM pg_indexes x
+         JOIN pg_class c ON c.relname = x.indexname
+         JOIN pg_index i ON i.indexrelid = c.oid
+        WHERE x.tablename = 'listings' AND x.indexname = 'listings_brand_trgm'`);
+    assert.equal(rows.length, 1, 'listings_brand_trgm is gone; the filter has no index');
+    assert.equal(String(rows[0].pred), "(brand <> ''::text)",
+      'the index predicate moved and the route still writes the old one');
+    assert.ok(emitted.includes("l.brand <> '' AND ar_fold(l.brand) = ar_fold("),
+      `the brand filter does not carry the index's predicate, so it is a full scan:\n${emitted}`);
+    // CONTROL, and it is the distinction that bounds this to one filter: an
+    // equality DOES reach a `NOT NULL` partial index unaided, because `=` is
+    // strict and the planner proves non-nullness from the operator. So the
+    // district filter needs no such clause, and this test is not an argument for
+    // adding predicates everywhere.
+    const dist = await captureSql({ district: 42 });
+    assert.ok(dist.includes('l.district_id = $1') && !dist.includes('district_id IS NOT NULL'),
+      'the district filter grew a redundant predicate: strictness already covers it');
+  });
 });
 
 /** The statement the route emits, without running it. */

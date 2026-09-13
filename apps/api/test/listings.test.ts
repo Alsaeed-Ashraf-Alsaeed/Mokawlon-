@@ -149,9 +149,15 @@ describe('the filters that reach SQL are the filters that were asked for', () =>
       assert.equal(topLevelWhere((await asked({ priceMax: 1 })).sql), 'WHERE l.price <= $1');
     });
 
-  test('brand is folded on both sides, because it is typed by hand', async () => {
+  test('brand is folded on both sides AND carries the index\'s own predicate', async () => {
     const { sql, params } = await asked({ brand: 'سامسونج' });
-    assert.equal(topLevelWhere(sql), 'WHERE ar_fold(l.brand) = ar_fold($1)');
+    // `l.brand <> ''` looks redundant beside an equality with a non-empty term
+    // and is not: `listings_brand_trgm` is PARTIAL on `brand <> ''`, and the
+    // planner will not infer that from the equality — it would have to reason
+    // about `ar_fold('')`. Without the clause the filter is a 45 ms seq scan at
+    // 30k rows instead of a 3.5 ms bitmap scan, on the same 150 rows.
+    assert.equal(topLevelWhere(sql),
+      "WHERE l.brand <> '' AND ar_fold(l.brand) = ar_fold($1)");
     assert.equal(params[0], 'سامسونج', 'the value must still be bound, not concatenated');
   });
 
