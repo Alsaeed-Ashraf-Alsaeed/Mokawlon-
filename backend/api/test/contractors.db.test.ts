@@ -333,7 +333,12 @@ describe('the directory query is valid against the schema it describes', () => {
             `INSERT INTO contractor_profiles
                (account_id, rating_count, rating_avg, rating_score)
              VALUES ($1, $2, $3, $4)`,
-            [rows[0].id, rated ? i : 0, rated ? 4 : null, rated ? i - 3 : null]);
+            // `7 - i` RATHER THAN `i - 3`, so the scores DESCEND as the ids
+            // ascend: i=4 scores 3, i=6 scores 1. Ascending scores made
+            // `rating DESC NULLS LAST, id DESC` byte-identical to plain
+            // `id DESC` — the same degeneracy as the timestamp column, in the
+            // other sort, and `mokawlon-2f` measured both pages matching.
+            [rows[0].id, rated ? i : 0, rated ? 4 : null, rated ? 7 - i : null]);
         }
         const via = {
           query: async (sql: string, params: readonly unknown[] = []) =>
@@ -384,6 +389,50 @@ describe('the directory query is valid against the schema it describes', () => {
             `${sort}: a row was served twice — ${seen.length} served, ${unique.size} distinct`);
           assert.equal(seen.length, total,
             `${sort}: paging served ${seen.length} of ${total} rows`);
+
+          // AND THE ORDER, which none of the three assertions above reads.
+          //
+          // They are all PARTITION properties — nothing missing, nothing twice,
+          // the right count — and an implementation that ignores the sort key
+          // entirely satisfies every one of them. `mokawlon-2f` measured it:
+          // `ORDER BY d.id DESC` with the cursor `d.id < $i` serves all seven,
+          // none missing, none repeated, count correct, all green. So the
+          // fixture's tied-and-distinct timestamps bought nothing until this
+          // assertion existed to spend them — the shape is "the fixture gained
+          // the power and no assertion spends it", which is a fixture fix that
+          // reads as a test fix and is not one.
+          //
+          // The mutant that admits is not hypothetical: `contractors.ts` warns
+          // in prose about keying on `contractor_profiles.created_at` instead of
+          // the account's. Every profile row here is written in one transaction,
+          // so that column is ONE value for all seven and ordering by it
+          // degenerates to exactly id DESC.
+          //
+          // EXPECTED IS WRITTEN OUT FROM THE FIXTURE'S CONSTRUCTION, never
+          // computed by calling the route or re-deriving the sort in SQL — a
+          // test that asks the code under test what the answer is agrees with it
+          // about being wrong. Rows 0-3 share `now()`, 4/5/6 step back one day
+          // each, and the ids ascend with `i`:
+          //
+          //     newest   created_at DESC, id DESC   ->  3 2 1 0 4 5 6
+          //     rating   score DESC NULLS LAST,     ->  4 5 6 3 2 1 0
+          //              id DESC                        (scores 3,2,1 for 4,5,6)
+          //
+          // Neither is `6 5 4 3 2 1 0`, which is what plain id DESC gives, so
+          // both arms now distinguish an implementation that reads its key from
+          // one that does not.
+          const order = sort === 'newest'
+            ? [3, 2, 1, 0, 4, 5, 6]
+            : [4, 5, 6, 3, 2, 1, 0];
+          const expected = order.map((i) => inserted[i]);
+          // Filtered to the fixture's own rows, in the order the walk served
+          // them: the view may hold rows this test did not create, and their
+          // placement is not this assertion's subject.
+          const ours = seen.filter((id) => inserted.includes(id));
+          assert.deepEqual(ours, expected,
+            `${sort}: the walk served the fixture rows in the wrong order.\n`
+            + `  got      ${ours.map((id) => inserted.indexOf(id)).join(' ')}\n`
+            + `  expected ${order.join(' ')}`);
         }
       } finally { await owner.query('ROLLBACK'); await owner.end(); }
     });
