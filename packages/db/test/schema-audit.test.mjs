@@ -2726,3 +2726,109 @@ describe('the migration set stays runnable', () => {
     assert.deepEqual(applied.sort(), files);
   });
 });
+
+// ---------------------------------------------------------------------------
+
+describe('a partial index a route cannot prove it stays inside is not an index', () => {
+  // WRITTEN AFTER ONE COST 13x AND WAS NEARLY MISSED TWICE.
+  //
+  // `listings_brand_trgm` is `gin (ar_fold(brand) gin_trgm_ops) WHERE brand <> ''`
+  // — an index on exactly the expression H1's brand filter writes, which the
+  // route could not use. A PARTIAL index only serves a query the planner can
+  // prove stays inside the predicate, and it will not infer `brand <> ''` from
+  // `ar_fold(brand) = ar_fold($1)`. Measured at 30,000 live listings, same 150
+  // rows: Seq Scan 45.2 ms against Bitmap Index Scan 3.5 ms.
+  //
+  // It was nearly missed twice, in opposite directions: I guessed there was no
+  // index, and `mokawlon-2f` first measured a Seq Scan for BOTH the equality and
+  // the LIKE form and nearly concluded the index served neither — two arms
+  // agreeing because they shared the same upstream blocker.
+  //
+  // ## The class, so the next one is recognisable
+  //
+  // 2f swept all 48 partial indexes on the route-queried tables. A predicate is
+  // already reachable when it is
+  //
+  //   (a) IMPLIED BY THE VIEW — every board/strip/geo predicate is a subset of
+  //       the matching `_live` view's WHERE, so any route on the view has it free;
+  //   (b) A NULLNESS FACT FROM A STRICT FILTER — `col = $1` proves
+  //       `col IS NOT NULL` because `=` is strict, which is why
+  //       `properties_board_dist` needs nothing added; or
+  //   (c) TEXTUALLY THE ROUTE'S OWN CLAUSE — `listings_board_deliv` predicates on
+  //       `delivery_available` and the route emits exactly that.
+  //
+  // What is left is a VALUE-DOMAIN predicate: neither implied, nor a nullness
+  // consequence, nor a direct match. `brand <> ''` is one because deriving it
+  // needs to know what `ar_fold` does to an empty string. In this schema there
+  // was exactly one, and this test is what makes the next one arrive as a red
+  // rather than as a 45 ms scan nobody profiles.
+  //
+  // Verified rather than trusted, since we had just been wrong about
+  // `gin_trgm_ops`: with `enable_seqscan = off`, which separates "chose not to"
+  // from "cannot", `condition = 'used'` and `delivery_available` both reach their
+  // indexes, and brand without its conjunct refuses `listings_brand_trgm` and
+  // falls to `listings_geo`. That last one is the control. (`mokawlon-2f`.)
+  const ROUTED = ['listings', 'properties', 'sponsored_ads', 'requests',
+                  'contractor_profiles', 'accounts'];
+
+  // Value-domain predicates that are known and accounted for. NOT a list of
+  // indexes — a list of the ones a route must carry a clause for, or that no
+  // route queries at all.
+  const ACCOUNTED = new Map([
+    ['listings_brand_trgm',
+      "H1 writes `l.brand <> ''` beside the equality; pinned in listings.db.test.ts"],
+    // The ETL's own worklists. No route reads them; they exist so a human can
+    // find the rows the loaders could not resolve.
+    ['requests_unresolved_city', 'an ETL worklist, queried by hand and by verifiers'],
+    ['accounts_unresolved_city', 'an ETL worklist, queried by hand and by verifiers'],
+    ['accounts_unresolved_phone', 'an ETL worklist, queried by hand and by verifiers'],
+    // Orders by `rating_count`, which no route sorts on — C1 sorts by
+    // `rating_score`. Not a reachability problem: nothing wants it.
+    ['contractor_profiles_rated', 'orders by rating_count, which no route sorts on'],
+  ]);
+
+  test('every value-domain partial predicate is named, with how a route reaches it',
+    async () => {
+      const rows = await (async () => (await db.query(`
+        SELECT c.relname AS tbl, x.relname AS idx,
+               pg_get_expr(i.indpred, i.indrelid) AS pred
+          FROM pg_index i
+          JOIN pg_class c ON c.oid = i.indrelid
+          JOIN pg_class x ON x.oid = i.indexrelid
+          JOIN pg_namespace n ON n.oid = c.relnamespace AND n.nspname = 'public'
+         WHERE i.indpred IS NOT NULL AND c.relname = ANY($1)`, [ROUTED])).rows)();
+
+      // POSITIVE CONTROL FIRST: every assertion below is about a filtered subset,
+      // and an empty scan satisfies all of them.
+      assert.ok(rows.length > 30,
+        `the scan found ${rows.length} partial indexes on the routed tables; `
+        + 'the table list or the catalogue query is wrong');
+
+      const valueDomain = rows.filter((r) => {
+        const p = String(r.pred);
+        // (a) the board/queue family: a subset of the `_live` view's own WHERE.
+        if (/approved|pending|deleted_at IS NULL/.test(p)) return false;
+        // (b) a nullness fact a strict filter proves.
+        if (/^\(?[a-z_]+ IS NOT NULL\)?$/.test(p)) return false;
+        // (c) a bare boolean column the route names directly.
+        if (/^\(?[a-z_]+\)?$/.test(p)) return false;
+        return true;
+      });
+
+      const unnamed = valueDomain.filter((r) => !ACCOUNTED.has(String(r.idx)))
+        .map((r) => `${r.idx} ON ${r.tbl}  ${r.pred}`);
+      assert.deepEqual(unnamed, [],
+        `these partial indexes have a VALUE-DOMAIN predicate and nobody has said how a `
+        + `route reaches it:\n  ${unnamed.join('\n  ')}\n`
+        + 'Postgres will not infer a value predicate from a filter on the same column. '
+        + 'Either the route must carry the clause verbatim, or say here that no route '
+        + 'queries this index. Do not assume: measure with enable_seqscan = off, which '
+        + 'separates "chose not to" from "cannot".');
+
+      // And the list does not rot: an entry whose index is gone would otherwise
+      // read as a decision about something that no longer exists.
+      const alive = new Set(rows.map((r) => String(r.idx)));
+      const dead = [...ACCOUNTED.keys()].filter((k) => !alive.has(k));
+      assert.deepEqual(dead, [], `named here, but the index is gone: ${dead.join(', ')}`);
+    });
+});

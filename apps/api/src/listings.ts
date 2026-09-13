@@ -255,6 +255,17 @@ export async function listListings(
   if (q.brand !== undefined) {
     where.push(`l.brand <> '' AND ar_fold(l.brand) = ar_fold(${push(q.brand)})`);
   }
+  // `=== true`, so `false` adds NOTHING. An unticked box is "do not filter", not
+  // a request for the complement — and here the schema settles what the
+  // complement would even mean. `delivery_available` is GENERATED:
+  //
+  //     delivery_scope IS NOT NULL AND delivery_scope <> ALL ('{none,unstated}')
+  //
+  // so its negation is "the seller said none, or said nothing" — two different
+  // answers folded into one, and nobody is shopping for that. The generated
+  // column is also why the route's clause and `listings_board_deliv`'s predicate
+  // line up exactly: both name the same derived boolean. (`mokawlon-2f`, who
+  // pointed out this argues FOR the behaviour rather than against it.)
   if (q.deliveryOnly === true) where.push('l.delivery_available');
   // THROUGH `stated`: a listing whose quantity nobody gave is in no quantity
   // range. The raw column would put every one of them in every range that
