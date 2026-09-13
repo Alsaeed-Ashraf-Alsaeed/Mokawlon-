@@ -45,6 +45,44 @@ function needDb(t: { skip(reason: string): void }): boolean {
   t.skip(`no database: ${why}`); return true;
 }
 
+/**
+ * Put a platform's row where this file needs it, and refuse to do nothing.
+ *
+ * THIS FILE USED TO `UPDATE app_version … WHERE platform = 'ios'` AND ASSUME THE
+ * SEEDED ROW WAS THERE. In CI it is not. `ci.yml` runs one database through
+ * `backend/db`'s suite before `backend/api`'s, and two files there —
+ * `0020_identity.test.mjs:44` and `0175_account_deletion.test.mjs:26` — run
+ * `TRUNCATE accounts … CASCADE`, which reaches `app_version` through
+ * `updated_by`. CASCADE truncates every referencing table whatever its ON DELETE
+ * action, so `ON DELETE SET NULL` does not protect the rows, and
+ * `0170_config.sql` warns about exactly this beside its own INSERT. Measured:
+ * 3 rows, run `0020_identity` alone, 0 rows.
+ *
+ * AND THE RED IT PRODUCED POINTED AT THE WRONG THING, which is why this is a
+ * helper rather than a one-line fix. An UPDATE matching nothing raises nothing,
+ * so the fixture could not tell "I set it to 34" from "there was no row to set"
+ * — and the constraint test then failed with "the wall-with-no-door write was
+ * accepted", which reads as the safety constraint this file exists to pin NOT
+ * BEING ENFORCED. It is enforced; the write touched no row. A reader would have
+ * gone looking for a missing CHECK that is there. (`mokawlon-2f` found it by
+ * running CI's order and bisecting which files truncate.)
+ *
+ * So: INSERT … ON CONFLICT, which does not care what any other file truncated,
+ * plus an assertion on `rowCount` so a fixture that does nothing reds AS A
+ * FIXTURE. My pre-push hook did not catch it because it runs only the
+ * `contractors` db file from this package, not this one.
+ */
+const setPlatform = async (platform: string, minBuild: number, url: string) => {
+  const res = await client!.query(
+    `INSERT INTO app_version (platform, min_build, update_url)
+     VALUES ($1::device_platform, $2, $3)
+     ON CONFLICT (platform) DO UPDATE
+        SET min_build = excluded.min_build, update_url = excluded.update_url`,
+    [platform, minBuild, url]);
+  assert.equal(res.rowCount, 1,
+    `the fixture for '${platform}' wrote ${res.rowCount} rows, so this test asserts nothing`);
+};
+
 describe('S1 reads the table it names', () => {
   test('THE PLATFORM LITERALS MATCH THE ENUM, which a fake can never check', async (t) => {
     if (needDb(t)) return;
@@ -68,13 +106,8 @@ describe('S1 reads the table it names', () => {
 
   test('the seeded rows come back as the gate reads them', async (t) => {
     if (needDb(t)) return;
-    await client!.query(
-      `UPDATE app_version SET min_build = 34,
-              update_url = 'https://apps.apple.com/sa/app/x/id1' WHERE platform = 'ios'`);
-    await client!.query(
-      `UPDATE app_version SET min_build = 31,
-              update_url = 'https://play.google.com/store/apps/details?id=x'
-        WHERE platform = 'android'`);
+    await setPlatform('ios', 34, 'https://apps.apple.com/sa/app/x/id1');
+    await setPlatform('android', 31, 'https://play.google.com/store/apps/details?id=x');
     const c = await appVersion(via(client!));
     assert.equal(c.minBuildIos, 34);
     assert.equal(c.minBuildAndroid, 31, 'the two platforms were not read separately');
@@ -103,6 +136,10 @@ describe('S1 reads the table it names', () => {
     assert.equal(rows[0].def, "CHECK (((min_build = 0) OR (update_url <> ''::text)))",
       'the constraint no longer says what the API stopped guarding');
 
+    // THE ROW MUST EXIST FOR THE PROBE TO PROBE ANYTHING. An UPDATE against an
+    // empty table is accepted because it matches nothing, and the assertion below
+    // then says the CHECK is absent.
+    await setPlatform('ios', 0, 'https://apps.apple.com/sa/app/x/id1');
     await client!.query('SAVEPOINT probe');
     let code: string | undefined;
     try {

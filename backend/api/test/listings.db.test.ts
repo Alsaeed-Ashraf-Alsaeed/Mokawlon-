@@ -12,7 +12,7 @@
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import pg from 'pg';
-import { listListings, SORTS, type Sort } from '../src/listings.ts';
+import { listListings, listingStrip, SORTS, type Sort } from '../src/listings.ts';
 import { encodeCursor, decodeCursor } from '../src/cursor.ts';
 import { describeRejection } from '../src/health.ts';
 
@@ -403,5 +403,90 @@ describe('the board pages over real rows, and an unpriced listing is not free', 
     // `card()` passes it through rather than reading zero as a sentinel.
     assert.equal(page.items.find((i) => i.slug === 'h1-e')?.price, null);
     assert.equal(page.items.find((i) => i.slug === 'h1-e')?.priceText, 'السعر بعد المعاينة');
+  });
+});
+
+describe("H2's strip runs against the schema and returns the whole card", () => {
+  let client: pg.Client | null = null;
+  const slugs = ['h2-old', 'h2-mid', 'h2-new'];
+
+  before(async () => {
+    if (!CONN) return;
+    client = new pg.Client({ connectionString: CONN });
+    await client.connect();
+    await client.query('BEGIN');
+    const { rows: [a] } = await client.query(
+      `INSERT INTO accounts (phone, name, slug) VALUES ($1,'بائع','own-h2') RETURNING id`,
+      ['+966590005003']);
+    // POSTED NEWEST LAST, so newest-first is the reverse of insertion and of the
+    // uuidv7 ids. A fixture whose newest row is also its first would let an
+    // implementation that ignores `posted_at` produce the same list.
+    //
+    // The catalogue keys are literals, as H1's fixture above uses them — a first
+    // draft joined `listing_type_offers` for them and used `o.offer_type`, a
+    // column that table does not have (its columns are `type_key, offer_key,
+    // ordinal`). The literals are what the sibling fixture already proves valid.
+    for (let k = 0; k < slugs.length; k += 1) {
+      const { rows: [l] } = await client.query(
+        `INSERT INTO listings (owner_id, slug, title, description, category_key,
+                               offer_type, offer_group, price, posted_at)
+         VALUES ($1,$2,$3,'وصف','cement','sale','sale',100,
+                 now() - (($4)::int * interval '1 day')) RETURNING id`,
+        [a.id, slugs[k], `عرض ${k}`, slugs.length - 1 - k]);
+      await client.query(
+        `INSERT INTO listing_images (listing_id, ordinal, url) VALUES ($1, 1, $2)`,
+        [l.id, `https://files.mokawlon.com/public/images/h2-${k}.webp`]);
+      // Approval is a separate UPDATE for the same reason H1's fixture does it
+      // that way: `listings_live` needs approved AND unexpired, and a column
+      // written at INSERT beside `status` reads as something the seller set.
+      await client.query(
+        `UPDATE listings SET status='approved', reviewed_at=now(),
+           expires_at = now() + interval '90 days' WHERE id=$1`, [l.id]);
+    }
+  });
+  after(async () => { if (client) { await client.query('ROLLBACK'); await client.end(); } });
+
+  test('THE SHARED COLUMN LIST IS VALID SQL against the live view', async (t) => {
+    if (needDb(t)) return;
+    // The unit suite proves the strip and the board name the same columns. Only
+    // this proves those names exist — a typo in `CARD_COLUMNS` is 42703 and would
+    // break BOTH endpoints, which is the cost of sharing the definition and the
+    // reason it is worth one real query.
+    const items = await listingStrip(via(client!), 24);
+    assert.ok(items.length >= slugs.length, 'the fixture rows did not come back');
+  });
+
+  test('NEWEST FIRST, and the fixture disagrees with id order', async (t) => {
+    if (needDb(t)) return;
+    const items = await listingStrip(via(client!), 24);
+    const mine = items.filter((i) => i.slug !== null && slugs.includes(i.slug))
+      .map((i) => i.slug);
+    assert.deepEqual(mine, ['h2-new', 'h2-mid', 'h2-old'],
+      `the strip served ${mine.join(' ')} — newest-first is the reverse of insertion here`);
+  });
+
+  test('the cover image is the first photo, not a row per photo', async (t) => {
+    if (needDb(t)) return;
+    // The subquery rather than a join: a listing has many photos and a join
+    // would return the row once each, so a 6-row strip could carry 3 listings.
+    const { rows: [l] } = await client!.query(
+      `SELECT id FROM listings WHERE slug = 'h2-new'`);
+    await client!.query(
+      `INSERT INTO listing_images (listing_id, ordinal, url) VALUES ($1, 2, $2)`,
+      [l.id, 'https://files.mokawlon.com/public/images/h2-second.webp']);
+    const items = await listingStrip(via(client!), 24);
+    const newest = items.filter((i) => i.slug === 'h2-new');
+    assert.equal(newest.length, 1, 'a second photo produced a second card');
+    // `h2-new` is slugs[2], so its ordinal-1 photo is h2-2.webp. The second
+    // photo inserted above is h2-second.webp, and the point is that it does NOT
+    // become the cover and does NOT become a second card.
+    assert.match(newest[0].coverImage ?? '', /h2-2\.webp$/, 'the cover is not the first photo');
+    assert.ok(!(newest[0].coverImage ?? '').includes('h2-second'),
+      'the later photo became the cover');
+  });
+
+  test('the limit is a real limit', async (t) => {
+    if (needDb(t)) return;
+    assert.equal((await listingStrip(via(client!), 2)).length, 2);
   });
 });

@@ -32,6 +32,7 @@ import {
 import {
   listListings, LISTING_PAGE_SCHEMA, SORTS as LIST_SORTS,
   MAX_LIMIT as LIST_MAX_LIMIT, DEFAULT_LIMIT as LIST_DEFAULT_LIMIT,
+  listingStrip, LISTING_LIST_SCHEMA, STRIP_MAX as LIST_STRIP_MAX,
   type Sort as ListSort,
 } from './listings.ts';
 import {
@@ -794,6 +795,26 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
   // `{phone}__{date}` form is resolved here and answered with a 301, and the
   // exposure that matters is the webapp's platform log rather than anything
   // this handler writes — the API logs no request paths at all.
+  // ---------------------------------------------------------------- H2
+  //
+  // The market's strip, and the counterpart to G2. Registered before
+  // `/listings/:slugOrId` for readability; find-my-way prefers the static
+  // segment either way, and `listings.test.ts` holds that.
+  app.get('/api/v1/listings/strip', {
+    schema: {
+      querystring: {
+        type: 'object',
+        additionalProperties: false,
+        properties: { limit: { type: 'integer', minimum: 1, maximum: LIST_STRIP_MAX } },
+      },
+      response: { 200: LISTING_LIST_SCHEMA, 400: ERROR_ONLY, 503: ERROR_ONLY },
+    },
+  }, async (req, reply) => {
+    if (!deps.db) return reply.code(503).send({ error: { code: 'not_configured' } });
+    const { limit } = req.query as { limit?: number };
+    return await listingStrip(deps.db, limit);
+  });
+
   app.get('/api/v1/listings/:slugOrId', {
     schema: {
       params: {

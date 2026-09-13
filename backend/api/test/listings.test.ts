@@ -11,6 +11,7 @@ import { buildServer } from '../src/server.ts';
 import { type Queryer } from '../src/contractors.ts';
 import {
   listListings, LISTING_PAGE_SCHEMA, MAX_LIMIT, SORTS, type Sort,
+  listingStrip, LISTING_CARD_SCHEMA, LISTING_LIST_SCHEMA, STRIP_LIMIT, STRIP_MAX,
 } from '../src/listings.ts';
 import { encodeCursor, decodeCursor, BadCursorError } from '../src/cursor.ts';
 
@@ -309,5 +310,110 @@ describe('the route answers', () => {
     await app.close();
     assert.equal(cond.statusCode, 400);
     assert.equal(cond.json().error.code, 'validation_failed');
+  });
+});
+
+describe('H2 is the same card as the board, from the same columns', () => {
+  test('THE TWO SCHEMAS ARE THE SAME OBJECT, not merely alike', () => {
+    // `fast-json-stringify` drops what a schema does not name, so two schemas
+    // for one card is two chances for a field to be published on the board and
+    // silently dropped from the strip — 200 either way, nothing to read.
+    assert.strictEqual(LISTING_PAGE_SCHEMA.properties.items.items, LISTING_CARD_SCHEMA,
+      'the board and the strip carry separate schemas and can drift apart');
+    assert.strictEqual(LISTING_LIST_SCHEMA.items, LISTING_CARD_SCHEMA);
+  });
+
+  test('AND THE SAME COLUMNS, so the shared mapper is never handed a short row', () => {
+    // A strip selecting its own subset would hand `card()` a row with columns
+    // missing, and every absent one arrives as null or '' rather than as an
+    // error — a listing with no condition and no delivery scope, and nothing to
+    // say why.
+    const { db, seen } = fakeDb([]);
+    return (async () => {
+      await listListings(db);
+      await listingStrip(db);
+      // TO `FROM listings_live`, not to the first `FROM`: the cover-image
+      // subquery contains one, so slicing at `indexOf('FROM')` cuts the column
+      // list in half and the assertion below reds on the instrument. It did.
+      const cols = (sql: string) =>
+        sql.slice(sql.indexOf('SELECT'), sql.indexOf('FROM listings_live'));
+      for (const c of ['l.condition', 'l.delivery_scope', 'l.vat_included',
+                       'l.price_negotiable', 'cover_image']) {
+        assert.ok(cols(seen[0].sql).includes(c), `the board lost ${c}`);
+        assert.ok(cols(seen[1].sql).includes(c), `the strip lost ${c}`);
+      }
+    })();
+  });
+
+  test('newest first, no cursor, no filter', async () => {
+    const { db, seen } = fakeDb([]);
+    await listingStrip(db);
+    const { sql } = seen[0];
+    assert.ok(sql.includes('ORDER BY l.posted_at DESC, l.id DESC'));
+    assert.ok(!/\bWHERE\b/.test(sql.slice(sql.indexOf('FROM listings_live'))),
+      'the strip re-decides liveness instead of leaving it to the view');
+    assert.ok(!sql.includes('sort_key'), 'the strip mints a cursor it cannot page with');
+  });
+
+  test('THE LIVE VIEW IS THE ONLY DEFINITION OF WHAT THE MARKET SHOWS', async () => {
+    // A strip with its own WHERE would be a second definition, and the two would
+    // drift in the direction nobody watches: the strip is on the homepage and
+    // the board is not.
+    const { db, seen } = fakeDb([]);
+    await listingStrip(db);
+    assert.ok(seen[0].sql.includes('FROM listings_live'), 'the strip reads the base table');
+  });
+
+  test('the limit is defaulted, capped, and never zero', async () => {
+    for (const [given, want] of [[undefined, STRIP_LIMIT], [3, 3], [STRIP_MAX + 50, STRIP_MAX],
+                                 [0, STRIP_LIMIT], [-4, STRIP_LIMIT], [2.5, STRIP_LIMIT]] as const) {
+      const { db, seen } = fakeDb([]);
+      await listingStrip(db, given as number | undefined);
+      assert.equal(seen[0].params[0], want, `limit ${String(given)} became ${seen[0].params[0]}`);
+    }
+  });
+});
+
+describe('the H2 route', () => {
+  test('strip is not read as a listing slug', async () => {
+    const app = await buildServer({ probes: [], keys: [], db: fakeDb([]).db });
+    const res = await app.inject({ method: 'GET', url: '/api/v1/listings/strip' });
+    assert.equal(res.statusCode, 200);
+    assert.ok(Array.isArray(res.json()), 'the detail route answered instead');
+    await app.close();
+  });
+
+  test('it serves a bare array, not a page', async () => {
+    const app = await buildServer({ probes: [], keys: [], db: fakeDb([row()]).db });
+    const res = await app.inject({ method: 'GET', url: '/api/v1/listings/strip?limit=1' });
+    assert.equal(res.statusCode, 200);
+    const body = res.json();
+    assert.ok(Array.isArray(body), 'a strip came back wrapped in a page');
+    assert.equal(body[0].id, ID);
+    await app.close();
+  });
+
+  test('a limit past the cap is refused by the schema, not silently clamped', async () => {
+    // The clamp in `listingStrip` is the floor; the route bound is what tells a
+    // caller they asked for something the endpoint does not do.
+    const app = await buildServer({ probes: [], keys: [], db: fakeDb([]).db });
+    const res = await app.inject({
+      method: 'GET', url: `/api/v1/listings/strip?limit=${STRIP_MAX + 1}` });
+    assert.equal(res.statusCode, 400);
+    await app.close();
+  });
+
+  test('an unknown filter is refused', async () => {
+    const app = await buildServer({ probes: [], keys: [], db: fakeDb([]).db });
+    const res = await app.inject({ method: 'GET', url: '/api/v1/listings/strip?city=3' });
+    assert.equal(res.statusCode, 400, 'a filter was accepted on an endpoint that has none');
+    await app.close();
+  });
+
+  test('without a database it is 503', async () => {
+    const app = await buildServer({ probes: [], keys: [] });
+    const res = await app.inject({ method: 'GET', url: '/api/v1/listings/strip' });
+    assert.equal(res.statusCode, 503);
+    await app.close();
   });
 });

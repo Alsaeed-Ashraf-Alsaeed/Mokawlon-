@@ -154,6 +154,27 @@ function iso(v: unknown): string {
   return v === null || v === undefined ? '' : String(v);
 }
 
+/**
+ * Every column a card carries, shared by H1's board and H2's strip.
+ *
+ * ONE DEFINITION BECAUSE THEY BUILD THE SAME OBJECT. `card()` below maps this
+ * list, and a strip that selected its own subset would hand the same mapper a
+ * row with columns missing — every absent one arriving as `null` or `''` rather
+ * than as an error, so the strip would render a listing with no condition and no
+ * delivery scope and nothing would say why.
+ */
+const CARD_COLUMNS = `l.id, l.slug, l.title, l.description, l.category_key,
+            l.offer_type, l.offer_group, l.condition, l.brand, l.model,
+            l.quantity, l.min_order, l.unit_key, l.unit_raw, l.price,
+            l.price_text, l.price_unit, l.price_negotiable, l.vat_included,
+            l.city_id, l.region_id, l.district_id, l.district_raw,
+            l.delivery_scope, l.delivery_available, l.deal_status, l.posted_at,
+            -- LATERAL, not a JOIN: a listing has many photos and a join would
+            -- return the row once per photo, so a page would carry duplicates
+            -- and the keyset would step over rows it had already shown.
+            (SELECT i.url FROM listing_images i
+              WHERE i.listing_id = l.id ORDER BY i.ordinal LIMIT 1) AS cover_image`;
+
 function card(r: Record<string, unknown>): ListingCard {
   const num = (v: unknown): number | null =>
     v === null || v === undefined ? null : Number(v);
@@ -330,17 +351,7 @@ export async function listListings(
   const over = push(limit + 1);
 
   const { rows } = await db.query(
-    `SELECT l.id, l.slug, l.title, l.description, l.category_key, l.offer_type,
-            l.offer_group, l.condition, l.brand, l.model, l.quantity, l.min_order,
-            l.unit_key, l.unit_raw, l.price, l.price_text, l.price_unit,
-            l.price_negotiable, l.vat_included, l.city_id, l.region_id,
-            l.district_id, l.district_raw, l.delivery_scope, l.delivery_available,
-            l.deal_status, l.posted_at,
-            -- LATERAL, not a JOIN: a listing has many photos and a join would
-            -- return the row once per photo, so the page would carry duplicates
-            -- and the keyset would step over rows it had already shown.
-            (SELECT i.url FROM listing_images i
-              WHERE i.listing_id = l.id ORDER BY i.ordinal LIMIT 1) AS cover_image
+    `SELECT ${CARD_COLUMNS}
        -- ::text, and see cursor.ts. pg parses timestamptz into a JS Date, which
        -- holds milliseconds, so a cursor minted from the display value asks for
        -- rows below every tied row and page two comes back empty.
@@ -360,44 +371,96 @@ export async function listListings(
 }
 
 /** The response schema. Fastify drops every property this does not name. */
+export const STRIP_LIMIT = 6;
+export const STRIP_MAX = 24;
+
+/**
+ * H2. The newest listings, for a strip on a page that is about something else.
+ *
+ * The market's counterpart to G2, and deliberately the same shape: a bare limit,
+ * no cursor, no filters, newest first. A strip is a glance at what is new, and a
+ * caller who wants to filter or page wants H1.
+ *
+ * NO FILTER MEANS NO INDEX, and unlike G2 that is not yet a measured problem
+ * here. `listings_live`'s ORDER BY has `listings_board` behind it only when an
+ * offer group narrows the scan — the same shape as the property board, where an
+ * unfiltered newest-first strip fell to a Seq Scan of 43,919 buffers as the app
+ * role while the filtered control was 4. The listings board's own indexes are
+ * partial on the same pattern, so the strip is expected to behave the same way
+ * at scale and has NOT been measured here. It is written down rather than
+ * asserted either way: at 900 listings nothing is visible, and the number that
+ * would settle it is the one G2 already paid for on its own table.
+ *
+ * WHAT THE STRIP DOES NOT DO IS RE-DECIDE LIVENESS. `listings_live` carries
+ * approved, active, unexpired and the licence rule; a strip that added its own
+ * `WHERE` would be a second definition of what the market shows, and the two
+ * would drift in the direction nobody watches — the strip is on the homepage and
+ * the board is not.
+ */
+export async function listingStrip(
+  db: Queryer, limit: number = STRIP_LIMIT,
+): Promise<ListingCard[]> {
+  const n = Number.isInteger(limit) && limit > 0 ? Math.min(limit, STRIP_MAX) : STRIP_LIMIT;
+  const { rows } = await db.query(
+    `SELECT ${CARD_COLUMNS}
+       FROM listings_live l
+      ORDER BY l.posted_at DESC, l.id DESC
+      LIMIT $1`, [n]);
+  return rows.map(card);
+}
+
+/**
+ * One card, as the wire sees it — shared by H1's page and H2's strip.
+ *
+ * THE SAME ARGUMENT AS `CARD_COLUMNS`, one layer out. `fast-json-stringify` drops
+ * what a schema does not name, so two schemas for one object is two chances for a
+ * field to be published on the board and silently dropped from the strip, with a
+ * 200 either way and nothing to read. `listings.test.ts` asserts the two are the
+ * same object rather than merely alike.
+ */
+export const LISTING_CARD_SCHEMA = {
+  type: 'object',
+  properties: {
+      id: { type: 'string' }, slug: { type: ['string', 'null'] },
+      title: { type: 'string' }, description: { type: 'string' },
+      categoryKey: { type: ['string', 'null'] },
+      offerType: { type: ['string', 'null'] },
+      offerGroup: { type: ['string', 'null'] },
+      condition: { type: ['string', 'null'] },
+      brand: { type: ['string', 'null'] },
+      model: { type: ['string', 'null'] },
+      quantity: { type: ['number', 'null'] },
+      minOrder: { type: ['number', 'null'] },
+      unitKey: { type: ['string', 'null'] },
+      unitRaw: { type: ['string', 'null'] },
+      price: { type: ['number', 'null'] },
+      priceText: { type: 'string' },
+      priceUnit: { type: ['string', 'null'] },
+      priceNegotiable: { type: 'boolean' },
+      vatIncluded: { type: 'boolean' },
+      cityId: { type: ['integer', 'null'] },
+      regionId: { type: ['integer', 'null'] },
+      districtId: { type: ['integer', 'null'] },
+      districtRaw: { type: ['string', 'null'] },
+      deliveryScope: { type: ['string', 'null'] },
+      deliveryAvailable: { type: 'boolean' },
+      dealStatus: { type: ['string', 'null'] },
+      coverImage: { type: ['string', 'null'] },
+      postedAt: { type: 'string' },
+    },
+  required: ['id', 'title', 'postedAt'],
+} as const;
+
+/** H2's response: a bare array, because a strip has no cursor to carry. */
+export const LISTING_LIST_SCHEMA = {
+  type: 'array',
+  items: LISTING_CARD_SCHEMA,
+} as const;
+
 export const LISTING_PAGE_SCHEMA = {
   type: 'object',
   properties: {
-    items: {
-      type: 'array',
-      items: {
-        type: 'object',
-        properties: {
-          id: { type: 'string' }, slug: { type: ['string', 'null'] },
-          title: { type: 'string' }, description: { type: 'string' },
-          categoryKey: { type: ['string', 'null'] },
-          offerType: { type: ['string', 'null'] },
-          offerGroup: { type: ['string', 'null'] },
-          condition: { type: ['string', 'null'] },
-          brand: { type: ['string', 'null'] },
-          model: { type: ['string', 'null'] },
-          quantity: { type: ['number', 'null'] },
-          minOrder: { type: ['number', 'null'] },
-          unitKey: { type: ['string', 'null'] },
-          unitRaw: { type: ['string', 'null'] },
-          price: { type: ['number', 'null'] },
-          priceText: { type: 'string' },
-          priceUnit: { type: ['string', 'null'] },
-          priceNegotiable: { type: 'boolean' },
-          vatIncluded: { type: 'boolean' },
-          cityId: { type: ['integer', 'null'] },
-          regionId: { type: ['integer', 'null'] },
-          districtId: { type: ['integer', 'null'] },
-          districtRaw: { type: ['string', 'null'] },
-          deliveryScope: { type: ['string', 'null'] },
-          deliveryAvailable: { type: 'boolean' },
-          dealStatus: { type: ['string', 'null'] },
-          coverImage: { type: ['string', 'null'] },
-          postedAt: { type: 'string' },
-        },
-        required: ['id', 'title', 'postedAt'],
-      },
-    },
+    items: { type: 'array', items: LISTING_CARD_SCHEMA },
     nextCursor: { type: ['string', 'null'] },
   },
   required: ['items', 'nextCursor'],
