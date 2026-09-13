@@ -78,5 +78,46 @@
 -- The lesson that generalises: an index cannot fix a plan chosen on an estimate
 -- the planner was never given. Bind the value first, then ask whether an index
 -- is missing.
+-- ############################################################################
+-- READ THIS FIRST: THE MEASUREMENT BELOW WAS TAKEN AS THE WRONG ROLE.
+--
+-- Everything above is true of `mokawlon_owner` and false of `mokawlon_app`,
+-- which is the role the API connects as. Re-measured at 40,000 live rows, each
+-- role over its own connection, `row_security_active` asserted:
+--
+--     G2 newest, ORDER BY posted_at DESC, id DESC LIMIT 13
+--       mokawlon_owner   Index Scan using properties_strip     12 buffers   0.7 ms
+--       mokawlon_app     Seq Scan, 40,000 rows             43,919 buffers   434 ms
+--
+-- So this index is UNREACHABLE by the role that serves every request, and the
+-- 1,779 -> 3 buffers below is a number nobody in production will ever see. The
+-- index is not harmful — it costs write amplification and nothing else — but
+-- the paragraph it was added on does not describe the running system.
+--
+-- IT IS NOT THE PARTIAL PREDICATE. A plain, non-partial `(posted_at DESC, id)`
+-- index is refused by the app role too, measured. And it is not a cost choice:
+-- with `enable_seqscan = off` the app role takes a bitmap scan over
+-- `properties_geo` at 82,376 buffers rather than this index.
+--
+-- The related mechanism IS understood and is in `0198` and `property-pins.ts`:
+-- under RLS a user qual reaches an index only if its operator is LEAKPROOF, and
+-- `numeric` comparison is not (`numeric_ge`, `numeric_le` — while `text`,
+-- `uuid`, `timestamptz`, `int2` and `int4` all are). That accounts for every
+-- `price` and `area` range filter on this board, and for G3's bbox via `on_pb`.
+-- It does NOT account for the case above, which carries no user qual at all —
+-- there is nothing to push. I have not isolated that one and am not going to
+-- guess at it here.
+--
+-- `mokawlon-2f` found this by re-measuring their own earlier figure after the
+-- G3 result; the 110x that justified this migration was theirs and was taken as
+-- the owner, and so was my own confirmation of it. Neither of us checked
+-- `current_user` until a third surface forced it.
+--
+-- NOT REVERTED, because a revert is not obviously right: if the policy is ever
+-- restructured so its public arm is a plain conjunct, this index becomes the
+-- one that serves the board's default page. Left in place, with the truth
+-- attached, for whoever makes that decision.
+-- ############################################################################
+
 CREATE INDEX properties_strip ON properties (posted_at DESC, id)
   WHERE status = 'approved' AND is_active AND owner_visible AND deleted_at IS NULL;
