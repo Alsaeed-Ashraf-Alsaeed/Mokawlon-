@@ -843,6 +843,29 @@ every writer then overwrites that key with `FieldValue.serverTimestamp()`.
 | `chat` | `'chat'` | the deterministic `chats/{chatId}` id — **push payloads only, never stored** |
 | `sponsoredAd` | `'sponsoredAd'` | the `sponsoredAds/{id}` doc id alone (top-level collection, so there is no owner half) |
 
+> ### THREE OF THESE SHAPES CONTAIN A PHONE, so no URL may carry one
+>
+> `worker` is a bare number and `good` and `request` embed one. A `targetId` is
+> therefore never safe in a URL: it would reach the address bar, browser history,
+> the `Referer` header of the next navigation, and every proxy access log.
+>
+> **The rebuild must resolve a target, not link to one.** The API endpoint is
+> `POST /api/v1/resolve` — a POST rather than the `GET /resolve?type&id` the
+> migration plan specifies, precisely because a querystring is logged exactly as a
+> path is. A link cannot call it, because a link is a GET.
+>
+> This holds today only because notifications are RESOLVED by a tap and never
+> DELIVERED as a URL. A push carrying a deep link, or an email linking straight to
+> a target, would put the phone back into a logged GET. **If a delivery path ever
+> needs a URL, that URL must carry a phone-free token and not the raw target.**
+>
+> Today's webapp inbox (`components/me/NotificationList.tsx`) composes every
+> destination client-side and asks the server to resolve nothing, which is why it
+> needs no GET. It is also where this went wrong once: the `request` arm passed
+> the whole `{customerPhone}/{date}` where the slug is the date alone — a dead
+> link on every request notification, with the customer's phone in the href. See
+> `lib/models/notification.ts`.
+
 * `compose(ownerPhone, date) => '$ownerPhone/$date'`.
 * `split(targetId)` finds the **last** `'/'`; returns `null` when
   `separator <= 0` or `separator == length - 1`. A phone number and a Firestore

@@ -33,6 +33,36 @@
 // `GET /resolve?type&id` is deliberate and is the only one in Phase B; it is
 // raised for the owner rather than taken silently.
 //
+// "NOTHING POINTS AT IT" WAS INFERRED FROM THE APP ALONE, and both peers who
+// checked went and looked. What they found does not change the decision and does
+// change its basis, which is worth more than the conclusion:
+//
+//  * The webapp DOES have an inbox — `webapp/src/app/me/notifications/page.tsx`
+//    with real `<Link href>` anchors — so the premise was not established, only
+//    assumed (`mokawlon-3a`).
+//  * It does not need this endpoint. `NotificationList.tsx` composes every
+//    destination client-side by string manipulation and asks the server to
+//    resolve nothing; `/me` is noindexed by its own layout (`mokawlon-e6`).
+//  * And the POST body reaches no log here: `logger: false`, the error handler
+//    takes `_req` unused, and the miss is one uniform 404 that reflects no input.
+//    An access log carries method, path and status — not a body. So this moves
+//    the phone OFF the platform log rather than around it (`mokawlon-e6`).
+//
+// ## AND THAT IS A CONSTRAINT ON DELIVERY, NOT A FACT ABOUT THIS ENDPOINT
+//
+// The whole argument rests on notifications being RESOLVED by a tap and never
+// DELIVERED as a URL. True today. It stops being true the moment a push carries a
+// deep link, or an email links straight to a target — either puts the
+// phone-bearing `targetId` back into a GET that a platform logs, and a POST
+// cannot serve a link, because a link is a GET.
+//
+// SO IF A DELIVERY PATH EVER NEEDS A URL, THAT URL MUST CARRY A PHONE-FREE TOKEN
+// AND NOT THE RAW TARGET. That sentence is the load-bearing one and it is the
+// reason this comment is long: the next person to add a deep link will not
+// otherwise know they are undoing this. The same note is in
+// `webapp/spec/notifications.md` beside the routing table, because that is where
+// the rebuild will be read from.
+//
 // ## AND THE REPLY NEVER ECHOES THE ADDRESS IT WAS GIVEN
 //
 // Not even in an error. A 404 that repeats `+9665…/2026-01-02` puts the number

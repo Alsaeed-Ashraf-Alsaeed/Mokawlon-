@@ -8,6 +8,7 @@ import { AppLink as Link } from "@/components/nav/AppLink";
 import { doc, updateDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase/client";
 import type { NotificationRow } from "@/lib/data/me";
+import { notificationHref } from "@/lib/models/notification";
 import { Reveal } from "@/components/motion/Reveal";
 import {
   allowsType,
@@ -77,40 +78,6 @@ export function NotificationList({
     }
   }
 
-  function href(n: NotificationRow): string | null {
-    if (!n.targetId) return null;
-    switch (n.targetType) {
-      case "worker":
-        return `/contractor/${encodeURIComponent(n.targetId)}`;
-      case "request":
-        return `/requests/${encodeURIComponent(n.targetId)}`;
-      // A property IS addressable on its own — top-level collection, the id
-      // is the whole path.
-      case "property":
-        return `/properties/${encodeURIComponent(n.targetId)}`;
-      // So is a marketplace listing, since the rebuild moved them to a
-      // top-level `listings` collection. Rows of this type were unlinked
-      // because the switch predated it.
-      case "listing":
-        return `/marketplace/${encodeURIComponent(n.targetId)}`;
-      // `good` is the pre-rebuild target, whose id is the composed
-      // `{ownerPhone}/{date}` of a document under the seller's account. It
-      // becomes the legacy slug the migration kept on every listing, and
-      // `proxy.ts` 308s that to the canonical URL — so no lookup is needed
-      // here, and the id that was not addressable now is.
-      case "good": {
-        const cut = n.targetId.lastIndexOf("/");
-        if (cut <= 0 || cut === n.targetId.length - 1) return null;
-        const slug = `${n.targetId.slice(0, cut)}__${n.targetId.slice(cut + 1)}`;
-        return `/marketplace/${encodeURIComponent(slug)}`;
-      }
-      // A `sponsoredAd` id IS addressable, but there is no public page for one
-      // on the site, so those rows stay unlinked rather than 404ing.
-      default:
-        return null;
-    }
-  }
-
   return (
     <ul className="flex flex-col gap-3">
       {visible.length === 0 && rows.length > 0 && (
@@ -119,7 +86,7 @@ export function NotificationList({
         </li>
       )}
       {visible.map((n, i) => {
-        const to = href(n);
+        const to = notificationHref(n);
         const body = (
           <div
             className={`card p-5 transition-colors duration-fast ${

@@ -1,0 +1,104 @@
+// منصة مقاولون
+// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+//
+// Where an inbox notification points.
+//
+// A MODULE OF ITS OWN because it has to be testable. It was inline in
+// `NotificationList.tsx`, which imports `@/lib/firebase/client` and therefore
+// initialises Firebase on import — so no unit test could reach it, and that is
+// how the `request` arm below came to be wrong and stay wrong. The parameter is
+// structural rather than `NotificationRow`, because that type lives in a
+// `server-only` module.
+
+/**
+ * The two halves of a composed `{ownerPhone}/{date}` target id.
+ *
+ * `notification_model.dart:128-136` is the authority: `good` AND `request` both
+ * carry this shape, because both documents live under their owner's account and
+ * cannot be found without knowing whose subtree to look in. The other four
+ * target types are top-level ids and carry no owner half.
+ */
+function splitComposed(targetId: string): { owner: string; date: string } | null {
+  const cut = targetId.lastIndexOf("/");
+  if (cut <= 0 || cut === targetId.length - 1) return null;
+  return { owner: targetId.slice(0, cut), date: targetId.slice(cut + 1) };
+}
+
+/**
+ * Where a notification row points, or null when it points nowhere.
+ *
+ * Hoisted out of the component and exported so it can be tested. It was inline
+ * and untested, which is how the `request` arm below went wrong.
+ *
+ * ## `request` WAS PASSING A COMPOSED ID WHERE A DATE WAS EXPECTED
+ *
+ * It returned `/requests/${encodeURIComponent(n.targetId)}` with the whole
+ * `{customerPhone}/{askedServiceDate}`, and `requestSlugFor` is
+ * `encodeURIComponent(date)` — THE DATE ALONE. Every other caller passes one
+ * (`o.serviceDate`, `request.id`, `r.date`). A composite is no request's date,
+ * so `parseRequestSlug` handed `load()` something that matched nothing and every
+ * `request` notification in this inbox linked to a not-found page. Live today,
+ * since this page reads Firestore now. (`mokawlon-3a` found it while checking a
+ * claim of mine about a different endpoint.)
+ *
+ * AND THE HREF CARRIED THE CUSTOMER'S PHONE. `/requests/%2B9665…%2F2024-…` was
+ * rendered into the DOM. `firestore.rules` records the opposite as a design
+ * property — `requestSlugFor` is the date, never the phone, "so no public URL
+ * carries one". This page is behind `/me/`, so it was not public, but the
+ * sentence was false as written and it is the sentence a reader would rely on.
+ *
+ * The fix is the split `good` already had twenty lines below it: the same shape,
+ * handled correctly once and not the other time, which is the argument for one
+ * `splitComposed` rather than two copies.
+ *
+ * A near-rescue worth naming so nobody fixes the wrong thing:
+ * `parseRequestSlug` guards `length <= 40`, and a composite of a 13-character
+ * Saudi number, a slash and a 26-character `DateTime.now().toString()` is
+ * exactly 40 — one character from being rejected. The lookup failed regardless,
+ * so tightening that bound would have hidden the symptom and left the phone in
+ * the URL.
+ */
+export function notificationHref(
+  n: { targetType: string | null; targetId: string | null },
+): string | null {
+  if (!n.targetId) return null;
+  switch (n.targetType) {
+    case "worker":
+      return `/contractor/${encodeURIComponent(n.targetId)}`;
+    // COMPOSED, like `good`. The slug is the date alone.
+    case "request": {
+      const parts = splitComposed(n.targetId);
+      if (parts === null) return null;
+      return `/requests/${encodeURIComponent(parts.date)}`;
+    }
+    // A property IS addressable on its own — top-level collection, the id
+    // is the whole path.
+    case "property":
+      return `/properties/${encodeURIComponent(n.targetId)}`;
+    // So is a marketplace listing, since the rebuild moved them to a
+    // top-level `listings` collection. Rows of this type were unlinked
+    // because the switch predated it.
+    case "listing":
+      return `/marketplace/${encodeURIComponent(n.targetId)}`;
+    // `good` is the pre-rebuild target, whose id is the composed
+    // `{ownerPhone}/{date}` of a document under the seller's account. It
+    // becomes the legacy slug the migration kept on every listing, and
+    // `proxy.ts` 308s that to the canonical URL — so no lookup is needed
+    // here, and the id that was not addressable now is.
+    //
+    // THE PHONE IS IN THIS ONE ON PURPOSE and there is no way round it: the
+    // legacy slug the ETL stored IS `{ownerPhone}__{date}`, so a link to a
+    // pre-rebuild good cannot be built without it. `request` had no such
+    // excuse — its canonical slug never contained one.
+    case "good": {
+      const parts = splitComposed(n.targetId);
+      if (parts === null) return null;
+      return `/marketplace/${encodeURIComponent(`${parts.owner}__${parts.date}`)}`;
+    }
+    // A `sponsoredAd` id IS addressable, but there is no public page for one
+    // on the site, so those rows stay unlinked rather than 404ing.
+    default:
+      return null;
+  }
+}
