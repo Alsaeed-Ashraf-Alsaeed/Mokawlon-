@@ -31,6 +31,27 @@
 // adverts would offer a filter that finds nothing, or worse, hide a city whose
 // adverts the board will happily show when asked. One endpoint cannot serve both
 // by filtering, and the honest split is that it reports and the caller decides.
+//
+// ## IT IS O(TABLE) PER REQUEST, WITH NO CACHE, AND THAT IS A KNOWN CEILING
+//
+// The aggregate reads every live row: no index answers "count by city and offer
+// group" without visiting them. Measured at 40,000 live rows on a VACUUMED
+// table — about 20 ms for the aggregate and 14 ms for the unplaced count, both
+// Seq Scan + HashAggregate. At today's twenty properties it is free; at 400,000
+// it is a few hundred milliseconds on an unauthenticated route, which is when it
+// needs an answer.
+//
+// Deliberately not solved here. The Firestore version's hour-long TTL is the
+// obvious one and it is now a caller-side concern — Next's cache around the core
+// call, or an hourly materialised view as `contractors/stats` (C5) already uses.
+// Both are cheap once the number says so; neither is worth building at twenty
+// rows, and choosing now would bake in a staleness nobody has been asked about.
+//
+// `mokawlon-2f` first measured 75.7 ms here and caught it before reporting: a
+// bulk INSERT leaves the visibility map empty, so every heap page needs a visit
+// and the un-vacuumed figure was nearly four times the real one. The wrong
+// number is recorded beside the right one because it is the one a future reader
+// would otherwise re-derive.
 import { type Queryer } from './properties.ts';
 
 /** Below this a city is served by the board's filter, not by a page of its own. */
@@ -116,6 +137,16 @@ export async function propertyPlaces(
   // row whose `city_id` is null — so the two counts come from different row
   // sets and folding them into one query would mean an outer join and a
   // `HAVING` that reads worse than two plain statements.
+  //
+  // WHAT MAKES THE SPLIT EXHAUSTIVE IS A FOREIGN KEY, not the seed being tidy,
+  // and a reader weighing `GROUPING SETS` later needs to know which fact is
+  // load-bearing. `properties_city_id_fkey` guarantees that a non-null `city_id`
+  // names a real city, so every live row lands in exactly one of the two counts.
+  // Without it a dangling id would be dropped by the inner join AND excluded
+  // from the null count — present in neither, invisible in both. `mokawlon-2f`
+  // measured the identity at 40,000 live rows: 36,364 grouped + 3,636 unplaced
+  // = 40,000 exactly, zero orphans, and it cannot be otherwise while the FK
+  // stands.
   //
   // Skipped when a single city was asked for: "how many adverts have no city" is
   // not a fact about city 3, and returning the global figure beside one city's
