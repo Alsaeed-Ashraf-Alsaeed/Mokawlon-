@@ -160,6 +160,12 @@ function needDb(t: { skip(reason: string): void }): boolean {
 const walk = async (q: Record<string, unknown> = {}) => {
   const seen: string[] = [];
   let cursor: string | undefined;
+  // `limit: 2` under `guard < 20` sees at most 40 rows, and the fixture is
+  // nowhere near that. If it ever crosses, a "must NOT include" assertion could
+  // pass because the walk stopped early rather than because the row was
+  // filtered — the page-cap shape D1's partition test has. Protected today by
+  // the exact-set assertion on `photosA`, which reds first if the walk goes
+  // short. (`mokawlon-3a`, as a latent note rather than a finding.)
   for (let guard = 0; guard < 20; guard += 1) {
     const page = await listIdeas(via(client!), { limit: 2, cursor, ...q });
     seen.push(...page.items.map((i) => i.id));
@@ -309,16 +315,61 @@ describe('AP: a photograph may disagree with its contractor', () => {
       'an untagged photograph stopped falling back to its contractor');
   });
 
-  test('a completion date survives to the wire', async (t) => {
-    if (needDb(t)) return;
-    await client!.query(
-      `UPDATE contractor_portfolio SET completed_on = DATE '2026-02-01'
-        WHERE account_id = $1 AND ordinal = 20`, [A]);
-    const page = await listIdeas(via(client!), { limit: 50 });
-    const item = page.items.find((i) => i.completedOn !== null);
-    assert.ok(item, 'no photograph came back with a completion date');
-    assert.equal(item.completedOn, '2026-02-01', 'a date became a timestamp');
-  });
+  test('A COMPLETION DATE ARRIVES AS A STRING, which is the timezone-proof claim',
+    async (t) => {
+      if (needDb(t)) return;
+      await client!.query(
+        `UPDATE contractor_portfolio SET completed_on = DATE '2026-02-01'
+          WHERE account_id = $1 AND ordinal = 20`, [A]);
+
+      // THE VALUE ASSERTION ALONE WAS DEGENERATE AND `mokawlon-2f` MEASURED IT.
+      // node-postgres parses a DATE at LOCAL midnight, so dropping the
+      // `::text` cast only changes the answer EAST of UTC:
+      //
+      //     UTC                   2026-02-01  both ways   <- cannot fail
+      //     America/Los_Angeles   2026-02-01  both ways   <- cannot fail
+      //     Asia/Riyadh           2026-01-31  without     <- the bug
+      //     Pacific/Apia          2026-01-31  without
+      //
+      // The product's entire user base is UTC+3 and a CI runner defaults to
+      // UTC, so an assertion on the VALUE could not distinguish the fixed code
+      // from the broken code in the place it most needs to. Same shape as a
+      // fixture degenerate on its sort key — except the degenerate value here
+      // is the DEFAULT environment.
+      //
+      // WHAT ACTUALLY GUARDS THE CAST IS IN THE UNIT SUITE, and it is neither
+      // of the two things 2f and I proposed: `ideas.test.ts` asserts the
+      // STATEMENT contains `completed_on::text`. That is timezone-independent
+      // and names the mechanism directly. Measured against the nastiest mutant —
+      // drop the cast AND "helpfully" restore `iso(...).slice(0,10)` in the
+      // mapper, which is green on a value assertion under UTC — it reds there
+      // and nowhere else.
+      //
+      // The value assertion below also catches the simpler mutant under UTC,
+      // but only because the mapper is now `String()`: a `Date` renders as
+      // "Sun Feb 01 2026 …" rather than being quietly normalised. That is an
+      // accident of the mapper, not a property to rely on.
+      //
+      // The two queries here are a CONTROL on the driver, not a guard on this
+      // endpoint: they assert that `pg` still parses a bare DATE into a `Date`,
+      // which is the behaviour the cast exists to avoid. If that ever stops
+      // being true the cast becomes unnecessary and this control says so.
+      const { rows } = await client!.query(
+        `SELECT completed_on::text AS with_cast, completed_on AS without_cast
+           FROM contractor_portfolio WHERE account_id = $1 AND ordinal = 20`, [A]);
+      assert.equal(typeof rows[0].with_cast, 'string',
+        'the cast no longer yields a string, so the endpoint is parsing a date in JS');
+      assert.ok(rows[0].without_cast instanceof Date,
+        'pg no longer parses a bare DATE into a Date — if that is true the cast is '
+        + 'unnecessary, and this control has outlived the driver behaviour it guards');
+
+      const page = await listIdeas(via(client!), { limit: 50 });
+      const item = page.items.find((i) => i.completedOn !== null);
+      assert.ok(item, 'no photograph came back with a completion date');
+      assert.equal(item.completedOn, '2026-02-01',
+        'the date is wrong — under a UTC runner this can only mean the mapper, since '
+        + 'the timezone bug it used to catch is invisible here');
+    });
 
   test('and project_value is still not on the wire, unit or no unit', async (t) => {
     if (needDb(t)) return;

@@ -385,9 +385,15 @@ export async function contractorById(
             -- paged route (C4) that will serve them fewer.
             (SELECT coalesce(json_agg(p), '[]'::json) FROM (
                SELECT c.id, c.ordinal, c.title, c.note, c.image_url AS "imageUrl",
-                      -- ::text: a DATE parsed into a JS Date lands at LOCAL
-                      -- midnight, so toISOString gives the previous day east
-                      -- of UTC. Measured. See ideas.ts.
+                      -- ::text, AND THIS ONE WAS NEVER AT RISK, which is worth
+                      -- a line because C4 and C7 were and the three look alike.
+                      -- This column is inside json_agg, so POSTGRES serialises
+                      -- it and node-postgres never sees a DATE to parse:
+                      -- measured, json_agg yields the string 2026-02-01 under
+                      -- UTC and under Asia/Riyadh alike. The cast is belt to
+                      -- that brace — explicit, and harmless if json_agg ever
+                      -- changes. C4 and C7 select the column directly and
+                      -- genuinely needed it. (mokawlon-2f drew the distinction.)
                       c.completed_on::text AS "completedOn",
                       -- The photograph's own, falling back to the account's, as
                       -- C4 and C7 do. See 0203: an override, not a copy, which is

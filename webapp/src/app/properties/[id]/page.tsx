@@ -132,7 +132,7 @@ export default async function PropertyPage({ params }: Params) {
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: jsonLdScript(jsonLd) }}
       />
-      <BumpPropertyViews propertyId={p.id} ownerPhone={p.ownerPhone} />
+      <BumpPropertyViews propertyId={p.id} />
 
       <Container width="wide" className="pt-7">
         <Breadcrumbs

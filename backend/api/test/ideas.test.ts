@@ -139,8 +139,16 @@ describe('C7 filters on the effective trade and city, which the photo may overri
     // previous day east of UTC, and Riyadh is UTC+3.
     const { db, seen } = spy([photo({ completed_on: '2026-02-01' })]);
     assert.equal((await listIdeas(db)).items[0].completedOn, '2026-02-01');
+    // THIS IS THE GUARD FOR THE WHOLE TIMEZONE FIX, across all of C4 and C7,
+    // and it is here rather than in the db suite because it is the only form
+    // that is timezone-independent. node-postgres parses a DATE at LOCAL
+    // midnight, so the bug is invisible under UTC and west of it — which is
+    // what a CI runner defaults to, while the product's users are all UTC+3.
+    // An assertion on the VALUE cannot distinguish the fixed code from the
+    // broken code in the place it matters; an assertion on the STATEMENT can,
+    // everywhere. (`mokawlon-2f` measured the degeneracy across four zones.)
     assert.ok(seen[0].sql.includes('completed_on::text'),
-      'the date is parsed in JS, where the timezone can move it a day');
+      'the date is parsed in JS, where the timezone moves it a day east of UTC');
     const { db: db2 } = spy([photo({ completed_on: null })]);
     assert.equal((await listIdeas(db2)).items[0].completedOn, null);
   });

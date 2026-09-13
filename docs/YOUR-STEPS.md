@@ -466,8 +466,55 @@ its three sites are comparisons, the same change as everywhere else. Whether a
 page that must ship it once should also ship it twice more is a much smaller
 decision than the table's, and it does not wait on the others.
 
-**Your part:** say whether the twelve wait for cutover. If they do, the smaller
-question above is still worth answering, and it is cheap either way.
+**ANSWERED 14 September 2026 — "do the best". IN PROGRESS, one of twelve closed.**
+
+`mokawlon-e6` then swept the class and found the root cause, which changes the
+shape of the work: **none of these components wants a phone — every one of them
+wants to ADDRESS something.** The phone is there because Firestore paths are
+phone-keyed (`users/{customerPhone}/askedServices/{date}`,
+`isOwner(publisherPhone)`), so any client control that must name a document
+receives a person's number as its address. That is exactly the addressing problem
+core already solved by moving to slug/id, which is why core's endpoints have no
+phone to withhold.
+
+**DONE:** `properties/[id]` — `BumpPropertyViews` no longer receives
+`ownerPhone`. It was unconditional and the first element in `<main>`, so every
+property detail page carried its owner's login number for every crawler. The
+owner check did not go; it moved to where the owner is known — `Live` already
+writes to `properties/{id}` and now reads that document to compare. One read, for
+signed-in viewers only, once per tab.
+
+**REMAINING, in the order e6 recommends and for their reasons:**
+
+1. **`ModerationMenu`'s contract** — it takes `reportedPhone` on requests,
+   properties, marketplace, ads AND ideas. Five public pages, ONE component, and
+   `contentId` is already passed at every call site. Changing it to resolve the
+   subject server-side closes four leaks in one change.
+2. **`requests/[slug]`'s `OfferForm`** — structural: `OfferFormLive:294` writes
+   `doc(db, "users", customerPhone, "askedServices", serviceDate)`, so a
+   contractor cannot file an offer without the customer's number. Only the
+   cutover removes this (D13 addresses a request by its own id).
+3. **`SaveToggle`'s stored key** — `ownedItemId(phone, date)` is
+   `` `${phone}|${date}` ``, so the phone is inside a SAVED KEY. That is a stored-data
+   migration rather than an edit.
+
+**AND THE GATE THAT PROVES ANY OF IT.** A page-level test must assert against the
+RAW RESPONSE BODY, not the rendered DOM — a `getByText` check sees "nothing is
+displayed" and passes on every one of these. `mokawlon-e6` has offered to draft
+it together with the `ModerationMenu` contract change, since the gate is what
+shows the contract change worked.
+
+**F7, raised and NOT closed by AQ:** `ads/[id]` ships `publisherPhone`, which is
+the LOGIN identity (`sponsoredAd.ts:13` uses it as `isOwner(publisherPhone)`), not
+the advertiser's typed contact. AQ made a contractor's public-facing number
+public; this is a different column and should be closed deliberately rather than
+by inheritance.
+
+**One caveat to record while it is cheap:** `request-quote` passes the VIEWER's
+own number to themselves, which is safe — and safe only because that route is
+dynamic. If it ever gains caching, one viewer's phone is baked into a shared
+page. Same shape as C5's no-parameter rule: a correctness property resting on
+what reads as a performance decision.
 
 **Your part:** say whether this waits. If it does not, say which of the three —
 they trade page speed, real protection and blast radius against each other, and

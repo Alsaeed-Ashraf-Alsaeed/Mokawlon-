@@ -244,7 +244,12 @@ const iso = (v: unknown): string =>
  * loop count is where that shows, and the cost stops being bounded by the page.
  */
 const IDEA_COLUMNS = `p.id, p.title, p.note, p.image_url, p.created_at,
-            -- ::text, AND THE REASON IS A MEASURED OFF-BY-ONE DAY. node-postgres
+            -- ::text, AND THE GUARD FOR IT IS A TYPE AND NOT A VALUE — see
+            -- ideas.db.test.ts. The bug below is invisible under UTC, which is
+            -- what a CI runner defaults to, so an assertion on the date itself
+            -- cannot distinguish this cast from its absence where it matters.
+            --
+            -- THE REASON IS A MEASURED OFF-BY-ONE DAY. node-postgres
             -- parses a DATE into a JS Date at LOCAL midnight, so
             -- toISOString().slice(0,10) returns the PREVIOUS day anywhere east
             -- of UTC: measured in Africa/Cairo, the date 2026-02-01 came back as
