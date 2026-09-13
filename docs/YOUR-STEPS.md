@@ -240,13 +240,53 @@ insert for a benefit that cannot be obtained. Unlike `properties_strip` there is
 no one-line change that would redeem them; the blocker is that nothing writes the
 columns.
 
-**Your part:** decide whether these are columns waiting for a feature (a
-contractor tagging a photo with its trade and city, a completion date, a project
-value) or leftovers to drop. If they are waiting, the two indexes are correct in
-advance and the answer is "leave them". If they are leftovers, dropping the
-indexes is free and dropping the columns is a migration. Either answer is fine;
-what costs is that today they read as an oversight and three separate sessions
-have now stopped to check whether they were.
+**ANSWERED 14 September 2026 — "make them useful".** Done in
+`0203_portfolio_columns_get_a_meaning.sql` and across C2, C4 and C7.
+
+Each column now MEANS something it did not:
+
+| | before | now |
+| --- | --- | --- |
+| `trade_ids` | a stale copy of the contractor's trades | the trades THIS photograph shows, **overriding** the contractor's |
+| `city_id` | a stale copy of the contractor's city | where THIS work was done, overriding |
+| `completed_on` | never read | published by C2, C4 and C7 |
+| `project_value` | a bigint with no unit | **halalas**, with a ceiling — and still withheld |
+
+**THE OVERRIDE IS WHAT MAKES THEM CARRY SOMETHING.** As a copy they were both
+dead and wrong to filter on — a copy goes stale the moment a contractor edits
+their trades or moves city, and the filter served an empty gallery for a trade
+186 photographs matched. As an override they are neither: a Riyadh contractor
+showing a job in Jeddah, a plumber showing the tiling they also do. Empty array
+and NULL mean "this photograph does not say", so the account answers — which a
+copy could never express.
+
+It is EXCLUSIVE, not additive, and that is the difference between a feature and
+decoration: a photograph tagged `tiling` by a contractor who also holds
+`plumbing` does NOT appear under plumbing. Otherwise the tag narrows nothing.
+Proved against real rows — a photograph naming a trade its contractor does not
+hold and a city its contractor is not in comes back with its own, is found by its
+own trade, and is NOT found by its contractor's.
+
+`project_value` gets a unit and no disclosure. Halalas, as
+`hourly_rate_minor` is, with a ceiling of a hundred million riyals — not
+decoration: halalas and riyals differ by exactly the factor a reader cannot see,
+so the wrong unit produces a plausible number and only a bound makes it
+implausible. Whether a contractor's client wants the value of their villa on a
+public page is a product question nobody has been asked, so it stays withheld.
+
+**Nothing writes them yet** — the write path is Phase D — and that is the point:
+a column with a defined meaning is one a feature can be built onto, while a
+column with none is one the next reader relitigates.
+
+**And a live bug fell out of publishing `completed_on`.** node-postgres parses a
+DATE into a JS Date at LOCAL midnight, so rendering it with
+toISOString().slice(0,10) returns the PREVIOUS day anywhere east of UTC —
+measured, the date 2026-02-01 published as 2026-01-31. Riyadh is UTC+3, so every
+completion date would have been a day early in production. All three surfaces now
+render the date in SQL, where no JS timezone is in the path.
+
+The two indexes stay: they are correct in advance of the write path, which is the
+"leave them" answer from the original question.
 
 **AQ · THE WEBSITE AND THE NEW API DISAGREE ABOUT WHETHER A CONTRACTOR'S PHONE
 IS PUBLIC, and one of them has to win before cutover** (`mokawlon-e6` swept it,

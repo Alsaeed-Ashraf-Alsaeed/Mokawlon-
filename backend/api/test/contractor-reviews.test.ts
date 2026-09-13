@@ -118,35 +118,42 @@ describe('C4 pages one contractor s work', () => {
     assert.ok(!seen[0].sql.includes('project_value'), 'the column is still selected');
   });
 
-  test('TRADES AND CITY COME FROM THE ACCOUNT, not from the photo row', async () => {
-    // `contractor_portfolio.trade_ids` and `.city_id` have no writer — the ETL's
-    // portfolio INSERT does not name either of them, and the
-    // Firestore source has no per-photo trade or city to fill them from. Reading
-    // them served `[]` and `null` for every row in existence.
+  test('TRADES AND CITY ARE THE PHOTOGRAPH S OWN, falling back to the account s', async () => {
+    // This asserted the opposite twice, and both were right at the time.
     //
-    // A fake db returns whatever it is handed, so it cannot tell the two sources
-    // apart by VALUE; the discriminator is which columns the statement names.
-    // `ideas.db.test.ts` holds the behaviour against a real table.
+    // It first read `p.trade_ids`/`p.city_id` as the photograph's, when nothing
+    // wrote them — `[]` and `null` for every row in existence. The assertion
+    // became "read the account, never the photo column". YOUR-STEPS AP then
+    // answered "make them useful" and `0203` made the columns an OVERRIDE, so
+    // the rule is now: the photograph when it says, the account when it does not.
+    //
+    // A fake db returns whatever it is handed, so it cannot tell the sources
+    // apart by VALUE; the discriminator is the shape of the statement.
+    // `contractor-reviews.db.test.ts` holds the behaviour against real rows.
     const { db, seen } = spy([photo()]);
     const page = await contractorPhotos(db, ID);
     const { sql } = seen[0];
 
-    assert.ok(!sql.includes('p.trade_ids'), 'still reading the dead photo column for trades');
-    assert.ok(!sql.includes('p.city_id'), 'still reading the dead photo column for the city');
-    assert.ok(sql.includes('contractor_trades'), 'the account is not the source of the trades');
+    assert.ok(sql.includes("CASE WHEN p.trade_ids <> '{}'"),
+      'a tagged photograph is not judged on its own tags');
+    assert.ok(sql.includes('contractor_trades'), 'an untagged one does not fall back to the account');
+    assert.ok(sql.includes('coalesce(p.city_id'), 'the city does not fall back');
     assert.deepEqual(page.items[0].tradeIds, [7, 3], 'the aggregate lost its order');
   });
 
-  test('completedOn is not published, because no row has ever had one', async () => {
-    // `completed_on` has no writer either. A field null for every row that
-    // exists tells a client something about the data that has never been true;
-    // `createdAt` carries the project date the loader actually parses.
-    const { db, seen } = spy([photo()]);
+  test('completedOn is published again, because the column has a reader now', async () => {
+    // Dropped as null for every row in existence — true of a column with no
+    // writer, and not true of one `0203` gave a meaning.
+    // A STRING: the statement asks for `completed_on::text`, because a DATE
+    // parsed in JS lands at LOCAL midnight and toISOString then gives the
+    // previous day east of UTC. Measured; Riyadh is UTC+3.
+    const { db, seen } = spy([photo({ completed_on: '2026-02-01' })]);
     const page = await contractorPhotos(db, ID);
-    const item = page.items[0] as unknown as Record<string, unknown>;
-    assert.equal(item.completedOn, undefined, 'an always-null field was published');
-    assert.ok(!seen[0].sql.includes('completed_on'), 'the column is still selected');
-    assert.equal(page.items[0].createdAt, '2026-03-04T09:00:00.000Z');
+    assert.equal(page.items[0].completedOn, '2026-02-01');
+    assert.ok(seen[0].sql.includes('p.completed_on'), 'the column is not selected');
+    const { db: db2 } = spy([photo({ completed_on: null })]);
+    assert.equal((await contractorPhotos(db2, ID)).items[0].completedOn, null,
+      'an absent date is a gap rather than a null');
   });
 
   test('the cap is bounded and n+1 is read, not served', async () => {

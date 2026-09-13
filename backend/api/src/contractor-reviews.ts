@@ -81,9 +81,14 @@ export interface PortfolioItem {
   title: string;
   note: string;
   imageUrl: string;
-  /** The CONTRACTOR's trades and city. See `contractorPhotos`. */
+  /**
+   * The photograph's own trades and city, falling back to the contractor's.
+   * See `contractorPhotos`.
+   */
   tradeIds: number[];
   cityId: number | null;
+  /** When the work finished, when the photograph says. */
+  completedOn: string | null;
   createdAt: string;
 }
 
@@ -167,21 +172,29 @@ export async function contractorReviews(
  * `contractor_portfolio_city` and `_gallery` are both PARTIAL on `NOT is_hidden`
  * and the planner will not infer it.
  *
- * TRADES AND CITY COME FROM THE ACCOUNT, NOT FROM THE PHOTO ROW. This shipped
- * reading `p.trade_ids` and `p.city_id`, which are a denormalisation nothing
- * writes: the ETL's portfolio INSERT does not name either of them, and the Firestore source has no per-photo trade or city to fill
- * them from — `photosFromContractor` copies `user.services` onto every photo of
- * that contractor. So both fields were `[]` and `null` for every row in
- * existence. Harmless here, where they are decoration; NOT harmless in C7, where
- * the same columns were a filter and returned an empty gallery with a 200. Both
- * surfaces now read the account, so a photo describes itself the same way
- * wherever it appears. `ideas.ts` carries the measurement.
+ * TRADES AND CITY ARE THE PHOTOGRAPH'S OWN, FALLING BACK TO THE ACCOUNT'S, and
+ * that is the second answer this surface has given.
  *
- * `completedOn` is gone for the same reason and is not replaced: `completed_on`
- * has no writer either, and a field null for every row that exists tells a
- * client something about the shape of the data that has never been true.
- * `createdAt` already carries the project's own date — the loader parses it
- * there. Nothing consumes this API yet, so the removal costs no caller.
+ * It shipped reading `p.trade_ids` and `p.city_id` as if they were the
+ * photograph's — they were a denormalisation nothing wrote, so both fields were
+ * `[]` and `null` for every row in existence. Harmless here, where they were
+ * decoration; NOT harmless in C7, where the same columns were a FILTER and
+ * served an empty gallery for a trade 186 photos matched. Both surfaces were
+ * moved onto the account.
+ *
+ * YOUR-STEPS AP then answered "make them useful", and `0203` gave the columns a
+ * meaning they had never had: an OVERRIDE. A Riyadh contractor showing a job in
+ * Jeddah; a plumber showing the tiling they also do. `'{}'` and NULL mean "this
+ * photograph does not say", so the account answers — which a stale COPY of the
+ * account could not express, and is what makes the column carry something.
+ *
+ * `completedOn` returns for the same reason. It was dropped as null for every
+ * row in existence, which was true of a column with no writer and is not true of
+ * one with a defined meaning and a reader.
+ *
+ * `projectValue` does NOT return. `0203` settled its unit as halalas with a
+ * ceiling, and that is a SCHEMA answer; whether a contractor's client wants the
+ * value of their villa on a public page is a product question nobody has asked.
  */
 export async function contractorPhotos(
   db: Queryer, accountId: string, q: { limit?: number; cursor?: string } = {},
@@ -200,10 +213,26 @@ export async function contractorPhotos(
   const over = push(limit + 1);
   const { rows } = await db.query(
     `SELECT p.id, p.title, p.note, p.image_url, p.created_at,
+            -- ::text, AND THE REASON IS A MEASURED OFF-BY-ONE DAY. node-postgres
+            -- parses a DATE into a JS Date at LOCAL midnight, so
+            -- toISOString().slice(0,10) returns the PREVIOUS day anywhere east
+            -- of UTC: measured in Africa/Cairo, the date 2026-02-01 came back as
+            -- 2026-01-31T22:00:00Z and published as 2026-01-31. Riyadh is UTC+3,
+            -- so in production every completion date would have been a day
+            -- early. Rendering it in SQL removes the JS timezone from the path
+            -- entirely — the same move sort_key::text makes two lines from
+            -- here, for the same family of reason.
+            p.completed_on::text AS completed_on,
             p.created_at::text AS sort_key,
-            (SELECT coalesce(array_agg(ct.trade_id ORDER BY ct.ordinal), '{}')
-               FROM contractor_trades ct WHERE ct.account_id = p.account_id) AS trade_ids,
-            (SELECT a.city_id FROM contractor_directory a WHERE a.id = p.account_id) AS city_id
+            -- The photograph's own, falling back to the account's. See 0203 and
+            -- the note above: an override, not a copy.
+            CASE WHEN p.trade_ids <> '{}' THEN p.trade_ids
+                 ELSE (SELECT coalesce(array_agg(ct.trade_id ORDER BY ct.ordinal), '{}')
+                         FROM contractor_trades ct
+                        WHERE ct.account_id = p.account_id) END AS trade_ids,
+            coalesce(p.city_id,
+                     (SELECT a.city_id FROM contractor_directory a
+                       WHERE a.id = p.account_id)) AS city_id
        FROM contractor_portfolio p
       WHERE ${where.join(' AND ')}
       ORDER BY p.created_at DESC, p.id DESC
@@ -219,6 +248,10 @@ export async function contractorPhotos(
       imageUrl: String(p.image_url ?? ''),
       tradeIds: Array.isArray(p.trade_ids) ? p.trade_ids.map((t) => Number(t)) : [],
       cityId: p.city_id === null || p.city_id === undefined ? null : Number(p.city_id),
+      // A date, not a timestamp — a contractor states a month, not an instant.
+      // Already 'YYYY-MM-DD' from the database.
+      completedOn: p.completed_on === null || p.completed_on === undefined
+        ? null : String(p.completed_on),
       createdAt: iso(p.created_at),
     })),
     nextCursor: rows.length > limit && last !== null
@@ -284,6 +317,7 @@ export const PHOTO_PAGE_SCHEMA = {
           imageUrl: { type: 'string' },
           tradeIds: { type: 'array', items: { type: 'integer' } },
           cityId: { type: ['integer', 'null'] },
+          completedOn: { type: ['string', 'null'] },
           createdAt: { type: 'string' },
         },
         required: ['id', 'imageUrl', 'createdAt'],

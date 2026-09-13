@@ -66,19 +66,28 @@ export interface ServiceArea { cityId: number; isPrimary: boolean }
  * and a commit that made both of them describe one the same way missed this one —
  * so C2 served `tradeIds: []` and `cityId: null` for the very photograph the
  * other two described with the contractor's real trades and city.
+ * THREE OF THEM HAVE SINCE COME BACK, and the round trip is the record.
  *
- * They are not re-sourced here, they are GONE, because this response already
- * carries both for the account: `trades` and `cityId` sit at the top level, and
- * every photograph of one contractor has the same values by definition. C4 and C7
- * keep them because their items travel alone in a page with no parent to carry
- * them.
+ * They were removed as redundant: this response already carries `trades` and
+ * `cityId` for the ACCOUNT at the top level, and every photograph of one
+ * contractor had the same values by definition — because the columns were a
+ * stale copy of the account that nothing wrote.
  *
- * `completedOn` and `projectValue` are gone for the reason C4 and C7 already
- * record: `completed_on` and `project_value` have no writer anywhere, so both
- * were null for every row in existence. `projectValue` is the one that mattered —
- * C7 withheld it because it is a bigint with no unit stated anywhere in the
- * schema, on the argument that the ambiguity is free to fix while no row exists.
- * It was already on this public surface, so it was not free; it is now.
+ * YOUR-STEPS AP answered "make them useful" and `0203` made them an OVERRIDE, so
+ * "by definition" stopped being true: a photograph may now name its own trades
+ * and city and disagree with its contractor. Redundant fields became meaningful
+ * ones, and C2 publishes the effective value exactly as C4 and C7 do — otherwise
+ * the three surfaces describe one photograph three ways, which is what this file
+ * was fixed for in the first place.
+ *
+ * `completedOn` returns with them, for the same reason: it was null for every
+ * row in existence, which was true of a column with no writer.
+ *
+ * `projectValue` DOES NOT. `0203` settled its unit as halalas with a ceiling — a
+ * SCHEMA answer — and C7 withheld it because a bigint with no unit publishes a
+ * number whose meaning nobody has settled. The unit is settled now and the
+ * DISCLOSURE is not: whether a contractor's client wants the value of their
+ * villa on a public page is a product question nobody has been asked.
  */
 export interface PortfolioItem {
   id: string;
@@ -86,6 +95,10 @@ export interface PortfolioItem {
   title: string;
   note: string;
   imageUrl: string;
+  /** The photograph's own trades and city, falling back to the contractor's. */
+  tradeIds: number[];
+  cityId: number | null;
+  completedOn: string | null;
 }
 
 export interface ContractorDetail {
@@ -371,7 +384,20 @@ export async function contractorById(
             -- that includes what the strip may not show sends the reader to a
             -- paged route (C4) that will serve them fewer.
             (SELECT coalesce(json_agg(p), '[]'::json) FROM (
-               SELECT c.id, c.ordinal, c.title, c.note, c.image_url AS "imageUrl"
+               SELECT c.id, c.ordinal, c.title, c.note, c.image_url AS "imageUrl",
+                      -- ::text: a DATE parsed into a JS Date lands at LOCAL
+                      -- midnight, so toISOString gives the previous day east
+                      -- of UTC. Measured. See ideas.ts.
+                      c.completed_on::text AS "completedOn",
+                      -- The photograph's own, falling back to the account's, as
+                      -- C4 and C7 do. See 0203: an override, not a copy, which is
+                      -- why these are per-photo again after being removed as
+                      -- redundant with the account fields above.
+                      CASE WHEN c.trade_ids <> '{}' THEN c.trade_ids
+                           ELSE (SELECT coalesce(array_agg(t2.trade_id ORDER BY t2.ordinal), '{}')
+                                   FROM contractor_trades t2
+                                  WHERE t2.account_id = d.id) END AS "tradeIds",
+                      coalesce(c.city_id, d.city_id) AS "cityId"
                  FROM contractor_portfolio c
                 WHERE c.account_id = d.id AND NOT c.is_hidden
                 ORDER BY c.ordinal
@@ -446,6 +472,9 @@ export const CONTRACTOR_DETAIL_SCHEMA = {
           id: { type: 'string' }, ordinal: { type: 'integer' },
           title: { type: 'string' }, note: { type: 'string' },
           imageUrl: { type: 'string' },
+          tradeIds: { type: 'array', items: { type: 'integer' } },
+          cityId: { type: ['integer', 'null'] },
+          completedOn: { type: ['string', 'null'] },
 
         },
         required: ['id', 'imageUrl'],

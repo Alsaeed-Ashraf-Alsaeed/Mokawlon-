@@ -210,6 +210,8 @@ export interface IdeaPhoto {
   tradeIds: number[];
   cityId: number | null;
   createdAt: string;
+  /** When the work finished, when the photograph says. A date, not an instant. */
+  completedOn: string | null;
   /** Who made it — by slug and name, never by id and never by phone. */
   contractorSlug: string | null;
   contractorName: string;
@@ -242,9 +244,26 @@ const iso = (v: unknown): string =>
  * loop count is where that shows, and the cost stops being bounded by the page.
  */
 const IDEA_COLUMNS = `p.id, p.title, p.note, p.image_url, p.created_at,
-            (SELECT coalesce(array_agg(ct.trade_id ORDER BY ct.ordinal), '{}')
-               FROM contractor_trades ct WHERE ct.account_id = p.account_id) AS trade_ids,
-            d.city_id,
+            -- ::text, AND THE REASON IS A MEASURED OFF-BY-ONE DAY. node-postgres
+            -- parses a DATE into a JS Date at LOCAL midnight, so
+            -- toISOString().slice(0,10) returns the PREVIOUS day anywhere east
+            -- of UTC: measured in Africa/Cairo, the date 2026-02-01 came back as
+            -- 2026-01-31T22:00:00Z and published as 2026-01-31. Riyadh is UTC+3,
+            -- so in production every completion date would have been a day
+            -- early. Rendering it in SQL removes the JS timezone from the path
+            -- entirely — the same move sort_key::text makes two lines from
+            -- here, for the same family of reason.
+            p.completed_on::text AS completed_on,
+            -- THE PHOTOGRAPH'S OWN, FALLING BACK TO THE ACCOUNT'S. Owner
+            -- decision AP: these columns had no writer and no meaning, and are
+            -- now an OVERRIDE — a Riyadh contractor showing a job in Jeddah, a
+            -- plumber showing the tiling they also do. Empty array and NULL mean
+            -- "this photograph does not say", so the account answers. See 0203.
+            CASE WHEN p.trade_ids <> '{}' THEN p.trade_ids
+                 ELSE (SELECT coalesce(array_agg(ct.trade_id ORDER BY ct.ordinal), '{}')
+                         FROM contractor_trades ct
+                        WHERE ct.account_id = p.account_id) END AS trade_ids,
+            coalesce(p.city_id, d.city_id) AS city_id,
             d.slug AS contractor_slug, d.name AS contractor_name,
             d.image_url AS contractor_image_url,
             d.verification_status = 'verified' AS contractor_verified`;
@@ -258,6 +277,10 @@ function idea(r: Record<string, unknown>): IdeaPhoto {
     tradeIds: Array.isArray(r.trade_ids) ? r.trade_ids.map((t) => Number(t)) : [],
     cityId: r.city_id === null || r.city_id === undefined ? null : Number(r.city_id),
     createdAt: iso(r.created_at),
+    // Already 'YYYY-MM-DD' from the database; nothing to reformat and no
+    // timezone to get wrong.
+    completedOn: r.completed_on === null || r.completed_on === undefined
+      ? null : String(r.completed_on),
     contractorSlug: r.contractor_slug === null || r.contractor_slug === undefined
       ? null : String(r.contractor_slug),
     contractorName: String(r.contractor_name ?? ''),
@@ -283,11 +306,25 @@ export async function listIdeas(db: Queryer, q: IdeaQuery = {}): Promise<IdeaPag
   // two partial indexes this query can reach, so it is never optional.
   const where = ['NOT p.is_hidden'];
 
-  if (q.city !== undefined) where.push(`d.city_id = ${push(q.city)}::smallint`);
+  // THE FILTERS MATCH THE EFFECTIVE VALUE, which is what the card shows. A
+  // filter that selected on the account while the card displayed the
+  // photograph's own would render a result that does not match the search that
+  // found it — the defect this endpoint already had once, in the other
+  // direction.
+  if (q.city !== undefined) {
+    where.push(`coalesce(p.city_id, d.city_id) = ${push(q.city)}::smallint`);
+  }
   if (q.trade !== undefined) {
-    where.push(`EXISTS (SELECT 1 FROM contractor_trades ct
-                         WHERE ct.account_id = p.account_id
-                           AND ct.trade_id = ${push(q.trade)}::smallint)`);
+    // Two branches because the override has two cases, not because the SQL
+    // wants to be clever: a photograph that names its own trades is judged on
+    // those ALONE — that is what overriding means — and one that names none is
+    // judged on its contractor's.
+    const t = push(q.trade);
+    where.push(`(CASE WHEN p.trade_ids <> '{}'
+                      THEN p.trade_ids @> ARRAY[${t}::smallint]
+                      ELSE EXISTS (SELECT 1 FROM contractor_trades ct
+                                    WHERE ct.account_id = p.account_id
+                                      AND ct.trade_id = ${t}::smallint) END)`);
   }
   if (q.cursor !== undefined) {
     const c = decodeCursor(q.cursor, 'newest');
@@ -377,6 +414,7 @@ const IDEA_ITEM = {
     tradeIds: { type: 'array', items: { type: 'integer' } },
     cityId: { type: ['integer', 'null'] },
     createdAt: { type: 'string' },
+    completedOn: { type: ['string', 'null'] },
     contractorSlug: { type: ['string', 'null'] },
     contractorName: { type: 'string' },
     contractorImageUrl: { type: 'string' },

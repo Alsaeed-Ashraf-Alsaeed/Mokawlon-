@@ -743,7 +743,13 @@ export interface ContractorLegacyAssessments {
 
 export interface ContractorPortfolio {
   accountId: string;
+  /**
+   * Where THIS work was done, overriding the contractor's city. NULL means the photograph does not say. See 0203.
+   */
   cityId: number | null;
+  /**
+   * When the work finished. A date, not a timestamp: a contractor states a month, not an instant.
+   */
   completedOn: Timestamp | null;
   createdAt: Generated<Timestamp>;
   id: Generated<string>;
@@ -753,9 +759,15 @@ export interface ContractorPortfolio {
   legacyPhotoId: string | null;
   note: Generated<string>;
   ordinal: number;
+  /**
+   * The project's value in HALALAS, as hourly_rate_minor is. Withheld from every public surface — the unit is settled, the disclosure is not. See 0203.
+   */
   projectValue: Int8 | null;
   search: Generated<string | null>;
   title: Generated<string>;
+  /**
+   * The trades THIS photograph shows, overriding the contractor's own list. '{}' means the photograph does not say, and the account answers instead — not that it shows no trade. See 0203.
+   */
   tradeIds: Generated<number[]>;
 }
 

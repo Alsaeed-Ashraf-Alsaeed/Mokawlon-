@@ -64,55 +64,95 @@ describe('C7 publishes the maker, and never their number', () => {
   });
 });
 
-describe('C7 filters on the contractor, because a photo has neither field', () => {
-  test('THE TRADE FILTER DOES NOT TOUCH THE DEAD COLUMN', async () => {
-    // `contractor_portfolio.trade_ids` has no writer: the ETL's portfolio INSERT
-    // does not name it, and the Firestore source has no
-    // per-photo trade to fill it from. Measured on 20,000 rows, `@>` walked all
-    // 20,000, removed all 20,000, and served an empty gallery with a 200 for a
-    // trade that 186 photos matched. That is a correctness failure first.
+describe('C7 filters on the effective trade and city, which the photo may override', () => {
+  // THESE TESTS USED TO ASSERT THE OPPOSITE, and the change is an owner decision
+  // rather than a correction. `contractor_portfolio.trade_ids` and `.city_id`
+  // had no writer and no meaning, so filtering on them served an empty gallery
+  // for a trade 186 photos matched — the filters were moved onto the account and
+  // these tests pinned them there.
+  //
+  // YOUR-STEPS AP, answered 14 September 2026 "make them useful". They are now an
+  // OVERRIDE: a Riyadh contractor showing a job in Jeddah, a plumber showing the
+  // tiling they also do. `'{}'` and NULL mean "this photograph does not say", so
+  // the account answers — which is a thing a stale COPY of the account could
+  // never express, and is what makes the column carry something. `0203` writes
+  // the meaning into the columns themselves.
+
+  test('THE TRADE FILTER JUDGES A TAGGED PHOTO ON ITS OWN TAGS', async () => {
     const { db, seen } = spy([]);
     await listIdeas(db, { trade: 7 });
     const { sql, params } = seen[0];
-    assert.ok(sql.includes('contractor_trades'), 'the trade filter reads no account trade');
-    assert.ok(!sql.includes('p.trade_ids'), 'the trade filter still reads the dead column');
-    assert.ok(!sql.includes('@>'), 'a containment operator survives');
+    assert.ok(sql.includes("p.trade_ids <> '{}'"),
+      'the filter does not ask whether the photograph names its own trades');
+    assert.ok(sql.includes('p.trade_ids @>'), 'a tagged photo is not judged on its tags');
+    assert.ok(sql.includes('contractor_trades'), 'an untagged photo is not judged on the account');
     assert.ok(params.includes(7), 'the trade never reached the statement');
   });
 
-  test('THE CITY FILTER SELECTS ON THE DIRECTORY, not on the photo', async () => {
+  test('AND AN OVERRIDE IS EXCLUSIVE, not additive', async () => {
+    // The CASE has two branches and not an OR, which is the whole difference
+    // between "overriding" and "also". A photograph tagged `tiling` by a
+    // contractor who also holds `plumbing` must NOT appear under plumbing —
+    // otherwise the tag narrows nothing and the feature is decoration.
+    const { db, seen } = spy([]);
+    await listIdeas(db, { trade: 7 });
+    const { sql } = seen[0];
+    const branch = sql.slice(sql.indexOf('CASE WHEN p.trade_ids'));
+    assert.ok(branch.includes('ELSE EXISTS'), 'the two cases are not exclusive');
+    assert.ok(!/@>[^]*?\bOR\b[^]*?contractor_trades/.test(branch),
+      'the photo tags and the account trades are OR-ed, so an override also matches');
+  });
+
+  test('THE CITY FILTER TAKES THE PHOTO S CITY WHEN IT HAS ONE', async () => {
     const { db, seen } = spy([]);
     await listIdeas(db, { city: 3 });
     const { sql, params } = seen[0];
-    assert.ok(sql.includes('d.city_id'), 'the city filter does not read the directory');
-    assert.ok(!sql.includes('p.city_id'), 'the city filter still reads the dead column');
+    assert.ok(sql.includes('coalesce(p.city_id, d.city_id)'),
+      'the city filter does not fall back from the photo to the account');
     assert.ok(params.includes(3), 'the city never reached the statement');
   });
 
-  test('WHAT IS FILTERED IS WHAT IS SHOWN — both come from the account', async () => {
-    // Filtering on one field and publishing another is how a page shows a photo
-    // that does not match the filter that found it.
+  test('WHAT IS FILTERED IS WHAT IS SHOWN — the effective value on both sides', async () => {
+    // Filtering on one value and publishing another is how a page renders a
+    // photo that does not match the search that found it. The endpoint had that
+    // defect once already, pointing the other way.
     const { db, seen } = spy([photo()]);
     const page = await listIdeas(db, { trade: 7, city: 3 });
     const { sql } = seen[0];
-    assert.ok(sql.includes('FROM contractor_trades ct WHERE ct.account_id = p.account_id'),
-      'the published trades do not come from the account');
-    assert.ok(sql.includes('d.city_id'), 'the published city does not come from the account');
+    const shown = sql.slice(sql.indexOf('SELECT'), sql.indexOf('FROM contractor_portfolio'));
+    assert.ok(shown.includes("CASE WHEN p.trade_ids <> '{}'"),
+      'the published trades are not the effective ones');
+    assert.ok(shown.includes('coalesce(p.city_id, d.city_id)'),
+      'the published city is not the effective one');
     assert.deepEqual(page.items[0].tradeIds, [7, 3], 'the aggregate lost its order');
     assert.equal(page.items[0].cityId, 3);
   });
 
-  test('an always-null field is not published', async () => {
-    // `completed_on` and `project_value` have no writer either. A field null for
-    // every row that exists is a promise about a shape the data never had.
-    const { db, seen } = spy([photo({ completed_on: new Date('2026-02-01'), project_value: 9 })]);
-    const page = await listIdeas(db);
-    const item = page.items[0] as unknown as Record<string, unknown>;
-    assert.equal(item.completedOn, undefined, 'an always-null field was published');
-    assert.equal(item.projectValue, undefined, 'a value with no declared unit was published');
-    for (const col of ['completed_on', 'project_value']) {
-      assert.ok(!seen[0].sql.includes(col), `${col} is still selected`);
-    }
+  test('completedOn is published when the photograph has one', async () => {
+    // It was dropped as always-null, which it was: nothing wrote the column.
+    // AP gave it a meaning and C4/C7 read it, so a date now survives to the wire
+    // and an absent one is null rather than a gap.
+    // A STRING, because the statement asks for one — `completed_on::text`. A
+    // fake handing back a JS Date would be testing a shape the query no longer
+    // produces, and would hide the off-by-one this file's db sibling caught:
+    // node-postgres parses a DATE at LOCAL midnight, so toISOString gives the
+    // previous day east of UTC, and Riyadh is UTC+3.
+    const { db, seen } = spy([photo({ completed_on: '2026-02-01' })]);
+    assert.equal((await listIdeas(db)).items[0].completedOn, '2026-02-01');
+    assert.ok(seen[0].sql.includes('completed_on::text'),
+      'the date is parsed in JS, where the timezone can move it a day');
+    const { db: db2 } = spy([photo({ completed_on: null })]);
+    assert.equal((await listIdeas(db2)).items[0].completedOn, null);
+  });
+
+  test('PROJECT VALUE IS STILL WITHHELD, and now it has a unit', async () => {
+    // `0203` settled it as halalas with a ceiling, which is a SCHEMA answer.
+    // Whether a contractor's client wants the value of their villa on a public
+    // page is a product question nobody has been asked.
+    const { db, seen } = spy([photo({ project_value: 25000000 })]);
+    const item = (await listIdeas(db)).items[0] as unknown as Record<string, unknown>;
+    assert.equal(item.projectValue, undefined, 'a value with a unit became a value to publish');
+    assert.ok(!seen[0].sql.includes('project_value'), 'the column is still selected');
   });
 });
 
@@ -248,7 +288,10 @@ describe('the routes serve the schema and nothing else', () => {
     const res = await app.inject({ method: 'GET', url: '/api/v1/ideas' });
     assert.equal(res.statusCode, 200);
     const item = res.json().items[0] as Record<string, unknown>;
-    for (const gone of ['phone', 'contractorPhone', 'projectValue', 'completedOn']) {
+    // `completedOn` LEFT THIS LIST on 14 September 2026 (AP): it is published
+    // now, because the column has a meaning and a reader. `projectValue` stays —
+    // it has a UNIT now and still no disclosure decision.
+    for (const gone of ['phone', 'contractorPhone', 'projectValue']) {
       assert.equal(item[gone], undefined, `the route served ${gone}`);
     }
     assert.equal(item.contractorSlug, 'abu-khalid-x7k2qp');

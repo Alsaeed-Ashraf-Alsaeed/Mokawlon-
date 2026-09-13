@@ -255,6 +255,82 @@ describe('C7 filters on the contractor, and the dead columns prove it had to', (
   });
 });
 
+describe('AP: a photograph may disagree with its contractor', () => {
+  // THE POINT OF THE OVERRIDE, against real rows. A fake cannot show it: the
+  // whole question is whether the CASE picks the photograph's value over the
+  // account's, and a fake returns whatever it is handed either way.
+  //
+  // The fixture is built so the two disagree in both directions at once — the
+  // photograph names a trade its contractor does NOT hold, and a city its
+  // contractor is NOT in. If the override is not applied, the photo comes back
+  // with A's trades and A's city, which the assertions below name explicitly.
+
+  test('ITS OWN TRADE AND CITY WIN, and the contractor s are not shown', async (t) => {
+    if (needDb(t)) return;
+    const { rows: [p] } = await client!.query(
+      `INSERT INTO contractor_portfolio
+         (account_id, ordinal, title, image_url, created_at, trade_ids, city_id)
+       VALUES ($1, 20, 'عمل في مدينة أخرى',
+               'https://files.mokawlon.com/public/images/ap-1.webp',
+               now(), ARRAY[$2::smallint], $3) RETURNING id`,
+      [A, 61, 5]);
+
+    const page = await listIdeas(via(client!), { limit: 50 });
+    const item = page.items.find((i) => i.id === (p.id as string))!;
+    assert.ok(item, 'the tagged photograph did not come back at all');
+    assert.deepEqual(item.tradeIds, [61],
+      'the photograph names trade 61; its contractor holds 7 and 9, and '
+      + `the gallery showed ${item.tradeIds.join(', ')}`);
+    assert.equal(item.cityId, 5,
+      'the photograph names city 5 and its contractor is in 3, and the gallery '
+      + 'showed the contractor s');
+  });
+
+  test('AND THE FILTER AGREES WITH WHAT IT SHOWS, in both directions', async (t) => {
+    if (needDb(t)) return;
+    // Filtering on one value and publishing another is the defect this endpoint
+    // already had. Here the tagged photo must be FOUND by its own trade and NOT
+    // found by its contractor's — the second half is what makes it an override
+    // rather than an addition.
+    const { rows: [p] } = await client!.query(
+      `SELECT id FROM contractor_portfolio WHERE account_id = $1 AND ordinal = 20`, [A]);
+    const tagged = p.id as string;
+
+    const byOwn = await walk({ trade: 61 });
+    assert.ok(byOwn.includes(tagged), 'the photograph is not found by the trade it names');
+
+    const byContractor = await walk({ trade: 7 });
+    assert.ok(!byContractor.includes(tagged),
+      'the photograph names trade 61 and was still served under its contractor s 7 — '
+      + 'the tag narrows nothing, so it is decoration rather than an override');
+
+    // Its untagged siblings are unaffected and still answer to the account.
+    assert.ok(photosA.every((id) => byContractor.includes(id)),
+      'an untagged photograph stopped falling back to its contractor');
+  });
+
+  test('a completion date survives to the wire', async (t) => {
+    if (needDb(t)) return;
+    await client!.query(
+      `UPDATE contractor_portfolio SET completed_on = DATE '2026-02-01'
+        WHERE account_id = $1 AND ordinal = 20`, [A]);
+    const page = await listIdeas(via(client!), { limit: 50 });
+    const item = page.items.find((i) => i.completedOn !== null);
+    assert.ok(item, 'no photograph came back with a completion date');
+    assert.equal(item.completedOn, '2026-02-01', 'a date became a timestamp');
+  });
+
+  test('and project_value is still not on the wire, unit or no unit', async (t) => {
+    if (needDb(t)) return;
+    await client!.query(
+      `UPDATE contractor_portfolio SET project_value = 25000000
+        WHERE account_id = $1 AND ordinal = 20`, [A]);
+    const body = JSON.stringify(await listIdeas(via(client!), { limit: 50 }));
+    assert.ok(!body.includes('25000000'), 'the project value reached a public card');
+    assert.ok(!body.includes('projectValue'), 'the field is declared');
+  });
+});
+
 describe('C7 shows no work without a maker', () => {
   test('A SUSPENDED CONTRACTOR S WORK LEAVES WITH THEM', async (t) => {
     if (needDb(t)) return;

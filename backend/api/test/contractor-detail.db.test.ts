@@ -398,20 +398,29 @@ describe("C2's collections come back in the shape the route promises", () => {
           'a photograph the contractor hid is on their public page');
       }
 
-      // AND THE FOUR FIELDS THAT DESCRIBED A PHOTOGRAPH DIFFERENTLY ARE GONE.
-      // C4 and C7 publish the same photograph; this route served `tradeIds: []`
-      // and `cityId: null` from columns nothing writes while the other two served
-      // the account's real trades and city. They are removed rather than
-      // re-sourced, because this response already carries both for the account
-      // at the top level — every photograph of one contractor has the same
-      // values by definition.
+      // THREE OF THE FOUR ARE BACK, and this assertion has now been written
+      // three ways — which is the record rather than churn.
+      //
+      // It first read `tradeIds`/`cityId` from columns nothing wrote, serving
+      // `[]` and `null`. They were removed as redundant with the account fields
+      // at the top level, since every photograph of one contractor had the same
+      // values BY DEFINITION. YOUR-STEPS AP then made the columns an OVERRIDE
+      // (`0203`), so "by definition" stopped being true — a photograph may name
+      // its own trades and city and disagree — and redundant fields became
+      // meaningful ones.
+      //
+      // `projectValue` is the one that did not come back: its UNIT is settled
+      // (halalas, with a ceiling) and its DISCLOSURE is not.
       const item = body.portfolio[0] as unknown as Record<string, unknown>;
-      for (const gone of ['tradeIds', 'cityId', 'completedOn', 'projectValue']) {
-        assert.equal(item[gone], undefined,
-          `the detail page still publishes ${gone} per photograph`);
-      }
-      assert.ok(body.trades.length > 0, 'the account-level trades went with them');
-      assert.ok(body.cityId !== null, 'the account-level city went with them');
+      assert.equal(item.projectValue, undefined,
+        'a value whose unit is settled became a value to publish');
+      assert.deepEqual(item.tradeIds, body.trades.map((t) => t.tradeId),
+        'an untagged photograph did not fall back to the account s trades');
+      assert.equal(item.cityId, body.cityId,
+        'an unplaced photograph did not fall back to the account s city');
+      assert.equal(item.completedOn, null, 'the fixture sets no completion date');
+      assert.ok(body.trades.length > 0, 'the account-level trades are gone');
+      assert.ok(body.cityId !== null, 'the account-level city is gone');
 
       // THE VISIBILITY FILTER IS THE VIEW'S AND NOT THE ROUTE'S, which is worth
       // one assertion because the route contains no `WHERE deleted_at IS NULL`
