@@ -18,8 +18,10 @@ function spy(...answers: Record<string, unknown>[][]) {
   return { db, seen };
 }
 
-const RIYADH = { city_id: 1, name_ar: 'الرياض', region_id: 1, total: '9',
-                 sale: '5', rent: '3', wanted: '1', other: '0' };
+// Four DISTINCT NON-ZERO counts. A bucket expected to be 0 is satisfied by a
+// filter that matches nothing, so it asserts nothing about that filter.
+const RIYADH = { city_id: 1, name_ar: 'الرياض', region_id: 1, total: '11',
+                 sale: '5', rent: '3', wanted: '2', other: '1' };
 
 describe('G4 is one GROUP BY, and reports what it cannot place', () => {
   test('it aggregates in SQL — no sweep, no cap, no cache', async () => {
@@ -29,8 +31,8 @@ describe('G4 is one GROUP BY, and reports what it cannot place', () => {
     assert.ok(!/LIMIT/i.test(seen[0].sql),
       'the aggregate is capped; the 5,000-document sweep is what this replaces');
     assert.deepEqual(out.items, [{
-      cityId: 1, name: 'الرياض', regionId: 1, total: 9,
-      byOffer: { sale: 5, rent: 3, wanted: 1, other: 0 },
+      cityId: 1, name: 'الرياض', regionId: 1, total: 11,
+      byOffer: { sale: 5, rent: 3, wanted: 2, other: 1 },
     }]);
   });
 

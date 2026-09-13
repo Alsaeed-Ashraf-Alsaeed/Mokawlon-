@@ -102,18 +102,29 @@ describe('G4 counts real rows correctly', () => {
       await client!.query(
         `UPDATE properties SET status='approved', reviewed_at=now() WHERE id=$1`, [p.id]);
     };
-    // THE BUSIEST CITY HAS THE HIGHEST ID, DELIBERATELY. The first version gave
-    // city 1 the most adverts, so "busiest first" and "lowest id first" produced
-    // the same list and the ordering assertion could not tell them apart —
-    // measured: dropping the ORDER BY entirely left every test green.
+    // THE FIXTURE HAS TO DISCRIMINATE ON TWO AXES, and it failed both in turn.
     //
-    // City 9: five sales (the busiest). City 1: three sales and one rental.
-    // City 2: one sale. Two adverts with no city at all.
-    for (let i = 0; i < 5; i += 1) await make(['sale', 'sale'], 9);
-    await make(['sale', 'sale'], 1);
+    // ORDERING: the first version gave city 1 the most adverts, so "busiest
+    // first" and "lowest id first" produced the same list and dropping the
+    // ORDER BY entirely left every test green. The busiest city now has the
+    // HIGHEST id, so the expected order is satisfied by neither alternative.
+    //
+    // BUCKETS: the second version left `wanted` and `other` at zero, and zero is
+    // what a MISSPELLED filter literal also produces — measured, a typo in the
+    // `wanted` FILTER passed both suites. Each of the four groups is now
+    // non-zero AND a different count, so a filter that is misspelled (0), or
+    // duplicated from another group (wrong number), reds. `mokawlon-2f` found
+    // this one; it is the ordering failure one file along.
+    //
+    // City 9: 4 sale, 3 rent, 2 wanted, 1 other — busiest, highest id, and the
+    // row every bucket assertion is made against.
+    for (let i = 0; i < 4; i += 1) await make(['sale', 'sale'], 9);
+    for (let i = 0; i < 3; i += 1) await make(['yearlyRent', 'rent'], 9);
+    for (let i = 0; i < 2; i += 1) await make(['wantedBuy', 'wanted'], 9);
+    await make(['partnership', 'other'], 9);
+    // City 1: two sales. City 2: one. Two adverts with no city at all.
     await make(['sale', 'sale'], 1);
     await make(['auction', 'sale'], 1);
-    await make(['yearlyRent', 'rent'], 1);
     await make(['sale', 'sale'], 2);
     await make(['sale', 'sale'], null);
     await make(['wantedBuy', 'wanted'], null);
@@ -123,10 +134,12 @@ describe('G4 counts real rows correctly', () => {
   test('THE BREAKDOWN SUMS TO THE TOTAL, over rows that exist', async (t) => {
     if (needDb(t)) return;
     const out = await propertyPlaces(via(client!));
-    const one = out.items.find((p) => p.cityId === 1);
-    assert.ok(one, `city 1 is absent from ${out.items.map((p) => p.cityId)}`);
-    assert.equal(one.total, 4);
-    assert.deepEqual(one.byOffer, { sale: 3, rent: 1, wanted: 0, other: 0 });
+    const one = out.items.find((p) => p.cityId === 9);
+    assert.ok(one, `city 9 is absent from ${out.items.map((p) => p.cityId)}`);
+    assert.equal(one.total, 10);
+    // Four distinct non-zero counts: no bucket's expectation can be satisfied by
+    // a filter that matches nothing, and none by another bucket's filter.
+    assert.deepEqual(one.byOffer, { sale: 4, rent: 3, wanted: 2, other: 1 });
     // Every row, not just the one inspected: a breakdown that does not sum is
     // the failure mode a FILTER-per-group has, and it is silent.
     for (const p of out.items) {
@@ -143,7 +156,7 @@ describe('G4 counts real rows correctly', () => {
     // The control: they must also be absent from the placed totals, or they
     // would be counted twice and the endpoint would overstate every city.
     const placed = out.items.reduce((a, p) => a + p.total, 0);
-    assert.equal(placed, 10, `the city rows hold ${placed}; the fixture placed 10`);
+    assert.equal(placed, 13, `the city rows hold ${placed}; the fixture placed 13`);
   });
 
   test('the city name comes from the catalogue, and busiest sorts first', async (t) => {
@@ -153,6 +166,8 @@ describe('G4 counts real rows correctly', () => {
     // two orderings rather than being satisfied by either.
     assert.deepEqual(out.items.map((p) => p.cityId), [9, 1, 2],
       'the index is not ordered busiest-first');
+    assert.deepEqual(out.items.map((p) => p.total), [10, 2, 1],
+      'the totals are not descending; the order above may be coincidental');
     const { rows } = await client!.query('SELECT name_ar FROM cities WHERE id = 9');
     assert.equal(out.items[0].name, String(rows[0].name_ar),
       'the name served is not the catalogue name');
