@@ -256,6 +256,37 @@ describe('and the app role can actually SEE what C3 and C4 serve', () => {
   // session's open transaction — which is the whole reason the arm did not exist.
   // The cleanup is in a `finally` and keyed on the fixture's own slug prefix, so
   // a failure mid-test cannot leave rows behind for the next suite to trip over.
+  //
+  // ## COMMITTING COSTS THE ISOLATION EVERY OTHER TEST HERE GETS FREE
+  //
+  // Every other db test isolates itself by rolling back, and a rollback also
+  // isolates it FROM everyone else. This arm cannot roll back, so it is visible
+  // to concurrently running files — and `node --test` runs files in parallel
+  // (measured: 6.7 s of suite time in 1.3 s of wall clock).
+  //
+  // The contact `mokawlon-2f` measured: a contractor account plus a profile
+  // ENTERS `contractor_directory` (count 1 -> 2 on this exact insert shape), and
+  // `contractors.db.test.ts` reads `total = count(*) FROM contractor_directory`
+  // inside its transaction, walks, then asserts `seen.length === total`. Under
+  // READ COMMITTED a concurrent COMMIT is visible mid-transaction — they proved
+  // it with two timed sessions — so a commit landing between that read and the
+  // end of the walk makes it serve total+1. The red would say "paging served 8
+  // of 7 rows", in a file nobody had touched.
+  //
+  // NOT OBSERVED. Six consecutive full runs were 89/89, and the window is perhaps
+  // ten milliseconds in a one-second run, so those greens are not evidence of
+  // absence. The mechanism was measured; the flake was not seen.
+  //
+  // `is_canary` is the fix because `contractor_directory` filters it and nothing
+  // else here does — `reviews_read` and `contractor_portfolio_read` do not
+  // consult it, so the arm still proves everything it exists to prove. Dropping
+  // the `contractor_profiles` insert would also work and does not: measured
+  // 23503, because `contractor_portfolio.account_id` references the PROFILE, not
+  // the account. `--test-concurrency=1` would work too and costs every file's
+  // parallelism to fix one row, and un-fixes itself the day the flag is dropped.
+  //
+  // ANY FUTURE ARM THAT NEEDS A SECOND CONNECTION INHERITS BOTH HALVES: it must
+  // commit, and committing puts its rows in front of every other file.
   let owner: pg.Client | null = null;
   let subject = '';
   const RATER = '+966590008005';
@@ -266,9 +297,11 @@ describe('and the app role can actually SEE what C3 and C4 serve', () => {
     owner = new pg.Client({ connectionString: CONN });
     await owner.connect();
     await owner.query("SET app.role = 'etl'");
+    // `is_canary`, AND IT IS NOT COSMETIC — see the note below. It keeps this
+    // subject out of `contractor_directory`, which another suite counts.
     const { rows: [s] } = await owner.query(
-      `INSERT INTO accounts (phone, name, slug) VALUES ($1,'مقاول الرؤية','c3-vis-subject')
-       RETURNING id`, [SUBJECT_PHONE]);
+      `INSERT INTO accounts (phone, name, slug, is_canary)
+       VALUES ($1,'مقاول الرؤية','c3-vis-subject', true) RETURNING id`, [SUBJECT_PHONE]);
     subject = s.id;
     await owner.query('INSERT INTO contractor_profiles (account_id) VALUES ($1)', [subject]);
     const { rows: [r] } = await owner.query(
