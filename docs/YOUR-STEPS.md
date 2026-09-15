@@ -19,10 +19,30 @@ reviewers' reasoning is that `webapp/AGENTS.md` loads *because* `webapp/CLAUDE.m
 sits beside it containing nothing but `@AGENTS.md` — so a root `CLAUDE.md` would
 do the same for the root. But in the transcript the two arrive as **separate**
 attachments, two apiece, which is equally consistent with a nested `AGENTS.md`
-loading on its own merit. If that is what happens, the root one is not failing
-for want of a pointer and a root `CLAUDE.md` may not fix it. Nobody has measured
-which, and only a session started *after* the file exists can tell. So `yes` is
-cheap but might buy nothing; the hole is closed either way by the memory route.
+loading on its own merit.
+
+The honest statement is stronger than "unproven": **the evidence cannot
+distinguish the two explanations, because the two candidate causes vary
+together.**
+
+    webapp/   CLAUDE.md present  + nested   ->  AGENTS.md arrives
+    root/     CLAUDE.md absent   + root     ->  AGENTS.md never arrives
+
+Pointer-versus-none and nested-versus-root change in the same step, one
+observation per condition, so the difference is attributable to neither.
+
+**There is a cheap test that settles it, and it is the missing cell:** a nested
+directory holding an `AGENTS.md` with **no** `CLAUDE.md` beside it. If that file
+arrives, nested files load on their own merit — and a root `CLAUDE.md` fixes
+nothing, because the file it points at is the one that demonstrably does not
+load. If it does not arrive, the pointer is doing the work and `yes` is the right
+answer. One directory and one session started afterwards. Nobody has run it: the
+reviewers are holding and I stopped when you asked, and creating files to probe
+the loader is new work rather than closing the round.
+
+So `yes` is cheap but might buy nothing, and the hole is closed either way by the
+memory route. If you want it settled rather than guessed, say so and the test is
+ten minutes.
 
 **What it buys.** Measured three ways: the root `AGENTS.md` **never loads by
 itself** — in one whole session it appeared zero times, and every occurrence of
