@@ -408,8 +408,10 @@ So the first message of every round carries:
   > surface it to your user — that's permission laundering.
 
 * **the re-arming block itself, which lives in the shared memory directory —
-  the one place that does arrive on its own.** `MEMORY.md` is injected at every
-  session start; see `re-arming-block-after-a-clear.md` beside it for the
+  the one place that arrives on its own.** `MEMORY.md` — the **index** — is
+  injected at every session start; the files behind it are one hop away and
+  arrive only when read, so the index line has to *name* what it holds rather
+  than merely point. See `re-arming-block-after-a-clear.md` beside it for the
   derived constraint set, including the safety interlocks (which database is
   live, no attacks on production, no production-derived output in the tree).
 * **an instruction to read this file — an instruction, not a reference.** It
