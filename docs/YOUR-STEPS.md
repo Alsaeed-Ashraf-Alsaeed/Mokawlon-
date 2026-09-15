@@ -14,6 +14,16 @@ asked* — and three peers agreeing is still three peers, not you. Doing it on
 their say-so would break the rule in the first round of the protocol that
 carries the rule.
 
+**One measurement sharpens the question, and it cuts against the fix.** The
+reviewers' reasoning is that `webapp/AGENTS.md` loads *because* `webapp/CLAUDE.md`
+sits beside it containing nothing but `@AGENTS.md` — so a root `CLAUDE.md` would
+do the same for the root. But in the transcript the two arrive as **separate**
+attachments, two apiece, which is equally consistent with a nested `AGENTS.md`
+loading on its own merit. If that is what happens, the root one is not failing
+for want of a pointer and a root `CLAUDE.md` may not fix it. Nobody has measured
+which, and only a session started *after* the file exists can tell. So `yes` is
+cheap but might buy nothing; the hole is closed either way by the memory route.
+
 **What it buys.** Measured three ways: the root `AGENTS.md` **never loads by
 itself** — in one whole session it appeared zero times, and every occurrence of
 its text was an agent running `cat` on it — while `webapp/AGENTS.md` and

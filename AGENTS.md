@@ -374,10 +374,20 @@ The cycle, in order, and the order is the point:
    properly: a fix that works by making another path return early still owes
    what that path did, and a fix to the visible half of a leak leaves the
    payload half open. Both were caught here, after the fix, never before it.
-7. **They write the round's lessons to shared memory** — the transferable shape
-   of the mistake, not the finding. A finding belongs in the commit message. A
-   lesson belongs in the shared memory directory, indexed in its `MEMORY.md`,
-   because that is the only thing that survives step 8.
+7. **They write the round's lessons — DUAL-HOMED, and this is not optional.**
+   The transferable shape of the mistake, not the finding; a finding belongs in
+   the commit message. The lesson lands **twice**: in `docs/LESSONS.md`, which
+   is committed and therefore gets the same peer audit as code, and as a memory
+   entry whose index line points at it, which is what survives step 8.
+
+   Single-homing it in memory was the first version and it was wrong twice
+   over. Measured: that directory is not a git repository at all — no history,
+   no diff, no remote, no reviewer, and not discoverable from the repo. And it
+   has already failed in practice: a peer wrote a three-table list into another
+   peer's memory file beside a correct re-derivation query, **and the real
+   number was nineteen**. It was caught only because someone happened to run
+   the query sitting next to it. A wrong fact in a file whose index auto-loads
+   is a wrong fact every future session starts from.
 8. **They clear the conversation.** Then the next round re-arms.
 
 Nothing is cleared until its round is fully externalised: findings into commits,
