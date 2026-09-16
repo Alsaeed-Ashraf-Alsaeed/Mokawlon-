@@ -847,3 +847,15 @@ The value sweep skipped any line starting with `--`, which is a comment in SQL a
 The pin's remedy for a changed `ar_fold` says to re-run the seed's alias block. The block is `INSERT … ON CONFLICT (alias_folded) DO UPDATE`, keyed on the folded value itself, so re-running it adds the new keys and leaves the stale ones: 13 rows became 21, place resolution worked again, and `0010_reference.test.mjs` failed on that database, which the remedy was meant to leave correct. Deleting the table first, in the same transaction, gave 13 rows and 34/34.
 
 **How to apply:** when a remedy re-runs a writer whose conflict key is the recomputed value, the old rows are orphans nothing will overwrite. Clear what the writer owns first, and verify a remedy by running the suite against the database it leaves behind, not only by the one symptom it was written for.
+
+## 2026-09-16 — batch 5b-i fourth round, measured by mokawlon-3e (resumed as mokawlon-98)
+
+### Literals, dollar-quotes and comments are one tokenizer, not three regexes in some order
+*(`mokawlon-3e`)*
+
+The writer scan blanked comments, then dollar-quoted bodies, then string literals. Each regex is right on its own, and the ORDER is the parse. A `--` inside a literal ate the closing quote, the quote pairing swallowed the INSERT on the next line, and a function that writes read as one that does not. The reverse order fails on the 745 migration comment lines that contain an apostrophe. Which construct wins is decided by which starts first, left to right, so scan once and blank whichever opens first.
+
+### Stripping text because "it is read elsewhere" needs the elsewhere to hold all of it
+*(`mokawlon-3e`)*
+
+The migration scan skipped every dollar-quoted body, because function bodies are read from pg_proc. A DO block's body is dollar-quoted and is in no catalogue, so a backfill written in one was read nowhere. Before excluding a class because another reader covers it, check the other reader's population against the class, member by member.
