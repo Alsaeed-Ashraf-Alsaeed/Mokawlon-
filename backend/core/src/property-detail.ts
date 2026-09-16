@@ -70,7 +70,7 @@
 // string leaves; until it does, these 18 are unmeasured rather than cleared.
 // (`mokawlon-2f`, who attacked the reasoning I asked them to attack and found
 // the comparison false at the join.)
-import { type Queryer } from './properties.ts';
+import { type Queryer, publishedCount, COUNT_KEYS } from './properties.ts';
 import {
   type Catalogue, readCatalogue, compose, filterValues,
 } from './spec-filter.ts';
@@ -314,6 +314,23 @@ function iso(v: unknown): string {
 }
 
 /**
+ * The four count keys as the card publishes them, over whatever `filterSpecs` made
+ * of the raw value. `filterSpecs` read "٣" as nothing and published 2.5 and 0, which
+ * the card, G1's filter and the website all call no count — so the same advert
+ * contradicted itself between the board and its own page (`mokawlon-84`). A count
+ * `publishedCount` refuses is removed; one it publishes replaces the raw value.
+ */
+function withPublishedCounts(specs: Record<string, unknown>, r: Record<string, unknown>): Record<string, unknown> {
+  const out = { ...specs };
+  for (const k of COUNT_KEYS) {
+    const v = r[k];
+    if (v === null || v === undefined) delete out[k];
+    else out[k] = Number(v);
+  }
+  return out;
+}
+
+/**
  * G5's body. `location` — the coordinate — is deliberately absent even here:
  * G3 is the endpoint that publishes pins, with a bbox and a cap, and a detail
  * page that carried a precise point would make G3's limits decorative.
@@ -343,6 +360,8 @@ export async function propertyById(
             p.fal_license_number,
             p.extra_license_number, p.has_disputes, p.rights_notes, p.specs,
             p.posted_at,
+            ${publishedCount('rooms')} AS rooms, ${publishedCount('bedrooms')} AS bedrooms,
+            ${publishedCount('bathrooms')} AS bathrooms, ${publishedCount('floors')} AS floors,
             COALESCE((SELECT array_agg(i.url ORDER BY i.ordinal)
                         FROM property_images i WHERE i.property_id = p.id),
                      '{}') AS images
@@ -385,7 +404,7 @@ export async function propertyById(
     extraLicenseNumber: String(r.extra_license_number ?? ''),
     hasDisputes: r.has_disputes === true,
     rightsNotes: String(r.rights_notes ?? ''),
-    specs: filterSpecs(cat, str(r.property_type), str(r.offer_group), r.specs),
+    specs: withPublishedCounts(filterSpecs(cat, str(r.property_type), str(r.offer_group), r.specs), r),
     images: Array.isArray(r.images) ? r.images.map((u) => String(u)) : [],
     postedAt: iso(r.posted_at),
   };

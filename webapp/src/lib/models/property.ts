@@ -213,14 +213,25 @@ export interface RoomCounts {
 }
 
 /**
- * A listing's counts, read by `specCount` — the reading Postgres stores in the
- * four count columns, so the card says the same thing on either board. The card
- * and the detail page both go through here. (It was `asNum` and "above zero"
- * until batch 5b-ii; the cases where the two differ are recorded as `cardBefore`
- * in `backend/db/test/spec-count-cases.json`.)
+ * A listing's counts, as every surface publishes them: read by `specCount` — the
+ * reading Postgres stores in the four count columns — and only where the listing's
+ * TYPE declares that key and the value is inside the declared range. A key the
+ * type does not declare, or a value outside its range, is not a count this listing
+ * states: land has no rooms, an apartment has no floors, and a range is what the
+ * detail page has always used to refuse a value typed into the wrong box
+ * (`mokawlon-84`, who found the card publishing what the detail refused). The rule
+ * is `backend/db/test/room-count-cases.json`, which G1, G5 and this file all run.
  */
 export function roomCountsOf(p: Property): RoomCounts {
-  const n = (k: string): number | null => specCount(p.specs[k]);
+  const fields = (p.propertyType ? typeSpec(p.propertyType)?.fields : undefined) ?? [];
+  const n = (k: string): number | null => {
+    const field = fields.find((f) => f.key === k);
+    const v = field ? specCount(p.specs[k]) : null;
+    if (v === null || !field) return null;
+    if (field.min !== undefined && v < field.min) return null;
+    if (field.max !== undefined && v > field.max) return null;
+    return v;
+  };
   return {
     rooms: n("rooms"),
     bedrooms: n("bedrooms"),
@@ -245,18 +256,19 @@ export function formatMetaLine(c: RoomCounts): string {
  * Whether a listing passes the board's "at least N rooms" and "at least N baths"
  * filters. `null` is no filter.
  *
- * THE GREATER OF ROOMS AND BEDROOMS, which is not what the card shows: the card
- * says rooms, else bedrooms, so `{rooms: 2, bedrooms: 4}` shows «2 غرف» and passes
- * "3 or more". Kept, and written down, because it is the website's existing rule
- * and 5b-iii's SQL filter has to agree with it rather than with the card; the
- * cases in `property-room-filter.test.ts` are the rule, for both. (`mokawlon-84`.)
- * A listing that states no count passes no threshold, so a threshold of 0 would
- * change the answer — the picker offers 1 to 6 and the URL accepts 1 to 50.
+ * THE GREATER OF THE PUBLISHED ROOMS AND BEDROOMS. No type declares both, so under
+ * the publication rule this is rooms for the types that have rooms and bedrooms for
+ * the chalet and the rest house, and never a count the card does not show. G1's SQL
+ * runs the same cases (`backend/db/test/room-count-cases.json`). A listing that
+ * publishes no count passes no threshold, so a threshold of 0 would change the
+ * answer — the picker offers 1 to 6 and the URL accepts 1 to 50.
  */
 export function meetsRoomFilter(p: Property, rooms: number | null, baths: number | null): boolean {
-  const n = (k: string): number => specCount(p.specs[k]) ?? 0;
-  if (rooms !== null && Math.max(n("rooms"), n("bedrooms")) < rooms) return false;
-  if (baths !== null && n("bathrooms") < baths) return false;
+  // The counts the listing PUBLISHES, so a filter never admits a listing on a count
+  // its card does not show.
+  const c = roomCountsOf(p);
+  if (rooms !== null && Math.max(c.rooms ?? 0, c.bedrooms ?? 0) < rooms) return false;
+  if (baths !== null && (c.bathrooms ?? 0) < baths) return false;
   return true;
 }
 

@@ -113,8 +113,16 @@ export const FIXTURES: Fixture[] = [
   { ...BASE, name: "a fractional price", overrides: { price: 1500.75 }, price: "1,500", ld: { area: 180, price: 1500 } },
   { ...BASE, name: "no area", overrides: { area: 0 }, meta: "3 غرف · 2 دورات مياه", ld: { area: null, price: 850000 } },
   { ...BASE, name: "no counts and no area: an empty scan line", overrides: { area: 0, specs: {} }, meta: "", ld: { area: null, price: 850000 } },
-  { ...BASE, name: "bedrooms, no rooms", overrides: { specs: { bedrooms: 4, bathrooms: 3 } }, meta: "4 غرف نوم · 3 دورات مياه · 180 م²" },
-  { ...BASE, name: "floors only", overrides: { specs: { floors: 2 } }, meta: "2 أدوار · 180 م²" },
+  // CHANGED ON PURPOSE IN 5b-iv. A count is published only where the TYPE declares
+  // it, inside its range (`mokawlon-84`: the card published what the detail page
+  // refused). An apartment declares neither bedrooms nor floors, so these two
+  // literals were "4 غرف نوم · 3 دورات مياه · 180 م²" and "2 أدوار · 180 م²" on an
+  // apartment; they move to the types that declare them, and the apartment keeps a
+  // fixture showing each withheld.
+  { ...BASE, name: "bedrooms, no rooms, on a chalet", overrides: { propertyType: "chalet", specs: { bedrooms: 4, bathrooms: 3 } }, meta: "4 غرف نوم · 3 دورات مياه · 180 م²", type: "شاليه" },
+  { ...BASE, name: "bedrooms on an apartment, which does not declare them, are withheld", overrides: { specs: { bedrooms: 4, bathrooms: 3 } }, meta: "3 دورات مياه · 180 م²" },
+  { ...BASE, name: "floors only, on a villa", overrides: { propertyType: "villa", specs: { floors: 2 } }, meta: "2 أدوار · 180 م²", type: "فيلا" },
+  { ...BASE, name: "floors on an apartment, which does not declare them, are withheld", overrides: { specs: { floors: 2 } }, meta: "180 م²" },
   { ...BASE, name: "counts as strings", overrides: { specs: { rooms: "3", bathrooms: " 2 " } } },
   // CHANGED ON PURPOSE IN 5b-ii. Until then the card read counts with `asNum`, which
   // read Arabic-Indic digits as none and a fraction as itself ("180 م²" and "2.5 غرف ·
@@ -128,7 +136,8 @@ export const FIXTURES: Fixture[] = [
   { ...BASE, name: "no place at all", overrides: { city: "", district: "" } },
   { ...BASE, name: "no photos", overrides: { images: [] }, cover: null },
   { ...BASE, name: "a photo on a host the site does not serve", overrides: { images: ["https://img.example/elsewhere-4495.webp"] }, cover: "/brand/default.png" },
-  { ...BASE, name: "an unknown type", overrides: { propertyType: "castle-4490" }, type: "عقار" },
+  // An unknown type declares no count, so none is published (5b-iv; was the BASE meta).
+  { ...BASE, name: "an unknown type", overrides: { propertyType: "castle-4490" }, type: "عقار", meta: "180 م²" },
   { ...BASE, name: "an unknown offer in the rent group", overrides: { offerType: "rent-weekly-4491", offerGroup: "rent" }, offer: "للإيجار" },
   { ...BASE, name: "a yearly rent: an offer label and unit of its own", overrides: { offerType: "yearlyRent", offerGroup: "rent" }, offer: "إيجار سنوي", unit: "ريال / سنويًا" },
   {

@@ -14,7 +14,8 @@ import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import pg from 'pg';
 import { readFileSync } from 'node:fs';
-import { listProperties, SORTS, type Sort } from '../../core/src/properties.ts';
+import { listProperties, SORTS, COUNT_KEYS, type Sort } from '../../core/src/properties.ts';
+import { propertyById, resetSpecCatalogue } from '../../core/src/property-detail.ts';
 import { encodeCursor, decodeCursor } from '../../core/src/cursor.ts';
 import { describeRejection } from '../../core/src/errors.ts';
 
@@ -189,10 +190,14 @@ describe("G1's statement is valid against the schema it describes", () => {
   });
 });
 
-/** The cases both boards run: the website's `meetsRoomFilter` and this SQL. */
-const ROOM_CASES: { name: string; specs: Record<string, unknown>; rooms: number | null;
-  baths: number | null; passes: boolean }[] = JSON.parse(readFileSync(
-  new URL('../../db/test/room-filter-cases.json', import.meta.url), 'utf8')).cases;
+/** The cases every surface runs: the website card and filter, G1's card and filter, G5. */
+interface RoomCase {
+  name: string; type: string; specs: Record<string, unknown>;
+  card: { rooms: number | null; bedrooms: number | null; bathrooms: number | null; floors: number | null };
+  rooms: number | null; baths: number | null; passes: boolean;
+}
+const ROOM_CASES: RoomCase[] = JSON.parse(readFileSync(
+  new URL('../../db/test/room-count-cases.json', import.meta.url), 'utf8')).cases;
 
 describe('the board pages over real rows without dropping or repeating one', () => {
   // THE ONE THING NO UNIT TEST CAN CHECK. `cursor.ts` says so itself: it cannot
@@ -338,17 +343,20 @@ describe('the board pages over real rows without dropping or repeating one', () 
         `UPDATE properties SET status='approved', reviewed_at=now(),
            expires_at = now() + interval '60 days' WHERE id=$1`, [id]);
     }
-    // THE ROOM FILTER'S CASES, one live advert each, slugged `g1rf-<n>` so the paging
-    // tests above (which read `g1-`) never see them. Specs are written verbatim;
-    // the four count columns are what `spec_count()` makes of them.
+    // THE ROOM-COUNT CASES, one live advert each, slugged `g1rf-<n>` so the paging
+    // tests above (which read `g1-`) never see them, and offered to RENT so the
+    // cases can be queried apart from them. Specs are written verbatim; the type is
+    // the case's, because what is published depends on what the type declares.
     let n = 0;
     for (const c of ROOM_CASES) {
+      const offer = (await client.query(
+        `SELECT key FROM property_offer_types WHERE group_key = 'rent' ORDER BY key LIMIT 1`)).rows[0].key;
       const id = (await client.query(
         `INSERT INTO properties (owner_id, slug, title, property_type, offer_type, offer_group,
                                  price, specs, ad_license_number, ad_license_expiry, posted_at)
-         VALUES ($1, $2, 'شقة للبيع', 'apartment', 'sale', 'sale', 1500000, $3::jsonb,
+         VALUES ($1, $2, 'عقار للإيجار', $3, $4, 'rent', 50000, $5::jsonb,
                  '7200012345', '2027-01-01', now() - interval '30 days') RETURNING id`,
-        [a, `g1rf-${n++}`, JSON.stringify(c.specs)])).rows[0].id;
+        [a, `g1rf-${n++}`, c.type, offer, JSON.stringify(c.specs)])).rows[0].id;
       await client.query(
         `INSERT INTO property_images (property_id, ordinal, url) VALUES
            ($1,1,'https://x/1.webp'), ($1,2,'https://x/2.webp'), ($1,3,'https://x/3.webp')`, [id]);
@@ -525,7 +533,7 @@ describe('the board pages over real rows without dropping or repeating one', () 
 
   test('THE ROOM FILTERS ANSWER EVERY SHARED CASE the way the website does', async (t) => {
     if (needDb(t)) return;
-    // `backend/db/test/room-filter-cases.json` is the rule, and the website's
+    // `backend/db/test/room-count-cases.json` is the rule, and the website's
     // `meetsRoomFilter` runs the same file, so the Postgres board and the Firestore
     // board cannot disagree about which listings pass (`mokawlon-84`). Each case
     // is its own advert, queried with that case's thresholds only.
@@ -533,7 +541,7 @@ describe('the board pages over real rows without dropping or repeating one', () 
     const wrong: string[] = [];
     let passed = 0;
     for (const [i, c] of ROOM_CASES.entries()) {
-      const page = await q0(q, { type: 'apartment', ...(c.rooms === null ? {} : { rooms: c.rooms }),
+      const page = await q0(q, { offerGroup: 'rent', ...(c.rooms === null ? {} : { rooms: c.rooms }),
                                  ...(c.baths === null ? {} : { baths: c.baths }) });
       const here = page.items.some((it) => it.slug === `g1rf-${i}`);
       if (here) passed++;
@@ -545,14 +553,53 @@ describe('the board pages over real rows without dropping or repeating one', () 
     assert.ok(passed > 0 && passed < ROOM_CASES.length, `${passed} of ${ROOM_CASES.length} adverts passed`);
   });
 
-  test('and the card carries the counts Postgres stored, read from a real row', async (t) => {
+  test('AND THE CARD PUBLISHES THE COUNTS EVERY CASE SAYS, from real rows', async (t) => {
     if (needDb(t)) return;
-    const i = ROOM_CASES.findIndex((c) => c.name === 'rooms 2 with bedrooms 4 passes 3 or more, though the card shows «2 غرف»');
-    assert.ok(i >= 0, 'the case this reads is gone from the table');
-    const page = await q0(via(client!), { type: 'apartment', rooms: 3 });
-    const it = page.items.find((x) => x.slug === `g1rf-${i}`);
-    assert.ok(it, 'the advert was not on the page');
-    assert.deepEqual([it.rooms, it.bedrooms, it.bathrooms, it.floors], [2, 4, null, null]);
+    // The disclosure half: a count the type does not declare, or one outside its
+    // range, reaches no caller of G1, the strip or the similar rail (`mokawlon-84`).
+    const page = await q0(via(client!), { offerGroup: 'rent' });
+    const wrong: string[] = [];
+    for (const [i, c] of ROOM_CASES.entries()) {
+      const it = page.items.find((x) => x.slug === `g1rf-${i}`);
+      if (!it) { wrong.push(`${c.name}: not on the board`); continue; }
+      const got = { rooms: it.rooms, bedrooms: it.bedrooms, bathrooms: it.bathrooms, floors: it.floors };
+      if (JSON.stringify(got) !== JSON.stringify(c.card)) wrong.push(`${c.name}: ${JSON.stringify(got)}`);
+    }
+    assert.deepEqual(wrong, [], 'G1 publishes counts the shared cases do not');
+  });
+
+  test('and G5 publishes the same counts in its specs, the raw value replaced or removed', async (t) => {
+    if (needDb(t)) return;
+    // The card and the detail page read the same `publishedCount`, so an advert no
+    // longer shows one count on the board and another on its own page.
+    resetSpecCatalogue();
+    const ids = (await client!.query(
+      `SELECT slug, id FROM properties WHERE slug LIKE 'g1rf-%'`)).rows;
+    const wrong: string[] = [];
+    for (const [i, c] of ROOM_CASES.entries()) {
+      const id = ids.find((r) => r.slug === `g1rf-${i}`)?.id;
+      const body = id ? await propertyById(via(client!), String(id)) : null;
+      if (!body) { wrong.push(`${c.name}: no detail`); continue; }
+      const got = Object.fromEntries(COUNT_KEYS.map((k) => [k, body.specs[k] ?? null]));
+      if (JSON.stringify(got) !== JSON.stringify(c.card)) wrong.push(`${c.name}: ${JSON.stringify(got)}`);
+    }
+    assert.deepEqual(wrong, [], 'G5 publishes counts the shared cases do not');
+  });
+
+  test('none of the four count keys is declared by a pseudo-group, which publishedCount assumes', async (t) => {
+    if (needDb(t)) return;
+    // `publishedCount` reads the TYPE's own declaration, where `filterSpecs` also
+    // composes BUILT, COMMON and RENT. They agree only while no pseudo-group
+    // declares a count; the day one does, the lookup has to learn the composition.
+    const { rows } = await client!.query(
+      `SELECT f.owner_key, f.key FROM spec_fields f
+        WHERE f.catalogue = 'property' AND f.key = ANY($1)
+          AND NOT EXISTS (SELECT 1 FROM property_types t WHERE t.key = f.owner_key)`, [[...COUNT_KEYS]]);
+    assert.deepEqual(rows, []);
+    // CONTROL: the keys are declared at all, so the empty result is about owners.
+    const { rows: [d] } = await client!.query(
+      `SELECT count(*)::int AS n FROM spec_fields WHERE catalogue = 'property' AND key = ANY($1)`, [[...COUNT_KEYS]]);
+    assert.ok(d.n > 30, `only ${d.n} declarations of the count keys`);
   });
 
   test("the real query's row has exactly the columns the card reads, written out", async (t) => {

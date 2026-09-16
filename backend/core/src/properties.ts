@@ -83,11 +83,11 @@
 // The card carries all four and G1 filters on them. `livingRooms` was not
 // promoted and is still only a key in `specs`.
 //
-// THE FILTER IS THE WEBSITE'S RULE, held to the same cases
-// (`backend/db/test/room-filter-cases.json`, run by both boards):
-//   - rooms reads the GREATER of rooms and bedrooms — `greatest` ignores a NULL,
-//     so a listing with only bedrooms passes on them — while the card shows rooms,
-//     else bedrooms (`mokawlon-84`);
+// WHAT IS PUBLISHED AND FILTERED is `publishedCount` below: a count the TYPE
+// declares, inside its range. The website, G1 and G5 run the same cases
+// (`backend/db/test/room-count-cases.json`):
+//   - rooms reads the GREATER of the published rooms and bedrooms — no type declares
+//     both, so this is rooms, or bedrooms for a chalet or a rest house;
 //   - a listing that states no count passes no threshold: a NULL comparison is
 //     not true;
 //   - a hotel states its rooms under `roomsCount`, never `rooms`, so no rooms
@@ -95,19 +95,26 @@
 //   - `spec_fields` allows 0, and both readings store a stated zero as NULL, so
 //     the route accepts thresholds from 1.
 //
-// THE PLAN, MEASURED, AND WHAT IT FOUND BESIDE IT. 50,000 live adverts in a copy,
-// 7 distinct room values (so the filter is not degenerate), `offer_group` bound:
-//   as the OWNER    Index Scan on properties_strip, 17 rows read, 5–12 buffers — the
-//                   room filter is a Filter on that scan and adds nothing to it; a
-//                   rare threshold simply reads further before 16 match.
-//   as the APP role Seq Scan over all 50,000 and a top-N sort, 52,455 buffers, with
-//                   or WITHOUT a room filter; with seq scans disabled it walks an
-//                   unrelated index over all 50,000 instead (102,496 buffers).
-// So the filter needs no index of its own, and the board has a problem that is not
-// this batch's: as the role the API connects as, neither partial board index is
-// usable at all. The likely cause is `properties_board`'s policy, an OR over
-// functions that are not leakproof, which the planner cannot use to prove a partial
-// index's predicate. Filed as its own batch rather than fixed here.
+// THE PLAN, MEASURED — AND A READING OF IT THAT WAS WRONG. My fixture of 50,000
+// adverts showed the app role scanning the whole board while the owner read 17
+// rows, and I put it down to the board policy. `mokawlon-3e` measured on 55,000
+// adverts with 4,964 owners, every type and offer, and MIXED deal statuses: as the
+// app, G1 is an ordered Index Scan on properties_board, 627 buffers. My fixture had
+// every advert `available`. Under row security the planner estimates `deal_status
+// <> 'closed'` from the distinct count alone, and one distinct value estimates no
+// rows, so a sort looks cheaper than the ordered scan. Loading three statuses into
+// the unchanged schema removes it.
+//
+// What is left is a CONDITIONAL hazard, not this board's normal plan: whenever
+// `deal_status` holds one value in pg_stats — plausibly just after a load with no
+// closed or reserved advert — the app role scans the whole offer group, with
+// `account_is_live` on every row. It is fixed in the view, not here.
+//
+// The room filter is a Filter on the ordered scan (3e: rooms ≥ 3 removed 15 rows,
+// rooms ≥ 7 removed 498). A threshold nothing meets walks the whole offer group for
+// either role, because the planner has no statistics for the expression; the route
+// accepts up to 50 and real counts stop far lower. `publishedCount` adds a
+// spec_fields primary-key lookup per scanned row; that cost is to be measured.
 import {
   encodeCursor as encode, decodeCursor as decode, cursorFor, BadCursorError,
 } from './cursor.ts';
@@ -250,11 +257,41 @@ function iso(v: unknown): string {
  * subquery are part of it, and because a diff that adds a column here shows up
  * next to `PROPERTY_CARD_COLUMNS` in every route that serves one.
  */
+/**
+ * A COUNT AS THE LISTING PUBLISHES IT: the 0204 column, but only where the row's
+ * TYPE declares that key in `spec_fields` and the value is inside the declared
+ * range; otherwise NULL. It is the rule G5's `filterSpecs` already applied to the
+ * detail rows, and the card had skipped it — publishing rooms on land, floors on an
+ * apartment, and 5,000 bathrooms the detail refused (`mokawlon-84`). One
+ * expression, used by the card, G1's filter and G5, so no two can disagree; the
+ * cases are `backend/db/test/room-count-cases.json`.
+ *
+ * THE TYPE'S OWN DECLARATION ONLY, not `filterSpecs`' composition with the BUILT,
+ * COMMON and RENT pseudo-groups: none of the four keys is declared by a
+ * pseudo-group, and `properties.db.test.ts` asserts that, so the day one is this
+ * lookup has to learn the composition.
+ *
+ * `col` comes from the closed set below, never from a request: it is an
+ * identifier, which cannot be a parameter.
+ */
+export const COUNT_KEYS = ['rooms', 'bedrooms', 'bathrooms', 'floors'] as const;
+export function publishedCount(col: (typeof COUNT_KEYS)[number]): string {
+  if (!COUNT_KEYS.includes(col)) throw new Error(`not a count: ${col}`);
+  return `(SELECT p.${col} FROM spec_fields f
+            WHERE f.catalogue = 'property' AND f.owner_key = p.property_type
+              AND f.key = '${col}'
+              AND (f.min_value IS NULL OR p.${col} >= f.min_value)
+              AND (f.max_value IS NULL OR p.${col} <= f.max_value))`;
+}
+
 export const CARD_COLUMNS = `p.id, p.slug, p.title, p.description, p.property_type,
             p.offer_type, p.offer_group, p.advertiser_role, p.city_id, p.region_id,
             p.district_id, p.district_raw, p.area, p.price, p.price_negotiable,
             p.deal_status, p.ad_license_number, p.posted_at,
-            p.rooms, p.bedrooms, p.bathrooms, p.floors,
+            ${publishedCount('rooms')} AS rooms,
+            ${publishedCount('bedrooms')} AS bedrooms,
+            ${publishedCount('bathrooms')} AS bathrooms,
+            ${publishedCount('floors')} AS floors,
             -- LATERAL, not a JOIN. A property has up to 30 photos and a join
             -- would return the row once per photo: the page would carry
             -- duplicates and the keyset would step over rows it had already
@@ -375,8 +412,10 @@ export async function listProperties(
   if (q.areaMax !== undefined) where.push(`${stated('area')} <= ${push(q.areaMax)}`);
   if (q.postedAfter !== undefined) where.push(`p.posted_at > ${push(q.postedAfter)}`);
   // See the header: the website's rule, held to the shared cases.
-  if (q.rooms !== undefined) where.push(`greatest(p.rooms, p.bedrooms) >= ${push(q.rooms)}`);
-  if (q.baths !== undefined) where.push(`p.bathrooms >= ${push(q.baths)}`);
+  if (q.rooms !== undefined) {
+    where.push(`greatest(${publishedCount('rooms')}, ${publishedCount('bedrooms')}) >= ${push(q.rooms)}`);
+  }
+  if (q.baths !== undefined) where.push(`${publishedCount('bathrooms')} >= ${push(q.baths)}`);
 
   const cursor = q.cursor === undefined ? null : decodeCursor(q.cursor, sort);
   if (q.cursor !== undefined && cursor === null) {

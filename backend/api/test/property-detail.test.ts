@@ -82,7 +82,11 @@ const TYPE_GROUPS = [
  */
 const answering = (byTable: Record<string, Record<string, unknown>[]>): Queryer => ({
   query: async (sql) => {
-    const hit = Object.keys(byTable).filter((t) => sql.includes(t));
+    // BY THE STATEMENT'S OUTER TABLE — its last FROM — not by any table it names:
+    // G5's statement names `spec_fields` inside the published-count subqueries,
+    // and the catalogue is still a different query.
+    const outer = [...sql.matchAll(/\bFROM\s+([a-z_]+)/gi)].at(-1)?.[1];
+    const hit = Object.keys(byTable).filter((t) => t === outer);
     if (hit.length !== 1) {
       throw new Error(
         `the fake answers for [${Object.keys(byTable)}] and this query matched `
@@ -303,6 +307,9 @@ describe('the detail body carries what a buyer needs and no handle on the seller
     ad_license_expiry: '2027-01-01',
     fal_license_number: '1100', extra_license_number: '', has_disputes: false,
     rights_notes: 'ملاحظات', specs: { bathrooms: 4, callMe: LEAK },
+    // The published counts the real query selects beside `specs`: bathrooms as an
+    // apartment-like type declares it, the rest stated by nobody.
+    rooms: null, bedrooms: null, bathrooms: 4, floors: null,
     images: ['https://files.mokawlon.com/public/images/a.webp'],
     posted_at: new Date('2026-03-04T09:00:00Z'), ...over,
   });

@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import { buildServer } from '../src/server.ts';
 import { type Queryer } from '../../core/src/contractors.ts';
 import {
-  listProperties, card, PROPERTY_PAGE_SCHEMA, PROPERTY_CARD_SCHEMA, MAX_LIMIT, SORTS, type Sort,
+  listProperties, card, publishedCount, PROPERTY_PAGE_SCHEMA, PROPERTY_CARD_SCHEMA, MAX_LIMIT, SORTS, type Sort,
 } from '../../core/src/properties.ts';
 import { encodeCursor, decodeCursor, BadCursorError } from '../../core/src/cursor.ts';
 
@@ -254,13 +254,15 @@ describe('the filters that reach SQL are the filters that were asked for', () =>
     }
   });
 
-  test('rooms reads the greater of rooms and bedrooms, baths reads bathrooms, both bound', async () => {
+  test('rooms reads the greater of the PUBLISHED rooms and bedrooms, baths the published bathrooms, both bound', async () => {
     // ONE FILTER AT A TIME, AN EXACT MATCH, for the reason the price test gives. The
     // semantics are held to the shared cases in `properties.db.test.ts`; this pins
-    // that the value is a parameter and the expression is the one those cases ran.
+    // that the value is a parameter and the expression is the same `publishedCount`
+    // the card selects, so the filter cannot admit on a count the card withholds.
+    const one = (s: string) => s.replace(/\s+/g, ' ');
     for (const [q, clause] of [
-      [{ rooms: 3 }, 'WHERE greatest(p.rooms, p.bedrooms) >= $1'],
-      [{ baths: 2 }, 'WHERE p.bathrooms >= $1'],
+      [{ rooms: 3 }, one(`WHERE greatest(${publishedCount('rooms')}, ${publishedCount('bedrooms')}) >= $1`)],
+      [{ baths: 2 }, one(`WHERE ${publishedCount('bathrooms')} >= $1`)],
     ] as const) {
       const { sql, params } = await asked(q);
       const where = topLevelWhere(sql).replace('FROM properties_live p', '').trim().replace(/\s+/g, ' ');
