@@ -2504,6 +2504,13 @@ describe('a grant cannot be talked into anything', () => {
     //   an index — `REINDEX INDEX`.
     //   a CHECK — drop it and add it back, `NOT VALID` then `VALIDATE CONSTRAINT`,
     //     so the rows are re-asked under the weaker lock.
+    // And since it is being replaced anyway, qualify what it calls
+    // (`public.ar_digits(…)`) or give it `SET search_path`. Some of these call
+    // unqualified today, and an unqualified call resolves against the WRITER's
+    // path: `mokawlon-2f` put a `verification_number_problem` in a schema ahead of
+    // public and `verification_number_ok` flipped from true to false. Latent while
+    // only the owner can create functions, and exactly what a loader or a repair
+    // script with its own search_path would store.
     // Then update the entry below. If it is red because a new keeper brought a new
     // function, declare that function the same way.
     const DECLARED = [
