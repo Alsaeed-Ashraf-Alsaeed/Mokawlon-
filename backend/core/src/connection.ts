@@ -149,7 +149,19 @@ export function reasonWithoutSecrets(err: unknown, url: string): string {
 
 const SCRUBBED = '***';
 
-/** Scalar fields a connection failure carries, and the only fields of a plain object that survive. */
+/**
+ * Scalar fields a connection failure carries, and the only fields of a plain object that survive.
+ *
+ * NOT THE INSTRUMENT FOR HIDING THE LOCATOR. Deleting `address` here to keep a
+ * refusal from naming the database's host changes nothing: `pg` puts the host and
+ * port in the MESSAGE (`connect ECONNREFUSED 10.0.3.14:5432`), which is admitted
+ * whole, and `address` only matters for a rejection with no message at all. A
+ * caller whose audience must not see the locator needs a policy at the PRINTER —
+ * print `code`, the reason's class (`ECONNREFUSED`, `ENOTFOUND`, `28P01`), which
+ * says what went wrong without saying where — not a shorter list here. Not built
+ * yet: the website's log destination is not known, and a policy for an unmeasured
+ * audience is a guess. (`mokawlon-e6`.)
+ */
 const KNOWN_FIELDS = ['code', 'errno', 'syscall', 'address', 'port'] as const;
 
 /** Every form a secret can take in text: raw, percent-encoded in either case, decoded, and JSON-escaped. */
