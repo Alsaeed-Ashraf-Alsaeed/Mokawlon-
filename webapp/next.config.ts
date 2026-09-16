@@ -1,6 +1,16 @@
 import type { NextConfig } from "next";
+import path from "node:path";
 
 const nextConfig: NextConfig = {
+  // THE REPOSITORY ROOT, not this folder. Public pages read Postgres through the
+  // queries in `backend/core`, called in-process with no HTTP hop, and Turbopack
+  // resolves nothing outside its root — measured: with the root here, a core import
+  // resolves and is bundled into the server chunks. The tracing root follows it, so
+  // the standalone bundle is laid out from the repository root too: its entry is
+  // `.next/standalone/webapp/server.js`, which the Dockerfile starts.
+  turbopack: { root: path.join(__dirname, "..") },
+  outputFileTracingRoot: path.join(__dirname, ".."),
+
   // A self-contained server bundle, so the site can run in a container on any
   // host rather than only on Vercel.
   //

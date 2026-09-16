@@ -1,9 +1,9 @@
 // منصة مقاولون — what every caller of these reads asserts about its connection first.
 //
-// Not a read. It is here because the reads have two callers — the API process
-// now, and the website's server code once batch 4 lands it — and both must refuse
-// the same connections for the same reasons. Two copies of a safety check drift; one cannot. The migration
-// plan puts this discipline in core for the same reason.
+// Not a read. It is here because the reads have two callers — the API process and
+// the website's server code — and both must refuse the same connections for the
+// same reasons. Two copies of a safety check drift; one cannot. The migration plan
+// puts this discipline in core for the same reason.
 //
 // The CHECKS take a Queryer, never a URL, so they cannot print a connection
 // string however they are edited. `openConnection` does take the URL — it has to,
@@ -21,9 +21,11 @@
 // external service, with its own readers, retention and breach surface, which
 // need not be anyone who can read the environment. So a caller whose logs may be
 // drained must establish that before printing a refusal, and print less if so.
-// The API's entrypoint runs on its own host. The website's startup hook is the
-// first caller for which that has to be checked rather than assumed.
-// (`mokawlon-e6`.)
+// The API's entrypoint runs on its own host and prints the full reason. The
+// website cannot establish where its logs go, so its startup hook prints the
+// STRICT form by default — an unreachable refusal's class, never its message —
+// and the full reason only when MOKAWLON_STARTUP_DETAIL=1 says the log stays on
+// the host (`webapp/src/lib/postgres/startup.ts`). (`mokawlon-e6`.)
 import type { Queryer } from './contractors.ts';
 
 /** The only role either caller serves reads as. */
@@ -35,8 +37,7 @@ export const APP_ROLE = 'mokawlon_app';
  * DELIBERATELY NO `cause`. `KeyInvalidError` does
  * carry one, and that is not a precedent for this class: its only consumer, the
  * JWKS route, reads `.message` and nothing else. This one's consumers print the
- * error — the API's entrypoint now, and the website's startup hook once batch 4
- * lands it — and a cause here
+ * error — the API's entrypoint, and the website's startup hook — and a cause here
  * would be `pg`'s error object, printed whole by whoever logs it. The API's
  * `deps.test.ts` asserts the absence; it is the only thing that does.
  */
