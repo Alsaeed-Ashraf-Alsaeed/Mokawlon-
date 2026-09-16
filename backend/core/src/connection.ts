@@ -157,6 +157,28 @@ function scrubText(text: string, secrets: readonly string[]): string {
   return out;
 }
 
+/** Whether a sequence of elements spells a secret: as text, as character codes, or as UTF-8 bytes. */
+function spellsSecret(elements: readonly unknown[], secrets: readonly string[]): boolean {
+  let asText = '';
+  let asCodes = '';
+  const bytes: number[] = [];
+  for (const e of elements) {
+    if (typeof e === 'string') { asText += e; asCodes += e; continue; }
+    if (typeof e === 'number' && Number.isInteger(e) && e >= 0 && e <= 0x10ffff) {
+      asCodes += String.fromCodePoint(e);
+      if (e <= 0xff) bytes.push(e);
+      continue;
+    }
+    // A break in the run, so two halves either side of it cannot join into a secret.
+    asText += ' '; asCodes += ' ';
+  }
+  const candidates = [asText, asCodes];
+  if (bytes.length === elements.length) {
+    try { candidates.push(new TextDecoder('utf-8', { fatal: true }).decode(Uint8Array.from(bytes))); } catch { /* not UTF-8 */ }
+  }
+  return candidates.some((c) => c !== '' && scrubText(c, secrets) !== c);
+}
+
 /**
  * A copy of `value` in which every string the describer could read is scrubbed.
  *
@@ -166,6 +188,17 @@ function scrubText(text: string, secrets: readonly string[]): string {
  * describer reads of one: its message, its name, and an AggregateError's
  * `.errors`. A plain object is rebuilt from its own keys, so a `toJSON` it
  * carried cannot run on the copy.
+ *
+ * A SECRET NEED NOT BE ONE STRING. Both scrub layers match contiguous text, and a
+ * password carried as a Buffer, a String object or an array of characters is
+ * printed element by element — it never forms a run, and passed both.
+ * (`mokawlon-2f`.) So any array or index-keyed object whose elements SPELL a
+ * secret — joined as text, as character codes, or decoded as UTF-8 bytes — is
+ * withheld whole; a String object is one of those, since its own keys are its
+ * characters. Only one that actually spells it: an array of error codes or port
+ * numbers passes through. And raw bytes are opaque outright, because some
+ * encodings spell nothing element by element — UTF-16 puts a zero byte between
+ * every character — and a refusal never needs a byte array's contents.
  */
 function scrubValue(value: unknown, secrets: readonly string[], depth: number, seen: WeakSet<object>): unknown {
   try {
@@ -174,6 +207,13 @@ function scrubValue(value: unknown, secrets: readonly string[], depth: number, s
     if (value === null || typeof value !== 'object') return value;
     if (seen.has(value) || depth >= DEEPEST) return SCRUBBED;
     seen.add(value);
+    if (ArrayBuffer.isView(value) || value instanceof ArrayBuffer) return SCRUBBED;
+    const keys = Object.keys(value);
+    const sequence = Array.isArray(value) ? value
+      : keys.length > 0 && keys.every((k) => /^\d+$/.test(k))
+        ? keys.map(Number).sort((a, b) => a - b).map((k) => (value as Record<number, unknown>)[k])
+        : null;
+    if (sequence && spellsSecret(sequence, secrets)) return SCRUBBED;
     if (value instanceof Error) {
       const message = scrubText(String(value.message ?? ''), secrets);
       const inner = (value as { errors?: unknown }).errors;

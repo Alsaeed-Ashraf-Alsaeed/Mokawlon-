@@ -11,6 +11,7 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { openConnection, StartupRefused, APP_ROLE } from '../../core/src/connection.ts';
+import { describeRejection } from '../../core/src/errors.ts';
 
 interface FakePool {
   ended: boolean;
@@ -151,5 +152,87 @@ describe('a refusal never carries the password — whatever shape the failure ta
       (err: unknown) => err instanceof StartupRefused && err.message.includes('connect ECONNREFUSED 127.0.0.1:1'));
     await assert.rejects(refusal({ code: 'ECONNRESET', port: 5432 }, 'factory'),
       (err: unknown) => err instanceof StartupRefused && err.message.includes('ECONNRESET') && err.message.includes('5432'));
+  });
+});
+
+describe('a password carried as bytes or characters, not as one string', () => {
+  // Both scrub layers match CONTIGUOUS text. A password carried as a Buffer, a
+  // typed array, a String object or an array of characters is printed element by
+  // element, never forms a run, and passes both — `mokawlon-2f` measured it.
+  //
+  // THE DETECTOR REBUILDS, and is proven to before it is trusted. A check for the
+  // digit run alone is blind here: the walk rebuilds a Buffer from its own keys as
+  // an index-keyed object, and the bytes arrive one number at a time. That exact
+  // blindness produced a false "clean" while this test was being written — a
+  // control that saw a Buffer's toJSON array form, used on the index-keyed form.
+  const MARK = '7731940286';
+  const PW = `${MARK}"q\\u/o%t\nw${MARK}`;
+  const url = `postgres://app:${encodeURIComponent(PW)}@127.0.0.1:1/mokawlon_staging`;
+
+  /** Whether the password can be rebuilt from a message: as text, or as an ordered run of char codes or characters. */
+  function rebuilds(message: string): boolean {
+    if (message.includes(MARK)) return true;
+    const at = message.search(/[{[]/);
+    if (at < 0) return false;
+    let value: unknown;
+    try { value = JSON.parse(message.slice(at)); } catch { return false; }
+    const seen = (x: unknown): boolean => {
+      if (typeof x === 'string') return x.includes(MARK);
+      if (x === null || typeof x !== 'object') return false;
+      const keys = Object.keys(x);
+      if (keys.length > 0 && keys.every((k) => /^\d+$/.test(k))) {
+        const run = keys.map(Number).sort((a, b) => a - b).map((k) => {
+          const e = (x as Record<number, unknown>)[k];
+          return typeof e === 'number' ? String.fromCharCode(e) : typeof e === 'string' ? e : ' ';
+        }).join('');
+        if (run.includes(MARK)) return true;
+      }
+      return Object.values(x).some(seen);
+    };
+    return seen(value);
+  }
+
+  const bytes = Buffer.from(PW);
+  const forms: ReadonlyArray<readonly [string, unknown]> = [
+    ['a Buffer', { raw: bytes }],
+    ['a Uint8Array', { raw: new Uint8Array(bytes) }],
+    ['a String object', { pw: new String(PW) }],
+    ['an array of characters', { pw: [...PW] }],
+    ['an index-keyed object of characters', { pw: Object.fromEntries([...PW].map((c, i) => [String(i), c])) }],
+    ['an array of character codes', { pw: [...PW].map((c) => c.charCodeAt(0)) }],
+  ];
+
+  test('CONTROL — the detector rebuilds every form when nothing scrubs it', () => {
+    for (const [name, form] of forms) {
+      assert.ok(rebuilds(`reason: ${describeRejection(form)}`),
+        `the detector cannot see ${name}, so a clean result would mean nothing`);
+    }
+    // And the index-keyed shape the walk itself makes of a Buffer.
+    const indexed = Object.fromEntries([...bytes].map((b, i) => [String(i), b]));
+    assert.ok(rebuilds(`reason: ${JSON.stringify({ raw: indexed })}`), 'the detector cannot see an index-keyed byte object');
+  });
+
+  for (const [name, form] of forms) {
+    test(`${name}: refused, and the password cannot be rebuilt from the message`, async () => {
+      await assert.rejects(openConnection(url, () => { throw form; }), (err: unknown) => {
+        assert.ok(err instanceof StartupRefused, `expected a refusal, got ${String(err)}`);
+        assert.ok(!rebuilds(err.message), `the password can be rebuilt from: ${err.message.slice(0, 160)}`);
+        return true;
+      });
+    });
+  }
+
+  test('raw bytes are withheld whole — even in an encoding that spells nothing byte by byte', async () => {
+    // UTF-16LE puts a zero byte between every character, so neither the text nor
+    // the character-code reading of the sequence spells the password. Only the rule
+    // that raw bytes are opaque withholds it, and this asserts that rule's output
+    // directly rather than trusting a detector to decode every encoding there is.
+    await assert.rejects(openConnection(url, () => { throw { raw: Buffer.from(PW, 'utf16le') }; }),
+      (err: unknown) => err instanceof StartupRefused && err.message.includes('"raw":"***"'));
+  });
+
+  test('CONTROL — ordinary arrays and numbers in a reason survive', async () => {
+    await assert.rejects(openConnection(url, () => { throw { codes: ['ECONNRESET', 'EPIPE'], ports: [5432, 6432] }; }),
+      (err: unknown) => err instanceof StartupRefused && /ECONNRESET/.test(err.message) && /6432/.test(err.message));
   });
 });
