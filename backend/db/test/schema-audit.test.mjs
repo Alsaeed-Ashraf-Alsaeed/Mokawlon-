@@ -2466,12 +2466,24 @@ describe('a grant cannot be talked into anything', () => {
     // spec_count to ar_digits — so callees are found by scanning bodies for
     // `name(`, to a fixpoint.
     //
-    // WHAT KEEPS A RESULT is three things, not one. A STORED generated column keeps
+    // WHAT KEEPS A RESULT is four things, not one. A STORED generated column keeps
     // its value; an index keeps the entries its expression or predicate computed; a
     // CHECK constraint keeps the verdict it gave every existing row, which nothing
     // re-asks until a restore does — and a restore that finds a row the new body
     // refuses fails. `mokawlon-84` named the index; the CHECK brought
     // `jsonb_key_count`, under five constraints and pinned by nothing until here.
+    //
+    // And a function body that WRITES a function's result into a row — a trigger,
+    // a definer. pg_depend records none of it. `mokawlon-3e` found the member that
+    // matters most: `trg_set_owner_visible` stores `account_is_suspended(…)` into
+    // `owner_visible`, which properties_live filters on, and replacing the function
+    // left this pin green with the stored flag disagreeing with it. Asked of every
+    // function rather than of triggers, the question returns many more, and most
+    // of them are not caches: `app_account_id` records who acted, and a
+    // complaint's `due_at` is what the SLA said on the day, which a new rule must
+    // not move. A scan cannot tell a cache from a record, so WRITTEN below declares
+    // each one, the scan holds the declaration to what the bodies actually call in
+    // both directions, and only the caches are pinned.
     //
     // THE SCAN'S REACH, measured by `mokawlon-3e` and `mokawlon-84`: every schema
     // but pg_catalog and information_schema, on the keeper's side as well as the
@@ -2499,8 +2511,14 @@ describe('a grant cannot be talked into anything', () => {
     //     Not `UPDATE … SET specs = specs`: it recomputes, and a touch trigger
     //     stamps `updated_at` on every row. (`mokawlon-3e`, all three measured.)
     //   an index — `REINDEX INDEX`.
-    //   a CHECK — drop it and add it back, `NOT VALID` then `VALIDATE CONSTRAINT`,
-    //     so the rows are re-asked under the weaker lock.
+    //   a CHECK — drop it and add it back, which re-asks every row under the
+    //     ACCESS EXCLUSIVE lock the DROP took: a migration is one transaction, so a
+    //     VALIDATE in the same file is not the weaker lock. For that, add it
+    //     `NOT VALID` here and `VALIDATE CONSTRAINT` in a LATER migration; new writes
+    //     are checked in between, existing rows are not. (`mokawlon-3e`, measured.)
+    //   a written cache — an UPDATE setting the column from the new function, in
+    //     the same migration. Touch triggers stamp `updated_at` on every row it
+    //     changes, so say so in the migration or disable them for it.
     // And since it is being replaced anyway, qualify what it calls
     // (`public.ar_digits(…)`) or give it `SET search_path`. Some of these call
     // unqualified today, and an unqualified call resolves against the WRITER's
@@ -2513,17 +2531,87 @@ describe('a grant cannot be talked into anything', () => {
     const DECLARED = [
       // [signature, returns, md5 of the body, volatility, language, strict, definer, settings]
       // — typed from the catalogue.
+      ['account_is_suspended(accounts)', 'boolean', 'fbfc7bd52d392ecf9f75eb39bdd4c085', 's', 'sql', false, false, ''],
+      // IMMUTABLE, and its body calls now(). Pinned as it is, which is not a ruling
+      // that it is right: an IMMUTABLE function may be folded at plan time when its
+      // arguments are constants, freezing "now". Every call measured passes row
+      // columns, which do not fold. (`mokawlon-3e` noticed; 0020's to settle.)
+      ['account_is_suspended(timestamp with time zone,timestamp with time zone)', 'boolean', '5c669e6d966e5e77157dc36a09d13c93', 'i', 'sql', false, false, ''],
       ['ar_digits(text)', 'text', '87526b04509e418fd6beac5bd40f80ab', 'i', 'sql', true, false, ''],
       ['ar_fold(text)', 'text', '946b8ade68d1b69f3c91a00061e95d42', 'i', 'sql', true, false, ''],
+      ['complaint_digest(text,text,text,complaint_category,text,text,text,text)', 'bytea', '7788d984c44bb3f93576b43c83f354f2', 'i', 'sql', false, false, ''],
+      ['job_key(uuid)', 'text', 'a116845971eeaa26ce2816faa7ddc261', 'i', 'sql', false, false, ''],
       ['jsonb_key_count(jsonb)', 'integer', 'b5ac636e01124394faf94e26ecc6e5b2', 'i', 'sql', false, false, ''],
+      ['message_preview(text,text)', 'text', '026f3d6ee25004a70a0f016e8c13b5fa', 'i', 'sql', false, false, ''],
       ['parse_loose_price(text)', 'numeric', '0c037d08296df928861bca5042819465', 'i', 'plpgsql', false, false, ''],
+      ['rating_score(integer,numeric)', 'numeric', 'e0f0a382bd620d30ff3ddb2e4e4a621d', 'i', 'sql', false, false, ''],
       ['spec_count(jsonb)', 'smallint', '495f1045b5dcb47a493b41202ebfbbfc', 'i', 'plpgsql', false, false, ''],
       ['verification_digits(text)', 'text', '341bce7d0c4c1879b70ad3249c529cc4', 'i', 'sql', true, false, ''],
       ['verification_number_ok(verification_document,text)', 'boolean', '3b59771d0f221ec8a046531f1230d31e', 'i', 'sql', false, false, ''],
       ['verification_number_problem(verification_document,text)', 'text', 'e4156eea17445710d321ddd4b1b3ec1a', 'i', 'sql', false, false, ''],
     ];
+    // Every user function a function body calls in a statement that WRITES — `NEW.x
+    // :=`, `INTO NEW.x`, UPDATE … SET, INSERT INTO — declared as a cache (pinned,
+    // with what it keeps) or not (with why a changed body must not recompute it).
+    // Per function, not per call site: a function that is a cache anywhere is pinned.
+    const WRITTEN = new Map([
+      ['account_is_suspended', [true, 'owner_visible on properties, listings and sponsored_ads, which the boards '
+        + 'filter on; it has to equal the owner\'s suspension today']],
+      ['rating_score', [true, 'contractor_profiles.rating_score, which the directory sorts on; it has to equal '
+        + 'the score of the reviews there are']],
+      ['message_preview', [true, 'conversations.last_message_text, a copy of the newest message']],
+      ['job_key', [true, 'the key a completed job is recorded under and deduplicated on; a new body re-keys the '
+        + 'next recount and records every job twice']],
+      ['complaint_digest', [true, 'complaints.source_digest, which proves the intake unaltered by being '
+        + 'recomputed; a new body makes every stored digest fail its own check']],
+      ['app_account_id', [false, 'who acted: a record of the caller, not a value derived from the row']],
+      ['app_session_id', [false, 'which session acted, read in a WHERE']],
+      ['gen_random_uuid', [false, 'a fresh identifier']],
+      ['case_token', [false, 'a random token, drawn once']],
+      ['add_business_days', [false, 'a complaint\'s due date is what the SLA said when it was set; a new rule '
+        + 'must not move a date the complainant was given']],
+      ['complaint_sla_days', [false, 'the same due date']],
+      ['accounts_conflict_arms', [false, 'the conflicts written into the moderation log at the moment of the action']],
+      ['verification_scan_cooldown', [false, 'read in the WHERE of the claim, never written']],
+      ['app_batch', [false, 'the LIMIT of a sweep or a claim: how many rows, never a value in one']],
+    ]);
+    const userNames = (await rows(`SELECT DISTINCT proname AS n FROM pg_proc
+      WHERE pronamespace NOT IN ('pg_catalog'::regnamespace, 'information_schema'::regnamespace)`)).map((r) => r.n);
+    const writers = await rows(`SELECT p.proname AS f, p.prosrc AS src FROM pg_proc p
+      WHERE p.pronamespace NOT IN ('pg_catalog'::regnamespace, 'information_schema'::regnamespace)
+        AND p.prolang IN (SELECT oid FROM pg_language WHERE lanname IN ('sql', 'plpgsql'))`);
+    const calledWhereWritten = new Map();
+    for (const w of writers) {
+      const code = w.src.replace(/--[^\n]*/g, '').replace(/\/\*[\s\S]*?\*\//g, '').replace(/'(?:[^']|'')*'/g, "''");
+      for (const stmt of code.split(';')) {
+        if (!/\bNEW\s*\.\s*"?\w+"?\s*:=|\bINTO\s+NEW\s*\.|\bUPDATE\b[\s\S]*\bSET\b|\bINSERT\s+INTO\b/i.test(stmt)) continue;
+        for (const n of userNames) {
+          if (new RegExp(`(^|[^A-Za-z0-9_$])"?${n.replace(/\W/g, '\\$&')}"?\\s*\\(`, 'i').test(stmt)) {
+            calledWhereWritten.set(n, [...(calledWhereWritten.get(n) ?? []), w.f]);
+          }
+        }
+      }
+    }
+    // CONTROL: the scan found the cache it was written for, and a record beside it.
+    assert.ok(calledWhereWritten.get('account_is_suspended')?.includes('trg_set_owner_visible'),
+      'the writer scan did not find trg_set_owner_visible storing account_is_suspended');
+    assert.ok(calledWhereWritten.has('app_account_id'), 'the writer scan found no record either');
+    const undeclared = [...calledWhereWritten.keys()].filter((n) => !WRITTEN.has(n)).sort()
+      .map((n) => `${n}, written by ${[...new Set(calledWhereWritten.get(n))].sort().join(', ')}`);
+    assert.deepEqual(undeclared, [],
+      'these functions have their results written into rows and are not declared in WRITTEN as a cache '
+      + '(pinned) or not (with the reason a new body must not recompute what they wrote)');
+    assert.deepEqual([...WRITTEN.keys()].filter((n) => !calledWhereWritten.has(n)).sort(), [],
+      'WRITTEN declares these, and no body writes their result any more');
+    const CACHES = [...WRITTEN].filter(([, [cache]]) => cache).map(([n]) => n);
+
     const DERIVE = `
       WITH RECURSIVE keeper(kind, refclassid, refobjid) AS (
+        SELECT 'written', 'pg_proc'::regclass, p.oid
+          FROM pg_proc p
+         WHERE p.proname = ANY ($1::text[])
+           AND p.pronamespace NOT IN ('pg_catalog'::regnamespace, 'information_schema'::regnamespace)
+        UNION
         SELECT 'column', d.refclassid, d.refobjid
           FROM pg_depend d
           JOIN pg_attrdef ad ON d.classid = 'pg_attrdef'::regclass AND d.objid = ad.oid
@@ -2558,7 +2646,7 @@ describe('a grant cannot be talked into anything', () => {
              p.provolatile AS vol, l.lanname AS lang, p.proisstrict AS strict, p.prosecdef AS definer,
              coalesce(array_to_string(p.proconfig, ','), '') AS settings
         FROM reach r JOIN pg_proc p ON p.oid = r.fn JOIN pg_language l ON l.oid = p.prolang
-       ORDER BY 1`)).map((r) => [r.sig, r.returns, r.body, r.vol, r.lang, r.strict, r.definer, r.settings]);
+       ORDER BY 1`, [CACHES])).map((r) => [r.sig, r.returns, r.body, r.vol, r.lang, r.strict, r.definer, r.settings]);
 
     // CONTROLS, beside the result: each kind of keeper found a function it alone
     // accounts for or shares, and the body scan found a callee no keeper names — so
@@ -2567,7 +2655,8 @@ describe('a grant cannot be talked into anything', () => {
     const byKind = Object.fromEntries((await rows(`${DERIVE}
       SELECT kind, array_agg(DISTINCT p.oid::regprocedure::text ORDER BY p.oid::regprocedure::text) AS fns
         FROM direct d JOIN userfn u ON u.oid = d.fn JOIN pg_proc p ON p.oid = d.fn
-       GROUP BY kind`)).map((r) => [r.kind, r.fns]));
+       GROUP BY kind`, [CACHES])).map((r) => [r.kind, r.fns]));
+    assert.ok(byKind.written?.some((s) => s.startsWith('account_is_suspended(')), 'the written caches yielded no account_is_suspended');
     assert.ok(byKind.column?.includes('spec_count(jsonb)'), 'the generated columns yielded no spec_count');
     assert.ok(byKind.index?.includes('ar_fold(text)'), 'the indexes yielded no ar_fold');
     assert.ok(byKind.check?.includes('jsonb_key_count(jsonb)'), 'the CHECK constraints yielded no jsonb_key_count');
