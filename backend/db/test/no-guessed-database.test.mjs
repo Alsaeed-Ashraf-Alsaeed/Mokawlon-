@@ -18,7 +18,8 @@
 
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { readFileSync, readdirSync, statSync, lstatSync, existsSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
 import { join, relative, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -32,7 +33,7 @@ const GUESSES = [
   // a JavaScript default: the variable, `||` or `??`, then a quoted URL
   [`a default after ${VAR}`, new RegExp(`${VAR}\\s*(\\|\\||\\?\\?)\\s*['"\`]${SCHEME}(ql)?://`)],
   // a shell default: ${VAR:-…} or ${VAR-…}
-  ['a shell default', new RegExp(`\\$\\{${VAR}:?-`)],
+  ['a shell default', new RegExp(`\\$\\{${VAR}:?[-=]`)],
   // a connection string written out
   ['a connection string written in', new RegExp(`connectionString\\s*:\\s*['"\`]${SCHEME}(ql)?://`)],
   // and a default that NAMES the unclaimed container or its port, for any variable:
@@ -86,6 +87,70 @@ describe('the instrument that finds a guessed database', () => {
       assert.equal(guessesIn(text).length > 0, guessed);
     });
   }
+});
+
+describe('no tracked file names the unclaimed container or its port, outside CI', () => {
+  // BY VALUE, BESIDE THE SPELLINGS BELOW. `mokawlon-3e` wrote ten realistic defaults
+  // the spelling list passed — a constant, a destructuring default, `${X:=…}`, a pg
+  // config object, PGPORT, an npm script, a Next.js env file, a script outside
+  // webapp/src — and every one names the same value. That value appeared in four
+  // non-comment lines of the whole tracked tree, all in the CI workflow, where the
+  // runner's own machine builds it. A list of places a value may appear has one
+  // entry; a list of spellings has to foresee every one. The spellings stay for a
+  // guess at somebody ELSE's container, which no value names.
+  //
+  // TRACKED FILES ONLY, on purpose: `backend/etl/out` holds the production export,
+  // which nobody reads, and ignored `.env` files hold secrets. `git ls-files` in a
+  // checkout; in a copy made with `git archive` — how reviewers run this — every
+  // file present is a tracked one, so the copy is walked instead. Markdown is prose
+  // about the container, not configuration, and is not read.
+  const ALLOWED = new Map([
+    ['.github/workflows/ci.yml', 'the CI runner builds that container on its own machine, where it is its own'],
+  ]);
+  test('every tracked file, every non-comment line', () => {
+    const listed = spawnSync('git', ['ls-files', '-z'], { cwd: REPO, encoding: 'utf8' });
+    let files;
+    if (listed.status === 0) {
+      files = listed.stdout.split('\0').filter(Boolean);
+    } else {
+      files = [];
+      const walk = (dir) => {
+        for (const name of readdirSync(join(REPO, dir))) {
+          if (name === 'node_modules' || name === '.git') continue;
+          const p = dir ? `${dir}/${name}` : name;
+          if (lstatSync(join(REPO, p)).isDirectory()) walk(p);
+          else files.push(p);
+        }
+      };
+      walk('');
+    }
+    const value = new RegExp(`(^|[^0-9])${NUMBER}([^0-9]|$)|(^|[^A-Za-z0-9_-])${NAME}([^A-Za-z0-9_-]|$)`);
+    const found = [];
+    let read = 0;
+    for (const f of files) {
+      if (/\.md$/i.test(f) || ALLOWED.has(f) || f.startsWith('backend/etl/out/')) continue;
+      const p = join(REPO, f);
+      if (!existsSync(p) || lstatSync(p).isSymbolicLink() || statSync(p).size > 2_000_000) continue;
+      const text = readFileSync(p, 'utf8');
+      if (text.includes('\0')) continue;
+      read++;
+      text.split('\n').forEach((line, i) => {
+        if (/^\s*(\/\/|#|\*|\/\*|--)/.test(line)) return;
+        if (value.test(line)) found.push(`${f}:${i + 1}`);
+      });
+    }
+    // CONTROLS: the file list is the whole tree, not a directory of it, and the
+    // allowlisted file really does name the value — so an empty result means the
+    // rest of the tree does not.
+    assert.ok(read > 1000, `only ${read} files read`);
+    assert.ok(files.includes('webapp/package.json') && files.includes('backend/db/sql/dev-up.sh'),
+      'the file list is missing the places a default would live');
+    assert.ok(value.test(readFileSync(join(REPO, '.github/workflows/ci.yml'), 'utf8')),
+      'the CI workflow no longer names the value, so its allowance describes nothing');
+    assert.deepEqual(found, [],
+      `these name the unclaimed container or its port (${read} tracked files read): a guess at a database `
+      + 'no live session has claimed. Name your own, or require the caller to.');
+  });
 });
 
 describe('no code in the backend or the website guesses which database to use', () => {

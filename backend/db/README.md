@@ -227,7 +227,8 @@ be a third thing to drift. Change the Dart, regenerate the TypeScript, then:
 
 ```bash
 npm run seed:gen        # rewrite seeds/0010_reference.sql
-npm test                # fails if the committed file is not what the generator emits
+DATABASE_URL=postgres://mokawlon_owner:dev@localhost:<your port>/mokawlon npm test
+                        # fails if the committed file is not what the generator emits
 ```
 
 The output is committed so a deploy is `psql -f` rather than a build step, so a
