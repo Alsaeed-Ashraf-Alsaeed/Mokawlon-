@@ -283,6 +283,25 @@ describe('a password carried as bytes or characters, not as one string', () => {
       });
   });
 
+  test('an Error with no message still gives its known fields — outer, and each inner error', async () => {
+    // `pg` refusing every address a hostname resolved to is an AggregateError with
+    // an empty message. When the inner errors' messages are empty too, the reason
+    // used to be the bare class name, "AggregateError", while every inner error
+    // still carried its code, address and port. The field harvest only ran for plain
+    // objects — the shape that does not occur. (`mokawlon-3a`.)
+    const inner = () => Object.assign(new Error(''), { code: 'ECONNREFUSED', address: '10.0.0.5', port: 5432 });
+    await assert.rejects(openConnection(url, () => { throw new AggregateError([inner(), inner()], ''); }),
+      (err: unknown) => err instanceof StartupRefused
+        && /ECONNREFUSED/.test(err.message) && /10\.0\.0\.5/.test(err.message) && /5432/.test(err.message));
+    const outer = Object.assign(new Error(''), { code: 'ENOTFOUND', syscall: 'getaddrinfo' });
+    await assert.rejects(openConnection(url, () => { throw outer; }),
+      (err: unknown) => err instanceof StartupRefused && /ENOTFOUND/.test(err.message) && /getaddrinfo/.test(err.message));
+    // And a field harvested this way is still scrubbed.
+    const leaky = Object.assign(new Error(''), { code: PW });
+    await assert.rejects(openConnection(url, () => { throw leaky; }),
+      (err: unknown) => err instanceof StartupRefused && !err.message.includes(MARK));
+  });
+
   test('CONTROL — what a refusal needs survives: a message, and the known scalar fields', async () => {
     // Without this, a boundary that printed nothing at all would pass every test above.
     await assert.rejects(

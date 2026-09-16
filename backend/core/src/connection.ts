@@ -161,6 +161,14 @@ const SCRUBBED = '***';
  * says what went wrong without saying where — not a shorter list here. Not built
  * yet: the website's log destination is not known, and a policy for an unmeasured
  * audience is a guess. (`mokawlon-e6`.)
+ *
+ * Two measured facts for whoever builds that printer. It must read `.code` from
+ * the REJECTION, through `scalar()`, and not from this reason: an Error's reason is
+ * its message, and `pg`'s own `DatabaseError` does not put its SQLSTATE in the
+ * message — a failed password (`28P01`) reads "password authentication failed for
+ * user …" with no code in it. And dropping the locator means dropping the message
+ * for DNS failures too: `getaddrinfo ENOTFOUND db.internal` names the hostname.
+ * (`mokawlon-2f`.)
  */
 const KNOWN_FIELDS = ['code', 'errno', 'syscall', 'address', 'port'] as const;
 
@@ -186,6 +194,17 @@ function scrubText(text: string, secrets: readonly string[]): string {
   return out;
 }
 
+/** A record's message (when asked for) and its known scalar fields, as text — '' when it has none. */
+function fieldsText(record: Record<string, unknown>, withMessage: boolean): string {
+  const message = withMessage ? scalar(record.message) : undefined;
+  const details = KNOWN_FIELDS.flatMap((k) => {
+    const v = scalar(record[k]);
+    return v === undefined ? [] : [`${k} ${v}`];
+  });
+  return [message, details.length > 0 ? `(${details.join(', ')})` : undefined]
+    .filter((part): part is string => part !== undefined && part !== '').join(' ');
+}
+
 /** A string, number or boolean as text; anything else is not a scalar and does not survive. */
 function scalar(v: unknown): string | undefined {
   return typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean' ? String(v) : undefined;
@@ -204,25 +223,25 @@ function reasonOf(err: unknown): string {
       if (typeof err.message === 'string' && err.message !== '') return err.message;
       // An empty message with inner errors is `pg` refusing every address a
       // hostname resolved to: each one's message, both address families.
+      // An error with no message still carries its known fields, and they are the
+      // reason: the bare class name "AggregateError" is a word, not a diagnosis.
+      // (`mokawlon-3a` — the harvest used to run only for plain objects.)
       const inner = (err as { errors?: unknown }).errors;
       const parts: string[] = [];
       if (Array.isArray(inner)) {
         for (const one of inner) {
-          const m = one instanceof Error && typeof one.message === 'string' ? one.message : '';
+          if (!(one instanceof Error)) continue;
+          const m = typeof one.message === 'string' && one.message !== ''
+            ? one.message : fieldsText(one as unknown as Record<string, unknown>, false);
           if (m !== '' && !parts.includes(m)) parts.push(m);
         }
       }
-      return parts.length > 0 ? parts.join('; ') : scalar(err.name) ?? 'an error with no message';
+      if (parts.length > 0) return parts.join('; ');
+      const own = fieldsText(err as unknown as Record<string, unknown>, false);
+      return own !== '' ? own : scalar(err.name) ?? 'an error with no message';
     }
     if (err !== null && typeof err === 'object') {
-      const record = err as Record<string, unknown>;
-      const message = scalar(record.message);
-      const details = KNOWN_FIELDS.flatMap((k) => {
-        const v = scalar(record[k]);
-        return v === undefined ? [] : [`${k} ${v}`];
-      });
-      const text = [message, details.length > 0 ? `(${details.join(', ')})` : undefined]
-        .filter((part): part is string => part !== undefined && part !== '').join(' ');
+      const text = fieldsText(err as Record<string, unknown>, true);
       return text !== '' ? text : 'a rejection carrying no readable reason';
     }
     return 'a rejection carrying no readable reason';
