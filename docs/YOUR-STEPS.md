@@ -1,6 +1,37 @@
 # YOUR-STEPS — what only you can do
 
-## OPEN RIGHT NOW — three, all cheap to answer (AS and AT raised 15 September 2026, AU on the 16th)
+## OPEN RIGHT NOW — five, all cheap to answer (AS and AT raised 15 September 2026, AU, AV and AW on the 16th)
+
+### AV · A hotel's rooms never match the board's "rooms" filter — is that right?
+
+**What happens today, in the new Postgres board and on the website:** the form asks
+a hotel for its number of rooms under its own field (up to 10,000 rooms), not under
+the "rooms" field an apartment or a villa uses. The board's filter "3 rooms or more"
+reads only the "rooms" field — so **no hotel ever matches it**, whatever size it is.
+The card does not show a hotel's room count either.
+
+**Why it was built this way:** a hotel's 200 rooms and a flat's 3 rooms are not the
+same kind of number, and mixing them would put every hotel at the top of any
+"rooms" search. Found by `mokawlon-84`; kept as it is until you decide.
+
+**The choice:** leave it (hotels are found by type, not by rooms), or count a hotel's
+rooms in the filter too. Nothing breaks either way; the answer only changes what a
+buyer searching by rooms sees.
+
+### AW · Until the background worker exists, a suspension's end date does not bring adverts back
+
+**What you would see:** a moderator suspends a seller "until" a date. The seller's
+adverts leave every board — correct. When the date passes, the suspension ends, but
+**the adverts stay hidden** until a moderator lifts the suspension by hand. The seller
+sees them in «عقاراتي» as approved and active; no buyer can find them.
+
+**What is built:** the job that puts them back (migration `0205`), tested. It has to
+be run every few minutes by the background worker, and **the worker is not built
+yet** — so until then this is how the product behaves. Found by `mokawlon-84`.
+
+**Nothing to decide** unless you want a moderator told to lift suspensions by hand in
+the meantime. This is here so the behaviour is not a surprise.
+
 
 ### AU · May I correct what the website's AGENTS.md tells agents about security?
 
