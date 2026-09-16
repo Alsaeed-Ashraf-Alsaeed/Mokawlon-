@@ -80,7 +80,12 @@ describe('a refusal never carries the password — whatever shape the failure ta
   // redaction boundary — `mokawlon-e6` measured three of four shapes printing the
   // password. The first fix scrubbed the DESCRIBER'S OUTPUT, and `mokawlon-2f`
   // measured that leaking too: JSON escapes a quote, a backslash and a newline, and
-  // an escaped password matches none of the forms the scrub knew.
+  // an escaped password matches none of the forms the scrub knew. Two more rounds
+  // recognised reshapings and 2f measured more each time, so the boundary is now an
+  // ALLOWLIST — only a message and known scalar fields reach the text, and the text
+  // is scrubbed. These cases span every round; the text-layer ones are the Error
+  // message, the plain object's message and code, the lower-case escape and the
+  // AggregateError, since those carry the password in text the allowlist admits.
   //
   // THE FIXTURE IS THE POINT. The first one, `PW-SENTINEL-8842`, reads the same raw,
   // JSON-escaped and percent-encoded, so no test could tell whether the scrub
@@ -112,11 +117,14 @@ describe('a refusal never carries the password — whatever shape the failure ta
     ['the password three objects deep', { a: { b: { c: PW } } }, 'query'],
     ['a cyclic object holding the password', cyclic, 'factory'],
     ['an object whose own toJSON returns the password', { toJSON: () => PW }, 'factory'],
-    // The encoding the TEXT layer cannot know: a JSON body carried as a string, as
-    // HTTP and database client wrappers do. The password is escaped once inside the
-    // body and again when the describer serialises the object — a form no list of
-    // encodings anticipates, and the reason the values are scrubbed first.
+    // A JSON body carried as a string, as HTTP and database client wrappers do: the
+    // password escaped once inside the body and again on serialising — a form no list
+    // of encodings anticipates. `body` is not a field the allowlist carries, so it
+    // never reaches the text at all.
     ['a JSON body carried as a string — the password escaped twice', { body: JSON.stringify({ password: PW }) }, 'query'],
+    // And the fields the allowlist DOES carry, which the text scrub must clean.
+    ['a plain object whose message holds the password', { message: `auth failed for ${PW}` }, 'factory'],
+    ['a known scalar field holding the password', { code: PW, port: 5432 }, 'query'],
   ] as const) {
     test(`${name}: refused, and no form of the password survives`, async () => {
       await assert.rejects(refusal(reject, at), (err: unknown) => {
@@ -127,10 +135,9 @@ describe('a refusal never carries the password — whatever shape the failure ta
     });
   }
 
-  test('a Symbol described with the password — the case only the text layer catches', async () => {
-    // The value walk passes non-objects through untouched, and the describer
-    // prints a Symbol as `Symbol(<description>)`. So this is the shape that proves
-    // the second layer is doing work rather than decoration.
+  test('a Symbol described with the password — not a string, so not described', async () => {
+    // `describeRejection` would print it as `Symbol(<description>)`. The allowlist
+    // admits strings, Errors and known scalar fields, and a Symbol is none of them.
     await assert.rejects(refusal(Symbol(PW), 'factory'), (err: unknown) =>
       err instanceof StartupRefused && clean(err.message));
   });
@@ -169,27 +176,37 @@ describe('a password carried as bytes or characters, not as one string', () => {
   const PW = `${MARK}"q\\u/o%t\nw${MARK}`;
   const url = `postgres://app:${encodeURIComponent(PW)}@127.0.0.1:1/mokawlon_staging`;
 
-  /** Whether the password can be rebuilt from a message: as text, or as an ordered run of char codes or characters. */
+  /**
+   * Whether the password can be rebuilt from a message.
+   *
+   * MAXIMALLY SENSITIVE, because a detector's blindness reads as a clean result.
+   * It parses any JSON in the message and flattens EVERY string and number leaf in
+   * document order — index keys sorted, other keys and nulls skipped — twice: numbers
+   * read as character codes, and numbers read as digits. A reshaping that survives
+   * in any order-preserving form shows up in one of them. The first version keyed on
+   * "every key is an index" and put a space for a null, and 2f's array-like with a
+   * `length` key and characters interleaved with nulls both walked straight past it —
+   * which the control below caught.
+   */
   function rebuilds(message: string): boolean {
     if (message.includes(MARK)) return true;
     const at = message.search(/[{[]/);
     if (at < 0) return false;
     let value: unknown;
     try { value = JSON.parse(message.slice(at)); } catch { return false; }
-    const seen = (x: unknown): boolean => {
-      if (typeof x === 'string') return x.includes(MARK);
-      if (x === null || typeof x !== 'object') return false;
+    let asCodes = '';
+    let asDigits = '';
+    const walk = (x: unknown): void => {
+      if (typeof x === 'string') { asCodes += x; asDigits += x; return; }
+      if (typeof x === 'number') { asCodes += String.fromCharCode(x); asDigits += String(x); return; }
+      if (x === null || typeof x !== 'object') return;
       const keys = Object.keys(x);
-      if (keys.length > 0 && keys.every((k) => /^\d+$/.test(k))) {
-        const run = keys.map(Number).sort((a, b) => a - b).map((k) => {
-          const e = (x as Record<number, unknown>)[k];
-          return typeof e === 'number' ? String.fromCharCode(e) : typeof e === 'string' ? e : ' ';
-        }).join('');
-        if (run.includes(MARK)) return true;
-      }
-      return Object.values(x).some(seen);
+      const indexed = keys.filter((k) => /^\d+$/.test(k)).sort((a, b) => Number(a) - Number(b));
+      const ordered = indexed.length > 0 ? [...indexed, ...keys.filter((k) => !/^\d+$/.test(k))] : keys;
+      for (const k of ordered) walk((x as Record<string, unknown>)[k]);
     };
-    return seen(value);
+    walk(value);
+    return asCodes.includes(MARK) || asDigits.includes(MARK);
   }
 
   const bytes = Buffer.from(PW);
@@ -200,6 +217,11 @@ describe('a password carried as bytes or characters, not as one string', () => {
     ['an array of characters', { pw: [...PW] }],
     ['an index-keyed object of characters', { pw: Object.fromEntries([...PW].map((c, i) => [String(i), c])) }],
     ['an array of character codes', { pw: [...PW].map((c) => c.charCodeAt(0)) }],
+    // The three `mokawlon-2f` measured leaking past the recognisers, and the reason
+    // the boundary became an allowlist: each evaded one specific clause.
+    ['an array-like with a length key', { pw: { ...Object.fromEntries([...PW].map((c, i) => [String(i), c])), length: PW.length } }],
+    ['a chunked array', { pw: [[...PW.slice(0, 11)], [...PW.slice(11)]] }],
+    ['characters interleaved with nulls', { pw: [...PW].flatMap((c) => [c, null]) }],
   ];
 
   test('CONTROL — the detector rebuilds every form when nothing scrubs it', () => {
@@ -222,17 +244,29 @@ describe('a password carried as bytes or characters, not as one string', () => {
     });
   }
 
-  test('raw bytes are withheld whole — even in an encoding that spells nothing byte by byte', async () => {
-    // UTF-16LE puts a zero byte between every character, so neither the text nor
-    // the character-code reading of the sequence spells the password. Only the rule
-    // that raw bytes are opaque withholds it, and this asserts that rule's output
-    // directly rather than trusting a detector to decode every encoding there is.
-    await assert.rejects(openConnection(url, () => { throw { raw: Buffer.from(PW, 'utf16le') }; }),
-      (err: unknown) => err instanceof StartupRefused && err.message.includes('"raw":"***"'));
+  test('NO STRUCTURE SURVIVES — whatever encoding the bytes are in', async () => {
+    // The allowlist's promise, asserted directly rather than through a detector that
+    // would have to decode every encoding there is: UTF-16 puts a zero byte between
+    // every character and spells nothing element by element. Not one field of a
+    // payload that is not a known scalar reaches the message.
+    for (const payload of [
+      { raw: Buffer.from(PW, 'utf16le') },
+      { raw: new Uint8Array(Buffer.from(PW)), note: { nested: [PW] } },
+      { config: { connectionString: url }, detail: [url] },
+    ]) {
+      await assert.rejects(openConnection(url, () => { throw payload; }), (err: unknown) => {
+        assert.ok(err instanceof StartupRefused);
+        assert.ok(!/[{[]/.test(err.message), `structure reached the message: ${err.message}`);
+        return true;
+      });
+    }
   });
 
-  test('CONTROL — ordinary arrays and numbers in a reason survive', async () => {
-    await assert.rejects(openConnection(url, () => { throw { codes: ['ECONNRESET', 'EPIPE'], ports: [5432, 6432] }; }),
-      (err: unknown) => err instanceof StartupRefused && /ECONNRESET/.test(err.message) && /6432/.test(err.message));
+  test('CONTROL — what a refusal needs survives: a message, and the known scalar fields', async () => {
+    // Without this, a boundary that printed nothing at all would pass every test above.
+    await assert.rejects(
+      openConnection(url, () => { throw { message: 'connection reset', code: 'ECONNRESET', syscall: 'read', address: '10.8.0.2', port: 6432 }; }),
+      (err: unknown) => err instanceof StartupRefused
+        && ['connection reset', 'ECONNRESET', 'read', '10.8.0.2', '6432'].every((part) => err.message.includes(part)));
   });
 });

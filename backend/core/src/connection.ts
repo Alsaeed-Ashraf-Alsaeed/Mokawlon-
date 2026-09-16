@@ -25,7 +25,6 @@
 // first caller for which that has to be checked rather than assumed.
 // (`mokawlon-e6`.)
 import type { Queryer } from './contractors.ts';
-import { describeRejection } from './errors.ts';
 
 /** The only role either caller serves reads as. */
 export const APP_ROLE = 'mokawlon_app';
@@ -103,19 +102,28 @@ export async function assertConnection(db: Queryer): Promise<void> {
 /**
  * A failure's reason, with the connection string's secret taken out of it.
  *
- * `describeRejection` is a TOTALITY function — any rejection becomes text, and a
- * value that is not an Error becomes every property it has, as JSON. That is
- * right for the health probe, which must say something about whatever it is
- * handed, and wrong at a boundary whose output is printed: three of four shapes
- * `mokawlon-e6` put through `openConnection` printed the password.
+ * AN ALLOWLIST, NOT A DENYLIST, and the history is why. `describeRejection` is a
+ * TOTALITY function: any rejection becomes text, and a value that is not an Error
+ * becomes every property it has, as JSON — right for the health probe, which
+ * must say something about whatever it is handed, and wrong at a boundary whose
+ * output is printed. `mokawlon-e6` measured three of four shapes printing the
+ * password. Three rounds of fixes then each recognised the shapes the last round
+ * had measured leaking — JSON-escaped, percent-encoded in lower case, a Buffer, a
+ * String object, an array of characters — and `mokawlon-2f` measured three more
+ * each time: an array-like with a `length` key, a chunked array, characters
+ * interleaved with nulls. Recognising reshaped secrets has no last move; the space
+ * of representations is unbounded and choosing a new one costs nothing.
  *
- * THE VALUES ARE SCRUBBED BEFORE THEY ARE DESCRIBED. The first fix scrubbed the
- * describer's OUTPUT, and `mokawlon-2f` measured it leaking: JSON escapes a quote,
- * a backslash and a newline, so an escaped password matched none of the forms the
- * scrub knew — a scrub applied after a serializer must know every encoding the
- * serializer applies, and that one knew none. So every string the describer could
- * read is cleaned first; then the text is cleaned again, in every encoding, as a
- * second layer rather than the only one.
+ * So nothing structured survives. A refusal is given only what a refusal needs:
+ * an Error's message (or its inner errors' messages, or its name), a string, and
+ * a handful of known scalar fields a connection failure carries. Every other
+ * object, array and value is dropped. There is no structure left to reshape a
+ * secret into, and no recogniser left to extend.
+ *
+ * What remains is free TEXT, and the text is scrubbed of the URL and its password
+ * in every form a string encoding produces: raw, JSON-escaped, percent-encoded in
+ * either hex case, and decoded. A password deliberately reshaped INSIDE a message
+ * string is not detected — the boundary bounds structure, not what a message says.
  *
  * A URL that does not parse cannot be told apart from its secret, so the reason
  * is withheld rather than guessed at: a redaction boundary says LESS when unsure.
@@ -128,12 +136,13 @@ export function reasonWithoutSecrets(err: unknown, url: string): string {
   } catch {
     return 'the reason is withheld, because DATABASE_URL does not parse as a URL and its secret cannot be told apart from the rest of it';
   }
-  const secrets = secretForms(url, password);
-  return scrubText(describeRejection(scrubValue(err, secrets, 0, new WeakSet())), secrets);
+  return scrubText(reasonOf(err), secretForms(url, password));
 }
 
 const SCRUBBED = '***';
-const DEEPEST = 8;
+
+/** Scalar fields a connection failure carries, and the only fields of a plain object that survive. */
+const KNOWN_FIELDS = ['code', 'errno', 'syscall', 'address', 'port'] as const;
 
 /** Every form a secret can take in text: raw, percent-encoded in either case, decoded, and JSON-escaped. */
 function secretForms(url: string, password: string): string[] {
@@ -157,80 +166,48 @@ function scrubText(text: string, secrets: readonly string[]): string {
   return out;
 }
 
-/** Whether a sequence of elements spells a secret: as text, as character codes, or as UTF-8 bytes. */
-function spellsSecret(elements: readonly unknown[], secrets: readonly string[]): boolean {
-  let asText = '';
-  let asCodes = '';
-  const bytes: number[] = [];
-  for (const e of elements) {
-    if (typeof e === 'string') { asText += e; asCodes += e; continue; }
-    if (typeof e === 'number' && Number.isInteger(e) && e >= 0 && e <= 0x10ffff) {
-      asCodes += String.fromCodePoint(e);
-      if (e <= 0xff) bytes.push(e);
-      continue;
-    }
-    // A break in the run, so two halves either side of it cannot join into a secret.
-    asText += ' '; asCodes += ' ';
-  }
-  const candidates = [asText, asCodes];
-  if (bytes.length === elements.length) {
-    try { candidates.push(new TextDecoder('utf-8', { fatal: true }).decode(Uint8Array.from(bytes))); } catch { /* not UTF-8 */ }
-  }
-  return candidates.some((c) => c !== '' && scrubText(c, secrets) !== c);
+/** A string, number or boolean as text; anything else is not a scalar and does not survive. */
+function scalar(v: unknown): string | undefined {
+  return typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean' ? String(v) : undefined;
 }
 
 /**
- * A copy of `value` in which every string the describer could read is scrubbed.
+ * Only what a refusal needs, as text — before any scrubbing.
  *
- * TOTAL, like the describer it feeds: any read that throws — a Proxy trap, a
- * throwing getter — makes the whole value a constant, which says less rather than
- * failing. Cycles and depth are bounded. An Error is rebuilt with only what the
- * describer reads of one: its message, its name, and an AggregateError's
- * `.errors`. A plain object is rebuilt from its own keys, so a `toJSON` it
- * carried cannot run on the copy.
- *
- * A SECRET NEED NOT BE ONE STRING. Both scrub layers match contiguous text, and a
- * password carried as a Buffer, a String object or an array of characters is
- * printed element by element — it never forms a run, and passed both.
- * (`mokawlon-2f`.) So any array or index-keyed object whose elements SPELL a
- * secret — joined as text, as character codes, or decoded as UTF-8 bytes — is
- * withheld whole; a String object is one of those, since its own keys are its
- * characters. Only one that actually spells it: an array of error codes or port
- * numbers passes through. And raw bytes are opaque outright, because some
- * encodings spell nothing element by element — UTF-16 puts a zero byte between
- * every character — and a refusal never needs a byte array's contents.
+ * TOTAL, like the describer it replaces here: a read that throws — a Proxy trap,
+ * a throwing getter — yields a constant, which says less rather than failing.
  */
-function scrubValue(value: unknown, secrets: readonly string[], depth: number, seen: WeakSet<object>): unknown {
+function reasonOf(err: unknown): string {
   try {
-    if (typeof value === 'string') return scrubText(value, secrets);
-    if (typeof value === 'function') return undefined;
-    if (value === null || typeof value !== 'object') return value;
-    if (seen.has(value) || depth >= DEEPEST) return SCRUBBED;
-    seen.add(value);
-    if (ArrayBuffer.isView(value) || value instanceof ArrayBuffer) return SCRUBBED;
-    const keys = Object.keys(value);
-    const sequence = Array.isArray(value) ? value
-      : keys.length > 0 && keys.every((k) => /^\d+$/.test(k))
-        ? keys.map(Number).sort((a, b) => a - b).map((k) => (value as Record<number, unknown>)[k])
-        : null;
-    if (sequence && spellsSecret(sequence, secrets)) return SCRUBBED;
-    if (value instanceof Error) {
-      const message = scrubText(String(value.message ?? ''), secrets);
-      const inner = (value as { errors?: unknown }).errors;
-      const copy = Array.isArray(inner)
-        ? new AggregateError(inner.map((e) => scrubValue(e, secrets, depth + 1, seen)), message)
-        : new Error(message);
-      copy.name = scrubText(String(value.name), secrets);
-      return copy;
+    if (typeof err === 'string') return err;
+    if (err instanceof Error) {
+      if (typeof err.message === 'string' && err.message !== '') return err.message;
+      // An empty message with inner errors is `pg` refusing every address a
+      // hostname resolved to: each one's message, both address families.
+      const inner = (err as { errors?: unknown }).errors;
+      const parts: string[] = [];
+      if (Array.isArray(inner)) {
+        for (const one of inner) {
+          const m = one instanceof Error && typeof one.message === 'string' ? one.message : '';
+          if (m !== '' && !parts.includes(m)) parts.push(m);
+        }
+      }
+      return parts.length > 0 ? parts.join('; ') : scalar(err.name) ?? 'an error with no message';
     }
-    if (Array.isArray(value)) return value.map((v) => scrubValue(v, secrets, depth + 1, seen));
-    const copy: Record<string, unknown> = {};
-    for (const key of Object.keys(value)) {
-      copy[scrubText(key, secrets)] = scrubValue((value as Record<string, unknown>)[key], secrets, depth + 1, seen);
+    if (err !== null && typeof err === 'object') {
+      const record = err as Record<string, unknown>;
+      const message = scalar(record.message);
+      const details = KNOWN_FIELDS.flatMap((k) => {
+        const v = scalar(record[k]);
+        return v === undefined ? [] : [`${k} ${v}`];
+      });
+      const text = [message, details.length > 0 ? `(${details.join(', ')})` : undefined]
+        .filter((part): part is string => part !== undefined && part !== '').join(' ');
+      return text !== '' ? text : 'a rejection carrying no readable reason';
     }
-    return copy;
+    return 'a rejection carrying no readable reason';
   } catch {
-    return SCRUBBED;
+    return 'an unreadable rejection';
   }
 }
 
