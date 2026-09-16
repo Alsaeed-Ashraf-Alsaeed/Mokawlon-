@@ -379,12 +379,25 @@ placement: which artifact arrives is a measured property, and it decides where a
 correction has to land, not only where new text goes.
 
 **How to apply:** when the same guidance exists in more than one copy, find every
-copy before fixing one — `grep` the distinctive sentence, not the filename — and
-fix the one that ARRIVES first. Then state in the commit which copies were
-changed and which were left, because the next reader's evidence that the claim
-was corrected is the commit, not the file. And note the asymmetry can run the
-wrong way round: here the copy holding all the protocol is the one that never
-loads, so "sync the two copies" would move the wrong direction.
+copy before fixing one — search by SUBJECT: grep the identifier the claim is about
+(here `firestore.rules`) and read every hit, including the ones whose wording you
+do not recognise — and fix the one that ARRIVES first. Then state in the commit
+which copies were changed and which were left, because the next reader's evidence
+that the claim was corrected is the commit, not the file. And note the asymmetry
+can run the wrong way round: here the copy holding all the protocol is the one
+that never loads, so "sync the two copies" would move the wrong direction.
+
+*Corrected after it was first committed, by its author.* The first version of this
+rule said *grep the distinctive sentence, not the filename*. That is exactly what
+was done, twice, and it is what failed: **a claim restated in different words is a
+different string.** Each copy states this claim twice — in the security section,
+"standing between the data", and in the numbered constraints at the top,
+"guarding the data", the block every agent reads first — and both passes found the
+sectioned wording and missed the paraphrase. So the batch-2 fix was incomplete even
+in the file it fixed: the root copy's constraints still make the claim, two hundred
+lines above the corrected section. `mokawlon-2f` found the headline by searching
+differently. The narrowest instrument is your own recollection of the wording, and
+it feels like the most targeted one. (`mokawlon-e6`.)
 
 ### A residual stated over a set is read as one risk
 
@@ -546,6 +559,19 @@ My first refusal-kind probe used the password `p`, so the scrub replaced every
 letter p and "pool ctor failed" came out as "***ool ctor failed" — which reads
 exactly like a redaction defect. Re-run with a realistic password, intact. Check
 the fixture before reporting anything that depends on its shape.
+
+### A lesson that corrects an earlier lesson has to reach the index line, not just the file
+
+*(`mokawlon-3a`)*
+
+The `absent-and-malformed` memory index line still stated the framing the new
+section corrects — "ask absent / malformed / valid" — with no hint that "malformed"
+was the wrong axis. Since the index is the part that actually arrives in context
+and the file is one hop away, a reader would have got the superseded advice and
+never reached the correction. A lesson that corrects an earlier lesson has to
+reach the index line, not just the file — otherwise the superseded version is the
+one that auto-loads and the correction is the part nobody sees. Same shape as the
+AGENTS.md finding, one level down.
 
 ### A boundary built around return values misses what is emitted
 
