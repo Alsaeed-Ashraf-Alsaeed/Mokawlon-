@@ -2377,7 +2377,8 @@ describe('a grant cannot be talked into anything', () => {
     // existing database went stale. `pg_depend` records a generation expression's
     // functions but not the functions a body calls — 0 edges from spec_count to
     // ar_digits — so callees are found by scanning bodies for `name(`, to a
-    // fixpoint, over the functions in `public`.
+    // fixpoint, over the functions in every schema but pg_catalog and
+    // information_schema. A signature outside the search path prints qualified.
     //
     // IF THIS IS RED BECAUSE YOU CHANGED ONE OF THESE FUNCTIONS: replacing it does
     // not recompute a single stored value. Ship the change as a migration that
@@ -2403,7 +2404,14 @@ describe('a grant cannot be talked into anything', () => {
           JOIN pg_attribute a ON a.attrelid = ad.adrelid AND a.attnum = ad.adnum AND a.attgenerated = 's'
           JOIN pg_class c ON c.oid = ad.adrelid AND c.relnamespace = 'public'::regnamespace
          WHERE d.refclassid = 'pg_proc'::regclass),
-      userfn AS (SELECT oid, proname FROM pg_proc WHERE pronamespace = 'public'::regnamespace),
+      -- EVERY schema but the system's own, not only public: an extension installed
+      -- into a schema of its own is the realistic way a function arrives beside
+      -- ours, and it would otherwise sit under a generated column unpinned.
+      -- (\`mokawlon-2f\` measured a function in a new schema passing green.)
+      -- Built-ins in pg_catalog are out of scope: they change with the server,
+      -- not with a migration.
+      userfn AS (SELECT oid, proname FROM pg_proc
+                  WHERE pronamespace NOT IN ('pg_catalog'::regnamespace, 'information_schema'::regnamespace)),
       reach(fn) AS (
         SELECT d.fn FROM direct d JOIN userfn u ON u.oid = d.fn
         UNION
