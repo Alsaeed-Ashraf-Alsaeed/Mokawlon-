@@ -1823,6 +1823,16 @@ and it is not urgent — nothing reads this until there is a dashboard.
 (`mokawlon-90` found it, and the sharp version of the warning is theirs: the
 risk here is not a missing dashboard, it is a confident wrong one.)
 
+**Not built yet, and one constraint on building it (16 Sep 2026, `mokawlon-84`).**
+The two property and listings boards (`properties_live`, `listings_live`) carry the
+advertiser's phone number and, for properties, the national address and the map pin —
+the detail page needs them. Reporting is deliberately refused those columns, which is
+why it still cannot read either board even though the permission on the board is
+there. So "reporting sees the boards" will be built as separate reporting views that
+leave the contact columns out — never by giving reporting the phone number. Until
+then the unusable permission stays in place, pinned by a test, because your answer
+is to open these boards, not to remove them.
+
 ---
 
 # LATER — when the API needs somewhere to live
