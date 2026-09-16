@@ -16,6 +16,7 @@ import pg from 'pg';
 import type { Queryer } from '../../../../backend/core/src/contractors.ts';
 import { openConnection } from '../../../../backend/core/src/connection.ts';
 import { publicReadsFrom } from './mode';
+import { printableIdleFailure } from './startup';
 
 let reader: Promise<Queryer> | undefined;
 
@@ -28,7 +29,10 @@ export function publicReader(env: Record<string, string | undefined> = process.e
   if (publicReadsFrom(env) !== 'postgres') {
     throw new Error('publicReader() was called while public pages read Firestore — check publicReadsFrom() first');
   }
-  reader ??= openConnection(env.DATABASE_URL, (url) => new pg.Pool({ connectionString: url }))
+  // A connection lost while idle is heard by core's listener and printed here by the
+  // same audience rule as a refusal; without that listener the process would end.
+  reader ??= openConnection(env.DATABASE_URL, (url) => new pg.Pool({ connectionString: url }),
+    (failure) => console.error(printableIdleFailure(failure, env)))
     .then((connection) => connection.db);
   return reader;
 }

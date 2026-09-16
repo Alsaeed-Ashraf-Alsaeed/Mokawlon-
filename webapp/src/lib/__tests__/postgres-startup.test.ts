@@ -1,8 +1,8 @@
 // منصة مقاولون — which database public pages read, and what a refusal prints.
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { StartupRefused } from "../../../../backend/core/src/connection.ts";
 import { publicReadsFrom } from "../postgres/mode";
-import { printableRefusal } from "../postgres/startup";
+import { printableRefusal, printableIdleFailure } from "../postgres/startup";
 
 describe("MOKAWLON_PUBLIC_READS", () => {
   it("absent or empty is Firestore — what production runs today", () => {
@@ -66,5 +66,66 @@ describe("a startup refusal, as the website prints it", () => {
     ] as const) {
       expect(printableRefusal(new StartupRefused(message, kind), {})).toContain(message);
     }
+  });
+});
+
+describe("a connection lost while idle, as the website prints it", () => {
+  const failure = { reason: "terminating connection for db.internal", reasonClass: "57P01" };
+
+  it("strict by default: the class, never the reason", () => {
+    const line = printableIdleFailure(failure, {});
+    expect(line).toContain("57P01");
+    expect(line).not.toContain("db.internal");
+  });
+
+  it("MOKAWLON_STARTUP_DETAIL=1 prints the scrubbed reason", () => {
+    expect(printableIdleFailure(failure, { MOKAWLON_STARTUP_DETAIL: "1" })).toContain("db.internal");
+  });
+});
+
+describe("the startup hook EXITS on a refusal — a throw alone leaves Next serving 500s", () => {
+  // Measured on Next 16: a throw from register() keeps the server listening and
+  // answering every request 500. So the refusal path calls process.exit(1), and
+  // nothing but this file would notice that line deleted. (mokawlon-2f.)
+  // The module runs at import, so each case re-imports it fresh.
+  let exited: number[];
+  let printed: string[];
+
+  beforeEach(() => {
+    vi.resetModules();
+    exited = [];
+    printed = [];
+    vi.spyOn(process, "exit").mockImplementation(((code?: number) => {
+      exited.push(code ?? 0);
+      throw new Error(`exit ${code}`);
+    }) as never);
+    vi.spyOn(console, "error").mockImplementation((...parts: unknown[]) => { printed.push(parts.join(" ")); });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllEnvs();
+  });
+
+  it("a connection string pasted as the mode: exit 1, and the value is not printed", async () => {
+    vi.stubEnv("MOKAWLON_PUBLIC_READS", "postgres://app:PASTED-SECRET-19@db.internal/x");
+    await expect(import("../../instrumentation-node")).rejects.toThrow("exit 1");
+    expect(exited).toEqual([1]);
+    expect(printed.join("\n")).not.toContain("PASTED-SECRET-19");
+    expect(printed.join("\n")).toContain("refusing to start");
+  });
+
+  it("postgres mode with no DATABASE_URL: exit 1", async () => {
+    vi.stubEnv("MOKAWLON_PUBLIC_READS", "postgres");
+    vi.stubEnv("DATABASE_URL", "");
+    await expect(import("../../instrumentation-node")).rejects.toThrow("exit 1");
+    expect(exited).toEqual([1]);
+  });
+
+  it("CONTROL — Firestore mode, the default: no exit, nothing opened, nothing printed", async () => {
+    vi.stubEnv("MOKAWLON_PUBLIC_READS", "");
+    await import("../../instrumentation-node");
+    expect(exited).toEqual([]);
+    expect(printed).toEqual([]);
   });
 });
