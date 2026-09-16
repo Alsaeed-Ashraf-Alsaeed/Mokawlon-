@@ -859,3 +859,15 @@ The writer scan blanked comments, then dollar-quoted bodies, then string literal
 *(`mokawlon-3e`)*
 
 The migration scan skipped every dollar-quoted body, because function bodies are read from pg_proc. A DO block's body is dollar-quoted and is in no catalogue, so a backfill written in one was read nowhere. Before excluding a class because another reader covers it, check the other reader's population against the class, member by member.
+
+## 2026-09-16 — batch 5b-iii, measured by mokawlon-3e (resumed as mokawlon-98)
+
+### Count distinct on every FILTER column, not only the sort key
+*(`mokawlon-3e`)*
+
+Two independent fixtures of 50,000 adverts measured the app role scanning the whole board, and both had every advert's deal_status at its default. Under row security the planner estimates `deal_status <> 'closed'` from the distinct count alone, and with one distinct value it estimates no rows. The finding looked like "row security blocks the board indexes". It was "a one-valued column blocks them", and it disappeared when three values were loaded into an unchanged schema. The degenerate-fixture lesson was already written for sort keys; the same check applies to every column the query filters on, and it is the check that decides whether a plan is a property of the design or of the fixture.
+
+### A hypothesis test must be able to fail, and one that fails is the most useful result
+*(`mokawlon-3e`)*
+
+The obvious remedy, replacing `status = 'approved'` with a stored boolean, changed nothing, and that failure is what pointed at the one predicate still estimated from withheld statistics. Two earlier arms had failed for a different reason: an event trigger revoked EXECUTE on the function I altered, so the query errored instead of planning. Change one thing per copy, print the catalogue state beside each plan, and treat an arm that could not have come out differently as no arm at all.
