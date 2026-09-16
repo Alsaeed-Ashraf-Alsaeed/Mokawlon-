@@ -251,7 +251,7 @@ export function formatMetaLine(c: RoomCounts): string {
  * and 5b-iii's SQL filter has to agree with it rather than with the card; the
  * cases in `property-room-filter.test.ts` are the rule, for both. (`mokawlon-84`.)
  * A listing that states no count passes no threshold, so a threshold of 0 would
- * change the answer — the board offers 1 to 50.
+ * change the answer — the picker offers 1 to 6 and the URL accepts 1 to 50.
  */
 export function meetsRoomFilter(p: Property, rooms: number | null, baths: number | null): boolean {
   const n = (k: string): number => specCount(p.specs[k]) ?? 0;

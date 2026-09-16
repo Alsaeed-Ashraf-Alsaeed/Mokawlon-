@@ -46,6 +46,24 @@ describe("the baths threshold reads bathrooms alone", () => {
   }
 });
 
+describe("keys the rule must IGNORE, each beside a count it does read", () => {
+  // Cases that give values only to the keys a rule reads cannot see it reading one
+  // more: counting floors into rooms, or bedrooms into baths, left every earlier case
+  // green (`mokawlon-84`). A decision that something does not count is a case here,
+  // not a comment — hotels among them, whose rooms are `roomsCount`, never `rooms`.
+  const cases: [string, Record<string, unknown>, number | null, number | null][] = [
+    ["floors do not count as rooms", { floors: 5 }, 1, null],
+    ["living rooms do not count as rooms", { livingRooms: 3 }, 1, null],
+    ["a hotel's roomsCount does not count as rooms (decided, 5b-i)", { roomsCount: 200 }, 1, null],
+    ["bedrooms do not count as baths", { bedrooms: 3 }, null, 1],
+    ["rooms do not count as baths", { rooms: 3 }, null, 1],
+    ["bathrooms do not count as rooms", { bathrooms: 4 }, 1, null],
+  ];
+  for (const [name, specs, rooms, baths] of cases) {
+    it(name, () => expect(meetsRoomFilter(at(specs), rooms, baths)).toBe(false));
+  }
+});
+
 describe("the two thresholds together, and neither", () => {
   it("both must hold", () => {
     expect(meetsRoomFilter(at({ rooms: 3, bathrooms: 1 }), 3, 2)).toBe(false);
