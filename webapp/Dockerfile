@@ -12,7 +12,7 @@
 #
 # BUILT FROM THE REPOSITORY ROOT, not from `webapp/`:
 #
-#   docker build -f webapp/Dockerfile .
+#   DOCKER_BUILDKIT=1 docker build -f webapp/Dockerfile .
 #
 # Public pages read Postgres through the queries in `backend/core`, compiled into
 # the server bundle, and a context of `webapp/` alone cannot see them. What the
@@ -47,14 +47,28 @@ COPY webapp ./webapp
 # put inside one of them is sent. So the build refuses rather than trusting which
 # builder ran it or where a key was put. (`mokawlon-2f` measured the first.)
 #
-# It refuses by NAME — a service account, an env file, a key file — at any depth,
-# and by CONTENT: any file holding a PEM private key's header, whatever it is
-# called. The content half is what the Firebase console's own download name needs,
-# `<project>-firebase-adminsdk-<id>-<hash>.json`, which no name pattern here
-# matches. (`mokawlon-2f`, who planted one.) A secret that is neither — a token
-# pasted into a `.ts` file, a key saved without its PEM header — still passes: the
-# allowlist is the control and this is the net under it. `node_modules` is skipped because only the legacy builder sends
-# one and packages ship test keys; `.env.example` because it is a template.
+# THE THREE DIRECTORIES ARE NOT EQUAL, and the worst is the least reviewed.
+# `backend/core/src` ends up inside the image. `webapp/src` is compiled, and
+# reaches a browser only if code references the file. `webapp/public` is copied to
+# the runner below and SERVED VERBATIM at its own URL — a secret there is not
+# shipped, it is published, to anyone who guesses the name. (`mokawlon-e6`;
+# measured on a built image: /file.svg came back byte-identical to the source.)
+#
+# It refuses by NAME — a service account, an env file, a key or keystore file — at
+# any depth, and by CONTENT: any file holding a PEM private key's header, whatever
+# it is called. The content half is what the Firebase console's own download name
+# needs, `<project>-firebase-adminsdk-<id>-<hash>.json`, which no name pattern here
+# matches (`mokawlon-2f`, who planted one). `*.jks` and `*.keystore` are named
+# because they are binary, with no PEM header for the content half to find, and
+# this repository holds one (`mokawlon-3a`) — which is about what this check
+# refuses in an image, not about where that key lives. A secret that is none of
+# these — a token pasted into a `.ts` file, a key saved without its header — still
+# passes: the allowlist is the control and this is the net under it.
+#
+# `node_modules` is skipped by both halves, because only the legacy builder sends
+# one and packages ship test keys. `.env.example` is exempt from the NAME half
+# only, because it is a template; one that ever held a private key's header would
+# be refused like any other file (`mokawlon-3a`).
 #
 # Each file is grepped on its own (`-exec … \;`): busybox's batched `-exec … {} +`
 # exits 1 on a clean tree, which the line below would read as a failed check and
@@ -63,7 +77,8 @@ COPY webapp ./webapp
 RUN named="$(find /app/webapp /app/backend/core \
           \( -path /app/webapp/node_modules -o -path /app/backend/core/node_modules \) -prune -o \
           -type f \( -name 'service-account*.json' -o -name '.env' -o -name '.env.*' \
-                     -o -name '*.pem' -o -name '*.key' -o -name '*.p12' \) \
+                     -o -name '*.pem' -o -name '*.key' -o -name '*.p12' \
+                     -o -name '*.jks' -o -name '*.keystore' \) \
           ! -name '.env.example' -print)" \
     && keyed="$(find /app/webapp /app/backend/core \
           \( -path /app/webapp/node_modules -o -path /app/backend/core/node_modules \) -prune -o \

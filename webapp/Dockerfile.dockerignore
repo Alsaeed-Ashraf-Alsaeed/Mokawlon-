@@ -14,7 +14,9 @@
 # `backend/core/src`, whatever its name. Those directories are the source and are
 # let in whole; a key put inside one reaches the context, and the Dockerfile's
 # fail-closed check is what refuses it — by its name, or, for a private key, by
-# its content.
+# its content. The three are not equal: a secret left in `webapp/public` is not
+# only in the image, it is SERVED at its own URL by the running site.
+# (`mokawlon-e6`.) Read that directory as published, because it is.
 #
 # If a build needs a file that is not here, add that path — never the directory
 # above it.
