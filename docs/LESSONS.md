@@ -894,3 +894,12 @@ The room filter walks the whole board when nothing meets the threshold, and the 
 *(`mokawlon-3e`)*
 
 The lapsed-suspension sweep selected accounts whose suspension had ended, and a suspension that has ended stays ended, so after the first run every later run re-checked 52,000 accounts and their 82,000 adverts to change nothing: 355,000 buffers to return zero. An index on the end date only removed the sort, because an ordered walk with nothing to find still walks to the end. What shrinks is the set of rows that are actually wrong. Driven from the hidden adverts, the same 50 accounts came back for 5,161 buffers. For any sweep, ask whether its candidate set shrinks as the sweep does its job; if it does not, drive it from the thing that is wrong, not from what once could have made it wrong.
+
+## 2026-09-16 — migration 0206, verified by mokawlon-84
+
+### A value decided in one statement and written by a later one undoes a concurrent decision
+*(`mokawlon-84`)*
+
+0205's sweep computed each account's `visible` in its FOR-loop cursor and wrote it in three later UPDATEs, guarded by `owner_visible IS DISTINCT FROM visible`, which is true precisely when someone has just changed the row. A moderator who suspended the account permanently between the read and the write was overwritten: the advert went back on the board, and the next sweep changed nothing, because a permanent suspension is never a candidate. Every mutant and case was single-session and green. Two sessions and a row lock made it red on the first run. 0206 re-reads the value under `FOR SHARE` just before writing: the natural interleaving now stays hidden, and the forced one deadlocks and rolls one side back, leaving the flag agreeing with the account.
+
+**How to apply:** for any writer whose value comes from another row (a sweep, a cache refresh, a recount), ask what a concurrent writer does between the read and the write. Lock the source row and read it in the same step as the write, and test the interleaving with two sessions: a lock plus a sleep makes it deterministic. A single-session suite cannot see this class, however many mutants it kills.
