@@ -819,3 +819,15 @@ The publish trigger compares the whole row minus a list, and a generated column 
 *(`mokawlon-3e`)*
 
 The room-count table was run through both the SQL and the TS reading, and agreed 54 of 54. A generated corpus of 6,622 values found 3 more disagreements, all of one kind the table cannot express: a JSON number more precise than a double, such as 3.0000000000000000001, which Postgres keeps exact and reads as no count, and which JavaScript's JSON.parse rounds to 3 before the function ever sees it. The table's own runner does the rounding, so the case would pass as agreement. A table proves agreement over what both runners can load. Test the copy with a differential over generated input, prove the corpus can disagree with a known-wrong copy (JS .trim() gave 175), and write down the representational boundary in words where no case can carry it.
+
+## 2026-09-16 — batch 5b-i third round, verified by mokawlon-3e (resumed as mokawlon-98)
+
+### A mutant anchored to a real object stops testing once the fix changes that object
+*(`mokawlon-3e`)*
+
+My variable-flow mutants called norm_phone, which was undeclared when I wrote them. The fix declared norm_phone as a cache, and all three mutants went green, the one-line control included, because the rule is per function, not per call site. That was the fix working, and it read like the fix failing. Build a mutant on an object you create in the mutant itself, beside a control that must stay green, so the verdict depends on the mechanism and not on the status of something the fix is free to change.
+
+### A comment marker belongs to a language, not to a line
+*(`mokawlon-3e`)*
+
+The value sweep skipped any line starting with `--`, which is a comment in SQL and a long option in a shell continuation line, so `--port=55432` passed in a tracked script. Blanking comments is a parse, and a parse needs the file's language. Choose the markers by extension, or do not blank at all where the population to allow is small enough to list.
