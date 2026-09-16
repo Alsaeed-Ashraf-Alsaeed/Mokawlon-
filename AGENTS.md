@@ -384,6 +384,12 @@ The cycle, in order, and the order is the point:
    is committed and therefore gets the same peer audit as code, and as a memory
    entry whose index line points at it, which is what survives step 8.
 
+   **A reviewer writes nothing to the repository**, so the two halves have two
+   authors: the reviewer sends the `docs/LESSONS.md` text to the implementing
+   session, which commits it verbatim, and writes the memory half itself. The
+   first version of this step said "they write" both, which asked the reviewers
+   to break their own remit.
+
    Single-homing it in memory was the first version and it was wrong twice
    over. Measured: that directory is not a git repository at all — no history,
    no diff, no remote, no reviewer, and not discoverable from the repo. And it
