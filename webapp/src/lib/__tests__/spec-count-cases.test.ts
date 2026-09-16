@@ -4,6 +4,7 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { specCount } from "@/lib/models/specCount";
 
 /**
  * WHAT THE CARD SHOWED, ON EVERY ROW OF THE SHARED TABLE.
@@ -61,6 +62,20 @@ const input = (c: Case): unknown =>
   c.absent ? undefined : c.json !== undefined ? JSON.parse(c.json) : c.value;
 const label = (c: Case): string =>
   c.absent ? "(key absent)" : c.json !== undefined ? `raw ${c.json}` : JSON.stringify(c.value);
+
+describe("the website reads every case the way Postgres does", () => {
+  // The other half of the table's purpose: 0204's tests hold `spec_count()` to
+  // `count`, and this holds `specCount` to the same column, so the two boards
+  // cannot disagree on a value neither chose.
+  it.each(TABLE.cases.map((c) => [label(c), c] as const))("%s", (_name, c) => {
+    expect(specCount(input(c))).toBe(c.count);
+  });
+
+  it("CONTROL — the reading counts and refuses, so agreement is not two nulls", () => {
+    expect(TABLE.cases.filter((c) => c.count !== null).length).toBeGreaterThan(10);
+    expect(TABLE.cases.filter((c) => c.count === null).length).toBeGreaterThan(20);
+  });
+});
 
 describe("the shared case table records what the old card showed", () => {
   it.each(TABLE.cases.map((c) => [label(c), c] as const))("%s", (_name, c) => {

@@ -15,6 +15,7 @@
  */
 import { asBool, asNum, asNullableNum, asString, asStringList } from "./parse";
 import { parseStamp } from "./askedService";
+import { specCount } from "./specCount";
 import { OFFER_GROUP_LABEL, offerInfo, typeSpec } from "@/lib/generated/propertySchema";
 
 export type PropertyStatus = "pending" | "approved" | "rejected";
@@ -212,16 +213,14 @@ export interface RoomCounts {
 }
 
 /**
- * A listing's counts, read the way this site has always read them: `asNum` on
- * the spec answer, and anything not above zero counts as none. The card and the
- * detail page both go through here, so there is one reading of `specs` to change
- * — batch 5b replaces it with a predicate shared with the Postgres parser.
+ * A listing's counts, read by `specCount` — the reading Postgres stores in the
+ * four count columns, so the card says the same thing on either board. The card
+ * and the detail page both go through here. (It was `asNum` and "above zero"
+ * until batch 5b-ii; the cases where the two differ are recorded as `cardBefore`
+ * in `backend/db/test/spec-count-cases.json`.)
  */
 export function roomCountsOf(p: Property): RoomCounts {
-  const n = (k: string): number | null => {
-    const v = asNum(p.specs[k]);
-    return v > 0 ? v : null;
-  };
+  const n = (k: string): number | null => specCount(p.specs[k]);
   return {
     rooms: n("rooms"),
     bedrooms: n("bedrooms"),

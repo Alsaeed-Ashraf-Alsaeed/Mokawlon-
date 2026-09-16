@@ -116,9 +116,13 @@ export const FIXTURES: Fixture[] = [
   { ...BASE, name: "bedrooms, no rooms", overrides: { specs: { bedrooms: 4, bathrooms: 3 } }, meta: "4 غرف نوم · 3 دورات مياه · 180 م²" },
   { ...BASE, name: "floors only", overrides: { specs: { floors: 2 } }, meta: "2 أدوار · 180 م²" },
   { ...BASE, name: "counts as strings", overrides: { specs: { rooms: "3", bathrooms: " 2 " } } },
-  // `asNum` reads Arabic-Indic digits as none, and a fraction as itself. 5b changes both.
-  { ...BASE, name: "Arabic-Indic digits (read as none, until 5b)", overrides: { specs: { rooms: "٣", bathrooms: "٢" } }, meta: "180 م²" },
-  { ...BASE, name: "a fractional count (shown as itself, until 5b)", overrides: { specs: { rooms: 2.5 } }, meta: "2.5 غرف · 180 م²" },
+  // CHANGED ON PURPOSE IN 5b-ii. Until then the card read counts with `asNum`, which
+  // read Arabic-Indic digits as none and a fraction as itself ("180 م²" and "2.5 غرف ·
+  // 180 م²" were the literals here). The card now reads them as Postgres stores them
+  // (`specCount`, one table of cases for both), so these two literals are the product
+  // change, written out — not a test updated to agree with the code.
+  { ...BASE, name: "Arabic-Indic digits (counted, since 5b-ii)", overrides: { specs: { rooms: "٣", bathrooms: "٢" } }, meta: "3 غرف · 2 دورات مياه · 180 م²" },
+  { ...BASE, name: "a fractional count (no count, since 5b-ii)", overrides: { specs: { rooms: 2.5 } }, meta: "180 م²" },
   { ...BASE, name: "a district with no city", overrides: { city: "", district: "النرجس" } },
   { ...BASE, name: "a city with no district", overrides: { district: "" } },
   { ...BASE, name: "no place at all", overrides: { city: "", district: "" } },

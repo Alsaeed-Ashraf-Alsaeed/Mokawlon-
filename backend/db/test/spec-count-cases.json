@@ -21,6 +21,7 @@
     { "value": "۴", "count": 4, "cardBefore": null, "why": "a Persian digit, folded" },
     { "value": " ٧ ", "count": 7, "cardBefore": null, "why": "an Arabic-Indic digit with spaces" },
     { "value": "03", "count": 3, "cardBefore": 3, "why": "a leading zero" },
+    { "value": "000003", "count": null, "cardBefore": 3, "why": "six characters: at most five digits, leading zeros counted among them" },
     { "value": "٠", "count": null, "cardBefore": null, "why": "zero in Arabic-Indic digits" },
     { "value": "0", "count": null, "cardBefore": null, "why": "zero as text" },
     { "value": "", "count": null, "cardBefore": null, "why": "empty text" },
