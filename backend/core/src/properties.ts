@@ -19,7 +19,7 @@
 // reads as the bet `f0a8b4f` lost and is not that bet. What `f0a8b4f` was about
 // is a view written `SELECT alias.*`, which inherits every column the TABLE
 // grows afterwards — a disclosure decided in a migration nobody is reading, by
-// somebody adding a column. `properties_live` names its thirty-eight columns, so
+// somebody adding a column. `properties_live` names every column it has, so
 // that mechanism cannot recur here at all. What remains is a future ROUTE
 // writing `SELECT * FROM properties_live`, and that is visible in the diff of
 // the route's own file, next to the schema that would also have to be widened to
@@ -69,22 +69,18 @@
 // a regulatory disclosure, so a board that hid it would be less compliant than
 // the Firestore page it replaces, not more private.
 //
-// ROOMS AND BATHS ARE NOT HERE, and the plan lists them among G1's filters. They
-// are not columns: `rooms` (11 property types), `bathrooms` (15), `bedrooms`,
-// `livingRooms` and `floors` are `spec_fields` of kind `integer`, and their
-// values live in `specs`, which `load/properties.mjs` writes as
-// `JSON.stringify(data.specs)` under a CHECK that asks only for an object of at
-// most 40 keys. So a value under `rooms` may be the number 3, the string "3",
-// "٣", or a sentence, and `(specs->>'rooms')::int` raises 22P02 on the first row
-// that is not a numeral — turning a filter into a 500 that depends on which rows
-// matched. Guarding with `jsonb_typeof` answers only the rows that happen to be
-// typed and silently drops the rest, which is a filter that WIDENS or NARROWS
-// with no signal, and there is no index for it either.
+// ROOMS AND BATHS ARE NOT FILTERED HERE YET, though the plan lists them among
+// G1's filters. The counts are `spec_fields` of kind `integer` whose values live
+// in `specs`, written verbatim from Firestore, so a value under `rooms` may be the
+// number 3, the string "3", "٣", or a sentence. A filter written over `specs`
+// either raises 22P02 on the first row that is not a numeral, turning it into a
+// 500 that depends on which rows matched, or — guarded by `jsonb_typeof` — drops
+// the untyped rows with no signal.
 //
-// The honest fix is upstream and is a decision, not a line of code: either a
-// validated write path so spec values have known types, or promoted columns for
-// the handful that are worth filtering. Filed rather than half-built, because a
-// numeric filter over untyped text is exactly the shape that reads as working.
+// So four were promoted instead. Since `0204`, `rooms`, `bedrooms`, `bathrooms`
+// and `floors` are columns of `properties` and of `properties_live`, generated
+// from `specs` by `spec_count()`. This module neither selects nor filters on them
+// yet. `livingRooms` was not promoted and is still only a key in `specs`.
 import {
   encodeCursor as encode, decodeCursor as decode, cursorFor, BadCursorError,
 } from './cursor.ts';
