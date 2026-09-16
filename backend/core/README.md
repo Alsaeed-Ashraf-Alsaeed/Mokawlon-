@@ -7,35 +7,29 @@ server code calls them in-process.
 
 ## What belongs here
 
-**A read a front end asks for — or a dependency shared by two or more such reads
-— taking its whole world as arguments.**
+**The rule is a test: `backend/api/test/core-partition.test.ts`.** It classifies
+every file in both packages and fails if any sits against the rule other than the
+declared exceptions — and fails if a declared exception stops being one. Read it
+there; what follows only explains it.
 
-- *a read a front end asks for* — **operationally: a module that RUNS SQL and is
-  served by a route or a page.** Stated as a test because three verifiers
-  re-derived it three different ways and each was confidently wrong — "imports
-  nothing" admitted the health check, counting importers readmitted it, and "a
-  module `server.ts` imports" classified `errors.ts` as a read. By this test
-  `connection.ts` and `errors.ts` fail by inspection, and `cursor.ts` (no SQL) and
-  `spec-filter.ts` (no route or page serves it) fail it and pass the next clause.
-  (`mokawlon-3a`, `mokawlon-2f`.)
-- *or a dependency shared by two or more such reads* — `cursor.ts` touches no
-  database and six reads share it; `spec-filter.ts` does query, but no route asks
-  for it — three detail reads do. The health check fails both clauses: it is not
-  a read, and it is imported only by the process's own `main.ts` and `server.ts`. It is the process's report on itself, not a read
-  anyone renders, so it stays in `backend/api`.
-- *its whole world as arguments* — no Fastify, no `pg`, no `jose`, and no reach
-  into the world without an import either: no `process.env`, no `fetch`, no
-  filesystem. "Imports nothing from X" is necessary and not sufficient, because
-  `process.env` needs no import.
+A module belongs in core when it is a **read** — it runs SQL, *returns its rows*,
+and a route or a page imports it directly — or a dependency imported directly by
+two or more reads; and in either case it reaches no world: no Fastify, `pg` or
+`jose`, no `process.env`, no `fetch`, no filesystem.
 
-This rule was written three times in one round, and the first two were each
-derived from the case in hand. The import clause alone admitted the health check;
-adding "a read a front end asks for" then excluded `cursor.ts` and
-`spec-filter.ts`. The version above was run over every file in both packages
-when it was written and reproduced where each one sat — the check, not the
-wording, is what makes it a rule. (`mokawlon-3a`, who ran it first.) Run it again
-and it should disagree with exactly the modules named just below as deliberate
-exceptions, and nothing else.
+"Returns its rows" is the clause that keeps the health check out. It runs
+`SELECT 1` behind a route and discards the answer — the process's report on
+itself, not a read anyone renders — while every read hands rows back. `cursor.ts`
+runs no SQL and `spec-filter.ts` is imported by no route directly; both are in core
+by the second clause, shared by several reads.
+
+The rule was written in prose seven times and each verifier who re-derived it
+landed somewhere different: "imports nothing" admitted the health check, counting
+importers readmitted it, "a module `server.ts` imports" classified `errors.ts` as
+a read, and "runs SQL and is served by a route" admitted the health check again —
+from inside the definition. That last one was found in a single run over every
+file (`mokawlon-3a`, reproduced by `mokawlon-2f`), which is why the run is now the
+rule and this paragraph is not.
 
 **Two modules here are not reads, on purpose.** `connection.ts` opens a
 connection and checks it before anything is served — the role, and the session's
@@ -43,23 +37,6 @@ limits — and refuses rather than throwing raw. `errors.ts` describes a failure
 safely, for whoever prints it. Both are in core because the reads have two
 callers, the API and the website's server code, and two copies of a safety check
 drift. The migration plan puts that discipline in core as well.
-
-Two things about that check, so a re-run reads it correctly:
-
-- **One word carries the second clause: *such*.** "Imported by two or more
-  modules" is the natural simplification, and it readmits `health.ts`, which
-  `main.ts` and `server.ts` both import — neither of them a read. 3a made exactly
-  that simplification while verifying this rule, within a minute. A re-run that
-  counts importers will report a regression that is not there, or move the file.
-  The same miscount would also qualify `errors.ts` by the second clause — it has
-  many importers and not one of them is a read — and make its exception below look
-  unnecessary. It is necessary.
-- **It has an expiry.** It read "a read a front end asks for" as *imported by
-  `server.ts`*, because no website page imports core yet — so the page half of
-  the rule was untested, not passing. Once pages call core (the next batches), a
-  query only a page asks for fails that reading, and the check has to count pages
-  too, or it will file that query in `backend/api` by a rule that exists to keep
-  it out.
 
 ## Where its tests are, and what holds them there
 
