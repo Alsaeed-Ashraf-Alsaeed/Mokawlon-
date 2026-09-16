@@ -39,10 +39,13 @@ vi.mock("pg", () => {
 const DATABASE_URL = "postgres://mokawlon_app:Idle-Secret-4410@db.internal:5432/mokawlon";
 
 // `pg` puts no SQLSTATE in a DatabaseError's message; the class travels on `.code`.
+// The connection string is PLANTED in the message — a real 57P01 does not carry
+// it — so that a reason printed without core's scrub would show the password, and
+// the check for it can fail. (`mokawlon-2f`: without the plant it could not.)
 function lostBackend(): Error {
-  return Object.assign(new Error("terminating connection due to administrator command on db.internal:5432"), {
-    code: "57P01",
-  });
+  return Object.assign(
+    new Error(`terminating connection due to administrator command for ${DATABASE_URL} on db.internal:5432`),
+    { code: "57P01" });
 }
 
 describe("a connection lost while idle, through the reader", () => {
@@ -71,17 +74,19 @@ describe("a connection lost while idle, through the reader", () => {
     return printed.join("\n");
   }
 
+  // No password check in this arm: it prints no reason at all, so the password
+  // could show only if strictness AND the scrub both broke, and the host check
+  // already fails on the first.
   it("prints the class, never the host — the website's default audience", async () => {
     const out = await openAndLose({ MOKAWLON_PUBLIC_READS: "postgres", DATABASE_URL });
     expect(out).toContain("database connection lost while idle");
     expect(out).toContain("57P01");
     expect(out).not.toContain("db.internal");
-    expect(out).not.toContain("Idle-Secret-4410");
   });
 
-  it("CONTROL — the reader passes its own env: with the opt-in the same event names the host", async () => {
+  it("with the opt-in: the reader passes its own env, and the reason it prints went through core's scrub", async () => {
     const out = await openAndLose({ MOKAWLON_PUBLIC_READS: "postgres", DATABASE_URL, MOKAWLON_STARTUP_DETAIL: "1" });
-    expect(out).toContain("db.internal");
+    expect(out).toContain("db.internal"); // CONTROL — the reason is printed, so the next line can fail
     expect(out).not.toContain("Idle-Secret-4410");
   });
 });
