@@ -3404,6 +3404,12 @@ describe('a partial index a route cannot prove it stays inside is not an index',
     ['listings_board_cond', 'H1 filters `l.condition = $1`, and `=` is strict'],
     ['listings_board_deliv', 'H1 emits `l.delivery_available`, the same generated column'],
     ['properties_board_dist', 'G1 filters `p.district_id = $1`, and `=` is strict'],
+    // 0206: the suspension sweep chooses its accounts from the adverts hidden now,
+    // writing `WHERE NOT owner_visible` verbatim in its candidate query — the reason
+    // these exist (`mokawlon-3e`: 5,161 buffers against 355,632 at steady state).
+    ['listings_hidden_owner', "owner_visibility_sweep's candidate query writes `NOT owner_visible` verbatim"],
+    ['properties_hidden_owner', "owner_visibility_sweep's candidate query writes `NOT owner_visible` verbatim"],
+    ['sponsored_ads_hidden_owner', "owner_visibility_sweep's candidate query writes `NOT owner_visible` verbatim"],
 
     // `contractor_profiles_rank` IS NO LONGER ON THIS LIST, and how it left is
     // the useful part. It was `WHERE is_available`, unreachable by C1, and the

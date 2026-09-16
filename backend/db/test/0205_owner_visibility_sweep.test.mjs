@@ -145,6 +145,71 @@ describe('a suspension that ends on its own date puts the adverts back', () => {
   });
 });
 
+describe('A MODERATOR WHO SUSPENDS AGAIN WHILE THE SWEEP RUNS IS NOT OVERWRITTEN (0206)', () => {
+  // `mokawlon-84`'s race. 0205 read `visible` in the loop's cursor and wrote it
+  // later, so a suspension committed in between was overwritten with `true` — and a
+  // permanent one is never swept again. The interleaving here needs no artificial
+  // lock: the moderator's transaction suspends the account (the trigger hides and
+  // locks the adverts) and has not committed when the sweep starts. The sweep's
+  // snapshot still sees the lapsed suspension, chooses the account, and waits.
+  test('a permanent re-suspension, committed while the sweep waits, stays hidden — and stays hidden after the next sweep', async () => {
+    const owner = await account();
+    const ads = await adverts(owner);
+    await db.query(`UPDATE properties SET status = 'approved', reviewed_at = now(),
+                      expires_at = now() + interval '60 days' WHERE id = $1`, [ads.property]);
+    await suspendFor(owner, 700);
+    await sleep(1100);
+    // CONTROL: stuck, which is what makes the account a candidate.
+    assert.deepEqual(await flags(ads), [false, false, false]);
+    assert.equal(await one('SELECT account_is_live(id) AS v FROM accounts WHERE id = $1', [owner]), true);
+
+    const moderator = new pg.Client({ connectionString: databaseUrl() });
+    await moderator.connect();
+    try {
+      await moderator.query('BEGIN');
+      await moderator.query(
+        `UPDATE accounts SET suspended_at = now(), suspended_until = NULL WHERE id = $1`, [owner]);
+      const running = worker.query('SELECT owner_visibility_sweep(10) AS v');
+      await sleep(600);
+      await moderator.query('COMMIT');
+      await running;
+    } finally { await moderator.end(); }
+
+    const live = () => one('SELECT count(*)::int AS v FROM properties_live WHERE id = $1', [ads.property]);
+    assert.equal(await one('SELECT account_is_live(id) AS v FROM accounts WHERE id = $1', [owner]), false,
+      'the re-suspension did not land, so nothing below is about the race');
+    assert.deepEqual(await flags(ads), [false, false, false],
+      'the sweep overwrote a suspension committed while it ran');
+    assert.equal(await live(), 0, "a suspended person's advert is on the board");
+    await sweep();
+    assert.equal(await live(), 0, 'and the next sweep did not repair it');
+  });
+});
+
+describe('THE SWEEP ONLY PUTS ADVERTS BACK; hiding is the triggers\' (0206, decided)', () => {
+  // `mokawlon-3e`: driven from the hidden adverts, the sweep never looks at a VISIBLE
+  // advert. Both directions are written down so the narrower scope is a decision.
+  test('a hidden advert of a live owner after a lapse is put back (the one direction a lapse creates)', async () => {
+    const owner = await account(); const ads = await adverts(owner);
+    await suspendFor(owner, 600); await sleep(900);
+    assert.deepEqual(await flags(ads), [false, false, false]);
+    await sweep();
+    assert.deepEqual(await flags(ads), [true, true, true]);
+  });
+
+  test('a VISIBLE advert of a deleted owner with a lapsed suspension is not the sweep\'s: it leaves it', async () => {
+    // Not reachable through the triggers — deleting hides at once. Planted by hand to
+    // pin the scope: the sweep does not look at visible adverts.
+    const owner = await account(); const ads = await adverts(owner);
+    await suspendFor(owner, 600);
+    await db.query('UPDATE accounts SET deleted_at = now() WHERE id = $1', [owner]);
+    await sleep(900);
+    await db.query('UPDATE properties SET owner_visible = true WHERE id = $1', [ads.property]);
+    assert.equal(await sweep(), 0);
+    assert.equal(await one('SELECT owner_visible AS v FROM properties WHERE id = $1', [ads.property]), true);
+  });
+});
+
 describe('the sweep is bounded, and answers to the worker', () => {
   test('a limit of one account makes progress one account at a time', async () => {
     const a = await account(); const b = await account();
