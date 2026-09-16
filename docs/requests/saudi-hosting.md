@@ -71,13 +71,15 @@ this was written — 358 MB, every page serving, the complaints procedure
 rendering inside the container.
 
 ```bash
-cd webapp
+# From the REPOSITORY ROOT, not webapp/: the image compiles in the queries from
+# backend/core, which a webapp/ context cannot see. What the root context sends is
+# an allowlist, webapp/Dockerfile.dockerignore.
 # NEXT_PUBLIC_* values are inlined at build time, so they are build args.
 ARGS=(); while IFS= read -r l; do ARGS+=(--build-arg "$l"); done \
-  < <(grep -E '^NEXT_PUBLIC_' .env.local)
-docker build -t mokawlon-web:ksa "${ARGS[@]}" .
+  < <(grep -E '^NEXT_PUBLIC_' webapp/.env.local)
+docker build -f webapp/Dockerfile -t mokawlon-web:ksa "${ARGS[@]}" .
 docker run -d -p 3000:3000 \
-  -e FIREBASE_SERVICE_ACCOUNT="$(cat service-account.json)" \
+  -e FIREBASE_SERVICE_ACCOUNT="$(cat webapp/service-account.json)" \
   mokawlon-web:ksa
 ```
 

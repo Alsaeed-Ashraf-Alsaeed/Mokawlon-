@@ -19,7 +19,11 @@ set -euo pipefail
 
 HOST="${1:?usage: deploy-ksa.sh user@host [domain]}"
 DOMAIN="${2:-}"
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+# Two levels up: this script lives in `backend/tools/`. It moved there in the
+# reorganisation that put everything but the front ends under `backend/`, and for
+# every commit since, `/..` resolved to `backend/` and the service-account check
+# below sent the operator looking for `backend/webapp/service-account.json`.
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 WEBAPP="$ROOT/webapp"
 SA="$WEBAPP/service-account.json"
 
@@ -59,8 +63,12 @@ ARGS+=(--build-arg "NEXT_PUBLIC_SITE_URL=https://${DOMAIN:-mokawlon.com}")
 # recorded in the image's history, a secret is not. It is needed at build time
 # because `next build` prerenders the pages that read Firestore, and without it
 # they are baked empty. See the Dockerfile.
-docker build --platform linux/amd64 -t mokawlon-web:ksa \
-  --secret "id=firebase_sa,src=$SA" "${ARGS[@]}" .
+#
+# THE CONTEXT IS THE REPOSITORY ROOT, and the Dockerfile is named: public pages
+# compile in the queries from `backend/core`, which a `webapp/` context cannot
+# see. What the root context sends is an allowlist, `webapp/Dockerfile.dockerignore`.
+docker build --platform linux/amd64 -f "$WEBAPP/Dockerfile" -t mokawlon-web:ksa \
+  --secret "id=firebase_sa,src=$SA" "${ARGS[@]}" "$ROOT"
 
 echo "==> shipping it (this is the slow part)"
 docker save mokawlon-web:ksa | gzip -9 | ssh "$HOST" 'gunzip | docker load'

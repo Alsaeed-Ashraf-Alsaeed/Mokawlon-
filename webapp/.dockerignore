@@ -1,9 +1,0 @@
-node_modules
-.next
-.git
-.vercel
-.env.local
-.env*.local
-audit
-scripts/*.png
-npm-debug.log*

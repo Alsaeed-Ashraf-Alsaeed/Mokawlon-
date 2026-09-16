@@ -1,0 +1,22 @@
+# The ignore file for `webapp/Dockerfile`, whose build context is the REPOSITORY
+# ROOT. BuildKit reads `<Dockerfile>.dockerignore` beside the Dockerfile in place
+# of a root `.dockerignore`, so this governs only the website's image.
+#
+# AN ALLOWLIST. Everything is excluded, then only what the image is built from is
+# let back in — so a new secret, a mobile build, or another package's node_modules
+# does not reach the build by default. The website's own exclusions follow.
+*
+!webapp
+!backend/core
+
+webapp/node_modules
+webapp/.next
+webapp/.vercel
+webapp/.git
+webapp/.env.local
+webapp/.env*.local
+webapp/service-account.json
+webapp/audit
+webapp/scripts/*.png
+webapp/npm-debug.log*
+backend/core/node_modules

@@ -9,20 +9,35 @@
 #
 # Three stages, because a production image should carry neither the build
 # toolchain nor the dev dependencies that produced it.
+#
+# BUILT FROM THE REPOSITORY ROOT, not from `webapp/`:
+#
+#   docker build -f webapp/Dockerfile .
+#
+# Public pages read Postgres through the queries in `backend/core`, compiled into
+# the server bundle, and a context of `webapp/` alone cannot see them. What the
+# root context may send is an allowlist — `webapp/Dockerfile.dockerignore` — so the
+# wider context carries nothing the narrow one did not, and less: the old ignore
+# file never excluded `service-account.json`, which `COPY . .` copied into the
+# build stage on every build.
 
 # ---------------------------------------------------------------- 1. deps
 FROM node:22-alpine AS deps
-WORKDIR /app
+WORKDIR /app/webapp
 # Only the manifests, so this layer is cached until a dependency actually
 # changes rather than on every source edit.
-COPY package.json package-lock.json ./
+COPY webapp/package.json webapp/package-lock.json ./
 RUN npm ci
 
 # --------------------------------------------------------------- 2. build
 FROM node:22-alpine AS builder
+# The same layout as the repository, because `next.config.ts` roots Turbopack
+# and output tracing one level above the website.
 WORKDIR /app
-COPY --from=deps /app/node_modules ./node_modules
-COPY . .
+COPY backend/core ./backend/core
+COPY webapp ./webapp
+COPY --from=deps /app/webapp/node_modules ./webapp/node_modules
+WORKDIR /app/webapp
 
 # `NEXT_PUBLIC_*` values are inlined into the client bundle at build time, so
 # they have to be present *here*, not at run time. Everything else — the
@@ -76,14 +91,16 @@ RUN addgroup --system --gid 1001 nodejs \
  && adduser --system --uid 1001 nextjs
 
 # `standalone` is the whole server plus the minimum node_modules it actually
-# reached for; `static` and `public` are served beside it.
-COPY --from=builder /app/public ./public
-COPY --from=builder --chown=nextjs:nodejs /app/.next/standalone ./
-COPY --from=builder --chown=nextjs:nodejs /app/.next/static ./.next/static
+# reached for; `static` and `public` are served beside it. With tracing rooted at
+# the repository, the bundle mirrors it: the server is `webapp/server.js`
+# (measured on a real build), and `static` and `public` go beside that.
+COPY --from=builder --chown=nextjs:nodejs /app/webapp/.next/standalone ./
+COPY --from=builder /app/webapp/public ./webapp/public
+COPY --from=builder --chown=nextjs:nodejs /app/webapp/.next/static ./webapp/.next/static
 
 USER nextjs
 EXPOSE 3000
 ENV PORT=3000
 ENV HOSTNAME=0.0.0.0
 
-CMD ["node", "server.js"]
+CMD ["node", "webapp/server.js"]
