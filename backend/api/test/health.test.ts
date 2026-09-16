@@ -185,6 +185,13 @@ describe('/health cannot be green before the things it reports on exist', () => 
       // An exhaustive hostile-input list proves nothing about a property the
       // assertion never consults — the fixtures were never the weak part, the
       // oracle was.
+      // CHECKED AGAINST THE REAL DRIVER, so keep it synthetic. `pg` produces
+      // exactly this shape — empty own message, one inner error per address —
+      // but only for a HOSTNAME resolving to more than one address: `localhost`
+      // gives ::1 and 127.0.0.1. An IP literal gives a plain Error instead. So
+      // a "real" version of this test pointed at localhost would depend on how
+      // the runner resolves it, and on a host resolving it once would quietly
+      // test the plain branch while reading as this one. (`mokawlon-2f`.)
       const refused = new AggregateError([
         new Error('connect ECONNREFUSED ::1:5432'),
         new Error('connect ECONNREFUSED 127.0.0.1:5432'),
