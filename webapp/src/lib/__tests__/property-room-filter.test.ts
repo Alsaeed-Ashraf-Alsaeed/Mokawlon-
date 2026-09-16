@@ -58,6 +58,12 @@ describe("keys the rule must IGNORE, each beside a count it does read", () => {
     ["bedrooms do not count as baths", { bedrooms: 3 }, null, 1],
     ["rooms do not count as baths", { rooms: 3 }, null, 1],
     ["bathrooms do not count as rooms", { bathrooms: 4 }, 1, null],
+    // And beside a key the rule reads, as the title says: a rule that counts floors
+    // only when rooms are present — the shape an SQL `CASE WHEN rooms IS NOT NULL`
+    // takes easily — passes every case above (`mokawlon-84`).
+    ["floors do not lift rooms 2 to 3", { rooms: 2, floors: 5 }, 3, null],
+    ["a hotel's roomsCount does not lift rooms 2 to 3", { rooms: 2, roomsCount: 200 }, 3, null],
+    ["bedrooms do not lift bathrooms 1 to 2", { bathrooms: 1, bedrooms: 3 }, null, 2],
   ];
   for (const [name, specs, rooms, baths] of cases) {
     it(name, () => expect(meetsRoomFilter(at(specs), rooms, baths)).toBe(false));
