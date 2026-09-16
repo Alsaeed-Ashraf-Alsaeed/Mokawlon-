@@ -2363,6 +2363,70 @@ describe('a grant cannot be talked into anything', () => {
       `checked against zero rows, so this assertion said nothing:\n  ${vacuous.join('\n  ')}`);
   });
 
+  test('every function a STORED generated column depends on is declared here, body and all', async () => {
+    // THE TEST ABOVE CANNOT SEE A CHANGED FUNCTION ON A FRESH DATABASE. Postgres
+    // does not recompute a stored column when a function under it is replaced, so
+    // the damage is STALE ROWS — and a suite built from empty has none: every row
+    // it makes is computed by whatever function is current, and agrees with it.
+    // The check above bites only on a database that already had rows.
+    //
+    // So the functions themselves are pinned, from the catalogue. 0204 pinned
+    // `spec_count` alone, and `mokawlon-2f` measured the hole beside it: spec_count
+    // CALLS `ar_digits`, and replacing `ar_digits` to fold another digit set left
+    // every 0204, helpers and audit test green while every stored count on an
+    // existing database went stale. `pg_depend` records a generation expression's
+    // functions but not the functions a body calls — 0 edges from spec_count to
+    // ar_digits — so callees are found by scanning bodies for `name(`, to a
+    // fixpoint, over the functions in `public`.
+    //
+    // IF THIS IS RED BECAUSE YOU CHANGED ONE OF THESE FUNCTIONS: replacing it does
+    // not recompute a single stored value. Ship the change as a migration that
+    // also REWRITES every column that depends on it, in the same transaction
+    // (drop and re-add the column, or UPDATE every row), then update the entry
+    // below. If it is red because a new generated column brought a new function,
+    // declare that function here the same way.
+    const DECLARED = [
+      // [signature, md5 of the body, volatility, language] — typed from the catalogue.
+      ['ar_digits(text)', '87526b04509e418fd6beac5bd40f80ab', 'i', 'sql'],
+      ['ar_fold(text)', '946b8ade68d1b69f3c91a00061e95d42', 'i', 'sql'],
+      ['parse_loose_price(text)', '0c037d08296df928861bca5042819465', 'i', 'plpgsql'],
+      ['spec_count(jsonb)', '495f1045b5dcb47a493b41202ebfbbfc', 'i', 'plpgsql'],
+      ['verification_digits(text)', '341bce7d0c4c1879b70ad3249c529cc4', 'i', 'sql'],
+      ['verification_number_ok(verification_document,text)', '3b59771d0f221ec8a046531f1230d31e', 'i', 'sql'],
+      ['verification_number_problem(verification_document,text)', 'e4156eea17445710d321ddd4b1b3ec1a', 'i', 'sql'],
+    ];
+    const reached = (await rows(`
+      WITH RECURSIVE direct AS (
+        SELECT DISTINCT d.refobjid AS fn
+          FROM pg_depend d
+          JOIN pg_attrdef ad ON d.classid = 'pg_attrdef'::regclass AND d.objid = ad.oid
+          JOIN pg_attribute a ON a.attrelid = ad.adrelid AND a.attnum = ad.adnum AND a.attgenerated = 's'
+          JOIN pg_class c ON c.oid = ad.adrelid AND c.relnamespace = 'public'::regnamespace
+         WHERE d.refclassid = 'pg_proc'::regclass),
+      userfn AS (SELECT oid, proname FROM pg_proc WHERE pronamespace = 'public'::regnamespace),
+      reach(fn) AS (
+        SELECT d.fn FROM direct d JOIN userfn u ON u.oid = d.fn
+        UNION
+        SELECT u.oid FROM reach r JOIN pg_proc p ON p.oid = r.fn
+          JOIN userfn u ON u.oid <> p.oid AND p.prosrc ~ ('\\m' || u.proname || '\\s*\\('))
+      SELECT p.oid::regprocedure::text AS sig, md5(p.prosrc) AS body, p.provolatile AS vol, l.lanname AS lang
+        FROM reach r JOIN pg_proc p ON p.oid = r.fn JOIN pg_language l ON l.oid = p.prolang
+       ORDER BY 1`)).map((r) => [r.sig, r.body, r.vol, r.lang]);
+
+    // CONTROLS, beside the result. The column side found a function (spec_count is
+    // named only by the four columns), and the body scan found a callee that no
+    // column names (ar_digits is reached only through the bodies that call it) — so
+    // neither half of the derivation is matching nothing.
+    const sigs = reached.map((r) => r[0]);
+    assert.ok(sigs.includes('spec_count(jsonb)'), 'the generation expressions yielded no spec_count');
+    assert.ok(sigs.includes('ar_digits(text)'), 'the body scan found no callee');
+
+    assert.deepEqual(reached, DECLARED,
+      'a function under a STORED generated column changed, appeared or went away. '
+      + 'Replacing it recomputes NO stored value — rewrite the dependent columns in the same '
+      + 'migration, then update DECLARED.');
+  });
+
   test('every definer function the APP OR THE WORKER can call authorises its caller', async () => {
     // A SECURITY DEFINER function runs as the owner. If the app role may
     // execute it and it checks nothing, it IS the hole the column grants were

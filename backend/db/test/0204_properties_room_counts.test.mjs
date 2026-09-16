@@ -11,7 +11,12 @@
 //   P2  replacing the view without its WITH clause drops security_invoker, and the
 //       app's read then SUCCEEDS because the barrier fell;
 //   P3  a stored value keeps the function that wrote it, so a replaced parser
-//       leaves the table computed by two.
+//       leaves the table computed by two. A suite built from empty cannot see
+//       that, so the functions are pinned from the catalogue — spec_count AND
+//       what it calls, with every other function under a stored generated
+//       column — in schema-audit's "every function a STORED generated column
+//       depends on is declared here". (It began as a spec_count-only pin in this
+//       file; `mokawlon-2f` measured ar_digits going stale beside it.)
 //
 // Plus one measured while writing it: a BEFORE trigger sees a stored generated
 // column as NULL in NEW, so the publish trigger would read every update to a
@@ -105,42 +110,14 @@ describe('spec_count reads a count the way the shared table says', () => {
     // a plan-time failure; this runs every case again as a literal. Measured, and
     // written down so nobody over-reads this test: a LANGUAGE sql version of the
     // same body ALSO passed it (the regex is simplified before the cast), so it is
-    // not what keeps the function plpgsql — the P3 pin below is. It pins that no
-    // literal input, today, can make the reading raise.
+    // not what keeps the function plpgsql — schema-audit's pin on the functions under
+    // stored generated columns is. It pins that no literal input, today, can make
+    // the reading raise.
     for (const c of TABLE.cases) {
       if ('absent' in c) continue;
       const got = (await owner.query(`SELECT spec_count(${owner.escapeLiteral(jsonText(c))}::jsonb) AS v`)).rows[0].v;
       assert.equal(got, c.count, `as a literal: ${jsonText(c)}`);
     }
-  });
-
-  test('P3 — spec_count is the function 0204 wrote, and nothing replaced it in place', async () => {
-    // WHY A HASH. A replaced parser leaves every existing row computed by the old
-    // one (2f measured it), and no test here can see that: the suite builds from
-    // empty, so every row it makes is computed by whatever function is current. The
-    // stale-row check in `schema-audit` bites only on a database that already HAS
-    // properties. So the function itself is pinned from the catalogue — the one
-    // instrument that notices an in-place CREATE OR REPLACE in a later migration.
-    //
-    // IF THIS IS RED BECAUSE YOU CHANGED THE READING: a CREATE OR REPLACE does not
-    // recompute the four stored columns. Write the change as a migration that also
-    // rewrites them in the same transaction (drop and re-add the columns, or UPDATE
-    // every row), update `spec-count-cases.json` so both boards follow, and only
-    // then the hash below.
-    const r = (await owner.query(`
-      SELECT md5(p.prosrc) AS body, p.provolatile AS volatility, p.proparallel AS parallel,
-             l.lanname AS lang, pg_get_function_result(p.oid) AS result, pg_get_function_arguments(p.oid) AS args
-        FROM pg_proc p JOIN pg_language l ON l.oid = p.prolang
-       WHERE p.proname = 'spec_count' AND p.pronamespace = 'public'::regnamespace`)).rows;
-    assert.equal(r.length, 1, `expected exactly one spec_count, found ${r.length}`);
-    assert.deepEqual(r[0], {
-      body: '495f1045b5dcb47a493b41202ebfbbfc',
-      volatility: 'i',     // IMMUTABLE — a generated column refuses anything else
-      parallel: 's',
-      lang: 'plpgsql',     // not sql: an inlined body can raise at plan time (0204)
-      result: 'smallint',
-      args: 'v jsonb',
-    });
   });
 
   test('CONTROL — the table reaches every class it claims, on both sides', () => {
@@ -156,8 +133,10 @@ describe('spec_count reads a count the way the shared table says', () => {
     const text = (c) => (typeof c.value === 'string' ? c.value : '');
     assert.ok(TABLE.cases.some((c) => /[٠-٩]/.test(text(c)) && c.count !== null), 'no counted Arabic-Indic digit');
     assert.ok(TABLE.cases.some((c) => /[۰-۹]/.test(text(c)) && c.count !== null), 'no counted Persian digit');
-    assert.ok(TABLE.cases.some((c) => / /.test(text(c)) && c.count !== null), 'no trimmed no-break space');
-    assert.ok(TABLE.cases.some((c) => / /.test(text(c)) && c.count === null), 'no untrimmed em space');
+    assert.ok(TABLE.cases.some((c) => /\u00a0/.test(text(c)) && c.count !== null), 'no trimmed no-break space');
+    assert.ok(TABLE.cases.some((c) => /\u2003/.test(text(c)) && c.count === null), 'no untrimmed em space');
+    assert.ok(TABLE.cases.some((c) => /[\u200e\u200f\u061c]/.test(text(c)) && c.count === null),
+      'no declared direction mark');
   });
 });
 
