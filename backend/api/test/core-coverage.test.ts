@@ -35,6 +35,15 @@ export function specifiersIn(src: string): string[] {
   return out;
 }
 
+/** Whether `src` calls `.query(` in CODE — a comment discussing a query does not run one. */
+export function runsQueryInCode(src: string): boolean {
+  return src.split('\n').some((line) => {
+    const t = line.trimStart();
+    if (t.startsWith('//') || t.startsWith('*') || t.startsWith('/*')) return false;
+    return /\.query\(/.test(line);
+  });
+}
+
 function tsFilesUnder(dir: string): string[] {
   return (readdirSync(dir, { recursive: true }) as string[])
     .filter((f) => f.endsWith('.ts'))
@@ -69,6 +78,30 @@ describe('every backend/core module is imported by a backend/api test', () => {
       + orphans.join('\n  '));
   });
 
+  // THE STRONGER CLAIM, which is the one the CI job and the push gate make in
+  // their labels: every query runs against a real schema. A module that runs SQL
+  // must be imported by a `*.db.test.ts` — imported by a unit test is not enough,
+  // since a fake answers any table name. `spec-filter.ts` passed the weaker
+  // check through two unit tests while its interpolated identifiers were
+  // exercised only incidentally, through three detail modules' db tests that
+  // happen to call it. Measured by mutating each branch's column: all three went
+  // red, so nothing was exposed — but nothing asserted it either. (`mokawlon-2f`.)
+  test('A MODULE THAT RUNS SQL IS IMPORTED BY A TEST THAT HAS A DATABASE', () => {
+    const inDbTests = new Set<string>();
+    for (const file of tsFilesUnder(HERE).filter((f) => f.endsWith('.db.test.ts'))) {
+      for (const spec of specifiersIn(readFileSync(file, 'utf8'))) {
+        const target = normalize(join(dirname(file), spec));
+        if (dirname(target) === CORE) inDbTests.add(target);
+      }
+    }
+    const runsSql = modules.filter((m) => runsQueryInCode(readFileSync(m, 'utf8')));
+    assert.ok(runsSql.length >= 15, `only ${runsSql.length} modules found running SQL — the detector missed some`);
+    const unreached = runsSql.filter((m) => !inDbTests.has(m)).map((m) => m.slice(CORE.length + 1));
+    assert.deepEqual(unreached, [],
+      'these backend/core modules run SQL and no *.db.test.ts imports them, so no '
+      + 'real schema checks their statements:\n  ' + unreached.join('\n  '));
+  });
+
   test('THE MATCHER COUNTS CODE, and only code', () => {
     const src = [
       "import { a } from '../../core/src/static.ts';",
@@ -80,5 +113,9 @@ describe('every backend/core module is imported by a backend/api test', () => {
     assert.deepEqual(specifiersIn(src),
       ['../../core/src/static.ts', '../../core/src/dynamic.ts'],
       'the matcher either missed an import in code or counted one in a comment');
+    // And the SQL detector, both halves: a call in code counts, the same call
+    // described in a comment does not.
+    assert.equal(runsQueryInCode('  const r = await db.query(`SELECT 1`);'), true);
+    assert.equal(runsQueryInCode('// db.query(`SELECT 1`) was the old shape\n * .query( in prose'), false);
   });
 });
