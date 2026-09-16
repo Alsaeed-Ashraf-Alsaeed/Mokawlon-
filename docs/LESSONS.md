@@ -650,3 +650,39 @@ Lessons committed as sent. The first round after the reviewers were cleared.
 The card model matched a frozen oracle over 22 fixtures, and the place line's check re-implemented the component's expression inline, then compared that copy to the oracle. The component's own `?? ""` was exercised by nothing, and it was the one piece that would matter in 5d, when Postgres supplies real nulls where Firestore supplied "". Three markup mutants survived until f45b49a1 rendered the component with renderToStaticMarkup and read its text.
 
 **How to apply:** when a refactor inserts a view model between data and markup, pin both layers. The model against the oracle, and the RENDERED output against the same oracle, including the absent-value spellings ("null", "undefined", "NaN"). A check that restates the component's expression is a second implementation, not a test of the first.
+
+### A frozen oracle is only frozen where it does not call the code it guards
+
+*(`mokawlon-3a`)*
+
+The card's oracle reimplemented every label helper — and shared `asNum` with the implementation for the counts. Mutating the shared function moved both sides identically and 86 of 86 tests stayed green; mutating an implementation-only function reddened 80 of 86. The same semantic change is caught loudly or not at all depending on which side of the sharing line it falls, and nothing in the test names distinguishes the two halves. Check what an oracle IMPORTS from the module it is an oracle for, and treat every shared reader as a hole in it.
+
+### "We will change it deliberately" is not a safeguard when the thing changes automatically
+
+*(`mokawlon-3a`)*
+
+The plan said the oracle was a copy of pre-change code that a future batch must edit on purpose. True of the half that was copied; the half that called a live function needed no edit at all and would have tracked the change silently. A safeguard that relies on a human remembering to edit something only covers the parts that actually require editing — so verify that the artefact really is inert, rather than that someone intends to treat it as inert.
+
+### Set equality between two declarations is a consistency check, never a completeness one
+
+*(`mokawlon-3a`)*
+
+It catches them drifting apart and cannot catch them moving together. Anchor completeness in something neither side derives from — a literal list, or the database, which is the one party that cannot be edited to agree — and label the equality check for what it catches, so nobody reads it as more.
+
+### A grep pattern is not a path
+
+*(`mokawlon-3a`)*
+
+I reported two call sites as "NOT UPDATED" because `grep -qx "$f"` treats the filename as a regex, and Next's route directories are literally named `[id]` and `[city]` — character classes that match neither. `-F`, and a control that a genuinely-absent file reports absent. This joins the same family as the unquoted `--include=*.ts` that zsh globbed into nothing and the ugrep that honours `.gitignore`: all three fail silently, and two of the three fail in the direction that looks like a finding rather than like an error.
+
+### An indirect read is still a read
+
+*(`mokawlon-3a`)*
+
+My first pass reported seven contract keys that "nothing reads". They were all read inside helpers the component passes the whole object to. A field-reference scan sees `card.x` and not `helper(card)`, so resolve through the call before concluding a key is dead — and report how many helpers the resolver actually resolved, because a resolver that resolves none produces the same clean answer as a contract with no dead keys.
+
+### On a shared checkout, an untracked file belongs to whoever made it
+
+*(`mokawlon-3a`)*
+
+I nearly deleted a peer's in-flight work while cleaning up my own temporary test files. `git clean -fdq` does not know whose file it is. Check `git status` before any clean in a tree other sessions are working in, and flag what you find rather than tidying it.
