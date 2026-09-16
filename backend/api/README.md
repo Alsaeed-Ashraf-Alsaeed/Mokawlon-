@@ -130,8 +130,9 @@ also refuses a session with no `statement_timeout` or no
 have no fallback, and no test would ever notice them missing.
 
 **A startup refusal may name the database's host, port or name — never its
-credentials.** That is deliberate, and it rests on one assumption: the log stays on
-the host, read only by people who could read `DATABASE_URL` anyway. The migration
-plan's monitoring — errors shipped to Sentry from the API — is exactly the change
-that breaks the assumption. Read rule 2 at the top of `src/deps.ts` before wiring
+password**, which `backend/core/src/connection.ts` scrubs from every reason. Keeping
+the locator is deliberate, and it rests on one assumption: the log stays where
+only people who could read `DATABASE_URL` anyway can read it. The migration plan's
+monitoring — errors shipped to Sentry from the API — is exactly the kind of change
+that breaks it. Read the audience note at the top of `connection.ts` before wiring
 it.

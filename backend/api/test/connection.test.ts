@@ -72,3 +72,54 @@ describe('openConnection ends the pool whenever it refuses', () => {
     assert.equal(made, 0, 'a pool was made for an absent URL');
   });
 });
+
+describe('a refusal never carries the password — whatever shape the failure takes', () => {
+  // `describeRejection` is a TOTALITY function: for a rejection that is not an
+  // Error it returns every property as JSON, which is right for the health probe
+  // and wrong for a redaction boundary. `mokawlon-e6` measured three of four
+  // shapes printing the password through `openConnection`. The pool factory is
+  // the caller's, so any of these is one wrapper away.
+  const PW = 'PW-SENTINEL-8842';
+  const url = `postgres://app:${PW}@127.0.0.1:1/mokawlon_staging`;
+  const leaks = (text: string, ...secrets: string[]) => secrets.filter((s) => text.includes(s));
+
+  const failing = (reject: unknown, at: 'factory' | 'query') => () => {
+    if (at === 'factory') throw reject;
+    return { query: async () => { throw reject; }, end: async () => {} };
+  };
+
+  for (const [name, reject, at] of [
+    ['an object carrying the connection string', { message: 'nope', config: { connectionString: url } }, 'factory'],
+    ['a string naming the url', `failed for ${url}`, 'factory'],
+    ['a query rejecting with an object', { detail: url }, 'query'],
+    ['an Error whose message names the url', new Error(`could not connect to ${url}`), 'query'],
+  ] as const) {
+    test(`${name}: refused, with neither the password nor the url in the message`, async () => {
+      await assert.rejects(openConnection(url, failing(reject, at)), (err: unknown) => {
+        assert.ok(err instanceof StartupRefused, `expected a refusal, got ${String(err)}`);
+        assert.deepEqual(leaks(err.message, PW, url), [], `the refusal printed a secret: ${err.message}`);
+        return true;
+      });
+    });
+  }
+
+  test('a percent-encoded password is removed in both its forms', async () => {
+    const encoded = 'p%40ss-SENTINEL-77';            // what the URL carries
+    const decoded = 'p@ss-SENTINEL-77';              // what a parsed config carries
+    const u = `postgres://app:${encoded}@db.invalid/x`;
+    await assert.rejects(openConnection(u, failing({ raw: u, config: { password: decoded } }, 'factory')),
+      (err: unknown) => err instanceof StartupRefused && leaks(err.message, encoded, decoded).length === 0);
+  });
+
+  test('a url that does not parse withholds the reason rather than guessing what is secret', async () => {
+    const bad = `not a url ${PW}`;
+    await assert.rejects(openConnection(bad, failing({ echo: bad }, 'factory')), (err: unknown) =>
+      err instanceof StartupRefused && !err.message.includes(PW) && /withheld/.test(err.message));
+  });
+
+  test('CONTROL — a reason with no secret in it survives the scrub', async () => {
+    // Without this, a scrub that deleted the whole reason would pass every test above.
+    await assert.rejects(openConnection(url, failing(new Error('connect ECONNREFUSED 127.0.0.1:1'), 'query')),
+      (err: unknown) => err instanceof StartupRefused && err.message.includes('connect ECONNREFUSED 127.0.0.1:1'));
+  });
+});

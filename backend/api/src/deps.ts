@@ -16,18 +16,11 @@
 //    exempt — its URL is the first one `dev-up.sh` prints — so "wired to a
 //    database" and "publishes every row RLS would hide" are one variable apart,
 //    with `/health` green either way. (`mokawlon-e6`.)
-// 2. A REFUSAL MAY NAME THE INFRASTRUCTURE, NEVER THE PASSWORD. The role
-//    refusal names the connecting user; an unreachable database passes `pg`'s
-//    reason through, and measured on the real path that can name the HOSTNAME,
-//    the HOST AND PORT, or the DATABASE — every part of the URL but the password.
-//    That is kept on purpose, and the reason is the AUDIENCE, not whether a host
-//    is a secret: a startup refusal goes to stderr, read by whoever controls the
-//    process, who can already read `DATABASE_URL` itself. Redacting the locator
-//    protects against no one in that set and costs the operator the diagnosis.
-//    **It assumes the log stays on the host.** Ship stderr to an aggregator, an
-//    error tracker, CI output or a support ticket and the readers stop being a
-//    subset of the people who can read the environment — then a production
-//    hostname here is a disclosure, and this decision has to be made again.
+// 2. A REFUSAL MAY NAME THE INFRASTRUCTURE, NEVER THE PASSWORD. Enforced in
+//    `backend/core/src/connection.ts`, which scrubs the URL and its password from
+//    every reason whatever shape the failure took, and which carries the audience
+//    argument for keeping the host, port and name — and the one destination
+//    that breaks it, a log drain. This process's stderr stays on its host.
 //    (`mokawlon-e6`.)
 // 3. THE HEALTH PROBE READS THE SAME HANDLE THE ROUTES READ. The old probe closed
 //    over the pool; the routes read `deps.db`. A check wired to its own dependency
