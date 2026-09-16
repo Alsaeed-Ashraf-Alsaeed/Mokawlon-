@@ -319,6 +319,61 @@ describe('the instrument that reads code, and does not read the prose about it',
   }
 });
 
+// ---------------------------------------------------------------------------
+// Where a trigger body uses the NEW row WHOLE
+// ---------------------------------------------------------------------------
+// In a BEFORE trigger a stored generated column is NULL in NEW, so any use of the
+// row as a whole — a comparison, a serialisation, a copy — carries a NULL where
+// the row holds a value. Written as the forms that are SAFE, reporting everything
+// else: the first version named the one unsafe form it had met, and `mokawlon-2f`
+// measured four more reading a no-op update as an edit while it stayed green —
+// `NEW IS DISTINCT FROM OLD`, `to_jsonb(NEW) <> to_jsonb(OLD)`, a `- ARRAY[…]`
+// subtraction and `row_to_json`.
+//
+// The safe forms: a field (`NEW.status`), the row returned (`RETURN NEW`, and the
+// loader's `RETURN coalesce(NEW, OLD)`), a key read (`to_jsonb(NEW) ->> …`), and
+// the one comparison that can be made safe — `to_jsonb(NEW) - 'key' - …` — whose
+// list the trigger check holds to every generated column. String literals are
+// emptied first, so the word inside a message is not a use.
+const wholeRowUsesOfNew = (src) => {
+  const code = src.replace(/'(?:[^']|'')*'/g, "''");
+  const uses = [];
+  for (const m of code.matchAll(/\bNEW\b/gi)) {
+    const before = code.slice(0, m.index);
+    const after = code.slice(m.index + m[0].length);
+    if (/^\s*\.\s*"?[a-z_]/i.test(after)) continue;
+    if (/\bRETURN\s+$/i.test(before) && /^\s*;/.test(after)) continue;
+    if (/\bRETURN\s+coalesce\s*\(\s*$/i.test(before) && /^\s*,\s*OLD\s*\)\s*;/i.test(after)) continue;
+    if (/\bto_jsonb\s*\(\s*$/i.test(before) && /^\s*\)\s*(->|#>|-\s*'')/.test(after)) continue;
+    uses.push(code.slice(Math.max(0, m.index - 25), m.index + 28).replace(/\s+/g, ' ').trim());
+  }
+  return uses;
+};
+
+describe('the instrument that finds a trigger using NEW whole', () => {
+  const cases = [
+    // The four that passed the first version, each measured reading a no-op update as an edit.
+    ['NEW compared whole',             'IF NEW IS DISTINCT FROM OLD THEN', true],
+    ['to_jsonb compared with no list', 'IF to_jsonb(NEW) <> to_jsonb(OLD) THEN', true],
+    ['a text[] subtraction',           "IF (to_jsonb(NEW) - ARRAY['label']) <> (to_jsonb(OLD) - ARRAY['label']) THEN", true],
+    ['row_to_json',                    'IF row_to_json(NEW)::text <> row_to_json(OLD)::text THEN', true],
+    ['NEW.*',                          'SELECT NEW.* INTO r;', true],
+    ['serialised into a variable',     'new_j := to_jsonb(NEW);', true],
+    ['in lower case',                  'if new is distinct from old then', true],
+    ['a field',                        "NEW.status := 'pending';", false],
+    ['the row returned',               'RETURN NEW;', false],
+    ['the loader\'s bypass',           'RETURN coalesce(NEW, OLD);', false],
+    ['a key read',                     '(to_jsonb(NEW) ->> TG_ARGV[0])::uuid', false],
+    ['a subtraction list',             "(to_jsonb(NEW) - 'a' - 'b') IS DISTINCT FROM (to_jsonb(OLD) - 'a' - 'b')", false],
+    ['the word inside a message',      "RAISE EXCEPTION 'a new advert, NEW as a word, needs review';", false],
+  ];
+  for (const [name, src, reported] of cases) {
+    test(`${name} is ${reported ? 'reported' : 'not reported'}`, () => {
+      assert.equal(wholeRowUsesOfNew(src).length > 0, reported, JSON.stringify(wholeRowUsesOfNew(src)));
+    });
+  }
+});
+
 describe('every foreign key can be followed cheaply', () => {
   test('each FK column is the leading column of some index', async () => {
     // Postgres indexes the REFERENCED side automatically and the referencing
@@ -2508,6 +2563,16 @@ describe('a grant cannot be talked into anything', () => {
     // name a column: a subtraction list, `NEW.column`, a quoted key, and a trigger
     // argument — `trg_set_owner_visible` reads its column as `->> TG_ARGV[0]`. What
     // it cannot see is a name built at run time or held in a variable.
+    //
+    // And the row used WHOLE, which names no column at all: every use of NEW that
+    // is not one of the safe forms `wholeRowUsesOfNew` lists is reported, unless it
+    // is declared below with its reason. (`mokawlon-2f`.)
+    const WHOLE_ROW_DECLARED = new Map([
+      ['complaints complaints_immutable_intake',
+       'serialises NEW once and reads from it only the keys its frozen list names, and none of those is '
+       + 'generated — which the quoted-key check holds, since a generated name in that list is quoted'],
+    ]);
+    const declaredInUse = new Set();
     const triggers = await rows(`
       SELECT t.tgrelid::regclass::text AS tbl, t.tgname AS trg,
              ${stripComments('p.prosrc')} AS src, encode(t.tgargs, 'escape') AS args,
@@ -2538,7 +2603,15 @@ describe('a grant cannot be talked into anything', () => {
         if (elsewhere.includes(`'${g}'`)) problems.push(`${t.tbl} ${t.trg}: names '${g}' as a key`);
         if (t.args.split('\\000').includes(g)) problems.push(`${t.tbl} ${t.trg}: is given '${g}' as an argument`);
       }
+      const whole = wholeRowUsesOfNew(t.src);
+      const key = `${t.tbl} ${t.trg}`;
+      if (whole.length && WHOLE_ROW_DECLARED.has(key)) declaredInUse.add(key);
+      else for (const w of whole) problems.push(`${key}: uses NEW whole, in «${w}»`);
     }
+    // The declaration only shrinks: an entry whose body no longer uses NEW whole
+    // excuses nothing, and would excuse the next use without anyone reading it.
+    assert.deepEqual([...WHOLE_ROW_DECLARED.keys()].filter((k) => !declaredInUse.has(k)), [],
+      'these are declared to use NEW whole and no longer do');
     // CONTROLS: the lists were found — three publish triggers, both sides each — and
     // the trigger this was written for is among what was read, with `floors` in view.
     assert.ok(lists >= 6, `only ${lists} subtraction lists read; the form has changed, and a check that reads nothing passes`);
