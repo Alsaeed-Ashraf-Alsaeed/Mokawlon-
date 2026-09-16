@@ -123,6 +123,8 @@ describe('no tracked file names the unclaimed container or its port, outside CI'
   // starting with `--`, which in a shell script is a long option on a continuation
   // line, so `--port=<the port>` passed in a tracked script (`mokawlon-3e`). So the
   // markers are chosen by the file's kind, and a kind with none skips no line.
+  // DEFERRED: a comment is recognised only at the start of a line, so a trailing
+  // `# note` after code is read as code. That errs toward reporting, not hiding.
   const commentLine = (f) => {
     const base = f.split('/').pop();
     if (/\.sql$/i.test(base)) return /^\s*--/;

@@ -285,6 +285,13 @@ const APP_DEFINERS = [
  * a literal ate the closing quote and the INSERT after it, and literals first breaks
  * on the hundreds of comments that contain an apostrophe (`mokawlon-3e`). The bodies
  * of DO blocks are returned, since no catalogue holds them.
+ *
+ * DEFERRED, with no member today: an `E'…'` string with a backslash-escaped quote
+ * (`E'it\\'s'`) is read as ending at that quote, so the rest of its line is misread.
+ * 0 migration lines and 0 function bodies hold one (`mokawlon-3e`, measured). Add
+ * the case the day one lands. This instrument's rounds closed at 653f5e40: a latent
+ * hole with no member is noted here rather than fixed, unless it is behaviour or a
+ * disclosure.
  */
 function sqlTokens(src) {
   let code = '';
