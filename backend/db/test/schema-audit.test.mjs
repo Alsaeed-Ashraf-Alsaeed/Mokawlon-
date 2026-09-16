@@ -320,7 +320,7 @@ describe('the instrument that reads code, and does not read the prose about it',
 });
 
 // ---------------------------------------------------------------------------
-// Where a trigger body uses the NEW row WHOLE
+// Where a trigger body uses a row WHOLE
 // ---------------------------------------------------------------------------
 // In a BEFORE trigger a stored generated column is NULL in NEW, so any use of the
 // row as a whole — a comparison, a serialisation, a copy — carries a NULL where
@@ -330,46 +330,77 @@ describe('the instrument that reads code, and does not read the prose about it',
 // `NEW IS DISTINCT FROM OLD`, `to_jsonb(NEW) <> to_jsonb(OLD)`, a `- ARRAY[…]`
 // subtraction and `row_to_json`.
 //
-// The safe forms: a field (`NEW.status`), the row returned (`RETURN NEW`, and the
-// loader's `RETURN coalesce(NEW, OLD)`), a key read (`to_jsonb(NEW) ->> …`), and
-// the one comparison that can be made safe — `to_jsonb(NEW) - 'key' - …` — whose
-// list the trigger check holds to every generated column. String literals are
-// emptied first, so the word inside a message is not a use.
-const wholeRowUsesOfNew = (src) => {
+// The safe forms: a field (`NEW.status`), the row returned (`RETURN NEW`, `RETURN
+// OLD`, and the loader's `RETURN coalesce(NEW, OLD)`), a key read (`to_jsonb(NEW)
+// ->> …`), and the one comparison that can be made safe — `to_jsonb(NEW) - 'key'
+// - …` — whose list the trigger check holds to every generated column. String
+// literals are emptied first, so the word inside a message is not a use.
+//
+// BOTH ROWS, AND THE LISTS IN PAIRS. The second version read only NEW, and 2f
+// measured the realistic next mistake green: somebody who knows the column is
+// NULL in NEW subtracts it from NEW and compares with a bare `to_jsonb(OLD)`,
+// which still holds the value. So OLD is held to the same forms, and a list on one
+// side needs a list leaving out the same keys on the other. The `#>` path read is
+// no longer safe either: `#> '{}'` is the whole document.
+const rowUses = (src) => {
+  const lists = { NEW: [], OLD: [] };
+  for (const m of src.matchAll(/to_jsonb\s*\(\s*(NEW|OLD)\s*\)((?:\s*-\s*'[^']*')+)/gi)) {
+    lists[m[1].toUpperCase()].push([...m[2].matchAll(/'([^']*)'/g)].map((k) => k[1]).sort().join(', '));
+  }
+  const unpaired = [];
+  const olds = [...lists.OLD];
+  for (const keys of lists.NEW) {
+    const i = olds.indexOf(keys);
+    if (i < 0) unpaired.push(`to_jsonb(NEW) leaves out {${keys}} and no to_jsonb(OLD) leaves out the same`);
+    else olds.splice(i, 1);
+  }
+  for (const keys of olds) unpaired.push(`to_jsonb(OLD) leaves out {${keys}} and no to_jsonb(NEW) leaves out the same`);
+
   const code = src.replace(/'(?:[^']|'')*'/g, "''");
-  const uses = [];
-  for (const m of code.matchAll(/\bNEW\b/gi)) {
+  const whole = [];
+  for (const m of code.matchAll(/\b(NEW|OLD)\b/gi)) {
     const before = code.slice(0, m.index);
     const after = code.slice(m.index + m[0].length);
+    const row = m[1].toUpperCase();
     if (/^\s*\.\s*"?[a-z_]/i.test(after)) continue;
     if (/\bRETURN\s+$/i.test(before) && /^\s*;/.test(after)) continue;
-    if (/\bRETURN\s+coalesce\s*\(\s*$/i.test(before) && /^\s*,\s*OLD\s*\)\s*;/i.test(after)) continue;
-    if (/\bto_jsonb\s*\(\s*$/i.test(before) && /^\s*\)\s*(->|#>|-\s*'')/.test(after)) continue;
-    uses.push(code.slice(Math.max(0, m.index - 25), m.index + 28).replace(/\s+/g, ' ').trim());
+    if (row === 'NEW' && /\bRETURN\s+coalesce\s*\(\s*$/i.test(before) && /^\s*,\s*OLD\s*\)\s*;/i.test(after)) continue;
+    if (row === 'OLD' && /\bRETURN\s+coalesce\s*\(\s*NEW\s*,\s*$/i.test(before) && /^\s*\)\s*;/.test(after)) continue;
+    if (/\bto_jsonb\s*\(\s*$/i.test(before) && /^\s*\)\s*(->|-\s*'')/.test(after)) continue;
+    whole.push(code.slice(Math.max(0, m.index - 25), m.index + 28).replace(/\s+/g, ' ').trim());
   }
-  return uses;
+  return { whole, unpaired };
 };
 
-describe('the instrument that finds a trigger using NEW whole', () => {
+describe('the instrument that finds a trigger using a row whole', () => {
   const cases = [
     // The four that passed the first version, each measured reading a no-op update as an edit.
     ['NEW compared whole',             'IF NEW IS DISTINCT FROM OLD THEN', true],
     ['to_jsonb compared with no list', 'IF to_jsonb(NEW) <> to_jsonb(OLD) THEN', true],
     ['a text[] subtraction',           "IF (to_jsonb(NEW) - ARRAY['label']) <> (to_jsonb(OLD) - ARRAY['label']) THEN", true],
     ['row_to_json',                    'IF row_to_json(NEW)::text <> row_to_json(OLD)::text THEN', true],
+    // The two that passed the second, measured the same way.
+    ['a list on NEW against the bare OLD', "IF (to_jsonb(NEW) - 'label_folded') IS DISTINCT FROM to_jsonb(OLD) THEN", true],
+    ['the whole-document path',        "IF to_jsonb(NEW) #> '{}' IS DISTINCT FROM to_jsonb(OLD) #> '{}' THEN", true],
+    ['lists leaving out different keys', "IF (to_jsonb(NEW) - 'a' - 'b') IS DISTINCT FROM (to_jsonb(OLD) - 'a') THEN", true],
     ['NEW.*',                          'SELECT NEW.* INTO r;', true],
-    ['serialised into a variable',     'new_j := to_jsonb(NEW);', true],
+    ['NEW serialised into a variable', 'new_j := to_jsonb(NEW);', true],
+    ['OLD serialised into a variable', 'old_j := to_jsonb(OLD);', true],
     ['in lower case',                  'if new is distinct from old then', true],
     ['a field',                        "NEW.status := 'pending';", false],
+    ['a field of OLD',                 'IF OLD.closed_at IS NOT NULL THEN', false],
     ['the row returned',               'RETURN NEW;', false],
+    ['the old row returned',           'RETURN OLD;', false],
     ['the loader\'s bypass',           'RETURN coalesce(NEW, OLD);', false],
     ['a key read',                     '(to_jsonb(NEW) ->> TG_ARGV[0])::uuid', false],
-    ['a subtraction list',             "(to_jsonb(NEW) - 'a' - 'b') IS DISTINCT FROM (to_jsonb(OLD) - 'a' - 'b')", false],
+    ['a pair of lists',                "(to_jsonb(NEW) - 'a' - 'b') IS DISTINCT FROM (to_jsonb(OLD) - 'b' - 'a')", false],
+    ['a pair of lists, unbracketed',   "IF to_jsonb(NEW) - 'a' IS DISTINCT FROM to_jsonb(OLD) - 'a' THEN", false],
     ['the word inside a message',      "RAISE EXCEPTION 'a new advert, NEW as a word, needs review';", false],
   ];
   for (const [name, src, reported] of cases) {
     test(`${name} is ${reported ? 'reported' : 'not reported'}`, () => {
-      assert.equal(wholeRowUsesOfNew(src).length > 0, reported, JSON.stringify(wholeRowUsesOfNew(src)));
+      const got = rowUses(src);
+      assert.equal(got.whole.length + got.unpaired.length > 0, reported, JSON.stringify(got));
     });
   }
 });
@@ -2564,13 +2595,14 @@ describe('a grant cannot be talked into anything', () => {
     // argument — `trg_set_owner_visible` reads its column as `->> TG_ARGV[0]`. What
     // it cannot see is a name built at run time or held in a variable.
     //
-    // And the row used WHOLE, which names no column at all: every use of NEW that
-    // is not one of the safe forms `wholeRowUsesOfNew` lists is reported, unless it
-    // is declared below with its reason. (`mokawlon-2f`.)
+    // And a row used WHOLE, which names no column at all: every use of NEW or OLD
+    // that is not one of the safe forms `rowUses` lists is reported, unless it is
+    // declared below with its reason, and so is a list without its pair.
+    // (`mokawlon-2f`, twice.)
     const WHOLE_ROW_DECLARED = new Map([
       ['complaints complaints_immutable_intake',
-       'serialises NEW once and reads from it only the keys its frozen list names, and none of those is '
-       + 'generated — which the quoted-key check holds, since a generated name in that list is quoted'],
+       'serialises NEW and OLD once each and reads from them only the keys its frozen list names, and none '
+       + 'of those is generated — which the quoted-key check holds, since a generated name in that list is quoted'],
     ]);
     const declaredInUse = new Set();
     const triggers = await rows(`
@@ -2603,15 +2635,16 @@ describe('a grant cannot be talked into anything', () => {
         if (elsewhere.includes(`'${g}'`)) problems.push(`${t.tbl} ${t.trg}: names '${g}' as a key`);
         if (t.args.split('\\000').includes(g)) problems.push(`${t.tbl} ${t.trg}: is given '${g}' as an argument`);
       }
-      const whole = wholeRowUsesOfNew(t.src);
+      const { whole, unpaired } = rowUses(t.src);
       const key = `${t.tbl} ${t.trg}`;
+      for (const u of unpaired) problems.push(`${key}: ${u}`);
       if (whole.length && WHOLE_ROW_DECLARED.has(key)) declaredInUse.add(key);
-      else for (const w of whole) problems.push(`${key}: uses NEW whole, in «${w}»`);
+      else for (const w of whole) problems.push(`${key}: uses a row whole, in «${w}»`);
     }
-    // The declaration only shrinks: an entry whose body no longer uses NEW whole
+    // The declaration only shrinks: an entry whose body no longer uses a row whole
     // excuses nothing, and would excuse the next use without anyone reading it.
     assert.deepEqual([...WHOLE_ROW_DECLARED.keys()].filter((k) => !declaredInUse.has(k)), [],
-      'these are declared to use NEW whole and no longer do');
+      'these are declared to use a row whole and no longer do');
     // CONTROLS: the lists were found — three publish triggers, both sides each — and
     // the trigger this was written for is among what was read, with `floors` in view.
     assert.ok(lists >= 6, `only ${lists} subtraction lists read; the form has changed, and a check that reads nothing passes`);
