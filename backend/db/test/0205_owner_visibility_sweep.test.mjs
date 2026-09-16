@@ -189,6 +189,17 @@ describe('A MODERATOR WHO SUSPENDS AGAIN WHILE THE SWEEP RUNS IS NOT OVERWRITTEN
 describe('THE SWEEP ONLY PUTS ADVERTS BACK; hiding is the triggers\' (0206, decided)', () => {
   // `mokawlon-3e`: driven from the hidden adverts, the sweep never looks at a VISIBLE
   // advert. Both directions are written down so the narrower scope is a decision.
+  //
+  // TWO NOTES 0206's header cannot carry, being applied:
+  //   - "never hides" is slightly too strong. If an account is suspended again
+  //     between the choice and the locked re-read, the sweep writes the re-read value,
+  //     `false` — the right state, and in practice already written by the trigger, so
+  //     no row changes. It chooses only accounts to show; it writes what the lock says.
+  //   - lock order (`mokawlon-84`, measured): a transaction that locks an owner's
+  //     advert BEFORE suspending the owner can deadlock with the sweep, and the
+  //     moderator may be the side rolled back. No such transaction exists today; when
+  //     the moderation endpoints land, keep the order accounts → adverts, or retry on
+  //     40P01.
   test('a hidden advert of a live owner after a lapse is put back (the one direction a lapse creates)', async () => {
     const owner = await account(); const ads = await adverts(owner);
     await suspendFor(owner, 600); await sleep(900);
