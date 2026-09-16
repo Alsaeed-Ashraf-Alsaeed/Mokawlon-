@@ -214,3 +214,81 @@ that reproduces the existing partition is a rule; one that agrees with the
 examples you wrote it from is a description of those examples. The cost is one
 pass; the cost of skipping it is that the next person to add a module follows
 the written rule and lands in the wrong package, correctly. (`mokawlon-3a`.)
+
+## 2026-09-16 — batch 2: the entrypoint that served nothing
+
+Three lessons from the audit of wiring the API's database and asserting its role —
+one from `mokawlon-2f`, two from `mokawlon-e6`, committed as sent.
+
+### A default in the function and a default in the role are not the same guarantee
+
+`app.role` is set two ways: a role-level default, and a `coalesce(…, 'anon')`
+inside `app_role()`. Losing the role setting changes nothing, because the function
+carries it — so an audit finding "this is only set by an ALTER ROLE" is not by
+itself a finding. But the same `pg_db_role_setting` row also carried
+`statement_timeout` and `idle_in_transaction_session_timeout`, which have no such
+fallback and no behavioural shadow: tests are fast, so an unlimited timeout is
+invisible. When one setting is belt-and-braces, check what else rides on the same
+row and whether IT is.
+
+### A redaction decision is about the audience, not the sensitivity of the field
+
+The startup refusal passes `pg`'s reason through, so an unreachable database
+names the database — and, measured on the real path, the HOSTNAME
+(`getaddrinfo ENOTFOUND host`) and the HOST AND PORT
+(`connect ECONNREFUSED 127.0.0.1:1`) as well. Every URL component except
+username and password can appear. Keeping it is the right call, but not for the
+reason it is tempting to give.
+
+**Why:** "is a database name a credential?" is the fragile question — it has to
+be re-answered for the hostname, then the port, then whatever appears next. The
+durable question is who reads this and what can they already read. A startup
+refusal goes to stderr, read by whoever controls the process, and that person can
+read `DATABASE_URL` itself from the unit file, the container spec or
+`/proc/<pid>/environ`. Redacting the locator protects against an actor who is not
+in the threat model, and costs the operator the diagnosis the message exists to
+give: a refused port, an auth failure and a missing database are three different
+pages at three in the morning.
+
+**How to apply:** decide by comparing audiences — is the set that can read this
+message a SUBSET of the set that can read the input it describes? If yes, echo
+freely. **Then name the condition that inverts it**, because it is a setting
+nobody has pinned: ship stderr to an aggregator, an error tracker, CI output or a
+support ticket and the readers are no longer that subset, at which point naming a
+production hostname is a real disclosure. Write the assumption beside the
+decision so whoever adds log shipping meets it instead of stepping over it. And
+state the behaviour at its true width — "may name the infrastructure locator,
+never the credentials" — since a sentence narrower than the behaviour reads as a
+bug to the next person who measures.
+
+**Measure the message, not the library.** Reading `pg`'s documented text gives
+the library's behaviour; running the real entrypoint against a sentinel-bearing
+URL gives the line that will actually be printed. The host-and-port echo above
+was invisible in the first reading and obvious in the first run.
+
+### A safety property held by "nothing else happens to throw" is not held
+
+`depsFromEnv` wraps the connection attempt in a try/catch that converts any
+failure into a `StartupRefused`, whose message is safe to print. The entrypoint
+rethrows anything else — and printing an unknown error prints its properties. The
+property "no URL-bearing object reaches the rethrow" is TRUE today: pool
+construction does not throw (parsing is deferred to connect) and `keysFromEnv`
+cannot throw (it returns `[]` or a config array).
+
+**Why:** it is true by circumstance, not by construction. `keysFromEnv(...)` and
+the probe are built OUTSIDE the try. Nothing enforces that they stay throw-free,
+and the plausible next change is the one that breaks it — validating the PEM at
+startup rather than at request time, which is the fix for a bad-PEM crash already
+recorded once. That would throw outside the wrapper, escape unconverted, and
+print whole; and the codebase already contains `KeyInvalidError(kid, err)`, so
+the cause-carrying pattern looks like local precedent rather than a mistake.
+
+**How to apply:** put everything that runs before the value escapes inside the
+converter, so the guarantee is structural. Compare the two halves of this same
+file: `assertAppRole(db)` takes a Queryer and not a URL, so it CANNOT print a
+connection string no matter how it is edited — that is the strong form, and it is
+why requirement 1 needs no vigilance. A property you have to keep true is weaker
+than one that cannot be made false. When a test is the only thing holding such a
+property, say so in the code beside it, and point at any live counter-example in
+the same repo — an existing instance of the forbidden pattern is what makes a
+future edit look reasonable.

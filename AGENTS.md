@@ -390,6 +390,14 @@ The cycle, in order, and the order is the point:
    first version of this step said "they write" both, which asked the reviewers
    to break their own remit.
 
+   **The memory index is a budget, not a place to put things.** Its lines are the
+   only memory text guaranteed to arrive, so rules that must always hold go
+   there — and it is loaded under a size cap, so every round's lesson spends it.
+   Crossing the cap does not error; lines simply stop arriving, the interlocks
+   with them. So an index line is a hook, and the detail lives in the memory file
+   and in `docs/LESSONS.md`, which has no such cap. (`mokawlon-e6`, who found the
+   index at 20.7KB and brought it back to 17KB with both interlock lines intact.)
+
    Single-homing it in memory was the first version and it was wrong twice
    over. Measured: that directory is not a git repository at all — no history,
    no diff, no remote, no reviewer, and not discoverable from the repo. And it
