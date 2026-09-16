@@ -261,8 +261,10 @@ describe('the filters that reach SQL are the filters that were asked for', () =>
     // the card selects, so the filter cannot admit on a count the card withholds.
     const one = (s: string) => s.replace(/\s+/g, ' ');
     for (const [q, clause] of [
-      [{ rooms: 3 }, one(`WHERE greatest(${publishedCount('rooms')}, ${publishedCount('bedrooms')}) >= $1`)],
-      [{ baths: 2 }, one(`WHERE ${publishedCount('bathrooms')} >= $1`)],
+      // The raw half first, for cost only: it cannot change a result, so no shared case
+      // can see it go missing — this exact clause is what holds it (3e's measurement).
+      [{ rooms: 3 }, one(`WHERE greatest(p.rooms, p.bedrooms) >= $1 AND greatest(${publishedCount('rooms')}, ${publishedCount('bedrooms')}) >= $1`)],
+      [{ baths: 2 }, one(`WHERE p.bathrooms >= $1 AND ${publishedCount('bathrooms')} >= $1`)],
     ] as const) {
       const { sql, params } = await asked(q);
       const where = topLevelWhere(sql).replace('FROM properties_live p', '').trim().replace(/\s+/g, ' ');

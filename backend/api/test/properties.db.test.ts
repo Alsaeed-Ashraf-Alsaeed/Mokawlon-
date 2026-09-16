@@ -602,6 +602,24 @@ describe('the board pages over real rows without dropping or repeating one', () 
     assert.ok(d.n > 30, `only ${d.n} declarations of the count keys`);
   });
 
+  test('no type declares both rooms and bedrooms, which the card and the filter both assume', async (t) => {
+    if (needDb(t)) return;
+    // The card shows rooms, else bedrooms; the filter takes the greater of the two.
+    // They agree only while no type declares both — true today (bedrooms only on the
+    // chalet and the rest house) and pinned here, so a catalogue change that makes
+    // them disagree reds instead of drifting (`mokawlon-84`).
+    const { rows } = await client!.query(
+      `SELECT owner_key FROM spec_fields WHERE catalogue = 'property' AND key = 'rooms'
+       INTERSECT
+       SELECT owner_key FROM spec_fields WHERE catalogue = 'property' AND key = 'bedrooms'`);
+    assert.deepEqual(rows, []);
+    // CONTROL: both keys are declared by somebody, so the empty intersection is a fact.
+    const { rows: [c] } = await client!.query(
+      `SELECT count(*) FILTER (WHERE key = 'rooms')::int AS r, count(*) FILTER (WHERE key = 'bedrooms')::int AS b
+         FROM spec_fields WHERE catalogue = 'property'`);
+    assert.ok(c.r > 0 && c.b > 0, JSON.stringify(c));
+  });
+
   test("the real query's row has exactly the columns the card reads, written out", async (t) => {
     if (needDb(t)) return;
     // THE ONE PARTY THAT CANNOT BE EDITED TO AGREE. A literal list, not read from

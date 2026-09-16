@@ -111,10 +111,12 @@
 // `account_is_live` on every row. It is fixed in the view, not here.
 //
 // The room filter is a Filter on the ordered scan (3e: rooms ≥ 3 removed 15 rows,
-// rooms ≥ 7 removed 498). A threshold nothing meets walks the whole offer group for
-// either role, because the planner has no statistics for the expression; the route
-// accepts up to 50 and real counts stop far lower. `publishedCount` adds a
-// spec_fields primary-key lookup per scanned row; that cost is to be measured.
+// rooms ≥ 7 removed 498). `publishedCount` costs about two buffers a lookup and
+// changes no plan (3e). A threshold nothing meets used to walk the whole offer group
+// paying those lookups on every row; the raw prefilter in `listProperties` and the
+// statistics 0208 adds make it ~2,700 buffers — still proportional to the group.
+// 0207 made the views' deal-status condition an equality list, so a one-valued column
+// no longer takes the app role off the ordered index.
 import {
   encodeCursor as encode, decodeCursor as decode, cursorFor, BadCursorError,
 } from './cursor.ts';
@@ -412,10 +414,24 @@ export async function listProperties(
   if (q.areaMax !== undefined) where.push(`${stated('area')} <= ${push(q.areaMax)}`);
   if (q.postedAfter !== undefined) where.push(`p.posted_at > ${push(q.postedAfter)}`);
   // See the header: the website's rule, held to the shared cases.
+  // THE RAW COLUMN FIRST, THEN THE PUBLISHED COUNT. The published count is the raw
+  // column or NULL, and `greatest` ignores a NULL, so the published condition implies
+  // the raw one: adding it changes no result. What it changes is the cost of a
+  // threshold nothing meets — the scan then walks the whole offer group, and without
+  // the raw half it pays three spec_fields lookups on every row it rejects.
+  // `mokawlon-3e` measured rooms ≥ 8 on 20,177 rent adverts: 163,684 buffers as the
+  // published condition alone, ~2,700 with the raw half and the statistics 0208 adds
+  // on `greatest(rooms, bedrooms)`, so the planner can see that nothing matches. Still
+  // proportional to the offer group for an empty page, and ~60x cheaper.
   if (q.rooms !== undefined) {
-    where.push(`greatest(${publishedCount('rooms')}, ${publishedCount('bedrooms')}) >= ${push(q.rooms)}`);
+    const n = push(q.rooms);
+    where.push(`greatest(p.rooms, p.bedrooms) >= ${n}`
+      + ` AND greatest(${publishedCount('rooms')}, ${publishedCount('bedrooms')}) >= ${n}`);
   }
-  if (q.baths !== undefined) where.push(`${publishedCount('bathrooms')} >= ${push(q.baths)}`);
+  if (q.baths !== undefined) {
+    const n = push(q.baths);
+    where.push(`p.bathrooms >= ${n} AND ${publishedCount('bathrooms')} >= ${n}`);
+  }
 
   const cursor = q.cursor === undefined ? null : decodeCursor(q.cursor, sort);
   if (q.cursor !== undefined && cursor === null) {
