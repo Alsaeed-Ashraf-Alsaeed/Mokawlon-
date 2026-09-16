@@ -402,7 +402,10 @@ The cycle, in order, and the order is the point:
    — and a budget with no stated size is vigilance, not a gate. A session cannot
    observe its own load, so the measurement belongs to a session started
    afterwards: sentinel lines at known byte offsets, and which of them arrived.
-   Until then, the only honest number is that 20.7KB still loaded. (`mokawlon-2f`.)
+   Until then **no load has been measured at any size**, and the distance to the
+   cap is unknown. 20.7KB is the size the FILE reached on disk, not what any
+   session is known to have received — an earlier version of this sentence
+   claimed it "still loaded", which nobody observed and which read as headroom.
 
    Single-homing it in memory was the first version and it was wrong twice
    over. Measured: that directory is not a git repository at all — no history,
