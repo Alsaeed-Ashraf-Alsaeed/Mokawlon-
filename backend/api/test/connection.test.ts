@@ -74,52 +74,82 @@ describe('openConnection ends the pool whenever it refuses', () => {
 });
 
 describe('a refusal never carries the password — whatever shape the failure takes', () => {
-  // `describeRejection` is a TOTALITY function: for a rejection that is not an
-  // Error it returns every property as JSON, which is right for the health probe
-  // and wrong for a redaction boundary. `mokawlon-e6` measured three of four
-  // shapes printing the password through `openConnection`. The pool factory is
-  // the caller's, so any of these is one wrapper away.
-  const PW = 'PW-SENTINEL-8842';
-  const url = `postgres://app:${PW}@127.0.0.1:1/mokawlon_staging`;
-  const leaks = (text: string, ...secrets: string[]) => secrets.filter((s) => text.includes(s));
+  // `describeRejection` is a TOTALITY function: a rejection that is not an Error
+  // becomes every property it has, as JSON. Right for the health probe, wrong at a
+  // redaction boundary — `mokawlon-e6` measured three of four shapes printing the
+  // password. The first fix scrubbed the DESCRIBER'S OUTPUT, and `mokawlon-2f`
+  // measured that leaking too: JSON escapes a quote, a backslash and a newline, and
+  // an escaped password matches none of the forms the scrub knew.
+  //
+  // THE FIXTURE IS THE POINT. The first one, `PW-SENTINEL-8842`, reads the same raw,
+  // JSON-escaped and percent-encoded, so no test could tell whether the scrub
+  // understood encodings at all. This one differs in every form. And the leak check
+  // looks for a DIGIT RUN at both ends: escaping, percent-encoding and a change of
+  // case all leave digits alone, so any surviving form of the password contains it.
+  const MARK = '7731940286';
+  const PW = `${MARK}"q\\u/o%t\nw${MARK}`;
+  const enc = encodeURIComponent(PW);
+  const url = `postgres://app:${enc}@127.0.0.1:1/mokawlon_staging`;
+  const clean = (text: string) => !text.includes(MARK);
 
-  const failing = (reject: unknown, at: 'factory' | 'query') => () => {
-    if (at === 'factory') throw reject;
-    return { query: async () => { throw reject; }, end: async () => {} };
-  };
+  const refusal = (reject: unknown, at: 'factory' | 'query') =>
+    openConnection(url, () => {
+      if (at === 'factory') throw reject;
+      return { query: async () => { throw reject; }, end: async () => {} };
+    });
+
+  const cyclic: Record<string, unknown> = { password: PW };
+  cyclic.self = cyclic;
 
   for (const [name, reject, at] of [
-    ['an object carrying the connection string', { message: 'nope', config: { connectionString: url } }, 'factory'],
-    ['a string naming the url', `failed for ${url}`, 'factory'],
-    ['a query rejecting with an object', { detail: url }, 'query'],
-    ['an Error whose message names the url', new Error(`could not connect to ${url}`), 'query'],
+    ['the raw password in an object — JSON escapes it', { password: PW }, 'factory'],
+    ['the connection string in a nested config', { config: { connectionString: url } }, 'factory'],
+    ['a string with the password percent-encoded in lower case', `bad password ${enc.toLowerCase()}`, 'factory'],
+    ['an Error whose message holds the raw password', new Error(`auth failed for ${PW}`), 'query'],
+    ['an AggregateError whose inner errors hold both forms',
+      new AggregateError([new Error(`one ${PW}`), new Error(`two ${enc}`)], ''), 'query'],
+    ['the password three objects deep', { a: { b: { c: PW } } }, 'query'],
+    ['a cyclic object holding the password', cyclic, 'factory'],
+    ['an object whose own toJSON returns the password', { toJSON: () => PW }, 'factory'],
+    // The encoding the TEXT layer cannot know: a JSON body carried as a string, as
+    // HTTP and database client wrappers do. The password is escaped once inside the
+    // body and again when the describer serialises the object — a form no list of
+    // encodings anticipates, and the reason the values are scrubbed first.
+    ['a JSON body carried as a string — the password escaped twice', { body: JSON.stringify({ password: PW }) }, 'query'],
   ] as const) {
-    test(`${name}: refused, with neither the password nor the url in the message`, async () => {
-      await assert.rejects(openConnection(url, failing(reject, at)), (err: unknown) => {
+    test(`${name}: refused, and no form of the password survives`, async () => {
+      await assert.rejects(refusal(reject, at), (err: unknown) => {
         assert.ok(err instanceof StartupRefused, `expected a refusal, got ${String(err)}`);
-        assert.deepEqual(leaks(err.message, PW, url), [], `the refusal printed a secret: ${err.message}`);
+        assert.ok(clean(err.message), `a form of the password survived: ${JSON.stringify(err.message)}`);
         return true;
       });
     });
   }
 
-  test('a percent-encoded password is removed in both its forms', async () => {
-    const encoded = 'p%40ss-SENTINEL-77';            // what the URL carries
-    const decoded = 'p@ss-SENTINEL-77';              // what a parsed config carries
-    const u = `postgres://app:${encoded}@db.invalid/x`;
-    await assert.rejects(openConnection(u, failing({ raw: u, config: { password: decoded } }, 'factory')),
-      (err: unknown) => err instanceof StartupRefused && leaks(err.message, encoded, decoded).length === 0);
+  test('a Symbol described with the password — the case only the text layer catches', async () => {
+    // The value walk passes non-objects through untouched, and the describer
+    // prints a Symbol as `Symbol(<description>)`. So this is the shape that proves
+    // the second layer is doing work rather than decoration.
+    await assert.rejects(refusal(Symbol(PW), 'factory'), (err: unknown) =>
+      err instanceof StartupRefused && clean(err.message));
+  });
+
+  test('a value that throws when read is refused, not rethrown — the boundary says less', async () => {
+    const hostile = new Proxy({}, { get() { throw new Error(`trap ${PW}`); }, ownKeys() { throw new Error('no'); } });
+    await assert.rejects(refusal(hostile, 'factory'), (err: unknown) => err instanceof StartupRefused && clean(err.message));
   });
 
   test('a url that does not parse withholds the reason rather than guessing what is secret', async () => {
     const bad = `not a url ${PW}`;
-    await assert.rejects(openConnection(bad, failing({ echo: bad }, 'factory')), (err: unknown) =>
-      err instanceof StartupRefused && !err.message.includes(PW) && /withheld/.test(err.message));
+    await assert.rejects(openConnection(bad, () => { throw { echo: bad }; }), (err: unknown) =>
+      err instanceof StartupRefused && clean(err.message) && /withheld/.test(err.message));
   });
 
-  test('CONTROL — a reason with no secret in it survives the scrub', async () => {
-    // Without this, a scrub that deleted the whole reason would pass every test above.
-    await assert.rejects(openConnection(url, failing(new Error('connect ECONNREFUSED 127.0.0.1:1'), 'query')),
+  test('CONTROL — reasons with no secret in them survive the scrub', async () => {
+    // Without these, a scrub that deleted the whole reason would pass every test above.
+    await assert.rejects(refusal(new Error('connect ECONNREFUSED 127.0.0.1:1'), 'query'),
       (err: unknown) => err instanceof StartupRefused && err.message.includes('connect ECONNREFUSED 127.0.0.1:1'));
+    await assert.rejects(refusal({ code: 'ECONNRESET', port: 5432 }, 'factory'),
+      (err: unknown) => err instanceof StartupRefused && err.message.includes('ECONNRESET') && err.message.includes('5432'));
   });
 });

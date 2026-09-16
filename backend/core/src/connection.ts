@@ -106,15 +106,20 @@ export async function assertConnection(db: Queryer): Promise<void> {
  * `describeRejection` is a TOTALITY function — any rejection becomes text, and a
  * value that is not an Error becomes every property it has, as JSON. That is
  * right for the health probe, which must say something about whatever it is
- * handed, and wrong for a refusal that gets printed: three of four shapes
- * `mokawlon-e6` put through `openConnection` printed the password. So the scrub
- * is here, at the one boundary that holds the URL, and not in the shared
- * describer, which the probe still needs whole.
+ * handed, and wrong at a boundary whose output is printed: three of four shapes
+ * `mokawlon-e6` put through `openConnection` printed the password.
  *
- * It removes the whole URL and the password in both forms — as the URL carries
- * it (percent-encoded) and as a parsed config carries it (decoded). A URL that
- * does not parse cannot be told apart from its secret, so the reason is
- * withheld rather than guessed at: a redaction boundary says LESS when unsure.
+ * THE VALUES ARE SCRUBBED BEFORE THEY ARE DESCRIBED. The first fix scrubbed the
+ * describer's OUTPUT, and `mokawlon-2f` measured it leaking: JSON escapes a quote,
+ * a backslash and a newline, so an escaped password matched none of the forms the
+ * scrub knew — a scrub applied after a serializer must know every encoding the
+ * serializer applies, and that one knew none. So every string the describer could
+ * read is cleaned first; then the text is cleaned again, in every encoding, as a
+ * second layer rather than the only one.
+ *
+ * A URL that does not parse cannot be told apart from its secret, so the reason
+ * is withheld rather than guessed at: a redaction boundary says LESS when unsure.
+ * The describer itself is untouched — the probe still needs it whole.
  */
 export function reasonWithoutSecrets(err: unknown, url: string): string {
   let password: string;
@@ -123,17 +128,70 @@ export function reasonWithoutSecrets(err: unknown, url: string): string {
   } catch {
     return 'the reason is withheld, because DATABASE_URL does not parse as a URL and its secret cannot be told apart from the rest of it';
   }
-  const secrets = new Set<string>([url]);
-  if (password) {
-    secrets.add(password);
-    try { secrets.add(decodeURIComponent(password)); } catch { /* a malformed escape: the raw form is enough */ }
+  const secrets = secretForms(url, password);
+  return scrubText(describeRejection(scrubValue(err, secrets, 0, new WeakSet())), secrets);
+}
+
+const SCRUBBED = '***';
+const DEEPEST = 8;
+
+/** Every form a secret can take in text: raw, percent-encoded in either case, decoded, and JSON-escaped. */
+function secretForms(url: string, password: string): string[] {
+  const forms = new Set<string>();
+  const add = (s: string) => {
+    if (!s) return;   // an empty secret would split the text at every character
+    forms.add(s);
+    forms.add(JSON.stringify(s).slice(1, -1));
+  };
+  add(url);
+  add(password);
+  add(password.replace(/%[0-9a-f]{2}/gi, (m) => m.toUpperCase()));
+  add(password.replace(/%[0-9a-f]{2}/gi, (m) => m.toLowerCase()));
+  try { add(decodeURIComponent(password)); } catch { /* a malformed escape: the other forms stand */ }
+  return [...forms].sort((a, b) => b.length - a.length);   // the URL before the password inside it
+}
+
+function scrubText(text: string, secrets: readonly string[]): string {
+  let out = text;
+  for (const secret of secrets) out = out.split(secret).join(SCRUBBED);
+  return out;
+}
+
+/**
+ * A copy of `value` in which every string the describer could read is scrubbed.
+ *
+ * TOTAL, like the describer it feeds: any read that throws — a Proxy trap, a
+ * throwing getter — makes the whole value a constant, which says less rather than
+ * failing. Cycles and depth are bounded. An Error is rebuilt with only what the
+ * describer reads of one: its message, its name, and an AggregateError's
+ * `.errors`. A plain object is rebuilt from its own keys, so a `toJSON` it
+ * carried cannot run on the copy.
+ */
+function scrubValue(value: unknown, secrets: readonly string[], depth: number, seen: WeakSet<object>): unknown {
+  try {
+    if (typeof value === 'string') return scrubText(value, secrets);
+    if (typeof value === 'function') return undefined;
+    if (value === null || typeof value !== 'object') return value;
+    if (seen.has(value) || depth >= DEEPEST) return SCRUBBED;
+    seen.add(value);
+    if (value instanceof Error) {
+      const message = scrubText(String(value.message ?? ''), secrets);
+      const inner = (value as { errors?: unknown }).errors;
+      const copy = Array.isArray(inner)
+        ? new AggregateError(inner.map((e) => scrubValue(e, secrets, depth + 1, seen)), message)
+        : new Error(message);
+      copy.name = scrubText(String(value.name), secrets);
+      return copy;
+    }
+    if (Array.isArray(value)) return value.map((v) => scrubValue(v, secrets, depth + 1, seen));
+    const copy: Record<string, unknown> = {};
+    for (const key of Object.keys(value)) {
+      copy[scrubText(key, secrets)] = scrubValue((value as Record<string, unknown>)[key], secrets, depth + 1, seen);
+    }
+    return copy;
+  } catch {
+    return SCRUBBED;
   }
-  let text = describeRejection(err);
-  // Longest first, so the URL goes before the password inside it.
-  for (const secret of [...secrets].sort((a, b) => b.length - a.length)) {
-    if (secret) text = text.split(secret).join('***');
-  }
-  return text;
 }
 
 /** The two things a caller's pool must do — so core never imports `pg`. */
