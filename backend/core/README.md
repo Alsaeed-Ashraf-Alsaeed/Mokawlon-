@@ -10,7 +10,14 @@ server code calls them in-process.
 **A read a front end asks for — or a dependency shared by two or more such reads
 — taking its whole world as arguments.**
 
-- *a read a front end asks for* — a query behind a page or a route.
+- *a read a front end asks for* — **operationally: a module that RUNS SQL and is
+  served by a route or a page.** Stated as a test because three verifiers
+  re-derived it three different ways and each was confidently wrong — "imports
+  nothing" admitted the health check, counting importers readmitted it, and "a
+  module `server.ts` imports" classified `errors.ts` as a read. By this test
+  `connection.ts` and `errors.ts` fail by inspection, and `cursor.ts` (no SQL) and
+  `spec-filter.ts` (no route or page serves it) fail it and pass the next clause.
+  (`mokawlon-3a`, `mokawlon-2f`.)
 - *or a dependency shared by two or more such reads* — `cursor.ts` touches no
   database and six reads share it; `spec-filter.ts` does query, but no route asks
   for it — three detail reads do. The health check fails both clauses: it is not

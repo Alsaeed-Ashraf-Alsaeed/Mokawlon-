@@ -292,3 +292,62 @@ than one that cannot be made false. When a test is the only thing holding such a
 property, say so in the code beside it, and point at any live counter-example in
 the same repo — an existing instance of the forbidden pattern is what makes a
 future edit look reasonable.
+
+## 2026-09-16 — batch 3: the connection discipline moves to core
+
+Two lessons from `mokawlon-e6`, committed as sent. The first is about a fix e6
+itself recommended; the refusal boundary it describes went through four rounds
+before becoming an allowlist.
+
+### Ask which side of the boundary has to be exhaustive
+
+A startup refusal printed a connection string's password, because the describer
+it used was a TOTALITY function — written for the health probe, where describing
+whatever you are handed is the safe direction — and it had been promoted to a
+redaction boundary, where saying less when unsure is. The first fix was a SCRUB:
+find the secret in the output and replace it. It was measured leaking three times
+running — JSON-escaped, then as a Buffer, a `String` object and a char array,
+then as an array-like, chunked, and null-interleaved.
+
+**Why:** a scrub is a denylist. The defender must enumerate every form the secret
+can take; the attacker — or, here, an ordinary library rejecting with an ordinary
+object — needs one form nobody listed. The three rounds of breakage were not bad
+luck, they were the shape of the design. The allowlist that replaced it inverts
+the burden: a refusal carries an `Error`'s message, a string, and a plain
+object's `message` plus known scalars, and everything else is dropped unread. The
+next reshaping did not need a fix because it was never admitted.
+
+**How to apply:** when a fix has to hold against a space of inputs, ask which
+side has to be exhaustive and prefer the design where it is not you. Note the
+trap: a scrub is what the problem LOOKS like it wants right after you measure a
+leak and can see the secret sitting in the output. **Both layers can be needed** —
+here the field allowlist catches what no scrub could (a base64 or reversed
+password in an unlisted field) and the scrub catches what no field rule could
+(the password inside an admitted message), and neither alone passes the test set.
+State the residual: a secret TRANSFORMED inside admitted text is still not
+detected.
+
+### A field allowlist is the wrong instrument for a locator decision, and it looks like the right one
+
+The allowlist admits `address` and `port`, which are the locator — fine for a
+process's own stderr, not fine for logs shipped to a drain. It is tempting to
+read that list as the place the decision lives. It is not: for a real connection
+failure the host and port arrive in the Error's MESSAGE, which is admitted
+wholesale. Measured — an error whose message is `connect ECONNREFUSED
+10.0.3.14:5432` produces a refusal reading exactly that, whether or not
+`address` is on the list.
+
+**Why:** someone told "this caller must not publish the locator" will find the
+allowlist, delete `address`, get a clean diff and a passing suite, and have
+changed nothing. The list's existence makes the wrong instrument look like the
+right one, which is worse than there being no obvious instrument at all.
+
+**How to apply:** keep `address` — it publishes nothing the message does not, and
+without it a rejection carrying no message has no locator at all, which is not a
+diagnosis. Put the note next to the list rather than the change: the locator
+decision is a MESSAGE policy, not a field edit. The allowlist has already named
+the vocabulary for it — `code` is the reason class (`ECONNREFUSED`, `ENOTFOUND`,
+`28P01`) and says what went wrong without saying where — so a caller with a
+stricter audience emits the code alone while an on-host caller keeps the message.
+One branch at the printer, not a second describer: the callers' different
+audiences stay a difference in policy rather than a fork in the redaction.
