@@ -148,11 +148,19 @@ describe('an idle connection killed under the pool does not take the process wit
       assert.ok(typeof pid === 'number', 'control: no backend pid came back');
       const killed = (await killer.query('SELECT pg_terminate_backend($1) AS ok', [pid])).rows[0]?.ok;
       assert.equal(killed, true, 'control: the idle backend was not terminated, so this proves nothing');
-      // Let the pool notice. Without a listener, the process exits during this wait.
-      await new Promise((resolve) => setTimeout(resolve, 500));
+      // Wait for the pool to NOTICE — the report reaching the sink — not for a fixed
+      // time. A fixed 500ms was a race on a loaded machine: the next query could be
+      // handed the dead client before the pool had heard, and fail for a reason that
+      // is not the defect. The pool drops the client before it emits, so once the
+      // sink has heard, the next query gets a new connection. Without a listener the
+      // process exits during this wait; with one that never reports, the deadline
+      // fails the test by name.
+      for (const deadline = Date.now() + 15_000; failures.length === 0 && Date.now() < deadline;) {
+        await new Promise((resolve) => setTimeout(resolve, 25));
+      }
+      assert.ok(failures.length >= 1, 'the lost connection was not reported to the failure sink within 15s');
       const again = (await built.deps.db!.query('SELECT 1 AS one')).rows[0]?.one;
       assert.equal(again, 1, 'the pool did not recover a working connection');
-      assert.ok(failures.length >= 1, 'the lost connection was not reported to the failure sink');
       // No "the report carries no secret" check here: a real 57P01 message never names
       // the URL, so that check could not fail (`mokawlon-2f`). The scrub is pinned in
       // connection.test.ts, "the report is scrubbed like a refusal", with a password
