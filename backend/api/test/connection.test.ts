@@ -310,3 +310,57 @@ describe('a password carried as bytes or characters, not as one string', () => {
         && ['connection reset', 'ECONNRESET', 'read', '10.8.0.2', '6432'].every((part) => err.message.includes(part)));
   });
 });
+
+describe('a refusal says what KIND it is, and its reason class comes from the rejection', () => {
+  // A printer whose logs may leave the host must not print the locator, and only
+  // the "unreachable" refusal can carry one — the role and limits refusals name a
+  // role and a setting, never a host. So the refusal says which it is. And the
+  // reason class is read from the REJECTION, not from the formed message: `pg`'s
+  // DatabaseError puts no SQLSTATE in its message, so a failed password has no code
+  // in its text at all. (`mokawlon-e6`, `mokawlon-2f`.)
+  const MARK = '7731940286';
+  const PW = `${MARK}"q\\u/o%t\nw${MARK}`;
+  const url = `postgres://app:${encodeURIComponent(PW)}@127.0.0.1:1/mokawlon_staging`;
+  const refusedWith = async (p: Promise<unknown>) => {
+    try { await p; } catch (err) { return err; }
+    throw new Error('expected a refusal');
+  };
+
+  test('no URL is a config refusal', async () => {
+    const err = await refusedWith(openConnection(undefined, () => fakePool({})));
+    assert.ok(err instanceof StartupRefused && err.kind === 'config', `kind: ${(err as StartupRefused).kind}`);
+  });
+
+  test('the wrong role, and a missing limit, say so', async () => {
+    const role = await refusedWith(openConnection(url, () => fakePool({ who: 'mokawlon_owner' })));
+    assert.ok(role instanceof StartupRefused && role.kind === 'role');
+    const limits = await refusedWith(openConnection(url, () => fakePool({ statement_timeout: '0' })));
+    assert.ok(limits instanceof StartupRefused && limits.kind === 'limits');
+  });
+
+  test('an unreachable database carries its reason class, read from the rejection', async () => {
+    // pg's DatabaseError: the code is a property, and not in the message.
+    const auth = Object.assign(new Error('password authentication failed for user "app"'), { code: '28P01' });
+    const err = await refusedWith(openConnection(url, () => fakePool({ raw: auth })));
+    assert.ok(err instanceof StartupRefused && err.kind === 'unreachable');
+    assert.equal(err.reasonClass, '28P01');
+    assert.ok(!err.message.includes('28P01'), 'control: the class really is absent from the message');
+  });
+
+  test("an AggregateError's class comes from its inner errors when it has none of its own", async () => {
+    const inner = () => Object.assign(new Error('connect ECONNREFUSED 10.0.0.5:5432'), { code: 'ECONNREFUSED' });
+    const err = await refusedWith(openConnection(url, () => { throw new AggregateError([inner(), inner()], ''); }));
+    assert.ok(err instanceof StartupRefused && err.reasonClass === 'ECONNREFUSED', `class: ${(err as StartupRefused).reasonClass}`);
+  });
+
+  test('a reason class holding the password is withheld — it is printed where the message is not', async () => {
+    const err = await refusedWith(openConnection(url, () => fakePool({ raw: Object.assign(new Error('x'), { code: PW }) })));
+    assert.ok(err instanceof StartupRefused);
+    assert.ok(!String(err.reasonClass).includes(MARK), `the class leaked: ${err.reasonClass}`);
+  });
+
+  test('no code at all is no class, not an invented one', async () => {
+    const err = await refusedWith(openConnection(url, () => fakePool({ raw: new Error('boom') })));
+    assert.ok(err instanceof StartupRefused && err.reasonClass === undefined);
+  });
+});

@@ -80,6 +80,6 @@ export async function depsFromEnv(
     };
   } catch (err) {
     await close().catch(() => {});
-    throw new StartupRefused(`${step}: ${describeRejection(err)}`);
+    throw new StartupRefused(`${step}: ${describeRejection(err)}`, 'config');
   }
 }

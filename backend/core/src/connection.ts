@@ -41,8 +41,28 @@ export const APP_ROLE = 'mokawlon_app';
  * `deps.test.ts` asserts the absence; it is the only thing that does.
  */
 export class StartupRefused extends Error {
-  constructor(message: string) { super(message); this.name = 'StartupRefused'; }
+  /**
+   * Which refusal this is. Only `unreachable` can carry the database's locator in
+   * its message — `role` and `limits` name a role and a setting, `config` names a
+   * variable — so a printer whose logs may leave the host branches on this.
+   */
+  readonly kind: RefusalKind;
+  /**
+   * The rejection's own `code`, scrubbed — `28P01`, `ECONNREFUSED`, `ENOTFOUND`.
+   * What went wrong without where. Read from the REJECTION, not the message: `pg`'s
+   * DatabaseError puts no SQLSTATE in its message. A scalar string, never an object,
+   * so it cannot become the `cause` this class deliberately does not have.
+   */
+  readonly reasonClass: string | undefined;
+  constructor(message: string, kind: RefusalKind, reasonClass?: string) {
+    super(message);
+    this.name = 'StartupRefused';
+    this.kind = kind;
+    this.reasonClass = reasonClass;
+  }
 }
+
+export type RefusalKind = 'config' | 'role' | 'limits' | 'unreachable';
 
 /** Refuses unless the connection is the app role. */
 export async function assertAppRole(db: Queryer): Promise<void> {
@@ -51,7 +71,7 @@ export async function assertAppRole(db: Queryer): Promise<void> {
   if (who !== APP_ROLE) {
     throw new StartupRefused(
       `connected as '${String(who)}', not '${APP_ROLE}' — refusing to serve. Row-level `
-      + `security applies as the connecting role, so any other role publishes what it hides.`);
+      + `security applies as the connecting role, so any other role publishes what it hides.`, 'role');
   }
 }
 
@@ -85,7 +105,7 @@ export async function assertSessionBounds(db: Queryer): Promise<void> {
     throw new StartupRefused(
       `${unbounded.map((n) => `${n} is '${String(row[n])}'`).join(' and ')} — refusing to serve `
       + `with no limit. Both are set on the role in backend/db/sql/bootstrap.sql, which a role `
-      + `created any other way does not carry.`);
+      + `created any other way does not carry.`, 'limits');
   }
 }
 
@@ -150,10 +170,38 @@ export function reasonWithoutSecrets(err: unknown, url: string): string {
 const SCRUBBED = '***';
 
 /**
+ * The rejection's `code` — its own, or its first inner error's — as a scrubbed
+ * scalar, or undefined. Total: a read that throws yields undefined. A code that
+ * turns out to hold the secret is withheld whole rather than half-scrubbed, since
+ * a printer may show this where it shows nothing else.
+ */
+export function reasonClassOf(err: unknown, url: string): string | undefined {
+  try {
+    const own = err !== null && typeof err === 'object' ? scalar((err as { code?: unknown }).code) : undefined;
+    let code = own;
+    if (code === undefined && err instanceof Error) {
+      const inner = (err as { errors?: unknown }).errors;
+      if (Array.isArray(inner)) {
+        for (const one of inner) {
+          const c = one !== null && typeof one === 'object' ? scalar((one as { code?: unknown }).code) : undefined;
+          if (c !== undefined) { code = c; break; }
+        }
+      }
+    }
+    if (code === undefined) return undefined;
+    let password = '';
+    try { password = new URL(url).password; } catch { return SCRUBBED; }
+    return scrubText(code, secretForms(url, password)) === code ? code : SCRUBBED;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
  * Scalar fields a connection failure carries, and the only fields of a plain object that survive.
  *
  * NOT THE INSTRUMENT FOR HIDING THE LOCATOR. Deleting `address` here to keep a
- * refusal from naming the database's host changes nothing: `pg` puts the host and
+ * refusal from naming the database's host does not achieve it: `pg` puts the host and
  * port in the MESSAGE (`connect ECONNREFUSED 10.0.3.14:5432`), which is admitted
  * whole, and `address` only matters for a rejection with no message at all. A
  * caller whose audience must not see the locator needs a policy at the PRINTER —
@@ -278,7 +326,7 @@ export async function openConnection(
   // NO SILENT FALLBACK. `pg` given no connection string reads PGHOST, PGUSER and
   // friends, then defaults to a local socket as the OS user — a database nobody
   // chose. Absent is refused before a pool exists.
-  if (!url) throw new StartupRefused('DATABASE_URL is not set — refusing to start with no database');
+  if (!url) throw new StartupRefused('DATABASE_URL is not set — refusing to start with no database', 'config');
   let pool: ClosablePool | undefined;
   try {
     const open = makePool(url);
@@ -291,6 +339,7 @@ export async function openConnection(
   } catch (err) {
     await pool?.end().catch(() => {});
     if (err instanceof StartupRefused) throw err;
-    throw new StartupRefused(`the database could not be reached: ${reasonWithoutSecrets(err, url)}`);
+    throw new StartupRefused(`the database could not be reached: ${reasonWithoutSecrets(err, url)}`,
+      'unreachable', reasonClassOf(err, url));
   }
 }
