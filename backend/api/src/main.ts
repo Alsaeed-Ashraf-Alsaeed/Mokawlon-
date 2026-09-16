@@ -1,24 +1,39 @@
 // منصة مقاولون — the entrypoint, and the only file that reads the world.
-import pg from 'pg';
+//
+// Composition only. Every decision it used to make is in `deps.ts`, where a test
+// builds exactly this — because the one decision that lived here unverified was
+// the database, and the process served none of its data routes as a result.
 import { buildServer } from './server.ts';
-import { databaseProbe } from './health.ts';
-import { keysFromEnv } from './jwks.ts';
+import { depsFromEnv, StartupRefused, type Built } from './deps.ts';
 
-const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
-const app = buildServer({
-  probes: [databaseProbe((sql) => pool.query(sql))],
-  keys: keysFromEnv(process.env),
-  // THE SINK, without which the redaction is only half a design. `/health`
-  // keeps the failure text out of a body that anyone can read, on the argument
-  // that an operator has the log — and for one commit this file passed no sink,
-  // so the operator did not: the reason existed for the length of one `catch`
-  // and went nowhere. `ECONNREFUSED`, an auth failure and a timeout are three
-  // different pages at three in the morning. (`mokawlon-2f`.)
-  //
-  // `console.error` rather than Fastify's logger, which stays off: this file is
-  // where the world is read, and wiring it here keeps that decision intact.
-  health: { onFailure: (probe, detail) => console.error('probe failed', { probe, detail }) },
-});
+// A refusal rejects here, before `listen`, so a process that would serve as the
+// wrong role — or with no database — never accepts a connection. Its message
+// names the role it found and never the connection string.
+//
+// A REFUSAL IS PRINTED AS ONE, not as a crash. Left uncaught it arrives with a
+// code frame and a stack, which reads in a log as a bug to be fixed rather than
+// a start that was deliberately declined. Anything else is a bug, and keeps its
+// stack.
+let built: Built;
+try {
+  built = await depsFromEnv(process.env, {
+    // THE SINK, without which the redaction is only half a design. `/health`
+    // keeps the failure text out of a body that anyone can read, on the argument
+    // that an operator has the log — and for one commit this file passed no sink,
+    // so the operator did not: the reason existed for the length of one `catch`
+    // and went nowhere. `ECONNREFUSED`, an auth failure and a timeout are three
+    // different pages at three in the morning. (`mokawlon-2f`.)
+    //
+    // `console.error` rather than Fastify's logger, which stays off: this file is
+    // where the world is read, and wiring it here keeps that decision intact.
+    onFailure: (probe, detail) => console.error('probe failed', { probe, detail }),
+  });
+} catch (err) {
+  if (!(err instanceof StartupRefused)) throw err;
+  console.error(`refusing to start: ${err.message}`);
+  process.exit(1);
+}
+const app = buildServer(built.deps);
 
 const port = Number(process.env.PORT ?? 3001);
 await app.listen({ port, host: '127.0.0.1' });

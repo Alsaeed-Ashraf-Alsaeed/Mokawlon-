@@ -241,7 +241,7 @@ Next: the website's public pages read these same queries directly, per the plan.
 |---|---|
 | Database schema | **Built.** 24 migrations, and the suite above passing. |
 | Data import | **Built.** 16 loaders, suite passing, including the ones that need a database. Not yet run against production. |
-| API | **Public reads built and tested — and not yet served by the running process**, which passes the routes no database connection; being fixed next. The plan plots roughly 141 endpoints in all — that figure comes from the migration plan document, not from anything countable in this repository, and is the one number here I cannot show you the source of. |
+| API | **Public reads built, tested, and served by the running process** — which refuses to start at all unless it is connected as the app role, since row-level security applies as whoever connects. The plan plots roughly 141 endpoints in all — that figure comes from the migration plan document, not from anything countable in this repository, and is the one number here I cannot show you the source of. |
 | Website reading from Postgres | Not started. |
 | App reading from Postgres | Not started. |
 | Anything writing to Postgres in production | Not started, and deliberately last. |

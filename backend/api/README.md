@@ -109,3 +109,13 @@ unverified by construction.** The sink was exactly that for one commit — the
 library captured when handed one and the service handed it nothing, so the
 reason was redacted from the body and recorded nowhere. Keep that file to
 composition, and prefer moving any decision it makes down into a tested unit.
+
+**It happened again, larger.** `main.ts` built a pool, gave it to the health
+probe, and never gave it to `buildServer` — so the running process answered every
+data route 503 while `/health` said the database was fine, and the suite was
+green throughout because every test built its own server with its own connection.
+The wiring now lives in `deps.ts`, and `entrypoint.db.test.ts` builds the server
+from exactly what `main.ts` builds. `deps.ts` also refuses to start unless the
+connection is `mokawlon_app` — the owner is exempt from row-level security, so
+"wired" and "publishes every hidden row" were one environment variable apart —
+and the health probe now reads the same handle the routes do.
