@@ -176,3 +176,15 @@ survives and the same word in a `//` or `/* */` does not. Without that control a
 clean run and a broken stripper look identical. And prefer the value over the
 text where possible: a scan of what a page or mapper EMITS beats a scan of what
 the source SAYS.
+
+### A coverage gap in the import graph is not a coverage gap in what runs
+
+A guard asserted every module was imported by some test; a label claimed every
+query met a real schema; one module sat between them, and it was the only one
+interpolating identifiers into SQL. Both statements were true and neither
+implied the other. But measuring before fixing showed the module's three
+branches were ALREADY exercised, through call paths that reach it incidentally —
+so the finding was a missing assertion, not a missing test. Report an
+import-graph gap as what it is: nothing asserts this, which is different from
+nothing runs it. Then measure which one you have before deciding what to build.
+(`mokawlon-2f`, revising its own first version after the measurement.)
