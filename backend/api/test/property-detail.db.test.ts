@@ -360,4 +360,28 @@ describe('a legacy address is checked against the view, not just the redirect ta
     assert.equal(body.contactPhone, '+966500000000');
     assert.equal(body.images.length, 3, 'images come back in ordinal order');
   });
+
+  test('THE LICENCE EXPIRY IS THE DAY STORED, in a process east of UTC', async (t) => {
+    if (needDb(t)) return;
+    // node-postgres parses a DATE into a JS Date at LOCAL midnight, so a date read
+    // that way and published through toISOString() is the PREVIOUS day anywhere east
+    // of UTC. The fixture stores 2027-01-01 and the page said 2026-12-31 in Riyadh.
+    // The unit fixture could not show it — it supplied UTC midnight, which the driver
+    // never produces — so this reads through the real driver with the zone set.
+    // (`mokawlon-2f`, who measured it under both zones.)
+    const was = process.env.TZ;
+    process.env.TZ = 'Asia/Riyadh';
+    try {
+      // CONTROL: in this zone the driver really does move a DATE, so the literal
+      // below is a claim about the code, not about a zone where nothing moves.
+      const { rows } = await client!.query("SELECT '2027-01-01'::date AS d");
+      assert.equal((rows[0].d as Date).toISOString().slice(0, 10), '2026-12-31',
+        'the zone did not take effect, so the assertion below would prove nothing');
+      resetSpecCatalogue();
+      const body = (await propertyById(via(client!), liveId))!;
+      assert.equal(body.adLicenseExpiry, '2027-01-01');
+    } finally {
+      if (was === undefined) delete process.env.TZ; else process.env.TZ = was;
+    }
+  });
 });

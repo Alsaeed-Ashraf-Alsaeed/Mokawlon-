@@ -297,7 +297,10 @@ describe('the detail body carries what a buyer needs and no handle on the seller
     national_address: 'RRRD2929', location_url: 'https://maps.example/x',
     area: '400.00', price: '2500000.00', price_negotiable: true,
     deal_status: 'available', ad_license_number: '7200012345',
-    ad_license_expiry: new Date('2027-01-01T00:00:00Z'),
+    // What the driver returns for `ad_license_expiry::text`. This was a Date at UTC
+    // midnight, which the driver never produces — it gives LOCAL midnight — so the
+    // fixture could not express the day-early bug it now sits beside.
+    ad_license_expiry: '2027-01-01',
     fal_license_number: '1100', extra_license_number: '', has_disputes: false,
     rights_notes: 'ملاحظات', specs: { bathrooms: 4, callMe: LEAK },
     images: ['https://files.mokawlon.com/public/images/a.webp'],

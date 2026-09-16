@@ -332,7 +332,15 @@ export async function propertyById(
             p.offer_group, p.advertiser_role, p.contact_phone, p.city_id,
             p.region_id, p.district_id, p.district_raw, p.national_address,
             p.location_url, p.area, p.price, p.price_negotiable, p.deal_status,
-            p.ad_license_number, p.ad_license_expiry, p.fal_license_number,
+            p.ad_license_number,
+            -- ::text, for the reason completed_on is read that way in
+            -- contractor-reviews.ts: node-postgres parses a DATE into a JS Date at
+            -- LOCAL midnight, and toISOString() of that is the PREVIOUS day anywhere
+            -- east of UTC. Read as a Date, a licence stored as 2027-01-01 published
+            -- as 2026-12-31 in Riyadh — shown lapsed on the last day it covers, on
+            -- the field REGA requires beside the advert. (mokawlon-2f.)
+            p.ad_license_expiry::text AS ad_license_expiry,
+            p.fal_license_number,
             p.extra_license_number, p.has_disputes, p.rights_notes, p.specs,
             p.posted_at,
             COALESCE((SELECT array_agg(i.url ORDER BY i.ordinal)
@@ -372,8 +380,7 @@ export async function propertyById(
     priceNegotiable: r.price_negotiable === true,
     dealStatus: str(r.deal_status),
     adLicenseNumber: String(r.ad_license_number ?? ''),
-    adLicenseExpiry: r.ad_license_expiry === null || r.ad_license_expiry === undefined
-      ? null : iso(r.ad_license_expiry).slice(0, 10),
+    adLicenseExpiry: str(r.ad_license_expiry),
     falLicenseNumber: String(r.fal_license_number ?? ''),
     extraLicenseNumber: String(r.extra_license_number ?? ''),
     hasDisputes: r.has_disputes === true,
