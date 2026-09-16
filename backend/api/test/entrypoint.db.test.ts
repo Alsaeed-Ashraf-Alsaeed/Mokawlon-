@@ -80,6 +80,31 @@ describe('the entrypoint serves its data routes, as the app role, or does not st
     });
   });
 
+  // THE LIMITS, against a real session. Each is switched off for ONE session by
+  // the connection string rather than on the role — `ALTER ROLE` is cluster-wide
+  // and these files run in parallel, so the role is left alone.
+  for (const setting of ['statement_timeout', 'idle_in_transaction_session_timeout'] as const) {
+    test(`A SESSION WITH ${setting.toUpperCase()} OFF IS REFUSED — and not for the role`, async (t) => {
+      if (needDb(t)) return;
+      const url = `${appUrl}${appUrl.includes('?') ? '&' : '?'}options=${encodeURIComponent(`-c ${setting}=0`)}`;
+      // CONTROL: this session really is the app role with that limit off. Without
+      // it a refusal could be for the role, or the option could be silently ignored
+      // and the test would pass on a session that still had its limit.
+      const raw = new pg.Pool({ connectionString: url });
+      try {
+        const r = (await raw.query(`SELECT current_user AS who, current_setting('${setting}') AS v`)).rows[0];
+        assert.equal(r?.who, 'mokawlon_app', 'control: the session is not the app role, so this proves nothing');
+        assert.equal(r?.v, '0', `control: ${setting} did not turn off, so this proves nothing`);
+      } finally { await raw.end(); }
+
+      await assert.rejects(depsFromEnv({ DATABASE_URL: url }), (err: unknown) => {
+        assert.ok(err instanceof StartupRefused, `expected a refusal, got ${String(err)}`);
+        assert.ok(err.message.includes(setting), `refused, but not for ${setting}: ${err.message}`);
+        return true;
+      });
+    });
+  }
+
   test('THE HEALTH PROBE WATCHES THE HANDLE THE ROUTES USE', async (t) => {
     if (needDb(t)) return;
     const built = await depsFromEnv({ DATABASE_URL: appUrl });

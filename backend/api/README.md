@@ -101,8 +101,11 @@ down.
 ## `main.ts` is the only file that reads the world
 
 `buildServer` takes its probes, its keys and its failure sink as arguments, so
-the suite needs no database, no network and no environment variable, and sits in
-the pre-push fast subset.
+the suite needs no database and no environment variable, and sits in the
+pre-push fast subset. It is not quite network-free: one test in `deps.test.ts`
+opens a socket to a closed loopback port, to prove that an unreachable database's
+refusal carries no password. That test earns the socket; the sentence used to say
+"no network" and was false from the commit that added it. (`mokawlon-2f`.)
 
 The cost of that split is worth naming: **anything wired only in `main.ts` is
 unverified by construction.** The sink was exactly that for one commit — the
@@ -119,3 +122,16 @@ from exactly what `main.ts` builds. `deps.ts` also refuses to start unless the
 connection is `mokawlon_app` — the owner is exempt from row-level security, so
 "wired" and "publishes every hidden row" were one environment variable apart —
 and the health probe now reads the same handle the routes do.
+
+**Running it locally needs the APP url**, which `dev-up.sh` prints second, not the
+owner url it prints first: the process refuses to start as any other role. It
+also refuses a session with no `statement_timeout` or no
+`idle_in_transaction_session_timeout` — both live on the role in `bootstrap.sql`,
+have no fallback, and no test would ever notice them missing.
+
+**A startup refusal may name the database's host, port or name — never its
+credentials.** That is deliberate, and it rests on one assumption: the log stays on
+the host, read only by people who could read `DATABASE_URL` anyway. The migration
+plan's monitoring — errors shipped to Sentry from the API — is exactly the change
+that breaks the assumption. Read rule 2 at the top of `src/deps.ts` before wiring
+it.

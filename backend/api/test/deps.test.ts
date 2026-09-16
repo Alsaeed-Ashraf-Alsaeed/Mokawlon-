@@ -5,7 +5,7 @@
 // `entrypoint.db.test.ts`. These are the decisions that do not.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { assertAppRole, depsFromEnv, StartupRefused, APP_ROLE } from '../src/deps.ts';
+import { assertAppRole, assertSessionBounds, depsFromEnv, StartupRefused, APP_ROLE } from '../src/deps.ts';
 
 const as = (who: unknown) => ({ query: async () => ({ rows: who === undefined ? [] : [{ who }] }) });
 
@@ -42,5 +42,30 @@ describe('the environment is not guessed at', () => {
         assert.equal(err.cause, undefined, 'a cause would print pg\'s error object whole');
         return true;
       });
+  });
+});
+
+describe('the session must carry its limits', () => {
+  const session = (statement_timeout: unknown, idle_in_transaction_session_timeout: unknown) => ({
+    query: async () => ({ rows: [{ statement_timeout, idle_in_transaction_session_timeout }] }),
+  });
+
+  test('both limits set passes — whatever their values, which are tuning', async () => {
+    await assertSessionBounds(session('15s', '30s'));
+    await assertSessionBounds(session('2min', '500ms'));
+  });
+
+  for (const name of ['statement_timeout', 'idle_in_transaction_session_timeout'] as const) {
+    test(`${name} = '0' is no limit, and is refused by name`, async () => {
+      const s = name === 'statement_timeout' ? session('0', '30s') : session('15s', '0');
+      await assert.rejects(assertSessionBounds(s), (err: unknown) =>
+        err instanceof StartupRefused && err.message.includes(name) && !err.message.includes(
+          name === 'statement_timeout' ? 'idle_in_transaction_session_timeout' : 'statement_timeout is'));
+    });
+  }
+
+  test('no answer, or one that is not a duration, is not a limit', async () => {
+    await assert.rejects(assertSessionBounds({ query: async () => ({ rows: [] }) }), StartupRefused);
+    await assert.rejects(assertSessionBounds(session('', 'off')), StartupRefused);
   });
 });

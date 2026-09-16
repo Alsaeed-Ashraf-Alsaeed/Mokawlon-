@@ -83,9 +83,10 @@ docker exec "$CONTAINER" psql -U mokawlon_owner -d mokawlon -tAc \
 cat <<MSG
 
 ready.
-  owner  postgres://mokawlon_owner:dev@localhost:$PORT/mokawlon
-  app    postgres://mokawlon_app:dev@localhost:$PORT/mokawlon
+  owner  postgres://mokawlon_owner:dev@localhost:$PORT/mokawlon   migrations, the ETL, the test suites
+  app    postgres://mokawlon_app:dev@localhost:$PORT/mokawlon     the API — it refuses every other role
   ro     postgres://mokawlon_ro:dev@localhost:$PORT/mokawlon
 
   DATABASE_URL=postgres://mokawlon_owner:dev@localhost:$PORT/mokawlon npm test
+  DATABASE_URL=postgres://mokawlon_app:dev@localhost:$PORT/mokawlon npm run dev   (in backend/api)
 MSG
