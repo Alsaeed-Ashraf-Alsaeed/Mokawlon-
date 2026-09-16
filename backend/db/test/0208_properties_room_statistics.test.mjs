@@ -8,6 +8,12 @@
 // result is the same with or without them, and only a plan on a large table differs.
 // The expression must be exactly the one G1's filter writes, or the planner does not
 // match them — so both are asserted, the second by reading the filter core emits.
+//
+// ARGUMENT ORDER INCLUDED, measured: statistics on `greatest(bedrooms, rooms)` are
+// ignored for `greatest(p.rooms, p.bedrooms)` — the same plan as having none, 20,387
+// buffers for an empty rooms page against 2,685 (`mokawlon-3e`, on 55,000 adverts).
+// So reordering either spelling is a silent 8x, and these two tests are the only thing
+// that reds on it.
 
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
