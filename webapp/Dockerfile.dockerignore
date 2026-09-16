@@ -13,7 +13,8 @@
 # WHAT IS STILL SENT: anything inside `webapp/src`, `webapp/public` and
 # `backend/core/src`, whatever its name. Those directories are the source and are
 # let in whole; a key put inside one reaches the context, and the Dockerfile's
-# fail-closed check is what refuses it, by shape.
+# fail-closed check is what refuses it — by its name, or, for a private key, by
+# its content.
 #
 # If a build needs a file that is not here, add that path — never the directory
 # above it.

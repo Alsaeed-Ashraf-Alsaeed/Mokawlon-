@@ -47,21 +47,32 @@ COPY webapp ./webapp
 # put inside one of them is sent. So the build refuses rather than trusting which
 # builder ran it or where a key was put. (`mokawlon-2f` measured the first.)
 #
-# It refuses SHAPES — a service account, an env file, a private key — at any
-# depth. A secret under a name that looks like source still passes: the allowlist
-# is the control and this is the net under it. `node_modules` is skipped because
-# only the legacy builder sends one and packages ship test keys; `.env.example`
-# because it is a template. A `find` that fails refuses too: an empty result
-# from a check that did not run is not a clean context.
-RUN found="$(find /app/webapp /app/backend/core \
+# It refuses by NAME — a service account, an env file, a key file — at any depth,
+# and by CONTENT: any file holding a PEM private key's header, whatever it is
+# called. The content half is what the Firebase console's own download name needs,
+# `<project>-firebase-adminsdk-<id>-<hash>.json`, which no name pattern here
+# matches. (`mokawlon-2f`, who planted one.) A secret that is neither — a token
+# pasted into a `.ts` file, a key saved without its PEM header — still passes: the
+# allowlist is the control and this is the net under it. `node_modules` is skipped because only the legacy builder sends
+# one and packages ship test keys; `.env.example` because it is a template.
+#
+# Each file is grepped on its own (`-exec … \;`): busybox's batched `-exec … {} +`
+# exits 1 on a clean tree, which the line below would read as a failed check and
+# refuse every clean build (measured by 2f). And a `find` that fails refuses: an
+# empty result from a check that did not run is not a clean context.
+RUN named="$(find /app/webapp /app/backend/core \
           \( -path /app/webapp/node_modules -o -path /app/backend/core/node_modules \) -prune -o \
           -type f \( -name 'service-account*.json' -o -name '.env' -o -name '.env.*' \
                      -o -name '*.pem' -o -name '*.key' -o -name '*.p12' \) \
           ! -name '.env.example' -print)" \
+    && keyed="$(find /app/webapp /app/backend/core \
+          \( -path /app/webapp/node_modules -o -path /app/backend/core/node_modules \) -prune -o \
+          -type f -exec grep -qE 'BEGIN [A-Z ]*PRIVATE KEY' {} \; -print)" \
       || { echo "refusing to build: the secret check itself failed"; exit 1; }; \
-    if [ -n "$found" ]; then \
-      echo "refusing to build: files shaped like secrets reached the build context:"; \
-      echo "$found"; \
+    if [ -n "$named$keyed" ]; then \
+      echo "refusing to build: files that look like secrets reached the build context:"; \
+      [ -z "$named" ] || { echo "by name:"; echo "$named"; }; \
+      [ -z "$keyed" ] || { echo "holding a private key:"; echo "$keyed"; }; \
       echo "build with BuildKit so webapp/Dockerfile.dockerignore applies, and keep keys out of src/, public/ and backend/core/src/"; \
       exit 1; \
     fi
