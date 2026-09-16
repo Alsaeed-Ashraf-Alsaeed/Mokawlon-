@@ -153,7 +153,10 @@ describe('an idle connection killed under the pool does not take the process wit
       const again = (await built.deps.db!.query('SELECT 1 AS one')).rows[0]?.one;
       assert.equal(again, 1, 'the pool did not recover a working connection');
       assert.ok(failures.length >= 1, 'the lost connection was not reported to the failure sink');
-      assert.ok(failures.every((f) => !f.includes(':dev@')), 'a reported failure carried the connection string');
+      // No "the report carries no secret" check here: a real 57P01 message never names
+      // the URL, so that check could not fail (`mokawlon-2f`). The scrub is pinned in
+      // connection.test.ts, "the report is scrubbed like a refusal", with a password
+      // planted where it would otherwise be printed.
     } finally {
       await killer.end();
       await built.close();

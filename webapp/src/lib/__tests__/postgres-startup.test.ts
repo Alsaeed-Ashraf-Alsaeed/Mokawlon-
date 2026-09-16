@@ -27,38 +27,54 @@ describe("MOKAWLON_PUBLIC_READS", () => {
   });
 });
 
-describe("a startup refusal, as the website prints it", () => {
-  const unreachable = new StartupRefused(
-    "the database could not be reached: getaddrinfo ENOTFOUND db.internal", "unreachable", "ENOTFOUND");
+// EVERY line that can carry the database's locator, each under the same pins. Two
+// printers were once pinned unevenly, and the unpinned one drifted with the suite
+// green (`mokawlon-2f`: any flag value opted in, a missing class fell back to the
+// reason). A new printer of this kind joins this table, or it is unpinned again.
+const locatorLines = [
+  {
+    name: "an unreachable refusal",
+    lead: "refusing to start: the database could not be reached",
+    print: (reasonClass: string | undefined, env: Record<string, string | undefined>) => printableRefusal(
+      new StartupRefused("the database could not be reached: getaddrinfo ENOTFOUND db.internal", "unreachable", reasonClass),
+      env),
+  },
+  {
+    name: "a connection lost while idle",
+    lead: "database connection lost while idle",
+    print: (reasonClass: string | undefined, env: Record<string, string | undefined>) => printableIdleFailure(
+      { reason: "terminating connection due to administrator command on db.internal:5432", reasonClass },
+      env),
+  },
+];
 
-  it("CONTROL — the refusal really does name the host, so withholding it means something", () => {
-    expect(unreachable.message).toContain("db.internal");
+describe.each(locatorLines)("$name, as the website prints it", ({ lead, print }) => {
+  it("CONTROL — with the opt-in, the line really does name the host, so withholding it means something", () => {
+    expect(print("ENOTFOUND", { MOKAWLON_STARTUP_DETAIL: "1" })).toContain("db.internal");
   });
 
-  it("strict by default: an unreachable refusal prints its class and not its message", () => {
-    const line = printableRefusal(unreachable, {});
+  it("strict by default: the lead and the class, never the reason", () => {
+    const line = print("ENOTFOUND", {});
+    expect(line).toContain(lead);
     expect(line).toContain("ENOTFOUND");
     expect(line).not.toContain("db.internal");
   });
 
   it("strict for any value but exactly '1' — the opt-in is not guessed at", () => {
-    for (const value of ["0", "true", "yes", ""]) {
-      expect(printableRefusal(unreachable, { MOKAWLON_STARTUP_DETAIL: value })).not.toContain("db.internal");
+    for (const value of ["0", "true", "yes", "", " 1", "1 ", "01"]) {
+      expect(print("ENOTFOUND", { MOKAWLON_STARTUP_DETAIL: value })).not.toContain("db.internal");
     }
   });
 
-  it("MOKAWLON_STARTUP_DETAIL=1 prints the full reason, for logs known to stay on the host", () => {
-    expect(printableRefusal(unreachable, { MOKAWLON_STARTUP_DETAIL: "1" })).toContain("db.internal");
-  });
-
-  it("an unreachable refusal with no class says so rather than inventing one", () => {
-    const bare = new StartupRefused("the database could not be reached: boom", "unreachable");
-    const line = printableRefusal(bare, {});
+  it("no class says so — it does not fall back to the reason it exists to withhold", () => {
+    const line = print(undefined, {});
     expect(line).toContain("no reason class");
-    expect(line).not.toContain("boom");
+    expect(line).not.toContain("db.internal");
   });
+});
 
-  it("role, limits and config refusals name no host, and print whole", () => {
+describe("a startup refusal that cannot name a host", () => {
+  it("role, limits and config refusals print whole", () => {
     for (const [message, kind] of [
       ["connected as 'mokawlon_owner', not 'mokawlon_app' — refusing to serve.", "role"],
       ["statement_timeout is '0' — refusing to serve with no limit.", "limits"],
@@ -66,20 +82,6 @@ describe("a startup refusal, as the website prints it", () => {
     ] as const) {
       expect(printableRefusal(new StartupRefused(message, kind), {})).toContain(message);
     }
-  });
-});
-
-describe("a connection lost while idle, as the website prints it", () => {
-  const failure = { reason: "terminating connection for db.internal", reasonClass: "57P01" };
-
-  it("strict by default: the class, never the reason", () => {
-    const line = printableIdleFailure(failure, {});
-    expect(line).toContain("57P01");
-    expect(line).not.toContain("db.internal");
-  });
-
-  it("MOKAWLON_STARTUP_DETAIL=1 prints the scrubbed reason", () => {
-    expect(printableIdleFailure(failure, { MOKAWLON_STARTUP_DETAIL: "1" })).toContain("db.internal");
   });
 });
 

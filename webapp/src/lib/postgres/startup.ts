@@ -21,26 +21,47 @@
 // what publishes a hostname.
 import type { IdleFailure, StartupRefused } from '../../../../backend/core/src/connection.ts';
 
-export function printableRefusal(err: StartupRefused, env: Record<string, string | undefined>): string {
-  if (err.kind !== 'unreachable' || env.MOKAWLON_STARTUP_DETAIL === '1') {
-    return `refusing to start: ${err.message}`;
-  }
-  return `refusing to start: the database could not be reached (${err.reasonClass ?? 'no reason class'}). `
+/**
+ * THE ONE AUDIENCE DECISION, which every line that can carry the database's
+ * locator goes through. The full line only when MOKAWLON_STARTUP_DETAIL is exactly
+ * '1'; otherwise the lead and the reason's class — and a missing class says so,
+ * never falling back to the reason it exists to withhold.
+ *
+ * One function because there were two copies, and the second — the idle-failure
+ * printer — was pinned by none of the first one's tests: `mokawlon-2f` changed it to
+ * accept any value of the flag, and to fall back to the reason, and the suite stayed
+ * green. Two copies of a safety check drift.
+ */
+export function forAudience(
+  env: Record<string, string | undefined>,
+  line: { detail: string; lead: string; reasonClass: string | undefined },
+): string {
+  if (env.MOKAWLON_STARTUP_DETAIL === '1') return line.detail;
+  return `${line.lead} (${line.reasonClass ?? 'no reason class'}). `
     + 'The full reason is withheld because this log may leave the host; '
     + 'set MOKAWLON_STARTUP_DETAIL=1 where it does not.';
 }
 
+export function printableRefusal(err: StartupRefused, env: Record<string, string | undefined>): string {
+  // Only an unreachable refusal can name the host; the others print whole.
+  if (err.kind !== 'unreachable') return `refusing to start: ${err.message}`;
+  return forAudience(env, {
+    detail: `refusing to start: ${err.message}`,
+    lead: 'refusing to start: the database could not be reached',
+    reasonClass: err.reasonClass,
+  });
+}
+
 /**
  * A connection lost while idle — a database restart, a failover, a terminated
- * backend — as the website prints it. The same audience rule as a refusal: the
- * reason's class by default, the full scrubbed reason only when
- * MOKAWLON_STARTUP_DETAIL=1 says this log stays on the host. The server keeps
- * running; the pool opens a new connection for the next query.
+ * backend — as the website prints it, through the same audience decision as a
+ * refusal. The server keeps running; the pool opens a new connection for the next
+ * query.
  */
 export function printableIdleFailure(failure: IdleFailure, env: Record<string, string | undefined>): string {
-  if (env.MOKAWLON_STARTUP_DETAIL === '1') {
-    return `database connection lost while idle: ${failure.reason}`;
-  }
-  return `database connection lost while idle (${failure.reasonClass ?? 'no reason class'}). `
-    + 'The full reason is withheld because this log may leave the host.';
+  return forAudience(env, {
+    detail: `database connection lost while idle: ${failure.reason}`,
+    lead: 'database connection lost while idle',
+    reasonClass: failure.reasonClass,
+  });
 }
