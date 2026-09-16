@@ -162,6 +162,13 @@ describe('no tracked file names the unclaimed container or its port, outside CI'
     assert.ok(read > 1000, `only ${read} files read`);
     assert.ok(files.includes('webapp/package.json') && files.includes('backend/db/sql/dev-up.sh'),
       'the file list is missing the places a default would live');
+    // ci.yml is allowed because its runner is a machine of its own. That holds on a
+    // hosted runner only: a job moved to a self-hosted runner on a developer machine
+    // would build the container that machine's sessions have not claimed (`mokawlon-84`).
+    const runners = [...readFileSync(join(REPO, '.github/workflows/ci.yml'), 'utf8').matchAll(/^\s*runs-on:\s*(.+)$/gm)]
+      .map((m) => m[1].trim());
+    assert.ok(runners.length > 0 && runners.every((r) => /^ubuntu-/.test(r)),
+      `ci.yml's allowance assumes hosted runners, and these jobs run on: ${runners.join(', ')}`);
     for (const f of ALLOWED.keys()) {
       assert.ok(value.test(readFileSync(join(REPO, f), 'utf8')), `${f} no longer names the value, so its allowance describes nothing`);
     }

@@ -2543,7 +2543,11 @@ describe('a grant cannot be talked into anything', () => {
     //     `place_aliases.alias_folded`, the loaders' folded names and normalised
     //     phones — is recomputed by nothing in it. Re-run its writer: the seed's
     //     alias block, or a reload. `alias_folded` cannot be repaired by an UPDATE,
-    //     because the alias as typed is not stored beside it. (`mokawlon-84`.)
+    //     because the alias as typed is not stored beside it — and re-running the
+    //     block alone is not enough either: it upserts ON its folded key, so it adds
+    //     the new keys and leaves every stale one, 13 rows became 21 and 0010's tests
+    //     failed. `DELETE FROM place_aliases` first, in the same transaction; only the
+    //     seed writes that table and nothing references it. (`mokawlon-84`, measured.)
     // And since it is being replaced anyway, qualify what it calls
     // (`public.ar_digits(…)`) or give it `SET search_path`. Some of these call
     // unqualified today, and an unqualified call resolves against the WRITER's
@@ -2580,8 +2584,9 @@ describe('a grant cannot be talked into anything', () => {
     // Every user function called by a WRITER, declared as a cache (pinned, with what it
     // keeps) or not (with why a changed body must not recompute what it wrote). A
     // writer is a sql/plpgsql body containing any write — `NEW.x :=`, `INTO NEW.x`,
-    // UPDATE … SET, INSERT INTO — or a file under backend/db/seeds, backend/etl/src,
-    // backend/core/src or backend/api/src.
+    // UPDATE … SET, INSERT INTO — or a body that calls a writer; a file under
+    // backend/db/seeds, backend/etl/src, backend/core/src or backend/api/src; or a
+    // writing statement at the top level of a migration.
     // Per function, not per call site: a function that is a cache anywhere is pinned.
     const CACHES = new Map([
       ['account_is_suspended', 'owner_visible on properties, listings and sponsored_ads, which the boards '
@@ -2609,7 +2614,7 @@ describe('a grant cannot be talked into anything', () => {
         'conversation_has', 'complaint_open', 'complaint_appeal_window', 'complaint_undecidable',
         'complaint_conflict', 'accounts_related', 'verification_scan_cooldown', 'app_batch',
         'otp_demo_max_attempts_per_day', 'otp_max_attempts', 'otp_max_sends_per_day', 'rate_limit_take',
-        'slug_resolve']],
+        'slug_resolve', 'complaint_has_decider']],
       ['itself a writer another body or the loader calls; its own body is scanned, and what it returns is not '
        + 'stored', ['outbox_emit', 'plan_recount', 'conversation_recount', 'complaint_stage', 'plan_accept',
         'plan_open', 'plan_save_structure']],
@@ -2626,12 +2631,22 @@ describe('a grant cannot be talked into anything', () => {
     const calledByWriters = new Map();
     const note = (n, by) => calledByWriters.set(n, [...(calledByWriters.get(n) ?? []), by]);
     const WRITE = /\bNEW\s*\.\s*"?\w+"?\s*:=|\bINTO\s+NEW\s*\.|\bUPDATE\b[\s\S]*?\bSET\b|\bINSERT\s+INTO\b/i;
-    for (const w of await rows(`SELECT p.proname AS f, p.prosrc AS src FROM pg_proc p
+    const bodies = new Map((await rows(`SELECT p.proname AS f, p.prosrc AS src FROM pg_proc p
       WHERE p.pronamespace NOT IN ('pg_catalog'::regnamespace, 'information_schema'::regnamespace)
-        AND p.prolang IN (SELECT oid FROM pg_language WHERE lanname IN ('sql', 'plpgsql'))`)) {
-      const code = w.src.replace(/--[^\n]*/g, '').replace(/\/\*[\s\S]*?\*\//g, '').replace(/'(?:[^']|'')*'/g, "''");
-      if (!WRITE.test(code)) continue;
-      for (const n of userNames) if (n !== w.f && calls(code, n)) note(n, w.f);
+        AND p.prolang IN (SELECT oid FROM pg_language WHERE lanname IN ('sql', 'plpgsql'))`))
+      .map((w) => [w.f, w.src.replace(/--[^\n]*/g, '').replace(/\/\*[\s\S]*?\*\//g, '').replace(/'(?:[^']|'')*'/g, "''")]));
+    // A body that hands a result to a writer is a writer too — `PERFORM
+    // zz_store(t, zz_g(t))` writes as surely as an INSERT — so the set is closed to a
+    // fixpoint over calls (`mokawlon-84`, whose relay mutant passed every earlier form).
+    const writerBodies = new Set([...bodies].filter(([, code]) => WRITE.test(code)).map(([f]) => f));
+    for (let grew = true; grew;) {
+      grew = false;
+      for (const [f, code] of bodies) {
+        if (!writerBodies.has(f) && [...writerBodies].some((w) => calls(code, w))) { writerBodies.add(f); grew = true; }
+      }
+    }
+    for (const f of writerBodies) {
+      for (const n of userNames) if (n !== f && calls(bodies.get(f), n)) note(n, f);
     }
     const outside = [];
     const walk = (dir) => {
@@ -2649,6 +2664,19 @@ describe('a grant cannot be talked into anything', () => {
     walk(join(REPO, 'backend/etl/src'));
     walk(join(REPO, 'backend/core/src'));
     walk(join(REPO, 'backend/api/src'));
+    // And the migrations' own top level: a backfill such as `UPDATE t SET x_folded =
+    // ar_fold(x)` stores a result as surely as a seed. Only the statements outside
+    // dollar-quoted bodies (those are read above, from the catalogue), and only the
+    // ones that write, because every migration names the functions it creates.
+    const MIGRATIONS = join(REPO, 'backend/db/migrations');
+    for (const name of readdirSync(MIGRATIONS).filter((n) => n.endsWith('.sql'))) {
+      const top = readFileSync(join(MIGRATIONS, name), 'utf8').replace(/--[^\n]*/g, '')
+        .replace(/\$(\w*)\$[\s\S]*?\$\1\$/g, '').replace(/'(?:[^']|'')*'/g, "''");
+      for (const stmt of top.split(';')) {
+        if (!/^\s*(WITH\b[\s\S]*)?(INSERT\s+INTO|UPDATE\s+\S+\s+SET)/i.test(stmt)) continue;
+        for (const n of userNames) if (calls(stmt, n)) note(n, `backend/db/migrations/${name}`);
+      }
+    }
     for (const f of outside) {
       const code = readFileSync(f, 'utf8').split('\n').map((l) => (/^\s*(--|\/\/|\*|\/\*)/.test(l) ? '' : l)).join('\n');
       for (const n of userNames) if (calls(code, n)) note(n, relative(REPO, f));
