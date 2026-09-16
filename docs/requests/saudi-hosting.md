@@ -73,14 +73,16 @@ rendering inside the container.
 ```bash
 # From the REPOSITORY ROOT, not webapp/: the image compiles in the queries from
 # backend/core, which a webapp/ context cannot see. What the root context sends is
-# an allowlist, webapp/Dockerfile.dockerignore — which only BuildKit reads. BuildKit
-# is the default in current Docker; with DOCKER_BUILDKIT=0 the whole repository is
-# sent. Either way the Dockerfile refuses to build if a file shaped like a secret —
-# a service account, an env file, a private key — arrives, at any depth.
+# an allowlist, webapp/Dockerfile.dockerignore — which only BuildKit reads, so the
+# command sets DOCKER_BUILDKIT=1 rather than trusting this machine's default; the
+# legacy builder would send the whole repository. Under either, the Dockerfile
+# refuses to build if a file that looks like a secret arrives — by its name (a
+# service account, an env file, a key file) or by holding a private key — at any
+# depth.
 # NEXT_PUBLIC_* values are inlined at build time, so they are build args.
 ARGS=(); while IFS= read -r l; do ARGS+=(--build-arg "$l"); done \
   < <(grep -E '^NEXT_PUBLIC_' webapp/.env.local)
-docker build -f webapp/Dockerfile -t mokawlon-web:ksa "${ARGS[@]}" .
+DOCKER_BUILDKIT=1 docker build -f webapp/Dockerfile -t mokawlon-web:ksa "${ARGS[@]}" .
 docker run -d -p 3000:3000 \
   -e FIREBASE_SERVICE_ACCOUNT="$(cat webapp/service-account.json)" \
   mokawlon-web:ksa

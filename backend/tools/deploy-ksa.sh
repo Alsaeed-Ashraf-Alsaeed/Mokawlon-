@@ -67,7 +67,14 @@ ARGS+=(--build-arg "NEXT_PUBLIC_SITE_URL=https://${DOMAIN:-mokawlon.com}")
 # THE CONTEXT IS THE REPOSITORY ROOT, and the Dockerfile is named: public pages
 # compile in the queries from `backend/core`, which a `webapp/` context cannot
 # see. What the root context sends is an allowlist, `webapp/Dockerfile.dockerignore`.
-docker build --platform linux/amd64 -f "$WEBAPP/Dockerfile" -t mokawlon-web:ksa \
+#
+# `DOCKER_BUILDKIT=1` because only BuildKit reads that allowlist; the legacy builder
+# sends the whole repository. Today `--secret` happens to force BuildKit as well —
+# the legacy builder rejects it, "unknown flag: --secret" (measured, Docker 29.3) —
+# but that flag goes when the Firestore prerender does, and the allowlist must not
+# go with it. Set here, not left to how this machine's Docker is configured.
+# (`mokawlon-e6`.)
+DOCKER_BUILDKIT=1 docker build --platform linux/amd64 -f "$WEBAPP/Dockerfile" -t mokawlon-web:ksa \
   --secret "id=firebase_sa,src=$SA" "${ARGS[@]}" "$ROOT"
 
 echo "==> shipping it (this is the slow part)"
