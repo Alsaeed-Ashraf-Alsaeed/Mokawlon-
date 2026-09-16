@@ -310,10 +310,25 @@ function reasonOf(err: unknown): string {
   }
 }
 
-/** The two things a caller's pool must do — so core never imports `pg`. */
+/** What a caller's pool must do — so core never imports `pg`. */
 export interface ClosablePool {
   query(sql: string, params?: unknown[]): Promise<{ rows: Record<string, unknown>[] }>;
   end(): Promise<void>;
+  /**
+   * REQUIRED, not optional, so a pool cannot be handed over without the listener
+   * `openConnection` attaches. `pg` emits an idle client's failure on the pool, and
+   * with no listener Node treats it as unhandled: the process exits and prints the
+   * raw error. (`mokawlon-2f`, who measured it.)
+   */
+  on(event: 'error', listener: (err: unknown) => void): unknown;
+}
+
+/** A connection lost while idle, as a caller may report it — through the same boundary as a refusal. */
+export interface IdleFailure {
+  /** Scrubbed like a refusal's reason: the URL and its password removed, only admitted fields kept. */
+  reason: string;
+  /** Scrubbed and shape-checked like a refusal's class: `57P01`, `ECONNRESET`. */
+  reasonClass: string | undefined;
 }
 
 export interface Connection {
@@ -334,6 +349,7 @@ export interface Connection {
  */
 export async function openConnection(
   url: string | undefined, makePool: (url: string) => ClosablePool,
+  onIdleFailure?: (failure: IdleFailure) => void,
 ): Promise<Connection> {
   // NO SILENT FALLBACK. `pg` given no connection string reads PGHOST, PGUSER and
   // friends, then defaults to a local socket as the OS user — a database nobody
@@ -343,6 +359,18 @@ export async function openConnection(
   try {
     const open = makePool(url);
     pool = open;
+    // BEFORE anything else can fail, and whether or not the caller reports it. A
+    // backend terminated while its client sits idle — a restart, a failover, an
+    // admin kill — is emitted here; unheard, it ends the process with the raw
+    // `pg` error printed outside this boundary. Heard, the pool discards the client
+    // and the next query opens a new one. The report goes through the same scrub
+    // and shape rules as a refusal, and a reporter that throws is contained.
+    const url_ = url;
+    open.on('error', (err) => {
+      try {
+        onIdleFailure?.({ reason: reasonWithoutSecrets(err, url_), reasonClass: reasonClassOf(err, url_) });
+      } catch { /* a reporter's own failure must not become the unhandled error this listener prevents */ }
+    });
     const db: Queryer = {
       query: async (sql, params = []) => ({ rows: (await open.query(sql, [...params])).rows }),
     };

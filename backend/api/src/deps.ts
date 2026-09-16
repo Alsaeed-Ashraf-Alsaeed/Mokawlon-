@@ -40,7 +40,7 @@
 //    converter and printed whole. (`mokawlon-e6`.)
 import pg from 'pg';
 import type { ServerDeps } from './server.ts';
-import { databaseProbe, type HealthSink } from './health.ts';
+import { databaseProbe, reportFailure, type HealthSink } from './health.ts';
 import { describeRejection } from '../../core/src/errors.ts';
 // The checks themselves live in core: the website's server code is their second
 // caller, and two copies of a safety check drift.
@@ -66,7 +66,10 @@ export async function depsFromEnv(
   // than throws raw, and ends the pool on any failure — written once in core,
   // because the website's startup prints what it throws too.
   const { db, close } = await openConnection(
-    env.DATABASE_URL, (url) => new pg.Pool({ connectionString: url }));
+    env.DATABASE_URL, (url) => new pg.Pool({ connectionString: url }),
+    // A connection lost while idle goes to the same sink as a failed probe: the
+    // operator's log, with the reason already scrubbed by core.
+    (failure) => reportFailure(health, 'db', `an idle connection was lost: ${failure.reason}`));
 
   // What only the API needs is built inside a converter as well, so a failure
   // here still leaves as a refusal, names its step, and ends the pool.

@@ -127,3 +127,36 @@ describe('the entrypoint serves its data routes, as the app role, or does not st
     }
   });
 });
+
+describe('an idle connection killed under the pool does not take the process with it', () => {
+  // `pg` emits an idle client's failure on the POOL. With no 'error' listener Node
+  // treats it as unhandled: `mokawlon-2f` measured the process EXITING with the raw
+  // pg error printed — outside the refusal boundary — when a backend was terminated
+  // while its client sat idle. A database restart, a failover or an admin kill
+  // would take every API process down at once.
+  test('THE POOL SURVIVES A TERMINATED IDLE BACKEND, and answers the next query', async (t) => {
+    if (needDb(t)) return;
+    const failures: string[] = [];
+    const built = await depsFromEnv({ DATABASE_URL: appUrl }, { onFailure: (_probe, detail) => { failures.push(detail); } });
+    // THE KILLER IS THE APP ROLE. A role may terminate its own role's backends; the
+    // owner may not terminate the app's — the first run of this test failed on
+    // exactly that, before touching the defect. (The control below catches it now.)
+    const killer = new pg.Pool({ connectionString: appUrl });
+    try {
+      // A client that has run a query and gone back to the pool, idle.
+      const pid = (await built.deps.db!.query('SELECT pg_backend_pid() AS pid')).rows[0]?.pid;
+      assert.ok(typeof pid === 'number', 'control: no backend pid came back');
+      const killed = (await killer.query('SELECT pg_terminate_backend($1) AS ok', [pid])).rows[0]?.ok;
+      assert.equal(killed, true, 'control: the idle backend was not terminated, so this proves nothing');
+      // Let the pool notice. Without a listener, the process exits during this wait.
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      const again = (await built.deps.db!.query('SELECT 1 AS one')).rows[0]?.one;
+      assert.equal(again, 1, 'the pool did not recover a working connection');
+      assert.ok(failures.length >= 1, 'the lost connection was not reported to the failure sink');
+      assert.ok(failures.every((f) => !f.includes(':dev@')), 'a reported failure carried the connection string');
+    } finally {
+      await killer.end();
+      await built.close();
+    }
+  });
+});

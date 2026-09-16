@@ -15,8 +15,10 @@ import { describeRejection } from '../../core/src/errors.ts';
 
 interface FakePool {
   ended: boolean;
+  errorListeners: ((err: unknown) => void)[];
   query(sql: string): Promise<{ rows: Record<string, unknown>[] }>;
   end(): Promise<void>;
+  on(event: 'error', listener: (err: unknown) => void): FakePool;
 }
 
 /** A pool that answers the two startup checks with what it is told, and records `end()`. */
@@ -32,6 +34,8 @@ function fakePool(answers: { who?: unknown; statement_timeout?: string; idle?: s
       }] };
     },
     async end() { pool.ended = true; },
+    errorListeners: [],
+    on(_event, listener) { pool.errorListeners.push(listener); return pool; },
   };
   return pool;
 }
@@ -101,7 +105,7 @@ describe('a refusal never carries the password — whatever shape the failure ta
   const refusal = (reject: unknown, at: 'factory' | 'query') =>
     openConnection(url, () => {
       if (at === 'factory') throw reject;
-      return { query: async () => { throw reject; }, end: async () => {} };
+      return { query: async () => { throw reject; }, end: async () => {}, on: () => undefined };
     });
 
   const cyclic: Record<string, unknown> = { password: PW };
@@ -390,5 +394,38 @@ describe('a refusal says what KIND it is, and its reason class comes from the re
   test('no code at all is no class, not an invented one', async () => {
     const err = await refusedWith(openConnection(url, () => fakePool({ raw: new Error('boom') })));
     assert.ok(err instanceof StartupRefused && err.reasonClass === undefined);
+  });
+});
+
+describe('a connection lost while idle is heard, reported through the boundary, and never rethrown', () => {
+  // The real-database half — a backend actually terminated under the pool — is in
+  // entrypoint.db.test.ts. These pin what the listener does with what it hears.
+  const MARK = '7731940286';
+  const PW = `${MARK}"q\\u/o%t\nw${MARK}`;
+  const url = `postgres://app:${encodeURIComponent(PW)}@127.0.0.1:1/mokawlon_staging`;
+
+  test('openConnection attaches exactly one error listener to the pool it opens', async () => {
+    const pool = fakePool({});
+    await openConnection(url, () => pool);
+    assert.equal(pool.errorListeners.length, 1, `listeners attached: ${pool.errorListeners.length}`);
+  });
+
+  test("the report is scrubbed like a refusal: no password, and the class by its shape", async () => {
+    const pool = fakePool({});
+    const heard: { reason: string; reasonClass: string | undefined }[] = [];
+    await openConnection(url, () => pool, (failure) => { heard.push(failure); });
+    pool.errorListeners[0]!(Object.assign(new Error(`terminating connection for ${url}`), { code: '57P01' }));
+    assert.equal(heard.length, 1);
+    assert.ok(!heard[0]!.reason.includes(MARK), `the idle report carried the password: ${heard[0]!.reason}`);
+    assert.equal(heard[0]!.reasonClass, '57P01');
+  });
+
+  test('with no reporter, and with a reporter that throws, the listener itself never throws', async () => {
+    const quiet = fakePool({});
+    await openConnection(url, () => quiet);
+    assert.doesNotThrow(() => quiet.errorListeners[0]!(new Error('connection reset')));
+    const loud = fakePool({});
+    await openConnection(url, () => loud, () => { throw new Error('the reporter broke'); });
+    assert.doesNotThrow(() => loud.errorListeners[0]!(new Error('connection reset')));
   });
 });
