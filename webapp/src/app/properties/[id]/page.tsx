@@ -121,7 +121,7 @@ export default async function PropertyPage({ params }: Params) {
   };
 
   // NO FALLBACK TO THE OWNER'S LOGIN NUMBER — see the same note on the
-  // marketplace detail page. `backend/api/src/property-detail.ts` serves
+  // marketplace detail page. `backend/core/src/property-detail.ts` serves
   // `contactPhone` and carries no owner-login field at all; this page reached
   // for one whenever the advertised contact was blank.
   const contact = p.contactPhone.trim();

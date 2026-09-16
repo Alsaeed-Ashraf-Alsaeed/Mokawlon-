@@ -13,7 +13,7 @@
 // first form.
 //
 // The property is one sentence: A CONTACT LINK DIALS THE ADVERTISED NUMBER,
-// NEVER THE ACCOUNT'S LOGIN NUMBER. `backend/api/src/listing-detail.ts:228` says
+// NEVER THE ACCOUNT'S LOGIN NUMBER. `backend/core/src/listing-detail.ts:228` says
 // it in capitals for the API — "A null contact means no call button, not the
 // login" — because `contact_phone` is what a seller chose to publish and
 // `accounts.phone` is the credential they authenticate with.
@@ -94,7 +94,7 @@ describe("a contact link dials the advertised number, never the login one", () =
       .filter((x) => x.m !== null)
       .map((x) => `${x.f.slice(APP.length)}: ${x.m![0]}`);
     expect(bad, "a blank advertised contact means NO call button, not the login "
-      + "number — see backend/api/src/listing-detail.ts:228").toEqual([]);
+      + "number — see backend/core/src/listing-detail.ts:228").toEqual([]);
   });
 
   it("and no contact link interpolates an owner or publisher number directly", () => {

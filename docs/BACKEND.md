@@ -47,7 +47,7 @@ write.
 
 ---
 
-## 2. The new backend: three pieces
+## 2. The new backend, piece by piece
 
 ### `backend/db` — the database
 
@@ -152,6 +152,18 @@ One table is deliberately never loaded — `sessions` — because everyone signs
 again at cutover, so it starts empty. (Reference data such as cities and trades
 is seeded from the catalogue rather than imported, and tables that only exist at
 runtime, like rate limits, have nothing to import.)
+
+### `backend/core` — the queries, shared
+
+Every read the new backend answers is a plain function here: it takes a database
+connection and returns the shaped result, and knows nothing about HTTP. The API
+serves these functions over the web; the website's own server code will call
+them directly, the way the migration plan intends — one definition of each
+query, not one per front end.
+
+They were moved out of `backend/api` for exactly that reason, and the move
+changed nothing the tests can see: the same tests, each with the same result,
+before and after.
 
 ### `backend/api` — the new server
 

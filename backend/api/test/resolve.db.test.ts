@@ -8,7 +8,7 @@
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import pg from 'pg';
-import { resolveTarget, TARGETS, TARGET_TYPES, REFUSED } from '../src/resolve.ts';
+import { resolveTarget, TARGETS, TARGET_TYPES, REFUSED } from '../../core/src/resolve.ts';
 import { describeRejection } from '../src/health.ts';
 
 const CONN = process.env.DATABASE_URL ?? '';

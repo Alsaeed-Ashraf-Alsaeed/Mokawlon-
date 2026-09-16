@@ -13,19 +13,19 @@ import {
   listContractors, CONTRACTOR_PAGE_SCHEMA, MAX_LIMIT, DEFAULT_LIMIT, SORTS,
   CONTRACTOR_QUERY_SCHEMA,
   type Queryer, type Sort,
-} from './contractors.ts';
+} from '../../core/src/contractors.ts';
 import {
   resolveContractor, contractorById, CONTRACTOR_DETAIL_SCHEMA,
-} from './contractor-detail.ts';
+} from '../../core/src/contractor-detail.ts';
 import {
   listRequests, REQUEST_PAGE_SCHEMA,
   MAX_LIMIT as REQ_MAX_LIMIT, DEFAULT_LIMIT as REQ_DEFAULT_LIMIT,
-} from './requests.ts';
+} from '../../core/src/requests.ts';
 import {
   listProperties, PROPERTY_PAGE_SCHEMA, SORTS as PROP_SORTS,
   MAX_LIMIT as PROP_MAX_LIMIT, DEFAULT_LIMIT as PROP_DEFAULT_LIMIT,
   type Sort as PropSort,
-} from './properties.ts';
+} from '../../core/src/properties.ts';
 // ONE CLASS, IMPORTED FROM THE MODULE THAT OWNS THE CURSOR. It used to come from
 // `requests.ts`; a second paged route defining its own would have been a second
 // class, and `instanceof` is nominal — this handler would have matched one of
@@ -35,42 +35,42 @@ import {
   MAX_LIMIT as LIST_MAX_LIMIT, DEFAULT_LIMIT as LIST_DEFAULT_LIMIT,
   listingStrip, LISTING_LIST_SCHEMA, STRIP_MAX as LIST_STRIP_MAX,
   type Sort as ListSort,
-} from './listings.ts';
+} from '../../core/src/listings.ts';
 import {
   resolveProperty, propertyById, PROPERTY_DETAIL_SCHEMA,
-} from './property-detail.ts';
+} from '../../core/src/property-detail.ts';
 import {
   propertyStrip, similarProperties, PROPERTY_LIST_SCHEMA, STRIP_MAX,
-} from './property-related.ts';
-import { propertyPlaces, PLACE_INDEX_SCHEMA } from './property-places.ts';
+} from '../../core/src/property-related.ts';
+import { propertyPlaces, PLACE_INDEX_SCHEMA } from '../../core/src/property-places.ts';
 import {
   contractorReviews, contractorPhotos, REVIEW_PAGE_SCHEMA, PHOTO_PAGE_SCHEMA,
   MAX_LIMIT as C_MAX_LIMIT,
-} from './contractor-reviews.ts';
+} from '../../core/src/contractor-reviews.ts';
 import {
   resolveRequest, requestById, REQUEST_DETAIL_SCHEMA,
-} from './request-detail.ts';
+} from '../../core/src/request-detail.ts';
 import {
   resolveListing, listingById, LISTING_DETAIL_SCHEMA,
-} from './listing-detail.ts';
+} from '../../core/src/listing-detail.ts';
 import {
   propertyPins, parseBbox, PIN_LIMIT, PIN_COLLECTION_SCHEMA,
-} from './property-pins.ts';
+} from '../../core/src/property-pins.ts';
 import {
   listIdeas, ideaByAddress, IDEA_PAGE_SCHEMA, IDEA_ITEM_SCHEMA,
   MAX_LIMIT as IDEA_MAX_LIMIT,
-} from './ideas.ts';
-import { contractorGeo, GEO_INDEX_SCHEMA } from './contractor-geo.ts';
-import { siteStats, SITE_STATS_SCHEMA } from './contractor-stats.ts';
-import { appVersion, APP_VERSION_SCHEMA } from './app-version.ts';
+} from '../../core/src/ideas.ts';
+import { contractorGeo, GEO_INDEX_SCHEMA } from '../../core/src/contractor-geo.ts';
+import { siteStats, SITE_STATS_SCHEMA } from '../../core/src/contractor-stats.ts';
+import { appVersion, APP_VERSION_SCHEMA } from '../../core/src/app-version.ts';
 import {
   adStrip, resolveAd, adById, AD_LIST_SCHEMA, AD_DETAIL_SCHEMA,
   STRIP_MAX as AD_STRIP_MAX,
-} from './ads.ts';
+} from '../../core/src/ads.ts';
 import {
   resolveTarget, RESOLVE_SCHEMA, RESOLVE_BODY_SCHEMA, type TargetType,
-} from './resolve.ts';
-import { BadCursorError } from './cursor.ts';
+} from '../../core/src/resolve.ts';
+import { BadCursorError } from '../../core/src/cursor.ts';
 
 export interface ServerDeps {
   probes: readonly Probe[];

@@ -14,7 +14,13 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-const SRC = new URL('../src', import.meta.url).pathname;
+// The statements live in `backend/core` now; the API keeps its server wiring.
+// Scan both. Pointed at `../src` alone this reads four files and fails its own
+// floor below — the loud version of the wrong answer, but still the wrong one.
+const DIRS = [
+  new URL('../src', import.meta.url).pathname,
+  new URL('../../core/src', import.meta.url).pathname,
+];
 
 /**
  * Every `db.query(\`…\`)` literal in a file, as (line, text) pairs.
@@ -38,13 +44,18 @@ function sqlLiterals(src: string): { line: number; body: string }[] {
 }
 
 describe('a SQL literal contains no backtick', () => {
-  const files = readdirSync(SRC).filter((f) => f.endsWith('.ts'))
-    .map((f) => ({ f, src: readFileSync(join(SRC, f), 'utf8') }));
+  const files = DIRS.flatMap((dir) => readdirSync(dir).filter((f) => f.endsWith('.ts'))
+    .map((f) => ({ f: join(dir, f).split('/backend/')[1] ?? f,
+                   src: readFileSync(join(dir, f), 'utf8') })));
 
   test('the scan reaches the statements it is about', () => {
     // An absence sited in an empty search is not an absence.
     const total = files.reduce((n, { src }) => n + sqlLiterals(src).length, 0);
     assert.ok(files.length >= 15, `only ${files.length} source files`);
+    // And core specifically: it is where every query lives, so a scan that
+    // stopped reaching it would still clear a floor counted across both.
+    const inCore = files.filter(({ f }) => f.startsWith('core/'));
+    assert.ok(inCore.length >= 15, `only ${inCore.length} files scanned in backend/core`);
     assert.ok(total >= 25, `only ${total} SQL literals found — the matcher missed some`);
   });
 

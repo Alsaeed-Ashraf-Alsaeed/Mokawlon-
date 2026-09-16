@@ -18,7 +18,7 @@
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import pg from 'pg';
-import { listContractors, type Queryer } from '../src/contractors.ts';
+import { listContractors, type Queryer } from '../../core/src/contractors.ts';
 // ONE DEFINITION FOR BOTH SITES, which is the point of the import rather than
 // a convenience. The banner below and `/health`'s failure reason had the same
 // expression and the same defect, and were found separately — a second copy
@@ -239,7 +239,7 @@ describe('the directory query is valid against the schema it describes', () => {
     // The keyset comparison casts to `numeric` for rating and `timestamptz` for
     // newest. A wrong cast is a runtime error the fake database cannot produce,
     // and it only appears on the SECOND page, which is the page nobody tries.
-    const { encodeCursor } = await import('../src/contractors.ts');
+    const { encodeCursor } = await import('../../core/src/contractors.ts');
     const id = '00000000-0000-7000-8000-000000000001';
     await listContractors(db(), { sort: 'rating', cursor: encodeCursor('rating', '4.5', id) });
     await listContractors(db(), {

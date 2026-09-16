@@ -8,11 +8,11 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import Fastify from 'fastify';
 import { buildServer } from '../src/server.ts';
-import { type Queryer } from '../src/contractors.ts';
+import { type Queryer } from '../../core/src/contractors.ts';
 import {
   listRequests, encodeCursor, decodeCursor, BadCursorError,
   REQUEST_PAGE_SCHEMA, MAX_LIMIT,
-} from '../src/requests.ts';
+} from '../../core/src/requests.ts';
 
 /** Phone-SHAPED and deliberately not dialable: the X's are not digits. */
 const LEAK = '+9665XXXXXXXX';

@@ -12,8 +12,8 @@
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import pg from 'pg';
-import { listListings, listingStrip, SORTS, type Sort } from '../src/listings.ts';
-import { encodeCursor, decodeCursor } from '../src/cursor.ts';
+import { listListings, listingStrip, SORTS, type Sort } from '../../core/src/listings.ts';
+import { encodeCursor, decodeCursor } from '../../core/src/cursor.ts';
 import { describeRejection } from '../src/health.ts';
 
 const CONN = process.env.DATABASE_URL ?? '';

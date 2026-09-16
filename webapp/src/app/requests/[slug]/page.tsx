@@ -239,7 +239,7 @@ export default async function RequestPage({ params }: Params) {
             who posted it.
 
             A REQUEST'S LOCATION IS A PERSON'S, NOT A PRODUCT'S.
-            `backend/api/src/request-detail.ts:7-17` argues it at length and gives
+            `backend/core/src/request-detail.ts:7-17` argues it at length and gives
             the opposite answer to the property board on purpose: a villa's pin IS
             the advert and a buyer cannot evaluate it without one, while «أحتاج
             سباك» is somebody asking a stranger to come to where they live. Core's

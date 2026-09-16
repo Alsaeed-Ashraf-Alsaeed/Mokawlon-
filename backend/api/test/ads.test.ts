@@ -2,11 +2,11 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildServer } from '../src/server.ts';
-import { type Queryer } from '../src/properties.ts';
+import { type Queryer } from '../../core/src/properties.ts';
 import {
   adStrip, resolveAd, adById, STRIP_LIMIT, STRIP_MAX,
   AD_CARD_SCHEMA, AD_LIST_SCHEMA, AD_DETAIL_SCHEMA,
-} from '../src/ads.ts';
+} from '../../core/src/ads.ts';
 
 const ID = '01890a5d-ac96-774b-bcce-b302099d0001';
 /** Phone-SHAPED and not dialable: the X's are not digits. */

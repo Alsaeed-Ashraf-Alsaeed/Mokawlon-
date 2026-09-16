@@ -1,0 +1,6 @@
+{
+  "name": "@mokawlon/core",
+  "private": true,
+  "type": "module",
+  "description": "The read queries both front ends share: each takes a Queryer and returns the shaped result. No Fastify, no pg, no environment — the API serves them over HTTP, and the website's server code will call them directly."
+}

@@ -2,12 +2,12 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildServer } from '../src/server.ts';
-import { type Queryer } from '../src/properties.ts';
-import { encodeCursor } from '../src/cursor.ts';
+import { type Queryer } from '../../core/src/properties.ts';
+import { encodeCursor } from '../../core/src/cursor.ts';
 import {
   contractorReviews, contractorPhotos, CRITERIA, MAX_LIMIT,
   REVIEW_PAGE_SCHEMA, PHOTO_PAGE_SCHEMA,
-} from '../src/contractor-reviews.ts';
+} from '../../core/src/contractor-reviews.ts';
 
 const ID = '01890a5d-ac96-774b-bcce-b302099c0001';
 const LEAK = '+9665XXXXXXXX';

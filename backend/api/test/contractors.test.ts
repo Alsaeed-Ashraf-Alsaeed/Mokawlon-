@@ -10,7 +10,7 @@ import { buildServer } from '../src/server.ts';
 import {
   listContractors, encodeCursor, decodeCursor, CONTRACTOR_PAGE_SCHEMA,
   type Queryer,
-} from '../src/contractors.ts';
+} from '../../core/src/contractors.ts';
 
 /** A database that returns whatever it is handed, and records the SQL. */
 function fakeDb(rows: Record<string, unknown>[]) {

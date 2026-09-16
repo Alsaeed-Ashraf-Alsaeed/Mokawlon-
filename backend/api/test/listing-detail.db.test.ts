@@ -5,7 +5,7 @@ import pg from 'pg';
 import {
   listingById, resolveListing, filterListingSpecs, loadListingCatalogue,
   loadFamilies, resetListingCatalogue,
-} from '../src/listing-detail.ts';
+} from '../../core/src/listing-detail.ts';
 import { describeRejection } from '../src/health.ts';
 
 const CONN = process.env.DATABASE_URL ?? '';

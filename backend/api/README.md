@@ -1,7 +1,10 @@
 # `@mokawlon/api`
 
 The Fastify service both front ends will talk to instead of the Firestore client
-SDK. Two endpoints so far: `/health` and the JWKS key set.
+SDK. **The queries it serves are not in this package** — they live in
+[`backend/core`](../core/README.md), because the website's server code calls the
+same functions directly. `src/` here is the HTTP layer only: routes and their
+response schemas (`server.ts`), the health check, the key set, and `main.ts`.
 
 ```
 npm test            # node --test over test/**/*.test.ts

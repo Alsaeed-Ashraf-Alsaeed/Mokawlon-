@@ -2,7 +2,7 @@
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import pg from 'pg';
-import { propertyPlaces, OFFER_GROUPS } from '../src/property-places.ts';
+import { propertyPlaces, OFFER_GROUPS } from '../../core/src/property-places.ts';
 import { describeRejection } from '../src/health.ts';
 
 const CONN = process.env.DATABASE_URL ?? '';

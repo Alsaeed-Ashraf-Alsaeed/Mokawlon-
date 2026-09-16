@@ -2,10 +2,10 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildServer } from '../src/server.ts';
-import { type Queryer } from '../src/properties.ts';
+import { type Queryer } from '../../core/src/properties.ts';
 import {
   resolveTarget, TARGETS, TARGET_TYPES, REFUSED, RESOLVE_BODY_SCHEMA,
-} from '../src/resolve.ts';
+} from '../../core/src/resolve.ts';
 
 const ID = '01890a5d-ac96-774b-bcce-b302099e0001';
 /** Phone-SHAPED and not dialable: the X's are not digits. */

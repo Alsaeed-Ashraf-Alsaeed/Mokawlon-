@@ -18,7 +18,7 @@
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import pg from 'pg';
-import { resolveContractor, contractorById } from '../src/contractor-detail.ts';
+import { resolveContractor, contractorById } from '../../core/src/contractor-detail.ts';
 import { describeRejection } from '../src/health.ts';
 
 const CONN = process.env.DATABASE_URL ?? '';

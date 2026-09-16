@@ -8,11 +8,11 @@
 import { test, describe, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildServer } from '../src/server.ts';
-import { type Queryer } from '../src/properties.ts';
+import { type Queryer } from '../../core/src/properties.ts';
 import {
   filterSpecs, loadSpecCatalogue, resetSpecCatalogue, resolveProperty,
   propertyById, PROPERTY_DETAIL_SCHEMA,
-} from '../src/property-detail.ts';
+} from '../../core/src/property-detail.ts';
 
 /** Phone-SHAPED and deliberately not dialable: the X's are not digits. */
 const LEAK = '+9665XXXXXXXX';

@@ -2,10 +2,10 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildServer } from '../src/server.ts';
-import { type Queryer } from '../src/properties.ts';
+import { type Queryer } from '../../core/src/properties.ts';
 import {
   propertyPlaces, MIN_FOR_PAGE, OFFER_GROUPS, PLACE_INDEX_SCHEMA,
-} from '../src/property-places.ts';
+} from '../../core/src/property-places.ts';
 
 function spy(...answers: Record<string, unknown>[][]) {
   const seen: { sql: string; params: readonly unknown[] }[] = [];

@@ -7,12 +7,12 @@
 import { test, describe, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildServer } from '../src/server.ts';
-import { type Queryer } from '../src/properties.ts';
-import { readCatalogue } from '../src/spec-filter.ts';
+import { type Queryer } from '../../core/src/properties.ts';
+import { readCatalogue } from '../../core/src/spec-filter.ts';
 import {
   filterListingSpecs, resolveListing, listingById, resetListingCatalogue,
   LISTING_DETAIL_SCHEMA,
-} from '../src/listing-detail.ts';
+} from '../../core/src/listing-detail.ts';
 
 const ID = '01890a5d-ac96-774b-bcce-b302099c0001';
 /** Phone-SHAPED and deliberately not dialable: the X's are not digits. */

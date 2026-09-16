@@ -14,10 +14,10 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import Fastify from 'fastify';
 import { buildServer } from '../src/server.ts';
-import { type Queryer } from '../src/contractors.ts';
+import { type Queryer } from '../../core/src/contractors.ts';
 import {
   resolveContractor, contractorById, CONTRACTOR_DETAIL_SCHEMA,
-} from '../src/contractor-detail.ts';
+} from '../../core/src/contractor-detail.ts';
 
 /**
  * Fixture numbers, written out and declared in

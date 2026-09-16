@@ -8,11 +8,11 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildServer } from '../src/server.ts';
-import { type Queryer } from '../src/contractors.ts';
+import { type Queryer } from '../../core/src/contractors.ts';
 import {
   listProperties, PROPERTY_PAGE_SCHEMA, MAX_LIMIT, SORTS, type Sort,
-} from '../src/properties.ts';
-import { encodeCursor, decodeCursor, BadCursorError } from '../src/cursor.ts';
+} from '../../core/src/properties.ts';
+import { encodeCursor, decodeCursor, BadCursorError } from '../../core/src/cursor.ts';
 
 /** Phone-SHAPED and deliberately not dialable: the X's are not digits. */
 const LEAK = '+9665XXXXXXXX';

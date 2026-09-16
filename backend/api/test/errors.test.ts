@@ -8,7 +8,7 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildServer } from '../src/server.ts';
-import { type Queryer } from '../src/contractors.ts';
+import { type Queryer } from '../../core/src/contractors.ts';
 
 const okDb: Queryer = { query: async () => ({ rows: [] }) };
 const throwingDb = (e: unknown): Queryer => ({ query: async () => { throw e; } });

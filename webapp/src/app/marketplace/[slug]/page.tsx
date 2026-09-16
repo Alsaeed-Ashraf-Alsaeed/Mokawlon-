@@ -163,7 +163,7 @@ export default async function ListingPage({ params }: Params) {
   // chosen for authentication, not for publication, and a different number from
   // the one they chose to advertise.
   //
-  // `backend/api/src/listing-detail.ts:228` refuses exactly this in capitals:
+  // `backend/core/src/listing-detail.ts:228` refuses exactly this in capitals:
   // "A null contact means no call button, not the login." The API had the same
   // trap and it was closed there; the fallback survived here, where
   // `diff_boards` cannot see it — that gate compares which rows a LIST serves

@@ -33,7 +33,7 @@
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import pg from 'pg';
-import { listIdeas, ideaByAddress } from '../src/ideas.ts';
+import { listIdeas, ideaByAddress } from '../../core/src/ideas.ts';
 import { describeRejection } from '../src/health.ts';
 
 const CONN = process.env.DATABASE_URL ?? '';

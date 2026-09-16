@@ -7,10 +7,10 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildServer } from '../src/server.ts';
-import { type Queryer, PROPERTY_CARD_COLUMNS, CARD_COLUMNS } from '../src/properties.ts';
+import { type Queryer, PROPERTY_CARD_COLUMNS, CARD_COLUMNS } from '../../core/src/properties.ts';
 import {
   propertyStrip, similarProperties, STRIP_LIMIT, STRIP_MAX, SIMILAR_LIMIT,
-} from '../src/property-related.ts';
+} from '../../core/src/property-related.ts';
 
 const ID = '01890a5d-ac96-774b-bcce-b302099c0001';
 const OTHER = '01890a5d-ac96-774b-bcce-b302099c0002';

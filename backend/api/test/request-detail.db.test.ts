@@ -5,7 +5,7 @@ import pg from 'pg';
 import {
   requestById, resolveRequest, filterRequestSpecs, loadProjectCatalogue,
   loadScopeGroups, resetProjectCatalogue, resetScopeGroups,
-} from '../src/request-detail.ts';
+} from '../../core/src/request-detail.ts';
 import { describeRejection } from '../src/health.ts';
 
 const CONN = process.env.DATABASE_URL ?? '';

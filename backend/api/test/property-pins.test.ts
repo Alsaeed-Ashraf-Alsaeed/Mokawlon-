@@ -7,10 +7,10 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildServer } from '../src/server.ts';
-import { type Queryer } from '../src/properties.ts';
+import { type Queryer } from '../../core/src/properties.ts';
 import {
   propertyPins, parseBbox, PIN_LIMIT, KINGDOM, PIN_COLLECTION_SCHEMA,
-} from '../src/property-pins.ts';
+} from '../../core/src/property-pins.ts';
 
 const ID = '01890a5d-ac96-774b-bcce-b302099c0001';
 

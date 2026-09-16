@@ -8,12 +8,12 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildServer } from '../src/server.ts';
-import { type Queryer } from '../src/contractors.ts';
+import { type Queryer } from '../../core/src/contractors.ts';
 import {
   listListings, LISTING_PAGE_SCHEMA, MAX_LIMIT, SORTS, type Sort,
   listingStrip, LISTING_CARD_SCHEMA, LISTING_LIST_SCHEMA, STRIP_LIMIT, STRIP_MAX,
-} from '../src/listings.ts';
-import { encodeCursor, decodeCursor, BadCursorError } from '../src/cursor.ts';
+} from '../../core/src/listings.ts';
+import { encodeCursor, decodeCursor, BadCursorError } from '../../core/src/cursor.ts';
 
 /** Phone-SHAPED and deliberately not dialable: the X's are not digits. */
 const LEAK = '+9665XXXXXXXX';

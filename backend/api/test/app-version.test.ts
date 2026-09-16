@@ -2,8 +2,8 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildServer } from '../src/server.ts';
-import { type Queryer } from '../src/properties.ts';
-import { appVersion, APP_VERSION_SCHEMA } from '../src/app-version.ts';
+import { type Queryer } from '../../core/src/properties.ts';
+import { appVersion, APP_VERSION_SCHEMA } from '../../core/src/app-version.ts';
 
 function spy(rows: Record<string, unknown>[] = []) {
   const seen: { sql: string; params: readonly unknown[] }[] = [];

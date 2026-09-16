@@ -2,11 +2,11 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildServer } from '../src/server.ts';
-import { type Queryer } from '../src/properties.ts';
+import { type Queryer } from '../../core/src/properties.ts';
 import {
   contractorGeo, MIN_FOR_PAGE, GEO_INDEX_SCHEMA, GROUPED_BY,
-} from '../src/contractor-geo.ts';
-import { CONTRACTOR_FILTERS, CONTRACTOR_QUERY_SCHEMA } from '../src/contractors.ts';
+} from '../../core/src/contractor-geo.ts';
+import { CONTRACTOR_FILTERS, CONTRACTOR_QUERY_SCHEMA } from '../../core/src/contractors.ts';
 
 /** A fake that answers each statement in turn, so the three are distinguishable. */
 function spy(...results: Record<string, unknown>[][]) {

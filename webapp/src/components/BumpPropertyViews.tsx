@@ -24,7 +24,7 @@ const Live = dynamic(
  * carried its owner's LOGIN number, unconditionally, as the first element in
  * `<main>`, for every crawler that ever fetched it.
  *
- * `backend/api/src/listing-detail.ts:228` refuses that number in capitals, and
+ * `backend/core/src/listing-detail.ts:228` refuses that number in capitals, and
  * `property-detail.ts` has no owner-login field at all. The visible call-button
  * fallback was fixed a few commits ago; THIS is the same rule's other half, and
  * only one of the two was fixed. The visible fix and the payload fix are two

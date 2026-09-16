@@ -9,7 +9,7 @@
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import pg from 'pg';
-import { adStrip, resolveAd, adById } from '../src/ads.ts';
+import { adStrip, resolveAd, adById } from '../../core/src/ads.ts';
 import { describeRejection } from '../src/health.ts';
 
 const CONN = process.env.DATABASE_URL ?? '';
