@@ -29,6 +29,20 @@ adding "a read a front end asks for" then excluded `cursor.ts` and
 and reproduces where every one of them sits — the check, not the wording, is
 what makes it a rule. (`mokawlon-3a`, who ran it first.)
 
+Two things about that check, so a re-run reads it correctly:
+
+- **One word carries the second clause: *such*.** "Imported by two or more
+  modules" is the natural simplification, and it readmits `health.ts`, which
+  `main.ts` and `server.ts` both import — neither of them a read. 3a made exactly
+  that simplification while verifying this rule, within a minute. A re-run that
+  counts importers will report a regression that is not there, or move the file.
+- **It has an expiry.** It read "a read a front end asks for" as *imported by
+  `server.ts`*, because no website page imports core yet — so the page half of
+  the rule was untested, not passing. Once pages call core (the next batches), a
+  query only a page asks for fails that reading, and the check has to count pages
+  too, or it will file that query in `backend/api` by a rule that exists to keep
+  it out.
+
 ## Where its tests are, and what holds them there
 
 In `backend/api/test`, because that is where they were written, and moving them
