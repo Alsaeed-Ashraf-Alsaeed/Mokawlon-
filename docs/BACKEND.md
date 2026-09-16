@@ -172,11 +172,11 @@ just beginning.
 
 | | State |
 |---|---|
-| Endpoints | 5 — the health check, the key-publishing endpoint, the contractors directory, one contractor's page, and the requests board |
-| Tests | 93 (counted on the date above) — **some need a database and are skipped without one**, the same split as the import package |
+| Endpoints | the public read routes, plus the health check and the key set. `server.ts` is the list, and deliberately the only one — a count here went stale within days |
+| Tests | **some need a database and are skipped without one**, the same split as the import package — `npm test` prints both numbers every time it runs |
 | Typecheck | wired into the push gate and CI |
 
-Both existing endpoints were built to **refuse when misconfigured** rather than
+The health check and the key set were built to **refuse when misconfigured** rather than
 report success, because that is the failure these two are most prone to: a
 health check goes green before the things it reports on exist, and a key
 endpoint publishes an empty answer that looks like a valid one.
@@ -231,7 +231,7 @@ nothing was ever disclosed. But the first pin-capturing form would have publishe
 a coordinate because the column was already selected rather than because anybody
 chose it. The rule now is coarse on the board, precise after a hire.
 
-Next: one request's page.
+Next: the website's public pages read these same queries directly, per the plan.
 
 ---
 
@@ -241,7 +241,7 @@ Next: one request's page.
 |---|---|
 | Database schema | **Built.** 24 migrations, and the suite above passing. |
 | Data import | **Built.** 16 loaders, suite passing, including the ones that need a database. Not yet run against production. |
-| API | **Started.** 2 endpoints. The plan plots roughly 141 — that figure comes from the migration plan document, not from anything countable in this repository, and is the one number here I cannot show you the source of. |
+| API | **Public reads built and tested — and not yet served by the running process**, which passes the routes no database connection; being fixed next. The plan plots roughly 141 endpoints in all — that figure comes from the migration plan document, not from anything countable in this repository, and is the one number here I cannot show you the source of. |
 | Website reading from Postgres | Not started. |
 | App reading from Postgres | Not started. |
 | Anything writing to Postgres in production | Not started, and deliberately last. |

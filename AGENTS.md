@@ -72,8 +72,12 @@ while two of its three directories already existed:
   row-level security are only real when the connection is not the owner.
 * `backend/etl` — Firestore → Postgres. Exports each collection to disk, checks
   those files, loads them, then checks the database against the files.
-* `backend/api` — the Fastify service both front ends will talk to instead of the
-  Firestore client SDK. TypeScript run directly: Node strips the types, so there
+* `backend/core` — the read queries both front ends share: plain functions that
+  take a database connection and return the shaped result. The API serves them
+  over HTTP; the website's own server code calls them in-process, with no HTTP
+  hop, as the migration plan specifies.
+* `backend/api` — the Fastify service phones and browsers will talk to instead
+  of the Firestore client SDK. TypeScript run directly: Node strips the types, so there
   is no build step and no `tsconfig` to drift from what actually runs.
 
   **Strip-only mode erases annotations and will not synthesise code**, so any
