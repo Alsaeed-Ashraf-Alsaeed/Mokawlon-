@@ -398,6 +398,12 @@ The cycle, in order, and the order is the point:
    and in `docs/LESSONS.md`, which has no such cap. (`mokawlon-e6`, who found the
    index at 20.7KB and brought it back to 17KB with both interlock lines intact.)
 
+   **The cap's size is not yet measured**, so the distance to it cannot be checked
+   — and a budget with no stated size is vigilance, not a gate. A session cannot
+   observe its own load, so the measurement belongs to a session started
+   afterwards: sentinel lines at known byte offsets, and which of them arrived.
+   Until then, the only honest number is that 20.7KB still loaded. (`mokawlon-2f`.)
+
    Single-homing it in memory was the first version and it was wrong twice
    over. Measured: that directory is not a git repository at all — no history,
    no diff, no remote, no reviewer, and not discoverable from the repo. And it
