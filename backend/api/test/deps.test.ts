@@ -5,7 +5,8 @@
 // `entrypoint.db.test.ts`. These are the decisions that do not.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { assertAppRole, assertSessionBounds, depsFromEnv, StartupRefused, APP_ROLE } from '../src/deps.ts';
+import { depsFromEnv } from '../src/deps.ts';
+import { assertAppRole, assertSessionBounds, StartupRefused, APP_ROLE } from '../../core/src/connection.ts';
 
 const as = (who: unknown) => ({ query: async () => ({ rows: who === undefined ? [] : [{ who }] }) });
 

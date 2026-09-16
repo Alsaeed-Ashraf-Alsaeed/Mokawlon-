@@ -4,7 +4,8 @@
 // builds exactly this — because the one decision that lived here unverified was
 // the database, and the process served none of its data routes as a result.
 import { buildServer } from './server.ts';
-import { depsFromEnv, StartupRefused, type Built } from './deps.ts';
+import { depsFromEnv, type Built } from './deps.ts';
+import { StartupRefused } from '../../core/src/connection.ts';
 
 // A refusal rejects here, before `listen`, so a process that would serve as the
 // wrong role — or with no database — never accepts a connection. Its message

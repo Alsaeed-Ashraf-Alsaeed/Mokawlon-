@@ -16,7 +16,8 @@ import { test, describe, before } from 'node:test';
 import assert from 'node:assert/strict';
 import pg from 'pg';
 import { buildServer } from '../src/server.ts';
-import { depsFromEnv, StartupRefused } from '../src/deps.ts';
+import { depsFromEnv } from '../src/deps.ts';
+import { StartupRefused } from '../../core/src/connection.ts';
 
 const CONN = process.env.DATABASE_URL ?? '';
 const REQUIRED = process.env.MK_DB_OPTIONAL !== '1';

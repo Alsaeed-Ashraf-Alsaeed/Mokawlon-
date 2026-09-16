@@ -29,6 +29,12 @@ adding "a read a front end asks for" then excluded `cursor.ts` and
 and reproduces where every one of them sits — the check, not the wording, is
 what makes it a rule. (`mokawlon-3a`, who ran it first.)
 
+**One module here is not a read, on purpose: `connection.ts`** — the checks every
+caller of these reads runs on its connection before serving (the role, and the
+session's limits). It is in core because the reads have two callers, the API and
+the website's server code, and two copies of a safety check drift. The migration
+plan puts that discipline in core as well.
+
 Two things about that check, so a re-run reads it correctly:
 
 - **One word carries the second clause: *such*.** "Imported by two or more
@@ -71,8 +77,8 @@ by what their failure publishes:
 
 The role is the foundation the other two stand on, the only one whose failure is
 total, and the only one not visible in the code under review. So it is not
-documented as a precaution: the caller **asserts** it and refuses to run as any
-other role. `mokawlon_owner` is RLS-exempt, and its URL is the first one
+documented as a precaution: the caller **asserts** it — with `connection.ts` — and
+refuses to run as any other role. `mokawlon_owner` is RLS-exempt, and its URL is the first one
 `dev-up.sh` prints. (`mokawlon-e6`.)
 
 **A direct caller skips the third defence — and today that costs nothing.** For
