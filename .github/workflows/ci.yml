@@ -136,10 +136,10 @@ jobs:
       # The queries live in `backend/core` and are typechecked and loaded
       # through `backend/api`, and neither can import the generated types —
       # `schema.ts` carries runtime enums that `erasableSyntaxOnly` refuses, and
-      # imports two packages installed in neither — so no compiler relates a
-      # query's column names to the columns that exist. The other tests drive an
-      # injected fake and would survive a rename. These run every real statement
-      # and let Postgres answer.
+      # imports its column types from `kysely`, installed in neither — so no
+      # compiler relates a query's column names to the columns that exist. The
+      # other tests drive an injected fake and would survive a rename. These run
+      # every real statement and let Postgres answer.
       - run: npm ci
         working-directory: backend/api
       - name: backend/api — every backend/core query against a real schema

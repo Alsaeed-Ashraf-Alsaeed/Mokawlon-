@@ -16,7 +16,7 @@
 //    exempt — its URL is the first one `dev-up.sh` prints — so "wired to a
 //    database" and "publishes every row RLS would hide" are one variable apart,
 //    with `/health` green either way. (`mokawlon-e6`.)
-// 2. A REFUSAL MAY NAME THE INFRASTRUCTURE, NEVER THE CREDENTIALS. The role
+// 2. A REFUSAL MAY NAME THE INFRASTRUCTURE, NEVER THE PASSWORD. The role
 //    refusal names the connecting user; an unreachable database passes `pg`'s
 //    reason through, and measured on the real path that can name the HOSTNAME,
 //    the HOST AND PORT, or the DATABASE — every part of the URL but the password.

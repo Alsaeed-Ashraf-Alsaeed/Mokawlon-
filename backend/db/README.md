@@ -530,25 +530,26 @@ same argument the workflow makes for building the database with `dev-up.sh`
 rather than a `services:` block.
 
 **Nothing imports `schema.ts`, and not for want of a consumer.** The queries in
-`backend/core` — typechecked and loaded through `backend/api` — cannot import it:
-it carries runtime `enum`s that `erasableSyntaxOnly` refuses, and imports two
-packages installed in neither package (the comment above the database job in
-`ci.yml` says the same). That is the argument for the check rather than against
+`backend/core` — typechecked and loaded through `backend/api` — cannot import it,
+for two independent reasons. It declares runtime `enum`s, which Node's strip-only
+mode cannot load and `erasableSyntaxOnly` refuses. And it imports `ColumnType`
+from `kysely`, which is installed for neither package. (Its other import,
+`postgres-interval`, DOES resolve from `backend/api`, transitively through `pg` —
+said here so that whoever checks it does not conclude the reason is false. Both
+imports are type-only, so at run time the enums alone are the wall.) That is the argument for the check rather than against
 it: a drift between the schema and these types is invisible to every handler,
 because no handler can see the types, and what relates a query's column names to
 real columns is only the database suite running the statements. A generated
 artefact its consumers are structurally unable to import is the one that most
 needs checking. (An earlier version said nothing imported it "because
 `backend/api` does not exist" — true conclusion, false reason, found by
-`mokawlon-3a` once twenty-two handlers existed.)
+`mokawlon-3a` once the handlers existed.)
 
 ## What has not landed yet
 
 Tracked in [`docs/BACKEND.md`](../../docs/BACKEND.md), §3 "Where each piece
 stands" — not here. This section used to list what remained outside the package,
-and within days every item on it was wrong: the ETL and the read API had been
-built, and two of the things it called a hard gate had been decided otherwise by
-the owner.
+and within days its items were wrong: the ETL and the read API had been built.
 
 `goods` is not on the list: it folds into `listings` read-only, and
 `listings_awaiting_category` is where its 624 rows surface for a category they
