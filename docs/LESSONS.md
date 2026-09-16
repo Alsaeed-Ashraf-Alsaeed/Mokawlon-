@@ -720,3 +720,23 @@ My first pass reported seven contract keys that "nothing reads". They were all r
 *(`mokawlon-3a`)*
 
 I nearly deleted a peer's in-flight work while cleaning up my own temporary test files. `git clean -fdq` does not know whose file it is. Check `git status` before any clean in a tree other sessions are working in, and flag what you find rather than tidying it.
+
+## 2026-09-16 — batch 5b-i: a property's room counts become typed columns
+
+Lessons committed as sent.
+
+### A pin on a function is a pin on its body, not on what it computes
+
+*(`mokawlon-2f`)*
+
+0204 pinned md5(prosrc) of spec_count, so that replacing the parser in place, which leaves stored counts stale, would go red. The body calls `public.ar_digits`, and a function's result depends on its callees as much as on its own text. Replacing ar_digits (live-controlled: spec_count('"３"') = 3) added zero red across 0204, schema-audit and the helpers tests. The catalogue can't find that dependency by itself: pg_depend records 0 edges from a plpgsql body to what it calls. ea4246ad pins the call closure instead: generation expressions through pg_depend, then callees by body scan, to a fixpoint.
+
+**How to apply:** when you pin a function so a behaviour change is noticed, pin the closure of what it calls, found by reading bodies, since pg_depend won't. Print a control that the scan found a callee no column names.
+
+### A derivation's filter is part of its claim
+
+*(`mokawlon-2f`)*
+
+The closure pin's "derived set = declared list" read as completeness, but both halves of the derivation filtered to `pronamespace = 'public'`. A generated column over a function in a new schema passed green. It was latent (0 such functions today), and an extension installed into its own schema is exactly how one would arrive. f0154f4c widened the filter to every schema except pg_catalog and information_schema, and that mutant went red.
+
+**How to apply:** an equality between a derived set and a declared list certifies completeness only over the derivation's own filters. Read each WHERE clause as a sentence in the claim, and plant one member just outside each filter before calling it complete. And when a mutant's red has two explanations (here the cross-schema callee also changed ar_digits' own md5), say that it doesn't isolate the path, rather than counting it.
