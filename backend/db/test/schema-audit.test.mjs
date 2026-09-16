@@ -1930,6 +1930,7 @@ describe('nothing is declared and then forgotten', () => {
     const ENTRY = new Set([
       'app_account_id', 'app_session_id', 'app_role', 'app_is_moderator',   // called by policies and handlers
       'ar_fold', 'ar_digits', 'norm_phone', 'complaint_phone',
+      'spec_count',                                       // the four room-count columns on properties (0204)
       'jsonb_key_count', 'rating_score', 'add_business_days',                  // called by the API
       'app_lock_cols', 'app_hide_cols',                   // called by migrations
       // The four batch functions put their argument straight into a LIMIT, and
@@ -2308,6 +2309,12 @@ describe('a grant cannot be talked into anything', () => {
       // here. `brand_folded` joins its two siblings for the same reason.
       'listings.search', 'listings.delivery_available', 'listings.brand_folded',
       'properties.search', 'requests.search',
+      // The four room counts from 0204 share `properties.search`'s reason: a live
+      // property needs an account, a licence and a deferred photo floor. They are
+      // not left unchecked — `0204_properties_room_counts.test.mjs` compares every
+      // stored count with `spec_count` over rows it builds, and asserts that each
+      // column held a value in at least one of them.
+      'properties.rooms', 'properties.bedrooms', 'properties.bathrooms', 'properties.floors',
       'sponsored_ads.search', 'sponsored_ads.price',
       'contractor_portfolio.search', 'complaints.case_number',
     ]);

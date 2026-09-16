@@ -1366,6 +1366,8 @@ export interface Properties {
   adLicenseNumber: Generated<string>;
   advertiserRole: Generated<AdvertiserRole>;
   area: Generated<Numeric>;
+  bathrooms: Generated<number | null>;
+  bedrooms: Generated<number | null>;
   cityId: number | null;
   contactPhone: string | null;
   dealStatus: Generated<PropertyDealStatus>;
@@ -1376,6 +1378,7 @@ export interface Properties {
   expiresAt: Timestamp | null;
   extraLicenseNumber: Generated<string>;
   falLicenseNumber: Generated<string>;
+  floors: Generated<number | null>;
   hasDisputes: Generated<boolean>;
   id: Generated<string>;
   isActive: Generated<boolean>;
@@ -1401,6 +1404,7 @@ export interface Properties {
   reviewedBy: string | null;
   reviewNote: Generated<string>;
   rightsNotes: Generated<string>;
+  rooms: Generated<number | null>;
   search: Generated<string | null>;
   slug: string;
   specs: Generated<Json>;
@@ -1414,6 +1418,8 @@ export interface PropertiesLive {
   adLicenseNumber: string | null;
   advertiserRole: AdvertiserRole | null;
   area: Numeric | null;
+  bathrooms: number | null;
+  bedrooms: number | null;
   cityId: number | null;
   contactPhone: string | null;
   dealStatus: PropertyDealStatus | null;
@@ -1424,6 +1430,7 @@ export interface PropertiesLive {
   expiresAt: Timestamp | null;
   extraLicenseNumber: string | null;
   falLicenseNumber: string | null;
+  floors: number | null;
   hasDisputes: boolean | null;
   id: string | null;
   isActive: boolean | null;
@@ -1442,6 +1449,7 @@ export interface PropertiesLive {
   propertyType: string | null;
   regionId: number | null;
   rightsNotes: string | null;
+  rooms: number | null;
   slug: string | null;
   specs: Json | null;
   status: ModerationStatus | null;
