@@ -33,8 +33,8 @@ import { PropertyCard } from "@/components/PropertyCard";
 import { ownerStatusOf, type OwnerStatus } from "@/lib/models/property";
 import { cardFromProperty, type PropertyCardView } from "@/lib/models/propertyCard";
 import {
-  FIXTURES, LEGACY_TONE_CLASS, fixtureProperty, legacyCover, legacyHref, legacyMetaLine, legacyOffer, legacyPlace,
-  legacyPriceLabel, legacyReservedChip, legacyStatus, legacyType, legacyUnit, legacyUnitShown,
+  FIXTURES, LEGACY_TONE_CLASS, fixtureProperty, legacyCover, legacyHref, legacyOffer, legacyPlace,
+  legacyReservedChip, legacyStatus, legacyType, legacyUnit, legacyUnitShown,
 } from "./property-card-oracle";
 
 const render = (card: PropertyCardView, status?: OwnerStatus) =>
@@ -59,7 +59,7 @@ const STATUS_BADGE = /backdrop-blur-sm (bg-accent text-white|bg-black\/55 text-w
 describe("the card as it renders, against the frozen oracle", () => {
   for (const fixture of FIXTURES) {
     for (const owner of [false, true]) {
-      it(`${fixture[0]}${owner ? " — on «عقاراتي»" : ""}`, () => {
+      it(`${fixture.name}${owner ? " — on «عقاراتي»" : ""}`, () => {
         const p = fixtureProperty(fixture);
         const html = render(cardFromProperty(p), owner ? ownerStatusOf(p) : undefined);
 
@@ -85,11 +85,11 @@ describe("the card as it renders, against the frozen oracle", () => {
           expect(badges).toEqual([]);
         }
 
-        const meta = legacyMetaLine(p);
-        expect(textAfter(html, '<p class="mt-2 line-clamp-1 text-sm text-ink-muted">', "</p>")).toBe(meta === "" ? null : plain(meta));
+        expect(textAfter(html, '<p class="mt-2 line-clamp-1 text-sm text-ink-muted">', "</p>"))
+          .toBe(fixture.meta === "" ? null : plain(fixture.meta));
         expect(textAfter(html, '<span class="truncate">', "</span>")).toBe(plain(legacyPlace(p)));
 
-        expect(textAfter(html, '<span class="text-xl font-extrabold text-accent">', "</span>")).toBe(legacyPriceLabel(p));
+        expect(textAfter(html, '<span class="text-xl font-extrabold text-accent">', "</span>")).toBe(fixture.price);
         expect(textAfter(html, '<span class="text-xs text-ink-faint">', "</span>")).toBe(legacyUnitShown(p) ? legacyUnit(p) : null);
 
         expect(html.includes("ترخيص الإعلان:")).toBe(Boolean(p.adLicenseNumber));
@@ -109,7 +109,12 @@ describe("the card as it renders, against the frozen oracle", () => {
     expect(properties.some((p) => p.adLicenseNumber) && properties.some((p) => !p.adLicenseNumber)).toBe(true);
     expect(properties.some((p) => legacyPlace(p) === "")).toBe(true);
     expect(properties.some((p) => !p.city && p.district)).toBe(true);
-    expect(properties.some((p) => legacyMetaLine(p) === "")).toBe(true);
+    expect(FIXTURES.some((f) => f.meta === ""), "no fixture renders without a scan line").toBe(true);
+    // Both sides of each branch, not only the rarer one: reached today by the
+    // fixture set, and pinned so that editing the set cannot quietly lose one.
+    // (`mokawlon-3a`.)
+    expect(FIXTURES.some((f) => f.meta !== ""), "no fixture renders a scan line").toBe(true);
+    expect(properties.some((p) => p.city && !p.district), "no fixture has a city without a district").toBe(true);
   });
 });
 

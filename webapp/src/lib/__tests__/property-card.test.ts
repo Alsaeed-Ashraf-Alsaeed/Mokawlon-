@@ -15,8 +15,7 @@ import { cardFromProperty } from "@/lib/models/propertyCard";
 import { OFFER_GROUP_LABEL } from "@/lib/generated/propertySchema";
 import { propertiesItemList } from "@/lib/seo";
 import {
-  FIXTURES, WITHHELD, fixtureProperty, legacyItemList, legacyMetaLine, legacyOffer, legacyPriceLabel,
-  legacyStatus, legacyType, legacyUnit, raw,
+  FIXTURES, WITHHELD, fixtureProperty, legacyItemList, legacyOffer, legacyStatus, legacyType, legacyUnit, raw,
 } from "./property-card-oracle";
 
 const full = propertyFromJson(raw(), "prop-4488");
@@ -71,11 +70,11 @@ describe("the card model carries what the listing carried (parity with the froze
   // property-card-render.test.ts, not re-derived here: an inline copy of the
   // component's expression stays right while the component drifts. (`mokawlon-2f`.)
   for (const fixture of FIXTURES) {
-    it(fixture[0], () => {
+    it(fixture.name, () => {
       const p = fixtureProperty(fixture);
       const card = cardFromProperty(p);
-      expect(formatMetaLine(card)).toBe(legacyMetaLine(p));
-      expect(priceLabel(card)).toBe(legacyPriceLabel(p));
+      expect(formatMetaLine(card)).toBe(fixture.meta);
+      expect(priceLabel(card)).toBe(fixture.price);
       expect(priceUnitLabel(card)).toBe(legacyUnit(p));
       expect(offerLabel(card)).toBe(legacyOffer(p));
       expect(typeLabel(card)).toBe(legacyType(p));
@@ -96,12 +95,14 @@ describe("the card model carries what the listing carried (parity with the froze
     for (const l of ["منشور", "قيد المراجعة", "مرفوض", "تم البيع / التأجير", "متوقف مؤقتًا", "منتهي الصلاحية"]) {
       expect(labels, `no fixture reaches "${l}"`).toContain(l);
     }
-    const metas = properties.map(legacyMetaLine);
+    const metas = FIXTURES.map((f) => f.meta);
     for (const fragment of ["غرف نوم", "دورات مياه", "أدوار", "م²"]) {
       expect(metas.some((m) => m.includes(fragment)), `no fixture prints ${fragment}`).toBe(true);
     }
     expect(metas.some((m) => m === ""), "no fixture has an empty scan line").toBe(true);
-    expect(properties.some((p) => p.price <= 0) && properties.some((p) => p.price > 0)).toBe(true);
+    expect(metas.some((m) => m !== ""), "no fixture has a scan line").toBe(true);
+    const prices = FIXTURES.map((f) => f.price);
+    expect(prices.includes("على السوم") && prices.some((x) => x !== "على السوم")).toBe(true);
     // An offer type whose label and unit are NOT its group's: without one, a label
     // that ignored the offer type entirely would pass every fixture above — the
     // first version of this file had none, and that mutant survived.

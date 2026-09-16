@@ -11,7 +11,6 @@ import {
   propertyFromJson,
   type Property,
 } from "@/lib/models/property";
-import { asNum } from "@/lib/models/parse";
 import { OFFER_GROUP_LABEL, offerInfo, typeSpec } from "@/lib/generated/propertySchema";
 import { abs } from "@/lib/site";
 import { safeImageUrl } from "@/lib/safe";
@@ -60,56 +59,65 @@ export const raw = (overrides: Record<string, unknown> = {}) => ({
   ...overrides,
 });
 
-export const FIXTURES: Array<[string, Record<string, unknown>, string?]> = [
-  ["complete", {}],
-  ["an id that needs encoding", {}, "prop 4489/ع"],
-  ["price on request", { price: 0 }],
-  ["a fractional price", { price: 1500.75 }],
-  ["no area", { area: 0 }],
-  ["no counts and no area: an empty scan line", { area: 0, specs: {} }],
-  ["bedrooms, no rooms", { specs: { bedrooms: 4, bathrooms: 3 } }],
-  ["floors only", { specs: { floors: 2 } }],
-  ["counts as strings", { specs: { rooms: "3", bathrooms: " 2 " } }],
-  ["Arabic-Indic digits (read as none, until 5b)", { specs: { rooms: "٣", bathrooms: "٢" } }],
-  ["a fractional count", { specs: { rooms: 2.5 } }],
-  ["a district with no city", { city: "", district: "النرجس" }],
-  ["a city with no district", { district: "" }],
-  ["no place at all", { city: "", district: "" }],
-  ["no photos", { images: [] }],
-  ["a photo on a host the site does not serve", { images: ["https://img.example/elsewhere-4495.webp"] }],
-  ["an unknown type", { propertyType: "castle-4490" }],
-  ["an unknown offer in the rent group", { offerType: "rent-weekly-4491", offerGroup: "rent" }],
-  ["a yearly rent: an offer label and unit of its own", { offerType: "yearlyRent", offerGroup: "rent" }],
-  ["wanted to buy, no licence", { offerType: "wantedBuy", offerGroup: "wanted", adLicenseNumber: "", price: 0 }],
-  ["reserved", { dealStatus: "reserved" }],
-  ["pending review", { status: "pending" }],
-  ["rejected", { status: "rejected" }],
-  ["closed deal", { dealStatus: "closed" }],
-  ["paused by its author", { isActive: false }],
-  ["a lapsed licence", { adLicenseExpiry: "2020-01-01 00:00:00.000000" }],
+/**
+ * The scan line and the price label each fixture must print, WRITTEN OUT. Not
+ * computed: the old scan line read counts with `asNum`, and so does the code under
+ * test, so an oracle that calls `asNum` moves with it — `mokawlon-3a` added 10
+ * inside `asNum` and every count and price on the card moved with 86 of 86 tests
+ * green. Batch 5b changes how counts are read ON PURPOSE; these literals are what
+ * make that change red until someone updates them knowingly.
+ */
+const BASE_META = "3 غرف · 2 دورات مياه · 180 م²";
+const BASE_PRICE = "850,000";
+
+export interface Fixture {
+  name: string;
+  overrides: Record<string, unknown>;
+  id?: string;
+  meta: string;
+  price: string;
+}
+
+export const FIXTURES: Fixture[] = [
+  { name: "complete", overrides: {}, meta: BASE_META, price: BASE_PRICE },
+  { name: "an id that needs encoding", overrides: {}, id: "prop 4489/ع", meta: BASE_META, price: BASE_PRICE },
+  { name: "price on request", overrides: { price: 0 }, meta: BASE_META, price: "على السوم" },
+  { name: "a fractional price", overrides: { price: 1500.75 }, meta: BASE_META, price: "1,500" },
+  { name: "no area", overrides: { area: 0 }, meta: "3 غرف · 2 دورات مياه", price: BASE_PRICE },
+  { name: "no counts and no area: an empty scan line", overrides: { area: 0, specs: {} }, meta: "", price: BASE_PRICE },
+  { name: "bedrooms, no rooms", overrides: { specs: { bedrooms: 4, bathrooms: 3 } }, meta: "4 غرف نوم · 3 دورات مياه · 180 م²", price: BASE_PRICE },
+  { name: "floors only", overrides: { specs: { floors: 2 } }, meta: "2 أدوار · 180 م²", price: BASE_PRICE },
+  { name: "counts as strings", overrides: { specs: { rooms: "3", bathrooms: " 2 " } }, meta: BASE_META, price: BASE_PRICE },
+  // `asNum` reads Arabic-Indic digits as none, and a fraction as itself. 5b changes both.
+  { name: "Arabic-Indic digits (read as none, until 5b)", overrides: { specs: { rooms: "٣", bathrooms: "٢" } }, meta: "180 م²", price: BASE_PRICE },
+  { name: "a fractional count (shown as itself, until 5b)", overrides: { specs: { rooms: 2.5 } }, meta: "2.5 غرف · 180 م²", price: BASE_PRICE },
+  { name: "a district with no city", overrides: { city: "", district: "النرجس" }, meta: BASE_META, price: BASE_PRICE },
+  { name: "a city with no district", overrides: { district: "" }, meta: BASE_META, price: BASE_PRICE },
+  { name: "no place at all", overrides: { city: "", district: "" }, meta: BASE_META, price: BASE_PRICE },
+  { name: "no photos", overrides: { images: [] }, meta: BASE_META, price: BASE_PRICE },
+  { name: "a photo on a host the site does not serve", overrides: { images: ["https://img.example/elsewhere-4495.webp"] }, meta: BASE_META, price: BASE_PRICE },
+  { name: "an unknown type", overrides: { propertyType: "castle-4490" }, meta: BASE_META, price: BASE_PRICE },
+  { name: "an unknown offer in the rent group", overrides: { offerType: "rent-weekly-4491", offerGroup: "rent" }, meta: BASE_META, price: BASE_PRICE },
+  { name: "a yearly rent: an offer label and unit of its own", overrides: { offerType: "yearlyRent", offerGroup: "rent" }, meta: BASE_META, price: BASE_PRICE },
+  { name: "wanted to buy, no licence", overrides: { offerType: "wantedBuy", offerGroup: "wanted", adLicenseNumber: "", price: 0 }, meta: BASE_META, price: "على السوم" },
+  { name: "reserved", overrides: { dealStatus: "reserved" }, meta: BASE_META, price: BASE_PRICE },
+  { name: "pending review", overrides: { status: "pending" }, meta: BASE_META, price: BASE_PRICE },
+  { name: "rejected", overrides: { status: "rejected" }, meta: BASE_META, price: BASE_PRICE },
+  { name: "closed deal", overrides: { dealStatus: "closed" }, meta: BASE_META, price: BASE_PRICE },
+  { name: "paused by its author", overrides: { isActive: false }, meta: BASE_META, price: BASE_PRICE },
+  { name: "a lapsed licence", overrides: { adLicenseExpiry: "2020-01-01 00:00:00.000000" }, meta: BASE_META, price: BASE_PRICE },
 ];
 
-export const fixtureProperty = ([name, overrides, id]: [string, Record<string, unknown>, string?]): Property =>
-  propertyFromJson(raw(overrides), id ?? `prop-${name}`);
+export const fixtureProperty = (f: Fixture): Property =>
+  propertyFromJson(raw(f.overrides), f.id ?? `prop-${f.name}`);
 
 // ---------------------------------------------------------------------------
 // FROZEN AT 1047769b: what the card and its markup printed from a `Property`
 // before the card had a shape of its own. They exist to show that change moved no
-// output. Batch 5b changes how spec digits are read, deliberately, and updates
-// these with the declared difference; nothing else should touch them.
+// output. The scan line and the price label are NOT here: they depend on how
+// numbers are read, which the code under test shares, so they are literals on the
+// fixtures above instead.
 // ---------------------------------------------------------------------------
-export function legacyMetaLine(p: Property): string {
-  const parts: string[] = [];
-  const n = (k: string): number => asNum(p.specs[k]);
-  if (n("rooms") > 0) parts.push(`${n("rooms")} غرف`);
-  else if (n("bedrooms") > 0) parts.push(`${n("bedrooms")} غرف نوم`);
-  if (n("bathrooms") > 0) parts.push(`${n("bathrooms")} دورات مياه`);
-  if (parts.length === 0 && n("floors") > 0) parts.push(`${n("floors")} أدوار`);
-  if (p.area > 0) parts.push(`${Math.trunc(p.area)} م²`);
-  return parts.join(" · ");
-}
-export const legacyPriceLabel = (p: Property) =>
-  (p.price <= 0 ? "على السوم" : Math.trunc(p.price).toLocaleString("en-US"));
 export const legacyUnitShown = (p: Property) => p.price > 0;
 export const legacyUnit = (p: Property) => offerInfo(p.offerType)?.priceUnitLabel ?? "ريال";
 export const legacyOffer = (p: Property) => offerInfo(p.offerType)?.label ?? OFFER_GROUP_LABEL[p.offerGroup] ?? "للبيع";
