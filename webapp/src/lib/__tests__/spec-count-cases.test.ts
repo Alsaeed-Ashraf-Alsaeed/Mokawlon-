@@ -12,14 +12,16 @@ import { resolve } from "node:path";
  * through `spec_count()` in Postgres and — from batch 5b-ii — through the
  * website's own. Where the old card and that reading disagree is a change in what
  * the website shows, and it has to be declared before `diff_boards` meets it. It
- * was declared in `why` sentences, and six of sixteen differences had one: the
- * ceiling, a plus sign, a trailing em space, text decimals and three kinds of
- * Arabic digit arrived undeclared, and six whitespace classes were not in the table
- * at all. (`mokawlon-84`, who ran the real reading over every case.)
+ * was declared in `why` sentences, six of the sixteen differences had one, and six
+ * whitespace classes were not in the table at all. (`mokawlon-84`, who ran the real
+ * reading over every case.)
  *
  * So each case records `cardBefore`, and this checks those values against the old
- * reading itself. The difference set is then `cardBefore !== count`, on the rows,
- * complete by construction.
+ * reading itself. The difference set is then `cardBefore !== count` — complete over
+ * the cases this table holds, and no further. It is a comparison of two readings on
+ * inputs somebody chose, not a census of what Firestore holds: a shape nobody wrote
+ * a case for still arrives undeclared, so `diff_boards` must report "differs, and
+ * no case covers it" as a bucket of its own. (`mokawlon-2f`.)
  */
 interface Case {
   value?: unknown;
