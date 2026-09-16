@@ -2435,6 +2435,65 @@ describe('a grant cannot be talked into anything', () => {
       + 'migration, then update DECLARED.');
   });
 
+  test('a BEFORE trigger never reads a stored generated column out of NEW', async () => {
+    // A STORED generated column is computed after the BEFORE triggers run, so inside
+    // one it is NULL in NEW (measured on 0204). The publish triggers decide whether
+    // the owner edited an advertisement by comparing `to_jsonb(NEW) - '…'` with
+    // `to_jsonb(OLD) - '…'`, so a generated column left off that list reads as
+    // changed on every UPDATE of a row that has a value in it — the moderator's
+    // approval included, which resets the advertisement to pending. It can never be
+    // approved.
+    //
+    // 0204's own tests caught two of its four names. Their fixtures gave `rooms` and
+    // `bathrooms` values, and a column NULL on both sides compares equal: take
+    // `floors` off the list and every suite stayed green while a villa, which
+    // requires floors, could not be approved. (`mokawlon-84`, who took each name off
+    // in turn.) So the rule is read here, for every table, in each form a body can
+    // name a column: a subtraction list, `NEW.column`, a quoted key, and a trigger
+    // argument — `trg_set_owner_visible` reads its column as `->> TG_ARGV[0]`. What
+    // it cannot see is a name built at run time or held in a variable.
+    const triggers = await rows(`
+      SELECT t.tgrelid::regclass::text AS tbl, t.tgname AS trg,
+             ${stripComments('p.prosrc')} AS src, encode(t.tgargs, 'escape') AS args,
+             array(SELECT a.attname::text FROM pg_attribute a
+                    WHERE a.attrelid = t.tgrelid AND a.attgenerated = 's' AND NOT a.attisdropped
+                    ORDER BY 1) AS generated
+        FROM pg_trigger t JOIN pg_proc p ON p.oid = t.tgfoid
+       WHERE NOT t.tgisinternal AND (t.tgtype & 2) <> 0
+         AND EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = t.tgrelid AND a.attgenerated = 's')
+       ORDER BY 1, 2`);
+    const LIST = /to_jsonb\s*\(\s*(NEW|OLD)\s*\)((?:\s*-\s*'[^']*')+)/gi;
+    const problems = [];
+    let lists = 0;
+    for (const t of triggers) {
+      for (const m of t.src.matchAll(LIST)) {
+        lists++;
+        const left = new Set([...m[2].matchAll(/'([^']*)'/g)].map((k) => k[1]));
+        const kept = t.generated.filter((g) => !left.has(g));
+        if (kept.length) {
+          problems.push(`${t.tbl} ${t.trg}: to_jsonb(${m[1].toUpperCase()}) still compares ${kept.join(', ')}`);
+        }
+      }
+      const elsewhere = t.src.replace(LIST, '');
+      for (const g of t.generated) {
+        if (new RegExp(`\\bNEW\\s*\\.\\s*"?${g}"?(?![a-z0-9_])`, 'i').test(t.src)) {
+          problems.push(`${t.tbl} ${t.trg}: reads NEW.${g}`);
+        }
+        if (elsewhere.includes(`'${g}'`)) problems.push(`${t.tbl} ${t.trg}: names '${g}' as a key`);
+        if (t.args.split('\\000').includes(g)) problems.push(`${t.tbl} ${t.trg}: is given '${g}' as an argument`);
+      }
+    }
+    // CONTROLS: the lists were found — three publish triggers, both sides each — and
+    // the trigger this was written for is among what was read, with `floors` in view.
+    assert.ok(lists >= 6, `only ${lists} subtraction lists read; the form has changed, and a check that reads nothing passes`);
+    assert.ok(triggers.some((t) => t.trg === 'properties_publish' && t.generated.includes('floors')),
+      'properties_publish was not among the triggers read');
+    assert.deepEqual(problems, [],
+      'a BEFORE trigger sees a stored generated column as NULL in NEW, so these read a value that is not '
+      + `there:\n  ${problems.join('\n  ')}\n  Leave the column out of the comparison on BOTH sides, as `
+      + 'trg_properties_publish does, or read it in an AFTER trigger.');
+  });
+
   test('every definer function the APP OR THE WORKER can call authorises its caller', async () => {
     // A SECURITY DEFINER function runs as the owner. If the app role may
     // execute it and it checks nothing, it IS the hole the column grants were

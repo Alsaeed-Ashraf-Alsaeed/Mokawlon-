@@ -179,8 +179,20 @@ describe('the four columns hold what spec_count says, row by row', () => {
 });
 
 describe('the publish trigger does not read the counts as the owner\'s edit', () => {
+  // ALL FOUR, AND EACH WITH A VALUE. A column NULL on both sides compares equal, so
+  // a fixture that leaves one empty cannot see that name missing from the trigger's
+  // list: these gave only `rooms` and `bathrooms`, and dropping `floors` or
+  // `bedrooms` from the list left this file green. (`mokawlon-84`.) schema-audit
+  // reads the list itself for every table; this is the behaviour it protects.
+  const ALL_FOUR = { rooms: 3, bedrooms: 2, bathrooms: 2, floors: 1 };
+  const counted = async (id) => {
+    const r = (await owner.query(`SELECT ${COUNTS.join(', ')} FROM properties WHERE id=$1`, [id])).rows[0];
+    assert.deepEqual(r, ALL_FOUR, 'CONTROL: every count holds a value before the trigger is asked');
+    return id;
+  };
+
   test('approving an advertisement that has counts leaves it approved', async () => {
-    const id = await advert({ rooms: 3, bathrooms: 2 });
+    const id = await counted(await advert(ALL_FOUR));
     assert.equal(await statusOf(id), 'pending');
     await approve(id);
     assert.equal(await statusOf(id), 'approved',
@@ -188,7 +200,7 @@ describe('the publish trigger does not read the counts as the owner\'s edit', ()
   });
 
   test('pausing it and marking it reserved leave it approved too', async () => {
-    const id = await advert({ rooms: 3 });
+    const id = await counted(await advert(ALL_FOUR));
     await approve(id);
     await owner.query('UPDATE properties SET is_active = false WHERE id=$1', [id]);
     assert.equal(await statusOf(id), 'approved');
