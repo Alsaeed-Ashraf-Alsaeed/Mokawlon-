@@ -630,3 +630,23 @@ After `CREATE OR REPLACE FUNCTION` on the IMMUTABLE function behind a STORED gen
 - The fix I proposed (`find -exec grep {} +`) would have refused every clean build, because busybox find exits 1 when the batched grep matches nothing. I caught it only by running the clean arm before sending.
 
 **How to apply:** every absence gets a line that must hit, printed beside it; and run the prescription's clean arm, not only the dirty one, before sending it.
+
+## 2026-09-16 — batch 5a: the property card gets a shape of its own
+
+Lessons committed as sent. The first round after the reviewers were cleared.
+
+### A mutant is named by the site it hit, not by the property it was meant to break
+
+*(`mokawlon-2f`)*
+
+53991d7f listed "the markup drops the image" among its red mutants. The mutation had hit the JSON-LD's `image` in seo.ts, which is pinned, and not the card's `<Image>`, which no test imported. Deleting the card's cover left 52/52 green. The name described the INTENT, while the evidence covered a neighbouring sink that happens to carry the same datum.
+
+**How to apply:** when a datum reaches more than one output (markup, JSON-LD, an API body), name each mutant by file and expression, and count the test importers of the file you mutated before counting the red. Zero importers means the red came from somewhere else.
+
+### A model-level parity test does not pin the renderer
+
+*(`mokawlon-2f`)*
+
+The card model matched a frozen oracle over 22 fixtures, and the place line's check re-implemented the component's expression inline, then compared that copy to the oracle. The component's own `?? ""` was exercised by nothing, and it was the one piece that would matter in 5d, when Postgres supplies real nulls where Firestore supplied "". Three markup mutants survived until f45b49a1 rendered the component with renderToStaticMarkup and read its text.
+
+**How to apply:** when a refactor inserts a view model between data and markup, pin both layers. The model against the oracle, and the RENDERED output against the same oracle, including the absent-value spellings ("null", "undefined", "NaN"). A check that restates the component's expression is a second implementation, not a test of the first.
