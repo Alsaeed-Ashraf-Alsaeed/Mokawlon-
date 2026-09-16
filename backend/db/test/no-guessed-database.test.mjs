@@ -105,11 +105,19 @@ describe('no tracked file names the unclaimed container or its port, outside CI'
   // file present is a tracked one, so the copy is walked instead.
   //
   // MARKDOWN IS READ. Runbooks and READMEs are what an agent pastes, and 19e4acc4 had
-  // to correct three of them by hand for exactly that. Only the lessons file, which
-  // is history about the container, is allowed (`mokawlon-3e`).
+  // to correct three of them by hand for exactly that (`mokawlon-3e`).
   const ALLOWED = new Map([
     ['.github/workflows/ci.yml', 'the CI runner builds that container on its own machine, where it is its own'],
-    ['docs/LESSONS.md', 'history: what happened with the container, not an instruction to use it'],
+  ]);
+  // And the lessons file is read too, its history allowed LINE BY LINE, by text:
+  // allowed whole, a new runnable line appended to it passed, and it is the file every
+  // reviewer is told to read (`mokawlon-84`). By text rather than line number, since
+  // it grows every round; each entry must still be found.
+  const ALLOWED_LINES = new Map([
+    ['docs/LESSONS.md', [
+      `\`${NAME}\`/${NUMBER} was reported as "the live owner DB"`,
+      `so \`--port=${NUMBER}\` passed in a tracked script`,
+    ]],
   ]);
   // A COMMENT MARKER BELONGS TO A LANGUAGE. The first version skipped any line
   // starting with `--`, which in a shell script is a long option on a continuation
@@ -151,8 +159,10 @@ describe('no tracked file names the unclaimed container or its port, outside CI'
       if (text.includes('\0')) continue;
       read++;
       const comment = commentLine(f);
+      const allowedLines = ALLOWED_LINES.get(f) ?? [];
       text.split('\n').forEach((line, i) => {
         if (comment && comment.test(line)) return;
+        if (allowedLines.some((a) => line.includes(a))) return;
         if (value.test(line)) found.push(`${f}:${i + 1}`);
       });
     }
@@ -169,6 +179,12 @@ describe('no tracked file names the unclaimed container or its port, outside CI'
       .map((m) => m[1].trim());
     assert.ok(runners.length > 0 && runners.every((r) => /^ubuntu-/.test(r)),
       `ci.yml's allowance assumes hosted runners, and these jobs run on: ${runners.join(', ')}`);
+    for (const [f, texts] of ALLOWED_LINES) {
+      const t = readFileSync(join(REPO, f), 'utf8');
+      for (const a of texts) {
+        assert.ok(t.includes(a), `${f} no longer holds an allowed line, so its allowance describes nothing: ${a}`);
+      }
+    }
     for (const f of ALLOWED.keys()) {
       assert.ok(value.test(readFileSync(join(REPO, f), 'utf8')), `${f} no longer names the value, so its allowance describes nothing`);
     }

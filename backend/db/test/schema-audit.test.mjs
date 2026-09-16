@@ -278,6 +278,39 @@ const APP_DEFINERS = [
 // Sharing moves the risk rather than removing it, so the helper has its own
 // cases below — including a string literal containing `--`, which none of the
 // three sites handled and which is the next shape in this family.
+/**
+ * SQL text with its comments, string literals and dollar-quoted bodies blanked, in
+ * ONE left-to-right pass: whichever opens first wins, which is how the server reads
+ * it. Three regexes applied in some order were wrong in either order — a `--` inside
+ * a literal ate the closing quote and the INSERT after it, and literals first breaks
+ * on the hundreds of comments that contain an apostrophe (`mokawlon-3e`). The bodies
+ * of DO blocks are returned, since no catalogue holds them.
+ */
+function sqlTokens(src) {
+  let code = '';
+  const doBodies = [];
+  let i = 0;
+  while (i < src.length) {
+    const two = src.slice(i, i + 2);
+    if (two === '--') { const j = src.indexOf('\n', i); i = j < 0 ? src.length : j; continue; }
+    if (two === '/*') { const j = src.indexOf('*/', i + 2); i = j < 0 ? src.length : j + 2; code += ' '; continue; }
+    if (src[i] === "'") {
+      let j = i + 1;
+      while (j < src.length && !(src[j] === "'" && src[j + 1] !== "'")) j += src[j] === "'" ? 2 : 1;
+      code += "''"; i = j + 1; continue;
+    }
+    const tag = src[i] === '$' ? /^\$(?:[A-Za-z_][A-Za-z0-9_]*)?\$/.exec(src.slice(i, i + 64)) : null;
+    if (tag && !/[A-Za-z0-9_]$/.test(code)) {
+      const end = src.indexOf(tag[0], i + tag[0].length);
+      const body = src.slice(i + tag[0].length, end < 0 ? src.length : end);
+      if (/\bDO\s*$/i.test(code)) doBodies.push(body);
+      code += ' '; i = end < 0 ? src.length : end + tag[0].length; continue;
+    }
+    code += src[i]; i++;
+  }
+  return { code, doBodies };
+}
+
 const stripComments = (col) =>
   `regexp_replace(regexp_replace(${col}, '--[^\\n]*', '', 'g'), '/\\*.*?\\*/', '', 'gs')`;
 
@@ -401,6 +434,30 @@ describe('the instrument that finds a trigger using a row whole', () => {
     test(`${name} is ${reported ? 'reported' : 'not reported'}`, () => {
       const got = rowUses(src);
       assert.equal(got.whole.length + got.unpaired.length > 0, reported, JSON.stringify(got));
+    });
+  }
+});
+
+describe('the instrument that blanks SQL before reading it', () => {
+  const cases = [
+    // [name, source, a fragment the code must keep, a fragment it must not keep, DO bodies expected]
+    ['a -- inside a literal does not eat what follows',
+     "RAISE NOTICE 'storing -- please wait'; INSERT INTO t VALUES (f(x));", 'INSERT INTO t VALUES (f(x))', 'please', 0],
+    ['an apostrophe inside a comment does not open a literal',
+     "-- the owner's note" + String.fromCharCode(10) + 'UPDATE t SET a = f(a);', 'UPDATE t SET a = f(a)', 'owner', 0],
+    ['a $tag$ inside $$ closes on the outer tag',
+     'SELECT $$ EXECUTE $q$ SELECT g(1) $q$ $$; UPDATE t SET a = f(a);', 'UPDATE t SET a = f(a)', 'g(1)', 0],
+    ['and the reverse', 'SELECT $fn$ EXECUTE $$ SELECT g(1) $$ $fn$; UPDATE t SET a = f(a);', 'UPDATE t SET a = f(a)', 'g(1)', 0],
+    ['a doubled quote stays inside its literal', "SELECT 'it''s -- fine'; UPDATE t SET a = f(a);", 'UPDATE t SET a = f(a)', 'fine', 0],
+    ['a positional parameter is not a dollar-quote', 'UPDATE t SET a = f($1) WHERE id = $2;', 'f($1) WHERE id = $2', 'NOT-IN-THE-SOURCE', 0],
+    ['a DO body is blanked in the code and returned', 'DO $$ BEGIN UPDATE t SET a = f(a); END $$;', 'DO', 'UPDATE', 1],
+  ];
+  for (const [name, src, keep, drop, dos] of cases) {
+    test(name, () => {
+      const got = sqlTokens(src);
+      assert.ok(got.code.includes(keep), JSON.stringify(got.code));
+      assert.ok(!got.code.includes(drop), JSON.stringify(got.code));
+      assert.equal(got.doBodies.length, dos);
     });
   }
 });
@@ -2630,11 +2687,11 @@ describe('a grant cannot be talked into anything', () => {
     const calls = (code, n) => new RegExp(`(^|[^A-Za-z0-9_$.])"?${n.replace(/\W/g, '\\$&')}"?\\s*\\(`, 'i').test(code);
     const calledByWriters = new Map();
     const note = (n, by) => calledByWriters.set(n, [...(calledByWriters.get(n) ?? []), by]);
-    const WRITE = /\bNEW\s*\.\s*"?\w+"?\s*:=|\bINTO\s+NEW\s*\.|\bUPDATE\b[\s\S]*?\bSET\b|\bINSERT\s+INTO\b/i;
+    const WRITE = /\bNEW\s*\.\s*"?\w+"?\s*:=|\bINTO\s+NEW\s*\.|\bUPDATE\b[\s\S]*?\bSET\b|\bINSERT\s+INTO\b|\bMERGE\s+INTO\b/i;
     const bodies = new Map((await rows(`SELECT p.proname AS f, p.prosrc AS src FROM pg_proc p
       WHERE p.pronamespace NOT IN ('pg_catalog'::regnamespace, 'information_schema'::regnamespace)
         AND p.prolang IN (SELECT oid FROM pg_language WHERE lanname IN ('sql', 'plpgsql'))`))
-      .map((w) => [w.f, w.src.replace(/--[^\n]*/g, '').replace(/\/\*[\s\S]*?\*\//g, '').replace(/'(?:[^']|'')*'/g, "''")]));
+      .map((w) => [w.f, sqlTokens(w.src).code]));
     // A body that hands a result to a writer is a writer too — `PERFORM
     // zz_store(t, zz_g(t))` writes as surely as an INSERT — so the set is closed to a
     // fixpoint over calls (`mokawlon-84`, whose relay mutant passed every earlier form).
@@ -2665,16 +2722,25 @@ describe('a grant cannot be talked into anything', () => {
     walk(join(REPO, 'backend/core/src'));
     walk(join(REPO, 'backend/api/src'));
     // And the migrations' own top level: a backfill such as `UPDATE t SET x_folded =
-    // ar_fold(x)` stores a result as surely as a seed. Only the statements outside
-    // dollar-quoted bodies (those are read above, from the catalogue), and only the
-    // ones that write, because every migration names the functions it creates.
+    // ar_fold(x)` stores a result as surely as a seed. Only the statements that
+    // write, because every migration names the functions it creates, in every
+    // spelling a writing statement has — an alias, ONLY, a CTE, MERGE (`mokawlon-84`).
+    // A function body is dollar-quoted and read above, from the catalogue; a DO
+    // block is dollar-quoted too and is in NO catalogue, so it is read here as a
+    // writer body — the usual form of a conditional backfill (`mokawlon-3e`,
+    // `mokawlon-84`, each of whom planted one and watched it pass).
     const MIGRATIONS = join(REPO, 'backend/db/migrations');
+    const TOP_WRITE = /^\s*(WITH\b[\s\S]*)?(INSERT\s+INTO|UPDATE\s+(ONLY\s+)?\S+(\s+(AS\s+)?\w+)?\s+SET|MERGE\s+INTO)/i;
     for (const name of readdirSync(MIGRATIONS).filter((n) => n.endsWith('.sql'))) {
-      const top = readFileSync(join(MIGRATIONS, name), 'utf8').replace(/--[^\n]*/g, '')
-        .replace(/\$(\w*)\$[\s\S]*?\$\1\$/g, '').replace(/'(?:[^']|'')*'/g, "''");
-      for (const stmt of top.split(';')) {
-        if (!/^\s*(WITH\b[\s\S]*)?(INSERT\s+INTO|UPDATE\s+\S+\s+SET)/i.test(stmt)) continue;
+      const { code, doBodies } = sqlTokens(readFileSync(join(MIGRATIONS, name), 'utf8'));
+      for (const stmt of code.split(';')) {
+        if (!TOP_WRITE.test(stmt)) continue;
         for (const n of userNames) if (calls(stmt, n)) note(n, `backend/db/migrations/${name}`);
+      }
+      for (const body of doBodies) {
+        const doCode = sqlTokens(body).code;
+        if (!WRITE.test(doCode)) continue;
+        for (const n of userNames) if (calls(doCode, n)) note(n, `backend/db/migrations/${name} (a DO block)`);
       }
     }
     for (const f of outside) {
