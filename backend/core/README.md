@@ -7,20 +7,27 @@ server code calls them in-process.
 
 ## What belongs here
 
-**A read a front end asks for, taking its whole world as arguments.** Both halves
-matter, and only the second one is checkable by looking at imports:
+**A read a front end asks for — or a dependency shared by two or more such reads
+— taking its whole world as arguments.**
 
-- *a read a front end asks for* — a query behind a page or a route. The health
-  check takes injected probes and imports nothing at all, and it still lives in
-  `backend/api`: it is the process's report on itself, not a read anyone renders.
+- *a read a front end asks for* — a query behind a page or a route.
+- *or a dependency shared by two or more such reads* — `cursor.ts` touches no
+  database and six reads share it; `spec-filter.ts` does query, but no route asks
+  for it — three detail reads do. The health check fails both clauses: it takes
+  injected probes, imports nothing at all, and is imported only by the process's
+  own `main.ts` and `server.ts`. It is the process's report on itself, not a read
+  anyone renders, so it stays in `backend/api`.
 - *its whole world as arguments* — no Fastify, no `pg`, no `jose`, and no reach
   into the world without an import either: no `process.env`, no `fetch`, no
   filesystem. "Imports nothing from X" is necessary and not sufficient, because
   `process.env` needs no import.
 
-The first version of this file stated only the import rule, which admits the
-health check and a module reading the environment directly. The rule actually
-applied had the first clause too. (`mokawlon-3a`.)
+This rule was written three times in one round, and the first two were each
+derived from the case in hand. The import clause alone admitted the health check;
+adding "a read a front end asks for" then excluded `cursor.ts` and
+`spec-filter.ts`. The version above was run over all 24 files in both packages
+and reproduces where every one of them sits — the check, not the wording, is
+what makes it a rule. (`mokawlon-3a`, who ran it first.)
 
 ## Where its tests are, and what holds them there
 

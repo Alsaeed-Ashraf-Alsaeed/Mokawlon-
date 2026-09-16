@@ -188,3 +188,29 @@ so the finding was a missing assertion, not a missing test. Report an
 import-graph gap as what it is: nothing asserts this, which is different from
 nothing runs it. Then measure which one you have before deciding what to build.
 (`mokawlon-2f`, revising its own first version after the measurement.)
+
+### A classification rule is tested against the whole set, not the case that prompted it
+
+`backend/core`'s "what belongs here" rule was written twice in one round and was
+wrong both times, in opposite directions.
+
+v1 said "imports nothing from fastify, pg, jose or the environment". Applied to
+the 24 files, it admits `health.ts` — which imports nothing at all, takes
+injected probes, and belongs in the API because it is the process's report on
+itself rather than a read anyone renders.
+
+v2 added "a read a front end asks for". Applied to the same 24, it excludes
+`cursor.ts` (no database at all, imported by six core modules) and
+`spec-filter.ts` (queries, but no route asks for it — three other core modules
+do).
+
+Both versions were derived from the cases in hand: v1 from the twenty that
+moved, v2 from the one counterexample. Neither was applied to the whole set
+until a reviewer did it, and each pass took one command.
+
+**The rule: after writing a classification rule, run it over every member of
+the population and check the output against where things actually sit.** A rule
+that reproduces the existing partition is a rule; one that agrees with the
+examples you wrote it from is a description of those examples. The cost is one
+pass; the cost of skipping it is that the next person to add a module follows
+the written rule and lands in the wrong package, correctly. (`mokawlon-3a`.)
