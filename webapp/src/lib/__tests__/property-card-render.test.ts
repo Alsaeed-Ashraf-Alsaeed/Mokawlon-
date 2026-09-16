@@ -33,8 +33,7 @@ import { PropertyCard } from "@/components/PropertyCard";
 import { ownerStatusOf, type OwnerStatus } from "@/lib/models/property";
 import { cardFromProperty, type PropertyCardView } from "@/lib/models/propertyCard";
 import {
-  FIXTURES, LEGACY_TONE_CLASS, fixtureProperty, legacyCover, legacyHref, legacyOffer, legacyPlace,
-  legacyReservedChip, legacyStatus, legacyType, legacyUnit, legacyUnitShown,
+  FIXTURES, LEGACY_TONE_CLASS, TITLE, fixtureProperty, legacyHref, legacyPlace, legacyReservedChip, unitShown,
 } from "./property-card-oracle";
 
 const render = (card: PropertyCardView, status?: OwnerStatus) =>
@@ -56,7 +55,7 @@ const plain = (s: string) => {
 
 const STATUS_BADGE = /backdrop-blur-sm (bg-accent text-white|bg-black\/55 text-white|bg-white\/90 text-accent)">([^<]*)<\/span>/g;
 
-describe("the card as it renders, against the frozen oracle", () => {
+describe("the card as it renders, against the written-out expectations", () => {
   for (const fixture of FIXTURES) {
     for (const owner of [false, true]) {
       it(`${fixture.name}${owner ? " — on «عقاراتي»" : ""}`, () => {
@@ -65,22 +64,20 @@ describe("the card as it renders, against the frozen oracle", () => {
 
         expect(html).not.toMatch(/\bnull\b|\bundefined\b|NaN/);
         expect(html).toContain(`<a href="${legacyHref(p)}"`);
-        expect(textAfter(html, '<h3 class="line-clamp-2 text-[17px] font-bold leading-snug">', "</h3>")).toBe(plain(p.title));
+        expect(textAfter(html, '<h3 class="line-clamp-2 text-[17px] font-bold leading-snug">', "</h3>")).toBe(plain(TITLE));
 
         // The photo, or the drawn placeholder — never both, never neither.
         const imgs = html.match(/<img /g)?.length ?? 0;
-        const cover = legacyCover(p);
-        expect(imgs).toBe(cover ? 1 : 0);
-        if (cover) expect(html).toContain(`src="${cover}"`);
+        expect(imgs).toBe(fixture.cover ? 1 : 0);
+        if (fixture.cover) expect(html).toContain(`src="${fixture.cover}"`);
 
-        expect(textAfter(html, "font-bold text-accent shadow-sm backdrop-blur-sm\">", "</span>")).toBe(legacyOffer(p));
-        expect(textAfter(html, "font-medium text-white backdrop-blur-sm\">", "</span>")).toBe(legacyType(p));
+        expect(textAfter(html, "font-bold text-accent shadow-sm backdrop-blur-sm\">", "</span>")).toBe(fixture.offer);
+        expect(textAfter(html, "font-medium text-white backdrop-blur-sm\">", "</span>")).toBe(fixture.type);
 
         expect(html.includes(">محجوز</span>")).toBe(legacyReservedChip(p, owner));
         const badges = [...html.matchAll(STATUS_BADGE)];
         if (owner) {
-          const want = legacyStatus(p);
-          expect(badges.map((b) => [b[1], b[2]])).toEqual([[LEGACY_TONE_CLASS[want.tone], want.label]]);
+          expect(badges.map((b) => [b[1], b[2]])).toEqual([[LEGACY_TONE_CLASS[fixture.status.tone], fixture.status.label]]);
         } else {
           expect(badges).toEqual([]);
         }
@@ -90,7 +87,7 @@ describe("the card as it renders, against the frozen oracle", () => {
         expect(textAfter(html, '<span class="truncate">', "</span>")).toBe(plain(legacyPlace(p)));
 
         expect(textAfter(html, '<span class="text-xl font-extrabold text-accent">', "</span>")).toBe(fixture.price);
-        expect(textAfter(html, '<span class="text-xs text-ink-faint">', "</span>")).toBe(legacyUnitShown(p) ? legacyUnit(p) : null);
+        expect(textAfter(html, '<span class="text-xs text-ink-faint">', "</span>")).toBe(unitShown(fixture) ? fixture.unit : null);
 
         expect(html.includes("ترخيص الإعلان:")).toBe(Boolean(p.adLicenseNumber));
         if (p.adLicenseNumber) expect(html).toContain(`<span dir="ltr">${plain(p.adLicenseNumber)}</span>`);
@@ -101,11 +98,12 @@ describe("the card as it renders, against the frozen oracle", () => {
   it("CONTROL — the fixtures reach every rendered branch: chip, badge tones, photo and placeholder, unit, licence, empty place and scan line", () => {
     const properties = FIXTURES.map(fixtureProperty);
     expect(properties.some((p) => legacyReservedChip(p, false))).toBe(true);
-    expect(new Set(properties.map((p) => legacyStatus(p).tone)).size).toBe(3);
-    expect(properties.some((p) => legacyCover(p)) && properties.some((p) => !legacyCover(p))).toBe(true);
-    expect(properties.some((p) => legacyCover(p) === "/brand/default.png"), "no fixture reaches the fallback photo").toBe(true);
-    expect(properties.some((p) => legacyCover(p)?.startsWith("https://")), "no fixture renders a served photo").toBe(true);
-    expect(properties.some(legacyUnitShown) && properties.some((p) => !legacyUnitShown(p))).toBe(true);
+    expect(new Set(FIXTURES.map((f) => f.status.tone)).size).toBe(3);
+    expect(FIXTURES.some((f) => f.cover) && FIXTURES.some((f) => !f.cover)).toBe(true);
+    expect(FIXTURES.some((f) => f.cover === "/brand/default.png"), "no fixture reaches the fallback photo").toBe(true);
+    expect(FIXTURES.some((f) => f.cover?.startsWith("https://")), "no fixture renders a served photo").toBe(true);
+    expect(FIXTURES.some(unitShown) && FIXTURES.some((f) => !unitShown(f))).toBe(true);
+    expect(FIXTURES.some((f) => f.unit !== "ريال"), "no fixture has a unit of its own").toBe(true);
     expect(properties.some((p) => p.adLicenseNumber) && properties.some((p) => !p.adLicenseNumber)).toBe(true);
     expect(properties.some((p) => legacyPlace(p) === "")).toBe(true);
     expect(properties.some((p) => !p.city && p.district)).toBe(true);

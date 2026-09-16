@@ -12,11 +12,9 @@ import {
   typeLabel,
 } from "@/lib/models/property";
 import { cardFromProperty } from "@/lib/models/propertyCard";
-import { OFFER_GROUP_LABEL } from "@/lib/generated/propertySchema";
 import { propertiesItemList } from "@/lib/seo";
-import {
-  FIXTURES, WITHHELD, fixtureProperty, legacyItemList, legacyOffer, legacyStatus, legacyType, legacyUnit, raw,
-} from "./property-card-oracle";
+import { abs } from "@/lib/site";
+import { FIXTURES, SITE, WITHHELD, expectedItemList, fixtureProperty, raw } from "./property-card-oracle";
 
 const full = propertyFromJson(raw(), "prop-4488");
 
@@ -64,7 +62,7 @@ describe("the card's public surface", () => {
   });
 });
 
-describe("the card model carries what the listing carried (parity with the frozen oracle)", () => {
+describe("the card model carries what the listing carried (against the written-out expectations)", () => {
   // Only the MODEL and the helpers it feeds. What the component does with them —
   // the place line, the chips, the image — is asserted on rendered markup in
   // property-card-render.test.ts, not re-derived here: an inline copy of the
@@ -75,23 +73,31 @@ describe("the card model carries what the listing carried (parity with the froze
       const card = cardFromProperty(p);
       expect(formatMetaLine(card)).toBe(fixture.meta);
       expect(priceLabel(card)).toBe(fixture.price);
-      expect(priceUnitLabel(card)).toBe(legacyUnit(p));
-      expect(offerLabel(card)).toBe(legacyOffer(p));
-      expect(typeLabel(card)).toBe(legacyType(p));
-      expect(ownerStatusOf(p)).toEqual(legacyStatus(p));
+      expect(priceUnitLabel(card)).toBe(fixture.unit);
+      expect(offerLabel(card)).toBe(fixture.offer);
+      expect(typeLabel(card)).toBe(fixture.type);
+      expect(ownerStatusOf(p)).toEqual(fixture.status);
+      // The card keeps the stored URL; `safeImageUrl` runs when it renders.
+      expect(card.coverImage).toBe(fixture.cover === null ? null : p.images[0]);
     });
   }
 
   it("the board's markup, over every fixture at once", () => {
     const properties = FIXTURES.map(fixtureProperty);
-    expect(propertiesItemList(properties.map(cardFromProperty), "لوحة")).toEqual(legacyItemList(properties, "لوحة"));
+    expect(propertiesItemList(properties.map(cardFromProperty), "لوحة")).toEqual(expectedItemList(FIXTURES, "لوحة"));
+  });
+
+  it("CONTROL — the markup's origin is the literal the expectations use", () => {
+    // `abs()` is the one shared helper the JSON-LD expectation depends on through
+    // its URL, so it is pinned here on its own terms rather than trusted.
+    expect(abs("/properties/x")).toBe(`${SITE}/properties/x`);
   });
 
   it("CONTROL — the fixtures reach every branch the oracle has", () => {
     const properties = FIXTURES.map(fixtureProperty);
-    const tones = new Set(properties.map((p) => legacyStatus(p).tone));
+    const tones = new Set(FIXTURES.map((f) => f.status.tone));
     expect([...tones].sort()).toEqual(["live", "other", "rejected"]);
-    const labels = new Set(properties.map((p) => legacyStatus(p).label));
+    const labels = new Set(FIXTURES.map((f) => f.status.label));
     for (const l of ["منشور", "قيد المراجعة", "مرفوض", "تم البيع / التأجير", "متوقف مؤقتًا", "منتهي الصلاحية"]) {
       expect(labels, `no fixture reaches "${l}"`).toContain(l);
     }
@@ -106,7 +112,8 @@ describe("the card model carries what the listing carried (parity with the froze
     // An offer type whose label and unit are NOT its group's: without one, a label
     // that ignored the offer type entirely would pass every fixture above — the
     // first version of this file had none, and that mutant survived.
-    expect(properties.some((p) => legacyOffer(p) !== OFFER_GROUP_LABEL[p.offerGroup])).toBe(true);
-    expect(properties.some((p) => legacyUnit(p) !== "ريال")).toBe(true);
+    expect(FIXTURES.some((f) => f.offer === "إيجار سنوي"), "no offer label of its own").toBe(true);
+    expect(FIXTURES.some((f) => f.unit !== "ريال"), "no unit of its own").toBe(true);
+    expect(properties.length).toBe(FIXTURES.length);
   });
 });

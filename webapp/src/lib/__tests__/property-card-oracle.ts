@@ -1,19 +1,34 @@
-// منصة مقاولون — fixtures and a FROZEN oracle for the property card's tests.
+// منصة مقاولون — fixtures and the expected output for the property card's tests.
 //
 // Not a test file (the runner collects `*.test.ts` only). Shared by
 // property-card.test.ts, which checks the card MODEL, and
 // property-card-render.test.ts, which checks the card as it RENDERS — so both
-// compare against one oracle rather than two copies that can drift.
-import {
-  DEAL_STATUS_LABEL,
-  PROPERTY_STATUS_LABEL,
-  isLicenceExpired,
-  propertyFromJson,
-  type Property,
-} from "@/lib/models/property";
-import { OFFER_GROUP_LABEL, offerInfo, typeSpec } from "@/lib/generated/propertySchema";
-import { abs } from "@/lib/site";
-import { safeImageUrl } from "@/lib/safe";
+// compare against one set of expectations rather than two copies that can drift.
+//
+// ## WHAT A CARD MUST PRINT IS WRITTEN OUT, NOT COMPUTED
+//
+// The first version computed it: an "oracle" copied from the pre-5a code. Twice
+// that failed the same way. An oracle that calls the same reader as the code under
+// test MOVES WITH IT, so a change to that reader cannot turn a parity case red:
+// - `asNum` +10 moved every count, area and price with 86 of 86 green
+//   (`mokawlon-3a`);
+// - and 21e7a27d, fixing that for the scan line and price, claimed the rest of the
+//   oracle shared no reader — false: it still called `offerInfo`, `typeSpec`,
+//   `OFFER_GROUP_LABEL`, `isLicenceExpired`, the status label maps and
+//   `safeImageUrl`. `mokawlon-2f` broke each of those and no parity or render case
+//   noticed: the «منتهي الصلاحية» badge vanishing, every photo becoming the
+//   fallback, every type chip reading «عقار».
+//
+// So every string a card shows is a LITERAL on its fixture, typed from the source
+// definitions — the offer and type labels, the unit, the owner's status and its
+// tone, the cover src, the scan line, the price label, and the JSON-LD's area and
+// price. A later batch that changes a label map, the image hosts, or how numbers
+// are read turns these red, and someone updates them knowingly.
+//
+// STILL COMPUTED, and why that is safe: `legacyHref` and `legacyPlace` share no
+// code with the implementation (2f's mutants on the component's own link and place
+// expressions go red), and `LEGACY_TONE_CLASS` is itself literal.
+import { propertyFromJson, type OwnerStatus, type Property } from "@/lib/models/property";
 
 // Values chosen to be findable anywhere they leak, and never shaped like a phone.
 export const WITHHELD = {
@@ -35,9 +50,12 @@ export const WITHHELD = {
   lng: 39.1925448,
 };
 
+export const TITLE = "شقة مطلة حي النرجس";
+const COVER = "https://storage.googleapis.com/mokawlon-fixture/cover-4493.webp";
+
 export const raw = (overrides: Record<string, unknown> = {}) => ({
   ...WITHHELD,
-  title: "شقة مطلة حي النرجس",
+  title: TITLE,
   advertiserRole: "owner",
   propertyType: "apartment",
   offerType: "sale",
@@ -47,7 +65,7 @@ export const raw = (overrides: Record<string, unknown> = {}) => ({
   area: 180,
   price: 850000,
   // A host `safeImageUrl` serves, so the rendered src tells the first photo from the second.
-  images: ["https://storage.googleapis.com/mokawlon-fixture/cover-4493.webp", "https://storage.googleapis.com/mokawlon-fixture/second-4494.webp"],
+  images: [COVER, "https://storage.googleapis.com/mokawlon-fixture/second-4494.webp"],
   specs: { rooms: 3, bathrooms: 2, SPEC_KEY_SENTINEL_4485: "SPEC-VALUE-SENTINEL-4486" },
   adLicenseNumber: "AD-LICENCE-4487",
   date: "2026-08-31 10:00:00.000000",
@@ -59,108 +77,110 @@ export const raw = (overrides: Record<string, unknown> = {}) => ({
   ...overrides,
 });
 
-/**
- * The scan line and the price label each fixture must print, WRITTEN OUT. Not
- * computed: the old scan line read counts with `asNum`, and so does the code under
- * test, so an oracle that calls `asNum` moves with it — `mokawlon-3a` added 10
- * inside `asNum` and every count and price on the card moved with 86 of 86 tests
- * green. Batch 5b changes how counts are read ON PURPOSE; these literals are what
- * make that change red until someone updates them knowingly.
- */
-const BASE_META = "3 غرف · 2 دورات مياه · 180 م²";
-const BASE_PRICE = "850,000";
-
 export interface Fixture {
   name: string;
   overrides: Record<string, unknown>;
   id?: string;
+  /** The scan line; "" when the card prints none. */
   meta: string;
   price: string;
+  offer: string;
+  unit: string;
+  type: string;
+  /** The badge «عقاراتي» shows beside the card. */
+  status: OwnerStatus;
+  /** The <img> src, or null when the card draws its placeholder. */
+  cover: string | null;
+  /** The JSON-LD's floorSize value and Offer price; null when omitted. */
+  ld: { area: number | null; price: number | null };
 }
 
+const BASE = {
+  meta: "3 غرف · 2 دورات مياه · 180 م²",
+  price: "850,000",
+  offer: "للبيع",
+  unit: "ريال",
+  type: "شقة",
+  status: { label: "منشور", tone: "live" } as OwnerStatus,
+  cover: COVER as string | null,
+  ld: { area: 180, price: 850000 } as Fixture["ld"],
+};
+
 export const FIXTURES: Fixture[] = [
-  { name: "complete", overrides: {}, meta: BASE_META, price: BASE_PRICE },
-  { name: "an id that needs encoding", overrides: {}, id: "prop 4489/ع", meta: BASE_META, price: BASE_PRICE },
-  { name: "price on request", overrides: { price: 0 }, meta: BASE_META, price: "على السوم" },
-  { name: "a fractional price", overrides: { price: 1500.75 }, meta: BASE_META, price: "1,500" },
-  { name: "no area", overrides: { area: 0 }, meta: "3 غرف · 2 دورات مياه", price: BASE_PRICE },
-  { name: "no counts and no area: an empty scan line", overrides: { area: 0, specs: {} }, meta: "", price: BASE_PRICE },
-  { name: "bedrooms, no rooms", overrides: { specs: { bedrooms: 4, bathrooms: 3 } }, meta: "4 غرف نوم · 3 دورات مياه · 180 م²", price: BASE_PRICE },
-  { name: "floors only", overrides: { specs: { floors: 2 } }, meta: "2 أدوار · 180 م²", price: BASE_PRICE },
-  { name: "counts as strings", overrides: { specs: { rooms: "3", bathrooms: " 2 " } }, meta: BASE_META, price: BASE_PRICE },
+  { ...BASE, name: "complete", overrides: {} },
+  { ...BASE, name: "an id that needs encoding", overrides: {}, id: "prop 4489/ع" },
+  { ...BASE, name: "price on request", overrides: { price: 0 }, price: "على السوم", ld: { area: 180, price: null } },
+  { ...BASE, name: "a fractional price", overrides: { price: 1500.75 }, price: "1,500", ld: { area: 180, price: 1500 } },
+  { ...BASE, name: "no area", overrides: { area: 0 }, meta: "3 غرف · 2 دورات مياه", ld: { area: null, price: 850000 } },
+  { ...BASE, name: "no counts and no area: an empty scan line", overrides: { area: 0, specs: {} }, meta: "", ld: { area: null, price: 850000 } },
+  { ...BASE, name: "bedrooms, no rooms", overrides: { specs: { bedrooms: 4, bathrooms: 3 } }, meta: "4 غرف نوم · 3 دورات مياه · 180 م²" },
+  { ...BASE, name: "floors only", overrides: { specs: { floors: 2 } }, meta: "2 أدوار · 180 م²" },
+  { ...BASE, name: "counts as strings", overrides: { specs: { rooms: "3", bathrooms: " 2 " } } },
   // `asNum` reads Arabic-Indic digits as none, and a fraction as itself. 5b changes both.
-  { name: "Arabic-Indic digits (read as none, until 5b)", overrides: { specs: { rooms: "٣", bathrooms: "٢" } }, meta: "180 م²", price: BASE_PRICE },
-  { name: "a fractional count (shown as itself, until 5b)", overrides: { specs: { rooms: 2.5 } }, meta: "2.5 غرف · 180 م²", price: BASE_PRICE },
-  { name: "a district with no city", overrides: { city: "", district: "النرجس" }, meta: BASE_META, price: BASE_PRICE },
-  { name: "a city with no district", overrides: { district: "" }, meta: BASE_META, price: BASE_PRICE },
-  { name: "no place at all", overrides: { city: "", district: "" }, meta: BASE_META, price: BASE_PRICE },
-  { name: "no photos", overrides: { images: [] }, meta: BASE_META, price: BASE_PRICE },
-  { name: "a photo on a host the site does not serve", overrides: { images: ["https://img.example/elsewhere-4495.webp"] }, meta: BASE_META, price: BASE_PRICE },
-  { name: "an unknown type", overrides: { propertyType: "castle-4490" }, meta: BASE_META, price: BASE_PRICE },
-  { name: "an unknown offer in the rent group", overrides: { offerType: "rent-weekly-4491", offerGroup: "rent" }, meta: BASE_META, price: BASE_PRICE },
-  { name: "a yearly rent: an offer label and unit of its own", overrides: { offerType: "yearlyRent", offerGroup: "rent" }, meta: BASE_META, price: BASE_PRICE },
-  { name: "wanted to buy, no licence", overrides: { offerType: "wantedBuy", offerGroup: "wanted", adLicenseNumber: "", price: 0 }, meta: BASE_META, price: "على السوم" },
-  { name: "reserved", overrides: { dealStatus: "reserved" }, meta: BASE_META, price: BASE_PRICE },
-  { name: "pending review", overrides: { status: "pending" }, meta: BASE_META, price: BASE_PRICE },
-  { name: "rejected", overrides: { status: "rejected" }, meta: BASE_META, price: BASE_PRICE },
-  { name: "closed deal", overrides: { dealStatus: "closed" }, meta: BASE_META, price: BASE_PRICE },
-  { name: "paused by its author", overrides: { isActive: false }, meta: BASE_META, price: BASE_PRICE },
-  { name: "a lapsed licence", overrides: { adLicenseExpiry: "2020-01-01 00:00:00.000000" }, meta: BASE_META, price: BASE_PRICE },
+  { ...BASE, name: "Arabic-Indic digits (read as none, until 5b)", overrides: { specs: { rooms: "٣", bathrooms: "٢" } }, meta: "180 م²" },
+  { ...BASE, name: "a fractional count (shown as itself, until 5b)", overrides: { specs: { rooms: 2.5 } }, meta: "2.5 غرف · 180 م²" },
+  { ...BASE, name: "a district with no city", overrides: { city: "", district: "النرجس" } },
+  { ...BASE, name: "a city with no district", overrides: { district: "" } },
+  { ...BASE, name: "no place at all", overrides: { city: "", district: "" } },
+  { ...BASE, name: "no photos", overrides: { images: [] }, cover: null },
+  { ...BASE, name: "a photo on a host the site does not serve", overrides: { images: ["https://img.example/elsewhere-4495.webp"] }, cover: "/brand/default.png" },
+  { ...BASE, name: "an unknown type", overrides: { propertyType: "castle-4490" }, type: "عقار" },
+  { ...BASE, name: "an unknown offer in the rent group", overrides: { offerType: "rent-weekly-4491", offerGroup: "rent" }, offer: "للإيجار" },
+  { ...BASE, name: "a yearly rent: an offer label and unit of its own", overrides: { offerType: "yearlyRent", offerGroup: "rent" }, offer: "إيجار سنوي", unit: "ريال / سنويًا" },
+  {
+    ...BASE, name: "wanted to buy, no licence",
+    overrides: { offerType: "wantedBuy", offerGroup: "wanted", adLicenseNumber: "", price: 0 },
+    price: "على السوم", offer: "مطلوب للشراء", ld: { area: 180, price: null },
+  },
+  { ...BASE, name: "reserved", overrides: { dealStatus: "reserved" } },
+  { ...BASE, name: "pending review", overrides: { status: "pending" }, status: { label: "قيد المراجعة", tone: "other" } },
+  { ...BASE, name: "rejected", overrides: { status: "rejected" }, status: { label: "مرفوض", tone: "rejected" } },
+  { ...BASE, name: "closed deal", overrides: { dealStatus: "closed" }, status: { label: "تم البيع / التأجير", tone: "other" } },
+  { ...BASE, name: "paused by its author", overrides: { isActive: false }, status: { label: "متوقف مؤقتًا", tone: "other" } },
+  { ...BASE, name: "a lapsed licence", overrides: { adLicenseExpiry: "2020-01-01 00:00:00.000000" }, status: { label: "منتهي الصلاحية", tone: "other" } },
 ];
 
 export const fixtureProperty = (f: Fixture): Property =>
   propertyFromJson(raw(f.overrides), f.id ?? `prop-${f.name}`);
 
-// ---------------------------------------------------------------------------
-// FROZEN AT 1047769b: what the card and its markup printed from a `Property`
-// before the card had a shape of its own. They exist to show that change moved no
-// output. The scan line and the price label are NOT here: they depend on how
-// numbers are read, which the code under test shares, so they are literals on the
-// fixtures above instead.
-// ---------------------------------------------------------------------------
-export const legacyUnitShown = (p: Property) => p.price > 0;
-export const legacyUnit = (p: Property) => offerInfo(p.offerType)?.priceUnitLabel ?? "ريال";
-export const legacyOffer = (p: Property) => offerInfo(p.offerType)?.label ?? OFFER_GROUP_LABEL[p.offerGroup] ?? "للبيع";
-export const legacyType = (p: Property) => typeSpec(p.propertyType)?.label ?? "عقار";
-export const legacyPlace = (p: Property) => (p.district ? `${p.city} · ${p.district}` : p.city);
+/** The site origin `abs()` gives when NEXT_PUBLIC_SITE_URL is unset — pinned by a CONTROL in the model test. */
+export const SITE = "https://mokawlon.com";
+
+// Computed, and sharing no reader with the implementation (see the header).
 export const legacyHref = (p: Property) => `/properties/${encodeURIComponent(p.id)}`;
-export const legacyCover = (p: Property) => (p.images[0] ? safeImageUrl(p.images[0]) : null);
+export const legacyPlace = (p: Property) => (p.district ? `${p.city} · ${p.district}` : p.city);
 export const legacyReservedChip = (p: Property, showStatus: boolean) => p.dealStatus === "reserved" && !showStatus;
-export function legacyStatus(p: Property): { label: string; tone: "live" | "rejected" | "other" } {
-  const label =
-    p.status !== "approved" ? PROPERTY_STATUS_LABEL[p.status]
-    : p.dealStatus === "closed" ? DEAL_STATUS_LABEL.closed
-    : !p.isActive ? "متوقف مؤقتًا"
-    : isLicenceExpired(p) ? "منتهي الصلاحية"
-    : PROPERTY_STATUS_LABEL.approved;
-  // The old className's three branches, named.
-  const tone = p.status === "approved" && label === "منشور" ? "live" : p.status === "rejected" ? "rejected" : "other";
-  return { label, tone };
-}
+export const unitShown = (f: Fixture) => f.price !== "على السوم";
+
 /** The badge's classes per tone, exactly as the old component wrote them. */
 export const LEGACY_TONE_CLASS = {
   live: "bg-accent text-white",
   rejected: "bg-black/55 text-white",
   other: "bg-white/90 text-accent",
 } as const;
-export function legacyItemList(properties: Property[], listName: string) {
+
+/** The board's JSON-LD as the pre-5a code built it, from the literals above. */
+export function expectedItemList(fixtures: Fixture[], listName: string) {
   return {
     "@context": "https://schema.org",
     "@type": "ItemList",
     name: listName,
-    numberOfItems: properties.length,
-    itemListElement: properties.map((p, i) => ({
-      "@type": "ListItem",
-      position: i + 1,
-      item: {
-        "@type": "RealEstateListing",
-        name: p.title,
-        url: abs(`/properties/${encodeURIComponent(p.id)}`),
-        ...(p.images[0] ? { image: safeImageUrl(p.images[0]) } : {}),
-        ...(p.city ? { areaServed: { "@type": "Place", name: [p.district, p.city].filter(Boolean).join("، ") } } : {}),
-        ...(p.area > 0 ? { floorSize: { "@type": "QuantitativeValue", value: p.area, unitCode: "MTK" } } : {}),
-        ...(p.price > 0 ? { offers: { "@type": "Offer", price: Math.trunc(p.price), priceCurrency: "SAR" } } : {}),
-      },
-    })),
+    numberOfItems: fixtures.length,
+    itemListElement: fixtures.map((f, i) => {
+      const p = fixtureProperty(f);
+      return {
+        "@type": "ListItem",
+        position: i + 1,
+        item: {
+          "@type": "RealEstateListing",
+          name: TITLE,
+          url: `${SITE}${legacyHref(p)}`,
+          ...(f.cover ? { image: f.cover } : {}),
+          ...(p.city ? { areaServed: { "@type": "Place", name: [p.district, p.city].filter(Boolean).join("، ") } } : {}),
+          ...(f.ld.area !== null ? { floorSize: { "@type": "QuantitativeValue", value: f.ld.area, unitCode: "MTK" } } : {}),
+          ...(f.ld.price !== null ? { offers: { "@type": "Offer", price: f.ld.price, priceCurrency: "SAR" } } : {}),
+        },
+      };
+    }),
   };
 }
