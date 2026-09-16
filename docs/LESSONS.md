@@ -546,3 +546,61 @@ My first refusal-kind probe used the password `p`, so the scrub replaced every
 letter p and "pool ctor failed" came out as "***ool ctor failed" — which reads
 exactly like a redaction defect. Re-run with a realistic password, intact. Check
 the fixture before reporting anything that depends on its shape.
+
+### A boundary built around return values misses what is emitted
+
+*(`mokawlon-2f`)*
+
+The refusal boundary caught every rejection `openConnection` could RETURN or THROW. `pg` also reports an idle client's death as an EVENT on the pool, and an EventEmitter with no 'error' listener ends the process. Measured: `pg_terminate_backend` on an idle client's backend made the API exit 1 and print the raw pg error, outside the boundary built to keep that output clean. So a database restart takes every process down at once. Nothing in the diff was wrong; the door was one no code path named.
+
+**How to apply:** when drawing a boundary around a library, list its output channels, not only its call sites: returns, throws, rejections, EMITTED events, callbacks, and what it attaches to errors (pg-pool sets `err.client`). Then build the event path against a real server and watch it fire.
+
+### What a print exposes is measured per printer, with a sentinel, never read off the object's shape
+
+*(`mokawlon-2f`)*
+
+I told the implementer `err.client` carries the password, and they committed that as the reason for a rule. Measured afterwards, a client built exactly as pg-pool builds one: the default `util.inspect` (which is what `console.error(err)` prints) shows the HOST, user and database, and NOT the password, because pg defines `password` non-enumerable on purpose. The password appears only with `showHidden`. The rule was right and the reason was the wrong half, and the wrong half understated the risk that mattered, a host in a log that may leave the machine.
+
+**How to apply:** plant a sentinel and print it with each printer that can actually run: inspect at default depth, at depth Infinity, with showHidden, and JSON. Report which ones carry it. A peer will commit your unmeasured sentence, so measure before you send it.
+
+### A validator that parses differently from its consumer is checked by resolving through the consumer
+
+*(`mokawlon-2f`)*
+
+55ff3b6c refuses a DATABASE_URL that leaves host, user or database to pg's defaults, and it decides that with node's `URL`. pg decides it with its own parser. So the honest test resolves each ADMITTED shape through `pg/lib/connection-parameters.js`, with PGHOST, PGUSER and PGDATABASE set to sentinels. It needs a positive control: a refused shape must show the sentinel. Result: no admitted shape reached a default, and one real divergence turned up. pg lets `?host=` override the authority the validator read, which is a choice rather than a fallback, but the comment had claimed otherwise.
+
+**How to apply:** when a guard and the thing it guards parse the same input, agreement on the cases you wrote proves nothing. Diff the guard's verdict against the consumer's resolution over odd shapes (empty query params, encoded spaces, `//`, port 0), and read the env-sourced fields.
+
+### A queued lock blocks readers before it is granted
+
+*(`mokawlon-2f`)*
+
+An app-role SELECT is blocked only by ACCESS EXCLUSIVE, and the api suite takes none, so "no lock can stall a read here" looked settled. It isn't. Reproduced: session A holds a plain read in an open transaction; session B's `TRUNCATE accounts, legacy_slugs CASCADE` (the backend/db suite's reset, which cascades to 59 tables) QUEUES behind A; session C, a new primary-key lookup through contractor_directory, is cancelled at its statement_timeout. The same lookup with nothing queued answered in 0s. B is still waiting, and it already holds accounts while it waits for properties, so every new reader of either queues behind it.
+
+**How to apply:** a stalled read asks two questions, not one: who holds a conflicting lock, and who is QUEUED for one. `pg_stat_activity.wait_event_type = 'Lock'` answers both. Two suites that reset shared tables must never share a database concurrently, even when neither holds a lock for long.
+
+### A test that passes because the barrier fell
+
+*(`mokawlon-2f`)*
+
+Measured on PG18: `CREATE OR REPLACE VIEW` with no WITH clause resets `security_invoker` to nothing, even with a hand-written body. If the replace adds a column the app role has no column grant for, the app's read through the view SUCCEEDS, because the view now checks the owner's privileges. The control, the same replace with `WITH (security_invoker = true)`, gives "permission denied for table". So "the app can read the new column through the view" goes green exactly when the protection is gone.
+
+**How to apply:** a positive-access test cannot certify a barrier, because it is satisfied both by the grant and by the barrier's absence. Pair it with the catalogue fact the barrier consists of (`reloptions`, read after the replace), and in a migration that replaces a view, repeat the WITH clause every time.
+
+### A stored generated value keeps the parser that wrote it
+
+*(`mokawlon-2f`)*
+
+After `CREATE OR REPLACE FUNCTION` on the IMMUTABLE function behind a STORED generated column, untouched rows kept the old function's output, updated and new rows took the new one, and nothing signalled the mix. IMMUTABLE is a promise Postgres takes on your word. Breaking it is not an error, just a table computed by two functions.
+
+**How to apply:** pin stored = function(row) for every row, so a replaced function with stale rows goes red, and change a generation expression only in a migration that rewrites the column.
+
+### Three of my empty results this round were the instrument
+
+*(`mokawlon-2f`)*
+
+- A lock scan with `git grep -E '\b…'` returned nothing: POSIX ERE has no `\b`. A control line (`pg_terminate_backend`, which must hit) exposed it.
+- A convoy probe stored `docker exec … psql` in a variable, and zsh does not word-split, so every session was "command not found". Use a function.
+- The fix I proposed (`find -exec grep {} +`) would have refused every clean build, because busybox find exits 1 when the batched grep matches nothing. I caught it only by running the clean arm before sending.
+
+**How to apply:** every absence gets a line that must hit, printed beside it; and run the prescription's clean arm, not only the dirty one, before sending it.
