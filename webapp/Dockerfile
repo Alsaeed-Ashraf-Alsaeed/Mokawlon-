@@ -36,6 +36,36 @@ FROM node:22-alpine AS builder
 WORKDIR /app
 COPY backend/core ./backend/core
 COPY webapp ./webapp
+
+# FAIL CLOSED if a secret reached the context anyway — checked here, where the
+# context has just entered the image and before anything else is added to it.
+# Two ways one can arrive. The allowlist beside this file is read only by
+# BuildKit; the legacy builder ignores it and sends the whole repository root,
+# and `COPY webapp` then carries the service account and `.env.local` into this
+# stage, where `next build` reads `.env.local` on its own. And under BuildKit the
+# allowlist still lets `src/`, `public/` and `backend/core/src/` in whole, so a key
+# put inside one of them is sent. So the build refuses rather than trusting which
+# builder ran it or where a key was put. (`mokawlon-2f` measured the first.)
+#
+# It refuses SHAPES — a service account, an env file, a private key — at any
+# depth. A secret under a name that looks like source still passes: the allowlist
+# is the control and this is the net under it. `node_modules` is skipped because
+# only the legacy builder sends one and packages ship test keys; `.env.example`
+# because it is a template. A `find` that fails refuses too: an empty result
+# from a check that did not run is not a clean context.
+RUN found="$(find /app/webapp /app/backend/core \
+          \( -path /app/webapp/node_modules -o -path /app/backend/core/node_modules \) -prune -o \
+          -type f \( -name 'service-account*.json' -o -name '.env' -o -name '.env.*' \
+                     -o -name '*.pem' -o -name '*.key' -o -name '*.p12' \) \
+          ! -name '.env.example' -print)" \
+      || { echo "refusing to build: the secret check itself failed"; exit 1; }; \
+    if [ -n "$found" ]; then \
+      echo "refusing to build: files shaped like secrets reached the build context:"; \
+      echo "$found"; \
+      echo "build with BuildKit so webapp/Dockerfile.dockerignore applies, and keep keys out of src/, public/ and backend/core/src/"; \
+      exit 1; \
+    fi
+
 COPY --from=deps /app/webapp/node_modules ./webapp/node_modules
 WORKDIR /app/webapp
 

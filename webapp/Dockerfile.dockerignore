@@ -2,21 +2,30 @@
 # ROOT. BuildKit reads `<Dockerfile>.dockerignore` beside the Dockerfile in place
 # of a root `.dockerignore`, so this governs only the website's image.
 #
-# AN ALLOWLIST. Everything is excluded, then only what the image is built from is
-# let back in — so a new secret, a mobile build, or another package's node_modules
-# does not reach the build by default. The website's own exclusions follow.
+# AN ALLOWLIST OF PATHS. Everything is excluded, then only what `next build` reads
+# is let back in: single files at the top of each package, and three source
+# directories whole. The first version let `webapp` back in whole and then
+# subtracted the names somebody had listed, so a new secret dropped into the
+# folder — `.env.production`, `service-account-prod.json`, a `.pem` — was sent, as
+# `mokawlon-2f` measured by exporting the real context. A denylist inside an
+# allowlist is still a denylist.
+#
+# WHAT IS STILL SENT: anything inside `webapp/src`, `webapp/public` and
+# `backend/core/src`, whatever its name. Those directories are the source and are
+# let in whole; a key put inside one reaches the context, and the Dockerfile's
+# fail-closed check is what refuses it, by shape.
+#
+# If a build needs a file that is not here, add that path — never the directory
+# above it.
 *
-!webapp
-!backend/core
 
-webapp/node_modules
-webapp/.next
-webapp/.vercel
-webapp/.git
-webapp/.env.local
-webapp/.env*.local
-webapp/service-account.json
-webapp/audit
-webapp/scripts/*.png
-webapp/npm-debug.log*
-backend/core/node_modules
+!webapp/src
+!webapp/public
+!webapp/package.json
+!webapp/package-lock.json
+!webapp/next.config.ts
+!webapp/tsconfig.json
+!webapp/postcss.config.mjs
+
+!backend/core/src
+!backend/core/package.json

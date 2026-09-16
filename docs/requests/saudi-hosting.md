@@ -73,7 +73,10 @@ rendering inside the container.
 ```bash
 # From the REPOSITORY ROOT, not webapp/: the image compiles in the queries from
 # backend/core, which a webapp/ context cannot see. What the root context sends is
-# an allowlist, webapp/Dockerfile.dockerignore.
+# an allowlist, webapp/Dockerfile.dockerignore — which only BuildKit reads. BuildKit
+# is the default in current Docker; with DOCKER_BUILDKIT=0 the whole repository is
+# sent. Either way the Dockerfile refuses to build if a file shaped like a secret —
+# a service account, an env file, a private key — arrives, at any depth.
 # NEXT_PUBLIC_* values are inlined at build time, so they are build args.
 ARGS=(); while IFS= read -r l; do ARGS+=(--build-arg "$l"); done \
   < <(grep -E '^NEXT_PUBLIC_' webapp/.env.local)
