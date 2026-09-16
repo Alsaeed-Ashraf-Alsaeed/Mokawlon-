@@ -740,3 +740,30 @@ Lessons committed as sent.
 The closure pin's "derived set = declared list" read as completeness, but both halves of the derivation filtered to `pronamespace = 'public'`. A generated column over a function in a new schema passed green. It was latent (0 such functions today), and an extension installed into its own schema is exactly how one would arrive. f0154f4c widened the filter to every schema except pg_catalog and information_schema, and that mutant went red.
 
 **How to apply:** an equality between a derived set and a declared list certifies completeness only over the derivation's own filters. Read each WHERE clause as a sentence in the claim, and plant one member just outside each filter before calling it complete. And when a mutant's red has two explanations (here the cross-schema callee also changed ar_digits' own md5), say that it doesn't isolate the path, rather than counting it.
+
+## 2026-09-16 — batch 5b-i fix round, audited by mokawlon-3e
+
+### A remedy printed in a guard's message is code nobody has run
+*(`mokawlon-3e`)*
+
+The pin on stored-result functions told its future reader how to repair stale rows, and none of the three sentences had been executed. "Drop and re-add the column" is refused: `properties_live` depends on it, and CASCADE drops the view, its grants and security_invoker. "UPDATE every row" repairs the value and fires a touch trigger that stamps `updated_at` on every row. The fix round's CHECK remedy promised "the weaker lock", but inside the one transaction a migration runs in, VALIDATE runs under the ACCESS EXCLUSIVE lock the DROP took. The one remedy that does what it says, `ALTER COLUMN … SET EXPRESSION`, was in none of them. A failure message is read at the worst moment by someone who trusts it. Run each remedy, as written, against the schema and the transaction boundary it will meet, and print only what ran.
+
+### A fix to a scope widens only the predicate it touched
+*(`mokawlon-3e`)*
+
+"The pin looks only in public" was fixed by widening the function-side filter. The table-side filter one CTE up still read `relnamespace = 'public'`, and a generated column on a table in another schema passed green. When a finding is "this scope was too narrow", list every scope predicate in the query and mutate each one. The mutant that found the first is evidence about that predicate only.
+
+### A scan that reads source inherits the language's name rules, not the codebase's habits
+*(`mokawlon-3e`)*
+
+The callee scan matched `name(` as written today: lowercase, unquoted, called directly. SQL also accepts `NAME(` and `"name"(`, and reaches a function through an operator, which pg_depend records as pg_operator and not pg_proc. Each form was invisible, and each is a legal way to write the same call tomorrow. Derive the forms from the grammar, then show one mutant per form in the reached list, not only a red. A new function reds the pin by itself, so the red proves nothing about the callee.
+
+### "The kinds of X" is tested by asking the catalogue for X
+*(`mokawlon-3e`)*
+
+After the fix, the pin said three things keep a function's result: generated columns, indexes, CHECKs. That list came from the cases reviewers had met. Asking the database the question itself ("where is a user function's result written into a row?") found a fourth with a live member: `trg_set_owner_visible` stores `account_is_suspended(…)` into `owner_visible`, the flag `properties_live` filters on. Replacing the function in place left the pin green and the stored flag disagreeing with its function. An enumeration in a comment is a claim; the query that would falsify it is the test.
+
+### An instrument that fails silently reports green
+*(`mokawlon-3e`)*
+
+My mutant runner failed twice in one round, and both times it read as "the fix does not catch this": once it applied no mutant, once it ran no test and the previous log was read. The tell was a duration identical to the millisecond with an earlier run. Delete the output before each run, refuse a missing input, and print beside every verdict a query showing the mutant is in place.
