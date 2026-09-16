@@ -365,6 +365,13 @@ export async function openConnection(
     // `pg` error printed outside this boundary. Heard, the pool discards the client
     // and the next query opens a new one. The report goes through the same scrub
     // and shape rules as a refusal, and a reporter that throws is contained.
+    // NEVER PRINT THIS `err` WHOLE: `pg-pool` hangs the client on it as `err.client`.
+    // An ordinary print — `console.error(err)` — carries the client's host, user and
+    // database: the locator the website's strict form withholds. The password too,
+    // under `showHidden`; `pg` defines it non-enumerable so an ordinary print skips
+    // it. The allowlist never reads `client`, which is why the report is built from
+    // the error and the error itself never leaves. (`mokawlon-2f`, who measured the
+    // three print depths against a client built as `pg-pool` builds them.)
     const url_ = url;
     open.on('error', (err) => {
       try {
