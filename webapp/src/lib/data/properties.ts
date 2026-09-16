@@ -29,6 +29,7 @@ import { isModerator } from "@/lib/auth/moderators";
 import { currentSession } from "@/lib/auth/server";
 import {
   isLive,
+  meetsRoomFilter,
   propertyFromJson,
   type Property,
   type OfferGroup,
@@ -36,7 +37,6 @@ import {
 } from "@/lib/models/property";
 import { typeSpec, PROPERTY_TYPES } from "@/lib/generated/propertySchema";
 import { asNum, asString } from "@/lib/models/parse";
-import { specCount } from "@/lib/models/specCount";
 import { ALL_CITIES_SENTINEL, canonicalCity, placeFilterTag } from "@/lib/cities";
 import { cachedListing } from "./cached";
 
@@ -206,13 +206,7 @@ export async function listProperties(
     }
     if (areaMin !== null && p.area < areaMin) return false;
     if (areaMax !== null && (p.area <= 0 || p.area > areaMax)) return false;
-    // The same reading as the card, so a listing that shows "٣ غرف" passes "3 rooms or
-    // more" — under `asNum` it showed none and was filtered out.
-    const n = (k: string): number => specCount(p.specs[k]) ?? 0;
-    const roomCount = Math.max(n("rooms"), n("bedrooms"));
-    if (rooms !== null && roomCount < rooms) return false;
-    if (baths !== null && n("bathrooms") < baths) return false;
-    return true;
+    return meetsRoomFilter(p, rooms, baths);
   };
   const liveRows = rows.filter((p) => isLive(p) && inWindow(p));
   const live = liveRows.slice(0, limit);

@@ -81,6 +81,15 @@
 // and `floors` are columns of `properties` and of `properties_live`, generated
 // from `specs` by `spec_count()`. This module neither selects nor filters on them
 // yet. `livingRooms` was not promoted and is still only a key in `specs`.
+//
+// FOR WHOEVER ADDS THE FILTER (`mokawlon-84`, measured on the catalogue):
+//   - a hotel states its rooms under `roomsCount` (1..10000), never `rooms`, so a
+//     rooms filter never matches a hotel; declare that, or read the key;
+//   - `spec_fields` allows 0 for rooms, bedrooms and bathrooms, and both readings
+//     store a stated zero as NULL, so 0 must never be offered as a threshold;
+//   - the website filters on the GREATER of rooms and bedrooms while its card shows
+//     rooms, else bedrooms: `meetsRoomFilter` in `webapp/src/lib/models/property.ts`
+//     is the website's rule, with cases — hold the SQL to the same cases.
 import {
   encodeCursor as encode, decodeCursor as decode, cursorFor, BadCursorError,
 } from './cursor.ts';

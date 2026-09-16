@@ -241,6 +241,25 @@ export function formatMetaLine(c: RoomCounts): string {
   return parts.join(" · ");
 }
 
+/**
+ * Whether a listing passes the board's "at least N rooms" and "at least N baths"
+ * filters. `null` is no filter.
+ *
+ * THE GREATER OF ROOMS AND BEDROOMS, which is not what the card shows: the card
+ * says rooms, else bedrooms, so `{rooms: 2, bedrooms: 4}` shows «2 غرف» and passes
+ * "3 or more". Kept, and written down, because it is the website's existing rule
+ * and 5b-iii's SQL filter has to agree with it rather than with the card; the
+ * cases in `property-room-filter.test.ts` are the rule, for both. (`mokawlon-84`.)
+ * A listing that states no count passes no threshold, so a threshold of 0 would
+ * change the answer — the board offers 1 to 50.
+ */
+export function meetsRoomFilter(p: Property, rooms: number | null, baths: number | null): boolean {
+  const n = (k: string): number => specCount(p.specs[k]) ?? 0;
+  if (rooms !== null && Math.max(n("rooms"), n("bedrooms")) < rooms) return false;
+  if (baths !== null && n("bathrooms") < baths) return false;
+  return true;
+}
+
 export function metaLine(p: Property): string {
   return formatMetaLine(roomCountsOf(p));
 }
