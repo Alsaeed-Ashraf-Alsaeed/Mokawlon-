@@ -21,13 +21,13 @@ import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
+import { databaseUrl } from './database-url.mjs';
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 
 let db;
 before(async () => {
-  db = new pg.Client({ connectionString: process.env.DATABASE_URL
-    || 'postgres://mokawlon_owner:dev@localhost:55432/mokawlon' });
+  db = new pg.Client({ connectionString: databaseUrl() });
   await db.connect();
 });
 after(() => db?.end());
@@ -774,8 +774,7 @@ describe('every table can be addressed and secured', () => {
     //
     // Six is the whole list and it is the cheapest it will ever be — the same
     // argument as naming the grants while no API exists to break.
-    const url = (process.env.DATABASE_URL
-      || 'postgres://mokawlon_owner:dev@localhost:55432/mokawlon')
+    const url = (databaseUrl())
       .replace('mokawlon_owner', 'mokawlon_app');
     const app = new pg.Client({ connectionString: url });
     await app.connect();
@@ -854,8 +853,7 @@ describe('every table can be addressed and secured', () => {
     // The assertion is "does not raise", not "returns rows" — most of these are
     // legitimately empty for a caller who is party to nothing, and an empty
     // answer is the policy working.
-    const url = (process.env.DATABASE_URL
-      || 'postgres://mokawlon_owner:dev@localhost:55432/mokawlon');
+    const url = (databaseUrl());
     // ALL THREE non-owner roles, not just the app. `project_plans_party` names
     // three, and all three blew the stack — measuring one would have found the
     // bug and understated it. (`mokawlon-90`.)
@@ -1967,8 +1965,7 @@ describe('nothing is declared and then forgotten', () => {
     // So reference tables get the assertion that only they can safely carry:
     // a non-zero count. A dead entry on the list then fails twice — once for
     // being dead, and once for the table it names having become unreadable.
-    const url = (process.env.DATABASE_URL
-      || 'postgres://mokawlon_owner:dev@localhost:55432/mokawlon')
+    const url = (databaseUrl())
       .replace('mokawlon_owner', 'mokawlon_app');
     const app = new pg.Client({ connectionString: url });
     await app.connect();

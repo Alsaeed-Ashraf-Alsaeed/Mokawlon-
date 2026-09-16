@@ -19,6 +19,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import pg from 'pg';
+import { databaseUrl } from './database-url.mjs';
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 const read = (p) => readFileSync(join(REPO, p), 'utf8');
@@ -26,8 +27,7 @@ const IDEA = 'mobile-app/lib/data/models/idea_model.dart';
 
 let db, a, b, c, city;
 before(async () => {
-  db = new pg.Client({ connectionString: process.env.DATABASE_URL
-    || 'postgres://mokawlon_owner:dev@localhost:55432/mokawlon' });
+  db = new pg.Client({ connectionString: databaseUrl() });
   await db.connect();
   await db.query('TRUNCATE accounts, legacy_slugs CASCADE');
   const acc = async (p, n) => (await db.query(
@@ -81,8 +81,7 @@ describe('a block refuses openly, both ways, and lifts cleanly', () => {
     // the whole expression is NULL, and `CASE WHEN NULL` takes the ELSE. A
     // signed-out caller read zero rows from `blocks` and got the graph back
     // through this function with the direction intact. (`mokawlon-90`.)
-    const url = (process.env.DATABASE_URL
-      || 'postgres://mokawlon_owner:dev@localhost:55432/mokawlon')
+    const url = (databaseUrl())
       .replace('mokawlon_owner', 'mokawlon_app');
     const client = new pg.Client({ connectionString: url });
     await client.connect();
@@ -191,8 +190,7 @@ describe('a block refuses openly, both ways, and lifts cleanly', () => {
       // documentation of that rather than as a guard — but the order matters,
       // because a reader debugging a future change looks at the first layer.
       await clearBlocks();
-      const app = new pg.Client({ connectionString: (process.env.DATABASE_URL
-        || 'postgres://mokawlon_owner:dev@localhost:55432/mokawlon')
+      const app = new pg.Client({ connectionString: (databaseUrl())
         .replace('mokawlon_owner', 'mokawlon_app') });
       await app.connect();
       const asApp = async (who, sql, params) => {
@@ -285,8 +283,7 @@ describe('a block refuses openly, both ways, and lifts cleanly', () => {
     await clearBlocks();
     const conv = await as(a, () => one('SELECT conversation_open($1,$2) AS v', [b, 'مشروع']));
     await block(a, b);
-    const url = (process.env.DATABASE_URL
-      || 'postgres://mokawlon_owner:dev@localhost:55432/mokawlon')
+    const url = (databaseUrl())
       .replace('mokawlon_owner', 'mokawlon_app');
     const client = new pg.Client({ connectionString: url });
     await client.connect();

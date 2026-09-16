@@ -15,10 +15,8 @@
 // does the reverse. The corpus below is deliberately hostile: the numbers that
 // have actually broken this product are in it by name.
 //
-//   docker run -d --name mk-pg -e POSTGRES_PASSWORD=dev -e POSTGRES_DB=mokawlon \
-//     -p 55432:5432 postgres:18-alpine
-//   psql -f sql/bootstrap.sql && npm run migrate
-//   DATABASE_URL=postgres://mokawlon_owner@localhost:55432/mokawlon npm test
+//   CONTAINER=<yours> PORT=<free> ./sql/dev-up.sh
+//   DATABASE_URL=postgres://mokawlon_owner:dev@localhost:<that port>/mokawlon npm test
 
 import { test, before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
@@ -26,6 +24,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import pg from 'pg';
+import { databaseUrl } from './database-url.mjs';
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 const read = (p) => readFileSync(join(REPO, p), 'utf8');
@@ -94,8 +93,7 @@ function liveDartFolds() {
 const js = liveJs();
 const dart = liveDartFolds();
 
-const OWNER_URL = process.env.DATABASE_URL
-  || 'postgres://mokawlon_owner:dev@localhost:55432/mokawlon';
+const OWNER_URL = databaseUrl();
 // The app role needs its own connection. `SET LOCAL ROLE mokawlon_app` from the
 // owner is refused — the owner is not a member of it — and that refusal is the
 // isolation this schema is built on, so the test honours it rather than working

@@ -21,6 +21,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import pg from 'pg';
+import { databaseUrl } from './database-url.mjs';
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 const read = (p) => readFileSync(join(REPO, p), 'utf8');
@@ -30,8 +31,7 @@ const SQL = 'backend/db/migrations/0100_sponsored_ads.sql';
 
 let db, cols, riyadh, trades;
 before(async () => {
-  db = new pg.Client({ connectionString: process.env.DATABASE_URL
-    || 'postgres://mokawlon_owner:dev@localhost:55432/mokawlon' });
+  db = new pg.Client({ connectionString: databaseUrl() });
   await db.connect();
   await db.query('TRUNCATE accounts, legacy_slugs CASCADE');
   const { rows } = await db.query(

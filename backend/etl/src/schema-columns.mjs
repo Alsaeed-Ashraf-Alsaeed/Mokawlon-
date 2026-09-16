@@ -8,8 +8,9 @@
 //
 //   node src/schema-columns.mjs > out/schema-columns.json
 import pg from 'pg';
-const url = process.env.DATABASE_URL
-  || 'postgres://mokawlon_owner:dev@localhost:55432/mokawlon';
+// No default: a URL guessed here was `mk-pg`, a container no live session has claimed.
+const url = process.env.DATABASE_URL;
+if (!url) throw new Error('DATABASE_URL is required: this never guesses a database');
 const c = new pg.Client({ connectionString: url });
 await c.connect();
 const { rows } = await c.query(`

@@ -25,10 +25,10 @@ import pg from 'pg';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const DIR = join(HERE, '../migrations');
-const sql = new pg.Client({
-  connectionString: process.env.DATABASE_URL
-    || 'postgres://mokawlon_owner:dev@localhost:55432/mokawlon',
-});
+// No default: a URL guessed here was `mk-pg`, and this script WRITES. `npm run
+// migrate` is how it runs, and node-pg-migrate has already required the variable.
+if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL is required: this never guesses a database');
+const sql = new pg.Client({ connectionString: process.env.DATABASE_URL });
 await sql.connect();
 
 const { rows: applied } = await sql.query('SELECT name FROM pgmigrations');

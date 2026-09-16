@@ -25,9 +25,9 @@
 import { test, before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import pg from 'pg';
+import { databaseUrl } from './database-url.mjs';
 
-const OWNER = process.env.DATABASE_URL
-  || 'postgres://mokawlon_owner:dev@localhost:55432/mokawlon';
+const OWNER = databaseUrl();
 const APP = OWNER.replace('mokawlon_owner', 'mokawlon_app');
 
 let owner, app, ro, fixture;

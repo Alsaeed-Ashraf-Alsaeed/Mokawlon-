@@ -28,14 +28,12 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import pg from 'pg';
+import { databaseUrl } from './database-url.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const TABLE = JSON.parse(readFileSync(join(HERE, 'spec-count-cases.json'), 'utf8'));
 
-// REFUSES rather than defaulting. The other files here fall back to 55432, which
-// is `mk-pg` — a container no live session has claimed; this one never touches it.
-const OWNER_URL = process.env.DATABASE_URL;
-if (!OWNER_URL) throw new Error('DATABASE_URL is required: this suite never guesses a database');
+const OWNER_URL = databaseUrl();
 
 let owner, app, ro, riyadh;
 before(async () => {

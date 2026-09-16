@@ -18,6 +18,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import pg from 'pg';
+import { databaseUrl } from './database-url.mjs';
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 const read = (p) => readFileSync(join(REPO, p), 'utf8');
@@ -26,8 +27,7 @@ const SQL = 'backend/db/migrations/0140_messaging.sql';
 
 let db, app, a, b, c;
 before(async () => {
-  const OWNER = process.env.DATABASE_URL
-    || 'postgres://mokawlon_owner:dev@localhost:55432/mokawlon';
+  const OWNER = databaseUrl();
   db = new pg.Client({ connectionString: OWNER });
   // The application role, because a grant is only tested by the role it was
   // taken from: as the owner, RLS and column grants are both bypassed.

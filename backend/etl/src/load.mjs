@@ -39,10 +39,10 @@ for (const m of mods) {
   }
   done.add(m.id);
 }
-const sql = new pg.Client({
-  connectionString: process.env.DATABASE_URL
-    || 'postgres://mokawlon_owner:dev@localhost:55432/mokawlon',
-});
+// No default: a URL guessed here was `mk-pg`, and the loader WRITES — a run with the
+// variable forgotten loaded into a database nobody had offered.
+if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL is required: the loader never guesses a database');
+const sql = new pg.Client({ connectionString: process.env.DATABASE_URL });
 await sql.connect();
 
 const log = (s) => console.log(s);

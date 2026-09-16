@@ -17,14 +17,14 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import pg from 'pg';
+import { databaseUrl } from './database-url.mjs';
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 const read = (p) => readFileSync(join(REPO, p), 'utf8');
 
 let db, app, cols;
 before(async () => {
-  db = new pg.Client({ connectionString: process.env.DATABASE_URL
-    || 'postgres://mokawlon_owner:dev@localhost:55432/mokawlon' });
+  db = new pg.Client({ connectionString: databaseUrl() });
   // The application role, because every assertion in this file reads through
   // the owner and the owner bypasses RLS. `project_plans_party` is
   // `USING (plan_role_of(request_id) IS NOT NULL)` and `plan_role_of` read
@@ -34,8 +34,7 @@ before(async () => {
   // product at all, and 780 tests did not see it because none of them was the
   // role that cannot see it. (`mokawlon-90`, sweeping all 21 views the app may
   // SELECT as the real app role.)
-  app = new pg.Client({ connectionString: (process.env.DATABASE_URL
-    || 'postgres://mokawlon_owner:dev@localhost:55432/mokawlon')
+  app = new pg.Client({ connectionString: (databaseUrl())
     .replace('mokawlon_owner', 'mokawlon_app') });
   await db.connect();
   await app.connect();
@@ -1188,8 +1187,7 @@ describe('and the board can be read by the people whose board it is', () => {
     // owner was the only role in the system that could read the project board,
     // and the owner is the only role this file used. Analytics has since had
     // its unusable SELECT revoked, so it is refused here rather than answering.
-    const url = (process.env.DATABASE_URL
-      || 'postgres://mokawlon_owner:dev@localhost:55432/mokawlon');
+    const url = (databaseUrl());
     for (const [role, expect] of [['mokawlon_worker', 'answers'], ['mokawlon_ro', 'refused']]) {
       const c = new pg.Client({ connectionString: url.replace('mokawlon_owner', role) });
       await c.connect();

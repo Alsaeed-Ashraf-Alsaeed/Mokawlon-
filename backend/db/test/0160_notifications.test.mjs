@@ -21,6 +21,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import pg from 'pg';
+import { databaseUrl } from './database-url.mjs';
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 const read = (p) => readFileSync(join(REPO, p), 'utf8');
@@ -28,8 +29,7 @@ const JS = 'backend/functions/index.js';
 
 let db, app, worker, a, b, city;
 before(async () => {
-  const url = process.env.DATABASE_URL
-    || 'postgres://mokawlon_owner:dev@localhost:55432/mokawlon';
+  const url = databaseUrl();
   db = new pg.Client({ connectionString: url });
   worker = new pg.Client({ connectionString: url.replace('mokawlon_owner', 'mokawlon_worker') });
   app = new pg.Client({ connectionString: url.replace('mokawlon_owner', 'mokawlon_app') });

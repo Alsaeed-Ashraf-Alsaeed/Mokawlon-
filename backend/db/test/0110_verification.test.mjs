@@ -16,6 +16,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import pg from 'pg';
+import { databaseUrl } from './database-url.mjs';
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 const read = (p) => readFileSync(join(REPO, p), 'utf8');
@@ -25,8 +26,7 @@ const SQL = 'backend/db/migrations/0110_verification.sql';
 
 let db, cols;
 before(async () => {
-  db = new pg.Client({ connectionString: process.env.DATABASE_URL
-    || 'postgres://mokawlon_owner:dev@localhost:55432/mokawlon' });
+  db = new pg.Client({ connectionString: databaseUrl() });
   await db.connect();
   await db.query('TRUNCATE accounts, legacy_slugs CASCADE');
   const { rows } = await db.query(
@@ -384,8 +384,7 @@ describe('a verdict lands on the submission it judged, or not at all', () => {
   // run on the worker's own login, as in production.
   let worker;
   before(async () => {
-    worker = new pg.Client({ connectionString: (process.env.DATABASE_URL
-      || 'postgres://mokawlon_owner:dev@localhost:55432/mokawlon')
+    worker = new pg.Client({ connectionString: (databaseUrl())
       .replace('mokawlon_owner', 'mokawlon_worker') });
     await worker.connect();
   });
@@ -490,8 +489,7 @@ describe('a verdict lands on the submission it judged, or not at all', () => {
     const asked = (await state(id)).submissions;
     // Claimed, so that only the resubmission can refuse this answer.
     const claim = await claimFor(id, asked);
-    const contractorSide = new pg.Client({ connectionString: process.env.DATABASE_URL
-      || 'postgres://mokawlon_owner:dev@localhost:55432/mokawlon' });
+    const contractorSide = new pg.Client({ connectionString: databaseUrl() });
     await contractorSide.connect();
     try {
       await contractorSide.query('BEGIN');
@@ -743,8 +741,7 @@ describe('a verdict lands on the submission it judged, or not at all', () => {
     // being filed waits for it, and then sees it (`mokawlon-2f`).
     const id = await submit();
     const claim = await claimFor(id);
-    const scanSide = new pg.Client({ connectionString: process.env.DATABASE_URL
-      || 'postgres://mokawlon_owner:dev@localhost:55432/mokawlon' });
+    const scanSide = new pg.Client({ connectionString: databaseUrl() });
     await scanSide.connect();
     try {
       await scanSide.query('BEGIN');
@@ -871,8 +868,7 @@ describe('the paid work has a ceiling', () => {
     // yet (`mokawlon-e6`). The first claim holds the row until it commits; the
     // second has to wait for it, and then see the window it opened.
     const id = await submit();
-    const first = new pg.Client({ connectionString: process.env.DATABASE_URL
-      || 'postgres://mokawlon_owner:dev@localhost:55432/mokawlon' });
+    const first = new pg.Client({ connectionString: databaseUrl() });
     await first.connect();
     try {
       await first.query('BEGIN');
@@ -901,8 +897,7 @@ describe('the paid work has a ceiling', () => {
     // A job that claims and then aborts before paying must not leave the window
     // spent (`mokawlon-e6`).
     const id = await submit();
-    const first = new pg.Client({ connectionString: process.env.DATABASE_URL
-      || 'postgres://mokawlon_owner:dev@localhost:55432/mokawlon' });
+    const first = new pg.Client({ connectionString: databaseUrl() });
     await first.connect();
     try {
       await first.query('BEGIN');

@@ -30,6 +30,7 @@ import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import pg from 'pg';
+import { databaseUrl } from './database-url.mjs';
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 const DRILL_FILE = readFileSync(join(REPO, 'backend/infra/scripts/restore-drill.sh'), 'utf8');
@@ -39,8 +40,7 @@ const DRILL_FILE = readFileSync(join(REPO, 'backend/infra/scripts/restore-drill.
 // using it. Full-line comments only: this file has no trailing ones inside SQL,
 // and the shape assertion below fails if that stops being true.
 const DRILL = DRILL_FILE.split('\n').filter((l) => !/^\s*#/.test(l)).join('\n');
-const OWNER_URL = process.env.DATABASE_URL
-  || 'postgres://mokawlon_owner:dev@localhost:55432/mokawlon';
+const OWNER_URL = databaseUrl();
 
 let db;
 before(async () => { db = new pg.Client({ connectionString: OWNER_URL }); await db.connect(); });

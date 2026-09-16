@@ -17,14 +17,14 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import pg from 'pg';
+import { databaseUrl } from './database-url.mjs';
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 const read = (p) => readFileSync(join(REPO, p), 'utf8');
 
 let db, app, a, b, city;
 before(async () => {
-  const url = process.env.DATABASE_URL
-    || 'postgres://mokawlon_owner:dev@localhost:55432/mokawlon';
+  const url = databaseUrl();
   db = new pg.Client({ connectionString: url });
   // The owner IS a system caller by design — it is what the ETL runs as — so a
   // denial test has to come from the role that is not.
@@ -466,8 +466,7 @@ describe('one identity, one account', () => {
   // and it commits only once pg_locks shows the second waiting (or the second
   // has finished without waiting, which the assertions then catch).
   async function inFlight(firstCall, secondCall) {
-    const first = new pg.Client({ connectionString: process.env.DATABASE_URL
-      || 'postgres://mokawlon_owner:dev@localhost:55432/mokawlon' });
+    const first = new pg.Client({ connectionString: databaseUrl() });
     await first.connect();
     try {
       await first.query('BEGIN');
@@ -681,8 +680,7 @@ describe('consent is recorded by the platform, to the texts it published', () =>
     const c = (await db.query(`INSERT INTO accounts (phone, name) VALUES ($1, 'قبول') RETURNING id`,
       [`+9665598${String(1).padStart(5, '0')}`])).rows[0].id;
     const version = await published('terms');
-    const other = new pg.Client({ connectionString: (process.env.DATABASE_URL
-      || 'postgres://mokawlon_owner:dev@localhost:55432/mokawlon').replace('mokawlon_owner', 'mokawlon_app') });
+    const other = new pg.Client({ connectionString: (databaseUrl()).replace('mokawlon_owner', 'mokawlon_app') });
     await other.connect();
     try {
       await other.query('BEGIN');

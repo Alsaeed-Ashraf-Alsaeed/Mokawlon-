@@ -31,7 +31,17 @@
 # it is not also the same moment.
 set -uo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
-export DATABASE_URL=${DATABASE_URL:-postgres://mokawlon_owner:dev@localhost:55432/mokawlon}
+# THE CALLER NAMES THE CONTAINER, AND THE URL IS THAT CONTAINER'S. This defaulted
+# DATABASE_URL to 55432 and left `dev-up.sh` to its own defaults, which are the
+# same `mk-pg` no live session has claimed. With neither set, dev-up refused to
+# reset it and every file read BUILD FAILED; with CONTAINER and PORT set and the
+# URL not, dev-up rebuilt the caller's container while every file TRUNCATED
+# `mk-pg`. So both are required, and the URL is derived from the port this
+# script rebuilds rather than inherited, so the two cannot name different databases.
+: "${CONTAINER:?CONTAINER is required: the container this script rebuilds before every file}"
+: "${PORT:?PORT is required: the port that container listens on}"
+export CONTAINER PORT
+export DATABASE_URL="postgres://mokawlon_owner:dev@localhost:$PORT/mokawlon"
 fail=0
 for f in test/*.test.mjs; do
   # SAY WHY. This threw the build's output away and printed «BUILD FAILED

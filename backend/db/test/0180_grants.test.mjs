@@ -16,14 +16,14 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import pg from 'pg';
+import { databaseUrl } from './database-url.mjs';
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 const read = (p) => readFileSync(join(REPO, p), 'utf8');
 
 let db, app;
 before(async () => {
-  const url = process.env.DATABASE_URL
-    || 'postgres://mokawlon_owner:dev@localhost:55432/mokawlon';
+  const url = databaseUrl();
   db = new pg.Client({ connectionString: url });
   app = new pg.Client({ connectionString: url.replace('mokawlon_owner', 'mokawlon_app') });
   await db.connect();
