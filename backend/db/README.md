@@ -529,18 +529,26 @@ CI-only path to this check would be a second definition of when it runs — the
 same argument the workflow makes for building the database with `dev-up.sh`
 rather than a `services:` block.
 
-**Nothing imports `schema.ts` yet**, because `backend/api` does not exist. That is
-the argument for the check rather than against it: a drift between the schema
-and these types would stay invisible until the first handler is written, and
-would then read as the handler being wrong. A generated artefact with no
-consumer is the one that most needs checking, because nothing else exercises it.
+**Nothing imports `schema.ts`, and not for want of a consumer.** The queries in
+`backend/core` — typechecked and loaded through `backend/api` — cannot import it:
+it carries runtime `enum`s that `erasableSyntaxOnly` refuses, and imports two
+packages installed in neither package (the comment above the database job in
+`ci.yml` says the same). That is the argument for the check rather than against
+it: a drift between the schema and these types is invisible to every handler,
+because no handler can see the types, and what relates a query's column names to
+real columns is only the database suite running the statements. A generated
+artefact its consumers are structurally unable to import is the one that most
+needs checking. (An earlier version said nothing imported it "because
+`backend/api` does not exist" — true conclusion, false reason, found by
+`mokawlon-3a` once twenty-two handlers existed.)
 
 ## What has not landed yet
 
-Every Firestore collection now has a table. What remains is outside this
-package: the ETL that fills them, the API that serves them, and Phase 0 — backups
-with a timed restore, CI, credential rotation, the REGA letter — which the plan
-makes a hard gate before any of this meets real data.
+Tracked in [`docs/BACKEND.md`](../../docs/BACKEND.md), §3 "Where each piece
+stands" — not here. This section used to list what remained outside the package,
+and within days every item on it was wrong: the ETL and the read API had been
+built, and two of the things it called a hard gate had been decided otherwise by
+the owner.
 
 `goods` is not on the list: it folds into `listings` read-only, and
 `listings_awaiting_category` is where its 624 rows surface for a category they
