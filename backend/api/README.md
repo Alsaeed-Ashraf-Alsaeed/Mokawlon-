@@ -44,6 +44,16 @@ every push rather than on request (`MK_PREPUSH_DB=0` opts out). But the line rea
 them, and a skipped check announces itself and is still read as a pass — which is
 the most misleading kind of green there is.
 
+**Never run `test:db` on a database another suite is using at the same time** —
+above all `backend/db`'s, whose reset is `TRUNCATE accounts, legacy_slugs CASCADE`,
+reaching 59 tables. A TRUNCATE queues behind any open transaction, and while it
+waits it already holds the tables it reached first, so every NEW read of those
+tables queues behind it: this suite's reads are cancelled at the app role's 15s
+statement timeout for a reason that is not theirs. `pre-push` runs its suites one
+after another and cannot collide with itself; two terminals, or a peer, pointed
+at one container can. (`mokawlon-2f`, who reproduced the convoy with a
+primary-key lookup through `contractor_directory`.)
+
 ## TypeScript with no build step, and what that forbids
 
 Node runs these files directly and strips the type annotations. There is no
