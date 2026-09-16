@@ -13,9 +13,8 @@ server code calls them in-process.
 - *a read a front end asks for* — a query behind a page or a route.
 - *or a dependency shared by two or more such reads* — `cursor.ts` touches no
   database and six reads share it; `spec-filter.ts` does query, but no route asks
-  for it — three detail reads do. The health check fails both clauses: it takes
-  injected probes, imports nothing at all, and is imported only by the process's
-  own `main.ts` and `server.ts`. It is the process's report on itself, not a read
+  for it — three detail reads do. The health check fails both clauses: it is not
+  a read, and it is imported only by the process's own `main.ts` and `server.ts`. It is the process's report on itself, not a read
   anyone renders, so it stays in `backend/api`.
 - *its whole world as arguments* — no Fastify, no `pg`, no `jose`, and no reach
   into the world without an import either: no `process.env`, no `fetch`, no
@@ -25,9 +24,11 @@ server code calls them in-process.
 This rule was written three times in one round, and the first two were each
 derived from the case in hand. The import clause alone admitted the health check;
 adding "a read a front end asks for" then excluded `cursor.ts` and
-`spec-filter.ts`. The version above was run over all 24 files in both packages
-and reproduces where every one of them sits — the check, not the wording, is
-what makes it a rule. (`mokawlon-3a`, who ran it first.)
+`spec-filter.ts`. The version above was run over every file in both packages
+when it was written and reproduced where each one sat — the check, not the
+wording, is what makes it a rule. (`mokawlon-3a`, who ran it first.) Run it again
+and it should disagree with exactly the modules named just below as deliberate
+exceptions, and nothing else.
 
 **Two modules here are not reads, on purpose.** `connection.ts` opens a
 connection and checks it before anything is served — the role, and the session's
@@ -43,6 +44,9 @@ Two things about that check, so a re-run reads it correctly:
   `main.ts` and `server.ts` both import — neither of them a read. 3a made exactly
   that simplification while verifying this rule, within a minute. A re-run that
   counts importers will report a regression that is not there, or move the file.
+  The same miscount would also qualify `errors.ts` by the second clause — it has
+  many importers and not one of them is a read — and make its exception below look
+  unnecessary. It is necessary.
 - **It has an expiry.** It read "a read a front end asks for" as *imported by
   `server.ts`*, because no website page imports core yet — so the page half of
   the rule was untested, not passing. Once pages call core (the next batches), a
