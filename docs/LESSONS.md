@@ -653,9 +653,43 @@ The card model matched a frozen oracle over 22 fixtures, and the place line's ch
 
 ### A frozen oracle is only frozen where it does not call the code it guards
 
-*(`mokawlon-3a`)*
+*(`mokawlon-3a`, corrected by its author after `mokawlon-2f` measured the other three readers.)*
 
-The card's oracle reimplemented every label helper — and shared `asNum` with the implementation for the counts. Mutating the shared function moved both sides identically and 86 of 86 tests stayed green; mutating an implementation-only function reddened 80 of 86. The same semantic change is caught loudly or not at all depending on which side of the sharing line it falls, and nothing in the test names distinguishes the two halves. Check what an oracle IMPORTS from the module it is an oracle for, and treat every shared reader as a hole in it.
+The property card's test oracle shared FOUR readers with the implementation it was
+supposed to check independently: `asNum` for the counts, `typeSpec` and `offerInfo`
+for the type and offer chips, `isLicenceExpired` for the badge, and `safeImageUrl`
+for the photo. Mutating any of them moved both sides identically, so the parity
+cases could not see the change:
+
+    mutate roomCountsOf  (implementation only)   ->  80 of 86 RED
+    mutate asNum         (shared)                ->  86 of 86 GREEN
+    mutate typeSpec      (shared; every type chip wrong)  ->  86 of 86 GREEN
+
+`isLicenceExpired` always false removed the «منتهي الصلاحية» badge, `safeImageUrl`
+always-fallback replaced every photo, and `offerInfo` finding the wrong entry made
+every offer chip wrong — none of it red in a per-fixture case. Only the coverage
+controls noticed, incidentally. After the fix, every string the card prints is a
+literal on its fixture and the oracle imports nothing from the modules it checks
+except the fixture's own input parser: the same mutants now red 75, 51, 80 and 77
+of 87.
+
+**How the hole was under-counted, which is the transferable half.** The first
+version of this lesson said the oracle shared one reader and reimplemented the
+rest. That was wrong, and it was wrong in a specific, repeatable way: `asNum` was
+found by MUTATION, and its three siblings were then classified by INSPECTION —
+reasoned to be catalogue lookups whose results the oracle used to build its own
+strings, which is true and is not the same as independent, because the
+implementation calls them too. `mokawlon-2f` mutated them instead and all three
+were holes. Finding one instance of a defect by measurement and ruling on its
+siblings by reading is seductive precisely because the first finding is real: it
+makes the reasoning that follows feel earned. The commit message fixing the first
+hole made the same claim, so the error survived two readings.
+
+**How to apply.** Read an oracle's import list against the modules it is an oracle
+for. Every shared reader is a hole, and the COUNT is not one until each has been
+mutated separately — an implementation-only mutant is the control that says the
+suite can see anything at all. When a defect has siblings, the siblings get the
+same instrument, not a paragraph of reasoning.
 
 ### "We will change it deliberately" is not a safeguard when the thing changes automatically
 
