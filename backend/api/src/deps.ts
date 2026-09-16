@@ -80,6 +80,13 @@ export async function depsFromEnv(
     };
   } catch (err) {
     await close().catch(() => {});
+    // THROUGH THE WHOLE DESCRIBER, not the scrubbed boundary — and a `config`
+    // refusal is one a strict printer prints in full, on the taxonomy's word that it
+    // names a variable and nothing more. That holds only because of what these steps
+    // read: `keysFromEnv` cannot throw, and the key is a PUBLIC key. The day this
+    // step reads a private key, or fetches a key set from a URL, its failure can
+    // carry what `config` promises not to — route it through the boundary then.
+    // (`mokawlon-2f`.)
     throw new StartupRefused(`${step}: ${describeRejection(err)}`, 'config');
   }
 }

@@ -359,6 +359,34 @@ describe('a refusal says what KIND it is, and its reason class comes from the re
     assert.ok(!String(err.reasonClass).includes(MARK), `the class leaked: ${err.reasonClass}`);
   });
 
+  test('a code that is not SHAPED like a code is not a class — the field exists to say what without where', async () => {
+    // `mokawlon-2f`: the class was admitted if it held no known form of the
+    // password, so a `code` carrying free text brought the host straight through the
+    // one field built for the locator-free printer — and a base64 or reversed
+    // password came through too. Real codes have a shape; the shape is admitted.
+    const b64 = Buffer.from(PW).toString('base64');
+    const reversed = [...PW].reverse().join('');
+    for (const code of [b64, reversed, 'could not reach db.internal:5432', 'econnrefused', 'E', 'ERR_']) {
+      const err = await refusedWith(openConnection(url, () => fakePool({ raw: Object.assign(new Error('x'), { code }) })));
+      assert.ok(err instanceof StartupRefused);
+      assert.equal(err.reasonClass, undefined, `a code shaped like ${JSON.stringify(code)} was admitted as a class`);
+    }
+  });
+
+  test('CONTROL — real codes are admitted as their class', async () => {
+    for (const code of ['28P01', '57P01', 'ECONNREFUSED', 'ENOTFOUND', 'ETIMEDOUT', 'ERR_SOCKET_CLOSED']) {
+      const err = await refusedWith(openConnection(url, () => fakePool({ raw: Object.assign(new Error('x'), { code }) })));
+      assert.ok(err instanceof StartupRefused && err.reasonClass === code, `${code} was not admitted: ${(err as StartupRefused).reasonClass}`);
+    }
+  });
+
+  test('a password that happens to be shaped like a code is still withheld by the scrub', async () => {
+    const coded = 'postgres://app:ZX9Q4@127.0.0.1:1/db';
+    const err = await refusedWith(openConnection(coded, () => fakePool({ raw: Object.assign(new Error('x'), { code: 'ZX9Q4' }) })));
+    assert.ok(err instanceof StartupRefused);
+    assert.notEqual(err.reasonClass, 'ZX9Q4', 'a five-character password passed the shape and was published as the class');
+  });
+
   test('no code at all is no class, not an invented one', async () => {
     const err = await refusedWith(openConnection(url, () => fakePool({ raw: new Error('boom') })));
     assert.ok(err instanceof StartupRefused && err.reasonClass === undefined);

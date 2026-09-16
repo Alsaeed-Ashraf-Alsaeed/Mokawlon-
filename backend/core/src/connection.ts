@@ -169,6 +169,9 @@ export function reasonWithoutSecrets(err: unknown, url: string): string {
 
 const SCRUBBED = '***';
 
+/** A reason class: a SQLSTATE, a system error code, or a Node error code — nothing else. */
+const CODE_SHAPE = /^(?:[0-9A-Z]{5}|E[A-Z0-9]{2,}|ERR_[A-Z0-9_]+)$/;
+
 /**
  * The rejection's `code` — its own, or its first inner error's — as a scrubbed
  * scalar, or undefined. Total: a read that throws yields undefined. A code that
@@ -189,6 +192,14 @@ export function reasonClassOf(err: unknown, url: string): string | undefined {
       }
     }
     if (code === undefined) return undefined;
+    // THE SHAPE FIRST. A class exists so a printer can say what went wrong without
+    // where, so a `code` is admitted only if it looks like one: a five-character
+    // SQLSTATE (`28P01`), a system code (`ECONNREFUSED`), or a Node code
+    // (`ERR_SOCKET_CLOSED`). Free text naming a host, or a base64 or reversed
+    // password, is not a class and is not published. (`mokawlon-2f`, who measured
+    // all three admitted by the scrub alone.) The scrub still runs after: a
+    // password that happens to be shaped like a code passes the shape.
+    if (!CODE_SHAPE.test(code)) return undefined;
     let password = '';
     try { password = new URL(url).password; } catch { return SCRUBBED; }
     return scrubText(code, secretForms(url, password)) === code ? code : SCRUBBED;
