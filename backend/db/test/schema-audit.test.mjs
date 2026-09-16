@@ -17,8 +17,8 @@
 import { test, before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { readFileSync, readdirSync, existsSync } from 'node:fs';
-import { join, dirname } from 'node:path';
+import { readFileSync, readdirSync, existsSync, statSync } from 'node:fs';
+import { join, dirname, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
 import { databaseUrl } from './database-url.mjs';
@@ -2481,9 +2481,25 @@ describe('a grant cannot be talked into anything', () => {
     // function rather than of triggers, the question returns many more, and most
     // of them are not caches: `app_account_id` records who acted, and a
     // complaint's `due_at` is what the SLA said on the day, which a new rule must
-    // not move. A scan cannot tell a cache from a record, so WRITTEN below declares
-    // each one, the scan holds the declaration to what the bodies actually call in
+    // not move. A scan cannot tell a cache from a record, so the lists below declare
+    // each one, the scan holds the declaration to what the writers actually call in
     // both directions, and only the caches are pinned.
+    //
+    // WHAT COUNTS AS WRITTEN is deliberately too much. The first version asked for a
+    // call and a write in the same statement, and plpgsql writes the other way —
+    // `clock := complaint_processing(…)`, then `UPDATE … SET processing_label =
+    // clock.label` — so a result carried through a variable was invisible, five of
+    // the schema's own writes among them (`mokawlon-3e`, `mokawlon-84`). Now every
+    // user function called ANYWHERE in a body that writes at all counts, and the
+    // declaration does the narrowing. That is how `complaint_phone` surfaced: the
+    // register stores the phone through it and `complaint_open` finds a complainant's
+    // case by calling it again on what they type — a cache neither version named.
+    //
+    // AND THE WRITERS ARE NOT ONLY IN THE CATALOGUE. The reference seed stores
+    // `place_aliases.alias_folded = ar_fold(alias)` and the loaders store phones
+    // through `norm_phone`; `mokawlon-84` replaced ar_fold, followed the printed
+    // remedy exactly, and left 8 of 13 aliases unmatchable with schema-audit green.
+    // So the seeds and the ETL sources are read as writers too, by name.
     //
     // THE SCAN'S REACH, measured by `mokawlon-3e` and `mokawlon-84`: every schema
     // but pg_catalog and information_schema, on the keeper's side as well as the
@@ -2515,10 +2531,19 @@ describe('a grant cannot be talked into anything', () => {
     //     ACCESS EXCLUSIVE lock the DROP took: a migration is one transaction, so a
     //     VALIDATE in the same file is not the weaker lock. For that, add it
     //     `NOT VALID` here and `VALIDATE CONSTRAINT` in a LATER migration; new writes
-    //     are checked in between, existing rows are not. (`mokawlon-3e`, measured.)
-    //   a written cache — an UPDATE setting the column from the new function, in
-    //     the same migration. Touch triggers stamp `updated_at` on every row it
-    //     changes, so say so in the migration or disable them for it.
+    //     are checked in between. FIRST repair or exclude the rows the new body
+    //     refuses: under NOT VALID a refused row is not exempt, it is refused at its
+    //     next write — it cannot be paused, moderated or swept, the loader's bypass
+    //     included, and a set-based UPDATE touching it moves no row at all.
+    //     (`mokawlon-3e`, all measured.)
+    //   a cache a function writes — an UPDATE setting the column from the new
+    //     function, in the same migration. Touch triggers stamp `updated_at` on every
+    //     row it changes, so say so in the migration or disable them for it.
+    //   a cache written OUTSIDE the database — the reference seed's
+    //     `place_aliases.alias_folded`, the loaders' folded names and normalised
+    //     phones — is recomputed by nothing in it. Re-run its writer: the seed's
+    //     alias block, or a reload. `alias_folded` cannot be repaired by an UPDATE,
+    //     because the alias as typed is not stored beside it. (`mokawlon-84`.)
     // And since it is being replaced anyway, qualify what it calls
     // (`public.ar_digits(…)`) or give it `SET search_path`. Some of these call
     // unqualified today, and an unqualified call resolves against the WRITER's
@@ -2540,9 +2565,11 @@ describe('a grant cannot be talked into anything', () => {
       ['ar_digits(text)', 'text', '87526b04509e418fd6beac5bd40f80ab', 'i', 'sql', true, false, ''],
       ['ar_fold(text)', 'text', '946b8ade68d1b69f3c91a00061e95d42', 'i', 'sql', true, false, ''],
       ['complaint_digest(text,text,text,complaint_category,text,text,text,text)', 'bytea', '7788d984c44bb3f93576b43c83f354f2', 'i', 'sql', false, false, ''],
+      ['complaint_phone(text)', 'text', '8057566e9044fc1cf2146bfd00f1fc84', 'i', 'plpgsql', false, false, ''],
       ['job_key(uuid)', 'text', 'a116845971eeaa26ce2816faa7ddc261', 'i', 'sql', false, false, ''],
       ['jsonb_key_count(jsonb)', 'integer', 'b5ac636e01124394faf94e26ecc6e5b2', 'i', 'sql', false, false, ''],
       ['message_preview(text,text)', 'text', '026f3d6ee25004a70a0f016e8c13b5fa', 'i', 'sql', false, false, ''],
+      ['norm_phone(text)', 'text', 'd444ff27d118aa7838d873a9506bba1d', 'i', 'plpgsql', false, false, ''],
       ['parse_loose_price(text)', 'numeric', '0c037d08296df928861bca5042819465', 'i', 'plpgsql', false, false, ''],
       ['rating_score(integer,numeric)', 'numeric', 'e0f0a382bd620d30ff3ddb2e4e4a621d', 'i', 'sql', false, false, ''],
       ['spec_count(jsonb)', 'smallint', '495f1045b5dcb47a493b41202ebfbbfc', 'i', 'plpgsql', false, false, ''],
@@ -2550,60 +2577,90 @@ describe('a grant cannot be talked into anything', () => {
       ['verification_number_ok(verification_document,text)', 'boolean', '3b59771d0f221ec8a046531f1230d31e', 'i', 'sql', false, false, ''],
       ['verification_number_problem(verification_document,text)', 'text', 'e4156eea17445710d321ddd4b1b3ec1a', 'i', 'sql', false, false, ''],
     ];
-    // Every user function a function body calls in a statement that WRITES — `NEW.x
-    // :=`, `INTO NEW.x`, UPDATE … SET, INSERT INTO — declared as a cache (pinned,
-    // with what it keeps) or not (with why a changed body must not recompute it).
+    // Every user function called by a WRITER, declared as a cache (pinned, with what it
+    // keeps) or not (with why a changed body must not recompute what it wrote). A
+    // writer is a sql/plpgsql body containing any write — `NEW.x :=`, `INTO NEW.x`,
+    // UPDATE … SET, INSERT INTO — or a file under backend/db/seeds or backend/etl/src.
     // Per function, not per call site: a function that is a cache anywhere is pinned.
-    const WRITTEN = new Map([
-      ['account_is_suspended', [true, 'owner_visible on properties, listings and sponsored_ads, which the boards '
-        + 'filter on; it has to equal the owner\'s suspension today']],
-      ['rating_score', [true, 'contractor_profiles.rating_score, which the directory sorts on; it has to equal '
-        + 'the score of the reviews there are']],
-      ['message_preview', [true, 'conversations.last_message_text, a copy of the newest message']],
-      ['job_key', [true, 'the key a completed job is recorded under and deduplicated on; a new body re-keys the '
-        + 'next recount and records every job twice']],
-      ['complaint_digest', [true, 'complaints.source_digest, which proves the intake unaltered by being '
-        + 'recomputed; a new body makes every stored digest fail its own check']],
-      ['app_account_id', [false, 'who acted: a record of the caller, not a value derived from the row']],
-      ['app_session_id', [false, 'which session acted, read in a WHERE']],
-      ['gen_random_uuid', [false, 'a fresh identifier']],
-      ['case_token', [false, 'a random token, drawn once']],
-      ['add_business_days', [false, 'a complaint\'s due date is what the SLA said when it was set; a new rule '
-        + 'must not move a date the complainant was given']],
-      ['complaint_sla_days', [false, 'the same due date']],
-      ['accounts_conflict_arms', [false, 'the conflicts written into the moderation log at the moment of the action']],
-      ['verification_scan_cooldown', [false, 'read in the WHERE of the claim, never written']],
-      ['app_batch', [false, 'the LIMIT of a sweep or a claim: how many rows, never a value in one']],
+    const CACHES = new Map([
+      ['account_is_suspended', 'owner_visible on properties, listings and sponsored_ads, which the boards '
+        + 'filter on; it has to equal the owner\'s suspension today'],
+      ['rating_score', 'contractor_profiles.rating_score, which the directory sorts on'],
+      ['message_preview', 'conversations.last_message_text, a copy of the newest message'],
+      ['job_key', 'the key a completed job is recorded and deduplicated under; a new body records every job twice'],
+      ['complaint_digest', 'complaints.source_digest, which proves the intake unaltered by being recomputed'],
+      ['complaint_phone', 'complaints.complainant_phone, which complaint_open matches by normalising what the '
+        + 'complainant types; a new body locks every complainant out of their own case'],
+      ['norm_phone', 'accounts.phone as the loader wrote it, which the verifier and every phone lookup match by '
+        + 'normalising again'],
+      ['ar_fold', 'the folded names the loaders and the reference seed store (place_aliases.alias_folded among '
+        + 'them), which the place resolver matches with ar_fold($1)'],
     ]);
+    const NOT_CACHES = [
+      ['a record of a moment — who acted, which session, a fresh id or token, what a clock, a rule or a check '
+       + 'said then — which a new rule must not rewrite',
+       ['app_account_id', 'app_session_id', 'gen_random_uuid', 'case_token', 'add_business_days',
+        'complaint_sla_days', 'complaint_processing', 'riyadh_year', 'accounts_conflict_arms', 'plan_role_of',
+        'verification_number_problem', 'parse_loose_price']],
+      ['decides WHETHER or WHERE a write happens — a guard, a lookup, a limit, a configured ceiling — and its '
+       + 'answer is not the value stored',
+       ['app_is_etl', 'app_is_moderator', 'app_is_system', 'blocked_between', 'conversation_blocked',
+        'conversation_has', 'complaint_open', 'complaint_appeal_window', 'complaint_undecidable',
+        'complaint_conflict', 'accounts_related', 'verification_scan_cooldown', 'app_batch',
+        'otp_demo_max_attempts_per_day', 'otp_max_attempts', 'otp_max_sends_per_day', 'rate_limit_take']],
+      ['itself a writer another body or the loader calls; its own body is scanned, and what it returns is not '
+       + 'stored', ['outbox_emit', 'plan_recount', 'conversation_recount', 'complaint_stage', 'plan_accept',
+        'plan_open', 'plan_save_structure']],
+      ['a JS helper in the exporter shares the name; the SQL digest is reached, and pinned, through '
+       + 'complaint_digest', ['digest']],
+    ];
+    const DECLARED_WRITTEN = new Set([...CACHES.keys(), ...NOT_CACHES.flatMap(([, names]) => names)]);
+    assert.equal(DECLARED_WRITTEN.size, CACHES.size + NOT_CACHES.reduce((n, [, names]) => n + names.length, 0),
+      'a function is declared twice');
+
     const userNames = (await rows(`SELECT DISTINCT proname AS n FROM pg_proc
       WHERE pronamespace NOT IN ('pg_catalog'::regnamespace, 'information_schema'::regnamespace)`)).map((r) => r.n);
-    const writers = await rows(`SELECT p.proname AS f, p.prosrc AS src FROM pg_proc p
+    const calls = (code, n) => new RegExp(`(^|[^A-Za-z0-9_$.])"?${n.replace(/\W/g, '\\$&')}"?\\s*\\(`, 'i').test(code);
+    const calledByWriters = new Map();
+    const note = (n, by) => calledByWriters.set(n, [...(calledByWriters.get(n) ?? []), by]);
+    const WRITE = /\bNEW\s*\.\s*"?\w+"?\s*:=|\bINTO\s+NEW\s*\.|\bUPDATE\b[\s\S]*?\bSET\b|\bINSERT\s+INTO\b/i;
+    for (const w of await rows(`SELECT p.proname AS f, p.prosrc AS src FROM pg_proc p
       WHERE p.pronamespace NOT IN ('pg_catalog'::regnamespace, 'information_schema'::regnamespace)
-        AND p.prolang IN (SELECT oid FROM pg_language WHERE lanname IN ('sql', 'plpgsql'))`);
-    const calledWhereWritten = new Map();
-    for (const w of writers) {
+        AND p.prolang IN (SELECT oid FROM pg_language WHERE lanname IN ('sql', 'plpgsql'))`)) {
       const code = w.src.replace(/--[^\n]*/g, '').replace(/\/\*[\s\S]*?\*\//g, '').replace(/'(?:[^']|'')*'/g, "''");
-      for (const stmt of code.split(';')) {
-        if (!/\bNEW\s*\.\s*"?\w+"?\s*:=|\bINTO\s+NEW\s*\.|\bUPDATE\b[\s\S]*\bSET\b|\bINSERT\s+INTO\b/i.test(stmt)) continue;
-        for (const n of userNames) {
-          if (new RegExp(`(^|[^A-Za-z0-9_$])"?${n.replace(/\W/g, '\\$&')}"?\\s*\\(`, 'i').test(stmt)) {
-            calledWhereWritten.set(n, [...(calledWhereWritten.get(n) ?? []), w.f]);
-          }
-        }
-      }
+      if (!WRITE.test(code)) continue;
+      for (const n of userNames) if (n !== w.f && calls(code, n)) note(n, w.f);
     }
-    // CONTROL: the scan found the cache it was written for, and a record beside it.
-    assert.ok(calledWhereWritten.get('account_is_suspended')?.includes('trg_set_owner_visible'),
-      'the writer scan did not find trg_set_owner_visible storing account_is_suspended');
-    assert.ok(calledWhereWritten.has('app_account_id'), 'the writer scan found no record either');
-    const undeclared = [...calledWhereWritten.keys()].filter((n) => !WRITTEN.has(n)).sort()
-      .map((n) => `${n}, written by ${[...new Set(calledWhereWritten.get(n))].sort().join(', ')}`);
+    const outside = [];
+    const walk = (dir) => {
+      for (const name of readdirSync(dir)) {
+        if (['node_modules', 'out', 'test'].includes(name)) continue;
+        const p = join(dir, name);
+        if (statSync(p).isDirectory()) walk(p);
+        else if (/\.(sql|mjs|ts)$/.test(name)) outside.push(p);
+      }
+    };
+    walk(join(REPO, 'backend/db/seeds'));
+    walk(join(REPO, 'backend/etl/src'));
+    for (const f of outside) {
+      const code = readFileSync(f, 'utf8').split('\n').map((l) => (/^\s*(--|\/\/|\*|\/\*)/.test(l) ? '' : l)).join('\n');
+      for (const n of userNames) if (calls(code, n)) note(n, relative(REPO, f));
+    }
+    // CONTROLS: a cache written through a variable-free call, a result carried
+    // through a variable, and a cache written by a file outside the database.
+    assert.ok(calledByWriters.get('account_is_suspended')?.includes('trg_set_owner_visible'),
+      'the scan did not find trg_set_owner_visible storing account_is_suspended');
+    assert.ok(calledByWriters.get('complaint_processing')?.includes('complaint_decide'),
+      'the scan did not follow complaint_processing through a variable into complaint_decide');
+    assert.ok(calledByWriters.get('ar_fold')?.includes('backend/db/seeds/0010_reference.sql'),
+      'the scan did not read the reference seed as a writer');
+    const undeclared = [...calledByWriters.keys()].filter((n) => !DECLARED_WRITTEN.has(n)).sort()
+      .map((n) => `${n}, called by ${[...new Set(calledByWriters.get(n))].sort().join(', ')}`);
     assert.deepEqual(undeclared, [],
-      'these functions have their results written into rows and are not declared in WRITTEN as a cache '
-      + '(pinned) or not (with the reason a new body must not recompute what they wrote)');
-    assert.deepEqual([...WRITTEN.keys()].filter((n) => !calledWhereWritten.has(n)).sort(), [],
-      'WRITTEN declares these, and no body writes their result any more');
-    const CACHES = [...WRITTEN].filter(([, [cache]]) => cache).map(([n]) => n);
+      'these functions are called by a body or a file that writes rows, and are declared neither in CACHES '
+      + '(pinned) nor in NOT_CACHES (with the reason a new body must not recompute what they wrote)');
+    assert.deepEqual([...DECLARED_WRITTEN].filter((n) => !calledByWriters.has(n)).sort(), [],
+      'these are declared, and no writer calls them any more');
 
     const DERIVE = `
       WITH RECURSIVE keeper(kind, refclassid, refobjid) AS (
@@ -2646,7 +2703,7 @@ describe('a grant cannot be talked into anything', () => {
              p.provolatile AS vol, l.lanname AS lang, p.proisstrict AS strict, p.prosecdef AS definer,
              coalesce(array_to_string(p.proconfig, ','), '') AS settings
         FROM reach r JOIN pg_proc p ON p.oid = r.fn JOIN pg_language l ON l.oid = p.prolang
-       ORDER BY 1`, [CACHES])).map((r) => [r.sig, r.returns, r.body, r.vol, r.lang, r.strict, r.definer, r.settings]);
+       ORDER BY 1`, [[...CACHES.keys()]])).map((r) => [r.sig, r.returns, r.body, r.vol, r.lang, r.strict, r.definer, r.settings]);
 
     // CONTROLS, beside the result: each kind of keeper found a function it alone
     // accounts for or shares, and the body scan found a callee no keeper names — so
@@ -2655,7 +2712,7 @@ describe('a grant cannot be talked into anything', () => {
     const byKind = Object.fromEntries((await rows(`${DERIVE}
       SELECT kind, array_agg(DISTINCT p.oid::regprocedure::text ORDER BY p.oid::regprocedure::text) AS fns
         FROM direct d JOIN userfn u ON u.oid = d.fn JOIN pg_proc p ON p.oid = d.fn
-       GROUP BY kind`, [CACHES])).map((r) => [r.kind, r.fns]));
+       GROUP BY kind`, [[...CACHES.keys()]])).map((r) => [r.kind, r.fns]));
     assert.ok(byKind.written?.some((s) => s.startsWith('account_is_suspended(')), 'the written caches yielded no account_is_suspended');
     assert.ok(byKind.column?.includes('spec_count(jsonb)'), 'the generated columns yielded no spec_count');
     assert.ok(byKind.index?.includes('ar_fold(text)'), 'the indexes yielded no ar_fold');
