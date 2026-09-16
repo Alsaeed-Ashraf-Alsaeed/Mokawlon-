@@ -1,0 +1,31 @@
+{
+  "about": "The property board's rooms and baths filters, as cases. ONE table for both boards: the website's meetsRoomFilter (webapp/src/lib/__tests__/property-room-filter.test.ts) and G1's SQL (backend/api/test/properties.db.test.ts) run every case, so the two cannot disagree on which listings pass. A rooms threshold reads the GREATER of rooms and bedrooms; a baths threshold reads bathrooms alone; a listing that states no count passes no threshold; and a key the rule does not read — floors, livingRooms, a hotel's roomsCount — never lifts a listing past one, alone or beside a key it does read. `rooms` and `baths` are thresholds or null for no filter; `passes` is the answer.",
+  "cases": [
+    { "name": "rooms meets it", "specs": { "rooms": 3 }, "rooms": 3, "baths": null, "passes": true },
+    { "name": "rooms falls short", "specs": { "rooms": 2 }, "rooms": 3, "baths": null, "passes": false },
+    { "name": "bedrooms alone meets it", "specs": { "bedrooms": 3 }, "rooms": 3, "baths": null, "passes": true },
+    { "name": "rooms 2 with bedrooms 4 passes 3 or more, though the card shows «2 غرف»", "specs": { "rooms": 2, "bedrooms": 4 }, "rooms": 3, "baths": null, "passes": true },
+    { "name": "rooms 4 with bedrooms 2 passes too", "specs": { "rooms": 4, "bedrooms": 2 }, "rooms": 3, "baths": null, "passes": true },
+    { "name": "no count at all passes no threshold, not even 1", "specs": {}, "rooms": 1, "baths": null, "passes": false },
+    { "name": "a stated zero is no count", "specs": { "rooms": 0 }, "rooms": 1, "baths": null, "passes": false },
+    { "name": "Arabic-Indic digits count", "specs": { "rooms": "٣" }, "rooms": 3, "baths": null, "passes": true },
+    { "name": "a fraction is no count", "specs": { "rooms": 2.5 }, "rooms": 2, "baths": null, "passes": false },
+    { "name": "text that is not a count is none", "specs": { "rooms": "0x10" }, "rooms": 1, "baths": null, "passes": false },
+    { "name": "bathrooms meets it", "specs": { "bathrooms": 2 }, "rooms": null, "baths": 2, "passes": true },
+    { "name": "bathrooms falls short", "specs": { "bathrooms": 1 }, "rooms": null, "baths": 2, "passes": false },
+    { "name": "no bathrooms passes no threshold", "specs": { "rooms": 5 }, "rooms": null, "baths": 1, "passes": false },
+    { "name": "Persian digits count", "specs": { "bathrooms": "۲" }, "rooms": null, "baths": 2, "passes": true },
+    { "name": "floors do not count as rooms", "specs": { "floors": 5 }, "rooms": 1, "baths": null, "passes": false },
+    { "name": "living rooms do not count as rooms", "specs": { "livingRooms": 3 }, "rooms": 1, "baths": null, "passes": false },
+    { "name": "a hotel's roomsCount does not count as rooms (decided, 5b-i)", "specs": { "roomsCount": 200 }, "rooms": 1, "baths": null, "passes": false },
+    { "name": "bedrooms do not count as baths", "specs": { "bedrooms": 3 }, "rooms": null, "baths": 1, "passes": false },
+    { "name": "rooms do not count as baths", "specs": { "rooms": 3 }, "rooms": null, "baths": 1, "passes": false },
+    { "name": "bathrooms do not count as rooms", "specs": { "bathrooms": 4 }, "rooms": 1, "baths": null, "passes": false },
+    { "name": "floors do not lift rooms 2 to 3", "specs": { "rooms": 2, "floors": 5 }, "rooms": 3, "baths": null, "passes": false },
+    { "name": "a hotel's roomsCount does not lift rooms 2 to 3", "specs": { "rooms": 2, "roomsCount": 200 }, "rooms": 3, "baths": null, "passes": false },
+    { "name": "bedrooms do not lift bathrooms 1 to 2", "specs": { "bathrooms": 1, "bedrooms": 3 }, "rooms": null, "baths": 2, "passes": false },
+    { "name": "both must hold, and baths does not", "specs": { "rooms": 3, "bathrooms": 1 }, "rooms": 3, "baths": 2, "passes": false },
+    { "name": "both must hold, and both do", "specs": { "rooms": 3, "bathrooms": 2 }, "rooms": 3, "baths": 2, "passes": true },
+    { "name": "CONTROL — with no threshold every listing passes, the one with no counts included", "specs": {}, "rooms": null, "baths": null, "passes": true }
+  ]
+}

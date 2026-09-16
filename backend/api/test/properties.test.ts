@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import { buildServer } from '../src/server.ts';
 import { type Queryer } from '../../core/src/contractors.ts';
 import {
-  listProperties, PROPERTY_PAGE_SCHEMA, MAX_LIMIT, SORTS, type Sort,
+  listProperties, card, PROPERTY_PAGE_SCHEMA, PROPERTY_CARD_SCHEMA, MAX_LIMIT, SORTS, type Sort,
 } from '../../core/src/properties.ts';
 import { encodeCursor, decodeCursor, BadCursorError } from '../../core/src/cursor.ts';
 
@@ -36,6 +36,9 @@ const row = (over: Record<string, unknown> = {}) => ({
   deal_status: 'available', ad_license_number: '7200012345',
   cover_image: 'https://files.mokawlon.com/public/images/a.webp',
   posted_at: new Date('2026-03-04T09:00:00Z'),
+  // smallint columns, which pg hands back as numbers; `floors` NULL, as a listing
+  // that states none has it.
+  rooms: 3, bedrooms: 2, bathrooms: 2, floors: null,
   // BOTH, because the real query returns both and they are deliberately
   // different. `posted_at` is what `pg` hands back — a JS Date, millisecond
   // precision — and `sort_key` is the `::text` rendering that keeps the
@@ -128,6 +131,39 @@ describe('a property card carries what a buyer needs, and nothing about the sell
   });
 });
 
+describe('THE PUBLISHED CARD IS A LITERAL LIST, and both the mapper and the schema equal it', () => {
+  // EDITING THIS LIST CHANGES WHAT THE PRODUCT PUBLISHES on three endpoints — G1,
+  // the strip and the similar rail — so it is a product decision, not a test fix.
+  // It is written out rather than read from `card()` or the schema, because a
+  // guard reading its expectation from the declaration it guards cannot see that
+  // declaration change; and the two are held to it separately, because a mapper
+  // and a schema dropping a field TOGETHER agree with each other and nothing else
+  // (`mokawlon-3a`, `mokawlon-e6`). Room counts joined in 5b-iii.
+  const PUBLISHED = [
+    'id', 'slug', 'title', 'description', 'propertyType', 'offerType', 'offerGroup',
+    'advertiserRole', 'cityId', 'regionId', 'districtId', 'districtRaw', 'area', 'price',
+    'priceNegotiable', 'dealStatus', 'adLicenseNumber', 'coverImage', 'postedAt',
+    'rooms', 'bedrooms', 'bathrooms', 'floors',
+  ].sort();
+
+  test('card() builds exactly the published keys, from a row the real query returns', () => {
+    assert.deepEqual(Object.keys(card(row())).sort(), PUBLISHED);
+  });
+
+  test('the one card schema names exactly the published keys', () => {
+    assert.deepEqual(Object.keys(PROPERTY_CARD_SCHEMA.properties).sort(), PUBLISHED);
+    // And G1's page uses that schema rather than a copy of it — the strip and the
+    // similar rail had one that would have dropped the room counts.
+    assert.equal(PROPERTY_PAGE_SCHEMA.properties.items.items, PROPERTY_CARD_SCHEMA);
+  });
+
+  test('the counts arrive as the numbers stored, and a count nobody stated as null', () => {
+    const c = card(row());
+    assert.deepEqual([c.rooms, c.bedrooms, c.bathrooms, c.floors], [3, 2, 2, null]);
+    assert.deepEqual([card(row({ rooms: null })).rooms], [null], 'a NULL count became something else');
+  });
+});
+
 describe('the filters that reach SQL are the filters that were asked for', () => {
   const asked = async (q: Parameters<typeof listProperties>[1]) => {
     const { db, seen } = fakeDb([]);
@@ -215,6 +251,21 @@ describe('the filters that reach SQL are the filters that were asked for', () =>
       assert.equal(where, clause,
         `${Object.keys(q)[0]} does not compare the stated value — and an index `
         + 'covers only the exact expression, so any wrapping is a silent seq scan');
+    }
+  });
+
+  test('rooms reads the greater of rooms and bedrooms, baths reads bathrooms, both bound', async () => {
+    // ONE FILTER AT A TIME, AN EXACT MATCH, for the reason the price test gives. The
+    // semantics are held to the shared cases in `properties.db.test.ts`; this pins
+    // that the value is a parameter and the expression is the one those cases ran.
+    for (const [q, clause] of [
+      [{ rooms: 3 }, 'WHERE greatest(p.rooms, p.bedrooms) >= $1'],
+      [{ baths: 2 }, 'WHERE p.bathrooms >= $1'],
+    ] as const) {
+      const { sql, params } = await asked(q);
+      const where = topLevelWhere(sql).replace('FROM properties_live p', '').trim().replace(/\s+/g, ' ');
+      assert.equal(where, clause);
+      assert.equal(params[0], Object.values(q)[0]);
     }
   });
 
@@ -338,6 +389,23 @@ describe('the route answers', () => {
     await app.close();
     assert.equal(res.statusCode, 400);
     assert.equal(res.json().error.code, 'validation_failed');
+  });
+
+  test('rooms and baths are thresholds from 1: zero, a fraction and text are 400', async () => {
+    // A stated zero is stored as no count, so a threshold of 0 would pass listings
+    // that state none. The route refuses it rather than answering something else.
+    const { db, seen } = fakeDb([row()]);
+    const app = await serve({ db });
+    for (const url of ['rooms=0', 'baths=0', 'rooms=2.5', 'rooms=three', 'rooms=51']) {
+      const res = await app.inject({ method: 'GET', url: `/api/v1/properties?${url}` });
+      assert.equal(res.statusCode, 400, `${url} was not refused`);
+    }
+    // CONTROL: a valid threshold reaches the query, coerced to a number.
+    const ok = await app.inject({ method: 'GET', url: '/api/v1/properties?rooms=3&baths=2' });
+    await app.close();
+    assert.equal(ok.statusCode, 200);
+    assert.deepEqual(seen[seen.length - 1].params.slice(0, 2), [3, 2]);
+    assert.equal(ok.json().items[0].rooms, 3, 'the response schema dropped the room count');
   });
 
   test('a bad cursor is a 400 with its own code, and a bad sort is a 400 too', async () => {

@@ -47,7 +47,7 @@
 // was relying on to stop at four. The reasoning and both plans are in the
 // migration; the short version is that the absent rail index is a decision.
 import {
-  type Queryer, type PropertyCard, CARD_COLUMNS, card,
+  type Queryer, type PropertyCard, CARD_COLUMNS, card, PROPERTY_CARD_SCHEMA,
 } from './properties.ts';
 
 /** Six, matching what the home page renders. Bounded so the route cannot ask for a board. */
@@ -191,32 +191,8 @@ export async function similarProperties(
  * it has a second thing to say; saying `{items}` here would imply a `nextCursor`
  * is coming.
  */
-const CARD_SCHEMA = {
-  type: 'object',
-  properties: {
-    id: { type: 'string' }, slug: { type: ['string', 'null'] },
-    title: { type: 'string' }, description: { type: 'string' },
-    propertyType: { type: ['string', 'null'] },
-    offerType: { type: ['string', 'null'] },
-    offerGroup: { type: ['string', 'null'] },
-    advertiserRole: { type: ['string', 'null'] },
-    cityId: { type: ['integer', 'null'] },
-    regionId: { type: ['integer', 'null'] },
-    districtId: { type: ['integer', 'null'] },
-    districtRaw: { type: ['string', 'null'] },
-    area: { type: ['number', 'null'] },
-    price: { type: ['number', 'null'] },
-    priceNegotiable: { type: 'boolean' },
-    dealStatus: { type: ['string', 'null'] },
-    adLicenseNumber: { type: ['string', 'null'] },
-    coverImage: { type: ['string', 'null'] },
-    postedAt: { type: 'string' },
-  },
-  required: ['id', 'title', 'postedAt'],
-} as const;
-
 export const PROPERTY_LIST_SCHEMA = {
   type: 'object',
-  properties: { items: { type: 'array', items: CARD_SCHEMA } },
+  properties: { items: { type: 'array', items: PROPERTY_CARD_SCHEMA } },
   required: ['items'],
 } as const;

@@ -766,6 +766,10 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
           areaMin: { type: 'number', minimum: 0 },
           areaMax: { type: 'number', minimum: 0 },
           postedAfter: { type: 'string', format: 'date-time' },
+          // From 1: a stated zero is stored as no count, so a threshold of 0 would
+          // pass listings that state none — the website's picker offers 1 to 6.
+          rooms: { type: 'integer', minimum: 1, maximum: 50 },
+          baths: { type: 'integer', minimum: 1, maximum: 50 },
           sort: { type: 'string', enum: [...PROP_SORTS] },
           limit: { type: 'integer', minimum: 1, maximum: PROP_MAX_LIMIT,
                    default: PROP_DEFAULT_LIMIT },
@@ -793,7 +797,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
     const q = req.query as {
       offerGroup?: string; type?: string; city?: number; region?: number;
       district?: number; priceMin?: number; priceMax?: number; areaMin?: number;
-      areaMax?: number; postedAfter?: string; sort?: PropSort;
+      areaMax?: number; postedAfter?: string; rooms?: number; baths?: number; sort?: PropSort;
       limit?: number; cursor?: string;
     };
     try {

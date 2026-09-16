@@ -13,6 +13,7 @@
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import pg from 'pg';
+import { readFileSync } from 'node:fs';
 import { listProperties, SORTS, type Sort } from '../../core/src/properties.ts';
 import { encodeCursor, decodeCursor } from '../../core/src/cursor.ts';
 import { describeRejection } from '../../core/src/errors.ts';
@@ -87,12 +88,12 @@ describe("G1's statement is valid against the schema it describes", () => {
     assert.ok(Array.isArray(page.items));
   });
 
-  test('every filter is valid SQL, all ten at once', async (t) => {
+  test('every filter is valid SQL, all twelve at once', async (t) => {
     if (needDb(t)) return;
     const page = await listProperties(via(pool!), {
       offerGroup: 'sale', type: 'villa', city: 1, region: 1, district: 1,
       priceMin: 1, priceMax: 9_000_000, areaMin: 1, areaMax: 10_000,
-      postedAfter: '2020-01-01T00:00:00Z',
+      postedAfter: '2020-01-01T00:00:00Z', rooms: 1, baths: 1,
     });
     assert.ok(Array.isArray(page.items));
   });
@@ -145,6 +146,7 @@ describe("G1's statement is valid against the schema it describes", () => {
           regionId: null, districtId: null, districtRaw: null, area: null,
           price: null, priceNegotiable: false, dealStatus: null,
           adLicenseNumber: null, coverImage: null, postedAt: '',
+          rooms: null, bedrooms: null, bathrooms: null, floors: null,
         }) as unknown as Record<string, unknown>);
       for (const forbidden of ['contactPhone', 'contact_phone', 'nationalAddress',
                                'national_address', 'location', 'locationUrl',
@@ -186,6 +188,11 @@ describe("G1's statement is valid against the schema it describes", () => {
       `properties_live was not found, so the assertion above checked nothing: ${cols}`);
   });
 });
+
+/** The cases both boards run: the website's `meetsRoomFilter` and this SQL. */
+const ROOM_CASES: { name: string; specs: Record<string, unknown>; rooms: number | null;
+  baths: number | null; passes: boolean }[] = JSON.parse(readFileSync(
+  new URL('../../db/test/room-filter-cases.json', import.meta.url), 'utf8')).cases;
 
 describe('the board pages over real rows without dropping or repeating one', () => {
   // THE ONE THING NO UNIT TEST CAN CHECK. `cursor.ts` says so itself: it cannot
@@ -331,6 +338,24 @@ describe('the board pages over real rows without dropping or repeating one', () 
         `UPDATE properties SET status='approved', reviewed_at=now(),
            expires_at = now() + interval '60 days' WHERE id=$1`, [id]);
     }
+    // THE ROOM FILTER'S CASES, one live advert each, slugged `g1rf-<n>` so the paging
+    // tests above (which read `g1-`) never see them. Specs are written verbatim;
+    // the four count columns are what `spec_count()` makes of them.
+    let n = 0;
+    for (const c of ROOM_CASES) {
+      const id = (await client.query(
+        `INSERT INTO properties (owner_id, slug, title, property_type, offer_type, offer_group,
+                                 price, specs, ad_license_number, ad_license_expiry, posted_at)
+         VALUES ($1, $2, 'شقة للبيع', 'apartment', 'sale', 'sale', 1500000, $3::jsonb,
+                 '7200012345', '2027-01-01', now() - interval '30 days') RETURNING id`,
+        [a, `g1rf-${n++}`, JSON.stringify(c.specs)])).rows[0].id;
+      await client.query(
+        `INSERT INTO property_images (property_id, ordinal, url) VALUES
+           ($1,1,'https://x/1.webp'), ($1,2,'https://x/2.webp'), ($1,3,'https://x/3.webp')`, [id]);
+      await client.query(
+        `UPDATE properties SET status='approved', reviewed_at=now(),
+           expires_at = now() + interval '60 days' WHERE id=$1`, [id]);
+    }
   });
   after(async () => {
     if (client) { await client.query('ROLLBACK'); await client.end(); }
@@ -358,7 +383,9 @@ describe('the board pages over real rows without dropping or repeating one', () 
         const walked: string[] = [];
         const minted: string[] = [];
         let cursor: string | undefined;
-        for (let guard = 0; guard < 10; guard++) {
+        // A runaway guard, not a page count: the room-filter adverts share this board,
+        // so a walk in twos is about twenty pages.
+        for (let guard = 0; guard < 100; guard++) {
           const page: { items: { slug: string | null }[]; nextCursor: string | null } =
             await listProperties(q, { sort, limit: 2, cursor });
           walked.push(...mine(page));
@@ -495,6 +522,58 @@ describe('the board pages over real rows without dropping or repeating one', () 
         'the ascending index satisfies the descending requirement, so the direction '
         + 'half of this check proves nothing');
     });
+
+  test('THE ROOM FILTERS ANSWER EVERY SHARED CASE the way the website does', async (t) => {
+    if (needDb(t)) return;
+    // `backend/db/test/room-filter-cases.json` is the rule, and the website's
+    // `meetsRoomFilter` runs the same file, so the Postgres board and the Firestore
+    // board cannot disagree about which listings pass (`mokawlon-84`). Each case
+    // is its own advert, queried with that case's thresholds only.
+    const q = via(client!);
+    const wrong: string[] = [];
+    let passed = 0;
+    for (const [i, c] of ROOM_CASES.entries()) {
+      const page = await q0(q, { type: 'apartment', ...(c.rooms === null ? {} : { rooms: c.rooms }),
+                                 ...(c.baths === null ? {} : { baths: c.baths }) });
+      const here = page.items.some((it) => it.slug === `g1rf-${i}`);
+      if (here) passed++;
+      if (here !== c.passes) wrong.push(`${c.name}: ${here ? 'passed' : 'excluded'}`);
+    }
+    assert.deepEqual(wrong, [], 'G1 disagrees with the shared room-filter cases');
+    // CONTROLS: the fixtures are live (the unfiltered case found its advert), and the
+    // filters both admit and exclude — agreement is not every advert missing.
+    assert.ok(passed > 0 && passed < ROOM_CASES.length, `${passed} of ${ROOM_CASES.length} adverts passed`);
+  });
+
+  test('and the card carries the counts Postgres stored, read from a real row', async (t) => {
+    if (needDb(t)) return;
+    const i = ROOM_CASES.findIndex((c) => c.name === 'rooms 2 with bedrooms 4 passes 3 or more, though the card shows «2 غرف»');
+    assert.ok(i >= 0, 'the case this reads is gone from the table');
+    const page = await q0(via(client!), { type: 'apartment', rooms: 3 });
+    const it = page.items.find((x) => x.slug === `g1rf-${i}`);
+    assert.ok(it, 'the advert was not on the page');
+    assert.deepEqual([it.rooms, it.bedrooms, it.bathrooms, it.floors], [2, 4, null, null]);
+  });
+
+  test("the real query's row has exactly the columns the card reads, written out", async (t) => {
+    if (needDb(t)) return;
+    // THE ONE PARTY THAT CANNOT BE EDITED TO AGREE. A literal list, not read from
+    // `PROPERTY_CARD_COLUMNS`: a column dropped from the SELECT, the mapper and
+    // the schema together agrees with every declaration and not with this
+    // (`mokawlon-3a`). Editing it changes what three endpoints publish.
+    let raw: Record<string, unknown>[] = [];
+    const recording = { query: async (sql: string, params: readonly unknown[] = []) => {
+      raw = (await client!.query(sql, params as unknown[])).rows; return { rows: raw };
+    } };
+    await listProperties(recording, { limit: 1 });
+    assert.ok(raw.length > 0, 'no row came back, so the key set was not read');
+    assert.deepEqual(Object.keys(raw[0]).sort(), [
+      'ad_license_number', 'advertiser_role', 'area', 'bathrooms', 'bedrooms', 'city_id',
+      'cover_image', 'deal_status', 'description', 'district_id', 'district_raw', 'floors',
+      'id', 'offer_group', 'offer_type', 'posted_at', 'price', 'price_negotiable',
+      'property_type', 'region_id', 'rooms', 'slug', 'sort_key', 'title',
+    ]);
+  });
 
   test('the unpriced advert sorts last under both price orders, and is reached', async (t) => {
     if (needDb(t)) return;

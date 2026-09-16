@@ -69,8 +69,8 @@
 // a regulatory disclosure, so a board that hid it would be less compliant than
 // the Firestore page it replaces, not more private.
 //
-// ROOMS AND BATHS ARE NOT FILTERED HERE YET, though the plan lists them among
-// G1's filters. The counts are `spec_fields` of kind `integer` whose values live
+// ROOMS AND BATHS ARE READ FROM FOUR PROMOTED COLUMNS, NEVER FROM `specs`. The
+// counts are `spec_fields` of kind `integer` whose values live
 // in `specs`, written verbatim from Firestore, so a value under `rooms` may be the
 // number 3, the string "3", "٣", or a sentence. A filter written over `specs`
 // either raises 22P02 on the first row that is not a numeral, turning it into a
@@ -79,17 +79,35 @@
 //
 // So four were promoted instead. Since `0204`, `rooms`, `bedrooms`, `bathrooms`
 // and `floors` are columns of `properties` and of `properties_live`, generated
-// from `specs` by `spec_count()`. This module neither selects nor filters on them
-// yet. `livingRooms` was not promoted and is still only a key in `specs`.
+// from `specs` by `spec_count()` — the same reading as the website's `specCount`.
+// The card carries all four and G1 filters on them. `livingRooms` was not
+// promoted and is still only a key in `specs`.
 //
-// FOR WHOEVER ADDS THE FILTER (`mokawlon-84`, measured on the catalogue):
-//   - a hotel states its rooms under `roomsCount` (1..10000), never `rooms`, so a
-//     rooms filter never matches a hotel; declare that, or read the key;
-//   - `spec_fields` allows 0 for rooms, bedrooms and bathrooms, and both readings
-//     store a stated zero as NULL, so 0 must never be offered as a threshold;
-//   - the website filters on the GREATER of rooms and bedrooms while its card shows
-//     rooms, else bedrooms: `meetsRoomFilter` in `webapp/src/lib/models/property.ts`
-//     is the website's rule, with cases — hold the SQL to the same cases.
+// THE FILTER IS THE WEBSITE'S RULE, held to the same cases
+// (`backend/db/test/room-filter-cases.json`, run by both boards):
+//   - rooms reads the GREATER of rooms and bedrooms — `greatest` ignores a NULL,
+//     so a listing with only bedrooms passes on them — while the card shows rooms,
+//     else bedrooms (`mokawlon-84`);
+//   - a listing that states no count passes no threshold: a NULL comparison is
+//     not true;
+//   - a hotel states its rooms under `roomsCount`, never `rooms`, so no rooms
+//     threshold matches a hotel. Decided in 5b-i, and a case;
+//   - `spec_fields` allows 0, and both readings store a stated zero as NULL, so
+//     the route accepts thresholds from 1.
+//
+// THE PLAN, MEASURED, AND WHAT IT FOUND BESIDE IT. 50,000 live adverts in a copy,
+// 7 distinct room values (so the filter is not degenerate), `offer_group` bound:
+//   as the OWNER    Index Scan on properties_strip, 17 rows read, 5–12 buffers — the
+//                   room filter is a Filter on that scan and adds nothing to it; a
+//                   rare threshold simply reads further before 16 match.
+//   as the APP role Seq Scan over all 50,000 and a top-N sort, 52,455 buffers, with
+//                   or WITHOUT a room filter; with seq scans disabled it walks an
+//                   unrelated index over all 50,000 instead (102,496 buffers).
+// So the filter needs no index of its own, and the board has a problem that is not
+// this batch's: as the role the API connects as, neither partial board index is
+// usable at all. The likely cause is `properties_board`'s policy, an OR over
+// functions that are not leakproof, which the planner cannot use to prove a partial
+// index's predicate. Filed as its own batch rather than fixed here.
 import {
   encodeCursor as encode, decodeCursor as decode, cursorFor, BadCursorError,
 } from './cursor.ts';
@@ -120,6 +138,10 @@ export interface PropertyCard {
   adLicenseNumber: string | null;
   coverImage: string | null;
   postedAt: string;
+  rooms: number | null;
+  bedrooms: number | null;
+  bathrooms: number | null;
+  floors: number | null;
 }
 
 /**
@@ -146,6 +168,8 @@ export interface PropertyQuery {
   areaMin?: number;
   areaMax?: number;
   postedAfter?: string;
+  rooms?: number;
+  baths?: number;
   sort?: Sort;
   limit?: number;
   cursor?: string;
@@ -230,6 +254,7 @@ export const CARD_COLUMNS = `p.id, p.slug, p.title, p.description, p.property_ty
             p.offer_type, p.offer_group, p.advertiser_role, p.city_id, p.region_id,
             p.district_id, p.district_raw, p.area, p.price, p.price_negotiable,
             p.deal_status, p.ad_license_number, p.posted_at,
+            p.rooms, p.bedrooms, p.bathrooms, p.floors,
             -- LATERAL, not a JOIN. A property has up to 30 photos and a join
             -- would return the row once per photo: the page would carry
             -- duplicates and the keyset would step over rows it had already
@@ -242,7 +267,8 @@ export const PROPERTY_CARD_COLUMNS = [
   'id', 'slug', 'title', 'description', 'property_type', 'offer_type',
   'offer_group', 'advertiser_role', 'city_id', 'region_id', 'district_id',
   'district_raw', 'area', 'price', 'price_negotiable', 'deal_status',
-  'ad_license_number', 'posted_at', 'cover_image',
+  'ad_license_number', 'posted_at', 'rooms', 'bedrooms', 'bathrooms', 'floors',
+  'cover_image',
 ] as const;
 
 export function card(r: Record<string, unknown>): PropertyCard {
@@ -274,6 +300,12 @@ export function card(r: Record<string, unknown>): PropertyCard {
     adLicenseNumber: str(r.ad_license_number),
     coverImage: str(r.cover_image),
     postedAt: iso(r.posted_at),
+    // smallint, so pg hands back a number; `num` still maps NULL to null, which is
+    // "the listing states no count", never 0.
+    rooms: num(r.rooms),
+    bedrooms: num(r.bedrooms),
+    bathrooms: num(r.bathrooms),
+    floors: num(r.floors),
   };
 }
 
@@ -342,6 +374,9 @@ export async function listProperties(
   if (q.areaMin !== undefined) where.push(`${stated('area')} >= ${push(q.areaMin)}`);
   if (q.areaMax !== undefined) where.push(`${stated('area')} <= ${push(q.areaMax)}`);
   if (q.postedAfter !== undefined) where.push(`p.posted_at > ${push(q.postedAfter)}`);
+  // See the header: the website's rule, held to the shared cases.
+  if (q.rooms !== undefined) where.push(`greatest(p.rooms, p.bedrooms) >= ${push(q.rooms)}`);
+  if (q.baths !== undefined) where.push(`p.bathrooms >= ${push(q.baths)}`);
 
   const cursor = q.cursor === undefined ? null : decodeCursor(q.cursor, sort);
   if (q.cursor !== undefined && cursor === null) {
@@ -400,36 +435,45 @@ export async function listProperties(
   };
 }
 
-/** The response schema. Fastify drops every property this does not name. */
+/**
+ * THE CARD'S RESPONSE SCHEMA, ONE FOR THE THREE ROUTES THAT SERVE A CARD — G1, the
+ * strip and the similar rail. It was two copies, this one and `property-related.ts`'s,
+ * agreeing by hand; adding the room counts to one would have left the other
+ * dropping them on two endpoints. Fastify drops every property this does not name.
+ */
+export const PROPERTY_CARD_SCHEMA = {
+  type: 'object',
+  properties: {
+    id: { type: 'string' }, slug: { type: ['string', 'null'] },
+    title: { type: 'string' }, description: { type: 'string' },
+    propertyType: { type: ['string', 'null'] },
+    offerType: { type: ['string', 'null'] },
+    offerGroup: { type: ['string', 'null'] },
+    advertiserRole: { type: ['string', 'null'] },
+    cityId: { type: ['integer', 'null'] },
+    regionId: { type: ['integer', 'null'] },
+    districtId: { type: ['integer', 'null'] },
+    districtRaw: { type: ['string', 'null'] },
+    area: { type: ['number', 'null'] },
+    price: { type: ['number', 'null'] },
+    priceNegotiable: { type: 'boolean' },
+    dealStatus: { type: ['string', 'null'] },
+    adLicenseNumber: { type: ['string', 'null'] },
+    coverImage: { type: ['string', 'null'] },
+    postedAt: { type: 'string' },
+    rooms: { type: ['integer', 'null'] },
+    bedrooms: { type: ['integer', 'null'] },
+    bathrooms: { type: ['integer', 'null'] },
+    floors: { type: ['integer', 'null'] },
+  },
+  required: ['id', 'title', 'postedAt'],
+} as const;
+
+/** G1's page. */
 export const PROPERTY_PAGE_SCHEMA = {
   type: 'object',
   properties: {
-    items: {
-      type: 'array',
-      items: {
-        type: 'object',
-        properties: {
-          id: { type: 'string' }, slug: { type: ['string', 'null'] },
-          title: { type: 'string' }, description: { type: 'string' },
-          propertyType: { type: ['string', 'null'] },
-          offerType: { type: ['string', 'null'] },
-          offerGroup: { type: ['string', 'null'] },
-          advertiserRole: { type: ['string', 'null'] },
-          cityId: { type: ['integer', 'null'] },
-          regionId: { type: ['integer', 'null'] },
-          districtId: { type: ['integer', 'null'] },
-          districtRaw: { type: ['string', 'null'] },
-          area: { type: ['number', 'null'] },
-          price: { type: ['number', 'null'] },
-          priceNegotiable: { type: 'boolean' },
-          dealStatus: { type: ['string', 'null'] },
-          adLicenseNumber: { type: ['string', 'null'] },
-          coverImage: { type: ['string', 'null'] },
-          postedAt: { type: 'string' },
-        },
-        required: ['id', 'title', 'postedAt'],
-      },
-    },
+    items: { type: 'array', items: PROPERTY_CARD_SCHEMA },
     nextCursor: { type: ['string', 'null'] },
   },
   required: ['items', 'nextCursor'],
