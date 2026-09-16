@@ -2287,13 +2287,17 @@ describe('a grant cannot be talked into anything', () => {
     // checksum — so a database that ran an older `ar_fold` keeps folding by the
     // old rules, silently, in ten columns across eight tables, while reporting
     // every test green. This is the one check that can tell the two apart.
+    // Every schema, not only public: a table an extension or a later migration puts
+    // elsewhere keeps stale rows just the same. `regclass` prints the schema only
+    // where the search path would not find the table. (`mokawlon-3e`, `mokawlon-84`.)
     const cols = await rows(`
-      SELECT c.relname AS tbl, a.attname AS col, pg_get_expr(d.adbin, d.adrelid) AS expr
+      SELECT c.oid::regclass::text AS tbl, quote_ident(a.attname) AS col, pg_get_expr(d.adbin, d.adrelid) AS expr
         FROM pg_attribute a
         JOIN pg_class c ON c.oid = a.attrelid
         JOIN pg_namespace n ON n.oid = c.relnamespace
         JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
-       WHERE n.nspname = 'public' AND a.attgenerated = 's' AND c.relkind = 'r'
+       WHERE n.nspname NOT IN ('pg_catalog', 'information_schema', 'pg_toast')
+         AND a.attgenerated = 's' AND c.relkind IN ('r', 'p')
        ORDER BY 1, 2`);
     assert.ok(cols.length >= 10, `only ${cols.length} generated columns found`);
     // A count over an empty table is trivially zero, so the columns that were
@@ -2363,7 +2367,7 @@ describe('a grant cannot be talked into anything', () => {
       `checked against zero rows, so this assertion said nothing:\n  ${vacuous.join('\n  ')}`);
   });
 
-  test('every function a STORED generated column depends on is declared here, body and all', async () => {
+  test('every function whose result the database keeps is declared here, body and all', async () => {
     // THE TEST ABOVE CANNOT SEE A CHANGED FUNCTION ON A FRESH DATABASE. Postgres
     // does not recompute a stored column when a function under it is replaced, so
     // the damage is STALE ROWS — and a suite built from empty has none: every row
@@ -2374,65 +2378,117 @@ describe('a grant cannot be talked into anything', () => {
     // `spec_count` alone, and `mokawlon-2f` measured the hole beside it: spec_count
     // CALLS `ar_digits`, and replacing `ar_digits` to fold another digit set left
     // every 0204, helpers and audit test green while every stored count on an
-    // existing database went stale. `pg_depend` records a generation expression's
-    // functions but not the functions a body calls — 0 edges from spec_count to
-    // ar_digits — so callees are found by scanning bodies for `name(`, to a
-    // fixpoint, over the functions in every schema but pg_catalog and
-    // information_schema. A signature outside the search path prints qualified.
+    // existing database went stale. `pg_depend` records the functions an
+    // expression names but not the functions a body calls — 0 edges from
+    // spec_count to ar_digits — so callees are found by scanning bodies for
+    // `name(`, to a fixpoint.
     //
-    // IF THIS IS RED BECAUSE YOU CHANGED ONE OF THESE FUNCTIONS: replacing it does
-    // not recompute a single stored value. Ship the change as a migration that
-    // also REWRITES every column that depends on it, in the same transaction
-    // (drop and re-add the column, or UPDATE every row), then update the entry
-    // below. If it is red because a new generated column brought a new function,
-    // declare that function here the same way.
+    // WHAT KEEPS A RESULT is three things, not one. A STORED generated column keeps
+    // its value; an index keeps the entries its expression or predicate computed; a
+    // CHECK constraint keeps the verdict it gave every existing row, which nothing
+    // re-asks until a restore does — and a restore that finds a row the new body
+    // refuses fails. `mokawlon-84` named the index; the CHECK brought
+    // `jsonb_key_count`, under five constraints and pinned by nothing until here.
+    //
+    // THE SCAN'S REACH, measured by `mokawlon-3e` and `mokawlon-84`: every schema
+    // but pg_catalog and information_schema, on the keeper's side as well as the
+    // function's (a table in another schema over a public function passed green); a
+    // function behind an operator, followed to its `oprcode` (an expression written
+    // `a ### 'x'` passed green); names matched without regard to case and inside
+    // double quotes (`NORM_PHONE(t)` was not reached). Still out of reach: a callee
+    // named in a string built for EXECUTE, an operator used inside a BODY, and an
+    // index's operator-class support functions, which change with an extension.
+    //
+    // THE TUPLE is everything about a function that can change what it returns:
+    // the body (SQL-standard bodies included), the return type, volatility,
+    // language, STRICT — which alone turns a `false` into NULL — SECURITY DEFINER,
+    // and the settings it runs with, whose `search_path` decides which function an
+    // unqualified call resolves to.
+    //
+    // IF THIS IS RED BECAUSE YOU CHANGED ONE OF THESE FUNCTIONS: replacing it
+    // recomputes nothing that was kept, so the migration that replaces it redoes
+    // every keeper over it, in the same transaction:
+    //   a generated column — `ALTER TABLE t ALTER COLUMN c SET EXPRESSION AS (…)`
+    //     with the same expression, once per column. It rewrites the table under
+    //     ACCESS EXCLUSIVE, keeps the views, grants and security_invoker over it,
+    //     fires no trigger and leaves `updated_at` alone. Not DROP COLUMN: a view
+    //     reading the column refuses it, and CASCADE drops the view and its grants.
+    //     Not `UPDATE … SET specs = specs`: it recomputes, and a touch trigger
+    //     stamps `updated_at` on every row. (`mokawlon-3e`, all three measured.)
+    //   an index — `REINDEX INDEX`.
+    //   a CHECK — drop it and add it back, `NOT VALID` then `VALIDATE CONSTRAINT`,
+    //     so the rows are re-asked under the weaker lock.
+    // Then update the entry below. If it is red because a new keeper brought a new
+    // function, declare that function the same way.
     const DECLARED = [
-      // [signature, md5 of the body, volatility, language] — typed from the catalogue.
-      ['ar_digits(text)', '87526b04509e418fd6beac5bd40f80ab', 'i', 'sql'],
-      ['ar_fold(text)', '946b8ade68d1b69f3c91a00061e95d42', 'i', 'sql'],
-      ['parse_loose_price(text)', '0c037d08296df928861bca5042819465', 'i', 'plpgsql'],
-      ['spec_count(jsonb)', '495f1045b5dcb47a493b41202ebfbbfc', 'i', 'plpgsql'],
-      ['verification_digits(text)', '341bce7d0c4c1879b70ad3249c529cc4', 'i', 'sql'],
-      ['verification_number_ok(verification_document,text)', '3b59771d0f221ec8a046531f1230d31e', 'i', 'sql'],
-      ['verification_number_problem(verification_document,text)', 'e4156eea17445710d321ddd4b1b3ec1a', 'i', 'sql'],
+      // [signature, returns, md5 of the body, volatility, language, strict, definer, settings]
+      // — typed from the catalogue.
+      ['ar_digits(text)', 'text', '87526b04509e418fd6beac5bd40f80ab', 'i', 'sql', true, false, ''],
+      ['ar_fold(text)', 'text', '946b8ade68d1b69f3c91a00061e95d42', 'i', 'sql', true, false, ''],
+      ['jsonb_key_count(jsonb)', 'integer', 'b5ac636e01124394faf94e26ecc6e5b2', 'i', 'sql', false, false, ''],
+      ['parse_loose_price(text)', 'numeric', '0c037d08296df928861bca5042819465', 'i', 'plpgsql', false, false, ''],
+      ['spec_count(jsonb)', 'smallint', '495f1045b5dcb47a493b41202ebfbbfc', 'i', 'plpgsql', false, false, ''],
+      ['verification_digits(text)', 'text', '341bce7d0c4c1879b70ad3249c529cc4', 'i', 'sql', true, false, ''],
+      ['verification_number_ok(verification_document,text)', 'boolean', '3b59771d0f221ec8a046531f1230d31e', 'i', 'sql', false, false, ''],
+      ['verification_number_problem(verification_document,text)', 'text', 'e4156eea17445710d321ddd4b1b3ec1a', 'i', 'sql', false, false, ''],
     ];
-    const reached = (await rows(`
-      WITH RECURSIVE direct AS (
-        SELECT DISTINCT d.refobjid AS fn
+    const DERIVE = `
+      WITH RECURSIVE keeper(kind, refclassid, refobjid) AS (
+        SELECT 'column', d.refclassid, d.refobjid
           FROM pg_depend d
           JOIN pg_attrdef ad ON d.classid = 'pg_attrdef'::regclass AND d.objid = ad.oid
           JOIN pg_attribute a ON a.attrelid = ad.adrelid AND a.attnum = ad.adnum AND a.attgenerated = 's'
-          JOIN pg_class c ON c.oid = ad.adrelid AND c.relnamespace = 'public'::regnamespace
-         WHERE d.refclassid = 'pg_proc'::regclass),
-      -- EVERY schema but the system's own, not only public: an extension installed
-      -- into a schema of its own is the realistic way a function arrives beside
-      -- ours, and it would otherwise sit under a generated column unpinned.
-      -- (\`mokawlon-2f\` measured a function in a new schema passing green.)
-      -- Built-ins in pg_catalog are out of scope: they change with the server,
-      -- not with a migration.
+        UNION
+        SELECT 'index', d.refclassid, d.refobjid
+          FROM pg_depend d
+          JOIN pg_class i ON d.classid = 'pg_class'::regclass AND d.objid = i.oid AND i.relkind IN ('i', 'I')
+        UNION
+        SELECT 'check', d.refclassid, d.refobjid
+          FROM pg_depend d
+          JOIN pg_constraint con ON d.classid = 'pg_constraint'::regclass AND d.objid = con.oid AND con.contype = 'c'),
+      direct(kind, fn) AS (
+        SELECT kind, refobjid FROM keeper WHERE refclassid = 'pg_proc'::regclass
+        UNION
+        SELECT k.kind, o.oprcode::oid FROM keeper k
+          JOIN pg_operator o ON k.refclassid = 'pg_operator'::regclass AND o.oid = k.refobjid),
+      -- Built-ins in pg_catalog are out of scope: they change with the server, not
+      -- with a migration.
       userfn AS (SELECT oid, proname FROM pg_proc
                   WHERE pronamespace NOT IN ('pg_catalog'::regnamespace, 'information_schema'::regnamespace)),
       reach(fn) AS (
         SELECT d.fn FROM direct d JOIN userfn u ON u.oid = d.fn
         UNION
         SELECT u.oid FROM reach r JOIN pg_proc p ON p.oid = r.fn
-          JOIN userfn u ON u.oid <> p.oid AND p.prosrc ~ ('\\m' || u.proname || '\\s*\\('))
-      SELECT p.oid::regprocedure::text AS sig, md5(p.prosrc) AS body, p.provolatile AS vol, l.lanname AS lang
+          JOIN userfn u ON u.oid <> p.oid
+           AND (p.prosrc || coalesce(pg_get_function_sqlbody(p.oid), ''))
+               ~* ('(^|[^[:alnum:]_$])"?' || regexp_replace(u.proname, '([^[:alnum:]_])', '\\\\\\1', 'g') || '"?\\s*\\('))`;
+    const reached = (await rows(`${DERIVE}
+      SELECT p.oid::regprocedure::text AS sig, p.prorettype::regtype::text AS returns,
+             md5(p.prosrc || coalesce(pg_get_function_sqlbody(p.oid), '')) AS body,
+             p.provolatile AS vol, l.lanname AS lang, p.proisstrict AS strict, p.prosecdef AS definer,
+             coalesce(array_to_string(p.proconfig, ','), '') AS settings
         FROM reach r JOIN pg_proc p ON p.oid = r.fn JOIN pg_language l ON l.oid = p.prolang
-       ORDER BY 1`)).map((r) => [r.sig, r.body, r.vol, r.lang]);
+       ORDER BY 1`)).map((r) => [r.sig, r.returns, r.body, r.vol, r.lang, r.strict, r.definer, r.settings]);
 
-    // CONTROLS, beside the result. The column side found a function (spec_count is
-    // named only by the four columns), and the body scan found a callee that no
-    // column names (ar_digits is reached only through the bodies that call it) — so
-    // neither half of the derivation is matching nothing.
-    const sigs = reached.map((r) => r[0]);
-    assert.ok(sigs.includes('spec_count(jsonb)'), 'the generation expressions yielded no spec_count');
-    assert.ok(sigs.includes('ar_digits(text)'), 'the body scan found no callee');
+    // CONTROLS, beside the result: each kind of keeper found a function it alone
+    // accounts for or shares, and the body scan found a callee no keeper names — so
+    // no branch of the derivation is matching nothing. The operator branch has no
+    // member in this schema; the mutant that planted one is its evidence.
+    const byKind = Object.fromEntries((await rows(`${DERIVE}
+      SELECT kind, array_agg(DISTINCT p.oid::regprocedure::text ORDER BY p.oid::regprocedure::text) AS fns
+        FROM direct d JOIN userfn u ON u.oid = d.fn JOIN pg_proc p ON p.oid = d.fn
+       GROUP BY kind`)).map((r) => [r.kind, r.fns]));
+    assert.ok(byKind.column?.includes('spec_count(jsonb)'), 'the generated columns yielded no spec_count');
+    assert.ok(byKind.index?.includes('ar_fold(text)'), 'the indexes yielded no ar_fold');
+    assert.ok(byKind.check?.includes('jsonb_key_count(jsonb)'), 'the CHECK constraints yielded no jsonb_key_count');
+    const named = new Set(Object.values(byKind).flat());
+    assert.ok(reached.some((r) => r[0] === 'ar_digits(text)') && !named.has('ar_digits(text)'),
+      'the body scan found no callee that only a body names');
 
     assert.deepEqual(reached, DECLARED,
-      'a function under a STORED generated column changed, appeared or went away. '
-      + 'Replacing it recomputes NO stored value — rewrite the dependent columns in the same '
-      + 'migration, then update DECLARED.');
+      'a function whose result the database keeps changed, appeared or went away. Replacing it '
+      + 'recomputes NOTHING that was kept — in the same migration, SET EXPRESSION each generated '
+      + 'column over it, REINDEX each index, and drop and re-add each CHECK; then update DECLARED.');
   });
 
   test('a BEFORE trigger never reads a stored generated column out of NEW', async () => {
