@@ -141,8 +141,8 @@ two data-loss defects that the emulator did not catch.
 ```bash
 cd backend/db
 npm install
-./sql/dev-up.sh                                                   # container -> bootstrap -> migrate -> seed
-DATABASE_URL=postgres://mokawlon_owner:dev@localhost:55432/mokawlon npm test
+CONTAINER=<yours> PORT=<free> ./sql/dev-up.sh                     # container -> bootstrap -> migrate -> seed
+DATABASE_URL=postgres://mokawlon_owner:dev@localhost:<that port>/mokawlon npm test
 ```
 
 `dev-up.sh` is destructive on purpose: it drops the container and rebuilds, so

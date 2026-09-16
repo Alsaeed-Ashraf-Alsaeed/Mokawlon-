@@ -83,7 +83,9 @@ jobs:
       # easy case and wants no split at all.
       - uses: dart-lang/setup-dart@v1
       - name: Build the database from empty
-        run: ./sql/dev-up.sh
+        # The runner's own machine, so mk-pg is its own — named, because dev-up has
+        # no default container.
+        run: CONTAINER=mk-pg PORT=55432 ./sql/dev-up.sh
         working-directory: backend/db
       # No separate regenerate-and-diff step for `schema.ts`: the suite below
       # runs `npm run db:types` and `git diff --exit-code` itself. A CI-only

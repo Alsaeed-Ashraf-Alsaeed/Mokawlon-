@@ -5,11 +5,17 @@
 # schema you test against is the one the migrations produce and never one that
 # accumulated by hand. Run it from `backend/db`.
 #
-#   ./sql/dev-up.sh && npm test
+#   CONTAINER=<a name of yours> PORT=<a free port> ./sql/dev-up.sh
+#   DATABASE_URL=postgres://mokawlon_owner:dev@localhost:<that port>/mokawlon npm test
 set -euo pipefail
 
-CONTAINER=${CONTAINER:-mk-pg}
-PORT=${PORT:-55432}
+# NO DEFAULT CONTAINER, AND NO DEFAULT PORT. These were `mk-pg` and 55432, so a
+# bare run aimed `docker rm -f` at a container no live session has claimed, and
+# the only thing between it and that database was the label check below —
+# which spares `mk-pg` only if it predates the label. The caller names its own.
+# (`mokawlon-2f`, after every DATABASE_URL default had gone and this one stayed.)
+: "${CONTAINER:?CONTAINER is required: the name of a container of your own, which this script destroys and rebuilds}"
+: "${PORT:?PORT is required: a free port for that container}"
 IMAGE=${IMAGE:-postgres:18-alpine}
 
 # IT WILL ONLY DESTROY A CONTAINER IT MADE.

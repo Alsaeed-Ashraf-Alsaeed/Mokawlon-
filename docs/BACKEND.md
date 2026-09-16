@@ -287,7 +287,8 @@ here because they are backend decisions:
 ## 6. Running each piece
 
 ```
-backend/db     ./sql/dev-up.sh          build a database from empty
+backend/db     CONTAINER=<yours> PORT=<free> ./sql/dev-up.sh
+                                         build a database from empty
                 npm test                 the whole suite; needs DATABASE_URL
 
 backend/etl    npm test                 the suite; the db ones skip without a database

@@ -25,6 +25,9 @@ import { fileURLToPath } from 'node:url';
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 const VAR = ['DATABASE', 'URL'].join('_');
 const SCHEME = ['post', 'gres'].join('');
+const NAME = ['mk', 'pg'].join('-');
+const NUMBER = ['554', '32'].join('');
+const UNCLAIMED = `${NAME}|${NUMBER}`;
 const GUESSES = [
   // a JavaScript default: the variable, `||` or `??`, then a quoted URL
   [`a default after ${VAR}`, new RegExp(`${VAR}\\s*(\\|\\||\\?\\?)\\s*['"\`]${SCHEME}(ql)?://`)],
@@ -32,13 +35,20 @@ const GUESSES = [
   ['a shell default', new RegExp(`\\$\\{${VAR}:?-`)],
   // a connection string written out
   ['a connection string written in', new RegExp(`connectionString\\s*:\\s*['"\`]${SCHEME}(ql)?://`)],
+  // and a default that NAMES the unclaimed container or its port, for any variable:
+  // `mokawlon-2f` found dev-up's CONTAINER and PORT still defaulting to them after
+  // every URL default had gone, in a form none of the three above could see. By
+  // value, not by variable — the restore drill defaults PORT to its own cluster on
+  // the db box, and that is not a guess.
+  ['a default naming the unclaimed container', new RegExp(`\\$\\{\\w+:?-(${UNCLAIMED})\\b`)],
+  ['a default naming the unclaimed container', new RegExp(`(\\|\\||\\?\\?)\\s*['"\`](${UNCLAIMED})['"\`]`)],
 ];
 
 /**
  * What a file's text guesses, as `[line, what]`. Read WHOLE, not line by line: the
  * defaults this replaced were written `process.env.X` on one line and `|| '<url>'`
  * on the next, and a line-by-line first version, run against the tree they were in,
- * found one of forty-five — the shell script, the only one on a single line. Lines
+ * found one of forty-six — the shell script, the only one on a single line. Lines
  * that are entirely comment are blanked first, keeping the line count, because a
  * comment describes a default and does not connect with it.
  */
@@ -64,6 +74,12 @@ describe('the instrument that finds a guessed database', () => {
     [`const CONN = process.env.${VAR} ?? '';`, false],
     [`// it read process.env.${VAR} || '${SCHEME}://…' once`, false],
     [`# export ${VAR}=\${${VAR}:-${SCHEME}://u@h/x}`, false],
+    [`CONTAINER=\${CONTAINER:-${NAME}}`, true],
+    [`PORT=\${PORT-${NUMBER}}`, true],
+    [`const port = process.env.PORT || '${NUMBER}';`, true],
+    ['PORT=${PORT:-5433}', false],
+    [': "${CONTAINER:?CONTAINER is required}"', false],
+    [`C=${NAME}-prepush; P=55499`, false],
   ];
   for (const [text, guessed] of cases) {
     test(`${guessed ? 'finds' : 'passes'}: ${JSON.stringify(text)}`, () => {

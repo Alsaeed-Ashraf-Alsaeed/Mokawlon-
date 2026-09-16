@@ -32,7 +32,7 @@ that hold secrets — `serverConfig` is the moderator TOTP list, and it is not
 in the load order because `0170_config` deliberately gives it no table.
 
 The second place is the Postgres container. Developing a loader means loading
-real rows, so `mk-pg` ends up holding real names and phone numbers. That is
+real rows, so your own container ends up holding real names and phone numbers. That is
 unavoidable and it is why `sql/dev-up.sh` destroys and rebuilds rather than
 migrating in place: the copy is meant to be short-lived. **Rebuild when you are
 done with it** rather than leaving a loaded database running for days.

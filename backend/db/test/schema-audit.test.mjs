@@ -2974,7 +2974,8 @@ describe('this database is the one these migrations describe', () => {
   });
   const rebuild = () => (disposable
     ? 'this database is marked disposable (dev-up.sh stamped it), so rebuild it: '
-      + './sql/dev-up.sh. If that answers "refusing to reset", the container predates '
+      + 'CONTAINER=<its name> PORT=<its port> ./sql/dev-up.sh — the container this database '
+      + 'is in, never one you did not build. If that answers "refusing to reset", the container predates '
       + 'the ownership guard, so remove it once by hand (docker rm -f <name>) and run '
       + 'dev-up again'
     : 'this database is NOT marked disposable, so treat it as the provisioned box: a '
@@ -2983,7 +2984,7 @@ describe('this database is the one these migrations describe', () => {
       + 'never re-run, because node-pg-migrate matches by name, and the recorded sha is '
       + 'never updated. 0195_worker_read_surface.sql is the worked example. (If this IS '
       + 'a dev container, it was built before the marker existed: rebuild it once with '
-      + './sql/dev-up.sh and this message will change.)');
+      + 'CONTAINER=<its name> PORT=<its port> ./sql/dev-up.sh and this message will change.)');
 
   test('every applied migration is the file that is on disk now', async () => {
     let rows;
