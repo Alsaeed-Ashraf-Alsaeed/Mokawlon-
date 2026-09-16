@@ -341,9 +341,17 @@ export interface Connection {
  * Why a DATABASE_URL cannot be used as given — or undefined when it names a
  * postgres protocol, a host, a user and a database. Anything `pg` would otherwise
  * fill in from the environment or its defaults is a reason. The port is not: a
- * named host on the default port is a database somebody chose. A unix socket given
- * as `?host=` with an empty authority is refused too; every deployment here names
- * its host. Fixed phrases only — never a part of the value.
+ * named host on the default port is a database somebody chose.
+ *
+ * It reads the AUTHORITY. `pg` also honours `?host=` and `?user=` in the query,
+ * and they override what the authority named — `...@db.internal/x?host=%2Ftmp`
+ * connects to a socket in /tmp. That is admitted: it is a value somebody wrote,
+ * not a default, and the role and limits checks still run on whatever answers.
+ * What is refused is an EMPTY authority, including the socket form that relies on
+ * `?host=` alone — every deployment here names its host there. (`mokawlon-2f`,
+ * who resolved each admitted shape through pg's own ConnectionParameters with
+ * PGHOST, PGUSER and PGDATABASE set to sentinels: none reached a default.)
+ * Fixed phrases only — never a part of the value.
  */
 function urlProblem(url: string): string | undefined {
   let parsed: URL;
