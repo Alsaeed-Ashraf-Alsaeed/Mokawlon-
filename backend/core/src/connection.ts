@@ -122,8 +122,16 @@ export async function assertConnection(db: Queryer): Promise<void> {
  *
  * What remains is free TEXT, and the text is scrubbed of the URL and its password
  * in every form a string encoding produces: raw, JSON-escaped, percent-encoded in
- * either hex case, and decoded. A password deliberately reshaped INSIDE a message
- * string is not detected — the boundary bounds structure, not what a message says.
+ * either hex case, and decoded.
+ *
+ * THE STATED LIMIT: a password transformed INSIDE text the allowlist admits — an
+ * Error's message, or an allowed scalar field — is not detected. Reversed, or
+ * base64, it survives, because no scrub over free text can undo an arbitrary
+ * transformation of it. That is text the driver itself wrote, and no real driver
+ * writes one. The boundary bounds STRUCTURE, not what a message says — and the
+ * field list is what keeps a transformed password in any OTHER field out, so
+ * widening it to "every key, for debuggability" reopens the class this closes.
+ * (`mokawlon-2f`, who measured both.)
  *
  * A URL that does not parse cannot be told apart from its secret, so the reason
  * is withheld rather than guessed at: a redaction boundary says LESS when unsure.

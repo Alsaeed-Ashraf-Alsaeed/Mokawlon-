@@ -262,6 +262,27 @@ describe('a password carried as bytes or characters, not as one string', () => {
     }
   });
 
+  test('a field the allowlist does not carry is absent — even holding the password transformed', async () => {
+    // The FIELD allowlist needs a fixture the text scrub cannot clean on its own.
+    // Every other fixture here carries the password contiguously, which the text
+    // scrub removes whether or not the allowlist exists — so widening the allowlist
+    // to every key passed all of them. A transformed password can tell: base64 and
+    // reversal defeat any scrub over text, and only the allowlist keeps them out.
+    // Paired with 'a known scalar field holding the password' above, both
+    // directions are pinned: an allowed field is scrubbed, a disallowed one is
+    // absent. (`mokawlon-2f`, who measured the widened allowlist passing 33 of 33.)
+    const b64 = Buffer.from(PW).toString('base64');
+    const reversed = [...PW].reverse().join('');
+    await assert.rejects(openConnection(url, () => { throw { hint: b64, detail: reversed, code: 'E_KEPT' }; }),
+      (err: unknown) => {
+        assert.ok(err instanceof StartupRefused, `expected a refusal, got ${String(err)}`);
+        assert.ok(!err.message.includes(b64), `a base64 password reached the refusal: ${err.message}`);
+        assert.ok(!err.message.includes(reversed), `a reversed password reached the refusal: ${err.message}`);
+        assert.ok(err.message.includes('E_KEPT'), 'control: the known field beside them should still survive');
+        return true;
+      });
+  });
+
   test('CONTROL — what a refusal needs survives: a message, and the known scalar fields', async () => {
     // Without this, a boundary that printed nothing at all would pass every test above.
     await assert.rejects(
