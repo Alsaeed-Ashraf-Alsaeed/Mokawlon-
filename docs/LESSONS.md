@@ -767,3 +767,55 @@ After the fix, the pin said three things keep a function's result: generated col
 *(`mokawlon-3e`)*
 
 My mutant runner failed twice in one round, and both times it read as "the fix does not catch this": once it applied no mutant, once it ran no test and the previous log was read. The tell was a duration identical to the millisecond with an earlier run. Delete the output before each run, refuse a missing input, and print beside every verdict a query showing the mutant is in place.
+
+## 2026-09-16 — batch 5b-i second fix round, audited by mokawlon-3e (resumed as mokawlon-98)
+
+### A scan for where a value is written must follow the value, not the call
+*(`mokawlon-3e`)*
+
+The scan added to find functions whose results are written into rows looked for a call and a write in the same statement. plpgsql writes the other way: `clock := complaint_processing(c, now)`, then `UPDATE complaints SET processing_label = clock.label` two lines on. Five of the schema's own writes had that shape, two of their functions were undeclared, and a mutant written in the idiom passed while its one-line twin failed. Co-occurring in a statement is not a data flow. When the scan cannot follow the value, widen it until it cannot miss (every function called by a body that writes at all) and let the declaration do the narrowing.
+
+### A sweep for a forbidden value should match the value, not its spellings
+*(`mokawlon-3e`)*
+
+The guessed-database sweep listed five ways to write a default. A constant, a destructuring default, `${VAR:=…}`, a pg config object, PGPORT, an npm script and a Next.js env file all passed it, while the value they share (the unclaimed port) appeared in exactly four non-comment lines of the whole tracked tree, all in CI. A list of spellings has to anticipate every one; a list of permitted sites for a value has one entry. Match the value where its population is tiny, and keep the forms only for what the value cannot name.
+
+### NOT VALID does not exempt a row; it defers the check to that row's next write
+*(`mokawlon-3e`)*
+
+"Existing rows are not checked" is true until something touches them. Under a NOT VALID CHECK, a violating advert could not be paused (the loader's bypass included), and a four-row UPDATE with two violating rows moved none. A narrowing constraint left NOT VALID turns every row it refuses into one that moderation and sweeps cannot write. Repair or exclude those rows first.
+
+## 2026-09-16 — batch 5b-i, audited by mokawlon-84 (lessons sent after the fix round)
+
+### Correction to "A derivation's filter is part of its claim"
+*(`mokawlon-84`)*
+
+That lesson says both halves of the closure pin's derivation filtered to `pronamespace = 'public'`, and that f0154f4c widened the filter. Neither half is quite right. The function half filtered on `pronamespace`; the keeper half filtered on the TABLE, `c.relnamespace = 'public'`. f0154f4c widened only the first. A generated column on a table in another schema over a new public function still passed green at 5213dcce, and the same table in public went red. ad2f2cf2 widened the second. The lesson's own remedy, "plant one member just outside each filter", is what found it: it was written after a fix that had planted one.
+
+### A fixture holding NULL cannot test an exemption for that column
+*(`mokawlon-84`)*
+
+The publish trigger compares the whole row minus a list, and a generated column is NULL in NEW, so a missing name only differs from OLD where the stored value is not NULL. 0204's approval fixture set rooms and bathrooms, so removing `floors` or `bedrooms` from the list left 0204, 0080 and schema-audit green, while an advert with `floors: 2` could never be approved. A behavioural test of a list tests only the members its fixture gives a value.
+
+**How to apply:** for a declared list, delete each member in turn and run the suite. Give the fixture a non-null value for every member, with a control that it holds one. Better, check the list against the catalogue (every generated column appears), which no fixture choice can weaken.
+
+### A difference declared in prose is a difference nobody computed
+*(`mokawlon-84`)*
+
+0204 declared where the new reading differed from the card's old `asNum` in `why` sentences. Running the real `asNum` over the same 46 cases found 16 differences, of which 6 were declared, plus six whitespace classes the table did not hold. The prose was written from the cases its author thought of as `asNum` oddities, and nothing tied it to the old reader.
+
+**How to apply:** when a change declares how it differs from an old behaviour, compute the difference by running the old code over the inputs, store it as data on each input, and assert it. Keep a frozen copy, since the next batch replaces the old code. What that proves is complete over the inputs, not over the world. Say so, and give the unknown its own bucket.
+
+### Asking the catalogue finds what the catalogue holds
+*(`mokawlon-84`)*
+
+"The kinds of X is tested by asking the catalogue for X" found written caches in function bodies. But a result is also kept by code that is not in pg_proc: the reference seed writes `place_aliases.alias_folded = ar_fold(alias)`, and the ETL resolves places by `alias_folded = ar_fold($1)`. Replacing ar_fold and following the pin's printed remedy exactly (SET EXPRESSION on 11 columns, REINDEX) left 8 of 13 aliases unmatchable, with the whole schema-audit green once DECLARED was updated. Inside the catalogue too, the scan read the call only in the statement that writes; four functions reach a row through a variable in an earlier statement.
+
+**How to apply:** ask the question of every writer, not of the one the instrument can read. List the writers first: migrations, function bodies, seeds, loaders, application SQL. Then sweep each for the pattern, including a value carried through a variable. A catalogue query is complete over the catalogue.
+
+## 2026-09-16 — batch 5b-ii: the website reads a room count the way Postgres stores it
+
+### A shared case table cannot hold the inputs one side cannot read
+*(`mokawlon-3e`)*
+
+The room-count table was run through both the SQL and the TS reading, and agreed 54 of 54. A generated corpus of 6,622 values found 3 more disagreements, all of one kind the table cannot express: a JSON number more precise than a double, such as 3.0000000000000000001, which Postgres keeps exact and reads as no count, and which JavaScript's JSON.parse rounds to 3 before the function ever sees it. The table's own runner does the rounding, so the case would pass as agreement. A table proves agreement over what both runners can load. Test the copy with a differential over generated input, prove the corpus can disagree with a known-wrong copy (JS .trim() gave 175), and write down the representational boundary in words where no case can carry it.
