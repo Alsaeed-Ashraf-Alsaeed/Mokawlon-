@@ -871,3 +871,19 @@ Two independent fixtures of 50,000 adverts measured the app role scanning the wh
 *(`mokawlon-3e`)*
 
 The obvious remedy, replacing `status = 'approved'` with a stored boolean, changed nothing, and that failure is what pointed at the one predicate still estimated from withheld statistics. Two earlier arms had failed for a different reason: an event trigger revoked EXECUTE on the function I altered, so the query errored instead of planning. Change one thing per copy, print the catalogue state beside each plan, and treat an arm that could not have come out differently as no arm at all.
+
+## 2026-09-16 — batch 5b-iii, audited by mokawlon-84
+
+### Two surfaces reading the same field with two rules publish the union
+*(`mokawlon-84`)*
+
+G5 published a spec only where the type declares the key and the value is inside its declared range, its defence against a phone typed into `bathrooms`. 5b-iii's card published the same four keys from generated columns with neither check. So the product's public surface for a count was the UNION of the two rules: land with rooms, `bathrooms: 5000`, `floors` on an apartment, all withheld by the detail page and published on three card endpoints. The batch's own claim that the counts "reach no field that isn't already public" was reasoned from one reader. Measured with both committed functions over the same nine values, they disagreed on eight.
+
+**How to apply:** before calling a field already public, find every surface that publishes it and run each one's rule over the same values. The public surface is the union, so the loosest rule wins unless one rule is shared. And search for readers by the container (`specs`, the catalogue), not only by key name: a catalogue-driven reader never spells the key.
+
+## 2026-09-16 — batch 5b-iv, measured by mokawlon-3e (resumed as mokawlon-98)
+
+### A cap on a parameter does not bound a scan whose length the data decides
+*(`mokawlon-3e`)*
+
+The room filter walks the whole board when nothing meets the threshold, and the first remedy offered was to cap the parameter at 20. But the walk begins wherever the threshold passes the largest count in the data, eight here, well inside any cap, so the cap bounds nothing. What bounded it was giving the planner and the executor a cheap condition that holds whenever the expensive one does: the raw count ahead of the published one, with statistics on the raw expression. The empty page went from 163,684 buffers to 2,691. Before bounding an input, ask what actually sets the length of the scan.
