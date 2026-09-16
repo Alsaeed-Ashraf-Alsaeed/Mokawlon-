@@ -1070,8 +1070,56 @@ describe('every table can be addressed and secured', () => {
       }
     }
     assert.deepEqual(seen.mokawlon_ro, ANALYTICS_CANNOT_READ,
-      'the set of views analytics holds but cannot read has changed. Shrinking is good and '
-      + 'means updating this list; growing means a new grant that can never be used.');
+      'the set of views analytics holds but cannot read has changed. Growing means a new grant '
+      + 'that can never be used. Shrinking is good ONLY if a view left because a reporting view '
+      + 'without contact columns replaced it (owner decision G) — if it left because analytics was '
+      + 'granted a contact column, that is the disclosure the next test forbids: undo the grant.');
+  });
+
+  test('analytics never holds a contact column, whatever it is granted to read the boards (decision G)', async () => {
+    // OWNER DECISION G: reporting sees the money and the public boards. The two board
+    // views carry the advertiser's phone, so the boards open to reporting as separate
+    // views WITHOUT the contact columns — never by granting reporting the phone.
+    //
+    // This is that rule, executable. It was prose in YOUR-STEPS, and the only test
+    // that noticed `GRANT SELECT (contact_phone) ON properties TO mokawlon_ro` was the
+    // unusable-grant list above — whose message then told the person who had just
+    // granted the phone that a shrinking list was good (`mokawlon-84`, measured).
+    //
+    // A LITERAL LIST, measured on 16 Sep 2026 as every phone, email, national-id and
+    // raw-location column analytics is refused. Not derived from the catalogue: a
+    // guard reading its expectation from the grants it guards cannot see them change.
+    const NEVER = [
+      'account_identity.national_id_enc', 'account_identity.national_id_hmac',
+      'accounts.email', 'accounts.legacy_phone', 'accounts.location_raw', 'accounts.phone',
+      'accounts.previous_phone',
+      'complaints.against_phone', 'complaints.complainant_email',
+      'complaints.complainant_national_id_enc', 'complaints.complainant_phone',
+      'contractor_profiles.contact_phone', 'contractor_profiles.whatsapp_phone',
+      'demo_accounts.phone',
+      'listings.contact_phone', 'listings.legacy_contact_phone', 'listings.location_raw',
+      'otp_requests.phone',
+      'properties.contact_phone', 'properties.legacy_contact_phone', 'properties.location_raw',
+      'requests.location_raw',
+      'signup_tickets.phone',
+      'sponsored_ads.contact_phone', 'sponsored_ads.legacy_contact_phone', 'sponsored_ads.location_raw',
+    ];
+    const held = [];
+    for (const tc of NEVER) {
+      const [t, c] = tc.split('.');
+      const { rows: [r] } = await db.query(
+        `SELECT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = $1::regclass AND attname = $2 AND NOT attisdropped) AS exists,
+                has_column_privilege('mokawlon_ro', $1::regclass, $2, 'SELECT') AS granted`, [t, c]);
+      assert.ok(r.exists, `${tc} no longer exists, so this entry guards nothing — remove it or name its successor`);
+      if (r.granted) held.push(tc);
+    }
+    assert.deepEqual(held, [],
+      'analytics can read a contact column. Owner decision G opens the boards to reporting through '
+      + 'views WITHOUT contact columns, never by granting them — revoke this, and build the reporting view.');
+    // CONTROL: the function discriminates — analytics does hold a public column.
+    const { rows: [ctl] } = await db.query(
+      `SELECT has_column_privilege('mokawlon_ro', 'properties'::regclass, 'title', 'SELECT') AS v`);
+    assert.equal(ctl.v, true, 'analytics holds no ordinary column either, so the refusals above prove nothing');
   });
 
   test('and no policy calls an invoker that reads the policy own table', () => {
