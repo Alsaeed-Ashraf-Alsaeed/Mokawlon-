@@ -2580,7 +2580,8 @@ describe('a grant cannot be talked into anything', () => {
     // Every user function called by a WRITER, declared as a cache (pinned, with what it
     // keeps) or not (with why a changed body must not recompute what it wrote). A
     // writer is a sql/plpgsql body containing any write — `NEW.x :=`, `INTO NEW.x`,
-    // UPDATE … SET, INSERT INTO — or a file under backend/db/seeds or backend/etl/src.
+    // UPDATE … SET, INSERT INTO — or a file under backend/db/seeds, backend/etl/src,
+    // backend/core/src or backend/api/src.
     // Per function, not per call site: a function that is a cache anywhere is pinned.
     const CACHES = new Map([
       ['account_is_suspended', 'owner_visible on properties, listings and sponsored_ads, which the boards '
@@ -2607,7 +2608,8 @@ describe('a grant cannot be talked into anything', () => {
        ['app_is_etl', 'app_is_moderator', 'app_is_system', 'blocked_between', 'conversation_blocked',
         'conversation_has', 'complaint_open', 'complaint_appeal_window', 'complaint_undecidable',
         'complaint_conflict', 'accounts_related', 'verification_scan_cooldown', 'app_batch',
-        'otp_demo_max_attempts_per_day', 'otp_max_attempts', 'otp_max_sends_per_day', 'rate_limit_take']],
+        'otp_demo_max_attempts_per_day', 'otp_max_attempts', 'otp_max_sends_per_day', 'rate_limit_take',
+        'slug_resolve']],
       ['itself a writer another body or the loader calls; its own body is scanned, and what it returns is not '
        + 'stored', ['outbox_emit', 'plan_recount', 'conversation_recount', 'complaint_stage', 'plan_accept',
         'plan_open', 'plan_save_structure']],
@@ -2640,8 +2642,13 @@ describe('a grant cannot be talked into anything', () => {
         else if (/\.(sql|mjs|ts)$/.test(name)) outside.push(p);
       }
     };
+    // Every source that sends SQL: the seed, the loaders, and the API and its queries —
+    // the plan's next writers (auth, the remaining endpoints) land in these two, and
+    // a write there declares itself the day it arrives (`mokawlon-3e`).
     walk(join(REPO, 'backend/db/seeds'));
     walk(join(REPO, 'backend/etl/src'));
+    walk(join(REPO, 'backend/core/src'));
+    walk(join(REPO, 'backend/api/src'));
     for (const f of outside) {
       const code = readFileSync(f, 'utf8').split('\n').map((l) => (/^\s*(--|\/\/|\*|\/\*)/.test(l) ? '' : l)).join('\n');
       for (const n of userNames) if (calls(code, n)) note(n, relative(REPO, f));

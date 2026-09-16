@@ -102,11 +102,27 @@ describe('no tracked file names the unclaimed container or its port, outside CI'
   // TRACKED FILES ONLY, on purpose: `backend/etl/out` holds the production export,
   // which nobody reads, and ignored `.env` files hold secrets. `git ls-files` in a
   // checkout; in a copy made with `git archive` — how reviewers run this — every
-  // file present is a tracked one, so the copy is walked instead. Markdown is prose
-  // about the container, not configuration, and is not read.
+  // file present is a tracked one, so the copy is walked instead.
+  //
+  // MARKDOWN IS READ. Runbooks and READMEs are what an agent pastes, and 19e4acc4 had
+  // to correct three of them by hand for exactly that. Only the lessons file, which
+  // is history about the container, is allowed (`mokawlon-3e`).
   const ALLOWED = new Map([
     ['.github/workflows/ci.yml', 'the CI runner builds that container on its own machine, where it is its own'],
+    ['docs/LESSONS.md', 'history: what happened with the container, not an instruction to use it'],
   ]);
+  // A COMMENT MARKER BELONGS TO A LANGUAGE. The first version skipped any line
+  // starting with `--`, which in a shell script is a long option on a continuation
+  // line, so `--port=<the port>` passed in a tracked script (`mokawlon-3e`). So the
+  // markers are chosen by the file's kind, and a kind with none skips no line.
+  const commentLine = (f) => {
+    const base = f.split('/').pop();
+    if (/\.sql$/i.test(base)) return /^\s*--/;
+    if (/\.(m?js|cjs|tsx?|dart|kt|swift|java|gradle)$/i.test(base)) return /^\s*(\/\/|\*|\/\*)/;
+    if (/\.(sh|ya?ml|toml|py|rb|properties|conf)$/i.test(base) || /^(Dockerfile|\.env|\.gitignore|\.dockerignore)/.test(base)
+      || !base.includes('.')) return /^\s*#/;
+    return null;
+  };
   test('every tracked file, every non-comment line', () => {
     const listed = spawnSync('git', ['ls-files', '-z'], { cwd: REPO, encoding: 'utf8' });
     let files;
@@ -128,14 +144,15 @@ describe('no tracked file names the unclaimed container or its port, outside CI'
     const found = [];
     let read = 0;
     for (const f of files) {
-      if (/\.md$/i.test(f) || ALLOWED.has(f) || f.startsWith('backend/etl/out/')) continue;
+      if (ALLOWED.has(f) || f.startsWith('backend/etl/out/')) continue;
       const p = join(REPO, f);
       if (!existsSync(p) || lstatSync(p).isSymbolicLink() || statSync(p).size > 2_000_000) continue;
       const text = readFileSync(p, 'utf8');
       if (text.includes('\0')) continue;
       read++;
+      const comment = commentLine(f);
       text.split('\n').forEach((line, i) => {
-        if (/^\s*(\/\/|#|\*|\/\*|--)/.test(line)) return;
+        if (comment && comment.test(line)) return;
         if (value.test(line)) found.push(`${f}:${i + 1}`);
       });
     }
@@ -145,8 +162,12 @@ describe('no tracked file names the unclaimed container or its port, outside CI'
     assert.ok(read > 1000, `only ${read} files read`);
     assert.ok(files.includes('webapp/package.json') && files.includes('backend/db/sql/dev-up.sh'),
       'the file list is missing the places a default would live');
-    assert.ok(value.test(readFileSync(join(REPO, '.github/workflows/ci.yml'), 'utf8')),
-      'the CI workflow no longer names the value, so its allowance describes nothing');
+    for (const f of ALLOWED.keys()) {
+      assert.ok(value.test(readFileSync(join(REPO, f), 'utf8')), `${f} no longer names the value, so its allowance describes nothing`);
+    }
+    // And the markers are the language's: `--` is a comment in SQL and not in a shell script.
+    assert.ok(commentLine('x.sql').test('-- a note') && !commentLine('x.sh').test('  --port=1 \\'),
+      'comment markers are not being chosen by file kind');
     assert.deepEqual(found, [],
       `these name the unclaimed container or its port (${read} tracked files read): a guess at a database `
       + 'no live session has claimed. Name your own, or require the caller to.');
