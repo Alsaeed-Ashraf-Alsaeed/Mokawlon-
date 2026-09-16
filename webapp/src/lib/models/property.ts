@@ -169,9 +169,10 @@ export const ADVERTISER_ROLE_LABEL: Record<AdvertiserRole, string> = {
   agent: "مفوّض عن المالك",
 };
 
-/** The Arabic type name, degrading to a generic noun for unknown keys. */
-export function typeLabel(p: Property): string {
-  return typeSpec(p.propertyType)?.label ?? "عقار";
+/** The Arabic type name, degrading to a generic noun for unknown keys. Takes a
+ *  full listing or a card (`propertyCard.ts`) — only the key is read. */
+export function typeLabel(p: { propertyType: string | null }): string {
+  return (p.propertyType ? typeSpec(p.propertyType)?.label : undefined) ?? "عقار";
 }
 
 /**
@@ -184,31 +185,96 @@ export function typeLabel(p: Property): string {
  * the honest fallback: it says less than the type would, but never the
  * opposite.
  */
-export function offerLabel(p: Property): string {
+export function offerLabel(p: { offerType: string | null; offerGroup: OfferGroup }): string {
   return (
-    offerInfo(p.offerType)?.label ?? OFFER_GROUP_LABEL[p.offerGroup] ?? "للبيع"
+    (p.offerType ? offerInfo(p.offerType)?.label : undefined)
+    ?? OFFER_GROUP_LABEL[p.offerGroup] ?? "للبيع"
   );
 }
 
-export function priceLabel(p: Property): string {
-  if (p.price <= 0) return "على السوم";
+/** Zero or `null` is «على السوم»: a listing's `price` stores 0 for it, a card `null`. */
+export function priceLabel(p: { price: number | null }): string {
+  if (p.price === null || p.price <= 0) return "على السوم";
   return Math.trunc(p.price).toLocaleString("en-US");
 }
 
-export function priceUnitLabel(p: Property): string {
-  return offerInfo(p.offerType)?.priceUnitLabel ?? "ريال";
+export function priceUnitLabel(p: { offerType: string | null }): string {
+  return (p.offerType ? offerInfo(p.offerType)?.priceUnitLabel : undefined) ?? "ريال";
 }
 
-/** "٣ غرف · ٢ دورات مياه · ١٨٠ م²" — the card's scan line. */
-export function metaLine(p: Property): string {
+/** The counts a scan line is made of — `null` where the listing states none. */
+export interface RoomCounts {
+  rooms: number | null;
+  bedrooms: number | null;
+  bathrooms: number | null;
+  floors: number | null;
+  area: number | null;
+}
+
+/**
+ * A listing's counts, read the way this site has always read them: `asNum` on
+ * the spec answer, and anything not above zero counts as none. The card and the
+ * detail page both go through here, so there is one reading of `specs` to change
+ * — batch 5b replaces it with a predicate shared with the Postgres parser.
+ */
+export function roomCountsOf(p: Property): RoomCounts {
+  const n = (k: string): number | null => {
+    const v = asNum(p.specs[k]);
+    return v > 0 ? v : null;
+  };
+  return {
+    rooms: n("rooms"),
+    bedrooms: n("bedrooms"),
+    bathrooms: n("bathrooms"),
+    floors: n("floors"),
+    area: p.area > 0 ? p.area : null,
+  };
+}
+
+/** "٣ غرف · ٢ دورات مياه · ١٨٠ م²" — the scan line. One formatter, for a card and a full listing alike. */
+export function formatMetaLine(c: RoomCounts): string {
   const parts: string[] = [];
-  const n = (k: string): number => asNum(p.specs[k]);
-  if (n("rooms") > 0) parts.push(`${n("rooms")} غرف`);
-  else if (n("bedrooms") > 0) parts.push(`${n("bedrooms")} غرف نوم`);
-  if (n("bathrooms") > 0) parts.push(`${n("bathrooms")} دورات مياه`);
-  if (parts.length === 0 && n("floors") > 0) parts.push(`${n("floors")} أدوار`);
-  if (p.area > 0) parts.push(`${Math.trunc(p.area)} م²`);
+  if (c.rooms !== null) parts.push(`${c.rooms} غرف`);
+  else if (c.bedrooms !== null) parts.push(`${c.bedrooms} غرف نوم`);
+  if (c.bathrooms !== null) parts.push(`${c.bathrooms} دورات مياه`);
+  if (parts.length === 0 && c.floors !== null) parts.push(`${c.floors} أدوار`);
+  if (c.area !== null) parts.push(`${Math.trunc(c.area)} م²`);
   return parts.join(" · ");
+}
+
+export function metaLine(p: Property): string {
+  return formatMetaLine(roomCountsOf(p));
+}
+
+/**
+ * How an author's own listing is labelled on «عقاراتي». Moderation state, so it
+ * is computed from the full listing and handed to the card beside it — the card's
+ * own shape carries none of it, because a public board has no business knowing
+ * why a listing is not live.
+ */
+export interface OwnerStatus {
+  label: string;
+  tone: "live" | "rejected" | "other";
+}
+
+export function ownerStatusOf(p: Property, now = Date.now()): OwnerStatus {
+  const label =
+    p.status !== "approved"
+      ? PROPERTY_STATUS_LABEL[p.status]
+      : p.dealStatus === "closed"
+        ? DEAL_STATUS_LABEL.closed
+        : !p.isActive
+          ? "متوقف مؤقتًا"
+          : isLicenceExpired(p, now)
+            ? "منتهي الصلاحية"
+            : PROPERTY_STATUS_LABEL.approved;
+  const tone =
+    p.status === "approved" && label === PROPERTY_STATUS_LABEL.approved
+      ? "live"
+      : p.status === "rejected"
+        ? "rejected"
+        : "other";
+  return { label, tone };
 }
 
 /**

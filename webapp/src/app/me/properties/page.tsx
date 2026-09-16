@@ -6,10 +6,11 @@ import { redirect } from "next/navigation";
 import { currentPhone } from "@/lib/auth/server";
 import { myProperties } from "@/lib/data/properties";
 import { PropertyCard } from "@/components/PropertyCard";
+import { cardFromProperty } from "@/lib/models/propertyCard";
 import { MeShell, Empty } from "@/components/me/MeShell";
 import { MyPropertyActions } from "@/components/properties/MyPropertyActions";
 import { Notice } from "@/components/me/Notice";
-import { isLicenceExpired, PROPERTY_STATUS_LABEL } from "@/lib/models/property";
+import { isLicenceExpired, ownerStatusOf, PROPERTY_STATUS_LABEL } from "@/lib/models/property";
 
 export const dynamic = "force-dynamic";
 
@@ -92,7 +93,7 @@ export default async function MyPropertiesPage() {
           {properties.map((p, i) => (
             <li key={p.id} className="flex flex-col gap-3">
               <ul>
-                <PropertyCard property={p} index={i} showStatus />
+                <PropertyCard property={cardFromProperty(p)} index={i} status={ownerStatusOf(p)} />
               </ul>
               <MyPropertyActions property={p} />
             </li>

@@ -8,6 +8,7 @@ import { listPropertiesCached } from "@/lib/data/properties";
 import { placeCount, MIN_FOR_PAGE } from "@/lib/data/propertyPlaces";
 import { canonicalCity } from "@/lib/cities";
 import { PropertyCard } from "@/components/PropertyCard";
+import { cardFromProperty } from "@/lib/models/propertyCard";
 import { decodeSegment, jsonLdScript } from "@/lib/safe";
 import { propertiesItemList, faqJsonLd } from "@/lib/seo";
 import { PageHero } from "@/components/layout/PageHero";
@@ -128,6 +129,7 @@ export default async function PropertyCityPage({ params, searchParams }: Params)
     place: city,
     limit: 24,
   });
+  const cards = properties.map(cardFromProperty);
 
   const heading = HEADING[offer](city);
   const faqs = [
@@ -152,7 +154,7 @@ export default async function PropertyCityPage({ params, searchParams }: Params)
           type="application/ld+json"
           dangerouslySetInnerHTML={{
             __html: jsonLdScript(
-              propertiesItemList(properties, heading),
+              propertiesItemList(cards, heading),
             ),
           }}
         />
@@ -204,8 +206,8 @@ export default async function PropertyCityPage({ params, searchParams }: Params)
 
         {properties.length ? (
           <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-            {properties.map((p) => (
-              <PropertyCard key={p.id} property={p} />
+            {cards.map((card) => (
+              <PropertyCard key={card.href} property={card} />
             ))}
           </div>
         ) : (

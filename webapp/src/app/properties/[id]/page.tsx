@@ -24,6 +24,7 @@ import { decodeSegment, jsonLdScript, safeImageUrl, safeMapsUrl } from "@/lib/sa
 import { staticMapUrl } from "@/lib/maps";
 import { ogImages } from "@/lib/og";
 import { PropertyCard } from "@/components/PropertyCard";
+import { cardFromProperty } from "@/lib/models/propertyCard";
 import { BumpPropertyViews } from "@/components/BumpPropertyViews";
 import { ModerationMenu } from "@/components/ModerationMenu";
 import { ShareButton } from "@/components/ShareButton";
@@ -432,8 +433,8 @@ export default async function PropertyPage({ params }: Params) {
           href={`/properties?offer=${p.offerGroup}&city=${encodeURIComponent(p.city)}`}
         >
           <ul className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-4">
-            {similar.map((s, i) => (
-              <PropertyCard key={s.id} property={s} index={i} />
+            {similar.map(cardFromProperty).map((card, i) => (
+              <PropertyCard key={card.href} property={card} index={i} />
             ))}
           </ul>
         </Section>

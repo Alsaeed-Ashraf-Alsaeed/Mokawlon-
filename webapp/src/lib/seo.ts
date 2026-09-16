@@ -15,7 +15,7 @@
  */
 import type { UserModel } from "@/lib/models/user";
 import { earnedRating } from "@/lib/models/user";
-import type { Property } from "@/lib/models/property";
+import type { PropertyCardView } from "@/lib/models/propertyCard";
 import { abs } from "@/lib/site";
 import { safeImageUrl } from "@/lib/safe";
 import { STORE_URLS } from "@/lib/appStore";
@@ -63,24 +63,27 @@ export function contractorsItemList(workers: UserModel[], listName: string) {
  * that `/properties` was a list *of* them. Without it the board is prose with
  * links, and the listings are only discoverable one crawl-hop deeper.
  *
- * `price` is omitted rather than sent as 0. Zero here means «على السوم» —
- * price on request — and an `Offer` claiming a riyal-zero price is a wrong
- * answer where no answer was the honest one.
+ * `price` is omitted rather than sent as 0. «على السوم» — price on request —
+ * is a card with no price, and an `Offer` claiming a riyal-zero price is a
+ * wrong answer where no answer was the honest one.
+ *
+ * Built from the CARDS the page shows, not from full listings: the markup can
+ * then say nothing the cards do not, whichever database the cards came from.
  */
-export function propertiesItemList(properties: Property[], listName: string) {
+export function propertiesItemList(cards: PropertyCardView[], listName: string) {
   return {
     "@context": "https://schema.org",
     "@type": "ItemList",
     name: listName,
-    numberOfItems: properties.length,
-    itemListElement: properties.map((p, i) => ({
+    numberOfItems: cards.length,
+    itemListElement: cards.map((p, i) => ({
       "@type": "ListItem",
       position: i + 1,
       item: {
         "@type": "RealEstateListing",
         name: p.title,
-        url: abs(`/properties/${encodeURIComponent(p.id)}`),
-        ...(p.images[0] ? { image: safeImageUrl(p.images[0]) } : {}),
+        url: abs(p.href),
+        ...(p.coverImage ? { image: safeImageUrl(p.coverImage) } : {}),
         ...(p.city
           ? {
               areaServed: {
@@ -89,7 +92,7 @@ export function propertiesItemList(properties: Property[], listName: string) {
               },
             }
           : {}),
-        ...(p.area > 0
+        ...(p.area !== null && p.area > 0
           ? {
               floorSize: {
                 "@type": "QuantitativeValue",
@@ -98,7 +101,7 @@ export function propertiesItemList(properties: Property[], listName: string) {
               },
             }
           : {}),
-        ...(p.price > 0
+        ...(p.price !== null && p.price > 0
           ? {
               offers: {
                 "@type": "Offer",

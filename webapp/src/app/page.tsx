@@ -10,6 +10,7 @@ import { listingsCount } from "@/lib/data/listings";
 import { liveAds } from "@/lib/data/ads";
 import { livePropertiesCached } from "@/lib/data/properties";
 import { PropertyCard } from "@/components/PropertyCard";
+import { cardFromProperty } from "@/lib/models/propertyCard";
 import { AdCard } from "@/components/AdCard";
 import { ContractorCard } from "@/components/ContractorCard";
 import { TradeIcon } from "@/components/TradeIcon";
@@ -76,6 +77,7 @@ export default async function Home() {
     liveAds(4),
     livePropertiesCached({ limit: 6 }),
   ]);
+  const propertyCards = properties.map(cardFromProperty);
 
   const featured = TOP_TRADES.map((label) =>
     TRADES.find((t) => t.label === label),
@@ -93,7 +95,7 @@ export default async function Home() {
           type="application/ld+json"
           dangerouslySetInnerHTML={{
             __html: jsonLdScript(
-              propertiesItemList(properties, "أحدث العقارات المعروضة"),
+              propertiesItemList(propertyCards, "أحدث العقارات المعروضة"),
             ),
           }}
         />
@@ -194,8 +196,8 @@ export default async function Home() {
       >
         {properties.length > 0 ? (
           <ul className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
-            {properties.map((p, i) => (
-              <PropertyCard key={p.id} property={p} index={i} />
+            {propertyCards.map((card, i) => (
+              <PropertyCard key={card.href} property={card} index={i} />
             ))}
           </ul>
         ) : (

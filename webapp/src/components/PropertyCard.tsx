@@ -4,16 +4,14 @@
 import { CardLink } from "@/components/nav/CardLink";
 import Image from "next/image";
 import {
-  DEAL_STATUS_LABEL,
-  PROPERTY_STATUS_LABEL,
-  isLicenceExpired,
-  metaLine,
+  formatMetaLine,
   offerLabel,
   priceLabel,
   priceUnitLabel,
   typeLabel,
-  type Property,
+  type OwnerStatus,
 } from "@/lib/models/property";
+import type { PropertyCardView } from "@/lib/models/propertyCard";
 import { safeImageUrl } from "@/lib/safe";
 
 /**
@@ -36,39 +34,33 @@ import { safeImageUrl } from "@/lib/safe";
  * the photo, the type on its other corner, and the REGA licence number at the
  * foot — the regulation requires the number displayed *with* the ad, not merely
  * stored, and 'wanted' posts carry none so the line collapses.
+ *
+ * It takes a `PropertyCardView`, not a `Property`: both databases map into that
+ * shape, and it is the card's whole public surface (see `propertyCard.ts`). The
+ * author's own «عقاراتي» passes `status` beside it; a public surface passes none.
  */
 export function PropertyCard({
   property,
   index = 0,
-  showStatus = false,
+  status,
 }: {
-  property: Property;
+  property: PropertyCardView;
   index?: number;
-  showStatus?: boolean;
+  status?: OwnerStatus;
 }) {
   const p = property;
-  const meta = metaLine(p);
-  const statusLabel =
-    p.status !== "approved"
-      ? PROPERTY_STATUS_LABEL[p.status]
-      : p.dealStatus === "closed"
-        ? DEAL_STATUS_LABEL.closed
-        : !p.isActive
-          ? "متوقف مؤقتًا"
-          : isLicenceExpired(p)
-            ? "منتهي الصلاحية"
-            : PROPERTY_STATUS_LABEL.approved;
+  const meta = formatMetaLine(p);
 
   return (
     <li className="rise-in" style={{ "--i": index } as React.CSSProperties}>
       <CardLink
-        href={`/properties/${encodeURIComponent(p.id)}`}
+        href={p.href}
         className="panel lift group/prop flex h-full flex-col overflow-hidden"
       >
         <div className="relative overflow-hidden">
-          {p.images[0] ? (
+          {p.coverImage ? (
             <Image
-              src={safeImageUrl(p.images[0])}
+              src={safeImageUrl(p.coverImage)}
               alt=""
               width={720}
               height={540}
@@ -101,22 +93,22 @@ export function PropertyCard({
             {typeLabel(p)}
           </span>
 
-          {p.dealStatus === "reserved" && !showStatus && (
+          {p.dealStatus === "reserved" && !status && (
             <span className="absolute bottom-3 end-3 rounded-full bg-amber-500/95 px-3 py-1 text-xs font-semibold text-white backdrop-blur-sm">
               محجوز
             </span>
           )}
-          {showStatus && (
+          {status && (
             <span
               className={`absolute bottom-3 end-3 rounded-full px-3 py-1 text-xs font-semibold backdrop-blur-sm ${
-                p.status === "approved" && statusLabel === "منشور"
+                status.tone === "live"
                   ? "bg-accent text-white"
-                  : p.status === "rejected"
+                  : status.tone === "rejected"
                     ? "bg-black/55 text-white"
                     : "bg-white/90 text-accent"
               }`}
             >
-              {statusLabel}
+              {status.label}
             </span>
           )}
         </div>
@@ -134,13 +126,13 @@ export function PropertyCard({
               <circle cx="12" cy="10" r="2.4" />
             </svg>
             <span className="truncate">
-              {p.district ? `${p.city} · ${p.district}` : p.city}
+              {p.district ? `${p.city ?? ""} · ${p.district}` : (p.city ?? "")}
             </span>
           </p>
 
           <div className="mt-auto flex flex-wrap items-baseline gap-x-2 gap-y-1 border-t border-line/60 pt-4">
             <span className="text-xl font-extrabold text-accent">{priceLabel(p)}</span>
-            {p.price > 0 && (
+            {p.price !== null && p.price > 0 && (
               <span className="text-xs text-ink-faint">{priceUnitLabel(p)}</span>
             )}
           </div>

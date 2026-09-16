@@ -12,6 +12,7 @@ import { getRequestFor } from "@/lib/data/requests";
 import { ListingCard } from "@/components/ListingCard";
 import { RequestCard } from "@/components/RequestCard";
 import { PropertyCard } from "@/components/PropertyCard";
+import { cardFromProperty } from "@/lib/models/propertyCard";
 import { ContractorCard } from "@/components/ContractorCard";
 import { MeShell, Empty } from "@/components/me/MeShell";
 
@@ -101,8 +102,8 @@ export default async function SavedPage() {
             <section className="mt-12">
               <h2 className="text-h3 font-bold">العقارات</h2>
               <ul className="mt-5 grid grid-cols-1 gap-6 sm:grid-cols-2">
-                {properties.map((p, i) => (
-                  <PropertyCard key={p.id} property={p} index={i} />
+                {properties.map(cardFromProperty).map((card, i) => (
+                  <PropertyCard key={card.href} property={card} index={i} />
                 ))}
               </ul>
             </section>

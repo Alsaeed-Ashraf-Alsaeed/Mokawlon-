@@ -6,6 +6,7 @@ import { AppLink as Link } from "@/components/nav/AppLink";
 import { Suspense } from "react";
 import { listPropertiesCached } from "@/lib/data/properties";
 import { PropertyCard } from "@/components/PropertyCard";
+import { cardFromProperty } from "@/lib/models/propertyCard";
 import { PropertyFilters } from "@/components/properties/PropertyFilters";
 import type { PropertySort } from "@/lib/data/properties";
 import { sinceDate } from "@/lib/since";
@@ -184,6 +185,7 @@ export default async function PropertiesPage({
     ...ranges,
     cursor: after ?? null,
   });
+  const cards = properties.map(cardFromProperty);
 
   const qs = (extra: Record<string, string | undefined>) => {
     const p = new URLSearchParams();
@@ -228,8 +230,8 @@ export default async function PropertiesPage({
       cursor,
     });
     return {
-      rows: page.properties.map((p, i) => (
-        <PropertyCard key={p.id} property={p} index={i} />
+      rows: page.properties.map(cardFromProperty).map((card, i) => (
+        <PropertyCard key={card.href} property={card} index={i} />
       )),
       next: page.nextCursor,
       href: page.nextCursor ? withCursor(baseHref, page.nextCursor) : null,
@@ -268,7 +270,7 @@ export default async function PropertiesPage({
           type="application/ld+json"
           dangerouslySetInnerHTML={{
             __html: jsonLdScript(
-              propertiesItemList(properties, OFFER_SEO[offerGroup].title),
+              propertiesItemList(cards, OFFER_SEO[offerGroup].title),
             ),
           }}
         />
@@ -403,8 +405,8 @@ export default async function PropertiesPage({
               load={loadMore}
               endLabel="وصلت إلى آخر الإعلانات المطابقة"
             >
-              {properties.map((p, i) => (
-                <PropertyCard key={p.id} property={p} index={i} />
+              {cards.map((card, i) => (
+                <PropertyCard key={card.href} property={card} index={i} />
               ))}
             </AppendList>
           )}
