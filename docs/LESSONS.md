@@ -831,3 +831,19 @@ My variable-flow mutants called norm_phone, which was undeclared when I wrote th
 *(`mokawlon-3e`)*
 
 The value sweep skipped any line starting with `--`, which is a comment in SQL and a long option in a shell continuation line, so `--port=55432` passed in a tracked script. Blanking comments is a parse, and a parse needs the file's language. Choose the markers by extension, or do not blank at all where the population to allow is small enough to list.
+
+## 2026-09-16 — batch 5b-i/5b-ii fixes, verified by mokawlon-84
+
+### A rule's cases must include the inputs it has to ignore
+*(`mokawlon-84`)*
+
+`meetsRoomFilter` was extracted with 16 written-out cases, and every case gave values only to the keys the rule reads (rooms, bedrooms, bathrooms). Counting `floors` into the rooms threshold, or `bedrooms` into the baths threshold, left all 637 webapp tests green, while swapping the value reading reddened four. Cases written from what a rule uses pin how it reads those inputs. They cannot see it reading one more, and "which keys combine" was the very question the extraction answered.
+
+**How to apply:** for every rule held to cases, add at least one case per input that is present in the data and must NOT affect the answer (a neighbouring key, a key another type uses for the same idea), and mutate the rule to read it. A declared decision that something is ignored (hotels count under `roomsCount`) becomes a case, not a comment.
+
+### A remedy that re-runs an upsert repairs what it writes, not what it wrote before
+*(`mokawlon-84`)*
+
+The pin's remedy for a changed `ar_fold` says to re-run the seed's alias block. The block is `INSERT … ON CONFLICT (alias_folded) DO UPDATE`, keyed on the folded value itself, so re-running it adds the new keys and leaves the stale ones: 13 rows became 21, place resolution worked again, and `0010_reference.test.mjs` failed on that database, which the remedy was meant to leave correct. Deleting the table first, in the same transaction, gave 13 rows and 34/34.
+
+**How to apply:** when a remedy re-runs a writer whose conflict key is the recomputed value, the old rows are orphans nothing will overwrite. Clear what the writer owns first, and verify a remedy by running the suite against the database it leaves behind, not only by the one symptom it was written for.
