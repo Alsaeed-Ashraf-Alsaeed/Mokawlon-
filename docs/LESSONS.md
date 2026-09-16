@@ -351,3 +351,198 @@ the vocabulary for it — `code` is the reason class (`ECONNREFUSED`, `ENOTFOUND
 stricter audience emits the code alone while an on-host caller keeps the message.
 One branch at the printer, not a second describer: the callers' different
 audiences stay a difference in policy rather than a fork in the redaction.
+
+## 2026-09-16 — batch 4: the website reads core, and its image builds from the root
+
+Lessons from `mokawlon-e6` and `mokawlon-3a`, committed as sent — the wording is
+theirs; only the headings are set at this file's level. Some of 3a's come from
+the rounds on core's partition rule in batch 3, which had not been written down
+until now.
+
+### Fixing the copy that does not load is not fixing the documentation
+
+*(`mokawlon-e6`)*
+
+Batch 2 corrected a false security claim — that `firestore.rules` is the only
+thing between the data and the open internet — in the root `AGENTS.md`. The same
+sentence sits in `webapp/AGENTS.md`, which is the copy that AUTO-LOADS, via
+`webapp/CLAUDE.md` being one line, `@AGENTS.md`. The fix went to the file
+measured three ways as never arriving; the file that does arrive kept the false
+sentence, and mentions Postgres zero times while the website now opens a checked
+Postgres connection whose boundary is RLS and the app role.
+
+**Why:** "I fixed the documentation" and "the documentation people read changed"
+are different claims, and the gap between them is invisible in a diff — the
+commit looks complete, the wrong sentence is still the one delivered. This is
+[[what-arrives-on-its-own-is-per-artifact]] applied to FIXES rather than to
+placement: which artifact arrives is a measured property, and it decides where a
+correction has to land, not only where new text goes.
+
+**How to apply:** when the same guidance exists in more than one copy, find every
+copy before fixing one — `grep` the distinctive sentence, not the filename — and
+fix the one that ARRIVES first. Then state in the commit which copies were
+changed and which were left, because the next reader's evidence that the claim
+was corrected is the commit, not the file. And note the asymmetry can run the
+wrong way round: here the copy holding all the protocol is the one that never
+loads, so "sync the two copies" would move the wrong direction.
+
+### A residual stated over a set is read as one risk
+
+*(`mokawlon-e6`)*
+
+The image's allowlist admits three directories whole, and both the Dockerfile and
+the audit note said the same thing about all three: a secret placed in
+`webapp/src`, `webapp/public` or `backend/core/src` passes the name-and-PEM net.
+True of each, and the consequences differ by an order of magnitude —
+`backend/core/src` ends up inside the image, `webapp/src` is compiled and reaches
+a browser only if referenced, and `webapp/public` is copied to the runner and
+**served verbatim at its own URL**. A secret in the last one is not shipped, it
+is PUBLISHED: retrievable by anyone who guesses the filename, with no access to
+the image at all. Measured, not reasoned: on a full rebuild, `GET /file.svg`
+returned bytes identical to `webapp/public/file.svg`.
+
+**Why:** one sentence covering a set is read as one risk, and the reader takes
+the mildest member as the shape of it. The directory with the worst consequence
+was also the least reviewed, because it holds images.
+
+**How to apply:** when writing a residual over several things, check whether the
+members differ in blast radius, and give the worst one its own sentence — the
+same ranking discipline as layers of defence, applied to the scope of a known
+gap rather than to the gaps themselves. Say what a reader should DO differently:
+"read that directory as published, because it is."
+
+### A guard armed by an ambient default has one arming per invocation path
+
+*(`mokawlon-e6`)*
+
+The image's path allowlist is read only by BuildKit. Nothing in the repository
+set `DOCKER_BUILDKIT=1`; the protection rested on it being the current Docker
+default, which is the fail-closed-versus-armed shape — any caller who bypasses
+the arming disarms it, including by ignorance.
+
+**Why:** the interesting part is where the exposure actually was. The deploy
+SCRIPT could not have fallen back, because it passes `--secret`, which the legacy
+builder rejects with "unknown flag", exit 125 — protected by accident, by a flag
+that exists for an unrelated reason and is due to be removed. The DOCUMENTED
+MANUAL COMMAND in the hosting request carried no such flag and would have run the
+legacy builder silently on any machine whose default was off, sending the whole
+repository root as context.
+
+**How to apply:** a guard that depends on an ambient default has to be checked
+once per INVOCATION PATH, not once per repository — the script, the runbook, the
+CI job and the README command are four callers with four different protections,
+and the one a human follows under deployment pressure is the one least likely to
+notice that a control stopped applying. Pin the default explicitly at every entry
+point. And when something turns out to be protected by accident, say so and fix
+it anyway: an accidental guard is a guard with an expiry date nobody wrote down.
+
+### An enumeration must be read on the branch its values can reach
+
+*(`mokawlon-3a`)*
+
+`KNOWN_FIELDS` listed the fields a connection failure carries and was consulted
+only after `instanceof Error` had already returned — so every error `pg` throws
+bypassed it, and the enumeration applied only to a shape that never arrives. I
+came with a well-formed finding about the SET (it omits `DatabaseError`'s
+`severity`, `detail`, `hint`) and it was refuted by reachability, not by
+membership. Before auditing what a list contains, find the branch it is read in
+and prove a real value gets there.
+
+### Ask whether a declared list fails open or closed, because that decides which half to audit
+
+*(`mokawlon-3a`)*
+
+A denylist fails open: what is missing gets through, so audit the omissions. A
+redaction allowlist fails closed: unknown fields are dropped, so incompleteness
+costs diagnostics and never disclosure, and the audit question inverts to what
+the list ADMITS. Measured: `{severity:'FATAL', detail:'leak me'}` came out as `x`.
+Getting this backwards sends the whole review in the wrong direction while
+looking rigorous.
+
+### Enumerate the declared set against what the world actually holds, not against itself
+
+*(`mokawlon-3a`)*
+
+The image's name net listed six secret shapes and read as thorough. Running
+`find` over the real tree turned up a seventh — `upload-keystore.jks`, "Java
+KeyStore", binary, no PEM header, caught by neither the name net nor the content
+net, and the only binary key the repo contains. No amount of reading the list
+would have produced it; the list looked complete because it was complete about
+itself.
+
+### A rule written AS a test is not the same as a test that passes
+
+*(`mokawlon-3a`)*
+
+The partition rule was made operational specifically to stop three verifiers
+re-deriving it three ways — reviewed twice, and it still readmitted `health.ts`,
+the one file it exists to exclude, from inside the definition where a wrong
+answer is authoritative. Run a classification rule over every member and print
+the disagreement count against the PREDICTED count, with a control proving the
+predicate matches something.
+
+### When successive fixes fail in the same place, the discriminator is not among the facts they are using
+
+*(`mokawlon-3a`)*
+
+Four formulations admitted `health.ts`, because it genuinely does run SQL behind
+a route — any test built from those two facts keeps admitting it. The distinction
+was already sitting in the prose: "the process's report on itself, not a read
+anyone renders". Made checkable as "returns its rows", it gave exactly the two
+declared exceptions. Look for the discriminator in the sentence people keep
+writing informally, not in a fifth combination of the same predicates.
+
+### Writing a rule as a test relocates the re-derivation into its predicates
+
+*(`mokawlon-3a`)*
+
+2f and I each instantiated BOTH undefined terms differently on first contact —
+"served by a route" as named-in-a-handler versus reachable-from-one, differing by
+exactly one module, and "runs SQL" as executes-a-query versus contains-the-SQL,
+differing by exactly one more. That is still progress, because disagreement about
+a predicate is numeric and shows up in one run where disagreement about a
+definition is silent. But it is the argument for the executable version rather
+than an eighth wording: a predicate in code has exactly one meaning.
+
+### Partition a bad-input set by downstream consequence, not by surface validity
+
+*(`mokawlon-3a`)*
+
+My F1/F2 fix was "refuse a URL that does not parse". `htp:/broken` and
+`postgres:///mokawlon` both parse, so it would have closed neither. The partition
+that works is the one 55ff3b6c uses: refuse each input for which `pg` would fill a
+value from `PGHOST`, `PGUSER`, `PGDATABASE` or a default. "Malformed" felt like the
+natural category and was the wrong one — the right category was defined by what
+the consumer does next, not by how the input looks.
+
+### A control certifies the measurement NEXT TO it, not the rest of the script
+
+*(`mokawlon-3a`)*
+
+Verifying the partition test I nearly filed "a read can leave core and no layer
+notices", because the typecheck reported nothing. It reported nothing because it
+never ran: `npx tsc` in this repo resolves to the decoy `tsc` package, and my own
+reset — `git checkout -- . && git clean -fdq` — deleted the symlinked
+`node_modules` I had linked in, since it is untracked. Control passed, apparatus
+was destroyed, next measurement came back empty. Anything between a control and
+its measurement that can destroy the instrument invalidates the control; and when
+a tool reports nothing, check the exit code rather than the grep count.
+
+### Two shell traps that each produced a confident zero
+
+*(`mokawlon-3a`)*
+
+`--include=*.ts` unquoted is glob-expanded by zsh before grep sees it, and the
+command never runs — I reported "0 refusal sites" from it. And this shell's `grep`
+is ugrep honouring `.gitignore`, so an absence check over `.env*` or `*.pem` reads
+a skip as a clean; `/usr/bin/grep` or `find` instead. Both of these fail in the
+direction that looks like good news.
+
+### A degenerate fixture manufactures findings
+
+*(`mokawlon-3a`)*
+
+My first refusal-kind probe used the password `p`, so the scrub replaced every
+letter p and "pool ctor failed" came out as "***ool ctor failed" — which reads
+exactly like a redaction defect. Re-run with a realistic password, intact. Check
+the fixture before reporting anything that depends on its shape.
