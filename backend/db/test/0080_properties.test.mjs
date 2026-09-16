@@ -103,6 +103,88 @@ describe('a lapsed licence stops covering the advertisement, immediately', () =>
       'and it is still not live');
   });
 
+  // THE DAY ITSELF, WHICH NOTHING HELD. 0080's view says why a licence dated
+  // today has already run out — «Strictly after today, not on it» — but 0204
+  // replaced the view, the newest definition is the one an editor copies, and the
+  // reasoning stayed behind in 0080. `>=` reads like an off-by-one fix, and every
+  // other test here passes with it: their lapsed licences are dated 2019 and 2020.
+  // (`mokawlon-e6`, who found the reasoning 124 migrations from the code it guards.)
+  //
+  // So both sides of the day are asserted, for the board and for the refusal to
+  // switch an advertisement back on, which makes the same comparison the other way
+  // round. "Today" is Riyadh's calendar day read by Intl, not by the view's own
+  // `AT TIME ZONE`, from the transaction's clock — so the day cannot turn between
+  // setting the date and asking the board.
+  const riyadhDay = (instant, plusDays) => {
+    const part = Object.fromEntries(new Intl.DateTimeFormat('en-US', {
+      timeZone: 'Asia/Riyadh', year: 'numeric', month: 'numeric', day: 'numeric',
+    }).formatToParts(instant).map((p) => [p.type, p.value]));
+    return new Date(Date.UTC(+part.year, +part.month - 1, +part.day + plusDays)).toISOString().slice(0, 10);
+  };
+  /** Moves the licence to Riyadh's today + `plusDays` as the loader would (the
+   *  publish trigger would read a new date as the owner's edit and send the advert
+   *  back for review), runs `body` in the same transaction, and rolls it all back. */
+  async function withLicenceDated(id, plusDays, body) {
+    await db.query('BEGIN');
+    try {
+      const { t, role } = (await db.query(
+        "SELECT now() AS t, current_setting('app.role', true) AS role")).rows[0];
+      await db.query("SELECT set_config('app.role', 'etl', true)");
+      await db.query('UPDATE properties SET ad_license_expiry = $2 WHERE id = $1', [id, riyadhDay(t, plusDays)]);
+      await db.query("SELECT set_config('app.role', $1, true)", [role ?? '']);
+      // CONTROL: the date landed, and the approval is still there to be judged.
+      assert.deepEqual((await db.query(
+        'SELECT ad_license_expiry::text AS d, status FROM properties WHERE id = $1', [id])).rows[0],
+        { d: riyadhDay(t, plusDays), status: 'approved' });
+      return await body();
+    } finally { await db.query('ROLLBACK'); }
+  }
+
+  test('a licence dated today has already run out: the advertisement is not on the board', async () => {
+    const id = await advert();
+    await approve(id);
+    const live = (plusDays) => withLicenceDated(id, plusDays,
+      () => one('SELECT count(*)::int AS v FROM properties_live WHERE id=$1', [id]));
+    assert.equal(await live(0), 0,
+      'a licence dated today is on the board: the comparison is `>` — see «Strictly after today» in 0080');
+    // CONTROL, the same advertisement a day later: so the zero above was the date.
+    assert.equal(await live(1), 1);
+  });
+
+  test('and switching it back on that day is refused, where the day after is not', async () => {
+    const id = await advert();
+    await approve(id);
+    await db.query('UPDATE properties SET is_active=false WHERE id=$1', [id]);
+    const reactivate = (plusDays) => withLicenceDated(id, plusDays, async () => {
+      try {
+        await db.query('UPDATE properties SET is_active=true WHERE id=$1', [id]);
+        return 'reactivated';
+      } catch (e) {
+        if (e.code === '23514' && /licence has lapsed/.test(e.message)) return 'refused';
+        throw e;
+      }
+    });
+    assert.equal(await reactivate(0), 'refused', 'a licence dated today switched an advertisement back on');
+    assert.equal(await reactivate(1), 'reactivated');
+  });
+
+  test('and in all three places that ask, "today" is Riyadh\'s day — which no single run can check', async () => {
+    // A UTC day would keep a licence dated today on the board for the first three
+    // hours of every Riyadh day. The two tests above cannot see that outside
+    // 21:00–24:00 UTC, when both zones share a date: measured, a view reading
+    // `now()::date` passed them at 18:04 UTC. So the comparison is read from the
+    // catalogue, operator and zone together — which also covers the hourly sweep,
+    // the third place that asks and the one no test above drives to the boundary.
+    const cmp = /ad_license_expiry\s*(>|<=)\s*\(*\s*now\(\)\s+AT TIME ZONE\s+'Asia\/Riyadh'(?:::text)?\s*\)*\s*::\s*date/g;
+    const found = async (sql) => [...(await one(sql)).matchAll(cmp)].map((m) => m[1]);
+    assert.deepEqual(await found("SELECT pg_get_viewdef('properties_live'::regclass) AS v"), ['>'],
+      'properties_live');
+    assert.deepEqual(await found("SELECT prosrc AS v FROM pg_proc WHERE proname = 'trg_properties_publish'"), ['<='],
+      'the refusal to switch an advertisement back on');
+    assert.deepEqual(await found("SELECT prosrc AS v FROM pg_proc WHERE proname = 'retire_expired_properties'"), ['<='],
+      'the hourly sweep');
+  });
+
   test('reactivating on a lapsed licence is refused rather than corrected after', async () => {
     // `onPropertyReactivated` catches this afterwards; the listing is live for
     // as long as the trigger takes.
