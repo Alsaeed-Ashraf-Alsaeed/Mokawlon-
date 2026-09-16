@@ -887,3 +887,10 @@ G5 published a spec only where the type declares the key and the value is inside
 *(`mokawlon-3e`)*
 
 The room filter walks the whole board when nothing meets the threshold, and the first remedy offered was to cap the parameter at 20. But the walk begins wherever the threshold passes the largest count in the data, eight here, well inside any cap, so the cap bounds nothing. What bounded it was giving the planner and the executor a cheap condition that holds whenever the expensive one does: the raw count ahead of the published one, with statistics on the raw expression. The empty page went from 163,684 buffers to 2,691. Before bounding an input, ask what actually sets the length of the scan.
+
+## 2026-09-16 — migration 0205, measured by mokawlon-3e (resumed as mokawlon-98)
+
+### A sweep whose candidate set never shrinks pays its whole history on every run
+*(`mokawlon-3e`)*
+
+The lapsed-suspension sweep selected accounts whose suspension had ended, and a suspension that has ended stays ended, so after the first run every later run re-checked 52,000 accounts and their 82,000 adverts to change nothing: 355,000 buffers to return zero. An index on the end date only removed the sort, because an ordered walk with nothing to find still walks to the end. What shrinks is the set of rows that are actually wrong. Driven from the hidden adverts, the same 50 accounts came back for 5,161 buffers. For any sweep, ask whether its candidate set shrinks as the sweep does its job; if it does not, drive it from the thing that is wrong, not from what once could have made it wrong.
