@@ -5,9 +5,13 @@
 // the same reasons. Two copies of a safety check drift; one cannot. The migration
 // plan puts this discipline in core for the same reason.
 //
-// Takes a Queryer, never a URL, so nothing here can print a connection string
-// however it is edited. (`mokawlon-e6`.)
+// The CHECKS take a Queryer, never a URL, so they cannot print a connection
+// string however they are edited. `openConnection` does take the URL — it has to,
+// to open the pool — and puts it in no message: its refusals carry `pg`'s reason,
+// which names at most the database's host, port or name, never its password.
+// (`mokawlon-e6`.)
 import type { Queryer } from './contractors.ts';
+import { describeRejection } from './errors.ts';
 
 /** The only role either caller serves reads as. */
 export const APP_ROLE = 'mokawlon_app';
@@ -79,4 +83,49 @@ export async function assertSessionBounds(db: Queryer): Promise<void> {
 export async function assertConnection(db: Queryer): Promise<void> {
   await assertAppRole(db);
   await assertSessionBounds(db);
+}
+
+/** The two things a caller's pool must do — so core never imports `pg`. */
+export interface ClosablePool {
+  query(sql: string, params?: unknown[]): Promise<{ rows: Record<string, unknown>[] }>;
+  end(): Promise<void>;
+}
+
+export interface Connection {
+  db: Queryer;
+  /** Ends the pool behind `db`. */
+  close(): Promise<void>;
+}
+
+/**
+ * Opens a connection and asserts it — or refuses, and nothing raw gets out.
+ *
+ * `makePool` is the caller's, typically `(url) => new pg.Pool({ connectionString: url })`.
+ * Every failure leaves as a `StartupRefused`, whose message names at most the
+ * database's host, port or name and never its password, and the pool is ended.
+ * Both callers print what this throws, which is why the conversion is written
+ * once. (`mokawlon-e6`: a property held because nothing else happens to throw is
+ * not held.)
+ */
+export async function openConnection(
+  url: string | undefined, makePool: (url: string) => ClosablePool,
+): Promise<Connection> {
+  // NO SILENT FALLBACK. `pg` given no connection string reads PGHOST, PGUSER and
+  // friends, then defaults to a local socket as the OS user — a database nobody
+  // chose. Absent is refused before a pool exists.
+  if (!url) throw new StartupRefused('DATABASE_URL is not set — refusing to start with no database');
+  let pool: ClosablePool | undefined;
+  try {
+    const open = makePool(url);
+    pool = open;
+    const db: Queryer = {
+      query: async (sql, params = []) => ({ rows: (await open.query(sql, [...params])).rows }),
+    };
+    await assertConnection(db);
+    return { db, close: () => open.end() };
+  } catch (err) {
+    await pool?.end().catch(() => {});
+    if (err instanceof StartupRefused) throw err;
+    throw new StartupRefused(`the database could not be reached: ${describeRejection(err)}`);
+  }
 }

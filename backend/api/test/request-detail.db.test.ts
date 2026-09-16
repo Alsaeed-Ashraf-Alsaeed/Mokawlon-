@@ -6,7 +6,7 @@ import {
   requestById, resolveRequest, filterRequestSpecs, loadProjectCatalogue,
   loadScopeGroups, resetProjectCatalogue, resetScopeGroups,
 } from '../../core/src/request-detail.ts';
-import { describeRejection } from '../src/health.ts';
+import { describeRejection } from '../../core/src/errors.ts';
 
 const CONN = process.env.DATABASE_URL ?? '';
 const REQUIRED = process.env.MK_DB_OPTIONAL !== '1';

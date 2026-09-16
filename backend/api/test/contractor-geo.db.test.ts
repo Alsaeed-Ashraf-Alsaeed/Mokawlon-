@@ -20,7 +20,7 @@ import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import pg from 'pg';
 import { contractorGeo, MIN_FOR_PAGE } from '../../core/src/contractor-geo.ts';
-import { describeRejection } from '../src/health.ts';
+import { describeRejection } from '../../core/src/errors.ts';
 
 const CONN = process.env.DATABASE_URL ?? '';
 const REQUIRED = process.env.MK_DB_OPTIONAL !== '1';

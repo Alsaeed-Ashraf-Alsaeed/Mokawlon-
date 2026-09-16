@@ -6,7 +6,7 @@ import {
   listingById, resolveListing, filterListingSpecs, loadListingCatalogue,
   loadFamilies, resetListingCatalogue,
 } from '../../core/src/listing-detail.ts';
-import { describeRejection } from '../src/health.ts';
+import { describeRejection } from '../../core/src/errors.ts';
 
 const CONN = process.env.DATABASE_URL ?? '';
 const REQUIRED = process.env.MK_DB_OPTIONAL !== '1';

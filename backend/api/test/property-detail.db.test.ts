@@ -14,7 +14,7 @@ import pg from 'pg';
 import {
   resolveProperty, propertyById, loadSpecCatalogue, resetSpecCatalogue, filterSpecs,
 } from '../../core/src/property-detail.ts';
-import { describeRejection } from '../src/health.ts';
+import { describeRejection } from '../../core/src/errors.ts';
 
 const CONN = process.env.DATABASE_URL ?? '';
 const REQUIRED = process.env.MK_DB_OPTIONAL !== '1';

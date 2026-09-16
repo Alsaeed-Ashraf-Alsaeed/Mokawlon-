@@ -39,19 +39,19 @@
 //    suite when missing. Rules 1 and 4 are enforced by `backend/core/src/connection.ts`,
 //    which the website shares. (`mokawlon-2f`.)
 // 5. NOTHING RAW LEAVES THIS FUNCTION. Everything that runs before the return is
-//    inside the converter below, so any failure leaves as a `StartupRefused` —
+//    inside a converter — `openConnection`'s in core, then the one below — so any failure leaves as a `StartupRefused` —
 //    whose message is safe to print — and the pool is ended. The first version
 //    built the key set and the probe OUTSIDE it; neither can throw today, which
 //    made the property true by circumstance. The plausible next change, checking
 //    the PEM at startup instead of per request, would have thrown past the
 //    converter and printed whole. (`mokawlon-e6`.)
 import pg from 'pg';
-import type { Queryer } from '../../core/src/contractors.ts';
 import type { ServerDeps } from './server.ts';
-import { databaseProbe, describeRejection, type HealthSink } from './health.ts';
+import { databaseProbe, type HealthSink } from './health.ts';
+import { describeRejection } from '../../core/src/errors.ts';
 // The checks themselves live in core: the website's server code is their second
 // caller, and two copies of a safety check drift.
-import { StartupRefused, assertConnection } from '../../core/src/connection.ts';
+import { StartupRefused, openConnection } from '../../core/src/connection.ts';
 import { keysFromEnv } from './jwks.ts';
 
 export interface Built {
@@ -69,33 +69,24 @@ export interface Built {
 export async function depsFromEnv(
   env: Record<string, string | undefined>, health?: HealthSink,
 ): Promise<Built> {
-  const url = env.DATABASE_URL;
-  // NO SILENT FALLBACK. `pg` given no connection string reads PGHOST, PGUSER and
-  // friends, then defaults to a local socket as the OS user — a database nobody
-  // chose. Absent is refused here, before a pool exists.
-  if (!url) throw new StartupRefused('DATABASE_URL is not set — refusing to start a server with no database');
+  // The URL, the pool, the role and the limits. `openConnection` refuses rather
+  // than throws raw, and ends the pool on any failure — written once in core,
+  // because the website's startup prints what it throws too.
+  const { db, close } = await openConnection(
+    env.DATABASE_URL, (url) => new pg.Pool({ connectionString: url }));
 
-  // Which step a raw failure came from, so the refusal still says what failed.
+  // What only the API needs is built inside a converter as well, so a failure
+  // here still leaves as a refusal, names its step, and ends the pool.
   let step = 'the signing keys could not be read';
-  let pool: pg.Pool | undefined;
   try {
     const keys = keysFromEnv(env);
-
-    step = 'the database could not be reached';
-    const open = new pg.Pool({ connectionString: url });
-    pool = open;
-    const db: Queryer = {
-      query: async (sql, params = []) => ({ rows: (await open.query(sql, params as unknown[])).rows }),
-    };
-    await assertConnection(db);
-
+    step = 'the health probe could not be built';
     return {
       deps: { db, probes: [databaseProbe((sql) => db.query(sql))], keys, health },
-      close: () => open.end(),
+      close,
     };
   } catch (err) {
-    await pool?.end().catch(() => {});
-    if (err instanceof StartupRefused) throw err;
+    await close().catch(() => {});
     throw new StartupRefused(`${step}: ${describeRejection(err)}`);
   }
 }

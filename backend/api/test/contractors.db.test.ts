@@ -23,7 +23,7 @@ import { listContractors, type Queryer } from '../../core/src/contractors.ts';
 // a convenience. The banner below and `/health`'s failure reason had the same
 // expression and the same defect, and were found separately — a second copy
 // here would need the next shape found twice as well.
-import { describeRejection } from '../src/health.ts';
+import { describeRejection } from '../../core/src/errors.ts';
 
 const CONN = process.env.DATABASE_URL ?? '';
 

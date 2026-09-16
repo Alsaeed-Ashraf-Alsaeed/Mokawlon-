@@ -4,10 +4,8 @@
 // hand it a probe list and a key set without a database, a network or an
 // environment variable. `main.ts` is the only place that reads the world.
 import Fastify, { type FastifyError, type FastifyInstance } from 'fastify';
-import {
-  healthReport, reportFailure, describeRejection,
-  type HealthSink, type Probe,
-} from './health.ts';
+import { healthReport, reportFailure, type HealthSink, type Probe } from './health.ts';
+import { describeRejection } from '../../core/src/errors.ts';
 import { jwkSet, KeyInvalidError, type SigningKey } from './jwks.ts';
 import {
   listContractors, CONTRACTOR_PAGE_SCHEMA, MAX_LIMIT, DEFAULT_LIMIT, SORTS,

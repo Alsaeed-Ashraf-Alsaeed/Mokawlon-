@@ -29,11 +29,12 @@ adding "a read a front end asks for" then excluded `cursor.ts` and
 and reproduces where every one of them sits — the check, not the wording, is
 what makes it a rule. (`mokawlon-3a`, who ran it first.)
 
-**One module here is not a read, on purpose: `connection.ts`** — the checks every
-caller of these reads runs on its connection before serving (the role, and the
-session's limits). It is in core because the reads have two callers, the API and
-the website's server code, and two copies of a safety check drift. The migration
-plan puts that discipline in core as well.
+**Two modules here are not reads, on purpose.** `connection.ts` opens a
+connection and checks it before anything is served — the role, and the session's
+limits — and refuses rather than throwing raw. `errors.ts` describes a failure
+safely, for whoever prints it. Both are in core because the reads have two
+callers, the API and the website's server code, and two copies of a safety check
+drift. The migration plan puts that discipline in core as well.
 
 Two things about that check, so a re-run reads it correctly:
 
