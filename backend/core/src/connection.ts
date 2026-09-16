@@ -338,6 +338,26 @@ export interface Connection {
 }
 
 /**
+ * Why a DATABASE_URL cannot be used as given — or undefined when it names a
+ * postgres protocol, a host, a user and a database. Anything `pg` would otherwise
+ * fill in from the environment or its defaults is a reason. The port is not: a
+ * named host on the default port is a database somebody chose. A unix socket given
+ * as `?host=` with an empty authority is refused too; every deployment here names
+ * its host. Fixed phrases only — never a part of the value.
+ */
+function urlProblem(url: string): string | undefined {
+  let parsed: URL;
+  try { parsed = new URL(url); } catch { return 'does not parse as a URL'; }
+  if (parsed.protocol !== 'postgres:' && parsed.protocol !== 'postgresql:') return 'is not a postgres:// URL';
+  if (parsed.hostname === '') return 'names no host, so pg would fall back to PGHOST and then localhost';
+  if (parsed.username === '') return 'names no user, so pg would fall back to PGUSER and then the OS user';
+  if (parsed.pathname === '' || parsed.pathname === '/') {
+    return 'names no database, so pg would fall back to PGDATABASE and then the user name';
+  }
+  return undefined;
+}
+
+/**
  * Opens a connection and asserts it — or refuses, and nothing raw gets out.
  *
  * `makePool` is the caller's, typically `(url) => new pg.Pool({ connectionString: url })`.
@@ -352,9 +372,19 @@ export async function openConnection(
   onIdleFailure?: (failure: IdleFailure) => void,
 ): Promise<Connection> {
   // NO SILENT FALLBACK. `pg` given no connection string reads PGHOST, PGUSER and
-  // friends, then defaults to a local socket as the OS user — a database nobody
-  // chose. Absent is refused before a pool exists.
+  // friends, then defaults to localhost as the OS user — a database nobody chose.
+  // Absent is refused before a pool exists, and so is a PRESENT url that leaves
+  // any of host, user or database to those defaults: refusing only the absent case
+  // let 'htp:/broken', which parses as a URL, reach pg and try 127.0.0.1:5432
+  // (`mokawlon-3a`, measured). Both are CONFIG refusals — the fix is editing a
+  // variable, not checking a network — and neither prints the value, which may
+  // hold a password.
   if (!url) throw new StartupRefused('DATABASE_URL is not set — refusing to start with no database', 'config');
+  const incomplete = urlProblem(url);
+  if (incomplete !== undefined) {
+    throw new StartupRefused(
+      `DATABASE_URL ${incomplete} — refusing to start. (The value is not printed: it may hold a password.)`, 'config');
+  }
   let pool: ClosablePool | undefined;
   try {
     const open = makePool(url);

@@ -10,7 +10,7 @@
 // deterministic and needs no network or database.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { openConnection, StartupRefused, APP_ROLE } from '../../core/src/connection.ts';
+import { openConnection, reasonWithoutSecrets, StartupRefused, APP_ROLE } from '../../core/src/connection.ts';
 import { describeRejection } from '../../core/src/errors.ts';
 
 interface FakePool {
@@ -151,10 +151,13 @@ describe('a refusal never carries the password — whatever shape the failure ta
     await assert.rejects(refusal(hostile, 'factory'), (err: unknown) => err instanceof StartupRefused && clean(err.message));
   });
 
-  test('a url that does not parse withholds the reason rather than guessing what is secret', async () => {
+  test('a url that does not parse withholds the reason rather than guessing what is secret', () => {
+    // Asked of the function directly: `openConnection` now refuses such a URL as
+    // `config` before anything can fail, so this branch is reached only by a caller
+    // that describes a rejection itself — and it must still say less, not guess.
     const bad = `not a url ${PW}`;
-    await assert.rejects(openConnection(bad, () => { throw { echo: bad }; }), (err: unknown) =>
-      err instanceof StartupRefused && clean(err.message) && /withheld/.test(err.message));
+    const reason = reasonWithoutSecrets({ echo: bad }, bad);
+    assert.ok(clean(reason) && /withheld/.test(reason), `reason: ${reason}`);
   });
 
   test('CONTROL — reasons with no secret in them survive the scrub', async () => {
@@ -333,6 +336,55 @@ describe('a refusal says what KIND it is, and its reason class comes from the re
   test('no URL is a config refusal', async () => {
     const err = await refusedWith(openConnection(undefined, () => fakePool({})));
     assert.ok(err instanceof StartupRefused && err.kind === 'config', `kind: ${(err as StartupRefused).kind}`);
+  });
+
+  test('a URL that does not parse is a config refusal, made before any pool, and the value is not printed', async () => {
+    // It was refused as 'unreachable' — the message said the parse failed while the
+    // kind said the network did, and the kind is what a reader acts on: retry and
+    // check the network, when the fix is editing a variable. (`mokawlon-3a`.)
+    for (const bad of [`not a url ${PW}`, `postgres://app:${encodeURIComponent(PW)}@db.internal:notaport/x`]) {
+      let made = 0;
+      const err = await refusedWith(openConnection(bad, () => { made += 1; return fakePool({}); }));
+      assert.ok(err instanceof StartupRefused && err.kind === 'config', `kind: ${(err as StartupRefused).kind}`);
+      assert.equal(made, 0, 'a pool was made for a URL that does not parse');
+      assert.ok(!err.message.includes(MARK), `the refusal printed the value: ${err.message}`);
+    }
+  });
+
+  test('a URL that leaves pg to fill in a host, a user or a database is a config refusal — no silent fallback', async () => {
+    // Given no host, user or database, pg reads PGHOST, PGUSER and PGDATABASE and then
+    // defaults to localhost as the OS user: a database nobody chose. Refusing only an
+    // ABSENT url left that open for a present one — `mokawlon-3a` measured
+    // 'htp:/broken', which parses as a URL, connecting to 127.0.0.1:5432.
+    //
+    // EACH CASE PINS ITS REASON, not only its kind. A URL cannot name a user without
+    // a host, so every host-less case is ALSO user-less, and a kind-only table stayed
+    // green with the host check deleted — and with the protocol check deleted, since
+    // 'htp:/broken' has no host either. The reason is what tells the operator which
+    // part to fix, and a complete URL with the wrong protocol is what isolates that check.
+    for (const [why, bad, reason] of [
+      ['not a postgres URL, and no host', 'htp:/broken', /is not a postgres:\/\/ URL/],
+      ['not a postgres URL, otherwise complete', 'mysql://app:pw@db.internal/mokawlon', /is not a postgres:\/\/ URL/],
+      ['no host', 'postgres:///mokawlon', /names no host/],
+      ['no user', 'postgres://db.internal/mokawlon', /names no user/],
+      ['no database', 'postgres://app:pw@db.internal', /names no database/],
+      ['no database, a bare slash', 'postgres://app:pw@db.internal/', /names no database/],
+    ] as const) {
+      let made = 0;
+      const err = await refusedWith(openConnection(bad, () => { made += 1; return fakePool({}); }));
+      assert.ok(err instanceof StartupRefused && err.kind === 'config', `${why}: kind ${(err as StartupRefused).kind}`);
+      assert.match(err.message, reason, `${why}: the refusal gave another reason`);
+      assert.equal(made, 0, `${why}: a pool was made`);
+    }
+  });
+
+  test('CONTROL — a URL naming protocol, host, user and database reaches the pool', async () => {
+    for (const good of [url, 'postgresql://app@[::1]:5432/db?options=-c%20statement_timeout%3D15000']) {
+      let made = 0;
+      const { close } = await openConnection(good, () => { made += 1; return fakePool({}); });
+      await close();
+      assert.equal(made, 1, `a complete URL was refused before its pool: ${good}`);
+    }
   });
 
   test('the wrong role, and a missing limit, say so', async () => {
