@@ -601,6 +601,9 @@ describe('every table can be addressed and secured', () => {
         ['contractor_comments_legacy',
          '0201: USING (deleted_at IS NULL) — a soft delete that lived only in '
          + 'whichever query remembered it'],
+        ['contractor_profiles',
+         '0212: USING (account_is_live(account_id) OR app_is_moderator()) — deletion '
+         + 'keeps the contact numbers (0210), so the row stops at the policy'],
       ]);
       const PUBLIC_BY_DESIGN = new Set(
         publicByDesignFromMigration().filter((t) => !SCOPED_LATER.has(t)));
@@ -673,13 +676,9 @@ describe('every table can be addressed and secured', () => {
       // rechecked, and this one stopped describing anything the moment the
       // table it excused stopped being open.
       //
-      // AO, 14 September 2026. `contractor_profiles` is the public directory row
-      // and stays open; `contractor_portfolio`, which references it, is now
-      // scoped on `is_hidden`. The asymmetry is the right way round — the child
-      // holds work its owner may hide, the parent holds the listing everyone can
-      // see — and it is the DELIBERATE case this check asks to have explained
-      // rather than the accidental one it is looking for.
-      ['contractor_profiles', 'the public directory row; the portfolio beneath it is hideable'],
+      // AO's entry for `contractor_profiles` left in 0212: the directory row is no
+      // longer open (a deleted or suspended contractor's is refused), so the pair it
+      // excused is gone — which the staleness check below said.
     ]);
     const pairs = await rows(`
       SELECT parent.relname AS parent, child.relname AS child
@@ -1087,21 +1086,25 @@ describe('every table can be addressed and secured', () => {
     // granted the phone that a shrinking list was good (`mokawlon-84`, measured).
     //
     // A LITERAL LIST, measured on 16 Sep 2026 as every phone, email, national-id and
-    // raw-location column analytics is refused. Not derived from the catalogue: a
+    // raw-location column analytics is refused — and on 17 Sep, every IP address it
+    // is refused (`mokawlon-84`, K1). Exact coordinates, national addresses and map
+    // links are NOT here: the owner answered on 17 Sep that reporting keeps them. Not derived from the catalogue: a
     // guard reading its expectation from the grants it guards cannot see them change.
     const NEVER = [
       'account_identity.national_id_enc', 'account_identity.national_id_hmac',
       'accounts.email', 'accounts.legacy_phone', 'accounts.location_raw', 'accounts.phone',
       'accounts.previous_phone',
-      'complaints.against_phone', 'complaints.complainant_email',
+      'complaints.against_phone', 'complaints.intake_ip', 'complaints.complainant_email',
       'complaints.complainant_national_id_enc', 'complaints.complainant_phone',
       'contractor_profiles.contact_phone', 'contractor_profiles.whatsapp_phone',
       'demo_accounts.phone',
+      'moderator_elevations.ip', 'nafath_transactions.ip',
       'listings.contact_phone', 'listings.legacy_contact_phone', 'listings.location_raw',
-      'otp_requests.phone',
+      'otp_requests.phone', 'otp_requests.request_ip',
       'properties.contact_phone', 'properties.legacy_contact_phone', 'properties.location_raw',
       'requests.location_raw',
-      'signup_tickets.phone',
+      'sessions.ip',
+      'signup_tickets.ip', 'signup_tickets.phone',
       'sponsored_ads.contact_phone', 'sponsored_ads.legacy_contact_phone', 'sponsored_ads.location_raw',
     ];
     const held = [];
@@ -3459,6 +3462,9 @@ describe('a partial index a route cannot prove it stays inside is not an index',
     ['listings_hidden_owner', "owner_visibility_sweep's candidate query writes `NOT owner_visible` verbatim"],
     ['properties_hidden_owner', "owner_visibility_sweep's candidate query writes `NOT owner_visible` verbatim"],
     ['sponsored_ads_hidden_owner', "owner_visibility_sweep's candidate query writes `NOT owner_visible` verbatim"],
+    // 0213: suspension_end_sweep writes `suspended_until IS NOT NULL` and orders by
+    // (suspended_until, id), so LIMIT reaches LockRows without sorting every due row.
+    ['accounts_suspension_due', "suspension_end_sweep writes `suspended_until IS NOT NULL` verbatim"],
 
     // `contractor_profiles_rank` IS NO LONGER ON THIS LIST, and how it left is
     // the useful part. It was `WHERE is_available`, unreachable by C1, and the

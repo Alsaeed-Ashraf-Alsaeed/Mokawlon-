@@ -14,7 +14,7 @@ same day. Your words are paraphrased only where the list numbered them.
 | AF and K · changes to the live app's rules | **forget the current app; only the new version matters** | nothing is deployed to the live Firebase rules, now or later. The branch keeps what is written |
 | AV · hotels and the rooms filter | **count hotel rooms too** | built (migration 0209): a hotel's room count is its rooms on the card, in the rooms filter and on its page, inside the hotel's declared 1 to 10,000 |
 | AH · both of your accounts are the platform | **yes** | confirmed; as built |
-| AA, restated · deleting an account | **a soft delete that deletes nothing**: the account is marked deleted and all its data stays | built (migration 0210): the account row and contractor profile are no longer blanked; sessions, notification tokens and moderator access are switched off by marking them, not removed; open requests close as before. What other people see is unchanged — a deleted person still shows unnamed in chats and reviews. The certificate-file purge is not wanted. **Your privacy policy still says deletion removes data**; its wording is yours to change |
+| AA, restated · deleting an account | **a soft delete that deletes nothing**: the account is marked deleted and all its data stays | built (migration 0210): the account row and contractor profile are no longer blanked; sessions, notification tokens and moderator access are switched off by marking them, not removed; open requests close as before. What other people see is unchanged — a deleted person still shows unnamed in chats and reviews. The certificate-file purge is not wanted. The deleted person's page address stays reserved: nobody else can take it, and it leads nowhere (0212 also keeps a deleted or suspended contractor's contact numbers out of what the website's database login can read). **Your privacy policy still says deletion removes data**; its wording is yours to change |
 | AU · correct the security wording in both AGENTS.md | **yes** | done, exactly the edit below |
 | AS · a root `CLAUDE.md` | **yes** | done: one line, `@AGENTS.md` |
 | AT · reviewers clearing | **after each batch, stop and tell you; you clear them** | how every batch ends from now on |
@@ -25,6 +25,8 @@ The sections below keep the reasoning each item was asked with.
 
 
 ### AV · A hotel's rooms never match the board's "rooms" filter — is that right?
+
+**ANSWERED 17 September 2026 — "count hotel rooms too". Built in 0209; what follows is the question as it was asked, and no longer describes the board.** The app (Flutter) still reads only `rooms`, so hotels fail its rooms filter until the new version of the app reads the board from the API.
 
 **What happens today, in the new Postgres board and on the website:** the form asks
 a hotel for its number of rooms under its own field (up to 10,000 rooms), not under

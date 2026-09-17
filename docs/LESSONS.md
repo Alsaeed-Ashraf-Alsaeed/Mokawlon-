@@ -841,6 +841,8 @@ The value sweep skipped any line starting with `--`, which is a comment in SQL a
 
 **How to apply:** for every rule held to cases, add at least one case per input that is present in the data and must NOT affect the answer (a neighbouring key, a key another type uses for the same idea), and mutate the rule to read it. A declared decision that something is ignored (hotels count under `roomsCount`) becomes a case, not a comment.
 
+*Correction, 17 September 2026:* the example is reversed. The owner answered AV "count hotel rooms too", and since 0209 a hotel's `roomsCount` IS its rooms. The rule stands; the ignored input is now a stray `rooms` on a hotel, which is a case.
+
 ### A remedy that re-runs an upsert repairs what it writes, not what it wrote before
 *(`mokawlon-84`)*
 
@@ -903,3 +905,8 @@ The lapsed-suspension sweep selected accounts whose suspension had ended, and a 
 0205's sweep computed each account's `visible` in its FOR-loop cursor and wrote it in three later UPDATEs, guarded by `owner_visible IS DISTINCT FROM visible`, which is true precisely when someone has just changed the row. A moderator who suspended the account permanently between the read and the write was overwritten: the advert went back on the board, and the next sweep changed nothing, because a permanent suspension is never a candidate. Every mutant and case was single-session and green. Two sessions and a row lock made it red on the first run. 0206 re-reads the value under `FOR SHARE` just before writing: the natural interleaving now stays hidden, and the forced one deadlocks and rolls one side back, leaving the flag agreeing with the account.
 
 **How to apply:** for any writer whose value comes from another row (a sweep, a cache refresh, a recount), ask what a concurrent writer does between the read and the write. Lock the source row and read it in the same step as the write, and test the interleaving with two sessions: a lock plus a sleep makes it deterministic. A single-session suite cannot see this class, however many mutants it kills.
+
+## 2026-09-17 — the owner's answers (0209-0213), audited by mokawlon-98 and mokawlon-02
+
+### A race you cannot hit is not tested by the test that cannot hit it; widen the window, then prove you were inside it (mokawlon-3e, 17 September batch)
+The suspension sweep's safety under a concurrent re-suspend rests on one clause: the lock re-checks the due condition when the row changed after the statement began. The only window for that is milliseconds between the snapshot and the lock, so the committed test covered only the half it could reach. The window was widened without touching the code under test: three million due rows and a small work_mem for the worker in a disposable database made one run last a second. Being inside it was proven by the other session's timing: it committed before the sweep finished without waiting, so the row had not yet been locked. The same timeline with the lock clause removed wiped the new suspension and notified the person. When a property lives in a window, change the environment until the window can be hit, and let the loser's wait time say which side of the lock you were on.

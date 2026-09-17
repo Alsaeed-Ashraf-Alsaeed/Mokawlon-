@@ -407,7 +407,9 @@ describe('which tables have a real security barrier, and which have none', () =>
     'complaint_statuses', 'content_view_counts',
     'contractor_criteria_avg', 'contractor_jobs_done',
     'contractor_legacy_assessments',
-    'contractor_profiles', 'contractor_service_areas', 'contractor_trades',
+    // contractor_profiles left in 0212: a deleted or suspended contractor's row
+    // is refused, because it holds the kept contact numbers.
+    'contractor_service_areas', 'contractor_trades',
     'registry_decisions', 'report_reasons', 'report_targets',
     'stage_transitions', 'view_targets',
   ];

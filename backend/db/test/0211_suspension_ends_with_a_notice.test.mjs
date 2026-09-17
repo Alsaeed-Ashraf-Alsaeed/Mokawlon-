@@ -151,6 +151,20 @@ describe('a moderator acting at the same moment wins', () => {
   });
 });
 
+describe('the lock that makes a concurrent re-suspension safe', () => {
+  test('the due accounts are locked FOR UPDATE SKIP LOCKED, in the body as it stands', async () => {
+    // NO SUITE-SIZED TEST CAN HIT THIS RACE. The window is between the statement's
+    // snapshot and the lock reaching the row; `mokawlon-3e` hit it with 3,000,000 due
+    // rows and a tiny work_mem, and the body WITHOUT this clause wiped a moderator's
+    // new suspension and told the person it had ended. So the clause is pinned.
+    const src = (await db.query(
+      "SELECT prosrc AS v FROM pg_proc WHERE proname = 'suspension_end_sweep'")).rows[0]?.v ?? '';
+    const code = src.split('\n').map((l) => l.replace(/--.*$/, '')).join('\n');
+    assert.match(code, /WITH due AS \(/, 'CONTROL: the body was read and has its due CTE');
+    assert.match(code, /LIMIT app_batch\(p_limit, 200\)\s+FOR UPDATE SKIP LOCKED\s+\)/);
+  });
+});
+
 describe('who may run it', () => {
   test('the application role and analytics cannot', async () => {
     for (const c of [app]) {
