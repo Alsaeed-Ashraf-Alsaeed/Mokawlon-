@@ -22,3 +22,25 @@ export function publicReadsFrom(env: Record<string, string | undefined>): Public
     + 'which database public pages read. (The value is not printed, in case it was a connection string.)',
     'config');
 }
+
+/**
+ * Refuses to start an image in a different public-reads mode from the one it was BUILT
+ * for (5g). Pages with `revalidate` are prerendered at build time from whichever database
+ * the build read, and served as built until they revalidate — up to an hour of the home
+ * page and the sitemap from the other database. The Dockerfile records the build's mode
+ * in `MOKAWLON_BUILT_FOR_PUBLIC_READS`; an image built without it (a dev server, the
+ * tests) is not checked.
+ */
+export function refuseBuildMismatch(env: Record<string, string | undefined>): void {
+  const built = env.MOKAWLON_BUILT_FOR_PUBLIC_READS;
+  if (built === undefined || built === '') return;
+  const builtFor = publicReadsFrom({ MOKAWLON_PUBLIC_READS: built });
+  const running = publicReadsFrom(env);
+  if (builtFor !== running) {
+    throw new StartupRefused(
+      `this image was built to read public pages from ${builtFor} and is started reading ${running} — `
+      + 'its prerendered pages would show the other database. Build the image for the mode it runs in.',
+      'config');
+  }
+}
+

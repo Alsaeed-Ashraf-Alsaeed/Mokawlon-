@@ -2,6 +2,9 @@
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 import { NextResponse, type NextRequest } from "next/server";
+import { publicReadsFrom } from "@/lib/postgres/mode";
+import { publicReader } from "@/lib/postgres/reader";
+import { propertyAddressRedirect } from "@/lib/data/propertyAddress";
 import { jsonLdScript } from "@/lib/safe";
 import { organizationJsonLd, webSiteJsonLd } from "@/lib/seo";
 
@@ -252,6 +255,15 @@ export async function proxy(request: NextRequest) {
   if (pathname.startsWith("/marketplace/")) {
     const redirect = await legacyMarketplaceRedirect(request);
     if (redirect) return redirect;
+  }
+
+  // The same, for a property address that is not its slug — a uuid, or an old Firestore
+  // id from a link published before the switch — in postgres mode only (5g). One path
+  // segment under /properties; /properties/city/… is not an address.
+  const property = /^\/properties\/([^/]+)$/.exec(pathname);
+  if (property && publicReadsFrom(process.env) === "postgres") {
+    const to = await propertyAddressRedirect(await publicReader(), property[1]);
+    if (to) return NextResponse.redirect(new URL(to, request.url), 308);
   }
 
   // The signed-in gate, for /me and /admin ONLY. Still not the authorisation

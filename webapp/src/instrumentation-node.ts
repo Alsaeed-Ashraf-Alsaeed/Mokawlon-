@@ -10,11 +10,12 @@
 // In `firestore` mode, which is what production runs today, this does nothing and
 // opens no connection.
 import { StartupRefused } from '../../backend/core/src/connection.ts';
-import { publicReadsFrom } from './lib/postgres/mode';
+import { publicReadsFrom, refuseBuildMismatch } from './lib/postgres/mode';
 import { publicReader } from './lib/postgres/reader';
 import { printableRefusal } from './lib/postgres/startup';
 
 try {
+  refuseBuildMismatch(process.env);
   if (publicReadsFrom(process.env) === 'postgres') await publicReader(process.env);
 } catch (err) {
   if (err instanceof StartupRefused) {

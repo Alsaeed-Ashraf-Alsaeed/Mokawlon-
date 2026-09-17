@@ -132,14 +132,27 @@ ENV NEXT_TELEMETRY_DISABLED=1
 # BuildKit secret is exactly that: mounted as a file for this one RUN, never
 # written to a layer, absent from `docker history` and from the final image.
 # The build still works without it — it just prerenders empty pages again.
+# WHICH DATABASE PUBLIC PAGES READ, decided at BUILD as well as at run (5g). Pages with
+# `revalidate` are prerendered here from whichever database the build reads, so an
+# image built for Firestore and started for Postgres would serve Firestore's home page
+# and sitemap for up to an hour. The mode is recorded for the runner, which refuses to
+# start in another. In postgres mode the build reads Postgres through the
+# `database_url` secret — a connection string holds a password, so never a build arg —
+# and a build with no database fails rather than prerendering empty pages.
+ARG MOKAWLON_PUBLIC_READS=firestore
+ENV MOKAWLON_PUBLIC_READS=$MOKAWLON_PUBLIC_READS
 RUN --mount=type=secret,id=firebase_sa \
+    --mount=type=secret,id=database_url \
     FIREBASE_SERVICE_ACCOUNT="$(cat /run/secrets/firebase_sa 2>/dev/null || true)" \
+    DATABASE_URL="$(cat /run/secrets/database_url 2>/dev/null || true)" \
     npm run build
 
 # ----------------------------------------------------------------- 3. run
 FROM node:22-alpine AS runner
 WORKDIR /app
 ENV NODE_ENV=production
+ARG MOKAWLON_PUBLIC_READS=firestore
+ENV MOKAWLON_BUILT_FOR_PUBLIC_READS=$MOKAWLON_PUBLIC_READS
 ENV NEXT_TELEMETRY_DISABLED=1
 
 # Not root. A Next.js server has no business owning the filesystem it runs on.
