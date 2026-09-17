@@ -32,11 +32,16 @@
  * that is the reason:
  *  - UNPRICED_UNDER_PRICE_SORT: under a price order Postgres shows an advert with no price
  *    («على السوم») LAST, which Firestore hides — declared only for an unpriced card that
- *    sits after every priced card on the Postgres board;
+ *    sits after every priced card on the Postgres board AND that Firestore's newest board
+ *    for the same URL shows (live on Firestore, hidden there only by the price order);
  *  - DATE_WINDOW_UNDER_PRICE_SORT: under a price order with «since» Firestore ignores the
  *    window and Postgres applies it — declared only for an advert that the Postgres board
- *    for the same sort WITHOUT «since» does show (live there, outside the window only).
- * Everything else — including a card whose title, price, room counts or place differ — is
+ *    for the same sort WITHOUT «since» does show (live on Postgres) AND that Firestore's own
+ *    newest board WITH «since», read to its last page, does not (outside the window by
+ *    Firestore's reading too). Postgres showing it without the window proves it live, not
+ *    outside the window: a posted_at loaded wrong has exactly that shape (`mokawlon-47`).
+ * Everything else — including a card whose title, price, room counts, place, offer or type
+ * chip, badge or cover differ — is
  * "differs, and no case covers it". There is no declared class for room-count readings:
  * since 5b-ii both boards read counts through the same shared reading, so a meta line that
  * differs is a defect, not a class. `migrations/0204_properties_room_counts.sql` says this
@@ -55,6 +60,14 @@ export interface BoardCard {
   meta: string;
   /** The place line (city · district). */
   place: string;
+  /** The offer chip on the photo («للبيع»…), or "" when the card shows none. */
+  offer: string;
+  /** The type chip on the photo's other corner. */
+  type: string;
+  /** The badge at the photo's foot («محجوز»), or "". */
+  badge: string;
+  /** Whether the card has a cover photo: "yes" or "no". */
+  cover: string;
 }
 
 const decodeHtml = (s: string) => s
@@ -84,6 +97,10 @@ export function parseCards(html: string): BoardCard[] {
       price: text(/<span class="[^"]*text-xl[^"]*font-extrabold[^"]*"[^>]*>([\s\S]*?)<\/span>/.exec(body)),
       meta: text(/<p class="mt-2 line-clamp-1[^"]*"[^>]*>([\s\S]*?)<\/p>/.exec(body)),
       place: text(/<span class="truncate"[^>]*>([\s\S]*?)<\/span>/.exec(body)),
+      offer: text(/<span class="absolute start-3 top-3 [^"]*"[^>]*>([\s\S]*?)<\/span>/.exec(body)),
+      type: text(/<span class="absolute end-3 top-3 [^"]*"[^>]*>([\s\S]*?)<\/span>/.exec(body)),
+      badge: text(/<span class="absolute bottom-3 end-3 [^"]*"[^>]*>([\s\S]*?)<\/span>/.exec(body)),
+      cover: /<img\b/.test(body) ? "yes" : "no",
     });
   }
   return cards;
@@ -123,6 +140,11 @@ export interface Side {
 export interface Proof {
   /** Slugs the Postgres board shows for the same sort WITHOUT «since». */
   postgresWithoutWindow?: ReadonlySet<string>;
+  /**
+   * Firestore's board for the same URL sorted NEWEST (its «since», if any, applied), read
+   * as far as the caller could — `exhausted` only when its last page was reached.
+   */
+  firestoreNewest?: Side;
 }
 
 export const UNPRICED = "على السوم";
@@ -157,15 +179,19 @@ export function diffBoard(
   const fsByKey = new Map(fs.map((c) => [c.key, c]));
   const pgByKey = new Map(pg.map((c) => [c.key, c]));
   const lastPriced = pg.reduce((at, c, i) => (c.price !== UNPRICED ? i : at), -1);
+  const fsNewest = new Set((proof.firestoreNewest?.cards ?? []).map((c) => slugOf(c.segment) ?? `firestore:${c.segment}`));
+  const fsNewestComplete = proof.firestoreNewest?.exhausted === true;
 
   pg.forEach((c, i) => {
     if (fsByKey.has(c.key)) return;
-    const declared = byPrice && c.price === UNPRICED && i > lastPriced ? "UNPRICED_UNDER_PRICE_SORT" : null;
+    const declared = byPrice && c.price === UNPRICED && i > lastPriced && fsNewest.has(c.key)
+      ? "UNPRICED_UNDER_PRICE_SORT" : null;
     out.push({ kind: "only-postgres", key: c.key, title: c.title, declared });
   });
   for (const c of fs) {
     if (pgByKey.has(c.key)) continue;
     const declared = byPrice && query.postedSince && proof.postgresWithoutWindow?.has(c.key)
+      && fsNewestComplete && !fsNewest.has(c.key)
       ? "DATE_WINDOW_UNDER_PRICE_SORT" : null;
     out.push({ kind: "only-firestore", key: c.key, title: c.title, declared });
   }
@@ -174,7 +200,7 @@ export function diffBoard(
   for (const c of fs) {
     const other = pgByKey.get(c.key);
     if (!other) continue;
-    for (const field of ["title", "price", "meta", "place"] as const) {
+    for (const field of ["title", "price", "meta", "place", "offer", "type", "badge", "cover"] as const) {
       if (c[field] !== other[field]) {
         out.push({ kind: "content", key: c.key, title: other.title, detail: `${field}: «${c[field]}» / «${other[field]}»`, declared: null });
       }
@@ -198,8 +224,10 @@ export function diffBoard(
 export interface BoardUrl {
   path: string;
   query: BoardQuery;
-  /** The same board without «since», read for DATE_WINDOW's proof; absent when not needed. */
+  /** The same board without «since», read on Postgres for DATE_WINDOW's proof; price sorts with «since» only. */
   withoutWindow?: string;
+  /** The same board sorted newest, read on Firestore to its last page for both proofs; price sorts only. */
+  newest?: string;
 }
 
 /** The URLs `diff_boards` reads. */
@@ -210,10 +238,13 @@ export function boardUrls(cities: string[] = []): BoardUrl[] {
     if (sort !== "newest") p.set("sort", sort);
     const without = `/properties?${p.toString()}`;
     if (since) p.set("since", "30");
+    const n = new URLSearchParams(p);
+    n.delete("sort");
     return {
       path: `/properties?${p.toString()}`,
       query: { sort, postedSince: since },
       ...(since && sort !== "newest" ? { withoutWindow: without } : {}),
+      ...(sort !== "newest" ? { newest: `/properties?${n.toString()}` } : {}),
     };
   };
   for (const offer of ["sale", "rent", "wanted", "other"]) {

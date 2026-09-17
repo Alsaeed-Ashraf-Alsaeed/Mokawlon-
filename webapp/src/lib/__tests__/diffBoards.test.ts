@@ -39,14 +39,22 @@ describe("reading cards from a rendered board", () => {
       view({ href: `/properties/${encodeURIComponent("فيلا-الرياض-7h3k")}`, title: "شقة", price: null }),
     ]);
     expect(parseCards(html)).toEqual([
-      { segment: "FsDocId00000000000001", title: "فيلا & حديقة", price: "2,500,000", meta: "", place: "الرياض" },
-      { segment: "فيلا-الرياض-7h3k", title: "شقة", price: UNPRICED, meta: "", place: "الرياض" },
+      { segment: "FsDocId00000000000001", title: "فيلا & حديقة", price: "2,500,000", meta: "", place: "الرياض", offer: "للبيع", type: "فيلا", badge: "", cover: "no" },
+      { segment: "فيلا-الرياض-7h3k", title: "شقة", price: UNPRICED, meta: "", place: "الرياض", offer: "للبيع", type: "فيلا", badge: "", cover: "no" },
     ]);
   });
   it("the meta line and the place line, as rendered", () => {
     const [c] = parseCards(page([view({ rooms: 3, bathrooms: 2, area: 180, district: "العليا" })]));
     expect(c.meta).toBe("3 غرف · 2 دورات مياه · 180 م²");
     expect(c.place).toBe("الرياض · العليا");
+  });
+  it("the offer and type chips, the reserved badge and the cover, as rendered", () => {
+    const [plain, other] = parseCards(page([
+      view({ offerType: null, offerGroup: null, dealStatus: "reserved", coverImage: "https://files.mokawlon.com/public/images/x.webp" }),
+      view({}),
+    ]));
+    expect([plain.offer, plain.type, plain.badge, plain.cover]).toEqual(["", "فيلا", "محجوز", "yes"]);
+    expect([other.offer, other.badge, other.cover]).toEqual(["للبيع", "", "no"]);
   });
   it("only the card's own li counts: a link-only li, or one with no title, is not a card", () => {
     const html = `<ul><li class="rise-in"><a href="/properties/map">خريطة</a></li>`
@@ -60,10 +68,12 @@ describe("reading cards from a rendered board", () => {
   });
 });
 
-const slugs: Record<string, string> = { fs1: "s1", fs2: "s2", fs3: "s3", fs4: "s4" };
+const slugs: Record<string, string> = { fs1: "s1", fs2: "s2", fs3: "s3", fs4: "s4", fs9: "s9", fs8: "s8" };
 /** A card; one advert's two cards (fs1 on Firestore, s1 on Postgres) say the same by default. */
 const card = (segment: string, price = "1,000", title = slugs[segment] ?? segment, meta = "", place = "الرياض"): BoardCard =>
-  ({ segment, title, price, meta, place });
+  ({ segment, title, price, meta, place, offer: "للبيع", type: "فيلا", badge: "", cover: "no" });
+/** Firestore's newest board for the same URL, as a proof. */
+const fsNewest = (segments: string[], exhausted = true) => ({ cards: segments.map((s) => card(s)), exhausted });
 const slugOf = (seg: string) => slugs[seg] ?? null;
 const newest = { sort: "newest", postedSince: false };
 
@@ -95,6 +105,9 @@ describe("comparing one board on the two sites", () => {
     expect(d.map((x) => [x.kind, x.detail?.split(":")[0], x.declared])).toEqual([
       ["content", "title", null], ["content", "price", null], ["content", "meta", null], ["content", "place", null],
     ]);
+    const chips = diffBoard(newest, { cards: [card("fs1")], exhausted: true },
+      { cards: [{ ...card("s1"), offer: "", type: "شقة", badge: "محجوز", cover: "yes" }], exhausted: true }, slugOf);
+    expect(chips.map((x) => x.detail?.split(":")[0])).toEqual(["offer", "type", "badge", "cover"]);
   });
   it("the same adverts in another order are reported", () => {
     const d = diffBoard(newest, { cards: [card("fs1"), card("fs2")], exhausted: true },
@@ -103,34 +116,53 @@ describe("comparing one board on the two sites", () => {
   });
   it("DECLARED: under a price order Postgres shows an unpriced advert last, which Firestore hides", () => {
     const d = diffBoard({ sort: "priceAsc", postedSince: false }, { cards: [card("fs1")], exhausted: true },
-      { cards: [card("s1"), card("s9", UNPRICED)], exhausted: true }, slugOf);
+      { cards: [card("s1"), card("s9", UNPRICED)], exhausted: true }, slugOf, { firestoreNewest: fsNewest(["fs1", "fs9"]) });
     expect(d).toEqual([{ kind: "only-postgres", key: "s9", title: "s9", declared: "UNPRICED_UNDER_PRICE_SORT" }]);
+  });
+  it("…only when FIRESTORE SHOWS IT on its newest board: an unpriced advert Firestore hides everywhere is reported", () => {
+    // mokawlon-47's scenario: Postgres treats it as live, Firestore does not (pending, lapsed licence).
+    for (const proof of [{}, { firestoreNewest: fsNewest(["fs1"]) }]) {
+      const d = diffBoard({ sort: "priceAsc", postedSince: false }, { cards: [card("fs1")], exhausted: true },
+        { cards: [card("s1"), card("s9", UNPRICED)], exhausted: true }, slugOf, proof);
+      expect(d).toEqual([{ kind: "only-postgres", key: "s9", title: "s9", declared: null }]);
+    }
   });
   it("…only when it is LAST: an unpriced card before a priced one, or a PRICED card only Postgres shows, is reported", () => {
     const first = diffBoard({ sort: "priceAsc", postedSince: false }, { cards: [card("fs1")], exhausted: true },
-      { cards: [card("s9", UNPRICED), card("s1")], exhausted: true }, slugOf);
+      { cards: [card("s9", UNPRICED), card("s1")], exhausted: true }, slugOf, { firestoreNewest: fsNewest(["fs1", "fs9"]) });
     expect(first.find((x) => x.key === "s9")?.declared).toBeNull();
     const priced = diffBoard({ sort: "priceAsc", postedSince: false }, { cards: [card("fs1")], exhausted: true },
-      { cards: [card("s1"), card("s8", "900")], exhausted: true }, slugOf);
+      { cards: [card("s1"), card("s8", "900")], exhausted: true }, slugOf, { firestoreNewest: fsNewest(["fs1", "fs8"]) });
     expect(priced[0].declared).toBeNull();
   });
   it("…but an unpriced advert only Postgres shows under NEWEST is not covered", () => {
     const d = diffBoard(newest, { cards: [card("fs1")], exhausted: true },
-      { cards: [card("s1"), card("s9", UNPRICED)], exhausted: true }, slugOf);
+      { cards: [card("s1"), card("s9", UNPRICED)], exhausted: true }, slugOf, { firestoreNewest: fsNewest(["fs1", "fs9"]) });
     expect(d[0].declared).toBeNull();
   });
   it("DECLARED: under a price order with «since» Firestore shows an advert outside the window — PROVED by the board without it", () => {
     const d = diffBoard({ sort: "priceDesc", postedSince: true }, { cards: [card("fs1"), card("fs2")], exhausted: true },
-      { cards: [card("s1")], exhausted: true }, slugOf, { postgresWithoutWindow: new Set(["s1", "s2"]) });
+      { cards: [card("s1")], exhausted: true }, slugOf,
+      { postgresWithoutWindow: new Set(["s1", "s2"]), firestoreNewest: fsNewest(["fs1"]) });
     expect(d).toEqual([{ kind: "only-firestore", key: "s2", title: "s2", declared: "DATE_WINDOW_UNDER_PRICE_SORT" }]);
+  });
+  it("…only when FIRESTORE'S OWN WINDOW leaves it out, read to the last page", () => {
+    const run = (firestoreNewest?: { cards: BoardCard[]; exhausted: boolean }) => diffBoard(
+      { sort: "priceDesc", postedSince: true }, { cards: [card("fs1"), card("fs2")], exhausted: true },
+      { cards: [card("s1")], exhausted: true }, slugOf, { postgresWithoutWindow: new Set(["s1", "s2"]), firestoreNewest })[0].declared;
+    // mokawlon-47's scenario: inside Firestore's window, so Postgres dropping it is a posted_at defect.
+    expect(run(fsNewest(["fs1", "fs2"]))).toBeNull();
+    // Firestore's newest board not read to its end: absence is not proved.
+    expect(run(fsNewest(["fs1"], false))).toBeNull();
+    expect(run(undefined)).toBeNull();
   });
   it("…and without that proof, or under price with no «since», or under newest with «since», it is reported", () => {
     const unproved = diffBoard({ sort: "priceDesc", postedSince: true }, { cards: [card("fs1"), card("fs2")], exhausted: true },
-      { cards: [card("s1")], exhausted: true }, slugOf, { postgresWithoutWindow: new Set(["s1"]) });
+      { cards: [card("s1")], exhausted: true }, slugOf, { postgresWithoutWindow: new Set(["s1"]), firestoreNewest: fsNewest(["fs1"]) });
     expect(unproved[0].declared).toBeNull();
     for (const q of [{ sort: "priceDesc", postedSince: false }, { sort: "newest", postedSince: true }]) {
       const d = diffBoard(q, { cards: [card("fs1"), card("fs2")], exhausted: true },
-        { cards: [card("s1")], exhausted: true }, slugOf, { postgresWithoutWindow: new Set(["s1", "s2"]) });
+        { cards: [card("s1")], exhausted: true }, slugOf, { postgresWithoutWindow: new Set(["s1", "s2"]), firestoreNewest: fsNewest(["fs1"]) });
       expect(d[0].declared).toBeNull();
     }
   });
@@ -161,8 +193,11 @@ describe("the URLs it reads", () => {
     for (const u of urls) {
       if (u.path.includes("city=") || u.path.startsWith("/properties/city/")) expect(u.query).toEqual({ sort: "newest", postedSince: false });
       expect(Boolean(u.withoutWindow)).toBe(u.query.postedSince && u.query.sort !== "newest");
+      expect(Boolean(u.newest)).toBe(u.query.sort !== "newest");
     }
-    expect(urls.find((u) => u.path === "/properties?offer=rent&sort=priceAsc&since=30")?.withoutWindow)
-      .toBe("/properties?offer=rent&sort=priceAsc");
+    const rent = urls.find((u) => u.path === "/properties?offer=rent&sort=priceAsc&since=30");
+    expect(rent?.withoutWindow).toBe("/properties?offer=rent&sort=priceAsc");
+    expect(rent?.newest).toBe("/properties?offer=rent&since=30");
+    expect(urls.find((u) => u.path === "/properties?offer=sale&sort=priceDesc")?.newest).toBe("/properties?offer=sale");
   });
 });

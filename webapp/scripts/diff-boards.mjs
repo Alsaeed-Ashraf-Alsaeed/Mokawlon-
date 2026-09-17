@@ -7,7 +7,7 @@
 // `src/lib/diffBoards.ts`, with its tests; this reads the two sites and prints the result.
 //
 //   FIRESTORE_BASE=https://<site reading Firestore> POSTGRES_BASE=https://<site reading Postgres> \
-//     node webapp/scripts/diff-boards.mjs [--pages 3] [--min-cards 1] [--cities جدة,الرياض]
+//     node webapp/scripts/diff-boards.mjs [--pages 3] [--min-cards 12] [--cities جدة,الرياض]
 //
 // Both sites must serve the SAME data: Postgres loaded from the Firestore it is compared
 // with. Exit 0 only when every difference is declared AND both sites showed adverts; 1
@@ -37,14 +37,24 @@ if (!FS || !PG) {
   process.exit(2);
 }
 const PAGES = positive('pages', '3');
-const MIN_CARDS = positive('min-cards', '1');
-const CITIES = String(arg('cities', '')).split(',').map((s) => s.trim()).filter(Boolean);
+// A page's worth (PAGE_SIZE): one card on each side says a card rendered, not a board.
+const MIN_CARDS = positive('min-cards', '12');
+const citiesRaw = arg('cities', '');
+if (citiesRaw === undefined || String(citiesRaw).startsWith('--')) {
+  // A bare --cities read a city literally named "undefined" — empty on both sites, "same".
+  console.error('--cities needs a comma-separated list of city names');
+  process.exit(2);
+}
+const CITIES = String(citiesRaw).split(',').map((s) => s.trim()).filter(Boolean);
+// How far a PROOF board is read. A proof of absence needs the last page; a board longer
+// than this is not exhausted, so nothing is declared from it.
+const PROOF_PAGES = 200;
 
-async function read(base, path) {
+async function read(base, path, limit = PAGES) {
   const cards = [];
   let next = path;
   let pages = 0;
-  while (next && pages < PAGES) {
+  while (next && pages < limit) {
     const res = await fetch(`${base}${next}`);
     if (res.status !== 200) throw new Error(`${base}${next} answered ${res.status}`);
     const html = await res.text();
@@ -79,18 +89,25 @@ async function slugOf(segment) {
 }
 
 let unexplained = 0;
+const bothEmpty = [];
 let fsTotal = 0;
 let pgTotal = 0;
 const declared = {};
 const urls = [{ path: '/', query: { sort: 'newest', postedSince: false } }, ...boardUrls(CITIES)];
-for (const { path, query, withoutWindow } of urls) {
+for (const { path, query, withoutWindow, newest } of urls) {
   const [firestore, postgres] = await Promise.all([read(FS, path), read(PG, path)]);
   fsTotal += firestore.cards.length;
   pgTotal += postgres.cards.length;
+  if (firestore.cards.length === 0 && postgres.cards.length === 0) bothEmpty.push(path);
   for (const c of firestore.cards) await slugOf(c.segment);
-  const proof = withoutWindow
-    ? { postgresWithoutWindow: new Set((await read(PG, withoutWindow)).cards.map((c) => c.segment)) }
-    : {};
+  // The proofs a declared class needs (diffBoards.ts): Postgres's board without «since»,
+  // and Firestore's own newest board for the same URL, read to its last page.
+  const proof = {};
+  if (withoutWindow) proof.postgresWithoutWindow = new Set((await read(PG, withoutWindow, PROOF_PAGES)).cards.map((c) => c.segment));
+  if (newest) {
+    proof.firestoreNewest = await read(FS, newest, PROOF_PAGES);
+    for (const c of proof.firestoreNewest.cards) await slugOf(c.segment);
+  }
   const diffs = diffBoard(query, firestore, postgres, (s) => slugs.get(s) ?? null, proof);
   const loose = diffs.filter((d) => d.declared === null);
   for (const d of diffs) if (d.declared) declared[d.declared] = (declared[d.declared] ?? 0) + 1;
@@ -113,6 +130,10 @@ for (const [site, total, onSale] of [['firestore', fsTotal, fsSale.cards.length]
   }
 }
 
-console.log('\ndeclared differences:', Object.keys(declared).length ? JSON.stringify(declared) : 'none');
+// A URL empty on BOTH sites prints "same" and compared nothing: name them, so the operator
+// sees which part of the coverage proved nothing on this data.
+console.log(`\nempty on both sites, compared nothing: ${bothEmpty.length}`);
+for (const path of bothEmpty) console.log(`     ${path}`);
+console.log('declared differences:', Object.keys(declared).length ? JSON.stringify(declared) : 'none');
 console.log(`differs, and no case covers it: ${unexplained}`);
 process.exit(unexplained === 0 && !empty ? 0 : 1);
