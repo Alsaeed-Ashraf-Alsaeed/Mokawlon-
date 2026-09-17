@@ -37,6 +37,11 @@ import {
   type Property,
 } from "@/lib/models/property";
 import { safeImageUrl } from "@/lib/safe";
+import { publicReadsFrom } from "@/lib/postgres/mode";
+import { publicReader } from "@/lib/postgres/reader";
+import { places } from "./placeCatalogue";
+import { pinsFromPostgres } from "./propertySurfacesPostgres";
+import { makeHeld } from "./held";
 
 export const PIN_LIMIT = 500;
 
@@ -111,3 +116,14 @@ export function pinsToGeoJson(pins: PropertyPin[]) {
     })),
   };
 }
+
+/**
+ * The map's pins from the database public pages read (5f). Postgres answers with G3,
+ * held for five minutes per process as the Firestore pins are cached for five.
+ */
+const heldPostgresPins = makeHeld(async () => pinsFromPostgres(await publicReader(), places()), 300_000);
+
+export function livePropertyPins(): Promise<PropertyPin[]> {
+  return publicReadsFrom(process.env) === "postgres" ? heldPostgresPins() : livePinsCached();
+}
+

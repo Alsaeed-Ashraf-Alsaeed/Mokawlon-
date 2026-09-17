@@ -8,9 +8,8 @@ import { propertiesItemList } from "@/lib/seo";
 import { jsonLdScript } from "@/lib/safe";
 import { listingsCount } from "@/lib/data/listings";
 import { liveAds } from "@/lib/data/ads";
-import { livePropertiesCached } from "@/lib/data/properties";
+import { livePropertyCards } from "@/lib/data/propertyCards";
 import { PropertyCard } from "@/components/PropertyCard";
-import { cardFromProperty } from "@/lib/models/propertyCard";
 import { AdCard } from "@/components/AdCard";
 import { ContractorCard } from "@/components/ContractorCard";
 import { TradeIcon } from "@/components/TradeIcon";
@@ -75,9 +74,9 @@ export default async function Home() {
     siteStats(),
     listingsCount(),
     liveAds(4),
-    livePropertiesCached({ limit: 6 }),
+    livePropertyCards(6),
   ]);
-  const propertyCards = properties.map(cardFromProperty);
+  const propertyCards = properties;
 
   const featured = TOP_TRADES.map((label) =>
     TRADES.find((t) => t.label === label),

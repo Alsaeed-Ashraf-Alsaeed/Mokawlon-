@@ -8,7 +8,7 @@
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import pg from 'pg';
-import { propertyStrip, similarProperties } from '../../core/src/property-related.ts';
+import { propertyStrip, propertySitemap, similarProperties } from '../../core/src/property-related.ts';
 import { describeRejection } from '../../core/src/errors.ts';
 
 const CONN = process.env.DATABASE_URL ?? '';
@@ -169,6 +169,20 @@ describe('the rail matches on three keys over rows that exist', () => {
     for (const gone of ['contactPhone', 'ownerId', 'location', 'nationalAddress']) {
       assert.equal(first[gone], undefined, `the strip published ${gone}`);
     }
+  });
+
+  test('the sitemap names live adverts by slug only, newest first, and not one that is off the board', async (t) => {
+    if (needDb(t)) return;
+    // 5f. A paused advert is off properties_live and must not be listed: a sitemap
+    // URL that answers 404 is worse than a short sitemap.
+    await client!.query(`UPDATE properties SET is_active = false WHERE id = $1`, [nullCityB]);
+    const got = await propertySitemap(via(client!), 50);
+    const slugs = got.map((e) => e.slug);
+    assert.ok(slugs.includes('g6-fixture-1') && slugs.length >= 6, `the sitemap holds ${slugs.join(', ')}`);
+    assert.ok(!slugs.includes('g6-fixture-7'), 'a paused advert is in the sitemap');
+    assert.ok(slugs.every((s) => !/^[0-9a-f]{8}-/.test(s)), 'a uuid is in the sitemap');
+    assert.ok(got.every((e) => !Number.isNaN(Date.parse(e.updatedAt))), 'an entry has no date');
+    assert.equal((await propertySitemap(via(client!), 2)).length, 2);
   });
 
   test('the strip honours its limit against real rows', async (t) => {

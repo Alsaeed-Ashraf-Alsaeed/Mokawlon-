@@ -2,7 +2,7 @@
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 import { NextResponse } from "next/server";
-import { livePinsCached, pinsToGeoJson } from "@/lib/data/propertyPins";
+import { livePropertyPins, pinsToGeoJson } from "@/lib/data/propertyPins";
 
 /**
  * The map's pins, as GeoJSON.
@@ -16,7 +16,7 @@ import { livePinsCached, pinsToGeoJson } from "@/lib/data/propertyPins";
 export const runtime = "nodejs";
 
 export async function GET() {
-  const pins = await livePinsCached();
+  const pins = await livePropertyPins();
   return NextResponse.json(pinsToGeoJson(pins), {
     headers: {
       // The data layer caches for 300s; the edge and the browser may hold it

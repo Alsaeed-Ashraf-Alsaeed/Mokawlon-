@@ -75,6 +75,32 @@ export async function propertyStrip(
   return rows.map(card);
 }
 
+/** How many adverts the sitemap names at most. */
+export const SITEMAP_MAX = 5000;
+
+/**
+ * The live adverts' addresses for the website's sitemap (5f). Core-only: no route
+ * serves it. The SLUG, never the uuid or a legacy id — a sitemap of addresses that
+ * redirect is crawled as a sitemap of redirects — and only rows `properties_live`
+ * shows, so a sitemap never lists a page that answers 404. Newest first, so the cap
+ * drops the oldest.
+ */
+export async function propertySitemap(
+  db: Queryer, limit: number = SITEMAP_MAX,
+): Promise<{ slug: string; updatedAt: string }[]> {
+  const n = Number.isInteger(limit) && limit > 0 ? Math.min(limit, SITEMAP_MAX) : SITEMAP_MAX;
+  const { rows } = await db.query(
+    `SELECT p.slug, p.updated_at
+       FROM properties_live p
+      WHERE p.slug IS NOT NULL
+      ORDER BY p.posted_at DESC, p.id DESC
+      LIMIT $1`, [n]);
+  return rows.map((r) => ({
+    slug: String(r.slug),
+    updatedAt: r.updated_at instanceof Date ? r.updated_at.toISOString() : String(r.updated_at ?? ''),
+  }));
+}
+
 /**
  * G6. Other adverts like this one.
  *

@@ -12,7 +12,8 @@ import { isLive } from "@/lib/models/property";
 import { cardFromProperty } from "@/lib/models/propertyCard";
 import { detailFromProperty } from "@/lib/models/propertyDetail";
 import { places } from "./placeCatalogue";
-import { getProperty, similarProperties } from "./properties";
+import { allApprovedPropertyKeys, getProperty, similarProperties } from "./properties";
+import { sitemapFromPostgres } from "./propertySurfacesPostgres";
 import { propertyPageFromPostgres, type PropertyPageResult } from "./propertyPagePostgres";
 
 export type { PropertyPageResult };
@@ -28,3 +29,14 @@ export async function loadPropertyPage(segment: string): Promise<PropertyPageRes
   const similar = (await similarProperties(p)).map(cardFromProperty);
   return { kind: "page", view: detailFromProperty(p), similar };
 }
+
+/**
+ * The property pages the sitemap lists, from the database public pages read (5f). On
+ * Postgres: live adverts by slug, with their last change. On Firestore: approved
+ * documents by id, as before.
+ */
+export async function propertySitemapEntries(): Promise<{ path: string; lastModified?: string }[]> {
+  if (publicReadsFrom(process.env) === "postgres") return sitemapFromPostgres(await publicReader());
+  return (await allApprovedPropertyKeys()).map((k) => ({ path: `/properties/${encodeURIComponent(k.id)}` }));
+}
+

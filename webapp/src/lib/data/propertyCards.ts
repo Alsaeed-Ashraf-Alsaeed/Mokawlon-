@@ -9,9 +9,10 @@
  */
 import { publicReadsFrom } from "@/lib/postgres/mode";
 import { publicReader } from "@/lib/postgres/reader";
-import { cardFromProperty } from "@/lib/models/propertyCard";
+import { cardFromProperty, type PropertyCardView } from "@/lib/models/propertyCard";
 import { places } from "./placeCatalogue";
-import { listPropertiesCached, type PropertiesOptions } from "./properties";
+import { listPropertiesCached, livePropertiesCached, type PropertiesOptions } from "./properties";
+import { stripFromPostgres } from "./propertySurfacesPostgres";
 import { cardsFromPostgres, type PropertyCardsPage } from "./propertyCardsPostgres";
 
 export type { PropertyCardsPage };
@@ -24,3 +25,12 @@ export async function listPropertyCards(opts: PropertiesOptions = {}): Promise<P
   const page = await listPropertiesCached(opts);
   return { cards: page.properties.map(cardFromProperty), nextCursor: page.nextCursor };
 }
+
+/** The home strip as cards, from the database public pages read (5f). */
+export async function livePropertyCards(limit = 6): Promise<PropertyCardView[]> {
+  if (publicReadsFrom(process.env) === "postgres") {
+    return stripFromPostgres(await publicReader(), places(), limit);
+  }
+  return (await livePropertiesCached({ limit })).map(cardFromProperty);
+}
+

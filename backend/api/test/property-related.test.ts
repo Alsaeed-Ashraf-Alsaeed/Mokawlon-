@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { buildServer } from '../src/server.ts';
 import { type Queryer, PROPERTY_CARD_COLUMNS, CARD_COLUMNS } from '../../core/src/properties.ts';
 import {
-  propertyStrip, similarProperties, STRIP_LIMIT, STRIP_MAX, SIMILAR_LIMIT,
+  propertyStrip, propertySitemap, similarProperties, STRIP_LIMIT, STRIP_MAX, SIMILAR_LIMIT, SITEMAP_MAX,
 } from '../../core/src/property-related.ts';
 
 const ID = '01890a5d-ac96-774b-bcce-b302099c0001';
@@ -60,6 +60,19 @@ describe('the card is one reviewed column list, not three that agree today', () 
       assert.ok(CARD_COLUMNS.includes('p.price') && CARD_COLUMNS.includes('cover_image'),
         'the card SELECT does not contain its own columns; this check reads nothing');
     });
+});
+
+describe('the sitemap read', () => {
+  test('reads properties_live, bound limit, clamped to SITEMAP_MAX', async () => {
+    const { db, seen } = spy([{ slug: 'villa-1', updated_at: new Date('2026-03-04T09:00:00Z') }]);
+    assert.deepEqual(await propertySitemap(db, 10), [{ slug: 'villa-1', updatedAt: '2026-03-04T09:00:00.000Z' }]);
+    assert.match(seen[0].sql, /FROM properties_live p/);
+    assert.deepEqual(seen[0].params, [10]);
+    await propertySitemap(db, 10 ** 9);
+    assert.deepEqual(seen[1].params, [SITEMAP_MAX]);
+    await propertySitemap(db, -1);
+    assert.deepEqual(seen[2].params, [SITEMAP_MAX]);
+  });
 });
 
 describe('G2, the home strip', () => {

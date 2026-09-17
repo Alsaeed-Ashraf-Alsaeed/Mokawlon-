@@ -4,7 +4,7 @@
 import type { MetadataRoute } from "next";
 import { allContractorPhones } from "@/lib/data/contractors";
 import { allOpenRequestDates } from "@/lib/data/requests";
-import { allApprovedPropertyKeys } from "@/lib/data/properties";
+import { propertySitemapEntries } from "@/lib/data/propertyPage";
 import { requestSlugFor } from "@/lib/models/askedService";
 import { geoIndex } from "@/lib/data/geoIndex";
 import { allLiveListingKeys } from "@/lib/data/listings";
@@ -73,9 +73,10 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
 
   let properties: MetadataRoute.Sitemap = [];
   try {
-    const keys = await allApprovedPropertyKeys();
-    properties = keys.map((k) => ({
-      url: `${SITE}/properties/${encodeURIComponent(k.id)}`,
+    const entries = await propertySitemapEntries();
+    properties = entries.map((e) => ({
+      url: `${SITE}${e.path}`,
+      ...(e.lastModified ? { lastModified: e.lastModified } : {}),
       changeFrequency: "weekly" as const,
       priority: 0.7,
     }));
