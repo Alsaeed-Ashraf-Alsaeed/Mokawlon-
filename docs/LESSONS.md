@@ -944,3 +944,15 @@ Both 0215 definers bound their answer with properties_live, whose own comment na
 ### A replace that resets privileges makes every mutant red for the wrong reason (mokawlon-47, batch 5e)
 Mutating a SECURITY DEFINER with CREATE OR REPLACE fires the event trigger that revokes a new definer from everyone, so the app role lost EXECUTE and every test failed with 42501, including the "restore" run. Four mutants read as killed, and none of those reds was about the predicate. Re-apply the migration's own REVOKE/GRANT after each replace, and run a CONTROL first: the correct predicate through the same replace path must pass, or the reds that follow say nothing.
 
+## 2026-09-17 — batch 5g, verified by mokawlon-47
+
+### A build cache keys on the source, not on the data the build read (mokawlon-47, batch 5g)
+The body check built the website image so its prerendered pages would come from the fixture database, then asserted the fixture's values were present. BuildKit keys the `npm run build` step on the source and never on a secret's value or on what the database holds, so an unchanged commit reused another session's build, prerendered from another database, and every presence check still passed, because the sentinels were fixed strings that every seed reproduces. Fixed on both halves: a per-run nonce the build step consumes, so the cache is missed, and the same nonce in the fixture's titles and slugs, so presence proves THIS seed. Built on database A and checked against database B, the check now fails on exactly the prerendered surfaces.
+
+**How to apply:** a check that proves "rendered from this data" must defeat every cache between the data and the output (a build layer, ISR, a CDN) and must use values unique to the run. A fixed sentinel proves only that some run once seeded it.
+
+### A sentinel shared by an allowed surface and a forbidden one hides the leak (mokawlon-47, batch 5g)
+The fixture's thirteen fillers carried the live villa's description and contact number. The property page is meant to show both, and the fillers appear on that page only as similar-rail cards, which must not. A mutant that put the description into every rail card served eight leaked cards and passed 104 of 104. Giving the fillers their own sentinels, forbidden on every page including the property page, made the same mutant fail on its first run.
+
+**How to apply:** give every fixture row whose fields are forbidden on a surface its own sentinel values, never values that surface is allowed to carry, and check each surface for every row that can render there, not only for the row the surface is about.
+
