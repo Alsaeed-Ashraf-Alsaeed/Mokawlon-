@@ -1,0 +1,110 @@
+// منصة مقاولون
+// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+import { beforeEach, describe, expect, it } from "vitest";
+import { propertyPageFromPostgres } from "@/lib/data/propertyPagePostgres";
+import { makePlaces } from "@/lib/data/placeCatalogue";
+import { resetSpecCatalogue } from "../../../../backend/core/src/property-detail.ts";
+import type { PlaceCatalogue } from "../../../../backend/core/src/places.ts";
+
+/**
+ * A PROPERTY PAGE FROM POSTGRES, as the website assembles it from core: which address
+ * serves the page, which redirects, which is missing — and that the similar rail
+ * arrives as cards with names. Core's SQL is held by backend/api's G5 and G6 tests.
+ */
+const CAT: PlaceCatalogue = {
+  regions: [{ id: 1, name: "الرياض" }],
+  cities: [{ id: 1, name: "الرياض", regionId: 1, isRegion: true }],
+  districts: [{ id: 7, cityId: 1, name: "العليا" }],
+};
+const places = makePlaces(async () => CAT);
+const ID = "01890a5d-ac96-774b-bcce-b302099a9001";
+const OTHER = "01890a5d-ac96-774b-bcce-b302099a9002";
+const DESCRIPTION_OF_SIMILAR = "SIMILAR-DESCRIPTION-SENTINEL";
+
+const detailRow = {
+  id: ID, slug: "villa-riyadh-7h3k9q", title: "فيلا للبيع", description: "وصف", property_type: "villa",
+  offer_type: "sale", offer_group: "sale", advertiser_role: "owner", contact_phone: "+966500000000",
+  city_id: 1, region_id: 1, district_id: 7, district_raw: null, national_address: "RRRD2929",
+  location_url: "", area: "400", price: "2500000", price_negotiable: false, deal_status: "available",
+  ad_license_number: "7200012345", ad_license_expiry: "2027-01-01", fal_license_number: "",
+  extra_license_number: "", has_disputes: false, rights_notes: "", specs: {}, posted_at: new Date("2026-03-04T09:00:00Z"),
+  advertiser_name: "مؤسسة العقار", views: "3", rooms: null, bedrooms: null, bathrooms: null, floors: null,
+  images: ["https://firebasestorage.googleapis.com/v0/b/x/o/a.webp"],
+};
+const similarRow = {
+  id: OTHER, slug: "villa-riyadh-2b", title: "فيلا أخرى", description: DESCRIPTION_OF_SIMILAR,
+  property_type: "villa", offer_type: "sale", offer_group: "sale", advertiser_role: "owner", city_id: 1,
+  region_id: 1, district_id: null, district_raw: null, area: "300", price: null, price_negotiable: false,
+  deal_status: "available", ad_license_number: "7200099999", cover_image: null,
+  posted_at: new Date("2026-03-01T09:00:00Z"), rooms: null, bedrooms: null, bathrooms: null, floors: null,
+  sort_key: "2026-03-01 09:00:00+00",
+};
+
+/** Answers each of core's statements by what it asks; `live` is which addresses the view shows. */
+function fakeDb(opts: { live?: boolean; legacy?: string | null } = {}) {
+  const live = opts.live ?? true;
+  const asked: string[] = [];
+  return {
+    asked,
+    db: {
+      query: async (sql: string, params: readonly unknown[] = []) => {
+        asked.push(sql);
+        // Most specific first: the card and detail statements embed a spec_fields subquery.
+        if (/IS NOT DISTINCT FROM/.test(sql)) return { rows: [similarRow] };
+        if (/property_advertiser_name\(p\.id\)/.test(sql)) return { rows: live ? [detailRow] : [] };
+        if (/SELECT property_type, offer_group, city_id/.test(sql)) return { rows: live ? [{ property_type: "villa", offer_group: "sale", city_id: 1 }] : [] };
+        if (/property_firestore_id/.test(sql)) return { rows: [{ f: live ? "FsAutoId" : null }] };
+        if (/slug_resolve/.test(sql)) return { rows: [{ id: opts.legacy ?? null }] };
+        if (/FROM properties_live WHERE id = \$1::uuid/.test(sql)) return { rows: live && params[0] === ID ? [{ id: ID, slug: detailRow.slug }] : [] };
+        if (/FROM properties_live WHERE slug = \$1/.test(sql)) return { rows: live && params[0] === detailRow.slug ? [{ id: ID, slug: detailRow.slug }] : [] };
+        if (/FROM spec_fields/.test(sql)) return { rows: [] };
+        if (/FROM property_types/.test(sql)) return { rows: [{ key: "villa", group_key: "residential" }] };
+        throw new Error(`unexpected statement: ${sql.slice(0, 80)}`);
+      },
+    },
+  };
+}
+
+beforeEach(() => resetSpecCatalogue());
+
+describe("which address serves the page", () => {
+  it("the canonical slug serves it, with its Firestore id, names and the similar rail as cards", async () => {
+    const { db } = fakeDb();
+    const r = await propertyPageFromPostgres(db, places, "villa-riyadh-7h3k9q");
+    expect(r.kind).toBe("page");
+    if (r.kind !== "page") return;
+    expect(r.view).toMatchObject({
+      canonicalPath: "/properties/villa-riyadh-7h3k9q", writeId: "FsAutoId", city: "الرياض", district: "العليا",
+      advertiserName: "مؤسسة العقار", views: 3, reportedPhone: "",
+    });
+    expect(r.similar.map((c) => c.href)).toEqual(["/properties/villa-riyadh-2b"]);
+    expect(JSON.stringify(r)).not.toContain(DESCRIPTION_OF_SIMILAR);
+    expect(JSON.stringify(r)).not.toContain("RRRD2929");
+  });
+
+  it("the uuid redirects to the slug, and loads nothing else", async () => {
+    const { db, asked } = fakeDb();
+    expect(await propertyPageFromPostgres(db, places, ID)).toEqual({ kind: "redirect", to: "/properties/villa-riyadh-7h3k9q" });
+    expect(asked).toHaveLength(1);
+  });
+
+  it("a legacy address — a Firestore id in an old URL — redirects when its advert is live", async () => {
+    const { db } = fakeDb({ legacy: ID });
+    expect(await propertyPageFromPostgres(db, places, "FsOldDocumentId00001")).toEqual({
+      kind: "redirect", to: "/properties/villa-riyadh-7h3k9q",
+    });
+  });
+
+  it("an advert no longer live is missing, not a redirect to a page that 404s", async () => {
+    const { db } = fakeDb({ live: false, legacy: ID });
+    expect(await propertyPageFromPostgres(db, places, "FsOldDocumentId00001")).toEqual({ kind: "missing" });
+    const { db: db2 } = fakeDb({ live: false });
+    expect(await propertyPageFromPostgres(db2, places, "villa-riyadh-7h3k9q")).toEqual({ kind: "missing" });
+  });
+
+  it("an empty or unknown address is missing", async () => {
+    expect(await propertyPageFromPostgres(fakeDb().db, places, "  ")).toEqual({ kind: "missing" });
+    expect(await propertyPageFromPostgres(fakeDb().db, places, "nothing-here")).toEqual({ kind: "missing" });
+  });
+});

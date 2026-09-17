@@ -134,6 +134,12 @@ const APP_DEFINERS = [
           + 'and false for an account that does not exist, so there is nothing to enumerate' },
   // 0214: `accounts_read`'s directory arm, the same kind — a policy predicate every
   // reading role executes, answering only what the directory itself publishes.
+  // 0215: what a live property's page needs and the app role cannot read. Both answer
+  // only for a row properties_live shows, and NULL otherwise, as for nobody.
+  { sig: 'property_advertiser_name(uuid)', call: 'property_advertiser_name($1)',
+    open: 'the advertiser name REGA requires beside a live advert, which the page publishes; NULL for anything not live' },
+  { sig: 'property_firestore_id(uuid)', call: 'property_firestore_id($1)',
+    open: 'a live advert\'s Firestore auto-id, already in its public URL; NULL for anything not live' },
   { sig: 'contractor_is_visible(uuid)', call: 'contractor_is_visible($1)',
     open: 'a policy predicate every role must be able to run; it answers whether an id is a contractor '
           + 'the public directory shows, and false for anything else' },
@@ -2221,6 +2227,7 @@ describe('nothing is declared and then forgotten', () => {
       // the arms too weak to refuse on, recorded instead.
       'account_is_suspended', 'account_is_live',
       'contractor_is_visible',                            // accounts_read's directory arm (0214)
+      'property_advertiser_name', 'property_firestore_id', // a live property page's extras (0215)
       'accounts_related', 'accounts_conflict_arms',
       'account_suspend', 'account_unsuspend', 'moderation_bars',
       'account_delete',                                   // decision AA, self-service
@@ -2741,6 +2748,9 @@ describe('a grant cannot be talked into anything', () => {
         'complaint_conflict', 'accounts_related', 'verification_scan_cooldown', 'app_batch',
         'otp_demo_max_attempts_per_day', 'otp_max_attempts', 'otp_max_sends_per_day', 'rate_limit_take',
         'slug_resolve', 'complaint_has_decider']],
+      ['a read a page renders and nothing stores — core calls it inside a SELECT whose rows go to a caller, '
+       + 'never into a table (0215)',
+       ['property_advertiser_name', 'property_firestore_id']],
       ['itself a writer another body or the loader calls; its own body is scanned, and what it returns is not '
        + 'stored', ['outbox_emit', 'plan_recount', 'conversation_recount', 'complaint_stage', 'plan_accept',
         'plan_open', 'plan_save_structure']],
@@ -3034,6 +3044,8 @@ describe('a grant cannot be talked into anything', () => {
       session_rotate: 'the credential IS the hash it takes — the refresh token only its holder has, unreadable to both roles — and it answers an outcome, never a stored hash',
       account_register: 'a single-use signup ticket IS the credential, spent in the same statement that makes the account for the number it proved',
       conversation_recount: 'derives two counters from rows that are already there; it cannot invent one',
+      property_advertiser_name: 'a public read, not a door: it returns the advertiser name REGA requires beside an advert, only for a row properties_live shows, and NULL for anything else — the page it serves prints the same name to everyone (0215)',
+      property_firestore_id: 'a public read, not a door: a live advert\'s Firestore auto-id, which is already its public URL, and NULL for anything not live; for the writes that stay on Firestore until the write flip (0215)',
       contractor_is_visible: 'a policy predicate rather than a door: accounts_read calls it as the app, the worker AND analytics (0214), so it cannot authorise a caller. It answers whether an id is a contractor the public directory shows — which the directory itself publishes — and false for anything else',
       account_is_live: 'a board predicate rather than a door: every `*_board` policy calls it, as the app, the worker AND analytics, so it cannot authorise a caller — a policy whose own predicate is unexecutable fails with "permission denied" instead of with zero rows. It answers one boolean about an account id and returns false for one that is nobody, so it separates neither a suspended account from a deleted one nor either from an id that never existed',
       slug_resolve: 'takes an address and returns where it went. Resolving a published address is what an anonymous visitor following a year-old link does, so there is no caller to authorise — and it cannot enumerate, which is the property that matters: the table is unreadable to every role precisely because `old_slug` for a worker IS the account phone',

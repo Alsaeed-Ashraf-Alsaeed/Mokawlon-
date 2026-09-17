@@ -4,27 +4,24 @@
 import type { Metadata } from "next";
 import { cache } from "react";
 import Image from "next/image";
-import { notFound } from "next/navigation";
-import { getProperty, similarProperties } from "@/lib/data/properties";
-import { parseStamp } from "@/lib/models/askedService";
+import { notFound, permanentRedirect } from "next/navigation";
+import { loadPropertyPage } from "@/lib/data/propertyPage";
 import { agoLabel } from "@/lib/models/time";
 import {
   ADVERTISER_ROLE_LABEL,
-  isLive,
-  mapsHref,
-  metaLine,
-  offerLabel,
+  cardOfferLabel,
+  formatMetaLine,
   priceLabel,
   priceUnitLabel,
+  roomCountsOf,
   typeLabel,
-  type Property,
 } from "@/lib/models/property";
+import type { PropertyDetailView } from "@/lib/models/propertyDetail";
 import { fieldsFor, typeSpec, type SpecField } from "@/lib/generated/propertySchema";
 import { decodeSegment, jsonLdScript, safeImageUrl, safeMapsUrl } from "@/lib/safe";
 import { staticMapUrl } from "@/lib/maps";
 import { ogImages } from "@/lib/og";
 import { PropertyCard } from "@/components/PropertyCard";
-import { cardFromProperty } from "@/lib/models/propertyCard";
 import { BumpPropertyViews } from "@/components/BumpPropertyViews";
 import { ModerationMenu } from "@/components/ModerationMenu";
 import { ShareButton } from "@/components/ShareButton";
@@ -38,20 +35,22 @@ export const revalidate = 900;
 
 type Params = { params: Promise<{ id: string }> };
 
-/** Memoised for the request — Next dedupes `fetch`, not Admin SDK calls. */
-const load = cache((id: string) => getProperty(decodeSegment(id)));
+/** Memoised for the request — metadata and page ask once. The page reads the
+ *  VIEW (`lib/models/propertyDetail.ts`) from whichever database public pages read,
+ *  and nothing else (5e). */
+const load = cache((id: string) => loadPropertyPage(decodeSegment(id)));
 
 export async function generateMetadata({ params }: Params): Promise<Metadata> {
-  const p = await load((await params).id);
-  // A pending, rejected, paused or licence-lapsed listing is readable by id
-  // but must never be indexed — review is the whole point of the collection.
-  if (!p || !isLive(p)) {
+  const result = await load((await params).id);
+  // Not live, or not this address: never indexed. A redirect's target has its own.
+  if (result.kind !== "page") {
     return { title: "إعلان غير متاح", robots: { index: false } };
   }
+  const p = result.view;
   return {
     title: p.title,
     description: p.description.slice(0, 155) || p.title,
-    alternates: { canonical: `/properties/${encodeURIComponent(p.id)}` },
+    alternates: { canonical: p.canonicalPath },
     openGraph: {
       title: p.title,
       images: ogImages(p.images[0] ? safeImageUrl(p.images[0]) : null),
@@ -59,13 +58,23 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
   };
 }
 
+/** The maps link: what the advertiser published, else the pin when there is one. */
+function mapsHrefOf(p: PropertyDetailView): string {
+  const published = safeMapsUrl(p.locationUrl);
+  if (published) return published;
+  if (p.lat !== null && p.lng !== null) {
+    return `https://www.google.com/maps/search/?api=1&query=${p.lat}%2C${p.lng}`;
+  }
+  return "";
+}
+
 /** The answered questions, in the catalogue's own order. Booleans render
  *  only when true — "لا" rows are noise the absence already carries. */
-function answeredSpecs(p: Property): { field: SpecField; value: string }[] {
-  const spec = typeSpec(p.propertyType);
+function answeredSpecs(p: PropertyDetailView): { field: SpecField; value: string }[] {
+  const spec = p.propertyType ? typeSpec(p.propertyType) : undefined;
   if (!spec) return [];
   const rows: { field: SpecField; value: string }[] = [];
-  for (const field of fieldsFor(spec, p.offerType)) {
+  for (const field of fieldsFor(spec, p.offerType ?? "")) {
     const raw = p.specs[field.key];
     if (raw === null || raw === undefined) continue;
     if (typeof raw === "boolean") {
@@ -91,18 +100,23 @@ function answeredSpecs(p: Property): { field: SpecField; value: string }[] {
 }
 
 export default async function PropertyPage({ params }: Params) {
-  const p = await load((await params).id);
-  if (!p || !isLive(p)) notFound();
+  const result = await load((await params).id);
+  if (result.kind === "missing") notFound();
+  if (result.kind === "redirect") permanentRedirect(result.to);
+  const { view: p, similar } = result;
 
-  const posted = agoLabel(parseStamp(p.date));
+  const posted = agoLabel(p.postedAt);
   const specs = answeredSpecs(p);
-  const maps = mapsHref(p, safeMapsUrl(p.locationUrl));
+  const maps = mapsHrefOf(p);
   const mapImage = staticMapUrl({ lat: p.lat, lng: p.lng });
-  const similar = await similarProperties(p);
-  const expiry = parseStamp(p.adLicenseExpiry);
-  const expiryLabel = expiry
-    ? `${expiry.getFullYear()}-${String(expiry.getMonth() + 1).padStart(2, "0")}-${String(expiry.getDate()).padStart(2, "0")}`
-    : "";
+  const expiryLabel = p.adLicenseExpiry;
+  const offer = cardOfferLabel(p);
+  const meta = formatMetaLine(roomCountsOf({ propertyType: p.propertyType ?? "", specs: p.specs, area: p.area ?? 0 }));
+  // The board filtered to this listing's offer and city, for the breadcrumb and the rail.
+  const boardHref = `/properties?${new URLSearchParams({
+    ...(p.offerGroup ? { offer: p.offerGroup } : {}),
+    ...(p.city ? { city: p.city } : {}),
+  }).toString()}`;
 
   const jsonLd = {
     "@context": "https://schema.org",
@@ -110,7 +124,7 @@ export default async function PropertyPage({ params }: Params) {
     name: p.title,
     description: p.description || undefined,
     image: p.images[0] ? safeImageUrl(p.images[0]) : undefined,
-    ...(p.price > 0
+    ...(p.price !== null
       ? {
           offers: {
             "@type": "Offer",
@@ -133,7 +147,7 @@ export default async function PropertyPage({ params }: Params) {
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: jsonLdScript(jsonLd) }}
       />
-      <BumpPropertyViews propertyId={p.id} />
+      {p.writeId && <BumpPropertyViews propertyId={p.writeId} />}
 
       <Container width="wide" className="pt-7">
         <Breadcrumbs
@@ -141,8 +155,8 @@ export default async function PropertyPage({ params }: Params) {
             { label: "الرئيسية", href: "/" },
             { label: "العقارات", href: "/properties" },
             {
-              label: `${offerLabel(p)} في ${p.city}`,
-              href: `/properties?offer=${p.offerGroup}&city=${encodeURIComponent(p.city)}`,
+              label: [offer, p.city ? `في ${p.city}` : null].filter(Boolean).join(" ") || "العقارات",
+              href: boardHref,
             },
             { label: typeLabel(p) },
           ]}
@@ -228,9 +242,11 @@ export default async function PropertyPage({ params }: Params) {
           <div className="min-w-0 space-y-9">
             <header>
               <div className="flex flex-wrap items-center gap-2">
-                <span className="rounded-full bg-accent px-3 py-1 text-xs font-bold text-white">
-                  {offerLabel(p)}
-                </span>
+                {offer && (
+                  <span className="rounded-full bg-accent px-3 py-1 text-xs font-bold text-white">
+                    {offer}
+                  </span>
+                )}
                 <span className="rounded-full bg-accent-soft px-3 py-1 text-xs font-semibold text-accent">
                   {typeLabel(p)}
                 </span>
@@ -256,7 +272,8 @@ export default async function PropertyPage({ params }: Params) {
                     <circle cx="12" cy="10" r="2.4" />
                   </svg>
                   {p.city}
-                  {p.district && <> — {p.district}</>}
+                  {p.city && p.district && <> — </>}
+                  {p.district}
                 </span>
                 {maps && (
                   <a
@@ -270,8 +287,8 @@ export default async function PropertyPage({ params }: Params) {
                 )}
               </p>
 
-              {metaLine(p) && (
-                <p className="mt-2 text-ink-muted">{metaLine(p)}</p>
+              {meta && (
+                <p className="mt-2 text-ink-muted">{meta}</p>
               )}
             </header>
 
@@ -331,8 +348,8 @@ export default async function PropertyPage({ params }: Params) {
             <DetailSection title="بيانات المعلن والترخيص">
               <dl className="grid gap-3 sm:grid-cols-2">
                 <Fact label="المعلن">
-                  {p.ownerName || "أحد المستخدمين"} —{" "}
-                  {ADVERTISER_ROLE_LABEL[p.advertiserRole]}
+                  {p.advertiserName || "أحد المستخدمين"}
+                  {p.advertiserRole && <> — {ADVERTISER_ROLE_LABEL[p.advertiserRole]}</>}
                 </Fact>
                 {p.offerGroup !== "wanted" && p.adLicenseNumber && (
                   <Fact label="رقم ترخيص الإعلان">
@@ -367,12 +384,12 @@ export default async function PropertyPage({ params }: Params) {
 
           <aside className="lg:sticky lg:top-[calc(var(--header-h)+1.5rem)] lg:self-start">
             <div className="panel p-6 shadow-lift">
-              <p className="text-sm text-ink-faint">{offerLabel(p)}</p>
+              {offer && <p className="text-sm text-ink-faint">{offer}</p>}
               <p className="mt-1 flex flex-wrap items-baseline gap-2">
                 <span className="text-3xl font-extrabold text-accent">
                   {priceLabel(p)}
                 </span>
-                {p.price > 0 && (
+                {p.price !== null && (
                   <span className="text-sm text-ink-faint">{priceUnitLabel(p)}</span>
                 )}
               </p>
@@ -395,14 +412,16 @@ export default async function PropertyPage({ params }: Params) {
                   </>
                 )}
                 <div className="flex gap-2.5">
-                  <SavePropertyToggle propertyId={p.id} />
+                  {p.writeId && <SavePropertyToggle propertyId={p.writeId} />}
                   <ShareButton title={p.title} className="btn btn-quiet flex-1" />
                 </div>
               </div>
 
-              <p className="mt-5 border-t border-line/60 pt-4 text-center text-xs text-ink-faint">
-                {p.views} مشاهدة
-              </p>
+              {p.views !== null && (
+                <p className="mt-5 border-t border-line/60 pt-4 text-center text-xs text-ink-faint">
+                  {p.views} مشاهدة
+                </p>
+              )}
             </div>
 
             <div className="panel mt-5 bg-accent-soft/60 p-6">
@@ -414,12 +433,14 @@ export default async function PropertyPage({ params }: Params) {
                 أضف عقارك
               </Link>
             </div>
-            <ModerationMenu
-              reportedPhone={p.ownerPhone}
-              kind="property"
-              contentId={p.id}
-              contentSummary={p.title.slice(0, 200)}
-            />
+            {p.writeId && (
+              <ModerationMenu
+                reportedPhone={p.reportedPhone}
+                kind="property"
+                contentId={p.writeId}
+                contentSummary={p.title.slice(0, 200)}
+              />
+            )}
 
           </aside>
         </div>
@@ -430,10 +451,10 @@ export default async function PropertyPage({ params }: Params) {
           tone="ground"
           eyebrow="قد يعجبك أيضاً"
           title="عقارات مشابهة"
-          href={`/properties?offer=${p.offerGroup}&city=${encodeURIComponent(p.city)}`}
+          href={boardHref}
         >
           <ul className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-4">
-            {similar.map(cardFromProperty).map((card, i) => (
+            {similar.map((card, i) => (
               <PropertyCard key={card.href} property={card} index={i} />
             ))}
           </ul>

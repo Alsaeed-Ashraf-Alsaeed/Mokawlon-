@@ -13,6 +13,7 @@ import assert from 'node:assert/strict';
 import pg from 'pg';
 import {
   resolveProperty, propertyById, loadSpecCatalogue, resetSpecCatalogue, filterSpecs,
+  propertyFirestoreId,
 } from '../../core/src/property-detail.ts';
 import { describeRejection } from '../../core/src/errors.ts';
 
@@ -285,11 +286,13 @@ describe('a legacy address is checked against the view, not just the redirect ta
       const { rows: [p] } = await client!.query(
         `INSERT INTO properties (owner_id, slug, title, property_type, offer_type,
                                  offer_group, price, specs, ad_license_number,
-                                 ad_license_expiry, contact_phone, expires_at)
+                                 ad_license_expiry, contact_phone, expires_at, legacy_key)
          VALUES ($1,$2,'فيلا للبيع بحي الملقا','villa','sale','sale', 2500000,
                  $3::jsonb, '7200012345', '2027-01-01', '+966500000000',
-                 now() + interval '60 days') RETURNING id`,
-        [own.id, slug, JSON.stringify({ bathrooms: 4, callMe: '+9665XXXXXXXX' })]);
+                 now() + interval '60 days', $4) RETURNING id`,
+        // legacy_key at INSERT: an UPDATE of it is a content edit, which sends the
+        // advert back for review and takes it off the board for every test below.
+        [own.id, slug, JSON.stringify({ bathrooms: 4, callMe: '+9665XXXXXXXX' }), `Fs-${slug}-AutoId`]);
       await client!.query(
         `INSERT INTO property_images (property_id, ordinal, url) VALUES
            ($1,1,'https://x/1.webp'), ($1,2,'https://x/2.webp'), ($1,3,'https://x/3.webp')`,
@@ -310,6 +313,19 @@ describe('a legacy address is checked against the view, not just the redirect ta
   });
   after(async () => {
     if (client) { await client.query('ROLLBACK'); await client.end(); }
+  });
+
+  test('the body names the advertiser and counts the views; the Firestore id answers only for live', async (t) => {
+    if (needDb(t)) return;
+    // 0215. Read through the definers, in the fixture's transaction.
+    await client!.query(
+      `INSERT INTO content_view_counts (target, content_id, views) VALUES ('property', $1, 7)`, [liveId]);
+    const body = await propertyById(via(client!), liveId);
+    assert.equal(body?.advertiserName, 'مالك');
+    assert.equal(body?.views, 7);
+    assert.equal(await propertyFirestoreId(via(client!), liveId), 'Fs-g5-live-AutoId');
+    assert.equal(await propertyFirestoreId(via(client!), deadId), null, 'a property no longer live answered');
+    assert.equal(await propertyFirestoreId(via(client!), 'not-a-uuid'), null);
   });
 
   test('a canonical slug serves the body and is not a redirect', async (t) => {

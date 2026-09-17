@@ -244,7 +244,7 @@ export interface RoomCounts {
  */
 const HOTEL_ROOMS_KEY = { type: "hotel", key: "roomsCount" } as const;
 
-export function roomCountsOf(p: Property): RoomCounts {
+export function roomCountsOf(p: Pick<Property, "propertyType" | "specs" | "area">): RoomCounts {
   const fields = (p.propertyType ? typeSpec(p.propertyType)?.fields : undefined) ?? [];
   const n = (k: string): number | null => {
     const field = fields.find((f) => f.key === k);

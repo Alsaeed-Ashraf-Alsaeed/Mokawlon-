@@ -306,6 +306,10 @@ export interface PropertyDetail {
   specs: Record<string, unknown>;
   images: string[];
   postedAt: string;
+  /** The name REGA requires beside the advert (0215); `''` when the account has none. */
+  advertiserName: string;
+  /** The public view counter (`content_view_counts`); 0 when nobody has counted one. */
+  views: number;
 }
 
 function iso(v: unknown): string {
@@ -366,6 +370,9 @@ export async function propertyById(
             p.fal_license_number,
             p.extra_license_number, p.has_disputes, p.rights_notes, p.specs,
             p.posted_at,
+            property_advertiser_name(p.id) AS advertiser_name,
+            COALESCE((SELECT v.views FROM content_view_counts v
+                       WHERE v.target = 'property' AND v.content_id = p.id), 0) AS views,
             ${publishedCount('rooms')} AS rooms, ${publishedCount('bedrooms')} AS bedrooms,
             ${publishedCount('bathrooms')} AS bathrooms, ${publishedCount('floors')} AS floors,
             COALESCE((SELECT array_agg(i.url ORDER BY i.ordinal)
@@ -414,7 +421,21 @@ export async function propertyById(
       String(r.property_type ?? "")),
     images: Array.isArray(r.images) ? r.images.map((u) => String(u)) : [],
     postedAt: iso(r.posted_at),
+    advertiserName: String(r.advertiser_name ?? ''),
+    views: Number(r.views ?? 0),
   };
+}
+
+/**
+ * A LIVE property's Firestore document id, or null (0215). For the website's writes
+ * that stay on Firestore until the write flip — saving, reporting, counting a view —
+ * which Firestore keys by that id. Not on any API route. Dropped at decommission.
+ */
+export async function propertyFirestoreId(db: Queryer, id: string): Promise<string | null> {
+  if (!UUID.test(id)) return null;
+  const { rows } = await db.query('SELECT property_firestore_id($1::uuid) AS f', [id]);
+  const f = rows[0]?.f;
+  return f === null || f === undefined ? null : String(f);
 }
 
 /**
@@ -458,6 +479,8 @@ export const PROPERTY_DETAIL_SCHEMA = {
     specs: { type: 'object', additionalProperties: true },
     images: { type: 'array', items: { type: 'string' } },
     postedAt: { type: 'string' },
+    advertiserName: { type: 'string' },
+    views: { type: 'integer' },
   },
   required: ['id', 'title', 'postedAt', 'specs', 'images'],
 } as const;
