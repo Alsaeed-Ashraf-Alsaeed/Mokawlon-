@@ -420,12 +420,30 @@ describe('the board pages over real rows, and an unpriced listing is not free', 
     }
   });
 
+  test('listings_strip (0217) exists with exactly the board\'s four conditions, ordered as H2 and the sitemap order', async (t) => {
+    if (needDb(t)) return;
+    const { rows } = await client!.query(
+      `SELECT indexdef FROM pg_indexes WHERE tablename = 'listings' AND indexname = 'listings_strip'`);
+    assert.equal(rows.length, 1, 'listings_strip is gone: H2 and the sitemap fall back to a Seq Scan (0217)');
+    assert.equal(rows[0].indexdef,
+      "CREATE INDEX listings_strip ON public.listings USING btree (posted_at DESC, id) "
+      + "WHERE ((status = 'approved'::moderation_status) AND is_active AND owner_visible AND (deleted_at IS NULL))");
+  });
+
   test('the sitemap and the count (6c) see exactly the live fixtures, by slug', async (t) => {
     if (needDb(t)) return;
     const q = via(client!);
     const mineIn = (slugs: string[]) => slugs.filter((s) => s.startsWith('h1-')).sort();
     const all = mineIn((await listingSitemap(q, 5000)).map((e) => e.slug));
     assert.deepEqual(all, ['h1-a', 'h1-b', 'h1-c', 'h1-d', 'h1-e', 'h1-f', 'h1-g']);
+    // The last change a crawler is told is `updated_at`, not `posted_at`. The fixtures post
+    // up to six days back and were written now, so the two differ on every row but h1-a.
+    const stamps = (await client!.query(
+      `SELECT slug, updated_at, posted_at FROM listings WHERE slug LIKE 'h1-%'`)).rows;
+    const told = new Map((await listingSitemap(q, 5000)).map((e) => [e.slug, e.updatedAt]));
+    const old = stamps.find((r) => r.slug === 'h1-g');
+    assert.ok(old && old.updated_at.getTime() !== old.posted_at.getTime(), 'CONTROL: h1-g was posted before it was written');
+    for (const r of stamps) assert.equal(told.get(r.slug), r.updated_at.toISOString(), `${r.slug}: the sitemap's date`);
     const before = await liveListingCount(q);
     assert.ok(before >= 7, `count ${before}`);
     // A paused listing leaves both, in the same transaction, and comes back.

@@ -389,7 +389,10 @@ export const SITEMAP_MAX = 5000;
  * it. The SLUG, never the uuid or a legacy address — a sitemap of redirects is crawled as
  * one, and the old `{phone}__{date}` form would put a seller's number back in it — and
  * only rows `listings_live` shows, so the sitemap never lists a 404. Newest first, so the
- * cap drops the oldest. `propertySitemap` is the twin.
+ * cap drops the oldest, served by `listings_strip` (0217: 21,195 buffers as a Seq Scan,
+ * 15,022 with the index, since it still reads 5000 rows). `propertySitemap` is the twin.
+ * `updated_at` is the last change a crawler is told, not `posted_at`: an edited listing
+ * changed after it was posted.
  */
 export async function listingSitemap(
   db: Queryer, limit: number = SITEMAP_MAX,
@@ -430,15 +433,13 @@ export const STRIP_MAX = 24;
  * no cursor, no filters, newest first. A strip is a glance at what is new, and a
  * caller who wants to filter or page wants H1.
  *
- * NO FILTER MEANS NO INDEX, and unlike G2 that is not yet a measured problem
- * here. `listings_live`'s ORDER BY has `listings_board` behind it only when an
- * offer group narrows the scan — the same shape as the property board, where an
- * unfiltered newest-first strip fell to a Seq Scan of 43,919 buffers as the app
- * role while the filtered control was 4. The listings board's own indexes are
- * partial on the same pattern, so the strip is expected to behave the same way
- * at scale and has NOT been measured here. It is written down rather than
- * asserted either way: at 900 listings nothing is visible, and the number that
- * would settle it is the one G2 already paid for on its own table.
+ * NO FILTER MEANS NO BOARD INDEX, and this note used to say that was NOT measured
+ * here. It is now: every `listings_board*` index leads with `offer_group`, which
+ * the strip does not bind, and `mokawlon-47` measured it as `mokawlon_app` at
+ * 20,000 live listings (6c audit) — a Seq Scan of 41,255 buffers, 83.7 ms. `0217`
+ * adds `listings_strip (posted_at DESC, id)`, partial on the board's four
+ * conditions, and the same read became 83 buffers, 0.2 ms, as the app role.
+ * `listingSitemap` below orders the same way and rides it too.
  *
  * WHAT THE STRIP DOES NOT DO IS RE-DECIDE LIVENESS. `listings_live` carries
  * approved, active, unexpired and the licence rule; a strip that added its own

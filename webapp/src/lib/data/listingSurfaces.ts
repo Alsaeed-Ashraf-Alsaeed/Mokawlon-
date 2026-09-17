@@ -7,7 +7,9 @@
  *
  * TWO DIFFERENCES FROM FIRESTORE, both deliberate:
  *  - the sitemap lists SLUGS with their last change, where Firestore listed document ids
- *    with none — an id now redirects, and a sitemap of redirects is crawled as one;
+ *    with none — an id now redirects, and a sitemap of redirects is crawled as one. And it
+ *    lists LIVE listings: Firestore's `allLiveListingKeys`, despite its name, selected
+ *    every APPROVED document, the sold, paused and expired included (`mokawlon-47`);
  *  - the count is of LIVE listings. Firestore's counted every APPROVED document, the sold,
  *    paused and expired among them, so the homepage claimed listings a visitor could not
  *    find. It reads lower on Postgres for that reason, not because anything was lost.
