@@ -14,7 +14,7 @@ import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import pg from 'pg';
 import { readFileSync } from 'node:fs';
-import { listProperties, SORTS, COUNT_KEYS, type Sort } from '../../core/src/properties.ts';
+import { listProperties, SORTS, COUNT_KEYS, roomsKeyOf, type Sort } from '../../core/src/properties.ts';
 import { propertyById, resetSpecCatalogue } from '../../core/src/property-detail.ts';
 import { encodeCursor, decodeCursor } from '../../core/src/cursor.ts';
 import { describeRejection } from '../../core/src/errors.ts';
@@ -580,8 +580,12 @@ describe('the board pages over real rows without dropping or repeating one', () 
       const id = ids.find((r) => r.slug === `g1rf-${i}`)?.id;
       const body = id ? await propertyById(via(client!), String(id)) : null;
       if (!body) { wrong.push(`${c.name}: no detail`); continue; }
-      const got = Object.fromEntries(COUNT_KEYS.map((k) => [k, body.specs[k] ?? null]));
+      // A hotel's rooms are published under its own key, `roomsCount` (0209).
+      const got = Object.fromEntries(COUNT_KEYS.map((k) =>
+        [k, body.specs[k === 'rooms' ? roomsKeyOf(c.type) : k] ?? null]));
       if (JSON.stringify(got) !== JSON.stringify(c.card)) wrong.push(`${c.name}: ${JSON.stringify(got)}`);
+      // And under the key it does NOT declare, nothing: a hotel's stray `rooms` is gone.
+      if (roomsKeyOf(c.type) !== 'rooms' && 'rooms' in body.specs) wrong.push(`${c.name}: a stray rooms published`);
     }
     assert.deepEqual(wrong, [], 'G5 publishes counts the shared cases do not');
   });
@@ -594,7 +598,7 @@ describe('the board pages over real rows without dropping or repeating one', () 
     const { rows } = await client!.query(
       `SELECT f.owner_key, f.key FROM spec_fields f
         WHERE f.catalogue = 'property' AND f.key = ANY($1)
-          AND NOT EXISTS (SELECT 1 FROM property_types t WHERE t.key = f.owner_key)`, [[...COUNT_KEYS]]);
+          AND NOT EXISTS (SELECT 1 FROM property_types t WHERE t.key = f.owner_key)`, [[...COUNT_KEYS, 'roomsCount']]);
     assert.deepEqual(rows, []);
     // CONTROL: the keys are declared at all, so the empty result is about owners.
     const { rows: [d] } = await client!.query(

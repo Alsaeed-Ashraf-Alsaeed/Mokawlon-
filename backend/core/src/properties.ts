@@ -90,8 +90,9 @@
 //     both, so this is rooms, or bedrooms for a chalet or a rest house;
 //   - a listing that states no count passes no threshold: a NULL comparison is
 //     not true;
-//   - a hotel states its rooms under `roomsCount`, never `rooms`, so no rooms
-//     threshold matches a hotel. Decided in 5b-i, and a case;
+//   - a hotel states its rooms under `roomsCount`, and since 0209 that IS its rooms:
+//     the column reads it, the card shows it and the rooms threshold counts it
+//     (owner, 17 Sep 2026, reversing 5b-i). `ROOMS_KEY_BY_TYPE` below; cases;
 //   - `spec_fields` allows 0, and both readings store a stated zero as NULL, so
 //     the route accepts thresholds from 1.
 //
@@ -277,11 +278,28 @@ function iso(v: unknown): string {
  * identifier, which cannot be a parameter.
  */
 export const COUNT_KEYS = ['rooms', 'bedrooms', 'bathrooms', 'floors'] as const;
+
+/**
+ * THE KEY A TYPE STATES ITS ROOMS UNDER, where it is not `rooms`. The same map is
+ * written into the `rooms` column's expression (migration 0209), which cannot read
+ * `spec_fields`; `0209_hotel_rooms_are_rooms.test.mjs` pins both, and the catalogue,
+ * to this one entry. G5 publishes a hotel's rooms back under `roomsCount`.
+ */
+export const ROOMS_KEY_BY_TYPE: Readonly<Record<string, 'roomsCount'>> = Object.freeze({ hotel: 'roomsCount' });
+export function roomsKeyOf(propertyType: string): string {
+  return Object.hasOwn(ROOMS_KEY_BY_TYPE, propertyType) ? ROOMS_KEY_BY_TYPE[propertyType] : 'rooms';
+}
+
 export function publishedCount(col: (typeof COUNT_KEYS)[number]): string {
   if (!COUNT_KEYS.includes(col)) throw new Error(`not a count: ${col}`);
+  // The declared range is looked up under the key the column read: `roomsCount`
+  // for a hotel's rooms, the column's own name otherwise.
+  const key = col !== 'rooms' ? `'${col}'`
+    : `CASE p.property_type ${Object.entries(ROOMS_KEY_BY_TYPE)
+        .map(([t, k]) => `WHEN '${t}' THEN '${k}'`).join(' ')} ELSE 'rooms' END`;
   return `(SELECT p.${col} FROM spec_fields f
             WHERE f.catalogue = 'property' AND f.owner_key = p.property_type
-              AND f.key = '${col}'
+              AND f.key = ${key}
               AND (f.min_value IS NULL OR p.${col} >= f.min_value)
               AND (f.max_value IS NULL OR p.${col} <= f.max_value))`;
 }

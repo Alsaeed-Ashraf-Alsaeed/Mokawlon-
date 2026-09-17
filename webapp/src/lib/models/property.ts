@@ -222,6 +222,14 @@ export interface RoomCounts {
  * (`mokawlon-84`, who found the card publishing what the detail refused). The rule
  * is `backend/db/test/room-count-cases.json`, which G1, G5 and this file all run.
  */
+/**
+ * The key a hotel states its rooms under. Since migration 0209 that value IS its
+ * rooms — on the card and for the rooms filter — as core's `ROOMS_KEY_BY_TYPE`
+ * says for G1 and G5 (owner, 17 Sep 2026). One entry, pinned against the catalogue
+ * by `backend/db/test/0209_hotel_rooms_are_rooms.test.mjs`.
+ */
+const HOTEL_ROOMS_KEY = { type: "hotel", key: "roomsCount" } as const;
+
 export function roomCountsOf(p: Property): RoomCounts {
   const fields = (p.propertyType ? typeSpec(p.propertyType)?.fields : undefined) ?? [];
   const n = (k: string): number | null => {
@@ -233,7 +241,7 @@ export function roomCountsOf(p: Property): RoomCounts {
     return v;
   };
   return {
-    rooms: n("rooms"),
+    rooms: n(p.propertyType === HOTEL_ROOMS_KEY.type ? HOTEL_ROOMS_KEY.key : "rooms"),
     bedrooms: n("bedrooms"),
     bathrooms: n("bathrooms"),
     floors: n("floors"),
@@ -257,8 +265,9 @@ export function formatMetaLine(c: RoomCounts): string {
  * filters. `null` is no filter.
  *
  * THE GREATER OF THE PUBLISHED ROOMS AND BEDROOMS. No type declares both, so under
- * the publication rule this is rooms for the types that have rooms and bedrooms for
- * the chalet and the rest house, and never a count the card does not show. G1's SQL
+ * the publication rule this is rooms for the types that have rooms (a hotel's
+ * `roomsCount` among them) and bedrooms for the chalet and the rest house, and never
+ * a count the card does not show. G1's SQL
  * runs the same cases (`backend/db/test/room-count-cases.json`). A listing that
  * publishes no count passes no threshold, so a threshold of 0 would change the
  * answer — the picker offers 1 to 6 and the URL accepts 1 to 50.

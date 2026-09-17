@@ -12,7 +12,7 @@ same day. Your words are paraphrased only where the list numbered them.
 | AQ, the address half · the phone in a contractor's page address | **ask the contractor** whether to show it | to build: a choice the contractor makes; until they choose, the address stays the name slug, as built |
 | AM, the late page · a request already on Google with a number in it | **keep it on Google** | no action |
 | AF and K · changes to the live app's rules | **forget the current app; only the new version matters** | nothing is deployed to the live Firebase rules, now or later. The branch keeps what is written |
-| AV · hotels and the rooms filter | **count hotel rooms too** | to build: a hotel's room count answers "rooms" on the board |
+| AV · hotels and the rooms filter | **count hotel rooms too** | built (migration 0209): a hotel's room count is its rooms on the card, in the rooms filter and on its page, inside the hotel's declared 1 to 10,000 |
 | AH · both of your accounts are the platform | **yes** | confirmed; as built |
 | AA, restated · deleting an account | **a soft delete that deletes nothing**: the account is marked deleted and all its data stays | to build: the deletion door stops erasing the classes it erases today, and the certificate-file purge is not wanted |
 | AU · correct the security wording in both AGENTS.md | **yes** | done, exactly the edit below |

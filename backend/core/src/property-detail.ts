@@ -70,7 +70,7 @@
 // string leaves; until it does, these 18 are unmeasured rather than cleared.
 // (`mokawlon-2f`, who attacked the reasoning I asked them to attack and found
 // the comparison false at the join.)
-import { type Queryer, publishedCount, COUNT_KEYS } from './properties.ts';
+import { type Queryer, publishedCount, COUNT_KEYS, roomsKeyOf } from './properties.ts';
 import {
   type Catalogue, readCatalogue, compose, filterValues,
 } from './spec-filter.ts';
@@ -320,10 +320,16 @@ function iso(v: unknown): string {
  * contradicted itself between the board and its own page (`mokawlon-84`). A count
  * `publishedCount` refuses is removed; one it publishes replaces the raw value.
  */
-function withPublishedCounts(specs: Record<string, unknown>, r: Record<string, unknown>): Record<string, unknown> {
+function withPublishedCounts(
+  specs: Record<string, unknown>, r: Record<string, unknown>, propertyType: string,
+): Record<string, unknown> {
   const out = { ...specs };
-  for (const k of COUNT_KEYS) {
-    const v = r[k];
+  for (const col of COUNT_KEYS) {
+    // A hotel's rooms live under `roomsCount` (0209): the published value goes back
+    // under the key its type declares, and a stray `rooms` it does not declare goes.
+    const k = col === 'rooms' ? roomsKeyOf(propertyType) : col;
+    if (k !== col) delete out[col];
+    const v = r[col];
     if (v === null || v === undefined) delete out[k];
     else out[k] = Number(v);
   }
@@ -404,7 +410,8 @@ export async function propertyById(
     extraLicenseNumber: String(r.extra_license_number ?? ''),
     hasDisputes: r.has_disputes === true,
     rightsNotes: String(r.rights_notes ?? ''),
-    specs: withPublishedCounts(filterSpecs(cat, str(r.property_type), str(r.offer_group), r.specs), r),
+    specs: withPublishedCounts(filterSpecs(cat, str(r.property_type), str(r.offer_group), r.specs), r,
+      String(r.property_type ?? "")),
     images: Array.isArray(r.images) ? r.images.map((u) => String(u)) : [],
     postedAt: iso(r.posted_at),
   };
