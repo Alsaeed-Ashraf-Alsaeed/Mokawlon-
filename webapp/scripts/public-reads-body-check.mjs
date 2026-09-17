@@ -23,34 +23,63 @@
 //  - `writeId` on a property page: the Firestore document id, for the writes that stay
 //    on Firestore until the write flip. The fixture's legacy key is therefore allowed on
 //    the DETAIL page only.
-//  - the advertised contact number and the description, on the DETAIL page only.
+//  - the advertised contact number, the description and the maps link, on the DETAIL page
+//    only; the coordinate, on the map's PINS only.
+//
+// ## Why every sentinel carries this run's nonce
+//
+// The image's prerender is cached by source, not by what the database holds, and a fixed
+// sentinel is reproduced by every seed — so a stale prerender from ANOTHER database
+// passed every presence check (`mokawlon-47`). Titles and slugs carry the run's nonce,
+// and the build is given a fresh PRERENDER_NONCE, so presence proves THIS seed.
+//
+// ## The fillers and the pending advert have sentinels of their own
+//
+// They shared the live villa's description and contact number, which the property page
+// is meant to carry — so a similar-rail card leaking either was indistinguishable from
+// the villa's own (`mokawlon-47`: a leaking rail passed 104/104). Now each has its own,
+// forbidden on every page including the property page, where fillers appear only as
+// rail cards.
 
 import pg from 'pg';
 
 const OWNER_URL = process.env.OWNER_URL;
 const BASE_URL = (process.env.BASE_URL ?? '').replace(/\/$/, '');
 const mode = process.argv[2];
+const N = process.env.BODYCHECK_NONCE ?? '';
+if (!/^[a-z0-9]{6,16}$/.test(N)) throw new Error('BODYCHECK_NONCE is required: 6-16 lower-case letters and digits, new for every run');
 
-// ASCII sentinels, so no escaping in HTML or in the RSC payload can hide them. The two
+// ASCII sentinels, so no escaping in HTML or in the RSC payload can hide them. The four
 // phones are declared in backend/etl/fixtures/known-numbers.txt.
 const S = {
   loginPhone: '+966552160001',
   contactPhone: '+966552160002',
-  ownerName: 'BODYCHECK Advertiser',
-  title: 'BODYCHECK-LIVE-VILLA',
-  rentTitle: 'BODYCHECK-LIVE-RENT',
-  pendingTitle: 'BODYCHECK-PENDING-TITLE',
+  fillerContactPhone: '+966552160003',
+  pendingContactPhone: '+966552160004',
+  ownerName: `BODYCHECK Advertiser ${N}`,
+  title: `BODYCHECK-${N}-LIVE-VILLA`,
+  rentTitle: `BODYCHECK-${N}-LIVE-RENT`,
+  pendingTitle: `BODYCHECK-${N}-PENDING-TITLE`,
+  fillerTitle: (i) => `BODYCHECK-${N}-FILLER-${i}`,
   description: 'BODYCHECK-DESCRIPTION-SENTINEL',
+  fillerDescription: 'BODYCHECK-FILLER-DESCRIPTION',
+  pendingDescription: 'BODYCHECK-PENDING-DESCRIPTION',
   districtRaw: 'BODYCHECK-TYPED-DISTRICT',
+  fillerDistrictRaw: 'BODYCHECK-FILLER-TYPED-DISTRICT',
   nationalAddress: 'BODYCHECK-NATADDR',
+  pendingNationalAddress: 'BODYCHECK-PEND-NAT', // the column holds 20 at most
   specValue: 'BODYCHECK-SPEC-INJECTED',
   reviewNote: 'BODYCHECK-REVIEW-NOTE',
   rightsNotes: 'BODYCHECK-RIGHTS-NOTES',
-  legacyKey: 'BodycheckFsAutoId001',
-  oldAddress: 'BodycheckOldDocId002', // 20 letters and digits: a Firestore auto-id's shape
-  slug: 'bodycheck-villa-riyadh',
-  rentSlug: 'bodycheck-rent-riyadh',
-  pendingSlug: 'bodycheck-pending',
+  locationUrl: 'https://maps.app.goo.gl/bodycheck-location',
+  // An odd coordinate, so a regression that maps it anywhere is found by its digits.
+  lng: '46.681357', lat: '24.691357',
+  legacyKey: `Bodycheck${N}`.padEnd(20, 'x').slice(0, 20),
+  oldAddress: `Old${N}`.padEnd(20, 'y').slice(0, 20), // 20 letters and digits: a Firestore auto-id's shape
+  slug: `bodycheck-${N}-villa`,
+  rentSlug: `bodycheck-${N}-rent`,
+  pendingSlug: `bodycheck-${N}-pending`,
+  fillerSlug: (i) => `bodycheck-${N}-filler-${i}`,
 };
 
 function fail(msg) { console.error(`FAIL: ${msg}`); process.exitCode = 1; }
@@ -63,29 +92,33 @@ async function seed() {
   try {
     await db.query('BEGIN');
     await db.query("SELECT set_config('app.role', 'etl', true)");
-    await db.query(`DELETE FROM legacy_slugs WHERE old_slug = $1`, [S.oldAddress]);
+    // A previous run's fixture: its owner, and with it every advert and redirect it made.
+    await db.query(`DELETE FROM legacy_slugs WHERE entity_id IN
+                      (SELECT p.id FROM properties p JOIN accounts a ON a.id = p.owner_id WHERE a.phone = $1)`, [S.loginPhone]);
     await db.query(`DELETE FROM accounts WHERE phone = $1`, [S.loginPhone]);
     await db.query('COMMIT');
 
     const owner = (await db.query(
-      `INSERT INTO accounts (phone, name, slug) VALUES ($1, $2, 'bodycheck-owner') RETURNING id`,
-      [S.loginPhone, S.ownerName])).rows[0].id;
+      `INSERT INTO accounts (phone, name, slug) VALUES ($1, $2, 'bodycheck-owner-' || $3) RETURNING id`,
+      [S.loginPhone, S.ownerName, N])).rows[0].id;
     const riyadh = (await db.query(`SELECT id, region_id FROM cities WHERE name_ar = 'الرياض'`)).rows[0];
     const olaya = (await db.query(`SELECT id FROM districts WHERE city_id = $1 AND name_ar = 'العليا'`, [riyadh.id])).rows[0];
 
-    const advert = async ({ slug, title, offerType, offerGroup, approve, legacyKey = null }) => {
+    const advert = async ({ slug, title, offerType, offerGroup, approve, legacyKey = null,
+                            description = S.description, contactPhone = S.contactPhone,
+                            districtRaw = S.districtRaw, nationalAddress = S.nationalAddress }) => {
       await db.query('BEGIN');
       const id = (await db.query(
         `INSERT INTO properties (owner_id, slug, legacy_key, title, description, property_type, offer_type,
                                  offer_group, city_id, region_id, district_id, district_raw, location,
                                  location_url, national_address, contact_phone, price, area, specs,
                                  ad_license_number, ad_license_expiry, rights_notes)
-         VALUES ($1,$2,$3,$4,$5,'villa',$6,$7,$8,$9,$10,$11, point(46.68, 24.69),
-                 'https://maps.app.goo.gl/bodycheck', $12, $13, 2500000, 400, $14::jsonb,
+         VALUES ($1,$2,$3,$4,$5,'villa',$6,$7,$8,$9,$10,$11, point($16::float8, $17::float8),
+                 $18, $12, $13, 2500000, 400, $14::jsonb,
                  '7200099001', '2999-01-01', $15) RETURNING id`,
-        [owner, slug, legacyKey, title, S.description, offerType, offerGroup, riyadh.id, riyadh.region_id,
-         olaya.id, S.districtRaw, S.nationalAddress, S.contactPhone,
-         JSON.stringify({ bathrooms: 3, callMe: S.specValue }), S.rightsNotes])).rows[0].id;
+        [owner, slug, legacyKey, title, description, offerType, offerGroup, riyadh.id, riyadh.region_id,
+         olaya.id, districtRaw, nationalAddress, contactPhone,
+         JSON.stringify({ bathrooms: 3, callMe: S.specValue }), S.rightsNotes, S.lng, S.lat, S.locationUrl])).rows[0].id;
       await db.query(`INSERT INTO property_images (property_id, ordinal, url) VALUES
         ($1,1,'https://firebasestorage.googleapis.com/v0/b/x/o/a.webp'),
         ($1,2,'https://firebasestorage.googleapis.com/v0/b/x/o/b.webp'),
@@ -100,11 +133,14 @@ async function seed() {
     // More live sale adverts than one board page holds, created FIRST so the fixture's own adverts are the newest and on page one — and so the board carries a CURSOR and
     // the allowlist above is exercised rather than trivially satisfied.
     for (let i = 1; i <= 13; i++) {
-      await advert({ slug: `bodycheck-filler-${i}`, title: `BODYCHECK-FILLER-${i}`, offerType: 'sale', offerGroup: 'sale', approve: true });
+      await advert({ slug: S.fillerSlug(i), title: S.fillerTitle(i), offerType: 'sale', offerGroup: 'sale', approve: true,
+                     description: S.fillerDescription, contactPhone: S.fillerContactPhone, districtRaw: S.fillerDistrictRaw });
     }
     const live = await advert({ slug: S.slug, title: S.title, offerType: 'sale', offerGroup: 'sale', approve: true, legacyKey: S.legacyKey });
     await advert({ slug: S.rentSlug, title: S.rentTitle, offerType: 'yearlyRent', offerGroup: 'rent', approve: true });
-    await advert({ slug: S.pendingSlug, title: S.pendingTitle, offerType: 'sale', offerGroup: 'sale', approve: false });
+    await advert({ slug: S.pendingSlug, title: S.pendingTitle, offerType: 'sale', offerGroup: 'sale', approve: false,
+                   description: S.pendingDescription, contactPhone: S.pendingContactPhone,
+                   nationalAddress: S.pendingNationalAddress });
     await db.query(`INSERT INTO legacy_slugs (entity, old_slug, entity_id) VALUES ('property', $1, $2)`,
       [S.oldAddress, live]);
     console.log(JSON.stringify({ owner, live }));
@@ -123,13 +159,23 @@ function withoutCursors(body, where) {
         && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(v[2]));
     } catch { return false; }
   };
-  let n = 0;
-  const out = body.replace(/(after=|\\?"next\\?":\\?")([A-Za-z0-9_%-]{16,})/g, (m, key, value) => {
-    n++;
-    if (!decode(value)) fail(`${where}: a cursor that is not [sort, key, id]: ${value.slice(0, 40)}`);
-    return key;
-  });
-  return { body: out, cursors: n };
+  // THE SPELLINGS THE PAGE ACTUALLY USES, each counted: `after=` in links, and
+  // AppendList's `initialNext` prop in the serialised payload (quotes escaped or not).
+  // A spelling that matches nothing is reported, so a dead branch cannot pass for a
+  // checked one (`mokawlon-47`: the `"next"` branch this had matched nothing).
+  const counts = { after: 0, initialNext: 0 };
+  const out = body
+    .replace(/(after=)([A-Za-z0-9_%-]{16,})/g, (m, key, value) => {
+      counts.after++;
+      if (!decode(value)) fail(`${where}: a cursor that is not [sort, key, id]: ${value.slice(0, 40)}`);
+      return key;
+    })
+    .replace(/(initialNext\\?"\s*:\s*\\?")([A-Za-z0-9_%-]{16,})/g, (m, key, value) => {
+      counts.initialNext++;
+      if (!decode(value)) fail(`${where}: a cursor that is not [sort, key, id]: ${value.slice(0, 40)}`);
+      return key;
+    });
+  return { body: out, cursors: counts };
 }
 
 async function get(path, init = {}) {
@@ -156,10 +202,15 @@ async function check() {
   const never = {
     loginPhone: S.loginPhone, nationalAddress: S.nationalAddress, specValue: S.specValue,
     reviewNote: S.reviewNote, pendingTitle: S.pendingTitle, ownerId: ids.owner,
+    fillerDescription: S.fillerDescription, fillerContactPhone: S.fillerContactPhone,
+    fillerDistrictRaw: S.fillerDistrictRaw, pendingDescription: S.pendingDescription,
+    pendingContactPhone: S.pendingContactPhone, pendingNationalAddress: S.pendingNationalAddress,
   };
+  const noCoordinate = { lng: S.lng, lat: S.lat };
   const cardNever = {
-    ...never, description: S.description, contactPhone: S.contactPhone, districtRaw: S.districtRaw,
-    rightsNotes: S.rightsNotes, legacyKey: S.legacyKey, advertiserName: S.ownerName, liveId: ids.live,
+    ...never, ...noCoordinate, description: S.description, contactPhone: S.contactPhone,
+    districtRaw: S.districtRaw, rightsNotes: S.rightsNotes, legacyKey: S.legacyKey,
+    advertiserName: S.ownerName, liveId: ids.live, locationUrl: S.locationUrl,
   };
 
   // The board, the rent tab, a city page and the home strip: cards only.
@@ -174,8 +225,12 @@ async function check() {
     const { body, cursors } = withoutCursors(r.body, where);
     mustContain(body, where, { title, cardLink: `/properties/${title === S.rentTitle ? S.rentSlug : S.slug}` });
     mustNotContain(body, where, cardNever);
-    if (cursors) ok(`${where}: ${cursors} cursor value(s) allowlisted, each [sort, key, id]`);
-    else if (where === 'board') fail('the board carries no cursor, so the cursor allowlist was never exercised');
+    if (where === 'board') {
+      for (const [spelling, n] of Object.entries(cursors)) {
+        if (n > 0) ok(`board: ${n} cursor value(s) as ${spelling}, each [sort, key, id]`);
+        else fail(`board: no cursor as ${spelling}, so that spelling was never checked`);
+      }
+    }
   }
 
   // The property page: what a visitor is meant to see there, and still not the rest.
@@ -184,9 +239,11 @@ async function check() {
   else {
     mustContain(page.body, 'property page', {
       title: S.title, description: S.description, contactPhone: S.contactPhone, advertiserName: S.ownerName,
-      district: 'العليا',
+      district: 'العليا', locationUrl: S.locationUrl,
+      // The similar rail rendered: fillers share the villa's type, offer and city.
+      railCard: S.fillerTitle(13),
     });
-    mustNotContain(page.body, 'property page', { ...never, districtRaw: S.districtRaw, liveId: ids.live });
+    mustNotContain(page.body, 'property page', { ...never, ...noCoordinate, districtRaw: S.districtRaw, liveId: ids.live });
     // Allowlisted by name: the Firestore id rides as writeId for Save; nowhere else.
     ok(`property page: writeId (${S.legacyKey}) ${page.body.includes(S.legacyKey) ? 'present, allowlisted' : 'absent'}`);
   }
@@ -205,6 +262,8 @@ async function check() {
   if (pending.status === 404 || /noindex/.test(pending.body)) ok(`a pending advert is not a page (${pending.status}, noindex)`);
   else fail(`a pending advert answered ${pending.status} without noindex`);
   mustNotContain(pending.body, 'the not-found page', { ...never, title: S.pendingTitle });
+  // A presence control for the not-found page's scan: it rendered the site, not nothing.
+  mustContain(pending.body, 'the not-found page', { site: 'مقاولون' });
 
   // The sitemap: live adverts by slug.
   const map = await get('/sitemap.xml');
@@ -227,7 +286,10 @@ async function check() {
       if (keys === want) ok('a pin carries exactly the pin keys'); else fail(`a pin carries ${keys}`);
       if (mine.properties.id === S.slug) ok('a pin links by slug'); else fail(`a pin links by ${mine.properties.id}`);
     }
-    mustNotContain(pins.body, 'pins', cardNever);
+    const { lng: _lng, lat: _lat, ...pinNever } = cardNever;
+    mustNotContain(pins.body, 'pins', pinNever);
+    if (pins.body.includes(S.lng) && pins.body.includes(S.lat)) ok('pins carry the coordinate, where it belongs');
+    else fail('pins do not carry the coordinate — the fixture was not read');
   }
 }
 

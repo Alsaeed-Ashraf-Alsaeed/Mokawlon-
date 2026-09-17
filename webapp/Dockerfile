@@ -141,10 +141,17 @@ ENV NEXT_TELEMETRY_DISABLED=1
 # and a build with no database fails rather than prerendering empty pages.
 ARG MOKAWLON_PUBLIC_READS=firestore
 ENV MOKAWLON_PUBLIC_READS=$MOKAWLON_PUBLIC_READS
+# A PER-BUILD VALUE THE PRERENDER STEP USES, so a rebuild reads the database again.
+# BuildKit keys this step on the source alone — never on a secret's value nor on what the
+# database holds — so without it a rebuild of an unchanged commit reuses the previous
+# prerender, from whatever the database held then (`mokawlon-47`: the check passed on
+# another database's pages). Pass a fresh value on every postgres-mode build.
+ARG PRERENDER_NONCE=
 RUN --mount=type=secret,id=firebase_sa \
     --mount=type=secret,id=database_url \
     FIREBASE_SERVICE_ACCOUNT="$(cat /run/secrets/firebase_sa 2>/dev/null || true)" \
     DATABASE_URL="$(cat /run/secrets/database_url 2>/dev/null || true)" \
+    PRERENDER_NONCE="$PRERENDER_NONCE" \
     npm run build
 
 # ----------------------------------------------------------------- 3. run

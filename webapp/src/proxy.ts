@@ -262,7 +262,7 @@ export async function proxy(request: NextRequest) {
   // segment under /properties; /properties/city/… is not an address.
   const property = /^\/properties\/([^/]+)$/.exec(pathname);
   if (property && publicReadsFrom(process.env) === "postgres") {
-    const to = await propertyAddressRedirect(await publicReader(), property[1]);
+    const to = await propertyAddressRedirect(publicReader, property[1]);
     if (to) return NextResponse.redirect(new URL(to, request.url), 308);
   }
 

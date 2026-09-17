@@ -28,12 +28,17 @@ export function publicReadsFrom(env: Record<string, string | undefined>): Public
  * for (5g). Pages with `revalidate` are prerendered at build time from whichever database
  * the build read, and served as built until they revalidate — up to an hour of the home
  * page and the sitemap from the other database. The Dockerfile records the build's mode
- * in `MOKAWLON_BUILT_FOR_PUBLIC_READS`; an image built without it (a dev server, the
- * tests) is not checked.
+ * in `MOKAWLON_BUILT_FOR_PUBLIC_READS`. A PRODUCTION process without it is an image built
+ * before 5g, and every such image was built for Firestore — so unset means `firestore`
+ * there, and it fails closed rather than going unchecked (`mokawlon-47`). A dev server and
+ * the tests are not production and are not checked.
  */
 export function refuseBuildMismatch(env: Record<string, string | undefined>): void {
-  const built = env.MOKAWLON_BUILT_FOR_PUBLIC_READS;
-  if (built === undefined || built === '') return;
+  let built = env.MOKAWLON_BUILT_FOR_PUBLIC_READS;
+  if (built === undefined || built === '') {
+    if (env.NODE_ENV !== 'production') return;
+    built = 'firestore';
+  }
   const builtFor = publicReadsFrom({ MOKAWLON_PUBLIC_READS: built });
   const running = publicReadsFrom(env);
   if (builtFor !== running) {
