@@ -11,7 +11,7 @@ import pg from 'pg';
 import { databaseUrl } from './database-url.mjs';
 
 const PHONES = ['+966552150001', '+966552150002'];
-let db, app, ro, owner, live, pending, closed, expired, lapsed;
+let db, app, ro, owner, live, pending, closed, expired, lapsed, paused, removed;
 before(async () => {
   db = new pg.Client({ connectionString: databaseUrl() });
   await db.connect();
@@ -52,6 +52,14 @@ before(async () => {
   lapsed = await advert('p-0215-lapsed', 'Fs5LapsedAutoId00005',
     (await db.query(`SELECT ((now() AT TIME ZONE 'Asia/Riyadh')::date)::text AS d`)).rows[0].d);
   await approve(lapsed);
+  // One case per condition the view carries (`mokawlon-47`: dropping `is_active` or
+  // `deleted_at IS NULL` from a hand-written predicate survived every test before).
+  paused = await advert('p-0215-paused', 'Fs6PausedAutoId00006');
+  await approve(paused);
+  await db.query(`UPDATE properties SET is_active = false WHERE id = $1`, [paused]);
+  removed = await advert('p-0215-removed', 'Fs7RemovedAutoId0007');
+  await approve(removed);
+  await db.query(`UPDATE properties SET deleted_at = now() WHERE id = $1`, [removed]);
 });
 after(async () => { await db?.end(); await app?.end(); await ro?.end(); });
 
@@ -69,18 +77,21 @@ test('CONTROL: each "not live" advert is approved, and off the board for its own
   const { rows } = await db.query(
     `SELECT slug, status::text, deal_status::text, expires_at < now() AS expired,
             ad_license_expiry <= (now() AT TIME ZONE 'Asia/Riyadh')::date AS lapsed,
+            is_active, deleted_at IS NOT NULL AS deleted,
             EXISTS (SELECT 1 FROM properties_live l WHERE l.id = p.id) AS live
-       FROM properties p WHERE id = ANY($1) ORDER BY slug`, [[closed, expired, lapsed, live]]);
-  assert.deepEqual(rows.map((r) => [r.slug, r.status, r.deal_status, r.expired, r.lapsed, r.live]), [
-    ['p-0215-closed', 'approved', 'closed', false, false, false],
-    ['p-0215-expired', 'approved', 'available', true, false, false],
-    ['p-0215-lapsed', 'approved', 'available', false, true, false],
-    ['p-0215-live', 'approved', 'available', false, false, true],
+       FROM properties p WHERE id = ANY($1) ORDER BY slug`, [[closed, expired, lapsed, paused, removed, live]]);
+  assert.deepEqual(rows.map((r) => [r.slug, r.status, r.deal_status, r.expired, r.lapsed, r.is_active, r.deleted, r.live]), [
+    ['p-0215-closed', 'approved', 'closed', false, false, true, false, false],
+    ['p-0215-expired', 'approved', 'available', true, false, true, false, false],
+    ['p-0215-lapsed', 'approved', 'available', false, true, true, false, false],
+    ['p-0215-live', 'approved', 'available', false, false, true, false, true],
+    ['p-0215-paused', 'approved', 'available', false, false, false, false, false],
+    ['p-0215-removed', 'approved', 'available', false, false, true, true, false],
   ]);
 });
 
-test('a closed deal, an expired advert and a lapsed licence answer NULL', async () => {
-  for (const id of [closed, expired, lapsed]) {
+test('a closed deal, an expired advert, a lapsed licence, a paused and a deleted advert answer NULL', async () => {
+  for (const id of [closed, expired, lapsed, paused, removed]) {
     assert.deepEqual(await asApp('SELECT property_advertiser_name($1) AS n, property_firestore_id($1) AS f', [id]),
       { n: null, f: null });
   }

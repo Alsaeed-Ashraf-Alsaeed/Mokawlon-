@@ -936,3 +936,11 @@ cardsFromPostgres turns the board's filters into core's query. Its tests called 
 ### A tested helper is not a tested fix (mokawlon-47, batch 5d verification)
 The fix for an uncached per-render scan was a cache helper plus one changed call site. The helper got tests for expiry, sharing and failure; the call site is in a server-only module the suite cannot import. Reverting only the call site restored the defect in full with every test green. When a fix is a helper plus the line that uses it, mutate that line. If no test can reach it, move the choice into a module a test can reach; otherwise the fix is protected only by reading it.
 
+## 2026-09-17 — batch 5e, verified by mokawlon-47
+
+### A predicate the code gets from a view is tested one condition at a time, or not at all (mokawlon-47, batch 5e)
+Both 0215 definers bound their answer with properties_live, whose own comment names its seven conditions. The tests built one pending advert and one suspended owner, so a hand-written predicate with no deal condition and no licence condition passed every test while it would have published the advertiser name and Firestore id of closed and lapsed adverts. The fix added closed, expired and lapsed, and one-condition-at-a-time mutants still found two more gaps, deleted and paused, that no named case covered. When a guard delegates to a set of conditions, the test is one case per condition, each with a control row showing it fails for its own reason, and the mutant drops ONE condition, not a plausible bundle.
+
+### A replace that resets privileges makes every mutant red for the wrong reason (mokawlon-47, batch 5e)
+Mutating a SECURITY DEFINER with CREATE OR REPLACE fires the event trigger that revokes a new definer from everyone, so the app role lost EXECUTE and every test failed with 42501, including the "restore" run. Four mutants read as killed, and none of those reds was about the predicate. Re-apply the migration's own REVOKE/GRANT after each replace, and run a CONTROL first: the correct predicate through the same replace path must pass, or the reds that follow say nothing.
+
