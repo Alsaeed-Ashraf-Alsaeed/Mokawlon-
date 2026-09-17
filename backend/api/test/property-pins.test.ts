@@ -194,15 +194,16 @@ describe('the G3 route answers', () => {
     assert.equal(unknown.statusCode, 400, 'an unknown key was dropped rather than refused');
   });
 
-  test('the response schema names no field the pin does not carry', () => {
+  test('the response schema names exactly the pin\'s published keys, written out', () => {
+    // AN ALLOWLIST, as G1's card is held: a list of forbidden names let districtRaw
+    // in with no test change, and would let any field not among them (`mokawlon-47`).
+    // EDITING THIS LIST CHANGES WHAT EVERY MAP PUBLISHES.
     const declared = Object.keys(
       (PIN_COLLECTION_SCHEMA.properties.features.items.properties.properties
-        .properties) as Record<string, unknown>);
-    for (const gone of ['contactPhone', 'ownerId', 'nationalAddress', 'locationUrl',
-                        'adLicenseNumber', 'description']) {
-      assert.ok(!declared.includes(gone), `the pin schema declares ${gone}`);
-    }
-    assert.ok(declared.includes('title') && declared.includes('slug'),
-      `the schema was not read: ${declared}`);
+        .properties) as Record<string, unknown>).sort();
+    assert.deepEqual(declared, [
+      'cityId', 'coverImage', 'districtId', 'districtRaw', 'id', 'offerGroup', 'offerType',
+      'price', 'priceNegotiable', 'propertyType', 'slug', 'title',
+    ]);
   });
 });

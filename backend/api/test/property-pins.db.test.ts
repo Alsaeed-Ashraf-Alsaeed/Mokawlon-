@@ -113,18 +113,19 @@ describe('G3 over real coordinates', () => {
       `INSERT INTO accounts (phone, name, slug) VALUES ($1,'مالك','own-g3') RETURNING id`,
       [OWNER]);
     let n = 0;
-    const make = async (at: [number, number] | null, offer: [string, string] = ['sale', 'sale']) => {
+    const make = async (at: [number, number] | null, offer: [string, string] = ['sale', 'sale'],
+                        districtRaw: string | null = null) => {
       n += 1;
       const { rows: [p] } = await client!.query(
         `INSERT INTO properties (owner_id, slug, title, property_type, offer_type,
                                  offer_group, city_id, price, specs, ad_license_number,
-                                 ad_license_expiry, contact_phone, expires_at, location)
+                                 ad_license_expiry, contact_phone, expires_at, location, district_raw)
          VALUES ($1,$2,'فيلا للبيع بحي الملقا','villa',$3,$4,1, 2500000,
                  '{}'::jsonb,'7200012345','2027-01-01','+966500000000',
                  now() + interval '60 days',
-                 CASE WHEN $5::float8 IS NULL THEN NULL ELSE point($5::float8,$6::float8) END)
+                 CASE WHEN $5::float8 IS NULL THEN NULL ELSE point($5::float8,$6::float8) END, $7)
          RETURNING id`,
-        [own.id, `g3-fixture-${n}`, offer[0], offer[1], at?.[0] ?? null, at?.[1] ?? null]);
+        [own.id, `g3-fixture-${n}`, offer[0], offer[1], at?.[0] ?? null, at?.[1] ?? null, districtRaw]);
       await client!.query(
         `INSERT INTO property_images (property_id, ordinal, url) VALUES
            ($1,1,'https://x/1.webp'), ($1,2,'https://x/2.webp'), ($1,3,'https://x/3.webp')`,
@@ -135,7 +136,9 @@ describe('G3 over real coordinates', () => {
     };
     inBox     = await make(RIYADH);
     rentInBox = await make(RIYADH, ['yearlyRent', 'rent']);
-    outOfBox  = await make(JEDDAH);
+    // A typed district and no catalogue one — the only way to know the SELECT reads
+    // district_raw on a real row (`mokawlon-47`: dropping it passed every test).
+    outOfBox  = await make(JEDDAH, ['sale', 'sale'], 'حي النرجس');
     noPin     = await make(null);
   });
   after(async () => { if (client) { await client.query('ROLLBACK'); await client.end(); } });
@@ -185,6 +188,15 @@ describe('G3 over real coordinates', () => {
       'the unbounded query lost a pin the site serves today');
     assert.ok(!ids.includes(noPin), 'an advert with no coordinate was drawn');
     assert.equal(out.truncated, false);
+  });
+
+  test('a pin carries the district as typed, from the real row', async (t) => {
+    if (needDb(t)) return;
+    const out = await propertyPins(via(client!));
+    const typed = out.features.find((f) => f.id === outOfBox)!;
+    const plain = out.features.find((f) => f.id === inBox)!;
+    assert.equal(typed.properties.districtRaw, 'حي النرجس');
+    assert.equal(plain.properties.districtRaw, null, 'CONTROL: a pin with none says null');
   });
 
   test('a pin carries no contact number, over a real row', async (t) => {
