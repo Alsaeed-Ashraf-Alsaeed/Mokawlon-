@@ -5,6 +5,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { publicReadsFrom } from "@/lib/postgres/mode";
 import { publicReader } from "@/lib/postgres/reader";
 import { propertyAddressRedirect } from "@/lib/data/propertyAddress";
+import { listingAddressRedirect } from "@/lib/data/listingAddress";
 import { jsonLdScript } from "@/lib/safe";
 import { organizationJsonLd, webSiteJsonLd } from "@/lib/seo";
 
@@ -252,7 +253,17 @@ export async function proxy(request: NextRequest) {
   // A 301 for the 624 live `/marketplace/{phone}__{date}` links. Returned
   // before the policy is applied on purpose: a redirect carries no document,
   // so there is nothing for a CSP to govern.
-  if (pathname.startsWith("/marketplace/")) {
+  //
+  // In postgres mode (6b) every address that is not a slug — a uuid, a Firestore id, and
+  // `{phone}__{date}` too — resolves to the slug in one hop instead; the Firestore hop to
+  // the migrated id is only for firestore mode. One path segment under /marketplace.
+  const listing = /^\/marketplace\/([^/]+)$/.exec(pathname);
+  if (publicReadsFrom(process.env) === "postgres") {
+    if (listing) {
+      const to = await listingAddressRedirect(publicReader, listing[1]);
+      if (to) return NextResponse.redirect(new URL(to, request.url), 308);
+    }
+  } else if (pathname.startsWith("/marketplace/")) {
     const redirect = await legacyMarketplaceRedirect(request);
     if (redirect) return redirect;
   }

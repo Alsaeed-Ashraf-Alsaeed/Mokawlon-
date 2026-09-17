@@ -7,18 +7,10 @@ import { notFound, permanentRedirect } from "next/navigation";
 import { cache } from "react";
 
 import { currentPhone } from "@/lib/auth/server";
-import { isModerator } from "@/lib/auth/moderators";
-import { getListing, getListingByLegacySlug } from "@/lib/data/listings";
-import {
-  type Listing,
-  CONDITION_LABEL,
-  deliveryLabel,
-  isLive,
-  metaLine,
-  offerLabel,
-  priceLabel,
-  typeLabel,
-} from "@/lib/models/listing";
+import { loadListingPage } from "@/lib/data/listingPage";
+import { CONDITION_LABEL, deliveryLabel } from "@/lib/models/listing";
+import { cardMetaLine, cardOfferLabel, cardPriceLabel, cardTypeLabel } from "@/lib/models/listingCard";
+import type { ListingDetailView } from "@/lib/models/listingDetail";
 import {
   type SpecField,
   fieldsFor,
@@ -37,12 +29,15 @@ import { ModerationMenu } from "@/components/ModerationMenu";
  * city and a description that was the literal string «comment» on 623 of 624
  * listings — because the app's publish sheet hardcoded it. Everything a buyer
  * needs to decide had nowhere to be stored, let alone shown.
+ *
+ * It reads a `ListingDetailView` and nothing else (6b): both databases map into that
+ * shape, and `listingPage.ts` decides which one answers and who may see a hidden listing.
  */
 export const revalidate = 900;
 
 type Params = { params: Promise<{ slug: string }> };
 
-const load = cache(async (slug: string) => getListing(slug));
+const load = cache(async (slug: string) => loadListingPage(slug, currentPhone));
 
 /**
  * Catalogue answers the facts block above has already shown.
@@ -71,11 +66,11 @@ const LIFTED_TO_FACTS = new Set(["condition", "deliveryScope", "vatIncluded"]);
  *  * a number is shown with its unit, which is the difference between «180»
  *    and «180 م²».
  */
-function answeredSpecs(l: Listing): { field: SpecField; value: string }[] {
+function answeredSpecs(l: ListingDetailView): { field: SpecField; value: string }[] {
   const spec = typeSpec(l.category);
   if (!spec) return [];
   const rows: { field: SpecField; value: string }[] = [];
-  for (const field of fieldsFor(spec, l.offerType)) {
+  for (const field of fieldsFor(spec, l.offerType ?? "")) {
     if (LIFTED_TO_FACTS.has(field.key)) continue;
     const raw = l.specs[field.key];
     if (raw === null || raw === undefined) continue;
@@ -100,21 +95,22 @@ function answeredSpecs(l: Listing): { field: SpecField; value: string }[] {
 
 export async function generateMetadata({ params }: Params): Promise<Metadata> {
   const slug = decodeSegment((await params).slug);
-  const l = await load(slug);
+  const found = await load(slug);
   // Metadata runs BEFORE the page component, so it cannot rely on the
   // `notFound()` below it. A listing awaiting review, refused, paused or
-  // expired must not put its title in a <title> or an og: tag — the page body
-  // is already withheld, and leaking the heading through the tab name is the
-  // same disclosure by a quieter route.
-  if (!l || !isLive(l)) {
+  // expired must not put its title in a <title> or an og: tag — even for the
+  // seller or moderator the page body is shown to, since a tab title is what a
+  // shared or cached page carries — and neither may a redirect.
+  if (found.kind !== "page" || found.view.hidden !== null) {
     return { title: "غير موجود", robots: { index: false, follow: false } };
   }
+  const l = found.view;
   return {
-    title: `${l.title} — ${typeLabel(l)}${l.city ? ` في ${l.city}` : ""}`,
+    title: `${l.title} — ${cardTypeLabel(l)}${l.city ? ` في ${l.city}` : ""}`,
     description:
       l.description.slice(0, 160) ||
-      `${typeLabel(l)} ${offerLabel(l)}${l.city ? ` في ${l.city}` : ""} — ${priceLabel(l)}.`,
-    alternates: { canonical: `/marketplace/${encodeURIComponent(l.id)}` },
+      `${cardTypeLabel(l)} ${cardOfferLabel(l)}${l.city ? ` في ${l.city}` : ""} — ${cardPriceLabel(l)}.`,
+    alternates: { canonical: l.canonicalPath },
     openGraph: l.images[0]
       ? { images: [{ url: safeImageUrl(l.images[0]) }] }
       : undefined,
@@ -124,35 +120,21 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
 export default async function ListingPage({ params }: Params) {
   const slug = decodeSegment((await params).slug);
 
-  // The old marketplace put the seller's phone and the posting date in the
-  // URL, so 624 live links look like `{phone}__{date}`. They resolve through
-  // `legacySlug` and 301 to the new id — a permanent redirect, so the link
-  // equity consolidates onto one URL instead of splitting between two.
-  if (slug.includes("__")) {
-    const moved = await getListingByLegacySlug(slug);
-    if (moved) permanentRedirect(`/marketplace/${encodeURIComponent(moved.id)}`);
-    notFound();
-  }
+  // An address that is not the listing's own — the old `{phone}__{date}` links,
+  // an old id — is a permanent redirect, so the link equity consolidates onto
+  // one URL. The proxy answers most of them first with a real 308; this is the
+  // page's fallback.
+  const found = await load(slug);
+  if (found.kind === "redirect") permanentRedirect(found.to);
+  if (found.kind === "missing") notFound();
+  const l = found.view;
 
-  const l = await load(slug);
-  if (!l) notFound();
-
-  // A listing that is not live stays hidden from the public — that part was
-  // right, and `generateMetadata` above keeps withholding the title either way.
-  // What was wrong is that it was hidden from the two people who need it most.
-  //
-  // Every card in «إعلاناتي» links here, and so does every row of the
-  // moderation queue. So a seller whose listing was refused, paused or is still
-  // awaiting review followed their own link to a 404, with no way to read the
-  // rejection note, and a moderator opening a pending listing to decide on it
-  // got the same 404 — on the page the decision is supposed to be made from.
-  //
-  // The viewer is resolved from the session, never from the URL, so this widens
-  // nothing for anybody else.
-  const viewer = await currentPhone();
-  const maySeeHidden =
-    !!viewer && (viewer === l.ownerPhone || isModerator(viewer));
-  if (!isLive(l) && !maySeeHidden) notFound();
+  // A listing that is not live is hidden from the public but shown to its seller
+  // (every card in «إعلاناتي» links here) and to a moderator (every row of the
+  // review queue does), so the rejection note is readable and the decision can be
+  // made from this page. `loadListingPage` decides who that is, from the session
+  // and never from the URL; a hidden listing reaches here only for them, with
+  // `hidden` saying why.
 
   const specs = answeredSpecs(l);
   const spec = typeSpec(l.category);
@@ -172,7 +154,7 @@ export default async function ListingPage({ params }: Params) {
   // It also only fired on the SUBSET of adverts with a blank contact, so a spot
   // check landing on populated rows saw nothing. (`mokawlon-e6`, who found it on
   // both sides.)
-  const contact = l.contactPhone.replace(/\D/g, "");
+  const contact = l.contactDigits;
 
   const jsonLd = {
     "@context": "https://schema.org",
@@ -181,7 +163,7 @@ export default async function ListingPage({ params }: Params) {
     description: l.description || undefined,
     image: l.images[0] ? safeImageUrl(l.images[0]) : undefined,
     brand: l.brand ? { "@type": "Brand", name: l.brand } : undefined,
-    ...(l.price > 0
+    ...(l.price !== null
       ? {
           offers: {
             "@type": "Offer",
@@ -208,17 +190,17 @@ export default async function ListingPage({ params }: Params) {
           no way to tell it is invisible to everybody else — and the rejection
           note, which is the only thing that says what to fix, was unreadable
           from anywhere on the site. */}
-      {!isLive(l) && (
+      {l.hidden !== null && (
         <Container width="wide" className="pt-7">
           <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
             <p className="font-semibold">
-              {l.status === "rejected"
+              {l.hidden.status === "rejected"
                 ? "هذا الإعلان مرفوض ولا يظهر للزوار"
-                : l.status === "pending"
+                : l.hidden.status === "pending"
                   ? "هذا الإعلان قيد المراجعة ولا يظهر للزوار بعد"
                   : "هذا الإعلان موقوف ولا يظهر للزوار"}
             </p>
-            {l.reviewNote && <p className="mt-1">{l.reviewNote}</p>}
+            {l.hidden.reviewNote && <p className="mt-1">{l.hidden.reviewNote}</p>}
             <p className="mt-1 text-amber-800">
               تراه لأنك صاحب الإعلان أو أحد المشرفين.
             </p>
@@ -234,7 +216,7 @@ export default async function ListingPage({ params }: Params) {
             ...(l.city
               ? [{ label: l.city, href: `/marketplace?city=${encodeURIComponent(l.city)}` }]
               : []),
-            { label: typeLabel(l) },
+            { label: cardTypeLabel(l) },
           ]}
         />
 
@@ -284,10 +266,10 @@ export default async function ListingPage({ params }: Params) {
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <span className="rounded-full bg-accent/10 px-3 py-1 text-sm font-semibold text-accent">
-                {offerLabel(l)}
+                {cardOfferLabel(l)}
               </span>
               <span className="rounded-full border border-line px-3 py-1 text-sm text-ink-muted">
-                {typeLabel(l)}
+                {cardTypeLabel(l)}
               </span>
               {l.dealStatus === "sold" && (
                 <span className="rounded-full bg-ink/10 px-3 py-1 text-sm text-ink-muted">
@@ -298,25 +280,25 @@ export default async function ListingPage({ params }: Params) {
 
             <h1 className="mt-4 text-h2 font-bold text-ink">{l.title}</h1>
 
-            <p className="mt-3 text-h3 font-bold text-accent">{priceLabel(l)}</p>
+            <p className="mt-3 text-h3 font-bold text-accent">{cardPriceLabel(l)}</p>
             {l.priceNegotiable && (
               <p className="mt-1 text-sm text-ink-faint">قابل للتفاوض</p>
             )}
 
-            {metaLine(l) && (
-              <p className="mt-4 text-ink-muted">{metaLine(l)}</p>
+            {cardMetaLine(l) && (
+              <p className="mt-4 text-ink-muted">{cardMetaLine(l)}</p>
             )}
 
             {/* The four a buyer checks before anything else, and none of which
                 the old shape could store. */}
             <dl className="mt-6 grid grid-cols-2 gap-x-6 gap-y-3 border-t border-line/60 pt-5 text-sm">
-              {l.quantity > 0 && (
-                <Fact label="الكمية" value={`${l.quantity} ${l.unit}`.trim()} />
+              {l.quantity !== null && (
+                <Fact label="الكمية" value={`${l.quantity} ${l.unit ?? ""}`.trim()} />
               )}
-              {l.minOrder > 0 && (
-                <Fact label="أقل كمية للطلب" value={`${l.minOrder} ${l.unit}`.trim()} />
+              {l.minOrder !== null && (
+                <Fact label="أقل كمية للطلب" value={`${l.minOrder} ${l.unit ?? ""}`.trim()} />
               )}
-              {l.condition && (
+              {l.condition !== null && (
                 <Fact label="الحالة" value={CONDITION_LABEL[l.condition]} />
               )}
               {l.brand && <Fact label="الماركة" value={l.brand} />}
@@ -327,7 +309,7 @@ export default async function ListingPage({ params }: Params) {
                   value={[l.district, l.city].filter(Boolean).join("، ")}
                 />
               )}
-              {l.deliveryAvailable && l.deliveryScope && (
+              {l.deliveryScope !== null && (
                 <Fact label="التوصيل" value={deliveryLabel(l.deliveryScope)} />
               )}
               {l.vatIncluded && <Fact label="الضريبة" value="السعر شامل الضريبة" />}
@@ -349,17 +331,20 @@ export default async function ListingPage({ params }: Params) {
                   </a>
                 </>
               )}
-              <ModerationMenu
-                kind="good"
-                reportedPhone={l.ownerPhone}
-                contentId={l.id}
-                contentSummary={l.title}
-              />
+              {/* Firestore pages only, until the write flip: see `listingDetail.ts`. */}
+              {l.report !== null && (
+                <ModerationMenu
+                  kind="good"
+                  reportedPhone={l.report.reportedPhone}
+                  contentId={l.report.contentId}
+                  contentSummary={l.title}
+                />
+              )}
             </div>
 
-            {l.ownerName && (
+            {l.advertiserName !== null && (
               <p className="mt-4 text-sm text-ink-faint">
-                المعلن: {l.ownerName}
+                المعلن: {l.advertiserName}
               </p>
             )}
           </div>
