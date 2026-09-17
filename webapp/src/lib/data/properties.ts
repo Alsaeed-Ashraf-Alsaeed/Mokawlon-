@@ -39,10 +39,11 @@ import { typeSpec, PROPERTY_TYPES } from "@/lib/generated/propertySchema";
 import { asNum, asString } from "@/lib/models/parse";
 import { ALL_CITIES_SENTINEL, canonicalCity, placeFilterTag } from "@/lib/cities";
 import { cachedListing } from "./cached";
+import { PAGE_SIZE, typeKeys } from "@/lib/models/propertyBoard";
+export { PAGE_SIZE, typeKeys };
 
 const configured = (): boolean => Boolean(process.env.FIREBASE_SERVICE_ACCOUNT);
 
-const PAGE_SIZE = 12;
 
 /** The admin queue's page — capped, and the page SAYS so when it truncates
  *  rather than silently eating the backlog. */
@@ -121,13 +122,6 @@ export interface PropertiesPage {
   exhausted: boolean;
 }
 
-/** The type keys one `type` filter value asks the query for. */
-function typeKeys(type: string | undefined): string[] {
-  if (!type) return [];
-  if (typeSpec(type)) return [type];
-  const group = PROPERTY_TYPES.filter((t) => t.group === type);
-  return group.map((t) => t.key);
-}
 
 /**
  * The public board. The cursor is the last row's `date` string — the field

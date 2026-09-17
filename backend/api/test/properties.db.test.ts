@@ -531,6 +531,22 @@ describe('the board pages over real rows without dropping or repeating one', () 
         + 'half of this check proves nothing');
     });
 
+  test('a group of types returns exactly those types, from real rows', async (t) => {
+    if (needDb(t)) return;
+    // 5d: the website board filters by a whole PropertyGroup. The unit test pins the
+    // SQL; this pins that ANY($1::text[]) against the enum-free text column answers.
+    const all = await q0(via(client!), { offerGroup: 'rent', limit: 50 });
+    const present = [...new Set(all.items.map((i) => i.propertyType))].filter((x): x is string => x !== null);
+    assert.ok(present.length >= 2, `CONTROL: the fixture holds ${present.length} rent types`);
+    const [a, b] = present;
+    const one = await q0(via(client!), { offerGroup: 'rent', types: [a], limit: 50 });
+    assert.ok(one.items.length > 0 && one.items.every((i) => i.propertyType === a), `types [${a}]`);
+    const two = await q0(via(client!), { offerGroup: 'rent', types: [a, b], limit: 50 });
+    assert.deepEqual([...new Set(two.items.map((i) => i.propertyType))].sort(), [a, b].sort());
+    const none = await q0(via(client!), { offerGroup: 'rent', types: [], limit: 50 });
+    assert.equal(none.items.length, 0);
+  });
+
   test('THE ROOM FILTERS ANSWER EVERY SHARED CASE the way the website does', async (t) => {
     if (needDb(t)) return;
     // `backend/db/test/room-count-cases.json` is the rule, and the website's

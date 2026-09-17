@@ -206,6 +206,15 @@ describe('the filters that reach SQL are the filters that were asked for', () =>
     assert.equal(params.length, 2);
   });
 
+  test('a group of types is one bound array, and an empty group matches nothing', async () => {
+    const { sql, params } = await asked({ types: ['villa', 'apartment'] });
+    assert.ok(topLevelWhere(sql).includes('WHERE p.property_type = ANY($1::text[])'), topLevelWhere(sql));
+    assert.deepEqual(params[0], ['villa', 'apartment']);
+    assert.ok(!sql.includes('villa'), 'a type key was concatenated');
+    const none = await asked({ types: [] });
+    assert.ok(topLevelWhere(none.sql).includes('WHERE false'), topLevelWhere(none.sql));
+  });
+
   test('every filter is bound, never concatenated', async () => {
     const { sql, params } = await asked({
       offerGroup: 'sale', type: 'villa', city: 3, region: 1, district: 42,

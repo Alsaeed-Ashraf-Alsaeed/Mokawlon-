@@ -4,9 +4,8 @@
 import type { Metadata } from "next";
 import { AppLink as Link } from "@/components/nav/AppLink";
 import { Suspense } from "react";
-import { listPropertiesCached } from "@/lib/data/properties";
+import { listPropertyCards } from "@/lib/data/propertyCards";
 import { PropertyCard } from "@/components/PropertyCard";
-import { cardFromProperty } from "@/lib/models/propertyCard";
 import { PropertyFilters } from "@/components/properties/PropertyFilters";
 import type { PropertySort } from "@/lib/data/properties";
 import { sinceDate } from "@/lib/since";
@@ -45,7 +44,7 @@ import { jsonLdScript } from "@/lib/safe";
  * owes you.
  *
  * No `export const revalidate`: this route reads `searchParams` and is
- * dynamic; the Firestore read is cached in `listPropertiesCached` instead —
+ * dynamic; the read goes through `listPropertyCards`, which caches the Firestore one —
  * the requests board's exact arrangement.
  */
 
@@ -175,7 +174,7 @@ export default async function PropertiesPage({
   };
   const offerGroup = offerFrom(offer);
 
-  const { properties, nextCursor } = await listPropertiesCached({
+  const { cards, nextCursor } = await listPropertyCards({
     offerGroup,
     place: city ?? undefined,
     district: district ?? undefined,
@@ -185,7 +184,6 @@ export default async function PropertiesPage({
     ...ranges,
     cursor: after ?? null,
   });
-  const cards = properties.map(cardFromProperty);
 
   const qs = (extra: Record<string, string | undefined>) => {
     const p = new URLSearchParams();
@@ -219,7 +217,7 @@ export default async function PropertiesPage({
    *  different query than the rows above them. */
   async function loadMore(cursor: string): Promise<MorePage> {
     "use server";
-    const page = await listPropertiesCached({
+    const page = await listPropertyCards({
       offerGroup,
       place: city ?? undefined,
       district: district ?? undefined,
@@ -230,7 +228,7 @@ export default async function PropertiesPage({
       cursor,
     });
     return {
-      rows: page.properties.map(cardFromProperty).map((card, i) => (
+      rows: page.cards.map((card, i) => (
         <PropertyCard key={card.href} property={card} index={i} />
       )),
       next: page.nextCursor,
@@ -265,7 +263,7 @@ export default async function PropertiesPage({
 
   return (
     <main>
-      {canonicalView && properties.length > 0 && (
+      {canonicalView && cards.length > 0 && (
         <script
           type="application/ld+json"
           dangerouslySetInnerHTML={{
@@ -351,10 +349,10 @@ export default async function PropertiesPage({
                     </svg>
                     الخريطة
                   </Link>
-                  {properties.length > 0 && (
+                  {cards.length > 0 && (
                     <span className="hidden text-sm text-ink-faint sm:inline">
                       <span className="font-semibold text-ink-muted tabular-nums">
-                        {properties.length}
+                        {cards.length}
                       </span>{" "}
                       إعلان معروض
                     </span>
@@ -366,7 +364,7 @@ export default async function PropertiesPage({
         </Suspense>
 
         <div className="pb-[var(--section-y)] pt-9">
-          {properties.length === 0 ? (
+          {cards.length === 0 ? (
             <EmptyState
               icon={
                 <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">

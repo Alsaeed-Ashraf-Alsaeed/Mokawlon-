@@ -4,11 +4,10 @@
 import type { Metadata } from "next";
 import { AppLink as Link } from "@/components/nav/AppLink";
 import { notFound, permanentRedirect } from "next/navigation";
-import { listPropertiesCached } from "@/lib/data/properties";
+import { listPropertyCards } from "@/lib/data/propertyCards";
 import { placeCount, MIN_FOR_PAGE } from "@/lib/data/propertyPlaces";
 import { canonicalCity } from "@/lib/cities";
 import { PropertyCard } from "@/components/PropertyCard";
-import { cardFromProperty } from "@/lib/models/propertyCard";
 import { decodeSegment, jsonLdScript } from "@/lib/safe";
 import { propertiesItemList, faqJsonLd } from "@/lib/seo";
 import { PageHero } from "@/components/layout/PageHero";
@@ -76,7 +75,7 @@ const offerFrom = (raw: string | undefined): OfferGroup =>
  * param. Dev never caught it because dev renders every request on demand.
  *
  * The tabs could have moved into the path to keep the page static, but the
- * page is cheap either way: `propertyPlaceIndex` and `listPropertiesCached`
+ * page is cheap either way: `propertyPlaceIndex` and `listPropertyCards`
  * both cache across instances, so a request costs a cache read, not a sweep.
  *
  */
@@ -124,12 +123,11 @@ export default async function PropertyCityPage({ params, searchParams }: Params)
   if (!place) notFound();
 
   const offer = offerFrom((await searchParams).offer);
-  const { properties } = await listPropertiesCached({
+  const { cards } = await listPropertyCards({
     offerGroup: offer,
     place: city,
     limit: 24,
   });
-  const cards = properties.map(cardFromProperty);
 
   const heading = HEADING[offer](city);
   const faqs = [
@@ -149,7 +147,7 @@ export default async function PropertyCityPage({ params, searchParams }: Params)
 
   return (
     <main>
-      {properties.length > 0 && (
+      {cards.length > 0 && (
         <script
           type="application/ld+json"
           dangerouslySetInnerHTML={{
@@ -204,7 +202,7 @@ export default async function PropertyCityPage({ params, searchParams }: Params)
           ))}
         </nav>
 
-        {properties.length ? (
+        {cards.length ? (
           <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
             {cards.map((card) => (
               <PropertyCard key={card.href} property={card} />

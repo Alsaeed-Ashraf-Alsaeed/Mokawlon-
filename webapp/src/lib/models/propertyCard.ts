@@ -35,6 +35,7 @@
  * `null` for both, so a price of zero is never a price.
  */
 import { roomCountsOf, type OfferGroup, type Property, type PropertyDealStatus } from "./property";
+import type { PropertyCard as CoreCard } from "../../../../backend/core/src/properties.ts";
 
 export interface PropertyCardView {
   /** The detail page's path, `/properties/<segment>`. Also the card's React key. */
@@ -44,8 +45,10 @@ export interface PropertyCardView {
   /** A catalogue key; unknown or absent keys label as the generic «عقار». */
   propertyType: string | null;
   offerType: string | null;
-  offerGroup: OfferGroup;
-  dealStatus: PropertyDealStatus;
+  /** `null` when the row does not say — never defaulted, because a card rendering
+   *  «للبيع» or «متاح» for a value it was not given is a claim nobody made. */
+  offerGroup: OfferGroup | null;
+  dealStatus: PropertyDealStatus | null;
   city: string | null;
   district: string | null;
   /** `null` is «على السوم» — no price stated. */
@@ -84,3 +87,45 @@ export function cardFromProperty(p: Property): PropertyCardView {
     adLicenseNumber: given(p.adLicenseNumber),
   };
 }
+
+const OFFER_GROUPS: readonly OfferGroup[] = ["sale", "rent", "wanted", "other"];
+const DEAL_STATUSES: readonly PropertyDealStatus[] = ["available", "reserved", "closed"];
+const oneOf = <T extends string>(allowed: readonly T[], v: string | null): T | null =>
+  v !== null && (allowed as readonly string[]).includes(v) ? (v as T) : null;
+
+/**
+ * A Postgres listing, as a card: core's G1 card (`backend/core/src/properties.ts`)
+ * plus the place names `cardPlaceNames` resolved for it.
+ *
+ * Reads only what the card shows. Core's card also carries `description`,
+ * `advertiserRole`, `priceNegotiable`, `postedAt`, the ids and `districtRaw`; none
+ * of them is copied, and `description` above all — free text carries whatever was
+ * typed into it (`mokawlon-e6`).
+ *
+ * The link is the slug, which the Postgres detail page resolves; the id when a row
+ * has none.
+ */
+export function cardFromCore(
+  c: CoreCard,
+  place: { city: string | null; district: string | null },
+): PropertyCardView {
+  return {
+    href: `/properties/${encodeURIComponent(c.slug ?? c.id)}`,
+    title: c.title,
+    coverImage: c.coverImage === null || c.coverImage === "" ? null : c.coverImage,
+    propertyType: c.propertyType === "" ? null : c.propertyType,
+    offerType: c.offerType === "" ? null : c.offerType,
+    offerGroup: oneOf(OFFER_GROUPS, c.offerGroup),
+    dealStatus: oneOf(DEAL_STATUSES, c.dealStatus),
+    city: place.city,
+    district: place.district,
+    price: c.price !== null && c.price > 0 ? c.price : null,
+    rooms: c.rooms,
+    bedrooms: c.bedrooms,
+    bathrooms: c.bathrooms,
+    floors: c.floors,
+    area: c.area,
+    adLicenseNumber: c.adLicenseNumber === null || c.adLicenseNumber === "" ? null : c.adLicenseNumber,
+  };
+}
+

@@ -4,7 +4,7 @@
 import { describe, expect, it } from "vitest";
 import {
   formatMetaLine,
-  offerLabel,
+  cardOfferLabel,
   ownerStatusOf,
   priceLabel,
   priceUnitLabel,
@@ -74,7 +74,7 @@ describe("the card model carries what the listing carried (against the written-o
       expect(formatMetaLine(card)).toBe(fixture.meta);
       expect(priceLabel(card)).toBe(fixture.price);
       expect(priceUnitLabel(card)).toBe(fixture.unit);
-      expect(offerLabel(card)).toBe(fixture.offer);
+      expect(cardOfferLabel(card)).toBe(fixture.offer);
       expect(typeLabel(card)).toBe(fixture.type);
       expect(ownerStatusOf(p)).toEqual(fixture.status);
       // The card keeps the stored URL; `safeImageUrl` runs when it renders.

@@ -193,6 +193,20 @@ export function offerLabel(p: { offerType: string | null; offerGroup: OfferGroup
   );
 }
 
+/**
+ * The CARD's offer chip: the offer type's label, else its group's, else NOTHING.
+ * `offerLabel`'s «للبيع» fallback is unreachable for a Firestore listing (its group
+ * always has a label), and would print a claim nobody made on a Postgres card with no
+ * offer (`mokawlon-e6`). The card renders no chip for `null`.
+ */
+export function cardOfferLabel(p: { offerType: string | null; offerGroup: OfferGroup | null }): string | null {
+  return (
+    (p.offerType ? offerInfo(p.offerType)?.label : undefined)
+    ?? (p.offerGroup ? OFFER_GROUP_LABEL[p.offerGroup] : undefined)
+    ?? null
+  );
+}
+
 /** Zero or `null` is «على السوم»: a listing's `price` stores 0 for it, a card `null`. */
 export function priceLabel(p: { price: number | null }): string {
   if (p.price === null || p.price <= 0) return "على السوم";

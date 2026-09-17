@@ -170,6 +170,12 @@ export type Sort = (typeof SORTS)[number];
 export interface PropertyQuery {
   offerGroup?: string;
   type?: string;
+  /**
+   * Several type keys at once — a whole `PropertyGroup`, as the website's board
+   * offers (5d). Not on G1's querystring. Empty matches nothing, never everything:
+   * a group whose types all left the catalogue is not a request for every type.
+   */
+  types?: readonly string[];
   city?: number;
   region?: number;
   district?: number;
@@ -418,6 +424,9 @@ export async function listProperties(
 
   if (q.offerGroup !== undefined) where.push(`p.offer_group = ${push(q.offerGroup)}`);
   if (q.type !== undefined) where.push(`p.property_type = ${push(q.type)}`);
+  if (q.types !== undefined) {
+    where.push(q.types.length === 0 ? 'false' : `p.property_type = ANY(${push([...q.types])}::text[])`);
+  }
   if (q.city !== undefined) where.push(`p.city_id = ${push(q.city)}`);
   if (q.region !== undefined) where.push(`p.region_id = ${push(q.region)}`);
   if (q.district !== undefined) where.push(`p.district_id = ${push(q.district)}`);

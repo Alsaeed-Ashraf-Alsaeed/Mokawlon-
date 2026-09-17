@@ -5,7 +5,7 @@ import { CardLink } from "@/components/nav/CardLink";
 import Image from "next/image";
 import {
   formatMetaLine,
-  offerLabel,
+  cardOfferLabel,
   priceLabel,
   priceUnitLabel,
   typeLabel,
@@ -86,9 +86,11 @@ export function PropertyCard({
             className="pointer-events-none absolute inset-x-0 top-0 h-24 bg-linear-to-b from-black/35 to-transparent"
           />
 
-          <span className="absolute start-3 top-3 rounded-full bg-white/95 px-3 py-1 text-xs font-bold text-accent shadow-sm backdrop-blur-sm">
-            {offerLabel(p)}
-          </span>
+          {cardOfferLabel(p) !== null && (
+            <span className="absolute start-3 top-3 rounded-full bg-white/95 px-3 py-1 text-xs font-bold text-accent shadow-sm backdrop-blur-sm">
+              {cardOfferLabel(p)}
+            </span>
+          )}
           <span className="absolute end-3 top-3 rounded-full bg-black/45 px-3 py-1 text-xs font-medium text-white backdrop-blur-sm">
             {typeLabel(p)}
           </span>
