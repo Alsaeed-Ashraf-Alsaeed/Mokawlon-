@@ -58,7 +58,7 @@ function cardElement(p: PropertyPin, onOpen: () => void): HTMLElement {
     ${p.thumb ? `<img class="pm-card__thumb" src="${p.thumb}" alt="" loading="lazy" />` : `<span class="pm-card__thumb pm-card__thumb--empty"></span>`}
     <span class="pm-card__text">
       <span class="pm-card__title">${escapeHtml(p.title)}</span>
-      <span class="pm-card__meta">${escapeHtml(p.offer)} · <b>${escapeHtml(p.price)}</b>${p.priceUnit ? ` ${escapeHtml(p.priceUnit)}` : ""}</span>
+      <span class="pm-card__meta">${p.offer ? `${escapeHtml(p.offer)} · ` : ""}<b>${escapeHtml(p.price)}</b>${p.priceUnit ? ` ${escapeHtml(p.priceUnit)}` : ""}</span>
     </span>`;
   el.addEventListener("click", (e) => {
     e.stopPropagation();
@@ -552,7 +552,7 @@ export function PropertiesMap({
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-sm font-bold">{p.title}</span>
                   <span className="mt-0.5 block truncate text-xs text-ink-faint">
-                    {p.offer} · {p.type} · {p.district ? `${p.city} — ${p.district}` : p.city}
+                    {[p.offer, p.type, p.district ? `${p.city} — ${p.district}` : p.city].filter(Boolean).join(" · ")}
                   </span>
                 </span>
                 <span className="shrink-0 text-sm font-extrabold text-accent">{p.price}</span>

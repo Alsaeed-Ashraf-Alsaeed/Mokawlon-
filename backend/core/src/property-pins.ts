@@ -156,6 +156,8 @@ export interface Pin {
   offerGroup: string | null;
   cityId: number | null;
   districtId: number | null;
+  /** The district as typed, where no catalogue district was chosen — G1's card publishes the same column. */
+  districtRaw: string | null;
   coverImage: string | null;
 }
 
@@ -206,7 +208,7 @@ export async function propertyPins(
   const { rows } = await db.query(
     `SELECT p.id, p.slug, p.location[0] AS lng, p.location[1] AS lat,
             p.title, p.price, p.price_negotiable, p.property_type, p.offer_type,
-            p.offer_group, p.city_id, p.district_id,
+            p.offer_group, p.city_id, p.district_id, p.district_raw,
             (SELECT i.url FROM property_images i
               WHERE i.property_id = p.id ORDER BY i.ordinal LIMIT 1) AS cover_image
        FROM properties_live p
@@ -240,6 +242,7 @@ export async function propertyPins(
         offerGroup: str(r.offer_group),
         cityId: num(r.city_id),
         districtId: num(r.district_id),
+        districtRaw: str(r.district_raw),
         coverImage: str(r.cover_image),
       },
     })),
@@ -280,6 +283,7 @@ export const PIN_COLLECTION_SCHEMA = {
               offerGroup: { type: ['string', 'null'] },
               cityId: { type: ['integer', 'null'] },
               districtId: { type: ['integer', 'null'] },
+              districtRaw: { type: ['string', 'null'] },
               coverImage: { type: ['string', 'null'] },
             },
             required: ['id', 'title'],

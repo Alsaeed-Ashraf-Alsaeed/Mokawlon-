@@ -23,6 +23,7 @@ import { propertyPlaces } from "../../../../backend/core/src/property-places.ts"
 import type { Queryer } from "../../../../backend/core/src/contractors.ts";
 import type { PropertyPlaceIndex } from "./propertyPlaces";
 import { publicReadsFrom } from "@/lib/postgres/mode";
+import { makeHeld } from "./held";
 
 export async function placeIndexFromPostgres(db: Queryer): Promise<PropertyPlaceIndex> {
   const { items } = await propertyPlaces(db);
@@ -34,19 +35,11 @@ export async function placeIndexFromPostgres(db: Queryer): Promise<PropertyPlace
 /** How long a Postgres city index is reused. */
 export const PLACE_INDEX_TTL_MS = 5 * 60_000;
 
-/** A loader held for `ttlMs`, shared by concurrent callers, not kept on failure. */
+/** A loader held for `ttlMs`, shared by concurrent callers, not kept on failure: `makeHeld`. */
 export function makePlaceIndex(
   load: () => Promise<PropertyPlaceIndex>, now: () => number = Date.now, ttlMs = PLACE_INDEX_TTL_MS,
 ): () => Promise<PropertyPlaceIndex> {
-  let held: Promise<PropertyPlaceIndex> | undefined;
-  let at = 0;
-  return () => {
-    if (!held || now() - at >= ttlMs) {
-      at = now();
-      held = load().catch((err: unknown) => { held = undefined; throw err; });
-    }
-    return held;
-  };
+  return makeHeld(load, ttlMs, now);
 }
 
 /** The Postgres city index as the site serves it: read through `reader`, and held. */
