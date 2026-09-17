@@ -16,7 +16,7 @@ import {
   roomCountsOf,
   typeLabel,
 } from "@/lib/models/property";
-import type { PropertyDetailView } from "@/lib/models/propertyDetail";
+import { pageWidgets, type PropertyDetailView } from "@/lib/models/propertyDetail";
 import { fieldsFor, typeSpec, type SpecField } from "@/lib/generated/propertySchema";
 import { decodeSegment, jsonLdScript, safeImageUrl, safeMapsUrl } from "@/lib/safe";
 import { staticMapUrl } from "@/lib/maps";
@@ -104,6 +104,7 @@ export default async function PropertyPage({ params }: Params) {
   if (result.kind === "missing") notFound();
   if (result.kind === "redirect") permanentRedirect(result.to);
   const { view: p, similar } = result;
+  const widgets = pageWidgets(p);
 
   const posted = agoLabel(p.postedAt);
   const specs = answeredSpecs(p);
@@ -147,7 +148,7 @@ export default async function PropertyPage({ params }: Params) {
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: jsonLdScript(jsonLd) }}
       />
-      {p.writeId && <BumpPropertyViews propertyId={p.writeId} />}
+      {widgets.countView && p.writeId && <BumpPropertyViews propertyId={p.writeId} />}
 
       <Container width="wide" className="pt-7">
         <Breadcrumbs
@@ -412,7 +413,7 @@ export default async function PropertyPage({ params }: Params) {
                   </>
                 )}
                 <div className="flex gap-2.5">
-                  {p.writeId && <SavePropertyToggle propertyId={p.writeId} />}
+                  {widgets.save && p.writeId && <SavePropertyToggle propertyId={p.writeId} />}
                   <ShareButton title={p.title} className="btn btn-quiet flex-1" />
                 </div>
               </div>
@@ -433,7 +434,7 @@ export default async function PropertyPage({ params }: Params) {
                 أضف عقارك
               </Link>
             </div>
-            {p.writeId && (
+            {widgets.report && p.writeId && (
               <ModerationMenu
                 reportedPhone={p.reportedPhone}
                 kind="property"

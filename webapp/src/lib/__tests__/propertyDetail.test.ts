@@ -3,7 +3,7 @@
 // المؤلف: السيد بدير
 import { describe, expect, it } from "vitest";
 import { propertyFromJson } from "@/lib/models/property";
-import { detailFromCore, detailFromProperty } from "@/lib/models/propertyDetail";
+import { detailFromCore, detailFromProperty, pageWidgets } from "@/lib/models/propertyDetail";
 import { WITHHELD, raw } from "./property-card-oracle";
 import type { PropertyDetail } from "../../../../backend/core/src/property-detail.ts";
 
@@ -69,13 +69,49 @@ describe("the page's public surface, from both databases", () => {
 });
 
 describe("a Postgres page's values", () => {
-  it("links to its slug, writes under its Firestore id, and keeps the licence date as stored", () => {
-    const view = detailFromCore(core(), PLACE, "FsAutoId");
-    expect(view).toMatchObject({
-      canonicalPath: "/properties/villa-sale-riyadh-7h3k9q", writeId: "FsAutoId",
-      adLicenseExpiry: "2027-01-01", advertiserName: "مؤسسة العقار", views: 7, price: 2500000,
+  it("EVERY FIELD, written out — a blanked contact or a dropped dispute is a page that lies", () => {
+    // Pinned whole: `toMatchObject` on eight fields let a blanked contactPhone (no call
+    // button on any page), hasDisputes forced false (the disclosure REGA requires)
+    // and description <- title all pass (`mokawlon-47`).
+    const view = detailFromCore(core({ hasDisputes: true, rightsNotes: "رهن لدى البنك" }), PLACE, "FsAutoId");
+    expect({ ...view, postedAt: view.postedAt?.toISOString() }).toEqual({
+      canonicalPath: "/properties/villa-sale-riyadh-7h3k9q",
+      writeId: "FsAutoId",
+      title: "فيلا للبيع",
+      description: "وصف",
+      images: ["https://firebasestorage.googleapis.com/v0/b/x/o/a.webp"],
+      propertyType: "villa",
+      offerType: "sale",
+      offerGroup: "sale",
+      advertiserRole: "broker",
+      advertiserName: "مؤسسة العقار",
+      priceNegotiable: true,
+      dealStatus: "reserved",
+      postedAt: "2026-03-04T09:00:00.000Z",
+      city: "الرياض",
+      district: "العليا",
+      locationUrl: "https://maps.app.goo.gl/x",
+      lat: null,
+      lng: null,
+      specs: { bathrooms: 4 },
+      price: 2500000,
+      area: 400,
+      adLicenseNumber: "7200012345",
+      adLicenseExpiry: "2027-01-01",
+      falLicenseNumber: "1100",
+      extraLicenseNumber: "",
+      hasDisputes: true,
+      rightsNotes: "رهن لدى البنك",
+      contactPhone: "+966500000000",
+      // Frozen at the load until the write flip, so not shown.
+      views: null,
+      reportedPhone: "",
     });
-    expect(view.postedAt?.toISOString()).toBe("2026-03-04T09:00:00.000Z");
+  });
+
+  it("a stated zero price is none, and an unvalidated role or deal is null", () => {
+    expect(detailFromCore(core({ price: 0, advertiserRole: "landlord", dealStatus: "sold" }), PLACE, null))
+      .toMatchObject({ price: null, advertiserRole: null, dealStatus: null });
   });
 
   it("absence is null, never a stand-in", () => {
@@ -90,3 +126,27 @@ describe("a Postgres page's values", () => {
     });
   });
 });
+
+describe("a Firestore page's values the mapper now computes", () => {
+  it("the licence expiry as the calendar day, month not shifted", () => {
+    const view = detailFromProperty(propertyFromJson(raw({ adLicenseExpiry: "2027-03-09 12:00:00" }), "prop-4488"));
+    expect(view.adLicenseExpiry).toBe("2027-03-09");
+  });
+  it("a price of zero is «على السوم», not a price", () => {
+    expect(detailFromProperty(propertyFromJson(raw({ price: 0 }), "prop-4488")).price).toBeNull();
+  });
+});
+
+describe("which Firestore-writing widgets a page offers", () => {
+  it("Firestore: all three", () => {
+    expect(pageWidgets(detailFromProperty(propertyFromJson(raw(), "prop-4488"))))
+      .toEqual({ save: true, countView: true, report: true });
+  });
+  it("Postgres with a Firestore id: save and count, but NO report menu — it needs a login number the page must not carry", () => {
+    expect(pageWidgets(detailFromCore(core(), PLACE, "FsAutoId"))).toEqual({ save: true, countView: true, report: false });
+  });
+  it("Postgres without one: none", () => {
+    expect(pageWidgets(detailFromCore(core(), PLACE, null))).toEqual({ save: false, countView: false, report: false });
+  });
+});
+

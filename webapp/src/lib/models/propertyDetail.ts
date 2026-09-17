@@ -29,6 +29,18 @@
  *
  * `lat`/`lng` are Firestore's too: G5 withholds the coordinate on purpose (G3 publishes
  * pins, with a bbox and a cap), so a Postgres page shows the maps link and no map.
+ *
+ * ## What a Postgres page does not offer, until the write flip (`mokawlon-47`)
+ *
+ *  - REPORTING AND BLOCKING. The report menu writes Firestore and needs the owner's
+ *    login number — the rules refuse a report without one, a block is keyed by it, and
+ *    the menu hides itself from the owner by comparing it. The Postgres page has no
+ *    such number and must not gain one (AR), so the menu is not shown there
+ *    (`pageWidgets`) until a report path that needs no phone exists.
+ *  - A LIVE VIEW COUNT. Views are still counted in Firestore, so Postgres holds the
+ *    loader's snapshot; a frozen number is not shown (`views: null`).
+ *  - The advertiser's name AS POSTED. Firestore stored the name at posting; Postgres
+ *    reads the account's current name, so a renamed account shows its new name.
  */
 import { parseStamp } from "@/lib/models/askedService";
 import type {
@@ -155,7 +167,23 @@ export function detailFromCore(
     hasDisputes: d.hasDisputes,
     rightsNotes: d.rightsNotes,
     contactPhone: d.contactPhone,
-    views: d.views,
+    // Frozen at the load until the write flip: see the header.
+    views: null,
     reportedPhone: "",
   };
+}
+
+/** Which of the page's Firestore-writing widgets a view can support. */
+export interface PageWidgets {
+  /** Save to a shortlist, and count this view. Both write Firestore by document id. */
+  save: boolean;
+  countView: boolean;
+  /** The report and block menu: Firestore by document id AND by the owner's login number. */
+  report: boolean;
+}
+
+/** The page decides its widgets here, where a test reaches the decision. */
+export function pageWidgets(v: PropertyDetailView): PageWidgets {
+  const writable = v.writeId !== null;
+  return { save: writable, countView: writable, report: writable && v.reportedPhone !== "" };
 }

@@ -14,8 +14,8 @@ import type { PlaceCatalogue } from "../../../../backend/core/src/places.ts";
  */
 const CAT: PlaceCatalogue = {
   regions: [{ id: 1, name: "الرياض" }],
-  cities: [{ id: 1, name: "الرياض", regionId: 1, isRegion: true }],
-  districts: [{ id: 7, cityId: 1, name: "العليا" }],
+  cities: [{ id: 1, name: "الرياض", regionId: 1, isRegion: true }, { id: 2, name: "الخرج", regionId: 1, isRegion: false }],
+  districts: [{ id: 7, cityId: 1, name: "العليا" }, { id: 9, cityId: 2, name: "السلام" }],
 };
 const places = makePlaces(async () => CAT);
 const ID = "01890a5d-ac96-774b-bcce-b302099a9001";
@@ -34,15 +34,17 @@ const detailRow = {
 };
 const similarRow = {
   id: OTHER, slug: "villa-riyadh-2b", title: "فيلا أخرى", description: DESCRIPTION_OF_SIMILAR,
-  property_type: "villa", offer_type: "sale", offer_group: "sale", advertiser_role: "owner", city_id: 1,
-  region_id: 1, district_id: null, district_raw: null, area: "300", price: null, price_negotiable: false,
+  property_type: "villa", offer_type: "sale", offer_group: "sale", advertiser_role: "owner",
+  // ANOTHER city and district than the page's own, so a rail card named from the
+  // page's places is wrong on its face (`mokawlon-47`).
+  city_id: 2, region_id: 1, district_id: 9, district_raw: null, area: "300", price: null, price_negotiable: false,
   deal_status: "available", ad_license_number: "7200099999", cover_image: null,
   posted_at: new Date("2026-03-01T09:00:00Z"), rooms: null, bedrooms: null, bathrooms: null, floors: null,
   sort_key: "2026-03-01 09:00:00+00",
 };
 
 /** Answers each of core's statements by what it asks; `live` is which addresses the view shows. */
-function fakeDb(opts: { live?: boolean; legacy?: string | null } = {}) {
+function fakeDb(opts: { live?: boolean; legacy?: string | null; bodyGone?: boolean } = {}) {
   const live = opts.live ?? true;
   const asked: string[] = [];
   return {
@@ -52,7 +54,7 @@ function fakeDb(opts: { live?: boolean; legacy?: string | null } = {}) {
         asked.push(sql);
         // Most specific first: the card and detail statements embed a spec_fields subquery.
         if (/IS NOT DISTINCT FROM/.test(sql)) return { rows: [similarRow] };
-        if (/property_advertiser_name\(p\.id\)/.test(sql)) return { rows: live ? [detailRow] : [] };
+        if (/property_advertiser_name\(p\.id\)/.test(sql)) return { rows: live && !opts.bodyGone ? [detailRow] : [] };
         if (/SELECT property_type, offer_group, city_id/.test(sql)) return { rows: live ? [{ property_type: "villa", offer_group: "sale", city_id: 1 }] : [] };
         if (/property_firestore_id/.test(sql)) return { rows: [{ f: live ? "FsAutoId" : null }] };
         if (/slug_resolve/.test(sql)) return { rows: [{ id: opts.legacy ?? null }] };
@@ -76,9 +78,9 @@ describe("which address serves the page", () => {
     if (r.kind !== "page") return;
     expect(r.view).toMatchObject({
       canonicalPath: "/properties/villa-riyadh-7h3k9q", writeId: "FsAutoId", city: "الرياض", district: "العليا",
-      advertiserName: "مؤسسة العقار", views: 3, reportedPhone: "",
+      advertiserName: "مؤسسة العقار", views: null, reportedPhone: "",
     });
-    expect(r.similar.map((c) => c.href)).toEqual(["/properties/villa-riyadh-2b"]);
+    expect(r.similar.map((c) => [c.href, c.city, c.district])).toEqual([["/properties/villa-riyadh-2b", "الخرج", "السلام"]]);
     expect(JSON.stringify(r)).not.toContain(DESCRIPTION_OF_SIMILAR);
     expect(JSON.stringify(r)).not.toContain("RRRD2929");
   });
@@ -101,6 +103,15 @@ describe("which address serves the page", () => {
     expect(await propertyPageFromPostgres(db, places, "FsOldDocumentId00001")).toEqual({ kind: "missing" });
     const { db: db2 } = fakeDb({ live: false });
     expect(await propertyPageFromPostgres(db2, places, "villa-riyadh-7h3k9q")).toEqual({ kind: "missing" });
+  });
+
+  it("an advert that stops being live between the address and the body is missing, not a 500", async () => {
+    const { db } = fakeDb({ bodyGone: true });
+    expect(await propertyPageFromPostgres(db, places, "villa-riyadh-7h3k9q")).toEqual({ kind: "missing" });
+  });
+
+  it("surrounding spaces are not part of an address", async () => {
+    expect((await propertyPageFromPostgres(fakeDb().db, places, " villa-riyadh-7h3k9q ")).kind).toBe("page");
   });
 
   it("an empty or unknown address is missing", async () => {

@@ -11,7 +11,7 @@ import pg from 'pg';
 import { databaseUrl } from './database-url.mjs';
 
 const PHONES = ['+966552150001', '+966552150002'];
-let db, app, ro, owner, live, pending;
+let db, app, ro, owner, live, pending, closed, expired, lapsed;
 before(async () => {
   db = new pg.Client({ connectionString: databaseUrl() });
   await db.connect();
@@ -21,13 +21,13 @@ before(async () => {
   await app.connect(); await ro.connect();
   owner = (await db.query(`INSERT INTO accounts (phone, name, slug) VALUES ($1, 'مؤسسة العقار', 'own-0215') RETURNING id`,
     [PHONES[0]])).rows[0].id;
-  const advert = async (slug, key) => {
+  const advert = async (slug, key, expiry = '2999-01-01') => {
     await db.query('BEGIN');
     const id = (await db.query(
       `INSERT INTO properties (owner_id, slug, legacy_key, title, property_type, offer_type, offer_group,
                                ad_license_number, ad_license_expiry)
-       VALUES ($1, $2, $3, 'فيلا للبيع', 'villa', 'sale', 'sale', '7200077', '2999-01-01') RETURNING id`,
-      [owner, slug, key])).rows[0].id;
+       VALUES ($1, $2, $3, 'فيلا للبيع', 'villa', 'sale', 'sale', '7200077', $4::date) RETURNING id`,
+      [owner, slug, key, expiry])).rows[0].id;
     await db.query(`INSERT INTO property_images (property_id, ordinal, url) VALUES
       ($1,1,'https://x/1.webp'), ($1,2,'https://x/2.webp'), ($1,3,'https://x/3.webp')`, [id]);
     await db.query('COMMIT');
@@ -35,8 +35,23 @@ before(async () => {
   };
   live = await advert('p-0215-live', 'Fs1LiveAutoId0000001');
   pending = await advert('p-0215-pending', 'Fs2PendingAutoId0002');
-  await db.query(`UPDATE properties SET status='approved', reviewed_at=now(), expires_at=now() + interval '60 days'
-                   WHERE id = $1`, [live]);
+  const approve = (id) => db.query(`UPDATE properties SET status='approved', reviewed_at=now(),
+                                      expires_at=now() + interval '60 days' WHERE id = $1`, [id]);
+  await approve(live);
+  // THE CONDITIONS A HAND-WRITTEN PREDICATE FORGETS (`mokawlon-47`: a definer testing
+  // approved, active, not deleted, owner visible and unexpired — no deal status, no
+  // licence — passed every test and published closed and licence-lapsed adverts).
+  closed = await advert('p-0215-closed', 'Fs3ClosedAutoId00003');
+  await approve(closed);
+  await db.query(`UPDATE properties SET deal_status = 'closed' WHERE id = $1`, [closed]);
+  expired = await advert('p-0215-expired', 'Fs4ExpiredAutoId0004');
+  await approve(expired);
+  await db.query(`UPDATE properties SET expires_at = now() - interval '1 minute' WHERE id = $1`, [expired]);
+  // The licence lapses TODAY in Riyadh — set at INSERT, because an UPDATE of the expiry
+  // is a content edit that sends the advert back to pending, not live for another reason.
+  lapsed = await advert('p-0215-lapsed', 'Fs5LapsedAutoId00005',
+    (await db.query(`SELECT ((now() AT TIME ZONE 'Asia/Riyadh')::date)::text AS d`)).rows[0].d);
+  await approve(lapsed);
 });
 after(async () => { await db?.end(); await app?.end(); await ro?.end(); });
 
@@ -48,6 +63,27 @@ const asApp = async (sql, params) => {
 test('a live property: its advertiser name and its Firestore id, as the app role', async () => {
   const r = await asApp('SELECT property_advertiser_name($1) AS n, property_firestore_id($1) AS f', [live]);
   assert.deepEqual(r, { n: 'مؤسسة العقار', f: 'Fs1LiveAutoId0000001' });
+});
+
+test('CONTROL: each "not live" advert is approved, and off the board for its own reason', async () => {
+  const { rows } = await db.query(
+    `SELECT slug, status::text, deal_status::text, expires_at < now() AS expired,
+            ad_license_expiry <= (now() AT TIME ZONE 'Asia/Riyadh')::date AS lapsed,
+            EXISTS (SELECT 1 FROM properties_live l WHERE l.id = p.id) AS live
+       FROM properties p WHERE id = ANY($1) ORDER BY slug`, [[closed, expired, lapsed, live]]);
+  assert.deepEqual(rows.map((r) => [r.slug, r.status, r.deal_status, r.expired, r.lapsed, r.live]), [
+    ['p-0215-closed', 'approved', 'closed', false, false, false],
+    ['p-0215-expired', 'approved', 'available', true, false, false],
+    ['p-0215-lapsed', 'approved', 'available', false, true, false],
+    ['p-0215-live', 'approved', 'available', false, false, true],
+  ]);
+});
+
+test('a closed deal, an expired advert and a lapsed licence answer NULL', async () => {
+  for (const id of [closed, expired, lapsed]) {
+    assert.deepEqual(await asApp('SELECT property_advertiser_name($1) AS n, property_firestore_id($1) AS f', [id]),
+      { n: null, f: null });
+  }
 });
 
 test('a property not live, and an id that is nobody, answer the same NULL', async () => {
