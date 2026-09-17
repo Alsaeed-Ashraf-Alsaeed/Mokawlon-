@@ -126,7 +126,10 @@ export async function contractorReviews(
   const over = push(limit + 1);
   const { rows } = await db.query(
     `SELECT r.id, r.rate, r.body, r.reply, r.replied_at, r.written_at, r.legacy,
-            r.criteria, a.name AS rater_name,
+            r.criteria,
+            -- A deleted reviewer's name is kept in the account (0210) and not shown:
+            -- the review stays, unnamed, as the blanked row used to leave it.
+            CASE WHEN a.deleted_at IS NULL THEN a.name END AS rater_name,
             r.written_at::text AS sort_key
        FROM review_feed r
        -- LEFT, not INNER. A reviewer whose account was deleted still leaves a

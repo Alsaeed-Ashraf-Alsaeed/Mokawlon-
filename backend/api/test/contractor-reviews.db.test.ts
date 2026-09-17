@@ -230,6 +230,27 @@ describe('C3 and C4 page over real rows, newest first', () => {
     assert.equal(page.items[0].raterName, 'عميل 0');
   });
 
+  test('a deleted reviewer keeps the review, unnamed, and the account keeps the name', async (t) => {
+    if (needDb(t)) return;
+    // 0210: deletion marks the account and blanks nothing, so the list must read
+    // the mark where it used to read a blanked name. In a savepoint, so the mark
+    // does not outlive this test.
+    await client!.query('SAVEPOINT deleted_rater');
+    try {
+      await client!.query('UPDATE accounts SET deleted_at = now() WHERE id = $1', [raters[0]]);
+      const page = await contractorReviews(via(client!), subject, { limit: 5 });
+      const mine = page.items.find((r) => r.id === reviewIds[0]);
+      assert.ok(mine, "the deleted reviewer's review was dropped from the list");
+      assert.equal(mine.raterName, '', "a deleted reviewer's name is published");
+      // CONTROL: the others are still named, and the name is still stored.
+      assert.equal(page.items.filter((r) => r.raterName !== '').length, 4);
+      const { rows: [a] } = await client!.query('SELECT name FROM accounts WHERE id = $1', [raters[0]]);
+      assert.equal(a.name, 'عميل 0');
+    } finally {
+      await client!.query('ROLLBACK TO SAVEPOINT deleted_rater');
+    }
+  });
+
   test('a hidden portfolio item is not served', async (t) => {
     if (needDb(t)) return;
     await client!.query('UPDATE contractor_portfolio SET is_hidden = true WHERE id = $1',

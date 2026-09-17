@@ -2,7 +2,9 @@
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 //
-// Tests for `migrations/0175_account_deletion.sql` — owner decision AA.
+// Tests for `migrations/0175_account_deletion.sql` — owner decision AA — as
+// replaced by `0210_account_delete_marks_only.sql`: deletion MARKS the account and
+// erases or blanks nothing (owner, 17 September 2026).
 //
 // The shape that matters here is the CONTROL. Every assertion below is "this
 // table now holds no row for the deleted person", and a table the fixture never
@@ -64,27 +66,13 @@ const BLOCK = 5553000 + Math.floor(Math.random() * 900);
 let seq = 0;
 const phone = () => `+96${BLOCK}${String(seq++).padStart(3, '0')}`;
 
-/** Every class the door erases, and the column that makes a row "theirs". */
-// THESE TWO LISTS USED TO BE ONE, AND THE OWNER MOVED THE LINE.
-//
-// `ERASED` held twenty-one tables, because deletion matched the published
-// privacy policy: the profile, the goods, the requests, the notifications, the
-// tokens and the block list all came off the platform. On 12 September the owner
-// answered AA the other way — keep every record and rewrite the policy — so most
-// of that list is now `KEPT`.
-//
-// What remains erased is not a shortened version of the same idea. It is a
-// different one: a session, a push token and an enrolled authenticator secret
-// are means of ACCESS rather than records of anything, and keeping one for an
-// account that cannot sign in to revoke it is a security question, not a privacy
-// one. `moderators` is the sharpest case — the row holds `totp_secret_enc`.
-const ERASED = [
-  ['sessions', 'account_id'], ['push_tokens', 'account_id'],
-  ['push_quota', 'account_id'], ['moderators', 'account_id'],
-];
+// THE LINE HAS MOVED TWICE. `ERASED` held twenty-one tables while deletion matched
+// the privacy policy; AA (12 Sep) kept the records and erased only the means of
+// access; on 17 Sep the owner answered "never delete anything, just mark the
+// account as deleted". So every table the fixture fills is KEPT, row for row, and
+// a means of access is switched off by its OWN mark instead of being removed.
 
-// Kept, and each one has a surface that must nonetheless be clear — which is the
-// half a row count cannot see, and is asserted separately below.
+/** Every table the fixture fills for the person, and the column that makes a row theirs. */
 const KEPT = [
   ['listings', 'owner_id'], ['properties', 'owner_id'], ['sponsored_ads', 'publisher_id'],
   ['requests', 'customer_id'], ['notifications', 'account_id'],
@@ -94,40 +82,28 @@ const KEPT = [
   ['contractor_portfolio', 'account_id'], ['contractor_trades', 'account_id'],
   ['contractor_service_areas', 'account_id'],
   ['nafath_transactions', 'account_id'], ['verification_requests', 'account_id'],
+  ['sessions', 'account_id'], ['push_tokens', 'account_id'],
+  ['push_quota', 'account_id'], ['moderators', 'account_id'],
+];
+
+/** The means of access, each with the column whose NULL means "still works". */
+const SWITCHED_OFF = [
+  ['sessions', 'account_id', 'revoked_at'], ['push_tokens', 'account_id', 'dead_at'],
+  ['moderators', 'account_id', 'revoked_at'],
 ];
 
 /** The door's CODE, with commentary removed.
  *
- *  `prosrc` correctly avoids the migration header — that is why both censuses
- *  read the catalogue rather than the file — but it keeps every `--` comment
- *  BETWEEN BEGIN and END. So a regex over it reads prose as code, and this
- *  function's style invites exactly the prose that would break it: it explains
- *  what it does NOT delete and why. A comment reading "deliberately not DELETE
- *  FROM engagements here" would give the census a phantom target and red naming
- *  a table nobody deletes — and the two obvious ways to make that pass are
- *  asserting an emptiness nothing causes, or deleting the comment (`mokawlon-2f`).
- *
- *  Every instrument that reads SQL as a string inherits this: SQL-as-string is
- *  not SQL. Four different shapes of it turned up tonight. */
+ *  `prosrc` keeps every `--` comment between BEGIN and END, so a regex over it
+ *  reads prose as code; a comment saying what the door does NOT delete would give
+ *  the census a phantom target (`mokawlon-2f`). SQL-as-string is not SQL. */
 const code = (src) => src.split('\n').map((l) => l.replace(/--.*$/, '')).join('\n');
-
-/** Every column the door empties on `contractor_profiles`. Hand-written, like
- *  ERASED: it states what MUST be scrubbed, and the census below refuses a list
- *  that has fallen behind the door (`mokawlon-2f`, who found the door nulling
- *  ten columns while the test asserted three). */
-const SCRUBBED = [
-  'contact_phone', 'whatsapp_phone', 'website', 'hourly_rate_minor', 'hourly_rate_text',
-  'travel_radius_km', 'team_size', 'founded_year', 'min_project_value', 'max_project_value',
-];
 
 const counts = async (id) => {
   const out = {};
-  // BOTH LISTS. It read only `ERASED`, and when `KEPT` appeared the kept tables
-  // came back `undefined` — so `before[t] > 0` was false and the failure read
-  // "fixture gap: no listings row existed", pointing at the fixture, which
-  // creates one. A count that silently returns undefined for a table nobody
-  // added to its loop is the same shape as every other narrowed instrument here.
-  for (const [t, col] of [...ERASED, ...KEPT]) {
+  // Every table in KEPT. When this read one list of two, the other's tables came
+  // back `undefined` and the failure blamed the fixture for a row it had created.
+  for (const [t, col] of KEPT) {
     out[t] = await one(`SELECT count(*)::int AS v FROM ${t} WHERE ${col} = $1`, [id]);
   }
   return out;
@@ -220,8 +196,8 @@ async function subject(tag) {
   return { me, other };
 }
 
-describe('decision AA — deleting an account is a soft delete that honours the policy', () => {
-  test('the fixture fills every class the door erases', async () => {
+describe('decision AA as answered on 17 September — deleting an account marks it, and keeps everything', () => {
+  test('the fixture fills every class the door keeps', async () => {
     // Not a formality. Every later assertion is "now zero", and a class the
     // fixture never filled would satisfy that while measuring nothing.
     const s = await subject('a');
@@ -232,47 +208,38 @@ describe('decision AA — deleting an account is a soft delete that honours the 
       + 'delete would prove nothing, so the fixture is what needs fixing, not the door');
   });
 
-  test('the list above names every table the door deletes from', async () => {
-    // `mokawlon-2f`, who found four missing: the list was built by walking the
-    // POLICY's language ("saved lists and ideabooks") while the door was built
-    // from judgement, so three saved_* tables and verification_documents fell
-    // out of the prose and stayed in the code. Hand-writing the list is right —
-    // deriving it from the door would make the pair unfalsifiable — but this
-    // refuses a list that has fallen BEHIND the door, which is a different
-    // thing and makes the next gap impossible rather than findable.
-    //
-    // prosrc, not the file: the migration's header quotes `DELETE FROM accounts`
-    // while explaining why a hard delete is impossible, and a file-level regex
-    // reports that comment as a seventeenth target.
+  test('the door deletes from no table', async () => {
+    // prosrc, not the file: the migration headers quote DELETE while explaining
+    // what used to happen. The control is that the extractor still sees the door's
+    // statements at all, so an empty match cannot be a pattern that stopped working.
     const src = await one("SELECT prosrc AS v FROM pg_proc WHERE proname = 'account_delete'");
     assert.ok(src && src.length > 200, 'the door was not found, so this compares nothing');
-    const inDoor = [...new Set([...code(src).matchAll(/DELETE FROM ([a-z_]+)/g)].map((m) => m[1]))].sort();
-    const inList = [...new Set(ERASED.map(([t]) => t))].sort();
-    assert.ok(inDoor.length > 0, 'no DELETE found in the door — the pattern has stopped matching');
-    assert.deepEqual(inDoor, inList,
-      `the door and the list disagree.\n  door not list: ${inDoor.filter((t) => !inList.includes(t))}`
-      + `\n  list not door: ${inList.filter((t) => !inDoor.includes(t))}`);
+    const updates = [...code(src).matchAll(/UPDATE\s+([a-z_]+)/g)].map((m) => m[1]).sort();
+    assert.deepEqual(updates, ['accounts', 'moderators', 'push_tokens', 'requests', 'sessions'],
+      'CONTROL: the door\'s statements, written out');
+    assert.deepEqual([...code(src).matchAll(/DELETE\s+FROM\s+([a-z_]+)/gi)].map((m) => m[1]), [],
+      'the door deletes rows: the owner answered that deletion erases nothing');
   });
 
-  test('a means of access is removed, and a record is not', async () => {
-    // The inversion of what this test used to assert. It was "what the policy
-    // says is removed, is removed" — and the owner chose to keep it all and
-    // rewrite the policy instead, so the same fixture now proves the opposite
-    // for seventeen of the twenty-one tables. Left as one test with two lists so
-    // the line between them is visible in one place rather than inferred.
+  test('every row is kept, and each means of access is switched off by its own mark', async () => {
     const s = await subject('b');
     const before = await counts(s.me);
+    const live = async () => Object.fromEntries(await Promise.all(SWITCHED_OFF.map(async ([t, col, mark]) =>
+      [t, await one(`SELECT count(*)::int AS v FROM ${t} WHERE ${col} = $1 AND ${mark} IS NULL`, [s.me])])));
+    const liveBefore = await live();
     await asApp(s.me, 'user', (q) => q('SELECT account_delete($1)', [s.me]));
     const after = await counts(s.me);
-    for (const [t] of ERASED) {
-      assert.ok(before[t] > 0, `fixture gap: no ${t} row existed to erase`);
-      assert.equal(after[t], 0, `${t} still holds a row for the deleted account`);
-    }
     for (const [t] of KEPT) {
       assert.ok(before[t] > 0, `fixture gap: no ${t} row existed to keep`);
-      assert.equal(after[t], before[t],
-        `${t} lost a row — the owner's answer is that deletion keeps every record`);
+      assert.equal(after[t], before[t], `${t} lost a row — deletion erases nothing`);
     }
+    const liveAfter = await live();
+    for (const [t] of SWITCHED_OFF) {
+      assert.ok(liveBefore[t] > 0, `fixture gap: no live ${t} row to switch off`);
+      assert.equal(liveAfter[t], 0, `${t} still works for the deleted account`);
+    }
+    assert.equal(await one(
+      `SELECT revoked_reason AS v FROM sessions WHERE account_id = $1`, [s.me]), 'deleted');
   });
 
   test('AND WHAT IS KEPT IS OFF EVERY PUBLIC SURFACE', async () => {
@@ -313,23 +280,20 @@ describe('decision AA — deleting an account is a soft delete that honours the 
       'a deleted account is still on a public surface');
   });
 
-  test('the row survives, scrubbed, and the number is deliberately kept', async () => {
+  test('the account row is kept exactly as it was, but for the mark', async () => {
     const s = await subject('c');
+    const row = async () => (await db.query(
+      `SELECT to_jsonb(a) - 'deleted_at' - 'updated_at' AS v, deleted_at FROM accounts a WHERE id = $1`,
+      [s.me])).rows[0];
+    const was = await row();
+    // CONTROL: there is something to lose — a name, an email, a photo, a slug.
+    assert.equal(was.v.name, 'مؤسسة الاختبار');
+    assert.ok(was.v.email && was.v.image_url && was.v.about_me && was.v.phone,
+      JSON.stringify(was.v));
     await asApp(s.me, 'user', (q) => q('SELECT account_delete($1)', [s.me]));
-    const row = (await db.query(
-      `SELECT name, email, image_url, about_me, slug, deleted_at, phone
-         FROM accounts WHERE id = $1`, [s.me])).rows[0];
-    assert.ok(row, 'the row itself must survive — other people join to it');
-    assert.equal(row.name, '');
-    assert.equal(row.email, null);
-    assert.equal(row.image_url, '');
-    assert.equal(row.about_me, '');
-    assert.equal(row.slug, null);
-    assert.ok(row.deleted_at, 'deleted_at is what every read filters on');
-    // AA's unanswered second half. Kept is the standing behaviour: it is what
-    // stops the same number signing up again. If that answer changes, this line
-    // is the decision record, not an implementation detail.
-    assert.ok(row.phone, 'the number is retained until the owner answers otherwise');
+    const now = await row();
+    assert.ok(now.deleted_at, 'deleted_at is the mark every read filters on');
+    assert.deepEqual(now.v, was.v, 'the door changed the account beyond the mark');
   });
 
   test('a block someone else set against them is not theirs to remove', async () => {
@@ -357,48 +321,34 @@ describe('decision AA — deleting an account is a soft delete that honours the 
     assert.equal(await one('SELECT count(*)::int AS v FROM engagements WHERE id=$1', [eng]), 1);
   });
 
-  test('the scrub list above names every column the door empties', async () => {
-    // Same instrument as the erasure census, pointed at the second list. Pins
-    // the scrub's BREADTH, where the behavioural test pins only that it happens.
-    const src = await one("SELECT prosrc AS v FROM pg_proc WHERE proname = 'account_delete'");
-    assert.ok(src && src.length > 200, 'the door was not found, so this compares nothing');
-    const body = code(src).slice(code(src).indexOf('UPDATE contractor_profiles'));
-    const end = body.indexOf('WHERE account_id = p_account');
-    assert.ok(end > 0, 'the profile UPDATE was not found — the pattern has stopped matching');
-    // NOT anchored to the line start: the first assignment shares its line with
-    // `SET`, so `^\s*([a-z_]+)` matches SET and silently drops one column. That
-    // is how this guard first fired — on its own extractor rather than on the
-    // door, which is the cheapest possible way to learn it. The segment is
-    // already bounded by the UPDATE and its WHERE, so an unanchored match cannot
-    // reach beyond the statement.
-    const nulled = [...new Set([...body.slice(0, end).matchAll(/([a-z_]+)\s*=\s*NULL\b/g)]
-      .map((m) => m[1]))].sort();
-    assert.ok(nulled.length > 0, 'no NULLed column found — the pattern has stopped matching');
-    assert.deepEqual(nulled, [...SCRUBBED].sort(),
-      `the door and the scrub list disagree.\n  door not list: ${nulled.filter((c) => !SCRUBBED.includes(c))}`
-      + `\n  list not door: ${SCRUBBED.filter((c) => !nulled.includes(c))}`);
+  test('the contractor profile is kept whole, and is off the directory', async () => {
+    const s = await subject('h');
+    const prof = async () => (await db.query(
+      `SELECT to_jsonb(c) AS v FROM contractor_profiles c WHERE account_id = $1`, [s.me])).rows[0].v;
+    const was = await prof();
+    assert.ok(was.contact_phone, 'control: the fixture must put a number on the profile');
+    const listed = () => one('SELECT count(*)::int AS v FROM contractor_directory WHERE id = $1', [s.me]);
+    const listedBefore = await listed();
+    await asApp(s.me, 'user', (q) => q('SELECT account_delete($1)', [s.me]));
+    assert.deepEqual(await prof(), was, 'the door changed the contractor profile');
+    assert.equal(await listed(), 0, 'a deleted contractor is still in the directory');
+    assert.equal(listedBefore, 1, 'CONTROL: the fixture was in the directory, so leaving it means something');
   });
 
-  test('the contractor profile keeps no reachable contact details', async () => {
-    // `mokawlon-3a`: the row survived a deletion with contact_phone, website and
-    // services_freetext intact — a deleted contractor still reachable by phone.
-    // SCRUBBED rather than deleted: five tables cascade off this row, and two of
-    // them (jobs done, criteria averages) are not the person's alone.
-    const s = await subject('h');
-    const before = await one(
-      'SELECT contact_phone AS v FROM contractor_profiles WHERE account_id = $1', [s.me]);
-    assert.ok(before, 'control: the fixture must put a number on the profile');
+  test('a conversation with a deleted person shows them blank, as the blanked row did', async () => {
+    const s = await subject('k');
+    const [lo, hi] = [s.me, s.other].sort();
+    await db.query('INSERT INTO conversations (party_low, party_high) VALUES ($1, $2)', [lo, hi]);
+    const names = async () => (await db.query(
+      `SELECT CASE WHEN party_low = $1 THEN name_low ELSE name_high END AS name,
+              CASE WHEN party_low = $1 THEN image_low ELSE image_high END AS image,
+              CASE WHEN party_low = $1 THEN name_high ELSE name_low END AS other
+         FROM chat_threads WHERE party_low = $2 AND party_high = $3`, [s.me, lo, hi])).rows[0];
+    const was = await names();
+    assert.equal(was.name, 'مؤسسة الاختبار', 'control: the name shows before the deletion');
+    assert.equal(was.image, 'https://x/a.webp');
     await asApp(s.me, 'user', (q) => q('SELECT account_delete($1)', [s.me]));
-    const row = (await db.query(
-      `SELECT ${SCRUBBED.join(', ')}, services_freetext, is_available
-         FROM contractor_profiles WHERE account_id = $1`, [s.me])).rows[0];
-    assert.ok(row, 'the row itself stays — jobs done and criteria averages hang off it');
-    assert.equal(row.contact_phone, null, 'a deleted contractor is still reachable by phone');
-    for (const col of SCRUBBED) {
-      assert.equal(row[col], null, `${col} survived the scrub`);
-    }
-    assert.deepEqual(row.services_freetext, []);
-    assert.equal(row.is_available, false);
+    assert.deepEqual(await names(), { name: '', image: '', other: 'الطرف الآخر' });
   });
 
   test('a plan that outlived its engagement is not erased with the request', async () => {
