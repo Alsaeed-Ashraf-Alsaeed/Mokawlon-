@@ -1431,11 +1431,11 @@ describe('every table can be addressed and secured', () => {
              has_function_privilege('mokawlon_worker', p.oid, 'EXECUTE') AS worker
         FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
        WHERE n.nspname = 'public'
-         AND (p.proname LIKE 'retire\\_expired\\_%' OR p.proname = 'owner_visibility_sweep')
+         AND (p.proname LIKE 'retire\\_expired\\_%' OR p.proname IN ('owner_visibility_sweep', 'suspension_end_sweep'))
        ORDER BY 1`);
-    // Three boards that expire, and the sweep that puts adverts back when a
-    // suspension's end date passes (0205).
-    assert.equal(fns.length, 4, 'a sweep has appeared or gone');
+    // Three boards that expire, the sweep that puts adverts back when a
+    // suspension's end date passes (0205), and the one that ends it (0211).
+    assert.equal(fns.length, 5, 'a sweep has appeared or gone');
     assert.deepEqual(fns.filter((f) => !f.checks).map((f) => f.fn), [],
       'a sweep with no caller check: it would run for whoever could reach it');
     assert.deepEqual(fns.filter((f) => f.app || f.ro).map((f) => f.fn), [],
@@ -2176,6 +2176,7 @@ describe('nothing is declared and then forgotten', () => {
       // forgets — an advert created by an already-suspended seller.
       'trg_owner_visibility', 'trg_set_owner_visible',
       'owner_visibility_sweep',                           // and the clock half: a suspension's end date (0205)
+      'suspension_end_sweep',                             // which ends it and tells the person (0211)
       'listing_review', 'retire_expired_listings',
       'trg_sponsored_ads_publish', 'ad_review', 'retire_expired_ads',
       'verification_digits', 'verification_number_problem', 'verification_number_ok',

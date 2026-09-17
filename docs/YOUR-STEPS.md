@@ -19,7 +19,7 @@ same day. Your words are paraphrased only where the list numbered them.
 | AS · a root `CLAUDE.md` | **yes** | done: one line, `@AGENTS.md` |
 | AT · reviewers clearing | **after each batch, stop and tell you; you clear them** | how every batch ends from now on |
 | containers and one shared database | clean-up later, by you; **one database per session stays** | no change |
-| AW · a suspension's end date | **a suspension ends on its own, and the person gets a notification that it has ended; the moderator sets how long, and one choice is forever** | to build: the automatic end with its notification, and "forever" as an explicit choice (an empty end date already means it never lapses) |
+| AW · a suspension's end date | **a suspension ends on its own, and the person gets a notification that it has ended; the moderator sets how long, and one choice is forever** | built (migration 0211): a background job ends every suspension whose date has passed, puts the adverts back, and sends «انتهى إيقاف حسابك — يمكنك استخدام حسابك من جديد.»; a moderator lifting one early sends the same message. Forever needed nothing: a suspension with no end date never lapses, and the admin screen will offer the durations plus «دائم». **Runs once the background worker exists** |
 
 The sections below keep the reasoning each item was asked with.
 
