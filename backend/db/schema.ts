@@ -782,6 +782,7 @@ export interface ContractorProfiles {
   isAvailable: Generated<boolean>;
   maxProjectValue: Int8 | null;
   minProjectValue: Int8 | null;
+  ownerVisible: Generated<boolean>;
   quoteResponseMinutes: Generated<Numeric>;
   quoteResponses: Generated<number>;
   ratingAvg: Numeric | null;

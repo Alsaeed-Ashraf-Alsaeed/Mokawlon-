@@ -323,14 +323,23 @@ describe('decision AA as answered on 17 September — deleting an account marks 
 
   test('the contractor profile is kept whole, and is off the directory', async () => {
     const s = await subject('h');
+    // Everything but the stored visibility flag (0214), which the deletion turns off,
+    // and `updated_at`, which the row's touch trigger stamps when the flag changes —
+    // as it does on an advert whose owner_visible changes.
     const prof = async () => (await db.query(
-      `SELECT to_jsonb(c) AS v FROM contractor_profiles c WHERE account_id = $1`, [s.me])).rows[0].v;
-    const was = await prof();
+      `SELECT to_jsonb(c) - 'owner_visible' - 'updated_at' AS v, owner_visible FROM contractor_profiles c
+        WHERE account_id = $1`,
+      [s.me])).rows[0];
+    const before = await prof();
+    assert.equal(before.owner_visible, true, 'CONTROL: the profile was visible');
+    const was = before.v;
     assert.ok(was.contact_phone, 'control: the fixture must put a number on the profile');
     const listed = () => one('SELECT count(*)::int AS v FROM contractor_directory WHERE id = $1', [s.me]);
     const listedBefore = await listed();
     await asApp(s.me, 'user', (q) => q('SELECT account_delete($1)', [s.me]));
-    assert.deepEqual(await prof(), was, 'the door changed the contractor profile');
+    const after = await prof();
+    assert.deepEqual(after.v, was, 'the door changed the contractor profile');
+    assert.equal(after.owner_visible, false, 'the stored flag did not follow the deletion');
     assert.equal(await listed(), 0, 'a deleted contractor is still in the directory');
     assert.equal(listedBefore, 1, 'CONTROL: the fixture was in the directory, so leaving it means something');
   });
