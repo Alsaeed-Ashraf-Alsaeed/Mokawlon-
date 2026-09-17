@@ -39,9 +39,20 @@ describe("reading cards from a rendered board", () => {
       view({ href: `/properties/${encodeURIComponent("فيلا-الرياض-7h3k")}`, title: "شقة", price: null }),
     ]);
     expect(parseCards(html)).toEqual([
-      { segment: "FsDocId00000000000001", title: "فيلا & حديقة", price: "2,500,000" },
-      { segment: "فيلا-الرياض-7h3k", title: "شقة", price: UNPRICED },
+      { segment: "FsDocId00000000000001", title: "فيلا & حديقة", price: "2,500,000", meta: "", place: "الرياض" },
+      { segment: "فيلا-الرياض-7h3k", title: "شقة", price: UNPRICED, meta: "", place: "الرياض" },
     ]);
+  });
+  it("the meta line and the place line, as rendered", () => {
+    const [c] = parseCards(page([view({ rooms: 3, bathrooms: 2, area: 180, district: "العليا" })]));
+    expect(c.meta).toBe("3 غرف · 2 دورات مياه · 180 م²");
+    expect(c.place).toBe("الرياض · العليا");
+  });
+  it("only the card's own li counts: a link-only li, or one with no title, is not a card", () => {
+    const html = `<ul><li class="rise-in"><a href="/properties/map">خريطة</a></li>`
+      + `<li><a href="/properties/x"><h3>ليس بطاقة</h3></a></li>`
+      + `<li class="rise-in"><a href="/properties/y"><h3></h3></a></li></ul>`;
+    expect(parseCards(html)).toEqual([]);
   });
   it("the next page link, with its entities decoded, and none on the last page", () => {
     expect(nextPageHref(`<a href="/properties?offer=sale&amp;after=eyJhIjoxfQ">`)).toBe("/properties?offer=sale&after=eyJhIjoxfQ");
@@ -49,8 +60,10 @@ describe("reading cards from a rendered board", () => {
   });
 });
 
-const card = (segment: string, price = "1,000", title = segment): BoardCard => ({ segment, title, price });
 const slugs: Record<string, string> = { fs1: "s1", fs2: "s2", fs3: "s3", fs4: "s4" };
+/** A card; one advert's two cards (fs1 on Firestore, s1 on Postgres) say the same by default. */
+const card = (segment: string, price = "1,000", title = slugs[segment] ?? segment, meta = "", place = "الرياض"): BoardCard =>
+  ({ segment, title, price, meta, place });
 const slugOf = (seg: string) => slugs[seg] ?? null;
 const newest = { sort: "newest", postedSince: false };
 
@@ -67,6 +80,22 @@ describe("comparing one board on the two sites", () => {
       { kind: "only-firestore", key: "firestore:fsGone", title: "fsGone", declared: null },
     ]);
   });
+  it("A CARD SERVED TWICE is reported, on either side", () => {
+    expect(diffBoard(newest, { cards: [card("fs1"), card("fs2")], exhausted: true },
+      { cards: [card("s1"), card("s2"), card("s2")], exhausted: true }, slugOf).map((x) => [x.kind, x.detail]))
+      .toEqual([["duplicate", "postgres"], ["order", undefined]]);
+    expect(diffBoard(newest, { cards: [card("fs1"), card("fs1")], exhausted: true },
+      { cards: [card("s1")], exhausted: true }, slugOf).map((x) => [x.kind, x.detail]))
+      .toEqual([["duplicate", "firestore"], ["order", undefined]]);
+  });
+  it("WHAT A CARD SAYS is compared: title, price, meta line and place, each reported", () => {
+    const d = diffBoard(newest,
+      { cards: [card("fs1", "2,500,000", "فيلا", "3 غرف", "الرياض · العليا")], exhausted: true },
+      { cards: [card("s1", UNPRICED, "شقة", "", "الرياض")], exhausted: true }, slugOf);
+    expect(d.map((x) => [x.kind, x.detail?.split(":")[0], x.declared])).toEqual([
+      ["content", "title", null], ["content", "price", null], ["content", "meta", null], ["content", "place", null],
+    ]);
+  });
   it("the same adverts in another order are reported", () => {
     const d = diffBoard(newest, { cards: [card("fs1"), card("fs2")], exhausted: true },
       { cards: [card("s2"), card("s1")], exhausted: true }, slugOf);
@@ -77,15 +106,33 @@ describe("comparing one board on the two sites", () => {
       { cards: [card("s1"), card("s9", UNPRICED)], exhausted: true }, slugOf);
     expect(d).toEqual([{ kind: "only-postgres", key: "s9", title: "s9", declared: "UNPRICED_UNDER_PRICE_SORT" }]);
   });
+  it("…only when it is LAST: an unpriced card before a priced one, or a PRICED card only Postgres shows, is reported", () => {
+    const first = diffBoard({ sort: "priceAsc", postedSince: false }, { cards: [card("fs1")], exhausted: true },
+      { cards: [card("s9", UNPRICED), card("s1")], exhausted: true }, slugOf);
+    expect(first.find((x) => x.key === "s9")?.declared).toBeNull();
+    const priced = diffBoard({ sort: "priceAsc", postedSince: false }, { cards: [card("fs1")], exhausted: true },
+      { cards: [card("s1"), card("s8", "900")], exhausted: true }, slugOf);
+    expect(priced[0].declared).toBeNull();
+  });
   it("…but an unpriced advert only Postgres shows under NEWEST is not covered", () => {
     const d = diffBoard(newest, { cards: [card("fs1")], exhausted: true },
       { cards: [card("s1"), card("s9", UNPRICED)], exhausted: true }, slugOf);
     expect(d[0].declared).toBeNull();
   });
-  it("DECLARED: under a price order with «since» Firestore shows adverts outside the window", () => {
+  it("DECLARED: under a price order with «since» Firestore shows an advert outside the window — PROVED by the board without it", () => {
     const d = diffBoard({ sort: "priceDesc", postedSince: true }, { cards: [card("fs1"), card("fs2")], exhausted: true },
-      { cards: [card("s1")], exhausted: true }, slugOf);
-    expect(d).toEqual([{ kind: "only-firestore", key: "s2", title: "fs2", declared: "DATE_WINDOW_UNDER_PRICE_SORT" }]);
+      { cards: [card("s1")], exhausted: true }, slugOf, { postgresWithoutWindow: new Set(["s1", "s2"]) });
+    expect(d).toEqual([{ kind: "only-firestore", key: "s2", title: "s2", declared: "DATE_WINDOW_UNDER_PRICE_SORT" }]);
+  });
+  it("…and without that proof, or under price with no «since», or under newest with «since», it is reported", () => {
+    const unproved = diffBoard({ sort: "priceDesc", postedSince: true }, { cards: [card("fs1"), card("fs2")], exhausted: true },
+      { cards: [card("s1")], exhausted: true }, slugOf, { postgresWithoutWindow: new Set(["s1"]) });
+    expect(unproved[0].declared).toBeNull();
+    for (const q of [{ sort: "priceDesc", postedSince: false }, { sort: "newest", postedSince: true }]) {
+      const d = diffBoard(q, { cards: [card("fs1"), card("fs2")], exhausted: true },
+        { cards: [card("s1")], exhausted: true }, slugOf, { postgresWithoutWindow: new Set(["s1", "s2"]) });
+      expect(d[0].declared).toBeNull();
+    }
   });
   it("a board read to different depths is compared to the shorter one, unless a side really ended", () => {
     // Neither side exhausted: Firestore's extra third card is beyond what Postgres was read to.
@@ -98,10 +145,24 @@ describe("comparing one board on the two sites", () => {
 });
 
 describe("the URLs it reads", () => {
-  it("every offer tab under every sort, with and without «since», plus each city named", () => {
+  it("every offer tab under every sort with and without «since», the filters, «الكل», and each city's board and page", () => {
     const urls = boardUrls(["جدة"]);
-    expect(urls).toHaveLength(4 * 3 * 2 + 4);
-    expect(urls.map((u) => u.path)).toContain("/properties?offer=rent&sort=priceAsc&since=30");
-    expect(urls.map((u) => u.path)).toContain(`/properties?${new URLSearchParams({ offer: "sale", city: "جدة" })}`);
+    const paths = urls.map((u) => u.path);
+    expect(urls).toHaveLength(4 * (3 * 2 + 4 + 2));
+    expect(paths).toContain("/properties?offer=rent&sort=priceAsc&since=30");
+    expect(paths).toContain(`/properties?${new URLSearchParams({ offer: "sale", type: "سكني" })}`);
+    expect(paths).toContain(`/properties?${new URLSearchParams({ offer: "sale", type: "فيلا" })}`);
+    expect(paths).toContain(`/properties?${new URLSearchParams({ offer: "wanted", city: "الكل" })}`);
+    expect(paths.some((p) => p.includes("rooms=3") && p.includes("baths=2") && p.includes("pmin="))).toBe(true);
+    expect(paths).toContain(`/properties?${new URLSearchParams({ offer: "sale", city: "جدة" })}`);
+    expect(paths).toContain(`/properties/city/${encodeURIComponent("جدة")}`);
+    expect(paths).toContain(`/properties/city/${encodeURIComponent("جدة")}?offer=rent`);
+    // Every city URL is read as newest without «since»; only price+since URLs carry a proof URL.
+    for (const u of urls) {
+      if (u.path.includes("city=") || u.path.startsWith("/properties/city/")) expect(u.query).toEqual({ sort: "newest", postedSince: false });
+      expect(Boolean(u.withoutWindow)).toBe(u.query.postedSince && u.query.sort !== "newest");
+    }
+    expect(urls.find((u) => u.path === "/properties?offer=rent&sort=priceAsc&since=30")?.withoutWindow)
+      .toBe("/properties?offer=rent&sort=priceAsc");
   });
 });

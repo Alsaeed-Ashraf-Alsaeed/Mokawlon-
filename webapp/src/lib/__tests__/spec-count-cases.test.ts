@@ -23,6 +23,12 @@ import { specCount } from "@/lib/models/specCount";
  * inputs somebody chose, not a census of what Firestore holds: a shape nobody wrote
  * a case for still arrives undeclared, so `diff_boards` must report "differs, and
  * no case covers it" as a bucket of its own. (`mokawlon-2f`.)
+ *
+ * What `diff_boards` does with it, since it was built: both boards now read counts
+ * through the one shared reading, so the card's meta line is compared as CONTENT and any
+ * difference in it is reported, never declared — the `cardBefore` differences are
+ * between the OLD card and the shared reading, which no live board serves any more.
+ * (`src/lib/diffBoards.ts`; `mokawlon-47`.)
  */
 interface Case {
   value?: unknown;

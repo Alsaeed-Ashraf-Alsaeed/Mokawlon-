@@ -6,28 +6,43 @@
  * shows? (Plan §13a, the gate before public reads switch: zero unexplained differences,
  * seven nights running.)
  *
- * It compares what a VISITOR sees, not what either database holds: the same board URL is
- * read from a site serving Firestore and a site serving Postgres, and the cards on each
- * are compared in order. Reading the rendered page keeps every layer in the comparison —
- * the filters, the liveness rule, the paging, the mapping into cards — and needs no copy
- * of either query here to drift from the real one.
+ * It compares what a VISITOR sees, not what either database holds: the same URL is read
+ * from a site serving Firestore and a site serving Postgres, and the cards on each are
+ * compared — which adverts, in which order, and what each card SAYS (title, price, the
+ * meta line with its room counts, the place line). Reading the rendered page keeps every
+ * layer in the comparison and needs no copy of either query here to drift.
  *
  * A Firestore card links by document id and a Postgres card by slug. The Postgres site
- * answers a Firestore id with a 308 to the slug (5g's proxy redirect), so the caller maps
- * one to the other by asking it; a Firestore id the Postgres site does not redirect is an
- * advert Postgres does not show.
+ * answers a live advert's Firestore id with a 308 to the slug (5g), so the caller maps one
+ * to the other by asking it.
  *
- * ## Every difference is either declared or reported
+ * ## What it covers, and what it does not — yet
  *
- * The two boards differ ON PURPOSE in a few places (5d), and a difference of that kind is
- * labelled with its reason. Anything else lands in the bucket this tool exists for:
- * "differs, and no case covers it". Declared classes, each recognisable from the page:
- *  - UNPRICED_UNDER_PRICE_SORT: under a price order Firestore hides an advert with no
- *    price («على السوم»), and Postgres shows it last;
- *  - DATE_WINDOW_UNDER_PRICE_SORT: under a price order Firestore ignores «posted since»,
- *    and Postgres applies it — so Firestore shows adverts Postgres filters out.
- * What a card cannot show (a room count read differently, a hotel's rooms since 0209) is
- * not guessed at: it is reported, and a person reads it.
+ * The property BOARD and CITY PAGES: the home strip, every offer tab under every sort with
+ * and without «since», a type group and a single type, a price/area/rooms/baths range,
+ * `city=الكل`, and the board and city page for every city named. NOT yet: the city list
+ * on the board, the sitemap, the map's pins and a sample of property pages — each a
+ * surface 5d–5f moved, recorded for the next version. NOT AT ALL: the marketplace, the
+ * requests board and the contractor directory, which have not moved to Postgres; a
+ * "Phase B gate" reading of this tool does not cover them.
+ *
+ * ## Every difference is either declared, with its proof, or reported
+ *
+ * The boards differ ON PURPOSE in two places (5d), each labelled only when the page proves
+ * that is the reason:
+ *  - UNPRICED_UNDER_PRICE_SORT: under a price order Postgres shows an advert with no price
+ *    («على السوم») LAST, which Firestore hides — declared only for an unpriced card that
+ *    sits after every priced card on the Postgres board;
+ *  - DATE_WINDOW_UNDER_PRICE_SORT: under a price order with «since» Firestore ignores the
+ *    window and Postgres applies it — declared only for an advert that the Postgres board
+ *    for the same sort WITHOUT «since» does show (live there, outside the window only).
+ * Everything else — including a card whose title, price, room counts or place differ — is
+ * "differs, and no case covers it". There is no declared class for room-count readings:
+ * since 5b-ii both boards read counts through the same shared reading, so a meta line that
+ * differs is a defect, not a class. `migrations/0204_properties_room_counts.sql` says this
+ * tool "lists these classes as expected differences and prints how many rows each one
+ * moved"; that was written before 5b-ii made the readings one, and the migration is
+ * applied, so its comment is left as history and corrected here.
  */
 
 export interface BoardCard {
@@ -36,33 +51,39 @@ export interface BoardCard {
   title: string;
   /** The price label as rendered — «على السوم» for no price. */
   price: string;
+  /** The meta line (room counts, area), or "" when the card has none. */
+  meta: string;
+  /** The place line (city · district). */
+  place: string;
 }
 
 const decodeHtml = (s: string) => s
   .replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#x27;|&#39;/g, "'")
   .replace(/&lt;/g, "<").replace(/&gt;/g, ">");
+const text = (m: RegExpExecArray | null) => (m ? decodeHtml(m[1].replace(/<[^>]+>/g, "")).trim() : "");
 
 /**
- * The property cards on a rendered page, in order. A card is an `<li>` holding a link to
- * `/properties/<one segment>`, its `<h3>` title and its price label; anything else on the
- * page (a city link, a breadcrumb, a listing card) is not one.
+ * The property cards on a rendered page, in order. A card is PropertyCard's own `<li
+ * class="rise-in">` holding a link to `/properties/<one segment>` and an `<h3>` title;
+ * nothing else on a page is one.
  */
 export function parseCards(html: string): BoardCard[] {
   const cards: BoardCard[] = [];
-  const blocks = html.split(/<li\b/).slice(1);
-  for (const block of blocks) {
-    const body = block.slice(0, block.indexOf("</li>") === -1 ? undefined : block.indexOf("</li>"));
+  for (const block of html.split(/<li\b/).slice(1)) {
+    if (!/^[^>]*class="rise-in"/.test(block)) continue;
+    const end = block.indexOf("</li>");
+    const body = end === -1 ? block : block.slice(0, end);
     const link = /href="\/properties\/([^"/?#]+)"/.exec(body);
     const title = /<h3\b[^>]*>([\s\S]*?)<\/h3>/.exec(body);
-    const price = /<span class="[^"]*text-xl[^"]*font-extrabold[^"]*"[^>]*>([\s\S]*?)<\/span>/.exec(body);
-    if (!link || !title) continue;
+    if (!link || !title || text(title) === "") continue;
     let segment: string;
     try { segment = decodeURIComponent(decodeHtml(link[1])); } catch { continue; }
-    if (segment === "city") continue;
     cards.push({
       segment,
-      title: decodeHtml(title[1].replace(/<[^>]+>/g, "")).trim(),
-      price: price ? decodeHtml(price[1].replace(/<[^>]+>/g, "")).trim() : "",
+      title: text(title),
+      price: text(/<span class="[^"]*text-xl[^"]*font-extrabold[^"]*"[^>]*>([\s\S]*?)<\/span>/.exec(body)),
+      meta: text(/<p class="mt-2 line-clamp-1[^"]*"[^>]*>([\s\S]*?)<\/p>/.exec(body)),
+      place: text(/<span class="truncate"[^>]*>([\s\S]*?)<\/span>/.exec(body)),
     });
   }
   return cards;
@@ -77,10 +98,12 @@ export function nextPageHref(html: string): string | null {
 export type DeclaredClass = "UNPRICED_UNDER_PRICE_SORT" | "DATE_WINDOW_UNDER_PRICE_SORT";
 
 export interface Difference {
-  kind: "only-firestore" | "only-postgres" | "order";
-  /** The Postgres slug when known, else the Firestore segment. */
+  kind: "only-firestore" | "only-postgres" | "order" | "duplicate" | "content";
+  /** The Postgres slug when known, else `firestore:<id>`. */
   key: string;
   title: string;
+  /** For `content`: which field, and the two values; for `duplicate`: which site. */
+  detail?: string;
   declared: DeclaredClass | null;
 }
 
@@ -97,75 +120,115 @@ export interface Side {
   exhausted: boolean;
 }
 
+export interface Proof {
+  /** Slugs the Postgres board shows for the same sort WITHOUT «since». */
+  postgresWithoutWindow?: ReadonlySet<string>;
+}
+
 export const UNPRICED = "على السوم";
 
 /**
  * The differences between one board URL on the two sites.
  *
  * `slugOf` maps a Firestore segment to the Postgres slug, or null when Postgres does not
- * show that advert. Lists are compared up to the shorter one unless the shorter side was
- * exhausted, so a board read to different depths is not reported as missing adverts.
+ * show that advert. Lists are compared up to the shorter one unless a side was exhausted,
+ * so a board read to different depths is not reported as missing adverts.
  */
 export function diffBoard(
-  query: BoardQuery, firestore: Side, postgres: Side, slugOf: (segment: string) => string | null,
+  query: BoardQuery, firestore: Side, postgres: Side, slugOf: (segment: string) => string | null, proof: Proof = {},
 ): Difference[] {
   const byPrice = query.sort === "priceAsc" || query.sort === "priceDesc";
-  const fsKeyed = firestore.cards.map((c) => ({ ...c, key: slugOf(c.segment) ?? `firestore:${c.segment}` }));
-  const pgKeyed = postgres.cards.map((c) => ({ ...c, key: c.segment }));
-  const cut = (n: number, other: Side, mine: Side) =>
-    (other.exhausted || mine.exhausted) ? n : Math.min(n, firestore.cards.length, postgres.cards.length);
-  const fs = fsKeyed.slice(0, cut(fsKeyed.length, postgres, firestore));
-  const pg = pgKeyed.slice(0, cut(pgKeyed.length, firestore, postgres));
-
-  const fsKeys = new Set(fs.map((c) => c.key));
-  const pgKeys = new Set(pg.map((c) => c.key));
+  const fsAll = firestore.cards.map((c) => ({ ...c, key: slugOf(c.segment) ?? `firestore:${c.segment}` }));
+  const pgAll = postgres.cards.map((c) => ({ ...c, key: c.segment }));
+  const depth = firestore.exhausted || postgres.exhausted ? Infinity : Math.min(fsAll.length, pgAll.length);
+  const fs = fsAll.slice(0, depth);
+  const pg = pgAll.slice(0, depth);
   const out: Difference[] = [];
 
-  for (const c of pg) {
-    if (fsKeys.has(c.key)) continue;
-    out.push({
-      kind: "only-postgres", key: c.key, title: c.title,
-      declared: byPrice && c.price === UNPRICED ? "UNPRICED_UNDER_PRICE_SORT" : null,
-    });
+  // A card served twice is the keyset defect — on either side, whatever the other shows.
+  for (const [site, list] of [["firestore", fs], ["postgres", pg]] as const) {
+    const seen = new Set<string>();
+    for (const c of list) {
+      if (seen.has(c.key)) out.push({ kind: "duplicate", key: c.key, title: c.title, detail: site, declared: null });
+      seen.add(c.key);
+    }
   }
+
+  const fsByKey = new Map(fs.map((c) => [c.key, c]));
+  const pgByKey = new Map(pg.map((c) => [c.key, c]));
+  const lastPriced = pg.reduce((at, c, i) => (c.price !== UNPRICED ? i : at), -1);
+
+  pg.forEach((c, i) => {
+    if (fsByKey.has(c.key)) return;
+    const declared = byPrice && c.price === UNPRICED && i > lastPriced ? "UNPRICED_UNDER_PRICE_SORT" : null;
+    out.push({ kind: "only-postgres", key: c.key, title: c.title, declared });
+  });
   for (const c of fs) {
-    if (pgKeys.has(c.key)) continue;
-    out.push({
-      kind: "only-firestore", key: c.key, title: c.title,
-      declared: byPrice && query.postedSince ? "DATE_WINDOW_UNDER_PRICE_SORT" : null,
-    });
+    if (pgByKey.has(c.key)) continue;
+    const declared = byPrice && query.postedSince && proof.postgresWithoutWindow?.has(c.key)
+      ? "DATE_WINDOW_UNDER_PRICE_SORT" : null;
+    out.push({ kind: "only-firestore", key: c.key, title: c.title, declared });
   }
-  // The adverts both show must be in the same order.
-  const common = (list: { key: string }[], other: Set<string>) => list.filter((c) => other.has(c.key)).map((c) => c.key);
-  const fsOrder = common(fs, pgKeys);
-  const pgOrder = common(pg, fsKeys);
-  for (let i = 0; i < fsOrder.length; i++) {
+
+  // What each card SAYS, for the adverts both show.
+  for (const c of fs) {
+    const other = pgByKey.get(c.key);
+    if (!other) continue;
+    for (const field of ["title", "price", "meta", "place"] as const) {
+      if (c[field] !== other[field]) {
+        out.push({ kind: "content", key: c.key, title: other.title, detail: `${field}: «${c[field]}» / «${other[field]}»`, declared: null });
+      }
+    }
+  }
+
+  // The adverts both show, in the same order — compared in full, duplicates included.
+  const fsOrder = fs.filter((c) => pgByKey.has(c.key)).map((c) => c.key);
+  const pgOrder = pg.filter((c) => fsByKey.has(c.key)).map((c) => c.key);
+  const n = Math.max(fsOrder.length, pgOrder.length);
+  for (let i = 0; i < n; i++) {
     if (fsOrder[i] !== pgOrder[i]) {
-      const title = pg.find((c) => c.key === pgOrder[i])?.title ?? "";
-      out.push({ kind: "order", key: pgOrder[i] ?? fsOrder[i], title, declared: null });
+      const key = pgOrder[i] ?? fsOrder[i];
+      out.push({ kind: "order", key, title: pgByKey.get(key)?.title ?? fsByKey.get(key)?.title ?? "", declared: null });
       break;
     }
   }
   return out;
 }
 
-/** The URLs `diff_boards` reads: every offer tab under every sort, and with «since». */
-export function boardUrls(cities: string[] = []): { path: string; query: BoardQuery }[] {
-  const urls: { path: string; query: BoardQuery }[] = [];
+export interface BoardUrl {
+  path: string;
+  query: BoardQuery;
+  /** The same board without «since», read for DATE_WINDOW's proof; absent when not needed. */
+  withoutWindow?: string;
+}
+
+/** The URLs `diff_boards` reads. */
+export function boardUrls(cities: string[] = []): BoardUrl[] {
+  const urls: BoardUrl[] = [];
+  const board = (params: Record<string, string>, sort = "newest", since = false): BoardUrl => {
+    const p = new URLSearchParams(params);
+    if (sort !== "newest") p.set("sort", sort);
+    const without = `/properties?${p.toString()}`;
+    if (since) p.set("since", "30");
+    return {
+      path: `/properties?${p.toString()}`,
+      query: { sort, postedSince: since },
+      ...(since && sort !== "newest" ? { withoutWindow: without } : {}),
+    };
+  };
   for (const offer of ["sale", "rent", "wanted", "other"]) {
     for (const sort of ["newest", "priceAsc", "priceDesc"]) {
-      for (const since of [false, true]) {
-        const p = new URLSearchParams({ offer });
-        if (sort !== "newest") p.set("sort", sort);
-        if (since) p.set("since", "30");
-        urls.push({ path: `/properties?${p.toString()}`, query: { sort, postedSince: since } });
-      }
+      for (const since of [false, true]) urls.push(board({ offer }, sort, since));
     }
+    // 5d's filter translations: a group (ANY) and a single type (equality), a range of
+    // each kind, rooms and baths (the null-range empty-board class), and «الكل».
+    urls.push(board({ offer, type: "سكني" }));
+    urls.push(board({ offer, type: "فيلا" }));
+    urls.push(board({ offer, pmin: "100000", pmax: "5000000", amin: "100", amax: "2000", rooms: "3", baths: "2" }));
+    urls.push(board({ offer, city: "الكل" }));
     for (const city of cities) {
-      urls.push({
-        path: `/properties?${new URLSearchParams({ offer, city }).toString()}`,
-        query: { sort: "newest", postedSince: false },
-      });
+      urls.push(board({ offer, city }));
+      urls.push({ path: `/properties/city/${encodeURIComponent(city)}${offer === "sale" ? "" : `?offer=${offer}`}`, query: { sort: "newest", postedSince: false } });
     }
   }
   return urls;
