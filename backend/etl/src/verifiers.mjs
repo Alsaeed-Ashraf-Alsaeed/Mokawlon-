@@ -1070,6 +1070,9 @@ export const propertiesMatchSource = fidelity({
   ],
 });
 
+/** A listing's condition as the wire writes it, as its `listing_condition` label. */
+const CONDITION_LABEL = { new: 'isNew', likeNew: 'likeNew', used: 'used', refurbished: 'refurbished', scrap: 'scrap' };
+
 /** L5 — listings. The largest loader and the one with the most transformation. */
 export const listingsMatchSource = fidelity({
   id: 'L5', name: 'every listing matches the document it came from',
@@ -1082,6 +1085,7 @@ export const listingsMatchSource = fidelity({
   sql: `SELECT m.source_path, l.legacy_slug, l.title, l.status::text AS status,
                l.city_id, l.district_id,
                l.category_key, l.offer_type, l.migrated, l.price_text, l.price,
+               l.condition::text AS condition,
                l.was_large_equipment, l.legacy_contact_phone, l.slug,
                (SELECT count(*)::int FROM listing_images i WHERE i.listing_id = l.id) AS images
           FROM listings l
@@ -1115,6 +1119,10 @@ export const listingsMatchSource = fidelity({
       // `specs.migrated` became a column; the flag must have survived the move.
       ['migrated', r.migrated, d.specs?.migrated === true],
       ['price_text', r.price_text ?? '', d.priceText ?? ''],
+      // The one wire name that is not its enum label (`new` → `isNew`), written out here
+      // rather than read from the loader's ENUM_WIRE; anything else unknown loads NULL.
+      ['condition', r.condition,
+       Object.hasOwn(CONDITION_LABEL, d.condition ?? '') ? CONDITION_LABEL[d.condition] : null],
       // Zero is «السعر عند الطلب» on Firestore and NULL here; see L4's note.
       ['price', r.price === null ? null : Number(r.price),
        typeof d.price === 'number' && d.price > 0 ? d.price : null],

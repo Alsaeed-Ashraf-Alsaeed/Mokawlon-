@@ -1,4 +1,8 @@
-// منصة مقاولون — a Firestore zero price loads as NO price, on properties and listings.
+// منصة مقاولون — values the loaders translate on the way in, driven end to end.
+//
+// Two translations, each once a defect: a zero price, and a listing's enum wire values.
+//
+// ## A Firestore zero price loads as NO price, on properties and listings
 //
 // Firestore stores «السعر عند الطلب» / «على السوم» as `price: 0`. Postgres says "not
 // stated" with NULL, and both boards are built on that: the price orders put NULL last
@@ -128,6 +132,42 @@ for (const entity of Object.keys(LOADERS)) {
   });
 }
 
+// ## A listing's enum wire values load as their labels
+//
+// Firestore holds `condition: 'new'` for «جديد» — the wire name both clients write — and
+// the enum label is `isNew`. `data.condition || null` failed that INSERT, and the listings
+// load is one transaction, so ONE such listing stopped every listing loading. An unknown
+// value loads NULL with a flag rather than failing the load. See ENUM_WIRE.
+test('listings: every wire condition loads as its label, "new" included; unknown and empty load NULL', async (t) => {
+  if (needDb(t)) return;
+  await asPipeline(async () => {
+    const who = await owner(++tag);
+    const cases = { new: 'isNew', likeNew: 'likeNew', used: 'used', refurbished: 'refurbished',
+                    scrap: 'scrap', '': null, excellent: null, toString: null };
+    const docs = Object.keys(cases).map((c, i) => ({
+      path: `listings/cond${i}`, id: `cond${i}`,
+      data: { ...LOADERS.listings.data(who, `cond${i}`), condition: c,
+              // The other three enums, each with a real wire value and one unknown.
+              priceUnit: i === 0 ? 'perDay' : i === 1 ? 'hourly' : '',
+              deliveryScope: i === 0 ? 'kingdom' : i === 1 ? 'everywhere' : '',
+              dealStatus: i === 0 ? 'reserved' : i === 1 ? 'gone' : 'available' },
+    }));
+    write('listings', docs);
+    write('*/goods', []);
+    const out = await listings.run({ sql: db, dir, runId: await newRun('listings'), log: () => {} });
+    assert.equal(out.loaded, docs.length, 'CONTROL: every listing loaded, "new" included: ' + JSON.stringify(out));
+    const { rows } = await db.query(
+      `SELECT m.source_path, l.condition::text AS condition, l.price_unit::text AS price_unit,
+              l.delivery_scope::text AS delivery_scope, l.deal_status::text AS deal_status
+         FROM migration_id_map m JOIN listings l ON l.id = m.entity_id WHERE m.entity = 'listings'`);
+    const by = Object.fromEntries(rows.map((r) => [r.source_path.split('/').pop(), r]));
+    Object.values(cases).forEach((want, i) => assert.equal(by[`cond${i}`].condition, want, `condition case ${i}`));
+    assert.deepEqual([by.cond0.price_unit, by.cond0.delivery_scope, by.cond0.deal_status], ['perDay', 'kingdom', 'reserved']);
+    // An unknown deal status loads as the column default, not as the unknown string.
+    assert.deepEqual([by.cond1.price_unit, by.cond1.delivery_scope, by.cond1.deal_status], [null, null, 'available']);
+  });
+});
+
 // The verifiers, with no database: a pure compare over a row and its source document.
 const priceMismatch = (verifier, row, doc) => verifier.compare(row, doc.data, doc)
   .filter(([label, got, want]) => label === 'price' && got != want);   // eslint-disable-line eqeqeq
@@ -144,6 +184,11 @@ test('L4 and L5 tell a zero from a NULL, which Number(null) === 0 could not', ()
   const listing = { path: 'listings/x', id: 'x', data: { price: 0 } };
   assert.deepEqual(priceMismatch(listingsMatchSource, { price: null }, listing), []);
   assert.equal(priceMismatch(listingsMatchSource, { price: '0.00' }, listing).length, 1);
+  const conditionMismatch = (row, data) => listingsMatchSource.compare(row, data, { path: 'listings/z', id: 'z' })
+    .filter(([label, got, want]) => label === 'condition' && got != want);   // eslint-disable-line eqeqeq
+  assert.deepEqual(conditionMismatch({ condition: 'isNew' }, { condition: 'new' }), []);
+  assert.equal(conditionMismatch({ condition: null }, { condition: 'new' }).length, 1, 'L5 accepted a dropped «جديد»');
+  assert.deepEqual(conditionMismatch({ condition: null }, { condition: 'excellent' }), []);
   const good = { path: 'users/p/goods/d', id: 'd', data: { price: 'حسب الطلب' } };
   assert.deepEqual(priceMismatch(listingsMatchSource, { price: null }, good), []);
   assert.equal(priceMismatch(listingsMatchSource, { price: '5.00' }, good).length, 1);

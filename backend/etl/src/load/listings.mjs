@@ -54,8 +54,31 @@ export const FLAGS_HERE = [
   'city_unmapped',
   'contact_phone_unusable',
   'district_unmapped',
+  'enum_value_unknown',
   'sentinel_city',
 ];
+
+/**
+ * The Postgres label for each wire value an enum column receives.
+ *
+ * Firestore holds the wire names both clients write (`listing_model.dart`, `listing.ts`),
+ * and they are the enum labels of `0015` except ONE: a new item's condition is `new` on
+ * the wire and `isNew` in the enum — Dart cannot name an enum member `new`. The loader
+ * wrote `condition: data.condition || null`, so the first listing marked «جديد» failed
+ * its INSERT with `invalid input value for enum listing_condition: "new"`, and the
+ * listings load is one transaction.
+ *
+ * An allowlist, so a value neither client writes today — an older build, a hand edit —
+ * loads as NULL with a flag rather than failing every listing with it. `''` is how both
+ * clients write "unstated" and stays NULL, as before.
+ */
+export const ENUM_WIRE = {
+  condition: { new: 'isNew', likeNew: 'likeNew', used: 'used', refurbished: 'refurbished', scrap: 'scrap' },
+  price_unit: { total: 'total', perUnit: 'perUnit', perHour: 'perHour', perDay: 'perDay',
+                perWeek: 'perWeek', perMonth: 'perMonth' },
+  delivery_scope: { none: 'none', city: 'city', region: 'region', kingdom: 'kingdom' },
+  deal_status: { available: 'available', reserved: 'reserved', sold: 'sold' },
+};
 const HOLDING_EQUIPMENT = 'excavator';
 const HOLDING_MATERIAL = 'cement';
 
@@ -158,6 +181,13 @@ export async function run({ sql, dir, runId, log }) {
       ?? await place.district(data.district, city);
     if (data.district && district === null) q.flag('district_unmapped');
 
+    const wire = (column, value) => {
+      if (value === undefined || value === null || value === '') return null;
+      const label = Object.hasOwn(ENUM_WIRE[column], value) ? ENUM_WIRE[column][value] : null;
+      if (label === null) q.flag('enum_value_unknown');
+      return label;
+    };
+
     const specs = { ...(data.specs ?? {}) };
     // The flag becomes a column; what is left of `specs` is the seller's own
     // fields, and an empty object is not a value worth storing.
@@ -182,14 +212,14 @@ export async function run({ sql, dir, runId, log }) {
       offer_type: data.offerType || null,
       offer_group: data.offerGroup || null,
       was_large_equipment: heavy,
-      condition: data.condition || null,
+      condition: wire('condition', data.condition),
       brand: data.brand || null, model: data.model || null,
       quantity: data.quantity ?? null,
       unit_key: data.unit || null,
       min_order: data.minOrder ?? null,
       // Zero is Firestore's «السعر عند الطلب», not a price; see `price.mjs`.
       price: statedPrice(data.price),
-      price_unit: data.priceUnit || null,
+      price_unit: wire('price_unit', data.priceUnit),
       price_negotiable: data.priceNegotiable === true,
       price_text: data.priceText || null,
       vat_included: data.vatIncluded === true,
@@ -197,10 +227,10 @@ export async function run({ sql, dir, runId, log }) {
       location_raw: city ? null : (String(data.city ?? '').trim() || null),
       district_raw: district ? null : (data.district || null),
       location_url: data.locationUrl || null,
-      delivery_scope: data.deliveryScope || null,
+      delivery_scope: wire('delivery_scope', data.deliveryScope),
       specs: Object.keys(specs).length ? JSON.stringify(specs) : null,
       status: data.status || 'pending',
-      deal_status: data.dealStatus || null,
+      deal_status: wire('deal_status', data.dealStatus),
       review_note: data.reviewNote || null,
       reviewed_at: parseDate(data.reviewedAt),
       reviewed_by: byPhone.get(data.reviewedBy) ?? null,
