@@ -28,7 +28,7 @@ import { fileURLToPath } from 'node:url';
 const HERE = dirname(fileURLToPath(import.meta.url));
 const API_SRC = resolve(HERE, '../src');
 const CORE = resolve(HERE, '../../core/src');
-const WEB_APP = resolve(HERE, '../../../webapp/src/app');
+const WEB_SRC = resolve(HERE, '../../../webapp/src');
 
 /** Why each exception sits in core although the rule would put it in the API. */
 const EXCEPTIONS = new Map<string, string>([
@@ -60,6 +60,31 @@ export const returnsRows = (src: string) => /\.rows\b|\{\s*rows\s*[},:]/.test(co
 export const reachesWorld = (src: string) =>
   /from\s+['"](fastify|pg|jose)['"]|process\.env|\bfetch\(|['"]node:fs['"]/.test(code(src));
 
+/**
+ * The website's imports, resolved as Next resolves them: `@/x` is `webapp/src/x`, and a
+ * path may omit its extension or name a directory's index. Without this every
+ * website import is invisible — they are written `@/lib/data/properties`, not
+ * `./properties.ts` — and a core read the website serves would count as served by
+ * nothing (`mokawlon-3a`: extend the partition to webapp/src before the board reads
+ * Postgres there).
+ */
+function webImportsOf(file: string): Set<string> {
+  const out = new Set<string>();
+  const re = /(?:\bfrom\s+|\bimport\(\s*)(['"])((?:\.{1,2}\/|@\/)[^'"]+)\1/g;
+  const src = code(readFileSync(file, 'utf8'));
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(src)) !== null) {
+    const base = m[2].startsWith('@/') ? join(WEB_SRC, m[2].slice(2)) : join(dirname(file), m[2]);
+    const found = [base, `${base}.ts`, `${base}.tsx`, join(base, 'index.ts'), join(base, 'index.tsx')]
+      .map((c) => normalize(c)).find((c) => existsSync(c) && statSync(c).isFile());
+    if (found) out.add(found);
+  }
+  return out;
+}
+
+/** The website's source, without its tests: what ships and what a page can reach. */
+const isWebTest = (f: string) => /__tests__|\.test\.tsx?$/.test(f);
+
 function tsFiles(dir: string, recursive: boolean): string[] {
   if (!existsSync(dir)) return [];
   return (readdirSync(dir, { recursive }) as string[])
@@ -72,10 +97,17 @@ describe('each module sits where the partition rule puts it', () => {
   const population = [...tsFiles(API_SRC, false), ...tsFiles(CORE, false)];
   const source = new Map(population.map((f) => [f, readFileSync(f, 'utf8')]));
 
-  // Served: imported directly by the API's routes, or by a website page.
+  // Served: imported directly by the API's routes, or by the website's counterpart of a
+  // route — a page (`app/`) or the data module a page calls (`lib/data/`), which is where
+  // a website read of core sits. NOT every website module: `lib/postgres/reader.ts`
+  // imports core's connection.ts to open the pool, and counting that as serving it made
+  // the connection checks a read (measured: the exception below stopped disagreeing).
+  const web = tsFiles(WEB_SRC, true).filter((f) => !isWebTest(f));
+  const webServers = web.filter((f) => f.startsWith(join(WEB_SRC, 'app') + '/')
+    || f.startsWith(join(WEB_SRC, 'lib/data') + '/'));
   const served = new Set<string>([
     ...importsOf(join(API_SRC, 'server.ts')),
-    ...tsFiles(WEB_APP, true).flatMap((f) => [...importsOf(f)]),
+    ...webServers.flatMap((f) => [...webImportsOf(f)]),
   ]);
   const reads = new Set(population.filter((f) =>
     runsSql(source.get(f)!) && returnsRows(source.get(f)!) && served.has(f)));
@@ -98,6 +130,27 @@ describe('each module sits where the partition rule puts it', () => {
     // And the detectors on the shapes that fooled earlier readings.
     assert.equal(returnsRows('const { rows } = await db.query(`SELECT 1`);'), true, 'destructured rows have no dot');
     assert.equal(runsSql('// db.query(`SELECT 1`) was the old shape'), false, 'a comment is not SQL');
+    // The website half: its population, and both import spellings resolved.
+    assert.ok(web.length >= 200, `only ${web.length} website source files`);
+    const page = join(WEB_SRC, 'app/properties/page.tsx');
+    assert.ok([...webImportsOf(page)].some((f) => f.endsWith('lib/data/properties.ts')),
+      'the properties page imports @/lib/data/properties and the alias was not resolved');
+    assert.ok([...webImportsOf(join(WEB_SRC, 'lib/postgres/reader.ts'))].includes(join(CORE, 'connection.ts')),
+      'webapp/src/lib/postgres/reader.ts imports core connection.ts relatively and it was not resolved');
+    assert.ok(webServers.length >= 50 && webServers.length < web.length,
+      `the website's serving modules are ${webServers.length} of ${web.length}`);
+  });
+
+  test('THE WEBSITE RUNS NO SQL OF ITS OWN: every statement lives in backend/core', () => {
+    // Independent of the rule above, which excuses a module that reaches the world:
+    // most website modules read process.env, so the rule alone would never place a
+    // website query in core. A query written in webapp/src is a read the API cannot
+    // serve and no core test runs.
+    const withSql = web.filter((f) => runsSql(readFileSync(f, 'utf8'))).map((f) => f.split('/webapp/')[1]);
+    assert.deepEqual(withSql, [], 'SQL in the website — move the statement into backend/core and call it');
+    // CONTROL: Firestore's query(collection(…)) is not SQL, and a real statement is.
+    assert.equal(runsSql("const q = query(collection(db, 'properties'), where('x', '==', 1));"), false);
+    assert.equal(runsSql("await db.query('SELECT id FROM properties_live')"), true);
   });
 
   test('NO FILE SITS AGAINST THE RULE EXCEPT THE DECLARED EXCEPTIONS', () => {

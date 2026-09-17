@@ -21,6 +21,11 @@ const DIRS = [
   new URL('../src', import.meta.url).pathname,
   new URL('../../core/src', import.meta.url).pathname,
 ];
+// And the website, recursively and without its tests: the property board is about to
+// read Postgres there (`mokawlon-3a`: extend the scan BEFORE it does). It holds no
+// statement today — `core-partition.test.ts` asserts it holds none at all — so this
+// reach is for the day one arrives anyway.
+const WEB_SRC = new URL('../../../webapp/src', import.meta.url).pathname;
 
 /**
  * Every `db.query(\`…\`)` literal in a file, as (line, text) pairs.
@@ -44,9 +49,14 @@ function sqlLiterals(src: string): { line: number; body: string }[] {
 }
 
 describe('a SQL literal contains no backtick', () => {
-  const files = DIRS.flatMap((dir) => readdirSync(dir).filter((f) => f.endsWith('.ts'))
-    .map((f) => ({ f: join(dir, f).split('/backend/')[1] ?? f,
-                   src: readFileSync(join(dir, f), 'utf8') })));
+  const files = [
+    ...DIRS.flatMap((dir) => readdirSync(dir).filter((f) => f.endsWith('.ts'))
+      .map((f) => ({ f: join(dir, f).split('/backend/')[1] ?? f,
+                     src: readFileSync(join(dir, f), 'utf8') }))),
+    ...(readdirSync(WEB_SRC, { recursive: true }) as string[])
+      .filter((f) => /\.tsx?$/.test(f) && !/__tests__|\.test\.tsx?$/.test(f))
+      .map((f) => ({ f: `webapp/src/${f}`, src: readFileSync(join(WEB_SRC, f), 'utf8') })),
+  ];
 
   test('the scan reaches the statements it is about', () => {
     // An absence sited in an empty search is not an absence.
@@ -57,6 +67,9 @@ describe('a SQL literal contains no backtick', () => {
     const inCore = files.filter(({ f }) => f.startsWith('core/'));
     assert.ok(inCore.length >= 15, `only ${inCore.length} files scanned in backend/core`);
     assert.ok(total >= 25, `only ${total} SQL literals found — the matcher missed some`);
+    // And the website is in the population, not only named in DIRS.
+    const inWeb = files.filter(({ f }) => f.startsWith('webapp/'));
+    assert.ok(inWeb.length >= 200, `only ${inWeb.length} website files scanned`);
   });
 
   test('NO BACKTICK SURVIVES INSIDE ONE', () => {
