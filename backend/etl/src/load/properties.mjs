@@ -17,6 +17,7 @@ import { insertRow, alreadyLoaded } from '../insert.mjs';
 import { placeResolver } from '../place.mjs';
 import { slugify } from '../slug.mjs';
 import { parseDate } from './accounts.mjs';
+import { statedPrice } from '../price.mjs';
 
 export const id = 'properties';
 export const source = 'properties';
@@ -103,7 +104,8 @@ export async function run({ sql, dir, runId, log }) {
       location_url: data.locationUrl || null,
       national_address: data.nationalAddress || null,
       area: data.area ?? null,
-      price: data.price ?? null,
+      // Zero is Firestore's «على السوم», not a price; see `price.mjs`.
+      price: statedPrice(data.price),
       price_negotiable: data.priceNegotiable === true,
       specs: data.specs && Object.keys(data.specs).length ? JSON.stringify(data.specs) : null,
       ad_license_number: data.adLicenseNumber || null,

@@ -1056,7 +1056,12 @@ export const propertiesMatchSource = fidelity({
     ['offer_type', r.offer_type, d.offerType || null],
     ['offer_group', r.offer_group, d.offerGroup || null],
     ['area', Number(r.area), Number(d.area ?? 0)],
-    ['price', Number(r.price), Number(d.price ?? 0)],
+    // NOT `Number(r.price)` against `Number(d.price ?? 0)`: Number(null) is 0, so that
+    // compared a NULL price and a zero price as equal — exactly the two values a zero
+    // from Firestore must not be confused between. Written out here rather than
+    // imported from `price.mjs`, so the check does not share the loader's rule.
+    ['price', r.price === null ? null : Number(r.price),
+     typeof d.price === 'number' && d.price > 0 ? d.price : null],
     // REGA asks about this one by name.
     ['ad_license_number', r.ad_license_number ?? '', d.adLicenseNumber ?? ''],
     ['has_disputes', r.has_disputes, d.hasDisputes === true],
@@ -1076,7 +1081,7 @@ export const listingsMatchSource = fidelity({
   sourceExtra: ['*/goods'],
   sql: `SELECT m.source_path, l.legacy_slug, l.title, l.status::text AS status,
                l.city_id, l.district_id,
-               l.category_key, l.offer_type, l.migrated, l.price_text,
+               l.category_key, l.offer_type, l.migrated, l.price_text, l.price,
                l.was_large_equipment, l.legacy_contact_phone, l.slug,
                (SELECT count(*)::int FROM listing_images i WHERE i.listing_id = l.id) AS images
           FROM listings l
@@ -1095,6 +1100,9 @@ export const listingsMatchSource = fidelity({
         ['offer_type', r.offer_type, 'sale'],
         ['legacy_slug', r.legacy_slug, `${doc.path.split('/')[1]}__${doc.id}`],
         ['images', r.images, d.imagesUrl ? 1 : 0],
+        // A good's price is a number or words; words go to `price_text`, never here.
+        ['price', r.price === null ? null : Number(r.price),
+         typeof d.price === 'number' && d.price > 0 ? d.price : null],
         ['slug is real', r.slug?.startsWith('pending-') ? 'placeholder' : 'ok', 'ok'],
       ];
     }
@@ -1107,6 +1115,9 @@ export const listingsMatchSource = fidelity({
       // `specs.migrated` became a column; the flag must have survived the move.
       ['migrated', r.migrated, d.specs?.migrated === true],
       ['price_text', r.price_text ?? '', d.priceText ?? ''],
+      // Zero is «السعر عند الطلب» on Firestore and NULL here; see L4's note.
+      ['price', r.price === null ? null : Number(r.price),
+       typeof d.price === 'number' && d.price > 0 ? d.price : null],
       // The raw number is kept whether or not it normalises.
       ['legacy_contact_phone', r.legacy_contact_phone ?? '', d.contactPhone ?? ''],
       ['images', r.images, (d.images ?? []).filter((u) => typeof u === 'string' && u).length],

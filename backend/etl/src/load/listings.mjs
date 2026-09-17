@@ -28,6 +28,7 @@ import { insertRow, alreadyLoaded } from '../insert.mjs';
 import { placeResolver } from '../place.mjs';
 import { slugify } from '../slug.mjs';
 import { parseDate } from './accounts.mjs';
+import { statedPrice } from '../price.mjs';
 
 export const id = 'listings';
 export const source = 'listings';
@@ -186,7 +187,8 @@ export async function run({ sql, dir, runId, log }) {
       quantity: data.quantity ?? null,
       unit_key: data.unit || null,
       min_order: data.minOrder ?? null,
-      price: data.price ?? null,
+      // Zero is Firestore's «السعر عند الطلب», not a price; see `price.mjs`.
+      price: statedPrice(data.price),
       price_unit: data.priceUnit || null,
       price_negotiable: data.priceNegotiable === true,
       price_text: data.priceText || null,
