@@ -194,7 +194,9 @@ export default async function ListingPage({ params }: Params) {
         <Container width="wide" className="pt-7">
           <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
             <p className="font-semibold">
-              {l.hidden.status === "rejected"
+              {l.hidden.status === "notMoved"
+                ? "هذا الإعلان منشور ولم يُنقل إلى اللوحة الجديدة بعد، فلا يظهر للزوار حتى يُنقل"
+                : l.hidden.status === "rejected"
                 ? "هذا الإعلان مرفوض ولا يظهر للزوار"
                 : l.hidden.status === "pending"
                   ? "هذا الإعلان قيد المراجعة ولا يظهر للزوار بعد"

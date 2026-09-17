@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import pg from 'pg';
 import {
   listingById, resolveListing, filterListingSpecs, loadListingCatalogue,
-  loadFamilies, resetListingCatalogue,
+  loadFamilies, resetListingCatalogue, listingAddressHeld,
 } from '../../core/src/listing-detail.ts';
 import { describeRejection } from '../../core/src/errors.ts';
 
@@ -52,6 +52,31 @@ describe("H3's statements are valid against the schema", () => {
   test('slug_resolve accepts the listing target', async (t) => {
     if (needDb(t)) return;
     assert.equal(await resolveListing(via(pool!), 'an-address-that-matches-nothing'), null);
+  });
+
+  test('listingAddressHeld: the app role may ask; a HIDDEN listing\'s legacy address is held, an unknown one is not', async (t) => {
+    if (needDb(t)) return;
+    assert.equal(await listingAddressHeld(via(pool!), 'an-address-that-matches-nothing'), false);
+    // The true arm needs a legacy_slugs row, written as the owner in a rolled-back
+    // transaction; asked on that connection, since the app pool cannot see it.
+    const owner = new pg.Client({ connectionString: CONN });
+    await owner.connect();
+    try {
+      await owner.query('BEGIN');
+      const acc = (await owner.query(
+        `INSERT INTO accounts (phone, name, slug) VALUES ('+966552170002','بائع','own-held') RETURNING id`)).rows[0].id;
+      const l = (await owner.query(
+        `INSERT INTO listings (owner_id, slug, title, category_key, offer_type, offer_group)
+         VALUES ($1,'l-held','أسمنت للبيع','cement','sale','sale') RETURNING id`, [acc])).rows[0].id;
+      await owner.query(
+        `INSERT INTO legacy_slugs (entity, old_slug, entity_id) VALUES ('listing','HeldFsId000000000001',$1)`, [l]);
+      // Pending, so not live: resolveListing declines it and listingAddressHeld still says held.
+      assert.equal(await resolveListing(via(owner), 'HeldFsId000000000001'), null);
+      assert.equal(await listingAddressHeld(via(owner), 'HeldFsId000000000001'), true);
+    } finally {
+      await owner.query('ROLLBACK');
+      await owner.end();
+    }
   });
 });
 

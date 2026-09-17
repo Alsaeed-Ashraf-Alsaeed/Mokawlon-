@@ -195,6 +195,27 @@ export async function resolveListing(
   return live.rows.length > 0 ? seen(live.rows[0], 'legacy') : null;
 }
 
+/**
+ * Whether Postgres holds ANY listing at a legacy address — live or not.
+ *
+ * `resolveListing` answers null both for an address nobody's listing ever had and for one
+ * whose listing Postgres holds and hides, and until the write flip the website needs the
+ * difference (6b, `mokawlon-47`): a listing approved on Firestore after the last load has
+ * no row here at all, and its seller following «عروضي» should see it with a note that it
+ * has not moved yet — whereas a row Postgres holds and hides (a suspended or deleted
+ * seller) stays hidden from everyone.
+ *
+ * DISCLOSES NOTHING `resolveListing` DOES NOT: `slug_resolve` already returns the id of a
+ * hidden listing's legacy address to the app role, and this answers only yes or no. It
+ * knows legacy addresses only — the ETL writes one for every loaded listing's Firestore id
+ * and every `{phone}__{date}` — so a uuid or a current slug answers false.
+ */
+export async function listingAddressHeld(db: Queryer, address: string): Promise<boolean> {
+  const { rows } = await db.query(
+    "SELECT slug_resolve('listing'::notification_target, $1) IS NOT NULL AS held", [address]);
+  return rows[0]?.held === true;
+}
+
 export interface ListingDetail {
   id: string;
   slug: string | null;

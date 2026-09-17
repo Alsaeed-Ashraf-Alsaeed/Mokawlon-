@@ -21,7 +21,9 @@
  *  - `hidden`: why a listing the public cannot see is being shown — to its seller or a
  *    moderator, who follow «عروضي» and the review queue here. Hidden listings are not in
  *    `listings_live`, and until the write flip their current state is Firestore's, so a
- *    Postgres page is always a live listing and says `null`.
+ *    Postgres page is always a live listing and says `null`. `notMoved` is a listing live on
+ *    Firestore that Postgres holds no row for yet — approved there after the last load
+ *    (`listingPage.ts`).
  *  - `report`: the report menu writes Firestore by document id AND by the seller's LOGIN
  *    number, which a client component then carries into the HTML. The Postgres page has
  *    no such number and must not gain one (as on the property page, `mokawlon-47`), so it
@@ -55,7 +57,7 @@ export interface ListingDetailView extends Omit<ListingCardView, "href" | "poste
   specs: Record<string, unknown>;
   postedAt: Date | null;
   /** Firestore only: why a hidden listing is shown to its seller or a moderator. */
-  hidden: { status: "pending" | "rejected" | "paused"; reviewNote: string } | null;
+  hidden: { status: "pending" | "rejected" | "paused" | "notMoved"; reviewNote: string } | null;
   /** Firestore only: what the report menu needs. */
   report: { reportedPhone: string; contentId: string } | null;
   advertiserName: string | null;

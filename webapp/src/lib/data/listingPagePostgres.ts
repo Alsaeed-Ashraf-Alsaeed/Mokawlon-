@@ -10,7 +10,7 @@
  * marketplace's `{phone}__{date}`. Anything but the canonical slug is answered with a
  * REDIRECT to it; a destination that is no longer live is missing, not a redirect to a 404.
  */
-import { listingById, resolveListing } from "../../../../backend/core/src/listing-detail.ts";
+import { listingAddressHeld, listingById, resolveListing } from "../../../../backend/core/src/listing-detail.ts";
 import type { Queryer } from "../../../../backend/core/src/contractors.ts";
 import { listingDetailFromCore, type ListingDetailView } from "@/lib/models/listingDetail";
 import type { Places } from "./placeCatalogue";
@@ -19,6 +19,11 @@ export type ListingPageResult =
   | { kind: "missing" }
   | { kind: "redirect"; to: string }
   | { kind: "page"; view: ListingDetailView };
+
+/** Whether Postgres holds any listing, live or not, at this legacy address (a Firestore id). */
+export async function postgresHoldsListingAddress(db: Queryer, segment: string): Promise<boolean> {
+  return listingAddressHeld(db, segment.trim());
+}
 
 export async function listingPageFromPostgres(db: Queryer, pl: Places, segment: string): Promise<ListingPageResult> {
   const address = segment.trim();

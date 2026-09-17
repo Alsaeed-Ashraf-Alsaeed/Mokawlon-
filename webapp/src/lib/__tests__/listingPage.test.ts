@@ -20,6 +20,8 @@ const state = vi.hoisted(() => ({
   firestore: new Map<string, unknown>(),
   legacy: new Map<string, unknown>(),
   postgres: { kind: "missing" } as unknown,
+  held: false,
+  heldAsked: 0,
   gets: [] as string[],
 }));
 vi.mock("@/lib/postgres/mode", () => ({ publicReadsFrom: () => state.mode }));
@@ -29,7 +31,10 @@ vi.mock("@/lib/data/listings", () => ({
   getListing: async (id: string) => { state.gets.push(id); return state.firestore.get(id) ?? null; },
   getListingByLegacySlug: async (slug: string) => state.legacy.get(slug) ?? null,
 }));
-vi.mock("@/lib/data/listingPagePostgres", () => ({ listingPageFromPostgres: async () => state.postgres }));
+vi.mock("@/lib/data/listingPagePostgres", () => ({
+  listingPageFromPostgres: async () => state.postgres,
+  postgresHoldsListingAddress: async () => { state.heldAsked += 1; return state.held; },
+}));
 vi.mock("@/lib/auth/moderators", () => ({ isModerator: (p: string) => p === "+9665XXXXMOD" }));
 
 describe("loadListingPage: the database, and who may see a hidden listing", async () => {
@@ -41,6 +46,8 @@ describe("loadListingPage: the database, and who may see a hidden listing", asyn
   beforeEach(() => {
     state.firestore.clear(); state.legacy.clear(); state.gets.length = 0;
     state.postgres = { kind: "missing" };
+    state.held = false;
+    state.heldAsked = 0;
   });
 
   it("firestore mode: a live listing is the page, and the session is never read", async () => {
@@ -86,12 +93,32 @@ describe("loadListingPage: the database, and who may see a hidden listing", asyn
     expect((await loadListingPage("FsDocId0000000000001", viewerOf("+9665XXXXOTHER").fn)).kind).toBe("missing");
   });
 
-  it("POSTGRES MODE: A LISTING LIVE ON FIRESTORE BUT NOT ON POSTGRES IS MISSING — never a Firestore page for the public", async () => {
+  it("POSTGRES MODE: A LISTING LIVE ON FIRESTORE BUT NOT ON POSTGRES IS MISSING FOR THE PUBLIC — never a Firestore page", async () => {
     state.mode = "postgres";
     state.firestore.set("FsDocId0000000000001", listing());
-    const v = viewerOf(OWNER_LOGIN);
-    expect((await loadListingPage("FsDocId0000000000001", v.fn)).kind).toBe("missing");
-    expect(v.calls.n).toBe(0);
+    for (const phone of ["+9665XXXXOTHER", null]) {
+      expect((await loadListingPage("FsDocId0000000000001", viewerOf(phone).fn)).kind, String(phone)).toBe("missing");
+    }
+    expect(state.heldAsked).toBe(0);
+  });
+
+  it("…and for its seller or a moderator: NOT YET MOVED (Postgres holds no row) is the Firestore page, marked", async () => {
+    state.mode = "postgres";
+    state.firestore.set("FsDocId0000000000001", listing());
+    state.held = false;
+    for (const phone of [OWNER_LOGIN, "+9665XXXXMOD"]) {
+      const r = await loadListingPage("FsDocId0000000000001", viewerOf(phone).fn);
+      expect(r.kind, phone).toBe("page");
+      if (r.kind === "page") expect(r.view.hidden).toEqual({ status: "notMoved", reviewNote: "" });
+    }
+  });
+
+  it("…but a row POSTGRES HOLDS AND HIDES (a suspended seller) is missing for the seller too", async () => {
+    state.mode = "postgres";
+    state.firestore.set("FsDocId0000000000001", listing());
+    state.held = true;
+    expect((await loadListingPage("FsDocId0000000000001", viewerOf(OWNER_LOGIN).fn)).kind).toBe("missing");
+    expect(state.heldAsked).toBe(1);
   });
 
   it("postgres mode: an old {phone}__{date} Postgres cannot place is missing without a Firestore read", async () => {

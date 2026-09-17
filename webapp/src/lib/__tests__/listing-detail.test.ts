@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { detailFromListing, listingDetailFromCore } from "@/lib/models/listingDetail";
 import { listingFromJson, type Listing } from "@/lib/models/listing";
 import { cardMetaLine, cardPriceLabel } from "@/lib/models/listingCard";
-import { listingPageFromPostgres } from "@/lib/data/listingPagePostgres";
+import { listingPageFromPostgres, postgresHoldsListingAddress } from "@/lib/data/listingPagePostgres";
 import { listingAddressRedirect } from "@/lib/data/listingAddress";
 import { makePlaces } from "@/lib/data/placeCatalogue";
 import { resetListingCatalogue, type ListingDetail } from "../../../../backend/core/src/listing-detail.ts";
@@ -70,6 +70,11 @@ describe("the page's shape, from either database", () => {
     expect(pg.contactDigits).toBe("966500000000");
   });
 
+  it("a Firestore page names its advertiser as posted; a blank name is no line", () => {
+    expect(detailFromListing(listing()).advertiserName).toBe("مؤسسة البناء");
+    expect(detailFromListing(listing({ ownerName: "" })).advertiserName).toBeNull();
+  });
+
   it("the contact is the advertised number or nothing — never the Firestore owner's login", () => {
     const blank = detailFromListing(listing({ contactPhone: "" }));
     expect(blank.contactDigits).toBe("");
@@ -124,7 +129,7 @@ const detailRow = {
 };
 
 /** Answers core's statements by what they ask; `live` says whether the view shows the listing. */
-function fakeDb(opts: { live?: boolean; legacy?: string | null; slugShaped?: string; failWith?: Error } = {}) {
+function fakeDb(opts: { live?: boolean; legacy?: string | null; slugShaped?: string; failWith?: Error; bodyGone?: boolean } = {}) {
   const live = opts.live ?? true;
   const asked: string[] = [];
   return {
@@ -136,7 +141,8 @@ function fakeDb(opts: { live?: boolean; legacy?: string | null; slugShaped?: str
         if (/FROM spec_fields/.test(sql)) return { rows: [{ owner_key: "cement", key: "grade", kind: "text", options: [], min_value: null, max_value: null }] };
         if (/FROM listing_types/.test(sql)) return { rows: [{ key: "cement", group_key: "binders" }] };
         if (/FROM listing_groups/.test(sql)) return { rows: [{ key: "binders", family_key: "materials" }] };
-        if (/array_agg/.test(sql)) return { rows: live && params[0] === ID ? [detailRow] : [] };
+        if (/array_agg/.test(sql)) return { rows: live && !opts.bodyGone && params[0] === ID ? [detailRow] : [] };
+        if (/IS NOT NULL AS held/.test(sql)) return { rows: [{ held: opts.legacy !== undefined && opts.legacy !== null }] };
         if (/slug_resolve/.test(sql)) return { rows: [{ id: opts.legacy ?? null }] };
         if (/WHERE id = \$1::uuid/.test(sql)) return { rows: live && params[0] === ID ? [{ id: ID, slug: SLUG }] : [] };
         if (/WHERE slug = \$1/.test(sql)) {
@@ -168,6 +174,15 @@ describe("a listing page from Postgres", () => {
     for (const legacy of ["FsDocId0000000000001", "+9665XXXXXXXX__2025-03-02 10:00:00.000000"]) {
       expect(await listingPageFromPostgres(fakeDb({ legacy: ID }).db, places, legacy)).toEqual({ kind: "redirect", to: encoded });
     }
+  });
+
+  it("a listing that stops being live between the address and the body is missing, not a 500", async () => {
+    expect(await listingPageFromPostgres(fakeDb({ bodyGone: true }).db, places, SLUG)).toEqual({ kind: "missing" });
+  });
+
+  it("postgresHoldsListingAddress: a legacy address with a row is held, an unknown one is not", async () => {
+    expect(await postgresHoldsListingAddress(fakeDb({ legacy: ID, live: false }).db, " FsDocId0000000000001 ")).toBe(true);
+    expect(await postgresHoldsListingAddress(fakeDb({ legacy: null }).db, "FsDocId0000000000001")).toBe(false);
   });
 
   it("an address whose listing is not live, or nobody's, or blank, is missing", async () => {

@@ -10,7 +10,7 @@ import { buildServer } from '../src/server.ts';
 import { type Queryer } from '../../core/src/properties.ts';
 import { readCatalogue } from '../../core/src/spec-filter.ts';
 import {
-  filterListingSpecs, resolveListing, listingById, resetListingCatalogue,
+  filterListingSpecs, resolveListing, listingById, resetListingCatalogue, listingAddressHeld,
   LISTING_DETAIL_SCHEMA,
 } from '../../core/src/listing-detail.ts';
 
@@ -236,6 +236,20 @@ describe('the H3 route answers', () => {
       `the 301 body repeated the address it was given: ${res.payload}`);
     assert.ok(!String(res.headers.location).includes('XXXXXXXX'),
       'the redirect target carried the phone-bearing address forward');
+  });
+
+  test('listingAddressHeld asks slug_resolve with the address bound, and answers only true or false', async () => {
+    const seen: { sql: string; params: readonly unknown[] }[] = [];
+    const answer = (held: unknown): Queryer => ({
+      query: async (sql, params = []) => { seen.push({ sql, params }); return { rows: [{ held }] }; },
+    });
+    assert.equal(await listingAddressHeld(answer(true), LEGACY), true);
+    assert.equal(await listingAddressHeld(answer(false), LEGACY), false);
+    assert.equal(await listingAddressHeld(answer(null), LEGACY), false);
+    assert.equal(await listingAddressHeld({ query: async () => ({ rows: [] }) }, LEGACY), false);
+    assert.ok(seen[0].sql.includes("slug_resolve('listing'::notification_target, $1)"), seen[0].sql);
+    assert.deepEqual(seen[0].params, [LEGACY]);
+    assert.ok(!seen[0].sql.includes('XXXXXXXX'), 'the address was concatenated');
   });
 
   test('a malformed uuid never reaches a ::uuid cast', async () => {
