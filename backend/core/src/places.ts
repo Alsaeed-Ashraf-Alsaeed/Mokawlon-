@@ -1,0 +1,97 @@
+// منصة مقاولون — place names to ids and back, for the boards that move to Postgres.
+//
+// The website names places: a board URL carries «الرياض» or «جدة», a district
+// «العليا», and a card prints the city and the district. Postgres stores ids:
+// `city_id`, `region_id`, `district_id`, all integer identity keys assigned by the
+// seed in insertion order — so the website cannot know them without asking, and
+// hard-coding them would be a copy that drifts on the next reseed.
+//
+// So one read returns the whole reference catalogue (13 regions, 138 cities, 612
+// districts: small, public, changed only by a migration), and two pure functions
+// translate against it. The website loads it once per server process.
+//
+// ## The filter keeps the Firestore board's meaning
+//
+// The Firestore board filters with one tag from `placeFilterTag` in
+// `webapp/src/lib/cities.ts`:
+//   - a district that is a listed district of the place narrows to that district;
+//   - otherwise a place that names a region means the whole region — «الرياض» names
+//     the province and its capital, and a filter reads the pair as the province,
+//     the wider and therefore safer default;
+//   - otherwise a city means that city;
+//   - a place that is none of these matches nothing, because its tag is on no
+//     listing — which is `NO_PLACE` here, never "no filter".
+// A district that is not a listed district of the place is ignored, as there.
+//
+// The names are compared EXACTLY. The website hands over `canonicalCity(place)`,
+// and the seed wrote the same strings the website's vocabulary is generated from;
+// `places.db.test.ts` holds every one of them against the real seed.
+
+export interface Queryer { query(text: string, values?: unknown[]): Promise<{ rows: Record<string, unknown>[] }> }
+
+export interface PlaceCatalogue {
+  regions: { id: number; name: string }[];
+  cities: { id: number; name: string; regionId: number; isRegion: boolean }[];
+  districts: { id: number; cityId: number; name: string }[];
+}
+
+/** The reference catalogue. Reference tables are public read, with no row security. */
+export async function placeCatalogue(db: Queryer): Promise<PlaceCatalogue> {
+  const regions = (await db.query(
+    'SELECT id, name_ar FROM regions ORDER BY ordinal, id')).rows;
+  const cities = (await db.query(
+    'SELECT id, name_ar, region_id, is_region FROM cities ORDER BY ordinal, id')).rows;
+  const districts = (await db.query(
+    'SELECT id, city_id, name_ar FROM districts ORDER BY city_id, ordinal, id')).rows;
+  return {
+    regions: regions.map((r) => ({ id: Number(r.id), name: String(r.name_ar) })),
+    cities: cities.map((r) => ({
+      id: Number(r.id), name: String(r.name_ar), regionId: Number(r.region_id), isRegion: r.is_region === true,
+    })),
+    districts: districts.map((r) => ({ id: Number(r.id), cityId: Number(r.city_id), name: String(r.name_ar) })),
+  };
+}
+
+/** A filter matching no listing: a place that is not in the catalogue. */
+export const NO_PLACE = Object.freeze({ none: true as const });
+
+export type PlaceFilter =
+  | Record<string, never>
+  | { region: number }
+  | { city: number }
+  | { district: number }
+  | typeof NO_PLACE;
+
+/**
+ * The board filter for a place and, optionally, a district of it. `{}` is no filter
+ * (no place asked for); `NO_PLACE` is a place that matches nothing.
+ */
+export function placeFilter(cat: PlaceCatalogue, place?: string | null, district?: string | null): PlaceFilter {
+  const p = (place ?? '').trim();
+  if (p === '') return {};
+  const d = (district ?? '').trim();
+  const city = cat.cities.find((c) => c.name === p);
+  if (city && d !== '') {
+    const hit = cat.districts.find((x) => x.cityId === city.id && x.name === d);
+    if (hit) return { district: hit.id };
+  }
+  const region = cat.regions.find((r) => r.name === p);
+  if (region) return { region: region.id };
+  if (city) return { city: city.id };
+  return NO_PLACE;
+}
+
+/**
+ * The names a card prints. The district is the catalogue's name when the listing
+ * chose one, else what the advertiser typed (`district_raw`, which G1 already
+ * publishes), else nothing.
+ */
+export function placeNamesOf(
+  cat: PlaceCatalogue,
+  row: { cityId: number | null; districtId: number | null; districtRaw?: string | null },
+): { city: string | null; district: string | null } {
+  const city = row.cityId === null ? null : cat.cities.find((c) => c.id === row.cityId)?.name ?? null;
+  const named = row.districtId === null ? null : cat.districts.find((x) => x.id === row.districtId)?.name ?? null;
+  const raw = (row.districtRaw ?? '').trim();
+  return { city, district: named ?? (raw === '' ? null : raw) };
+}

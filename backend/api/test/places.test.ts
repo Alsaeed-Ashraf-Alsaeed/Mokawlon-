@@ -1,0 +1,75 @@
+// منصة مقاولون — place names to ids and back (core/src/places.ts), over a written-out catalogue.
+import { test, describe } from 'node:test';
+import assert from 'node:assert/strict';
+import { placeCatalogue, placeFilter, placeNamesOf, NO_PLACE, type PlaceCatalogue } from '../../core/src/places.ts';
+
+// A seat (the region and its capital share a name), an ordinary city in that region,
+// a second region, and a district name that repeats in two cities — the shapes the
+// Firestore board's tag rules turn on.
+const CAT: PlaceCatalogue = {
+  regions: [{ id: 1, name: 'الرياض' }, { id: 2, name: 'الشرقية' }],
+  cities: [
+    { id: 10, name: 'الرياض', regionId: 1, isRegion: true },
+    { id: 11, name: 'الخرج', regionId: 1, isRegion: false },
+    { id: 20, name: 'الدمام', regionId: 2, isRegion: false },
+  ],
+  districts: [
+    { id: 100, cityId: 10, name: 'العليا' },
+    { id: 101, cityId: 10, name: 'العزيزية' },
+    { id: 200, cityId: 20, name: 'العزيزية' },
+  ],
+};
+
+describe('placeFilter keeps the Firestore board\'s meaning', () => {
+  const cases: [string, string | null | undefined, string | null | undefined, unknown][] = [
+    ['no place is no filter', undefined, undefined, {}],
+    ['a blank place is no filter', '  ', 'العليا', {}],
+    ['a region name is the whole region', 'الشرقية', undefined, { region: 2 }],
+    ['a seat, with no district, is the province — the wider default', 'الرياض', undefined, { region: 1 }],
+    ['a seat with a listed district of its city narrows to the district', 'الرياض', 'العليا', { district: 100 }],
+    ['an ordinary city is that city', 'الخرج', undefined, { city: 11 }],
+    ['a district that is not listed for the city is ignored', 'الخرج', 'العليا', { city: 11 }],
+    ['a repeated district name resolves within ITS city', 'الدمام', 'العزيزية', { district: 200 }],
+    ['surrounding spaces are not part of a name', ' الدمام ', ' العزيزية ', { district: 200 }],
+    ['a place in no catalogue matches nothing, never everything', 'أتلانتس', undefined, NO_PLACE],
+  ];
+  for (const [name, place, district, want] of cases) {
+    test(name, () => assert.deepEqual(placeFilter(CAT, place, district), want));
+  }
+});
+
+describe('placeNamesOf prints what a card shows', () => {
+  test('ids to names', () => {
+    assert.deepEqual(placeNamesOf(CAT, { cityId: 20, districtId: 200 }), { city: 'الدمام', district: 'العزيزية' });
+  });
+  test('the chosen district wins over what was typed', () => {
+    assert.deepEqual(placeNamesOf(CAT, { cityId: 10, districtId: 100, districtRaw: 'حي آخر' }),
+      { city: 'الرياض', district: 'العليا' });
+  });
+  test('the typed district when none was chosen, and nothing when neither', () => {
+    assert.deepEqual(placeNamesOf(CAT, { cityId: 11, districtId: null, districtRaw: ' حي النرجس ' }),
+      { city: 'الخرج', district: 'حي النرجس' });
+    assert.deepEqual(placeNamesOf(CAT, { cityId: null, districtId: null, districtRaw: '  ' }),
+      { city: null, district: null });
+  });
+  test('an id the catalogue does not hold is no name, not a crash', () => {
+    assert.deepEqual(placeNamesOf(CAT, { cityId: 999, districtId: 999 }), { city: null, district: null });
+  });
+});
+
+test('placeCatalogue maps the rows it is given, and reads only reference tables', async () => {
+  const seen: string[] = [];
+  const db = { query: async (sql: string) => {
+    seen.push(sql);
+    if (/FROM regions/.test(sql)) return { rows: [{ id: '1', name_ar: 'الرياض' }] };
+    if (/FROM cities/.test(sql)) return { rows: [{ id: 10, name_ar: 'الرياض', region_id: '1', is_region: true }] };
+    return { rows: [{ id: 100, city_id: 10, name_ar: 'العليا' }] };
+  } };
+  assert.deepEqual(await placeCatalogue(db), {
+    regions: [{ id: 1, name: 'الرياض' }],
+    cities: [{ id: 10, name: 'الرياض', regionId: 1, isRegion: true }],
+    districts: [{ id: 100, cityId: 10, name: 'العليا' }],
+  });
+  assert.equal(seen.length, 3);
+  assert.ok(seen.every((s) => /FROM (regions|cities|districts)\b/.test(s)), seen.join('\n'));
+});
