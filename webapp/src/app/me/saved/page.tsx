@@ -10,6 +10,7 @@ import { getProperty } from "@/lib/data/properties";
 import { getListing, getListingByLegacySlug } from "@/lib/data/listings";
 import { getRequestFor } from "@/lib/data/requests";
 import { ListingCard } from "@/components/ListingCard";
+import { cardFromListing } from "@/lib/models/listingCard";
 import { RequestCard } from "@/components/RequestCard";
 import { PropertyCard } from "@/components/PropertyCard";
 import { cardFromProperty } from "@/lib/models/propertyCard";
@@ -118,7 +119,7 @@ export default async function SavedPage() {
               <h2 className="text-h3 font-bold">إعلانات السوق</h2>
               <ul className="mt-5 grid grid-cols-1 gap-6 sm:grid-cols-2">
                 {goods.map((g, i) => (
-                  <ListingCard key={g.id} listing={g} index={i} />
+                  <ListingCard key={g.id} listing={cardFromListing(g)} index={i} />
                 ))}
               </ul>
             </section>

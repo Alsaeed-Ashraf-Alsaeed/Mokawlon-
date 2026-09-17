@@ -7,12 +7,12 @@ import { safeImageUrl } from "@/lib/safe";
 import { parseStamp } from "@/lib/models/askedService";
 import { agoLabel } from "@/lib/models/time";
 import {
-  type Listing,
-  metaLine,
-  offerLabel,
-  priceLabel,
-  typeLabel,
-} from "@/lib/models/listing";
+  type ListingCardView,
+  cardMetaLine,
+  cardOfferLabel,
+  cardPriceLabel,
+  cardTypeLabel,
+} from "@/lib/models/listingCard";
 
 /**
  * One listing on the board.
@@ -22,29 +22,32 @@ import {
  * actually compares — how much of it there is, what condition it is in,
  * whether it can be delivered — had nowhere to come from.
  *
- * `metaLine` is a hand-picked handful, not a walk of the catalogue: the card
+ * `cardMetaLine` is a hand-picked handful, not a walk of the catalogue: the card
  * has one line for it and the detail page is where every answer is replayed.
+ *
+ * It takes a `ListingCardView`, not a `Listing` (6a): both databases map into that
+ * shape, and it is the card's whole public surface (see `listingCard.ts`).
  */
 export function ListingCard({
   listing,
   index = 0,
 }: {
-  listing: Listing;
+  listing: ListingCardView;
   index?: number;
 }) {
-  const meta = metaLine(listing);
-  const posted = agoLabel(parseStamp(listing.date));
+  const meta = cardMetaLine(listing);
+  const posted = agoLabel(parseStamp(listing.postedAt));
 
   return (
     <li className="rise-in" style={{ "--i": index } as React.CSSProperties}>
       <CardLink
-        href={`/marketplace/${encodeURIComponent(listing.id)}`}
+        href={listing.href}
         className="panel lift flex h-full flex-col overflow-hidden"
       >
         <div className="relative aspect-[4/3] bg-tint">
-          {listing.images[0] ? (
+          {listing.coverImage ? (
             <Image
-              src={safeImageUrl(listing.images[0])}
+              src={safeImageUrl(listing.coverImage)}
               alt=""
               fill
               sizes="(min-width: 1024px) 25vw, 50vw"
@@ -63,10 +66,10 @@ export function ListingCard({
             className="pointer-events-none absolute inset-x-0 top-0 h-16 bg-gradient-to-b from-black/45 to-transparent"
           />
           <span className="absolute start-3 top-3 rounded-full bg-white/95 px-2.5 py-1 text-xs font-semibold text-accent">
-            {offerLabel(listing)}
+            {cardOfferLabel(listing)}
           </span>
           <span className="absolute end-3 top-3 rounded-full bg-black/45 px-2.5 py-1 text-xs text-white">
-            {typeLabel(listing)}
+            {cardTypeLabel(listing)}
           </span>
           {listing.dealStatus === "sold" && (
             <span className="absolute bottom-3 start-3 rounded-full bg-ink/85 px-2.5 py-1 text-xs text-white">
@@ -85,7 +88,7 @@ export function ListingCard({
           )}
 
           <div className="mt-auto flex items-end justify-between gap-3 pt-3">
-            <p className="font-bold text-accent">{priceLabel(listing)}</p>
+            <p className="font-bold text-accent">{cardPriceLabel(listing)}</p>
             <p className="shrink-0 text-xs text-ink-faint">
               {listing.city}
               {posted ? ` · ${posted}` : ""}

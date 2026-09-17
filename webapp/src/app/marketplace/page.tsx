@@ -4,7 +4,8 @@
 import type { Metadata } from "next";
 import { AppLink as Link } from "@/components/nav/AppLink";
 
-import { listListingsCached, type ListingSort } from "@/lib/data/listings";
+import type { ListingSort } from "@/lib/data/listings";
+import { listListingCards } from "@/lib/data/listingCards";
 import type { ListingCondition, ListingOfferGroup } from "@/lib/models/listing";
 import { CONDITION_LABEL } from "@/lib/models/listing";
 import {
@@ -142,7 +143,7 @@ export default async function MarketplacePage({
   const category = groupFrom(sp.category);
   const condition = conditionFrom(sp.condition);
 
-  const { listings, nextCursor } = await listListingsCached({
+  const { cards, nextCursor } = await listListingCards({
     offerGroup,
     place: sp.city,
     district: sp.district,
@@ -179,7 +180,7 @@ export default async function MarketplacePage({
    *  than what is already on screen. */
   async function loadMore(cursor: string): Promise<MorePage> {
     "use server";
-    const page = await listListingsCached({
+    const page = await listListingCards({
       offerGroup,
       place: sp.city,
       district: sp.district,
@@ -195,8 +196,8 @@ export default async function MarketplacePage({
       cursor,
     });
     return {
-      rows: page.listings.map((l, i) => (
-        <ListingCard key={l.id} listing={l} index={i} />
+      rows: page.cards.map((c, i) => (
+        <ListingCard key={c.href} listing={c} index={i} />
       )),
       next: page.nextCursor,
       href: page.nextCursor ? withCursor(baseHref, page.nextCursor) : null,
@@ -269,7 +270,7 @@ export default async function MarketplacePage({
         </nav>
 
         <div className="py-8">
-          <Toolbar count={listings.length}>
+          <Toolbar count={cards.length}>
             <FilterSelect
               param="category"
               options={LISTING_GROUPS.map((g) => g.label)}
@@ -294,7 +295,7 @@ export default async function MarketplacePage({
             <SinceSelect basePath="/marketplace" />
           </Toolbar>
 
-          {listings.length === 0 ? (
+          {cards.length === 0 ? (
             <EmptyState
               title={
                 filtered
@@ -329,8 +330,8 @@ export default async function MarketplacePage({
               load={loadMore}
               endLabel="وصلت إلى آخر العروض المطابقة"
             >
-              {listings.map((l, i) => (
-                <ListingCard key={l.id} listing={l} index={i} />
+              {cards.map((c, i) => (
+                <ListingCard key={c.href} listing={c} index={i} />
               ))}
             </AppendList>
           )}

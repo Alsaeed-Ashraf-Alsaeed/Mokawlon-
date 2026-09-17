@@ -106,6 +106,13 @@ export type Sort = (typeof SORTS)[number];
 export interface ListingQuery {
   offerGroup?: string;
   category?: string;
+  /**
+   * Several category keys at once — a whole `listing_groups` group, as the website's
+   * board offers (6a), the way G1's `types` carries a `PropertyGroup`. Not on H1's
+   * querystring. Empty matches nothing, never everything: a group whose types all left
+   * the catalogue is not a request for every category.
+   */
+  categories?: readonly string[];
   city?: number;
   region?: number;
   district?: number;
@@ -240,6 +247,9 @@ export async function listListings(
 
   if (q.offerGroup !== undefined) where.push(`l.offer_group = ${push(q.offerGroup)}`);
   if (q.category !== undefined) where.push(`l.category_key = ${push(q.category)}`);
+  if (q.categories !== undefined) {
+    where.push(q.categories.length === 0 ? 'false' : `l.category_key = ANY(${push([...q.categories])}::text[])`);
+  }
   if (q.city !== undefined) where.push(`l.city_id = ${push(q.city)}`);
   if (q.region !== undefined) where.push(`l.region_id = ${push(q.region)}`);
   if (q.district !== undefined) where.push(`l.district_id = ${push(q.district)}`);

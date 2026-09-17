@@ -124,6 +124,14 @@ describe('the filters that reach SQL are the filters that were asked for', () =>
     assert.equal(params.length, 1, 'one parameter, the LIMIT');
   });
 
+  test('a group of categories is one bound array, and an empty group matches nothing', async () => {
+    const { sql, params } = await asked({ categories: ['cement', 'blocks'] });
+    assert.equal(topLevelWhere(sql), 'WHERE l.category_key = ANY($1::text[])');
+    assert.deepEqual(params[0], ['cement', 'blocks']);
+    assert.ok(!sql.includes('blocks'), 'a category key was concatenated');
+    assert.equal(topLevelWhere((await asked({ categories: [] })).sql), 'WHERE false');
+  });
+
   test('and one filter adds exactly one', async () => {
     const { sql, params } = await asked({ city: 3 });
     assert.equal(topLevelWhere(sql), 'WHERE l.city_id = $1');

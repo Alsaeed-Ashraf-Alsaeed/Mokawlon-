@@ -6,6 +6,7 @@ import { redirect } from "next/navigation";
 import { currentPhone } from "@/lib/auth/server";
 import { myListings } from "@/lib/data/listings";
 import { ListingCard } from "@/components/ListingCard";
+import { cardFromListing } from "@/lib/models/listingCard";
 import { MeShell, Empty } from "@/components/me/MeShell";
 import { MyListingActions } from "@/components/me/MyListingActions";
 
@@ -45,7 +46,7 @@ export default async function MyListingsPage() {
               {/* ListingCard renders its own <li>, so it gets its own list
                   rather than nesting inside this one. */}
               <ul>
-                <ListingCard listing={l} index={i} />
+                <ListingCard listing={cardFromListing(l)} index={i} />
               </ul>
               <MyListingActions listing={l} />
             </li>

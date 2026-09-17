@@ -390,6 +390,36 @@ describe('the board pages over real rows, and an unpriced listing is not free', 
       'a floor at the stated quantity matched nothing, so the checks above said nothing');
   });
 
+  test('a group of categories returns exactly those categories, from real rows', async (t) => {
+    if (needDb(t)) return;
+    // 6a: the website board filters by a whole listing group. The unit test pins the SQL;
+    // this pins that ANY($1::text[]) answers against the column. Every H1 fixture is
+    // `cement`, so one row of another category joins it here, inside the same rolled-back
+    // transaction, and is removed again before the next test counts.
+    const q = via(client!);
+    const own = (await client!.query(`SELECT owner_id FROM listings WHERE slug = 'h1-a'`)).rows[0].owner_id;
+    const other = (await client!.query(
+      `SELECT key FROM listing_types WHERE key <> 'cement' ORDER BY ordinal LIMIT 1`)).rows[0].key as string;
+    await client!.query('SAVEPOINT cat');
+    try {
+      const { rows: [l] } = await client!.query(
+        `INSERT INTO listings (owner_id, slug, title, category_key, offer_type, offer_group, quantity)
+         VALUES ($1,'h1-cat-other','صنف آخر للاختبار',$2,'sale','sale',1) RETURNING id`, [own, other]);
+      await client!.query(`INSERT INTO listing_images (listing_id, ordinal, url) VALUES ($1,1,'https://x/1.webp')`, [l.id]);
+      await client!.query(`UPDATE listings SET status='approved', reviewed_at=now(),
+         expires_at = now() + interval '90 days' WHERE id=$1`, [l.id]);
+      const cats = async (categories: string[]) => [...new Set(
+        (await listListings(q, { categories, limit: 50 })).items
+          .filter((i) => i.slug?.startsWith('h1-')).map((i) => i.categoryKey))].sort();
+      assert.deepEqual(await cats(['cement']), ['cement']);
+      assert.deepEqual(await cats([other]), [other], 'CONTROL: the other category is live and found');
+      assert.deepEqual(await cats(['cement', other]), ['cement', other].sort());
+      assert.deepEqual(await cats([]), []);
+    } finally {
+      await client!.query('ROLLBACK TO SAVEPOINT cat');
+    }
+  });
+
   test('and a zero quantity reaches the client as null, not as zero', async (t) => {
     if (needDb(t)) return;
     const q = via(client!);

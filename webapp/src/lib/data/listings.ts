@@ -22,7 +22,7 @@ import "server-only";
 import { adminDb } from "@/lib/firebase/admin";
 import { asNum, asString } from "@/lib/models/parse";
 import { ALL_CITIES_SENTINEL, canonicalCity, placeFilterTag } from "@/lib/cities";
-import { typesInGroup } from "@/lib/generated/listingSchema";
+import { PAGE_SIZE as BOARD_PAGE_SIZE, categoryKeys as boardCategoryKeys } from "@/lib/models/marketplaceBoard";
 import {
   type Listing,
   type ListingCondition,
@@ -36,7 +36,7 @@ const configured = (): boolean => Boolean(process.env.FIREBASE_SERVICE_ACCOUNT);
 
 const col = () => adminDb().collection("listings");
 
-export const PAGE_SIZE = 24;
+export const PAGE_SIZE = BOARD_PAGE_SIZE;
 
 export type ListingSort = "newest" | "priceAsc" | "priceDesc";
 
@@ -86,10 +86,7 @@ const fromDoc = (d: FirebaseFirestore.QueryDocumentSnapshot): Listing =>
  * being worth the completeness.
  */
 function categoryKeys(value: string | undefined): string[] {
-  if (!value) return [];
-  const inGroup = typesInGroup(value);
-  if (inGroup.length) return inGroup.map((t) => t.key).slice(0, 10);
-  return [value];
+  return boardCategoryKeys(value).slice(0, 10);
 }
 
 export async function listListings(
