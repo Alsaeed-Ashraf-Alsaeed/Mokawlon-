@@ -192,22 +192,26 @@ test('listings: delivery is decided as Firestore decided it, and every disagreem
       [false, 'none', 'none', false, false],
       [undefined, '', null, false, false],
     ];
-    const docs = cases.map(([available, scope], i) => ({
-      path: `listings/deliv${i}`, id: `deliv${i}`,
-      data: { ...LOADERS.listings.data(who, `deliv${i}`), deliveryScope: scope,
-              ...(available === undefined ? {} : { deliveryAvailable: available }) },
-    }));
-    write('listings', docs);
-    write('*/goods', []);
-    const out = await listings.run({ sql: db, dir, runId: await newRun('listings'), log: () => {} });
-    assert.equal(out.loaded, docs.length, 'CONTROL: ' + JSON.stringify(out));
+    // ONE LOAD PER CASE, so the flag is pinned per case rather than as a total: a
+    // `DELIVERING` that wrongly included `none` unflags true+none and flags false+none, and
+    // the total does not move (`mokawlon-47`, a surviving mutant).
+    for (const [i, [available, scope, , , flagged]] of cases.entries()) {
+      write('listings', [{
+        path: `listings/deliv${i}`, id: `deliv${i}`,
+        data: { ...LOADERS.listings.data(who, `deliv${i}`), deliveryScope: scope,
+                ...(available === undefined ? {} : { deliveryAvailable: available }) },
+      }]);
+      write('*/goods', []);
+      const out = await listings.run({ sql: db, dir, runId: await newRun('listings'), log: () => {} });
+      assert.equal(out.loaded, 1, `CONTROL, case ${i}: ` + JSON.stringify(out));
+      assert.equal(out.flags.get('delivery_disagrees') ?? 0, flagged ? 1 : 0, `delivery_disagrees, case ${i}`);
+    }
     const { rows } = await db.query(
       `SELECT m.source_path, l.delivery_scope::text AS scope, l.delivery_available
          FROM migration_id_map m JOIN listings l ON l.id = m.entity_id WHERE m.entity = 'listings'`);
     const by = Object.fromEntries(rows.map((r) => [r.source_path.split('/').pop(), r]));
     cases.forEach(([, , scope, available], i) =>
       assert.deepEqual([by[`deliv${i}`].scope, by[`deliv${i}`].delivery_available], [scope, available], `case ${i}`));
-    assert.equal(out.flags.get('delivery_disagrees'), cases.filter((c) => c[4]).length);
   });
 });
 
@@ -219,6 +223,8 @@ test('listings and goods: words that parse set the price; the words win a disagr
       ['words-only', { priceText: '5000' }, 5000],
       ['arabic-digits', { priceText: '٥٠٠٠ ريال' }, 5000],
       ['words-and-number-agree', { price: 5000, priceText: '5000' }, 5000],
+      // Agreement is judged to the cent the column stores: 1500.004 IS 1500.00, no flag.
+      ['agree-to-the-cent', { price: 1500.004, priceText: '1500' }, 1500],
       ['words-and-number-disagree', { price: 22, priceText: '25' }, 25],
       ['words-that-do-not-parse', { price: 22, priceText: 'قابل للتفاوض' }, 22],
       ['zero-beside-words', { price: 0, priceText: 'على السوم' }, null],

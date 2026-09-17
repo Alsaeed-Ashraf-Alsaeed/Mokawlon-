@@ -29,10 +29,29 @@
 -- zero beside words that parse, since `parse_loose_price` never returns 0 — so setting it
 -- NULL keeps that CHECK true. On a database built from empty there is nothing to change.
 
+-- ## The data half runs as the ETL, or it un-approves what it touches
+--
+-- `trg_properties_publish` and `trg_listings_publish` read any change outside their
+-- exemption lists as the seller editing the advert, and send it back to review — status
+-- pending, the approval erased, off both boards. `price` is not exempt, because a seller
+-- changing a price IS an edit. Run as the migration owner with no role, the two UPDATEs
+-- below did exactly that to every approved advert priced 0 (`mokawlon-47`, built on a
+-- seeded pre-0216 state: approved and live before, pending and hidden after; approved and
+-- live inside the bypass). So they run inside `app_is_etl()`'s bypass — the owner's login
+-- plus `app.role = 'etl'`. is_local does NOT confine it to this file: `node-pg-migrate`
+-- runs every pending migration in ONE transaction by default (`--single-transaction`,
+-- default true), so a later migration in the same run would inherit the bypass. It is
+-- ended explicitly, right after the two statements that need it.
+--
+-- 0196's `UPDATE properties SET price = NULL WHERE price = 0` has the same shape and was
+-- never replayed on a seeded state; it is applied everywhere and left as history.
+
 -- Up Migration
 
+SELECT set_config('app.role', 'etl', true);
 UPDATE properties SET price = NULL WHERE price = 0;
 UPDATE listings SET price = NULL WHERE price = 0;
+SELECT set_config('app.role', '', true);
 
 ALTER TABLE properties DROP CONSTRAINT properties_price_check;
 ALTER TABLE properties ADD CONSTRAINT properties_price_check
