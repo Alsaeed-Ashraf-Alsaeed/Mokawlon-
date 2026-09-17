@@ -27,7 +27,7 @@ import type { OfferGroup } from "@/lib/models/property";
 import { cachedListing } from "./cached";
 import { publicReadsFrom } from "@/lib/postgres/mode";
 import { publicReader } from "@/lib/postgres/reader";
-import { placeIndexFromPostgres } from "./propertyPlacesPostgres";
+import { makePlaceIndex, placeIndexFromPostgres } from "./propertyPlacesPostgres";
 
 /** Below this a city is served by the board's own filter, not by a page. */
 export const MIN_FOR_PAGE = 3;
@@ -97,11 +97,13 @@ const sharedIndex = cachedListing<Record<string, never>, PropertyPlaceIndex>(
   TTL_MS / 1000,
 );
 
+const postgresIndex = makePlaceIndex(async () => placeIndexFromPostgres(await publicReader()));
+
 export async function propertyPlaceIndex(): Promise<PropertyPlaceIndex> {
-  // Postgres answers with one GROUP BY over the live board, so none of the scan's
-  // hour-long caching applies; a failure fails the page rather than emptying the
-  // city list, because an empty list reads as "no city has a listing" (5d).
-  if (publicReadsFrom(process.env) === "postgres") return placeIndexFromPostgres(await publicReader());
+  // Postgres: one GROUP BY over the live board, held a few minutes per process
+  // (`makePlaceIndex`). A failure fails the page rather than emptying the city list,
+  // because an empty list reads as "no city has a listing" (5d).
+  if (publicReadsFrom(process.env) === "postgres") return postgresIndex();
   if (cached && Date.now() - cached.at < TTL_MS) return cached.value;
   if (!configured()) return { cities: [] };
   let value: PropertyPlaceIndex;

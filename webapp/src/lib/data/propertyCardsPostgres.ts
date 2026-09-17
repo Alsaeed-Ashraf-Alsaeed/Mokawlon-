@@ -17,12 +17,22 @@
  *    filters nothing, as on Firestore;
  *  - `postedAfter` (a Riyadh calendar date) as that day's Riyadh midnight;
  *  - a cursor core did not mint — a Firestore cursor from before the switch, a
- *    hand-edited URL — restarts at the first page rather than failing the page.
+ *    hand-edited URL — restarts at the first page rather than failing the page. ONLY
+ *    that: any other failure is thrown, so an outage during "load more" is an error,
+ *    never page one appended again.
+ *
+ * WHAT A PAGE PUBLISHES besides the cards: the cursor, in the `after` link and in
+ * "load more" — base64url of [sort, the last card's posted_at to the microsecond (or
+ * its price), its id] (`mokawlon-47`). Not a new class: the Firestore cursor published
+ * `date`, and a price is already on the card. The raw-body check (5e) allowlists it
+ * by name.
  *
  * Two answers DIFFER from the Firestore board, on purpose: under a price order an
  * unpriced listing («على السوم») is shown last instead of hidden, and a posted-after
  * window still applies under a price order. Both were limits of Firestore's
- * one-range-per-query rule, not product decisions.
+ * one-range-per-query rule, not product decisions. And one trivially: core's
+ * posted-after is `>` Riyadh midnight where Firestore's was `>=` the date string, so a
+ * listing stamped at exactly 00:00:00.000 that day is left out.
  *
  * Postgres mode is not switched on until the detail page reads Postgres too (5e):
  * a card links to its slug, which only that page resolves.
@@ -53,7 +63,9 @@ export async function cardsFromPostgres(
   const q: PropertyQuery = {
     offerGroup: opts.offerGroup ?? "sale",
     ...where,
-    ...(keys.length > 0 ? { types: keys } : {}),
+    // One key as `type`: equality reaches properties_board_type, and ANY does not
+    // (`mokawlon-47`: 310 against 793 buffers for a villa board).
+    ...(keys.length === 1 ? { type: keys[0] } : keys.length > 1 ? { types: keys } : {}),
     ...(opts.postedAfter ? { postedAfter: `${opts.postedAfter}T00:00:00+03:00` } : {}),
     sort: opts.sort ?? "newest",
     priceMin: orUndefined(opts.priceMin),

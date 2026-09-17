@@ -2,7 +2,7 @@
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 import { describe, expect, it } from "vitest";
-import { placeIndexFromPostgres } from "@/lib/data/propertyPlacesPostgres";
+import { PLACE_INDEX_TTL_MS, makePlaceIndex, placeIndexFromPostgres } from "@/lib/data/propertyPlacesPostgres";
 
 describe("the city index from Postgres has the Firestore index's shape", () => {
   it("names, totals and the per-offer breakdown, busiest first as core orders them", async () => {
@@ -19,3 +19,25 @@ describe("the city index from Postgres has the Firestore index's shape", () => {
     });
   });
 });
+
+describe("the Postgres city index is held, not read per render", () => {
+  const index = { cities: [] };
+  it("two calls within the window are one read — the city page's metadata and page", async () => {
+    let clock = 0, loads = 0;
+    const get = makePlaceIndex(async () => { loads++; return index; }, () => clock);
+    await Promise.all([get(), get()]);
+    await get();
+    expect(loads).toBe(1);
+    clock = PLACE_INDEX_TTL_MS;
+    await get();
+    expect(loads).toBe(2);
+  });
+  it("a failed read is not held", async () => {
+    let loads = 0;
+    const get = makePlaceIndex(async () => { if (loads++ === 0) throw new Error("down"); return index; }, () => 0);
+    await expect(get()).rejects.toThrow("down");
+    await expect(get()).resolves.toBe(index);
+    expect(loads).toBe(2);
+  });
+});
+

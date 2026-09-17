@@ -99,8 +99,9 @@ const oneOf = <T extends string>(allowed: readonly T[], v: string | null): T | n
  *
  * Reads only what the card shows. Core's card also carries `description`,
  * `advertiserRole`, `priceNegotiable`, `postedAt`, the ids and `districtRaw`; none
- * of them is copied, and `description` above all — free text carries whatever was
- * typed into it (`mokawlon-e6`).
+ * of them is copied into the card, and `description` above all — free text carries
+ * whatever was typed into it (`mokawlon-e6`). The board's CURSOR, beside the cards,
+ * does carry the last card's `postedAt` and id; see `propertyCardsPostgres.ts`.
  *
  * The link is the slug, which the Postgres detail page resolves; the id when a row
  * has none.

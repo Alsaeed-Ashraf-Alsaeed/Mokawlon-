@@ -4,7 +4,8 @@
 import { describe, expect, it } from "vitest";
 import { cardsFromPostgres } from "@/lib/data/propertyCardsPostgres";
 import { makePlaces } from "@/lib/data/placeCatalogue";
-import { typeKeys } from "@/lib/models/propertyBoard";
+import { PAGE_SIZE, typeKeys } from "@/lib/models/propertyBoard";
+import { cardOfferLabel } from "@/lib/models/property";
 import { encodeCursor } from "../../../../backend/core/src/cursor.ts";
 import type { PlaceCatalogue } from "../../../../backend/core/src/places.ts";
 
@@ -90,11 +91,59 @@ describe("the board's filters reach core translated", () => {
     expect(seen).toHaveLength(0);
   });
 
+  /** The statement's own WHERE, between the view and the ORDER BY. */
+  const whereOf = (sql: string) => sql.slice(sql.indexOf("FROM properties_live p"), sql.lastIndexOf("ORDER BY"));
+
+  it("THE BOARD AS THE PAGES CALL IT — every range null, no type — is an unfiltered board", async () => {
+    // What the board page passes when nothing is chosen: null for each range (`posInt`),
+    // no type. A null reaching core as a value is `p.price >= NULL`, and an empty type
+    // list is `WHERE false` — both an empty board, and both survived every test
+    // before (`mokawlon-47`).
+    const { db, seen } = fakeDb([]);
+    await cardsFromPostgres(db, places, {
+      offerGroup: "sale", place: undefined, district: undefined, type: undefined, postedAfter: null,
+      sort: "newest", priceMin: null, priceMax: null, areaMin: null, areaMax: null, rooms: null, baths: null,
+      cursor: null,
+    });
+    const where = whereOf(seen[0].sql);
+    expect(where).toContain("p.offer_group = $1");
+    expect(where).not.toMatch(/false|price|area|rooms|bathrooms|property_type|posted_at >/);
+    expect(seen[0].params).not.toContain(null);
+    // The offer group and the LIMIT, nothing else.
+    expect(seen[0].params).toEqual(["sale", PAGE_SIZE + 1]);
+  });
+
   it("an unknown type filters nothing, as on Firestore", async () => {
     const { db, seen } = fakeDb([]);
     await cardsFromPostgres(db, places, { type: "no-such-type" });
-    // The column is selected and read by the published counts; the FILTER is what must be absent.
-    expect(seen[0].sql).not.toMatch(/p\.property_type = (\$|ANY)/);
+    expect(whereOf(seen[0].sql)).not.toMatch(/property_type|false/);
+  });
+
+  it("one type is equality, which the board's type index serves; a group is ANY", async () => {
+    const one = fakeDb([]);
+    await cardsFromPostgres(one.db, places, { type: "villa" });
+    expect(whereOf(one.seen[0].sql)).toMatch(/p\.property_type = \$\d/);
+    expect(whereOf(one.seen[0].sql)).not.toContain("ANY");
+    const group = fakeDb([]);
+    await cardsFromPostgres(group.db, places, { type: "residential" });
+    expect(whereOf(group.seen[0].sql)).toContain("ANY(");
+  });
+
+  it("a page is the board's page size unless a caller asks for another", async () => {
+    const board = fakeDb([]);
+    await cardsFromPostgres(board.db, places, {});
+    expect(board.seen[0].params.at(-1)).toBe(PAGE_SIZE + 1);
+    const city = fakeDb([]);
+    await cardsFromPostgres(city.db, places, { limit: 24 });
+    expect(city.seen[0].params.at(-1)).toBe(25);
+  });
+
+  it("a database failure is thrown, never answered with page one", async () => {
+    const { db, seen } = fakeDb([row()], new Error("connection lost"));
+    await expect(cardsFromPostgres(db, places, {
+      cursor: encodeCursor("newest", "2026-03-04 09:00:00.123456+00", "01890a5d-ac96-774b-bcce-b302099a9001"),
+    })).rejects.toThrow("connection lost");
+    expect(seen).toHaveLength(1);
   });
 
   it("a cursor core did not mint restarts at the first page", async () => {
@@ -126,6 +175,27 @@ describe("what comes back is a card, and nothing more", () => {
     expect(text).not.toContain(DESCRIPTION);
     expect(text).not.toContain("RAW-DISTRICT-SENTINEL");
     expect(text).not.toContain("owner");
+  });
+
+  it("a card with no offer group has no offer chip — never «للبيع»", async () => {
+    const { db } = fakeDb([row({ offer_group: null, offer_type: null })]);
+    const [card] = (await cardsFromPostgres(db, places, {})).cards;
+    expect(cardOfferLabel(card)).toBeNull();
+    // CONTROL: a card that has one does.
+    const { db: db2 } = fakeDb([row()]);
+    expect(cardOfferLabel((await cardsFromPostgres(db2, places, {})).cards[0])).not.toBeNull();
+  });
+
+  it("the link falls back to the id and is encoded; zero, blank and unknown are null", async () => {
+    const { db } = fakeDb([row({
+      slug: null, price: "0", cover_image: "", property_type: "", offer_type: "", deal_status: "sold",
+    })]);
+    const [card] = (await cardsFromPostgres(db, places, {})).cards;
+    expect(card.href).toBe("/properties/01890a5d-ac96-774b-bcce-b302099a9001");
+    expect(card).toMatchObject({ price: null, coverImage: null, propertyType: null, offerType: null, dealStatus: null });
+    const { db: db2 } = fakeDb([row({ slug: "فيلا للبيع/الرياض" })]);
+    expect((await cardsFromPostgres(db2, places, {})).cards[0].href)
+      .toBe(`/properties/${encodeURIComponent("فيلا للبيع/الرياض")}`);
   });
 
   it("the names, the slug link, and absence as null — never an invented value", async () => {

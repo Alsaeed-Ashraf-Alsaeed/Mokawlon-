@@ -29,7 +29,7 @@ import {
   NO_PLACE, placeCatalogue, placeFilter, placeNamesOf,
   type PlaceCatalogue, type PlaceFilter,
 } from "../../../../backend/core/src/places.ts";
-import { canonicalCity } from "@/lib/cities";
+import { ALL_CITIES_SENTINEL, canonicalCity } from "@/lib/cities";
 import { publicReader } from "@/lib/postgres/reader";
 
 /** The shortest interval between two reloads triggered by a miss. */
@@ -62,6 +62,10 @@ export function makePlaces(load: () => Promise<PlaceCatalogue>, now: () => numbe
   return {
     boardPlaceFilter: (place, district) => {
       const canonical = canonicalCity(place);
+      // «الكل» is the "all cities" filter value, not a place: the Firestore board skips
+      // it, so it is no filter here too — never NO_PLACE, which would empty a board
+      // old and shared URLs still carry (`mokawlon-47`).
+      if (canonical === ALL_CITIES_SENTINEL) return Promise.resolve({});
       return withReload((cat) => placeFilter(cat, canonical, district), (f) => f === NO_PLACE);
     },
     cardPlaceNames: (row) => withReload(

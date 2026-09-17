@@ -9,6 +9,15 @@
  *
  * Core counts only live adverts and names each city canonically, so nothing is folded
  * here. Its `unplaced` figure has no reader on the website yet and is not carried.
+ *
+ * ## Held for a few minutes per process
+ *
+ * Uncached, it cost a sequential scan of the board with `account_is_live` per row
+ * from row security — 41,721 buffers and ~100 ms at 20,000 live listings, growing
+ * with the board — on every board render, every filter change and every page, and
+ * TWICE per city page (metadata and page) (`mokawlon-47`). A city index a few
+ * minutes old is what the Firestore one was an hour old. A failed read is not kept:
+ * the page fails, rather than showing a city list that reads "no city has a listing".
  */
 import { propertyPlaces } from "../../../../backend/core/src/property-places.ts";
 import type { Queryer } from "../../../../backend/core/src/contractors.ts";
@@ -20,3 +29,22 @@ export async function placeIndexFromPostgres(db: Queryer): Promise<PropertyPlace
     cities: items.map((c) => ({ city: c.name, count: c.total, byOffer: { ...c.byOffer } })),
   };
 }
+
+/** How long a Postgres city index is reused. */
+export const PLACE_INDEX_TTL_MS = 5 * 60_000;
+
+/** A loader held for `ttlMs`, shared by concurrent callers, not kept on failure. */
+export function makePlaceIndex(
+  load: () => Promise<PropertyPlaceIndex>, now: () => number = Date.now, ttlMs = PLACE_INDEX_TTL_MS,
+): () => Promise<PropertyPlaceIndex> {
+  let held: Promise<PropertyPlaceIndex> | undefined;
+  let at = 0;
+  return () => {
+    if (!held || now() - at >= ttlMs) {
+      at = now();
+      held = load().catch((err: unknown) => { held = undefined; throw err; });
+    }
+    return held;
+  };
+}
+

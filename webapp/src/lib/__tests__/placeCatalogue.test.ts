@@ -96,6 +96,10 @@ describe("boardPlaceFilter says what placeFilterTag says", () => {
 
   it("no place is no filter, and a place in no vocabulary matches nothing", async () => {
     expect(await places.boardPlaceFilter(undefined)).toEqual({});
+    // «الكل» is the all-cities value: the whole board, as Firestore skips it.
+    expect(await places.boardPlaceFilter("الكل")).toEqual({});
+    expect(await places.boardPlaceFilter(" الكل ")).toEqual({});
+    expect(await places.boardPlaceFilter("الكل", "العليا")).toEqual({});
     expect(await places.boardPlaceFilter("أتلانتس")).toEqual({ none: true });
   });
 });

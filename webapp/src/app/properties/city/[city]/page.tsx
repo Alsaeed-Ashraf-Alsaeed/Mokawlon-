@@ -75,8 +75,11 @@ const offerFrom = (raw: string | undefined): OfferGroup =>
  * param. Dev never caught it because dev renders every request on demand.
  *
  * The tabs could have moved into the path to keep the page static, but the
- * page is cheap either way: `propertyPlaceIndex` and `listPropertyCards`
- * both cache across instances, so a request costs a cache read, not a sweep.
+ * page is cheap either way. On Firestore `propertyPlaceIndex` and the board read
+ * both cache across instances, so a request costs a cache read, not a sweep. On
+ * Postgres the city index is held a few minutes per process — which also makes the
+ * metadata's call and the page's call one read — and the board read is a keyset
+ * query of a few hundred buffers, not cached.
  *
  */
 const path = (city: string, offer: OfferGroup) =>
