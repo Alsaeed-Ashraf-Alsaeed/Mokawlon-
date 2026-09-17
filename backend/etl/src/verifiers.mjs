@@ -1085,7 +1085,8 @@ export const listingsMatchSource = fidelity({
   sql: `SELECT m.source_path, l.legacy_slug, l.title, l.status::text AS status,
                l.city_id, l.district_id,
                l.category_key, l.offer_type, l.migrated, l.price_text, l.price,
-               l.condition::text AS condition,
+               l.condition::text AS condition, l.delivery_available,
+               round(parse_loose_price(l.price_text), 2)::text AS words_price,
                l.was_large_equipment, l.legacy_contact_phone, l.slug,
                (SELECT count(*)::int FROM listing_images i WHERE i.listing_id = l.id) AS images
           FROM listings l
@@ -1104,9 +1105,13 @@ export const listingsMatchSource = fidelity({
         ['offer_type', r.offer_type, 'sale'],
         ['legacy_slug', r.legacy_slug, `${doc.path.split('/')[1]}__${doc.id}`],
         ['images', r.images, d.imagesUrl ? 1 : 0],
-        // A good's price is a number or words; words go to `price_text`, never here.
+        // A good's price is a number or words. Words go to `price_text`, and when they
+        // parse the number is theirs (listings_check5); `words_price` is that parse of the
+        // loaded text, whose own fidelity is not compared on this branch.
         ['price', r.price === null ? null : Number(r.price),
-         typeof d.price === 'number' && d.price > 0 ? d.price : null],
+         r.words_price !== null && r.words_price !== undefined ? Number(r.words_price)
+           : (typeof d.price === 'number' && d.price > 0 ? d.price : null)],
+        ['delivery_available', r.delivery_available, false],
         ['slug is real', r.slug?.startsWith('pending-') ? 'placeholder' : 'ok', 'ok'],
       ];
     }
@@ -1124,8 +1129,14 @@ export const listingsMatchSource = fidelity({
       ['condition', r.condition,
        Object.hasOwn(CONDITION_LABEL, d.condition ?? '') ? CONDITION_LABEL[d.condition] : null],
       // Zero is «السعر عند الطلب» on Firestore and NULL here; see L4's note.
+      // Words that parse set the number (listings_check5); `price_text` is compared above.
       ['price', r.price === null ? null : Number(r.price),
-       typeof d.price === 'number' && d.price > 0 ? d.price : null],
+       r.words_price !== null && r.words_price !== undefined ? Number(r.words_price)
+         : (typeof d.price === 'number' && d.price > 0 ? d.price : null)],
+      // Firestore's card and filter followed the boolean; Postgres can say "delivers" only
+      // through a delivering scope, so both halves must hold.
+      ['delivery_available', r.delivery_available,
+       d.deliveryAvailable === true && ['city', 'region', 'kingdom'].includes(d.deliveryScope)],
       // The raw number is kept whether or not it normalises.
       ['legacy_contact_phone', r.legacy_contact_phone ?? '', d.contactPhone ?? ''],
       ['images', r.images, (d.images ?? []).filter((u) => typeof u === 'string' && u).length],

@@ -53,8 +53,10 @@ export const REASONS_HERE = ['orphan_advert', 'good_already_a_listing',
 export const FLAGS_HERE = [
   'city_unmapped',
   'contact_phone_unusable',
+  'delivery_disagrees',
   'district_unmapped',
   'enum_value_unknown',
+  'price_disagrees_with_words',
   'sentinel_city',
 ];
 
@@ -72,6 +74,9 @@ export const FLAGS_HERE = [
  * loads as NULL with a flag rather than failing every listing with it. `''` is how both
  * clients write "unstated" and stays NULL, as before.
  */
+/** The scopes that mean the seller delivers — what `delivery_available` is generated from. */
+const DELIVERING = new Set(['city', 'region', 'kingdom']);
+
 export const ENUM_WIRE = {
   condition: { new: 'isNew', likeNew: 'likeNew', used: 'used', refurbished: 'refurbished', scrap: 'scrap' },
   price_unit: { total: 'total', perUnit: 'perUnit', perHour: 'perHour', perDay: 'perDay',
@@ -188,6 +193,39 @@ export async function run({ sql, dir, runId, log }) {
       return label;
     };
 
+    // DELIVERY, decided the way Firestore decided it. Firestore stores `deliveryAvailable`
+    // and `deliveryScope` apart, the old publish form let them disagree («بدون توصيل» with
+    // «التوصيل متاح» ticked), and the card and the delivery filter followed the BOOLEAN
+    // (`listing.ts`: "the indexed half always won"). Postgres keeps only the scope —
+    // `delivery_available` is GENERATED from it (0090) — so the loader writes the scope
+    // the boolean implies:
+    //   boolean not true, scope says it delivers  → scope `none`, flagged
+    //   boolean true, scope says it does not      → cannot be said; scope kept, flagged
+    // (`mokawlon-47`, 6a audit: the loader never read the boolean.)
+    let deliveryScope = wire('delivery_scope', data.deliveryScope);
+    const delivers = DELIVERING.has(deliveryScope);
+    if (data.deliveryAvailable !== true && delivers) {
+      deliveryScope = 'none';
+      q.flag('delivery_disagrees');
+    } else if (data.deliveryAvailable === true && !delivers) {
+      q.flag('delivery_disagrees');
+    }
+
+    // PRICE. A number, or the seller's words — and when the words parse, the number the
+    // words say. `listings_check5` requires `price` to equal `parse_loose_price(price_text)`
+    // whenever the words parse, so words like «5000» beside no number (every `goods` price
+    // typed as a string, which `normaliseGood` puts in `priceText`) failed the INSERT and,
+    // the load being one transaction, every listing with it. The words win a disagreement,
+    // which is that CHECK's own rule; it is flagged. (`mokawlon-47`, 6a audit, built.)
+    let price = statedPrice(data.price);
+    if (typeof data.priceText === 'string' && data.priceText.trim() !== '') {
+      const { rows: [p] } = await sql.query('SELECT round(parse_loose_price($1), 2)::text AS v', [data.priceText]);
+      if (p.v !== null) {
+        if (price !== null && Number(price.toFixed(2)) !== Number(p.v)) q.flag('price_disagrees_with_words');
+        price = Number(p.v);
+      }
+    }
+
     const specs = { ...(data.specs ?? {}) };
     // The flag becomes a column; what is left of `specs` is the seller's own
     // fields, and an empty object is not a value worth storing.
@@ -217,8 +255,9 @@ export async function run({ sql, dir, runId, log }) {
       quantity: data.quantity ?? null,
       unit_key: data.unit || null,
       min_order: data.minOrder ?? null,
-      // Zero is Firestore's «السعر عند الطلب», not a price; see `price.mjs`.
-      price: statedPrice(data.price),
+      // Zero is Firestore's «السعر عند الطلب», not a price (`price.mjs`); words that parse
+      // set it too — see PRICE above.
+      price,
       price_unit: wire('price_unit', data.priceUnit),
       price_negotiable: data.priceNegotiable === true,
       price_text: data.priceText || null,
@@ -227,7 +266,7 @@ export async function run({ sql, dir, runId, log }) {
       location_raw: city ? null : (String(data.city ?? '').trim() || null),
       district_raw: district ? null : (data.district || null),
       location_url: data.locationUrl || null,
-      delivery_scope: wire('delivery_scope', data.deliveryScope),
+      delivery_scope: deliveryScope,
       specs: Object.keys(specs).length ? JSON.stringify(specs) : null,
       status: data.status || 'pending',
       deal_status: wire('deal_status', data.dealStatus),

@@ -137,6 +137,20 @@ describe("the card carries its pinned keys and nothing about the seller", () => 
     expect(listingCardFromCore({ ...core, condition: "new" }, { city: null }).condition).toBeNull();
     expect(listingCardFromCore({ ...core, condition: "toString" }, { city: null }).condition).toBeNull();
     expect(cardPriceLabel(pg)).toBe("السعر عند الطلب");
+    // 0216 makes a zero price unstorable; the card still reads one as unpriced, never as
+    // the cheapest listing on the board.
+    expect(listingCardFromCore({ ...core, price: 0 }, { city: null }).price).toBeNull();
+  });
+
+  it("the unit key wins over the raw unit; an unknown offer key labels as nothing, not as itself", () => {
+    expect(listingCardFromCore({ ...core, unitKey: "طن", unitRaw: "طنية" }, { city: null }).unit).toBe("طن");
+    expect(cardOfferLabel({ offerType: "no-such-offer" })).toBe("");
+    expect(cardTypeLabel({ category: "no-such-leaf" })).toBe("no-such-leaf");
+  });
+
+  it("the Firestore card's city is the listing's city, not its region", () => {
+    expect(cardFromListing(listing({ region: "منطقة مكة المكرمة", city: "جدة" })).city).toBe("جدة");
+    expect(cardFromListing(listing({ region: "منطقة مكة المكرمة", city: "" })).city).toBeNull();
   });
 });
 

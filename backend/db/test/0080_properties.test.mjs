@@ -674,7 +674,11 @@ describe('the nullable price reaches a database that already exists', () => {
 
     await db.query('BEGIN');
     try {
-      // 1. Put it back the way a pre-7d0b9f3 database is, rows and all.
+      // 1. Put it back the way a pre-7d0b9f3 database is, rows and all — including the
+      //    CHECK that admitted a zero, which 0216 later tightened to `price > 0`.
+      await db.query('ALTER TABLE properties DROP CONSTRAINT properties_price_check');
+      await db.query(`ALTER TABLE properties ADD CONSTRAINT properties_price_check
+        CHECK (price IS NULL OR price BETWEEN 0 AND 100000000000)`);
       await db.query('ALTER TABLE properties ALTER COLUMN price SET DEFAULT 0');
       await db.query('UPDATE properties SET price = 0 WHERE price IS NULL');
       await db.query('ALTER TABLE properties ALTER COLUMN price SET NOT NULL');

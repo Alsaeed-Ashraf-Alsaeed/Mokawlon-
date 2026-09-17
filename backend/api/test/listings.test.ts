@@ -84,10 +84,12 @@ describe('a listing card carries the goods and nothing about the seller', () => 
       // `CHECK (min_order <= quantity OR quantity = 0)` says zero means
       // unspecified — so zero must not reach a client as a number.
       //
-      // `price` is NULLABLE. A zero there is a real price of zero and passes
-      // through untouched. Treating it as a sentinel would be the properties
-      // handling applied by reflex to a column that does not need it, and it
-      // would turn a genuinely free item into an unpriced one.
+      // `price` is NULLABLE, and since 0216 its CHECK refuses zero: absence is NULL
+      // and a price is positive, so the mapper passes the column through with no
+      // sentinel handling. The fake '0.00' below is a value the table refuses; it is
+      // here to show the mapper does not re-decide absence on its own. (This comment
+      // used to call a zero "a real price of zero" — `mokawlon-47`, 6a audit: the
+      // loader, parse_loose_price and the website all read it as unpriced.)
       const { db } = fakeDb([row({ quantity: '0.000', min_order: '0.000', price: '0.00' })]);
       const [card] = (await listListings(db, {})).items;
       assert.equal(card.quantity, null);

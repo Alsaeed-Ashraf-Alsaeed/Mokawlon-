@@ -199,7 +199,8 @@ function card(r: Record<string, unknown>): ListingCard {
     brand: str(r.brand),
     model: str(r.model),
     // `statedNum`, because zero is "nobody said". `price` uses `num`: it is
-    // nullable, so a zero there is a real price of zero.
+    // nullable, and since 0216 a zero is not storable at all — absence is NULL, a
+    // price is positive — so there is no sentinel to decode here.
     quantity: statedNum(r.quantity),
     minOrder: statedNum(r.min_order),
     unitKey: str(r.unit_key),
@@ -332,7 +333,7 @@ export async function listListings(
   // includes zero, which is most of them.
   if (q.qtyMin !== undefined) where.push(`${stated('quantity')} >= ${push(q.qtyMin)}`);
   // NOT through `stated`: `price` is nullable, so a null is already absent from
-  // every comparison and a zero is a real price.
+  // every comparison, and 0216 makes a zero unstorable.
   if (q.priceMin !== undefined) where.push(`l.price >= ${push(q.priceMin)}`);
   if (q.priceMax !== undefined) where.push(`l.price <= ${push(q.priceMax)}`);
   if (q.postedAfter !== undefined) where.push(`l.posted_at > ${push(q.postedAfter)}`);

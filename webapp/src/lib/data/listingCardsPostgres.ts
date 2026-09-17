@@ -27,12 +27,22 @@
  *    hidden, and a posted-after window still applies — both Firestore's one-range rule, as
  *    on the property board.
  *  - A category GROUP is the whole group. Firestore sliced it to ten leaves, because an
- *    `in` beside an `array-contains` fans out one query per value; a group with more than
- *    ten leaves showed only the first ten's listings there.
+ *    `in` beside an `array-contains` fans out one query per value. UNREACHABLE TODAY: the
+ *    largest listing group has nine leaves (`mokawlon-47`, measured), so the two boards
+ *    agree; the difference is written down for the day a group grows past ten.
  *  - `brand` matches the folded brand EXACTLY (`listings_brand_folded`); Firestore matched
  *    a substring of the page it had fetched. The board offers no brand control — it
  *    arrives only in a hand-written `?brand=` — so no visitor's filter changes.
  *  - Posted-after is `>` Riyadh midnight where Firestore's was `>=` the date string.
+ *  - THE CITY on a card is the catalogue's name for `city_id`. Firestore printed the city as
+ *    typed, so a spelling variant reads differently — and a listing whose city the loader
+ *    could not resolve (`city_id` NULL, the typed string kept in `location_raw`, flagged
+ *    `city_unmapped`) shows NO city here, where Firestore showed the string. Core's card does
+ *    not carry `location_raw`; widening it is a disclosure decision not taken here. The
+ *    count is the load's `city_unmapped` flag. (`mokawlon-47`, 6a audit.)
+ *  - Delivery: the loader decides a listing whose boolean and scope disagreed as Firestore
+ *    did, except a true boolean with no delivering scope, which Postgres cannot say; those
+ *    drop out of the delivery filter. The count is the load's `delivery_disagrees` flag.
  *
  * Postgres mode is not switched on until the detail page reads Postgres too (6b): a card
  * links to its slug, which only that page resolves.

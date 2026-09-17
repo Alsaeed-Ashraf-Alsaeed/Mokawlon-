@@ -388,7 +388,8 @@ describe('the legacy goods land here too', () => {
       `INSERT INTO listings (owner_id, slug, title, category_key, offer_type, offer_group,
                              migrated, legacy_slug, price, price_text, price_negotiable)
        VALUES ($1,'l-legacy','شيول', 'excavator','sale','sale', true,
-               '+966555000000__2025-03-02 10:00:00.000000', 0, 'قابل للتفاوض', true)
+               -- NULL, not 0: words that do not parse are unpriced, and 0216 refuses a zero.
+               '+966555000000__2025-03-02 10:00:00.000000', NULL, 'قابل للتفاوض', true)
        RETURNING id`, [o])).rows[0].id;
     await db.query('COMMIT');
     assert.ok(id);

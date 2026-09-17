@@ -99,9 +99,9 @@ describe('a property card carries what a buyer needs, and nothing about the sell
     // filters and this one still emitting it. `area` is the same column shape
     // and no sort makes it visible, which is why it went unnoticed twice.
     // `price` USED TO BE THE SAME AND IS NOW NULLABLE — the owner aligned it
-    // with `listings.price` and `sponsored_ads.price`. A zero price is a real
-    // price of zero and passes straight through; absence arrives as the null the
-    // column now stores. Two columns side by side, handled differently on
+    // with `listings.price` and `sponsored_ads.price`. Absence arrives as the null
+    // the column stores, and since 0216 the CHECK refuses a zero, so the mapper passes
+    // the column straight through; the fake '0.00' shows it does not re-decide absence. Two columns side by side, handled differently on
     // purpose, and this is what stops the next reader tidying that away.
     const { db } = fakeDb([row({ price: '0.00', area: '0.00' })]);
     const [card] = (await listProperties(db, {})).items;

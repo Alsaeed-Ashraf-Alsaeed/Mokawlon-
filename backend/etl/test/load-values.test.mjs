@@ -150,6 +150,7 @@ test('listings: every wire condition loads as its label, "new" included; unknown
               // The other three enums, each with a real wire value and one unknown.
               priceUnit: i === 0 ? 'perDay' : i === 1 ? 'hourly' : '',
               deliveryScope: i === 0 ? 'kingdom' : i === 1 ? 'everywhere' : '',
+              deliveryAvailable: i === 0,
               dealStatus: i === 0 ? 'reserved' : i === 1 ? 'gone' : 'available' },
     }));
     write('listings', docs);
@@ -165,7 +166,84 @@ test('listings: every wire condition loads as its label, "new" included; unknown
     assert.deepEqual([by.cond0.price_unit, by.cond0.delivery_scope, by.cond0.deal_status], ['perDay', 'kingdom', 'reserved']);
     // An unknown deal status loads as the column default, not as the unknown string.
     assert.deepEqual([by.cond1.price_unit, by.cond1.delivery_scope, by.cond1.deal_status], [null, null, 'available']);
+    // Every unknown value is COUNTED: the flag is how a silently dropped value becomes
+    // visible. Two unknown conditions (excellent, toString), and cond1's unit, scope and status.
+    assert.equal(out.flags.get('enum_value_unknown'), 5, `flags: ${JSON.stringify([...out.flags])}`);
   });
+});
+
+// ## Delivery follows Firestore's boolean; words that parse set the price
+//
+// Both found by `mokawlon-47` in the 6a audit. Firestore's card and filter followed
+// `deliveryAvailable`, which Postgres cannot store apart from the scope; and
+// `listings_check5` refuses words that parse beside no number or another number, so one
+// goods price typed as «5000» failed the whole load.
+test('listings: delivery is decided as Firestore decided it, and every disagreement is flagged', async (t) => {
+  if (needDb(t)) return;
+  await asPipeline(async () => {
+    const who = await owner(++tag);
+    const cases = [
+      // [deliveryAvailable, deliveryScope, loaded scope, loaded delivery_available, flagged]
+      [true, 'city', 'city', true, false],
+      [false, 'region', 'none', false, true],
+      [undefined, 'kingdom', 'none', false, true],
+      [true, 'none', 'none', false, true],
+      [true, '', null, false, true],
+      [false, 'none', 'none', false, false],
+      [undefined, '', null, false, false],
+    ];
+    const docs = cases.map(([available, scope], i) => ({
+      path: `listings/deliv${i}`, id: `deliv${i}`,
+      data: { ...LOADERS.listings.data(who, `deliv${i}`), deliveryScope: scope,
+              ...(available === undefined ? {} : { deliveryAvailable: available }) },
+    }));
+    write('listings', docs);
+    write('*/goods', []);
+    const out = await listings.run({ sql: db, dir, runId: await newRun('listings'), log: () => {} });
+    assert.equal(out.loaded, docs.length, 'CONTROL: ' + JSON.stringify(out));
+    const { rows } = await db.query(
+      `SELECT m.source_path, l.delivery_scope::text AS scope, l.delivery_available
+         FROM migration_id_map m JOIN listings l ON l.id = m.entity_id WHERE m.entity = 'listings'`);
+    const by = Object.fromEntries(rows.map((r) => [r.source_path.split('/').pop(), r]));
+    cases.forEach(([, , scope, available], i) =>
+      assert.deepEqual([by[`deliv${i}`].scope, by[`deliv${i}`].delivery_available], [scope, available], `case ${i}`));
+    assert.equal(out.flags.get('delivery_disagrees'), cases.filter((c) => c[4]).length);
+  });
+});
+
+test('listings and goods: words that parse set the price; the words win a disagreement, flagged', async (t) => {
+  if (needDb(t)) return;
+  await asPipeline(async () => {
+    const who = await owner(++tag);
+    const listingDocs = [
+      ['words-only', { priceText: '5000' }, 5000],
+      ['arabic-digits', { priceText: '٥٠٠٠ ريال' }, 5000],
+      ['words-and-number-agree', { price: 5000, priceText: '5000' }, 5000],
+      ['words-and-number-disagree', { price: 22, priceText: '25' }, 25],
+      ['words-that-do-not-parse', { price: 22, priceText: 'قابل للتفاوض' }, 22],
+      ['zero-beside-words', { price: 0, priceText: 'على السوم' }, null],
+    ].map(([id, over, want]) => ({ want, doc: {
+      path: `listings/${id}`, id, data: { ...LOADERS.listings.data(who, id), ...over } } }));
+    // A good no listing claims, loaded through `normaliseGood`, whose string price is words.
+    const good = { path: `users/${who}/goods/2026-01-01 10:00:00.000`, id: '2026-01-01 10:00:00.000',
+                   data: { name: 'بلك للبيع', price: '1200', location: 'الرياض', date: '2026-01-01 10:00:00.000' } };
+    write('listings', listingDocs.map((x) => x.doc));
+    write('*/goods', [good]);
+    const out = await listings.run({ sql: db, dir, runId: await newRun('listings'), log: () => {} });
+    assert.equal(out.loaded, listingDocs.length + 1, 'CONTROL: every row loaded, the worded good included: ' + JSON.stringify(out));
+    const got = await loadedPrices('listings');
+    for (const { doc, want } of listingDocs) assert.equal(got[doc.id], want, doc.id);
+    assert.equal(got['2026-01-01 10:00:00.000'], 1200, 'the good priced in words');
+    assert.equal(out.flags.get('price_disagrees_with_words'), 1);
+  });
+});
+
+test('statedPrice takes a number only: a numeric STRING is words, which the loader parses as words', async () => {
+  const { statedPrice } = await import('../src/price.mjs');
+  assert.equal(statedPrice('5000'), null);
+  assert.equal(statedPrice(5000), 5000);
+  assert.equal(statedPrice(Number.NaN), null);
+  assert.equal(statedPrice(Infinity), null);
 });
 
 // The verifiers, with no database: a pure compare over a row and its source document.
@@ -189,7 +267,20 @@ test('L4 and L5 tell a zero from a NULL, which Number(null) === 0 could not', ()
   assert.deepEqual(conditionMismatch({ condition: 'isNew' }, { condition: 'new' }), []);
   assert.equal(conditionMismatch({ condition: null }, { condition: 'new' }).length, 1, 'L5 accepted a dropped «جديد»');
   assert.deepEqual(conditionMismatch({ condition: null }, { condition: 'excellent' }), []);
+  const deliveryMismatch = (row, data) => listingsMatchSource.compare(row, data, { path: 'listings/z', id: 'z' })
+    .filter(([label, got, want]) => label === 'delivery_available' && got != want);   // eslint-disable-line eqeqeq
+  assert.deepEqual(deliveryMismatch({ delivery_available: false }, { deliveryAvailable: false, deliveryScope: 'city' }), []);
+  assert.equal(deliveryMismatch({ delivery_available: true }, { deliveryAvailable: false, deliveryScope: 'city' }).length, 1,
+    'L5 accepted a delivering row whose Firestore boolean said no');
+  assert.deepEqual(deliveryMismatch({ delivery_available: true }, { deliveryAvailable: true, deliveryScope: 'region' }), []);
+  assert.equal(priceMismatch(listingsMatchSource, { price: '25.00', words_price: '25.00' },
+    { path: 'listings/w', id: 'w', data: { price: 22, priceText: '25' } }).length, 0);
+  assert.equal(priceMismatch(listingsMatchSource, { price: '22.00', words_price: '25.00' },
+    { path: 'listings/w', id: 'w', data: { price: 22, priceText: '25' } }).length, 1, 'L5 accepted a number the words contradict');
   const good = { path: 'users/p/goods/d', id: 'd', data: { price: 'حسب الطلب' } };
-  assert.deepEqual(priceMismatch(listingsMatchSource, { price: null }, good), []);
-  assert.equal(priceMismatch(listingsMatchSource, { price: '5.00' }, good).length, 1);
+  assert.deepEqual(priceMismatch(listingsMatchSource, { price: null, words_price: null }, good), []);
+  assert.equal(priceMismatch(listingsMatchSource, { price: '5.00', words_price: null }, good).length, 1);
+  const wordedGood = { path: 'users/p/goods/e', id: 'e', data: { price: '1200' } };
+  assert.deepEqual(priceMismatch(listingsMatchSource, { price: '1200.00', words_price: '1200.00' }, wordedGood), []);
+  assert.equal(priceMismatch(listingsMatchSource, { price: null, words_price: '1200.00' }, wordedGood).length, 1);
 });
