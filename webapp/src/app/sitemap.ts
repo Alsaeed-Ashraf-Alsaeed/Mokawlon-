@@ -7,7 +7,7 @@ import { allOpenRequestDates } from "@/lib/data/requests";
 import { propertySitemapEntries } from "@/lib/data/propertyPage";
 import { requestSlugFor } from "@/lib/models/askedService";
 import { geoIndex } from "@/lib/data/geoIndex";
-import { allLiveListingKeys } from "@/lib/data/listings";
+import { listingSitemapEntries } from "@/lib/data/listingSurfaces";
 import { propertyPlaceIndex, MIN_FOR_PAGE } from "@/lib/data/propertyPlaces";
 import { TRADES } from "@/lib/generated/services";
 
@@ -92,9 +92,10 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   // seller's phone number back into the sitemap.
   let goods: MetadataRoute.Sitemap = [];
   try {
-    const keys = await allLiveListingKeys();
-    goods = keys.map((k) => ({
-      url: `${SITE}/marketplace/${encodeURIComponent(k.id)}`,
+    const entries = await listingSitemapEntries();
+    goods = entries.map((e) => ({
+      url: `${SITE}${e.path}`,
+      ...(e.lastModified ? { lastModified: e.lastModified } : {}),
       changeFrequency: "weekly" as const,
       priority: 0.7,
     }));

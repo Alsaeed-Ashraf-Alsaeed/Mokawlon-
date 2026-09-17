@@ -12,7 +12,7 @@
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import pg from 'pg';
-import { listListings, listingStrip, SORTS, type Sort } from '../../core/src/listings.ts';
+import { listListings, listingStrip, listingSitemap, liveListingCount, SORTS, type Sort } from '../../core/src/listings.ts';
 import { encodeCursor, decodeCursor } from '../../core/src/cursor.ts';
 import { describeRejection } from '../../core/src/errors.ts';
 
@@ -417,6 +417,25 @@ describe('the board pages over real rows, and an unpriced listing is not free', 
       assert.deepEqual(await cats([]), []);
     } finally {
       await client!.query('ROLLBACK TO SAVEPOINT cat');
+    }
+  });
+
+  test('the sitemap and the count (6c) see exactly the live fixtures, by slug', async (t) => {
+    if (needDb(t)) return;
+    const q = via(client!);
+    const mineIn = (slugs: string[]) => slugs.filter((s) => s.startsWith('h1-')).sort();
+    const all = mineIn((await listingSitemap(q, 5000)).map((e) => e.slug));
+    assert.deepEqual(all, ['h1-a', 'h1-b', 'h1-c', 'h1-d', 'h1-e', 'h1-f', 'h1-g']);
+    const before = await liveListingCount(q);
+    assert.ok(before >= 7, `count ${before}`);
+    // A paused listing leaves both, in the same transaction, and comes back.
+    await client!.query('SAVEPOINT sm');
+    try {
+      await client!.query(`UPDATE listings SET is_active = false WHERE slug = 'h1-a'`);
+      assert.ok(!(await listingSitemap(q, 5000)).some((e) => e.slug === 'h1-a'), 'a paused listing is in the sitemap');
+      assert.equal(await liveListingCount(q), before - 1);
+    } finally {
+      await client!.query('ROLLBACK TO SAVEPOINT sm');
     }
   });
 

@@ -62,6 +62,7 @@
 // the number ask for the fix. When the worker lands this is a good first cron —
 // and unlike those two, the fix here is already named and costed.
 import { type Queryer } from './properties.ts';
+import { liveListingCount } from './listings.ts';
 
 export interface SiteStats {
   /** Live contractors in the directory: not suspended, deleted or canary. */
@@ -100,14 +101,14 @@ export async function siteStats(db: Queryer): Promise<SiteStats> {
   // from an index that claimed to be complete; here a contractor with no city
   // genuinely adds no city to the count, and their absence from `cities` is the
   // fact rather than a gap in it. They are still in `contractors`.
-  const { rows: [l] } = await db.query('SELECT count(*) AS n FROM listings_live');
+  const listings = await liveListingCount(db);
   const { rows: [p] } = await db.query('SELECT count(*) AS n FROM properties_live');
 
   return {
     contractors: int(c?.contractors),
     cities: int(c?.cities),
     regions: int(c?.regions),
-    listings: int(l?.n),
+    listings,
     properties: int(p?.n),
   };
 }

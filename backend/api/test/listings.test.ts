@@ -12,6 +12,7 @@ import { type Queryer } from '../../core/src/contractors.ts';
 import {
   listListings, LISTING_PAGE_SCHEMA, MAX_LIMIT, SORTS, type Sort,
   listingStrip, LISTING_CARD_SCHEMA, LISTING_LIST_SCHEMA, STRIP_LIMIT, STRIP_MAX,
+  listingSitemap, liveListingCount, SITEMAP_MAX,
 } from '../../core/src/listings.ts';
 import { encodeCursor, decodeCursor, BadCursorError } from '../../core/src/cursor.ts';
 
@@ -425,5 +426,24 @@ describe('the H2 route', () => {
     const res = await app.inject({ method: 'GET', url: '/api/v1/listings/strip' });
     assert.equal(res.statusCode, 503);
     await app.close();
+  });
+});
+
+describe("the website's sitemap and count (6c)", () => {
+  test('the sitemap reads slugs from the live view, newest first, and caps its limit', async () => {
+    const { db, seen } = fakeDb([{ slug: 'asmant-1', updated_at: new Date('2026-03-04T09:00:00Z') }]);
+    assert.deepEqual(await listingSitemap(db, 10), [{ slug: 'asmant-1', updatedAt: '2026-03-04T09:00:00.000Z' }]);
+    assert.ok(/FROM listings_live l\s+WHERE l.slug IS NOT NULL\s+ORDER BY l.posted_at DESC, l.id DESC/.test(seen[0].sql), seen[0].sql);
+    assert.deepEqual(seen[0].params, [10]);
+    await listingSitemap(db, 10 ** 9);
+    await listingSitemap(db, -1);
+    assert.deepEqual([seen[1].params, seen[2].params], [[SITEMAP_MAX], [SITEMAP_MAX]]);
+  });
+
+  test('the count is of the live view, as a number, and zero when nothing answers', async () => {
+    const { db, seen } = fakeDb([{ n: '42' }]);
+    assert.equal(await liveListingCount(db), 42);
+    assert.ok(seen[0].sql.includes('FROM listings_live'), seen[0].sql);
+    assert.equal(await liveListingCount(fakeDb([]).db), 0);
   });
 });

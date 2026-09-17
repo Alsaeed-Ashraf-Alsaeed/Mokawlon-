@@ -381,6 +381,44 @@ export async function listListings(
   };
 }
 
+/** How many listings the website's sitemap names at most — the property sitemap's cap. */
+export const SITEMAP_MAX = 5000;
+
+/**
+ * The live listings' addresses for the website's sitemap (6c). Core-only: no route serves
+ * it. The SLUG, never the uuid or a legacy address — a sitemap of redirects is crawled as
+ * one, and the old `{phone}__{date}` form would put a seller's number back in it — and
+ * only rows `listings_live` shows, so the sitemap never lists a 404. Newest first, so the
+ * cap drops the oldest. `propertySitemap` is the twin.
+ */
+export async function listingSitemap(
+  db: Queryer, limit: number = SITEMAP_MAX,
+): Promise<{ slug: string; updatedAt: string }[]> {
+  const n = Number.isInteger(limit) && limit > 0 ? Math.min(limit, SITEMAP_MAX) : SITEMAP_MAX;
+  const { rows } = await db.query(
+    `SELECT l.slug, l.updated_at
+       FROM listings_live l
+      WHERE l.slug IS NOT NULL
+      ORDER BY l.posted_at DESC, l.id DESC
+      LIMIT $1`, [n]);
+  return rows.map((r) => ({
+    slug: String(r.slug),
+    updatedAt: iso(r.updated_at),
+  }));
+}
+
+/**
+ * How many listings the market shows — the homepage's «عرض في سوق المواد» (6c) and C5's
+ * `listings`. One definition, so the two cannot count different things: LIVE listings,
+ * which is `listings_live`'s whole definition, not the approved ones Firestore's count
+ * took (it included the sold, the paused and the expired).
+ */
+export async function liveListingCount(db: Queryer): Promise<number> {
+  const { rows } = await db.query('SELECT count(*) AS n FROM listings_live');
+  const n = rows[0]?.n;
+  return n === null || n === undefined ? 0 : Number(n);
+}
+
 /** The response schema. Fastify drops every property this does not name. */
 export const STRIP_LIMIT = 6;
 export const STRIP_MAX = 24;
