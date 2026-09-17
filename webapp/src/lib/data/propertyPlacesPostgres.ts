@@ -22,6 +22,7 @@
 import { propertyPlaces } from "../../../../backend/core/src/property-places.ts";
 import type { Queryer } from "../../../../backend/core/src/contractors.ts";
 import type { PropertyPlaceIndex } from "./propertyPlaces";
+import { publicReadsFrom } from "@/lib/postgres/mode";
 
 export async function placeIndexFromPostgres(db: Queryer): Promise<PropertyPlaceIndex> {
   const { items } = await propertyPlaces(db);
@@ -46,5 +47,21 @@ export function makePlaceIndex(
     }
     return held;
   };
+}
+
+/** The Postgres city index as the site serves it: read through `reader`, and held. */
+export function heldPlaceIndex(
+  reader: () => Promise<Queryer>, now: () => number = Date.now, ttlMs = PLACE_INDEX_TTL_MS,
+): () => Promise<PropertyPlaceIndex> {
+  return makePlaceIndex(async () => placeIndexFromPostgres(await reader()), now, ttlMs);
+}
+
+/** Which index a page gets: the held Postgres one in postgres mode, Firestore's otherwise. */
+export function placeIndexFor(
+  env: Record<string, string | undefined>,
+  postgres: () => Promise<PropertyPlaceIndex>,
+  firestore: () => Promise<PropertyPlaceIndex>,
+): Promise<PropertyPlaceIndex> {
+  return publicReadsFrom(env) === "postgres" ? postgres() : firestore();
 }
 

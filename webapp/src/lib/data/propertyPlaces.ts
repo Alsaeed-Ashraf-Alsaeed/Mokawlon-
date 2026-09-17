@@ -25,9 +25,8 @@ import { adminDb } from "@/lib/firebase/admin";
 import { canonicalCity } from "@/lib/cities";
 import type { OfferGroup } from "@/lib/models/property";
 import { cachedListing } from "./cached";
-import { publicReadsFrom } from "@/lib/postgres/mode";
 import { publicReader } from "@/lib/postgres/reader";
-import { makePlaceIndex, placeIndexFromPostgres } from "./propertyPlacesPostgres";
+import { heldPlaceIndex, placeIndexFor } from "./propertyPlacesPostgres";
 
 /** Below this a city is served by the board's own filter, not by a page. */
 export const MIN_FOR_PAGE = 3;
@@ -97,13 +96,17 @@ const sharedIndex = cachedListing<Record<string, never>, PropertyPlaceIndex>(
   TTL_MS / 1000,
 );
 
-const postgresIndex = makePlaceIndex(async () => placeIndexFromPostgres(await publicReader()));
+// Postgres: one GROUP BY over the live board, held a few minutes per process. Which
+// database answers, and that the Postgres answer is the HELD one, is decided in
+// `propertyPlacesPostgres.ts`, where a test reaches it (`mokawlon-47`: reverting this
+// line to an unheld read passed every test while the choice lived here).
+const postgresIndex = heldPlaceIndex(publicReader);
 
-export async function propertyPlaceIndex(): Promise<PropertyPlaceIndex> {
-  // Postgres: one GROUP BY over the live board, held a few minutes per process
-  // (`makePlaceIndex`). A failure fails the page rather than emptying the city list,
-  // because an empty list reads as "no city has a listing" (5d).
-  if (publicReadsFrom(process.env) === "postgres") return postgresIndex();
+export function propertyPlaceIndex(): Promise<PropertyPlaceIndex> {
+  return placeIndexFor(process.env, postgresIndex, firestoreIndex);
+}
+
+async function firestoreIndex(): Promise<PropertyPlaceIndex> {
   if (cached && Date.now() - cached.at < TTL_MS) return cached.value;
   if (!configured()) return { cities: [] };
   let value: PropertyPlaceIndex;

@@ -926,3 +926,13 @@ After a disk incident, and told to drop my own databases, I removed my container
 ### A port that moves normalisation out of a function changes its contract without saying so (mokawlon-3e, batch 5c)
 The Firestore board canonicalised a place name inside placeFilterTag, so every caller got alias spellings for free. The Postgres port compares names exactly and leaves canonicalCity to the caller. Every canonical name agreed across all 763 inputs, and all 18 stored alias spellings, "مكة المكرمة" without its tatweel among them, returned an empty board. Unit tests written from the catalogue's names could only confirm the half that agreed. When porting a lookup, list what the old function did to its input before comparing, and either do it in the port or pin with a test that the callers do.
 
+## 2026-09-17 — batch 5d, verified by mokawlon-47
+
+### A translation layer tested with the ideal "absent" is untested against the caller's absent (mokawlon-47, batch 5d)
+cardsFromPostgres turns the board's filters into core's query. Its tests called it with `{}`, so every unset filter was `undefined`. The pages call it with `null` for every unset range, because that is what `posInt` returns, and core reads `null` as a value: `p.price >= NULL`, which matches nothing. "No type" sent as `types: []` became `WHERE false`. Mutants making either change survived all 716 tests and would have emptied every board. The one test about absence could not see it: it asserted that `property_type = ($|ANY)` was missing, and `WHERE false` is neither spelling. Separately, the same port had already been fixed in 5c for dropping canonicalCity, yet it still missed the step right beside it in the same Firestore function: skipping the all-cities value «الكل».
+
+**How to apply:** for any function that translates one layer's options into another's, write one test that calls it exactly as the production caller does when nothing is chosen, with the caller's real "absent" values, and assert the result, not the absence of named spellings (here: params equal `["sale", PAGE_SIZE + 1]`). When porting a function, list every step the old one applied to its input, not just the first one found; a partial list reads as complete.
+
+### A tested helper is not a tested fix (mokawlon-47, batch 5d verification)
+The fix for an uncached per-render scan was a cache helper plus one changed call site. The helper got tests for expiry, sharing and failure; the call site is in a server-only module the suite cannot import. Reverting only the call site restored the defect in full with every test green. When a fix is a helper plus the line that uses it, mutate that line. If no test can reach it, move the choice into a module a test can reach; otherwise the fix is protected only by reading it.
+

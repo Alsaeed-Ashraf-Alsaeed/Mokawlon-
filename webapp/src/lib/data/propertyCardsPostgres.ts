@@ -13,8 +13,9 @@
  * Core's G1 (`listProperties`) with the board's filters translated:
  *  - the place through `boardPlaceFilter`, which canonicalises spellings — a place
  *    that resolves to nothing is an EMPTY board and no query, never an unfiltered one;
- *  - a type key or a whole group through `typeKeys`, as `types`; an unknown type
- *    filters nothing, as on Firestore;
+ *  - a type key or a whole group through `typeKeys`: one key as `type` (equality, which
+ *    the board's type index serves), a group as `types`; an unknown type filters
+ *    nothing, as on Firestore;
  *  - `postedAfter` (a Riyadh calendar date) as that day's Riyadh midnight;
  *  - a cursor core did not mint — a Firestore cursor from before the switch, a
  *    hand-edited URL — restarts at the first page rather than failing the page. ONLY

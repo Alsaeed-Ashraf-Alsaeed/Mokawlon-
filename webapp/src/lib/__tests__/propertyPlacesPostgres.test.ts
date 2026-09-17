@@ -2,7 +2,11 @@
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 import { describe, expect, it } from "vitest";
-import { PLACE_INDEX_TTL_MS, makePlaceIndex, placeIndexFromPostgres } from "@/lib/data/propertyPlacesPostgres";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import {
+  PLACE_INDEX_TTL_MS, heldPlaceIndex, makePlaceIndex, placeIndexFor, placeIndexFromPostgres,
+} from "@/lib/data/propertyPlacesPostgres";
 
 describe("the city index from Postgres has the Firestore index's shape", () => {
   it("names, totals and the per-offer breakdown, busiest first as core orders them", async () => {
@@ -38,6 +42,37 @@ describe("the Postgres city index is held, not read per render", () => {
     await expect(get()).rejects.toThrow("down");
     await expect(get()).resolves.toBe(index);
     expect(loads).toBe(2);
+  });
+});
+
+describe("the page gets the HELD index in postgres mode — the call site, not only the helper", () => {
+  it("placeIndexFor chooses by mode", async () => {
+    const pg = async () => ({ cities: [{ city: "pg", count: 1, byOffer: { sale: 1, rent: 0, wanted: 0, other: 0 } }] });
+    const fs = async () => ({ cities: [] });
+    expect((await placeIndexFor({ MOKAWLON_PUBLIC_READS: "postgres" }, pg, fs)).cities).toHaveLength(1);
+    expect((await placeIndexFor({}, pg, fs)).cities).toHaveLength(0);
+  });
+
+  it("heldPlaceIndex reads the database once for repeated renders", async () => {
+    let statements = 0;
+    const db = { query: async (sql: string) => {
+      statements++;
+      return { rows: /count\(\*\) AS n/.test(sql) ? [{ n: "0" }] : [] };
+    } };
+    const get = heldPlaceIndex(async () => db, () => 0);
+    await get(); await get(); await get();
+    expect(statements).toBe(2);   // G4's two statements, once
+  });
+
+  it("propertyPlaces.ts serves exactly the held index — the line whose revert passed every test", () => {
+    // propertyPlaces.ts is server-only and cannot be imported here, so the choice it
+    // makes is pinned by its text: it builds the held index from the public reader
+    // and hands it to placeIndexFor, and it holds no unheld Postgres read of its own.
+    const src = readFileSync(resolve(__dirname, "../data/propertyPlaces.ts"), "utf8")
+      .split("\n").filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l)).join("\n");
+    expect(src).toContain("const postgresIndex = heldPlaceIndex(publicReader);");
+    expect(src).toContain("return placeIndexFor(process.env, postgresIndex, firestoreIndex);");
+    expect(src).not.toMatch(/placeIndexFromPostgres|propertyPlaces\(|makePlaceIndex/);
   });
 });
 
