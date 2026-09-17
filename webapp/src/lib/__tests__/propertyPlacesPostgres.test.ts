@@ -65,14 +65,20 @@ describe("the page gets the HELD index in postgres mode — the call site, not o
   });
 
   it("propertyPlaces.ts serves exactly the held index — the line whose revert passed every test", () => {
-    // propertyPlaces.ts is server-only and cannot be imported here, so the choice it
-    // makes is pinned by its text: it builds the held index from the public reader
-    // and hands it to placeIndexFor, and it holds no unheld Postgres read of its own.
+    // propertyPlaces.ts is server-only and cannot be imported here, so its choice is
+    // pinned by its text — as an ALLOWLIST: a list of forbidden names failed open to a
+    // shadowed binding and to an aliased import (`mokawlon-47`). Block comments are
+    // removed whole, not line by line.
     const src = readFileSync(resolve(__dirname, "../data/propertyPlaces.ts"), "utf8")
-      .split("\n").filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l)).join("\n");
-    expect(src).toContain("const postgresIndex = heldPlaceIndex(publicReader);");
-    expect(src).toContain("return placeIndexFor(process.env, postgresIndex, firestoreIndex);");
-    expect(src).not.toMatch(/placeIndexFromPostgres|propertyPlaces\(|makePlaceIndex/);
+      .replace(/\/\*[\s\S]*?\*\//g, "")
+      .split("\n").map((l) => l.replace(/\/\/.*$/, "")).join("\n");
+    // The held index is built once, at module level, from the public reader…
+    expect(src).toContain("\nconst postgresIndex = heldPlaceIndex(publicReader);\n");
+    // …named nowhere else but where it is handed to the chooser…
+    expect(src.match(/\bpostgresIndex\b/g)).toHaveLength(2);
+    // …and the exported function's body is that one call and nothing more.
+    const body = src.match(/export function propertyPlaceIndex\(\): Promise<PropertyPlaceIndex> \{([\s\S]*?)\n\}/);
+    expect(body?.[1].trim()).toBe("return placeIndexFor(process.env, postgresIndex, firestoreIndex);");
   });
 });
 
