@@ -1,6 +1,28 @@
 # YOUR-STEPS — what only you can do
 
-## OPEN RIGHT NOW — five, all cheap to answer (AS and AT raised 15 September 2026, AU, AV and AW on the 16th)
+## Decided on 17 September 2026
+
+Thirteen open items were put to you in one list and answered in conversation the
+same day. Your words are paraphrased only where the list numbered them.
+
+| item | decision | what happens |
+|---|---|---|
+| G, extended · exact locations for reporting | **yes, exact location**: the reporting login keeps each property's national address and the map pins and map links of accounts, listings, properties and requests | nothing to change: that is what it can read today. They are not contact columns under G and stay off the test's list |
+| F7 · the ads page shows the advertiser's LOGIN phone | **ask the advertiser** whether to show it | to build: a choice the advertiser makes; until they choose, it is not shown |
+| AQ, the address half · the phone in a contractor's page address | **ask the contractor** whether to show it | to build: a choice the contractor makes; until they choose, the address stays the name slug, as built |
+| AM, the late page · a request already on Google with a number in it | **keep it on Google** | no action |
+| AF and K · changes to the live app's rules | **forget the current app; only the new version matters** | nothing is deployed to the live Firebase rules, now or later. The branch keeps what is written |
+| AV · hotels and the rooms filter | **count hotel rooms too** | to build: a hotel's room count answers "rooms" on the board |
+| AH · both of your accounts are the platform | **yes** | confirmed; as built |
+| AA, restated · deleting an account | **a soft delete that deletes nothing**: the account is marked deleted and all its data stays | to build: the deletion door stops erasing the classes it erases today, and the certificate-file purge is not wanted |
+| AU · correct the security wording in both AGENTS.md | **yes** | done, exactly the edit below |
+| AS · a root `CLAUDE.md` | **yes** | done: one line, `@AGENTS.md` |
+| AT · reviewers clearing | **after each batch, stop and tell you; you clear them** | how every batch ends from now on |
+| containers and one shared database | clean-up later, by you; **one database per session stays** | no change |
+| AW · a suspension's end date | **a suspension ends on its own, and the person gets a notification that it has ended; the moderator sets how long, and one choice is forever** | to build: the automatic end with its notification, and "forever" as an explicit choice (an empty end date already means it never lapses) |
+
+The sections below keep the reasoning each item was asked with.
+
 
 ### AV · A hotel's rooms never match the board's "rooms" filter — is that right?
 

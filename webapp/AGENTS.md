@@ -16,8 +16,9 @@ the end:**
 
 1. **Cost.** Firestore bills per document. The cheapest correct design wins, and
    you pick it before writing the query, not after.
-2. **Security.** `firestore.rules` is the only thing guarding the data from the
-   open internet. Every collection a feature touches gets its narrow rule and a
+2. **Security.** `firestore.rules` is the only thing guarding the Firestore data
+   from the open internet. The Postgres backend being built beside it is guarded
+   by its roles, grants and row security instead. Every collection a feature touches gets its narrow rule and a
    denial test, in the same change.
 3. **Performance.** Mid-range Android phones on Saudi mobile networks. Nothing
    heavy on the critical path.
@@ -60,7 +61,8 @@ The repo holds two front ends over one backend:
 * `mobile-app/` — the Flutter project. Every `flutter` command in this file is
   run from inside it, and every `lib/...` path in this file is relative to it.
 * `webapp/` — the site: a Next.js App Router project in TypeScript, deployed on
-  Vercel. It is a separate implementation of the same product, not a build
+  Vercel today, and built as a container from the repository root
+  (`webapp/Dockerfile`) for the server in the Kingdom. It is a separate implementation of the same product, not a build
   output of `mobile-app` (its README still says otherwise and is wrong).
 * the root — the shared Firebase backend (`backend/functions/`, `firestore.rules`,
   `storage.rules`, `firestore.indexes.json`, `backend/rules-tests/`) plus `site/` and
@@ -138,14 +140,20 @@ loop, so check what your write wakes up before you add one.
 
 ## Security rules are part of the feature, not paperwork
 
-`firestore.rules` is the only thing standing between the data and the open
+**This section describes the Firebase backend, which is still live and still
+the write master — it is not the security model of the Postgres backend being
+built beside it.** There, the layers are RLS policies, roles and grants, and
+`security_invoker` views, and a fresh agent that reads the next sentence as *the*
+security model will reason about the wrong system. Say which backend you mean.
+
+`firestore.rules` is the only thing standing between the Firestore data and the open
 internet: both front ends ship to untrusted clients, so a rule gap is a real
 breach, not a lint warning. Every collection a feature touches needs its rule
 written in the same change, and it must be the narrow rule — the specific
 fields, for the specific owner, in the specific state — never a broad `allow`
 that happens to make the screen work.
 
-`backend/rules-tests/` exists for exactly this, and has 16 suites in it. Add cases for
+`backend/rules-tests/` exists for exactly this, and has 25 suites in it. Add cases for
 what your feature allows *and* for what it must refuse, then run them. A rule
 change nobody wrote a denial test for is an untested rule.
 
