@@ -49,6 +49,13 @@ const CITIES = String(citiesRaw).split(',').map((s) => s.trim()).filter(Boolean)
 // How far a PROOF board is read. A proof of absence needs the last page; a board longer
 // than this is not exhausted, so nothing is declared from it.
 const PROOF_PAGES = 200;
+// priceAsc and priceDesc share one proof board per offer: read each once (`mokawlon-47`).
+const proofs = new Map();
+const readProof = (base, path) => {
+  const key = `${base}${path}`;
+  if (!proofs.has(key)) proofs.set(key, read(base, path, PROOF_PAGES));
+  return proofs.get(key);
+};
 
 async function read(base, path, limit = PAGES) {
   const cards = [];
@@ -103,9 +110,9 @@ for (const { path, query, withoutWindow, newest } of urls) {
   // The proofs a declared class needs (diffBoards.ts): Postgres's board without «since»,
   // and Firestore's own newest board for the same URL, read to its last page.
   const proof = {};
-  if (withoutWindow) proof.postgresWithoutWindow = new Set((await read(PG, withoutWindow, PROOF_PAGES)).cards.map((c) => c.segment));
+  if (withoutWindow) proof.postgresWithoutWindow = new Set((await readProof(PG, withoutWindow)).cards.map((c) => c.segment));
   if (newest) {
-    proof.firestoreNewest = await read(FS, newest, PROOF_PAGES);
+    proof.firestoreNewest = await readProof(FS, newest);
     for (const c of proof.firestoreNewest.cards) await slugOf(c.segment);
   }
   const diffs = diffBoard(query, firestore, postgres, (s) => slugs.get(s) ?? null, proof);

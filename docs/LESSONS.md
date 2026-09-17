@@ -956,3 +956,10 @@ The fixture's thirteen fillers carried the live villa's description and contact 
 
 **How to apply:** give every fixture row whose fields are forbidden on a surface its own sentinel values, never values that surface is allowed to carry, and check each surface for every row that can render there, not only for the row the surface is about.
 
+
+## 2026-09-17 — diff_boards, verified by mokawlon-47
+
+### A declared difference must prove its reason, not be consistent with it (mokawlon-47, diff_boards)
+A comparison gate that labels some differences "expected" is issuing its own stand-downs, and each label needs a proof that only the stated reason can satisfy. DATE_WINDOW_UNDER_PRICE_SORT went through three versions. First it declared any advert missing under a price sort with «since». Then it required that Postgres show the advert without «since», which proves the advert is live, not that it is outside the window: a posted_at loaded wrong has exactly that shape, and a fake-site scenario passed it as declared with exit 0. Only "Firestore's own newest board with «since», read to its last page, omits it" proves the reason. UNPRICED_UNDER_PRICE_SORT likewise required "shown last" but not "live on Firestore", and passed an advert Firestore never showed.
+
+**How to apply:** for each declared class, write down what else could produce the same observation and add the check that rules it out. Verify with two scenarios per class: the defect that imitates it (must be reported) and the genuine case (must be declared). One arm alone is a reading of the rule, not a test of it.
