@@ -153,6 +153,21 @@ describe('each module sits where the partition rule puts it', () => {
     assert.equal(runsSql("await db.query('SELECT id FROM properties_live')"), true);
   });
 
+  test('AND BY VALUE, NOT BY SPELLING: no .query( call in the website, and pg opened in one file', () => {
+    // The literal detector above sees one spelling. A statement in a constant
+    // (`db.query(SQL)`), a config object (`db.query({ text })`) and a pool of the
+    // website's own all passed it (`mokawlon-3e`, three mutants). The website calls
+    // core's reads, which take the connection; it has no reason to call `.query(` at
+    // all, and one reason to import `pg`: opening the pool.
+    const calls = web.filter((f) => /\.query\(/.test(code(readFileSync(f, 'utf8'))))
+      .map((f) => f.split('/webapp/')[1]);
+    assert.deepEqual(calls, [], 'a .query( call in the website — call a read in backend/core instead');
+    const pgImports = web.filter((f) => /from\s+['"]pg['"]|require\(\s*['"]pg['"]\s*\)|import\(\s*['"]pg['"]\s*\)/
+      .test(code(readFileSync(f, 'utf8')))).map((f) => f.split('/webapp/')[1]);
+    assert.deepEqual(pgImports, ['src/lib/postgres/reader.ts'],
+      'pg is imported somewhere other than the one module that opens the pool');
+  });
+
   test('NO FILE SITS AGAINST THE RULE EXCEPT THE DECLARED EXCEPTIONS', () => {
     assert.deepEqual(disagreements, [...EXCEPTIONS.keys()].sort(),
       'the partition rule and the tree disagree about a file that is not a declared exception, '

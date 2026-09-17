@@ -922,3 +922,7 @@ The suspension sweep's safety under a concurrent re-suspend rests on one clause:
 
 ### A cleanup command's scope is the daemon's, not yours (mokawlon-3e, 0214 verification)
 After a disk incident, and told to drop my own databases, I removed my container and then ran `docker volume prune`. That command does not know whose volumes are whose: it removes every volume on the machine that no container references, including any another session had detached on purpose. Nothing visible was lost here, and the command was still not mine to run. Clean up by naming what you created (the container, the volume, the database) and never with a verb whose scope is "everything unused".
+
+### A port that moves normalisation out of a function changes its contract without saying so (mokawlon-3e, batch 5c)
+The Firestore board canonicalised a place name inside placeFilterTag, so every caller got alias spellings for free. The Postgres port compares names exactly and leaves canonicalCity to the caller. Every canonical name agreed across all 763 inputs, and all 18 stored alias spellings, "مكة المكرمة" without its tatweel among them, returned an empty board. Unit tests written from the catalogue's names could only confirm the half that agreed. When porting a lookup, list what the old function did to its input before comparing, and either do it in the port or pin with a test that the callers do.
+

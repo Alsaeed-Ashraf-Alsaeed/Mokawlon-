@@ -23,9 +23,13 @@
 //     listing — which is `NO_PLACE` here, never "no filter".
 // A district that is not a listed district of the place is ignored, as there.
 //
-// The names are compared EXACTLY. The website hands over `canonicalCity(place)`,
-// and the seed wrote the same strings the website's vocabulary is generated from;
-// `places.db.test.ts` holds every one of them against the real seed.
+// The names are compared EXACTLY, AND THAT IS A CONTRACT ON THE CALLER. The Firestore
+// board canonicalised inside `placeFilterTag`; this does not, so a raw alias spelling
+// («مكة المكرمة» without its tatweel, «جده») matches nothing here (`mokawlon-3e`:
+// 18 of 18 aliases, an empty board each). The website calls this only through
+// `webapp/src/lib/data/placeCatalogue.ts`, which runs `canonicalCity` first, and its
+// test holds every alias. The seed holds exactly the canonical names
+// (`places.db.test.ts`).
 
 export interface Queryer { query(text: string, values?: unknown[]): Promise<{ rows: Record<string, unknown>[] }> }
 
