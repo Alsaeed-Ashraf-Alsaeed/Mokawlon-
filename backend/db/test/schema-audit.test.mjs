@@ -607,7 +607,7 @@ describe('every table can be addressed and secured', () => {
          '0201: USING (deleted_at IS NULL) — a soft delete that lived only in '
          + 'whichever query remembered it'],
         ['contractor_profiles',
-         '0212: USING (account_is_live(account_id) OR app_is_moderator()) — deletion '
+         '0212, as replaced by 0214: USING (owner_visible OR app_is_moderator()) — deletion '
          + 'keeps the contact numbers (0210), so the row stops at the policy'],
       ]);
       const PUBLIC_BY_DESIGN = new Set(
