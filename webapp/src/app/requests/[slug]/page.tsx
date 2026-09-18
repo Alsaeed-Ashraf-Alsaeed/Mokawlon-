@@ -5,27 +5,16 @@ import type { Metadata } from "next";
 import { cache } from "react";
 import Image from "next/image";
 import { AppLink as Link } from "@/components/nav/AppLink";
-import { notFound } from "next/navigation";
-import { getRequestByDate } from "@/lib/data/requests";
-import {
-  budgetLabel,
-  locationLabel,
-  awaitingReview,
-  parseRequestSlug,
-  requestSlugFor,
-  postedLabel,
-  requestTitle,
-  scopeOf,
-  specOf,
-  STATUS_LABEL,
-  type AskedServiceModel,
-} from "@/lib/models/askedService";
+import { notFound, permanentRedirect } from "next/navigation";
+import { loadRequestPage } from "@/lib/data/requestPage";
+import { STATUS_LABEL } from "@/lib/models/askedService";
+import { agoLabel } from "@/lib/models/time";
+import { pageActions, type RequestDetailView } from "@/lib/models/requestDetail";
 import { safeImageUrl } from "@/lib/safe";
 import { BumpRequestViews } from "@/components/BumpRequestViews";
 import { PageHero } from "@/components/layout/PageHero";
 import { Container } from "@/components/layout/Container";
-import { READINESS_LABEL, requestCompleteness } from "@/lib/models/completeness";
-import { PROJECT_SCOPE_LABEL, sectionsFor } from "@/lib/generated/projectSchema";
+import { READINESS_LABEL } from "@/lib/models/completeness";
 import { CtaBand } from "@/components/layout/CtaBand";
 import { OfferForm } from "@/components/OfferForm";
 import { SaveToggle } from "@/components/SaveToggle";
@@ -39,82 +28,62 @@ type Params = { params: Promise<{ slug: string }> };
 /**
  * Memoised for the request.
  *
- * `generateMetadata` and the page component both need this, and Next dedupes
- * `fetch` but not Firestore Admin SDK calls — so without `cache()` every render
- * of this route pays for the read twice. React's cache is per-request, so two
+ * `generateMetadata` and the page component both need this, and Next dedupes `fetch` but
+ * neither Firestore Admin SDK calls nor Postgres queries — so without `cache()` every
+ * render of this route pays for the read twice. React's cache is per-request, so two
  * visitors still get their own read.
+ *
+ * It reads a `RequestDetailView` and nothing else (7b): both databases map into that shape,
+ * and `requestPage.ts` decides which one answers.
  */
-const load = cache(async (slug: string): Promise<AskedServiceModel | null> => {
-  const date = parseRequestSlug(slug);
-  if (!date) return null;
-  return getRequestByDate(date);
-});
+const load = cache(async (slug: string) => loadRequestPage(slug));
 
 export async function generateMetadata({ params }: Params): Promise<Metadata> {
   const { slug } = await params;
-  const request = await load(slug);
-  if (!request) return { title: "طلب غير موجود", robots: { index: false } };
+  const found = await load(slug);
+  // A redirect is not a page either: it must not put the destination's title in a tab.
+  if (found.kind !== "page") return { title: "طلب غير موجود", robots: { index: false } };
+  const request = found.view;
 
-  const title = requestTitle(request);
-  // A city-less request gets a title and description that simply omit the city,
-  // rather than the placeholder [locationLabel] renders on the page: "طلب —
-  // مدينة غير محددة" is a worse search result than the title on its own.
-  const city = request.location.trim();
+  // A city-less request gets a title and description that simply omit the city, rather than
+  // the placeholder the page renders: "طلب — مدينة غير محددة" is a worse search result than
+  // the title on its own.
+  const city = request.city;
   return {
-    title: city ? `${title} — ${city}` : title,
+    title: city ? `${request.title} — ${city}` : request.title,
     description:
-      request.serviceDetails.slice(0, 155) ||
+      request.details.slice(0, 155) ||
       (city
         ? `مشروع في ${city} يبحث صاحبه عن مقاول لتنفيذه.`
         : "مشروع يبحث صاحبه عن مقاول لتنفيذه."),
-    // Built through `requestSlugFor`, exactly as `sitemap.ts` builds it. Taken
-    // from the raw route param instead, the two spellings of the same URL drift
-    // — the sitemap escaped the colons and this did not — and a canonical that
-    // does not match the URL in the sitemap is a canonical nobody asked for.
-    alternates: { canonical: `/requests/${requestSlugFor(request.date)}` },
-    // A closed project is a page nobody can act on. It stays reachable, because
-    // a link to it should not rot, but it does not belong in an index of live
-    // work.
+    // The view's own path, exactly as `sitemap.ts` builds it. Taken from the raw route
+    // param instead, the two spellings of the same URL drift — the sitemap escaped the
+    // colons and this did not — and a canonical that does not match the sitemap's URL is a
+    // canonical nobody asked for.
+    alternates: { canonical: request.canonicalPath },
+    // A closed project is a page nobody can act on. It stays reachable, because a link to it
+    // should not rot, but it does not belong in an index of live work.
     robots: request.status === "open" ? undefined : { index: false },
   };
 }
 
 export default async function RequestPage({ params }: Params) {
   const { slug } = await params;
-  const request = await load(slug);
-  if (!request) notFound();
-  // A project waiting on an admin, or turned down by one, has no public page.
-  // The board already excludes it; without this the URL — which is only the
-  // date, and so guessable — would still render the description, the photos and
-  // the budget of something nobody has reviewed. 404 rather than a notice: to
-  // everyone but its owner it does not exist yet, and its owner reads it on
-  // «طلباتي».
-  if (awaitingReview(request.status)) notFound();
+  const found = await load(slug);
+  // An address that is not the request's own — an old `/requests/{date}` URL, a uuid — is a
+  // permanent redirect in postgres mode; a request awaiting review or turned down has no
+  // public page on either database (`requestPage.ts`).
+  if (found.kind === "redirect") permanentRedirect(found.to);
+  if (found.kind === "missing") notFound();
+  const request = found.view;
 
-  const budget = budgetLabel(request);
-
-  // Rendered from the catalogue, never by iterating the stored map: a key
-  // written by a newer build must show as nothing rather than as a latin
-  // identifier on a public page, and an answer whose question this build no
-  // longer asks is not a fact about this request any more.
-  const spec = specOf(request);
-  const brief = spec
-    ? {
-        typeLabel: spec.label,
-        scopeLabel: PROJECT_SCOPE_LABEL[scopeOf(request)],
-        sections: sectionsFor(spec, scopeOf(request))
-          .map((section) => ({
-            title: section.title,
-            rows: section.fields
-              .map((f) => ({ label: f.label, value: answerText(request.specs[f.key], f.unit) }))
-              .filter((r) => r.value !== ""),
-          }))
-          .filter((section) => section.rows.length > 0),
-      }
-    : null;
-  const readiness = requestCompleteness(request);
-  const posted = postedLabel(request);
+  const budget = request.budget;
+  const brief = request.brief;
+  const readiness = request.readiness;
+  const posted = agoLabel(request.postedAt);
   const open = request.status === "open";
+  // Which of the page's Firestore-writing widgets this view can support (7b).
+  const actions = pageActions(request);
 
   // No structured data here on purpose. The nearest schema.org type is
   // `JobPosting`, which means employment — a salary, an employer, a hiring
@@ -124,13 +93,18 @@ export default async function RequestPage({ params }: Params) {
 
   return (
     <main>
-      <BumpRequestViews customerPhone={request.customerPhone} date={request.date} />
+      {/* Every widget below writes Firestore by {customerPhone}/{date}, which a Postgres
+          page has no key for and must not gain (7b, `requestDetail.ts`). `pageActions` is
+          where that decision lives. */}
+      {actions.countView && request.writeKey && (
+        <BumpRequestViews customerPhone={request.writeKey.customerPhone} date={request.writeKey.date} />
+      )}
 
       <PageHero
         crumbs={[
           { label: "الرئيسية", href: "/" },
           { label: "طلبات المشاريع", href: "/requests" },
-          { label: locationLabel(request) },
+          { label: request.place },
         ]}
         eyebrow={
           <>
@@ -142,10 +116,10 @@ export default async function RequestPage({ params }: Params) {
             )}
           </>
         }
-        title={requestTitle(request)}
+        title={request.title}
         meta={
           <>
-            <span>{locationLabel(request)}</span>
+            <span>{request.place}</span>
             {posted && <span>{posted}</span>}
             <span
               className={`rounded-full px-3 py-1 text-xs font-semibold ${
@@ -171,10 +145,10 @@ export default async function RequestPage({ params }: Params) {
 
       <Container className="grid gap-10 pb-[var(--section-y)] pt-11 lg:grid-cols-[minmax(0,1fr)_20rem]">
         <div className="min-w-0 space-y-9">
-          {request.serviceDetails && (
+          {request.details && (
             <DetailSection title="تفاصيل المشروع">
               <p className="whitespace-pre-line text-lede leading-relaxed text-ink-muted">
-                {request.serviceDetails}
+                {request.details}
               </p>
             </DetailSection>
           )}
@@ -204,10 +178,10 @@ export default async function RequestPage({ params }: Params) {
             </DetailSection>
           )}
 
-          {request.services.length > 0 && (
+          {request.trades.length > 0 && (
             <DetailSection title="التخصصات المطلوبة">
               <ul className="flex flex-wrap gap-2">
-                {request.services.map((s) => (
+                {request.trades.map((s) => (
                   <li key={s}>
                     <Link
                       href={`/contractors?service=${encodeURIComponent(s)}`}
@@ -222,10 +196,10 @@ export default async function RequestPage({ params }: Params) {
             </DetailSection>
           )}
 
-          <Gallery title="صور الموقع" images={request.images} alt="صورة من موقع المشروع" />
+          <Gallery title="صور الموقع" images={request.sitePhotos} alt="صورة من موقع المشروع" />
           <Gallery
             title="صور للتصميم المطلوب"
-            images={request.inspirationImages}
+            images={request.inspirationPhotos}
             alt="صورة مرجعية للتصميم المطلوب"
           />
 
@@ -266,26 +240,28 @@ export default async function RequestPage({ params }: Params) {
           <div className="panel p-6 shadow-lift">
             <h2 className="text-sm font-bold text-ink-faint">تفاصيل الطلب</h2>
             <dl className="mt-4 divide-y divide-line/60">
-              <Fact label="المدينة" value={locationLabel(request)} />
+              <Fact label="المدينة" value={request.place} />
               {posted && <Fact label="نُشر" value={posted} />}
               {budget && <Fact label="الميزانية" value={budget} accent />}
               <Fact label="الحالة" value={STATUS_LABEL[request.status]} />
               <Fact
                 label="اكتمال الطلب"
-                value={READINESS_LABEL[readiness.readiness]}
-                accent={readiness.readiness === "quotable"}
+                value={readiness === null ? "—" : READINESS_LABEL[readiness]}
+                accent={readiness === "quotable"}
               />
               {request.views > 0 && <Fact label="المشاهدات" value={`${request.views}`} />}
               {request.applicationsCount > 0 && (
                 <Fact label="العروض المقدمة" value={`${request.applicationsCount}`} />
               )}
             </dl>
-            <div className="mt-5 flex gap-2.5">
-              <SaveToggle
-                kind="savedRequests"
-                itemId={ownedItemId(request.customerPhone, request.date)}
-              />
-            </div>
+            {actions.save && request.writeKey && (
+              <div className="mt-5 flex gap-2.5">
+                <SaveToggle
+                  kind="savedRequests"
+                  itemId={ownedItemId(request.writeKey.customerPhone, request.writeKey.date)}
+                />
+              </div>
+            )}
           </div>
 
           {/*
@@ -300,7 +276,7 @@ export default async function RequestPage({ params }: Params) {
           */}
           <div className="panel mt-5 overflow-hidden">
             <div className="band-deep p-6">
-              {open ? (
+              {actions.offer && request.writeKey ? (
                 <>
                   <h2 className="text-h3 font-bold text-white">
                     تنفّذ هذا النوع من الأعمال؟
@@ -311,21 +287,23 @@ export default async function RequestPage({ params }: Params) {
                       the site could not create and left the bid-defaults panel
                       in /me/settings wired to nothing. */}
                   <OfferForm
-                    customerPhone={request.customerPhone}
-                    serviceDate={request.date}
-                    customerName={request.customerName}
-                    projectSummary={request.serviceDetails.slice(0, 140)}
-                    projectLocation={request.location}
-                    slug={requestSlugFor(request.date)}
+                    customerPhone={request.writeKey.customerPhone}
+                    serviceDate={request.writeKey.date}
+                    customerName={request.customerName ?? ""}
+                    projectSummary={request.details.slice(0, 140)}
+                    projectLocation={request.city ?? ""}
+                    slug={request.canonicalPath.split("/").pop() ?? ""}
                   />
                 </>
               ) : (
                 <>
                   <h2 className="text-h3 font-bold text-white">
-                    هذا الطلب لم يعد يستقبل عروضاً
+                    {open ? "قدّم عرضك من التطبيق" : "هذا الطلب لم يعد يستقبل عروضاً"}
                   </h2>
                   <p className="mt-3 text-sm leading-relaxed text-white/70">
-                    تصفح الطلبات المفتوحة، أو انشر طلبك أنت.
+                    {open
+                      ? "العروض تُقدَّم من تطبيق مقاولون في الوقت الحالي."
+                      : "تصفح الطلبات المفتوحة، أو انشر طلبك أنت."}
                   </p>
                   <Link
                     href="/requests"
@@ -337,12 +315,14 @@ export default async function RequestPage({ params }: Params) {
               )}
             </div>
           </div>
-          <ModerationMenu
-            reportedPhone={request.customerPhone}
-            kind="askedService"
-            contentId={request.date}
-            contentSummary={request.serviceDetails.slice(0, 200)}
-          />
+          {actions.report && request.writeKey && (
+            <ModerationMenu
+              reportedPhone={request.writeKey.customerPhone}
+              kind="askedService"
+              contentId={request.writeKey.date}
+              contentSummary={request.details.slice(0, 200)}
+            />
+          )}
 
         </aside>
       </Container>

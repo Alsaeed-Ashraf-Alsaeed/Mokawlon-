@@ -1,0 +1,183 @@
+// منصة مقاولون
+// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+import { describe, expect, it } from "vitest";
+import {
+  briefOf, detailFromRequest, pageActions, requestDetailFromCore, type RequestDetailView,
+} from "@/lib/models/requestDetail";
+import { askedServiceFromJson, requestTitle, type AskedServiceModel } from "@/lib/models/askedService";
+import { requestPageFromPostgres } from "@/lib/data/requestPagePostgres";
+import { makePlaces } from "@/lib/data/placeCatalogue";
+import { makeTrades } from "@/lib/data/tradeCatalogue";
+import { resetSpecCatalogue } from "../../../../backend/core/src/property-detail.ts";
+import type { RequestDetail as CoreDetail } from "../../../../backend/core/src/request-detail.ts";
+import type { PlaceCatalogue } from "../../../../backend/core/src/places.ts";
+
+/**
+ * A REQUEST'S PAGE (7b): the shape both databases map into, which widgets a view can
+ * support, and the Postgres resolution. Core's SQL is held by backend/api's D2 tests.
+ */
+const DETAIL_KEYS = [
+  "applicationsCount", "brief", "budget", "canonicalPath", "city", "customerName", "details",
+  "inspirationPhotos", "isUrgent", "place", "postedAt", "readiness", "sitePhotos", "status",
+  "title", "trades", "views", "writeKey",
+];
+
+const PHONE = "+9665XXXXXXXX";
+const DATE = "2026-07-15 19:33:53.661033";
+const request = (over: Record<string, unknown> = {}): AskedServiceModel => askedServiceFromJson({
+  customerPhone: PHONE, customerName: "أبو محمد", customerImageUrl: "https://x/CUSTOMER.webp",
+  serviceDetails: "ترميم دورة مياه", location: "الرياض", status: "open", reviewNote: "REVIEW-SENTINEL",
+  applicationsCount: 2, views: 11, services: ["سباك"], budgetMin: 5000, budgetMax: 9000,
+  images: ["https://x/a.webp"], inspirationImages: ["https://x/b.webp"], isUrgent: false,
+  locationUrl: "https://maps.app.goo.gl/LOCATION-SENTINEL", projectType: "", contractScope: "",
+  specs: {}, date: DATE, ...over,
+}, { customerPhone: PHONE, id: DATE });
+
+const core = (over: Partial<CoreDetail> = {}): CoreDetail => ({
+  id: "01890a5d-ac96-774b-bcce-b302099c0001", slug: "sabaka-riyadh-7h3k9q", details: "ترميم دورة مياه",
+  cityId: 1, regionId: 1, districtId: null, projectTypeKey: null, contractScope: null,
+  budgetMin: 5000, budgetMax: 9000, isUrgent: false, applicationsCount: 2, views: 11,
+  publishedAt: "2026-03-04T09:00:00.000Z", specs: {}, trades: [7],
+  sitePhotos: ["https://x/a.webp"], inspirationPhotos: ["https://x/b.webp"], ...over,
+});
+const names = { trades: ["سباك"], city: "الرياض" };
+
+describe("the page's shape, from either database", () => {
+  it("both mappers produce exactly the pinned keys", () => {
+    expect(Object.keys(detailFromRequest(request())).sort()).toEqual(DETAIL_KEYS);
+    expect(Object.keys(requestDetailFromCore(core(), names)).sort()).toEqual(DETAIL_KEYS);
+  });
+
+  it("the two read one request the same way where both can say it", () => {
+    const fs = detailFromRequest(request());
+    const pg = requestDetailFromCore(core(), names);
+    for (const k of ["title", "details", "place", "city", "budget", "isUrgent", "applicationsCount",
+      "views", "trades", "sitePhotos", "inspirationPhotos", "status"] as const) {
+      expect(pg[k], k).toEqual(fs[k]);
+    }
+    expect(fs.title).toBe(requestTitle(request()));
+    expect(pg.canonicalPath).toBe("/requests/sabaka-riyadh-7h3k9q");
+    expect(fs.canonicalPath).toBe(`/requests/${encodeURIComponent(DATE)}`);
+  });
+
+  it("A POSTGRES PAGE CARRIES NO WRITE KEY, NO CUSTOMER NAME, NO MAPS LINK, NO REVIEW NOTE", () => {
+    const pg = requestDetailFromCore(core(), names);
+    expect([pg.writeKey, pg.customerName, pg.readiness]).toEqual([null, null, null]);
+    expect(JSON.stringify(pg)).not.toMatch(/SENTINEL|\+9665|01890a5d/);
+    // And the Firestore page still carries the key, which is what the widgets need.
+    expect(detailFromRequest(request()).writeKey).toEqual({ customerPhone: PHONE, date: DATE });
+  });
+
+  it("THE WIDGETS STAND OR FALL WITH THE WRITE KEY, and an offer needs an open request", () => {
+    const fs = detailFromRequest(request());
+    expect(pageActions(fs)).toEqual({ countView: true, save: true, offer: true, report: true });
+    expect(pageActions(detailFromRequest(request({ status: "closed" }))))
+      .toEqual({ countView: true, save: true, offer: false, report: true });
+    expect(pageActions(requestDetailFromCore(core(), names)))
+      .toEqual({ countView: false, save: false, offer: false, report: false });
+  });
+
+  it("THE BRIEF IS THE CATALOGUE'S READING, never a walk of the stored answers", () => {
+    // `landArea` is a real field of the real type `structure`; `ghost` is declared by none.
+    const specs = { landArea: 400, hasDrawings: true, blank: "  ", ghost: "GHOST-SENTINEL" };
+    const brief = briefOf("structure", "supplyAndInstall", specs);
+    expect(brief, "the catalogue no longer has `structure`, so this test reads nothing").not.toBeNull();
+    const printed = JSON.stringify(brief);
+    // The control: a declared answer IS rendered, with its unit.
+    expect(printed).toContain("400 م²");
+    // And a key no catalogue field declares is not a fact about this request.
+    expect(printed).not.toContain("GHOST-SENTINEL");
+    expect(printed).not.toContain("ghost");
+    expect(brief!.sections.every((s) => s.rows.length > 0)).toBe(true);
+    expect(brief!.typeLabel).toBe("بناء عظم");
+    // Both databases read it the same way: it is one function over the same three values.
+    expect(briefOf("structure", "supplyAndInstall", specs)).toEqual(brief);
+    // A request with no project type has no brief at all — the whole back catalogue.
+    expect(briefOf(null, null, specs)).toBeNull();
+    expect(briefOf("no-such-type", null, specs)).toBeNull();
+  });
+
+  it("absence is null: no budget, no date, no city, no slug", () => {
+    const pg = requestDetailFromCore(
+      core({ budgetMin: null, budgetMax: null, publishedAt: "", slug: null }), { trades: [], city: null });
+    expect([pg.budget, pg.postedAt, pg.city]).toEqual([null, null, null]);
+    expect(pg.place).toBe("مدينة غير محددة");
+    expect(pg.canonicalPath).toBe(`/requests/${core().id}`);
+    expect(pg.title).toBe("ترميم دورة مياه");
+  });
+});
+
+// ---------------------------------------------------------------------------
+
+const CAT: PlaceCatalogue = {
+  regions: [{ id: 1, name: "الرياض" }],
+  cities: [{ id: 1, name: "الرياض", regionId: 1, isRegion: true }],
+  districts: [{ id: 7, cityId: 1, name: "العليا" }],
+};
+const places = makePlaces(async () => CAT);
+const trades = makeTrades(async () => [{ id: 7, label: "سباك" }]);
+const ID = "01890a5d-ac96-774b-bcce-b302099c0001";
+const SLUG = "sabaka-riyadh-7h3k9q";
+
+const detailRow = {
+  id: ID, slug: SLUG, details: "ترميم دورة مياه", city_id: 1, region_id: 1, district_id: 7,
+  project_type_key: null, contract_scope: null, budget_min: "5000", budget_max: "9000",
+  is_urgent: false, applications_count: 2, views: 11, published_at: new Date("2026-03-04T09:00:00Z"),
+  specs: { ghost: "SPEC-SENTINEL" }, trades: [7],
+  site_photos: ["https://x/a.webp"], inspiration_photos: ["https://x/b.webp"],
+};
+
+function fakeDb(opts: { live?: boolean; legacy?: string | null; bodyGone?: boolean } = {}) {
+  const live = opts.live ?? true;
+  const asked: string[] = [];
+  return {
+    asked,
+    db: {
+      query: async (sql: string, params: readonly unknown[] = []) => {
+        asked.push(sql);
+        if (/FROM spec_fields/.test(sql)) return { rows: [] };
+        if (/FROM project_types|FROM project_scopes/.test(sql)) return { rows: [] };
+        if (/array_agg/.test(sql) || /site_photos/.test(sql)) {
+          return { rows: live && !opts.bodyGone && params[0] === ID ? [detailRow] : [] };
+        }
+        if (/slug_resolve/.test(sql)) return { rows: [{ id: opts.legacy ?? null }] };
+        if (/WHERE id = \$1::uuid/.test(sql)) return { rows: live && params[0] === ID ? [{ id: ID, slug: SLUG }] : [] };
+        if (/WHERE slug = \$1/.test(sql)) return { rows: live && params[0] === SLUG ? [{ id: ID, slug: SLUG }] : [] };
+        throw new Error(`unexpected statement: ${sql}`);
+      },
+    },
+  };
+}
+
+describe("a request page from Postgres", () => {
+  it("the slug is the page, with the city's name and the trades' labels", async () => {
+    resetSpecCatalogue();
+    const r = await requestPageFromPostgres(fakeDb().db, places, trades, SLUG);
+    expect(r.kind).toBe("page");
+    if (r.kind !== "page") return;
+    expect([r.view.place, r.view.trades]).toEqual(["الرياض", ["سباك"]]);
+    expect(r.view.writeKey).toBeNull();
+    expect(JSON.stringify(r.view)).not.toContain("SENTINEL");
+  });
+
+  it("a uuid and an old /requests/{date} address redirect to the slug", async () => {
+    const to = `/requests/${encodeURIComponent(SLUG)}`;
+    expect(await requestPageFromPostgres(fakeDb().db, places, trades, ID)).toEqual({ kind: "redirect", to });
+    expect(await requestPageFromPostgres(fakeDb({ legacy: ID }).db, places, trades, DATE))
+      .toEqual({ kind: "redirect", to });
+  });
+
+  it("an address whose request is not on the board, or nobody's, or blank, is missing", async () => {
+    expect(await requestPageFromPostgres(fakeDb({ live: false }).db, places, trades, SLUG)).toEqual({ kind: "missing" });
+    expect(await requestPageFromPostgres(fakeDb({ legacy: ID, live: false }).db, places, trades, DATE)).toEqual({ kind: "missing" });
+    expect(await requestPageFromPostgres(fakeDb().db, places, trades, "nobody")).toEqual({ kind: "missing" });
+    const blank = fakeDb();
+    expect(await requestPageFromPostgres(blank.db, places, trades, "   ")).toEqual({ kind: "missing" });
+    expect(blank.asked).toHaveLength(0);
+  });
+
+  it("a request that leaves the board between the address and the body is missing, not a 500", async () => {
+    expect(await requestPageFromPostgres(fakeDb({ bodyGone: true }).db, places, trades, SLUG)).toEqual({ kind: "missing" });
+  });
+});

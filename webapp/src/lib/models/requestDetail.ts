@@ -1,0 +1,231 @@
+// منصة مقاولون
+// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+/**
+ * A project request's own page, as both databases give it (7b) — the requests twin of
+ * `propertyDetail.ts` and `listingDetail.ts`, whose headers argue the shape.
+ *
+ * The page took the whole Firestore `AskedServiceModel`, and four of its widgets took the
+ * CUSTOMER'S PHONE: the view counter, the save toggle, the offer form and the report menu
+ * all write Firestore keyed by `{customerPhone}/{date}`, so the number of a private person
+ * who has just announced they are about to spend money is in the RSC payload of an indexed
+ * page today. Core's D2 has no such number — `request-detail.ts` says in terms that there
+ * is none to publish — so a Postgres page cannot have those widgets, and must not gain the
+ * number in order to.
+ *
+ * So both databases map INTO this shape, the page reads nothing else, and the key list is
+ * pinned, literally, in `request-detail.test.ts`.
+ *
+ * ## What only a Firestore page carries, until the write flip
+ *
+ *  - `writeKey`: `{customerPhone, date}`, what the four widgets are keyed by. `null` on
+ *    Postgres, and `pageActions` below is where the page asks which widgets a view can
+ *    support — a decision a test can reach, as `pageWidgets` is for properties.
+ *  - `customerName`, which only the offer form uses, and which goes with the key.
+ *
+ * ## What NEITHER carries
+ *
+ * The maps link and the coordinate. The page dropped them deliberately (a request's
+ * location is a person's, not a product's) and core never sends them; keeping the field
+ * out of this shape is what stops the next edit re-adding one from the Firestore document.
+ */
+import {
+  budgetLabel, locationLabel, requestDate, requestSlugFor, requestTitle, scopeOf, specOf,
+  type AskedServiceModel, type AskedServiceStatus,
+} from "./askedService";
+import { requestCompleteness, type RequestReadiness } from "./completeness";
+import {
+  PROJECT_SCOPE_LABEL, projectScopeFrom, projectTypeSpec, sectionsFor,
+} from "@/lib/generated/projectSchema";
+import type { RequestDetail as CoreDetail } from "../../../../backend/core/src/request-detail.ts";
+
+export interface RequestDetailView {
+  /** The page's own path, which is also its canonical URL. */
+  canonicalPath: string;
+  title: string;
+  details: string;
+  /** The city as a person reads it, «مدينة غير محددة» when none is known. */
+  place: string;
+  /** The city alone when there is one, for a metadata title that omits it rather than saying so. */
+  city: string | null;
+  budget: string | null;
+  postedAt: Date | null;
+  status: AskedServiceStatus;
+  isUrgent: boolean;
+  applicationsCount: number;
+  views: number;
+  /** The trades asked for, as labels — each links to the directory. */
+  trades: string[];
+  sitePhotos: string[];
+  inspirationPhotos: string[];
+  /** The catalogue's reading of the answers: type, scope and the sections that have any. */
+  brief: RequestBrief | null;
+  /** The completeness bucket, or `null` where the page cannot compute one. */
+  readiness: RequestReadiness | null;
+  /** Firestore only: what the view counter, the save toggle, the offer form and the report menu are keyed by. */
+  writeKey: { customerPhone: string; date: string } | null;
+  /** Firestore only: shown to the contractor filling the offer form. */
+  customerName: string | null;
+}
+
+export interface RequestBrief {
+  typeLabel: string;
+  scopeLabel: string;
+  sections: { title: string; rows: { label: string; value: string }[] }[];
+}
+
+/** Which of the page's Firestore-writing widgets a view can support. */
+export interface PageActions {
+  /** Count this view, save it to a shortlist, offer a price, report it — all Firestore writes. */
+  countView: boolean;
+  save: boolean;
+  offer: boolean;
+  report: boolean;
+}
+
+/**
+ * The page decides its widgets here, where a test reaches the decision.
+ *
+ * Every one of the four writes Firestore by `{customerPhone}/{date}`, so all four stand or
+ * fall with the write key — and an open request is the only one that takes an offer, which
+ * the Firestore page already said.
+ */
+export function pageActions(v: RequestDetailView): PageActions {
+  const writable = v.writeKey !== null;
+  return {
+    countView: writable,
+    save: writable,
+    offer: writable && v.status === "open",
+    report: writable,
+  };
+}
+
+const given = (s: string | null | undefined): string | null =>
+  (s === null || s === undefined || s.trim() === "" ? null : s.trim());
+
+/**
+ * THE BRIEF, read from the catalogue and never by walking the stored answers.
+ *
+ * One definition for both databases, because it is the page's rendering of the same
+ * questions: a key written by a newer build shows as nothing rather than as a Latin
+ * identifier on a public page, an answer whose question this build no longer asks is not a
+ * fact about this request any more, and the sections keep the form's own order.
+ */
+export function briefOf(
+  projectTypeKey: string | null, contractScope: string | null, specs: Record<string, unknown>,
+): RequestBrief | null {
+  const spec = projectTypeSpec(projectTypeKey ?? "");
+  if (!spec) return null;
+  const scope = projectScopeFrom(contractScope ?? "");
+  return {
+    typeLabel: spec.label,
+    scopeLabel: PROJECT_SCOPE_LABEL[scope],
+    sections: sectionsFor(spec, scope)
+      .map((section) => ({
+        title: section.title,
+        rows: section.fields
+          .map((f) => ({ label: f.label, value: answerText(specs[f.key], f.unit) }))
+          .filter((r) => r.value !== ""),
+      }))
+      .filter((section) => section.rows.length > 0),
+  };
+}
+
+/** One answer as the page prints it: a boolean as نعم/لا, a list joined, a number with its unit. */
+function answerText(value: unknown, unit?: string): string {
+  if (value === undefined || value === null) return "";
+  if (typeof value === "boolean") return value ? "نعم" : "لا";
+  if (Array.isArray(value)) {
+    const parts = value.filter((v): v is string => typeof v === "string");
+    return parts.length > 0 ? parts.join("، ") : "";
+  }
+  const text = String(value).trim();
+  if (text === "") return "";
+  return unit ? `${text} ${unit}` : text;
+}
+
+/** A Firestore request, as its page. */
+export function detailFromRequest(r: AskedServiceModel): RequestDetailView {
+  return {
+    canonicalPath: `/requests/${requestSlugFor(r.date)}`,
+    title: requestTitle(r),
+    details: r.serviceDetails,
+    place: locationLabel(r),
+    city: given(r.location),
+    budget: budgetLabel(r),
+    postedAt: requestDate(r),
+    status: r.status,
+    isUrgent: r.isUrgent,
+    applicationsCount: r.applicationsCount,
+    views: r.views,
+    trades: r.services,
+    sitePhotos: r.images,
+    inspirationPhotos: r.inspirationImages,
+    brief: briefOf(specOf(r)?.key ?? null, r.contractScope, r.specs),
+    readiness: requestCompleteness(r).readiness,
+    writeKey: { customerPhone: r.customerPhone, date: r.date },
+    customerName: given(r.customerName),
+  };
+}
+
+/**
+ * A Postgres request (core's D2), as its page: with its trade labels, its city name and the
+ * brief its catalogue reading built.
+ *
+ * Reads only what the page shows. Core's detail also carries the place ids, the project type
+ * and contract scope (which the brief already renders) and the trade ids; none is copied.
+ * The link is the SLUG, the id when a row has none.
+ */
+export function requestDetailFromCore(
+  d: CoreDetail, names: { trades: string[]; city: string | null },
+): RequestDetailView {
+  return {
+    canonicalPath: `/requests/${encodeURIComponent(d.slug ?? d.id)}`,
+    title: names.trades.length > 0 ? names.trades.join(" · ") : titleFromDetails(d.details),
+    details: d.details,
+    place: names.city ?? "مدينة غير محددة",
+    city: names.city,
+    budget: budgetOf(d.budgetMin, d.budgetMax),
+    postedAt: dateOf(d.publishedAt),
+    // `request_board` is open-only, so this is what the page can say — the board's rule (7a).
+    status: "open",
+    isUrgent: d.isUrgent,
+    applicationsCount: d.applicationsCount,
+    views: d.views,
+    trades: names.trades,
+    sitePhotos: d.sitePhotos,
+    inspirationPhotos: d.inspirationPhotos,
+    brief: briefOf(d.projectTypeKey, d.contractScope, d.specs),
+    // Computed from the whole Firestore document; core publishes the answers but not the
+    // scoring inputs the model reads, and a half-computed bucket would be worse than none.
+    readiness: null,
+    writeKey: null,
+    customerName: null,
+  };
+}
+
+/** `requestTitle`'s fallback: the first line of the brief, then the generic heading. */
+function titleFromDetails(details: string): string {
+  const first = details.split("\n")[0]?.trim() ?? "";
+  if (!first) return "طلب مشروع";
+  return first.length > 70 ? `${first.slice(0, 70)}…` : first;
+}
+
+/** `budgetLabel`'s rule over two numbers. */
+function budgetOf(min: number | null, max: number | null): string | null {
+  const fmt = (n: number) => n.toLocaleString("en-US");
+  const lo = min !== null && min > 0 ? min : 0;
+  const hi = max !== null && max > 0 ? max : 0;
+  if (lo > 0 && hi > 0) return lo === hi ? `${fmt(lo)} ريال` : `${fmt(lo)} – ${fmt(hi)} ريال`;
+  if (hi > 0) return `حتى ${fmt(hi)} ريال`;
+  if (lo > 0) return `من ${fmt(lo)} ريال`;
+  return null;
+}
+
+function dateOf(raw: string): Date | null {
+  if (!raw) return null;
+  const iso = raw.includes("T") ? raw : raw.replace(" ", "T");
+  const zoned = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(iso) ? iso : `${iso}+03:00`;
+  const d = new Date(zoned);
+  return Number.isNaN(d.getTime()) ? null : d;
+}
