@@ -98,6 +98,15 @@ describe("the page's shape, from either database", () => {
     expect(briefOf("no-such-type", null, specs)).toBeNull();
   });
 
+  it("A POSTGRES PAGE SAYS OPEN AS A CONSTANT, whatever a widened view might carry", () => {
+    // `request_board` is `WHERE status = 'open'`, so a page echoing a status column would
+    // report whatever a widened view let through. The card is pinned the same way (7a).
+    for (const status of ["closed", "completed", "pending"]) {
+      const widened = { ...core(), status } as Parameters<typeof requestDetailFromCore>[0];
+      expect(requestDetailFromCore(widened, names).status, status).toBe("open");
+    }
+  });
+
   it("absence is null: no budget, no date, no city, no slug", () => {
     const pg = requestDetailFromCore(
       core({ budgetMin: null, budgetMax: null, publishedAt: "", slug: null }), { trades: [], city: null });

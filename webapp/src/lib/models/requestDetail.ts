@@ -187,7 +187,10 @@ export function requestDetailFromCore(
     city: names.city,
     budget: budgetOf(d.budgetMin, d.budgetMax),
     postedAt: dateOf(d.publishedAt),
-    // `request_board` is open-only, so this is what the page can say — the board's rule (7a).
+    // A CONSTANT, not a field read off the row: `request_board` is `WHERE status = 'open'`,
+    // so the page has no other status to report, and a page echoing a status column would
+    // report whatever a widened view let through. The card says it the same way (7a), and
+    // `mokawlon-47` found this half unpinned after that one was fixed.
     status: "open",
     isUrgent: d.isUrgent,
     applicationsCount: d.applicationsCount,

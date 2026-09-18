@@ -145,7 +145,19 @@ export async function requestSitemap(
        --
        -- request_board carries no updated_at, and widening a public view to carry one
        -- would publish a column for a sitemap's sake. The join is on the primary key of
-       -- a row the view already admits, so it discloses nothing new.
+       -- a row the view already admits, so it discloses nothing new — built by
+       -- mokawlon-47 as mokawlon_app: an open request is visible in requests, in
+       -- request_board and through the join; a CLOSED and a soft-DELETED one are visible
+       -- in requests and NOT through the join; a pending one is invisible everywhere.
+       --
+       -- TWO THINGS THAT MEASUREMENT ALSO SHOWS, neither a defect here and both worth
+       -- knowing before anybody leans on the wrong layer:
+       --   * row security on requests refuses the app role only a PENDING request. A
+       --     closed or soft-deleted one is served by the table, and the VIEW is the only
+       --     thing hiding it — the same finding 6d recorded for listings.
+       --   * customer_id is readable by the app role, from requests AND from
+       --     request_board itself. So "the board must not publish customer_id" rests on
+       --     D1's and D2's SELECT lists alone, not on a grant or a policy.
        JOIN requests r ON r.id = b.id
       WHERE b.slug IS NOT NULL
       ORDER BY b.published_at DESC, b.id DESC
