@@ -12,6 +12,7 @@ import { getRequestFor } from "@/lib/data/requests";
 import { ListingCard } from "@/components/ListingCard";
 import { cardFromListing } from "@/lib/models/listingCard";
 import { RequestCard } from "@/components/RequestCard";
+import { cardFromRequest } from "@/lib/models/requestCard";
 import { PropertyCard } from "@/components/PropertyCard";
 import { cardFromProperty } from "@/lib/models/propertyCard";
 import { ContractorCard } from "@/components/ContractorCard";
@@ -130,7 +131,7 @@ export default async function SavedPage() {
               <h2 className="text-h3 font-bold">المشاريع</h2>
               <ul className="mt-5 grid grid-cols-1 gap-6 sm:grid-cols-2">
                 {requests.map((r, i) => (
-                  <RequestCard key={`${r.customerPhone}:${r.date}`} request={r} index={i} />
+                  <RequestCard key={`${r.customerPhone}:${r.date}`} request={cardFromRequest(r)} index={i} />
                 ))}
               </ul>
             </section>

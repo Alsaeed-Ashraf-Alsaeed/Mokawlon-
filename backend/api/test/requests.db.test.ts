@@ -228,6 +228,18 @@ describe('the board serves what it is given, newest first', () => {
         await owner.query(
           'INSERT INTO request_trades (request_id, trade_id, ordinal) VALUES ($1, $2, 1)',
           [r.id, trades[i % 2].id]);
+        // The first fixture also carries a SECOND trade and two photos, so the card's
+        // heading list and its photo count are read over rows that have more than one
+        // (7a). The second trade is at ordinal 2: the aggregate is ordered by it.
+        if (i === 0) {
+          await owner.query(
+            'INSERT INTO request_trades (request_id, trade_id, ordinal) VALUES ($1, $2, 2)',
+            [r.id, trades[1].id]);
+          await owner.query(
+            `INSERT INTO request_photos (request_id, kind, ordinal, url) VALUES
+               ($1, 'site', 1, 'https://x/PHOTO-SENTINEL-1.webp'),
+               ($1, 'inspiration', 2, 'https://x/PHOTO-SENTINEL-2.webp')`, [r.id]);
+        }
       }
 
       // A request that is NOT open, to prove the view filters rather than the
@@ -285,6 +297,22 @@ describe('the board serves what it is given, newest first', () => {
       const missing = made.filter((id) => !seen.includes(id));
       assert.deepEqual(missing, [], `${missing.length} of the 5 rows were skipped by paging`);
       assert.equal(new Set(seen).size, seen.length, 'paging returned a row twice');
+
+      // THE CARD'S TRADES AND PHOTO COUNT, over rows that have more than one (7a).
+      // The expected trades are read back from `request_trades` rather than written down,
+      // and their ORDER is the customer's, which is what the card's heading prints.
+      const withBoth = all.items.find((r) => r.slug === 'd1-fixture-0');
+      assert.ok(withBoth, 'the fixture request is not on the board');
+      const wantTrades = (await owner.query(
+        `SELECT trade_id FROM request_trades t JOIN requests r ON r.id = t.request_id
+          WHERE r.slug = 'd1-fixture-0' ORDER BY t.ordinal`)).rows.map((r) => Number(r.trade_id));
+      assert.equal(wantTrades.length, 2, `CONTROL: the fixture has ${wantTrades.length} trades`);
+      assert.deepEqual(withBoth.trades, wantTrades, 'the card lost the order the customer chose');
+      assert.equal(withBoth.photoCount, 2);
+      const noPhotos = all.items.find((r) => r.slug === 'd1-fixture-1');
+      assert.equal(noPhotos?.photoCount, 0, 'a request with no photos counted some');
+      assert.equal(noPhotos?.trades.length, 1);
+      assert.ok(!JSON.stringify(all.items).includes('PHOTO-SENTINEL'), 'a photo URL reached the board');
 
       // A CURSOR THE CODE MINTED IS ACCEPTED BY THE DATABASE, which the unit
       // tests cannot show: they never send one to Postgres.

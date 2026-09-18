@@ -56,6 +56,22 @@ export async function placeCatalogue(db: Queryer): Promise<PlaceCatalogue> {
   };
 }
 
+/**
+ * The trades, by id — the catalogue the requests board needs (7a).
+ *
+ * A request stores `trade_id`s and the website names trades: a board URL carries
+ * «سباك» and a card's heading is the chosen trades joined. The ids are assigned by the
+ * seed in insertion order, so the website cannot know them without asking, and reading
+ * them off the generated `TRADES` array's ORDER would be a copy that drifts on the next
+ * reseed — the argument this file makes for places, unchanged.
+ *
+ * 80 rows, public read, no row security; the website loads it once per process.
+ */
+export async function tradeCatalogue(db: Queryer): Promise<{ id: number; label: string }[]> {
+  const { rows } = await db.query('SELECT id, label FROM trades ORDER BY ordinal, id');
+  return rows.map((r) => ({ id: Number(r.id), label: String(r.label) }));
+}
+
 /** A filter matching no listing: a place that is not in the catalogue. */
 export const NO_PLACE = Object.freeze({ none: true as const });
 

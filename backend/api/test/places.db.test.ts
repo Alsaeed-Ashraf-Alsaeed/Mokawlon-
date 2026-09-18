@@ -4,7 +4,7 @@
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import pg from 'pg';
-import { placeCatalogue, placeFilter, NO_PLACE, type PlaceCatalogue } from '../../core/src/places.ts';
+import { placeCatalogue, tradeCatalogue, placeFilter, NO_PLACE, type PlaceCatalogue } from '../../core/src/places.ts';
 import { describeRejection } from '../../core/src/errors.ts';
 
 // The website's generated vocabulary. Loaded at run time, by a computed specifier:
@@ -94,5 +94,23 @@ describe("every place the website can ask for resolves", () => {
     }
     assert.ok(checked >= 500, `CONTROL: only ${checked} website districts checked`);
     assert.deepEqual(lost, [], 'a district the website offers does not resolve within its city');
+  });
+});
+
+describe('the trade catalogue over the real seed', () => {
+  test('the app role may read it, and it is the seeded trades with their ids', async (t) => {
+    if (needDb(t)) return;
+    const trades = await tradeCatalogue({
+      query: async (sql: string, params: readonly unknown[] = []) =>
+        ({ rows: (await pool!.query(sql, params as unknown[])).rows as Record<string, unknown>[] }),
+    });
+    const { rows: [n] } = await pool!.query('SELECT count(*)::int AS n FROM trades');
+    assert.equal(trades.length, n.n, 'the catalogue is not every seeded trade');
+    assert.ok(trades.length >= 60, `only ${trades.length} trades were seeded`);
+    assert.ok(trades.every((x) => Number.isInteger(x.id) && x.label.length > 0), 'a trade has no id or label');
+    assert.equal(new Set(trades.map((x) => x.id)).size, trades.length, 'two trades share an id');
+    // The order is the catalogue's own, which is what the website's filter list shows.
+    const { rows } = await pool!.query('SELECT id FROM trades ORDER BY ordinal, id');
+    assert.deepEqual(trades.map((x) => x.id), rows.map((r) => Number(r.id)));
   });
 });

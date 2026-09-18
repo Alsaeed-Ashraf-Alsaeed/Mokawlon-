@@ -33,6 +33,7 @@ const row = (over: Record<string, unknown> = {}) => ({
   project_type_key: 'renovation', contract_scope: 'supplyAndInstall',
   budget_min: '5000', budget_max: '9000', is_urgent: false,
   applications_count: 2, published_at: new Date('2026-03-04T09:00:00Z'),
+  trades: [7, 3], photo_count: '2',
   // THE FIXTURE CARRIES BOTH, because the real query returns both and they are
   // deliberately different. `published_at` is what `pg` hands back — a JS Date,
   // millisecond precision — and `sort_key` is the `::text` rendering, which keeps
@@ -264,7 +265,12 @@ describe('filters reach SQL as parameters', () => {
 
   test('no filters means no WHERE at all', async () => {
     const s = await paramsFor({});
-    assert.ok(!/\bWHERE\b/.test(s.sql), 'an unfiltered board still built a WHERE');
+    // THE BOARD'S OWN WHERE, between the view and the ORDER BY. The card's trade and photo
+    // aggregates are subqueries with WHERE clauses of their own (7a), and a bare /WHERE/
+    // over the whole statement reads those as a filter — the same trap the properties and
+    // listings suites hit with their cover-image subquery.
+    const board = s.sql.slice(s.sql.indexOf('FROM request_board b'), s.sql.lastIndexOf('ORDER BY'));
+    assert.ok(!/\bWHERE\b/.test(board), `an unfiltered board still built a WHERE: ${board}`);
   });
 });
 
@@ -322,5 +328,39 @@ describe('the requests route', () => {
     assert.ok(!res.body.includes('9665'), 'a phone reached the board');
     assert.ok(!res.body.includes(ID2), 'the customer id reached the board');
     await app.close();
+  });
+});
+
+describe("the card carries the heading's trades and the photo COUNT (7a)", () => {
+  test('both are read off the row, as numbers', async () => {
+    const { db } = fakeDb([row()]);
+    const [c] = (await listRequests(db, {})).items;
+    assert.deepEqual(c.trades, [7, 3]);
+    assert.equal(c.photoCount, 2);
+    // A row without them is an empty list and a zero, never undefined.
+    const [none] = (await listRequests(fakeDb([row({ trades: null, photo_count: null })]).db, {})).items;
+    assert.deepEqual([none.trades, none.photoCount], [[], 0]);
+  });
+
+  test('THE PHOTOS THEMSELVES ARE NOT ON THE CARD, only how many', async () => {
+    const { db } = fakeDb([row({ photos: ['https://x/PHOTO-SENTINEL.webp'] })]);
+    const [c] = (await listRequests(db, {})).items;
+    assert.ok(!JSON.stringify(c).includes('PHOTO-SENTINEL'), `a photo reached the card: ${JSON.stringify(c)}`);
+  });
+
+  test('the statement aggregates both per row rather than joining', async () => {
+    const { db, seen } = fakeDb([]);
+    await listRequests(db, {});
+    const sql = seen[0].sql;
+    assert.ok(/array_agg\(t\.trade_id ORDER BY t\.ordinal\)[\s\S]*FROM request_trades t WHERE t\.request_id = b\.id/.test(sql), sql);
+    assert.ok(/count\(\*\) FROM request_photos p WHERE p\.request_id = b\.id/.test(sql), sql);
+    assert.ok(!/JOIN request_trades/.test(sql), 'the trades are joined, so a page can carry duplicates');
+    assert.ok(!/p\.url/.test(sql), 'the statement selects a photo URL');
+  });
+
+  test('and the response schema names them, so the serialiser keeps them', () => {
+    const props = (REQUEST_PAGE_SCHEMA.properties.items.items.properties) as Record<string, unknown>;
+    assert.ok('trades' in props && 'photoCount' in props);
+    assert.ok(!('photos' in props), 'the card schema names a photos field');
   });
 });

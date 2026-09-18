@@ -2,48 +2,43 @@
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 import { CardLink } from "@/components/nav/CardLink";
-import {
-  budgetLabel,
-  locationLabel,
-  postedLabel,
-  requestSlug,
-  requestTitle,
-  STATUS_LABEL,
-  type AskedServiceModel,
-} from "@/lib/models/askedService";
-import { READINESS_LABEL, requestCompleteness } from "@/lib/models/completeness";
+import { STATUS_LABEL } from "@/lib/models/askedService";
+import { agoLabel } from "@/lib/models/time";
+import type { RequestCardView } from "@/lib/models/requestCard";
+import { READINESS_LABEL } from "@/lib/models/completeness";
 
 /**
  * One project request on the board, matching `_AskedServiceCard` in
  * `mobile-app/lib/ui/widgets/home/asked_services_carousel.dart`.
  *
- * A request has no title field, so the heading is derived — see
- * {@link requestTitle}. The trades come first when there are any, because that
- * is the line a contractor scans to decide whether the job is theirs.
+ * A request has no title field, so the heading is derived — the trades come first
+ * when there are any, because that is the line a contractor scans to decide whether
+ * the job is theirs.
+ *
+ * It takes a `RequestCardView`, not an `AskedServiceModel` (7a): both databases map into
+ * that shape, and it is the card's whole public surface (see `requestCard.ts`).
  */
 export function RequestCard({
   request,
   index = 0,
 }: {
-  request: AskedServiceModel;
+  request: RequestCardView;
   index?: number;
 }) {
-  const budget = budgetLabel(request);
-  const posted = postedLabel(request);
+  const budget = request.budget;
+  const posted = agoLabel(request.postedAt);
   const open = request.status === "open";
-
-  // Free: this card already holds the whole document.
-  const { readiness } = requestCompleteness(request);
+  const readiness = request.readiness;
 
   return (
     <li className="rise-in" style={{ "--i": index } as React.CSSProperties}>
       <CardLink
-        href={`/requests/${requestSlug(request)}`}
+        href={request.href}
         className="panel lift flex h-full flex-col p-6"
       >
         <div className="flex items-start gap-2">
           <h3 className="min-w-0 flex-1 text-[17px] font-bold leading-snug text-ink">
-            {requestTitle(request)}
+            {request.title}
           </h3>
           {request.isUrgent && (
             <span className="shrink-0 rounded-full bg-accent px-2.5 py-1 text-xs font-semibold text-white">
@@ -67,22 +62,22 @@ export function RequestCard({
           )}
         </div>
 
-        {request.serviceDetails && (
+        {request.details && (
           <p className="mt-2.5 line-clamp-2 leading-relaxed text-ink-muted">
-            {request.serviceDetails}
+            {request.details}
           </p>
         )}
 
         <div className="mt-auto flex flex-wrap items-center gap-x-2 gap-y-1 border-t border-line/60 pt-4 text-xs text-ink-faint">
-          <span>{locationLabel(request)}</span>
+          <span>{request.place}</span>
           {posted && <span>· {posted}</span>}
           {budget && <span className="font-medium text-accent">· {budget}</span>}
           {request.applicationsCount > 0 && (
             <span>· {request.applicationsCount} عرض</span>
           )}
           {request.views > 0 && <span>· {request.views} مشاهدة</span>}
-          {request.images.length > 0 && (
-            <span>· {request.images.length} صورة</span>
+          {request.photoCount > 0 && (
+            <span>· {request.photoCount} صورة</span>
           )}
         </div>
       </CardLink>

@@ -4,7 +4,7 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { AppLink as Link } from "@/components/nav/AppLink";
-import { listRequestsCached } from "@/lib/data/requests";
+import { listRequestCards } from "@/lib/data/requestCards";
 import { RequestCard } from "@/components/RequestCard";
 import { TOP_TRADES, TRADES } from "@/lib/generated/services";
 import { PlaceFilter } from "@/components/PlaceFilter";
@@ -61,7 +61,7 @@ export default async function RequestsPage({
   const postedAfter = sinceDate(since);
   const showAll = status === "all";
 
-  const { requests, nextCursor } = await listRequestsCached({
+  const { cards, nextCursor } = await listRequestCards({
     service: service ?? null,
     location: city ?? null,
     status: showAll ? "any" : "open",
@@ -90,7 +90,7 @@ export default async function RequestsPage({
    *  render already parsed. */
   async function loadMore(cursor: string): Promise<MorePage> {
     "use server";
-    const page = await listRequestsCached({
+    const page = await listRequestCards({
       service: service ?? null,
       location: city ?? null,
       status: showAll ? "any" : "open",
@@ -98,8 +98,8 @@ export default async function RequestsPage({
       cursor,
     });
     return {
-      rows: page.requests.map((r, i) => (
-        <RequestCard key={r.date} request={r} index={i} />
+      rows: page.cards.map((c, i) => (
+        <RequestCard key={c.href} request={c} index={i} />
       )),
       next: page.nextCursor,
       href: page.nextCursor ? withCursor(baseHref, page.nextCursor) : null,
@@ -178,7 +178,7 @@ export default async function RequestsPage({
 
         <div className="grid gap-10 pb-[var(--section-y)] pt-9 lg:grid-cols-[minmax(0,1fr)_20rem]">
           <div>
-            {requests.length === 0 ? (
+            {cards.length === 0 ? (
               <EmptyState
                 icon={
                   <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
@@ -218,8 +218,8 @@ export default async function RequestsPage({
                     `requestSlugFor` keeps out of the URL — on the one page that
                     lists all of them at once. The date is already the unique
                     id. */}
-                {requests.map((r, i) => (
-                  <RequestCard key={r.date} request={r} index={i} />
+                {cards.map((c, i) => (
+                  <RequestCard key={c.href} request={c} index={i} />
                 ))}
               </AppendList>
             )}

@@ -83,6 +83,18 @@ export interface RequestCard {
   id: string;
   slug: string | null;
   details: string;
+  /**
+   * The trade ids the customer chose, in their order — the card's HEADING (7a).
+   *
+   * `requestTitle` in the website's model reads the trades first and falls back to the
+   * first line of the details; a board that had no trades would headline every card with
+   * the customer's free text, which is the field this file's header records as carrying
+   * typed phone numbers. D2 already carries them, by id for the same reason: a label is
+   * the catalogue's to give.
+   */
+  trades: number[];
+  /** How many photos the request carries. The card prints the count, never the photos. */
+  photoCount: number;
   cityId: number | null;
   regionId: number | null;
   districtId: number | null;
@@ -150,6 +162,8 @@ function card(r: Record<string, unknown>): RequestCard {
     id: String(r.id),
     slug: str(r.slug),
     details: String(r.details ?? ''),
+    trades: Array.isArray(r.trades) ? r.trades.map((t) => Number(t)) : [],
+    photoCount: Number(r.photo_count ?? 0),
     cityId: num(r.city_id),
     regionId: num(r.region_id),
     districtId: num(r.district_id),
@@ -226,6 +240,13 @@ export async function listRequests(
     `SELECT b.id, b.slug, b.details, b.city_id, b.region_id, b.district_id,
             b.project_type_key, b.contract_scope, b.budget_min, b.budget_max,
             b.is_urgent, b.applications_count, b.published_at, b.views
+            -- LATERAL aggregates, not joins: a request has up to five trades and twelve
+            -- photos, and a join would return the row once per child — a page carrying
+            -- duplicates and a keyset stepping over rows it had already shown. D2 reads
+            -- the same two tables the same way.
+            , COALESCE((SELECT array_agg(t.trade_id ORDER BY t.ordinal)
+                          FROM request_trades t WHERE t.request_id = b.id), '{}') AS trades
+            , (SELECT count(*) FROM request_photos p WHERE p.request_id = b.id) AS photo_count
        -- ::text, AND THIS IS THE WHOLE OF THE PAGING FIX. (No backticks in this
        -- comment: it lives inside a template literal, and my first draft ended
        -- the string with one.)
@@ -281,6 +302,8 @@ export const REQUEST_PAGE_SCHEMA = {
         properties: {
           id: { type: 'string' }, slug: { type: ['string', 'null'] },
           details: { type: 'string' },
+          trades: { type: 'array', items: { type: 'integer' } },
+          photoCount: { type: 'integer' },
           cityId: { type: ['integer', 'null'] },
           regionId: { type: ['integer', 'null'] },
           districtId: { type: ['integer', 'null'] },
@@ -293,6 +316,11 @@ export const REQUEST_PAGE_SCHEMA = {
           publishedAt: { type: 'string' },
           views: { type: 'integer' },
         },
+        // NOT `trades`/`photoCount`: `fast-json-stringify` REFUSES a response missing a
+        // required property, and a handler that answers with a hand-built item — which is
+        // how the schema's own test isolates it from `card()` — would 500 rather than have
+        // the field dropped. Naming them in `properties` is what keeps them; `required` is
+        // a different promise and this route makes it for three fields only.
         required: ['id', 'details', 'publishedAt'],
       },
     },

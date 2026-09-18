@@ -1,7 +1,7 @@
 // منصة مقاولون — place names to ids and back (core/src/places.ts), over a written-out catalogue.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { placeCatalogue, placeFilter, placeNamesOf, NO_PLACE, type PlaceCatalogue } from '../../core/src/places.ts';
+import { placeCatalogue, tradeCatalogue, placeFilter, placeNamesOf, NO_PLACE, type PlaceCatalogue } from '../../core/src/places.ts';
 
 // A seat (the region and its capital share a name), an ordinary city in that region,
 // a second region, and a district name that repeats in two cities — the shapes the
@@ -72,4 +72,20 @@ test('placeCatalogue maps the rows it is given, and reads only reference tables'
   });
   assert.equal(seen.length, 3);
   assert.ok(seen.every((s) => /FROM (regions|cities|districts)\b/.test(s)), seen.join('\n'));
+});
+
+test('tradeCatalogue maps id and label, in the catalogue\'s own order, and reads only `trades`', async () => {
+  const seen: string[] = [];
+  const db = {
+    query: async (sql: string) => {
+      seen.push(sql);
+      return { rows: [{ id: 3, label: 'سباك' }, { id: '1', label: 'مقاول عام' }] };
+    },
+  };
+  assert.deepEqual(await tradeCatalogue(db), [{ id: 3, label: 'سباك' }, { id: 1, label: 'مقاول عام' }]);
+  assert.equal(seen.length, 1);
+  assert.ok(/FROM trades\b/.test(seen[0]) && /ORDER BY ordinal, id/.test(seen[0]), seen[0]);
+  // Reference tables only: a trade catalogue that read a request would be a different
+  // thing with a different audience.
+  assert.ok(!/requests|accounts|contractor/.test(seen[0]), seen[0]);
 });

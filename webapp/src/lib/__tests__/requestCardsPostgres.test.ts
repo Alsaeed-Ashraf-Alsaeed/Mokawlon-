@@ -1,0 +1,118 @@
+// منصة مقاولون
+// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+import { describe, expect, it } from "vitest";
+import { requestCardsFromPostgres } from "@/lib/data/requestCardsPostgres";
+import { makePlaces } from "@/lib/data/placeCatalogue";
+import { makeTrades } from "@/lib/data/tradeCatalogue";
+import { encodeCursor } from "../../../../backend/core/src/cursor.ts";
+import type { PlaceCatalogue } from "../../../../backend/core/src/places.ts";
+
+/**
+ * THE POSTGRES REQUESTS BOARD AS THE WEBSITE BUILDS IT (7a): which filters reach core's D1,
+ * translated, and that what comes back is a card and nothing more. Core's SQL is held by
+ * backend/api's D1 tests.
+ */
+const CAT: PlaceCatalogue = {
+  regions: [{ id: 1, name: "الرياض" }],
+  cities: [{ id: 1, name: "الرياض", regionId: 1, isRegion: true }, { id: 2, name: "الخرج", regionId: 1, isRegion: false }],
+  districts: [{ id: 7, cityId: 1, name: "العليا" }],
+};
+const places = makePlaces(async () => CAT);
+const trades = makeTrades(async () => [{ id: 7, label: "سباك" }, { id: 9, label: "كهربائي" }]);
+
+const row = (over: Record<string, unknown> = {}) => ({
+  id: "01890a5d-ac96-774b-bcce-b302099c0001", slug: "sabaka-alkharj-7h3k9q", details: "ترميم دورة مياه",
+  city_id: 2, region_id: 1, district_id: null, project_type_key: "renovation",
+  contract_scope: "supplyAndInstall", budget_min: "5000", budget_max: "9000", is_urgent: false,
+  applications_count: 2, published_at: new Date("2026-03-04T09:00:00Z"), views: 11,
+  trades: [9, 7], photo_count: "3", sort_key: "2026-03-04 09:00:00.123456+00", ...over,
+});
+
+function fakeDb(rows: Record<string, unknown>[], failFirstWith?: Error) {
+  const seen: { sql: string; params: readonly unknown[] }[] = [];
+  let calls = 0;
+  return {
+    seen,
+    db: {
+      query: async (sql: string, params: readonly unknown[] = []) => {
+        seen.push({ sql, params });
+        if (failFirstWith && calls++ === 0) throw failFirstWith;
+        return { rows };
+      },
+    },
+  };
+}
+
+/** The board's own WHERE, between the view and the ORDER BY: the card's aggregates have their own. */
+const whereOf = (sql: string) => sql.slice(sql.indexOf("FROM request_board b"), sql.lastIndexOf("ORDER BY"));
+
+describe("the board's filters reach core translated", () => {
+  it("THE BOARD AS THE PAGE CALLS IT — nothing chosen — is an unfiltered board", async () => {
+    const { db, seen } = fakeDb([]);
+    await requestCardsFromPostgres(db, places, trades, {
+      service: null, location: null, status: "open", postedAfter: null, cursor: null,
+    });
+    expect(whereOf(seen[0].sql)).not.toMatch(/\bWHERE\b/);
+    expect(seen[0].params).toEqual([16]);   // DEFAULT_LIMIT + 1
+  });
+
+  it("a city, a region and a trade, each bound", async () => {
+    const city = fakeDb([]);
+    await requestCardsFromPostgres(city.db, places, trades, { location: "الخرج" });
+    expect(whereOf(city.seen[0].sql)).toContain("b.city_id = $");
+    expect(city.seen[0].params).toContain(2);
+    const region = fakeDb([]);
+    await requestCardsFromPostgres(region.db, places, trades, { location: "الرياض" });
+    expect(whereOf(region.seen[0].sql)).toContain("b.region_id = $");
+    const trade = fakeDb([]);
+    await requestCardsFromPostgres(trade.db, places, trades, { service: "سباك" });
+    expect(whereOf(trade.seen[0].sql)).toContain("EXISTS (SELECT 1 FROM request_trades");
+    expect(trade.seen[0].params).toContain(7);
+  });
+
+  it("A PLACE OR A TRADE THAT RESOLVES TO NOTHING IS AN EMPTY BOARD AND NO QUERY", async () => {
+    const place = fakeDb([row()]);
+    expect(await requestCardsFromPostgres(place.db, places, trades, { location: "أتلانتس" }))
+      .toEqual({ cards: [], nextCursor: null });
+    expect(place.seen).toHaveLength(0);
+    const trade = fakeDb([row()]);
+    expect(await requestCardsFromPostgres(trade.db, places, trades, { service: "نجار فضائي" }))
+      .toEqual({ cards: [], nextCursor: null });
+    expect(trade.seen).toHaveLength(0);
+  });
+
+  it("«الكل» is no place filter, as on the Firestore board", async () => {
+    const { db, seen } = fakeDb([]);
+    await requestCardsFromPostgres(db, places, trades, { location: "الكل" });
+    expect(whereOf(seen[0].sql)).not.toMatch(/city_id|region_id/);
+  });
+
+  it("a posted-after date becomes Riyadh midnight", async () => {
+    const { db, seen } = fakeDb([]);
+    await requestCardsFromPostgres(db, places, trades, { postedAfter: "2026-09-10" });
+    expect(whereOf(seen[0].sql)).toContain("b.published_at > $");
+    expect(seen[0].params).toContain("2026-09-10T00:00:00+03:00");
+  });
+
+  it("A FIRESTORE CURSOR RESTARTS AT PAGE ONE; any other failure is thrown", async () => {
+    const stale = fakeDb([row()]);
+    const page = await requestCardsFromPostgres(stale.db, places, trades, { cursor: "2026-07-15 19:33:53.661033" });
+    expect(stale.seen).toHaveLength(1);
+    expect(page.cards).toHaveLength(1);
+    const minted = encodeCursor(null, "2026-03-04 09:00:00.123456+00", "01890a5d-ac96-774b-bcce-b302099c0001");
+    const down = fakeDb([row()], new Error("ECONNRESET"));
+    await expect(requestCardsFromPostgres(down.db, places, trades, { cursor: minted })).rejects.toThrow("ECONNRESET");
+    expect(down.seen).toHaveLength(1);
+  });
+
+  it("each card is the card: trade labels for the heading, the city's name, no ids", async () => {
+    const { db } = fakeDb([row()]);
+    const { cards } = await requestCardsFromPostgres(db, places, trades, {});
+    expect(cards[0].title).toBe("كهربائي · سباك");   // the customer's order, not the catalogue's
+    expect(cards[0].place).toBe("الخرج");
+    expect(cards[0].photoCount).toBe(3);
+    expect(cards[0].href).toBe("/requests/sabaka-alkharj-7h3k9q");
+    expect(JSON.stringify(cards)).not.toContain("01890a5d");
+  });
+});
