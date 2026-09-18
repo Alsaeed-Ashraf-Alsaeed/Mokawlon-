@@ -84,7 +84,17 @@
 // ascending against this query's descending, an Incremental Sort read the whole tie group
 // per page (mokawlon-47, 10 audit: 30,365 buffers at a 6,666-row tie). 0218 makes the
 // indexes `id DESC`; re-measured as the app role over a 5,000-row tie: an Index Scan of 51
-// rows, 4 buffers on this table, no sort.
+// rows, 4 buffers on this table, no sort. mokawlon-47, at a 6,666-row tie: page one 30,987
+// → 404 buffers, page two inside the tie 30,138 → 402.
+//
+// 0218 is DROP + CREATE, which locks the table briefly; with no production database yet
+// that is fine. A later change to these indexes on a live database wants CREATE INDEX
+// CONCURRENTLY, outside a transaction.
+//
+// THE CITY FILTER IS STILL A SCAN, and 0218 does not change it: `coalesce(p.city_id,
+// d.city_id) = $n` is over the directory's city, which no portfolio index can serve
+// (mokawlon-47: 39,050 buffers, 218 ms with 1,000 contractors in the city). The website's
+// gallery passes no city; revisit this before the API's city gallery ships.
 //
 // The last line is the finding, and it is a correctness one before it is a cost
 // one: the draft's filter walked all 20,000 rows, removed all 20,000, and
