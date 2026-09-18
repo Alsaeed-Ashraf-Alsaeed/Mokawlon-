@@ -2,7 +2,8 @@
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 //
-// THE RAW RESPONSE BODY CHECK for public pages in postgres mode (5g).
+// THE RAW RESPONSE BODY CHECK for public pages in postgres mode (5g, and the marketplace
+// in 6d).
 //
 // Every property surface moved to Postgres was held by unit tests on its shapes, but
 // the wiring in pages and routes — which view reaches which client component, what the
@@ -80,6 +81,34 @@ const S = {
   rentSlug: `bodycheck-${N}-rent`,
   pendingSlug: `bodycheck-${N}-pending`,
   fillerSlug: (i) => `bodycheck-${N}-filler-${i}`,
+
+  // The marketplace (6d). Its own sentinels throughout: a listing shares the property
+  // fixture's OWNER, so the owner's name and login number are forbidden on every listing
+  // surface exactly as they are on every property one.
+  listing: {
+    contactPhone: '+966552160005',
+    fillerContactPhone: '+966552160006',
+    pendingContactPhone: '+966552160007',
+    title: `BODYCHECK-${N}-LIVE-CEMENT`,
+    pendingTitle: `BODYCHECK-${N}-PENDING-CEMENT`,
+    fillerTitle: (i) => `BODYCHECK-${N}-GOOD-${i}`,
+    description: 'BODYCHECK-LISTING-DESCRIPTION',
+    fillerDescription: 'BODYCHECK-GOOD-DESCRIPTION',
+    pendingDescription: 'BODYCHECK-PENDING-GOOD-DESCRIPTION',
+    brand: 'BODYCHECK-BRAND',
+    specValue: 'BODYCHECK-LISTING-SPEC-INJECTED',
+    specAnswer: 'BODYCHECK-CEMENT-ORIGIN',
+    reviewNote: 'BODYCHECK-LISTING-REVIEW-NOTE',
+    locationUrl: 'https://maps.app.goo.gl/bodycheck-listing',
+    slug: `bodycheck-${N}-cement`,
+    pendingSlug: `bodycheck-${N}-pending-cement`,
+    fillerSlug: (i) => `bodycheck-${N}-good-${i}`,
+    // 20 letters and digits: a Firestore auto-id's shape, and the old marketplace's own
+    // `{phone}__{date}` — the one address that CARRIES A PHONE, so what it redirects to
+    // is read for that phone.
+    oldAddress: `Goods${N}`.padEnd(20, 'z').slice(0, 20),
+    oldPhoneAddress: `+966552160005__2025-03-02 10:00:00.000000`,
+  },
 };
 
 function fail(msg) { console.error(`FAIL: ${msg}`); process.exitCode = 1; }
@@ -94,7 +123,9 @@ async function seed() {
     await db.query("SELECT set_config('app.role', 'etl', true)");
     // A previous run's fixture: its owner, and with it every advert and redirect it made.
     await db.query(`DELETE FROM legacy_slugs WHERE entity_id IN
-                      (SELECT p.id FROM properties p JOIN accounts a ON a.id = p.owner_id WHERE a.phone = $1)`, [S.loginPhone]);
+                      (SELECT p.id FROM properties p JOIN accounts a ON a.id = p.owner_id WHERE a.phone = $1
+                        UNION ALL
+                       SELECT l.id FROM listings l JOIN accounts a ON a.id = l.owner_id WHERE a.phone = $1)`, [S.loginPhone]);
     await db.query(`DELETE FROM accounts WHERE phone = $1`, [S.loginPhone]);
     await db.query('COMMIT');
 
@@ -143,7 +174,47 @@ async function seed() {
                    nationalAddress: S.pendingNationalAddress });
     await db.query(`INSERT INTO legacy_slugs (entity, old_slug, entity_id) VALUES ('property', $1, $2)`,
       [S.oldAddress, live]);
-    console.log(JSON.stringify({ owner, live }));
+
+    // ## The marketplace (6d)
+    const L = S.listing;
+    const listing = async ({ slug, title, approve, description = L.description, contactPhone = L.contactPhone,
+                             brand = L.brand }) => {
+      await db.query('BEGIN');
+      const id = (await db.query(
+        `INSERT INTO listings (owner_id, slug, title, description, category_key, offer_type, offer_group,
+                               condition, brand, quantity, unit_key, price, city_id, region_id, district_id,
+                               location_url, contact_phone, specs, delivery_scope, vat_included)
+         VALUES ($1,$2,$3,$4,'cement','sale','sale','isNew',$5,500,'طن',22,$6,$7,$8,$9,$10,$11::jsonb,'region',true)
+         RETURNING id`,
+        [owner, slug, title, description, brand, riyadh.id, riyadh.region_id, olaya.id,
+         L.locationUrl, contactPhone,
+         // `origin` is a COMMON text field, so the page replays it; `callMe` is declared by
+         // no field, so the catalogue filter must drop it.
+         JSON.stringify({ origin: L.specAnswer, callMe: L.specValue })])).rows[0].id;
+      await db.query(`INSERT INTO listing_images (listing_id, ordinal, url)
+                      VALUES ($1,1,'https://firebasestorage.googleapis.com/v0/b/x/o/g.webp')`, [id]);
+      await db.query('COMMIT');
+      if (approve) {
+        await db.query(`UPDATE listings SET status = 'approved', reviewed_at = now(), review_note = $2,
+                               expires_at = now() + interval '60 days' WHERE id = $1`, [id, L.reviewNote]);
+      }
+      return id;
+    };
+    // One more than a board page (PAGE_SIZE 24) holds, created first so the fixture's own
+    // listing is newest and the board carries a CURSOR.
+    for (let i = 1; i <= 24; i++) {
+      await listing({ slug: L.fillerSlug(i), title: L.fillerTitle(i), approve: true,
+                      description: L.fillerDescription, contactPhone: L.fillerContactPhone });
+    }
+    const liveListing = await listing({ slug: L.slug, title: L.title, approve: true });
+    await listing({ slug: L.pendingSlug, title: L.pendingTitle, approve: false,
+                    description: L.pendingDescription, contactPhone: L.pendingContactPhone });
+    for (const old of [L.oldAddress, L.oldPhoneAddress]) {
+      await db.query(`INSERT INTO legacy_slugs (entity, old_slug, entity_id) VALUES ('listing', $1, $2)`,
+        [old, liveListing]);
+    }
+
+    console.log(JSON.stringify({ owner, live, liveListing }));
   } finally {
     await db.end();
   }
@@ -271,6 +342,90 @@ async function check() {
   else {
     mustContain(map.body, 'sitemap', { slug: `/properties/${S.slug}` });
     mustNotContain(map.body, 'sitemap', { pendingSlug: `/properties/${S.pendingSlug}`, liveId: ids.live, legacyKey: S.legacyKey });
+  }
+
+  // ## The marketplace (6d)
+  const L = S.listing;
+  // Forbidden on EVERY marketplace surface, the listing page included: the seller's login
+  // number and name (a Postgres listing page names no advertiser), the ids, the review
+  // note, the maps link (no listing surface shows one), the injected spec key that no
+  // catalogue field declares, and every other listing's own sentinels.
+  const listingNever = {
+    loginPhone: S.loginPhone, advertiserName: S.ownerName, ownerId: ids.owner,
+    listingId: ids.liveListing, reviewNote: L.reviewNote, locationUrl: L.locationUrl,
+    specValue: L.specValue, pendingTitle: L.pendingTitle, pendingDescription: L.pendingDescription,
+    pendingContactPhone: L.pendingContactPhone, fillerDescription: L.fillerDescription,
+    fillerContactPhone: L.fillerContactPhone,
+  };
+  const listingCardNever = { ...listingNever, description: L.description, contactPhone: L.contactPhone };
+
+  for (const [where, path] of [['marketplace board', '/marketplace'], ['marketplace rent tab', '/marketplace?offer=rent']]) {
+    const r = await get(path);
+    if (r.status !== 200) { fail(`${where} answered ${r.status}`); continue; }
+    const { body, cursors } = withoutCursors(r.body, where);
+    if (where === 'marketplace board') {
+      // The card's meta line, which is quantity, condition and delivery — not the brand,
+      // which a card shows only when no condition was given.
+      mustContain(body, where, { title: L.title, cardLink: `/marketplace/${L.slug}`, meta: '500 طن' });
+      for (const [spelling, n] of Object.entries(cursors)) {
+        if (n > 0) ok(`${where}: ${n} cursor value(s) as ${spelling}, each [sort, key, id]`);
+        else fail(`${where}: no cursor as ${spelling}, so that spelling was never checked`);
+      }
+    } else {
+      // A tab the fixture puts nothing in: it must not show the sale listing either.
+      mustNotContain(body, where, { saleTitle: L.title });
+    }
+    mustNotContain(body, where, listingCardNever);
+  }
+
+  // The listing page: what a buyer is meant to see, and nothing else.
+  const listingPage = await get(`/marketplace/${L.slug}`);
+  if (listingPage.status !== 200) fail(`listing page answered ${listingPage.status}`);
+  else {
+    mustContain(listingPage.body, 'listing page', {
+      title: L.title, description: L.description,
+      // The call and WhatsApp buttons carry the advertised number as DIGITS.
+      contactDigits: L.contactPhone.replace(/\D/g, ''),
+      brand: L.brand, district: 'العليا', specAnswer: L.specAnswer,
+    });
+    mustNotContain(listingPage.body, 'listing page', listingNever);
+  }
+
+  // Addresses: the uuid, an old Firestore id and the old `{phone}__{date}` all redirect to
+  // the slug — and the redirect must not carry the phone the address was built from.
+  for (const [where, path] of [
+    ['listing uuid address', `/marketplace/${ids.liveListing}`],
+    ['listing old address', `/marketplace/${L.oldAddress}`],
+    ['listing old phone address', `/marketplace/${encodeURIComponent(L.oldPhoneAddress)}`],
+  ]) {
+    const r = await get(path);
+    const to = r.location ?? '';
+    if ([301, 307, 308].includes(r.status) && decodeURIComponent(to).endsWith(`/marketplace/${L.slug}`)) ok(`${where} redirects to the slug (${r.status})`);
+    else fail(`${where} answered ${r.status} → ${to}`);
+    if (to.includes('552160005') || decodeURIComponent(to).includes('552160005')) fail(`${where}: the redirect carries the phone from the address`);
+    else ok(`${where}: the redirect carries no phone`);
+  }
+
+  // A pending listing is not a page for a visitor, and does not name itself.
+  const pendingListing = await get(`/marketplace/${L.pendingSlug}`);
+  if (pendingListing.status === 404 || /noindex/.test(pendingListing.body)) ok(`a pending listing is not a page (${pendingListing.status}, noindex)`);
+  else fail(`a pending listing answered ${pendingListing.status} without noindex`);
+  mustNotContain(pendingListing.body, 'the not-found listing page', { ...listingNever, title: L.pendingTitle });
+
+  // The sitemap and the homepage count.
+  const marketMap = await get('/sitemap.xml');
+  if (marketMap.status === 200) {
+    mustContain(marketMap.body, 'sitemap', { listingSlug: `/marketplace/${L.slug}` });
+    mustNotContain(marketMap.body, 'sitemap', {
+      pendingListingSlug: `/marketplace/${L.pendingSlug}`, listingId: ids.liveListing,
+      listingOldAddress: L.oldAddress, listingOldPhoneAddress: '552160005',
+    });
+  }
+  const home = await get('/');
+  if (home.status === 200) {
+    // The count's own label: the strip renders, so the figure beside it came from Postgres.
+    mustContain(home.body, 'home', { listingCountLabel: 'عرض في سوق المواد' });
+    mustNotContain(home.body, 'home', listingCardNever);
   }
 
   // The map's pins: exactly the pin keys, the slug as id.
