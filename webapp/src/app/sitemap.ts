@@ -3,9 +3,8 @@
 // المؤلف: السيد بدير
 import type { MetadataRoute } from "next";
 import { allContractorPhones } from "@/lib/data/contractors";
-import { allOpenRequestDates } from "@/lib/data/requests";
+import { requestSitemapEntries } from "@/lib/data/requestSurfaces";
 import { propertySitemapEntries } from "@/lib/data/propertyPage";
-import { requestSlugFor } from "@/lib/models/askedService";
 import { geoIndex } from "@/lib/data/geoIndex";
 import { listingSitemapEntries } from "@/lib/data/listingSurfaces";
 import { propertyPlaceIndex, MIN_FOR_PAGE } from "@/lib/data/propertyPlaces";
@@ -166,9 +165,10 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   // still taking offers.
   let requests: MetadataRoute.Sitemap = [];
   try {
-    const dates = await allOpenRequestDates();
-    requests = dates.map((date) => ({
-      url: `${SITE}/requests/${requestSlugFor(date)}`,
+    const entries = await requestSitemapEntries();
+    requests = entries.map((e) => ({
+      url: `${SITE}${e.path}`,
+      ...(e.lastModified ? { lastModified: e.lastModified } : {}),
       changeFrequency: "daily" as const,
       priority: 0.7,
     }));

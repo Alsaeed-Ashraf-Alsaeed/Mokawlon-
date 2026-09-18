@@ -11,7 +11,7 @@ import { buildServer } from '../src/server.ts';
 import { type Queryer } from '../../core/src/contractors.ts';
 import {
   listRequests, encodeCursor, decodeCursor, BadCursorError,
-  REQUEST_PAGE_SCHEMA, MAX_LIMIT,
+  REQUEST_PAGE_SCHEMA, MAX_LIMIT, requestSitemap, SITEMAP_MAX,
 } from '../../core/src/requests.ts';
 
 /** Phone-SHAPED and deliberately not dialable: the X's are not digits. */
@@ -362,5 +362,30 @@ describe("the card carries the heading's trades and the photo COUNT (7a)", () =>
     const props = (REQUEST_PAGE_SCHEMA.properties.items.items.properties) as Record<string, unknown>;
     assert.ok('trades' in props && 'photoCount' in props);
     assert.ok(!('photos' in props), 'the card schema names a photos field');
+  });
+});
+
+describe("the website's sitemap (7c)", () => {
+  test('slugs and their last change, from the board, newest first, with the limit capped', async () => {
+    const { db, seen } = fakeDb([{ slug: 'sabaka-1', updated_at: new Date('2026-03-04T09:00:00Z') }]);
+    assert.deepEqual(await requestSitemap(db, 10), [{ slug: 'sabaka-1', updatedAt: '2026-03-04T09:00:00.000Z' }]);
+    const sql = seen[0].sql;
+    assert.ok(/FROM request_board b/.test(sql), sql);
+    assert.ok(/JOIN requests r ON r.id = b.id/.test(sql), 'the last change is not read');
+    assert.ok(/WHERE b.slug IS NOT NULL/.test(sql), sql);
+    assert.ok(/ORDER BY b.published_at DESC, b.id DESC/.test(sql), sql);
+    assert.deepEqual(seen[0].params, [10]);
+    await requestSitemap(db, 10 ** 9);
+    await requestSitemap(db, -1);
+    assert.deepEqual([seen[1].params, seen[2].params], [[SITEMAP_MAX], [SITEMAP_MAX]]);
+  });
+
+  test('it reads the board, so a closed request cannot be in it, and no legacy address is built', async () => {
+    const { db, seen } = fakeDb([]);
+    await requestSitemap(db);
+    // The date form was the old identity; a sitemap of those is a sitemap of redirects.
+    assert.ok(!/legacy|slug_resolve|published_at::text/.test(seen[0].sql), seen[0].sql);
+    assert.ok(!/FROM requests\b(?!\s+r\s+ON)/.test(seen[0].sql.replace('JOIN requests r ON r.id = b.id', '')),
+      'the sitemap reads the table rather than the board');
   });
 });

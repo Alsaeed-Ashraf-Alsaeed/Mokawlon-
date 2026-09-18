@@ -13,7 +13,7 @@
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import pg from 'pg';
-import { listRequests, decodeCursor } from '../../core/src/requests.ts';
+import { listRequests, decodeCursor, requestSitemap } from '../../core/src/requests.ts';
 import { encodeCursor } from '../../core/src/cursor.ts';
 import { describeRejection } from '../../core/src/errors.ts';
 
@@ -313,6 +313,22 @@ describe('the board serves what it is given, newest first', () => {
       assert.equal(noPhotos?.photoCount, 0, 'a request with no photos counted some');
       assert.equal(noPhotos?.trades.length, 1);
       assert.ok(!JSON.stringify(all.items).includes('PHOTO-SENTINEL'), 'a photo URL reached the board');
+
+      // THE SITEMAP (7c): the open fixtures by slug, never the one that is not open, and
+      // the last change rather than the posting date.
+      const map = await requestSitemap(db, 5000);
+      const mineInMap = map.filter((e) => e.slug.startsWith('d1-fixture-')).map((e) => e.slug);
+      assert.equal(mineInMap.length, 5, `the sitemap holds ${mineInMap.join(', ')}`);
+      assert.ok(!mineInMap.includes('d1-fixture-hidden'), 'a request that is not open is in the sitemap');
+      const stamps = (await owner.query(
+        `SELECT slug, updated_at, published_at FROM requests WHERE slug LIKE 'd1-fixture-%'`)).rows;
+      const told = new Map(map.map((e) => [e.slug, e.updatedAt]));
+      const older = stamps.find((r) => r.slug === 'd1-fixture-0');
+      assert.ok(older && older.updated_at.getTime() !== older.published_at.getTime(),
+        'CONTROL: the fixture was posted before it was written, so the two columns differ');
+      for (const r of stamps.filter((x) => x.slug !== 'd1-fixture-hidden')) {
+        assert.equal(told.get(r.slug), r.updated_at.toISOString(), `${r.slug}: the sitemap's date`);
+      }
 
       // A CURSOR THE CODE MINTED IS ACCEPTED BY THE DATABASE, which the unit
       // tests cannot show: they never send one to Postgres.

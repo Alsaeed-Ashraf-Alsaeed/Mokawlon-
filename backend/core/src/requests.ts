@@ -122,6 +122,40 @@ export interface RequestPage { items: RequestCard[]; nextCursor: string | null }
 export const MAX_LIMIT = 50;
 export const DEFAULT_LIMIT = 15;
 
+/** How many requests the website's sitemap names at most — the property and listing cap. */
+export const SITEMAP_MAX = 5000;
+
+/**
+ * The open requests' addresses for the website's sitemap (7c). Core-only: no route serves
+ * it. The SLUG, never the uuid and never the old `/requests/{date}` form — the date WAS the
+ * identity, so a sitemap of those is a sitemap of redirects — and only rows `request_board`
+ * shows, so a closed request never appears: a page nobody can act on spends crawl budget
+ * that should reach the jobs still taking offers. Newest first, so the cap drops the oldest.
+ * `propertySitemap` and `listingSitemap` are the twins.
+ */
+export async function requestSitemap(
+  db: Queryer, limit: number = SITEMAP_MAX,
+): Promise<{ slug: string; updatedAt: string }[]> {
+  const n = Number.isInteger(limit) && limit > 0 ? Math.min(limit, SITEMAP_MAX) : SITEMAP_MAX;
+  const { rows } = await db.query(
+    `SELECT b.slug, r.updated_at
+       FROM request_board b
+       -- No backticks in this comment: it lives inside a template literal, as the
+       -- board's own cursor note says one line further down.
+       --
+       -- request_board carries no updated_at, and widening a public view to carry one
+       -- would publish a column for a sitemap's sake. The join is on the primary key of
+       -- a row the view already admits, so it discloses nothing new.
+       JOIN requests r ON r.id = b.id
+      WHERE b.slug IS NOT NULL
+      ORDER BY b.published_at DESC, b.id DESC
+      LIMIT $1`, [n]);
+  return rows.map((r) => ({
+    slug: String(r.slug),
+    updatedAt: iso(r.updated_at),
+  }));
+}
+
 /**
  * `[publishedAt, id]`, base64url. Same shape as the contractors cursor and for
  * the same reasons — opaque so the client cannot invent one, and carrying the
