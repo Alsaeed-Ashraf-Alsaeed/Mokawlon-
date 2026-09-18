@@ -21,6 +21,13 @@ same day. Your words are paraphrased only where the list numbered them.
 | containers and one shared database | clean-up later, by you; **one database per session stays** | no change |
 | AW · a suspension's end date | **a suspension ends on its own, and the person gets a notification that it has ended; the moderator sets how long, and one choice is forever** | built (migration 0211): a background job ends every suspension whose date has passed, puts the adverts back, and sends «انتهى إيقاف حسابك — يمكنك استخدام حسابك من جديد.»; a moderator lifting one early sends the same message. Forever needed nothing: a suspension with no end date never lapses, and the admin screen will offer the durations plus «دائم». **Runs once the background worker exists**; the worker should run it every few minutes, because a lapsed suspension's adverts and directory entry come back at the next run, not at the moment the date passes (0214). The older `owner_visibility_sweep` is not scheduled — and does not know about contractor profiles |
 
+## Decided on 18 September 2026
+
+| item | decision | what happens |
+|---|---|---|
+| the customer's phone in a LIVE request page | **leave it**: the live Firestore page keeps publishing the customer's mobile in its page source until the website reads Postgres | nothing is changed on the live path. It follows the 17 September decision that only the new version matters. The Postgres page carries no such number and shows none of the four widgets keyed by it (7b); the exposure ends when public reads switch |
+| the phone in a contractor's page address | **no phone address in the new platform**: every contractor page is a name address, for everybody | the 17 September answer to AQ ("ask the contractor") is narrowed by this: the switch a contractor gets decides whether their number is SHOWN on the page, never whether it is in the address. The 2,513 published `/contractor/+9665…` links redirect permanently to the name address |
+
 The sections below keep the reasoning each item was asked with.
 
 
