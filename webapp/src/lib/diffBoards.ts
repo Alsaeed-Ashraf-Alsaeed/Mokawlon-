@@ -33,10 +33,13 @@
  * ordering, newest first, so the sort axis the two advert boards vary is absent and with it
  * their two declared classes. It has one of its own instead, on that tab alone.
  *
- * NOT yet: the city list on the property board, the sitemaps, the map's pins and a sample
- * of DETAIL pages of either kind. NOT AT ALL: the requests board and the contractor
- * directory, which have not moved to Postgres; a "Phase B gate" reading of this tool does
- * not cover them.
+ * THE CONTRACTOR DIRECTORY (8d), which 8a moved: newest, the rating order, two rating
+ * floors, «موثق فقط», «انضم خلال», a trade, and each city named with and without it. Its
+ * cards are `ContractorCard`'s — a fourth markup — and link under `/contractor/`, not under
+ * the board's own path; `contractorUrls` says why the landing pages are not read.
+ *
+ * NOT yet: the city list on the property board, the sitemaps, the map's pins, and a sample
+ * of DETAIL pages of any kind, the contractor page included.
  *
  * ## Every difference is either declared, with its proof, or reported
  *
@@ -59,6 +62,11 @@
  *    an open request that Postgres drops from that tab is still reported. Without the class
  *    that URL would never be clean, and a URL whose differences are all expected is a URL
  *    whose real ones stop being read (`mokawlon-47`).
+ *  - UNRATED_UNDER_RATING_SORT: the directory's rating order WITHOUT a floor lists the
+ *    unrated contractors after every rated one on Postgres, where Firestore's
+ *    `orderBy("ratingScore")` leaves them out (`contractorCardsPostgres.ts`, 8b) — declared
+ *    only for an unrated card that sits after every rated card on the Postgres board AND
+ *    that Firestore's newest directory shows. The UNPRICED shape, on the rating;
  *  - DATE_WINDOW_UNDER_PRICE_SORT: under a price order with «since» Firestore ignores the
  *    window and Postgres applies it — declared only for an advert that the Postgres board
  *    for the same sort WITHOUT «since» does show (live on Postgres) AND that Firestore's own
@@ -84,8 +92,11 @@
  * whose class changed and call the two boards equal.
  */
 export interface Board {
-  /** `properties`, `marketplace` or `requests` — the path a card links under, and the board's own path. */
-  base: "properties" | "marketplace" | "requests";
+  /** The path a card links under — and the board's own path, unless `path` says otherwise. */
+  base: "properties" | "marketplace" | "requests" | "contractor";
+  /** The board's own path when it is not `/<base>`: the contractor directory is
+   *  `/contractors`, and its cards link to `/contractor/<address>` (8d). */
+  path?: string;
   price: RegExp;
   meta: RegExp;
   place: RegExp;
@@ -126,6 +137,24 @@ export const MARKETPLACE_BOARD: Board = {
   badge: /<span class="absolute bottom-3 start-3 [^"]*"[^>]*>([\s\S]*?)<\/span>/,
 };
 
+/**
+ * The contractor directory (8d). A contractor card has no price, offer or type; what it
+ * SAYS is its name, its rating (read into `price`: the stars' own label, or «لا توجد
+ * تقييمات بعد»), its trades (the chips, as `meta`), its city (`place`) and its footer —
+ * the response time, the works count and «انضم منذ …» — as `badge`.
+ */
+export const CONTRACTOR_BOARD: Board = {
+  base: "contractor",
+  path: "/contractors",
+  price: /(?:aria-label="|<p class="mt-2 text-xs text-ink-faint"[^>]*>)(التقييم [^"]+|لا توجد تقييمات بعد)/,
+  meta: /<ul class="mt-4 flex flex-wrap gap-1\.5"[^>]*>([\s\S]*?)<\/ul>/,
+  place: /<p class="mt-1 flex items-center gap-1\.5 truncate[^"]*"[^>]*>([\s\S]*?)<\/p>/,
+  badge: /<div class="mt-auto flex flex-wrap items-center gap-x-3[^"]*"[^>]*>([\s\S]*?)<\/div>/,
+};
+
+/** The board's own path. */
+const boardPath = (board: Board): string => board.path ?? `/${board.base}`;
+
 export interface BoardCard {
   /** The path segment after the board's base: a Firestore id or a slug. */
   segment: string;
@@ -159,10 +188,7 @@ const text = (m: RegExpExecArray | null) => (m ? decodeHtml(m[1].replace(/<[^>]+
 export function parseCards(html: string, board: Board = PROPERTY_BOARD): BoardCard[] {
   const cards: BoardCard[] = [];
   const href = new RegExp(`href="/${board.base}/([^"/?#]+)"`);
-  for (const block of html.split(/<li\b/).slice(1)) {
-    if (!/^[^>]*class="rise-in"/.test(block)) continue;
-    const end = block.indexOf("</li>");
-    const body = end === -1 ? block : block.slice(0, end);
+  for (const body of cardBlocks(html)) {
     const link = href.exec(body);
     const title = /<h3\b[^>]*>([\s\S]*?)<\/h3>/.exec(body);
     if (!link || !title || text(title) === "") continue;
@@ -183,14 +209,40 @@ export function parseCards(html: string, board: Board = PROPERTY_BOARD): BoardCa
   return cards;
 }
 
+/**
+ * Each `<li class="rise-in">`'s inside, up to ITS OWN `</li>`. A contractor card holds its
+ * trades as nested `<li>` chips (8d), so the first `</li>` after a card's start is a chip's,
+ * and cutting there dropped the trades and the footer. Nesting is counted instead; a card
+ * with no nested item reads exactly as before.
+ */
+function cardBlocks(html: string): string[] {
+  const out: string[] = [];
+  const tag = /<li\b[^>]*>|<\/li>/g;
+  let start = -1;
+  let depth = 0;
+  for (let m = tag.exec(html); m !== null; m = tag.exec(html)) {
+    if (m[0] === "</li>") {
+      if (depth > 0 && --depth === 0 && start !== -1) { out.push(html.slice(start, m.index)); start = -1; }
+      continue;
+    }
+    if (depth === 0) {
+      if (!/\bclass="rise-in"/.test(m[0])) continue;
+      start = m.index + m[0].length;
+    }
+    depth++;
+  }
+  return out;
+}
+
 /** The "next page" link on a board page, or null on its last page. */
 export function nextPageHref(html: string, board: Board = PROPERTY_BOARD): string | null {
-  const m = new RegExp(`href="(/${board.base}\\?[^"]*\\bafter=[^"]+)"`).exec(html);
+  const m = new RegExp(`href="(${boardPath(board)}\\?[^"]*\\bafter=[^"]+)"`).exec(html);
   return m ? decodeHtml(m[1]) : null;
 }
 
 export type DeclaredClass =
-  | "UNPRICED_UNDER_PRICE_SORT" | "DATE_WINDOW_UNDER_PRICE_SORT" | "CLOSED_ON_THE_STATUS_TAB";
+  | "UNPRICED_UNDER_PRICE_SORT" | "DATE_WINDOW_UNDER_PRICE_SORT" | "CLOSED_ON_THE_STATUS_TAB"
+  | "UNRATED_UNDER_RATING_SORT";
 
 export interface Difference {
   kind: "only-firestore" | "only-postgres" | "order" | "duplicate" | "content";
@@ -203,7 +255,7 @@ export interface Difference {
 }
 
 export interface BoardQuery {
-  /** `newest`, `priceAsc` or `priceDesc`, as the URL's `sort`. */
+  /** `newest`, `priceAsc`, `priceDesc`, or the directory's `rating`, as the URL's `sort`. */
   sort: string;
   /** Whether the URL asks for «posted since». */
   postedSince: boolean;
@@ -232,6 +284,8 @@ export interface Proof {
 }
 
 export const UNPRICED = "على السوم";
+/** What a contractor card says in its rating's place before the first review. */
+export const UNRATED = "لا توجد تقييمات بعد";
 
 /**
  * The differences between one board URL on the two sites.
@@ -263,13 +317,19 @@ export function diffBoard(
   const fsByKey = new Map(fs.map((c) => [c.key, c]));
   const pgByKey = new Map(pg.map((c) => [c.key, c]));
   const lastPriced = pg.reduce((at, c, i) => (c.price !== UNPRICED ? i : at), -1);
+  const byRating = query.sort === "rating";
+  const lastRated = pg.reduce((at, c, i) => (c.price !== UNRATED ? i : at), -1);
   const fsNewest = new Set((proof.firestoreNewest?.cards ?? []).map((c) => slugOf(c.segment) ?? `firestore:${c.segment}`));
   const fsNewestComplete = proof.firestoreNewest?.exhausted === true;
 
   pg.forEach((c, i) => {
     if (fsByKey.has(c.key)) return;
     const declared = byPrice && c.price === UNPRICED && i > lastPriced && fsNewest.has(c.key)
-      ? "UNPRICED_UNDER_PRICE_SORT" : null;
+      ? "UNPRICED_UNDER_PRICE_SORT"
+      // The directory's twin (8d): Firestore's orderBy("ratingScore") leaves an unrated
+      // contractor out, and core's rating order lists them after every rated one.
+      : byRating && c.price === UNRATED && i > lastRated && fsNewest.has(c.key)
+        ? "UNRATED_UNDER_RATING_SORT" : null;
     out.push({ kind: "only-postgres", key: c.key, title: c.title, declared });
   });
   const closedBadges = query.closedBadges ?? [];
@@ -386,6 +446,44 @@ export function requestUrls(cities: string[] = []): BoardUrl[] {
               query: { sort: "newest", postedSince: false, closedBadges: ["مغلق", "قيد التنفيذ", "مكتمل"] } });
   urls.push(board({ since: "30" }));
   for (const city of cities) urls.push(board({ city }));
+  return urls;
+}
+
+/**
+ * The contractor directory's URLs (8d).
+ *
+ * Its own parameter names: `service`, `city`, `sort=rating`, a rating floor `rating` (3, 4
+ * or 4.5, which forces the rating order), `joined` in days, and `verified=1`. The rating
+ * order WITHOUT a floor is the one URL with a declared class, UNRATED_UNDER_RATING_SORT,
+ * and it carries the newest board as its proof. With a floor there is no class: both
+ * databases compare the same score (8b), and an unrated contractor meets no floor.
+ *
+ * NOT the landing pages (`/contractors/<city>`, `/contractors/<city>/<trade>`,
+ * `/trades/<trade>`). Their cards are the same query as the directory filtered by that
+ * city or trade — `listContractorCards` with `location`/`service`, newest first — which the
+ * URLs below read. And WHETHER such a page exists differs between the databases by design
+ * (8b-ii: the directory view against every contractor document, a city by catalogue id),
+ * so a 404 on one side is expected, and reading one would stop the run.
+ */
+export function contractorUrls(cities: string[] = []): BoardUrl[] {
+  const board = (params: Record<string, string>): BoardUrl => ({
+    path: `/contractors${Object.keys(params).length ? `?${new URLSearchParams(params).toString()}` : ""}`,
+    board: CONTRACTOR_BOARD,
+    query: { sort: params.sort === "rating" ? "rating" : "newest", postedSince: false },
+  });
+  const urls: BoardUrl[] = [
+    board({}),
+    { ...board({ sort: "rating" }), newest: "/contractors" },
+    board({ rating: "4" }),
+    board({ rating: "4.5" }),
+    board({ verified: "1" }),
+    board({ joined: "30" }),
+    board({ service: "سباك" }),
+  ];
+  for (const city of cities) {
+    urls.push(board({ city }));
+    urls.push(board({ city, service: "سباك" }));
+  }
   return urls;
 }
 

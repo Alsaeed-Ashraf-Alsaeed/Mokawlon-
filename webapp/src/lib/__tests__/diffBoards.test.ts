@@ -20,9 +20,12 @@ vi.mock("next/image", async () => {
 import { PropertyCard } from "@/components/PropertyCard";
 import type { PropertyCardView } from "@/lib/models/propertyCard";
 import {
-  MARKETPLACE_BOARD, REQUESTS_BOARD, UNPRICED, boardUrls, diffBoard, marketplaceUrls, nextPageHref,
-  parseCards, requestUrls, type BoardCard,
+  CONTRACTOR_BOARD, MARKETPLACE_BOARD, REQUESTS_BOARD, UNPRICED, UNRATED, boardUrls, contractorUrls,
+  diffBoard, marketplaceUrls, nextPageHref, parseCards, requestUrls, type BoardCard,
 } from "@/lib/diffBoards";
+import { ContractorCard } from "@/components/ContractorCard";
+import { cardFromUser, contractorCardFromCore } from "@/lib/models/contractorCard";
+import { userFromJson } from "@/lib/models/user";
 import { RequestCard } from "@/components/RequestCard";
 import type { RequestCardView } from "@/lib/models/requestCard";
 import { ListingCard } from "@/components/ListingCard";
@@ -409,3 +412,93 @@ describe("«كل الحالات»: a request Postgres cannot hold is declared, a
     expect(content.map((x) => [x.kind, x.declared])).toEqual([["content", null]]);
   });
 });
+
+// ## The contractor directory (8d)
+
+/** A directory page as the REAL `ContractorCard` renders it, with a "load more" link. */
+const directoryPage = (cards: Parameters<typeof ContractorCard>[0]["worker"][], after = "") =>
+  `<main>${renderToStaticMarkup(createElement("ul", null, ...cards.map((w, i) =>
+    createElement(ContractorCard, { key: i, worker: w, index: i }))))}${after}</main>`;
+
+describe("reading cards from a rendered CONTRACTOR directory", () => {
+  // Declared in backend/etl/fixtures/known-numbers.txt.
+  const PHONE = "+966552170012";
+  const fsCard = cardFromUser(userFromJson({
+    name: "مؤسسة البناء", location: "الرياض", verificationStatus: "verified", ratingCount: 4,
+    commulativeRating: 4.5, services: ["سباك", "كهربائي"], projects: [{ name: "x", imageUrl: "https://x/a.webp" }],
+    quoteResponses: 4, quoteResponseMinutes: 170, date: "2025-01-02 06:04:05.000", wasCustomer: false,
+  }, PHONE));
+  const pgCard = contractorCardFromCore({
+    id: "01890a5d-ac96-774b-bcce-b302099d0001", slug: "moassasat-albinaa-7h3k", name: "مؤسسة البناء",
+    imageUrl: "", aboutMe: "", cityId: 1, regionId: 1, verified: false, isAvailable: true,
+    ratingCount: 0, ratingAvg: null, trades: [7], portfolioCount: 0, responseMinutes: null, joinedAt: "",
+  }, { trades: ["سباك"], city: "الرياض" });
+
+  it("a Firestore card: its phone address, the stars' label, the trades, the city and the footer", () => {
+    const [c] = parseCards(directoryPage([fsCard]), CONTRACTOR_BOARD);
+    expect(c.segment).toBe(PHONE);
+    expect(c.title).toBe("مؤسسة البناء");
+    expect(c.price).toBe("التقييم 4.5 من 5");
+    expect(c.meta).toBe("سباككهربائي");
+    expect(c.place).toBe("الرياض");
+    expect(c.badge).toContain("يرد خلال ساعة");
+    expect(c.badge).toContain("عمل سابق");
+  });
+
+  it("a Postgres card: its name address, «لا توجد تقييمات بعد», and an empty footer", () => {
+    const [c] = parseCards(directoryPage([pgCard]), CONTRACTOR_BOARD);
+    expect([c.segment, c.price, c.meta, c.place, c.badge]).toEqual(["moassasat-albinaa-7h3k", UNRATED, "سباك", "الرياض", ""]);
+  });
+
+  it("the next page is under the BOARD's path, not under the cards' link base", () => {
+    expect(nextPageHref('<a href="/contractors?service=%D8%B3&amp;after=eyJhIjoxfQ">', CONTRACTOR_BOARD))
+      .toBe("/contractors?service=%D8%B3&after=eyJhIjoxfQ");
+    expect(nextPageHref('<a href="/contractor?after=eyJhIjoxfQ">', CONTRACTOR_BOARD)).toBeNull();
+    expect(nextPageHref(directoryPage([pgCard]), CONTRACTOR_BOARD)).toBeNull();
+  });
+});
+
+describe("UNRATED_UNDER_RATING_SORT: declared only with its proof", () => {
+  const rating = { sort: "rating", postedSince: false };
+  const rated = (seg: string) => card(seg, "التقييم 4.5 من 5");
+  const unrated = (seg: string) => card(seg, UNRATED);
+
+  it("an unrated contractor after the last rated one, whom Firestore's newest directory shows", () => {
+    const d = diffBoard(rating, { cards: [rated("fs1")], exhausted: true },
+      { cards: [rated("s1"), unrated("s9")], exhausted: true }, slugOf, { firestoreNewest: fsNewest(["fs1", "fs9"]) });
+    expect(d).toEqual([{ kind: "only-postgres", key: "s9", title: "s9", declared: "UNRATED_UNDER_RATING_SORT" }]);
+  });
+
+  it("…is reported without the proof, before a rated one, rated itself, or on another sort", () => {
+    const cases: Array<[typeof rating, BoardCard[], object]> = [
+      [rating, [rated("s1"), unrated("s9")], {}],
+      [rating, [rated("s1"), unrated("s9")], { firestoreNewest: fsNewest(["fs1"]) }],
+      [rating, [unrated("s9"), rated("s1")], { firestoreNewest: fsNewest(["fs1", "fs9"]) }],
+      [rating, [rated("s1"), rated("s9")], { firestoreNewest: fsNewest(["fs1", "fs9"]) }],
+      [newest, [rated("s1"), unrated("s9")], { firestoreNewest: fsNewest(["fs1", "fs9"]) }],
+    ];
+    for (const [q, pg, proof] of cases) {
+      const only = diffBoard(q, { cards: [rated("fs1")], exhausted: true }, { cards: pg, exhausted: true }, slugOf, proof)
+        .filter((x) => x.kind === "only-postgres");
+      expect(only.map((x) => x.declared)).toEqual([null]);
+    }
+  });
+});
+
+describe("the contractor directory's URLs", () => {
+  it("the directory's own parameters, and only the rating order without a floor carries a proof", () => {
+    const urls = contractorUrls(["جدة"]);
+    const paths = urls.map((u) => decodeURIComponent(u.path));
+    expect(paths).toEqual([
+      "/contractors", "/contractors?sort=rating", "/contractors?rating=4", "/contractors?rating=4.5",
+      "/contractors?verified=1", "/contractors?joined=30", "/contractors?service=سباك",
+      "/contractors?city=جدة", "/contractors?city=جدة&service=سباك",
+    ]);
+    expect(urls.every((u) => u.board === CONTRACTOR_BOARD)).toBe(true);
+    const proved = urls.filter((u) => u.newest);
+    expect(proved.map((u) => [u.path, u.newest, u.query.sort])).toEqual([["/contractors?sort=rating", "/contractors", "rating"]]);
+    // A floor is not the rating class's: both databases compare the same score (8b).
+    expect(urls.filter((u) => u.path.includes("rating=")).map((u) => u.query.sort)).toEqual(["newest", "newest"]);
+  });
+});
+

@@ -15,7 +15,8 @@
 // sites serve production data, keep the output out of the repository.
 
 import {
-  boardUrls, diffBoard, marketplaceUrls, nextPageHref, parseCards, requestUrls, PROPERTY_BOARD,
+  boardUrls, contractorUrls, diffBoard, marketplaceUrls, nextPageHref, parseCards, requestUrls,
+  PROPERTY_BOARD,
 } from '../src/lib/diffBoards.ts';
 
 const FS = (process.env.FIRESTORE_BASE ?? '').replace(/\/$/, '');
@@ -75,7 +76,8 @@ async function read(base, path, board = PROPERTY_BOARD, limit = PAGES) {
 }
 
 // A Firestore id → the Postgres slug, by asking the Postgres site: a live advert's
-// Firestore id answers a 308 to the slug (5g for properties, 6b for listings). A plain
+// Firestore id answers a 308 to the slug (5g for properties, 6b for listings), and a
+// contractor's phone address a 308 to their name (8c). A plain
 // answer (200, 404) means Postgres does not show it, and is kept. Anything else — an error,
 // a 5xx — is asked once more and never kept, so one transient failure cannot mark an advert
 // missing for the whole run. Keyed by base AND segment: the two boards are different
@@ -110,6 +112,7 @@ const urls = [
   ...boardUrls(CITIES),
   ...marketplaceUrls(CITIES),
   ...requestUrls(CITIES),
+  ...contractorUrls(CITIES),
 ];
 for (const { path, board, query, withoutWindow, newest } of urls) {
   const [firestore, postgres] = await Promise.all([read(FS, path, board), read(PG, path, board)]);
