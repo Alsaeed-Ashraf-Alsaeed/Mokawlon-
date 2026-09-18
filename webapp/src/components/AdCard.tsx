@@ -3,8 +3,8 @@
 // المؤلف: السيد بدير
 import { CardLink } from "@/components/nav/CardLink";
 import Image from "next/image";
-import { AD_KIND_LABEL, AD_STATUS_LABEL, type SponsoredAd } from "@/lib/models/sponsoredAd";
-import { parseStamp } from "@/lib/models/askedService";
+import { AD_STATUS_LABEL, type AdStatus } from "@/lib/models/sponsoredAd";
+import type { AdCardView } from "@/lib/models/adCard";
 import { agoLabel } from "@/lib/models/time";
 import { safeImageUrl } from "@/lib/safe";
 
@@ -32,28 +32,32 @@ import { safeImageUrl } from "@/lib/safe";
  *
  * Ads without a photo keep the same shape on a brand-tinted ground, so a mixed
  * row still aligns.
+ *
+ * It takes an `AdCardView` (9a), which both databases map into — never the Firestore
+ * document, which carries the publisher's login number. `status` is the owner's own view
+ * on «إعلاناتي», and absent on every public surface.
  */
 export function AdCard({
   ad,
   index = 0,
-  showStatus = false,
+  status,
 }: {
-  ad: SponsoredAd;
+  ad: AdCardView;
   index?: number;
-  showStatus?: boolean;
+  status?: AdStatus;
 }) {
-  const posted = agoLabel(parseStamp(ad.date));
+  const posted = agoLabel(ad.postedAt);
 
   return (
     <li className="rise-in" style={{ "--i": index } as React.CSSProperties}>
       <CardLink
-        href={`/ads/${encodeURIComponent(ad.id)}`}
+        href={ad.href}
         className="panel lift group/ad flex h-full flex-col overflow-hidden"
       >
         <div className="relative">
-          {ad.images[0] ? (
+          {ad.coverImage ? (
             <Image
-              src={safeImageUrl(ad.images[0])}
+              src={safeImageUrl(ad.coverImage)}
               alt=""
               width={640}
               height={256}
@@ -80,25 +84,25 @@ export function AdCard({
               over the tinted empty state, which is pale for the same reason. */}
           <div className="absolute inset-x-0 bottom-0 bg-linear-to-t from-black/80 via-black/35 to-transparent px-4 pb-3 pt-9">
             <p className="truncate text-sm font-semibold text-white">
-              {ad.publisherName || "أحد المستخدمين"}
+              {ad.publisher}
             </p>
             <p className="truncate text-xs text-white/85">
-              {AD_KIND_LABEL[ad.kind]}
+              {ad.kindLabel}
               {posted && <> · {posted}</>}
             </p>
           </div>
 
-          {showStatus && (
+          {status && (
             <span
               className={`absolute end-3 top-3 rounded-full px-3 py-1 text-xs font-semibold backdrop-blur-sm ${
-                ad.status === "approved"
+                status === "approved"
                   ? "bg-accent text-white"
-                  : ad.status === "rejected"
+                  : status === "rejected"
                     ? "bg-black/45 text-white"
                     : "bg-white/85 text-accent"
               }`}
             >
-              {AD_STATUS_LABEL[ad.status]}
+              {AD_STATUS_LABEL[status]}
             </span>
           )}
         </div>
@@ -108,8 +112,8 @@ export function AdCard({
 
           <div className="mt-auto flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-line/60 pt-4 text-sm">
             {ad.price && <span className="text-lg font-extrabold text-accent">{ad.price}</span>}
-            {ad.location && <span className="text-xs text-ink-faint">{ad.location}</span>}
-            {ad.services.slice(0, 2).map((t) => (
+            {ad.place && <span className="text-xs text-ink-faint">{ad.place}</span>}
+            {ad.trades.map((t) => (
               <span key={t} className="rounded-full bg-accent-soft px-2.5 py-1 text-xs font-medium text-accent">
                 {t}
               </span>

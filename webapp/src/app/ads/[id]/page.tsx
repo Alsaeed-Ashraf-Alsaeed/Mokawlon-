@@ -4,12 +4,10 @@
 import type { Metadata } from "next";
 import { cache } from "react";
 import Image from "next/image";
-import { notFound } from "next/navigation";
-import { getAd } from "@/lib/data/ads";
-import { getContractor } from "@/lib/data/contractors";
-import { parseStamp } from "@/lib/models/askedService";
+import { notFound, permanentRedirect } from "next/navigation";
+import { loadAdPage } from "@/lib/data/adSurfaces";
+import type { AdDetailView } from "@/lib/models/adDetail";
 import { agoLabel } from "@/lib/models/time";
-import { AD_KIND_LABEL, isLive } from "@/lib/models/sponsoredAd";
 import { decodeSegment, jsonLdScript, safeImageUrl } from "@/lib/safe";
 import { ogImages } from "@/lib/og";
 import { Container } from "@/components/layout/Container";
@@ -25,21 +23,37 @@ type Params = { params: Promise<{ id: string }> };
  * Memoised for the request.
  *
  * `generateMetadata` and the page component both need this, and Next dedupes
- * `fetch` but not Firestore Admin SDK calls — so without `cache()` every render
- * of this route pays for the read twice. React's cache is per-request, so two
- * visitors still get their own read.
+ * `fetch` but not database calls — so without `cache()` every render of this
+ * route pays for the read twice. React's cache is per-request, so two visitors
+ * still get their own read.
+ *
+ * It reads an `AdDetailView`, from whichever database public pages read (9b). On
+ * Postgres the address is the slug, and every other address — the uuid, the old
+ * Firestore id — is a permanent redirect to it. THE REDIRECT IS THE PAGE'S OWN:
+ * this route has no `loading.tsx`, so `permanentRedirect` answers a real 308, and
+ * the body check asserts the 308 for the old address. Add a `loading.tsx` and it
+ * becomes a 200 in the stream, as 5g and 7d found, and that check fails.
  */
-const load = cache((id: string) => getAd(decodeSegment(id)));
+const load = cache((id: string) => loadAdPage(decodeSegment(id)));
+
+/** The page's view, or the redirect or 404 its address calls for. */
+async function viewFor(id: string): Promise<AdDetailView> {
+  const page = await load(id);
+  if (page.kind === "redirect") permanentRedirect(page.to);
+  if (page.kind === "missing") notFound();
+  return page.view;
+}
 
 export async function generateMetadata({ params }: Params): Promise<Metadata> {
-  const ad = await load((await params).id);
-  // A pending, rejected or expired ad is readable by id but must never be
-  // indexed — approval is the whole point of the collection.
-  if (!ad || !isLive(ad)) return { title: "إعلان غير متاح", robots: { index: false } };
+  const page = await load((await params).id);
+  // A pending, rejected or expired ad must never be indexed — approval is the
+  // whole point of the collection.
+  if (page.kind !== "page") return { title: "إعلان غير متاح", robots: { index: false } };
+  const ad = page.view;
   return {
     title: ad.title,
     description: ad.details.slice(0, 155) || ad.title,
-    alternates: { canonical: `/ads/${encodeURIComponent(ad.id)}` },
+    alternates: { canonical: ad.canonicalPath },
     // Vetted, for the reason spelled out in `contractor/[address]/page.tsx`:
     // an og:image is fetched by link-preview crawlers, which the CSP does
     // not govern.
@@ -51,21 +65,19 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
 }
 
 export default async function AdPage({ params }: Params) {
-  const ad = await load((await params).id);
-  if (!ad || !isLive(ad)) notFound();
+  const ad = await viewFor((await params).id);
 
   const jsonLd = {
     "@context": "https://schema.org",
     "@type": "Offer",
     name: ad.title,
     description: ad.details || undefined,
-    areaServed: ad.location || undefined,
+    areaServed: ad.place ?? undefined,
     image: ad.images[0] ? safeImageUrl(ad.images[0]) : undefined,
   };
 
-  // Null for a customer account: the card links to a contractor profile, and
-  // an ad published by a plain customer has no page to send anyone to.
-  const publisher = ad.publisherPhone ? await getContractor(ad.publisherPhone) : null;
+  // Firestore only (the live page); on Postgres there is no publisher card (`adDetail.ts`).
+  const publisher = ad.publisher;
 
   return (
     <main>
@@ -124,10 +136,10 @@ export default async function AdPage({ params }: Params) {
                 ممول
               </span>
               <span className="rounded-full bg-accent-soft px-3 py-1 text-xs font-semibold text-accent">
-                {AD_KIND_LABEL[ad.kind]}
+                {ad.kindLabel}
               </span>
-              {agoLabel(parseStamp(ad.date)) && (
-                <span className="text-xs text-ink-faint">{agoLabel(parseStamp(ad.date))}</span>
+              {agoLabel(ad.postedAt) && (
+                <span className="text-xs text-ink-faint">{agoLabel(ad.postedAt)}</span>
               )}
             </div>
 
@@ -137,12 +149,12 @@ export default async function AdPage({ params }: Params) {
               {ad.price && (
                 <span className="text-3xl font-extrabold text-accent">{ad.price}</span>
               )}
-              {ad.location && <span className="text-ink-muted">{ad.location}</span>}
+              {ad.place && <span className="text-ink-muted">{ad.place}</span>}
             </div>
 
-            {ad.services.length > 0 && (
+            {ad.trades.length > 0 && (
               <ul className="mt-5 flex flex-wrap gap-2">
-                {ad.services.map((s) => (
+                {ad.trades.map((s) => (
                   <li
                     key={s}
                     className="rounded-full bg-accent-soft px-3.5 py-1.5 text-sm font-medium text-accent"
@@ -171,7 +183,7 @@ export default async function AdPage({ params }: Params) {
 
             {publisher && (
               <Link
-                href={`/contractor/${encodeURIComponent(publisher.phone)}`}
+                href={publisher.href}
                 spinner={false}
                 className="panel lift mt-6 flex items-center gap-4 p-4"
               >
@@ -185,7 +197,7 @@ export default async function AdPage({ params }: Params) {
                 <span className="min-w-0 flex-1">
                   <span className="block text-xs text-ink-faint">الناشر</span>
                   <span className="block truncate font-bold">
-                    {publisher.name || ad.publisherName || publisher.phone}
+                    {publisher.name}
                   </span>
                 </span>
                 <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0 text-accent">
@@ -198,11 +210,11 @@ export default async function AdPage({ params }: Params) {
               إعلان ممول — المحتوى من مسؤولية المعلن.
             </p>
 
-            {ad.publisherPhone && (
+            {ad.reportKey && (
               <ModerationMenu
-                reportedPhone={ad.publisherPhone}
+                reportedPhone={ad.reportKey.publisherPhone}
                 kind="sponsoredAd"
-                contentId={ad.id}
+                contentId={ad.reportKey.adId}
                 contentSummary={ad.title.slice(0, 200)}
               />
             )}

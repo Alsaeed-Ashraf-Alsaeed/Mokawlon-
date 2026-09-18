@@ -6,6 +6,7 @@ import { redirect } from "next/navigation";
 import { currentPhone } from "@/lib/auth/server";
 import { myAds } from "@/lib/data/ads";
 import { AdCard } from "@/components/AdCard";
+import { cardFromAd } from "@/lib/models/adCard";
 import { MeShell, Empty } from "@/components/me/MeShell";
 import { AD_STATUS_LABEL } from "@/lib/models/sponsoredAd";
 import { Notice } from "@/components/me/Notice";
@@ -61,7 +62,7 @@ export default async function MyAdsPage() {
                   list rather than nested — the actions belong to the row, not
                   inside the card, which is a link. */}
               <ul>
-                <AdCard ad={a} index={i} showStatus />
+                <AdCard ad={cardFromAd(a)} index={i} status={a.status} />
               </ul>
               <MyAdActions ad={a} />
             </li>

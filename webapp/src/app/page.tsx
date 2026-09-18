@@ -8,7 +8,7 @@ import { directoryHasRatings, listContractorCards } from "@/lib/data/contractorC
 import { propertiesItemList } from "@/lib/seo";
 import { jsonLdScript } from "@/lib/safe";
 import { marketplaceListingCount } from "@/lib/data/listingSurfaces";
-import { liveAds } from "@/lib/data/ads";
+import { adStripCards } from "@/lib/data/adSurfaces";
 import { livePropertyCards } from "@/lib/data/propertyCards";
 import { PropertyCard } from "@/components/PropertyCard";
 import { AdCard } from "@/components/AdCard";
@@ -76,7 +76,7 @@ export default async function Home() {
   const [stats, goods, ads, properties] = await Promise.all([
     siteStats(),
     marketplaceListingCount(),
-    liveAds(4),
+    adStripCards(4),
     livePropertyCards(6),
   ]);
   const propertyCards = properties;
@@ -347,7 +347,7 @@ export default async function Home() {
         >
           <ul className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-4">
             {ads.map((a, i) => (
-              <AdCard key={a.id} ad={a} index={i} />
+              <AdCard key={a.href} ad={a} index={i} />
             ))}
           </ul>
         </Section>

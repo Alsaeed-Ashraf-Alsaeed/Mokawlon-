@@ -1,0 +1,102 @@
+// منصة مقاولون
+// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+/**
+ * A sponsored advert as a card (9a) — the ads twin of `listingCard.ts` and
+ * `contractorCard.ts`, whose headers argue the shape.
+ *
+ * The card took the whole Firestore `SponsoredAd`, which carries the PUBLISHER's login
+ * number and the advert's contact number. Neither was drawn on the card, and both reached
+ * whatever rendered it. Core's I1 carries neither, and no publisher at all: an advertiser is
+ * identified to a reader by the advert, never by an account (`ads.ts`). So both databases
+ * map INTO this shape and nothing else reaches a card; the key list is pinned, literally, in
+ * `ad-card.test.ts`.
+ *
+ * ## Where a Postgres card says something different, on purpose
+ *
+ *  - WHO IS SPEAKING: a Firestore card names the publisher; a Postgres card says «أحد
+ *    المستخدمين», the Firestore card's own words for a publisher with no name.
+ *  - THE PLACE: the catalogue's city name, where Firestore printed the typed location. An
+ *    advert whose location never resolved to a city shows none.
+ *  - THE ORDER of the home strip: core orders by what the advertiser bought (`priority`),
+ *    then newest; Firestore ordered by date alone (`ads.ts`: the platform sells position).
+ */
+import { AD_KIND_LABEL, type AdKind, type SponsoredAd } from "./sponsoredAd";
+import { parseStamp } from "./askedService";
+import type { AdCard as CoreCard } from "../../../../backend/core/src/ads.ts";
+
+export interface AdCardView {
+  /** The advert's page, which is also the card's React key. */
+  href: string;
+  title: string;
+  coverImage: string | null;
+  /** Who is speaking, on the photo. */
+  publisher: string;
+  /** «أقدّم خدمة» or «أبحث عن خدمة», as the kind reads. */
+  kindLabel: string;
+  postedAt: Date | null;
+  /** The price as the advertiser wrote it, or `null` when none was given. */
+  price: string | null;
+  /** The place as a person reads it, or `null`. */
+  place: string | null;
+  /** Up to the two trades the card shows. */
+  trades: string[];
+}
+
+const given = (s: string | null | undefined): string | null =>
+  (s === null || s === undefined || s.trim() === "" ? null : s.trim());
+
+/** The Postgres card's words for its speaker, the Firestore card's for a nameless one. */
+export const NO_PUBLISHER = "أحد المستخدمين";
+
+/** A Firestore advert, as the live card showed it. */
+export function cardFromAd(a: SponsoredAd): AdCardView {
+  return {
+    href: `/ads/${encodeURIComponent(a.id)}`,
+    title: a.title,
+    coverImage: a.images[0] ?? null,
+    publisher: a.publisherName || NO_PUBLISHER,
+    kindLabel: AD_KIND_LABEL[a.kind],
+    postedAt: parseStamp(a.date),
+    price: given(a.price),
+    place: given(a.location),
+    trades: a.services.slice(0, 2),
+  };
+}
+
+/** Core's kind, which is free text in the table, as a label; anything unknown is an offer. */
+export function kindLabelOf(kind: string | null): string {
+  return AD_KIND_LABEL[(kind === "seeking" ? "seeking" : "offering") as AdKind];
+}
+
+/** An advert's posting time as core sends it, or `null`. */
+export function stampOf(raw: string): Date | null {
+  if (!raw) return null;
+  const d = new Date(raw.includes("T") ? raw : raw.replace(" ", "T"));
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+
+/**
+ * The price label: the advertiser's words (the ETL keeps them verbatim as `price_text`, and
+ * the number is derived from them), then the number, then none.
+ */
+export function adPriceOf(price: number | null, priceText: string): string | null {
+  const words = given(priceText);
+  if (words) return words;
+  return price !== null && price > 0 ? Math.trunc(price).toLocaleString("en-US") : null;
+}
+
+/** A Postgres advert (core's I1), as a card: with its trade labels and its place. */
+export function adCardFromCore(c: CoreCard, names: { trades: string[]; place: string | null }): AdCardView {
+  return {
+    href: `/ads/${encodeURIComponent(c.slug ?? c.id)}`,
+    title: c.title,
+    coverImage: c.coverImage,
+    publisher: NO_PUBLISHER,
+    kindLabel: kindLabelOf(c.kind),
+    postedAt: stampOf(c.postedAt),
+    price: adPriceOf(c.price, c.priceText),
+    place: names.place,
+    trades: names.trades.slice(0, 2),
+  };
+}

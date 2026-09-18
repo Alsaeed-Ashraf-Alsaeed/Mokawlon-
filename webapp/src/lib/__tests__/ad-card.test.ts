@@ -1,0 +1,150 @@
+// منصة مقاولون
+// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+import { describe, expect, it } from "vitest";
+import { adCardFromCore, adPriceOf, cardFromAd, kindLabelOf, NO_PUBLISHER } from "@/lib/models/adCard";
+import { adDetailFromCore, detailFromAd } from "@/lib/models/adDetail";
+import { adFromJson } from "@/lib/models/sponsoredAd";
+import { userFromJson } from "@/lib/models/user";
+import { adPageFromPostgres, adStripFromPostgres } from "@/lib/data/adSurfacesPostgres";
+import { makePlaces } from "@/lib/data/placeCatalogue";
+import { makeTrades } from "@/lib/data/tradeCatalogue";
+import type { AdCard as CoreCard, AdDetail as CoreDetail } from "../../../../backend/core/src/ads.ts";
+import type { PlaceCatalogue } from "../../../../backend/core/src/places.ts";
+
+/** THE AD CARD'S AND PAGE'S PUBLIC SURFACES (9a, 9b), written out: editing either changes what is published. */
+const CARD_KEYS = ["coverImage", "href", "kindLabel", "place", "postedAt", "price", "publisher", "title", "trades"];
+const DETAIL_KEYS = [
+  "canonicalPath", "contactPhone", "details", "images", "kindLabel", "place", "postedAt", "price",
+  "publisher", "reportKey", "title", "trades",
+];
+
+// Declared in backend/etl/fixtures/known-numbers.txt.
+const LOGIN = "+966552170013";
+const CONTACT = "+966552170014";
+
+const fsAd = (over: Record<string, unknown> = {}) => adFromJson({
+  title: "خصم على العزل", details: "تفاصيل", kind: "offering", publisherPhone: LOGIN,
+  publisherName: "مؤسسة العزل", contactPhone: CONTACT, location: "الرياض", services: ["عزل", "دهان", "سباك"],
+  price: "٥٠٠ ريال", images: ["https://x/a.webp", "https://x/b.webp"], date: "2026-09-01 10:00:00.000",
+  status: "approved", isActive: true, ...over,
+}, "Fs1dAbCdEfGhIjKlMnOp");
+
+const coreCard = (over: Partial<CoreCard> = {}): CoreCard => ({
+  id: "01890a5d-ac96-774b-bcce-b302099e0001", slug: "khasm-al-azl-7h3k", title: "خصم على العزل",
+  details: "تفاصيل", kind: "seeking", cityId: 1, regionId: 1, districtId: 10, districtRaw: "TYPED-DISTRICT",
+  price: 500, priceText: "٥٠٠ ريال", postedAt: "2026-09-01T07:00:00.000Z", expiresAt: null,
+  coverImage: "https://x/a.webp", tradeIds: [7, 9, 3], ...over,
+});
+const coreDetail = (over: Partial<CoreDetail> = {}): CoreDetail => ({
+  ...coreCard(), contactPhone: CONTACT, locationUrl: "https://maps.app.goo.gl/AD-MAPS", images: ["https://x/a.webp"], ...over,
+});
+
+describe("the ad card and page carry exactly their pinned keys, on both databases", () => {
+  it("a card", () => {
+    expect(Object.keys(cardFromAd(fsAd())).sort()).toEqual(CARD_KEYS);
+    expect(Object.keys(adCardFromCore(coreCard(), { trades: [], place: null })).sort()).toEqual(CARD_KEYS);
+  });
+  it("a page", () => {
+    expect(Object.keys(detailFromAd(fsAd(), null)).sort()).toEqual(DETAIL_KEYS);
+    expect(Object.keys(adDetailFromCore(coreDetail(), { trades: [], place: null })).sort()).toEqual(DETAIL_KEYS);
+  });
+});
+
+describe("a Firestore advert says what the live card and page said", () => {
+  it("the card: its id address, the publisher's name, the typed place, two trades", () => {
+    const c = cardFromAd(fsAd());
+    expect(c).toMatchObject({
+      href: "/ads/Fs1dAbCdEfGhIjKlMnOp", publisher: "مؤسسة العزل", kindLabel: "أقدّم خدمة",
+      price: "٥٠٠ ريال", place: "الرياض", trades: ["عزل", "دهان"], coverImage: "https://x/a.webp",
+    });
+    expect(cardFromAd(fsAd({ publisherName: "" })).publisher).toBe(NO_PUBLISHER);
+    // The card never carried a number, on the live path either.
+    expect(JSON.stringify(c)).not.toMatch(/552170013|552170014/);
+  });
+
+  it("the page: the publisher card and the report key, as the live page had them", () => {
+    const pub = userFromJson({ name: "", imageUrl: "", wasCustomer: false }, LOGIN);
+    const v = detailFromAd(fsAd(), pub);
+    expect(v.publisher).toEqual({ name: "مؤسسة العزل", imageUrl: "", href: `/contractor/${encodeURIComponent(LOGIN)}` });
+    expect(v.reportKey).toEqual({ publisherPhone: LOGIN, adId: "Fs1dAbCdEfGhIjKlMnOp" });
+    expect(v.contactPhone).toBe(CONTACT);
+  });
+});
+
+describe("a Postgres advert carries no publisher and one number, on its page", () => {
+  it("the card: the slug, «أحد المستخدمين», the kind, the catalogue place, two trades, no number", () => {
+    const c = adCardFromCore(coreCard(), { trades: ["عزل", "دهان", "سباك"], place: "الرياض" });
+    expect(c).toMatchObject({
+      href: "/ads/khasm-al-azl-7h3k", publisher: NO_PUBLISHER, kindLabel: "أبحث عن خدمة",
+      price: "٥٠٠ ريال", place: "الرياض", trades: ["عزل", "دهان"],
+    });
+    expect(c.postedAt?.toISOString()).toBe("2026-09-01T07:00:00.000Z");
+    expect(JSON.stringify(c)).not.toMatch(/552170013|552170014|TYPED-DISTRICT/);
+    expect(adCardFromCore(coreCard({ slug: null }), { trades: [], place: null }).href)
+      .toBe("/ads/01890a5d-ac96-774b-bcce-b302099e0001");
+  });
+
+  it("the page: the contact number, no publisher, no report key, no maps link, no typed district", () => {
+    const v = adDetailFromCore(coreDetail(), { trades: ["عزل"], place: "الرياض · العليا" });
+    expect([v.contactPhone, v.publisher, v.reportKey]).toEqual([CONTACT, null, null]);
+    const { contactPhone: _c, ...rest } = v;
+    expect(JSON.stringify(rest)).not.toMatch(/552170013|552170014|AD-MAPS|TYPED-DISTRICT/);
+  });
+
+  it("the price is the advertiser's words, then the number, then none; any kind but seeking is an offer", () => {
+    expect(adPriceOf(500, "٥٠٠ ريال")).toBe("٥٠٠ ريال");
+    expect(adPriceOf(12500, "  ")).toBe("12,500");
+    expect([adPriceOf(null, ""), adPriceOf(0, "")]).toEqual([null, null]);
+    expect([kindLabelOf("seeking"), kindLabelOf("offering"), kindLabelOf(null), kindLabelOf("other")])
+      .toEqual(["أبحث عن خدمة", "أقدّم خدمة", "أقدّم خدمة", "أقدّم خدمة"]);
+  });
+});
+
+describe("the ad surfaces from Postgres", () => {
+  const CAT: PlaceCatalogue = {
+    regions: [{ id: 1, name: "الرياض" }],
+    cities: [{ id: 1, name: "الرياض", regionId: 1, isRegion: true }],
+    districts: [{ id: 10, name: "العليا", cityId: 1 }],
+  } as PlaceCatalogue;
+  const places = makePlaces(async () => CAT);
+  const trades = makeTrades(async () => [{ id: 7, label: "عزل" }, { id: 9, label: "دهان" }, { id: 3, label: "سباك" }]);
+
+  it("the strip names the city alone, and the page the city and district — never the typed one", async () => {
+    const row = { id: coreCard().id, slug: "khasm-al-azl-7h3k", title: "t", details: "", kind: "offering",
+      city_id: 1, region_id: 1, district_id: 10, district_raw: "TYPED-DISTRICT", price: 500, price_text: "",
+      posted_at: "2026-09-01T07:00:00.000Z", expires_at: null, cover_image: null, trade_ids: [7, 9] };
+    const strip = await adStripFromPostgres({ query: async () => ({ rows: [row] }) }, places, trades, 4);
+    expect(strip[0]).toMatchObject({ place: "الرياض", trades: ["عزل", "دهان"], price: "500" });
+    const db = { query: async (sql: string) => ({
+      rows: /WHERE slug = \$1/.test(sql) ? [{ id: row.id, slug: row.slug }]
+        : /a\.contact_phone/.test(sql) ? [{ ...row, contact_phone: CONTACT, location_url: "", images: [] }] : [],
+    }) };
+    const page = await adPageFromPostgres(db, places, trades, "khasm-al-azl-7h3k");
+    expect(page.kind === "page" && page.view.place).toBe("الرياض · العليا");
+    // A district the catalogue does not know, only TYPED: the page names the city alone.
+    const typedOnly = { query: async (sql: string) => ({
+      rows: /WHERE slug = \$1/.test(sql) ? [{ id: row.id, slug: row.slug }]
+        : /a\.contact_phone/.test(sql)
+          ? [{ ...row, district_id: null, contact_phone: CONTACT, location_url: "", images: [] }] : [],
+    }) };
+    const typed = await adPageFromPostgres(typedOnly, places, trades, "khasm-al-azl-7h3k");
+    expect(typed.kind === "page" && typed.view.place).toBe("الرياض");
+  });
+
+  it("an old Firestore address redirects to the slug; an address nobody holds is missing", async () => {
+    let asked = 0;
+    const db = { query: async (sql: string) => {
+      if (/slug_resolve/.test(sql)) return { rows: [{ id: coreCard().id }] };
+      if (/WHERE id = \$1::uuid/.test(sql)) return { rows: [{ id: coreCard().id, slug: "khasm-al-azl-7h3k" }] };
+      asked++;
+      return { rows: [] };
+    } };
+    expect(await adPageFromPostgres(db, places, trades, "Fs1dAbCdEfGhIjKlMnOp"))
+      .toEqual({ kind: "redirect", to: "/ads/khasm-al-azl-7h3k" });
+    expect(asked).toBe(1);
+    const none = { query: async (sql: string) => ({ rows: /slug_resolve/.test(sql) ? [{ id: null }] : [] }) };
+    expect(await adPageFromPostgres(none, places, trades, "nothing")).toEqual({ kind: "missing" });
+    expect(await adPageFromPostgres(none, places, trades, "  ")).toEqual({ kind: "missing" });
+  });
+});
