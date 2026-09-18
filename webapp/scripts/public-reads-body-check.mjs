@@ -197,6 +197,28 @@ const S = {
     hiddenWork: 'BODYCHECK-HIDDEN-WORK',
     review: `BODYCHECK-${N}-REVIEW`,
   },
+
+  // Sponsored adverts (9). The publisher is the property fixture's owner, so the owner's
+  // LOGIN number and name are forbidden on every ad surface: core's I1 and I2 carry no
+  // publisher at all. The one number an advert carries is the contact the advertiser typed,
+  // on its own page only.
+  ad: {
+    contactPhone: '+966552160016',
+    title: `BODYCHECK-${N}-LIVE-AD`,
+    details: `BODYCHECK-${N}-AD-DETAILS`,
+    pendingTitle: `BODYCHECK-${N}-PENDING-AD`,
+    expiredTitle: `BODYCHECK-${N}-EXPIRED-AD`,
+    legacyContact: 'BODYCHECK-LEGACY-CONTACT',
+    reviewNote: 'BODYCHECK-AD-REVIEW-NOTE',
+    locationUrl: 'https://maps.app.goo.gl/bodycheck-ad',
+    districtRaw: 'BODYCHECK-AD-TYPED-DISTRICT',
+    priceText: 'BODYCHECK-AD-PRICE',
+    slug: `bodycheck-${N}-ad`,
+    pendingSlug: `bodycheck-${N}-ad-pending`,
+    expiredSlug: `bodycheck-${N}-ad-expired`,
+    // 20 letters and digits: a Firestore auto-id's shape, as the old address was.
+    oldAddress: `Ad${N}`.padEnd(20, 'q').slice(0, 20),
+  },
 };
 
 function fail(msg) { console.error(`FAIL: ${msg}`); process.exitCode = 1; }
@@ -217,6 +239,9 @@ async function seed() {
     await db.query(`DELETE FROM legacy_slugs WHERE entity_id IN
                       (SELECT r.id FROM requests r JOIN accounts a ON a.id = r.customer_id WHERE a.phone = $1)`,
       [S.request.customerPhone]);
+    await db.query(`DELETE FROM legacy_slugs WHERE entity_id IN
+                      (SELECT a.id FROM sponsored_ads a JOIN accounts o ON o.id = a.publisher_id WHERE o.phone = $1)`,
+      [S.loginPhone]);
     await db.query(`DELETE FROM legacy_slugs WHERE entity_id IN (SELECT id FROM accounts WHERE phone IN ($1, $2, $3))`,
       [S.contractor.loginPhone, S.contractor.secondLoginPhone, S.contractor.suspendedLoginPhone]);
     await db.query(`DELETE FROM accounts WHERE phone IN ($1, $2, $3, $4, $5)`,
@@ -400,8 +425,36 @@ async function seed() {
       [C.secondLoginPhone, secondContractor]);
     await db.query('COMMIT');
 
+    // ## Sponsored adverts (9), published by the property fixture's owner. The live one
+    // carries the highest priority, so it leads the home strip whatever else is live.
+    const A = S.ad;
+    await db.query('BEGIN');
+    await db.query("SELECT set_config('app.role', 'etl', true)");
+    const ad = async ({ slug, title, status, expiresInDays = 30, priority = 0 }) => {
+      const id = (await db.query(
+        `INSERT INTO sponsored_ads (publisher_id, slug, title, details, kind, contact_phone, legacy_contact_phone,
+                                    city_id, region_id, district_raw, location_url, price_text, status, reviewed_at,
+                                    review_note, priority, expires_at)
+         VALUES ($1,$2,$3,$4,'offering',$5,$6,$7,$8,$9,$10,$11,$12::moderation_status,
+                 CASE WHEN $12 = 'approved' THEN now() END, $13, $14, now() + ($15 || ' days')::interval)
+         RETURNING id`,
+        [owner, slug, title, A.details, A.contactPhone, A.legacyContact, riyadh.id, riyadh.region_id,
+         A.districtRaw, A.locationUrl, A.priceText, status, A.reviewNote, priority, expiresInDays])).rows[0].id;
+      await db.query(`INSERT INTO sponsored_ad_images (ad_id, ordinal, url)
+                      VALUES ($1, 1, 'https://firebasestorage.googleapis.com/v0/b/x/o/ad.webp')`, [id]);
+      await db.query('INSERT INTO sponsored_ad_trades (ad_id, trade_id, ordinal) VALUES ($1,$2,1)', [id, trade]);
+      return id;
+    };
+    const liveAd = await ad({ slug: A.slug, title: A.title, status: 'approved', priority: 100 });
+    await ad({ slug: A.pendingSlug, title: A.pendingTitle, status: 'pending', priority: 100 });
+    // APPROVED and past its end: the state only the live view refuses.
+    await ad({ slug: A.expiredSlug, title: A.expiredTitle, status: 'approved', expiresInDays: -1, priority: 100 });
+    await db.query(`INSERT INTO legacy_slugs (entity, old_slug, entity_id) VALUES ('sponsoredAd', $1, $2)`,
+      [A.oldAddress, liveAd]);
+    await db.query('COMMIT');
+
     console.log(JSON.stringify({ owner, live, liveListing, customer, openRequest, liveContractor, secondContractor,
-                                 tradeLabel }));
+                                 tradeLabel, liveAd }));
   } finally {
     await db.end();
   }
@@ -848,6 +901,49 @@ async function check() {
   if (suspendedPage.status === 404 || /noindex/.test(suspendedPage.body)) ok(`a suspended contractor has no page (${suspendedPage.status})`);
   else fail(`a suspended contractor's page answered ${suspendedPage.status} without noindex`);
   mustNotContain(suspendedPage.body, 'the suspended contractor page', { suspendedName: C.suspendedName, suspendedLogin: C.suspendedLoginPhone });
+
+  // ## Sponsored adverts (9)
+  const A = S.ad;
+  // Forbidden on EVERY ad surface: the publisher's login number and name (core names no
+  // publisher), the legacy contact column the live view does not carry, the review note,
+  // the maps link (no ad surface shows one), the typed district, the ids, the adverts the
+  // view refuses, and any phone address.
+  const adNever = {
+    loginPhone: S.loginPhone, publisherName: S.ownerName, legacyContact: A.legacyContact,
+    reviewNote: A.reviewNote, locationUrl: A.locationUrl, districtRaw: A.districtRaw,
+    adId: ids.liveAd, pendingTitle: A.pendingTitle, expiredTitle: A.expiredTitle,
+    phoneLink: '/contractor/+966', phoneLinkEncoded: '/contractor/%2B966',
+  };
+  const adHome = await get('/');
+  if (adHome.status !== 200) fail(`home answered ${adHome.status}`);
+  else {
+    // Presence first: the strip rendered from Postgres, or its absences prove nothing.
+    mustContain(adHome.body, 'home ad strip', { adTitle: A.title, adLink: `/ads/${A.slug}`, adPrice: A.priceText });
+    mustNotContain(adHome.body, 'home ad strip', { ...adNever, contactPhone: A.contactPhone, details: A.details });
+  }
+  const adPage = await get(`/ads/${A.slug}`);
+  if (adPage.status !== 200) fail(`ad page answered ${adPage.status}`);
+  else {
+    mustContain(adPage.body, 'ad page', {
+      adTitle: A.title, details: A.details, callLink: `tel:${A.contactPhone}`, adPrice: A.priceText,
+      canonical: `/ads/${A.slug}`,
+    });
+    mustNotContain(adPage.body, 'ad page', adNever);
+    if (adPage.body.includes('إبلاغ')) fail('ad page shows a report menu in postgres mode');
+    else ok('ad page shows no report menu');
+  }
+  for (const [where, path] of [['ad old address', `/ads/${A.oldAddress}`], ['ad uuid address', `/ads/${ids.liveAd}`]]) {
+    const r = await get(path);
+    if (r.status === 308 && decodeURIComponent(r.location ?? '').endsWith(`/ads/${A.slug}`)) ok(`${where} redirects permanently to the slug`);
+    else fail(`${where} answered ${r.status} → ${r.location}`);
+  }
+  for (const [where, slug, title] of [['pending ad page', A.pendingSlug, A.pendingTitle],
+                                      ['expired ad page', A.expiredSlug, A.expiredTitle]]) {
+    const r = await get(`/ads/${slug}`);
+    if (r.status === 404 || /noindex/.test(r.body)) ok(`${where} is not a page (${r.status})`);
+    else fail(`${where} answered ${r.status} without noindex`);
+    mustNotContain(r.body, where, { title, ...adNever });
+  }
 
   // The map's pins: exactly the pin keys, the slug as id.
   const pins = await get('/api/properties/pins');

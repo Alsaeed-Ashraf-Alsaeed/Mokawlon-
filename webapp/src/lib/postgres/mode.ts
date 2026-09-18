@@ -5,18 +5,20 @@
 // only for public reads: `/me` and `/admin` stay on Firestore until the write
 // flip, so a signed-in user always reads their own writes (migration plan, §9).
 //
-// NOT READY TO SWITCH IN PRODUCTION until the ads and ideas batches land. The contractor
+// NOT READY TO SWITCH IN PRODUCTION until the ideas batch lands. The contractor
 // surfaces are ready as of 8d: the directory (8a); the home strip, city, city-and-trade and
 // trade pages with their JSON-LD, and which landing pages exist (8b); the contractor's own
 // page and its related rail, with every old phone address redirecting permanently to the
 // name (8c); and the sitemap, by name (8d). The new platform publishes no number in any
 // address (owner, 18 September 2026).
 //
-// STILL FIRESTORE IN EITHER MODE, and each still links a contractor by
-// `/contractor/<phone>`: the ad page (its publisher) and the ideas gallery and photo pages
-// (the contractor who took it). They move in their own batches; the 308 from the phone
-// address lands their links on the name meanwhile, but the page source still carries the
-// number. The signed-in saved list stays on Firestore until the write flip, like every
+// The sponsored strip and an advert's page read the same switch since 9: no publisher, no
+// login number, and the old Firestore addresses redirect permanently to the slug.
+//
+// STILL FIRESTORE IN EITHER MODE, and still linking a contractor by `/contractor/<phone>`:
+// the ideas gallery and photo pages (the contractor who took it). They move in their own
+// batch; the 308 from the phone address lands their links on the name meanwhile, but the
+// page source still carries the number. The signed-in saved list stays on Firestore until the write flip, like every
 // `/me` page: DELIBERATELY LEFT, not missed. It is unindexed, and the same 308 covers its
 // links (`mokawlon-47`, 8a and 8b audits).
 //
