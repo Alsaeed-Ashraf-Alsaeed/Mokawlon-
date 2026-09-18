@@ -33,7 +33,6 @@ same day. Your words are paraphrased only where the list numbered them.
 | item | the question | the cost either way |
 |---|---|---|
 | BA · a new contractor's exact signup time | a contractor's page and card show only «انضم منذ …», rounded to the day. But every account made AFTER launch has an id with its signup moment built into it, to the thousandth of a second, and the directory publishes that id. **Leave it, or stop publishing ids?** | **leave it**: nothing to build; a public business directory reveals when a new contractor signed up, and accounts moved from Firebase are unaffected. **stop publishing ids**: cards, pages and "load more" links carry only the name address and a sealed position, a change to the directory and the page before the switch |
-
 | BB · what «٤٫٥ فأعلى» filters on in the contractor directory | **built as the live site does it: the rating SCORE**, the average pulled toward 4 until a contractor has enough reviews. One five-star review scores 4.17, so it does not appear under «٤٫٥ فأعلى». **Keep that, or filter on the average the card prints?** | **keep**: nothing to do; the same contractors as today's site. **the printed average**: one line to change; anyone showing 4.5 or more appears, even from a single review. Low stakes at launch: none of the 3,053 contractors moved from Firebase has a rating, so it only shapes ratings earned afterwards |
 
 The sections below keep the reasoning each item was asked with.
