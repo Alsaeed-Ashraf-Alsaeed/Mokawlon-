@@ -357,7 +357,14 @@ export async function contractorById(
             d.verification_status, d.nafath_verified_at,
             to_char(d.created_at AT TIME ZONE 'Asia/Riyadh', 'YYYY-MM-DD') AS joined_on,
             d.is_available, d.rating_count, d.rating_avg,
-            d.avg_response_minutes, d.hourly_rate_minor, d.hourly_rate_text,
+            -- THE SAME EVIDENCE FLOOR AS C1's CARD: three answered quotes, or no
+            -- response time at all. The view carries the average and not how many
+            -- answers it averages, so the counter is read from the profile, as C1 does.
+            -- Without it the page published a response time from one answer, beside a
+            -- card for the same contractor that showed none (8c).
+            (SELECT CASE WHEN p.quote_responses >= 3 THEN d.avg_response_minutes END
+               FROM contractor_profiles p WHERE p.account_id = d.id) AS avg_response_minutes,
+            d.hourly_rate_minor, d.hourly_rate_text,
             (SELECT coalesce(json_agg(json_build_object(
                       'tradeId', t.trade_id, 'ordinal', t.ordinal,
                       'isPrimary', t.is_primary) ORDER BY t.ordinal), '[]'::json)

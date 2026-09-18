@@ -85,9 +85,10 @@ describe("a good notification keeps the phone, because its slug is built from it
 describe("a worker link keeps the phone, because the phone IS the address", () => {
   it("KEEPS IT, and this direction is pinned too", () => {
     // The mirror of the `request` guard, and it exists because the danger is
-    // symmetric. `/contractor/{phone}` is the canonical URL — set as the
-    // canonical in `contractor/[phone]/page.tsx:77`, published as `telephone` in
-    // its structured data at :110, and submitted in `sitemap.ts:64`. A reader who
+    // symmetric. On the Firestore path `/contractor/{phone}` is the canonical URL — the
+    // view's `canonicalPath` in `detailFromUser`, which the page sets as its canonical,
+    // and what `sitemap.ts` submits. On Postgres the same address 308s to the name slug
+    // (8c), so a legacy worker link still lands. A reader who
     // takes "no URL carries a phone" as a general rule and helpfully strips it
     // here would break every legacy worker link and contradict the sitemap.
     // (`mokawlon-2f`, who checked the route before reporting the href as a leak.)

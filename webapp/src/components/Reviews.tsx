@@ -3,9 +3,8 @@
 // المؤلف: السيد بدير
 import Image from "next/image";
 import { Stars } from "@/components/Stars";
-import { parseStamp } from "@/lib/models/askedService";
 import { agoLabel } from "@/lib/models/time";
-import type { Review } from "@/lib/models/review";
+import type { ReviewView } from "@/lib/models/contractorDetail";
 import { safeImageUrl } from "@/lib/safe";
 import { ReviewReply } from "@/components/ReviewReply";
 
@@ -19,17 +18,20 @@ import { ReviewReply } from "@/components/ReviewReply";
  * The contractor's reply renders indented under the review it answers. It is a
  * right of reply, not a thread — the rules cap it at one — so the layout does
  * not pretend otherwise.
+ *
+ * It takes `ReviewView`s (8c), which both databases map into. The reply widget writes
+ * Firestore keyed by the contractor's phone and the reviewer's, so it renders only when the
+ * page hands it `replyAs` (a Firestore page) and the review carries its reviewer's key. A
+ * Postgres page hands it nothing, and no phone reaches the client component.
  */
 export function Reviews({
   reviews,
-  subjectPhone,
-  subjectName,
+  replyAs,
 }: {
-  reviews: Review[];
-  subjectPhone: string;
-  /** The reviewed contractor's name — carried down so a reply can say who it
-   *  is from without a second read. */
-  subjectName: string;
+  reviews: ReviewView[];
+  /** Firestore pages only: the reviewed contractor, whom the reply widget is keyed by. The
+   *  name is carried down so a reply can say who it is from without a second read. */
+  replyAs: { subjectPhone: string; subjectName: string } | null;
 }) {
   if (reviews.length === 0) {
     return (
@@ -42,7 +44,7 @@ export function Reviews({
   return (
     <ul className="flex flex-col gap-4">
       {reviews.map((r) => {
-        const when = agoLabel(parseStamp(r.date));
+        const when = agoLabel(r.when);
         return (
           <li key={r.id} className="card p-5">
             <div className="flex items-center gap-3">
@@ -77,16 +79,16 @@ export function Reviews({
                   {r.reply}
                 </p>
               </div>
-            ) : (
+            ) : replyAs && r.raterKey !== null ? (
               // The right of reply, offered only to the reviewed party — and
               // only while it is unused, because the rules allow exactly one.
               <ReviewReply
-                subjectPhone={subjectPhone}
-                subjectName={subjectName}
+                subjectPhone={replyAs.subjectPhone}
+                subjectName={replyAs.subjectName}
                 reviewId={r.id}
-                raterPhone={r.raterPhone}
+                raterPhone={r.raterKey}
               />
-            )}
+            ) : null}
           </li>
         );
       })}

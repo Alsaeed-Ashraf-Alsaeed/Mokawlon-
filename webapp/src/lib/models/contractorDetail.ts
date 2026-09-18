@@ -1,0 +1,217 @@
+// منصة مقاولون
+// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+/**
+ * A contractor's own page, as both databases give it (8c) — the contractor twin of
+ * `requestDetail.ts` and `propertyDetail.ts`, whose headers argue the shape.
+ *
+ * The page took the whole Firestore `UserModel`, whose id IS the phone. That number was the
+ * page's address, its heading when the contractor had no name, and the key of six widgets
+ * that write Firestore: the review form, the reply under each review, the lead counter
+ * around the call buttons, the chat button, the save heart and the report menu. And each
+ * written review carried its AUTHOR's phone into the reply widget, a client component, so
+ * every reviewer's number was serialised into the page.
+ *
+ * Core's C2 has no address phone and no reviewer phone. So both databases map INTO this
+ * shape, the page reads nothing else, and the key list is pinned, literally, in
+ * `contractor-detail.test.ts`.
+ *
+ * ## The one number the page does carry
+ *
+ * `phone` is the contractor's business contact: the call and WhatsApp buttons and the
+ * structured data. Public by owner decision (AQ, 14 September 2026; C2's header). On the new
+ * platform it is ON the page and never IN the address (18 September 2026), and the switch a
+ * contractor will get decides whether it is shown at all; until that switch exists it is
+ * shown, as the live page shows it.
+ *
+ * ## What only a Firestore page carries, until the write flip
+ *
+ *  - `writeKey`: the phone the six widgets are keyed by. `null` on Postgres, and
+ *    `pageActions` below is where the page asks which widgets a view can support.
+ *  - `ReviewView.raterKey`: the reviewer's phone, for the reply widget. The live page
+ *    publishes it and is not changed: only the new version matters (owner, 17 September).
+ *    Postgres has no reviewer phone to publish.
+ *  - `verificationLine`'s in-between states, «قيد المراجعة» and «مرفوض». Core publishes only
+ *    whether a contractor is verified: pending is between them and the platform.
+ */
+import {
+  earnedRating, isVerified, respondsFast, responseLabel, VERIFICATION_LABEL, type UserModel,
+} from "./user";
+import { parseStamp } from "./askedService";
+import { portfolioOf } from "./project";
+import type { Review } from "./review";
+import { fastResponse, labelOf, riyadhDay } from "./contractorCard";
+import type { ContractorDetail as CoreDetail } from "../../../../backend/core/src/contractor-detail.ts";
+import type { Review as CoreReview } from "../../../../backend/core/src/contractor-reviews.ts";
+
+export interface ContractorDetailView {
+  /** The page's own path, which is also its canonical URL. */
+  canonicalPath: string;
+  /** The heading: the name, «مقاول» when there is none on Postgres. */
+  name: string;
+  imageUrl: string;
+  verified: boolean;
+  /** The line under the contact rail: «حساب موثّق …» or the state it is in. */
+  verificationLine: string;
+  /** The city as a person reads it, or `null` when none is known. */
+  city: string | null;
+  rating: { value: number; count: number } | null;
+  /** «خلال ساعة»…, or `null` below the evidence floor. */
+  response: string | null;
+  respondsFast: boolean;
+  joinedAt: Date | null;
+  /** Trade labels, primary first. The first is the one the related rail and the quote link use. */
+  trades: string[];
+  aboutMe: string;
+  /** The contractor's business contact, for the call and WhatsApp buttons. `''` when none. */
+  phone: string;
+  portfolio: PortfolioView[];
+  /** How many works there are in all; the strip may show fewer. */
+  portfolioTotal: number;
+  jobsDone: number;
+  /** The rate as the contractor wrote it, `''` when none. */
+  hourlyRate: string;
+  reviews: ReviewView[];
+  /** Firestore only: the phone the page's six Firestore-writing widgets are keyed by. */
+  writeKey: { phone: string } | null;
+}
+
+export interface PortfolioView {
+  imageUrl: string;
+  title: string;
+  note: string;
+  when: Date | null;
+}
+
+export interface ReviewView {
+  id: string;
+  raterName: string;
+  raterImageUrl: string;
+  rate: number;
+  body: string;
+  when: Date | null;
+  reply: string | null;
+  /** Firestore only: the reviewer's phone, which the reply widget is keyed by. */
+  raterKey: string | null;
+}
+
+/** Which of the page's Firestore-writing widgets a view can support. */
+export interface PageActions {
+  /** The review form, the reply under each review, the lead counter, chat, save, report. */
+  review: boolean;
+  reply: boolean;
+  leadCounter: boolean;
+  chat: boolean;
+  save: boolean;
+  report: boolean;
+}
+
+/**
+ * The page decides its widgets here, where a test reaches the decision. All six write
+ * Firestore keyed by the contractor's phone, so all six stand or fall with the write key.
+ * The call and WhatsApp LINKS are not widgets: they are the number itself, and stay.
+ */
+export function pageActions(v: ContractorDetailView): PageActions {
+  const writable = v.writeKey !== null;
+  return {
+    review: writable, reply: writable, leadCounter: writable,
+    chat: writable, save: writable, report: writable,
+  };
+}
+
+/** A Firestore contractor, as their page: the live page's content, keys and all. */
+export function detailFromUser(u: UserModel, reviews: readonly Review[]): ContractorDetailView {
+  return {
+    canonicalPath: `/contractor/${encodeURIComponent(u.phone)}`,
+    // The live page's own fallback, kept on the live path.
+    name: u.name || u.phone,
+    imageUrl: u.imageUrl,
+    verified: isVerified(u.verificationStatus),
+    verificationLine: isVerified(u.verificationStatus)
+      ? "حساب موثّق — تم التحقق من هويته."
+      : `حالة التوثيق: ${VERIFICATION_LABEL[u.verificationStatus]}`,
+    city: u.location ? u.location : null,
+    rating: earnedRating(u),
+    response: responseLabel(u),
+    respondsFast: respondsFast(u),
+    joinedAt: parseStamp(u.date),
+    trades: u.services,
+    aboutMe: u.aboutMe,
+    phone: u.phone,
+    portfolio: portfolioOf(u.projects).map((p) => ({
+      imageUrl: p.imageUrl, title: p.name, note: p.comment, when: parseStamp(p.date),
+    })),
+    portfolioTotal: portfolioOf(u.projects).length,
+    jobsDone: u.jobsDone.length,
+    hourlyRate: u.hourlyRate.trim(),
+    reviews: reviews.map((r) => ({
+      id: r.id, raterName: r.raterName, raterImageUrl: r.raterImageUrl, rate: r.rate, body: r.body,
+      when: parseStamp(r.date), reply: r.reply ? r.reply : null, raterKey: r.raterPhone,
+    })),
+    writeKey: { phone: u.phone },
+  };
+}
+
+/**
+ * A Postgres contractor (core's C2) with their reviews (C3), as their page: with the trade
+ * labels, primary first, and the city's name.
+ *
+ * Reads only what the page shows. C2 also carries the ids, the region, the Nafath flag
+ * (the page shows the one badge), the service areas, the rate in halalas, and each work's
+ * trades and city; none is copied. The link is the SLUG, the id when a row has none.
+ */
+export function contractorDetailFromCore(
+  d: CoreDetail, reviews: readonly CoreReview[], names: { trades: string[]; city: string | null },
+): ContractorDetailView {
+  const minutes = d.avgResponseMinutes;
+  return {
+    canonicalPath: `/contractor/${encodeURIComponent(d.slug ?? d.id)}`,
+    name: d.name.trim() || "مقاول",
+    imageUrl: d.imageUrl,
+    verified: d.verified,
+    verificationLine: d.verified
+      ? "حساب موثّق — تم التحقق من هويته."
+      : `حالة التوثيق: ${VERIFICATION_LABEL.unverified}`,
+    city: names.city,
+    rating: d.ratingCount > 0 && d.ratingAvg !== null && d.ratingAvg > 0
+      ? { value: d.ratingAvg, count: d.ratingCount } : null,
+    response: labelOf(minutes),
+    respondsFast: fastResponse(minutes),
+    joinedAt: riyadhDay(d.joinedAt),
+    trades: names.trades,
+    aboutMe: d.aboutMe,
+    phone: d.phone,
+    portfolio: d.portfolio.map((p) => ({
+      imageUrl: p.imageUrl, title: p.title, note: p.note, when: riyadhDay(p.completedOn ?? ""),
+    })),
+    portfolioTotal: d.portfolioTotal,
+    jobsDone: d.jobsDoneCount,
+    hourlyRate: d.hourlyRateText.trim(),
+    reviews: reviews.map((r) => ({
+      id: r.id,
+      raterName: r.raterName,
+      // Core publishes no reviewer photo: the placeholder, as for a Firestore review without one.
+      raterImageUrl: "",
+      rate: r.rate,
+      body: r.body,
+      when: stamp(r.writtenAt),
+      reply: r.reply,
+      raterKey: null,
+    })),
+    writeKey: null,
+  };
+}
+
+/** A `timestamptz` as core sends it (ISO, or Postgres's own spelling), or null. */
+function stamp(raw: string): Date | null {
+  if (!raw) return null;
+  const d = new Date(raw.includes("T") ? raw : raw.replace(" ", "T"));
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+
+/** Trade ids in the order the page lists them: the primary first, then by ordinal. */
+export function tradeOrder(trades: readonly { tradeId: number; ordinal: number; isPrimary: boolean }[]): number[] {
+  return [...trades]
+    .sort((a, b) => Number(b.isPrimary) - Number(a.isPrimary) || a.ordinal - b.ordinal)
+    .map((t) => t.tradeId);
+}

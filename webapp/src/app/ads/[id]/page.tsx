@@ -40,7 +40,7 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
     title: ad.title,
     description: ad.details.slice(0, 155) || ad.title,
     alternates: { canonical: `/ads/${encodeURIComponent(ad.id)}` },
-    // Vetted, for the reason spelled out in `contractor/[phone]/page.tsx`:
+    // Vetted, for the reason spelled out in `contractor/[address]/page.tsx`:
     // an og:image is fetched by link-preview crawlers, which the CSP does
     // not govern.
     openGraph: {

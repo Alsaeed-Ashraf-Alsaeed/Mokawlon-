@@ -68,8 +68,8 @@ export function cardFromUser(u: UserModel): ContractorCardView {
   };
 }
 
-/** `responseLabel`'s wording over a number of minutes. */
-function labelOf(minutes: number | null): string | null {
+/** `responseLabel`'s wording over a number of minutes. Shared with the contractor's page (8c). */
+export function labelOf(minutes: number | null): string | null {
   if (minutes === null || !Number.isFinite(minutes) || minutes <= 0) return null;
   if (minutes < 90) return "خلال ساعة";
   if (minutes < 60 * 24) return `خلال ${Math.round(minutes / 60)} ساعات`;
@@ -91,9 +91,7 @@ export function contractorCardFromCore(
   c: CoreCard, names: { trades: string[]; city: string | null },
 ): ContractorCardView {
   const minutes = c.responseMinutes;
-  // Core publishes the DAY in Riyadh (`YYYY-MM-DD`), never the instant; read it as that
-  // day's Riyadh midnight. Anything else is not a date this card can print.
-  const joined = /^\d{4}-\d{2}-\d{2}$/.test(c.joinedAt) ? new Date(`${c.joinedAt}T00:00:00+03:00`) : null;
+  const joined = riyadhDay(c.joinedAt);
   return {
     href: `/contractor/${encodeURIComponent(c.slug ?? c.id)}`,
     name: c.name.trim() || "مقاول",
@@ -105,7 +103,23 @@ export function contractorCardFromCore(
     trades: names.trades,
     portfolioCount: c.portfolioCount,
     response: labelOf(minutes),
-    respondsFast: minutes !== null && minutes > 0 && minutes <= 60 * 8,
-    joinedAt: joined && !Number.isNaN(joined.getTime()) ? joined : null,
+    respondsFast: fastResponse(minutes),
+    joinedAt: joined,
   };
+}
+
+/** Inside a working day: the card and the page accent it. */
+export function fastResponse(minutes: number | null): boolean {
+  return minutes !== null && minutes > 0 && minutes <= 60 * 8;
+}
+
+/**
+ * Core publishes a join DAY in Riyadh (`YYYY-MM-DD`), never the instant; read it as that
+ * day's Riyadh midnight. Anything else is not a date to print, and is null, never an
+ * Invalid Date. Shared with the contractor's page (8c).
+ */
+export function riyadhDay(day: string): Date | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return null;
+  const d = new Date(`${day}T00:00:00+03:00`);
+  return Number.isNaN(d.getTime()) ? null : d;
 }

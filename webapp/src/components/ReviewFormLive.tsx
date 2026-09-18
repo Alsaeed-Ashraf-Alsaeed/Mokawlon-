@@ -11,7 +11,7 @@
  *
  * ## Why the eligibility check is here and not on the server
  *
- * `/contractor/[phone]` is `revalidate = 3600` and reads no cookies, which is
+ * `/contractor/[address]` is `revalidate = 3600` and reads no cookies, which is
  * what keeps the page a shared static render on the surface crawlers hit
  * hardest. Reading the session on the server to decide whether to draw this
  * form would make the whole profile dynamic — the exact regression `lib/data/

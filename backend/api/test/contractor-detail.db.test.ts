@@ -436,3 +436,36 @@ describe("C2's collections come back in the shape the route promises", () => {
     }
   });
 });
+
+describe("the response time keeps the card's evidence floor (8c)", () => {
+  test('two answered quotes publish no response time; four do', async (t) => {
+    if (needDb(t)) return;
+    const owner = new pg.Client({ connectionString: CONN });
+    await owner.connect();
+    try {
+      await owner.query('BEGIN');
+      const { rows: [acct] } = await owner.query(
+        'INSERT INTO accounts (phone, name) VALUES ($1, $2) RETURNING id', [SUBJECT_PHONE, 'مؤسسة الرد']);
+      // avg_response_minutes is GENERATED from the two counters: 60 / 2 = 30.
+      await owner.query(
+        `INSERT INTO contractor_profiles (account_id, quote_responses, quote_response_minutes)
+         VALUES ($1, 2, 60)`, [acct.id]);
+      const via = { query: async (sql: string, params: readonly unknown[] = []) =>
+        ({ rows: (await owner.query(sql, params as unknown[])).rows as Record<string, unknown>[] }) };
+      // A CONTROL that the view has a value to withhold, so the null below is the floor's.
+      const { rows: [raw] } = await owner.query(
+        'SELECT avg_response_minutes FROM contractor_directory WHERE id = $1', [acct.id]);
+      assert.equal(Number(raw.avg_response_minutes), 30);
+      assert.equal((await contractorById(via, acct.id, 'id'))?.avgResponseMinutes, null,
+        'a response time was published from two answers');
+      await owner.query(
+        `UPDATE contractor_profiles SET quote_responses = 4, quote_response_minutes = 170 WHERE account_id = $1`,
+        [acct.id]);
+      assert.equal((await contractorById(via, acct.id, 'id'))?.avgResponseMinutes, 42.5);
+    } finally {
+      await owner.query('ROLLBACK');
+      await owner.end();
+    }
+  });
+});
+
