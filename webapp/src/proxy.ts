@@ -6,6 +6,7 @@ import { publicReadsFrom } from "@/lib/postgres/mode";
 import { publicReader } from "@/lib/postgres/reader";
 import { propertyAddressRedirect } from "@/lib/data/propertyAddress";
 import { listingAddressRedirect } from "@/lib/data/listingAddress";
+import { requestAddressRedirect } from "@/lib/data/requestAddress";
 import { jsonLdScript } from "@/lib/safe";
 import { organizationJsonLd, webSiteJsonLd } from "@/lib/seo";
 
@@ -274,6 +275,14 @@ export async function proxy(request: NextRequest) {
   const property = /^\/properties\/([^/]+)$/.exec(pathname);
   if (property && publicReadsFrom(process.env) === "postgres") {
     const to = await propertyAddressRedirect(publicReader, property[1]);
+    if (to) return NextResponse.redirect(new URL(to, request.url), 308);
+  }
+
+  // The same, for a request address that is not its slug — a uuid, or the posting DATE that
+  // was the identity before the switch (7d). One path segment under /requests.
+  const projectRequest = /^\/requests\/([^/]+)$/.exec(pathname);
+  if (projectRequest && publicReadsFrom(process.env) === "postgres") {
+    const to = await requestAddressRedirect(publicReader, projectRequest[1]);
     if (to) return NextResponse.redirect(new URL(to, request.url), 308);
   }
 

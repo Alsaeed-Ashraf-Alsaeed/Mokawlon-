@@ -2,8 +2,8 @@
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 //
-// THE RAW RESPONSE BODY CHECK for public pages in postgres mode (5g, and the marketplace
-// in 6d).
+// THE RAW RESPONSE BODY CHECK for public pages in postgres mode (5g, the marketplace in 6d,
+// the requests board in 7d).
 //
 // Every property surface moved to Postgres was held by unit tests on its shapes, but
 // the wiring in pages and routes — which view reaches which client component, what the
@@ -142,6 +142,36 @@ const S = {
     oldAddress: `Goods${N}`.padEnd(20, 'z').slice(0, 20),
     oldPhoneAddress: `+966552160005__2025-03-02 10:00:00.000000`,
   },
+
+  // The requests board (7d). A REQUEST IS A PERSON'S, NOT A PRODUCT'S: the customer's own
+  // account — a different one from the adverts' owner, so nothing about a seller can stand
+  // in for it — their login number, the free-text location they typed, their maps pin and
+  // the review note are forbidden on EVERY request surface, including the request's own
+  // page. That is the whole difference from the two advert boards, where a contact number
+  // is the point of the page.
+  request: {
+    customerPhone: '+966552160011',
+    customerName: `BODYCHECK Customer ${N}`,
+    details: `BODYCHECK-${N}-OPEN-REQUEST`,
+    closedDetails: `BODYCHECK-${N}-CLOSED-REQUEST`,
+    pendingDetails: `BODYCHECK-${N}-PENDING-REQUEST`,
+    // `requests` CHECKs `city_id IS NULL OR location_raw IS NULL`: the typed string exists
+    // only where the city did not resolve, so it rides its own request, whose page must
+    // read «مدينة غير محددة» and never the words the customer typed.
+    locationRaw: 'BODYCHECK-TYPED-LOCATION',
+    unplacedDetails: `BODYCHECK-${N}-UNPLACED-REQUEST`,
+    unplacedSlug: `bodycheck-${N}-request-unplaced`,
+    locationUrl: 'https://maps.app.goo.gl/bodycheck-request',
+    reviewNote: 'BODYCHECK-REQUEST-REVIEW-NOTE',
+    specValue: 'BODYCHECK-REQUEST-SPEC-INJECTED',
+    photo: 'https://firebasestorage.googleapis.com/v0/b/x/o/REQUEST-PHOTO.webp',
+    slug: `bodycheck-${N}-request`,
+    closedSlug: `bodycheck-${N}-request-closed`,
+    pendingSlug: `bodycheck-${N}-request-pending`,
+    // The old address WAS the posting date, so it carries no phone — unlike the
+    // marketplace's `{phone}__{date}`. It still redirects.
+    oldAddress: '2025-03-02 10:00:00.000000',
+  },
 };
 
 function fail(msg) { console.error(`FAIL: ${msg}`); process.exitCode = 1; }
@@ -159,7 +189,10 @@ async function seed() {
                       (SELECT p.id FROM properties p JOIN accounts a ON a.id = p.owner_id WHERE a.phone = $1
                         UNION ALL
                        SELECT l.id FROM listings l JOIN accounts a ON a.id = l.owner_id WHERE a.phone = $1)`, [S.loginPhone]);
-    await db.query(`DELETE FROM accounts WHERE phone = $1`, [S.loginPhone]);
+    await db.query(`DELETE FROM legacy_slugs WHERE entity_id IN
+                      (SELECT r.id FROM requests r JOIN accounts a ON a.id = r.customer_id WHERE a.phone = $1)`,
+      [S.request.customerPhone]);
+    await db.query(`DELETE FROM accounts WHERE phone IN ($1, $2)`, [S.loginPhone, S.request.customerPhone]);
     await db.query('COMMIT');
 
     const owner = (await db.query(
@@ -262,7 +295,39 @@ async function seed() {
         [old, liveListing]);
     }
 
-    console.log(JSON.stringify({ owner, live, liveListing }));
+    // ## The requests board (7d)
+    const R = S.request;
+    const customer = (await db.query(
+      `INSERT INTO accounts (phone, name, slug) VALUES ($1, $2, 'bodycheck-customer-' || $3) RETURNING id`,
+      [R.customerPhone, R.customerName, N])).rows[0].id;
+    const trade = (await db.query(`SELECT id FROM trades ORDER BY ordinal LIMIT 1`)).rows[0].id;
+    const request = async ({ slug, details, status, placed = true }) => {
+      const id = (await db.query(
+        `INSERT INTO requests (customer_id, slug, details, city_id, region_id, district_id,
+                               location_raw, location_url, location, project_type_key,
+                               contract_scope, specs, budget_min, budget_max, is_urgent,
+                               review_note, status, published_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8, point($9::float8, $10::float8), 'structure',
+                 'supplyAndInstall', $11::jsonb, 50000, 90000, false, $12, $13::request_status,
+                 CASE WHEN $13 = 'pending' THEN NULL ELSE now() END) RETURNING id`,
+        [customer, slug, details, placed ? riyadh.id : null, placed ? riyadh.region_id : null,
+         placed ? olaya.id : null, placed ? null : R.locationRaw, R.locationUrl,
+         S.lng, S.lat, JSON.stringify({ landArea: 400, callMe: R.specValue }), R.reviewNote, status])).rows[0].id;
+      await db.query('INSERT INTO request_trades (request_id, trade_id, ordinal) VALUES ($1,$2,1)', [id, trade]);
+      await db.query(
+        `INSERT INTO request_photos (request_id, kind, ordinal, url) VALUES ($1,'site',1,$2)`, [id, R.photo]);
+      return id;
+    };
+    const openRequest = await request({ slug: R.slug, details: R.details, status: 'open' });
+    // Closed and pending: the board shows neither, and neither has a page.
+    await request({ slug: R.closedSlug, details: R.closedDetails, status: 'closed' });
+    await request({ slug: R.pendingSlug, details: R.pendingDetails, status: 'pending' });
+    // Its city never resolved, so it carries the words the customer typed instead.
+    await request({ slug: R.unplacedSlug, details: R.unplacedDetails, status: 'open', placed: false });
+    await db.query(`INSERT INTO legacy_slugs (entity, old_slug, entity_id) VALUES ('request', $1, $2)`,
+      [R.oldAddress, openRequest]);
+
+    console.log(JSON.stringify({ owner, live, liveListing, customer, openRequest }));
   } finally {
     await db.end();
   }
@@ -510,6 +575,94 @@ async function check() {
     // The count's own label: the strip renders, so the figure beside it came from Postgres.
     mustContain(home.body, 'home', { listingCountLabel: 'عرض في سوق المواد' });
     mustNotContain(home.body, 'home', listingCardNever);
+  }
+
+  // ## The requests board and page (7d)
+  const R = S.request;
+  // Forbidden on EVERY request surface, its own page included. A request's location and
+  // phone are a PERSON'S: the customer's login number, their name, the free-text location
+  // they typed, their maps pin, the coordinate, the review note, the injected spec key no
+  // catalogue field declares, the ids, and the details of the requests the board must not
+  // show at all.
+  const requestNever = {
+    customerPhone: R.customerPhone, customerName: R.customerName, locationRaw: R.locationRaw,
+    locationUrl: R.locationUrl, reviewNote: R.reviewNote, specValue: R.specValue,
+    customerId: ids.customer, requestId: ids.openRequest,
+    closedDetails: R.closedDetails, pendingDetails: R.pendingDetails,
+    lng: S.lng, lat: S.lat,
+  };
+
+  const board = await get('/requests');
+  if (board.status !== 200) fail(`requests board answered ${board.status}`);
+  else {
+    const { body } = withoutCursors(board.body, 'requests board');
+    mustContain(body, 'requests board', {
+      details: R.details, cardLink: `/requests/${R.slug}`, city: 'الرياض', budget: '50,000',
+    });
+    mustNotContain(body, 'requests board', requestNever);
+  }
+
+  // The request whose city never resolved: its page reads «مدينة غير محددة», and the words
+  // the customer typed are on no surface.
+  const unplaced = await get(`/requests/${R.unplacedSlug}`);
+  if (unplaced.status !== 200) fail(`unplaced request page answered ${unplaced.status}`);
+  else {
+    mustContain(unplaced.body, 'unplaced request page', { details: R.unplacedDetails, noCity: 'مدينة غير محددة' });
+    mustNotContain(unplaced.body, 'unplaced request page', requestNever);
+  }
+
+  const requestPage = await get(`/requests/${R.slug}`);
+  if (requestPage.status !== 200) fail(`request page answered ${requestPage.status}`);
+  else {
+    mustContain(requestPage.body, 'request page', {
+      details: R.details, city: 'الرياض', budget: '50,000',
+      // The catalogue's reading of the answers: the type's label and the answered field.
+      briefType: 'بناء عظم', briefAnswer: '400',
+      // The photo IS on the page — the site photos are what the request is about.
+      photo: 'REQUEST-PHOTO',
+    });
+    mustNotContain(requestPage.body, 'request page', requestNever);
+    // AND NONE OF THE FOUR FIRESTORE WIDGETS: each is keyed by the customer's phone (7b).
+    // THE FORM'S OWN MARKERS, not the panel's heading: the Postgres panel says «قدّم عرضك من
+    // التطبيق», so a check for «قدّم عرضك» matches the very text that says there is no form.
+    // It reported a leak that was not there, which is the failure mode a body check is worst
+    // at making visible.
+    for (const [what, needle] of [
+      ['the offer form', 'سجّل الدخول وقدّم عرضك'],
+      ['an offer price field', 'مثال: 12000'],
+      ['a report menu', 'إبلاغ'],
+    ]) {
+      if (requestPage.body.includes(needle)) fail(`request page shows ${what} in postgres mode`);
+      else ok(`request page shows no ${what}`);
+    }
+  }
+
+  // The old `/requests/{date}` address — the date WAS the identity — redirects to the slug.
+  const oldRequest = await get(`/requests/${encodeURIComponent(R.oldAddress)}`);
+  if ([301, 307, 308].includes(oldRequest.status)
+      && decodeURIComponent(oldRequest.location ?? '').endsWith(`/requests/${R.slug}`)) {
+    ok(`an old request address redirects to the slug (${oldRequest.status})`);
+  } else fail(`an old request address answered ${oldRequest.status} → ${oldRequest.location}`);
+
+  // A closed request and one awaiting review have no page.
+  for (const [where, slug, details] of [
+    ['closed request page', R.closedSlug, R.closedDetails],
+    ['pending request page', R.pendingSlug, R.pendingDetails],
+  ]) {
+    const r = await get(`/requests/${slug}`);
+    if (r.status === 404 || /noindex/.test(r.body)) ok(`${where} is not a page (${r.status}, noindex)`);
+    else fail(`${where} answered ${r.status} without noindex`);
+    mustNotContain(r.body, where, { details, ...requestNever });
+  }
+
+  // The sitemap: open requests by slug, and neither the closed one nor the pending one.
+  const requestMap = await get('/sitemap.xml');
+  if (requestMap.status === 200) {
+    mustContain(requestMap.body, 'sitemap', { requestSlug: `/requests/${R.slug}` });
+    mustNotContain(requestMap.body, 'sitemap', {
+      closedRequestSlug: `/requests/${R.closedSlug}`, pendingRequestSlug: `/requests/${R.pendingSlug}`,
+      requestId: ids.openRequest, requestOldAddress: encodeURIComponent(R.oldAddress),
+    });
   }
 
   // The map's pins: exactly the pin keys, the slug as id.
