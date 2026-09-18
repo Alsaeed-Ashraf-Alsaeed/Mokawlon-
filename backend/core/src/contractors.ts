@@ -139,7 +139,13 @@ export interface ContractorCard {
    *    a coincidence", shown to customers choosing who to call), and the view's own
    *    `avg_response_minutes` has no floor — it averages from the first answer. So the
    *    floor is applied here, where both clients read it, rather than trusted to each.
-   *  - `joinedAt`: when the account was created — «انضم منذ سنة».
+   *  - `joinedAt`: the DAY the account was created, in Riyadh — «انضم منذ سنة» — as
+   *    `YYYY-MM-DD`, never the instant. The ETL writes the ORIGINAL Firestore date into
+   *    `accounts.created_at`, so the instant is real and exact, and an account's creation
+   *    instant is a near-unique key that joins against any other published timestamp. The
+   *    card reads a relative phrase; no caller gets more than the card needs
+   *    (`mokawlon-47`, 8a audit). The NEWEST sort and its cursor still use the exact
+   *    instant — they are the order, not the response.
    */
   trades: number[];
   portfolioCount: number;
@@ -249,15 +255,26 @@ export async function listContractors(db: Queryer, q: ListQuery = {}): Promise<P
             d.verification_status, d.is_available, d.rating_count, d.rating_avg,
             -- The directory view carries the average but not how many answers it is an
             -- average OF, so the evidence floor reads the counter from the profile, on the
-            -- primary key of a row the view already admits.
+            -- primary key of a row the view already admits. The lasting fix is for the
+            -- view to carry quote_responses itself; that replace must restate
+            -- security_invoker in its WITH clause (a bare CREATE OR REPLACE drops it) and
+            -- lands with the catalogue pin that holds it. Not done here: a view six routes
+            -- read is its own batch. The rating sort's plan cost was found in the
+            -- directory audit to predate these subqueries; it is not changed here.
             (SELECT CASE WHEN p.quote_responses >= 3 THEN d.avg_response_minutes END
                FROM contractor_profiles p WHERE p.account_id = d.id) AS avg_response_minutes,
-            d.created_at,
+            to_char(d.created_at AT TIME ZONE 'Asia/Riyadh', 'YYYY-MM-DD') AS joined_on,
             -- Per-row aggregates, not joins: a contractor has up to twenty trades and a
             -- portfolio, and a join would return the row once per child, so a page would
             -- carry duplicates and the keyset would step over rows it had shown.
             COALESCE((SELECT array_agg(t.trade_id ORDER BY t.is_primary DESC, t.ordinal)
                         FROM contractor_trades t WHERE t.account_id = d.id), '{}') AS trades,
+            -- NO is_hidden FILTER HERE, AND THAT IS RIGHT: row security already hides a
+            -- hidden portfolio item from mokawlon_app, so the count is of what the public
+            -- may see (the reviewer measured it in the directory audit: three items, one hidden,
+            -- reads two). Reading the table as the owner would count the hidden ones. The
+            -- reviewer is not named here: a test that no filter value appears in the SQL
+            -- reads comments too, and a session name carries digits.
             (SELECT count(*) FROM contractor_portfolio p WHERE p.account_id = d.id) AS portfolio_count,
             d.${keyCol}::text AS sort_key
        FROM contractor_directory d
@@ -329,8 +346,7 @@ function card(r: Record<string, unknown>): ContractorCard {
     portfolioCount: Number(r.portfolio_count ?? 0),
     responseMinutes: r.avg_response_minutes === null || r.avg_response_minutes === undefined
       ? null : Number(r.avg_response_minutes),
-    joinedAt: r.created_at instanceof Date ? r.created_at.toISOString()
-      : r.created_at === null || r.created_at === undefined ? '' : String(r.created_at),
+    joinedAt: r.joined_on === null || r.joined_on === undefined ? '' : String(r.joined_on),
   };
 }
 

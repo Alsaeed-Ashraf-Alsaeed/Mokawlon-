@@ -651,7 +651,11 @@ describe("the card's new fields over real rows (8a)", () => {
       const { rows: [raw] } = await owner.query(
         'SELECT avg_response_minutes FROM contractor_directory WHERE id = $1', [acc.id]);
       assert.equal(Number(raw.avg_response_minutes), 30, 'CONTROL: the view itself does average two answers');
-      assert.equal(mine.joinedAt, acc.created_at.toISOString());
+      // The DAY in Riyadh, never the instant.
+      const day = (await owner.query(
+        `SELECT to_char(created_at AT TIME ZONE 'Asia/Riyadh', 'YYYY-MM-DD') AS d FROM accounts WHERE id = $1`, [acc.id])).rows[0].d;
+      assert.equal(mine.joinedAt, day);
+      assert.match(mine.joinedAt, /^\d{4}-\d{2}-\d{2}$/, 'the join date carries more than the day');
       assert.ok(!JSON.stringify(page.items).includes('PORTFOLIO-SENTINEL'), 'a portfolio photo reached the directory');
       // The region filter narrows to the contractor's own region and excludes it from another.
       const inRegion = await listContractors(via, { region: Number(place.region_id), limit: 50 });

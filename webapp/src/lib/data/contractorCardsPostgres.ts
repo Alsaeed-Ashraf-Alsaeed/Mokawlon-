@@ -27,6 +27,12 @@
  *  - A response time appears only from three answered quotes — the same floor Firestore's
  *    card applied, now applied by core for both clients (8a-i).
  */
+/*
+ * ## This covers `/contractors` ONLY
+ *
+ * Six other pages still build their contractor cards from Firestore in either mode, with the
+ * phone link (see `mode.ts`). Public reads must not switch in production before 8b moves them.
+ */
 import {
   anyRatedContractor, listContractors, type ListQuery,
 } from "../../../../backend/core/src/contractors.ts";

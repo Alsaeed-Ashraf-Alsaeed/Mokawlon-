@@ -41,7 +41,7 @@ const core = (over: Partial<CoreCard> = {}): CoreCard => ({
   id: "01890a5d-ac96-774b-bcce-b302099d0001", slug: "moassasat-albinaa-7h3k", name: "مؤسسة البناء",
   imageUrl: "", aboutMe: "ABOUT-SENTINEL", cityId: 1, regionId: 1, verified: true, isAvailable: true,
   ratingCount: 4, ratingAvg: 4.5, trades: [7, 9, 3, 5], portfolioCount: 3, responseMinutes: 42.5,
-  joinedAt: "2025-01-02T03:04:05.000Z", ...over,
+  joinedAt: "2025-01-02", ...over,
 });
 const names = { trades: ["سباك", "كهربائي", "دهان", "نجار"], city: "الرياض" };
 
@@ -107,6 +107,22 @@ describe("the card carries its pinned keys, and a Postgres card no phone at all"
     expect(at(60 * 48).response).toBe("خلال يومين");
     expect(at(60 * 24 * 5).response).toBe("خلال 5 أيام");
     for (const m of [null, 0, -3]) expect([at(m).response, at(m).respondsFast]).toEqual([null, false]);
+  });
+
+  it("fast means inside eight hours: 480 minutes is fast and 481 is not", () => {
+    // The boundary itself, both sides: a threshold moved to nine hours survived every
+    // other case here (mokawlon-47, 8a audit).
+    const at = (m: number) => contractorCardFromCore(core({ responseMinutes: m }), names).respondsFast;
+    expect([at(480), at(481)]).toEqual([true, false]);
+  });
+
+  it("the join date is the Riyadh day core sends; anything unreadable is null, never an Invalid Date", () => {
+    const at = (s: string) => contractorCardFromCore(core({ joinedAt: s }), names).joinedAt;
+    expect(at("2025-01-02")?.toISOString()).toBe("2025-01-01T21:00:00.000Z");
+    for (const bad of ["not a date", "2025-13-45", "2025-01-02T03:04:05.000Z", ""]) {
+      const d = at(bad);
+      expect(d, bad).toBeNull();
+    }
   });
 
   it("a rating needs a review and a positive average; absence is null", () => {

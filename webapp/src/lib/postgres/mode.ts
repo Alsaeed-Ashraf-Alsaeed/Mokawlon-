@@ -5,6 +5,13 @@
 // only for public reads: `/me` and `/admin` stay on Firestore until the write
 // flip, so a signed-in user always reads their own writes (migration plan, §9).
 //
+// NOT READY TO SWITCH IN PRODUCTION until batch 8b lands. Six pages still render contractor
+// cards from Firestore in either mode — the home strip, a city, a city and trade, a trade,
+// the related rail on a contractor page and the saved list — and a Firestore card links to
+// `/contractor/<phone>`. With Firestore credentials present, `postgres` mode keeps publishing
+// those numbers, where the new platform publishes none (owner, 18 September 2026). The
+// directory (8a) is not the whole of it (`mokawlon-47`, 8a audit).
+//
 // Anything but the two known values is REFUSED rather than read as the default.
 // A typo that quietly meant "firestore" would look like a cutover that worked and
 // never happened. And the value is not echoed: a connection string pasted into the

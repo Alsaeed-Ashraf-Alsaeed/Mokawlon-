@@ -91,7 +91,9 @@ export function contractorCardFromCore(
   c: CoreCard, names: { trades: string[]; city: string | null },
 ): ContractorCardView {
   const minutes = c.responseMinutes;
-  const joined = c.joinedAt ? new Date(c.joinedAt) : null;
+  // Core publishes the DAY in Riyadh (`YYYY-MM-DD`), never the instant; read it as that
+  // day's Riyadh midnight. Anything else is not a date this card can print.
+  const joined = /^\d{4}-\d{2}-\d{2}$/.test(c.joinedAt) ? new Date(`${c.joinedAt}T00:00:00+03:00`) : null;
   return {
     href: `/contractor/${encodeURIComponent(c.slug ?? c.id)}`,
     name: c.name.trim() || "مقاول",

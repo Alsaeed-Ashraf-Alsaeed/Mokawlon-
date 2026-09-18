@@ -181,16 +181,16 @@ describe("the card carries what the website's card shows (8a)", () => {
   test('trades, the portfolio COUNT, the response time and the join date, off the row', async () => {
     const { db } = fakeDb([row({
       trades: [7, 3], portfolio_count: '3', avg_response_minutes: '42.50',
-      created_at: new Date('2025-01-02T03:04:05Z'),
+      joined_on: '2025-01-02',
     })]);
     const [c] = (await listContractors(db, {})).items;
     assert.deepEqual(c.trades, [7, 3]);
     assert.equal(c.portfolioCount, 3);
     assert.equal(c.responseMinutes, 42.5);
-    assert.equal(c.joinedAt, '2025-01-02T03:04:05.000Z');
+    assert.equal(c.joinedAt, '2025-01-02');
     // Absent is empty, zero and null, never undefined.
     const [none] = (await listContractors(fakeDb([row({ trades: null, portfolio_count: null,
-      avg_response_minutes: null, created_at: null })]).db, {})).items;
+      avg_response_minutes: null, joined_on: null })]).db, {})).items;
     assert.deepEqual([none.trades, none.portfolioCount, none.responseMinutes, none.joinedAt], [[], 0, null, '']);
   });
 
@@ -202,6 +202,9 @@ describe("the card carries what the website's card shows (8a)", () => {
     assert.ok(/count\(\*\) FROM contractor_portfolio p WHERE p\.account_id = d\.id/.test(sql), sql);
     assert.ok(!/JOIN contractor_(trades|portfolio)/.test(sql), 'a child table is joined, so a page can carry duplicates');
     assert.ok(!/p\.image_url/.test(sql), 'a portfolio photo is selected for a card');
+    // THE JOIN DATE IS A DAY, NOT AN INSTANT: the exact creation time is a near-unique key.
+    assert.ok(/to_char\(d\.created_at AT TIME ZONE 'Asia\/Riyadh', 'YYYY-MM-DD'\) AS joined_on/.test(sql), sql);
+    assert.ok(!/d\.created_at,/.test(sql), 'the exact creation instant is selected for the card');
   });
 
   test('a region is its own bound filter, and it is not on the querystring', async () => {
