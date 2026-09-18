@@ -16,10 +16,13 @@
  *
  * ## Where the answers DIFFER from the Firestore board, on purpose
  *
- *  - The rating ORDER and FLOOR read core's `rating_score`/`rating_avg`, which the review
- *    trigger maintains, where Firestore read `ratingScore` off the user document. They are
- *    the same formula; a contractor whose Firestore counters drifted from their reviews will
- *    sort by the recomputed figure here.
+ *  - The rating ORDER and FLOOR both read core's `rating_score`, which the review trigger
+ *    maintains, where Firestore read `ratingScore` off the user document. It is the same
+ *    formula, the average pulled toward 4 by five phantom reviews. So «٤٫٥ فأعلى» filters on
+ *    that score on both databases, not on the average the card prints (`mokawlon-47`, 8b
+ *    audit: on the raw average, one five-star review, score 4.17, cleared 4.5). A contractor
+ *    whose Firestore counters drifted from their reviews sorts and filters by the
+ *    recomputed figure here.
  *  - The city is the catalogue's name for `city_id`; Firestore printed the free-text
  *    location. A contractor whose city never resolved shows no city line.
  *  - A contractor with no name reads «مقاول», never a phone number: there is no number on
@@ -31,7 +34,8 @@
  *    order lists them LAST (NULLS LAST, argued in `contractors.ts`: nearly everyone is
  *    unrated at cutover). With no rating floor, the tab here continues past the last rated
  *    contractor into the unrated ones, where Firestore's ended. A floor removes the
- *    difference, since an unrated contractor meets no floor. For 8d's diff_boards this is a
+ *    difference: both databases then compare the same score, and an unrated contractor has
+ *    none to compare. For 8d's diff_boards this is a
  *    declared class. Its proof is a Postgres-only card with no rating, after the last rated
  *    one: the same shape as UNPRICED_UNDER_PRICE_SORT (`mokawlon-47`, 8b audit). The home
  *    strip does not inherit it, because it asks `directoryHasRatings` first.

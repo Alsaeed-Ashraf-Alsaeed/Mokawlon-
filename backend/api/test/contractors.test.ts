@@ -129,6 +129,10 @@ describe('the directory route', () => {
     const code = sql.replace(/--[^\n]*/g, '');
     assert.equal(/(^|[^$\w])7(?![\w.])/.test(code), false, 'a filter value was written into the SQL');
     assert.deepEqual(params, [7, 3, 4, 6]);
+    // The floor is on the SCORE the rating order sorts by, as the live Firestore filter is,
+    // never on the printed average (mokawlon-47, 8b audit).
+    assert.match(code, /d\.rating_score >= \$3/);
+    assert.ok(!/rating_avg >=/.test(code), 'the floor compares the raw average');
     await app.close();
   });
 });

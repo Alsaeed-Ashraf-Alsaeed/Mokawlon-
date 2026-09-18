@@ -684,3 +684,37 @@ describe("the card's new fields over real rows (8a)", () => {
     }
   });
 });
+
+describe('the rating floor reads the score, as the live filter does (8b)', () => {
+  test('one five-star review does not clear 4.5; many 4.6s do', async (t) => {
+    if (!CONN) { t.skip('no database'); return; }
+    const owner = new pg.Client({ connectionString: CONN });
+    await owner.connect();
+    try {
+      await owner.query('BEGIN');
+      const via = {
+        query: async (sql: string, params: readonly unknown[] = []) =>
+          ({ rows: (await owner.query(sql, params as unknown[])).rows as Record<string, unknown>[] }),
+      };
+      // Scored by the schema's own rating_score(), so the fixture cannot disagree with it:
+      // 5.0 over 1 is 4.1667, and 4.6 over 50 is 4.5455.
+      const rated = async (phone: string, slug: string, n: number, avg: number) => {
+        const { rows: [a] } = await owner.query(
+          `INSERT INTO accounts (phone, name, slug) VALUES ($1, 'تقييم', $2) RETURNING id`, [phone, slug]);
+        await owner.query(
+          `INSERT INTO contractor_profiles (account_id, rating_count, rating_avg, rating_score)
+           VALUES ($1, $2, $3, rating_score($2::int, $3::numeric))`, [a.id, n, avg]);
+      };
+      await rated('+966552170004', 'c8b-one-five', 1, 5);
+      await rated('+966552170005', 'c8b-many', 50, 4.6);
+      const slugs = (await listContractors(via, { minRating: 4.5, sort: 'rating', limit: 50 })).items.map((c) => c.slug);
+      // Presence first: the floor admitted the row it should, so the absence below is a
+      // decision and not an empty page.
+      assert.ok(slugs.includes('c8b-many'), `4.6 over 50 reviews (score 4.55) did not clear 4.5: ${slugs}`);
+      assert.ok(!slugs.includes('c8b-one-five'), 'one five-star review (score 4.17) cleared 4.5: the floor reads the raw average');
+    } finally {
+      await owner.query('ROLLBACK');
+      await owner.end();
+    }
+  });
+});

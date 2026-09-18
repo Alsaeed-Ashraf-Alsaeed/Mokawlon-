@@ -85,7 +85,8 @@ describe("the directory's filters reach core translated", () => {
     const floor = fakeDb([]);
     await contractorCardsFromPostgres(floor.db, places, trades, { minRating: 4 });
     expect(floor.seen[0].sql).toContain("ORDER BY d.rating_score DESC NULLS LAST");
-    expect(whereOf(floor.seen[0].sql)).toContain("d.rating_avg >= $");
+    // On the SCORE, as the live filter compares `ratingScore`, never the printed average (8b).
+    expect(whereOf(floor.seen[0].sql)).toContain("d.rating_score >= $");
     const verified = fakeDb([]);
     await contractorCardsFromPostgres(verified.db, places, trades, { verifiedOnly: true });
     expect(whereOf(verified.seen[0].sql)).toContain("d.verification_status = 'verified'");

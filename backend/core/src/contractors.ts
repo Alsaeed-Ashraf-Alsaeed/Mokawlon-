@@ -107,6 +107,15 @@ export interface ListQuery {
    */
   joinedAfter?: string;
   verified?: boolean;
+  /**
+   * A floor on the RATING SCORE, the Bayesian figure the rating order sorts by (the average
+   * pulled toward 4 by five phantom reviews), and NOT on the printed average. That is what
+   * the live Firestore filter compares (`ratingScore >= floor`), so «٤٫٥ فأعلى» means the same
+   * contractors on both databases. The order and the floor read one column. On the raw
+   * average, one five-star review cleared «٤٫٥» (its score is 4.17), and at cutover, when
+   * most rated contractors have one or two reviews, that is most of the set (`mokawlon-47`,
+   * 8b audit). An unrated contractor has no score and meets no floor.
+   */
   minRating?: number;
   sort?: Sort;
   limit?: number;
@@ -215,7 +224,7 @@ export async function listContractors(db: Queryer, q: ListQuery = {}): Promise<P
   if (q.region !== undefined) add('d.region_id = ?', q.region);
   if (q.joinedAfter !== undefined) add('d.created_at > ?', q.joinedAfter);
   if (q.verified) where.push("d.verification_status = 'verified'");
-  if (q.minRating !== undefined) add('d.rating_avg >= ?', q.minRating);
+  if (q.minRating !== undefined) add('d.rating_score >= ?', q.minRating);
 
   let cursor = q.cursor ? decodeCursor(q.cursor, sort) : null;
   // THE NEWEST CURSOR CARRIES ONLY THE ID. Its key would be the account's exact creation
