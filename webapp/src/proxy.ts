@@ -7,6 +7,7 @@ import { publicReader } from "@/lib/postgres/reader";
 import { propertyAddressRedirect } from "@/lib/data/propertyAddress";
 import { listingAddressRedirect } from "@/lib/data/listingAddress";
 import { requestAddressRedirect } from "@/lib/data/requestAddress";
+import { contractorAddressRedirect } from "@/lib/data/contractorAddress";
 import { jsonLdScript } from "@/lib/safe";
 import { organizationJsonLd, webSiteJsonLd } from "@/lib/seo";
 
@@ -283,6 +284,15 @@ export async function proxy(request: NextRequest) {
   const projectRequest = /^\/requests\/([^/]+)$/.exec(pathname);
   if (projectRequest && publicReadsFrom(process.env) === "postgres") {
     const to = await requestAddressRedirect(publicReader, projectRequest[1]);
+    if (to) return NextResponse.redirect(new URL(to, request.url), 308);
+  }
+
+  // The same, for a contractor address that is not their name slug — a uuid, or the PHONE
+  // that was the address before the switch (8c). No address on the new platform carries a
+  // number (owner, 18 September 2026). One path segment under /contractor.
+  const contractor = /^\/contractor\/([^/]+)$/.exec(pathname);
+  if (contractor && publicReadsFrom(process.env) === "postgres") {
+    const to = await contractorAddressRedirect(publicReader, contractor[1]);
     if (to) return NextResponse.redirect(new URL(to, request.url), 308);
   }
 

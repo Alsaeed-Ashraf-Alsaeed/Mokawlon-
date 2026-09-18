@@ -5,17 +5,17 @@
 // only for public reads: `/me` and `/admin` stay on Firestore until the write
 // flip, so a signed-in user always reads their own writes (migration plan, §9).
 //
-// NOT READY TO SWITCH IN PRODUCTION until batches 8c and 8d land. A Firestore contractor card links
+// NOT READY TO SWITCH IN PRODUCTION until batch 8d lands. A Firestore contractor card links
 // to `/contractor/<phone>`, and the new platform publishes no number in any address (owner,
-// 18 September 2026). The directory (8a) and the home strip, city, city-and-trade and trade
-// pages with their JSON-LD (8b) now build their cards from the database public pages read.
-// Still Firestore in either mode: the contractor PAGE itself, which is the phone address,
-// and its related rail (both 8c). The signed-in saved list stays on Firestore until the
-// write flip, like every `/me` page: DELIBERATELY LEFT, not missed. It is unindexed, and
-// 8c's permanent redirect from the phone address covers its links (`mokawlon-47`, 8a and
-// 8b audits). The landing pages' counts and which
-// of them exist follow the same switch since 8b-ii. The sitemap still lists every
-// contractor by `/contractor/<phone>` from Firestore (8d).
+// 18 September 2026). The directory (8a), the home strip, city, city-and-trade and trade
+// pages with their JSON-LD (8b), and the contractor's own page with its related rail (8c)
+// now read the database public pages read, and every old phone address redirects
+// permanently to the name (8c). The landing pages' counts and which of them exist follow
+// the same switch (8b-ii). The signed-in saved list stays on Firestore until the write
+// flip, like every `/me` page: DELIBERATELY LEFT, not missed. It is unindexed, and the
+// permanent redirect from the phone address covers its links (`mokawlon-47`, 8a and 8b
+// audits). STILL FIRESTORE: the sitemap, which lists every contractor by
+// `/contractor/<phone>` (8d).
 //
 // Anything but the two known values is REFUSED rather than read as the default.
 // A typo that quietly meant "firestore" would look like a cutover that worked and

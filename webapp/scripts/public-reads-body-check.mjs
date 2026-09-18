@@ -190,6 +190,12 @@ const S = {
     slug: `bodycheck-${N}-contractor`,
     secondSlug: `bodycheck-${N}-contractor-two`,
     suspendedSlug: `bodycheck-${N}-contractor-suspended`,
+    // The second contractor's PAGE (8c): a work it shows, a work it hides, and a written
+    // review whose author is the requests fixture's customer, whose number the page must
+    // never carry (the live page serialises every reviewer's phone into its reply widget).
+    work: `BODYCHECK-${N}-WORK`,
+    hiddenWork: 'BODYCHECK-HIDDEN-WORK',
+    review: `BODYCHECK-${N}-REVIEW`,
   },
 };
 
@@ -211,6 +217,8 @@ async function seed() {
     await db.query(`DELETE FROM legacy_slugs WHERE entity_id IN
                       (SELECT r.id FROM requests r JOIN accounts a ON a.id = r.customer_id WHERE a.phone = $1)`,
       [S.request.customerPhone]);
+    await db.query(`DELETE FROM legacy_slugs WHERE entity_id IN (SELECT id FROM accounts WHERE phone IN ($1, $2, $3))`,
+      [S.contractor.loginPhone, S.contractor.secondLoginPhone, S.contractor.suspendedLoginPhone]);
     await db.query(`DELETE FROM accounts WHERE phone IN ($1, $2, $3, $4, $5)`,
       [S.loginPhone, S.request.customerPhone, S.contractor.loginPhone, S.contractor.secondLoginPhone,
        S.contractor.suspendedLoginPhone]);
@@ -376,6 +384,20 @@ async function seed() {
     await contractor({ phone: C.suspendedLoginPhone, name: C.suspendedName, slug: C.suspendedSlug, suspended: true });
     const secondContractor = await contractor({ phone: C.secondLoginPhone, name: C.secondName, slug: C.secondSlug });
     const liveContractor = await contractor({ phone: C.loginPhone, name: C.name, slug: C.slug, rated: true });
+    // The second contractor's page (8c). On the SECOND contractor because a review fires the
+    // rating trigger, which recomputes the subject's rating from its reviews: on the first,
+    // it would replace the fixture's rating and could drop it off the home strip.
+    await db.query(
+      `INSERT INTO contractor_portfolio (account_id, ordinal, title, image_url, is_hidden) VALUES
+         ($1, 1, $2, 'https://firebasestorage.googleapis.com/v0/b/x/o/work.webp', false),
+         ($1, 2, $3, 'https://firebasestorage.googleapis.com/v0/b/x/o/hidden.webp', true)`,
+      [secondContractor, C.work, C.hiddenWork]);
+    await db.query(
+      `INSERT INTO reviews (subject_id, rater_id, legacy, rate, body) VALUES ($1, $2, true, 5, $3)`,
+      [secondContractor, customer, C.review]);
+    // Its OLD address: the phone, as the live site published it and the ETL records it.
+    await db.query(`INSERT INTO legacy_slugs (entity, old_slug, entity_id) VALUES ('worker', $1, $2)`,
+      [C.secondLoginPhone, secondContractor]);
     await db.query('COMMIT');
 
     console.log(JSON.stringify({ owner, live, liveListing, customer, openRequest, liveContractor, secondContractor,
@@ -747,6 +769,56 @@ async function check() {
     mustContain(body, where, { name: C.name, cardLink: `/contractor/${C.slug}`, ...extra });
     mustNotContain(body, where, contractorNever);
   }
+
+  // ## The contractor's page (8c): the second contractor, who has the work and the review.
+  // ON the page: their own login number, in the call and WhatsApp buttons and the
+  // structured data (public by owner decision AQ). NOWHERE: the profile's other contact
+  // number, which C2 does not publish, the reviewer's number, every other contractor's,
+  // the hidden work, the ids, and any phone address.
+  const pageNever = {
+    contractorContact: C.contactPhone, firstLogin: C.loginPhone, suspendedLogin: C.suspendedLoginPhone,
+    suspendedName: C.suspendedName, reviewerPhone: S.request.customerPhone, hiddenWork: C.hiddenWork,
+    contractorId: ids.liveContractor, secondContractorId: ids.secondContractor,
+    phoneLink: '/contractor/+966', phoneLinkEncoded: '/contractor/%2B966',
+  };
+  const contractorPage = await get(`/contractor/${C.secondSlug}`);
+  if (contractorPage.status !== 200) fail(`contractor page answered ${contractorPage.status}`);
+  else {
+    mustContain(contractorPage.body, 'contractor page', {
+      name: C.secondName, aboutMe: C.aboutMe, work: C.work, review: C.review,
+      reviewer: S.request.customerName, callLink: `tel:${C.secondLoginPhone}`,
+      canonical: `/contractor/${C.secondSlug}`,
+      // The related rail rendered, as cards: the first contractor shares the trade and city.
+      railCard: `/contractor/${C.slug}`,
+    });
+    mustNotContain(contractorPage.body, 'contractor page', pageNever);
+    // NONE OF THE SIX FIRESTORE WIDGETS: each is keyed by the contractor's phone (8c).
+    for (const [what, needle] of [['the chat button', 'مراسلة داخل المنصة'], ['a report menu', 'إبلاغ']]) {
+      if (contractorPage.body.includes(needle)) fail(`contractor page shows ${what} in postgres mode`);
+      else ok(`contractor page shows no ${what}`);
+    }
+  }
+
+  // Addresses: the OLD PHONE ADDRESS and the uuid redirect permanently to the name slug, and
+  // the redirect carries no number (owner, 18 September 2026).
+  for (const [where, path] of [
+    ['contractor phone address', `/contractor/${encodeURIComponent(C.secondLoginPhone)}`],
+    ['contractor phone address, unencoded', `/contractor/${C.secondLoginPhone}`],
+    ['contractor uuid address', `/contractor/${ids.secondContractor}`],
+  ]) {
+    const r = await get(path);
+    const dest = decodeURIComponent(r.location ?? '');
+    if (r.status === 308 && dest.endsWith(`/contractor/${C.secondSlug}`)) ok(`${where} redirects permanently to the slug`);
+    else fail(`${where} answered ${r.status} → ${r.location}`);
+    if (dest.includes('552160014')) fail(`${where}: the redirect carries the phone from the address`);
+    else ok(`${where}: the redirect carries no phone`);
+  }
+
+  // A suspended contractor has no page, and does not name themselves.
+  const suspendedPage = await get(`/contractor/${C.suspendedSlug}`);
+  if (suspendedPage.status === 404 || /noindex/.test(suspendedPage.body)) ok(`a suspended contractor has no page (${suspendedPage.status})`);
+  else fail(`a suspended contractor's page answered ${suspendedPage.status} without noindex`);
+  mustNotContain(suspendedPage.body, 'the suspended contractor page', { suspendedName: C.suspendedName, suspendedLogin: C.suspendedLoginPhone });
 
   // The map's pins: exactly the pin keys, the slug as id.
   const pins = await get('/api/properties/pins');
