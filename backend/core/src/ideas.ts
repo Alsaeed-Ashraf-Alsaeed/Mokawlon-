@@ -79,6 +79,13 @@
 //   trade  via contractor_trades EXISTS           2,295 buffers   25 of 186 walked
 //   trade  via p.trade_ids @> ARRAY[7]           20,106 buffers   AND ZERO ROWS
 //
+// THE FIRST LINE HELD ONLY FOR DISTINCT TIMESTAMPS, and the loader does not write those:
+// every undated migrated project shares the load's one now(). With the index's tiebreak
+// ascending against this query's descending, an Incremental Sort read the whole tie group
+// per page (mokawlon-47, 10 audit: 30,365 buffers at a 6,666-row tie). 0218 makes the
+// indexes `id DESC`; re-measured as the app role over a 5,000-row tie: an Index Scan of 51
+// rows, 4 buffers on this table, no sort.
+//
 // The last line is the finding, and it is a correctness one before it is a cost
 // one: the draft's filter walked all 20,000 rows, removed all 20,000, and
 // answered an empty gallery for a trade that 186 photos match. A filter over a

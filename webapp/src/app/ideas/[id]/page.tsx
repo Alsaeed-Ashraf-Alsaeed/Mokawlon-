@@ -32,8 +32,9 @@ type Params = { params: Promise<{ id: string }> };
  * `loading.tsx`, so `permanentRedirect` answers a real 308, and the body check asserts it.
  * Add a `loading.tsx` and it becomes a 200 in the stream, as 5g and 7d found.
  *
- * `params.id` arrives already decoded once by Next: see `ideaByAddress` in core and
- * `loadIdeaPage` for why decoding it again corrupts a Firebase Storage URL.
+ * `params.id` arrives already decoded once by Next, and is not decoded again: see
+ * `loadIdeaPage` for the one spelling an old address takes, and why a second decode would
+ * corrupt a Firebase Storage URL.
  */
 const load = cache((id: string) => loadIdeaPage(id));
 

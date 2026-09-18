@@ -20,7 +20,10 @@ function fakeC5(fail = false) {
 
 describe("the home page's trust strip from Postgres (10)", () => {
   it("«منطقة ومدينة» is the counted REGIONS, as the live strip's 13 was the region count", async () => {
-    expect(await stripStatsFromPostgres(fakeC5().db)).toEqual({ contractors: 2512, cities: 11 });
+    const c5 = fakeC5();
+    expect(await stripStatsFromPostgres(c5.db)).toEqual({ contractors: 2512, cities: 11 });
+    // The directory's figures alone: one statement, not C5's three.
+    expect(c5.count()).toBe(1);
   });
 
   it("held: repeated renders are one read, and a new one after the window", async () => {

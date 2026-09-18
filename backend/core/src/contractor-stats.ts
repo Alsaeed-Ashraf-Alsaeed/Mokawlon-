@@ -89,11 +89,7 @@ const int = (v: unknown): number => (v === null || v === undefined ? 0 : Number(
  * gain nothing from being folded in.
  */
 export async function siteStats(db: Queryer): Promise<SiteStats> {
-  const { rows: [c] } = await db.query(
-    `SELECT count(*) AS contractors,
-            count(DISTINCT city_id)   AS cities,
-            count(DISTINCT region_id) AS regions
-       FROM contractor_directory`);
+  const c = await directoryStats(db);
 
   // `count(DISTINCT x)` skips nulls, so the unplaced are excluded from `cities`
   // and `regions` without a WHERE — which is the behaviour wanted here and is
@@ -104,13 +100,23 @@ export async function siteStats(db: Queryer): Promise<SiteStats> {
   const listings = await liveListingCount(db);
   const { rows: [p] } = await db.query('SELECT count(*) AS n FROM properties_live');
 
-  return {
-    contractors: int(c?.contractors),
-    cities: int(c?.cities),
-    regions: int(c?.regions),
-    listings,
-    properties: int(p?.n),
-  };
+  return { ...c, listings, properties: int(p?.n) };
+}
+
+/**
+ * The directory's share of C5 alone: one pass over `contractor_directory`. The website's
+ * trust strip shows only these (10), and counts its listings elsewhere, so it asks for this
+ * rather than paying C5's two other scans (`mokawlon-47`, 10 audit).
+ */
+export async function directoryStats(
+  db: Queryer,
+): Promise<Pick<SiteStats, 'contractors' | 'cities' | 'regions'>> {
+  const { rows: [c] } = await db.query(
+    `SELECT count(*) AS contractors,
+            count(DISTINCT city_id)   AS cities,
+            count(DISTINCT region_id) AS regions
+       FROM contractor_directory`);
+  return { contractors: int(c?.contractors), cities: int(c?.cities), regions: int(c?.regions) };
 }
 
 export const SITE_STATS_SCHEMA = {

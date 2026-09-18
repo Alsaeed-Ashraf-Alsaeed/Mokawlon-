@@ -39,7 +39,11 @@ export async function ideaPageFromPostgres(
   if (address === "") return { kind: "missing" };
   const hit = await ideaByAddress(db, address);
   if (!hit) return { kind: "missing" };
-  if (hit.matchedBy !== "id") return { kind: "redirect", to: `/ideas/${encodeURIComponent(hit.item.id)}` };
+  // Any spelling but the canonical one redirects: the old address, and a uuid in upper case,
+  // which the id match accepts and would otherwise serve as a duplicate page (mokawlon-47).
+  if (hit.matchedBy !== "id" || address !== hit.item.id) {
+    return { kind: "redirect", to: `/ideas/${encodeURIComponent(hit.item.id)}` };
+  }
   const p = hit.item;
   const [trades, place] = await Promise.all([
     tr.tradeNames(p.tradeIds),

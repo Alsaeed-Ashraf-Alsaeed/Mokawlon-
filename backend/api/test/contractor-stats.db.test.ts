@@ -16,7 +16,7 @@
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import pg from 'pg';
-import { siteStats } from '../../core/src/contractor-stats.ts';
+import { directoryStats, siteStats } from '../../core/src/contractor-stats.ts';
 import { describeRejection } from '../../core/src/errors.ts';
 
 const CONN = process.env.DATABASE_URL ?? '';
@@ -98,6 +98,21 @@ describe('C5 counts the contractors the directory actually holds', () => {
     const { rows } = await client!.query(
       `SELECT count(*)::int AS n FROM accounts WHERE slug IN ('c5-susp','c5-gone')`);
     assert.equal(rows[0].n, 2, 'the fixture rows are gone, so this proves nothing');
+  });
+});
+
+describe("the directory's share alone, for the website's strip (10)", () => {
+  test('directoryStats is exactly C5 s three directory figures, from one statement', async (t) => {
+    if (needDb(t)) return;
+    const seen: string[] = [];
+    const counting = { query: async (sql: string, p: readonly unknown[] = []) => {
+      seen.push(sql); return via(client!).query(sql, p);
+    } };
+    const d = await directoryStats(counting);
+    const s = await siteStats(via(client!));
+    assert.deepEqual(d, { contractors: s.contractors, cities: s.cities, regions: s.regions });
+    assert.equal(seen.length, 1, 'the strip pays for more than the directory');
+    assert.ok(!/listings|properties/.test(seen[0]), seen[0]);
   });
 });
 

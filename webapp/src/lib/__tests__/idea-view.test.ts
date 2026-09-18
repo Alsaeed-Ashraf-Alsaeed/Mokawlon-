@@ -114,6 +114,15 @@ describe("the ideas surfaces from Postgres", () => {
     expect([page.view.maker.place, page.view.trades]).toEqual(["الرياض", ["نجار"]]);
     expect(page.more.map((t) => t.href)).toEqual(["/ideas/w2", "/ideas/w3"]);
     expect(MORE_WORKS).toBe(8);
+    // Nine OTHER works come back (C4 is asked for one more than it shows): eight are shown.
+    const nine = fakeDb({ byId: true, works: ["a", "b", "c", "d", "e", "f", "g", "h", "i"] });
+    const ninePage = await ideaPageFromPostgres(nine.db, places, trades, ID);
+    expect(ninePage.kind === "page" && ninePage.more).toHaveLength(8);
+  });
+
+  it("a uuid in another case is the same photograph: a redirect to the canonical, not a second page", async () => {
+    expect(await ideaPageFromPostgres(fakeDb({ byId: true }).db, places, trades, ID.toUpperCase()))
+      .toEqual({ kind: "redirect", to: `/ideas/${ID}` });
   });
 
   it("the OLD ADDRESS, the encoded image URL, redirects to the id; an address nobody holds is missing", async () => {

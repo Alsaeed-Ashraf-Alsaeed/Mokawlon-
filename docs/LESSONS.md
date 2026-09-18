@@ -984,3 +984,10 @@ An HTML parser for streamed pages must splice $RS/$RC segments first; a card spl
 A partial index cannot hold a time predicate, so a board whose view filters on now() is index-served only while a sweep keeps retired rows out of the index. A sweep with no caller is a cost that grows with every row that expires. When a view filters on time, name who calls the sweep, and have the loader run it once. Measured on the sponsored strip as the app role: 20,000 expired-but-active adverts cost 20,603 buffers per render, and 526 once swept. The three `retire_expired_*` functions had no caller anywhere in the repository, and the ETL loaded every Firestore advert past its end as active.
 
 **How to apply:** for every view with `now()` in its filter, find the caller of the sweep that retires what the filter hides, and the loader's single run of it. If either is missing, the board slows by one row per expiry, forever, with every result still correct.
+
+## 2026-09-19 — batch 10, verified by mokawlon-47
+
+### A loader's fallback timestamp is one tie group, and the tiebreak decides its cost (mokawlon-47, batch 10)
+A loader's `coalesce(x, now())` inside one transaction mints one timestamp for every row that lacks x, and that group sorts as the newest. When a sort key has a fallback, measure the page at the fallback's tie group, and make the tiebreak direction match the index, or every page inside the group reads all of it. The ideas gallery read 30,365 buffers for its first page at a 6,666-row tie, because the index broke ties ascending and the query descending; with the index made `id DESC` (0218), 51 rows and 4 buffers on the table. C7's own header had measured 221 buffers, on distinct timestamps.
+
+**How to apply:** for every sort key a loader fills with a fallback, build the fixture with the fallback's tie group at the size the source would produce, and read the plan at it; and check the index's column directions against the query's ORDER BY term by term, the tiebreak included.

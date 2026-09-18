@@ -198,6 +198,23 @@ describe('C7 serves the gallery newest first', () => {
     assert.equal(new Set(seen).size, seen.length, 'a photo was served twice across pages');
   });
 
+  test('the gallery indexes break a tie DESC, as C7 and C8 read it (0218)', async (t) => {
+    if (needDb(t)) return;
+    // Pinned by definition: a tiebreak ASC against the query's DESC made every page inside a
+    // tie group read all of it, and the loader writes one large tie group (0218's header).
+    const { rows } = await client!.query(
+      `SELECT indexname, indexdef FROM pg_indexes
+        WHERE tablename = 'contractor_portfolio'
+          AND indexname IN ('contractor_portfolio_gallery', 'contractor_portfolio_city')
+        ORDER BY indexname`);
+    assert.deepEqual(rows.map((r) => r.indexdef), [
+      'CREATE INDEX contractor_portfolio_city ON public.contractor_portfolio USING btree '
+        + '(city_id, created_at DESC, id DESC) WHERE (NOT is_hidden)',
+      'CREATE INDEX contractor_portfolio_gallery ON public.contractor_portfolio USING btree '
+        + '(created_at DESC, id DESC) WHERE (NOT is_hidden)',
+    ]);
+  });
+
   test('hidden work is not in the gallery', async (t) => {
     if (needDb(t)) return;
     assert.ok(!(await walk()).includes(hidden), 'the owner s own switch was ignored');

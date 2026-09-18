@@ -39,8 +39,11 @@ const sharedGallery = cachedListing<{ limit: number; scan: number }, IdeaPhoto[]
 );
 
 /**
- * A photograph's page. On Firestore, `segment` arrives decoded once by the router, and both
- * spellings are tried: see `ideaByAddress` in core for why one decode is one too many.
+ * A photograph's page. `segment` arrives decoded once by the router. The old site linked
+ * `/ideas/<encodeURIComponent(imageUrl)>`, so after that decode the segment IS the image URL,
+ * and it is found as the URL (Firestore) or re-encoded to the stored `legacy_photo_id`
+ * (Postgres, C8). A link encoded a second time does not resolve: no page ever published one
+ * (`mokawlon-47` probed it: 404).
  */
 export async function loadIdeaPage(segment: string): Promise<IdeaPageResult> {
   if (publicReadsFrom(process.env) === "postgres") {

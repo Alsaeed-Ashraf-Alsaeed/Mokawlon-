@@ -9,11 +9,14 @@
  * hold at least one live contractor. «مقاول مسجّل» is the live directory, not every contractor
  * document, so it leaves out a suspended, deleted or canary account.
  *
- * Held five minutes per process, as the city indexes are: C5 reads the directory in full
- * (about 96 ms at 2,500 contractors, its header measures) and the strip is on the most
- * visited page. A failed read is not held, and the page renders without the strip.
+ * It asks core for the directory's figures alone (`directoryStats`), not the whole of C5,
+ * whose other two counts, live listings and properties, the strip does not show
+ * (`mokawlon-47`, 10 audit). Held five minutes per process, as the city indexes are: it reads
+ * the directory in full (mokawlon-47: 60,717 buffers, 263 ms at 10,000 contractors as the
+ * app role) and the strip is on the most visited page. A failed read is not held, and the
+ * page renders without the strip.
  */
-import { siteStats } from "../../../../backend/core/src/contractor-stats.ts";
+import { directoryStats } from "../../../../backend/core/src/contractor-stats.ts";
 import type { Queryer } from "../../../../backend/core/src/contractors.ts";
 import { publicReadsFrom } from "@/lib/postgres/mode";
 import { makeHeld } from "./held";
@@ -21,7 +24,7 @@ import { makeHeld } from "./held";
 export interface StripStats { contractors: number; cities: number }
 
 export async function stripStatsFromPostgres(db: Queryer): Promise<StripStats> {
-  const s = await siteStats(db);
+  const s = await directoryStats(db);
   return { contractors: s.contractors, cities: s.regions };
 }
 
