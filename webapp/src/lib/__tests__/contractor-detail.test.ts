@@ -9,7 +9,9 @@ import { userFromJson, type UserModel } from "@/lib/models/user";
 import type { Review } from "@/lib/models/review";
 import type { ContractorCardView } from "@/lib/models/contractorCard";
 import { relatedFrom } from "@/lib/data/contractorRelated";
-import { contractorPageFromPostgres, REVIEWS_ON_PAGE } from "@/lib/data/contractorPagePostgres";
+import {
+  contractorPageFromPostgres, contractorSitemapFromPostgres, REVIEWS_ON_PAGE,
+} from "@/lib/data/contractorPagePostgres";
 import { makePlaces } from "@/lib/data/placeCatalogue";
 import { makeTrades } from "@/lib/data/tradeCatalogue";
 import type { ContractorDetail as CoreDetail } from "../../../../backend/core/src/contractor-detail.ts";
@@ -227,3 +229,24 @@ describe("the page from Postgres: a redirect for every address that is not the s
     expect(REVIEWS_ON_PAGE).toBe(12);
   });
 });
+
+describe("the sitemap's contractor pages from Postgres (8d)", () => {
+  const db = (n: number, slug = (i: number) => `abu-ahmad-${i}`) => ({
+    query: async () => ({ rows: Array.from({ length: n }, (_, i) => ({ slug: slug(i) })) }),
+  });
+
+  it("name addresses, encoded, and not truncated below the cap", async () => {
+    const out = await contractorSitemapFromPostgres(db(2, (i) => (i === 0 ? "أبو-أحمد-7h3k" : "abu-ahmad")));
+    expect(out).toEqual({
+      paths: [`/contractor/${encodeURIComponent("أبو-أحمد-7h3k")}`, "/contractor/abu-ahmad"],
+      truncated: false,
+    });
+  });
+
+  it("a directory that fills the cap says so", async () => {
+    const out = await contractorSitemapFromPostgres(db(5000));
+    expect([out.paths.length, out.truncated]).toEqual([5000, true]);
+    expect((await contractorSitemapFromPostgres(db(4999))).truncated).toBe(false);
+  });
+});
+

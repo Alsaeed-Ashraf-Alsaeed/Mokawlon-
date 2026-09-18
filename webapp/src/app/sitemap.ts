@@ -2,7 +2,7 @@
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 import type { MetadataRoute } from "next";
-import { allContractorPhones } from "@/lib/data/contractors";
+import { contractorSitemapPaths } from "@/lib/data/contractorPage";
 import { requestSitemapEntries } from "@/lib/data/requestSurfaces";
 import { propertySitemapEntries } from "@/lib/data/propertyPage";
 import { geoIndex } from "@/lib/data/geoIndex";
@@ -58,9 +58,10 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   // away. Split into a sitemap index before it isn't.
   let contractors: MetadataRoute.Sitemap = [];
   try {
-    const phones = await allContractorPhones();
-    contractors = phones.map((phone) => ({
-      url: `${SITE}/contractor/${encodeURIComponent(phone)}`,
+    // Name addresses on Postgres, phone addresses on the live Firestore path (8d).
+    const paths = await contractorSitemapPaths();
+    contractors = paths.map((path) => ({
+      url: `${SITE}${path}`,
       changeFrequency: "weekly" as const,
       priority: 0.8,
     }));

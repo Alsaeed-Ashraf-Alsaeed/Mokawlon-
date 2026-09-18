@@ -13,9 +13,11 @@ import { detailFromUser, type ContractorDetailView } from "@/lib/models/contract
 import type { ContractorCardView } from "@/lib/models/contractorCard";
 import { places } from "./placeCatalogue";
 import { trades } from "./tradeCatalogue";
-import { getContractor, listReviews } from "./contractors";
+import { allContractorPhones, getContractor, listReviews } from "./contractors";
 import { listContractorCards } from "./contractorCards";
-import { contractorPageFromPostgres, type ContractorPageResult } from "./contractorPagePostgres";
+import {
+  contractorPageFromPostgres, contractorSitemapFromPostgres, type ContractorPageResult,
+} from "./contractorPagePostgres";
 import { relatedFrom } from "./contractorRelated";
 
 export type { ContractorPageResult };
@@ -33,4 +35,19 @@ export async function loadContractorPage(segment: string): Promise<ContractorPag
 /** The related rail: see `contractorRelated.ts`. */
 export async function relatedContractors(view: ContractorDetailView): Promise<ContractorCardView[]> {
   return relatedFrom(view, listContractorCards);
+}
+
+/**
+ * The sitemap's contractor pages, from the database public pages read (8d). On Postgres,
+ * name addresses only: the Firestore sitemap listed every contractor by phone, and on the
+ * new platform no address carries one (owner, 18 September 2026). The live sitemap is
+ * unchanged.
+ */
+export async function contractorSitemapPaths(): Promise<string[]> {
+  if (publicReadsFrom(process.env) === "postgres") {
+    const { paths, truncated } = await contractorSitemapFromPostgres(await publicReader());
+    if (truncated) console.warn(`sitemap: the contractor directory filled the cap of ${paths.length}; the rest are not listed`);
+    return paths;
+  }
+  return (await allContractorPhones()).map((phone) => `/contractor/${encodeURIComponent(phone)}`);
 }

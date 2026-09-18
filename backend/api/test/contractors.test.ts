@@ -9,7 +9,7 @@ import Fastify from 'fastify';
 import { buildServer } from '../src/server.ts';
 import {
   listContractors, encodeCursor, decodeCursor, CONTRACTOR_PAGE_SCHEMA, anyRatedContractor,
-  CONTRACTOR_QUERY_SCHEMA, CONTRACTOR_FILTERS, type Queryer,
+  CONTRACTOR_QUERY_SCHEMA, CONTRACTOR_FILTERS, type Queryer, contractorSitemap, SITEMAP_MAX,
 } from '../../core/src/contractors.ts';
 
 /** A database that returns whatever it is handed, and records the SQL. */
@@ -272,3 +272,21 @@ describe('whether the rating sort is offered (8a)', () => {
     assert.ok(/EXISTS \(SELECT 1 FROM contractor_directory WHERE rating_count > 0\)/.test(seen[0]), seen[0]);
   });
 });
+
+describe("the website's sitemap (8d)", () => {
+  test('name slugs from the directory, newest first, the limit capped, and no phone asked for', async () => {
+    const { db, seen } = fakeDb([{ slug: 'abu-ahmad-x7k2m9' }]);
+    assert.deepEqual(await contractorSitemap(db, 10), [{ slug: 'abu-ahmad-x7k2m9' }]);
+    const sql = seen[0].sql;
+    assert.ok(/FROM contractor_directory d/.test(sql), sql);
+    assert.ok(/WHERE d.slug IS NOT NULL/.test(sql), sql);
+    assert.ok(/ORDER BY d.created_at DESC, d.id DESC/.test(sql), sql);
+    assert.ok(!/phone|accounts/.test(sql), 'the sitemap reads past the directory view');
+    assert.deepEqual(seen[0].params, [10]);
+    await contractorSitemap(db, 10 ** 9);
+    await contractorSitemap(db, -1);
+    assert.deepEqual([seen[1].params, seen[2].params], [[SITEMAP_MAX], [SITEMAP_MAX]]);
+    assert.equal(SITEMAP_MAX, 5000);
+  });
+});
+

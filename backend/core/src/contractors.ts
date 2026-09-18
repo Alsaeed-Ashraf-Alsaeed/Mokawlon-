@@ -342,6 +342,35 @@ export async function listContractors(db: Queryer, q: ListQuery = {}): Promise<P
   };
 }
 
+/** How many contractors the website's sitemap names at most — the other boards' cap, and
+ *  the Firestore sitemap's (`allContractorPhones` caps at 5,000). */
+export const SITEMAP_MAX = 5000;
+
+/**
+ * The directory's addresses for the website's sitemap (8d). Core-only: no route serves it.
+ * The NAME SLUG, never the uuid and never the old `/contractor/+9665…` form, which WAS the
+ * phone: a sitemap of those is a sitemap of redirects, and of numbers, and no address on the
+ * new platform carries one (owner, 18 September 2026). Only rows `contractor_directory`
+ * shows, so a suspended, deleted, canary or customer account is never listed and the
+ * sitemap never names a 404. Newest first, so the cap drops the oldest.
+ *
+ * A PAGE OF EXACTLY THE CAP MEANS THE DIRECTORY WAS TRUNCATED, and nothing else says so:
+ * C2's header records that the Firestore sitemap truncated silently at 5,000 while the
+ * resolvable set had no bound. The website logs it (`contractorSitemapEntries`).
+ * `requestSitemap`, `listingSitemap` and `propertySitemap` are the twins.
+ */
+export async function contractorSitemap(
+  db: Queryer, limit: number = SITEMAP_MAX,
+): Promise<{ slug: string }[]> {
+  const n = Number.isInteger(limit) && limit > 0 ? Math.min(limit, SITEMAP_MAX) : SITEMAP_MAX;
+  const { rows } = await db.query(
+    `SELECT d.slug FROM contractor_directory d
+      WHERE d.slug IS NOT NULL
+      ORDER BY d.created_at DESC, d.id DESC
+      LIMIT $1`, [n]);
+  return rows.map((r) => ({ slug: String(r.slug) }));
+}
+
 /**
  * Whether the directory holds anybody rated — the board offers its rating sort and its
  * rating floor only then (8a). Before the first review every rating query matches nobody,

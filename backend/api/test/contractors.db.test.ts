@@ -18,7 +18,7 @@
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import pg from 'pg';
-import { listContractors, encodeCursor, decodeCursor, type Queryer } from '../../core/src/contractors.ts';
+import { listContractors, encodeCursor, decodeCursor, contractorSitemap, type Queryer } from '../../core/src/contractors.ts';
 // ONE DEFINITION FOR BOTH SITES, which is the point of the import rather than
 // a convenience. The banner below and `/health`'s failure reason had the same
 // expression and the same defect, and were found separately — a second copy
@@ -718,3 +718,38 @@ describe('the rating floor reads the score, as the live filter does (8b)', () =>
     }
   });
 });
+
+describe("the sitemap names the directory, and only the directory (8d)", () => {
+  test('a live contractor is listed by slug; a suspended one and a customer are not', async (t) => {
+    if (!CONN) { t.skip('no database'); return; }
+    const owner = new pg.Client({ connectionString: CONN });
+    await owner.connect();
+    try {
+      await owner.query('BEGIN');
+      const via = {
+        query: async (sql: string, params: readonly unknown[] = []) =>
+          ({ rows: (await owner.query(sql, params as unknown[])).rows as Record<string, unknown>[] }),
+      };
+      const account = async (phone: string, slug: string, contractor: boolean, suspended = false) => {
+        const { rows: [a] } = await owner.query(
+          `INSERT INTO accounts (phone, name, slug, suspended_at, suspended_until)
+           VALUES ($1, 'خريطة', $2, CASE WHEN $3 THEN now() END, CASE WHEN $3 THEN now() + interval '30 days' END)
+           RETURNING id`, [phone, slug, suspended]);
+        if (contractor) await owner.query('INSERT INTO contractor_profiles (account_id) VALUES ($1)', [a.id]);
+      };
+      await account('+966552170009', 'c8d-live', true);
+      await account('+966552170010', 'c8d-suspended', true, true);
+      await account('+966552170011', 'c8d-customer', false);
+      const slugs = (await contractorSitemap(via)).map((e) => e.slug);
+      // Presence first: the query reached the fixture, so the absences below are decisions.
+      assert.ok(slugs.includes('c8d-live'), 'the live contractor is not in the sitemap');
+      assert.ok(!slugs.includes('c8d-suspended'), 'a suspended contractor is in the sitemap');
+      assert.ok(!slugs.includes('c8d-customer'), 'a customer is in the sitemap');
+      assert.ok(!slugs.some((s) => /\+?9665\d{8}/.test(s)), 'a phone is in the sitemap');
+    } finally {
+      await owner.query('ROLLBACK');
+      await owner.end();
+    }
+  });
+});
+

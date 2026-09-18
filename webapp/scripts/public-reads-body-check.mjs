@@ -814,6 +814,22 @@ async function check() {
     else ok(`${where}: the redirect carries no phone`);
   }
 
+  // The sitemap (8d): both live contractors by NAME address, and no number anywhere in it —
+  // the Firestore sitemap listed every contractor by `/contractor/+9665…`.
+  const contractorMap = await get('/sitemap.xml');
+  if (contractorMap.status !== 200) fail(`sitemap answered ${contractorMap.status}`);
+  else {
+    mustContain(contractorMap.body, 'sitemap', {
+      contractorSlug: `/contractor/${C.slug}`, secondContractorSlug: `/contractor/${C.secondSlug}`,
+    });
+    mustNotContain(contractorMap.body, 'sitemap', {
+      suspendedContractorSlug: `/contractor/${C.suspendedSlug}`,
+      phoneLink: '/contractor/+966', phoneLinkEncoded: '/contractor/%2B966',
+      contractorLogin: '552160012', secondLogin: '552160014', suspendedLogin: '552160015',
+      contractorId: ids.liveContractor, secondContractorId: ids.secondContractor,
+    });
+  }
+
   // A suspended contractor has no page, and does not name themselves.
   const suspendedPage = await get(`/contractor/${C.suspendedSlug}`);
   if (suspendedPage.status === 404 || /noindex/.test(suspendedPage.body)) ok(`a suspended contractor has no page (${suspendedPage.status})`);
