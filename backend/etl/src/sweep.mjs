@@ -18,6 +18,15 @@
 // NOT notify anybody. Notifying an owner is the worker's job, and a cutover must not send
 // thousands of "your advert expired" messages about adverts that expired on Firestore.
 //
+// TWO SIDE EFFECTS, both known (mokawlon-47, 9 verification):
+//  - a swept row's `updated_at` becomes the load time, not the source's: the rows fire
+//    `touch_updated_at`. No verifier compares `updated_at` on these three tables.
+//  - the property sweep also retires a non-wanted property with NO licence expiry, and
+//    stamps `licence_retired_at`/`licence_retired_expiry` on it. That hides nothing that was
+//    visible (`properties_live` already requires a live licence), but an owner-facing page
+//    that reads `licence_retired_at` as "your licence lapsed" would say so of such a
+//    migrated row at cutover. The owner pages still read Firestore; check it when they move.
+//
 // Run INSIDE the load transaction and before the verifiers, so the checks see what will be
 // committed. L6 (sponsored adverts) compares `is_active` with the source, and accepts
 // either value for an advert the sweep may retire: approved, and past its end here.

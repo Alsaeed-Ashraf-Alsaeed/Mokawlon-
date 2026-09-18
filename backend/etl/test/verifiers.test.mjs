@@ -383,14 +383,20 @@ test('L6: is_active may be either value only for an advert the sweep may retire'
   const { adsMatchSource } = await import('../src/verifiers.mjs');
   const bad = (row, doc) => adsMatchSource.compare({ slug: 'ok', ...row }, doc)
     .filter(([label, got, want]) => label === 'is_active' && got != want); // eslint-disable-line eqeqeq
-  // Swept, or not reached yet: both fine.
-  assert.equal(bad({ is_active: false, sweepable: true }, { isActive: true }).length, 0);
-  assert.equal(bad({ is_active: true, sweepable: true }, { isActive: true }).length, 0);
-  // Not past its end: it must be as the source says.
-  assert.equal(bad({ is_active: false, sweepable: false }, { isActive: true }).length, 1);
+  const past = new Date(Date.now() - 86_400_000);
+  const future = new Date(Date.now() + 86_400_000);
+  const row = (is_active, status, expires_at) => ({ is_active, status, expires_at });
+  // Approved and past its end: swept, or not reached yet — both fine.
+  assert.equal(bad(row(false, 'approved', past), { isActive: true }).length, 0);
+  assert.equal(bad(row(true, 'approved', past), { isActive: true }).length, 0);
+  // Not past its end, or with none: it must be as the source says.
+  assert.equal(bad(row(false, 'approved', future), { isActive: true }).length, 1);
+  assert.equal(bad(row(false, 'approved', null), { isActive: true }).length, 1);
+  // A PENDING advert past its end is not the sweep's: it retires approved ones only.
+  assert.equal(bad(row(false, 'pending', past), { isActive: true }).length, 1);
   // Switched off in the source: off, whatever its expiry.
-  assert.equal(bad({ is_active: true, sweepable: true }, { isActive: false }).length, 1);
-  assert.equal(bad({ is_active: false, sweepable: false }, { isActive: false }).length, 0);
+  assert.equal(bad(row(true, 'approved', past), { isActive: false }).length, 1);
+  assert.equal(bad(row(false, 'approved', future), { isActive: false }).length, 0);
 });
 
 // load.mjs is a SCRIPT, so no test runs it; the sweep's place in it is pinned by its text
@@ -405,4 +411,10 @@ test('load.mjs sweeps expired adverts inside the load, before its checks', () =>
   assert.ok(sweep < src.indexOf("SET CONSTRAINTS ALL IMMEDIATE"), 'the sweeps run after the deferred checks');
   assert.ok(sweep < src.indexOf('for (const v of DB_VERIFIERS)'), 'the sweeps run after the verifiers');
   assert.ok(sweep < src.lastIndexOf("'COMMIT'"), 'the sweeps run after the commit');
+  // AND ON THE SUCCESS PATH: the nearest guard above the call is `if (ok) {`, and nothing
+  // between them leaves it. A flipped guard (`if (!ok)`) meant a successful load never
+  // swept, green on every other arm (mokawlon-47, 9 verification).
+  const guard = src.lastIndexOf('if (', sweep);
+  assert.equal(src.slice(guard, src.indexOf('\n', guard)).trim(), 'if (ok) {', 'the sweep is not guarded by success');
+  assert.ok(!/\}/.test(src.slice(guard, sweep).replace(/\{[^{}]*\}/g, '')), 'the sweep sits outside its guard');
 });

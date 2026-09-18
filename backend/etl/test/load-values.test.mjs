@@ -323,5 +323,16 @@ test('the sweeps retire an expired advert and keep its approval; a live one and 
 
     // Run to exhaustion: a second pass finds nothing.
     assert.deepEqual(Object.values(await sweepExpired(db)), [0, 0, 0]);
+
+    // MORE THAN ONE BATCH: the sweeps take 200 at a time, so 201 expired adverts need a
+    // second round (mokawlon-47: a single round survived one expired row).
+    await db.query(
+      `INSERT INTO sponsored_ads (publisher_id, slug, title, status, reviewed_at, expires_at)
+       SELECT $1, 'sweep-many-' || g, 'إعلان', 'approved', now() - interval '40 days', now() - interval '1 day'
+         FROM generate_series(1, 201) g`, [o.id]);
+    assert.equal((await sweepExpired(db)).retire_expired_ads, 201);
+    const { rows: [left] } = await db.query(
+      "SELECT count(*)::int AS n FROM sponsored_ads WHERE slug LIKE 'sweep-many-%' AND is_active");
+    assert.equal(left.n, 0, 'the sweep stopped after one batch');
   });
 });
