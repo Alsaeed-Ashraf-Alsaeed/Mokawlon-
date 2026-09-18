@@ -34,6 +34,17 @@
 // passed every presence check (`mokawlon-47`). Titles and slugs carry the run's nonce,
 // and the build is given a fresh PRERENDER_NONCE, so presence proves THIS seed.
 //
+// ## A HIDDEN ADVERT IS SEEDED IN TWO STATES, BECAUSE TWO LAYERS HIDE DIFFERENT ONES
+//
+// Row security on `properties`/`listings` refuses a PENDING row to `mokawlon_app` and
+// covers the owner's own state; everything else `*_live` withholds — paused, sold,
+// EXPIRED, soft-deleted, and for a property the licence clock — is the VIEW's alone
+// (`mokawlon-47`, measured per state as the app role). A fixture whose only hidden advert
+// is pending therefore cannot see a regression that reads the table instead of the view:
+// RLS hides that one row whatever the query names. So each board seeds an EXPIRED advert
+// too — approved, so RLS admits it, and out of the view by its expiry — with sentinels of
+// its own, forbidden on every surface including its own page.
+//
 // ## The fillers and the pending advert have sentinels of their own
 //
 // They shared the live villa's description and contact number, which the property page
@@ -80,6 +91,10 @@ const S = {
   slug: `bodycheck-${N}-villa`,
   rentSlug: `bodycheck-${N}-rent`,
   pendingSlug: `bodycheck-${N}-pending`,
+  expiredTitle: `BODYCHECK-${N}-EXPIRED-VILLA`,
+  expiredDescription: 'BODYCHECK-EXPIRED-DESCRIPTION',
+  expiredContactPhone: '+966552160008',
+  expiredSlug: `bodycheck-${N}-expired`,
   fillerSlug: (i) => `bodycheck-${N}-filler-${i}`,
 
   // The marketplace (6d). Its own sentinels throughout: a listing shares the property
@@ -102,6 +117,10 @@ const S = {
     locationUrl: 'https://maps.app.goo.gl/bodycheck-listing',
     slug: `bodycheck-${N}-cement`,
     pendingSlug: `bodycheck-${N}-pending-cement`,
+    expiredTitle: `BODYCHECK-${N}-EXPIRED-CEMENT`,
+    expiredDescription: 'BODYCHECK-EXPIRED-GOOD-DESCRIPTION',
+    expiredContactPhone: '+966552160009',
+    expiredSlug: `bodycheck-${N}-expired-cement`,
     fillerSlug: (i) => `bodycheck-${N}-good-${i}`,
     // 20 letters and digits: a Firestore auto-id's shape, and the old marketplace's own
     // `{phone}__{date}` — the one address that CARRIES A PHONE, so what it redirects to
@@ -137,7 +156,8 @@ async function seed() {
 
     const advert = async ({ slug, title, offerType, offerGroup, approve, legacyKey = null,
                             description = S.description, contactPhone = S.contactPhone,
-                            districtRaw = S.districtRaw, nationalAddress = S.nationalAddress }) => {
+                            districtRaw = S.districtRaw, nationalAddress = S.nationalAddress,
+                            expiresInDays = 60 }) => {
       await db.query('BEGIN');
       const id = (await db.query(
         `INSERT INTO properties (owner_id, slug, legacy_key, title, description, property_type, offer_type,
@@ -157,7 +177,8 @@ async function seed() {
       await db.query('COMMIT');
       if (approve) {
         await db.query(`UPDATE properties SET status = 'approved', reviewed_at = now(), review_note = $2,
-                               expires_at = now() + interval '60 days' WHERE id = $1`, [id, S.reviewNote]);
+                               expires_at = now() + ($3 || ' days')::interval WHERE id = $1`,
+          [id, S.reviewNote, expiresInDays]);
       }
       return id;
     };
@@ -172,13 +193,17 @@ async function seed() {
     await advert({ slug: S.pendingSlug, title: S.pendingTitle, offerType: 'sale', offerGroup: 'sale', approve: false,
                    description: S.pendingDescription, contactPhone: S.pendingContactPhone,
                    nationalAddress: S.pendingNationalAddress });
+    // APPROVED and out of the view by its expiry: the state RLS admits and only
+    // `properties_live` refuses.
+    await advert({ slug: S.expiredSlug, title: S.expiredTitle, offerType: 'sale', offerGroup: 'sale', approve: true,
+                   expiresInDays: -1, description: S.expiredDescription, contactPhone: S.expiredContactPhone });
     await db.query(`INSERT INTO legacy_slugs (entity, old_slug, entity_id) VALUES ('property', $1, $2)`,
       [S.oldAddress, live]);
 
     // ## The marketplace (6d)
     const L = S.listing;
     const listing = async ({ slug, title, approve, description = L.description, contactPhone = L.contactPhone,
-                             brand = L.brand }) => {
+                             brand = L.brand, expiresInDays = 60 }) => {
       await db.query('BEGIN');
       const id = (await db.query(
         `INSERT INTO listings (owner_id, slug, title, description, category_key, offer_type, offer_group,
@@ -196,7 +221,8 @@ async function seed() {
       await db.query('COMMIT');
       if (approve) {
         await db.query(`UPDATE listings SET status = 'approved', reviewed_at = now(), review_note = $2,
-                               expires_at = now() + interval '60 days' WHERE id = $1`, [id, L.reviewNote]);
+                               expires_at = now() + ($3 || ' days')::interval WHERE id = $1`,
+          [id, L.reviewNote, expiresInDays]);
       }
       return id;
     };
@@ -209,6 +235,8 @@ async function seed() {
     const liveListing = await listing({ slug: L.slug, title: L.title, approve: true });
     await listing({ slug: L.pendingSlug, title: L.pendingTitle, approve: false,
                     description: L.pendingDescription, contactPhone: L.pendingContactPhone });
+    await listing({ slug: L.expiredSlug, title: L.expiredTitle, approve: true, expiresInDays: -1,
+                    description: L.expiredDescription, contactPhone: L.expiredContactPhone });
     for (const old of [L.oldAddress, L.oldPhoneAddress]) {
       await db.query(`INSERT INTO legacy_slugs (entity, old_slug, entity_id) VALUES ('listing', $1, $2)`,
         [old, liveListing]);
@@ -276,6 +304,10 @@ async function check() {
     fillerDescription: S.fillerDescription, fillerContactPhone: S.fillerContactPhone,
     fillerDistrictRaw: S.fillerDistrictRaw, pendingDescription: S.pendingDescription,
     pendingContactPhone: S.pendingContactPhone, pendingNationalAddress: S.pendingNationalAddress,
+    // The approved-but-expired advert: hidden by the VIEW alone, so a read of the table
+    // publishes it where a pending one would still be refused by row security.
+    expiredTitle: S.expiredTitle, expiredDescription: S.expiredDescription,
+    expiredContactPhone: S.expiredContactPhone,
   };
   const noCoordinate = { lng: S.lng, lat: S.lat };
   const cardNever = {
@@ -336,12 +368,25 @@ async function check() {
   // A presence control for the not-found page's scan: it rendered the site, not nothing.
   mustContain(pending.body, 'the not-found page', { site: 'مقاولون' });
 
+  // The expired advert's own page: approved, so row security admits the row — only the
+  // view refuses it. A page that reads the table instead publishes it here first.
+  for (const [where, path, sentinels] of [
+    ['expired property page', `/properties/${S.expiredSlug}`,
+     { title: S.expiredTitle, description: S.expiredDescription, contactPhone: S.expiredContactPhone }],
+  ]) {
+    const r = await get(path);
+    if (r.status === 404 || /noindex/.test(r.body)) ok(`${where} is not a page (${r.status}, noindex)`);
+    else fail(`${where} answered ${r.status} without noindex`);
+    mustNotContain(r.body, where, sentinels);
+  }
+
   // The sitemap: live adverts by slug.
   const map = await get('/sitemap.xml');
   if (map.status !== 200) fail(`sitemap answered ${map.status}`);
   else {
     mustContain(map.body, 'sitemap', { slug: `/properties/${S.slug}` });
-    mustNotContain(map.body, 'sitemap', { pendingSlug: `/properties/${S.pendingSlug}`, liveId: ids.live, legacyKey: S.legacyKey });
+    mustNotContain(map.body, 'sitemap', { pendingSlug: `/properties/${S.pendingSlug}`,
+      expiredSlug: `/properties/${S.expiredSlug}`, liveId: ids.live, legacyKey: S.legacyKey });
   }
 
   // ## The marketplace (6d)
@@ -356,6 +401,12 @@ async function check() {
     specValue: L.specValue, pendingTitle: L.pendingTitle, pendingDescription: L.pendingDescription,
     pendingContactPhone: L.pendingContactPhone, fillerDescription: L.fillerDescription,
     fillerContactPhone: L.fillerContactPhone,
+    expiredTitle: L.expiredTitle, expiredDescription: L.expiredDescription,
+    expiredContactPhone: L.expiredContactPhone,
+    // KEPT DELIBERATELY THOUGH NOTHING CAN PUBLISH IT TODAY: core's H3 sends no owner
+    // phone, so this is green by absence of the mechanism (`mokawlon-47`). It guards the
+    // day a definer adds one, as 0215's advertiser name did for properties.
+    loginPhoneAgain: S.loginPhone,
   };
   const listingCardNever = { ...listingNever, description: L.description, contactPhone: L.contactPhone };
 
@@ -412,12 +463,19 @@ async function check() {
   else fail(`a pending listing answered ${pendingListing.status} without noindex`);
   mustNotContain(pendingListing.body, 'the not-found listing page', { ...listingNever, title: L.pendingTitle });
 
+  const expiredListing = await get(`/marketplace/${L.expiredSlug}`);
+  if (expiredListing.status === 404 || /noindex/.test(expiredListing.body)) ok(`an expired listing is not a page (${expiredListing.status}, noindex)`);
+  else fail(`an expired listing answered ${expiredListing.status} without noindex`);
+  mustNotContain(expiredListing.body, 'the expired listing page', {
+    title: L.expiredTitle, description: L.expiredDescription, contactPhone: L.expiredContactPhone });
+
   // The sitemap and the homepage count.
   const marketMap = await get('/sitemap.xml');
   if (marketMap.status === 200) {
     mustContain(marketMap.body, 'sitemap', { listingSlug: `/marketplace/${L.slug}` });
     mustNotContain(marketMap.body, 'sitemap', {
-      pendingListingSlug: `/marketplace/${L.pendingSlug}`, listingId: ids.liveListing,
+      pendingListingSlug: `/marketplace/${L.pendingSlug}`, expiredListingSlug: `/marketplace/${L.expiredSlug}`,
+      listingId: ids.liveListing,
       listingOldAddress: L.oldAddress, listingOldPhoneAddress: '552160005',
     });
   }
