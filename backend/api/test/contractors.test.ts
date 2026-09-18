@@ -123,7 +123,11 @@ describe('the directory route', () => {
     await app.inject({ method: 'GET',
       url: '/api/v1/contractors?trade=7&city=3&verified=true&minRating=4&limit=5' });
     const { sql, params } = seen[0];
-    assert.equal(sql.includes('7'), false, 'a filter value was written into the SQL');
+    // The PROPERTY, not the text: comments are stripped first (a comment naming a
+    // session tripped the old `sql.includes('7')`), and a placeholder like `$7` is not
+    // the value. What must not appear is the value as a literal of its own.
+    const code = sql.replace(/--[^\n]*/g, '');
+    assert.equal(/(^|[^$\w])7(?![\w.])/.test(code), false, 'a filter value was written into the SQL');
     assert.deepEqual(params, [7, 3, 4, 6]);
     await app.close();
   });
@@ -174,6 +178,30 @@ describe('paging', () => {
 
     const short = await listContractors(fakeDb([row()]).db, { limit: 15 });
     assert.equal(short.nextCursor, null, 'a short page offered a cursor to nowhere');
+  });
+
+  test('THE NEWEST CURSOR CARRIES NO KEY: the creation instant never leaves the server', async () => {
+    // The key would be the account's exact creation instant, which the card rounds to a
+    // day; with limit=1 a cursor would hand it out per contractor (mokawlon-47).
+    const many = Array.from({ length: 3 }, (_, i) =>
+      row({ id: `00000000-0000-7000-8000-00000000000${i}`, sort_key: null }));
+    const { db, seen } = fakeDb(many);
+    const page = await listContractors(db, { limit: 2 });
+    assert.ok(/NULL::text AS sort_key/.test(seen[0].sql), seen[0].sql);
+    assert.ok(!/created_at::text AS sort_key/.test(seen[0].sql), 'the instant is minted into the cursor');
+    const decoded = decodeCursor(page.nextCursor!, 'newest');
+    assert.deepEqual(decoded, { key: null, id: '00000000-0000-7000-8000-000000000001' });
+  });
+
+  test('and following it reads the key back by id, before the page query', async () => {
+    const { db, seen } = fakeDb([]);
+    const id = '00000000-0000-7000-8000-000000000001';
+    await listContractors(db, { cursor: encodeCursor('newest', null, id) });
+    assert.match(seen[0].sql, /SELECT created_at::text AS k FROM contractor_directory WHERE id = \$1/);
+    assert.deepEqual(seen[0].params, [id]);
+    // No row came back, so the contractor left the directory: the page starts again,
+    // with no keyset predicate at all.
+    assert.ok(!/< \(\$/.test(seen[1].sql), 'a vanished cursor row still filtered the page');
   });
 });
 

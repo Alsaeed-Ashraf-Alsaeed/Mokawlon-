@@ -59,7 +59,7 @@ const directoryRow = (over: Record<string, unknown> = {}) => ({
   id: ID, slug: 'nassar-riyadh-4k7m2p', name: 'مؤسسة النصر',
   image_url: '', about_me: '', city_id: 3, region_id: 1,
   verification_status: 'verified', nafath_verified_at: new Date('2026-02-01T00:00:00Z'),
-  created_at: new Date('2026-01-15T08:30:00Z'),
+  joined_on: '2026-01-15',
   is_available: true, rating_count: 4, rating_avg: '4.250',
   avg_response_minutes: '12.5', hourly_rate_minor: 15000, hourly_rate_text: '',
   trades: [], service_areas: [], portfolio: [],
@@ -138,10 +138,13 @@ describe('an address becomes an account, by the cheapest route that answers', ()
 });
 
 describe('the detail body', () => {
-  test('a timestamp is ISO, not the server\'s locale', async () => {
-    const { db } = fake([[/portfolio_total/, [directoryRow()]]]);
+  test('the join date is the Riyadh day, and the statement never selects the instant', async () => {
+    const { db, seen } = fake([[/portfolio_total/, [directoryRow()]]]);
     const body = await contractorById(db, ID, 'id');
-    assert.equal(body?.joinedAt, '2026-01-15T08:30:00.000Z');
+    assert.equal(body?.joinedAt, '2026-01-15');
+    const sql = seen.find((s) => /portfolio_total/.test(s.sql))!.sql;
+    assert.match(sql, /to_char\(d\.created_at AT TIME ZONE 'Asia\/Riyadh', 'YYYY-MM-DD'\) AS joined_on/);
+    assert.ok(!/d\.created_at,/.test(sql), 'the exact creation instant is selected for the page');
   });
 
   test('nafath is a yes or no, and never a date', async () => {

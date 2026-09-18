@@ -209,7 +209,19 @@ export async function listContractors(db: Queryer, q: ListQuery = {}): Promise<P
   if (q.verified) where.push("d.verification_status = 'verified'");
   if (q.minRating !== undefined) add('d.rating_avg >= ?', q.minRating);
 
-  const cursor = q.cursor ? decodeCursor(q.cursor, sort) : null;
+  let cursor = q.cursor ? decodeCursor(q.cursor, sort) : null;
+  // THE NEWEST CURSOR CARRIES ONLY THE ID. Its key would be the account's exact creation
+  // instant, which the card rounds to a day on purpose: C1 takes `limit=1`, so a key in the
+  // cursor would hand out every contractor's instant one page at a time (`mokawlon-47`,
+  // 8a verification). So the key is read back here by primary key and never leaves the
+  // server. A cursor whose contractor has since left the directory has no key to read, and
+  // starts again at the first page, as an unreadable cursor does. A cursor minted before
+  // this change still carries a key; it is ignored.
+  if (cursor && sort === 'newest') {
+    const { rows: [at] } = await db.query(
+      'SELECT created_at::text AS k FROM contractor_directory WHERE id = $1', [cursor.id]);
+    cursor = at ? { key: String(at.k), id: cursor.id } : null;
+  }
   if (cursor) {
     // Keyset, not OFFSET: a page that moves under the reader repeats or skips
     // rows, and OFFSET pays for every row it steps over. NULLS LAST on the
@@ -276,7 +288,7 @@ export async function listContractors(db: Queryer, q: ListQuery = {}): Promise<P
             -- reviewer is not named here: a test that no filter value appears in the SQL
             -- reads comments too, and a session name carries digits.
             (SELECT count(*) FROM contractor_portfolio p WHERE p.account_id = d.id) AS portfolio_count,
-            d.${keyCol}::text AS sort_key
+            ${sort === 'rating' ? 'd.rating_score::text' : 'NULL::text'} AS sort_key
        FROM contractor_directory d
       ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
       ORDER BY d.${keyCol} DESC ${sort === 'rating' ? 'NULLS LAST' : ''}, d.id DESC

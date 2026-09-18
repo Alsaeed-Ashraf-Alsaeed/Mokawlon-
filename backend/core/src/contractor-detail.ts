@@ -296,7 +296,10 @@ function detail(r: Record<string, unknown>, matchedBy: MatchedBy): ContractorDet
     // nobody's business.
     nafathVerified: r.nafath_verified_at !== null && r.nafath_verified_at !== undefined,
     phone: String(r.phone ?? ''),
-    joinedAt: iso(r.created_at),
+    // The Riyadh DAY, never the instant — as C1's card (`contractors.ts` says why). The
+    // card rounded it and this page, one link away, still published the instant to the
+    // microsecond (`mokawlon-47`, 8a verification).
+    joinedAt: r.joined_on === null || r.joined_on === undefined ? '' : String(r.joined_on),
     isAvailable: r.is_available === true,
     ratingCount: Number(r.rating_count ?? 0),
     ratingAvg: num(r.rating_avg),
@@ -309,17 +312,6 @@ function detail(r: Record<string, unknown>, matchedBy: MatchedBy): ContractorDet
     portfolioTotal: Number(r.portfolio_total ?? 0),
     jobsDoneCount: Number(r.jobs_done_count ?? 0),
   };
-}
-
-/**
- * `pg` hands back a JS `Date` for `timestamptz`, and `String(date)` on one
- * yields "… GMT+0300 (Eastern European Summer Time)" — the server's zone, in
- * the server's locale, in a field a client will parse. `toISOString` is the
- * only reading that does not depend on where this process happens to run.
- */
-function iso(v: unknown): string {
-  if (v instanceof Date) return v.toISOString();
-  return v === null || v === undefined ? '' : String(v);
 }
 
 /**
@@ -362,7 +354,8 @@ export async function contractorById(
             -- may see. This subquery is one primary-key lookup on the single row
             -- this route already fetched, and only mokawlon_app can run it.
             (SELECT a.phone FROM accounts a WHERE a.id = d.id) AS phone,
-            d.verification_status, d.nafath_verified_at, d.created_at,
+            d.verification_status, d.nafath_verified_at,
+            to_char(d.created_at AT TIME ZONE 'Asia/Riyadh', 'YYYY-MM-DD') AS joined_on,
             d.is_available, d.rating_count, d.rating_avg,
             d.avg_response_minutes, d.hourly_rate_minor, d.hourly_rate_text,
             (SELECT coalesce(json_agg(json_build_object(

@@ -18,7 +18,7 @@
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import pg from 'pg';
-import { listContractors, type Queryer } from '../../core/src/contractors.ts';
+import { listContractors, encodeCursor, decodeCursor, type Queryer } from '../../core/src/contractors.ts';
 // ONE DEFINITION FOR BOTH SITES, which is the point of the import rather than
 // a convenience. The banner below and `/health`'s failure reason had the same
 // expression and the same defect, and were found separately — a second copy
@@ -242,8 +242,9 @@ describe('the directory query is valid against the schema it describes', () => {
     const { encodeCursor } = await import('../../core/src/contractors.ts');
     const id = '00000000-0000-7000-8000-000000000001';
     await listContractors(db(), { sort: 'rating', cursor: encodeCursor('rating', '4.5', id) });
-    await listContractors(db(), {
-      sort: 'newest', cursor: encodeCursor('newest', '2026-01-01T00:00:00.000Z', id) });
+    // NOT the newest predicate any more: its cursor carries only an id, and an id with no
+    // directory row starts again at page one, so a made-up id reaches no keyset at all.
+    // The partition test below follows real newest cursors through that predicate.
     await listContractors(db(), { sort: 'rating', cursor: encodeCursor('rating', null, id) });
   });
 
@@ -400,11 +401,25 @@ describe('the directory query is valid against the schema it describes', () => {
           // way to trigger it.)
           const seen: string[] = [];
           let cursor: string | undefined;
+          let firstPage: string[] | null = null;
           for (let page = 0; page < 20; page++) {
             const r = await listContractors(via, { sort, limit: 2, cursor });
             seen.push(...r.items.map((c) => c.id));
+            firstPage ??= r.items.map((c) => c.id);
             if (!r.nextCursor) break;
+            // The newest cursor carries NO key: the account's creation instant stays
+            // on the server (mokawlon-47, 8a verification).
+            if (sort === 'newest') {
+              assert.equal(decodeCursor(r.nextCursor, 'newest')?.key, null,
+                'the newest cursor published the creation instant');
+            }
             cursor = r.nextCursor;
+          }
+          if (sort === 'newest') {
+            // A cursor whose contractor is not in the directory starts again at page one.
+            const again = await listContractors(via, { sort, limit: 2,
+              cursor: encodeCursor('newest', null, '00000000-0000-7000-8000-00000000abcd') });
+            assert.deepEqual(again.items.map((c) => c.id), firstPage);
           }
           const unique = new Set(seen);
           // THE FIXTURE MUST ACTUALLY REACH THE VIEW, and this says so by

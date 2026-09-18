@@ -342,7 +342,9 @@ describe("C2's collections come back in the shape the route promises", () => {
       assert.equal(body.verified, false, 'a fresh account is not verified');
       assert.equal(body.nafathVerified, false);
       assert.equal(body.isAvailable, true, 'the profile default did not come back');
-      assert.equal(body.joinedAt, (acct.created_at as Date).toISOString());
+      // The Riyadh DAY, never the instant.
+      const day = new Date((acct.created_at as Date).getTime() + 3 * 3600_000).toISOString().slice(0, 10);
+      assert.equal(body.joinedAt, day);
       assert.equal(body.hourlyRateText, '');
       assert.equal(body.trades.length, 2);
       assert.equal(body.trades[0].isPrimary, true, 'trades are not ordered by ordinal');
