@@ -14,7 +14,9 @@
 // otherwise; 2 on bad arguments. The report names adverts by title and slug — where the
 // sites serve production data, keep the output out of the repository.
 
-import { boardUrls, diffBoard, nextPageHref, parseCards } from '../src/lib/diffBoards.ts';
+import {
+  boardUrls, diffBoard, marketplaceUrls, nextPageHref, parseCards, MARKETPLACE_BOARD, PROPERTY_BOARD,
+} from '../src/lib/diffBoards.ts';
 
 const FS = (process.env.FIRESTORE_BASE ?? '').replace(/\/$/, '');
 const PG = (process.env.POSTGRES_BASE ?? '').replace(/\/$/, '');
@@ -51,13 +53,13 @@ const CITIES = String(citiesRaw).split(',').map((s) => s.trim()).filter(Boolean)
 const PROOF_PAGES = 200;
 // priceAsc and priceDesc share one proof board per offer: read each once (`mokawlon-47`).
 const proofs = new Map();
-const readProof = (base, path) => {
+const readProof = (base, path, board) => {
   const key = `${base}${path}`;
-  if (!proofs.has(key)) proofs.set(key, read(base, path, PROOF_PAGES));
+  if (!proofs.has(key)) proofs.set(key, read(base, path, board, PROOF_PAGES));
   return proofs.get(key);
 };
 
-async function read(base, path, limit = PAGES) {
+async function read(base, path, board = PROPERTY_BOARD, limit = PAGES) {
   const cards = [];
   let next = path;
   let pages = 0;
@@ -65,32 +67,35 @@ async function read(base, path, limit = PAGES) {
     const res = await fetch(`${base}${next}`);
     if (res.status !== 200) throw new Error(`${base}${next} answered ${res.status}`);
     const html = await res.text();
-    cards.push(...parseCards(html));
-    next = nextPageHref(html);
+    cards.push(...parseCards(html, board));
+    next = nextPageHref(html, board);
     pages++;
   }
   return { cards, exhausted: next === null };
 }
 
 // A Firestore id → the Postgres slug, by asking the Postgres site: a live advert's
-// Firestore id answers a 308 to the slug (5g). A plain answer (200, 404) means Postgres
-// does not show it, and is kept. Anything else — an error, a 5xx — is asked once more and
-// never kept, so one transient failure cannot mark an advert missing for the whole run.
+// Firestore id answers a 308 to the slug (5g for properties, 6b for listings). A plain
+// answer (200, 404) means Postgres does not show it, and is kept. Anything else — an error,
+// a 5xx — is asked once more and never kept, so one transient failure cannot mark an advert
+// missing for the whole run. Keyed by base AND segment: the two boards are different
+// addresses under different paths.
 const slugs = new Map();
-async function slugOf(segment) {
-  if (slugs.has(segment)) return slugs.get(segment);
+async function slugOf(base, segment) {
+  const key = `${base}/${segment}`;
+  if (slugs.has(key)) return slugs.get(key);
   for (let attempt = 0; attempt < 2; attempt++) {
     let res;
     try {
-      res = await fetch(`${PG}/properties/${encodeURIComponent(segment)}`, { redirect: 'manual' });
+      res = await fetch(`${PG}/${base}/${encodeURIComponent(segment)}`, { redirect: 'manual' });
     } catch { continue; }
     if ([301, 307, 308].includes(res.status)) {
-      const m = /\/properties\/([^/?#]+)$/.exec(new URL(res.headers.get('location') ?? '', PG).pathname);
+      const m = new RegExp(`/${base}/([^/?#]+)$`).exec(new URL(res.headers.get('location') ?? '', PG).pathname);
       const slug = m ? decodeURIComponent(m[1]) : null;
-      slugs.set(segment, slug);
+      slugs.set(key, slug);
       return slug;
     }
-    if (res.status === 200 || res.status === 404) { slugs.set(segment, null); return null; }
+    if (res.status === 200 || res.status === 404) { slugs.set(key, null); return null; }
   }
   return null;
 }
@@ -100,22 +105,26 @@ const bothEmpty = [];
 let fsTotal = 0;
 let pgTotal = 0;
 const declared = {};
-const urls = [{ path: '/', query: { sort: 'newest', postedSince: false } }, ...boardUrls(CITIES)];
-for (const { path, query, withoutWindow, newest } of urls) {
-  const [firestore, postgres] = await Promise.all([read(FS, path), read(PG, path)]);
+const urls = [
+  { path: '/', board: PROPERTY_BOARD, query: { sort: 'newest', postedSince: false } },
+  ...boardUrls(CITIES),
+  ...marketplaceUrls(CITIES),
+];
+for (const { path, board, query, withoutWindow, newest } of urls) {
+  const [firestore, postgres] = await Promise.all([read(FS, path, board), read(PG, path, board)]);
   fsTotal += firestore.cards.length;
   pgTotal += postgres.cards.length;
   if (firestore.cards.length === 0 && postgres.cards.length === 0) bothEmpty.push(path);
-  for (const c of firestore.cards) await slugOf(c.segment);
+  for (const c of firestore.cards) await slugOf(board.base, c.segment);
   // The proofs a declared class needs (diffBoards.ts): Postgres's board without «since»,
   // and Firestore's own newest board for the same URL, read to its last page.
   const proof = {};
-  if (withoutWindow) proof.postgresWithoutWindow = new Set((await readProof(PG, withoutWindow)).cards.map((c) => c.segment));
+  if (withoutWindow) proof.postgresWithoutWindow = new Set((await readProof(PG, withoutWindow, board)).cards.map((c) => c.segment));
   if (newest) {
-    proof.firestoreNewest = await readProof(FS, newest);
-    for (const c of proof.firestoreNewest.cards) await slugOf(c.segment);
+    proof.firestoreNewest = await readProof(FS, newest, board);
+    for (const c of proof.firestoreNewest.cards) await slugOf(board.base, c.segment);
   }
-  const diffs = diffBoard(query, firestore, postgres, (s) => slugs.get(s) ?? null, proof);
+  const diffs = diffBoard(query, firestore, postgres, (s) => slugs.get(`${board.base}/${s}`) ?? null, proof);
   const loose = diffs.filter((d) => d.declared === null);
   for (const d of diffs) if (d.declared) declared[d.declared] = (declared[d.declared] ?? 0) + 1;
   unexplained += loose.length;
@@ -128,7 +137,7 @@ for (const { path, query, withoutWindow, newest } of urls) {
 // its database renders an empty board at 200 by design — so a run in which either side
 // showed fewer adverts than --min-cards on the sale board, or none at all, proves nothing.
 const sale = urls.find((u) => u.path === '/properties?offer=sale');
-const [fsSale, pgSale] = await Promise.all([read(FS, sale.path), read(PG, sale.path)]);
+const [fsSale, pgSale] = await Promise.all([read(FS, sale.path, sale.board), read(PG, sale.path, sale.board)]);
 let empty = false;
 for (const [site, total, onSale] of [['firestore', fsTotal, fsSale.cards.length], ['postgres', pgTotal, pgSale.cards.length]]) {
   if (total === 0 || onSale < MIN_CARDS) {

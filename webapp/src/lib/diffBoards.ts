@@ -18,18 +18,31 @@
  *
  * ## What it covers, and what it does not — yet
  *
- * The property BOARD and CITY PAGES: the home strip, every offer tab under every sort with
+ * THE PROPERTY BOARD AND CITY PAGES: the home strip, every offer tab under every sort with
  * and without «since», a type group and a single type, a price/area/rooms/baths range,
- * `city=الكل`, and the board and city page for every city named. NOT yet: the city list
- * on the board, the sitemap, the map's pins and a sample of property pages — each a
- * surface 5d–5f moved, recorded for the next version. NOT AT ALL: the marketplace, the
- * requests board and the contractor directory, which have not moved to Postgres; a
- * "Phase B gate" reading of this tool does not cover them.
+ * `city=الكل`, and the board and city page for every city named.
+ *
+ * THE MARKETPLACE BOARD (6d), which 6a moved: every offer tab under every sort with and
+ * without «since», a category group, a condition, a delivery-only board, a
+ * price/quantity range, and each city named. Its cards are `ListingCard`'s, a different
+ * markup and a different link — so a BOARD descriptor says which, and the parser reads
+ * the one it is given rather than guessing from the page.
+ *
+ * NOT yet: the city list on the property board, the sitemaps, the map's pins and a sample
+ * of DETAIL pages of either kind. NOT AT ALL: the requests board and the contractor
+ * directory, which have not moved to Postgres; a "Phase B gate" reading of this tool does
+ * not cover them.
  *
  * ## Every difference is either declared, with its proof, or reported
  *
  * The boards differ ON PURPOSE in two places (5d), each labelled only when the page proves
  * that is the reason:
+ * Both boards declare the same two classes, for the same Firestore limits, and the
+ * marketplace adds none of its own: 6a's other differences are a category group beyond ten
+ * leaves (no group has ten today), an exact brand match (no board control sets a brand) and
+ * the city's catalogue spelling, which is a `content` difference this reports rather than
+ * declares.
+ *
  *  - UNPRICED_UNDER_PRICE_SORT: under a price order Postgres shows an advert with no price
  *    («على السوم») LAST, which Firestore hides — declared only for an unpriced card that
  *    sits after every priced card on the Postgres board AND that Firestore's newest board
@@ -50,8 +63,42 @@
  * applied, so its comment is left as history and corrected here.
  */
 
+/**
+ * Which board a page is, and how to read one of its cards.
+ *
+ * `PropertyCard` and `ListingCard` are different components: different link, different
+ * classes on the price, the meta line and the place. One descriptor per board, so the
+ * parser is told rather than guessing — a guess would read an empty string for a field
+ * whose class changed and call the two boards equal.
+ */
+export interface Board {
+  /** `properties` or `marketplace` — the path under which a card links, and the board's own path. */
+  base: "properties" | "marketplace";
+  price: RegExp;
+  meta: RegExp;
+  place: RegExp;
+  badge: RegExp;
+}
+
+export const PROPERTY_BOARD: Board = {
+  base: "properties",
+  price: /<span class="[^"]*text-xl[^"]*font-extrabold[^"]*"[^>]*>([\s\S]*?)<\/span>/,
+  meta: /<p class="mt-2 line-clamp-1[^"]*"[^>]*>([\s\S]*?)<\/p>/,
+  place: /<span class="truncate"[^>]*>([\s\S]*?)<\/span>/,
+  badge: /<span class="absolute bottom-3 end-3 [^"]*"[^>]*>([\s\S]*?)<\/span>/,
+};
+
+export const MARKETPLACE_BOARD: Board = {
+  base: "marketplace",
+  price: /<p class="font-bold text-accent"[^>]*>([\s\S]*?)<\/p>/,
+  meta: /<p class="mt-1\.5 truncate[^"]*"[^>]*>([\s\S]*?)<\/p>/,
+  // The city and the relative time share one line on a listing card.
+  place: /<p class="shrink-0 text-xs[^"]*"[^>]*>([\s\S]*?)<\/p>/,
+  badge: /<span class="absolute bottom-3 start-3 [^"]*"[^>]*>([\s\S]*?)<\/span>/,
+};
+
 export interface BoardCard {
-  /** The path segment after /properties/: a Firestore id or a slug. */
+  /** The path segment after the board's base: a Firestore id or a slug. */
   segment: string;
   title: string;
   /** The price label as rendered — «على السوم» for no price. */
@@ -76,17 +123,18 @@ const decodeHtml = (s: string) => s
 const text = (m: RegExpExecArray | null) => (m ? decodeHtml(m[1].replace(/<[^>]+>/g, "")).trim() : "");
 
 /**
- * The property cards on a rendered page, in order. A card is PropertyCard's own `<li
- * class="rise-in">` holding a link to `/properties/<one segment>` and an `<h3>` title;
+ * The cards on a rendered board page, in order. A card is the board component's own `<li
+ * class="rise-in">` holding a link to `/<base>/<one segment>` and an `<h3>` title;
  * nothing else on a page is one.
  */
-export function parseCards(html: string): BoardCard[] {
+export function parseCards(html: string, board: Board = PROPERTY_BOARD): BoardCard[] {
   const cards: BoardCard[] = [];
+  const href = new RegExp(`href="/${board.base}/([^"/?#]+)"`);
   for (const block of html.split(/<li\b/).slice(1)) {
     if (!/^[^>]*class="rise-in"/.test(block)) continue;
     const end = block.indexOf("</li>");
     const body = end === -1 ? block : block.slice(0, end);
-    const link = /href="\/properties\/([^"/?#]+)"/.exec(body);
+    const link = href.exec(body);
     const title = /<h3\b[^>]*>([\s\S]*?)<\/h3>/.exec(body);
     if (!link || !title || text(title) === "") continue;
     let segment: string;
@@ -94,12 +142,12 @@ export function parseCards(html: string): BoardCard[] {
     cards.push({
       segment,
       title: text(title),
-      price: text(/<span class="[^"]*text-xl[^"]*font-extrabold[^"]*"[^>]*>([\s\S]*?)<\/span>/.exec(body)),
-      meta: text(/<p class="mt-2 line-clamp-1[^"]*"[^>]*>([\s\S]*?)<\/p>/.exec(body)),
-      place: text(/<span class="truncate"[^>]*>([\s\S]*?)<\/span>/.exec(body)),
+      price: text(board.price.exec(body)),
+      meta: text(board.meta.exec(body)),
+      place: text(board.place.exec(body)),
       offer: text(/<span class="absolute start-3 top-3 [^"]*"[^>]*>([\s\S]*?)<\/span>/.exec(body)),
       type: text(/<span class="absolute end-3 top-3 [^"]*"[^>]*>([\s\S]*?)<\/span>/.exec(body)),
-      badge: text(/<span class="absolute bottom-3 end-3 [^"]*"[^>]*>([\s\S]*?)<\/span>/.exec(body)),
+      badge: text(board.badge.exec(body)),
       cover: /<img\b/.test(body) ? "yes" : "no",
     });
   }
@@ -107,8 +155,8 @@ export function parseCards(html: string): BoardCard[] {
 }
 
 /** The "next page" link on a board page, or null on its last page. */
-export function nextPageHref(html: string): string | null {
-  const m = /href="(\/properties\?[^"]*\bafter=[^"]+)"/.exec(html);
+export function nextPageHref(html: string, board: Board = PROPERTY_BOARD): string | null {
+  const m = new RegExp(`href="(/${board.base}\\?[^"]*\\bafter=[^"]+)"`).exec(html);
   return m ? decodeHtml(m[1]) : null;
 }
 
@@ -223,6 +271,8 @@ export function diffBoard(
 
 export interface BoardUrl {
   path: string;
+  /** Which board's cards the page carries, and how to read them. */
+  board: Board;
   query: BoardQuery;
   /** The same board without «since», read on Postgres for DATE_WINDOW's proof; price sorts with «since» only. */
   withoutWindow?: string;
@@ -230,23 +280,57 @@ export interface BoardUrl {
   newest?: string;
 }
 
-/** The URLs `diff_boards` reads. */
+/** One board's URL, with the two proof URLs its declared classes need. */
+function urlOf(board: Board, params: Record<string, string>, sort = "newest", since = false): BoardUrl {
+  const p = new URLSearchParams(params);
+  if (sort !== "newest") p.set("sort", sort);
+  const without = `/${board.base}?${p.toString()}`;
+  if (since) p.set("since", "30");
+  const n = new URLSearchParams(p);
+  n.delete("sort");
+  return {
+    path: `/${board.base}?${p.toString()}`,
+    board,
+    query: { sort, postedSince: since },
+    ...(since && sort !== "newest" ? { withoutWindow: without } : {}),
+    ...(sort !== "newest" ? { newest: `/${board.base}?${n.toString()}` } : {}),
+  };
+}
+
+/**
+ * The marketplace board's URLs (6d).
+ *
+ * ITS FILTERS ARE ARABIC LABELS, not keys: `marketplace/page.tsx` maps `category` through
+ * `LISTING_GROUPS` labels and `condition` through `CONDITION_LABEL`, so a URL carrying a key
+ * filters nothing on either site. The labels below are those two lists', and
+ * `diffBoards.test.ts` holds each against the catalogue rather than against this file.
+ */
+export function marketplaceUrls(cities: string[] = []): BoardUrl[] {
+  const urls: BoardUrl[] = [];
+  const board = (params: Record<string, string>, sort = "newest", since = false) =>
+    urlOf(MARKETPLACE_BOARD, params, sort, since);
+  for (const offer of ["sale", "rent", "wanted"]) {
+    for (const sort of ["newest", "priceAsc", "priceDesc"]) {
+      for (const since of [false, true]) urls.push(board({ offer }, sort, since));
+    }
+    // 6a's filter translations: a category group (ANY over its leaves), a condition (the
+    // wire name `new` asked as the label `isNew`), delivery-only, and the two windows that
+    // go through `stated`/the raw column.
+    urls.push(board({ offer, category: "الأسمنت والروابط" }));
+    urls.push(board({ offer, condition: "جديد" }));
+    urls.push(board({ offer, delivery: "1" }));
+    urls.push(board({ offer, qmin: "10", pmin: "100", pmax: "5000000" }));
+    urls.push(board({ offer, city: "الكل" }));
+    for (const city of cities) urls.push(board({ offer, city }));
+  }
+  return urls;
+}
+
+/** The property board's URLs. */
 export function boardUrls(cities: string[] = []): BoardUrl[] {
   const urls: BoardUrl[] = [];
-  const board = (params: Record<string, string>, sort = "newest", since = false): BoardUrl => {
-    const p = new URLSearchParams(params);
-    if (sort !== "newest") p.set("sort", sort);
-    const without = `/properties?${p.toString()}`;
-    if (since) p.set("since", "30");
-    const n = new URLSearchParams(p);
-    n.delete("sort");
-    return {
-      path: `/properties?${p.toString()}`,
-      query: { sort, postedSince: since },
-      ...(since && sort !== "newest" ? { withoutWindow: without } : {}),
-      ...(sort !== "newest" ? { newest: `/properties?${n.toString()}` } : {}),
-    };
-  };
+  const board = (params: Record<string, string>, sort = "newest", since = false) =>
+    urlOf(PROPERTY_BOARD, params, sort, since);
   for (const offer of ["sale", "rent", "wanted", "other"]) {
     for (const sort of ["newest", "priceAsc", "priceDesc"]) {
       for (const since of [false, true]) urls.push(board({ offer }, sort, since));
@@ -259,7 +343,8 @@ export function boardUrls(cities: string[] = []): BoardUrl[] {
     urls.push(board({ offer, city: "الكل" }));
     for (const city of cities) {
       urls.push(board({ offer, city }));
-      urls.push({ path: `/properties/city/${encodeURIComponent(city)}${offer === "sale" ? "" : `?offer=${offer}`}`, query: { sort: "newest", postedSince: false } });
+      urls.push({ path: `/properties/city/${encodeURIComponent(city)}${offer === "sale" ? "" : `?offer=${offer}`}`,
+                  board: PROPERTY_BOARD, query: { sort: "newest", postedSince: false } });
     }
   }
   return urls;

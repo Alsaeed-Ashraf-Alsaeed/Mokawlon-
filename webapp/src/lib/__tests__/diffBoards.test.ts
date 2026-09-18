@@ -19,7 +19,14 @@ vi.mock("next/image", async () => {
 
 import { PropertyCard } from "@/components/PropertyCard";
 import type { PropertyCardView } from "@/lib/models/propertyCard";
-import { UNPRICED, boardUrls, diffBoard, nextPageHref, parseCards, type BoardCard } from "@/lib/diffBoards";
+import {
+  MARKETPLACE_BOARD, UNPRICED, boardUrls, diffBoard, marketplaceUrls, nextPageHref, parseCards, type BoardCard,
+} from "@/lib/diffBoards";
+import { ListingCard } from "@/components/ListingCard";
+import { cardFromListing } from "@/lib/models/listingCard";
+import { listingFromJson } from "@/lib/models/listing";
+import { CONDITION_LABEL } from "@/lib/models/listing";
+import { LISTING_GROUPS } from "@/lib/generated/listingSchema";
 
 const view = (over: Partial<PropertyCardView>): PropertyCardView => ({
   href: "/properties/x", title: "فيلا", coverImage: null, propertyType: "villa", offerType: "sale",
@@ -199,5 +206,88 @@ describe("the URLs it reads", () => {
     expect(rent?.withoutWindow).toBe("/properties?offer=rent&sort=priceAsc");
     expect(rent?.newest).toBe("/properties?offer=rent&since=30");
     expect(urls.find((u) => u.path === "/properties?offer=sale&sort=priceDesc")?.newest).toBe("/properties?offer=sale");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The marketplace board (6d): a different component, a different link, the same comparison.
+
+/** A marketplace board page as the REAL ListingCard renders it. */
+const listingPage = (over: Record<string, unknown>[], extra = "") =>
+  `<main>${renderToStaticMarkup(createElement("ul", null, ...over.map((o, i) =>
+    createElement(ListingCard, {
+      key: i,
+      listing: cardFromListing(listingFromJson({
+        title: "أسمنت مقاوم", category: "cement", offerType: "sale", offerGroup: "sale", condition: "new",
+        quantity: 500, unit: "طن", price: 22, priceUnit: "perUnit", city: "الرياض", deliveryAvailable: true,
+        deliveryScope: "region", images: [], date: "2026-07-15 19:33:53.661033", status: "approved",
+        dealStatus: "available", isActive: true, ...o,
+      }, String(o.id ?? "FsGoodId000000000001"))),
+      index: i,
+    }),
+  )))}${extra}</main>`;
+
+describe("reading cards from a rendered MARKETPLACE board", () => {
+  it("each card's segment, title, price, meta, place and chips — read with the marketplace descriptor", () => {
+    const html = listingPage([{ id: "asmant-riyadh-7h3k" }]);
+    const [c] = parseCards(html, MARKETPLACE_BOARD);
+    expect(c.segment).toBe("asmant-riyadh-7h3k");
+    expect(c.title).toBe("أسمنت مقاوم");
+    expect(c.price).toBe("22 ريال / طن");
+    expect(c.meta).toBe("500 طن · جديد · توصيل داخل المنطقة");
+    expect(c.place).toContain("الرياض");
+    expect([c.offer, c.type, c.cover]).toEqual(["للبيع", "أسمنت", "no"]);
+    expect(parseCards(listingPage([{ dealStatus: "sold" }]), MARKETPLACE_BOARD)[0].badge).toBe("تم البيع");
+  });
+
+  it("THE DESCRIPTOR IS NOT OPTIONAL: property selectors read a listing card as empty fields", () => {
+    const html = listingPage([{}]);
+    // With the property descriptor the link does not even match, so nothing is a card —
+    // which is why the runner is told which board it is reading.
+    expect(parseCards(html)).toEqual([]);
+    const listingHtml = page([view({})]);
+    expect(parseCards(listingHtml, MARKETPLACE_BOARD)).toEqual([]);
+  });
+
+  it("the next page link is the marketplace's own", () => {
+    expect(nextPageHref('<a href="/marketplace?offer=sale&amp;after=eyJhIjoxfQ">', MARKETPLACE_BOARD))
+      .toBe("/marketplace?offer=sale&after=eyJhIjoxfQ");
+    expect(nextPageHref('<a href="/properties?offer=sale&amp;after=eyJhIjoxfQ">', MARKETPLACE_BOARD)).toBeNull();
+  });
+});
+
+describe("the marketplace URLs it reads", () => {
+  it("every offer tab under every sort with and without «since», the filters, «الكل», and each city", () => {
+    const urls = marketplaceUrls(["جدة"]);
+    const paths = urls.map((u) => u.path);
+    expect(urls).toHaveLength(3 * (3 * 2 + 5 + 1));
+    expect(paths).toContain("/marketplace?offer=rent&sort=priceAsc&since=30");
+    expect(paths).toContain(`/marketplace?${new URLSearchParams({ offer: "sale", delivery: "1" })}`);
+    expect(paths.some((p) => p.includes("qmin=10") && p.includes("pmin=100"))).toBe(true);
+    expect(paths).toContain(`/marketplace?${new URLSearchParams({ offer: "wanted", city: "الكل" })}`);
+    expect(paths).toContain(`/marketplace?${new URLSearchParams({ offer: "sale", city: "جدة" })}`);
+    for (const u of urls) {
+      expect(u.board).toBe(MARKETPLACE_BOARD);
+      expect(Boolean(u.withoutWindow)).toBe(u.query.postedSince && u.query.sort !== "newest");
+      expect(Boolean(u.newest)).toBe(u.query.sort !== "newest");
+    }
+    const rent = urls.find((u) => u.path === "/marketplace?offer=rent&sort=priceAsc&since=30");
+    expect(rent?.withoutWindow).toBe("/marketplace?offer=rent&sort=priceAsc");
+    expect(rent?.newest).toBe("/marketplace?offer=rent&since=30");
+  });
+
+  it("ITS FILTER VALUES ARE THE CATALOGUE'S ARABIC LABELS — a key would filter nothing on either site", () => {
+    const paths = marketplaceUrls().map((u) => u.path);
+    const valueOf = (path: string, key: string) =>
+      new URLSearchParams(path.slice(path.indexOf("?") + 1)).get(key)!;
+    const category = valueOf(paths.find((p) => p.includes("category="))!, "category");
+    expect(LISTING_GROUPS.map((g) => g.label)).toContain(category);
+    expect(LISTING_GROUPS.map((g) => g.key)).not.toContain(category);
+    const condition = valueOf(paths.find((p) => p.includes("condition="))!, "condition");
+    expect(condition).toBe(CONDITION_LABEL.new);
+  });
+
+  it("and the property board's URLs still say which board they are", () => {
+    for (const u of boardUrls(["جدة"])) expect(u.board.base).toBe("properties");
   });
 });
