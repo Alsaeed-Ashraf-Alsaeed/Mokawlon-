@@ -30,9 +30,8 @@
  *
  * THE REQUESTS BOARD (7d), which 7a moved: the board itself, a trade, a city, «منذ», and
  * the «كل الحالات» tab. Its cards are `RequestCard`'s — a third markup — and it has ONE
- * ordering, newest first, so the sort axis the two advert boards vary is absent and with
- * it both declared classes: a requests board can differ only by which requests it shows
- * and in what order.
+ * ordering, newest first, so the sort axis the two advert boards vary is absent and with it
+ * their two declared classes. It has one of its own instead, on that tab alone.
  *
  * NOT yet: the city list on the property board, the sitemaps, the map's pins and a sample
  * of DETAIL pages of either kind. NOT AT ALL: the requests board and the contractor
@@ -53,6 +52,13 @@
  *    («على السوم») LAST, which Firestore hides — declared only for an unpriced card that
  *    sits after every priced card on the Postgres board AND that Firestore's newest board
  *    for the same URL shows (live on Firestore, hidden there only by the price order);
+ *  - CLOSED_ON_THE_STATUS_TAB: on «كل الحالات» Firestore shows requests that are not open
+ *    and Postgres shows none, because `request_board` is `WHERE status = 'open'` (7a) —
+ *    declared only for a request whose FIRESTORE CARD says so, its status chip reading
+ *    «مغلق», «قيد التنفيذ» or «مكتمل». The proof is on the card the tool already parsed, so
+ *    an open request that Postgres drops from that tab is still reported. Without the class
+ *    that URL would never be clean, and a URL whose differences are all expected is a URL
+ *    whose real ones stop being read (`mokawlon-47`).
  *  - DATE_WINDOW_UNDER_PRICE_SORT: under a price order with «since» Firestore ignores the
  *    window and Postgres applies it — declared only for an advert that the Postgres board
  *    for the same sort WITHOUT «since» does show (live on Postgres) AND that Firestore's own
@@ -183,7 +189,8 @@ export function nextPageHref(html: string, board: Board = PROPERTY_BOARD): strin
   return m ? decodeHtml(m[1]) : null;
 }
 
-export type DeclaredClass = "UNPRICED_UNDER_PRICE_SORT" | "DATE_WINDOW_UNDER_PRICE_SORT";
+export type DeclaredClass =
+  | "UNPRICED_UNDER_PRICE_SORT" | "DATE_WINDOW_UNDER_PRICE_SORT" | "CLOSED_ON_THE_STATUS_TAB";
 
 export interface Difference {
   kind: "only-firestore" | "only-postgres" | "order" | "duplicate" | "content";
@@ -200,6 +207,12 @@ export interface BoardQuery {
   sort: string;
   /** Whether the URL asks for «posted since». */
   postedSince: boolean;
+  /**
+   * The badges a card carries when it is NOT what this board shows — the requests board's
+   * «كل الحالات» tab only, where a Firestore card's status chip is the proof (7d). Absent
+   * on every other URL, so no difference anywhere else can be declared by this class.
+   */
+  closedBadges?: readonly string[];
 }
 
 export interface Side {
@@ -259,11 +272,16 @@ export function diffBoard(
       ? "UNPRICED_UNDER_PRICE_SORT" : null;
     out.push({ kind: "only-postgres", key: c.key, title: c.title, declared });
   });
+  const closedBadges = query.closedBadges ?? [];
   for (const c of fs) {
     if (pgByKey.has(c.key)) continue;
     const declared = byPrice && query.postedSince && proof.postgresWithoutWindow?.has(c.key)
       && fsNewestComplete && !fsNewest.has(c.key)
-      ? "DATE_WINDOW_UNDER_PRICE_SORT" : null;
+      ? "DATE_WINDOW_UNDER_PRICE_SORT"
+      // The card says so itself: a request whose Firestore chip reads closed, in progress or
+      // completed is one `request_board` cannot hold.
+      : closedBadges.includes(c.badge) ? "CLOSED_ON_THE_STATUS_TAB"
+      : null;
     out.push({ kind: "only-firestore", key: c.key, title: c.title, declared });
   }
 
@@ -362,7 +380,10 @@ export function requestUrls(cities: string[] = []): BoardUrl[] {
   const board = (params: Record<string, string>) => urlOf(REQUESTS_BOARD, params);
   urls.push(board({}));
   urls.push(board({ service: "سباك" }));
-  urls.push(board({ status: "all" }));
+  // «كل الحالات» is the one URL with a declared class of its own: the statuses a Firestore
+  // card shows there and a Postgres board cannot hold.
+  urls.push({ ...board({ status: "all" }),
+              query: { sort: "newest", postedSince: false, closedBadges: ["مغلق", "قيد التنفيذ", "مكتمل"] } });
   urls.push(board({ since: "30" }));
   for (const city of cities) urls.push(board({ city }));
   return urls;

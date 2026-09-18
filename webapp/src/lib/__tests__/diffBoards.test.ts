@@ -356,11 +356,56 @@ describe("the requests board's URLs", () => {
     expect(paths).toContain(`/requests?${new URLSearchParams({ city: "جدة" })}`);
     for (const u of urls) {
       expect(u.board).toBe(REQUESTS_BOARD);
-      // ONE ORDERING: no sort axis, so neither declared class can arise and neither proof
-      // URL is built.
-      expect(u.query).toEqual({ sort: "newest", postedSince: false });
+      // ONE ORDERING: no sort axis, so the two price-sort classes cannot arise and neither
+      // proof URL is built.
+      expect(u.query.sort).toBe("newest");
+      expect(u.query.postedSince).toBe(false);
       expect(u.withoutWindow).toBeUndefined();
       expect(u.newest).toBeUndefined();
+      // The statuses are vocabulary for «كل الحالات» alone.
+      expect(Boolean(u.query.closedBadges), u.path).toBe(u.path.includes("status=all"));
     }
+    expect(urls.find((u) => u.path.includes("status=all"))?.query.closedBadges)
+      .toEqual(["مغلق", "قيد التنفيذ", "مكتمل"]);
+  });
+});
+
+describe("«كل الحالات»: a request Postgres cannot hold is declared, and only from the card", () => {
+  const statusTab = { sort: "newest", postedSince: false, closedBadges: ["مغلق", "قيد التنفيذ", "مكتمل"] };
+  const withBadge = (segment: string, badge: string): BoardCard => ({ ...card(segment), badge });
+
+  it("DECLARED when the Firestore card's own chip says closed, in progress or completed", () => {
+    for (const badge of ["مغلق", "قيد التنفيذ", "مكتمل"]) {
+      const d = diffBoard(statusTab, { cards: [card("fs1"), withBadge("fs2", badge)], exhausted: true },
+        { cards: [card("s1")], exhausted: true }, slugOf);
+      expect(d, badge).toEqual([
+        { kind: "only-firestore", key: "s2", title: "s2", declared: "CLOSED_ON_THE_STATUS_TAB" },
+      ]);
+    }
+  });
+
+  it("…and an OPEN request Postgres drops from that tab is still reported", () => {
+    const d = diffBoard(statusTab, { cards: [card("fs1"), withBadge("fs2", "")], exhausted: true },
+      { cards: [card("s1")], exhausted: true }, slugOf);
+    expect(d[0].declared).toBeNull();
+    // «عاجل» is not a status: the descriptor reads the status chip, and an urgent OPEN
+    // request carries no badge at all.
+    expect(diffBoard(statusTab, { cards: [card("fs1"), withBadge("fs2", "عاجل")], exhausted: true },
+      { cards: [card("s1")], exhausted: true }, slugOf)[0].declared).toBeNull();
+  });
+
+  it("…and NOWHERE ELSE: the same card on a URL without the vocabulary is reported", () => {
+    const d = diffBoard(newest, { cards: [card("fs1"), withBadge("fs2", "مغلق")], exhausted: true },
+      { cards: [card("s1")], exhausted: true }, slugOf);
+    expect(d[0].declared).toBeNull();
+  });
+
+  it("…and it never covers a card only POSTGRES shows, nor a content difference", () => {
+    const extra = diffBoard(statusTab, { cards: [card("fs1")], exhausted: true },
+      { cards: [card("s1"), withBadge("s9", "مغلق")], exhausted: true }, slugOf);
+    expect(extra[0].declared).toBeNull();
+    const content = diffBoard(statusTab, { cards: [withBadge("fs1", "مغلق")], exhausted: true },
+      { cards: [card("s1")], exhausted: true }, slugOf);
+    expect(content.map((x) => [x.kind, x.declared])).toEqual([["content", null]]);
   });
 });
