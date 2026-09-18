@@ -5,10 +5,8 @@ import type { Metadata } from "next";
 import { cache } from "react";
 import Image from "next/image";
 import { AppLink as Link } from "@/components/nav/AppLink";
-import { notFound } from "next/navigation";
-import { galleryPhotos, contractorPhotos } from "@/lib/data/ideas";
-import { cachedListing } from "@/lib/data/cached";
-import { photoUrlFromId, type IdeaPhoto } from "@/lib/models/idea";
+import { notFound, permanentRedirect } from "next/navigation";
+import { loadIdeaPage } from "@/lib/data/ideaSurfaces";
 import { IdeaTile } from "@/components/IdeaTile";
 import { Container } from "@/components/layout/Container";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
@@ -24,68 +22,46 @@ export const revalidate = 3600;
 type Params = { params: Promise<{ id: string }> };
 
 /**
- * A photo has no document, so it is found by sweeping the gallery for the URL
- * its id encodes. Bounded by `galleryPhotos`' own scan limit — a photo outside
- * that window is reachable from its contractor's profile instead of getting a
- * page that would need an unbounded search to render.
+ * The photograph's page, from whichever database public pages read (10), memoised for the
+ * request because `generateMetadata` and the page both ask. The Firestore half sweeps the
+ * gallery for the URL the segment encodes, behind a shared hourly cache
+ * (`ideaSurfaces.ts`); the Postgres half is C8 by id.
  *
- * **Cached twice, and neither is optional.** The sweep is a 900-document
- * query, and `generateMetadata` and the page component both call it — React's
- * per-request `cache` halves that. But the page-level `revalidate` caches the
- * *page*, not the sweep, so every one of the ~400 idea pages paid its own
- * 900 reads on regeneration — 360,000 reads an hour under a crawl. The
- * `unstable_cache` layer below is shared across all of them: one sweep per
- * hour, whichever page triggers it. The way out of the sweep altogether is an
- * index of photos rather than a scan of their owners.
+ * On Postgres the address is the photograph's id, and the old address (the encoded image
+ * URL) is a permanent redirect to it. THE REDIRECT IS THE PAGE'S OWN: this route has no
+ * `loading.tsx`, so `permanentRedirect` answers a real 308, and the body check asserts it.
+ * Add a `loading.tsx` and it becomes a 200 in the stream, as 5g and 7d found.
+ *
+ * `params.id` arrives already decoded once by Next: see `ideaByAddress` in core and
+ * `loadIdeaPage` for why decoding it again corrupts a Firebase Storage URL.
  */
-const sharedGallery = cachedListing<{ limit: number; scan: number }, IdeaPhoto[]>(
-  "galleryPhotos",
-  (o) => galleryPhotos(o.limit, o.scan),
-  3600,
-);
+const load = cache((id: string) => loadIdeaPage(id));
 
-/**
- * The photo a route segment names.
- *
- * **`params.id` arrives already decoded.** Next decodes a dynamic segment
- * before handing it over, so the value here IS `photoIdFor`'s input — the image
- * URL — and decoding it a second time corrupts it. Firebase Storage URLs carry
- * the object path percent-encoded (`/o/images%2Ffoo.jpg`), which `photoIdFor`
- * escapes again to `%252F`; one decode restores `%2F`, and a second turns it
- * into a literal `/`. That URL matches no photo, so EVERY idea page 404'd —
- * the whole gallery's detail view — while the sibling routes were fine,
- * because a date or a phone has no `%` left to mangle.
- *
- * Both spellings are accepted rather than asserting which one arrives: a link
- * built by hand, or a client that did not encode, should still resolve.
- */
-const findPhoto = cache(async (id: string) => {
-  const candidates = new Set([id, photoUrlFromId(id)]);
-  const photos = await sharedGallery({ limit: 400, scan: 900 });
-  return photos.find((p) => candidates.has(p.imageUrl)) ?? null;
-});
+async function pageFor(id: string) {
+  const page = await load(id);
+  if (page.kind === "redirect") permanentRedirect(page.to);
+  if (page.kind === "missing") notFound();
+  return page;
+}
 
 export async function generateMetadata({ params }: Params): Promise<Metadata> {
-  const photo = await findPhoto((await params).id);
-  if (!photo) return { title: "صورة غير موجودة", robots: { index: false } };
-  const who = photo.contractorName || "مقاول";
+  const page = await load((await params).id);
+  if (page.kind !== "page") return { title: "صورة غير موجودة", robots: { index: false } };
+  const photo = page.view;
+  // The metadata keeps «مقاول» where the tile may fall back further on the live path.
+  const who = photo.reportKey && photo.maker.name === photo.reportKey.makerPhone ? "مقاول" : photo.maker.name;
   return {
     title: photo.title || `عمل من تنفيذ ${who}`,
     description:
-      photo.note?.slice(0, 155) ||
-      `${photo.title || "عمل"} من تنفيذ ${who}${photo.contractorLocation ? ` في ${photo.contractorLocation}` : ""}.`,
-    alternates: { canonical: `/ideas/${photo.id}` },
+      photo.note.slice(0, 155) ||
+      `${photo.title || "عمل"} من تنفيذ ${who}${photo.maker.place ? ` في ${photo.maker.place}` : ""}.`,
+    alternates: { canonical: photo.canonicalPath },
     openGraph: { images: ogImages(photo.imageUrl ? safeImageUrl(photo.imageUrl) : null) },
   };
 }
 
 export default async function IdeaPhotoPage({ params }: Params) {
-  const photo = await findPhoto((await params).id);
-  if (!photo) notFound();
-
-  const more = (await contractorPhotos(photo.contractorPhone))
-    .filter((p) => p.id !== photo.id)
-    .slice(0, 8);
+  const { view: photo, more } = await pageFor((await params).id);
 
   const jsonLd = {
     "@context": "https://schema.org",
@@ -93,9 +69,9 @@ export default async function IdeaPhotoPage({ params }: Params) {
     contentUrl: photo.imageUrl,
     name: photo.title || undefined,
     description: photo.note || undefined,
-    creator: photo.contractorName
-      ? { "@type": "Organization", name: photo.contractorName }
-      : undefined,
+    creator: photo.reportKey && photo.maker.name === photo.reportKey.makerPhone
+      ? undefined
+      : { "@type": "Organization", name: photo.maker.name },
   };
 
   return (
@@ -107,7 +83,7 @@ export default async function IdeaPhotoPage({ params }: Params) {
           items={[
             { label: "الرئيسية", href: "/" },
             { label: "أفكار وأعمال", href: "/ideas" },
-            { label: photo.title || photo.contractorName || "صورة عمل" },
+            { label: photo.title || photo.maker.name || "صورة عمل" },
           ]}
         />
 
@@ -136,12 +112,12 @@ export default async function IdeaPhotoPage({ params }: Params) {
             )}
 
             <Link
-              href={`/contractor/${encodeURIComponent(photo.contractorPhone)}`}
+              href={photo.maker.href}
               spinner={false}
               className="panel lift mt-7 flex items-center gap-4 p-4"
             >
               <Image
-                src={safeImageUrl(photo.contractorImageUrl)}
+                src={safeImageUrl(photo.maker.imageUrl)}
                 alt=""
                 width={64}
                 height={64}
@@ -150,12 +126,12 @@ export default async function IdeaPhotoPage({ params }: Params) {
               <div className="min-w-0 flex-1">
                 <p className="text-xs text-ink-faint">نفّذها</p>
                 <p className="mt-0.5 flex items-center gap-1.5 truncate font-bold">
-                  {photo.contractorName || photo.contractorPhone}
-                  {photo.contractorVerified && <VerifiedBadge />}
+                  {photo.maker.name}
+                  {photo.maker.verified && <VerifiedBadge />}
                 </p>
-                {photo.contractorLocation && (
+                {photo.maker.place && (
                   <p className="truncate text-sm text-ink-muted">
-                    {photo.contractorLocation}
+                    {photo.maker.place}
                   </p>
                 )}
               </div>
@@ -189,16 +165,20 @@ export default async function IdeaPhotoPage({ params }: Params) {
 
             {/* Client-gated on the uid cookie, so this page stays a shared
                 hourly render and a crawler never loads the Firebase SDK. */}
-            <div className="mt-2.5">
-              <SaveToIdeabook photo={photo} />
-            </div>
+            {photo.saveKey && (
+              <div className="mt-2.5">
+                <SaveToIdeabook photo={photo.saveKey} />
+              </div>
+            )}
 
-            <ModerationMenu
-              reportedPhone={photo.contractorPhone}
-              kind="ideaPhoto"
-              contentId={photo.id}
-              contentSummary={photo.title || photo.note.slice(0, 200)}
-            />
+            {photo.reportKey && (
+              <ModerationMenu
+                reportedPhone={photo.reportKey.makerPhone}
+                kind="ideaPhoto"
+                contentId={photo.reportKey.photoId}
+                contentSummary={photo.title || photo.note.slice(0, 200)}
+              />
+            )}
           </div>
         </div>
       </Container>
@@ -208,12 +188,12 @@ export default async function IdeaPhotoPage({ params }: Params) {
           tone="ground"
           eyebrow="من نفس المقاول"
           title="أعمال أخرى"
-          href={`/contractor/${encodeURIComponent(photo.contractorPhone)}`}
+          href={photo.maker.href}
           hrefLabel="زيارة الملف"
         >
           <ul className="grid grid-cols-2 gap-5 sm:grid-cols-3 lg:grid-cols-4">
             {more.map((p, i) => (
-              <IdeaTile key={p.id} photo={p} index={i} />
+              <IdeaTile key={p.href} photo={p} index={i} />
             ))}
           </ul>
         </Section>

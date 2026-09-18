@@ -3,15 +3,19 @@
 // المؤلف: السيد بدير
 import { CardLink } from "@/components/nav/CardLink";
 import Image from "next/image";
-import type { IdeaPhoto } from "@/lib/models/idea";
+import type { IdeaTileView } from "@/lib/models/ideaView";
 import { safeImageUrl } from "@/lib/safe";
 import { VerifiedBadge } from "@/components/ContractorCard";
 
-export function IdeaTile({ photo, index = 0 }: { photo: IdeaPhoto; index?: number }) {
+/**
+ * One photograph in a gallery. It takes an `IdeaTileView` (10), which both databases map
+ * into — never the Firestore photo, which carries its maker's phone.
+ */
+export function IdeaTile({ photo, index = 0 }: { photo: IdeaTileView; index?: number }) {
   return (
     <li className="rise-in" style={{ "--i": index % 6 } as React.CSSProperties}>
       <CardLink
-        href={`/ideas/${photo.id}`}
+        href={photo.href}
         className="panel lift group block h-full overflow-hidden"
       >
         <Image
@@ -26,8 +30,8 @@ export function IdeaTile({ photo, index = 0 }: { photo: IdeaPhoto; index?: numbe
             <p className="truncate text-sm font-bold">{photo.title}</p>
           )}
           <p className="mt-1 flex items-center gap-1 truncate text-xs text-ink-faint">
-            {photo.contractorName || photo.contractorPhone}
-            {photo.contractorVerified && <VerifiedBadge />}
+            {photo.maker}
+            {photo.verified && <VerifiedBadge />}
           </p>
         </div>
       </CardLink>

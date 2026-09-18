@@ -6,6 +6,7 @@ import { notFound, redirect } from "next/navigation";
 import { currentPhone } from "@/lib/auth/server";
 import { getIdeabook } from "@/lib/data/ideas";
 import { IdeaTile } from "@/components/IdeaTile";
+import { tileFromIdea } from "@/lib/models/ideaView";
 import { MeShell, Empty } from "@/components/me/MeShell";
 import { MyIdeabookActions } from "@/components/me/MyIdeabookActions";
 import { decodeSegment } from "@/lib/safe";
@@ -47,7 +48,7 @@ export default async function IdeabookPage({ params }: Params) {
             // occupying a row of its own under every image.
             <li key={item.id} className="group relative">
               <ul>
-                <IdeaTile photo={item.photo} index={i} />
+                <IdeaTile photo={tileFromIdea(item.photo)} index={i} />
               </ul>
               <MyIdeabookActions
                 phone={phone}

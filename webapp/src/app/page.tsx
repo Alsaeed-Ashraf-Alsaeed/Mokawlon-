@@ -3,7 +3,7 @@
 // المؤلف: السيد بدير
 import type { Metadata } from "next";
 import { AppLink as Link } from "@/components/nav/AppLink";
-import { siteStats } from "@/lib/data/contractors";
+import { stripStats } from "@/lib/data/siteStats";
 import { directoryHasRatings, listContractorCards } from "@/lib/data/contractorCards";
 import { propertiesItemList } from "@/lib/seo";
 import { jsonLdScript } from "@/lib/safe";
@@ -74,7 +74,7 @@ export default async function Home() {
     showingRated ? { byRating: true, limit: 6 } : { limit: 6 });
 
   const [stats, goods, ads, properties] = await Promise.all([
-    siteStats(),
+    stripStats(),
     marketplaceListingCount(),
     adStripCards(4),
     livePropertyCards(6),

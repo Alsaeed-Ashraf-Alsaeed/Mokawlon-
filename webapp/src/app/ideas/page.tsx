@@ -2,7 +2,7 @@
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 import type { Metadata } from "next";
-import { galleryPhotos } from "@/lib/data/ideas";
+import { galleryTiles } from "@/lib/data/ideaSurfaces";
 import { IdeaTile } from "@/components/IdeaTile";
 import { AppLink as Link } from "@/components/nav/AppLink";
 import { PageHero } from "@/components/layout/PageHero";
@@ -10,9 +10,9 @@ import { Container } from "@/components/layout/Container";
 import { EmptyState } from "@/components/layout/EmptyState";
 import { CtaBand } from "@/components/layout/CtaBand";
 
-/** Revalidated, never dynamic: building this sweeps hundreds of contractor
- *  documents, because `projects` is an array inside a user and cannot be
- *  queried on its own. */
+/** Revalidated, never dynamic: on Firestore building this sweeps hundreds of
+ *  contractor documents, because `projects` is an array inside a user and cannot
+ *  be queried on its own. On Postgres it is one indexed page of C7 (10). */
 export const revalidate = 3600;
 
 export const metadata: Metadata = {
@@ -32,7 +32,7 @@ export const metadata: Metadata = {
  * reason anyone opens this page.
  */
 export default async function IdeasPage() {
-  const photos = await galleryPhotos();
+  const photos = await galleryTiles();
 
   return (
     <main>
@@ -77,7 +77,7 @@ export default async function IdeasPage() {
         ) : (
           <ul className="grid grid-cols-2 gap-5 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
             {photos.map((p, i) => (
-              <IdeaTile key={p.id} photo={p} index={i} />
+              <IdeaTile key={p.href} photo={p} index={i} />
             ))}
           </ul>
         )}
