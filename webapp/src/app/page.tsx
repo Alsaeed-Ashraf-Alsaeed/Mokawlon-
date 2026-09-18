@@ -12,6 +12,7 @@ import { livePropertyCards } from "@/lib/data/propertyCards";
 import { PropertyCard } from "@/components/PropertyCard";
 import { AdCard } from "@/components/AdCard";
 import { ContractorCard } from "@/components/ContractorCard";
+import { cardFromUser } from "@/lib/models/contractorCard";
 import { TradeIcon } from "@/components/TradeIcon";
 import { PropertySearch } from "@/components/properties/PropertySearch";
 import { PropertyFlyover } from "@/components/properties/PropertyFlyover";
@@ -363,7 +364,7 @@ export default async function Home() {
         >
           <ul className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
             {workers.map((w, i) => (
-              <ContractorCard key={w.phone} worker={w} index={i} />
+              <ContractorCard key={w.phone} worker={cardFromUser(w)} index={i} />
             ))}
           </ul>
         </Section>

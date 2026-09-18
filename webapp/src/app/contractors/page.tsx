@@ -4,7 +4,7 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { AppLink as Link } from "@/components/nav/AppLink";
-import { anyRated, listContractorsCached } from "@/lib/data/contractors";
+import { directoryHasRatings, listContractorCards } from "@/lib/data/contractorCards";
 import { ContractorCard } from "@/components/ContractorCard";
 import { ContractorFilters } from "@/components/ContractorFilters";
 import { PageHero } from "@/components/layout/PageHero";
@@ -104,14 +104,14 @@ export default async function ContractorsPage({
   // already falls back to newest for exactly this reason, and a directory that
   // dead-ends on its own sort tab is the same bug one page over. A stale link
   // to `?sort=rating` degrades to newest rather than to an empty page.
-  const rated = await anyRated();
+  const rated = await directoryHasRatings();
   const minRating = rated ? minRatingFrom(rating) : null;
   // A rating floor implies the rating order — see `ListOptions.minRating`.
   const byRating = rated && (sort === "rating" || minRating !== null);
   const verifiedOnly = verified === "1";
   const joinedAfter = byRating ? null : joinedAfterFrom(joined);
 
-  const { workers, nextCursor } = await listContractorsCached({
+  const { cards: workers, nextCursor } = await listContractorCards({
     service: service ?? null,
     location: city ?? null,
     byRating,
@@ -163,7 +163,7 @@ export default async function ContractorsPage({
    */
   async function loadMore(cursor: string): Promise<MorePage> {
     "use server";
-    const page = await listContractorsCached({
+    const page = await listContractorCards({
       service: service ?? null,
       location: city ?? null,
       byRating,
@@ -173,8 +173,8 @@ export default async function ContractorsPage({
       cursor,
     });
     return {
-      rows: page.workers.map((w, i) => (
-        <ContractorCard key={w.phone} worker={w} index={i} />
+      rows: page.cards.map((w, i) => (
+        <ContractorCard key={w.href} worker={w} index={i} />
       )),
       next: page.nextCursor,
       href: page.nextCursor ? withCursor(baseHref, page.nextCursor) : null,
@@ -286,7 +286,7 @@ export default async function ContractorsPage({
               endLabel="وصلت إلى آخر المقاولين المطابقين"
             >
               {workers.map((w, i) => (
-                <ContractorCard key={w.phone} worker={w} index={i} />
+                <ContractorCard key={w.href} worker={w} index={i} />
               ))}
             </AppendList>
           )}

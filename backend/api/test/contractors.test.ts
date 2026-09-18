@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import Fastify from 'fastify';
 import { buildServer } from '../src/server.ts';
 import {
-  listContractors, encodeCursor, decodeCursor, CONTRACTOR_PAGE_SCHEMA,
+  listContractors, encodeCursor, decodeCursor, CONTRACTOR_PAGE_SCHEMA, anyRatedContractor,
   CONTRACTOR_QUERY_SCHEMA, CONTRACTOR_FILTERS, type Queryer,
 } from '../../core/src/contractors.ts';
 
@@ -224,5 +224,16 @@ describe("the card carries what the website's card shows (8a)", () => {
   test('and the response schema names the four fields, so the serialiser keeps them', () => {
     const props = CONTRACTOR_PAGE_SCHEMA.properties.items.items.properties as Record<string, unknown>;
     for (const k of ['trades', 'portfolioCount', 'responseMinutes', 'joinedAt']) assert.ok(k in props, k);
+  });
+});
+
+describe('whether the rating sort is offered (8a)', () => {
+  test('one EXISTS over the directory view, answered as a boolean', async () => {
+    const seen: string[] = [];
+    const answer = (rated: unknown): Queryer => ({ query: async (sql) => { seen.push(sql); return { rows: [{ rated }] }; } });
+    assert.equal(await anyRatedContractor(answer(true)), true);
+    assert.equal(await anyRatedContractor(answer(false)), false);
+    assert.equal(await anyRatedContractor(answer(null)), false);
+    assert.ok(/EXISTS \(SELECT 1 FROM contractor_directory WHERE rating_count > 0\)/.test(seen[0]), seen[0]);
   });
 });

@@ -16,6 +16,7 @@ import { cardFromRequest } from "@/lib/models/requestCard";
 import { PropertyCard } from "@/components/PropertyCard";
 import { cardFromProperty } from "@/lib/models/propertyCard";
 import { ContractorCard } from "@/components/ContractorCard";
+import { cardFromUser } from "@/lib/models/contractorCard";
 import { MeShell, Empty } from "@/components/me/MeShell";
 
 export const dynamic = "force-dynamic";
@@ -94,7 +95,7 @@ export default async function SavedPage() {
               <h2 className="text-h3 font-bold">المقاولون</h2>
               <ul className="mt-5 grid grid-cols-1 gap-6 sm:grid-cols-2">
                 {workers.map((w, i) => (
-                  <ContractorCard key={w.phone} worker={w} index={i} />
+                  <ContractorCard key={w.phone} worker={cardFromUser(w)} index={i} />
                 ))}
               </ul>
             </section>

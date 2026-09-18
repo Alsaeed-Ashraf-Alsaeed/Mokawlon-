@@ -4,16 +4,9 @@
 import { CardLink } from "@/components/nav/CardLink";
 import Image from "next/image";
 import { Stars } from "./Stars";
-import {
-  isVerified,
-  respondsFast,
-  responseLabel,
-  earnedRating,
-  type UserModel,
-} from "@/lib/models/user";
 import { safeImageUrl } from "@/lib/safe";
-import { parseStamp } from "@/lib/models/askedService";
 import { agoLabel } from "@/lib/models/time";
+import type { ContractorCardView } from "@/lib/models/contractorCard";
 
 /**
  * One contractor in a list.
@@ -30,23 +23,26 @@ import { agoLabel } from "@/lib/models/time";
  * `--i` still drives the staggered entrance — each card trails the one before
  * it by `AppMotion.stagger`, capped at `maxStaggerIndex` so a long list still
  * appears quickly. See `.rise-in` in globals.css.
+ *
+ * It takes a `ContractorCardView`, not a `UserModel` (8a): both databases map into that
+ * shape, and on the new platform no address carries a phone (`contractorCard.ts`).
  */
 export function ContractorCard({
   worker,
   index = 0,
 }: {
-  worker: UserModel;
+  worker: ContractorCardView;
   index?: number;
 }) {
-  const rating = earnedRating(worker);
-  const response = responseLabel(worker);
-  const joined = agoLabel(parseStamp(worker.date));
-  const works = worker.projects.length;
+  const rating = worker.rating;
+  const response = worker.response;
+  const joined = agoLabel(worker.joinedAt);
+  const works = worker.portfolioCount;
 
   return (
     <li className="rise-in" style={{ "--i": index } as React.CSSProperties}>
       <CardLink
-        href={`/contractor/${encodeURIComponent(worker.phone)}`}
+        href={worker.href}
         className="panel lift flex h-full flex-col p-5"
       >
         <div className="flex gap-4">
@@ -61,18 +57,18 @@ export function ContractorCard({
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-1.5">
               <h3 className="truncate text-[17px] font-bold leading-snug text-ink">
-                {worker.name || worker.phone}
+                {worker.name}
               </h3>
-              {isVerified(worker.verificationStatus) && <VerifiedBadge />}
+              {worker.verified && <VerifiedBadge />}
             </div>
 
-            {worker.location && (
+            {worker.city && (
               <p className="mt-1 flex items-center gap-1.5 truncate text-sm text-ink-muted">
                 <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="shrink-0 opacity-70">
                   <path d="M12 21s7-5.4 7-11a7 7 0 1 0-14 0c0 5.6 7 11 7 11z" />
                   <circle cx="12" cy="10" r="2.4" />
                 </svg>
-                {worker.location}
+                {worker.city}
               </p>
             )}
 
@@ -86,9 +82,9 @@ export function ContractorCard({
           </div>
         </div>
 
-        {worker.services.length > 0 && (
+        {worker.trades.length > 0 && (
           <ul className="mt-4 flex flex-wrap gap-1.5">
-            {worker.services.slice(0, 3).map((s) => (
+            {worker.trades.slice(0, 3).map((s) => (
               <li
                 key={s}
                 className="rounded-full bg-accent-soft px-2.5 py-1 text-xs font-medium text-accent"
@@ -96,9 +92,9 @@ export function ContractorCard({
                 {s}
               </li>
             ))}
-            {worker.services.length > 3 && (
+            {worker.trades.length > 3 && (
               <li className="rounded-full bg-accent-soft px-2.5 py-1 text-xs font-medium text-accent">
-                +{worker.services.length - 3}
+                +{worker.trades.length - 3}
               </li>
             )}
           </ul>
@@ -109,7 +105,7 @@ export function ContractorCard({
             {response && (
               <span
                 className={
-                  respondsFast(worker) ? "font-semibold text-accent" : undefined
+                  worker.respondsFast ? "font-semibold text-accent" : undefined
                 }
               >
                 يرد {response}

@@ -27,6 +27,7 @@ import { StartChatButton } from "@/components/chat/StartChatButton";
 import { ShareButton } from "@/components/ShareButton";
 import { ContactLead } from "@/components/ContactLead";
 import { ContractorCard } from "@/components/ContractorCard";
+import { cardFromUser } from "@/lib/models/contractorCard";
 import { listContractorsCached } from "@/lib/data/contractors";
 import { ogImages } from "@/lib/og";
 import { AppLink as Link } from "@/components/nav/AppLink";
@@ -475,7 +476,7 @@ export default async function ContractorPage({ params }: Params) {
         >
           <ul className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-4">
             {similar.map((w, i) => (
-              <ContractorCard key={w.phone} worker={w} index={i} />
+              <ContractorCard key={w.phone} worker={cardFromUser(w)} index={i} />
             ))}
           </ul>
         </SiteSection>

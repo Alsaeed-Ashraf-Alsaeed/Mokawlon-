@@ -1,0 +1,149 @@
+// منصة مقاولون
+// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+import { describe, expect, it, vi } from "vitest";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+
+vi.mock("@/components/nav/CardLink", async () => {
+  const react = await import("react");
+  return {
+    CardLink: ({ href, className, children }: { href: string; className?: string; children?: React.ReactNode }) =>
+      react.createElement("a", { href, className }, children),
+  };
+});
+vi.mock("next/image", async () => {
+  const react = await import("react");
+  return { default: ({ src, alt }: { src: string; alt: string }) => react.createElement("img", { src, alt }) };
+});
+
+import { ContractorCard } from "@/components/ContractorCard";
+import { cardFromUser, contractorCardFromCore, type ContractorCardView } from "@/lib/models/contractorCard";
+import { earnedRating, isVerified, responseLabel, respondsFast, userFromJson, type UserModel } from "@/lib/models/user";
+import type { ContractorCard as CoreCard } from "../../../../backend/core/src/contractors.ts";
+
+/** THE DIRECTORY CARD'S PUBLIC SURFACE (8a), written out: editing it changes what the directory publishes. */
+const CARD_KEYS = [
+  "city", "href", "imageUrl", "joinedAt", "name", "portfolioCount", "rating", "respondsFast",
+  "response", "trades", "verified",
+];
+
+const PHONE = "+9665XXXXXXXX";
+const user = (over: Record<string, unknown> = {}): UserModel => userFromJson({
+  name: "مؤسسة البناء", imageUrl: "", location: "الرياض", aboutMe: "ABOUT-SENTINEL",
+  verificationStatus: "verified", ratingCount: 4, commulativeRating: 4.5,
+  services: ["سباك", "كهربائي", "دهان", "نجار"], projects: [{}, {}, {}],
+  quoteResponses: 4, quoteResponseMinutes: 170, date: "2025-01-02 06:04:05.000", wasCustomer: false,
+  ...over,
+}, PHONE);
+
+const core = (over: Partial<CoreCard> = {}): CoreCard => ({
+  id: "01890a5d-ac96-774b-bcce-b302099d0001", slug: "moassasat-albinaa-7h3k", name: "مؤسسة البناء",
+  imageUrl: "", aboutMe: "ABOUT-SENTINEL", cityId: 1, regionId: 1, verified: true, isAvailable: true,
+  ratingCount: 4, ratingAvg: 4.5, trades: [7, 9, 3, 5], portfolioCount: 3, responseMinutes: 42.5,
+  joinedAt: "2025-01-02T03:04:05.000Z", ...over,
+});
+const names = { trades: ["سباك", "كهربائي", "دهان", "نجار"], city: "الرياض" };
+
+describe("a Firestore contractor as a card says what the live card said", () => {
+  const CASES: Record<string, Record<string, unknown>> = {
+    full: {},
+    unrated: { ratingCount: 0, commulativeRating: 0 },
+    tooFewAnswers: { quoteResponses: 2, quoteResponseMinutes: 60 },
+    slow: { quoteResponses: 3, quoteResponseMinutes: 3 * 60 * 30 },
+    unverified: { verificationStatus: "pending" },
+    noLocation: { location: "" },
+  };
+  for (const [name, over] of Object.entries(CASES)) {
+    it(name, () => {
+      const u = user(over);
+      const c = cardFromUser(u);
+      expect(c.rating).toEqual(earnedRating(u));
+      expect(c.response).toBe(responseLabel(u));
+      expect(c.respondsFast).toBe(respondsFast(u));
+      expect(c.verified).toBe(isVerified(u.verificationStatus));
+      expect(c.trades).toEqual(u.services);
+      expect(c.portfolioCount).toBe(u.projects.length);
+    });
+  }
+
+  it("the live card keeps its phone link and its phone fallback — the owner's answer on the live path is to leave it", () => {
+    expect(cardFromUser(user()).href).toBe(`/contractor/${encodeURIComponent(PHONE)}`);
+    expect(cardFromUser(user({ name: "" })).name).toBe(PHONE);
+  });
+});
+
+describe("the card carries its pinned keys, and a Postgres card no phone at all", () => {
+  it("both mappers produce exactly the pinned keys", () => {
+    expect(Object.keys(cardFromUser(user())).sort()).toEqual(CARD_KEYS);
+    expect(Object.keys(contractorCardFromCore(core(), names)).sort()).toEqual(CARD_KEYS);
+  });
+
+  it("NO PHONE IN THE ADDRESS OR THE NAME on the new platform (owner, 18 Sep): a nameless contractor is «مقاول»", () => {
+    const pg = contractorCardFromCore(core(), names);
+    expect(pg.href).toBe("/contractor/moassasat-albinaa-7h3k");
+    expect(contractorCardFromCore(core({ name: "  " }), names).name).toBe("مقاول");
+    const json = JSON.stringify(pg);
+    for (const s of ["+9665", "9665", "ABOUT-SENTINEL"]) expect(json, s).not.toContain(s);
+    expect(contractorCardFromCore(core({ slug: null }), names).href).toBe(`/contractor/${core().id}`);
+  });
+
+  it("the Postgres card reads the same contractor the same way", () => {
+    const pg = contractorCardFromCore(core(), names);
+    const fs = cardFromUser(user());
+    for (const k of ["name", "verified", "city", "rating", "trades", "portfolioCount", "response", "respondsFast"] as const) {
+      expect(pg[k], k).toEqual(fs[k]);
+    }
+    expect(pg.response).toBe("خلال ساعة");
+  });
+
+  it("the response label follows responseLabel's wording, and is null for nothing or nonsense", () => {
+    const at = (m: number | null) => contractorCardFromCore(core({ responseMinutes: m }), names);
+    expect([at(30).response, at(30).respondsFast]).toEqual(["خلال ساعة", true]);
+    // The hour runs to 90 minutes, not 60: 75 minutes is still «خلال ساعة», never «1 ساعات».
+    expect(at(75).response).toBe("خلال ساعة");
+    expect(at(60 * 5).response).toBe("خلال 5 ساعات");
+    expect([at(60 * 24).response, at(60 * 24).respondsFast]).toEqual(["خلال يوم", false]);
+    expect(at(60 * 48).response).toBe("خلال يومين");
+    expect(at(60 * 24 * 5).response).toBe("خلال 5 أيام");
+    for (const m of [null, 0, -3]) expect([at(m).response, at(m).respondsFast]).toEqual([null, false]);
+  });
+
+  it("a rating needs a review and a positive average; absence is null", () => {
+    expect(contractorCardFromCore(core({ ratingCount: 0, ratingAvg: null }), names).rating).toBeNull();
+    // An average with no count behind it is not a rating anybody earned.
+    expect(contractorCardFromCore(core({ ratingCount: 0, ratingAvg: 4 }), names).rating).toBeNull();
+    expect(contractorCardFromCore(core({ ratingCount: 2, ratingAvg: 0 }), names).rating).toBeNull();
+    const none = contractorCardFromCore(core({ joinedAt: "" }), { trades: [], city: null });
+    expect([none.joinedAt, none.city, none.trades]).toEqual([null, null, []]);
+  });
+});
+
+describe("the card as it renders", () => {
+  const render = (card: ContractorCardView) =>
+    renderToStaticMarkup(createElement("ul", null, createElement(ContractorCard, { worker: card, index: 0 })));
+
+  it("a full card: its link, name, badge, city, three chips and a count, the response, the works and the join", () => {
+    const html = render(contractorCardFromCore(core(), names));
+    expect(html).toContain('href="/contractor/moassasat-albinaa-7h3k"');
+    expect(html).toContain("مؤسسة البناء");
+    expect(html).toContain("حساب موثق");
+    expect(html).toContain("الرياض");
+    for (const t of ["سباك", "كهربائي", "دهان"]) expect(html).toContain(t);
+    expect(html).not.toContain(">نجار<");
+    expect(html).toContain("+1");
+    expect(html).toContain("يرد خلال ساعة");
+    expect(html).toContain("3 أعمال سابقة");
+    expect(html).toContain("انضم");
+  });
+
+  it("an empty card prints no 'null', no NaN and no phone", () => {
+    const empty: ContractorCardView = {
+      href: "/contractor/x", name: "مقاول", imageUrl: "", verified: false, city: null, rating: null,
+      trades: [], portfolioCount: 0, response: null, respondsFast: false, joinedAt: null,
+    };
+    const html = render(empty);
+    expect(html).not.toMatch(/null|NaN|undefined|9665/);
+    expect(html).toContain("لا توجد تقييمات بعد");
+  });
+});

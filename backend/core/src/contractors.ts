@@ -296,6 +296,19 @@ export async function listContractors(db: Queryer, q: ListQuery = {}): Promise<P
   };
 }
 
+/**
+ * Whether the directory holds anybody rated — the board offers its rating sort and its
+ * rating floor only then (8a). Before the first review every rating query matches nobody,
+ * and a directory that dead-ends on its own sort tab is a board that looks broken. One
+ * EXISTS over the view, so a suspended or deleted contractor's reviews do not switch the
+ * sort on for a board that would show none of them.
+ */
+export async function anyRatedContractor(db: Queryer): Promise<boolean> {
+  const { rows } = await db.query(
+    'SELECT EXISTS (SELECT 1 FROM contractor_directory WHERE rating_count > 0) AS rated');
+  return rows[0]?.rated === true;
+}
+
 /** One row, reduced to what a caller may see. */
 function card(r: Record<string, unknown>): ContractorCard {
   return {

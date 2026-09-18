@@ -8,6 +8,7 @@ import { listContractors } from "@/lib/data/contractors";
 import { geoIndex } from "@/lib/data/geoIndex";
 import { TRADES } from "@/lib/generated/services";
 import { ContractorCard } from "@/components/ContractorCard";
+import { cardFromUser } from "@/lib/models/contractorCard";
 import { TradeIcon } from "@/components/TradeIcon";
 import { decodeSegment, jsonLdScript } from "@/lib/safe";
 import { contractorsItemList } from "@/lib/seo";
@@ -154,7 +155,7 @@ export default async function TradePage({ params }: Params) {
         ) : (
           <ul className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
             {workers.map((w, i) => (
-              <ContractorCard key={w.phone} worker={w} index={i} />
+              <ContractorCard key={w.phone} worker={cardFromUser(w)} index={i} />
             ))}
           </ul>
         )}
