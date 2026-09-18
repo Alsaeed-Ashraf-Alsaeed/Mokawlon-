@@ -106,6 +106,16 @@ describe("the board's filters reach core translated", () => {
     expect(down.seen).toHaveLength(1);
   });
 
+  it("THE BOARD NEVER NARROWS BY DISTRICT — it has no district control, and one in the options changes nothing", async () => {
+    const { db, seen } = fakeDb([]);
+    await requestCardsFromPostgres(db, places, trades,
+      { location: "الرياض", district: "العليا" } as Parameters<typeof requestCardsFromPostgres>[3]);
+    // The place is the region or the city; `district_id` belongs to the boards that offer
+    // the third rung, and reaching for it here would narrow a board whose filter cannot say so.
+    expect(whereOf(seen[0].sql)).toContain("b.region_id = $");
+    expect(whereOf(seen[0].sql)).not.toContain("district_id");
+  });
+
   it("each card is the card: trade labels for the heading, the city's name, no ids", async () => {
     const { db } = fakeDb([row()]);
     const { cards } = await requestCardsFromPostgres(db, places, trades, {});

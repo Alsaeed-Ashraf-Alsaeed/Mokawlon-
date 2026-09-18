@@ -210,6 +210,27 @@ export async function listRequests(
     // EXISTS rather than a JOIN: a request may want up to five trades and a
     // join would return the row once per match, so the page would carry
     // duplicates and the keyset would step over rows it had already shown.
+    //
+    // ITS COST GROWS WITH THE TRADE, NOT WITH THE PAGE, and that is measured rather than
+    // feared. `mokawlon-47` as `mokawlon_app` at 20,000 open requests (7a audit):
+    //
+    //   unfiltered, 24 a page                        404 buffers
+    //   postedAfter                                  404
+    //   city + trade                                 675
+    //   trade holding   250 open requests          2,331
+    //   trade holding   500 open requests          4,335
+    //   trade holding 5,250 open requests          1,058   <- the planner flips
+    //
+    // Up to the flip the plan walks `request_trades_by_trade` for every request in that
+    // trade, joins `requests` and the view counts per row, and only then sorts and takes
+    // 24; past it the planner walks `requests_board` newest-first and probes the trade per
+    // row instead. So the expensive case is a trade big enough to matter and not common
+    // enough for the flip. At today's 900 requests none of it is visible.
+    //
+    // The fix, when it is needed, is an ordering the filter can walk: `published_at`
+    // denormalised onto `request_trades` with `(trade_id, published_at DESC, id)`,
+    // trigger-maintained. That is a schema change and a decision for the owner, so it is
+    // written down here rather than taken.
     where.push(`EXISTS (SELECT 1 FROM request_trades t
                          WHERE t.request_id = b.id AND t.trade_id = ${push(q.trade)})`);
   }

@@ -120,7 +120,15 @@ describe("the card carries its pinned keys and nothing about the customer", () =
   it("a Postgres card has NO readiness chip and says open, which is all its board holds", () => {
     const pg = requestCardFromCore(core(), names);
     expect(pg.readiness).toBeNull();
+    // `open` IS A CONSTANT HERE, not a field read off the row: `request_board` is
+    // `WHERE status = 'open'`, so the board has no other status to report, and a card
+    // that echoed a status column would report whatever a widened view let through
+    // (`mokawlon-47`: nothing pinned this). 7b's page keeps the same rule.
     expect(pg.status).toBe("open");
+    for (const status of ["closed", "completed", "pending"]) {
+      const widened = { ...core(), status } as Parameters<typeof requestCardFromCore>[0];
+      expect(requestCardFromCore(widened, names).status, status).toBe("open");
+    }
   });
 
   it("absence is null or zero, never a stand-in", () => {
