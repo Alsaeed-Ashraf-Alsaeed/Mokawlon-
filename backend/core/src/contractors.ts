@@ -354,21 +354,33 @@ export const SITEMAP_MAX = 5000;
  * shows, so a suspended, deleted, canary or customer account is never listed and the
  * sitemap never names a 404. Newest first, so the cap drops the oldest.
  *
- * A PAGE OF EXACTLY THE CAP MEANS THE DIRECTORY WAS TRUNCATED, and nothing else says so:
- * C2's header records that the Firestore sitemap truncated silently at 5,000 while the
- * resolvable set had no bound. The website logs it (`contractorSitemapEntries`).
- * `requestSitemap`, `listingSitemap` and `propertySitemap` are the twins.
+ * `truncated` SAYS WHEN THE CAP LEFT SOMEBODY OUT, and nothing else would: C2's header
+ * records that the Firestore sitemap truncated silently at 5,000 while the resolvable set
+ * had no bound. One row past the cap is asked for, so a directory of exactly the cap is not
+ * truncated and one of cap + 1 is (`mokawlon-47`, 8d audit: `>=` on the returned length
+ * warned at exactly 5,000). The website logs it (`contractorSitemapPaths`).
+ * `requestSitemap`, `listingSitemap` and `propertySitemap` are the twins; none of them makes
+ * a claim about truncation.
  */
 export async function contractorSitemap(
   db: Queryer, limit: number = SITEMAP_MAX,
-): Promise<{ slug: string }[]> {
+): Promise<{ items: { slug: string }[]; truncated: boolean }> {
   const n = Number.isInteger(limit) && limit > 0 ? Math.min(limit, SITEMAP_MAX) : SITEMAP_MAX;
   const { rows } = await db.query(
+    // THE TIEBREAK RUNS ASCENDING, to match accounts_created (created_at DESC, id): measured
+    // by mokawlon-47 as the app role over 10,000 contractors and 40,000 newer customers, the
+    // DESC tiebreak read 62,625 buffers in 200-370 ms and this one about half. Either way
+    // every directory row is read and top-N sorted, because row security on accounts keeps
+    // the index from serving the order; linear in contractors, fine behind an hourly
+    // revalidate, to revisit near 100,000. A sitemap needs a stable order, not a newest one.
     `SELECT d.slug FROM contractor_directory d
       WHERE d.slug IS NOT NULL
-      ORDER BY d.created_at DESC, d.id DESC
-      LIMIT $1`, [n]);
-  return rows.map((r) => ({ slug: String(r.slug) }));
+      ORDER BY d.created_at DESC, d.id
+      LIMIT $1`, [n + 1]);
+  return {
+    items: rows.slice(0, n).map((r) => ({ slug: String(r.slug) })),
+    truncated: rows.length > n,
+  };
 }
 
 /**

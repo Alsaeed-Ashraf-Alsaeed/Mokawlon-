@@ -21,8 +21,10 @@ import { PropertyCard } from "@/components/PropertyCard";
 import type { PropertyCardView } from "@/lib/models/propertyCard";
 import {
   CONTRACTOR_BOARD, MARKETPLACE_BOARD, REQUESTS_BOARD, UNPRICED, UNRATED, boardUrls, contractorUrls,
-  diffBoard, marketplaceUrls, nextPageHref, parseCards, requestUrls, type BoardCard,
+  diffBoard, marketplaceUrls, nextPageHref, parseCards, requestUrls, resolveStream, type BoardCard,
 } from "@/lib/diffBoards";
+import { readFileSync } from "node:fs";
+import { resolve as resolvePath } from "node:path";
 import { ContractorCard } from "@/components/ContractorCard";
 import { cardFromUser, contractorCardFromCore } from "@/lib/models/contractorCard";
 import { userFromJson } from "@/lib/models/user";
@@ -439,10 +441,11 @@ describe("reading cards from a rendered CONTRACTOR directory", () => {
     expect(c.segment).toBe(PHONE);
     expect(c.title).toBe("مؤسسة البناء");
     expect(c.price).toBe("التقييم 4.5 من 5");
-    expect(c.meta).toBe("سباككهربائي");
+    // Each part by itself, so a difference names which (mokawlon-47, 8d audit).
+    expect(c.meta).toBe("سباك | كهربائي");
     expect(c.place).toBe("الرياض");
-    expect(c.badge).toContain("يرد خلال ساعة");
-    expect(c.badge).toContain("عمل سابق");
+    expect(c.badge.split(" | ").slice(0, 2)).toEqual(["يرد خلال ساعة", "1 عمل سابق"]);
+    expect(c.badge.split(" | ")[2]).toMatch(/^انضم /);
   });
 
   it("a Postgres card: its name address, «لا توجد تقييمات بعد», and an empty footer", () => {
@@ -499,6 +502,35 @@ describe("the contractor directory's URLs", () => {
     expect(proved.map((u) => [u.path, u.newest, u.query.sort])).toEqual([["/contractors?sort=rating", "/contractors", "rating"]]);
     // A floor is not the rating class's: both databases compare the same score (8b).
     expect(urls.filter((u) => u.path.includes("rating=")).map((u) => u.query.sort)).toEqual(["newest", "newest"]);
+  });
+});
+
+describe("A CARD REACT STREAMED IN PIECES is read whole (8d, mokawlon-47)", () => {
+  // A REAL page: the property board as the body-check image served it (8d's capture), with
+  // a card split across a flush boundary. A hand-written `<li>` cannot have the real split,
+  // which moves with byte offsets. It holds the fixture's own sentinels and the platform's
+  // support number, both declared.
+  const raw = readFileSync(resolvePath(__dirname, "fixtures/streamed-properties-board.html"), "utf8");
+  const cardLis = (html: string) => html.split(/<li\b/).slice(1).filter((b) => /^[^>]*class="rise-in"/.test(b));
+
+  it("CONTROL: the raw page really has a split card: a card whose <li> holds no title", () => {
+    const lis = cardLis(raw);
+    expect(lis).toHaveLength(12);
+    const split = lis.filter((b) => !/<h3\b/.test(b.slice(0, b.indexOf("</li>"))));
+    expect(split.length).toBeGreaterThan(0);
+  });
+
+  it("every card on the page parses, titled, and the split one with the others", () => {
+    const cards = parseCards(raw);
+    expect(cards).toHaveLength(12);
+    expect(cards.every((c) => c.title !== "" && c.type !== "")).toBe(true);
+    expect(new Set(cards.map((c) => c.segment)).size).toBe(12);
+  });
+
+  it("after splicing, no template waits for a segment, and a page that did not stream is untouched", () => {
+    expect(resolveStream(raw)).not.toMatch(/<template id="[BP]:/);
+    const plain = "<main><ul><li class=\"rise-in\"><a href=\"/properties/x\"><h3>x</h3></a></li></ul></main>";
+    expect(resolveStream(plain)).toBe(plain);
   });
 });
 

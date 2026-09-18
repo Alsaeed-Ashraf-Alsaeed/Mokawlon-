@@ -101,6 +101,13 @@ export interface Board {
   meta: RegExp;
   place: RegExp;
   badge: RegExp;
+  /**
+   * Where `meta` or `badge` holds SEVERAL things, the element each one is (8d): read as
+   * their texts joined with " | ", so a difference names its part. Without it the text of
+   * nested tags runs together — two trade chips «سباك» and «كهربائي» read «سباككهربائي»,
+   * which no other split of the same letters is distinguishable from (`mokawlon-47`).
+   */
+  parts?: { meta?: RegExp; badge?: RegExp };
 }
 
 export const PROPERTY_BOARD: Board = {
@@ -150,6 +157,8 @@ export const CONTRACTOR_BOARD: Board = {
   meta: /<ul class="mt-4 flex flex-wrap gap-1\.5"[^>]*>([\s\S]*?)<\/ul>/,
   place: /<p class="mt-1 flex items-center gap-1\.5 truncate[^"]*"[^>]*>([\s\S]*?)<\/p>/,
   badge: /<div class="mt-auto flex flex-wrap items-center gap-x-3[^"]*"[^>]*>([\s\S]*?)<\/div>/,
+  // Each trade chip, and each footer fact: the response time, the works count, «انضم منذ».
+  parts: { meta: /<li\b[^>]*>([\s\S]*?)<\/li>/g, badge: /<span\b[^>]*>([\s\S]*?)<\/span>/g },
 };
 
 /** The board's own path. */
@@ -178,7 +187,13 @@ export interface BoardCard {
 const decodeHtml = (s: string) => s
   .replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#x27;|&#39;/g, "'")
   .replace(/&lt;/g, "<").replace(/&gt;/g, ">");
-const text = (m: RegExpExecArray | null) => (m ? decodeHtml(m[1].replace(/<[^>]+>/g, "")).trim() : "");
+const text = (m: RegExpExecArray | RegExpMatchArray | null) => (m ? decodeHtml(m[1].replace(/<[^>]+>/g, "")).trim() : "");
+/** A field's text, or its parts' texts joined with " | " where the board names them. */
+const field = (body: string, region: RegExp, part: RegExp | undefined) => {
+  const m = region.exec(body);
+  if (!m || !part) return text(m);
+  return [...m[1].matchAll(part)].map((x) => text(x)).filter((t) => t !== "").join(" | ");
+};
 
 /**
  * The cards on a rendered board page, in order. A card is the board component's own `<li
@@ -188,7 +203,7 @@ const text = (m: RegExpExecArray | null) => (m ? decodeHtml(m[1].replace(/<[^>]+
 export function parseCards(html: string, board: Board = PROPERTY_BOARD): BoardCard[] {
   const cards: BoardCard[] = [];
   const href = new RegExp(`href="/${board.base}/([^"/?#]+)"`);
-  for (const body of cardBlocks(html)) {
+  for (const body of cardBlocks(resolveStream(html))) {
     const link = href.exec(body);
     const title = /<h3\b[^>]*>([\s\S]*?)<\/h3>/.exec(body);
     if (!link || !title || text(title) === "") continue;
@@ -198,15 +213,92 @@ export function parseCards(html: string, board: Board = PROPERTY_BOARD): BoardCa
       segment,
       title: text(title),
       price: text(board.price.exec(body)),
-      meta: text(board.meta.exec(body)),
+      meta: field(body, board.meta, board.parts?.meta),
       place: text(board.place.exec(body)),
       offer: text(/<span class="absolute start-3 top-3 [^"]*"[^>]*>([\s\S]*?)<\/span>/.exec(body)),
       type: text(/<span class="absolute end-3 top-3 [^"]*"[^>]*>([\s\S]*?)<\/span>/.exec(body)),
-      badge: text(board.badge.exec(body)),
+      badge: field(body, board.badge, board.parts?.badge),
       cover: /<img\b/.test(body) ? "yes" : "no",
     });
   }
   return cards;
+}
+
+/**
+ * THE PAGE AS THE BROWSER ENDS UP WITH IT, spliced from React's streamed segments (8d,
+ * `mokawlon-47`). A board streams behind `loading.tsx`: the boundary `<!--$?--><template
+ * id="B:0">…fallback…<!--/$-->` is filled by `$RC("B:0","S:0")`, and after that most cards
+ * arrive as their own `<div hidden id="S:n">`, moved into `<template id="P:n">` by
+ * `$RS("S:n","P:n")`. When a flush boundary falls INSIDE a card, the card's `<li>` holds its
+ * link and a template while its `<h3>` sits in another segment — and every regex over the
+ * raw body drops that card. Measured on real pages: /properties 11 of 12, /marketplace 23 of
+ * 24. Which card is split moves with byte offsets. So the segments are spliced into their
+ * places first, repeatedly, until no placeholder names one; a page that did not stream
+ * comes back unchanged.
+ */
+export function resolveStream(html: string): string {
+  // Every segment, cut out of the page: `S:n` → its inside, matched to its own </div>.
+  const segments = new Map<string, string>();
+  let page = "";
+  let from = 0;
+  const open = /<div hidden id="(S:[0-9a-z]+)">/g;
+  for (let m = open.exec(html); m !== null; m = open.exec(html)) {
+    const start = m.index + m[0].length;
+    const tag = /<div\b[^>]*>|<\/div>/g;
+    tag.lastIndex = start;
+    let depth = 1;
+    let end = -1;
+    for (let t = tag.exec(html); t !== null; t = tag.exec(html)) {
+      depth += t[0] === "</div>" ? -1 : 1;
+      if (depth === 0) { end = t.index; break; }
+    }
+    if (end === -1) break;
+    segments.set(m[1], html.slice(start, end));
+    page += html.slice(from, m.index);
+    from = end + "</div>".length;
+    open.lastIndex = from;
+  }
+  if (segments.size === 0) return html;
+  page += html.slice(from);
+
+  // Which segment fills which placeholder: `$RS("S:n","P:n")` and `$RC("B:n","S:m")`.
+  const intoP = new Map<string, string>();
+  const intoB = new Map<string, string>();
+  for (const m of html.matchAll(/\$RS\("(S:[0-9a-z]+)","(P:[0-9a-z]+)"\)/g)) intoP.set(m[2], m[1]);
+  for (const m of html.matchAll(/\$RC\("(B:[0-9a-z]+)","(S:[0-9a-z]+)"\)/g)) intoB.set(m[1], m[2]);
+
+  for (let round = 0; round < 50; round++) {
+    let changed = false;
+    // A completed boundary: its marker, its template and its fallback, up to the matching
+    // `<!--/$-->`, become the segment `$RC` named.
+    const boundary = /<!--\$\?--><template id="(B:[0-9a-z]+)"><\/template>/g;
+    for (let m = boundary.exec(page); m !== null; m = boundary.exec(page)) {
+      const seg = intoB.get(m[1]);
+      const content = seg === undefined ? undefined : segments.get(seg);
+      if (content === undefined) continue;
+      const mark = /<!--\$[?!]?-->|<!--\/\$-->/g;
+      mark.lastIndex = m.index + m[0].length;
+      let depth = 1;
+      let close = -1;
+      for (let t = mark.exec(page); t !== null; t = mark.exec(page)) {
+        depth += t[0] === "<!--/$-->" ? -1 : 1;
+        if (depth === 0) { close = t.index + t[0].length; break; }
+      }
+      if (close === -1) continue;
+      page = `${page.slice(0, m.index)}<!--$-->${content}<!--/$-->${page.slice(close)}`;
+      boundary.lastIndex = m.index;
+      changed = true;
+    }
+    page = page.replace(/<template id="(P:[0-9a-z]+)"><\/template>/g, (whole, id: string) => {
+      const seg = intoP.get(id);
+      const content = seg === undefined ? undefined : segments.get(seg);
+      if (content === undefined) return whole;
+      changed = true;
+      return content;
+    });
+    if (!changed) break;
+  }
+  return page;
 }
 
 /**

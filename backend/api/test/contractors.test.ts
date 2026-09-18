@@ -276,17 +276,30 @@ describe('whether the rating sort is offered (8a)', () => {
 describe("the website's sitemap (8d)", () => {
   test('name slugs from the directory, newest first, the limit capped, and no phone asked for', async () => {
     const { db, seen } = fakeDb([{ slug: 'abu-ahmad-x7k2m9' }]);
-    assert.deepEqual(await contractorSitemap(db, 10), [{ slug: 'abu-ahmad-x7k2m9' }]);
+    assert.deepEqual(await contractorSitemap(db, 10), { items: [{ slug: 'abu-ahmad-x7k2m9' }], truncated: false });
     const sql = seen[0].sql;
     assert.ok(/FROM contractor_directory d/.test(sql), sql);
     assert.ok(/WHERE d.slug IS NOT NULL/.test(sql), sql);
-    assert.ok(/ORDER BY d.created_at DESC, d.id DESC/.test(sql), sql);
-    assert.ok(!/phone|accounts/.test(sql), 'the sitemap reads past the directory view');
-    assert.deepEqual(seen[0].params, [10]);
+    assert.ok(/ORDER BY d.created_at DESC, d.id\s/.test(sql), sql);
+    // The comment beside the query names the index it matches; the statement itself must
+    // not read the table behind the view, nor any phone.
+    const code = sql.replace(/--[^\n]*/g, '');
+    assert.ok(!/phone|accounts/.test(code), 'the sitemap reads past the directory view');
+    // One row past the limit, so a full page can be told from a cut one.
+    assert.deepEqual(seen[0].params, [11]);
     await contractorSitemap(db, 10 ** 9);
     await contractorSitemap(db, -1);
-    assert.deepEqual([seen[1].params, seen[2].params], [[SITEMAP_MAX], [SITEMAP_MAX]]);
+    assert.deepEqual([seen[1].params, seen[2].params], [[SITEMAP_MAX + 1], [SITEMAP_MAX + 1]]);
     assert.equal(SITEMAP_MAX, 5000);
+  });
+
+  test('truncated only when a row past the limit came back: exactly the limit is complete', async () => {
+    const rows = (n: number) => Array.from({ length: n }, (_, i) => ({ slug: `c-${i}` }));
+    const exactly = await contractorSitemap(fakeDb(rows(3)).db, 3);
+    assert.deepEqual([exactly.items.length, exactly.truncated], [3, false]);
+    const over = await contractorSitemap(fakeDb(rows(4)).db, 3);
+    assert.deepEqual([over.items.length, over.truncated], [3, true]);
+    assert.ok(!over.items.some((e) => e.slug === 'c-3'), 'the extra row was published');
   });
 });
 

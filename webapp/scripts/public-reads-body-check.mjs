@@ -456,6 +456,19 @@ function mustNotContain(body, where, values) {
 
 async function check() {
   if (!BASE_URL) throw new Error('BASE_URL is required');
+  // OPT-IN: save the boards' raw streamed HTML, for a parser fixture (8d: diff_boards must
+  // read cards that React streams in pieces, and only a real page has the real split).
+  // The pages hold this run's fixture sentinels and nothing else.
+  const capture = process.env.BODYCHECK_CAPTURE_DIR;
+  if (capture) {
+    const { writeFileSync, mkdirSync } = await import('node:fs');
+    mkdirSync(capture, { recursive: true });
+    for (const [name, path] of [['properties', '/properties'], ['marketplace', '/marketplace'],
+                                ['requests', '/requests'], ['contractors', '/contractors']]) {
+      writeFileSync(`${capture}/${name}.html`, (await get(path)).body);
+    }
+    console.log(`captured the boards into ${capture}`);
+  }
   const ids = JSON.parse(process.env.FIXTURE_IDS ?? '{}');
   const never = {
     loginPhone: S.loginPhone, nationalAddress: S.nationalAddress, specValue: S.specValue,

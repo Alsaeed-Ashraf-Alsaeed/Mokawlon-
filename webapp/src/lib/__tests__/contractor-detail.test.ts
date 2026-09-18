@@ -243,10 +243,12 @@ describe("the sitemap's contractor pages from Postgres (8d)", () => {
     });
   });
 
-  it("a directory that fills the cap says so", async () => {
-    const out = await contractorSitemapFromPostgres(db(5000));
-    expect([out.paths.length, out.truncated]).toEqual([5000, true]);
-    expect((await contractorSitemapFromPostgres(db(4999))).truncated).toBe(false);
+  it("a directory past the cap says so; one of exactly the cap does not", async () => {
+    // Core asks for one row past the cap: 5,001 rows back means somebody was left out.
+    const over = await contractorSitemapFromPostgres(db(5001));
+    expect([over.paths.length, over.truncated]).toEqual([5000, true]);
+    const exactly = await contractorSitemapFromPostgres(db(5000));
+    expect([exactly.paths.length, exactly.truncated]).toEqual([5000, false]);
   });
 });
 

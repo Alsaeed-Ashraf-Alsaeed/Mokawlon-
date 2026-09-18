@@ -970,3 +970,10 @@ A comparison gate that labels some differences "expected" is issuing its own sta
 0216 made a zero price unrepresentable, first setting every zero to NULL with a plain UPDATE. Run as the migration owner, that UPDATE met the publish triggers, which treat any change outside their exemption list as a seller's edit: on a seeded pre-0216 state, an approved live property and listing priced 0 both went back to pending with their approvals erased, off both boards. The same statements inside the ETL bypass kept both approved and live. Nothing from-empty could see it, because an empty table has nothing to update, and 0196 carries the same shape.
 
 **How to apply:** before an UPDATE in a migration, list the triggers on that table and what they do to a row the owner did not edit; run the fix inside the documented bypass when one applies; and test the migration by replaying it on a seeded pre-migration state, asserting the row's other columns (status, approval, liveness) as well as the one it meant to change.
+
+## 2026-09-18 — batch 8d, verified by mokawlon-47
+
+### A parser for streamed pages must splice the segments first (mokawlon-47, batch 8d)
+An HTML parser for streamed pages must splice $RS/$RC segments first; a card split across a flush boundary vanishes from every regex over the raw body, and the split moves with byte offsets. diff_boards' parser was rewritten in 8d to count nested `<li>`, and checked against pages whose cards were whole: /properties still read 11 of 12 cards and /marketplace 23 of 24, on the real image. A card missing on both sides is compared by nothing and reported by nothing.
+
+**How to apply:** pin a page parser with a page captured from the real server, and assert first that the capture contains the hard case (here, a card whose `<li>` holds no title). A hand-written fixture has only the shapes its author thought of.

@@ -20,6 +20,11 @@
 // `/me` page: DELIBERATELY LEFT, not missed. It is unindexed, and the same 308 covers its
 // links (`mokawlon-47`, 8a and 8b audits).
 //
+// AND THE APP: apple-app-site-association claims "/contractor/*" for the app. That holds for
+// a name address, but the app must then resolve a SLUG address, not only a phone one: a
+// shared link to the new page opens the app, which today reads the segment as a phone
+// (`mokawlon-47`, 8d audit). It is the app's half of the switch, with the app's API work.
+//
 // Anything but the two known values is REFUSED rather than read as the default.
 // A typo that quietly meant "firestore" would look like a cutover that worked and
 // never happened. And the value is not echoed: a connection string pasted into the

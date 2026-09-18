@@ -740,7 +740,7 @@ describe("the sitemap names the directory, and only the directory (8d)", () => {
       await account('+966552170009', 'c8d-live', true);
       await account('+966552170010', 'c8d-suspended', true, true);
       await account('+966552170011', 'c8d-customer', false);
-      const slugs = (await contractorSitemap(via)).map((e) => e.slug);
+      const slugs = (await contractorSitemap(via)).items.map((e) => e.slug);
       // Presence first: the query reached the fixture, so the absences below are decisions.
       assert.ok(slugs.includes('c8d-live'), 'the live contractor is not in the sitemap');
       assert.ok(!slugs.includes('c8d-suspended'), 'a suspended contractor is in the sitemap');

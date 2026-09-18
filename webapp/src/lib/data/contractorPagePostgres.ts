@@ -15,7 +15,7 @@
  */
 import { contractorById, resolveContractor } from "../../../../backend/core/src/contractor-detail.ts";
 import { contractorReviews } from "../../../../backend/core/src/contractor-reviews.ts";
-import { contractorSitemap, SITEMAP_MAX, type Queryer } from "../../../../backend/core/src/contractors.ts";
+import { contractorSitemap, type Queryer } from "../../../../backend/core/src/contractors.ts";
 import {
   contractorDetailFromCore, tradeOrder, type ContractorDetailView,
 } from "@/lib/models/contractorDetail";
@@ -55,16 +55,12 @@ export async function contractorPageFromPostgres(
 
 /**
  * The sitemap's contractor entries from Postgres (8d): name addresses only, from core's
- * directory enumerator. `truncated` is true when the directory filled the cap, the one
- * signal that the sitemap is short. C2's header records the Firestore sitemap truncating
- * silently at the same 5,000.
+ * directory enumerator, and whether the cap left anybody out (core asks for one row past
+ * it). C2's header records the Firestore sitemap truncating silently at the same 5,000.
  */
 export async function contractorSitemapFromPostgres(
   db: Queryer,
 ): Promise<{ paths: string[]; truncated: boolean }> {
-  const entries = await contractorSitemap(db);
-  return {
-    paths: entries.map((e) => `/contractor/${encodeURIComponent(e.slug)}`),
-    truncated: entries.length >= SITEMAP_MAX,
-  };
+  const { items, truncated } = await contractorSitemap(db);
+  return { paths: items.map((e) => `/contractor/${encodeURIComponent(e.slug)}`), truncated };
 }
