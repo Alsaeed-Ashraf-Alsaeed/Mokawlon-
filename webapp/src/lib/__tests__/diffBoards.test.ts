@@ -20,8 +20,11 @@ vi.mock("next/image", async () => {
 import { PropertyCard } from "@/components/PropertyCard";
 import type { PropertyCardView } from "@/lib/models/propertyCard";
 import {
-  MARKETPLACE_BOARD, UNPRICED, boardUrls, diffBoard, marketplaceUrls, nextPageHref, parseCards, type BoardCard,
+  MARKETPLACE_BOARD, REQUESTS_BOARD, UNPRICED, boardUrls, diffBoard, marketplaceUrls, nextPageHref,
+  parseCards, requestUrls, type BoardCard,
 } from "@/lib/diffBoards";
+import { RequestCard } from "@/components/RequestCard";
+import type { RequestCardView } from "@/lib/models/requestCard";
 import { ListingCard } from "@/components/ListingCard";
 import { cardFromListing } from "@/lib/models/listingCard";
 import { listingFromJson } from "@/lib/models/listing";
@@ -289,5 +292,75 @@ describe("the marketplace URLs it reads", () => {
 
   it("and the property board's URLs still say which board they are", () => {
     for (const u of boardUrls(["جدة"])) expect(u.board.base).toBe("properties");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The requests board (7d): a third markup, one ordering, and no declared class.
+
+/** A requests board page as the REAL RequestCard renders it. */
+const requestPage = (cards: Partial<RequestCardView>[]) =>
+  `<main>${renderToStaticMarkup(createElement("ul", null, ...cards.map((o, i) =>
+    createElement(RequestCard, {
+      key: i,
+      request: {
+        href: `/requests/${o.href ?? "sabaka-riyadh-7h3k9q"}`, title: "سباك", details: "ترميم دورة مياه",
+        place: "الرياض", budget: "5,000 – 9,000 ريال", postedAt: new Date("2026-07-15T16:33:00Z"),
+        status: "open", isUrgent: false, applicationsCount: 2, views: 11, photoCount: 1,
+        readiness: null, ...o,
+      } as RequestCardView,
+      index: i,
+    }),
+  )))}</main>`;
+
+describe("reading cards from a rendered REQUESTS board", () => {
+  it("the segment, the heading, the brief, the place and the budget, with its own descriptor", () => {
+    const [c] = parseCards(requestPage([{}]), REQUESTS_BOARD);
+    expect(c.segment).toBe("sabaka-riyadh-7h3k9q");
+    expect(c.title).toBe("سباك");
+    expect(c.meta).toBe("ترميم دورة مياه");
+    expect(c.place).toBe("الرياض");
+    expect(c.price).toContain("5,000");
+    // A requests card has no offer chip and no cover, so both read empty on either site.
+    expect([c.offer, c.type, c.cover]).toEqual(["", "", "no"]);
+  });
+
+  it("the status chip is the badge, and «عاجل» is not mistaken for it", () => {
+    expect(parseCards(requestPage([{ status: "closed" }]), REQUESTS_BOARD)[0].badge).toBe("مغلق");
+    expect(parseCards(requestPage([{ isUrgent: true }]), REQUESTS_BOARD)[0].badge).toBe("");
+  });
+
+  it("THE DESCRIPTOR IS NOT OPTIONAL: the other boards' selectors read a request card as nothing", () => {
+    const html = requestPage([{}]);
+    expect(parseCards(html)).toEqual([]);
+    expect(parseCards(html, MARKETPLACE_BOARD)).toEqual([]);
+    expect(parseCards(page([view({})]), REQUESTS_BOARD)).toEqual([]);
+  });
+
+  it("the next page link is the requests board's own", () => {
+    expect(nextPageHref('<a href="/requests?service=%D8%B3&amp;after=eyJhIjoxfQ">', REQUESTS_BOARD))
+      .toBe("/requests?service=%D8%B3&after=eyJhIjoxfQ");
+    expect(nextPageHref('<a href="/marketplace?after=eyJhIjoxfQ">', REQUESTS_BOARD)).toBeNull();
+  });
+});
+
+describe("the requests board's URLs", () => {
+  it("the board, a trade, «كل الحالات», «منذ» and each city — all newest, with no proof URL", () => {
+    const urls = requestUrls(["جدة"]);
+    const paths = urls.map((u) => u.path);
+    expect(urls).toHaveLength(5);
+    expect(paths).toContain("/requests?");
+    expect(paths).toContain(`/requests?${new URLSearchParams({ service: "سباك" })}`);
+    expect(paths).toContain("/requests?status=all");
+    expect(paths).toContain("/requests?since=30");
+    expect(paths).toContain(`/requests?${new URLSearchParams({ city: "جدة" })}`);
+    for (const u of urls) {
+      expect(u.board).toBe(REQUESTS_BOARD);
+      // ONE ORDERING: no sort axis, so neither declared class can arise and neither proof
+      // URL is built.
+      expect(u.query).toEqual({ sort: "newest", postedSince: false });
+      expect(u.withoutWindow).toBeUndefined();
+      expect(u.newest).toBeUndefined();
+    }
   });
 });

@@ -15,7 +15,7 @@
 // sites serve production data, keep the output out of the repository.
 
 import {
-  boardUrls, diffBoard, marketplaceUrls, nextPageHref, parseCards, MARKETPLACE_BOARD, PROPERTY_BOARD,
+  boardUrls, diffBoard, marketplaceUrls, nextPageHref, parseCards, requestUrls, PROPERTY_BOARD,
 } from '../src/lib/diffBoards.ts';
 
 const FS = (process.env.FIRESTORE_BASE ?? '').replace(/\/$/, '');
@@ -109,6 +109,7 @@ const urls = [
   { path: '/', board: PROPERTY_BOARD, query: { sort: 'newest', postedSince: false } },
   ...boardUrls(CITIES),
   ...marketplaceUrls(CITIES),
+  ...requestUrls(CITIES),
 ];
 for (const { path, board, query, withoutWindow, newest } of urls) {
   const [firestore, postgres] = await Promise.all([read(FS, path, board), read(PG, path, board)]);

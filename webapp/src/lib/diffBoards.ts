@@ -28,6 +28,12 @@
  * markup and a different link — so a BOARD descriptor says which, and the parser reads
  * the one it is given rather than guessing from the page.
  *
+ * THE REQUESTS BOARD (7d), which 7a moved: the board itself, a trade, a city, «منذ», and
+ * the «كل الحالات» tab. Its cards are `RequestCard`'s — a third markup — and it has ONE
+ * ordering, newest first, so the sort axis the two advert boards vary is absent and with
+ * it both declared classes: a requests board can differ only by which requests it shows
+ * and in what order.
+ *
  * NOT yet: the city list on the property board, the sitemaps, the map's pins and a sample
  * of DETAIL pages of either kind. NOT AT ALL: the requests board and the contractor
  * directory, which have not moved to Postgres; a "Phase B gate" reading of this tool does
@@ -72,8 +78,8 @@
  * whose class changed and call the two boards equal.
  */
 export interface Board {
-  /** `properties` or `marketplace` — the path under which a card links, and the board's own path. */
-  base: "properties" | "marketplace";
+  /** `properties`, `marketplace` or `requests` — the path a card links under, and the board's own path. */
+  base: "properties" | "marketplace" | "requests";
   price: RegExp;
   meta: RegExp;
   place: RegExp;
@@ -86,6 +92,23 @@ export const PROPERTY_BOARD: Board = {
   meta: /<p class="mt-2 line-clamp-1[^"]*"[^>]*>([\s\S]*?)<\/p>/,
   place: /<span class="truncate"[^>]*>([\s\S]*?)<\/span>/,
   badge: /<span class="absolute bottom-3 end-3 [^"]*"[^>]*>([\s\S]*?)<\/span>/,
+};
+
+/**
+ * The requests board. It has no price and no offer chip, so those fields read as empty on
+ * every card of both sites and compare equal; what a request card SAYS is its brief (the
+ * meta line), its place line and its «عاجل»/status chip.
+ */
+export const REQUESTS_BOARD: Board = {
+  base: "requests",
+  // A request's «price» is its budget, which is the one accented span in the footer.
+  price: /<span class="font-medium text-accent"[^>]*>([\s\S]*?)<\/span>/,
+  meta: /<p class="mt-2\.5 line-clamp-2[^"]*"[^>]*>([\s\S]*?)<\/p>/,
+  // The first span of the footer row: the city, «مدينة غير محددة» when none is known.
+  place: /<div class="mt-auto flex flex-wrap[^"]*"[^>]*><span>([\s\S]*?)<\/span>/,
+  // «عاجل», «مغلق» and «جاهز للتسعير» all sit in the heading row; the status chip is the
+  // one that says what the board is showing.
+  badge: /<span class="shrink-0 rounded-full bg-black\/5[^"]*"[^>]*>([\s\S]*?)<\/span>/,
 };
 
 export const MARKETPLACE_BOARD: Board = {
@@ -323,6 +346,25 @@ export function marketplaceUrls(cities: string[] = []): BoardUrl[] {
     urls.push(board({ offer, city: "الكل" }));
     for (const city of cities) urls.push(board({ offer, city }));
   }
+  return urls;
+}
+
+/**
+ * The requests board's URLs (7d).
+ *
+ * ONE ORDERING, so no sort or «since» axis on the two declared classes: `requestUrls`
+ * passes `newest` everywhere and neither proof URL is built. What varies is the filters —
+ * a trade («سباك»), a city, the «منذ» window and the «كل الحالات» tab, which on Postgres
+ * shows open requests only (7a) and is read here precisely so that difference is seen.
+ */
+export function requestUrls(cities: string[] = []): BoardUrl[] {
+  const urls: BoardUrl[] = [];
+  const board = (params: Record<string, string>) => urlOf(REQUESTS_BOARD, params);
+  urls.push(board({}));
+  urls.push(board({ service: "سباك" }));
+  urls.push(board({ status: "all" }));
+  urls.push(board({ since: "30" }));
+  for (const city of cities) urls.push(board({ city }));
   return urls;
 }
 
