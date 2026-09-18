@@ -13,31 +13,37 @@
  * Every string here ends up inside a <script> tag. `jsonLdScript` (safe.ts)
  * escapes on serialisation; builders stay data-only.
  */
-import type { UserModel } from "@/lib/models/user";
-import { earnedRating } from "@/lib/models/user";
+import type { ContractorCardView } from "@/lib/models/contractorCard";
 import type { PropertyCardView } from "@/lib/models/propertyCard";
 import { abs } from "@/lib/site";
 import { safeImageUrl } from "@/lib/safe";
 import { STORE_URLS } from "@/lib/appStore";
 
-/** The contractors a landing page lists, as a schema.org ItemList. */
-export function contractorsItemList(workers: UserModel[], listName: string) {
+/**
+ * The contractors a landing page lists, as a schema.org ItemList.
+ *
+ * Built from the CARDS the page renders (8b), never from a database record: the markup
+ * names exactly what the page shows. It took the Firestore `UserModel`, whose id is the
+ * phone, so the name fell back to the number and the URL carried it. A Postgres card has
+ * neither, and a Firestore card gives the same output it always did.
+ */
+export function contractorsItemList(workers: readonly ContractorCardView[], listName: string) {
   return {
     "@context": "https://schema.org",
     "@type": "ItemList",
     name: listName,
     numberOfItems: workers.length,
     itemListElement: workers.map((w, i) => {
-      const rating = earnedRating(w);
+      const rating = w.rating;
       return {
         "@type": "ListItem",
         position: i + 1,
         item: {
           "@type": "LocalBusiness",
-          name: w.name || w.phone,
-          url: abs(`/contractor/${encodeURIComponent(w.phone)}`),
-          areaServed: w.location || undefined,
-          knowsAbout: w.services.length ? w.services : undefined,
+          name: w.name,
+          url: abs(w.href),
+          areaServed: w.city ?? undefined,
+          knowsAbout: w.trades.length ? w.trades : undefined,
           ...(rating
             ? {
                 aggregateRating: {

@@ -4,10 +4,9 @@
 import type { Metadata } from "next";
 import { AppLink as Link } from "@/components/nav/AppLink";
 import { notFound } from "next/navigation";
-import { listContractors } from "@/lib/data/contractors";
+import { listContractorCards } from "@/lib/data/contractorCards";
 import { geoIndex, MIN_FOR_PAGE } from "@/lib/data/geoIndex";
 import { ContractorCard } from "@/components/ContractorCard";
-import { cardFromUser } from "@/lib/models/contractorCard";
 import { decodeSegment, jsonLdScript } from "@/lib/safe";
 import { contractorsItemList, faqJsonLd } from "@/lib/seo";
 import { PageHero } from "@/components/layout/PageHero";
@@ -68,7 +67,7 @@ export default async function CityTradePage({ params }: Params) {
   // guessed, which is exactly the thin page the floor exists to prevent.
   if (!info || info.count < MIN_FOR_PAGE) notFound();
 
-  const { workers } = await listContractors({ location: city, service: trade, limit: 15 });
+  const { cards: workers } = await listContractorCards({ location: city, service: trade, limit: 15 });
 
   // The rest of the mesh: this trade elsewhere, and this city's other trades.
   // Every link lands on a page that exists (pairs only holds those), which is
@@ -152,7 +151,7 @@ export default async function CityTradePage({ params }: Params) {
         ) : (
           <ul className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
             {workers.map((w, i) => (
-              <ContractorCard key={w.phone} worker={cardFromUser(w)} index={i} />
+              <ContractorCard key={w.href} worker={w} index={i} />
             ))}
           </ul>
         )}

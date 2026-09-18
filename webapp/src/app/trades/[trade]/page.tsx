@@ -4,11 +4,10 @@
 import type { Metadata } from "next";
 import { AppLink as Link } from "@/components/nav/AppLink";
 import { notFound } from "next/navigation";
-import { listContractors } from "@/lib/data/contractors";
+import { listContractorCards } from "@/lib/data/contractorCards";
 import { geoIndex } from "@/lib/data/geoIndex";
 import { TRADES } from "@/lib/generated/services";
 import { ContractorCard } from "@/components/ContractorCard";
-import { cardFromUser } from "@/lib/models/contractorCard";
 import { TradeIcon } from "@/components/TradeIcon";
 import { decodeSegment, jsonLdScript } from "@/lib/safe";
 import { contractorsItemList } from "@/lib/seo";
@@ -55,8 +54,8 @@ export default async function TradePage({ params }: Params) {
   const meta = known(trade);
   if (!meta) notFound();
 
-  const [{ workers }, { pairs }] = await Promise.all([
-    listContractors({ service: trade, limit: 12 }),
+  const [{ cards: workers }, { pairs }] = await Promise.all([
+    listContractorCards({ service: trade, limit: 12 }),
     geoIndex(),
   ]);
 
@@ -155,7 +154,7 @@ export default async function TradePage({ params }: Params) {
         ) : (
           <ul className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
             {workers.map((w, i) => (
-              <ContractorCard key={w.phone} worker={cardFromUser(w)} index={i} />
+              <ContractorCard key={w.href} worker={w} index={i} />
             ))}
           </ul>
         )}

@@ -18,6 +18,8 @@ vi.mock("next/image", async () => {
 });
 
 import { ContractorCard } from "@/components/ContractorCard";
+import { contractorsItemList } from "@/lib/seo";
+import { abs } from "@/lib/site";
 import { cardFromUser, contractorCardFromCore, type ContractorCardView } from "@/lib/models/contractorCard";
 import { earnedRating, isVerified, responseLabel, respondsFast, userFromJson, type UserModel } from "@/lib/models/user";
 import type { ContractorCard as CoreCard } from "../../../../backend/core/src/contractors.ts";
@@ -161,5 +163,43 @@ describe("the card as it renders", () => {
     const html = render(empty);
     expect(html).not.toMatch(/null|NaN|undefined|9665/);
     expect(html).toContain("لا توجد تقييمات بعد");
+  });
+});
+
+describe("the landing pages' JSON-LD is built from the cards (8b)", () => {
+  // Written out, not derived: this is what the live Firestore markup published before 8b,
+  // and a Firestore card must still produce it byte for byte.
+  it("a Firestore card gives the markup the live page always gave", () => {
+    const list = contractorsItemList([cardFromUser(user())], "سباك في الرياض");
+    expect(list.itemListElement[0].item).toEqual({
+      "@type": "LocalBusiness",
+      name: "مؤسسة البناء",
+      url: `${abs("/contractor/")}${encodeURIComponent(PHONE)}`,
+      areaServed: "الرياض",
+      knowsAbout: ["سباك", "كهربائي", "دهان", "نجار"],
+      aggregateRating: {
+        "@type": "AggregateRating", ratingValue: "4.5", reviewCount: 4, bestRating: 5, worstRating: 1,
+      },
+    });
+    // The live fallback, kept on the live path: a nameless Firestore contractor is named by number.
+    const nameless = contractorsItemList([cardFromUser(user({ name: "" }))], "x");
+    expect(nameless.itemListElement[0].item.name).toBe(PHONE);
+  });
+
+  it("a Postgres card's markup carries no phone, and links the name address", () => {
+    const list = contractorsItemList(
+      [contractorCardFromCore(core({ name: "" }), names), contractorCardFromCore(core(), names)], "x");
+    expect(list.numberOfItems).toBe(2);
+    expect(list.itemListElement[0].item.name).toBe("مقاول");
+    expect(list.itemListElement[1].item.url).toBe(abs("/contractor/moassasat-albinaa-7h3k"));
+    expect(JSON.stringify(list)).not.toMatch(/9665|\+966|ABOUT-SENTINEL/);
+  });
+
+  it("an unrated card and one with no city leave those properties out, not empty", () => {
+    const item = contractorsItemList(
+      [contractorCardFromCore(core({ ratingCount: 0, ratingAvg: null, trades: [] }),
+        { trades: [], city: null })], "x").itemListElement[0].item;
+    // What is PUBLISHED is the serialised markup, where an undefined property is absent.
+    expect(Object.keys(JSON.parse(JSON.stringify(item))).sort()).toEqual(["@type", "name", "url"]);
   });
 });

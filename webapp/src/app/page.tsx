@@ -3,7 +3,8 @@
 // المؤلف: السيد بدير
 import type { Metadata } from "next";
 import { AppLink as Link } from "@/components/nav/AppLink";
-import { listContractors, siteStats } from "@/lib/data/contractors";
+import { siteStats } from "@/lib/data/contractors";
+import { directoryHasRatings, listContractorCards } from "@/lib/data/contractorCards";
 import { propertiesItemList } from "@/lib/seo";
 import { jsonLdScript } from "@/lib/safe";
 import { marketplaceListingCount } from "@/lib/data/listingSurfaces";
@@ -12,7 +13,6 @@ import { livePropertyCards } from "@/lib/data/propertyCards";
 import { PropertyCard } from "@/components/PropertyCard";
 import { AdCard } from "@/components/AdCard";
 import { ContractorCard } from "@/components/ContractorCard";
-import { cardFromUser } from "@/lib/models/contractorCard";
 import { TradeIcon } from "@/components/TradeIcon";
 import { PropertySearch } from "@/components/properties/PropertySearch";
 import { PropertyFlyover } from "@/components/properties/PropertyFlyover";
@@ -65,11 +65,13 @@ export const revalidate = 3600;
  */
 export default async function Home() {
   // Lead with the highest-rated, and fall back to the newest when nothing is
-  // rated yet. `ratingScore` is written only by `onReviewWritten`, so the
-  // rating query returns nothing until real reviews land.
-  const rated = await listContractors({ byRating: true, limit: 6 });
-  const showingRated = rated.workers.length > 0;
-  const { workers } = showingRated ? rated : await listContractors({ limit: 6 });
+  // rated yet. Asked as its own question (8b), not read off an empty rating page:
+  // Postgres's rating order puts the unrated LAST rather than leaving them out, so
+  // a rating page is never empty there and would have headlined the newest
+  // contractors «الأعلى تقييماً». Cards, from whichever database public pages read.
+  const showingRated = await directoryHasRatings();
+  const { cards: workers } = await listContractorCards(
+    showingRated ? { byRating: true, limit: 6 } : { limit: 6 });
 
   const [stats, goods, ads, properties] = await Promise.all([
     siteStats(),
@@ -364,7 +366,7 @@ export default async function Home() {
         >
           <ul className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
             {workers.map((w, i) => (
-              <ContractorCard key={w.phone} worker={cardFromUser(w)} index={i} />
+              <ContractorCard key={w.href} worker={w} index={i} />
             ))}
           </ul>
         </Section>

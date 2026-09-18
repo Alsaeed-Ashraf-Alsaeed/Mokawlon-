@@ -28,10 +28,11 @@
  *    card applied, now applied by core for both clients (8a-i).
  */
 /*
- * ## This covers `/contractors` ONLY
+ * ## Who reads it
  *
- * Six other pages still build their contractor cards from Firestore in either mode, with the
- * phone link (see `mode.ts`). Public reads must not switch in production before 8b moves them.
+ * The directory (8a), and the home strip, city, city-and-trade and trade pages (8b). The
+ * contractor page's related rail and the signed-in saved list do not yet: see `mode.ts`,
+ * which says why public reads must not switch in production before 8c.
  */
 import {
   anyRatedContractor, listContractors, type ListQuery,
