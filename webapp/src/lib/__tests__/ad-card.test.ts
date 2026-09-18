@@ -122,6 +122,8 @@ describe("the ad surfaces from Postgres", () => {
     }) };
     const page = await adPageFromPostgres(db, places, trades, "khasm-al-azl-7h3k");
     expect(page.kind === "page" && page.view.place).toBe("الرياض · العليا");
+    // The canonical is the SLUG, never the uuid the row also has (mokawlon-47, 9 audit).
+    expect(page.kind === "page" && page.view.canonicalPath).toBe("/ads/khasm-al-azl-7h3k");
     // A district the catalogue does not know, only TYPED: the page names the city alone.
     const typedOnly = { query: async (sql: string) => ({
       rows: /WHERE slug = \$1/.test(sql) ? [{ id: row.id, slug: row.slug }]
@@ -141,6 +143,10 @@ describe("the ad surfaces from Postgres", () => {
       return { rows: [] };
     } };
     expect(await adPageFromPostgres(db, places, trades, "Fs1dAbCdEfGhIjKlMnOp"))
+      .toEqual({ kind: "redirect", to: "/ads/khasm-al-azl-7h3k" });
+    // THE UUID TOO, not only the legacy address: a uuid rendered in place of a redirect
+    // survived every unit test (mokawlon-47, 9 audit).
+    expect(await adPageFromPostgres(db, places, trades, coreCard().id))
       .toEqual({ kind: "redirect", to: "/ads/khasm-al-azl-7h3k" });
     expect(asked).toBe(1);
     const none = { query: async (sql: string) => ({ rows: /slug_resolve/.test(sql) ? [{ id: null }] : [] }) };

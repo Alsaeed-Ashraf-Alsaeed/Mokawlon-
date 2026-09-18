@@ -376,3 +376,33 @@ describe('P1 — a number analytics can read, however it is written', () => {
     }
   });
 });
+
+// L6 AND THE LOADER'S EXPIRY SWEEP (9): the sweep retires an approved advert past its end,
+// so for that advert either value of is_active is right. For every other the source rules.
+test('L6: is_active may be either value only for an advert the sweep may retire', async () => {
+  const { adsMatchSource } = await import('../src/verifiers.mjs');
+  const bad = (row, doc) => adsMatchSource.compare({ slug: 'ok', ...row }, doc)
+    .filter(([label, got, want]) => label === 'is_active' && got != want); // eslint-disable-line eqeqeq
+  // Swept, or not reached yet: both fine.
+  assert.equal(bad({ is_active: false, sweepable: true }, { isActive: true }).length, 0);
+  assert.equal(bad({ is_active: true, sweepable: true }, { isActive: true }).length, 0);
+  // Not past its end: it must be as the source says.
+  assert.equal(bad({ is_active: false, sweepable: false }, { isActive: true }).length, 1);
+  // Switched off in the source: off, whatever its expiry.
+  assert.equal(bad({ is_active: true, sweepable: true }, { isActive: false }).length, 1);
+  assert.equal(bad({ is_active: false, sweepable: false }, { isActive: false }).length, 0);
+});
+
+// load.mjs is a SCRIPT, so no test runs it; the sweep's place in it is pinned by its text
+// (comments removed): called on the load transaction's own handle, after the loaders and
+// BEFORE the deferred constraints and the verifiers, so they judge what will be committed.
+test('load.mjs sweeps expired adverts inside the load, before its checks', () => {
+  const src = readFileSync(new URL('../src/load.mjs', import.meta.url), 'utf8')
+    .replace(/\/\*[\s\S]*?\*\//g, '').split('\n').map((l) => l.replace(/\/\/.*$/, '')).join('\n');
+  const sweep = src.indexOf('await sweepExpired(sql)');
+  assert.ok(sweep > 0, 'load.mjs does not run the expiry sweeps on its transaction');
+  assert.equal(src.match(/sweepExpired\(/g)?.length, 1, 'the sweeps run more than once, or elsewhere');
+  assert.ok(sweep < src.indexOf("SET CONSTRAINTS ALL IMMEDIATE"), 'the sweeps run after the deferred checks');
+  assert.ok(sweep < src.indexOf('for (const v of DB_VERIFIERS)'), 'the sweeps run after the verifiers');
+  assert.ok(sweep < src.lastIndexOf("'COMMIT'"), 'the sweeps run after the commit');
+});

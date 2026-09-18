@@ -13,6 +13,7 @@
 // every source row was either loaded or explicitly parked — and because that
 // CHECK is inside the same transaction, a loader that lost rows cannot commit.
 // The arithmetic is the gate, not the log line.
+import { sweepExpired } from './sweep.mjs';
 import pg from 'pg';
 import { EXPORT_DIR, DB_VERIFIERS, manifest } from './verifiers.mjs';
 
@@ -279,6 +280,17 @@ try {
   // cleanly and the same load could fail the moment somebody typed --commit.
   // Forcing the deferred checks first means the dry run either fails or is
   // worth trusting.
+  // The three expiry sweeps, once, on what was loaded (`sweep.mjs` says why: a board's
+  // partial index keeps every expired-but-active row until a sweep retires it).
+  if (ok) {
+    try {
+      const retired = await sweepExpired(sql);
+      log(`  swept: ${Object.entries(retired).map(([fn, n]) => `${fn} ${n}`).join(', ')}`);
+    } catch (e) {
+      ok = false;
+      console.error(`\nFAILED at the expiry sweeps: ${e.message}`);
+    }
+  }
   if (ok) {
     try { await sql.query('SET CONSTRAINTS ALL IMMEDIATE'); }
     catch (e) {

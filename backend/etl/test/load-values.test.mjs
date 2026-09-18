@@ -290,3 +290,38 @@ test('L4 and L5 tell a zero from a NULL, which Number(null) === 0 could not', ()
   assert.deepEqual(priceMismatch(listingsMatchSource, { price: '1200.00', words_price: '1200.00' }, wordedGood), []);
   assert.equal(priceMismatch(listingsMatchSource, { price: null, words_price: '1200.00' }, wordedGood).length, 1);
 });
+
+// ## The loader's expiry sweeps (9, mokawlon-47)
+
+test('the sweeps retire an expired advert and keep its approval; a live one and a switched-off one are untouched', async (t) => {
+  if (needDb(t)) return;
+  const { sweepExpired, SWEEPS } = await import('../src/sweep.mjs');
+  await asPipeline(async () => {
+    const p = await owner(1);
+    const { rows: [o] } = await db.query('SELECT id FROM accounts WHERE phone = $1', [p]);
+    const ad = async (slug, days, active = true) => (await db.query(
+      `INSERT INTO sponsored_ads (publisher_id, slug, title, status, reviewed_at, is_active, expires_at)
+       VALUES ($1, $2, 'إعلان', 'approved', now() - interval '40 days', $3, now() + ($4 || ' days')::interval)
+       RETURNING id`, [o.id, slug, active, days])).rows[0].id;
+    const expired = await ad('sweep-expired', -1);
+    const live = await ad('sweep-live', 10);
+    const off = await ad('sweep-off', -1, false);
+    const before = (await db.query('SELECT reviewed_at FROM sponsored_ads WHERE id = $1', [expired])).rows[0].reviewed_at;
+
+    const retired = await sweepExpired(db);
+    assert.deepEqual(Object.keys(retired), SWEEPS, 'a sweep did not run');
+    assert.ok(retired.retire_expired_ads >= 1, `the expired advert was not retired: ${JSON.stringify(retired)}`);
+
+    const state = async (id) => (await db.query(
+      'SELECT status::text AS status, is_active, reviewed_at FROM sponsored_ads WHERE id = $1', [id])).rows[0];
+    const e = await state(expired);
+    // RETIRED, AND STILL APPROVED: a sweep is not a seller's edit (the 6a lesson — a data
+    // write the publish trigger judged sent approved rows back to pending).
+    assert.deepEqual([e.status, e.is_active], ['approved', false]);
+    assert.equal(e.reviewed_at.getTime(), before.getTime(), 'the approval was rewritten');
+    assert.deepEqual([(await state(live)).is_active, (await state(off)).is_active], [true, false]);
+
+    // Run to exhaustion: a second pass finds nothing.
+    assert.deepEqual(Object.values(await sweepExpired(db)), [0, 0, 0]);
+  });
+});

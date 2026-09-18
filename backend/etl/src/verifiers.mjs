@@ -1153,6 +1153,7 @@ export const adsMatchSource = fidelity({
   sql: `SELECT m.source_path, a.legacy_key, a.title, a.details, a.kind::text AS kind,
                a.city_id,
                a.status::text AS status, a.is_active, a.price_text, a.price, a.slug,
+               (a.status = 'approved' AND a.expires_at IS NOT NULL AND a.expires_at <= now()) AS sweepable,
                (SELECT count(*)::int FROM sponsored_ad_images i WHERE i.ad_id = a.id) AS images,
                (SELECT count(*)::int FROM sponsored_ad_trades t WHERE t.ad_id = a.id) AS trades
           FROM sponsored_ads a
@@ -1163,7 +1164,11 @@ export const adsMatchSource = fidelity({
     ['details', r.details, String(d.details ?? '').slice(0, 2000)],
     ['kind', r.kind, d.kind || null],
     ['status', r.status, d.status || 'pending'],
-    ['is_active', r.is_active, d.isActive !== false],
+    // The loader's expiry sweep (sweep.mjs) retires an approved advert past its end, so
+    // for THAT advert either value is right: swept, or not reached yet. An advert the
+    // source switched off must still be off, and any other must be as the source says.
+    ['is_active', r.is_active,
+     d.isActive === false ? false : (r.sweepable ? r.is_active : true)],
     ['price_text', r.price_text ?? '', d.price ?? ''],
     ['images', r.images, (d.images ?? []).filter((u) => typeof u === 'string' && u).length],
     ['slug is real', r.slug?.startsWith('pending-') ? 'placeholder' : 'ok', 'ok'],

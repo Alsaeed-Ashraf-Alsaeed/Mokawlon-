@@ -22,6 +22,14 @@
 // `/me` page: DELIBERATELY LEFT, not missed. It is unindexed, and the same 308 covers its
 // links (`mokawlon-47`, 8a and 8b audits).
 //
+// AND THE EXPIRY SWEEPS, which have no running caller yet. The boards' indexes are partial
+// on `is_active`, and the views filter expiry above the scan, so an advert, listing or
+// property past its end costs every board render until `retire_expired_*` retires it
+// (`mokawlon-47`, 9 audit: 20,000 expired ads cost the home strip 20,603 buffers against
+// 526 swept). The ETL runs all three once after it loads (`backend/etl/src/sweep.mjs`); the
+// worker's hourly cron must be running before the switch, or the cost grows with every
+// advert that expires afterwards.
+//
 // AND THE APP: apple-app-site-association claims "/contractor/*" for the app. That holds for
 // a name address, but the app must then resolve a SLUG address, not only a phone one: a
 // shared link to the new page opens the app, which today reads the segment as a phone

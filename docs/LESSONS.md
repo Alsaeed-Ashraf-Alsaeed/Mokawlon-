@@ -977,3 +977,10 @@ A comparison gate that labels some differences "expected" is issuing its own sta
 An HTML parser for streamed pages must splice $RS/$RC segments first; a card split across a flush boundary vanishes from every regex over the raw body, and the split moves with byte offsets. diff_boards' parser was rewritten in 8d to count nested `<li>`, and checked against pages whose cards were whole: /properties still read 11 of 12 cards and /marketplace 23 of 24, on the real image. A card missing on both sides is compared by nothing and reported by nothing.
 
 **How to apply:** pin a page parser with a page captured from the real server, and assert first that the capture contains the hard case (here, a card whose `<li>` holds no title). A hand-written fixture has only the shapes its author thought of.
+
+## 2026-09-19 — batch 9, verified by mokawlon-47
+
+### A view that filters on time needs a named caller for its sweep (mokawlon-47, batch 9)
+A partial index cannot hold a time predicate, so a board whose view filters on now() is index-served only while a sweep keeps retired rows out of the index. A sweep with no caller is a cost that grows with every row that expires. When a view filters on time, name who calls the sweep, and have the loader run it once. Measured on the sponsored strip as the app role: 20,000 expired-but-active adverts cost 20,603 buffers per render, and 526 once swept. The three `retire_expired_*` functions had no caller anywhere in the repository, and the ETL loaded every Firestore advert past its end as active.
+
+**How to apply:** for every view with `now()` in its filter, find the caller of the sweep that retires what the filter hides, and the loader's single run of it. If either is missing, the board slows by one row per expiry, forever, with every result still correct.
