@@ -26,6 +26,15 @@
  *    this path, and on the new platform no address carries one (owner, 18 September 2026).
  *  - A response time appears only from three answered quotes — the same floor Firestore's
  *    card applied, now applied by core for both clients (8a-i).
+ *  - THE RATING TAB IS A DIFFERENT SET, not only a different order. Firestore's
+ *    `orderBy("ratingScore")` leaves out every contractor without a score, and core's rating
+ *    order lists them LAST (NULLS LAST, argued in `contractors.ts`: nearly everyone is
+ *    unrated at cutover). With no rating floor, the tab here continues past the last rated
+ *    contractor into the unrated ones, where Firestore's ended. A floor removes the
+ *    difference, since an unrated contractor meets no floor. For 8d's diff_boards this is a
+ *    declared class. Its proof is a Postgres-only card with no rating, after the last rated
+ *    one: the same shape as UNPRICED_UNDER_PRICE_SORT (`mokawlon-47`, 8b audit). The home
+ *    strip does not inherit it, because it asks `directoryHasRatings` first.
  */
 /*
  * ## Who reads it

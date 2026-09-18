@@ -10,9 +10,10 @@
 // 18 September 2026). The directory (8a) and the home strip, city, city-and-trade and trade
 // pages with their JSON-LD (8b) now build their cards from the database public pages read.
 // Still Firestore in either mode: the contractor PAGE itself, which is the phone address,
-// and its related rail (both 8c); and the signed-in saved list, which stays on Firestore
-// until the write flip like every `/me` page, and whose links 8c's permanent redirect from
-// the phone address covers (`mokawlon-47`, 8a audit). The landing pages' counts and which
+// and its related rail (both 8c). The signed-in saved list stays on Firestore until the
+// write flip, like every `/me` page: DELIBERATELY LEFT, not missed. It is unindexed, and
+// 8c's permanent redirect from the phone address covers its links (`mokawlon-47`, 8a and
+// 8b audits). The landing pages' counts and which
 // of them exist follow the same switch since 8b-ii. The sitemap still lists every
 // contractor by `/contractor/<phone>` from Firestore (8d).
 //

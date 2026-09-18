@@ -23,6 +23,10 @@
  *    (`KNOWN_TRADES`) has nothing to remove.
  *  - The counts are of the directory VIEW, which leaves out a deleted, suspended or canary
  *    account; the Firestore sweep counted every contractor document.
+ *
+ * Either difference can decide whether a city or pair PAGE EXISTS. When 8d's diff_boards
+ * compares the landing pages, a page that is a 404 on one database only is one of these,
+ * and must be declared there, not read as a defect (`mokawlon-47`, 8b audit).
  */
 import { contractorGeo, MIN_FOR_PAGE } from "../../../../backend/core/src/contractor-geo.ts";
 import type { Queryer } from "../../../../backend/core/src/contractors.ts";
