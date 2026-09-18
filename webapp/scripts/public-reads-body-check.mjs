@@ -45,6 +45,16 @@
 // too — approved, so RLS admits it, and out of the view by its expiry — with sentinels of
 // its own, forbidden on every surface including its own page.
 //
+// AND THE PROPERTY BOARD SEEDS A LICENCE-LAPSED ADVERT BESIDE IT, because "hidden by the
+// view" is not one case. `mokawlon-47` built a view identical to `properties_live` minus
+// the licence clause alone, pointed G5 at it, and the whole check passed: a predicate that
+// keeps approval, activity, the deal, deletion, expiry and owner visibility and forgets
+// REGA's licence clock publishes a lapsed advert's page, and nothing here saw it. That is
+// 0215's shape — one case per condition, because a hand-written predicate forgets exactly
+// one — and the licence clock is the condition with no listing twin. Its expiry is set at
+// INSERT: an UPDATE of that column is a seller edit and would send the advert back to
+// pending, hiding it for the wrong reason.
+//
 // ## The fillers and the pending advert have sentinels of their own
 //
 // They shared the live villa's description and contact number, which the property page
@@ -95,6 +105,10 @@ const S = {
   expiredDescription: 'BODYCHECK-EXPIRED-DESCRIPTION',
   expiredContactPhone: '+966552160008',
   expiredSlug: `bodycheck-${N}-expired`,
+  lapsedTitle: `BODYCHECK-${N}-LAPSED-VILLA`,
+  lapsedDescription: 'BODYCHECK-LAPSED-DESCRIPTION',
+  lapsedContactPhone: '+966552160010',
+  lapsedSlug: `bodycheck-${N}-lapsed`,
   fillerSlug: (i) => `bodycheck-${N}-filler-${i}`,
 
   // The marketplace (6d). Its own sentinels throughout: a listing shares the property
@@ -157,7 +171,7 @@ async function seed() {
     const advert = async ({ slug, title, offerType, offerGroup, approve, legacyKey = null,
                             description = S.description, contactPhone = S.contactPhone,
                             districtRaw = S.districtRaw, nationalAddress = S.nationalAddress,
-                            expiresInDays = 60 }) => {
+                            expiresInDays = 60, licenceExpiry = '2999-01-01' }) => {
       await db.query('BEGIN');
       const id = (await db.query(
         `INSERT INTO properties (owner_id, slug, legacy_key, title, description, property_type, offer_type,
@@ -166,10 +180,11 @@ async function seed() {
                                  ad_license_number, ad_license_expiry, rights_notes)
          VALUES ($1,$2,$3,$4,$5,'villa',$6,$7,$8,$9,$10,$11, point($16::float8, $17::float8),
                  $18, $12, $13, 2500000, 400, $14::jsonb,
-                 '7200099001', '2999-01-01', $15) RETURNING id`,
+                 '7200099001', $19::date, $15) RETURNING id`,
         [owner, slug, legacyKey, title, description, offerType, offerGroup, riyadh.id, riyadh.region_id,
          olaya.id, districtRaw, nationalAddress, contactPhone,
-         JSON.stringify({ bathrooms: 3, callMe: S.specValue }), S.rightsNotes, S.lng, S.lat, S.locationUrl])).rows[0].id;
+         JSON.stringify({ bathrooms: 3, callMe: S.specValue }), S.rightsNotes, S.lng, S.lat, S.locationUrl,
+         licenceExpiry])).rows[0].id;
       await db.query(`INSERT INTO property_images (property_id, ordinal, url) VALUES
         ($1,1,'https://firebasestorage.googleapis.com/v0/b/x/o/a.webp'),
         ($1,2,'https://firebasestorage.googleapis.com/v0/b/x/o/b.webp'),
@@ -197,6 +212,11 @@ async function seed() {
     // `properties_live` refuses.
     await advert({ slug: S.expiredSlug, title: S.expiredTitle, offerType: 'sale', offerGroup: 'sale', approve: true,
                    expiresInDays: -1, description: S.expiredDescription, contactPhone: S.expiredContactPhone });
+    // APPROVED, unexpired, and its REGA licence runs out TODAY in Riyadh — the view wants
+    // `ad_license_expiry > today`, so this advert is live by every other condition.
+    await advert({ slug: S.lapsedSlug, title: S.lapsedTitle, offerType: 'sale', offerGroup: 'sale', approve: true,
+                   licenceExpiry: (await db.query(`SELECT (now() AT TIME ZONE 'Asia/Riyadh')::date AS d`)).rows[0].d,
+                   description: S.lapsedDescription, contactPhone: S.lapsedContactPhone });
     await db.query(`INSERT INTO legacy_slugs (entity, old_slug, entity_id) VALUES ('property', $1, $2)`,
       [S.oldAddress, live]);
 
@@ -308,6 +328,9 @@ async function check() {
     // publishes it where a pending one would still be refused by row security.
     expiredTitle: S.expiredTitle, expiredDescription: S.expiredDescription,
     expiredContactPhone: S.expiredContactPhone,
+    // The licence-lapsed advert: live by every condition but REGA's clock.
+    lapsedTitle: S.lapsedTitle, lapsedDescription: S.lapsedDescription,
+    lapsedContactPhone: S.lapsedContactPhone,
   };
   const noCoordinate = { lng: S.lng, lat: S.lat };
   const cardNever = {
@@ -373,6 +396,8 @@ async function check() {
   for (const [where, path, sentinels] of [
     ['expired property page', `/properties/${S.expiredSlug}`,
      { title: S.expiredTitle, description: S.expiredDescription, contactPhone: S.expiredContactPhone }],
+    ['licence-lapsed property page', `/properties/${S.lapsedSlug}`,
+     { title: S.lapsedTitle, description: S.lapsedDescription, contactPhone: S.lapsedContactPhone }],
   ]) {
     const r = await get(path);
     if (r.status === 404 || /noindex/.test(r.body)) ok(`${where} is not a page (${r.status}, noindex)`);
@@ -386,7 +411,8 @@ async function check() {
   else {
     mustContain(map.body, 'sitemap', { slug: `/properties/${S.slug}` });
     mustNotContain(map.body, 'sitemap', { pendingSlug: `/properties/${S.pendingSlug}`,
-      expiredSlug: `/properties/${S.expiredSlug}`, liveId: ids.live, legacyKey: S.legacyKey });
+      expiredSlug: `/properties/${S.expiredSlug}`, lapsedSlug: `/properties/${S.lapsedSlug}`,
+      liveId: ids.live, legacyKey: S.legacyKey });
   }
 
   // ## The marketplace (6d)
