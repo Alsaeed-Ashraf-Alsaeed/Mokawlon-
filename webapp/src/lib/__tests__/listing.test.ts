@@ -129,16 +129,27 @@ describe("composition", () => {
     // numbers twice, in two sections, with nothing keeping the answers in
     // step. It was invisible in the source, where the two lists sit four
     // hundred lines apart, and obvious the moment the form was on screen.
-    const TOP_LEVEL = ["quantity", "unit", "minOrder", "price", "title",
-      "description", "city", "district", "brand", "model", "images"];
+    const TOP_LEVEL = new Set(["quantity", "unit", "minOrder", "price", "title",
+      "description", "city", "district", "brand", "model", "images"]);
+    // ONE ASSERTION OVER EVERY TYPE, not one per field. This ran `expect` for each of
+    // ~30,000 (type, offer, field) triples, which is 40s of assertion machinery on a busy
+    // machine — it timed out in pre-push twice, under load, on a change that did not touch
+    // it. A gate that fails when the machine is busy is a gate people learn to bypass, and
+    // bypassing this one is forbidden. Collecting first is also a better failure: every
+    // duplicate at once, rather than the first.
+    const twice: string[] = [];
+    let checked = 0;
     for (const t of LISTING_TYPES) {
       for (const o of t.offerTypes) {
         for (const f of fieldsFor(t, o)) {
-          expect(TOP_LEVEL, `${t.key}/${o} asks '${f.key}' twice`)
-            .not.toContain(f.key);
+          checked += 1;
+          if (TOP_LEVEL.has(f.key)) twice.push(`${t.key}/${o} asks '${f.key}' twice`);
         }
       }
     }
+    // The control: the walk really covered the catalogue rather than nothing.
+    expect(checked).toBeGreaterThan(1000);
+    expect(twice).toEqual([]);
   });
 
   it("a مطلوب post is never asked about supplying anything", () => {
