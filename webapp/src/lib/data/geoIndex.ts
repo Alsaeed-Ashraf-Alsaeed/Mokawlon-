@@ -24,20 +24,16 @@ import { adminDb } from "@/lib/firebase/admin";
 import { ALL_CITIES_SENTINEL, canonicalCity } from "@/lib/cities";
 import { TRADES } from "@/lib/generated/services";
 import { cachedListing } from "./cached";
+import { publicReader } from "@/lib/postgres/reader";
+import { geoIndexFor, heldGeoIndex, MIN_FOR_PAGE, type GeoIndex } from "./contractorGeoPostgres";
 
 const KNOWN_TRADES = new Set(TRADES.map((t) => t.label));
 
-/** Below this, a combination is served by the filtered directory, not a page. */
-export const MIN_FOR_PAGE = 2;
+/** Below this, a combination is served by the filtered directory, not a page. Core's C6
+ *  owns the number (8b-ii), so the two databases cannot build different page sets. */
+export { MIN_FOR_PAGE, type GeoIndex };
 
 export { ALL_CITIES_SENTINEL };
-
-export interface GeoIndex {
-  /** city -> contractor count, descending. */
-  cities: Array<{ city: string; count: number }>;
-  /** `city||trade` -> contractor count, for pairs at or above the floor. */
-  pairs: Array<{ city: string; trade: string; count: number }>;
-}
 
 const configured = (): boolean => Boolean(process.env.FIREBASE_SERVICE_ACCOUNT);
 
@@ -90,7 +86,16 @@ const sharedGeoIndex = cachedListing<Record<string, never>, GeoIndex>(
   TTL_MS / 1000,
 );
 
-export async function geoIndex(): Promise<GeoIndex> {
+// Built once per process, so the hold is shared by every page that asks — the choice lives
+// in `contractorGeoPostgres.ts`, where a test reaches it.
+const postgresGeoIndex = heldGeoIndex(publicReader);
+
+/** The index from the database public pages read (8b-ii). */
+export function geoIndex(): Promise<GeoIndex> {
+  return geoIndexFor(process.env, postgresGeoIndex, firestoreGeoIndex);
+}
+
+async function firestoreGeoIndex(): Promise<GeoIndex> {
   if (cached && Date.now() - cached.at < TTL_MS) return cached.value;
   if (!configured()) return { cities: [], pairs: [] };
 

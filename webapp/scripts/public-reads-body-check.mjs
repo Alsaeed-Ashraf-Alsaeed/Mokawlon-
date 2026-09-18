@@ -3,7 +3,8 @@
 // المؤلف: السيد بدير
 //
 // THE RAW RESPONSE BODY CHECK for public pages in postgres mode (5g, the marketplace in 6d,
-// the requests board in 7d).
+// the requests board in 7d, and in 8b the pages that list contractors: the directory, the
+// home strip, a city, a city and trade, and a trade).
 //
 // Every property surface moved to Postgres was held by unit tests on its shapes, but
 // the wiring in pages and routes — which view reaches which client component, what the
@@ -172,6 +173,24 @@ const S = {
     // marketplace's `{phone}__{date}`. It still redirects.
     oldAddress: '2025-03-02 10:00:00.000000',
   },
+
+  // The contractor directory and the pages that list contractors (8b). NO NUMBER IN ANY
+  // ADDRESS, OR ON ANY CARD (owner, 18 September 2026): a contractor's login number and
+  // the profile's contact number are forbidden on every card surface, and so is any
+  // `/contractor/+966…` link. The contractor's own PAGE is 8c and is not read here.
+  contractor: {
+    loginPhone: '+966552160012',
+    contactPhone: '+966552160013',
+    secondLoginPhone: '+966552160014',
+    suspendedLoginPhone: '+966552160015',
+    name: `BODYCHECK-${N}-CONTRACTOR`,
+    secondName: `BODYCHECK-${N}-CONTRACTOR-TWO`,
+    suspendedName: `BODYCHECK-${N}-SUSPENDED-CONTRACTOR`,
+    aboutMe: 'BODYCHECK-CONTRACTOR-ABOUT',
+    slug: `bodycheck-${N}-contractor`,
+    secondSlug: `bodycheck-${N}-contractor-two`,
+    suspendedSlug: `bodycheck-${N}-contractor-suspended`,
+  },
 };
 
 function fail(msg) { console.error(`FAIL: ${msg}`); process.exitCode = 1; }
@@ -192,7 +211,9 @@ async function seed() {
     await db.query(`DELETE FROM legacy_slugs WHERE entity_id IN
                       (SELECT r.id FROM requests r JOIN accounts a ON a.id = r.customer_id WHERE a.phone = $1)`,
       [S.request.customerPhone]);
-    await db.query(`DELETE FROM accounts WHERE phone IN ($1, $2)`, [S.loginPhone, S.request.customerPhone]);
+    await db.query(`DELETE FROM accounts WHERE phone IN ($1, $2, $3, $4, $5)`,
+      [S.loginPhone, S.request.customerPhone, S.contractor.loginPhone, S.contractor.secondLoginPhone,
+       S.contractor.suspendedLoginPhone]);
     await db.query('COMMIT');
 
     const owner = (await db.query(
@@ -327,7 +348,38 @@ async function seed() {
     await db.query(`INSERT INTO legacy_slugs (entity, old_slug, entity_id) VALUES ('request', $1, $2)`,
       [R.oldAddress, openRequest]);
 
-    console.log(JSON.stringify({ owner, live, liveListing, customer, openRequest }));
+    // ## The contractors (8b)
+    // Created LAST, so the first is the newest contractor in the database and on the first
+    // page of every newest-first list. It is also rated, so it leads the home strip
+    // whether or not anybody else in this database is: the strip shows the highest-rated
+    // when anyone is rated. The second makes the city-and-trade pair reach the page floor
+    // of two. The suspended one is in the city and the trade too, and out of the view.
+    const C = S.contractor;
+    const tradeLabel = (await db.query('SELECT label FROM trades WHERE id = $1', [trade])).rows[0].label;
+    await db.query('BEGIN');
+    await db.query("SELECT set_config('app.role', 'etl', true)");
+    const contractor = async ({ phone, name, slug, rated = false, suspended = false }) => {
+      const id = (await db.query(
+        `INSERT INTO accounts (phone, name, slug, city_id, region_id, about_me, suspended_at, suspended_until)
+         VALUES ($1,$2,$3,$4,$5,$6, CASE WHEN $7 THEN now() END, CASE WHEN $7 THEN now() + interval '30 days' END)
+         RETURNING id`,
+        [phone, name, slug, riyadh.id, riyadh.region_id, C.aboutMe, suspended])).rows[0].id;
+      await db.query(
+        `INSERT INTO contractor_profiles (account_id, contact_phone, rating_count, rating_avg, rating_score,
+                                          quote_responses, quote_response_minutes)
+         VALUES ($1, $2, $3, $4, CASE WHEN $3::int = 0 THEN NULL ELSE rating_score($3::int, $4::numeric) END, 4, 170)`,
+        [id, C.contactPhone, rated ? 500 : 0, rated ? 5 : null]);
+      await db.query(
+        'INSERT INTO contractor_trades (account_id, trade_id, ordinal, is_primary) VALUES ($1,$2,1,true)', [id, trade]);
+      return id;
+    };
+    await contractor({ phone: C.suspendedLoginPhone, name: C.suspendedName, slug: C.suspendedSlug, suspended: true });
+    const secondContractor = await contractor({ phone: C.secondLoginPhone, name: C.secondName, slug: C.secondSlug });
+    const liveContractor = await contractor({ phone: C.loginPhone, name: C.name, slug: C.slug, rated: true });
+    await db.query('COMMIT');
+
+    console.log(JSON.stringify({ owner, live, liveListing, customer, openRequest, liveContractor, secondContractor,
+                                 tradeLabel }));
   } finally {
     await db.end();
   }
@@ -663,6 +715,37 @@ async function check() {
       closedRequestSlug: `/requests/${R.closedSlug}`, pendingRequestSlug: `/requests/${R.pendingSlug}`,
       requestId: ids.openRequest, requestOldAddress: encodeURIComponent(R.oldAddress),
     });
+  }
+
+  // ## The contractors (8b)
+  const C = S.contractor;
+  if (!ids.tradeLabel) fail('the seed did not report the fixture trade');
+  const contractorNever = {
+    contractorLogin: C.loginPhone, contractorContact: C.contactPhone,
+    secondLogin: C.secondLoginPhone, suspendedLogin: C.suspendedLoginPhone,
+    suspendedName: C.suspendedName, aboutMe: C.aboutMe,
+    contractorId: ids.liveContractor, secondContractorId: ids.secondContractor,
+    // Any phone address at all, in either spelling a link can take.
+    phoneLink: '/contractor/+966', phoneLinkEncoded: '/contractor/%2B966',
+  };
+  // PRESENCE FIRST: each page must show the fixture contractor's card before its absences
+  // mean anything. A page still reading Firestore would render no card here, because the
+  // image has no Firestore credentials, and every absence would pass (`mokawlon-47`).
+  const city = encodeURIComponent('الرياض');
+  const tradeSeg = encodeURIComponent(ids.tradeLabel ?? '');
+  for (const [where, path, extra] of [
+    ['contractor directory', '/contractors', {}],
+    ['home contractor strip', '/', { stripHeading: 'المقاولون الأعلى تقييماً' }],
+    ['contractor city page', `/contractors/${city}`, { jsonLd: 'LocalBusiness' }],
+    ['contractor city-and-trade page', `/contractors/${city}/${tradeSeg}`,
+     { jsonLd: 'LocalBusiness', second: C.secondName }],
+    ['trade page', `/trades/${tradeSeg}`, { jsonLd: 'LocalBusiness' }],
+  ]) {
+    const r = await get(path);
+    if (r.status !== 200) { fail(`${where} answered ${r.status}`); continue; }
+    const { body } = withoutCursors(r.body, where);
+    mustContain(body, where, { name: C.name, cardLink: `/contractor/${C.slug}`, ...extra });
+    mustNotContain(body, where, contractorNever);
   }
 
   // The map's pins: exactly the pin keys, the slug as id.
