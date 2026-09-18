@@ -20,9 +20,13 @@
  *    maintains, where Firestore read `ratingScore` off the user document. It is the same
  *    formula, the average pulled toward 4 by five phantom reviews. So «٤٫٥ فأعلى» filters on
  *    that score on both databases, not on the average the card prints (`mokawlon-47`, 8b
- *    audit: on the raw average, one five-star review, score 4.17, cleared 4.5). A contractor
- *    whose Firestore counters drifted from their reviews sorts and filters by the
- *    recomputed figure here.
+ *    audit: on the raw average, one five-star review, score 4.17, cleared 4.5). The two
+ *    scores agree because the prior is the same (4.0 over five reviews), and the fourth-
+ *    decimal rounding here never crosses an offered floor. They also need the same inputs:
+ *    a contractor whose Firestore counters drifted from their reviews would score
+ *    differently, and the ETL checks BOTH sides, the contractors verifier against the source
+ *    counters and verifier H against a recompute from the reviews. So a drifted contractor
+ *    fails the load instead of passing silently.
  *  - The city is the catalogue's name for `city_id`; Firestore printed the free-text
  *    location. A contractor whose city never resolved shows no city line.
  *  - A contractor with no name reads «مقاول», never a phone number: there is no number on
