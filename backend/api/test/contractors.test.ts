@@ -280,7 +280,9 @@ describe("the website's sitemap (8d)", () => {
     const sql = seen[0].sql;
     assert.ok(/FROM contractor_directory d/.test(sql), sql);
     assert.ok(/WHERE d.slug IS NOT NULL/.test(sql), sql);
-    assert.ok(/ORDER BY d.created_at DESC, d.id\s/.test(sql), sql);
+    // EXACTLY this order: the ascending tiebreak halved the buffers (the query's comment),
+    // and no behaviour would change if it flipped back (mokawlon-47, 8d verification).
+    assert.ok(/ORDER BY d\.created_at DESC, d\.id\s+LIMIT/.test(sql), sql);
     // The comment beside the query names the index it matches; the statement itself must
     // not read the table behind the view, nor any phone.
     const code = sql.replace(/--[^\n]*/g, '');

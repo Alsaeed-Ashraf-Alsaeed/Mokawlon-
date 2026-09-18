@@ -367,12 +367,14 @@ export async function contractorSitemap(
 ): Promise<{ items: { slug: string }[]; truncated: boolean }> {
   const n = Number.isInteger(limit) && limit > 0 ? Math.min(limit, SITEMAP_MAX) : SITEMAP_MAX;
   const { rows } = await db.query(
-    // THE TIEBREAK RUNS ASCENDING, to match accounts_created (created_at DESC, id): measured
-    // by mokawlon-47 as the app role over 10,000 contractors and 40,000 newer customers, the
-    // DESC tiebreak read 62,625 buffers in 200-370 ms and this one about half. Either way
-    // every directory row is read and top-N sorted, because row security on accounts keeps
-    // the index from serving the order; linear in contractors, fine behind an hourly
-    // revalidate, to revisit near 100,000. A sitemap needs a stable order, not a newest one.
+    // THE TIEBREAK RUNS ASCENDING because it measured cheaper, not because an index serves
+    // it. mokawlon-47, as the app role over 10,000 contractors and 40,000 newer customers:
+    // the DESC tiebreak read 62,625 buffers in 200-370 ms; this one plans as a Merge Join
+    // through accounts_pkey and read 31,974. Neither uses accounts_created: row security on
+    // accounts keeps that index from serving the order either way, so every directory row is
+    // read and top-N sorted. Linear in contractors, fine behind an hourly revalidate, to
+    // revisit near 100,000. A sitemap needs a stable order, not a newest one. Pinned in
+    // contractors.test.ts, since nothing else would notice it flipped back.
     `SELECT d.slug FROM contractor_directory d
       WHERE d.slug IS NOT NULL
       ORDER BY d.created_at DESC, d.id

@@ -527,6 +527,19 @@ describe("A CARD REACT STREAMED IN PIECES is read whole (8d, mokawlon-47)", () =
     expect(new Set(cards.map((c) => c.segment)).size).toBe(12);
   });
 
+  it("A BOUNDARY WHOSE FALLBACK NESTS ITS OWN BOUNDARY is replaced up to ITS close, not the first one", () => {
+    // Built, not captured: no page served today nests one, so no capture reaches this code
+    // (mokawlon-47, 8d verification: ending at the first close survived every capture).
+    const streamed = '<main><!--$?--><template id="B:0"></template><p>loading</p>'
+      + '<!--$--><span>inner fallback</span><!--/$--><p>still loading</p><!--/$--><footer>AFTER</footer></main>'
+      + '<div hidden id="S:0"><ul><li class="rise-in"><a href="/properties/x"><h3>x</h3></a></li></ul></div>'
+      + '<script>$RC("B:0","S:0")</script>';
+    const page = resolveStream(streamed);
+    expect(page).toContain("<footer>AFTER</footer>");
+    expect(page).not.toMatch(/loading|inner fallback/);
+    expect(parseCards(page).map((c) => c.title)).toEqual(["x"]);
+  });
+
   it("after splicing, no template waits for a segment, and a page that did not stream is untouched", () => {
     expect(resolveStream(raw)).not.toMatch(/<template id="[BP]:/);
     const plain = "<main><ul><li class=\"rise-in\"><a href=\"/properties/x\"><h3>x</h3></a></li></ul></main>";
