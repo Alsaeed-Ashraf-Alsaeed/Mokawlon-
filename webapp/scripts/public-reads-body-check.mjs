@@ -195,6 +195,10 @@ const S = {
     // never carry (the live page serialises every reviewer's phone into its reply widget).
     work: `BODYCHECK-${N}-WORK`,
     hiddenWork: 'BODYCHECK-HIDDEN-WORK',
+    // The ideas gallery (10): the visible work's old Firestore address was its image URL,
+    // percent-encoded; a suspended contractor's work is on no surface at all.
+    workImage: `https://firebasestorage.googleapis.com/v0/b/x/o/images%2Fwork-${N}.webp`,
+    suspendedWork: `BODYCHECK-${N}-SUSPENDED-WORK`,
     review: `BODYCHECK-${N}-REVIEW`,
   },
 
@@ -412,11 +416,19 @@ async function seed() {
     // The second contractor's page (8c). On the SECOND contractor because a review fires the
     // rating trigger, which recomputes the subject's rating from its reviews: on the first,
     // it would replace the fixture's rating and could drop it off the home strip.
+    const liveWork = (await db.query(
+      `INSERT INTO contractor_portfolio (account_id, ordinal, title, image_url, is_hidden, legacy_photo_id)
+       VALUES ($1, 1, $2, $3, false, $4) RETURNING id`,
+      [secondContractor, C.work, C.workImage, encodeURIComponent(C.workImage)])).rows[0].id;
     await db.query(
-      `INSERT INTO contractor_portfolio (account_id, ordinal, title, image_url, is_hidden) VALUES
-         ($1, 1, $2, 'https://firebasestorage.googleapis.com/v0/b/x/o/work.webp', false),
-         ($1, 2, $3, 'https://firebasestorage.googleapis.com/v0/b/x/o/hidden.webp', true)`,
-      [secondContractor, C.work, C.hiddenWork]);
+      `INSERT INTO contractor_portfolio (account_id, ordinal, title, image_url, is_hidden)
+       VALUES ($1, 2, $2, 'https://firebasestorage.googleapis.com/v0/b/x/o/hidden.webp', true)`,
+      [secondContractor, C.hiddenWork]);
+    const suspended = (await db.query('SELECT id FROM accounts WHERE phone = $1', [C.suspendedLoginPhone])).rows[0].id;
+    await db.query(
+      `INSERT INTO contractor_portfolio (account_id, ordinal, title, image_url)
+       VALUES ($1, 1, $2, 'https://firebasestorage.googleapis.com/v0/b/x/o/suspended.webp')`,
+      [suspended, C.suspendedWork]);
     await db.query(
       `INSERT INTO reviews (subject_id, rater_id, legacy, rate, body) VALUES ($1, $2, true, 5, $3)`,
       [secondContractor, customer, C.review]);
@@ -454,7 +466,7 @@ async function seed() {
     await db.query('COMMIT');
 
     console.log(JSON.stringify({ owner, live, liveListing, customer, openRequest, liveContractor, secondContractor,
-                                 tradeLabel, liveAd }));
+                                 tradeLabel, liveAd, liveWork }));
   } finally {
     await db.end();
   }
@@ -901,6 +913,44 @@ async function check() {
   if (suspendedPage.status === 404 || /noindex/.test(suspendedPage.body)) ok(`a suspended contractor has no page (${suspendedPage.status})`);
   else fail(`a suspended contractor's page answered ${suspendedPage.status} without noindex`);
   mustNotContain(suspendedPage.body, 'the suspended contractor page', { suspendedName: C.suspendedName, suspendedLogin: C.suspendedLoginPhone });
+
+  // ## The ideas gallery and a photograph's page (10). The maker is the second contractor:
+  // their NAME and their name address, never their number. Nowhere: any contractor's login,
+  // the hidden work, the suspended contractor's work, the profile contact, the account ids,
+  // and any phone address.
+  const ideaNever = {
+    firstLogin: C.loginPhone, secondLogin: C.secondLoginPhone, suspendedLogin: C.suspendedLoginPhone,
+    contractorContact: C.contactPhone, hiddenWork: C.hiddenWork, suspendedWork: C.suspendedWork,
+    contractorId: ids.liveContractor, secondContractorId: ids.secondContractor,
+    phoneLink: '/contractor/+966', phoneLinkEncoded: '/contractor/%2B966',
+  };
+  const gallery = await get('/ideas');
+  if (gallery.status !== 200) fail(`ideas gallery answered ${gallery.status}`);
+  else {
+    mustContain(gallery.body, 'ideas gallery', { work: C.work, workLink: `/ideas/${ids.liveWork}`, maker: C.secondName });
+    mustNotContain(gallery.body, 'ideas gallery', ideaNever);
+  }
+  const ideaPage = await get(`/ideas/${ids.liveWork}`);
+  if (ideaPage.status !== 200) fail(`idea page answered ${ideaPage.status}`);
+  else {
+    mustContain(ideaPage.body, 'idea page', {
+      work: C.work, maker: C.secondName, makerLink: `/contractor/${C.secondSlug}`, canonical: `/ideas/${ids.liveWork}`,
+    });
+    mustNotContain(ideaPage.body, 'idea page', ideaNever);
+    if (ideaPage.body.includes('إبلاغ')) fail('idea page shows a report menu in postgres mode');
+    else ok('idea page shows no report menu');
+  }
+  // The home page's trust strip (10): rendered from C5, so its label is present. The image
+  // has no Firestore credentials, so a strip still reading Firestore renders nothing.
+  const statsHome = await get('/');
+  if (statsHome.status === 200) mustContain(statsHome.body, 'home trust strip', { label: 'مقاول مسجّل' });
+  else fail(`home answered ${statsHome.status}`);
+
+  // The OLD address, as the live gallery linked it: the image URL, percent-encoded.
+  const oldIdea = await get(`/ideas/${encodeURIComponent(C.workImage)}`);
+  if (oldIdea.status === 308 && (oldIdea.location ?? '').endsWith(`/ideas/${ids.liveWork}`)) {
+    ok('an old idea address redirects permanently to the id');
+  } else fail(`an old idea address answered ${oldIdea.status} → ${oldIdea.location}`);
 
   // ## Sponsored adverts (9)
   const A = S.ad;
