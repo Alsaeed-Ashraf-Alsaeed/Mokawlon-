@@ -415,6 +415,8 @@ test('load.mjs sweeps expired adverts inside the load, before its checks', () =>
   // between them leaves it. A flipped guard (`if (!ok)`) meant a successful load never
   // swept, green on every other arm (mokawlon-47, 9 verification).
   const guard = src.lastIndexOf('if (', sweep);
-  assert.equal(src.slice(guard, src.indexOf('\n', guard)).trim(), 'if (ok) {', 'the sweep is not guarded by success');
+  // EXACT TEXT: a harmless rewrite of the guard line reds too, and should be re-pinned.
+  assert.equal(src.slice(guard, src.indexOf('\n', guard)).trim(), 'if (ok) {',
+    'the sweep is not guarded by `if (ok) {` — if the guard was only rewritten, re-pin it here');
   assert.ok(!/\}/.test(src.slice(guard, sweep).replace(/\{[^{}]*\}/g, '')), 'the sweep sits outside its guard');
 });

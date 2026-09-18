@@ -1169,6 +1169,10 @@ export const adsMatchSource = fidelity({
     // source switched off must still be off, and any other — a pending one past its end
     // included, which the sweep never touches — must be as the source says. Decided here,
     // from the row's own status and expiry, where a unit test reaches it (mokawlon-47).
+    // THE CLOCK IS JS's, read after the sweep, whose now() is the transaction's start: on
+    // one machine that only widens "may have been swept". Under clock SKEW — a loader whose
+    // clock is behind the database's by more than the load takes — an advert expiring inside
+    // the skew is swept, read here as not sweepable, and the load FAILS: closed and loud.
     ['is_active', r.is_active,
      d.isActive === false ? false
        : (r.status === 'approved' && r.expires_at !== null && r.expires_at !== undefined
