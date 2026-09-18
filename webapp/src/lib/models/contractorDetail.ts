@@ -22,7 +22,13 @@
  * structured data. Public by owner decision (AQ, 14 September 2026; C2's header). On the new
  * platform it is ON the page and never IN the address (18 September 2026), and the switch a
  * contractor will get decides whether it is shown at all; until that switch exists it is
- * shown, as the live page shows it.
+ * shown, as the live page shows it (F7's pattern: shown until they turn it off).
+ *
+ * WHEN THE ACCOUNT SCREENS BUILD THAT SWITCH: C2 publishes `accounts.phone`, the login
+ * number, because nothing writes `contractor_profiles.contact_phone` yet and Firestore has
+ * one number per user. Whatever starts writing a separate contact number must also change
+ * which one C2 publishes: the marketplace's rule, dial the advertised number and never the
+ * login, would then apply here too (`mokawlon-47`, 8c audit).
  *
  * ## What only a Firestore page carries, until the write flip
  *

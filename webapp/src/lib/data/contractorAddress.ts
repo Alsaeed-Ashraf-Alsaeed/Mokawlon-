@@ -21,8 +21,13 @@
  * same way (`contractorPagePostgres.ts`).
  *
  * The lookup is a question with a yes/no answer about a phone number, unmetered, as C2's
- * `resolveContractor` sets out at length: the live site answers the same question at the
- * same addresses today, and retiring or metering the legacy addresses is decided at cutover.
+ * `resolveContractor` sets out at length. It is BOUNDED TO LEGACY ADDRESSES ONLY: a phone
+ * is answered solely through `slug_resolve('worker', …)`, the old addresses the ETL copied
+ * from the published sitemap, and then re-checked against the directory. A contractor who
+ * signed up after launch, a customer, and a suspended or deleted account all answer "no
+ * redirect", as a number nobody holds does (`mokawlon-47`, 8c audit). The live site answers
+ * the same question at the same addresses today; retiring or metering them is decided at
+ * cutover.
  */
 import { resolveContractor } from "../../../../backend/core/src/contractor-detail.ts";
 import type { Queryer } from "../../../../backend/core/src/contractors.ts";

@@ -56,7 +56,16 @@ type Params = { params: Promise<{ address: string }> };
  */
 const load = cache((address: string) => loadContractorPage(address));
 
-/** The page's view, or the redirect or 404 its address calls for. */
+/**
+ * The page's view, or the redirect or 404 its address calls for.
+ *
+ * TWO LAYERS REDIRECT A NON-SLUG ADDRESS, AND TODAY THIS ONE DOES THE WORK. This route has
+ * no `loading.tsx`, so `permanentRedirect` here is a real 308, and the body check cannot
+ * see the proxy's branch (`contractorAddress.ts`) at all: `mokawlon-47` neutralised it and
+ * the check stayed green, 514/514. Only `contractorAddress.test.ts` guards it. ADD A
+ * `loading.tsx` TO /contractor AND THIS DEGRADES to a 200 in the stream, as it did for
+ * properties (5g) and requests (7d), and the proxy silently becomes the only redirect.
+ */
 async function viewFor(address: string): Promise<ContractorDetailView> {
   const page = await load(address);
   if (page.kind === "redirect") permanentRedirect(page.to);
