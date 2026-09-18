@@ -144,8 +144,16 @@ export interface ContractorCard {
    *    `accounts.created_at`, so the instant is real and exact, and an account's creation
    *    instant is a near-unique key that joins against any other published timestamp. The
    *    card reads a relative phrase; no caller gets more than the card needs
-   *    (`mokawlon-47`, 8a audit). The NEWEST sort and its cursor still use the exact
-   *    instant — they are the order, not the response.
+   *    (`mokawlon-47`, 8a audit). The NEWEST sort still orders by the exact instant, but
+   *    its cursor carries only the id (see `listContractors`).
+   *
+   *    WHAT THE ROUNDING DOES NOT COVER: `id` is a uuidv7, whose first 48 bits are the
+   *    millisecond it was minted. A migrated account's id was minted at load time and says
+   *    nothing about when it joined; an account created after launch has an id minted AT
+   *    signup (measured by the reviewer: within 5 ms of `created_at`), and C1, C2 and the
+   *    cursor all publish it. Whether that matters is the owner's question, in
+   *    `docs/YOUR-STEPS.md`; until it is answered the rounding stays, because it covers
+   *    every migrated account.
    */
   trades: number[];
   portfolioCount: number;

@@ -89,3 +89,22 @@ export async function contractorCardsFromPostgres(
 export async function anyRatedFromPostgres(db: Queryer): Promise<boolean> {
   return anyRatedContractor(db);
 }
+
+/**
+ * Whether a "load more" page is page one again. Core restarts at page one when the
+ * contractor a cursor names has left the directory between two pages (a suspension or a
+ * deletion in those seconds). Appended under the rows already shown, that repeats them,
+ * with duplicate React keys. So the board ends the list quietly instead
+ * (`mokawlon-47`, 8a verification).
+ *
+ * `pageOneFirst` is the first card's href on the page the reader started from, when that
+ * page WAS page one, and `null` otherwise. A reader who arrived on a later page through a
+ * `?after=` link is not guarded. Page one is not in hand there, and fetching it to compare
+ * would cost a query on every "load more".
+ */
+export function restartedAtPageOne(
+  pageOneFirst: string | null, cards: readonly ContractorCardView[],
+): boolean {
+  // An href is a string, so a null `pageOneFirst` never matches: no separate check.
+  return cards.length > 0 && cards[0].href === pageOneFirst;
+}

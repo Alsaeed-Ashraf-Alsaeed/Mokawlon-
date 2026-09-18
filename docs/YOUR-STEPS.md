@@ -28,6 +28,12 @@ same day. Your words are paraphrased only where the list numbered them.
 | the customer's phone in a LIVE request page | **leave it**: the live Firestore page keeps publishing the customer's mobile in its page source until the website reads Postgres | nothing is changed on the live path. It follows the 17 September decision that only the new version matters. The Postgres page carries no such number and shows none of the four widgets keyed by it (7b); the exposure ends when public reads switch |
 | the phone in a contractor's page address | **no phone address in the new platform**: every contractor page is a name address, for everybody | the 17 September answer to AQ ("ask the contractor") is narrowed by this: the switch a contractor gets decides whether their number is SHOWN on the page, never whether it is in the address. The 2,513 published `/contractor/+9665…` links redirect permanently to the name address |
 
+## Open, asked 18 September 2026
+
+| item | the question | the cost either way |
+|---|---|---|
+| BA · a new contractor's exact signup time | a contractor's page and card show only «انضم منذ …», rounded to the day. But every account made AFTER launch has an id with its signup moment built into it, to the thousandth of a second, and the directory publishes that id. **Leave it, or stop publishing ids?** | **leave it**: nothing to build; a public business directory reveals when a new contractor signed up, and accounts moved from Firebase are unaffected. **stop publishing ids**: cards, pages and "load more" links carry only the name address and a sealed position, a change to the directory and the page before the switch |
+
 The sections below keep the reasoning each item was asked with.
 
 

@@ -2,7 +2,7 @@
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 import { describe, expect, it } from "vitest";
-import { contractorCardsFromPostgres } from "@/lib/data/contractorCardsPostgres";
+import { contractorCardsFromPostgres, restartedAtPageOne } from "@/lib/data/contractorCardsPostgres";
 import { makePlaces } from "@/lib/data/placeCatalogue";
 import { makeTrades } from "@/lib/data/tradeCatalogue";
 import { encodeCursor } from "../../../../backend/core/src/cursor.ts";
@@ -119,5 +119,16 @@ describe("the directory's filters reach core translated", () => {
     expect(cards[0].city).toBe("الخرج");
     expect(cards[0].href).toBe("/contractor/moassasat-albinaa-7h3k");
     expect(JSON.stringify(cards)).not.toMatch(/SENTINEL|9665|01890a5d/);
+  });
+});
+
+describe("a load-more that came back as page one again", () => {
+  const card = (href: string) => ({ href }) as Parameters<typeof restartedAtPageOne>[1][number];
+  it("is recognised by its first card, and only when page one is known", () => {
+    expect(restartedAtPageOne("/contractor/a", [card("/contractor/a"), card("/contractor/b")])).toBe(true);
+    // A genuine next page, an empty one, and a reader who started past page one.
+    expect(restartedAtPageOne("/contractor/a", [card("/contractor/c")])).toBe(false);
+    expect(restartedAtPageOne("/contractor/a", [])).toBe(false);
+    expect(restartedAtPageOne(null, [card("/contractor/a")])).toBe(false);
   });
 });
