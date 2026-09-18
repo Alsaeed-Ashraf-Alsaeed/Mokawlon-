@@ -9,7 +9,7 @@ import Fastify from 'fastify';
 import { buildServer } from '../src/server.ts';
 import {
   listContractors, encodeCursor, decodeCursor, CONTRACTOR_PAGE_SCHEMA,
-  type Queryer,
+  CONTRACTOR_QUERY_SCHEMA, CONTRACTOR_FILTERS, type Queryer,
 } from '../../core/src/contractors.ts';
 
 /** A database that returns whatever it is handed, and records the SQL. */
@@ -174,5 +174,55 @@ describe('paging', () => {
 
     const short = await listContractors(fakeDb([row()]).db, { limit: 15 });
     assert.equal(short.nextCursor, null, 'a short page offered a cursor to nowhere');
+  });
+});
+
+describe("the card carries what the website's card shows (8a)", () => {
+  test('trades, the portfolio COUNT, the response time and the join date, off the row', async () => {
+    const { db } = fakeDb([row({
+      trades: [7, 3], portfolio_count: '3', avg_response_minutes: '42.50',
+      created_at: new Date('2025-01-02T03:04:05Z'),
+    })]);
+    const [c] = (await listContractors(db, {})).items;
+    assert.deepEqual(c.trades, [7, 3]);
+    assert.equal(c.portfolioCount, 3);
+    assert.equal(c.responseMinutes, 42.5);
+    assert.equal(c.joinedAt, '2025-01-02T03:04:05.000Z');
+    // Absent is empty, zero and null, never undefined.
+    const [none] = (await listContractors(fakeDb([row({ trades: null, portfolio_count: null,
+      avg_response_minutes: null, created_at: null })]).db, {})).items;
+    assert.deepEqual([none.trades, none.portfolioCount, none.responseMinutes, none.joinedAt], [[], 0, null, '']);
+  });
+
+  test('the statement aggregates per row, primary trade first, and selects no portfolio photo', async () => {
+    const { db, seen } = fakeDb([]);
+    await listContractors(db, {});
+    const sql = seen[0].sql;
+    assert.ok(/array_agg\(t\.trade_id ORDER BY t\.is_primary DESC, t\.ordinal\)/.test(sql), sql);
+    assert.ok(/count\(\*\) FROM contractor_portfolio p WHERE p\.account_id = d\.id/.test(sql), sql);
+    assert.ok(!/JOIN contractor_(trades|portfolio)/.test(sql), 'a child table is joined, so a page can carry duplicates');
+    assert.ok(!/p\.image_url/.test(sql), 'a portfolio photo is selected for a card');
+  });
+
+  test('a region is its own bound filter, and it is not on the querystring', async () => {
+    const { db, seen } = fakeDb([]);
+    await listContractors(db, { region: 4 });
+    assert.ok(/WHERE d\.region_id = \$1/.test(seen[0].sql), seen[0].sql);
+    assert.equal(seen[0].params[0], 4);
+    assert.ok(!('region' in CONTRACTOR_QUERY_SCHEMA.properties), 'region reached the public querystring');
+    assert.ok(!(CONTRACTOR_FILTERS as readonly string[]).includes('region'), "C6's invariant list grew");
+  });
+
+  test('joinedAfter is a bound filter on the account\'s creation, and core-only', async () => {
+    const { db, seen } = fakeDb([]);
+    await listContractors(db, { joinedAfter: '2026-01-01T00:00:00+03:00' });
+    assert.ok(/WHERE d\.created_at > \$1/.test(seen[0].sql), seen[0].sql);
+    assert.equal(seen[0].params[0], '2026-01-01T00:00:00+03:00');
+    assert.ok(!('joinedAfter' in CONTRACTOR_QUERY_SCHEMA.properties));
+  });
+
+  test('and the response schema names the four fields, so the serialiser keeps them', () => {
+    const props = CONTRACTOR_PAGE_SCHEMA.properties.items.items.properties as Record<string, unknown>;
+    for (const k of ['trades', 'portfolioCount', 'responseMinutes', 'joinedAt']) assert.ok(k in props, k);
   });
 });

@@ -603,3 +603,65 @@ describe('the directory query is valid against the schema it describes', () => {
       + 'and one mapper edit away from being served');
   });
 });
+
+describe("the card's new fields over real rows (8a)", () => {
+  test('trades primary-first, the portfolio count, the response time, the join date, and the region filter', async (t) => {
+    if (!CONN) { t.skip('no database'); return; }
+    const owner = new pg.Client({ connectionString: CONN });
+    await owner.connect();
+    try {
+      await owner.query('BEGIN');
+      const via = {
+        query: async (sql: string, params: readonly unknown[] = []) =>
+          ({ rows: (await owner.query(sql, params as unknown[])).rows as Record<string, unknown>[] }),
+      };
+      const place = (await owner.query(
+        `SELECT c.id, c.region_id FROM cities c ORDER BY c.ordinal LIMIT 1`)).rows[0];
+      const other = (await owner.query(
+        `SELECT id FROM regions WHERE id <> $1 ORDER BY ordinal LIMIT 1`, [place.region_id])).rows[0].id;
+      const { rows: [acc] } = await owner.query(
+        `INSERT INTO accounts (phone, name, slug, city_id, region_id, created_at)
+         VALUES ('+966552170003', 'مؤسسة البطاقة', 'c8a-card', $1, $2, now() - interval '400 days') RETURNING id, created_at`,
+        [place.id, place.region_id]);
+      await owner.query(
+        // avg_response_minutes is GENERATED from the two counters, as the product fills
+        // them: 4 answers totalling 170 minutes is 42.50.
+        `INSERT INTO contractor_profiles (account_id, quote_responses, quote_response_minutes) VALUES ($1, 4, 170)`, [acc.id]);
+      const trades = (await owner.query(`SELECT id FROM trades ORDER BY ordinal LIMIT 2`)).rows.map((r) => Number(r.id));
+      // The PRIMARY trade at the HIGHER ordinal, so an order by ordinal alone would read it second.
+      await owner.query(
+        `INSERT INTO contractor_trades (account_id, trade_id, ordinal, is_primary) VALUES ($1,$2,1,false), ($1,$3,2,true)`,
+        [acc.id, trades[0], trades[1]]);
+      for (let i = 1; i <= 3; i++) {
+        await owner.query(
+          `INSERT INTO contractor_portfolio (account_id, ordinal, title, image_url) VALUES ($1,$2,'عمل',$3)`,
+          [acc.id, i, `https://x/PORTFOLIO-SENTINEL-${i}.webp`]);
+      }
+      const page = await listContractors(via, { limit: 50 });
+      const mine = page.items.find((c) => c.slug === 'c8a-card');
+      assert.ok(mine, 'the fixture contractor is not in the directory');
+      assert.deepEqual(mine.trades, [trades[1], trades[0]], 'the primary trade is not first');
+      assert.equal(mine.portfolioCount, 3);
+      assert.equal(mine.responseMinutes, 42.5);
+      // THE EVIDENCE FLOOR: two answered quotes is not enough to publish a response time.
+      await owner.query(
+        `UPDATE contractor_profiles SET quote_responses = 2, quote_response_minutes = 60 WHERE account_id = $1`, [acc.id]);
+      const thin = (await listContractors(via, { limit: 50 })).items.find((c) => c.slug === 'c8a-card');
+      assert.equal(thin?.responseMinutes, null, 'a response time was published from two answers');
+      const { rows: [raw] } = await owner.query(
+        'SELECT avg_response_minutes FROM contractor_directory WHERE id = $1', [acc.id]);
+      assert.equal(Number(raw.avg_response_minutes), 30, 'CONTROL: the view itself does average two answers');
+      assert.equal(mine.joinedAt, acc.created_at.toISOString());
+      assert.ok(!JSON.stringify(page.items).includes('PORTFOLIO-SENTINEL'), 'a portfolio photo reached the directory');
+      // The region filter narrows to the contractor's own region and excludes it from another.
+      const inRegion = await listContractors(via, { region: Number(place.region_id), limit: 50 });
+      assert.ok(inRegion.items.some((c) => c.slug === 'c8a-card'), 'the region filter missed its own contractor');
+      assert.ok(inRegion.items.every((c) => c.regionId === Number(place.region_id)), 'another region got through');
+      const elsewhere = await listContractors(via, { region: Number(other), limit: 50 });
+      assert.ok(!elsewhere.items.some((c) => c.slug === 'c8a-card'), 'the region filter matched another region');
+    } finally {
+      await owner.query('ROLLBACK');
+      await owner.end();
+    }
+  });
+});

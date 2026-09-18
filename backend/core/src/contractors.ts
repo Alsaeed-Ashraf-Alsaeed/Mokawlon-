@@ -93,6 +93,19 @@ export const SORTS: readonly Sort[] = ['newest', 'rating'];
 export interface ListQuery {
   trade?: number;
   city?: number;
+  /**
+   * A whole region — the website's place filter names a province as often as a city
+   * (8a). NOT on C1's querystring, like G1's `types`: it widens nothing the API
+   * publishes, and CONTRACTOR_FILTERS, which C6's disclosure invariant reads, is
+   * unchanged.
+   */
+  region?: number;
+  /**
+   * Accounts created after this instant — the directory's «انضم خلال» control (8a). Also
+   * core-only. The website offers it under the newest order only, as the Firestore board
+   * did, since «rated 4+, newest first» is not a combination the page builds.
+   */
+  joinedAfter?: string;
   verified?: boolean;
   minRating?: number;
   sort?: Sort;
@@ -113,6 +126,25 @@ export interface ContractorCard {
   isAvailable: boolean;
   ratingCount: number;
   ratingAvg: number | null;
+  /**
+   * What the website's card shows beside the name (8a), each already on the public
+   * Firestore card today:
+   *  - `trades`: the trade ids the contractor offers, primary first then their order —
+   *    the card's chips. Ids, because a label is the catalogue's to give.
+   *  - `portfolioCount`: how many portfolio projects — «٣ أعمال سابقة». The count, never
+   *    the photos.
+   *  - `responseMinutes`: the average time to answer a quote request — «يرد خلال ساعة» —
+   *    and NULL below THREE answered quotes. That floor is the product's rule
+   *    (`responseMinutes` in the website's user model: "one fast answer is luck and two is
+   *    a coincidence", shown to customers choosing who to call), and the view's own
+   *    `avg_response_minutes` has no floor — it averages from the first answer. So the
+   *    floor is applied here, where both clients read it, rather than trusted to each.
+   *  - `joinedAt`: when the account was created — «انضم منذ سنة».
+   */
+  trades: number[];
+  portfolioCount: number;
+  responseMinutes: number | null;
+  joinedAt: string;
 }
 
 export const MAX_LIMIT = 50;
@@ -166,6 +198,8 @@ export async function listContractors(db: Queryer, q: ListQuery = {}): Promise<P
     add('EXISTS (SELECT 1 FROM contractor_trades t WHERE t.account_id = d.id AND t.trade_id = ?)', q.trade);
   }
   if (q.city !== undefined) add('d.city_id = ?', q.city);
+  if (q.region !== undefined) add('d.region_id = ?', q.region);
+  if (q.joinedAfter !== undefined) add('d.created_at > ?', q.joinedAfter);
   if (q.verified) where.push("d.verification_status = 'verified'");
   if (q.minRating !== undefined) add('d.rating_avg >= ?', q.minRating);
 
@@ -213,6 +247,18 @@ export async function listContractors(db: Queryer, q: ListQuery = {}): Promise<P
   const rows = (await db.query(
     `SELECT d.id, d.slug, d.name, d.image_url, d.about_me, d.city_id, d.region_id,
             d.verification_status, d.is_available, d.rating_count, d.rating_avg,
+            -- The directory view carries the average but not how many answers it is an
+            -- average OF, so the evidence floor reads the counter from the profile, on the
+            -- primary key of a row the view already admits.
+            (SELECT CASE WHEN p.quote_responses >= 3 THEN d.avg_response_minutes END
+               FROM contractor_profiles p WHERE p.account_id = d.id) AS avg_response_minutes,
+            d.created_at,
+            -- Per-row aggregates, not joins: a contractor has up to twenty trades and a
+            -- portfolio, and a join would return the row once per child, so a page would
+            -- carry duplicates and the keyset would step over rows it had shown.
+            COALESCE((SELECT array_agg(t.trade_id ORDER BY t.is_primary DESC, t.ordinal)
+                        FROM contractor_trades t WHERE t.account_id = d.id), '{}') AS trades,
+            (SELECT count(*) FROM contractor_portfolio p WHERE p.account_id = d.id) AS portfolio_count,
             d.${keyCol}::text AS sort_key
        FROM contractor_directory d
       ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
@@ -266,6 +312,12 @@ function card(r: Record<string, unknown>): ContractorCard {
     isAvailable: r.is_available === true,
     ratingCount: Number(r.rating_count ?? 0),
     ratingAvg: r.rating_avg === null || r.rating_avg === undefined ? null : Number(r.rating_avg),
+    trades: Array.isArray(r.trades) ? r.trades.map((t) => Number(t)) : [],
+    portfolioCount: Number(r.portfolio_count ?? 0),
+    responseMinutes: r.avg_response_minutes === null || r.avg_response_minutes === undefined
+      ? null : Number(r.avg_response_minutes),
+    joinedAt: r.created_at instanceof Date ? r.created_at.toISOString()
+      : r.created_at === null || r.created_at === undefined ? '' : String(r.created_at),
   };
 }
 
@@ -284,7 +336,13 @@ export const CONTRACTOR_PAGE_SCHEMA = {
           cityId: { type: ['integer', 'null'] }, regionId: { type: ['integer', 'null'] },
           verified: { type: 'boolean' }, isAvailable: { type: 'boolean' },
           ratingCount: { type: 'integer' }, ratingAvg: { type: ['number', 'null'] },
+          trades: { type: 'array', items: { type: 'integer' } },
+          portfolioCount: { type: 'integer' },
+          responseMinutes: { type: ['number', 'null'] },
+          joinedAt: { type: 'string' },
         },
+        // Not the four new fields: fast-json-stringify refuses a response missing a
+        // required property (7a's lesson), so naming them in `properties` keeps them.
         required: ['id', 'name', 'verified'],
       },
     },
