@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import pg from 'pg';
 import { withActor } from '../../core/src/actor.ts';
 import {
-  refresh, register, requestCode, verifyCode, type AuthConfig,
+  refresh, register, requestCode, slugFor, verifyCode, type AuthConfig,
 } from '../../core/src/auth.ts';
 import { describeRejection } from '../../core/src/errors.ts';
 
@@ -22,7 +22,9 @@ const NEW = '+966552170021';
 const RETURNING = '+966552170022';
 const TYPED = '0552170023';            // as a person types it: the trunk zero, no country code
 const COOL = '+966552170024';
-const ALL = [NEW, RETURNING, '+966552170023', COOL];
+const COLLIDE = '+966552170028';
+const HOLDER = '+966552170029';
+const ALL = [NEW, RETURNING, '+966552170023', COOL, COLLIDE, HOLDER];
 const IP = '203.0.113.77';              // TEST-NET-3: documentation only, never routed
 
 const cfg: AuthConfig = {
@@ -94,6 +96,12 @@ describe('sign-in, end to end', () => {
       'SELECT name, signed_up_as::text AS role, phone_verified_at IS NOT NULL AS proved FROM accounts WHERE id = $1',
       [me.accountId])).rows[0];
     assert.deepEqual(row, { name: 'مؤسسة التسجيل', role: 'contractor', proved: true });
+    // An address, from the name, and the directory lists the contractor by it (mokawlon-47).
+    const listed = (await owner!.query(
+      'SELECT a.slug, d.slug AS listed FROM accounts a LEFT JOIN contractor_directory d ON d.id = a.id WHERE a.id = $1',
+      [me.accountId])).rows[0];
+    assert.match(listed.slug ?? '', /^مؤسسة-التسجيل-[2-9a-z]{6}$/);
+    assert.equal(listed.listed, listed.slug, 'the directory does not list the new contractor by its address');
     // The session stores the refresh token's hash, never the token.
     const s = (await owner!.query('SELECT refresh_hash FROM sessions WHERE id = $1', [me.sessionId])).rows[0];
     assert.ok(s && !s.refresh_hash.toString('latin1').includes(me.refreshToken));
@@ -131,6 +139,31 @@ describe('sign-in, end to end', () => {
     const again = await ask(COOL);
     assert.equal(again.outcome, 'cooldown');
     assert.ok(again.outcome === 'cooldown' && again.retryAfterSeconds > 0 && again.retryAfterSeconds <= 60);
+  });
+
+  test('a TAKEN address is tried again with new characters; three taken leave the ticket unspent', async (t) => {
+    if (needDb(t)) return;
+    const name = 'مقاول 0551234567';
+    const [U, V] = ['01890a5d-ac96-774b-bcce-b30209a00011', '01890a5d-ac96-774b-bcce-b30209a00012'];
+    await owner!.query('INSERT INTO accounts (phone, name, slug) VALUES ($1, $2, $3)', [HOLDER, 'حاجز', slugFor(name, U)]);
+    const sent = await ask(COLLIDE);
+    assert.equal(sent.outcome, 'sent');
+    if (sent.outcome !== 'sent') return;
+    const v = await check(COLLIDE, sent.code!);
+    assert.equal(v.outcome, 'new_number');
+    if (v.outcome !== 'new_number') return;
+    const input = { signupToken: v.signupToken, role: 'customer' as const, name };
+    await assert.rejects(() => anon((tx) => register(tx, input, () => U)), /slug_taken/);
+    const tries: string[] = [];
+    const me = await anon((tx) => register(tx, input, () => { const u = tries.length ? V : U; tries.push(u); return u; }));
+    assert.deepEqual(tries, [U, V]);
+    const slug = (await owner!.query('SELECT slug FROM accounts WHERE id = $1', [me.accountId])).rows[0].slug;
+    assert.equal(slug, slugFor(name, V));
+    // The phone number in the name is not in the address.
+    assert.doesNotMatch(slug.slice(0, -7), /\d/);
+    // A customer has no contractor profile, so is in no directory.
+    assert.equal((await owner!.query('SELECT count(*)::int AS n FROM contractor_profiles WHERE account_id = $1',
+      [me.accountId])).rows[0].n, 0);
   });
 
   test('REFRESH rotates; the old token presented again ends the WHOLE family', async (t) => {

@@ -581,8 +581,9 @@ silence:
   `mokawlon-e6`).
   - A2/A3 call `session_start` after `otp_verify`: it spends the verification of
     the account's own number (within fifteen minutes, once). A response lost
-    after it ran means asking for a new code; the verify idempotency still
-    covers a failure before it.
+    after it ran means asking for a new code, and so does a lost response to the
+    verify itself: 0220 answers a second verify of the same code `no_pending_code`
+    (a repeat minted a second ticket and killed the first — `mokawlon-47`).
   - A4 calls `session_rotate` with the refresh token's hash and no account
     context, and maps the outcome: `rotated` mints tokens for the session it
     returns; `reuse` answers `session_revoked {reason: 'reuse'}` (the family is
@@ -676,9 +677,11 @@ silence:
   number, `signup_ticket_issue(phone, proof hash, ticket hash)`, which refuses
   without the proof of a verification in the last fifteen minutes that has not
   signed in. The ticket lasts until fifteen minutes after that verification. A3
-  spends it: the account is made for the ticket's number, and in the same
-  transaction the API names the id it got back, writes the profile with an
-  UPDATE and calls `session_start(refresh hash, ticket hash)`. Refusals:
+  spends it with the public address `core/src/auth.ts`'s `slugFor` makes from the
+  name (the loader's shape; a taken one is tried again inside a savepoint): the
+  account is made for the ticket's number, and in the same transaction the API
+  names the id it got back, writes the profile with an UPDATE, makes a contractor's
+  `contractor_profiles` row, and calls `session_start(refresh hash, ticket hash)`. Refusals:
   `ticket_invalid` and `proof_missing` (42501) mean verify the number again;
   `already_registered` (23505) means sign in instead; `slug_invalid` (22023) and
   `slug_taken` (23505) mean choose another address. Addresses are not checked

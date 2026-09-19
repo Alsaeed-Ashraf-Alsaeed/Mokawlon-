@@ -123,11 +123,24 @@ describe('sign-in over HTTP', () => {
     if (needDb(t)) return;
     await owner!.query('INSERT INTO accounts (phone, name) VALUES ($1, $2)', [WEBBACK, 'عميل المتصفح']);
     const app = server();
-    assert.equal((await app.inject({ method: 'POST', url: '/api/v1/auth/otp/request', payload: { phone: WEBBACK }, headers: WEB })).statusCode, 200);
+    const a1 = await app.inject({ method: 'POST', url: '/api/v1/auth/otp/request', payload: { phone: WEBBACK }, headers: WEB });
+    // Exactly one key: the answer is the same for every well-formed number (mokawlon-47).
+    assert.deepEqual([a1.statusCode, Object.keys(a1.json())], [200, ['expiresInSeconds']]);
     const a2 = await app.inject({ method: 'POST', url: '/api/v1/auth/otp/verify', payload: { phone: WEBBACK, code: sent.get(WEBBACK) }, headers: WEB });
     assert.equal(a2.statusCode, 200);
     assert.deepEqual(Object.keys(a2.json()).sort(), ['accountId', 'isNew']);
     const cookies = cookiesOf(a2);
+    // The tokens are in the cookies and nowhere in the body — read in the raw body, not the parsed keys.
+    for (const name of ['mk_at', 'mk_rt']) {
+      const value = valueOf(cookies, name);
+      assert.ok(value.length > 20, `no ${name} cookie`);
+      assert.ok(!a2.body.includes(value), `${name} is in the body`);
+    }
+
+    // The same code again, after it signed in: refused by name, never a 500 (mokawlon-47).
+    const reused = await app.inject({ method: 'POST', url: '/api/v1/auth/otp/verify', payload: { phone: WEBBACK, code: sent.get(WEBBACK) }, headers: WEB });
+    assert.deepEqual([reused.statusCode, reused.json()], [400, { error: { code: 'no_pending_code' } }]);
+    assert.equal(cookiesOf(reused).length, 0, 'a refused verify set cookies');
     const at = cookies.find((c) => c.startsWith('mk_at='))!;
     const rt = cookies.find((c) => c.startsWith('mk_rt='))!;
     for (const c of [at, rt]) {
@@ -143,6 +156,11 @@ describe('sign-in over HTTP', () => {
     assert.equal(r1.statusCode, 200);
     const next = valueOf(cookiesOf(r1), 'mk_rt');
     assert.ok(next && next !== first);
+    assert.ok(!r1.body.includes(next) && !r1.body.includes(valueOf(cookiesOf(r1), 'mk_at')), 'a rotated token is in the body');
+
+    // A refresh cookie that does not decode is an unknown token, not a 500.
+    const garbled = await app.inject({ method: 'POST', url: '/api/v1/auth/refresh', payload: {}, headers: { ...WEB, cookie: 'mk_rt=%E0%A4%A' } });
+    assert.deepEqual([garbled.statusCode, garbled.json()], [401, { error: { code: 'token_invalid' } }]);
 
     // The old cookie presented again, past the thirty-second grace: the family is revoked,
     // and the dead cookie is cleared.

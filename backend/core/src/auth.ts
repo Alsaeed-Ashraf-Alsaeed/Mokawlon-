@@ -16,7 +16,7 @@
 // No token is minted here. An access token is a signature over what this returns, made by
 // the API with a key core never holds (`jose` and the key stay out of core).
 
-import { createHash, createHmac, randomBytes, randomInt } from 'node:crypto';
+import { createHash, createHmac, randomBytes, randomInt, randomUUID } from 'node:crypto';
 import type { Tx } from './actor.ts';
 
 export type Channel = 'whatsapp' | 'sms';
@@ -231,15 +231,60 @@ export interface Registration {
  * transaction, so a registration that cannot sign in makes no account. The ticket's hash is
  * the sign-in's proof (`session_start` accepts a spent ticket of the same verification).
  *
- * The public address is left to the database: `account_register` without a slug.
+ * The public address is made here, from the name, as the loader made every migrated one
+ * (`slugFor`). An account without one has no page address, no sitemap entry and a uuid
+ * canonical (mokawlon-47, batch 11), and the application cannot set it afterwards. Six
+ * random characters make a taken address rare; a taken one is tried again with new ones,
+ * inside a savepoint, because the refusal aborts whatever it runs in. `mint` is the uuid
+ * the six characters come from: a parameter so a test can make the first one collide.
  */
-export async function register(tx: Tx, input: Registration): Promise<SignedIn> {
+export async function register(tx: Tx, input: Registration, mint: () => string = randomUUID): Promise<SignedIn> {
   const ticketHash = tokenHash(input.signupToken);
-  const { rows: [r] } = await tx.query('SELECT account_register($1, $2::party_role) AS id', [ticketHash, input.role]);
-  const accountId = String(r.id);
+  let accountId: string | null = null;
+  for (let attempt = 1; accountId === null; attempt++) {
+    await tx.query('SAVEPOINT register_address');
+    try {
+      const { rows: [r] } = await tx.query('SELECT account_register($1, $2::party_role, $3) AS id',
+        [ticketHash, input.role, slugFor(input.name, mint())]);
+      accountId = String(r.id);
+      await tx.query('RELEASE SAVEPOINT register_address');
+    } catch (err) {
+      await tx.query('ROLLBACK TO SAVEPOINT register_address');
+      if (attempt >= SLUG_ATTEMPTS || !/^slug_taken\b/.test(err instanceof Error ? err.message : '')) throw err;
+    }
+  }
   await tx.as({ role: 'user', accountId });
   await tx.query('UPDATE accounts SET name = $2 WHERE id = $1', [accountId, input.name]);
+  // A contractor is an account WITH a profile: the directory, the contractor's page and the
+  // sitemap all join on it, so a contractor registered without one is listed nowhere.
+  if (input.role === 'contractor') {
+    await tx.query('INSERT INTO contractor_profiles (account_id) VALUES ($1)', [accountId]);
+  }
   return startSession(tx, accountId, ticketHash, input.device ?? {});
+}
+
+const SLUG_ATTEMPTS = 3;
+const SLUG_ALPHABET = '23456789abcdefghjkmnpqrstuvwxyz';   // no 0/1/i/l/o — misread aloud
+const PHONEY = /[0-9\u0660-\u0669][0-9\u0660-\u0669\s\-().+]{4,}[0-9\u0660-\u0669]/g;
+
+/**
+ * A public address: up to five words of the name, then six characters from the last 30
+ * bits of `uuid`. A COPY of `backend/etl/src/slug.mjs`'s `slugify`, held to it by a
+ * differential test (`api/test/auth-slug.test.ts`), so a registered account's address has
+ * the shape every loaded one has. A run with seven or more digits is a phone number people
+ * put in their name, and it never reaches the URL.
+ */
+export function slugFor(name: string, uuid: string): string {
+  const words = String(name ?? '')
+    .replace(/[\u064B-\u0652\u0640]/g, '')
+    .replace(PHONEY, (m) => ((m.match(/[0-9\u0660-\u0669]/g) || []).length >= 7 ? ' ' : m))
+    .replace(/[^\u0621-\u064AA-Za-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .split('-').filter(Boolean).slice(0, 5).join('-');
+  let n = parseInt(uuid.replace(/-/g, '').slice(-8), 16) >>> 0;
+  let tail = '';
+  for (let i = 0; i < 6; i++) { tail = SLUG_ALPHABET[n % 31] + tail; n = Math.floor(n / 31); }
+  return `${words.slice(0, 60) || 'مستخدم'}-${tail}`;
 }
 
 // ---------------------------------------------------------------------------------------

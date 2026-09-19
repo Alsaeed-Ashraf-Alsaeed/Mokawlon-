@@ -524,19 +524,20 @@ describe('an account is made for a number that proved itself, and by nothing els
         WHERE t.token_hash = sha256($1)`, [t]), true, 'a ticket lived from its issue, not from its code');
   });
 
-  test('a retried verification mints a new proof, and the one it replaced is dead', async () => {
+  test('a code verifies once: a second verify is refused and does not replace the first proof', async () => {
+    // 0220 (mokawlon-47): the retry 0020 kept minted a second ticket and killed the first.
     const phone = number();
     const code = await bytes();
     const [first, second] = [await bytes(), await bytes()];
     await asApp(null, `SELECT outcome FROM otp_issue($1, $2, 'whatsapp', interval '5 minutes', interval '60 seconds')`,
       [phone, code]);
-    for (const proof of [first, second]) {
-      assert.equal((await asApp(null, 'SELECT outcome FROM otp_verify($1, $2, sha256($3))', [phone, code, proof]))
-        .rows[0].outcome, 'ok');
-    }
-    await assert.rejects(() => ticketFor(phone, first), (e) => /proof_missing/.test(e.message),
-      'a proof a retry replaced still issued a ticket');
-    assert.ok(await ticketFor(phone, second));
+    const verify = async (proof) =>
+      (await asApp(null, 'SELECT outcome FROM otp_verify($1, $2, sha256($3))', [phone, code, proof])).rows[0].outcome;
+    assert.equal(await verify(first), 'ok');
+    assert.equal(await verify(second), 'no_pending_code', 'a verified code verified again');
+    await assert.rejects(() => ticketFor(phone, second), (e) => /proof_missing/.test(e.message),
+      'a refused verify still issued a ticket');
+    assert.ok(await ticketFor(phone, first), 'the refused verify killed the first proof');
     // And a verified row cannot be without its proof, for anybody.
     await assert.rejects(() => db.query('UPDATE otp_requests SET proof_hash = NULL WHERE phone = $1', [phone]),
       (e) => e.code === '23514', 'a verified row lost its proof');
@@ -654,8 +655,8 @@ describe('an account is made for a number that proved itself, and by nothing els
     assert.ok((await startWith(backId, again)).rows[0].session_id, 'the owner could not sign in with the new code');
   });
 
-  test('after a lost response the newest proof signs in, and a ticket from the proof it replaced does not', async () => {
-    // What a client does after a retry is use the newest proof (`mokawlon-2f`).
+  test('after registering, the same code verified again is refused, and the ticket signs in once', async () => {
+    // 0220: a client that lost an answer asks for a new code; it does not verify the old one again.
     const phone = number();
     const code = await bytes();
     const [older, newer] = [await bytes(), await bytes()];
@@ -665,11 +666,11 @@ describe('an account is made for a number that proved itself, and by nothing els
     const t = await ticketFor(phone, older);
     const id = await register(t);
     assert.equal((await asApp(null, 'SELECT outcome FROM otp_verify($1, $2, sha256($3))', [phone, code, newer]))
-      .rows[0].outcome, 'ok');
+      .rows[0].outcome, 'no_pending_code');
     const startWith = async (proof) => asApp(id, 'SELECT * FROM session_start($1, sha256($2))', [await bytes(), proof]);
-    await assert.rejects(() => startWith(t), (e) => e.code === '42501', 'a ticket from a replaced proof signed in');
-    assert.ok((await startWith(newer)).rows[0].session_id, 'the newest proof could not sign in');
-    await assert.rejects(() => startWith(newer), (e) => e.code === '42501', 'the newest proof signed in twice');
+    await assert.rejects(() => startWith(newer), (e) => e.code === '42501', 'a refused verify signed in');
+    assert.ok((await startWith(t)).rows[0].session_id, 'the ticket could not sign in');
+    await assert.rejects(() => startWith(t), (e) => e.code === '42501', 'the ticket signed in twice');
   });
 
   test('an address that cannot be one, or is taken, is refused by name, and the ticket stays', async () => {
@@ -1719,7 +1720,7 @@ describe('the OTP flow is functions, and the tables are nobody else’s to touch
     }
   });
 
-  test('a wrong code counts, a right one verifies, and a repeat is idempotent', async () => {
+  test('a wrong code counts, a right one verifies, and a repeat is refused without a count', async () => {
     await reset();
     await db.query(`SELECT otp_issue($1, ${H('right')}, 'whatsapp', interval '5 min',
                                      interval '0 sec')`, [PHONE]);
@@ -1729,10 +1730,14 @@ describe('the OTP flow is functions, and the tables are nobody else’s to touch
 
     assert.equal((await db.query(
       `SELECT outcome FROM otp_verify($1, ${H('right')}, ${H('proof')})`, [PHONE])).rows[0].outcome, 'ok');
-    // `backend/functions/index.js:1079-1100`: the client may not have received the first
-    // answer, so a second correct verify inside the TTL says ok rather than expired.
-    assert.equal((await db.query(
-      `SELECT outcome FROM otp_verify($1, ${H('right')}, ${H('proof')})`, [PHONE])).rows[0].outcome, 'ok');
+    // 0220 reverses `backend/functions/index.js:1079-1100`'s idempotent retry: one verification
+    // per code, right or wrong, and the refusal is answered before the hash is compared.
+    for (const h of [H('right'), H('wrong')]) {
+      assert.equal((await db.query(
+        `SELECT outcome FROM otp_verify($1, ${h}, ${H('proof2')})`, [PHONE])).rows[0].outcome, 'no_pending_code');
+    }
+    assert.equal(await one('SELECT attempts AS v FROM otp_requests WHERE phone=$1', [PHONE]), 2,
+      'a verify of a used code was counted');
   });
 
   test('a NULL hash is not a wrong code, and it was a login', async () => {

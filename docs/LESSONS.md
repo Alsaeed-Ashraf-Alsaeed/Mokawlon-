@@ -991,3 +991,10 @@ A partial index cannot hold a time predicate, so a board whose view filters on n
 A loader's `coalesce(x, now())` inside one transaction mints one timestamp for every row that lacks x, and that group sorts as the newest. When a sort key has a fallback, measure the page at the fallback's tie group, and make the tiebreak direction match the index, or every page inside the group reads all of it. The ideas gallery read 30,365 buffers for its first page at a 6,666-row tie, because the index broke ties ascending and the query descending; with the index made `id DESC` (0218), 51 rows and 4 buffers on the table. C7's own header had measured 221 buffers, on distinct timestamps.
 
 **How to apply:** for every sort key a loader fills with a fallback, build the fixture with the fallback's tie group at the size the source would produce, and read the plan at it; and check the index's column directions against the query's ORDER BY term by term, the tiebreak included.
+
+## 2026-09-19 — batch 11, audited by mokawlon-47
+
+### A default left to another layer must be checked to exist there (mokawlon-47, batch 11)
+A default left to another layer must be checked to exist there. auth.ts left the address to the database, the database left it to registration, and every fixture came from a loader that set it, so all surface tests passed while no new account would ever have an address.
+
+**How to apply:** when code says another layer handles X, find the line that does it.

@@ -123,6 +123,9 @@ describe('the helpers the cookie path uses', () => {
     assert.equal(cookieValue('a=1; mk_rt=abc%3D; mk_rt2=x', 'mk_rt'), 'abc=');
     assert.equal(cookieValue('mk_rtx=1', 'mk_rt'), null);
     assert.equal(cookieValue(undefined, 'mk_rt'), null);
+    // A value that does not decode is no cookie, never a throw (mokawlon-47).
+    assert.equal(cookieValue('mk_rt=%E0%A4%A', 'mk_rt'), null);
+    assert.equal(cookieValue('mk_rt=%', 'mk_rt'), null);
   });
 
   test('crossSite: the app is never cross-site; a browser must say it came from this site', () => {

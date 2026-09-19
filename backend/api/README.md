@@ -146,3 +146,11 @@ only people who could read `DATABASE_URL` anyway can read it. The migration plan
 monitoring — errors shipped to Sentry from the API — is exactly the kind of change
 that breaks it. Read the audience note at the top of `connection.ts` before wiring
 it.
+
+**Behind Caddy, set `TRUST_PROXY=loopback`.** Sign-in meters codes per client
+address (`otp_ip_send`, `otp_ip_verify`), and the address is `req.ip`. Unset, it
+is the socket's address, so behind the proxy every request is from 127.0.0.1 and
+the whole country shares one meter. `loopback` (or `127.0.0.1`) takes the
+rightmost `X-Forwarded-For` address, the one Caddy appended, so an address a
+client prepends is ignored; `TRUST_PROXY=true` refuses to start. (Measured by
+`mokawlon-47`, batch 11.)

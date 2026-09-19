@@ -89,12 +89,18 @@ function deviceOf(req: FastifyRequest): Device {
   };
 }
 
-/** The refresh cookie's value, read without a cookie library: one name, one value. */
+/**
+ * The refresh cookie's value, read without a cookie library: one name, one value. A value
+ * that does not decode (`%E0%A4%A`) is no cookie, never a 500: the header is the client's
+ * to send, and `decodeURIComponent` throws on it (mokawlon-47, batch 11).
+ */
 export function cookieValue(header: string | undefined, name: string): string | null {
   if (!header) return null;
   for (const part of header.split(';')) {
     const i = part.indexOf('=');
-    if (i > 0 && part.slice(0, i).trim() === name) return decodeURIComponent(part.slice(i + 1).trim());
+    if (i > 0 && part.slice(0, i).trim() === name) {
+      try { return decodeURIComponent(part.slice(i + 1).trim()); } catch { return null; }
+    }
   }
   return null;
 }
@@ -143,6 +149,9 @@ function refusal(err: unknown): { status: number; code: string; reason?: string 
   if (msg.startsWith('ticket_invalid')) return { status: 401, code: 'signup_token_invalid' };
   if (msg.startsWith('already_registered')) return { status: 409, code: 'conflict', reason: 'already_registered' };
   if (/a (deleted|suspended) account does not sign in/.test(msg)) return { status: 403, code: 'account_unavailable' };
+  // A verification already spent on a sign-in. 0220 answers a second verify before this can
+  // be reached; held here too, so the answer is the client's to act on and never a 500.
+  if (msg.startsWith('proof_missing')) return { status: 400, code: 'no_pending_code' };
   return null;
 }
 
