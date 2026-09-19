@@ -2750,13 +2750,19 @@ describe('a grant cannot be talked into anything', () => {
         'conversation_has', 'complaint_open', 'complaint_appeal_window', 'complaint_undecidable',
         'complaint_conflict', 'accounts_related', 'verification_scan_cooldown', 'app_batch',
         'otp_demo_max_attempts_per_day', 'otp_max_attempts', 'otp_max_sends_per_day', 'rate_limit_take',
-        'slug_resolve', 'complaint_has_decider']],
+        'slug_resolve', 'complaint_has_decider',
+        // 11b: sign-in asks which account a verified number signs in to, then acts on the answer.
+        'otp_account']],
       ['a read a page renders and nothing stores — core calls it inside a SELECT whose rows go to a caller, '
        + 'never into a table (0215)',
        ['property_advertiser_name', 'property_firestore_id']],
       ['itself a writer another body or the loader calls; its own body is scanned, and what it returns is not '
        + 'stored', ['outbox_emit', 'plan_recount', 'conversation_recount', 'complaint_stage', 'plan_accept',
-        'plan_open', 'plan_save_structure']],
+        'plan_open', 'plan_save_structure',
+        // 11b: the sign-in doors core/src/auth.ts calls — each writes its own rows and answers an
+        // outcome, an id or an expiry that the caller returns to the client and never stores.
+        'otp_issue', 'otp_verify', 'otp_bind_account', 'signup_ticket_issue', 'account_register',
+        'session_start', 'session_rotate']],
       ['a JS helper in the exporter shares the name; the SQL digest is reached, and pinned, through '
        + 'complaint_digest', ['digest']],
     ];

@@ -1,0 +1,279 @@
+// منصة مقاولون — sign-in: A1 (ask for a code), A2 (check it), A3 (register), A4 (refresh).
+//
+// The database holds every rule that matters (0020, 0219): the code's life and attempt
+// budget, the send cooldown and daily cap, the single-use proof a verification mints, the
+// signup ticket, the one sign-in each verification buys, refresh-token rotation and reuse.
+// This module is the sequence those functions are called in, inside ONE transaction per
+// request (`withActor`), and the secrets the database never sees: the raw code, the raw
+// proof, the raw refresh token and the raw signup ticket. The database stores hashes only.
+//
+// It returns OUTCOMES, it does not throw them. A wrong code must COMMIT, because the
+// attempt it spent is the whole of the guessing budget; an outcome returned lets
+// `withActor` commit, where a thrown one would roll the attempt back and give the guesser
+// it for free. It throws only what should undo the request: a refusal from the database
+// (`42501`), which means the request was not allowed to happen at all.
+//
+// No token is minted here. An access token is a signature over what this returns, made by
+// the API with a key core never holds (`jose` and the key stay out of core).
+
+import { createHash, createHmac, randomBytes, randomInt } from 'node:crypto';
+import type { Tx } from './actor.ts';
+
+export type Channel = 'whatsapp' | 'sms';
+export type Platform = 'ios' | 'android' | 'web';
+
+export interface AuthConfig {
+  /** The HMAC key a code is hashed under. At least 32 bytes; the API refuses to start without it. */
+  pepper: Buffer;
+  /** How long a code lives, and the least time between two sends to one number. */
+  codeTtlSeconds: number;
+  cooldownSeconds: number;
+  /** Store-review accounts: number → fixed code. Their codes are not sent (0020's demo_accounts). */
+  demoCodes: ReadonlyMap<string, string>;
+}
+
+/** Where a request came from, as far as the request says: recorded on the session. */
+export interface Device {
+  ip?: string | null;
+  platform?: Platform | null;
+  appBuild?: number | null;
+  userAgent?: string | null;
+}
+
+/** 32 random bytes, base64url: a refresh token, a signup ticket, a proof. */
+export const newToken = (): string => randomBytes(32).toString('base64url');
+
+/** What the database stores for a token: its SHA-256, never the token. */
+export const tokenHash = (token: string): Buffer => createHash('sha256').update(token).digest();
+
+/**
+ * What the database stores for a code: HMAC-SHA256 under the pepper, over `phone:code`.
+ * The phone is in the message so one code cannot be tried against another number's hash,
+ * and the pepper so a leaked table is not a list of six-digit codes (functions/index.js
+ * `hashCode`, the same construction).
+ */
+export const codeHash = (pepper: Buffer, phone: string, code: string): Buffer =>
+  createHmac('sha256', pepper).update(`${phone}:${code}`).digest();
+
+/** A six-digit code, uniformly drawn: `randomInt`'s upper bound is exclusive. */
+export const newCode = (): string => String(randomInt(0, 1_000_000)).padStart(6, '0');
+
+/**
+ * A number as the database keys it: `+9665XXXXXXXX`, from what a person types —
+ * `0512345678`, `512345678`, `00966…`, `+966 5…` — or `null` when it is not a number.
+ * Asked of `complaint_phone()` (0001) rather than written again here: one definition of
+ * "a Saudi mobile, with or without its trunk zero", which is the rule the register already
+ * uses for the same kind of input. Other dial codes pass through as E.164.
+ */
+export async function normalisePhone(tx: Tx, raw: unknown): Promise<string | null> {
+  if (typeof raw !== 'string' || raw.length > 32) return null;
+  const { rows } = await tx.query('SELECT complaint_phone($1) AS p', [raw]);
+  const p = rows[0]?.p;
+  return typeof p === 'string' ? p : null;
+}
+
+/** Per-IP ceilings, as the live functions had them (functions/index.js:240-250). */
+export const IP_LIMITS = {
+  send: { perHour: 12, perDay: 40 },
+  verify: { perHour: 30, perDay: 120 },
+} as const;
+
+async function ipAllows(tx: Tx, scope: 'otp_ip_send' | 'otp_ip_verify', ip: string | null | undefined,
+  limit: { perHour: number; perDay: number }): Promise<boolean> {
+  // No address is no meter: a request with no IP cannot be one address's hundredth. The
+  // API always passes one; this is a direct call from a test or a script.
+  if (!ip) return true;
+  const { rows } = await tx.query(
+    `SELECT rate_limit_take($1, $2, $3, interval '1 hour', $4) AS ok`,
+    [scope, ip, limit.perHour, limit.perDay]);
+  return rows[0]?.ok === true;
+}
+
+// ---------------------------------------------------------------------------------------
+// A1 — ask for a code
+// ---------------------------------------------------------------------------------------
+
+export type RequestOutcome =
+  | { outcome: 'sent'; phone: string; expiresAt: string; code: string | null }
+  | { outcome: 'cooldown'; retryAfterSeconds: number }
+  | { outcome: 'daily_limit' }
+  | { outcome: 'ip_limit' }
+  | { outcome: 'invalid_phone' };
+
+/**
+ * A1. Issues a code for the number and hands it back to be SENT — `code` is null for a
+ * demo number, whose fixed code is never sent. The caller sends it and only then answers
+ * the client; a failed send must not look like a sent code.
+ *
+ * Every well-formed number gets the same answer whether or not it has an account: there
+ * is no account check here, so A1 cannot be used to ask who is registered.
+ */
+export async function requestCode(
+  tx: Tx, cfg: AuthConfig, input: { phone: unknown; channel: Channel; ip?: string | null },
+): Promise<RequestOutcome> {
+  const phone = await normalisePhone(tx, input.phone);
+  if (phone === null) return { outcome: 'invalid_phone' };
+  const demo = cfg.demoCodes.get(phone);
+  // A demo number pays no per-IP meter either: a store reviewer on a shared address
+  // must not be locked out by the address's other traffic.
+  if (demo === undefined && !(await ipAllows(tx, 'otp_ip_send', input.ip, IP_LIMITS.send))) {
+    return { outcome: 'ip_limit' };
+  }
+  const code = demo ?? newCode();
+  const { rows } = await tx.query(
+    `SELECT outcome, expires_at, retry_after
+       FROM otp_issue($1, $2, $3::otp_channel, make_interval(secs => $4), make_interval(secs => $5), $6::inet)`,
+    [phone, codeHash(cfg.pepper, phone, code), input.channel, cfg.codeTtlSeconds, cfg.cooldownSeconds,
+     input.ip ?? null]);
+  const r = rows[0] ?? {};
+  if (r.outcome === 'cooldown') return { outcome: 'cooldown', retryAfterSeconds: Number(r.retry_after ?? 0) };
+  if (r.outcome === 'daily_limit') return { outcome: 'daily_limit' };
+  if (r.outcome !== 'sent') throw new Error(`otp_issue answered '${String(r.outcome)}'`);
+  return {
+    outcome: 'sent', phone,
+    expiresAt: r.expires_at instanceof Date ? r.expires_at.toISOString() : String(r.expires_at),
+    code: demo === undefined ? code : null,
+  };
+}
+
+// ---------------------------------------------------------------------------------------
+// A2 — check the code
+// ---------------------------------------------------------------------------------------
+
+export interface SignedIn {
+  accountId: string;
+  sessionId: string;
+  /** The raw refresh token: handed to the client once, stored only as its hash. */
+  refreshToken: string;
+  refreshValidUntil: string;
+}
+
+export type VerifyOutcome =
+  | ({ outcome: 'signed_in' } & SignedIn)
+  | { outcome: 'new_number'; signupToken: string; signupValidUntil: string }
+  | { outcome: 'wrong_code'; attemptsRemaining: number }
+  | { outcome: 'expired' | 'no_pending_code' | 'too_many_attempts' | 'ip_limit' | 'invalid_phone' | 'invalid_code' };
+
+async function startSession(tx: Tx, accountId: string, proofHash: Buffer, device: Device): Promise<SignedIn> {
+  await tx.as({ role: 'user', accountId });
+  const refreshToken = newToken();
+  const { rows } = await tx.query(
+    `SELECT session_id, valid_until
+       FROM session_start($1, $2, $3::device_platform, $4, $5, $6::inet)`,
+    [tokenHash(refreshToken), proofHash, device.platform ?? null, device.appBuild ?? null,
+     device.userAgent ?? null, device.ip ?? null]);
+  const r = rows[0];
+  if (!r?.session_id) throw new Error('session_start returned no session');
+  return {
+    accountId, sessionId: String(r.session_id), refreshToken,
+    refreshValidUntil: r.valid_until instanceof Date ? r.valid_until.toISOString() : String(r.valid_until),
+  };
+}
+
+/**
+ * A2. Checks the code. A number with an account signs in, in the same transaction; a new
+ * number gets a signup ticket for A3. The proof `otp_verify` records is minted here and
+ * spent here: it never leaves this function.
+ */
+export async function verifyCode(
+  tx: Tx, cfg: AuthConfig, input: { phone: unknown; code: unknown; device?: Device },
+): Promise<VerifyOutcome> {
+  const device = input.device ?? {};
+  const phone = await normalisePhone(tx, input.phone);
+  if (phone === null) return { outcome: 'invalid_phone' };
+  // A code is digits: anything else was never issued, and costs no attempt and no query.
+  if (typeof input.code !== 'string' || !/^\d{4,8}$/.test(input.code)) return { outcome: 'invalid_code' };
+  if (!cfg.demoCodes.has(phone) && !(await ipAllows(tx, 'otp_ip_verify', device.ip, IP_LIMITS.verify))) {
+    return { outcome: 'ip_limit' };
+  }
+  const proof = newToken();
+  const proofHash = tokenHash(proof);
+  const { rows } = await tx.query(
+    'SELECT outcome, attempts_remaining FROM otp_verify($1, $2, $3)',
+    [phone, codeHash(cfg.pepper, phone, input.code), proofHash]);
+  const v = rows[0] ?? {};
+  if (v.outcome === 'wrong_code') return { outcome: 'wrong_code', attemptsRemaining: Number(v.attempts_remaining ?? 0) };
+  if (v.outcome === 'expired' || v.outcome === 'no_pending_code' || v.outcome === 'too_many_attempts') {
+    return { outcome: v.outcome };
+  }
+  if (v.outcome !== 'ok') throw new Error(`otp_verify answered '${String(v.outcome)}'`);
+
+  const { rows: [who] } = await tx.query('SELECT otp_account($1, $2) AS id', [phone, proofHash]);
+  const accountId = who?.id ?? null;
+  if (accountId === null) {
+    const signupToken = newToken();
+    const { rows: [t] } = await tx.query('SELECT signup_ticket_issue($1, $2, $3, $4::inet) AS until',
+      [phone, proofHash, tokenHash(signupToken), device.ip ?? null]);
+    return {
+      outcome: 'new_number', signupToken,
+      signupValidUntil: t.until instanceof Date ? t.until.toISOString() : String(t.until),
+    };
+  }
+  await tx.as({ role: 'user', accountId: String(accountId) });
+  const { rows: [b] } = await tx.query('SELECT otp_bind_account($1, $2) AS ok', [phone, accountId]);
+  if (b?.ok !== true) throw new Error('otp_bind_account bound nothing to a verification it had just made');
+  return { outcome: 'signed_in', ...(await startSession(tx, String(accountId), proofHash, device)) };
+}
+
+// ---------------------------------------------------------------------------------------
+// A3 — register
+// ---------------------------------------------------------------------------------------
+
+export interface Registration {
+  signupToken: string;
+  role: 'customer' | 'contractor';
+  name: string;
+  device?: Device;
+}
+
+/**
+ * A3. Spends the signup ticket to make the account, names it, and signs it in — all in one
+ * transaction, so a registration that cannot sign in makes no account. The ticket's hash is
+ * the sign-in's proof (`session_start` accepts a spent ticket of the same verification).
+ *
+ * The public address is left to the database: `account_register` without a slug.
+ */
+export async function register(tx: Tx, input: Registration): Promise<SignedIn> {
+  const ticketHash = tokenHash(input.signupToken);
+  const { rows: [r] } = await tx.query('SELECT account_register($1, $2::party_role) AS id', [ticketHash, input.role]);
+  const accountId = String(r.id);
+  await tx.as({ role: 'user', accountId });
+  await tx.query('UPDATE accounts SET name = $2 WHERE id = $1', [accountId, input.name]);
+  return startSession(tx, accountId, ticketHash, input.device ?? {});
+}
+
+// ---------------------------------------------------------------------------------------
+// A4 — refresh
+// ---------------------------------------------------------------------------------------
+
+export type RefreshOutcome =
+  | { outcome: 'rotated'; accountId: string; sessionId: string; refreshToken: string; refreshValidUntil: string }
+  | { outcome: 'unknown' | 'revoked' | 'expired' | 'reuse' };
+
+/**
+ * A4. Presents a refresh token and receives the next. `reuse` means the token was already
+ * rotated and presented again: the database has revoked the whole family (0020), and the
+ * caller must sign in again. The outcome is RETURNED so that revocation commits.
+ */
+export async function refresh(
+  tx: Tx, input: { refreshToken: unknown; device?: Device },
+): Promise<RefreshOutcome> {
+  if (typeof input.refreshToken !== 'string' || input.refreshToken.length < 20 || input.refreshToken.length > 200) {
+    return { outcome: 'unknown' };
+  }
+  const device = input.device ?? {};
+  const next = newToken();
+  const { rows: [r] } = await tx.query(
+    `SELECT outcome, session_id, account_id, valid_until
+       FROM session_rotate($1, $2, $3, $4, $5::inet)`,
+    [tokenHash(input.refreshToken), tokenHash(next), device.appBuild ?? null, device.userAgent ?? null,
+     device.ip ?? null]);
+  if (r?.outcome !== 'rotated') {
+    const o = r?.outcome;
+    return { outcome: o === 'revoked' || o === 'expired' || o === 'reuse' ? o : 'unknown' };
+  }
+  return {
+    outcome: 'rotated', accountId: String(r.account_id), sessionId: String(r.session_id), refreshToken: next,
+    refreshValidUntil: r.valid_until instanceof Date ? r.valid_until.toISOString() : String(r.valid_until),
+  };
+}

@@ -9,13 +9,15 @@
 // file (`mokawlon-3a`), which is the argument for the run being the rule.
 //
 // THE RULE. A module belongs in core when it is a READ — it runs SQL, returns its
-// rows, and a route or a page imports it directly — or a dependency directly
-// imported by two or more reads; and in either case it reaches no world: no
-// Fastify, pg or jose, no process.env, no fetch, no filesystem. The health probe
+// rows, and a route or a page imports it directly — or a WRITE — it runs SQL inside
+// the transaction `actor.ts` hands it, and a route or a page imports it directly
+// (11b: the write services both callers share, as the plan's §2 puts them in core) —
+// or a dependency directly imported by two or more of those; and in every case it
+// reaches no world: no Fastify, pg or jose, no process.env, no fetch, no filesystem. The health probe
 // runs `SELECT 1` behind a route and discards the answer; a read hands rows back.
 // "Returns its rows" is the checkable form of "not a read anyone renders".
 //
-// Three modules sit in core against the rule, declared below with their reason, and
+// Four modules sit in core against the rule, declared below with their reason, and
 // the list is held in BOTH directions: a file the rule and its location disagree on
 // must be declared, and a declared file must still disagree — so the list cannot
 // outlive its reason.
@@ -40,6 +42,10 @@ const EXCEPTIONS = new Map<string, string>([
   // is two boundaries. The rule above was written when core held only reads; the write
   // services that follow (sign-in first) will need it extended rather than listed here.
   ['actor.ts', 'the transaction every write runs in, carrying who is asking — the API and the website both, and two copies of an identity boundary drift'],
+  // 11b, and only until 11c: sign-in's write service, which no route imports yet. The
+  // list is held both ways, so the day 11c's routes serve it this entry stops disagreeing
+  // and this test goes red until it is removed.
+  ['auth.ts', 'sign-in (A1-A4), not yet served: the routes that import it are 11c'],
 ]);
 
 /** Source with comment lines removed: these files argue about their own SQL and imports in prose. */
@@ -117,8 +123,13 @@ describe('each module sits where the partition rule puts it', () => {
   ]);
   const reads = new Set(population.filter((f) =>
     runsSql(source.get(f)!) && returnsRows(source.get(f)!) && served.has(f)));
-  const sharedByReads = (f: string) => [...reads].filter((r) => importsOf(r).has(f)).length >= 2;
-  const belongsInCore = (f: string) => (reads.has(f) || sharedByReads(f)) && !reachesWorld(source.get(f)!);
+  // A write takes the transaction core's actor.ts hands it — the import is the checkable form.
+  const writes = new Set(population.filter((f) =>
+    runsSql(source.get(f)!) && importsOf(f).has(join(CORE, 'actor.ts')) && served.has(f)));
+  const sharedByReads = (f: string) =>
+    [...reads, ...writes].filter((r) => importsOf(r).has(f)).length >= 2;
+  const belongsInCore = (f: string) =>
+    (reads.has(f) || writes.has(f) || sharedByReads(f)) && !reachesWorld(source.get(f)!);
   const sitsInCore = (f: string) => dirname(f) === CORE;
   const disagreements = population.filter((f) => belongsInCore(f) !== sitsInCore(f)).map((f) => basename(f)).sort();
 
