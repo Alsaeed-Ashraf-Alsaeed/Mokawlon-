@@ -88,6 +88,14 @@ export function registerMeRoutes(app: FastifyInstance, deps: AuthRouteDeps): voi
 
   // B2
   app.patch('/api/v1/me', {
+    // BEFORE validation, because validation coerces: `isAvailable: null` became `false`,
+    // and a client sending null to mean "leave it" went unavailable (mokawlon-a0, 14).
+    preValidation: async (req, reply) => {
+      const c = (req.body as { contractor?: { isAvailable?: unknown } } | undefined)?.contractor;
+      if (c && typeof c === 'object' && 'isAvailable' in c && c.isAvailable === null) {
+        return fail(reply, 400, 'invalid', { field: 'isAvailable' });
+      }
+    },
     schema: {
       body: {
         type: 'object', additionalProperties: false, minProperties: 1,
@@ -105,7 +113,7 @@ export function registerMeRoutes(app: FastifyInstance, deps: AuthRouteDeps): voi
               contactPhone: PHONE_INPUT,
               whatsappPhone: PHONE_INPUT,
               website: nstr(300),
-              teamSize: nint(0, 100_000),
+              teamSize: nint(0, 32_767),
               foundedYear: nint(1900, 2200),
               travelRadiusKm: nint(0, 2000),
               minProjectValue: nint(0, Number.MAX_SAFE_INTEGER),
@@ -118,11 +126,8 @@ export function registerMeRoutes(app: FastifyInstance, deps: AuthRouteDeps): voi
     },
   }, async (req, reply) => {
     const r = await signedIn(req, reply); if (!r) return reply;
+    // The min/max pair is checked in core, against the stored row (mokawlon-a0, 14).
     const patch = req.body as ProfilePatch;
-    const c = patch.contractor;
-    if (c?.minProjectValue != null && c.maxProjectValue != null && c.maxProjectValue < c.minProjectValue) {
-      return fail(reply, 400, 'invalid', { field: 'maxProjectValue' });
-    }
     const out = await withActor(r.tx, r.actor, async (tx) => {
       const done = await updateMe(tx, patch);
       // A refusal is answered without writing: the transaction is rolled back by throwing.

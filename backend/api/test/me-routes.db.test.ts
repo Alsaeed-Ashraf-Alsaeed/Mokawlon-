@@ -134,6 +134,15 @@ describe('the account\'s own row over HTTP (14)', () => {
       assert.deepEqual([r.statusCode, r.json()], [400, { error: { code: 'invalid', field } }], JSON.stringify(bad));
     }
     assert.equal((await get()).json().name, 'مؤسسة الإنشاء', 'a refused patch saved its valid half');
+    // What the schema accepts never comes back a 500 (mokawlon-a0, 14): team_size is a
+    // smallint; a max below the STORED min, sent alone; null availability, which the
+    // schema would have coerced to false.
+    assert.equal((await patch({ contractor: { teamSize: 40000 } })).statusCode, 400);
+    assert.equal((await patch({ contractor: { teamSize: 32767 } })).statusCode, 200);
+    assert.equal((await patch({ contractor: { maxProjectValue: 5 } })).json().error?.field, 'maxProjectValue');
+    const nul = await patch({ contractor: { isAvailable: null } });
+    assert.deepEqual([nul.statusCode, nul.json()], [400, { error: { code: 'invalid', field: 'isAvailable' } }]);
+    assert.equal((await get()).json().contractor.isAvailable, false, 'availability changed');
     // Fields this route does not write are refused, not dropped.
     for (const bad of [{ slug: 'x' }, { phone: '+966500000000' }, { imageUrl: 'https://e.com/a.png' }, { verificationStatus: 'verified' },
       { id: '01890a5d-ac96-774b-bcce-b30209a00001' }, {}, { contractor: { ratingAvg: 5 } }, { contractor: {} }]) {

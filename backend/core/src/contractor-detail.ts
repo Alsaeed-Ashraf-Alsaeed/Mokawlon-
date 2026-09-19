@@ -9,9 +9,16 @@
 // the call button and in the structured data. The owner chose the live design.
 //
 // `0200_contractor_directory_phone.sql` carries the full argument, including why
-// it is `accounts.phone` and not `contractor_profiles.contact_phone`: a
-// contractor has only ONE number today, because nothing writes the two profile
-// columns and the Firestore source has a single phone per user.
+// it is `accounts.phone` and not `contractor_profiles.contact_phone`: the
+// Firestore source has a single phone per user.
+//
+// 0200's other reason — "nothing writes the two profile columns" — STOPPED BEING TRUE
+// in batch 14: B2 (`PATCH /me`, `me.ts`) lets a contractor store a contact number, a
+// WhatsApp number and a website. They are NOT published: this page still shows the
+// login number, and none of the three. Publishing a typed number instead (0200's "that
+// becomes the published number") is an owner decision not yet taken — a typed number
+// has no proof it is the contractor's (docs/YOUR-STEPS.md, BE). 0200 is applied and its
+// comment cannot change, so this is where the correction lives (mokawlon-a0).
 //
 // `0202` then took the column back OUT of the shared view and this route reads
 // it from `accounts` directly. The reason is worth carrying here because it

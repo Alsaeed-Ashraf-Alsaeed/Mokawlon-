@@ -327,6 +327,9 @@ describe('and the app role can actually SEE what C3 and C4 serve', () => {
   // 23503, because `contractor_portfolio.account_id` references the PROFILE, not
   // the account. `--test-concurrency=1` would work too and costs every file's
   // parallelism to fix one row, and un-fixes itself the day the flag is dropped.
+  // (14 adopted it anyway, for the rows a canary cannot cover — contractors made
+  // through A3 — and pinned it in db-gate.test.ts so dropping it goes red. The
+  // canary here stays: it holds without the flag.)
   //
   // ANY FUTURE ARM THAT NEEDS A SECOND CONNECTION INHERITS BOTH HALVES: it must
   // commit, and committing puts its rows in front of every other file.

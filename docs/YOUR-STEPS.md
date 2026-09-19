@@ -39,6 +39,30 @@ Four questions, asked 18 and 19 September and answered in conversation on 19 Sep
 | BC · the advertiser's login number and name on the new ad page | **keep**: the ad page shows only the number the advertiser typed on the advert, and no publisher card | nothing to change: built this way in batch 9. The per-advert and account-wide switches from F7 still come with the account screens |
 | BD · where old undated work photos sit in the gallery | **give them the old date** | built: the data load gives a work photo with no readable date 1 January 2000 (Riyadh), so it sorts after every dated one. No page prints that date; the raw text is kept |
 
+## Open, 19 September 2026
+
+### BE · Which number does a contractor's page show: the login number, or one they type?
+
+**Today (built, and what the live site does):** the contractor's page and its call and
+WhatsApp buttons show the number the contractor **logs in with**. You decided that on
+17–18 September.
+
+**What is new:** the new "edit my profile" screen (batch 14) lets a contractor type a
+**contact number**, a **WhatsApp number** and a **website**. They are saved, but **shown
+nowhere** — the page still shows the login number.
+
+**The choice:**
+1. **Keep the login number** on the page. The typed numbers stay unused (or the screen
+   drops them).
+2. **Show the typed number instead**, when there is one. Warning: nothing proves a typed
+   number is theirs — a contractor could type somebody else's number, and that person
+   would get the calls. A proof step (a code sent to the typed number, as at sign-in)
+   would close that.
+3. **Show the typed number only after it is proved** by a code sent to it.
+
+Until you answer: the page keeps the login number, and the typed numbers and the website
+are stored but not shown. (Found by `mokawlon-a0` auditing batch 14.)
+
 The sections below keep the reasoning each item was asked with.
 
 

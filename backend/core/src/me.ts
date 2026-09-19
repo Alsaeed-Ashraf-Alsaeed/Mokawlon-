@@ -14,8 +14,17 @@
 //     every other reader of an account row, and a read path for one's own needs its own
 //     door. Nothing verifies an email yet, so nothing shows one.
 //   * THE PHOTO is shown but not writable here: until uploads exist (U1/U2) there is no
-//     image this service has checked, and a URL typed into a profile is published on a
-//     public page — a tracking pixel or somebody else's picture.
+//     image this service has checked, and the photo IS published — on the contractor
+//     page and the directory — so a typed URL would be a tracking pixel or somebody
+//     else's picture.
+//
+// ## What is stored and what is published
+//
+// The name, the about text and the city are published (directory, contractor page). The
+// contact number, the WhatsApp number and the website are STORED here and published
+// nowhere yet: the contractor page shows the login number (0200, 0202). Whether a typed
+// number replaces it is an owner decision (docs/YOUR-STEPS.md, BE) — a typed number is
+// any number that normalises, with no proof it is the contractor's (mokawlon-a0, 14).
 
 import type { Tx } from './actor.ts';
 
@@ -148,6 +157,21 @@ export type PatchOutcome =
   | { outcome: 'invalid'; field: string }
   | { outcome: 'not_a_contractor' };
 
+/**
+ * THE COLUMNS' REAL LIMITS, checked here so every caller gets `invalid` and not a
+ * constraint error — the route's schema is one caller, the website's server code will be
+ * another. Each is the tighter of the CHECK and the column's type: `team_size` is a
+ * smallint, so 0030's CHECK of 100 000 was never reachable and 40 000 was a 500
+ * (mokawlon-a0, 14). Held to the database by a test that saves each maximum.
+ */
+export const LIMITS = {
+  text: { name: 120, aboutMe: 2000, hourlyRateText: 40, website: 300 },
+  int: {
+    hourlyRateMinor: [0, 10_000_000_000], teamSize: [0, 32_767], foundedYear: [1900, 2200],
+    travelRadiusKm: [0, 2000], minProjectValue: [0, Number.MAX_SAFE_INTEGER], maxProjectValue: [0, Number.MAX_SAFE_INTEGER],
+  },
+} as const;
+
 /** Account columns B2 writes, by the patch field that names each. */
 const ACCOUNT_COLUMNS: [keyof ProfilePatch, string][] = [['name', 'name'], ['aboutMe', 'about_me'], ['locale', 'locale']];
 const PROFILE_COLUMNS: [keyof NonNullable<ProfilePatch['contractor']>, string][] = [
@@ -175,9 +199,12 @@ export async function updateMe(tx: Tx, patch: ProfilePatch): Promise<PatchOutcom
 
   if (patch.name !== undefined) {
     const name = patch.name.trim();
-    if (name === '') return { outcome: 'invalid', field: 'name' };
+    // A letter or a digit, not only length: zero-width characters survive trim() and made
+    // an invisible name in the directory (mokawlon-a0, 14).
+    if (!/[\p{L}\p{N}]/u.test(name) || name.length > LIMITS.text.name) return { outcome: 'invalid', field: 'name' };
     patch = { ...patch, name };
   }
+  if (patch.aboutMe !== undefined && patch.aboutMe.length > LIMITS.text.aboutMe) return { outcome: 'invalid', field: 'aboutMe' };
   for (const [field, column] of ACCOUNT_COLUMNS) if (patch[field] !== undefined) set(column, patch[field]);
   if (patch.cityId !== undefined) {
     if (patch.cityId === null) { set('city_id', null); set('region_id', null); } else {
@@ -193,17 +220,41 @@ export async function updateMe(tx: Tx, patch: ProfilePatch): Promise<PatchOutcom
   const psets: string[] = [];
   const pparams: unknown[] = [];
   if (c !== undefined) {
-    const { rows: [p] } = await tx.query('SELECT 1 AS ok FROM contractor_profiles WHERE account_id = app_account_id()');
+    // Locked: the min/max pair below is checked against this row, and a concurrent patch
+    // must not change the other half between the check and the write.
+    const { rows: [p] } = await tx.query(
+      'SELECT min_project_value, max_project_value FROM contractor_profiles WHERE account_id = app_account_id() FOR UPDATE');
     if (!p) return { outcome: 'not_a_contractor' };
+    // The PAIR, against the row as it will be: `max` alone below a stored `min` was a 500
+    // from the table's CHECK (mokawlon-a0, 14).
+    const min = c.minProjectValue !== undefined ? c.minProjectValue : num(p.min_project_value);
+    const max = c.maxProjectValue !== undefined ? c.maxProjectValue : num(p.max_project_value);
+    if (min !== null && max !== null && max < min) {
+      return { outcome: 'invalid', field: c.maxProjectValue !== undefined ? 'maxProjectValue' : 'minProjectValue' };
+    }
     for (const [field, column] of PROFILE_COLUMNS) {
       if (c[field] === undefined) continue;
       let value: unknown = c[field];
+      if (field in LIMITS.int && value !== null) {
+        const [lo, hi] = LIMITS.int[field as keyof typeof LIMITS.int];
+        if (typeof value !== 'number' || !Number.isInteger(value) || value < lo || value > hi) return { outcome: 'invalid', field };
+      }
+      if (field in LIMITS.text && typeof value === 'string' && value.length > LIMITS.text[field as keyof typeof LIMITS.text]) {
+        return { outcome: 'invalid', field };
+      }
       if ((field === 'contactPhone' || field === 'whatsappPhone') && value !== null) {
         const { rows: [n] } = await tx.query('SELECT complaint_phone($1) AS p', [value]);
         if (typeof n?.p !== 'string' || !/^\+[0-9]{6,15}$/.test(n.p)) return { outcome: 'invalid', field };
         value = n.p;
       }
-      if (field === 'website' && value !== null && !isWebAddress(String(value))) return { outcome: 'invalid', field };
+      if (field === 'website' && value !== null) {
+        // Stored as PARSED, not as typed: the parser drops tabs and newlines and the check
+        // passed on its result while the raw string was saved (mokawlon-a0, 14). `href`
+        // also gives an internationalised host in its punycode form.
+        const href = webAddress(String(value));
+        if (href === null || href.length > LIMITS.text.website) return { outcome: 'invalid', field };
+        value = href;
+      }
       pparams.push(value); psets.push(`${column} = $${pparams.length}`);
     }
   }
@@ -216,13 +267,20 @@ export async function updateMe(tx: Tx, patch: ProfilePatch): Promise<PatchOutcom
   return { outcome: 'updated' };
 }
 
-/** A contractor's website is published on their page: http or https, with a host, nothing else. */
-function isWebAddress(raw: string): boolean {
+/**
+ * A contractor's website, as it will be stored: http or https, no credentials, and a host
+ * of two or more non-empty labels (`http://./` has a dot and no name). Its parsed `href`,
+ * or null.
+ */
+function webAddress(raw: string): string | null {
   try {
     const u = new URL(raw);
-    return (u.protocol === 'https:' || u.protocol === 'http:') && u.hostname.includes('.') && u.username === '' && u.password === '';
+    if ((u.protocol !== 'https:' && u.protocol !== 'http:') || u.username !== '' || u.password !== '') return null;
+    const labels = u.hostname.split('.');
+    if (labels.length < 2 || labels.some((l) => l === '')) return null;
+    return u.href;
   } catch {
-    return false;
+    return null;
   }
 }
 
@@ -234,7 +292,9 @@ export type ServicesOutcome = { outcome: 'updated' } | { outcome: 'not_a_contrac
  * is not in the catalogue is refused, and the old list stays.
  */
 export async function setServices(tx: Tx, tradeIds: number[]): Promise<ServicesOutcome> {
-  const { rows: [p] } = await tx.query('SELECT 1 AS ok FROM contractor_profiles WHERE account_id = app_account_id()');
+  // Locked, so two saves of one account's list queue rather than both deleting and then
+  // colliding on the primary key — a double-submit was a 500 (mokawlon-a0, 14).
+  const { rows: [p] } = await tx.query('SELECT 1 AS ok FROM contractor_profiles WHERE account_id = app_account_id() FOR UPDATE');
   if (!p) return { outcome: 'not_a_contractor' };
   if (tradeIds.length) {
     const { rows: [k] } = await tx.query('SELECT count(*)::int AS n FROM trades WHERE id = ANY($1::smallint[])', [tradeIds]);

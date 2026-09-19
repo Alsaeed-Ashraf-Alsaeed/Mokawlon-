@@ -104,6 +104,9 @@ describe('sign-in, end to end', () => {
       [me.accountId])).rows[0];
     assert.match(listed.slug ?? '', /^مؤسسة-التسجيل-[2-9a-z]{6}$/);
     assert.equal(listed.listed, listed.slug, 'the directory does not list the new contractor by its address');
+    // Then out of it: other test files page the directory at the same time (14). The window
+    // is this test's own few statements, not the whole run.
+    await owner!.query('UPDATE accounts SET is_canary = true WHERE id = $1', [me.accountId]);
     // The session stores the refresh token's hash, never the token.
     const s = (await owner!.query('SELECT refresh_hash FROM sessions WHERE id = $1', [me.sessionId])).rows[0];
     assert.ok(s && !s.refresh_hash.toString('latin1').includes(me.refreshToken));

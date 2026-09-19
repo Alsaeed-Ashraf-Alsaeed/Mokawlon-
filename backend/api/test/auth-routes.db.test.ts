@@ -112,6 +112,9 @@ describe('sign-in over HTTP', () => {
     const a3 = await post('/api/v1/auth/register', { signupToken, name: 'مؤسسة التطبيق', role: 'contractor' });
     assert.equal(a3.statusCode, 200);
     const me = a3.json();
+    // Out of the directory at once: other test files page it at the same time, and a new
+    // contractor there moves their pages (mokawlon-a0, 14 — the canary fixtures' reason).
+    await owner!.query('UPDATE accounts SET is_canary = true WHERE id = $1', [me.accountId]);
     assert.deepEqual(Object.keys(me).sort(),
       ['accessExpiresIn', 'accessToken', 'accountId', 'isNew', 'refreshToken', 'refreshValidUntil']);
     assert.equal(cookiesOf(a3).length, 0, 'the app was sent cookies');

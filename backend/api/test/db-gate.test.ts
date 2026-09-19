@@ -41,6 +41,19 @@ describe('the database tests cannot be skipped where they are required', () => {
   // this package's — and because the import package is where it has already
   // gone wrong once. `ci.yml` records its six loader tests running in NO
   // environment for a commit.
+  // THE API'S DATABASE FILES RUN ONE AT A TIME (14, mokawlon-a0). They share one database,
+  // and several count or page the whole directory while others commit contractors. The
+  // earlier fix was per fixture — canaries, which the directory leaves out — and it cannot
+  // cover an account made through A3, which is a real contractor for the statements between
+  // its commit and the test hiding it; that window was hit (C5's count read 4 for 3). The
+  // flag closes the class, and this pin is what stops it un-fixing itself the day it is
+  // dropped — the reason contractor-reviews.db.test.ts gave for not using it. 5 s → 14 s.
+  test('backend/api: the database files run one at a time', () => {
+    assert.match(scripts('../package.json')['test:db'], /--test-concurrency=1\b/,
+      'backend/api "test:db" runs its database files in parallel again, and files that count or page '
+      + 'the directory race the ones that commit contractors');
+  });
+
   for (const [pkg, path] of [
     ['backend/api', '../package.json'],
     ['backend/etl', '../../../backend/etl/package.json'],
