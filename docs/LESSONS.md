@@ -1012,3 +1012,14 @@ A token proves who signed in, not who is still signed in. Put liveness where eve
 Removing a method from a handle removes the name, not the capability, when the handle still runs arbitrary SQL. An identity carried in session settings is changeable by anything that can call set_config. Pin who may write the settings, not only which API offers it.
 
 **How to apply:** pin who may write the settings, not only which API offers it.
+
+## 2026-09-19 — batch 14, audited by mokawlon-a0
+
+### A hardening argument presumes a reader; a first writer falsifies "nothing writes it" (batch 14)
+B2 argued its website and phone checks from "it is published", and nothing published either field. The one sentence that did name those columns' future was in 0200 and contractor-detail.ts: "nothing writes them; when something does, the coalesce goes here". The first writer made it false, and no diff reached it. Before arguing what writing a column risks, list the surfaces that READ it (grep the column across core/src). When you add a column's FIRST writer, grep its name across comments and migrations for "nothing writes", "dead", "never set", and treat each hit as a claim you are about to make untrue.
+
+### A limit is the tighter of the CHECK and the column's TYPE (batch 14)
+The route schema copied 0030's `CHECK (team_size BETWEEN 0 AND 100000)` onto a smallint, so 32,768–100,000 passed validation and failed in the database as a 500. A copied CHECK copies a bound the type may never have held. Pin each limit by SAVING its maximum and being refused at max+1, not by comparing two declarations.
+
+### A lock that serialises check-then-write has no single-connection shadow (batch 14)
+Removing FOR UPDATE from updateMe's min/max read left every suite green, yet 29 of 30 racing pairs returned 5xx. A lock is a behavioural property that only concurrency shows, so hold it with a race test whose overlap is proven (the second session waited). A mutant that survives there is not "equivalent" until the race has been run.

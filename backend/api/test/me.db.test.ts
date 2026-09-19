@@ -158,4 +158,25 @@ describe('me.ts without a route to roll it back', () => {
     assert.ok(secondStarted < firstDone, 'the two saves never overlapped');
     assert.deepEqual((await as((tx) => readMe(tx)))!.contractor!.trades.map((x) => x.id), [ids[1]]);
   });
+
+  test('the min/max pair holds under a race: a max sent while another save sets min waits, then is refused', async (t) => {
+    if (needDb(t)) return;
+    // FOR UPDATE on the pair's read is behavioural, with no single-connection shadow: without
+    // it the second save reads the OLD min, passes, and hits the table's CHECK — a 500
+    // (mokawlon-a0 measured 29 of 30 racing pairs on the mutant, 0 on the fix).
+    await owner!.query('UPDATE contractor_profiles SET min_project_value = NULL, max_project_value = NULL WHERE account_id = $1', [id]);
+    let secondStarted = 0, firstDone = 0;
+    const first = as(async (tx) => {
+      const out = await updateMe(tx, { contractor: { minProjectValue: 100 } });
+      await tx.query('SELECT pg_sleep(0.6)');
+      firstDone = Date.now();
+      return out;
+    });
+    await new Promise((r) => setTimeout(r, 150));
+    secondStarted = Date.now();
+    const second = as((tx) => updateMe(tx, { contractor: { maxProjectValue: 5 } }));
+    const [a, b] = await Promise.all([first, second]);
+    assert.ok(secondStarted < firstDone, 'the two saves never overlapped');
+    assert.deepEqual([a, b], [{ outcome: 'updated' }, { outcome: 'invalid', field: 'maxProjectValue' }]);
+  });
 });

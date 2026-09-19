@@ -166,3 +166,10 @@ the sealed secrets open only under the key that sealed them.
 When a moderator says elevation fails, search the API's log for `A7:` — a key that
 opens no secret, and clocks that disagree, are reported there and nowhere else until
 alerting exists. (`mokawlon-47`, batch 13.)
+
+**The database tests run one file at a time** (`npm run test:db`, `--test-concurrency=1`,
+pinned in `db-gate.test.ts`): they share one database, and files that count or page the
+directory race files that commit contractors. Run one file by hand with
+`node --test test/x.db.test.ts`; naming several files by hand runs them in parallel again
+unless you add `--test-concurrency=1`. (14, `mokawlon-a0`.) Measured: 14 s on a quiet
+machine, about three minutes under a heavy load from other work.
