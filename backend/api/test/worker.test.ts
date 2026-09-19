@@ -1,7 +1,7 @@
 // منصة مقاولون — the worker's loop without a database (18a).
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { runSweeps, startWorker, SWEEPS } from '../src/worker.ts';
+import { errorClass, runSweeps, startWorker, SWEEPS } from '../src/worker.ts';
 
 describe('the worker loop', () => {
   test('each sweep runs until it answers 0, and one failing does not stop the rest', async () => {
@@ -50,5 +50,23 @@ describe('the worker loop', () => {
     assert.ok(after >= 2, `only ${after} round(s) in 150 ms at a 15 ms interval`);
     assert.equal(rounds, after, 'a round ran after stop');
     assert.equal(overlapped, false, 'two rounds ran at once');
+  });
+
+  test('a failure is named by its kind, never its values: a code, a dropped connection, or a class', () => {
+    assert.equal(errorClass(Object.assign(new Error('x +966500000000'), { code: '40P01' })), '40P01');
+    assert.equal(errorClass(new Error('Connection terminated unexpectedly')), 'connection');
+    assert.equal(errorClass(new TypeError('boom')), 'TypeError');
+    assert.equal(errorClass(null), 'unknown');
+  });
+
+  test('a report that throws does not end the process or the schedule', async () => {
+    let rounds = 0;
+    const db = { async query(sql: string) { if (sql === SWEEPS[0].sql) rounds++; return { rows: [{ n: 1 }] }; } };
+    let answered = 0;
+    const db2 = { async query(sql: string) { const r = await db.query(sql); answered++; return answered % 2 ? r : { rows: [{ n: 0 }] }; } };
+    const stop = startWorker(db2, 10, () => { throw new Error('the log is gone'); });
+    await new Promise((r) => setTimeout(r, 100));
+    stop();
+    assert.ok(rounds >= 2, `the schedule stopped after a throwing report (${rounds} round)`);
   });
 });

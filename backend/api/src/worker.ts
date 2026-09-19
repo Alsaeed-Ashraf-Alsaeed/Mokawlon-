@@ -58,12 +58,28 @@ export async function runSweeps(db: Db, report: (line: string) => void = () => {
     } catch (err) {
       // The code and the sweep, never the message's values: a sweep's error is the database's,
       // and says nothing a log should not; the code is what an operator searches for.
-      const code = (err as { code?: unknown } | null)?.code;
-      round[s.name] = { error: typeof code === 'string' ? code : 'unknown' };
-      report(`worker: ${s.name} failed (${typeof code === 'string' ? code : 'no code'}); it runs again next round`);
+      const why = errorClass(err);
+      round[s.name] = { error: why };
+      report(`worker: ${s.name} failed (${why}); it runs again next round`);
     }
   }
   return round;
+}
+
+/**
+ * What kind of failure, never its values: the database's error code when it gave one, else
+ * the error's class — a dropped connection has no code (pg: "Connection terminated
+ * unexpectedly"), and "no code" alone was not enough to tell it from anything else (a0, 18a).
+ */
+export function errorClass(err: unknown): string {
+  try {
+    const e = err as { code?: unknown; name?: unknown; message?: unknown } | null;
+    if (typeof e?.code === 'string') return e.code;
+    if (typeof e?.message === 'string' && /connection terminated|ECONNRESET|ECONNREFUSED/i.test(e.message)) return 'connection';
+    return typeof e?.name === 'string' ? e.name : 'unknown';
+  } catch {
+    return 'unknown';
+  }
 }
 
 /** Refuses anything but the worker login: see the header. */
@@ -83,9 +99,15 @@ export function startWorker(db: Db, everyMs: number, report: (line: string) => v
   let timer: NodeJS.Timeout | null = null;
   const tick = async () => {
     if (stopped) return;
-    const round = await runSweeps(db, report);
-    const handled = Object.entries(round).filter(([, v]) => typeof v === 'number' && v > 0);
-    if (handled.length) report(`worker: ${handled.map(([k, v]) => `${k}=${v}`).join(' ')}`);
+    // A round that throws — only `report` can, since each sweep is caught — must not end
+    // the process as an unhandled rejection, nor stop the schedule (a0, 18a).
+    try {
+      const round = await runSweeps(db, report);
+      const handled = Object.entries(round).filter(([, v]) => typeof v === 'number' && v > 0);
+      if (handled.length) report(`worker: ${handled.map(([k, v]) => `${k}=${v}`).join(' ')}`);
+    } catch {
+      /* the next round is still scheduled below */
+    }
     if (!stopped) timer = setTimeout(tick, everyMs);
   };
   void tick();

@@ -12,10 +12,11 @@ let worker: pg.Pool | null = null, app: pg.Pool | null = null, owner: pg.Client 
 // Declared in backend/etl/fixtures/known-numbers.txt.
 const LANDLORD = '+966552170057';
 const SUSPENDED = '+966552170058';
+const GONE_OWNER = '+966552170059';
 const CITY = 14, REGION = 1;
 
 async function clean(): Promise<void> {
-  await owner!.query('DELETE FROM accounts WHERE phone = ANY($1)', [[LANDLORD, SUSPENDED]]);
+  await owner!.query('DELETE FROM accounts WHERE phone = ANY($1)', [[LANDLORD, SUSPENDED, GONE_OWNER]]);
 }
 before(async () => {
   if (!CONN) {
@@ -86,6 +87,16 @@ describe('the worker, as the worker role', () => {
     // A second round retires nothing and tells nobody again.
     await runSweeps(worker!);
     assert.equal(Number((await owner!.query('SELECT count(*) FROM notifications WHERE account_id = $1', [landlord])).rows[0].count), 1);
+  });
+
+  test('a DELETED owner\'s lapsed property is retired, and nobody is told — no notice, no push queued (0227)', async (t) => {
+    if (needDb(t)) return;
+    const gone = (await owner!.query(`INSERT INTO accounts (phone, name, is_canary) VALUES ($1, 'محذوف', true) RETURNING id`, [GONE_OWNER])).rows[0].id;
+    const id = await lapsedProperty(gone, 'شقة للبيع في حي النرجس');
+    await owner!.query('UPDATE accounts SET deleted_at = now() WHERE id = $1', [gone]);
+    await runSweeps(worker!);
+    assert.equal((await owner!.query('SELECT is_active FROM properties WHERE id = $1', [id])).rows[0].is_active, false);
+    assert.equal(Number((await owner!.query('SELECT count(*) FROM notifications WHERE account_id = $1', [gone])).rows[0].count), 0);
   });
 
   test('a suspension whose date passed ends, and a sign-in past its ninety days is marked expired', async (t) => {
