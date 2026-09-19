@@ -72,6 +72,7 @@ import { BadCursorError } from '../../core/src/cursor.ts';
 import type { TxPool } from '../../core/src/actor.ts';
 import type { AuthDeps } from './auth-config.ts';
 import { registerAuthRoutes } from './auth-routes.ts';
+import { registerMeRoutes } from './me-routes.ts';
 import { isSessionEnded } from '../../core/src/actor.ts';
 
 export interface ServerDeps {
@@ -273,6 +274,8 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
   // ---------------------------------------------------------------- A1-A4
   // Sign-in, in its own module: the first routes that write (11c).
   registerAuthRoutes(app, { auth: deps.auth, tx: deps.tx, report: (name, message) => reportFailure(deps.health, name, message) });
+  // B1-B3: the signed-in account's own row (14), behind the same guard.
+  registerMeRoutes(app, { auth: deps.auth, tx: deps.tx });
 
   // ---------------------------------------------------------------- C1
   //

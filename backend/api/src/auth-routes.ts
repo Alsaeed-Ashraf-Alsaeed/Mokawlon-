@@ -80,7 +80,7 @@ const SIGNED_IN = {
   required: ['accountId'],
 } as const;
 
-const errorResponses = { 400: ERROR, 401: ERROR, 403: ERROR, 409: ERROR, 412: ERROR, 429: ERROR, 502: ERROR, 503: ERROR };
+export const errorResponses = { 400: ERROR, 401: ERROR, 403: ERROR, 409: ERROR, 412: ERROR, 429: ERROR, 502: ERROR, 503: ERROR };
 
 export interface AuthRouteDeps {
   auth?: AuthDeps;
@@ -174,7 +174,7 @@ async function deliver(
   return reply.code(200).send(base);
 }
 
-const fail = (reply: FastifyReply, status: number, code: string, extra: Record<string, unknown> = {}) =>
+export const fail = (reply: FastifyReply, status: number, code: string, extra: Record<string, unknown> = {}) =>
   reply.code(status).send({ error: { code, ...extra } });
 
 /** A database refusal, by the reason the definer gave — never its message. */
@@ -190,19 +190,21 @@ function refusal(err: unknown): { status: number; code: string; reason?: string 
   return null;
 }
 
-export function registerAuthRoutes(app: FastifyInstance, deps: AuthRouteDeps): void {
-  /** The guard every route runs first: configured, and not a cross-site cookie request. */
+/**
+ * The two guards every route after sign-in runs first, for any module that registers
+ * routes (auth here, `/me` in `me-routes.ts`): ONE copy, so a later route cannot be
+ * given a weaker one.
+ *   `ready`    — configured, and not a cross-site cookie request.
+ *   `signedIn` — `ready`, then the access token, verified; the account and SESSION it
+ *                names become the actor, whose sign-in `withActor` checks is live (0221).
+ * Each answers null having already replied.
+ */
+export function guards(deps: AuthRouteDeps) {
   const ready = (req: FastifyRequest, reply: FastifyReply): { auth: AuthDeps; tx: TxPool } | null => {
     if (!deps.auth || !deps.tx) { fail(reply, 503, 'unavailable'); return null; }
     if (crossSite(req, deps.auth.siteOrigin)) { fail(reply, 403, 'cross_site'); return null; }
     return { auth: deps.auth, tx: deps.tx };
   };
-  const anon = { role: 'anon' as const };
-
-  /**
-   * The guard every SIGNED-IN route runs first: `ready`, then the access token, verified.
-   * Answers null having replied when the caller is not signed in.
-   */
   const signedIn = async (req: FastifyRequest, reply: FastifyReply) => {
     const r = ready(req, reply); if (!r) return null;
     const token = accessToken(req);
@@ -211,6 +213,12 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRouteDeps): v
     if (!v.ok) { fail(reply, 401, v.code); return null; }
     return { ...r, actor: { role: 'user' as const, accountId: v.accountId, sessionId: v.sessionId } };
   };
+  return { ready, signedIn };
+}
+
+export function registerAuthRoutes(app: FastifyInstance, deps: AuthRouteDeps): void {
+  const { ready, signedIn } = guards(deps);
+  const anon = { role: 'anon' as const };
   /** A browser's sign-in cookies, expired: sent on every sign-out, whatever the outcome. */
   const clearCookies = (req: FastifyRequest, reply: FastifyReply, auth: AuthDeps) => {
     if (isApp(req)) return;
