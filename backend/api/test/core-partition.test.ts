@@ -17,7 +17,7 @@
 // runs `SELECT 1` behind a route and discards the answer; a read hands rows back.
 // "Returns its rows" is the checkable form of "not a read anyone renders".
 //
-// Four modules sit in core against the rule, declared below with their reason, and
+// Two modules sit in core against the rule, declared below with their reason, and
 // the list is held in BOTH directions: a file the rule and its location disagree on
 // must be declared, and a declared file must still disagree — so the list cannot
 // outlive its reason.
@@ -36,16 +36,10 @@ const WEB_SRC = resolve(HERE, '../../../webapp/src');
 const EXCEPTIONS = new Map<string, string>([
   ['connection.ts', 'the checks every caller runs on its connection first — two callers, and two copies of a safety check drift'],
   ['errors.ts', 'describes a failure safely for whoever prints it — shared by the callers of the reads, not by the reads'],
-  // 11a. Not a read: the one transaction every WRITE runs in, carrying who is asking. Its
-  // callers are the API's routes and, at the write flip, the website's server actions (the
-  // plan's §2: Next calls core directly), and an identity boundary copied into two places
-  // is two boundaries. The rule above was written when core held only reads; the write
-  // services that follow (sign-in first) will need it extended rather than listed here.
-  ['actor.ts', 'the transaction every write runs in, carrying who is asking — the API and the website both, and two copies of an identity boundary drift'],
-  // 11b, and only until 11c: sign-in's write service, which no route imports yet. The
-  // list is held both ways, so the day 11c's routes serve it this entry stops disagreeing
-  // and this test goes red until it is removed.
-  ['auth.ts', 'sign-in (A1-A4), not yet served: the routes that import it are 11c'],
+  // `actor.ts` (11a) and `auth.ts` (11b) were declared here until 11c's routes served
+  // them, and the both-ways check forced them out. Both now meet the rule: `auth.ts` as a
+  // WRITE, `actor.ts` as a served module that runs the transaction's own statements
+  // (BEGIN, the identity, COMMIT) and hands the work's rows back.
 ]);
 
 /** Source with comment lines removed: these files argue about their own SQL and imports in prose. */
@@ -56,11 +50,16 @@ function code(src: string): string {
   }).join('\n');
 }
 
-/** Absolute paths of the relative `.ts`/`.tsx` modules a file imports, statically or dynamically. */
-function importsOf(file: string): Set<string> {
+/**
+ * Absolute paths of the relative `.ts`/`.tsx` modules a file imports, statically or
+ * dynamically — NOT `import type`: a type import is erased and serves nothing at runtime.
+ * Counting one made `actor.ts` "served" the day `server.ts` imported its `TxPool` type (11c).
+ */
+function importsOf(file: string, withTypes = false): Set<string> {
   const out = new Set<string>();
   const re = /(?:\bfrom\s+|\bimport\(\s*)(['"])(\.{1,2}\/[^'"]+\.tsx?)\1/g;
-  const src = code(readFileSync(file, 'utf8'));
+  const all = code(readFileSync(file, 'utf8'));
+  const src = withTypes ? all : all.replace(/import\s+type\s+\{[^}]*\}\s+from\s+(['"])[^'"]+\1\s*;?/g, '');
   let m: RegExpExecArray | null;
   while ((m = re.exec(src)) !== null) out.add(normalize(join(dirname(file), m[2])));
   return out;
@@ -117,15 +116,22 @@ describe('each module sits where the partition rule puts it', () => {
   const web = tsFiles(WEB_SRC, true).filter((f) => !isWebTest(f));
   const webServers = web.filter((f) => f.startsWith(join(WEB_SRC, 'app') + '/')
     || f.startsWith(join(WEB_SRC, 'lib/data') + '/'));
+  // And the API's ROUTE MODULES: an API file `server.ts` imports is where routes are
+  // registered once they outgrow server.ts itself (11c: `auth-routes.ts`), so what it
+  // imports is served as surely as what server.ts imports.
+  const apiServers = [join(API_SRC, 'server.ts'),
+    ...[...importsOf(join(API_SRC, 'server.ts'))].filter((f) => dirname(f) === API_SRC)];
   const served = new Set<string>([
-    ...importsOf(join(API_SRC, 'server.ts')),
+    ...apiServers.flatMap((f) => [...importsOf(f)]),
     ...webServers.flatMap((f) => [...webImportsOf(f)]),
   ]);
   const reads = new Set(population.filter((f) =>
     runsSql(source.get(f)!) && returnsRows(source.get(f)!) && served.has(f)));
-  // A write takes the transaction core's actor.ts hands it — the import is the checkable form.
+  // A write takes the transaction core's actor.ts hands it — the import is the checkable
+  // form, and it is a TYPE import (`Tx`), so here types count: what is asked is what the
+  // module's functions take, not what it runs.
   const writes = new Set(population.filter((f) =>
-    runsSql(source.get(f)!) && importsOf(f).has(join(CORE, 'actor.ts')) && served.has(f)));
+    runsSql(source.get(f)!) && importsOf(f, true).has(join(CORE, 'actor.ts')) && served.has(f)));
   const sharedByReads = (f: string) =>
     [...reads, ...writes].filter((r) => importsOf(r).has(f)).length >= 2;
   const belongsInCore = (f: string) =>
@@ -144,6 +150,12 @@ describe('each module sits where the partition rule puts it', () => {
     assert.ok(runsSql(health) && !returnsRows(health),
       'health.ts runs SELECT 1 and discards it — the one distinction this rule turns on');
     assert.ok(reachesWorld(source.get(join(API_SRC, 'main.ts'))!), 'main.ts reads process.env and was not seen to');
+    // The WRITE arm (11b) sees the write it exists for, through a route module (11c).
+    assert.ok(writes.has(join(CORE, 'auth.ts')), 'auth.ts is a served write and the writes arm did not see it');
+    assert.ok(apiServers.includes(join(API_SRC, 'auth-routes.ts')), 'the route module auth-routes.ts is not counted as serving');
+    // A TYPE import serves nothing: server.ts imports only the TxPool type from actor.ts.
+    assert.ok(!importsOf(join(API_SRC, 'server.ts')).has(join(CORE, 'actor.ts')),
+      'server.ts\'s `import type` from actor.ts was counted as serving it');
     // And the detectors on the shapes that fooled earlier readings.
     assert.equal(returnsRows('const { rows } = await db.query(`SELECT 1`);'), true, 'destructured rows have no dot');
     assert.equal(runsSql('// db.query(`SELECT 1`) was the old shape'), false, 'a comment is not SQL');

@@ -137,7 +137,13 @@ describe('an idle connection killed under the pool does not take the process wit
   test('THE POOL SURVIVES A TERMINATED IDLE BACKEND, and answers the next query', async (t) => {
     if (needDb(t)) return;
     const failures: string[] = [];
-    const built = await depsFromEnv({ DATABASE_URL: appUrl }, { onFailure: (_probe, detail) => { failures.push(detail); } });
+    // ONLY THE POOL'S OWN REPORT, named 'db'. The sink hears other things too — from 11c a
+    // process with no sign-in configuration reports 'auth' at startup — and counting that
+    // ended the wait below before the pool had noticed anything, handing the next query the
+    // killed client: 57P01, on a fresh database, where the race goes the wrong way.
+    const built = await depsFromEnv({ DATABASE_URL: appUrl }, {
+      onFailure: (probe, detail) => { if (probe === 'db') failures.push(detail); },
+    });
     // THE KILLER IS THE APP ROLE. A role may terminate its own role's backends; the
     // owner may not terminate the app's — the first run of this test failed on
     // exactly that, before touching the defect. (The control below catches it now.)

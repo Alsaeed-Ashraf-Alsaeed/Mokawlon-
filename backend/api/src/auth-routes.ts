@@ -1,0 +1,284 @@
+// منصة مقاولون — A1-A4: sign-in over HTTP (plan §3, §5).
+//
+//   POST /api/v1/auth/otp/request   { phone, channel? }        → { expiresInSeconds }
+//   POST /api/v1/auth/otp/verify    { phone, code }            → signed in, or { isNew, signupToken }
+//   POST /api/v1/auth/register      { signupToken, name, role } → signed in
+//   POST /api/v1/auth/refresh       { refreshToken? }           → the next pair
+//
+// Every rule is the database's and every step is core's (`core/src/auth.ts`). What lives
+// here is HTTP: status codes, the one error envelope, and WHERE THE TOKENS GO.
+//
+// ## Tokens: in the body for the app, in cookies for a browser
+//
+// A request carrying `X-Mokawlon-Build` is the app, which keeps its tokens in secure
+// storage: they come back in the body. Anything else is a browser: the tokens are HttpOnly
+// cookies no script can read, `mk_at` for fifteen minutes on `/`, and `mk_rt` on
+// `/api/v1/auth` only, so the refresh token is never sent to a page render. A signup
+// ticket goes back in the body either way — it is not a credential for anything but A3.
+//
+// ## A browser request from another site is refused
+//
+// A cookie is sent by the browser whoever asked. So on the cookie path a POST must say it
+// came from this site: `Sec-Fetch-Site` of `same-origin` or `none`, or, from a browser
+// that sends no such header, an `Origin` equal to the site's. Otherwise 403 `cross_site`
+// (plan §3, CSRF). JSON bodies only: Fastify refuses any other content type with 415,
+// which a cross-site HTML form cannot send without a preflight.
+
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { withActor, type TxPool } from '../../core/src/actor.ts';
+import {
+  refresh, register, requestCode, verifyCode, type Device, type Platform, type SignedIn,
+} from '../../core/src/auth.ts';
+import type { AuthDeps } from './auth-config.ts';
+
+const REFRESH_COOKIE = 'mk_rt';
+const ACCESS_COOKIE = 'mk_at';
+const REFRESH_PATH = '/api/v1/auth';
+
+const ERROR = {
+  type: 'object',
+  properties: {
+    error: {
+      type: 'object',
+      properties: {
+        code: { type: 'string' },
+        attemptsRemaining: { type: 'integer' },
+        retryAfterSeconds: { type: 'integer' },
+        reason: { type: 'string' },
+      },
+      required: ['code'],
+    },
+  },
+  required: ['error'],
+} as const;
+
+/** The signed-in answer. The body carries tokens only for the app; the browser's are cookies. */
+const SIGNED_IN = {
+  type: 'object',
+  properties: {
+    isNew: { type: 'boolean' },
+    accountId: { type: 'string' },
+    accessToken: { type: 'string' },
+    accessExpiresIn: { type: 'integer' },
+    refreshToken: { type: 'string' },
+    refreshValidUntil: { type: 'string' },
+  },
+  required: ['accountId'],
+} as const;
+
+const errorResponses = { 400: ERROR, 401: ERROR, 403: ERROR, 409: ERROR, 429: ERROR, 502: ERROR, 503: ERROR };
+
+export interface AuthRouteDeps {
+  auth?: AuthDeps;
+  tx?: TxPool;
+  /** Why sign-in is unavailable, for the log: set when `auth` is absent. */
+  unavailableReason?: string;
+}
+
+const isApp = (req: FastifyRequest): boolean => typeof req.headers['x-mokawlon-build'] === 'string';
+
+function deviceOf(req: FastifyRequest): Device {
+  const build = Number(req.headers['x-mokawlon-build']);
+  const platform = String(req.headers['x-mokawlon-platform'] ?? '');
+  const ua = req.headers['user-agent'];
+  return {
+    ip: req.ip,
+    platform: (isApp(req) ? (['ios', 'android'].includes(platform) ? platform : null) : 'web') as Platform | null,
+    appBuild: Number.isInteger(build) && build > 0 && build < 1_000_000 ? build : null,
+    userAgent: typeof ua === 'string' ? ua.slice(0, 300) : null,
+  };
+}
+
+/** The refresh cookie's value, read without a cookie library: one name, one value. */
+export function cookieValue(header: string | undefined, name: string): string | null {
+  if (!header) return null;
+  for (const part of header.split(';')) {
+    const i = part.indexOf('=');
+    if (i > 0 && part.slice(0, i).trim() === name) return decodeURIComponent(part.slice(i + 1).trim());
+  }
+  return null;
+}
+
+/** A browser request that did not come from this site: refused on the cookie path. */
+export function crossSite(req: FastifyRequest, siteOrigin: string): boolean {
+  if (isApp(req)) return false;
+  const site = req.headers['sec-fetch-site'];
+  if (typeof site === 'string') return !(site === 'same-origin' || site === 'none');
+  return req.headers.origin !== siteOrigin;
+}
+
+function cookie(name: string, value: string, opts: { path: string; maxAge: number; secure: boolean }): string {
+  return [
+    `${name}=${encodeURIComponent(value)}`, `Path=${opts.path}`, `Max-Age=${Math.max(0, Math.floor(opts.maxAge))}`,
+    'HttpOnly', 'SameSite=Lax', ...(opts.secure ? ['Secure'] : []),
+  ].join('; ');
+}
+
+async function deliver(
+  req: FastifyRequest, reply: FastifyReply, auth: AuthDeps, s: SignedIn, isNew?: boolean,
+) {
+  const access = await auth.signer.sign({ accountId: s.accountId, sessionId: s.sessionId });
+  const base = { accountId: s.accountId, ...(isNew === undefined ? {} : { isNew }) };
+  if (isApp(req)) {
+    return reply.code(200).send({
+      ...base, accessToken: access.token, accessExpiresIn: access.expiresInSeconds,
+      refreshToken: s.refreshToken, refreshValidUntil: s.refreshValidUntil,
+    });
+  }
+  const refreshSeconds = (Date.parse(s.refreshValidUntil) - Date.now()) / 1000;
+  reply.header('set-cookie', [
+    cookie(ACCESS_COOKIE, access.token, { path: '/', maxAge: access.expiresInSeconds, secure: auth.secureCookies }),
+    cookie(REFRESH_COOKIE, s.refreshToken, { path: REFRESH_PATH, maxAge: refreshSeconds, secure: auth.secureCookies }),
+  ]);
+  return reply.code(200).send(base);
+}
+
+const fail = (reply: FastifyReply, status: number, code: string, extra: Record<string, unknown> = {}) =>
+  reply.code(status).send({ error: { code, ...extra } });
+
+/** A database refusal, by the reason the definer gave — never its message. */
+function refusal(err: unknown): { status: number; code: string; reason?: string } | null {
+  const e = err as { code?: unknown; message?: unknown } | null;
+  const msg = typeof e?.message === 'string' ? e.message : '';
+  if (msg.startsWith('ticket_invalid')) return { status: 401, code: 'signup_token_invalid' };
+  if (msg.startsWith('already_registered')) return { status: 409, code: 'conflict', reason: 'already_registered' };
+  if (/a (deleted|suspended) account does not sign in/.test(msg)) return { status: 403, code: 'account_unavailable' };
+  return null;
+}
+
+export function registerAuthRoutes(app: FastifyInstance, deps: AuthRouteDeps): void {
+  /** The guard every route runs first: configured, and not a cross-site cookie request. */
+  const ready = (req: FastifyRequest, reply: FastifyReply): { auth: AuthDeps; tx: TxPool } | null => {
+    if (!deps.auth || !deps.tx) { fail(reply, 503, 'unavailable'); return null; }
+    if (crossSite(req, deps.auth.siteOrigin)) { fail(reply, 403, 'cross_site'); return null; }
+    return { auth: deps.auth, tx: deps.tx };
+  };
+  const anon = { role: 'anon' as const };
+
+  // A1
+  app.post('/api/v1/auth/otp/request', {
+    schema: {
+      body: {
+        type: 'object', additionalProperties: false, required: ['phone'],
+        properties: { phone: { type: 'string', maxLength: 32 }, channel: { type: 'string', enum: ['whatsapp', 'sms'] } },
+      },
+      response: { 200: { type: 'object', properties: { expiresInSeconds: { type: 'integer' } }, required: ['expiresInSeconds'] }, ...errorResponses },
+    },
+  }, async (req, reply) => {
+    const r = ready(req, reply); if (!r) return reply;
+    const body = req.body as { phone: string; channel?: 'whatsapp' | 'sms' };
+    // The SMS channel is dropped until a Saudi SMS vendor exists (plan §1).
+    if (body.channel === 'sms') return fail(reply, 503, 'channel_unavailable', { reason: 'sms' });
+    const out = await withActor(r.tx, anon, (tx) =>
+      requestCode(tx, r.auth.cfg, { phone: body.phone, channel: 'whatsapp', ip: req.ip }));
+    if (out.outcome === 'invalid_phone') return fail(reply, 400, 'invalid_phone');
+    if (out.outcome === 'cooldown') {
+      reply.header('retry-after', String(out.retryAfterSeconds));
+      return fail(reply, 429, 'cooldown', { retryAfterSeconds: out.retryAfterSeconds });
+    }
+    if (out.outcome === 'daily_limit') return fail(reply, 429, 'daily_limit');
+    if (out.outcome === 'ip_limit') return fail(reply, 429, 'rate_limited');
+    if (out.code !== null) {
+      try {
+        await r.auth.sender.send(out.phone, out.code, 'whatsapp');
+      } catch {
+        return fail(reply, 502, 'send_failed');
+      }
+    }
+    return reply.code(200).send({ expiresInSeconds: r.auth.cfg.codeTtlSeconds });
+  });
+
+  // A2
+  app.post('/api/v1/auth/otp/verify', {
+    schema: {
+      body: {
+        type: 'object', additionalProperties: false, required: ['phone', 'code'],
+        properties: { phone: { type: 'string', maxLength: 32 }, code: { type: 'string', maxLength: 8 } },
+      },
+      response: {
+        200: {
+          type: 'object',
+          properties: { ...SIGNED_IN.properties, signupToken: { type: 'string' }, signupValidUntil: { type: 'string' } },
+          required: ['isNew'],
+        },
+        ...errorResponses,
+      },
+    },
+  }, async (req, reply) => {
+    const r = ready(req, reply); if (!r) return reply;
+    const body = req.body as { phone: string; code: string };
+    let out;
+    try {
+      out = await withActor(r.tx, anon, (tx) =>
+        verifyCode(tx, r.auth.cfg, { phone: body.phone, code: body.code, device: deviceOf(req) }));
+    } catch (err) {
+      const known = refusal(err);
+      if (known) return fail(reply, known.status, known.code, known.reason ? { reason: known.reason } : {});
+      throw err;
+    }
+    switch (out.outcome) {
+      case 'signed_in': return deliver(req, reply, r.auth, out, false);
+      case 'new_number':
+        return reply.code(200).send({ isNew: true, signupToken: out.signupToken, signupValidUntil: out.signupValidUntil });
+      case 'wrong_code': return fail(reply, 400, 'wrong_code', { attemptsRemaining: out.attemptsRemaining });
+      case 'too_many_attempts': return fail(reply, 429, 'too_many_attempts');
+      case 'ip_limit': return fail(reply, 429, 'rate_limited');
+      default: return fail(reply, 400, out.outcome);
+    }
+  });
+
+  // A3
+  app.post('/api/v1/auth/register', {
+    schema: {
+      body: {
+        type: 'object', additionalProperties: false, required: ['signupToken', 'name', 'role'],
+        properties: {
+          signupToken: { type: 'string', minLength: 20, maxLength: 200 },
+          name: { type: 'string', minLength: 1, maxLength: 120, pattern: '\\S' },
+          role: { type: 'string', enum: ['customer', 'contractor'] },
+        },
+      },
+      response: { 200: SIGNED_IN, ...errorResponses },
+    },
+  }, async (req, reply) => {
+    const r = ready(req, reply); if (!r) return reply;
+    const body = req.body as { signupToken: string; name: string; role: 'customer' | 'contractor' };
+    let s: SignedIn;
+    try {
+      s = await withActor(r.tx, anon, (tx) =>
+        register(tx, { signupToken: body.signupToken, role: body.role, name: body.name.trim(), device: deviceOf(req) }));
+    } catch (err) {
+      const known = refusal(err);
+      if (known) return fail(reply, known.status, known.code, known.reason ? { reason: known.reason } : {});
+      throw err;
+    }
+    return deliver(req, reply, r.auth, s, true);
+  });
+
+  // A4
+  app.post('/api/v1/auth/refresh', {
+    schema: {
+      body: {
+        type: 'object', additionalProperties: false,
+        properties: { refreshToken: { type: 'string', maxLength: 200 } },
+      },
+      response: { 200: SIGNED_IN, ...errorResponses },
+    },
+  }, async (req, reply) => {
+    const r = ready(req, reply); if (!r) return reply;
+    // The app sends its token in the body; a browser has it only as the cookie.
+    const presented = isApp(req)
+      ? (req.body as { refreshToken?: string } | undefined)?.refreshToken
+      : cookieValue(req.headers.cookie, REFRESH_COOKIE);
+    const out = await withActor(r.tx, anon, (tx) => refresh(tx, { refreshToken: presented, device: deviceOf(req) }));
+    if (out.outcome !== 'rotated') {
+      if (!isApp(req)) {
+        // A dead refresh cookie is cleared, so the browser stops presenting it.
+        reply.header('set-cookie', cookie(REFRESH_COOKIE, '', { path: REFRESH_PATH, maxAge: 0, secure: r.auth.secureCookies }));
+      }
+      return fail(reply, 401, out.outcome === 'unknown' ? 'token_invalid' : 'session_revoked',
+        out.outcome === 'unknown' ? {} : { reason: out.outcome });
+    }
+    return deliver(req, reply, r.auth, out);
+  });
+}

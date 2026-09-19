@@ -46,6 +46,7 @@ import { describeRejection } from '../../core/src/errors.ts';
 // caller, and two copies of a safety check drift.
 import { StartupRefused, openConnection } from '../../core/src/connection.ts';
 import { keysFromEnv } from './jwks.ts';
+import { authFromEnv } from './auth-config.ts';
 
 export interface Built {
   deps: ServerDeps;
@@ -61,11 +62,13 @@ export interface Built {
  */
 export async function depsFromEnv(
   env: Record<string, string | undefined>, health?: HealthSink,
+  /** Where the development code sender writes (`otp-sender.ts`); never used in production. */
+  devSink: (line: string) => void = () => {},
 ): Promise<Built> {
   // The URL, the pool, the role and the limits. `openConnection` refuses rather
   // than throws raw, and ends the pool on any failure — written once in core,
   // because the website's startup prints what it throws too.
-  const { db, close } = await openConnection(
+  const { db, tx, close } = await openConnection(
     env.DATABASE_URL, (url) => new pg.Pool({ connectionString: url }),
     // A connection lost while idle goes to the same sink as a failed probe: the
     // operator's log, with the reason already scrubbed by core.
@@ -76,9 +79,19 @@ export async function depsFromEnv(
   let step = 'the signing keys could not be read';
   try {
     const keys = keysFromEnv(env);
+    // Sign-in: absent or malformed, it is UNAVAILABLE rather than the process refused —
+    // the public reads and /health keep serving, and the reason is reported once. It reads
+    // a PRIVATE key, so `authFromEnv` is total and its reasons name variables only: it
+    // never throws into the printer below (the note at the end of this function).
+    const signIn = await authFromEnv(env, devSink);
+    if (!signIn.ok) reportFailure(health, 'auth', `sign-in is unavailable: ${signIn.reason}`);
     step = 'the health probe could not be built';
     return {
-      deps: { db, probes: [databaseProbe((sql) => db.query(sql))], keys, health },
+      deps: {
+        db, tx, probes: [databaseProbe((sql) => db.query(sql))], keys, health,
+        ...(signIn.ok ? { auth: signIn.auth } : {}),
+        trustProxy: env.TRUST_PROXY ? env.TRUST_PROXY.split(',').map((x) => x.trim()) : false,
+      },
       close,
     };
   } catch (err) {

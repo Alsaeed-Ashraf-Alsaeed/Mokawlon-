@@ -28,7 +28,10 @@ try {
     // `console.error` rather than Fastify's logger, which stays off: this file is
     // where the world is read, and wiring it here keeps that decision intact.
     onFailure: (probe, detail) => console.error('probe failed', { probe, detail }),
-  });
+  },
+  // Where the DEVELOPMENT code sender writes (`OTP_SENDER=log`, refused in production by
+  // auth-config.ts): the console, so a developer can sign in on their own machine.
+  (line) => console.error(line));
 } catch (err) {
   if (!(err instanceof StartupRefused)) throw err;
   console.error(`refusing to start: ${err.message}`);

@@ -69,6 +69,9 @@ import {
   resolveTarget, RESOLVE_SCHEMA, RESOLVE_BODY_SCHEMA, type TargetType,
 } from '../../core/src/resolve.ts';
 import { BadCursorError } from '../../core/src/cursor.ts';
+import type { TxPool } from '../../core/src/actor.ts';
+import type { AuthDeps } from './auth-config.ts';
+import { registerAuthRoutes } from './auth-routes.ts';
 
 export interface ServerDeps {
   probes: readonly Probe[];
@@ -77,6 +80,16 @@ export interface ServerDeps {
   health?: HealthSink;
   /** The database. Absent in the unit suite, which drives the routes without one. */
   db?: Queryer;
+  /** A pool that lends a connection for a transaction: the writes' (`actor.ts`). */
+  tx?: TxPool;
+  /** Sign-in's configuration; absent, the sign-in routes answer 503 (`auth-config.ts`). */
+  auth?: AuthDeps;
+  /**
+   * Which proxy's `X-Forwarded-For` to believe for the caller's address — the per-IP
+   * sign-in meters key on it. Behind Caddy on the same box that is the loopback; `false`
+   * (the default) believes no header, so a direct caller cannot choose its own address.
+   */
+  trustProxy?: boolean | string | string[];
 }
 
 /**
@@ -143,6 +156,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
     // — which was the reason to hesitate. (`mokawlon-2f`, measured both
     // directions with controls.)
     ajv: { customOptions: { removeAdditional: false } },
+    trustProxy: deps.trustProxy ?? false,
   });
 
   // Unauthenticated by design — a load balancer holds no token — so everything
@@ -251,6 +265,10 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
     reportFailure(deps.health, 'request', describeRejection(raw));
     return reply.code(500).send({ error: { code: 'internal' } });
   }
+
+  // ---------------------------------------------------------------- A1-A4
+  // Sign-in, in its own module: the first routes that write (11c).
+  registerAuthRoutes(app, { auth: deps.auth, tx: deps.tx });
 
   // ---------------------------------------------------------------- C1
   //
