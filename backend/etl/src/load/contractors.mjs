@@ -53,6 +53,16 @@ const MAX_TRADES = 20;
  * on every such row, so `/ideas/` could resolve to a photograph. NULL also keeps
  * those rows out of `contractor_portfolio_legacy`, which is partial on NOT NULL.
  */
+/**
+ * WHEN A WORK PHOTOGRAPH HAS NO READABLE DATE: 1 January 2000, Riyadh — before anything the
+ * platform could hold, so an undated old photograph sorts AFTER every dated one in the
+ * gallery (owner, BD, 19 September 2026). It was the load's `now()`, which is one instant for
+ * every undated row in the load's single transaction and the newest in the table, so they
+ * led the gallery as "newest" (`mokawlon-47`, 10 audit). No page prints a photograph's
+ * `created_at`, so no reader sees the year; the raw text stays in `legacy_date_text`.
+ */
+export const UNDATED_PHOTO_AT = '2000-01-01T00:00:00+03:00';
+
 export function legacyPhotoIdFor(imageUrl) {
   const trimmed = String(imageUrl ?? '').trim();
   return trimmed === '' ? null : encodeURIComponent(trimmed);
@@ -280,9 +290,9 @@ export async function run({ sql, dir, runId, log }) {
         `INSERT INTO contractor_portfolio
            (account_id, ordinal, title, note, image_url, legacy_date_text, created_at,
             legacy_photo_id)
-         VALUES ($1,$2,$3,$4,$5,$6, coalesce($7::timestamptz, now()), $8)`,
+         VALUES ($1,$2,$3,$4,$5,$6, coalesce($7::timestamptz, $9::timestamptz), $8)`,
         [account, i, String(p.name ?? '').slice(0, 120), String(p.comment ?? '').slice(0, 2000),
-         imageUrl, p.date ?? null, parseDate(p.date), legacyPhotoIdFor(imageUrl)]);
+         imageUrl, p.date ?? null, parseDate(p.date), legacyPhotoIdFor(imageUrl), UNDATED_PHOTO_AT]);
     });
 
     counts.comments += await loadArray(sql, q, d, data.comments, 'comments', async (c, i) => {

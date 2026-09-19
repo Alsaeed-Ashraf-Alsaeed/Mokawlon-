@@ -160,8 +160,8 @@ export interface ContractorCard {
    *    millisecond it was minted. A migrated account's id was minted at load time and says
    *    nothing about when it joined; an account created after launch has an id minted AT
    *    signup (measured by the reviewer: within 5 ms of `created_at`), and C1, C2 and the
-   *    cursor all publish it. Whether that matters is the owner's question, in
-   *    `docs/YOUR-STEPS.md`; until it is answered the rounding stays, because it covers
+   *    cursor all publish it. The owner was asked and answered "leave it" (BA, 19 September
+   *    2026, `docs/YOUR-STEPS.md`): the ids stay, and the rounding stays, because it covers
    *    every migrated account.
    */
   trades: number[];

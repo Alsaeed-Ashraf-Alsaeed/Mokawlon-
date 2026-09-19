@@ -905,3 +905,15 @@ describe('a photograph keeps the address the old site gave it', () => {
     }
   });
 });
+
+// BD (owner, 19 September 2026): an undated work photograph loads with a fixed OLD date, so
+// it sorts after every dated one, never the load's now(), which led the gallery.
+test('an undated portfolio photograph loads at 1 January 2000 Riyadh, never at the load time', async () => {
+  const { UNDATED_PHOTO_AT } = await import('../src/load/contractors.mjs');
+  assert.equal(new Date(UNDATED_PHOTO_AT).toISOString(), '1999-12-31T21:00:00.000Z');
+  const src = readFileSync(new URL('../src/load/contractors.mjs', import.meta.url), 'utf8');
+  const insert = src.slice(src.indexOf('INSERT INTO contractor_portfolio'), src.indexOf('counts.comments'));
+  assert.match(insert, /coalesce\(\$7::timestamptz, \$9::timestamptz\)/, 'the fallback is not the fixed date');
+  assert.match(insert, /UNDATED_PHOTO_AT\]\);/, 'the fixed date is not the ninth parameter');
+  assert.ok(!/now\(\)/.test(insert), 'an undated photograph falls back to the load time');
+});

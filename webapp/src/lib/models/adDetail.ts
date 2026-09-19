@@ -17,13 +17,11 @@
  * `contactPhone`: the number the advertiser typed into the advert so that people would ring
  * it, in the WhatsApp and call buttons — never the publisher's login number (core's I2).
  *
- * THE LOGIN NUMBER IS AN OPEN QUESTION, NOT A DECISION MADE HERE. The live page ships the
- * publisher's LOGIN number (the publisher link and the report menu), and F7 (17 September
- * 2026) answered "shown until the advertiser turns it off", with the switches to be built
- * with the account screens. Core's I2 publishes no publisher at all, so a Postgres page
- * shows the typed contact number and no login number and no publisher card. That differs
- * from F7's default, and is put to the owner as BC in `docs/YOUR-STEPS.md` rather than
- * settled by inheritance in either direction.
+ * NO LOGIN NUMBER AND NO PUBLISHER, BY OWNER DECISION (BC, 19 September 2026). The live page
+ * ships the publisher's LOGIN number (the publisher link and the report menu), and F7 (17
+ * September) answered "shown until the advertiser turns it off". Asked whether the new page
+ * should show it too, the owner answered "keep": the typed contact number, and no login
+ * number, no name and no publisher card. F7's switches still come with the account screens.
  *
  * ## What only a Firestore page carries, until the write flip
  *
