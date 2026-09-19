@@ -15,7 +15,7 @@
 // runs `SELECT 1` behind a route and discards the answer; a read hands rows back.
 // "Returns its rows" is the checkable form of "not a read anyone renders".
 //
-// Two modules sit in core against the rule, declared below with their reason, and
+// Three modules sit in core against the rule, declared below with their reason, and
 // the list is held in BOTH directions: a file the rule and its location disagree on
 // must be declared, and a declared file must still disagree — so the list cannot
 // outlive its reason.
@@ -34,6 +34,12 @@ const WEB_SRC = resolve(HERE, '../../../webapp/src');
 const EXCEPTIONS = new Map<string, string>([
   ['connection.ts', 'the checks every caller runs on its connection first — two callers, and two copies of a safety check drift'],
   ['errors.ts', 'describes a failure safely for whoever prints it — shared by the callers of the reads, not by the reads'],
+  // 11a. Not a read: the one transaction every WRITE runs in, carrying who is asking. Its
+  // callers are the API's routes and, at the write flip, the website's server actions (the
+  // plan's §2: Next calls core directly), and an identity boundary copied into two places
+  // is two boundaries. The rule above was written when core held only reads; the write
+  // services that follow (sign-in first) will need it extended rather than listed here.
+  ['actor.ts', 'the transaction every write runs in, carrying who is asking — the API and the website both, and two copies of an identity boundary drift'],
 ]);
 
 /** Source with comment lines removed: these files argue about their own SQL and imports in prose. */

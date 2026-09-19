@@ -26,6 +26,7 @@
 // STRICT form by default — an unreachable refusal's class, never its message —
 // and the full reason only when MOKAWLON_STARTUP_DETAIL=1 says the log stays on
 // the host (`webapp/src/lib/postgres/startup.ts`). (`mokawlon-e6`.)
+import type { TxClient, TxPool } from './actor.ts';
 import type { Queryer } from './contractors.ts';
 
 /** The only role either caller serves reads as. */
@@ -321,6 +322,12 @@ export interface ClosablePool {
    * raw error. (`mokawlon-2f`, who measured it.)
    */
   on(event: 'error', listener: (err: unknown) => void): unknown;
+  /**
+   * A connection of its own, for a transaction (`actor.ts`). Optional so a read-only
+   * caller's pool need not have one; a caller that writes finds `Connection.tx` absent
+   * without it, rather than a transaction run on whatever connection `query` picks.
+   */
+  connect?(): Promise<TxClient>;
 }
 
 /** A connection lost while idle, as a caller may report it — through the same boundary as a refusal. */
@@ -333,6 +340,8 @@ export interface IdleFailure {
 
 export interface Connection {
   db: Queryer;
+  /** For `withActor`: present when the pool can lend a connection for a transaction. */
+  tx?: TxPool;
   /** Ends the pool behind `db`. */
   close(): Promise<void>;
 }
@@ -420,7 +429,8 @@ export async function openConnection(
       query: async (sql, params = []) => ({ rows: (await open.query(sql, [...params])).rows }),
     };
     await assertConnection(db);
-    return { db, close: () => open.end() };
+    const lend = open.connect?.bind(open);
+    return { db, close: () => open.end(), ...(lend ? { tx: { connect: () => lend() } } : {}) };
   } catch (err) {
     await pool?.end().catch(() => {});
     if (err instanceof StartupRefused) throw err;

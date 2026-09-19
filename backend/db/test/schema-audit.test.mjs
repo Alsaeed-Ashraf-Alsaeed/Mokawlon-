@@ -158,6 +158,8 @@ const APP_DEFINERS = [
     open: 'takes a hash and returns an outcome; the stored hash and the proof never leave the database' },
   { sig: 'otp_bind_account(text,uuid)', call: 'otp_bind_account($1::text,$2)',
     open: 'binds an account to a code already verified; a no-op for anything else' },
+  { sig: 'otp_account(text,bytea)', call: "otp_account('+966555000999', sha256('p'))",
+    open: 'names the account for one number, and only to the caller holding the live, unspent proof that number\'s verification minted; a stranger holds none and is refused (0219)' },
   // The three doors on a quote. Each refuses a caller who is not the right party,
   // and that is proven in `as-the-app-role.test.mjs` with real quotes and real
   // session identities. Said plainly because this entry cannot prove it: the
@@ -2165,6 +2167,7 @@ describe('nothing is declared and then forgotten', () => {
       'deny_change', 'touch_updated_at',                  // trigger functions
       'row_arrival',                                      // and the one that must not exempt the ETL
       'otp_issue', 'otp_verify', 'otp_bind_account',      // A1/A2, called by the API
+      'otp_account',                                      // A2: which account a verified number signs in to (0219)
       'rate_limit_take', 'signup_ticket_issue', 'account_register',
       'otp_max_attempts', 'otp_max_sends_per_day',        // the two factors of the guess budget
       'otp_demo_max_attempts_per_day',                    // and the demo meter, all pinned to the JS
@@ -3043,6 +3046,7 @@ describe('a grant cannot be talked into anything', () => {
       signup_ticket_issue: 'issues a ticket only to the caller holding the proof a fresh, unspent verification of that number minted, and returns only its expiry',
       session_rotate: 'the credential IS the hash it takes — the refresh token only its holder has, unreadable to both roles — and it answers an outcome, never a stored hash',
       account_register: 'a single-use signup ticket IS the credential, spent in the same statement that makes the account for the number it proved',
+      otp_account: 'the credential IS the proof it takes — minted by otp_verify for that number, live and unspent — and it answers one account id for that one number; without the code there is no proof, so it cannot tell whether a number is registered (0219)',
       conversation_recount: 'derives two counters from rows that are already there; it cannot invent one',
       property_advertiser_name: 'a public read, not a door: it returns the advertiser name REGA requires beside an advert, only for a row properties_live shows, and NULL for anything else — the page it serves prints the same name to everyone (0215)',
       property_firestore_id: 'a public read, not a door: a live advert\'s Firestore auto-id, which is already its public URL, and NULL for anything not live; for the writes that stay on Firestore until the write flip (0215)',

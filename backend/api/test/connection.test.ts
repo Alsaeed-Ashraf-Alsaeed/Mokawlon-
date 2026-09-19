@@ -66,6 +66,19 @@ describe('openConnection ends the pool whenever it refuses', () => {
     assert.equal(pool.ended, true);
   });
 
+  test("Connection.tx lends the POOL's own connections for a transaction, and is absent without them", async () => {
+    // Without a lender a writer must find no `tx` at all, rather than a transaction run
+    // on whatever connection `query` happens to pick (actor.ts).
+    assert.equal((await openConnection(URL, () => fakePool({}))).tx, undefined);
+    let lent = 0;
+    const client = { query: async () => ({ rows: [] }), release: () => {} };
+    const lending = Object.assign(fakePool({}), { connect: async () => { lent++; return client; } });
+    const { tx } = await openConnection(URL, () => lending);
+    assert.ok(tx, 'a pool that can lend a connection offered no tx');
+    assert.equal(await tx.connect(), client);
+    assert.equal(lent, 1);
+  });
+
   test('a factory that throws is refused too — there is no pool to end', async () => {
     await assert.rejects(openConnection(URL, () => { throw new Error('bad options'); }), (err: unknown) =>
       err instanceof StartupRefused && /could not be reached: bad options/.test(err.message));
