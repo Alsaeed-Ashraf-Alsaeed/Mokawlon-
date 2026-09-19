@@ -87,6 +87,11 @@ export interface AuthRouteDeps {
   tx?: TxPool;
   /** Why sign-in is unavailable, for the log: set when `auth` is absent. */
   unavailableReason?: string;
+  /**
+   * The server's failure sink (`health.ts` reportFailure): what an operator must hear and
+   * a caller must not — a key that opens no secret, clocks that disagree. Never a value.
+   */
+  report?: (name: string, message: string) => void;
 }
 
 /**
@@ -400,13 +405,24 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRouteDeps): v
     if (key === null) return fail(reply, 503, 'not_configured');
     const { code } = req.body as { code: string };
     const accountId = r.actor.accountId;
+    let format = -1;
     const out = await withActor(r.tx, r.actor, (tx) => elevate(tx, { code, ip: req.ip }, (sealed) => {
       const secret = openSecret(key, accountId, sealed);
-      return secret === null ? null : matchStep(secret, code);
+      if (secret === null) { format = sealed.length ? sealed[0] : -1; return 'unopened'; }
+      return matchStep(secret, code);
     }));
     switch (out.outcome) {
       case 'elevated': return reply.code(200).send({ modUntil: out.modUntil });
-      case 'wrong_code': return fail(reply, 403, 'wrong_code');
+      case 'unavailable':
+        // The format byte only: never the secret, the key, or which moderator.
+        deps.report?.('auth', `A7: a moderator's sealed secret (format ${format}) did not open under TOTP_KEK — `
+          + 'the key is not the one that sealed it; no attempt was counted');
+        return fail(reply, 503, 'elevation_unavailable');
+      case 'wrong_code':
+        if (out.clockSkew) {
+          deps.report?.('auth', "A7: a code matched this process's clock and the database refused its time step — the two clocks disagree");
+        }
+        return fail(reply, 403, 'wrong_code');
       case 'forbidden': return fail(reply, 403, 'forbidden');
       case 'not_enrolled': return fail(reply, 412, 'not_enrolled');
       case 'too_many_attempts': return fail(reply, 429, 'too_many_attempts');

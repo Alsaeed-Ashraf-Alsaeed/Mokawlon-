@@ -24,7 +24,7 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync, existsSync, statSync } from 'node:fs';
-import { dirname, join, normalize, resolve, basename } from 'node:path';
+import { dirname, join, normalize, relative, resolve, basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -216,5 +216,34 @@ describe('each module sits where the partition rule puts it', () => {
       assert.ok(source.has(file), `${name} is declared an exception and is not in backend/core`);
       assert.equal(belongsInCore(file), false, `${name} now satisfies the rule — its exception should be removed`);
     }
+  });
+
+  // WHO A TRANSACTION IS, written in one file (13, mokawlon-47). Taking `as` off the route's
+  // handle removed the NAME of the switch, not the switch: the handle runs any SQL, and
+  // `SELECT set_config('app.account_id', …)` is a switch too — built, it renamed another
+  // account after `withActor` had checked the caller's own sign-in. The database believes
+  // any setting made from the app's login, so the only place to stop it is here: the
+  // settings are written in core/src/actor.ts and nowhere else that can reach a pool, and
+  // sign-in's handle, the one that can change identity, is opened only by the sign-in routes.
+  //
+  // A pin on source text, and its limit said: SQL assembled from pieces ('app.' + 'role')
+  // would pass it. It stops the ordinary spelling, which is the one a route would write.
+  test('THE IDENTITY SETTINGS ARE WRITTEN IN actor.ts ONLY, and withSignIn is opened by the sign-in routes only', () => {
+    const IDENTITY = /set_config|\bapp\.(role|account_id|session_id)\b|\bSET\s+(LOCAL\s+|SESSION\s+)?app\./i;
+    const everywhere = [...population, ...web];
+    const writers = everywhere.filter((f) => IDENTITY.test(code(readFileSync(f, 'utf8'))))
+      .map((f) => relative(resolve(HERE, '../../..'), f)).sort();
+    assert.deepEqual(writers, ['backend/core/src/actor.ts'],
+      'the transaction identity is written or named outside actor.ts — a route that sets it chooses who it is');
+    const openers = everywhere.filter((f) => /\bwithSignIn\b/.test(code(readFileSync(f, 'utf8'))))
+      .map((f) => relative(resolve(HERE, '../../..'), f)).sort();
+    assert.deepEqual(openers, ['backend/api/src/auth-routes.ts', 'backend/core/src/actor.ts'],
+      'withSignIn — the handle that can change who a transaction is — is used outside the sign-in routes');
+    // Controls: the scan reads code, not comments (contractors.ts and connection.ts name
+    // app.role in prose), and it sees the one writer that must exist.
+    assert.ok(/set_config\('app\.account_id'/.test(code(readFileSync(join(CORE, 'actor.ts'), 'utf8'))), 'the one writer was not seen');
+    assert.ok(/app\.role/.test(readFileSync(join(CORE, 'contractors.ts'), 'utf8')), 'the comment control lost its comment');
+    assert.equal(IDENTITY.test("tx.query(\"SELECT set_config('app.role','user',true)\")"), true, 'the planted shape is not matched');
+    assert.equal(IDENTITY.test('SET LOCAL app.account_id = 1'), true);
   });
 });

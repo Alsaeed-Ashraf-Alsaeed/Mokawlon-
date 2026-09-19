@@ -1005,3 +1005,10 @@ A default left to another layer must be checked to exist there. auth.ts left the
 A token proves who signed in, not who is still signed in. Put liveness where every route passes, the transaction wrapper, not in each route's function. Otherwise sign-out and suspension take effect only on the routes that remembered.
 
 **How to apply:** put liveness where every route passes, the transaction wrapper, not in each route's function.
+
+## 2026-09-19 — batch 13, audited by mokawlon-47
+
+### Removing a method removes the name, not the capability (mokawlon-47, batch 13)
+Removing a method from a handle removes the name, not the capability, when the handle still runs arbitrary SQL. An identity carried in session settings is changeable by anything that can call set_config. Pin who may write the settings, not only which API offers it.
+
+**How to apply:** pin who may write the settings, not only which API offers it.

@@ -401,14 +401,43 @@ describe('the moderator second factor over HTTP (13)', () => {
     const f = await signedIn(app, MODNEW);
     const pending = await elevateWith(app, f.headers, now());
     assert.deepEqual([pending.statusCode, pending.json()], [412, { error: { code: 'not_enrolled' } }]);
-    // The moderator's row is given the PLAIN account's sealed secret: the right digits, and still refused.
+    // The moderator's row is given the PLAIN account's sealed secret: it does not open, which
+    // is the server's fault and not a guess — 503, NOTHING counted (not even an open
+    // challenge), and the operator told without the secret (mokawlon-47, 13).
+    const sealedForAnother = sealSecret(KEK, plain, secret);
     await owner!.query('UPDATE moderators SET totp_secret_enc = $2, enrolled_at = now() WHERE account_id = $1',
-      [fresh, sealSecret(KEK, plain, secret)]);
-    assert.deepEqual((await elevateWith(app, f.headers, now())).json(), { error: { code: 'wrong_code' } });
+      [fresh, sealedForAnother]);
+    const heard: string[] = [];
+    const reporting = buildServer({ probes: [], keys: [], auth, tx: pool!, health: { onFailure: (_n: string, m: string) => { heard.push(m); } } });
+    const unopened = await elevateWith(reporting, f.headers, now());
+    assert.deepEqual([unopened.statusCode, unopened.json()], [503, { error: { code: 'elevation_unavailable' } }]);
+    assert.equal(Number((await owner!.query('SELECT count(*) FROM moderator_totp_challenges WHERE account_id = $1', [fresh])).rows[0].count), 0,
+      'an attempt the server could not judge was charged');
+    assert.equal(heard.length, 1);
+    assert.match(heard[0], /format 1\) did not open under TOTP_KEK/);
+    for (const leak of [secret, KEK.toString('base64'), fresh, MODNEW]) assert.ok(!heard[0].includes(leak), 'the report carries a value');
+    await reporting.close();
     assert.equal(await isModerator(f.id, f.sid), false);
     // A malformed code is the schema's 400, and costs nothing.
     assert.equal((await elevateWith(app, f.headers, '12345')).statusCode, 400);
     await app.close();
+  });
+
+  test('a code that matched this clock and not the database\'s is counted, and flagged as clock skew', async (t) => {
+    if (needDb(t)) return;
+    const { elevate } = await import('../../core/src/auth.ts');
+    const id = (await owner!.query('SELECT id FROM accounts WHERE phone = $1', [MODNEW])).rows[0].id;
+    await owner!.query('UPDATE moderators SET totp_secret_enc = $2, enrolled_at = now(), totp_last_step = NULL WHERE account_id = $1',
+      [id, sealSecret(KEK, id, secret)]);
+    await owner!.query('DELETE FROM moderator_totp_challenges WHERE account_id = $1', [id]);
+    const sid = (await owner!.query(
+      `INSERT INTO sessions (account_id, family_id, refresh_hash, expires_at)
+       VALUES ($1, uuidv7(), sha256(gen_random_uuid()::text::bytea), now() + interval '1 day') RETURNING id`, [id])).rows[0].id;
+    const farStep = Math.floor(Date.now() / 1000 / STEP_SECONDS) + 5;
+    const out = await withActor(pool!, { role: 'user', accountId: id, sessionId: sid },
+      (tx) => elevate(tx, { code: '123456' }, () => farStep));
+    assert.deepEqual(out, { outcome: 'wrong_code', clockSkew: true });
+    assert.equal(await failures(id), 1, 'a skewed step was not counted');
   });
 
   test('with no TOTP_KEK, A7 alone is 503 not_configured', async (t) => {

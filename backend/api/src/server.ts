@@ -272,7 +272,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
 
   // ---------------------------------------------------------------- A1-A4
   // Sign-in, in its own module: the first routes that write (11c).
-  registerAuthRoutes(app, { auth: deps.auth, tx: deps.tx });
+  registerAuthRoutes(app, { auth: deps.auth, tx: deps.tx, report: (name, message) => reportFailure(deps.health, name, message) });
 
   // ---------------------------------------------------------------- C1
   //

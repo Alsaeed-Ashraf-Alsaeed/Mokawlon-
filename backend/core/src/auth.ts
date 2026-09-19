@@ -358,7 +358,11 @@ export async function logoutAll(tx: Tx): Promise<{ ended: number }> {
 
 export type ElevateOutcome =
   | { outcome: 'elevated'; modUntil: string }
-  | { outcome: 'wrong_code' | 'forbidden' | 'not_enrolled' | 'too_many_attempts' | 'already_elevated' };
+  /** `clockSkew`: the code matched the API's clock and the database's clock refused its step. */
+  | { outcome: 'wrong_code'; clockSkew?: true }
+  /** The sealed secret did not open: the SERVER's fault (a wrong key), never the moderator's guess. */
+  | { outcome: 'unavailable' }
+  | { outcome: 'forbidden' | 'not_enrolled' | 'too_many_attempts' | 'already_elevated' };
 
 /**
  * A7. Elevates THIS sign-in to moderator for twelve hours, on a correct authenticator code.
@@ -374,12 +378,15 @@ export type ElevateOutcome =
  * savepoint, because its refusal aborts whatever it runs in.
  */
 export async function elevate(
-  tx: Tx, input: { code: string; ip?: string | null }, check: (sealed: Buffer) => number | null,
+  tx: Tx, input: { code: string; ip?: string | null },
+  check: (sealed: Buffer) => number | null | 'unopened',
 ): Promise<ElevateOutcome> {
   // Asked first, so a moderator tapping twice spends no attempt on the second tap.
   const { rows: [m] } = await tx.query('SELECT app_is_moderator() AS v');
   if (m?.v === true) return { outcome: 'already_elevated' };
 
+  // Before the attempt is charged, so an attempt the SERVER could not judge can be undone.
+  await tx.query('SAVEPOINT attempt');
   const issued = await guarded(tx, 'SELECT challenge, secret_enc FROM moderator_totp_challenge()', []);
   if ('refusal' in issued) {
     const why = issued.refusal;
@@ -388,6 +395,14 @@ export async function elevate(
   }
   const { challenge, secret_enc: sealed } = issued.rows[0] as { challenge: string; secret_enc: Buffer };
   const step = check(sealed);
+  if (step === 'unopened') {
+    // A secret that does not open under this process's key is a wrong TOTP_KEK, not a
+    // guess: counted, one misconfiguration would lock every moderator out, fifteen minutes
+    // at a time, with nothing to say why (mokawlon-47). The challenge is rolled back with
+    // the charge — an unsettled challenge counts as a failure too.
+    await tx.query('ROLLBACK TO SAVEPOINT attempt');
+    return { outcome: 'unavailable' };
+  }
   if (step === null) {
     await tx.query('SELECT moderator_totp_fail($1)', [challenge]);
     return { outcome: 'wrong_code' };
@@ -398,7 +413,8 @@ export async function elevate(
     // from the database's. Either way the attempt counts.
     if (done.refusal === 'code_reused' || done.refusal === 'step_out_of_window') {
       await tx.query('SELECT moderator_totp_fail($1)', [challenge]);
-      return { outcome: 'wrong_code' };
+      // Counted either way (a caller can offer an old step), but a skewed clock is said.
+      return done.refusal === 'step_out_of_window' ? { outcome: 'wrong_code', clockSkew: true } : { outcome: 'wrong_code' };
     }
     if (done.refusal === 'already_elevated') return { outcome: 'already_elevated' };
     throw done.error;
