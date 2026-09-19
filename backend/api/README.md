@@ -163,3 +163,6 @@ the secret and its `otpauth://` URI once (`--replace` issues a new one and ends 
 elevation the old one made). Firebase's moderator secrets are not migrated; each
 moderator enrols again. Changing `TOTP_KEK` means every moderator enrols again, since
 the sealed secrets open only under the key that sealed them.
+When a moderator says elevation fails, search the API's log for `A7:` — a key that
+opens no secret, and clocks that disagree, are reported there and nowhere else until
+alerting exists. (`mokawlon-47`, batch 13.)
