@@ -1023,3 +1023,14 @@ The route schema copied 0030's `CHECK (team_size BETWEEN 0 AND 100000)` onto a s
 
 ### A lock that serialises check-then-write has no single-connection shadow (batch 14)
 Removing FOR UPDATE from updateMe's min/max read left every suite green, yet 29 of 30 racing pairs returned 5xx. A lock is a behavioural property that only concurrency shows, so hold it with a race test whose overlap is proven (the second session waited). A mutant that survives there is not "equivalent" until the race has been run.
+
+## 2026-09-19 — batch 15, audited by mokawlon-a0
+
+### A lock order is a property of the pair, never of one function (batch 15)
+contact_proof_issue locked profile → proof and contact_proof_verify locked proof → profile. Each read correct alone, and each was reviewed alone. The deadlock existed only between them: 10 of 25 raced rounds returned 500 against the old order. When a function takes two row locks, write down the order next to every OTHER function that takes the same two, and test the pair with an overlap that is proven, not random. A random loop can run 25 clean rounds and a slightly different one deadlock 40% of the time.
+
+### A meter keyed wrong is still a meter, so a test with one caller cannot tell (batch 15)
+The per-number meter existed to stop MANY accounts reaching one stranger. Every test drove one account, so keying it by the account instead of the number stayed green; a second account then sent a fourth message. When a limit exists for a property ACROSS callers, its test needs two callers. The mutant to run is "key it by the caller", not "remove it".
+
+### A cap that protects a stranger can be spent to lock out the owner (batch 15)
+Three codes a day per number meant one attacker account shut the number's real holder out for the day, and charged the holder's own meter on the refusal. Size a protective cap by what it takes an attacker to exhaust it (now 5 accounts, each with a proven phone). Make a refusal spend nothing: take every meter in one subtransaction and roll back on the first no.
