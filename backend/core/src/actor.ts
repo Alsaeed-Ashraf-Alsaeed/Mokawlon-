@@ -22,6 +22,20 @@
 // session AS that account (`otp_bind_account`, `session_start` read `app_account_id()`).
 // Splitting it into two transactions would commit a verification that nothing signed in
 // with. So `tx.as(actor)` re-sets the identity, still transaction-local.
+//
+// ## A signed-in transaction starts by proving its sign-in is still live
+//
+// A token proves who signed in, not who is still signed in. The own-row policies read the
+// identity and nothing else, so before this a token outlived its sign-in: after
+// sign-out-everywhere, or a suspension, it wrote to its own rows for its remaining
+// minutes (mokawlon-47, batch 12). So `withActor`, for `user` and `moderator`, requires
+// the SESSION and runs `app_session_assert()` (0221) before the work: its sign-in exists,
+// is the account's own, is not revoked or expired, and the account is neither deleted nor
+// suspended. Every route inherits it by passing through here, and none can forget it.
+//
+// `tx.as` is exempt, and has to be: it is how sign-in becomes somebody, before the
+// session it will be checked by exists. It is called by core's sign-in code, never with
+// an identity taken from a request.
 
 import type { Queryer } from './contractors.ts';
 
@@ -44,7 +58,10 @@ export interface Actor {
   role: ActorRole;
   /** Required for `user` and `moderator`; refused for `anon`. */
   accountId?: string | null;
-  /** The session the request is authenticated by, when there is one. */
+  /**
+   * The session the request is authenticated by. Required for `user` and `moderator` in
+   * `withActor`, whose sign-in it checks is live; optional only in `tx.as`.
+   */
   sessionId?: string | null;
 }
 
@@ -54,6 +71,20 @@ export interface Tx extends Queryer {
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * The database's refusal of a sign-in that has ended (0221 `app_session_assert`), or of a
+ * session that is not the caller's (0020's sign-out doors): 42501 `session_invalid`. The
+ * API answers it 401 `session_revoked`, in one place.
+ */
+export function isSessionEnded(err: unknown): boolean {
+  try {
+    const e = err as { code?: unknown; message?: unknown } | null;
+    return e?.code === '42501' && typeof e.message === 'string' && e.message.startsWith('session_invalid');
+  } catch {
+    return false;
+  }
+}
 
 /** A caller error, raised before anything reaches the database. */
 export class ActorInvalid extends Error {}
@@ -100,6 +131,10 @@ async function apply(client: TxClient, actor: Actor): Promise<void> {
  */
 export async function withActor<T>(pool: TxPool, actor: Actor, work: (tx: Tx) => Promise<T>): Promise<T> {
   check(actor);
+  const signedIn = actor.role !== 'anon';
+  if (signedIn && (actor.sessionId ?? null) === null) {
+    throw new ActorInvalid(`a ${actor.role} request names the session it is signed in by`);
+  }
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
@@ -111,6 +146,7 @@ export async function withActor<T>(pool: TxPool, actor: Actor, work: (tx: Tx) =>
   let destroy: boolean | Error = false;
   try {
     await apply(client, actor);
+    if (signedIn) await client.query('SELECT app_session_assert()');
     const tx: Tx = {
       query: async (sql, params = []) => ({ rows: (await client.query(sql, [...params])).rows }),
       as: (next) => apply(client, next),

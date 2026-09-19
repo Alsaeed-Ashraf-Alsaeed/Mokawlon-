@@ -97,6 +97,9 @@ function publicByDesignFromMigration() {
 const APP_DEFINERS = [
   { sig: 'app_is_moderator()', call: 'app_is_moderator()',
     open: 'no argument, answers about the caller; there is nothing to probe with' },
+  // 0221: every signed-in transaction's first statement. No argument; it answers about the
+  // caller alone, and a caller with no live sign-in of its own is refused.
+  { sig: 'app_session_assert()', call: 'app_session_assert()', open: null },
   { sig: 'blocked_between(uuid,uuid)', call: 'blocked_between($1,$2)',
     open: null },
   // Decision P's guard. Same shape and same reason as the one above: a definer
@@ -2143,6 +2146,7 @@ describe('nothing is declared and then forgotten', () => {
     // defaults, triggers and other bodies. Named here rather than pretended.
     const ENTRY = new Set([
       'app_account_id', 'app_session_id', 'app_role', 'app_is_moderator',   // called by policies and handlers
+      'app_session_assert',                               // every signed-in transaction's first check (0221)
       'ar_fold', 'ar_digits', 'norm_phone', 'complaint_phone',
       'spec_count',                                       // the four room-count columns on properties (0204)
       'jsonb_key_count', 'rating_score', 'add_business_days',                  // called by the API
@@ -2746,7 +2750,7 @@ describe('a grant cannot be talked into anything', () => {
         'verification_number_problem', 'parse_loose_price']],
       ['decides WHETHER or WHERE a write happens — a guard, a lookup, a limit, a configured ceiling — and its '
        + 'answer is not the value stored',
-       ['app_is_etl', 'app_is_moderator', 'app_is_system', 'blocked_between', 'conversation_blocked',
+       ['app_is_etl', 'app_is_moderator', 'app_session_assert', 'app_is_system', 'blocked_between', 'conversation_blocked',
         'conversation_has', 'complaint_open', 'complaint_appeal_window', 'complaint_undecidable',
         'complaint_conflict', 'accounts_related', 'verification_scan_cooldown', 'app_batch',
         'otp_demo_max_attempts_per_day', 'otp_max_attempts', 'otp_max_sends_per_day', 'rate_limit_take',

@@ -998,3 +998,10 @@ A loader's `coalesce(x, now())` inside one transaction mints one timestamp for e
 A default left to another layer must be checked to exist there. auth.ts left the address to the database, the database left it to registration, and every fixture came from a loader that set it, so all surface tests passed while no new account would ever have an address.
 
 **How to apply:** when code says another layer handles X, find the line that does it.
+
+## 2026-09-19 — batch 12, audited by mokawlon-47
+
+### A token proves who signed in, not who is still signed in (mokawlon-47, batch 12)
+A token proves who signed in, not who is still signed in. Put liveness where every route passes, the transaction wrapper, not in each route's function. Otherwise sign-out and suspension take effect only on the routes that remembered.
+
+**How to apply:** put liveness where every route passes, the transaction wrapper, not in each route's function.

@@ -153,9 +153,15 @@ describe('each module sits where the partition rule puts it', () => {
     // The WRITE arm (11b) sees the write it exists for, through a route module (11c).
     assert.ok(writes.has(join(CORE, 'auth.ts')), 'auth.ts is a served write and the writes arm did not see it');
     assert.ok(apiServers.includes(join(API_SRC, 'auth-routes.ts')), 'the route module auth-routes.ts is not counted as serving');
-    // A TYPE import serves nothing: server.ts imports only the TxPool type from actor.ts.
-    assert.ok(!importsOf(join(API_SRC, 'server.ts')).has(join(CORE, 'actor.ts')),
-      'server.ts\'s `import type` from actor.ts was counted as serving it');
+    // A TYPE import serves nothing: core's auth.ts imports only the Tx type from actor.ts.
+    // (server.ts was the example until 12 gave it a value import, isSessionEnded, and the
+    // control went red on its premise rather than on the rule — so it is checked here too.)
+    assert.ok(/^import type \{ Tx \} from '\.\/actor\.ts';$/m.test(source.get(join(CORE, 'auth.ts'))!),
+      'the control\'s premise moved: auth.ts no longer imports only a type from actor.ts');
+    assert.ok(!importsOf(join(CORE, 'auth.ts')).has(join(CORE, 'actor.ts')),
+      'auth.ts\'s `import type` from actor.ts was counted as serving it');
+    assert.ok(importsOf(join(CORE, 'auth.ts'), true).has(join(CORE, 'actor.ts')),
+      'with types counted, auth.ts\'s import of actor.ts was not seen at all');
     // And the detectors on the shapes that fooled earlier readings.
     assert.equal(returnsRows('const { rows } = await db.query(`SELECT 1`);'), true, 'destructured rows have no dot');
     assert.equal(runsSql('// db.query(`SELECT 1`) was the old shape'), false, 'a comment is not SQL');

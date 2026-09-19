@@ -26,11 +26,29 @@ describe('withActor', () => {
     const out = await withActor(pool, { role: 'user', accountId: ACCOUNT, sessionId: SESSION },
       async (tx) => { await tx.query('SELECT 1'); return 'done'; });
     assert.equal(out, 'done');
-    assert.deepEqual(seen.map((s) => s.sql.trim().split(/\s+/)[0]), ['BEGIN', 'SELECT', 'SELECT', 'COMMIT']);
+    assert.deepEqual(seen.map((s) => s.sql.trim().split(/\s+/)[0]), ['BEGIN', 'SELECT', 'SELECT', 'SELECT', 'COMMIT']);
+    // The sign-in is checked live AFTER the identity is set and BEFORE the work runs.
+    assert.equal(seen[2].sql, 'SELECT app_session_assert()');
+    assert.equal(seen[3].sql, 'SELECT 1');
     assert.match(seen[1].sql, /set_config\('app\.role', \$1, true\)/);
     assert.match(seen[1].sql, /set_config\('app\.account_id', \$2, true\)/);
     assert.match(seen[1].sql, /set_config\('app\.session_id', \$3, true\)/);
     assert.deepEqual(seen[1].params, ['user', ACCOUNT, SESSION]);
+    assert.deepEqual(released, [false]);
+  });
+
+  test('an anonymous request is not checked for a sign-in it does not have', async () => {
+    const { pool, seen } = fakePool();
+    await withActor(pool, { role: 'anon' }, async () => {});
+    assert.ok(!seen.some((q) => /app_session_assert/.test(q.sql)));
+  });
+
+  test('a signed-in request whose sign-in has ended: the work never runs, and it rolls back', async () => {
+    const { pool, seen, released } = fakePool({ failOn: /app_session_assert/ });
+    let ran = false;
+    await assert.rejects(() => withActor(pool, { role: 'user', accountId: ACCOUNT, sessionId: SESSION }, async () => { ran = true; }));
+    assert.equal(ran, false);
+    assert.equal(seen.at(-1)!.sql, 'ROLLBACK');
     assert.deepEqual(released, [false]);
   });
 
@@ -60,8 +78,10 @@ describe('withActor', () => {
 
   test('tx.as re-sets ALL settings: an anonymous step after a signed-in one names no account', async () => {
     const { pool, seen } = fakePool();
-    await withActor(pool, { role: 'user', accountId: ACCOUNT }, async (tx) => { await tx.as({ role: 'anon' }); });
-    assert.deepEqual(seen[2].params, ['anon', '', '']);
+    await withActor(pool, { role: 'user', accountId: ACCOUNT, sessionId: SESSION }, async (tx) => { await tx.as({ role: 'anon' }); });
+    // BEGIN, the identity, the sign-in check, then the anonymous step.
+    assert.equal(seen[2].sql, 'SELECT app_session_assert()');
+    assert.deepEqual(seen[3].params, ['anon', '', '']);
   });
 
   test('an impossible actor is refused before any connection is taken', async () => {
@@ -71,6 +91,8 @@ describe('withActor', () => {
       { role: 'anon', accountId: ACCOUNT }, { role: 'anon', sessionId: SESSION },
       { role: 'user' }, { role: 'user', accountId: 'not-a-uuid' }, { role: 'moderator', accountId: null },
       { role: 'user', accountId: ACCOUNT, sessionId: 'x' }, { role: 'etl' }, { role: 'system', accountId: ACCOUNT },
+      // Signed in, but naming no session: its sign-in could not be checked (batch 12, mokawlon-47).
+      { role: 'user', accountId: ACCOUNT }, { role: 'moderator', accountId: ACCOUNT, sessionId: null },
     ]) {
       await assert.rejects(() => withActor(pool, bad as never, async () => {}), ActorInvalid, JSON.stringify(bad));
     }

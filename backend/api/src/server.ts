@@ -72,6 +72,7 @@ import { BadCursorError } from '../../core/src/cursor.ts';
 import type { TxPool } from '../../core/src/actor.ts';
 import type { AuthDeps } from './auth-config.ts';
 import { registerAuthRoutes } from './auth-routes.ts';
+import { isSessionEnded } from '../../core/src/actor.ts';
 
 export interface ServerDeps {
   probes: readonly Probe[];
@@ -254,6 +255,9 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
       });
       return reply.code(400).send({ error: { code: 'validation_failed', issues } });
     }
+    // A signed-in request whose sign-in has ended (0221): refused by name, from every
+    // route, so no route has to remember to catch it.
+    if (isSessionEnded(raw)) return reply.code(401).send({ error: { code: 'session_revoked' } });
     // A 4xx the framework raised for some other reason keeps its status and
     // loses its prose. Anything else is ours, and the caller learns nothing
     // about it beyond that it happened.

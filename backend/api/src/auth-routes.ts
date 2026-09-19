@@ -87,6 +87,12 @@ export interface AuthRouteDeps {
   unavailableReason?: string;
 }
 
+/**
+ * The app, by its build header. SAFE ONLY WHILE THIS SERVICE SENDS NO CORS HEADERS: a
+ * cross-site page cannot set this header, or `Authorization`, without a preflight that
+ * nothing here answers — so the app's path skips the cross-site check and reads a Bearer
+ * token no browser holds ambiently. Adding CORS reopens both (mokawlon-47, batch 12).
+ */
 const isApp = (req: FastifyRequest): boolean => typeof req.headers['x-mokawlon-build'] === 'string';
 
 function deviceOf(req: FastifyRequest): Device {
@@ -163,16 +169,6 @@ async function deliver(
 
 const fail = (reply: FastifyReply, status: number, code: string, extra: Record<string, unknown> = {}) =>
   reply.code(status).send({ error: { code, ...extra } });
-
-/**
- * The token verified but its session is not a live one of the caller's: signed out,
- * revoked for reuse, or expired. 42501 from the two sign-out functions, which say so.
- */
-function sessionRefused(err: unknown): boolean {
-  const e = err as { code?: unknown; message?: unknown } | null;
-  const msg = typeof e?.message === 'string' ? e.message : '';
-  return e?.code === '42501' && (msg.startsWith('session_invalid') || msg.startsWith('signing out everywhere needs'));
-}
 
 /** A database refusal, by the reason the definer gave — never its message. */
 function refusal(err: unknown): { status: number; code: string; reason?: string } | null {
@@ -357,14 +353,10 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRouteDeps): v
     const r = await signedIn(req, reply); if (!r) return reply;
     const body = (req.body ?? {}) as { pushToken?: string };
     // The cookies go whatever the database answers: a browser asking to sign out is never
-    // left holding a token it asked to be rid of.
+    // left holding a token it asked to be rid of. A sign-in already ended is refused by
+    // `withActor` (0221) and answered 401 by the server's error handler, cookies kept.
     clearCookies(req, reply, r.auth);
-    try {
-      await withActor(r.tx, r.actor, (tx) => logout(tx, { pushToken: body.pushToken }));
-    } catch (err) {
-      if (sessionRefused(err)) return fail(reply, 401, 'session_revoked');
-      throw err;
-    }
+    await withActor(r.tx, r.actor, (tx) => logout(tx, { pushToken: body.pushToken }));
     return reply.code(204).send();
   });
 
@@ -380,13 +372,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRouteDeps): v
   }, async (req, reply) => {
     const r = await signedIn(req, reply); if (!r) return reply;
     clearCookies(req, reply, r.auth);
-    let out;
-    try {
-      out = await withActor(r.tx, r.actor, (tx) => logoutAll(tx));
-    } catch (err) {
-      if (sessionRefused(err)) return fail(reply, 401, 'session_revoked');
-      throw err;
-    }
+    const out = await withActor(r.tx, r.actor, (tx) => logoutAll(tx));
     return reply.code(200).send({ revoked: out.ended });
   });
 }

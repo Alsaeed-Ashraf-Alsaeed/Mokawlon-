@@ -9,6 +9,7 @@ import { makeSigner, makeVerifier, ISSUER, AUDIENCE } from '../src/tokens.ts';
 import { jwkSet } from '../src/jwks.ts';
 import type { AuthDeps } from '../src/auth-config.ts';
 import { describeRejection } from '../../core/src/errors.ts';
+import { isSessionEnded, withActor } from '../../core/src/actor.ts';
 
 const CONN = process.env.DATABASE_URL ?? '';
 const REQUIRED = process.env.MK_DB_OPTIONAL !== '1';
@@ -233,11 +234,19 @@ describe('signing out over HTTP (12)', () => {
     await owner!.query(`INSERT INTO push_tokens (token, account_id, platform) VALUES ('tok-mine-0000000000000000000000', $1, 'android'), ('tok-theirs-000000000000000000000', $2, 'android')`,
       [me.accountId, other]);
     const bearer = { authorization: `Bearer ${me.accessToken}` };
-    for (const pushToken of ['tok-theirs-000000000000000000000', 'tok-mine-0000000000000000000000']) {
-      const out = await post('/api/v1/auth/logout', { pushToken }, bearer);
-      assert.equal(out.statusCode, 204, pushToken);
-      assert.equal(out.body, '');
-    }
+    // A suspension ends every sign-in at once, token or not (0221, mokawlon-47).
+    await owner!.query(`UPDATE accounts SET suspended_at = now(), suspended_until = now() + interval '1 day' WHERE id = $1`, [me.accountId]);
+    const suspended = await post('/api/v1/auth/logout-all', {}, bearer);
+    assert.deepEqual([suspended.statusCode, suspended.json()], [401, { error: { code: 'session_revoked' } }]);
+    await owner!.query('UPDATE accounts SET suspended_at = NULL, suspended_until = NULL WHERE id = $1', [me.accountId]);
+    // Another account's token first: 204, and it is not theirs to delete. Then this
+    // device's own, on the sign-out itself (the first A5 ends the sign-in, so it must be last).
+    const theirs = await post('/api/v1/auth/logout', { pushToken: 'tok-theirs-000000000000000000000' }, bearer);
+    assert.equal(theirs.statusCode, 204);
+    assert.equal(await live(me.accountId), 0);
+    await owner!.query(`UPDATE sessions SET revoked_at = NULL, revoked_reason = NULL WHERE account_id = $1`, [me.accountId]);
+    const mine = await post('/api/v1/auth/logout', { pushToken: 'tok-mine-0000000000000000000000' }, bearer);
+    assert.deepEqual([mine.statusCode, mine.body], [204, '']);
     const left = (await owner!.query(`SELECT token FROM push_tokens WHERE token IN ('tok-mine-0000000000000000000000', 'tok-theirs-000000000000000000000') ORDER BY token`)).rows;
     assert.deepEqual(left.map((r) => r.token), ['tok-theirs-000000000000000000000'], 'the wrong push token was deleted');
     assert.equal(await live(me.accountId), 0, 'A5 left the sign-in live');
@@ -292,10 +301,17 @@ describe('signing out over HTTP (12)', () => {
     const cleared = cookiesOf(all).join('\n');
     assert.match(cleared, /mk_at=; Path=\/; Max-Age=0/);
     assert.match(cleared, /mk_rt=; Path=\/api\/v1\/auth; Max-Age=0/);
-    // A5 afterwards: the sign-in is already ended, which is not an error, and clears the cookies again.
+    // A5 afterwards: the sign-in has ended, so the token is refused — and the cookies are
+    // cleared anyway (mokawlon-47 F2: before 0221 this answered 204 having ended nothing).
     const again = await app.inject({ method: 'POST', url: '/api/v1/auth/logout', payload: {}, headers: { ...WEB, cookie } });
-    assert.equal(again.statusCode, 204);
+    assert.deepEqual([again.statusCode, again.json()], [401, { error: { code: 'session_revoked' } }]);
     assert.match(cookiesOf(again).join('\n'), /mk_at=; Path=\/; Max-Age=0/);
+    // mokawlon-47's probe: the same token, straight at the database as the transaction's
+    // identity, writing its own row after sign-out-everywhere. Refused, and nothing written.
+    const { sid } = JSON.parse(Buffer.from(decodeURIComponent(cookie.slice(6)).split('.')[1], 'base64url').toString());
+    await assert.rejects(() => withActor(pool!, { role: 'user', accountId: id, sessionId: sid }, (tx) =>
+      tx.query(`UPDATE accounts SET name = 'written after sign-out' WHERE id = app_account_id()`)), (e) => isSessionEnded(e));
+    assert.equal((await owner!.query('SELECT name FROM accounts WHERE id = $1', [id])).rows[0].name, 'عميل المتصفح الثاني');
     await app.close();
   });
 });
