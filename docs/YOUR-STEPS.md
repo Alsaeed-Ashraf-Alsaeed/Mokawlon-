@@ -60,6 +60,12 @@ when the sender is built:
 
 Recommended: 1. Until the sender is built, no real message is sent at all.
 
+**And a third message, from BG (batch 17):** the code that confirms DELETING the person's own
+account. It needs its own wording too, and it must say plainly what it does — for example
+«رمز حذف حسابك في مقاولون. لا تشاركه مع أحد؛ من يملكه يستطيع حذف حسابك» — because someone tricked
+into reading it back loses their account. Same choice as above (a template of its own, approved
+by Meta), decided at the same time.
+
 ## Asked and answered, 19 September 2026
 
 ### BE · Which number does a contractor's page show: the login number, or one they type?
