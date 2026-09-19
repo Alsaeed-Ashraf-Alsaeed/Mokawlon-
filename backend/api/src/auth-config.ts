@@ -10,12 +10,15 @@
 // No value is ever echoed: every reason names the VARIABLE, never what it holds.
 
 import type { AuthConfig } from '../../core/src/auth.ts';
-import { makeSigner, SignerInvalidError, type TokenSigner } from './tokens.ts';
+import { makeSigner, makeVerifier, SignerInvalidError, type TokenSigner, type TokenVerifier } from './tokens.ts';
+import { jwkSet, keysFromEnv } from './jwks.ts';
 import { logSender, type OtpSender } from './otp-sender.ts';
 
 export interface AuthDeps {
   cfg: AuthConfig;
   signer: TokenSigner;
+  /** Checks a signed-in request's access token against the keys the JWKS publishes. */
+  verifier: TokenVerifier;
   sender: OtpSender;
   /** The site's own origin, for the cross-site check on cookie requests: `https://mokawlon.com`. */
   siteOrigin: string;
@@ -73,6 +76,14 @@ async function read(
   } catch (err) {
     return { ok: false, reason: err instanceof SignerInvalidError ? err.message : 'the signing key could not be read' };
   }
+  // The verifier reads the SAME set the JWKS endpoint serves (`keysFromEnv`), so a token
+  // this service accepts is one any other verifier holding the published set accepts too.
+  let verifier: TokenVerifier;
+  try {
+    verifier = makeVerifier(await jwkSet(keysFromEnv(env)));
+  } catch {
+    return { ok: false, reason: 'the published key set could not be read' };
+  }
 
   let sender: OtpSender;
   if (env.OTP_SENDER === 'log') {
@@ -98,7 +109,7 @@ async function read(
     ok: true,
     auth: {
       cfg: { pepper: Buffer.from(pepper, 'utf8'), codeTtlSeconds: 300, cooldownSeconds: 60, demoCodes: demo },
-      signer, sender, siteOrigin,
+      signer, verifier, sender, siteOrigin,
       secureCookies: new URL(siteOrigin).protocol === 'https:',
     },
   };

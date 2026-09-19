@@ -3,11 +3,12 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync } from 'node:crypto';
-import { importSPKI, jwtVerify, decodeProtectedHeader } from 'jose';
+import { importPKCS8, importSPKI, jwtVerify, decodeProtectedHeader, SignJWT } from 'jose';
 import { buildServer } from '../src/server.ts';
 import { authFromEnv, parseDemoAccounts } from '../src/auth-config.ts';
-import { makeSigner, ISSUER, AUDIENCE, ACCESS_TTL_SECONDS } from '../src/tokens.ts';
-import { cookieValue, crossSite } from '../src/auth-routes.ts';
+import { makeSigner, makeVerifier, ISSUER, AUDIENCE, ACCESS_TTL_SECONDS } from '../src/tokens.ts';
+import { jwkSet } from '../src/jwks.ts';
+import { accessToken, cookieValue, crossSite } from '../src/auth-routes.ts';
 
 const pair = () => generateKeyPairSync('rsa', {
   modulusLength: 2048,
@@ -87,10 +88,68 @@ describe('the access token', () => {
   });
 });
 
+describe('the access token, checked', () => {
+  const ACC = '01890a5d-ac96-774b-bcce-b30209a00001';
+  const SID = '01890a5d-ac96-774b-bcce-b30209a00002';
+  // A token as this service mints it, with one thing changed per case.
+  const forge = async (over: { kid?: string; key?: string; iss?: string; aud?: string; sub?: string; sid?: string | null; exp?: number } = {}) => {
+    const claims: Record<string, unknown> = over.sid === null ? {} : { sid: over.sid ?? SID };
+    let j = new SignJWT(claims).setProtectedHeader({ alg: 'RS256', kid: over.kid ?? 'k1', typ: 'JWT' })
+      .setIssuer(over.iss ?? ISSUER).setAudience(over.aud ?? AUDIENCE).setSubject(over.sub ?? ACC).setIssuedAt();
+    j = j.setExpirationTime(over.exp ?? Math.floor(Date.now() / 1000) + 600);
+    return j.sign(await importPKCS8(over.key ?? A.privateKey, 'RS256'));
+  };
+  const verifier = async () => makeVerifier(await jwkSet([
+    { kid: 'k1', publicKeyPem: A.publicKey }, { kid: 'k0', publicKeyPem: B.publicKey },
+  ]));
+
+  test('a token this service signs verifies, under the current key and a retired one still published', async () => {
+    const v = await verifier();
+    const signer = await makeSigner('k1', A.privateKey, A.publicKey);
+    const { token } = await signer.sign({ accountId: ACC, sessionId: SID });
+    assert.deepEqual(await v.verify(token), { ok: true, accountId: ACC, sessionId: SID });
+    assert.deepEqual(await v.verify(await forge({ kid: 'k0', key: B.privateKey })), { ok: true, accountId: ACC, sessionId: SID });
+  });
+
+  test('expired is token_expired; every other fault is token_invalid, never a throw', async () => {
+    const v = await verifier();
+    assert.deepEqual(await v.verify(await forge({ exp: Math.floor(Date.now() / 1000) - 5 })), { ok: false, code: 'token_expired' });
+    const invalid = { ok: false, code: 'token_invalid' };
+    const cases: [string, string][] = [
+      ['another issuer', await forge({ iss: 'https://evil.example' })],
+      ['another audience', await forge({ aud: 'someone-else' })],
+      ['a key the set does not publish', await forge({ kid: 'k1', key: pair().privateKey })],
+      ['a kid the set does not have', await forge({ kid: 'k9' })],
+      ['a key published under another kid', await forge({ kid: 'k0', key: A.privateKey })],
+      ['no session claim', await forge({ sid: null })],
+      ['a subject that is not a uuid', await forge({ sub: '+966500000001' })],
+      ['a session that is not a uuid', await forge({ sid: "x' OR 1=1" })],
+      ['not a token', 'not.a.token'],
+      ['empty', ''],
+    ];
+    for (const [name, token] of cases) assert.deepEqual(await v.verify(token), invalid, name);
+    // alg none: the header claims no signature at all.
+    const none = `${Buffer.from('{"alg":"none","typ":"JWT"}').toString('base64url')}.${Buffer.from(JSON.stringify(
+      { sub: ACC, sid: SID, iss: ISSUER, aud: AUDIENCE, exp: Math.floor(Date.now() / 1000) + 600 })).toString('base64url')}.`;
+    assert.deepEqual(await v.verify(none), invalid, 'alg none');
+  });
+
+  test('the app presents a Bearer header, a browser the cookie, and neither is read from the other', () => {
+    const req = (headers: Record<string, string>) => ({ headers }) as never;
+    const app = { 'x-mokawlon-build': '34' };
+    assert.equal(accessToken(req({ ...app, authorization: 'Bearer abc.def.ghi' })), 'abc.def.ghi');
+    assert.equal(accessToken(req({ ...app, cookie: 'mk_at=abc.def.ghi' })), null);
+    assert.equal(accessToken(req({ ...app, authorization: 'Basic abc' })), null);
+    assert.equal(accessToken(req({ cookie: 'mk_at=abc.def.ghi' })), 'abc.def.ghi');
+    assert.equal(accessToken(req({ authorization: 'Bearer abc.def.ghi' })), null);
+  });
+});
+
 describe('the sign-in routes before any query', () => {
   test('unconfigured: every route answers 503 unavailable, never a success', async () => {
     const app = buildServer({ probes: [], keys: [] });
-    for (const url of ['/api/v1/auth/otp/request', '/api/v1/auth/otp/verify', '/api/v1/auth/register', '/api/v1/auth/refresh']) {
+    for (const url of ['/api/v1/auth/otp/request', '/api/v1/auth/otp/verify', '/api/v1/auth/register', '/api/v1/auth/refresh',
+      '/api/v1/auth/logout', '/api/v1/auth/logout-all']) {
       const body = url.endsWith('request') ? { phone: '+966500000001' }
         : url.endsWith('verify') ? { phone: '+966500000001', code: '123456' }
         : url.endsWith('register') ? { signupToken: 'x'.repeat(43), name: 'n', role: 'customer' } : {};

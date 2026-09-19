@@ -5,7 +5,8 @@ import { generateKeyPairSync } from 'node:crypto';
 import pg from 'pg';
 import { importSPKI, jwtVerify } from 'jose';
 import { buildServer } from '../src/server.ts';
-import { makeSigner, ISSUER, AUDIENCE } from '../src/tokens.ts';
+import { makeSigner, makeVerifier, ISSUER, AUDIENCE } from '../src/tokens.ts';
+import { jwkSet } from '../src/jwks.ts';
 import type { AuthDeps } from '../src/auth-config.ts';
 import { describeRejection } from '../../core/src/errors.ts';
 
@@ -17,7 +18,10 @@ let pool: pg.Pool | null = null, owner: pg.Client | null = null, why = '';
 const APPNEW = '+966552170025';
 const WEBBACK = '+966552170026';
 const SUSPENDED = '+966552170027';
-const ALL = [APPNEW, WEBBACK, SUSPENDED];
+const APPOUT = '+966552170030';
+const WEBOUT = '+966552170031';
+const OTHER = '+966552170032';
+const ALL = [APPNEW, WEBBACK, SUSPENDED, APPOUT, WEBOUT, OTHER];
 const SITE = 'https://mokawlon.com';
 
 const keys = generateKeyPairSync('rsa', {
@@ -31,6 +35,7 @@ async function clean(): Promise<void> {
   await owner!.query('DELETE FROM signup_tickets WHERE phone = ANY($1)', [ALL]);
   await owner!.query('DELETE FROM otp_requests WHERE phone = ANY($1)', [ALL]);
   await owner!.query("DELETE FROM rate_limits WHERE key = ANY($1) OR key = '127.0.0.1'", [ALL]);
+  await owner!.query('DELETE FROM push_tokens WHERE account_id IN (SELECT id FROM accounts WHERE phone = ANY($1))', [ALL]);
   await owner!.query('DELETE FROM accounts WHERE phone = ANY($1)', [ALL]);
 }
 
@@ -38,6 +43,7 @@ before(async () => {
   auth = {
     cfg: { pepper: Buffer.alloc(32, 9), codeTtlSeconds: 300, cooldownSeconds: 60, demoCodes: new Map() },
     signer: await makeSigner('k1', keys.privateKey, keys.publicKey),
+    verifier: makeVerifier(await jwkSet([{ kid: 'k1', publicKeyPem: keys.publicKey }])),
     sender: { name: 'capture', send: async (phone, code) => { sent.set(phone, code); } },
     siteOrigin: SITE, secureCookies: true,
   };
@@ -184,6 +190,112 @@ describe('sign-in over HTTP', () => {
     const a2 = await app.inject({ method: 'POST', url: '/api/v1/auth/otp/verify', payload: { phone: SUSPENDED, code: sent.get(SUSPENDED) }, headers: APP });
     assert.deepEqual([a2.statusCode, a2.json()], [403, { error: { code: 'account_unavailable' } }]);
     assert.equal(Number((await owner!.query('SELECT count(*) FROM sessions WHERE account_id = $1', [id])).rows[0].count), 0);
+    await app.close();
+  });
+});
+
+describe('signing out over HTTP (12)', () => {
+  /** A returning account signed in through A1-A2, as the app or as a browser. */
+  const signIn = async (app: ReturnType<typeof server>, phone: string, headers: Record<string, string>) => {
+    await app.inject({ method: 'POST', url: '/api/v1/auth/otp/request', payload: { phone }, headers });
+    return app.inject({ method: 'POST', url: '/api/v1/auth/otp/verify', payload: { phone, code: sent.get(phone) }, headers });
+  };
+  const live = async (accountId: string) => Number((await owner!.query(
+    'SELECT count(*) FROM sessions WHERE account_id = $1 AND revoked_at IS NULL', [accountId])).rows[0].count);
+
+  test('THE APP: no token, a bad one, an expired one are 401s by name; then A5 ends the sign-in and its refresh', async (t) => {
+    if (needDb(t)) return;
+    await owner!.query('INSERT INTO accounts (phone, name) VALUES ($1, $2)', [APPOUT, 'عميل التطبيق']);
+    const app = server();
+    const me = (await signIn(app, APPOUT, APP)).json();
+    assert.equal(await live(me.accountId), 1);
+    const post = (url: string, payload: object, extra: Record<string, string> = {}) =>
+      app.inject({ method: 'POST', url, payload, headers: { ...APP, ...extra } });
+
+    assert.deepEqual((await post('/api/v1/auth/logout', {})).json(), { error: { code: 'unauthenticated' } });
+    assert.deepEqual((await post('/api/v1/auth/logout', {}, { authorization: 'Bearer x.y.z' })).json(), { error: { code: 'token_invalid' } });
+    const stale = await auth.signer.sign({ accountId: me.accountId, sessionId: '01890a5d-ac96-774b-bcce-b30209a00009' });
+    // A token of ours whose fifteen minutes are over.
+    const expired = await (async () => {
+      const { SignJWT, importPKCS8 } = await import('jose');
+      return new SignJWT({ sid: me.accountId }).setProtectedHeader({ alg: 'RS256', kid: 'k1' }).setIssuer(ISSUER)
+        .setAudience(AUDIENCE).setSubject(me.accountId).setIssuedAt(1).setExpirationTime(2)
+        .sign(await importPKCS8(keys.privateKey, 'RS256'));
+    })();
+    assert.deepEqual((await post('/api/v1/auth/logout', {}, { authorization: `Bearer ${expired}` })).json(), { error: { code: 'token_expired' } });
+    // A verified token whose session does not exist signs nobody out.
+    const ghost = await post('/api/v1/auth/logout', {}, { authorization: `Bearer ${stale.token}` });
+    assert.deepEqual([ghost.statusCode, ghost.json()], [401, { error: { code: 'session_revoked' } }]);
+    assert.equal(await live(me.accountId), 1, 'a failed sign-out ended the sign-in');
+
+    // This device's push token goes with it; nobody else's can be named.
+    const other = (await owner!.query(`INSERT INTO accounts (phone, name) VALUES ($1, 'آخر') RETURNING id`, [OTHER])).rows[0].id;
+    await owner!.query(`INSERT INTO push_tokens (token, account_id, platform) VALUES ('tok-mine-0000000000000000000000', $1, 'android'), ('tok-theirs-000000000000000000000', $2, 'android')`,
+      [me.accountId, other]);
+    const bearer = { authorization: `Bearer ${me.accessToken}` };
+    for (const pushToken of ['tok-theirs-000000000000000000000', 'tok-mine-0000000000000000000000']) {
+      const out = await post('/api/v1/auth/logout', { pushToken }, bearer);
+      assert.equal(out.statusCode, 204, pushToken);
+      assert.equal(out.body, '');
+    }
+    const left = (await owner!.query(`SELECT token FROM push_tokens WHERE token IN ('tok-mine-0000000000000000000000', 'tok-theirs-000000000000000000000') ORDER BY token`)).rows;
+    assert.deepEqual(left.map((r) => r.token), ['tok-theirs-000000000000000000000'], 'the wrong push token was deleted');
+    assert.equal(await live(me.accountId), 0, 'A5 left the sign-in live');
+    const r = (await owner!.query('SELECT revoked_reason FROM sessions WHERE account_id = $1', [me.accountId])).rows;
+    assert.deepEqual(r.map((x) => x.revoked_reason), ['logout']);
+    // The refresh token is dead with it; the access token lives out its minutes, by design,
+    // but A6 needs a LIVE session, so it is refused.
+    const re = await post('/api/v1/auth/refresh', { refreshToken: me.refreshToken });
+    assert.equal(re.statusCode, 401);
+    const all = await post('/api/v1/auth/logout-all', {}, bearer);
+    assert.deepEqual([all.statusCode, all.json()], [401, { error: { code: 'session_revoked' } }]);
+    await app.close();
+  });
+
+  test('A token for ANOTHER account\'s session is refused, and that session lives', async (t) => {
+    if (needDb(t)) return;
+    const app = server();
+    // OTHER has an account from the test above; sign it in, then name its session in a token for APPOUT.
+    const theirs = (await signIn(app, OTHER, APP)).json();
+    const sid = (await owner!.query('SELECT id FROM sessions WHERE account_id = $1 AND revoked_at IS NULL', [theirs.accountId])).rows[0].id;
+    const mine = (await owner!.query('SELECT id FROM accounts WHERE phone = $1', [APPOUT])).rows[0].id;
+    const forged = await auth.signer.sign({ accountId: mine, sessionId: sid });
+    for (const url of ['/api/v1/auth/logout', '/api/v1/auth/logout-all']) {
+      const out = await app.inject({ method: 'POST', url, payload: {}, headers: { ...APP, authorization: `Bearer ${forged.token}` } });
+      assert.deepEqual([out.statusCode, out.json()], [401, { error: { code: 'session_revoked' } }], url);
+    }
+    assert.equal(await live(theirs.accountId), 1, "another account's sign-in was ended");
+    await app.close();
+  });
+
+  test('THE BROWSER: A6 by the cookie ends every sign-in and clears both cookies; from another site it is refused', async (t) => {
+    if (needDb(t)) return;
+    await owner!.query('INSERT INTO accounts (phone, name) VALUES ($1, $2)', [WEBOUT, 'عميل المتصفح الثاني']);
+    const app = server();
+    const first = await signIn(app, WEBOUT, WEB);
+    await owner!.query(`UPDATE otp_requests SET last_sent_at = now() - interval '2 minutes' WHERE phone = $1`, [WEBOUT]);
+    await signIn(app, WEBOUT, APP);   // a second device
+    const id = first.json().accountId;
+    assert.equal(await live(id), 2);
+    const cookie = `mk_at=${encodeURIComponent(valueOf(cookiesOf(first), 'mk_at'))}`;
+
+    const cross = await app.inject({ method: 'POST', url: '/api/v1/auth/logout-all', payload: {}, headers: { 'sec-fetch-site': 'cross-site', cookie } });
+    assert.deepEqual([cross.statusCode, cross.json()], [403, { error: { code: 'cross_site' } }]);
+    // The browser's cookie is not a Bearer header, and an app request does not read cookies.
+    const asApp = await app.inject({ method: 'POST', url: '/api/v1/auth/logout-all', payload: {}, headers: { ...APP, cookie } });
+    assert.deepEqual(asApp.json(), { error: { code: 'unauthenticated' } });
+    assert.equal(await live(id), 2);
+
+    const all = await app.inject({ method: 'POST', url: '/api/v1/auth/logout-all', payload: {}, headers: { ...WEB, cookie } });
+    assert.deepEqual([all.statusCode, all.json()], [200, { revoked: 2 }]);
+    assert.equal(await live(id), 0);
+    const cleared = cookiesOf(all).join('\n');
+    assert.match(cleared, /mk_at=; Path=\/; Max-Age=0/);
+    assert.match(cleared, /mk_rt=; Path=\/api\/v1\/auth; Max-Age=0/);
+    // A5 afterwards: the sign-in is already ended, which is not an error, and clears the cookies again.
+    const again = await app.inject({ method: 'POST', url: '/api/v1/auth/logout', payload: {}, headers: { ...WEB, cookie } });
+    assert.equal(again.statusCode, 204);
+    assert.match(cookiesOf(again).join('\n'), /mk_at=; Path=\/; Max-Age=0/);
     await app.close();
   });
 });

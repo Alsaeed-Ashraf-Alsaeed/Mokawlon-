@@ -10,7 +10,8 @@
 // rotated on every use (`core/src/auth.ts`, 0020).
 
 import { createPublicKey, randomUUID } from 'node:crypto';
-import { SignJWT, importPKCS8 } from 'jose';
+import { SignJWT, createLocalJWKSet, errors, importPKCS8, jwtVerify } from 'jose';
+import type { JwkSet } from './jwks.ts';
 
 export const ISSUER = 'https://mokawlon.com';
 export const AUDIENCE = 'mokawlon';
@@ -63,6 +64,47 @@ export async function makeSigner(kid: string, privateKeyPem: string, publishedPu
         .setJti(randomUUID())
         .sign(key);
       return { token, expiresInSeconds: ACCESS_TTL_SECONDS };
+    },
+  };
+}
+
+/** Who a verified access token says is asking, or why it does not say. */
+export type Verified =
+  | { ok: true; accountId: string; sessionId: string }
+  | { ok: false; code: 'token_expired' | 'token_invalid' };
+
+export interface TokenVerifier { verify(token: string): Promise<Verified> }
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/**
+ * Checks an access token against the key set the JWKS publishes — the current key AND any
+ * retired one still listed, so a token signed just before a rotation keeps working for its
+ * fifteen minutes. RS256 only, this issuer and audience only, and `sub` and `sid` must be
+ * uuids: they go into the transaction's identity, and a token whose claims are not the ones
+ * this service mints is not one of ours, whoever signed it.
+ *
+ * Only the signature and the clock are checked here. Whether the SESSION is still live is
+ * the database's answer, asked by the functions that need it (`session_logout`, the
+ * moderator's elevation): an access token outlives a logout by at most fifteen minutes.
+ */
+export function makeVerifier(set: JwkSet): TokenVerifier {
+  const keys = createLocalJWKSet(set);
+  return {
+    async verify(token) {
+      try {
+        const { payload } = await jwtVerify(token, keys, {
+          algorithms: ['RS256'], issuer: ISSUER, audience: AUDIENCE, requiredClaims: ['sub', 'sid', 'exp'],
+        });
+        const accountId = payload.sub;
+        const sessionId = payload.sid;
+        if (typeof accountId !== 'string' || !UUID.test(accountId) || typeof sessionId !== 'string' || !UUID.test(sessionId)) {
+          return { ok: false, code: 'token_invalid' };
+        }
+        return { ok: true, accountId, sessionId };
+      } catch (err) {
+        return { ok: false, code: err instanceof errors.JWTExpired ? 'token_expired' : 'token_invalid' };
+      }
     },
   };
 }

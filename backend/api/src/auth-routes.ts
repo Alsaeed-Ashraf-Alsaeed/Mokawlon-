@@ -4,6 +4,18 @@
 //   POST /api/v1/auth/otp/verify    { phone, code }            → signed in, or { isNew, signupToken }
 //   POST /api/v1/auth/register      { signupToken, name, role } → signed in
 //   POST /api/v1/auth/refresh       { refreshToken? }           → the next pair
+//   POST /api/v1/auth/logout        { pushToken? }              → 204, this sign-in ended
+//   POST /api/v1/auth/logout-all    {}                          → { revoked }, every sign-in ended
+//
+// ## A signed-in request carries its access token
+//
+// The app sends `Authorization: Bearer <token>`; a browser has only the `mk_at` cookie.
+// The token is verified here (`tokens.ts` `makeVerifier`); its account and session become
+// the transaction's identity, and the database decides what that identity may do. No
+// token is 401 `unauthenticated`, an expired one `token_expired` (the app refreshes and
+// retries once), anything else `token_invalid`. The app's header is read only from the
+// app, and the cookie only from a browser, so neither path is a way around the other's
+// cross-site check.
 //
 // Every rule is the database's and every step is core's (`core/src/auth.ts`). What lives
 // here is HTTP: status codes, the one error envelope, and WHERE THE TOKENS GO.
@@ -27,7 +39,7 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { withActor, type TxPool } from '../../core/src/actor.ts';
 import {
-  refresh, register, requestCode, verifyCode, type Device, type Platform, type SignedIn,
+  logout, logoutAll, refresh, register, requestCode, verifyCode, type Device, type Platform, type SignedIn,
 } from '../../core/src/auth.ts';
 import type { AuthDeps } from './auth-config.ts';
 
@@ -105,6 +117,16 @@ export function cookieValue(header: string | undefined, name: string): string | 
   return null;
 }
 
+/** The access token a request presents: the app's Bearer header, or a browser's cookie. */
+export function accessToken(req: FastifyRequest): string | null {
+  if (isApp(req)) {
+    const h = req.headers.authorization;
+    const m = typeof h === 'string' ? /^Bearer ([A-Za-z0-9_\-.]{1,4096})$/.exec(h) : null;
+    return m ? m[1] : null;
+  }
+  return cookieValue(req.headers.cookie, ACCESS_COOKIE);
+}
+
 /** A browser request that did not come from this site: refused on the cookie path. */
 export function crossSite(req: FastifyRequest, siteOrigin: string): boolean {
   if (isApp(req)) return false;
@@ -142,6 +164,16 @@ async function deliver(
 const fail = (reply: FastifyReply, status: number, code: string, extra: Record<string, unknown> = {}) =>
   reply.code(status).send({ error: { code, ...extra } });
 
+/**
+ * The token verified but its session is not a live one of the caller's: signed out,
+ * revoked for reuse, or expired. 42501 from the two sign-out functions, which say so.
+ */
+function sessionRefused(err: unknown): boolean {
+  const e = err as { code?: unknown; message?: unknown } | null;
+  const msg = typeof e?.message === 'string' ? e.message : '';
+  return e?.code === '42501' && (msg.startsWith('session_invalid') || msg.startsWith('signing out everywhere needs'));
+}
+
 /** A database refusal, by the reason the definer gave — never its message. */
 function refusal(err: unknown): { status: number; code: string; reason?: string } | null {
   const e = err as { code?: unknown; message?: unknown } | null;
@@ -163,6 +195,27 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRouteDeps): v
     return { auth: deps.auth, tx: deps.tx };
   };
   const anon = { role: 'anon' as const };
+
+  /**
+   * The guard every SIGNED-IN route runs first: `ready`, then the access token, verified.
+   * Answers null having replied when the caller is not signed in.
+   */
+  const signedIn = async (req: FastifyRequest, reply: FastifyReply) => {
+    const r = ready(req, reply); if (!r) return null;
+    const token = accessToken(req);
+    if (token === null) { fail(reply, 401, 'unauthenticated'); return null; }
+    const v = await r.auth.verifier.verify(token);
+    if (!v.ok) { fail(reply, 401, v.code); return null; }
+    return { ...r, actor: { role: 'user' as const, accountId: v.accountId, sessionId: v.sessionId } };
+  };
+  /** A browser's sign-in cookies, expired: sent on every sign-out, whatever the outcome. */
+  const clearCookies = (req: FastifyRequest, reply: FastifyReply, auth: AuthDeps) => {
+    if (isApp(req)) return;
+    reply.header('set-cookie', [
+      cookie(ACCESS_COOKIE, '', { path: '/', maxAge: 0, secure: auth.secureCookies }),
+      cookie(REFRESH_COOKIE, '', { path: REFRESH_PATH, maxAge: 0, secure: auth.secureCookies }),
+    ]);
+  };
 
   // A1
   app.post('/api/v1/auth/otp/request', {
@@ -289,5 +342,51 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRouteDeps): v
         out.outcome === 'unknown' ? {} : { reason: out.outcome });
     }
     return deliver(req, reply, r.auth, out);
+  });
+
+  // A5
+  app.post('/api/v1/auth/logout', {
+    schema: {
+      body: {
+        type: 'object', additionalProperties: false,
+        properties: { pushToken: { type: 'string', maxLength: 400 } },
+      },
+      response: { ...errorResponses },
+    },
+  }, async (req, reply) => {
+    const r = await signedIn(req, reply); if (!r) return reply;
+    const body = (req.body ?? {}) as { pushToken?: string };
+    // The cookies go whatever the database answers: a browser asking to sign out is never
+    // left holding a token it asked to be rid of.
+    clearCookies(req, reply, r.auth);
+    try {
+      await withActor(r.tx, r.actor, (tx) => logout(tx, { pushToken: body.pushToken }));
+    } catch (err) {
+      if (sessionRefused(err)) return fail(reply, 401, 'session_revoked');
+      throw err;
+    }
+    return reply.code(204).send();
+  });
+
+  // A6
+  app.post('/api/v1/auth/logout-all', {
+    schema: {
+      body: { type: 'object', additionalProperties: false, properties: {} },
+      response: {
+        200: { type: 'object', properties: { revoked: { type: 'integer' } }, required: ['revoked'] },
+        ...errorResponses,
+      },
+    },
+  }, async (req, reply) => {
+    const r = await signedIn(req, reply); if (!r) return reply;
+    clearCookies(req, reply, r.auth);
+    let out;
+    try {
+      out = await withActor(r.tx, r.actor, (tx) => logoutAll(tx));
+    } catch (err) {
+      if (sessionRefused(err)) return fail(reply, 401, 'session_revoked');
+      throw err;
+    }
+    return reply.code(200).send({ revoked: out.ended });
   });
 }

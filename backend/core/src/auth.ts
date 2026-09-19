@@ -322,3 +322,32 @@ export async function refresh(
     refreshValidUntil: r.valid_until instanceof Date ? r.valid_until.toISOString() : String(r.valid_until),
   };
 }
+
+// ---------------------------------------------------------------------------------------
+// A5, A6 — sign out
+// ---------------------------------------------------------------------------------------
+
+/**
+ * A5. Ends this sign-in: its whole refresh family, so no older token of the same device is
+ * left to refresh. The transaction runs as the token's account AND session
+ * (`withActor`), and `session_logout` refuses a session that is not the caller's own, so a
+ * token for somebody else's session signs nobody out. A sign-in already ended answers 0:
+ * a second tap is not an error.
+ *
+ * `pushToken` is this device's push token, deleted in the same transaction so the phone
+ * stops receiving the account's notifications. Only the caller's own row can match: the
+ * table's policy is the owner's.
+ */
+export async function logout(tx: Tx, input: { pushToken?: string | null } = {}): Promise<{ ended: number }> {
+  const { rows: [r] } = await tx.query('SELECT session_logout() AS n');
+  if (typeof input.pushToken === 'string' && input.pushToken !== '') {
+    await tx.query('DELETE FROM push_tokens WHERE account_id = app_account_id() AND token = $1', [input.pushToken]);
+  }
+  return { ended: Number(r?.n ?? 0) };
+}
+
+/** A6. Ends every live sign-in of the account, this one included. Needs a live session. */
+export async function logoutAll(tx: Tx): Promise<{ ended: number }> {
+  const { rows: [r] } = await tx.query('SELECT session_logout_all() AS n');
+  return { ended: Number(r?.n ?? 0) };
+}

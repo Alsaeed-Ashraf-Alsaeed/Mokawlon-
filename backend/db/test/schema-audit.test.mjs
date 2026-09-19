@@ -2762,7 +2762,9 @@ describe('a grant cannot be talked into anything', () => {
         // 11b: the sign-in doors core/src/auth.ts calls — each writes its own rows and answers an
         // outcome, an id or an expiry that the caller returns to the client and never stores.
         'otp_issue', 'otp_verify', 'otp_bind_account', 'signup_ticket_issue', 'account_register',
-        'session_start', 'session_rotate']],
+        'session_start', 'session_rotate',
+        // 12: the sign-out doors — each ends sessions and answers how many, which A6 returns.
+        'session_logout', 'session_logout_all']],
       ['a JS helper in the exporter shares the name; the SQL digest is reached, and pinned, through '
        + 'complaint_digest', ['digest']],
     ];
