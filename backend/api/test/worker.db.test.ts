@@ -1,0 +1,112 @@
+// منصة مقاولون — the worker's sweeps against the database, as the worker role (18a).
+import { test, describe, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import pg from 'pg';
+import { assertWorkerRole, runSweeps } from '../src/worker.ts';
+import { describeRejection } from '../../core/src/errors.ts';
+
+const CONN = process.env.DATABASE_URL ?? '';
+const REQUIRED = process.env.MK_DB_OPTIONAL !== '1';
+let worker: pg.Pool | null = null, app: pg.Pool | null = null, owner: pg.Client | null = null, why = '';
+
+// Declared in backend/etl/fixtures/known-numbers.txt.
+const LANDLORD = '+966552170057';
+const SUSPENDED = '+966552170058';
+const CITY = 14, REGION = 1;
+
+async function clean(): Promise<void> {
+  await owner!.query('DELETE FROM accounts WHERE phone = ANY($1)', [[LANDLORD, SUSPENDED]]);
+}
+before(async () => {
+  if (!CONN) {
+    why = 'DATABASE_URL is not set';
+    if (REQUIRED) throw new Error(`no database was reached (${why}) — every check below would have skipped`);
+    return;
+  }
+  try {
+    owner = new pg.Client({ connectionString: CONN });
+    await owner.connect();
+    worker = new pg.Pool({ connectionString: CONN.replace('mokawlon_owner', 'mokawlon_worker') });
+    app = new pg.Pool({ connectionString: CONN.replace('mokawlon_owner', 'mokawlon_app') });
+    await worker.query('SELECT 1');
+    await clean();
+  } catch (err) {
+    worker = null; why = describeRejection(err);
+    if (REQUIRED) throw new Error(`no database was reached (${why})`);
+  }
+});
+after(async () => { if (owner && worker) await clean(); await worker?.end(); await app?.end(); await owner?.end(); });
+function needDb(t: { skip(r: string): void }): boolean {
+  if (worker) return false;
+  t.skip(`no database: ${why}`); return true;
+}
+
+/** An approved property whose ad licence lapsed, with its three photos, committed together. */
+async function lapsedProperty(ownerId: string, title: string): Promise<string> {
+  await owner!.query('BEGIN');
+  try {
+    const id = (await owner!.query(
+      `INSERT INTO properties (owner_id, slug, title, property_type, offer_type, offer_group, city_id, region_id,
+                               price, area, ad_license_number, ad_license_expiry)
+       VALUES ($1, $2, $3, 'villa', 'sale', 'sale', $4, $5, 2500000, 400, '7200012345', '2019-06-01') RETURNING id`,
+      [ownerId, `worker-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, title, CITY, REGION])).rows[0].id as string;
+    await owner!.query(`INSERT INTO property_images (property_id, ordinal, url) VALUES
+      ($1,1,'https://x/1.webp'), ($1,2,'https://x/2.webp'), ($1,3,'https://x/3.webp')`, [id]);
+    await owner!.query('COMMIT');
+    await owner!.query(`UPDATE properties SET status = 'approved', reviewed_at = now(), expires_at = now() + interval '60 days' WHERE id = $1`, [id]);
+    return id;
+  } catch (e) { await owner!.query('ROLLBACK'); throw e; }
+}
+
+describe('the worker, as the worker role', () => {
+  test('it starts only as the worker: the app login and the owner login are refused', async (t) => {
+    if (needDb(t)) return;
+    await assertWorkerRole(worker!);
+    await assert.rejects(() => assertWorkerRole(app!), /not mokawlon_app/);
+    await assert.rejects(() => assertWorkerRole(owner!), /not mokawlon_owner/);
+  });
+
+  test('a lapsed licence: off the board, and the owner told — in Firebase\'s words, once', async (t) => {
+    if (needDb(t)) return;
+    const landlord = (await owner!.query(`INSERT INTO accounts (phone, name, is_canary) VALUES ($1, 'مالك', true) RETURNING id`, [LANDLORD])).rows[0].id;
+    const id = await lapsedProperty(landlord, 'فيلا للبيع بحي الملقا');
+    const round = await runSweeps(worker!);
+    for (const [name, v] of Object.entries(round)) assert.equal(typeof v, 'number', `${name} failed: ${JSON.stringify(v)}`);
+    assert.ok((round.property_licence_sweep as number) >= 1);
+    const p = (await owner!.query('SELECT is_active, licence_retired_at IS NOT NULL AS retired FROM properties WHERE id = $1', [id])).rows[0];
+    assert.deepEqual(p, { is_active: false, retired: true });
+    const told = (await owner!.query(
+      `SELECT type::text, title, body, target_type::text, target_id, by_system FROM notifications WHERE account_id = $1`, [landlord])).rows;
+    assert.equal(told.length, 1);
+    assert.deepEqual(told[0], {
+      type: 'system', title: 'انتهى ترخيص إعلانك العقاري',
+      body: 'تم إيقاف عرض إعلان «فيلا للبيع بحي الملقا» لانتهاء تاريخ صلاحية ترخيص الإعلان. جدّد الترخيص من الهيئة العامة للعقار ثم حدّث رقم الترخيص وتاريخه في الإعلان ليعود للنشر.',
+      target_type: 'property', target_id: id, by_system: true,
+    });
+    // A second round retires nothing and tells nobody again.
+    await runSweeps(worker!);
+    assert.equal(Number((await owner!.query('SELECT count(*) FROM notifications WHERE account_id = $1', [landlord])).rows[0].count), 1);
+  });
+
+  test('a suspension whose date passed ends, and a sign-in past its ninety days is marked expired', async (t) => {
+    if (needDb(t)) return;
+    const s = (await owner!.query(
+      `INSERT INTO accounts (phone, name, is_canary, suspended_at, suspended_until, suspension_reason)
+       VALUES ($1, 'موقوف', true, now() - interval '8 days', now() - interval '1 hour', 'اختبار') RETURNING id`, [SUSPENDED])).rows[0].id;
+    const sid = (await owner!.query(
+      `INSERT INTO sessions (account_id, family_id, refresh_hash, created_at, expires_at)
+       VALUES ($1, uuidv7(), sha256(gen_random_uuid()::text::bytea), now() - interval '91 days', now() - interval '1 day') RETURNING id`, [s])).rows[0].id;
+    await runSweeps(worker!);
+    const a = (await owner!.query('SELECT suspended_at, suspended_until FROM accounts WHERE id = $1', [s])).rows[0];
+    assert.deepEqual(a, { suspended_at: null, suspended_until: null });
+    assert.equal(Number((await owner!.query(`SELECT count(*) FROM notifications WHERE account_id = $1 AND title = 'انتهى إيقاف حسابك'`, [s])).rows[0].count), 1);
+    assert.equal((await owner!.query('SELECT revoked_reason FROM sessions WHERE id = $1', [sid])).rows[0].revoked_reason, 'expired');
+  });
+
+  test('the new sweep is the worker\'s alone', async (t) => {
+    if (needDb(t)) return;
+    const c = await app!.connect();
+    try { await assert.rejects(() => c.query('SELECT property_licence_sweep(1)'), (e: { code?: string }) => e.code === '42501'); }
+    finally { c.release(); }
+  });
+});

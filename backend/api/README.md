@@ -173,3 +173,11 @@ directory race files that commit contractors. Run one file by hand with
 `node --test test/x.db.test.ts`; naming several files by hand runs them in parallel again
 unless you add `--test-concurrency=1`. (14, `mokawlon-a0`.) Measured: 14 s on a quiet
 machine, about three minutes under a heavy load from other work.
+
+**The background worker** (`src/worker.ts`) runs the sweeps nothing else runs, every
+`WORKER_EVERY_SECONDS` (default 300): expired property licences leave the board and their
+owners are told, expired ads and listings leave the board, suspensions whose date passed
+end (with their notice), and sign-ins past ninety days are marked expired. It must run as
+the worker login — `DATABASE_URL=<worker url> node backend/api/src/worker.ts` — and refuses
+any other. Until it runs, the boards still hide expired adverts (the views check the date),
+but grow slower, and suspensions do not end on their own. Push delivery is not in it yet.

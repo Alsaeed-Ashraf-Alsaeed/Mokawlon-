@@ -2199,6 +2199,7 @@ describe('nothing is declared and then forgotten', () => {
       'trg_review_criteria_touch', 'review_delete', 'can_review',
       'trg_properties_publish', 'trg_property_photo_floor', 'trg_property_nafath',
       'property_review', 'retire_expired_properties',
+      'property_licence_sweep',                           // 18a: the worker's, and the notice (0226)
       'parse_loose_price',                                // the free-text price, at last
       'trg_listings_publish', 'trg_listing_photo_floor',
       // AA: a deleted or suspended owner's adverts stay in the table and come
@@ -2790,7 +2791,14 @@ describe('a grant cannot be talked into anything', () => {
         'account_delete_code_issue', 'account_delete_confirm',
         // and the delete itself, now reached only through the confirm (0224): it marks the
         // account and ends what it holds, and returns nothing.
-        'account_delete']],
+        'account_delete',
+        // 18a: the worker's sweeps (api/src/worker.ts). Each writes its own rows — retires an
+        // advert, ends a suspension, marks a session expired, writes a notice — and answers a
+        // count or the rows it handled, which the worker logs and never stores. The ETL's
+        // sweep called the three retire_* before this, by a name assembled at run time, which
+        // is why the scan never saw them until the worker named them.
+        'property_licence_sweep', 'retire_expired_ads', 'retire_expired_listings', 'retire_expired_properties',
+        'suspension_end_sweep', 'session_expire_due']],
       ['a JS helper in the exporter shares the name; the SQL digest is reached, and pinned, through '
        + 'complaint_digest', ['digest']],
     ];
