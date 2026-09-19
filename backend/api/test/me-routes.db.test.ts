@@ -19,7 +19,9 @@ const CUSTOMER = '+966552170039';
 const PROVER = '+966552170043';
 const TYPED = '+966552170044';
 const TYPED_WA = '+966552170045';
-const ALL = [BUILDER, CUSTOMER, PROVER];
+const LEAVER = '+966552170053';
+const WEB_LEAVER = '+966552170054';
+const ALL = [BUILDER, CUSTOMER, PROVER, LEAVER, WEB_LEAVER];
 // From the reference seed: two cities of region 1, and region 1's own row.
 const CITY = 14, OTHER_CITY = 15, REGION_ROW = 1;
 
@@ -288,6 +290,65 @@ describe('the account\'s own row over HTTP (14)', () => {
     // A customer has nothing to prove.
     const c = (await owner!.query('SELECT id FROM accounts WHERE phone = $1', [CUSTOMER])).rows[0];
     assert.ok(c, 'the customer fixture is gone');
+    await app.close();
+  });
+
+  test('B6: deleting marks the account and ERASES NOTHING; every sign-in ends, the page goes, the number cannot come back', async (t) => {
+    if (needDb(t)) return;
+    const app = server();
+    // Not a canary: the test must see the contractor leave the directory and its page.
+    const me = await signIn(app, LEAVER, true, false);
+    const del = (headers: Record<string, string>) => app.inject({ method: 'DELETE', url: '/api/v1/me', headers });
+    const slug = `me-${LEAVER.slice(-4)}-x7k2m9`;
+    await app.inject({ method: 'PUT', url: '/api/v1/me/services', payload: { tradeIds: [trades[0]] }, headers: me.headers });
+    await owner!.query(`INSERT INTO push_tokens (token, account_id, platform) VALUES ('leaver-token-000000000000', $1, 'android')`, [me.id]);
+    await owner!.query('INSERT INTO moderators (account_id) VALUES ($1)', [me.id]);
+    assert.equal((await app.inject({ method: 'GET', url: `/api/v1/contractors/${slug}` })).statusCode, 200);
+
+    // Refused before anything: no token; another site.
+    assert.equal((await del(APP)).statusCode, 401);
+    assert.equal((await app.inject({ method: 'DELETE', url: '/api/v1/me', headers: { 'sec-fetch-site': 'cross-site' } })).statusCode, 403);
+    assert.equal((await owner!.query('SELECT deleted_at FROM accounts WHERE id = $1', [me.id])).rows[0].deleted_at, null);
+
+    const gone = await del(me.headers);
+    assert.deepEqual([gone.statusCode, gone.json()], [200, { done: true }]);
+    const row = (await owner!.query(
+      `SELECT a.deleted_at IS NOT NULL AS deleted, a.name, a.phone,
+              (SELECT count(*)::int FROM contractor_profiles p WHERE p.account_id = a.id) AS profile,
+              (SELECT count(*)::int FROM contractor_trades c WHERE c.account_id = a.id) AS trades,
+              (SELECT count(*)::int FROM sessions s WHERE s.account_id = a.id AND s.revoked_at IS NULL) AS live,
+              (SELECT count(*)::int FROM push_tokens t WHERE t.account_id = a.id AND t.dead_at IS NULL) AS tokens,
+              (SELECT count(*)::int FROM moderators m WHERE m.account_id = a.id AND m.revoked_at IS NULL) AS moderator
+         FROM accounts a WHERE a.id = $1`, [me.id])).rows[0];
+    // Marked, and NOTHING erased (owner, 17 Sep): the row, its name, its number, profile, trades.
+    assert.deepEqual(row, { deleted: true, name: 'قبل', phone: LEAVER, profile: 1, trades: 1, live: 0, tokens: 0, moderator: 0 });
+    // Off the public surfaces at once.
+    assert.equal((await app.inject({ method: 'GET', url: `/api/v1/contractors/${slug}` })).statusCode, 404);
+    // The token is dead the moment it answered: 0221 refuses it.
+    assert.deepEqual((await app.inject({ method: 'GET', url: '/api/v1/me', headers: me.headers })).json(), { error: { code: 'session_revoked' } });
+    assert.equal((await del(me.headers)).statusCode, 401, 'a second delete with the dead token');
+    // And the number cannot sign in again: the account keeps it (11 Sep).
+    await owner!.query(`UPDATE otp_requests SET last_sent_at = now() - interval '2 minutes' WHERE phone = $1`, [LEAVER]);
+    await app.inject({ method: 'POST', url: '/api/v1/auth/otp/request', payload: { phone: LEAVER }, headers: APP });
+    const back = await app.inject({ method: 'POST', url: '/api/v1/auth/otp/verify', payload: { phone: LEAVER, code: sent.get(LEAVER) }, headers: APP });
+    assert.deepEqual([back.statusCode, back.json()], [403, { error: { code: 'account_unavailable' } }]);
+    await app.close();
+  });
+
+  test('B6 from a browser clears both sign-in cookies', async (t) => {
+    if (needDb(t)) return;
+    const app = server();
+    await owner!.query(`INSERT INTO accounts (phone, name, slug, is_canary) VALUES ($1, 'متصفح', 'me-web-leaver-x7k2m9', true)`, [WEB_LEAVER]);
+    const WEB = { 'sec-fetch-site': 'same-origin' };
+    await app.inject({ method: 'POST', url: '/api/v1/auth/otp/request', payload: { phone: WEB_LEAVER }, headers: WEB });
+    const a2 = await app.inject({ method: 'POST', url: '/api/v1/auth/otp/verify', payload: { phone: WEB_LEAVER, code: sent.get(WEB_LEAVER) }, headers: WEB });
+    const raw = a2.headers['set-cookie'];
+    const at = (Array.isArray(raw) ? raw : [String(raw)]).find((c) => c.startsWith('mk_at='))!.split(';')[0];
+    const gone = await app.inject({ method: 'DELETE', url: '/api/v1/me', headers: { ...WEB, cookie: at } });
+    assert.equal(gone.statusCode, 200);
+    const cleared = [gone.headers['set-cookie']].flat().join('\n');
+    assert.match(cleared, /mk_at=; Path=\/; Max-Age=0/);
+    assert.match(cleared, /mk_rt=; Path=\/api\/v1\/auth; Max-Age=0/);
     await app.close();
   });
 });

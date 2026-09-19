@@ -5,6 +5,7 @@
 //   PUT   /api/v1/me/services   { tradeIds: [≤20, distinct] }                          → MeView
 //   POST  /api/v1/me/contact-proof         { kind }        → { expiresInSeconds }: a code to the typed number
 //   POST  /api/v1/me/contact-proof/verify  { kind, code }  → MeView, the number now proved
+//   DELETE /api/v1/me                                     → { done: true }: the account, soft-deleted (B6)
 //
 // The last two are owner decision BE (0222): a typed contact or WhatsApp number is shown on
 // the contractor page only once a code sent TO IT has come back.
@@ -21,7 +22,7 @@
 import type { FastifyInstance } from 'fastify';
 import { withActor } from '../../core/src/actor.ts';
 import {
-  proofHash, readMe, requestContactProof, setServices, updateMe, verifyContactProof,
+  deleteMe, proofHash, readMe, requestContactProof, setServices, updateMe, verifyContactProof,
   type ContactKind, type MeView, type ProfilePatch,
 } from '../../core/src/me.ts';
 import { newCode } from '../../core/src/auth.ts';
@@ -89,7 +90,7 @@ const ME_VIEW = {
 const responses = { 200: ME_VIEW, ...errorResponses, 400: ERROR_WITH_FIELD, 409: ERROR_WITH_FIELD, 429: ERROR_WITH_FIELD };
 
 export function registerMeRoutes(app: FastifyInstance, deps: AuthRouteDeps): void {
-  const { signedIn } = guards(deps);
+  const { signedIn, clearCookies } = guards(deps);
   /** The row as it now is, or 401 when the account is gone (it cannot pass 0221, so rarely). */
   const answer = (me: MeView | null, reply: Parameters<typeof fail>[0]) =>
     me === null ? fail(reply, 401, 'session_revoked') : reply.code(200).send(me);
@@ -235,6 +236,19 @@ export function registerMeRoutes(app: FastifyInstance, deps: AuthRouteDeps): voi
     if (out.outcome === 'too_many_attempts') return fail(reply, 429, 'too_many_attempts');
     if (out.outcome !== 'proved') return fail(reply, 400, out.outcome);
     return answer(await withActor(r.tx, r.actor, (tx) => readMe(tx)), reply);
+  });
+
+  // B6. A SOFT delete (0210): marked, nothing erased; every sign-in ends inside it, so this
+  // token is dead the moment it answers. The browser's cookies go whatever happens.
+  app.delete('/api/v1/me', {
+    schema: {
+      response: { 200: { type: 'object', properties: { done: { type: 'boolean' } }, required: ['done'] }, ...errorResponses },
+    },
+  }, async (req, reply) => {
+    const r = await signedIn(req, reply); if (!r) return reply;
+    clearCookies(req, reply, r.auth);
+    const out = await withActor(r.tx, r.actor, (tx) => deleteMe(tx));
+    return reply.code(200).send(out);
   });
 }
 

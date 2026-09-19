@@ -213,13 +213,7 @@ export function guards(deps: AuthRouteDeps) {
     if (!v.ok) { fail(reply, 401, v.code); return null; }
     return { ...r, actor: { role: 'user' as const, accountId: v.accountId, sessionId: v.sessionId } };
   };
-  return { ready, signedIn };
-}
-
-export function registerAuthRoutes(app: FastifyInstance, deps: AuthRouteDeps): void {
-  const { ready, signedIn } = guards(deps);
-  const anon = { role: 'anon' as const };
-  /** A browser's sign-in cookies, expired: sent on every sign-out, whatever the outcome. */
+  /** A browser's sign-in cookies, expired: sent by every route that ends a sign-in, whatever the outcome. */
   const clearCookies = (req: FastifyRequest, reply: FastifyReply, auth: AuthDeps) => {
     if (isApp(req)) return;
     reply.header('set-cookie', [
@@ -227,6 +221,12 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRouteDeps): v
       cookie(REFRESH_COOKIE, '', { path: REFRESH_PATH, maxAge: 0, secure: auth.secureCookies }),
     ]);
   };
+  return { ready, signedIn, clearCookies };
+}
+
+export function registerAuthRoutes(app: FastifyInstance, deps: AuthRouteDeps): void {
+  const { ready, signedIn, clearCookies } = guards(deps);
+  const anon = { role: 'anon' as const };
 
   // A1
   app.post('/api/v1/auth/otp/request', {

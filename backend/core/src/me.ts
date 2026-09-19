@@ -369,3 +369,22 @@ export async function verifyContactProof(tx: Tx, kind: ContactKind, codeHash: Bu
     default: throw new Error(`contact_proof_verify answered '${String(r?.outcome)}'`);
   }
 }
+
+// ---------------------------------------------------------------------------------------
+// B6 — delete the account
+// ---------------------------------------------------------------------------------------
+
+/**
+ * B6. Deletes the caller's own account: a SOFT delete that erases nothing (owner, 17
+ * September 2026; 0210). `account_delete` marks the account deleted, closes its open
+ * requests, ends every sign-in, retires its push tokens and any moderator standing — all
+ * in this one transaction. The id is `app_account_id()`, never an argument from the
+ * request: the function refuses anyone but the owner, and this cannot name anyone else.
+ *
+ * Afterwards the number cannot sign in or register again (`session_start` refuses a
+ * deleted account; the number stays on it — the 11 September decision).
+ */
+export async function deleteMe(tx: Tx): Promise<{ done: true }> {
+  await tx.query('SELECT account_delete(app_account_id())');
+  return { done: true };
+}

@@ -2780,7 +2780,9 @@ describe('a grant cannot be talked into anything', () => {
         'moderator_totp_challenge', 'moderator_totp_fail', 'moderator_elevate',
         // 15: the proof doors (0222) — each writes its own pending code or proof and answers
         // an outcome, a number to send to, or attempts left; none is stored.
-        'contact_proof_issue', 'contact_proof_verify']],
+        'contact_proof_issue', 'contact_proof_verify',
+        // 16: B6 — marks the caller's own account deleted and ends what it holds; returns nothing.
+        'account_delete']],
       ['a JS helper in the exporter shares the name; the SQL digest is reached, and pinned, through '
        + 'complaint_digest', ['digest']],
     ];
