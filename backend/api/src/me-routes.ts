@@ -201,7 +201,7 @@ export function registerMeRoutes(app: FastifyInstance, deps: AuthRouteDeps): voi
     switch (out.outcome) {
       case 'sent':
         try {
-          await r.auth.sender.send(out.phone, code, 'whatsapp');
+          await r.auth.sender.send(out.phone, code, 'whatsapp', 'contact_proof');
         } catch {
           return fail(reply, 502, 'send_failed');
         }

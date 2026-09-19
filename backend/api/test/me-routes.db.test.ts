@@ -28,13 +28,14 @@ const keys = generateKeyPairSync('rsa', {
   publicKeyEncoding: { type: 'spki', format: 'pem' }, privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
 });
 const sent = new Map<string, string>();
+const purposes = new Map<string, string>();
 let auth: AuthDeps;
 let trades: number[] = [];
 
 async function clean(): Promise<void> {
   await owner!.query('DELETE FROM otp_requests WHERE phone = ANY($1)', [ALL]);
   await owner!.query("DELETE FROM rate_limits WHERE key = ANY($1) OR key = '127.0.0.1'", [[...ALL, TYPED, TYPED_WA]]);
-  await owner!.query("DELETE FROM rate_limits WHERE scope = 'contact_proof' AND key LIKE ANY (SELECT id::text || ':%' FROM accounts WHERE phone = ANY($1))", [ALL]);
+  await owner!.query("DELETE FROM rate_limits WHERE scope IN ('contact_proof', 'contact_proof_pair') AND key LIKE ANY (SELECT id::text || ':%' FROM accounts WHERE phone = ANY($1))", [ALL]);
   await owner!.query('DELETE FROM accounts WHERE phone = ANY($1)', [ALL]);
 }
 
@@ -44,7 +45,7 @@ before(async () => {
     signer: await makeSigner('k1', keys.privateKey, keys.publicKey),
     verifier: makeVerifier(await jwkSet([{ kid: 'k1', publicKeyPem: keys.publicKey }])),
     totpKey: null,
-    sender: { name: 'capture', send: async (phone, code) => { sent.set(phone, code); } },
+    sender: { name: 'capture', send: async (phone, code, _channel, purpose) => { sent.set(phone, code); purposes.set(phone, purpose); } },
     siteOrigin: 'https://mokawlon.com', secureCookies: true,
   };
   if (!CONN) {
@@ -214,6 +215,10 @@ describe('the account\'s own row over HTTP (14)', () => {
     assert.deepEqual([asked.statusCode, asked.json()], [200, { expiresInSeconds: 300 }]);
     const code = sent.get(TYPED)!;
     assert.match(code, /^\d{6}$/, 'the code did not go to the TYPED number');
+    // Sent as a contact proof, never as a sign-in code (mokawlon-a0, 15): the gateway picks
+    // its message by this, and the recipient has not asked to sign in to anything.
+    assert.equal(purposes.get(TYPED), 'contact_proof');
+    assert.equal(purposes.get(PROVER), 'sign_in');
     assert.ok(!asked.body.includes(code));
     // A second ask inside the minute waits; the code is not re-sent.
     const again = await prove('contact');
@@ -248,7 +253,7 @@ describe('the account\'s own row over HTTP (14)', () => {
     await app.close();
   });
 
-  test('a code for a number that changed while pending proves nothing; a stranger\'s number gets three codes a day, whoever asks', async (t) => {
+  test('a code for a number that changed while pending proves nothing; one account sends one number two codes a day', async (t) => {
     if (needDb(t)) return;
     const app = server();
     const id = (await owner!.query('SELECT id FROM accounts WHERE phone = $1', [PROVER])).rows[0].id;
@@ -260,7 +265,7 @@ describe('the account\'s own row over HTTP (14)', () => {
     };
     const h = await headersOf();
     const post = (url: string, payload: object) => app.inject({ method: 'POST', url, payload, headers: h });
-    await owner!.query("DELETE FROM rate_limits WHERE scope IN ('contact_proof', 'contact_proof_to')");
+    await owner!.query("DELETE FROM rate_limits WHERE scope IN ('contact_proof', 'contact_proof_pair', 'contact_proof_to')");
     await app.inject({ method: 'PATCH', url: '/api/v1/me', payload: { contractor: { contactPhone: TYPED } }, headers: h });
     assert.equal((await post('/api/v1/me/contact-proof', { kind: 'contact' })).statusCode, 200);
     const code = sent.get(TYPED)!;
@@ -269,10 +274,11 @@ describe('the account\'s own row over HTTP (14)', () => {
     const late = await post('/api/v1/me/contact-proof/verify', { kind: 'contact', code });
     assert.equal(late.json().error.code, 'no_pending_code');
     assert.equal((await owner!.query('SELECT contact_phone_proved_at FROM contractor_profiles WHERE account_id = $1', [id])).rows[0].contact_phone_proved_at, null);
-    // The destination meter: three codes a day to one number, then refused.
+    // One account, one number: two codes a day, then refused (0223; the stranger's own
+    // ceiling, across accounts, is in backend/db's 0223 test).
     await app.inject({ method: 'PATCH', url: '/api/v1/me', payload: { contractor: { contactPhone: TYPED } }, headers: h });
     await owner!.query("DELETE FROM rate_limits WHERE scope = 'contact_proof'");
-    for (let i = 0; i < 2; i++) {
+    for (let i = 0; i < 1; i++) {
       await owner!.query('UPDATE contact_proofs SET issued_at = now() - interval \'2 minutes\' WHERE account_id = $1', [id]);
       assert.equal((await post('/api/v1/me/contact-proof', { kind: 'contact' })).statusCode, 200, `send ${i + 2}`);
     }

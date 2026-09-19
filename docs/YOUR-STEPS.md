@@ -40,6 +40,25 @@ Four questions, asked 18 and 19 September and answered in conversation on 19 Sep
 | BD · where old undated work photos sit in the gallery | **give them the old date** | built: the data load gives a work photo with no readable date 1 January 2000 (Riyadh), so it sorts after every dated one. No page prints that date; the raw text is kept |
 | BE · which number a contractor's page shows | **"do the best"** — decided as: a number the contractor types is shown **only after it is proved** by a code sent to it; until then the page keeps the login number | built in batch 15 (migration 0222): the contractor asks for a code, it goes by WhatsApp to the typed number, and once entered back that number replaces the login number on the page — the call button for the contact number, the WhatsApp button for the WhatsApp number (else the contact number). A changed number is unproved again at once. Three codes a day at most to any one number, whoever asks, so nobody can use it to flood a stranger. The website field stays stored and unshown until the same question is asked of it |
 
+## Open, 19 September 2026
+
+### BF · What a stranger reads when a contractor claims their number (for when WhatsApp sending is built)
+
+**Nothing to decide today; this is for when the real WhatsApp sender is built.** Under BE, a
+contractor proves a contact number by getting a code sent to it. The person who receives it may
+not know the contractor. If the message reads like a Mokawlon **sign-in** code, they may read it
+back to someone who calls asking for it — and their number is then published as that contractor's
+business line (found by `mokawlon-a0`).
+
+The backend already marks which kind of code it is sending, so the message can differ. The choice,
+when the sender is built:
+1. A message that says what it is, for example «رمز لتأكيد أن هذا الرقم يخص مقاولاً على منصة مقاولون.
+   إن لم تطلبه فلا تشاركه مع أحد» — this needs a WhatsApp "utility" template, which Meta must approve.
+2. The standard WhatsApp login-code template (its wording is fixed by Meta and cannot say this),
+   and accept the risk.
+
+Recommended: 1. Until the sender is built, no real message is sent at all.
+
 ## Asked and answered, 19 September 2026
 
 ### BE · Which number does a contractor's page show: the login number, or one they type?

@@ -13,20 +13,38 @@
 //
 // A sender that throws fails A1 with 502 `send_failed`. The code stays issued and the
 // cooldown stays charged, so a failing gateway cannot be retried into a flood.
+//
+// ## Which message: `purpose` is REQUIRED
+//
+// Two codes go out through here, and they are not the same message to the person who
+// receives them:
+//   * `sign_in` — a code for signing in to the recipient's OWN account, which they asked for;
+//   * `contact_proof` — a code proving that a CONTRACTOR may publish this number as their
+//     contact (owner decision BE, 0222). The recipient may never have heard of them.
+// Sent with the login wording, a contact proof reads as an unrequested Mokawlon login code,
+// and "I sent you a code by mistake, read it back to me" publishes a stranger's number as
+// the attacker's business line (mokawlon-a0, batch 15). So the purpose is an argument no
+// caller can leave out, and the gateway ported here must choose its template by it — never
+// default to the login one. Its wording for `contact_proof` is a porting-time decision
+// (YOUR-STEPS BF): a WhatsApp authentication template's text is fixed by Meta and cannot
+// say whose page is claiming the number.
 
 import type { Channel } from '../../core/src/auth.ts';
 
+export type CodePurpose = 'sign_in' | 'contact_proof';
+
 export interface OtpSender {
   readonly name: string;
-  send(phone: string, code: string, channel: Channel): Promise<void>;
+  send(phone: string, code: string, channel: Channel, purpose: CodePurpose): Promise<void>;
 }
 
 /** The development sender: writes the code to `sink`, and nothing else. */
 export function logSender(sink: (line: string) => void): OtpSender {
   return {
     name: 'log',
-    async send(phone, code, channel) {
-      sink(`sign-in code for ${phone} (${channel}): ${code}`);
+    async send(phone, code, channel, purpose) {
+      const what = purpose === 'contact_proof' ? 'contact-number proof code' : 'sign-in code';
+      sink(`${what} for ${phone} (${channel}): ${code}`);
     },
   };
 }

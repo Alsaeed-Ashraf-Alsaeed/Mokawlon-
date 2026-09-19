@@ -871,3 +871,8 @@ first ETL run.
   address — is asserted by `L17` rather than assumed.
 - **Calling `mokawlon_no_public_functions()` directly should raise** — it is an
   event-trigger function and nothing asserts it refuses a direct call.
+
+- **A data-only restore clears every proved contact number** (0222, 0223): the trigger that
+  unproves a changed number also clears a proof on INSERT, and `COPY` fires row triggers. Run
+  a data-only `pg_restore` into an existing schema with `--disable-triggers`. A full restore is
+  unaffected: the trigger is created after the data. (`mokawlon-a0`, batch 15.)

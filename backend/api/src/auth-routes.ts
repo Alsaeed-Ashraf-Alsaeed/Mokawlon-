@@ -253,7 +253,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRouteDeps): v
     if (out.outcome === 'ip_limit') return fail(reply, 429, 'rate_limited');
     if (out.code !== null) {
       try {
-        await r.auth.sender.send(out.phone, out.code, 'whatsapp');
+        await r.auth.sender.send(out.phone, out.code, 'whatsapp', 'sign_in');
       } catch {
         return fail(reply, 502, 'send_failed');
       }
