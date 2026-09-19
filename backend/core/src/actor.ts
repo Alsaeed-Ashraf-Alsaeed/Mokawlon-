@@ -33,9 +33,14 @@
 // is the account's own, is not revoked or expired, and the account is neither deleted nor
 // suspended. Every route inherits it by passing through here, and none can forget it.
 //
-// `tx.as` is exempt, and has to be: it is how sign-in becomes somebody, before the
-// session it will be checked by exists. It is called by core's sign-in code, never with
-// an identity taken from a request.
+// ## Changing identity is sign-in's alone
+//
+// `as` is how sign-in becomes somebody before the session it will be checked by exists,
+// so it skips the check above — which made it an identity door: `as({ user, <a suspended
+// account> })` then wrote that account's rows (mokawlon-47, batch 12, built). So it is
+// not on the handle `withActor` gives: a route's `Tx` cannot name it, in the types or at
+// run time. Only `withSignIn` hands out a `SignInTx`, it starts as nobody, and only
+// core's sign-in code (`auth.ts`, A2 and A3) calls it.
 
 import type { Queryer } from './contractors.ts';
 
@@ -65,8 +70,11 @@ export interface Actor {
   sessionId?: string | null;
 }
 
-/** The transaction's handle: queries, and a change of who is asking. */
-export interface Tx extends Queryer {
+/** The transaction's handle: queries, as the identity it was opened with. */
+export type Tx = Queryer;
+
+/** Sign-in's handle: the same, plus a change of who is asking (see the header). */
+export interface SignInTx extends Queryer {
   as(actor: Actor): Promise<void>;
 }
 
@@ -130,6 +138,25 @@ async function apply(client: TxClient, actor: Actor): Promise<void> {
  * destroys it instead, so no request can inherit a transaction still open.
  */
 export async function withActor<T>(pool: TxPool, actor: Actor, work: (tx: Tx) => Promise<T>): Promise<T> {
+  // The work gets queries only: no `as`, so nothing a route runs can change who it is.
+  return run(pool, actor, (client) => work({ query: queryOf(client) }));
+}
+
+/**
+ * Sign-in's transaction: opened as NOBODY, and handed `as`, so it can become the account
+ * it signs in (A2, A3). The only way to get a `SignInTx`. Whoever `as` names is not
+ * checked for a live session, because the session is made inside — so this is for
+ * core's sign-in code, which takes the identity from the database's own answer
+ * (`otp_account`, `account_register`), never from a request.
+ */
+export async function withSignIn<T>(pool: TxPool, work: (tx: SignInTx) => Promise<T>): Promise<T> {
+  return run(pool, { role: 'anon' }, (client) => work({ query: queryOf(client), as: (next) => apply(client, next) }));
+}
+
+const queryOf = (client: TxClient): Queryer['query'] =>
+  async (sql, params = []) => ({ rows: (await client.query(sql, [...params])).rows });
+
+async function run<T>(pool: TxPool, actor: Actor, work: (client: TxClient) => Promise<T>): Promise<T> {
   check(actor);
   const signedIn = actor.role !== 'anon';
   if (signedIn && (actor.sessionId ?? null) === null) {
@@ -147,11 +174,7 @@ export async function withActor<T>(pool: TxPool, actor: Actor, work: (tx: Tx) =>
   try {
     await apply(client, actor);
     if (signedIn) await client.query('SELECT app_session_assert()');
-    const tx: Tx = {
-      query: async (sql, params = []) => ({ rows: (await client.query(sql, [...params])).rows }),
-      as: (next) => apply(client, next),
-    };
-    const out = await work(tx);
+    const out = await work(client);
     await client.query('COMMIT');
     return out;
   } catch (err) {

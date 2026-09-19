@@ -1,7 +1,7 @@
 // منصة مقاولون — core/src/actor.ts: one transaction, carrying who is asking. No database.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { withActor, ActorInvalid, type TxClient } from '../../core/src/actor.ts';
+import { withActor, withSignIn, ActorInvalid, type TxClient } from '../../core/src/actor.ts';
 
 const ACCOUNT = '01890a5d-ac96-774b-bcce-b30209a00001';
 const SESSION = '01890a5d-ac96-774b-bcce-b30209a00002';
@@ -78,10 +78,29 @@ describe('withActor', () => {
 
   test('tx.as re-sets ALL settings: an anonymous step after a signed-in one names no account', async () => {
     const { pool, seen } = fakePool();
-    await withActor(pool, { role: 'user', accountId: ACCOUNT, sessionId: SESSION }, async (tx) => { await tx.as({ role: 'anon' }); });
-    // BEGIN, the identity, the sign-in check, then the anonymous step.
-    assert.equal(seen[2].sql, 'SELECT app_session_assert()');
+    await withSignIn(pool, async (tx) => {
+      await tx.as({ role: 'user', accountId: ACCOUNT, sessionId: SESSION });
+      await tx.as({ role: 'anon' });
+    });
+    // BEGIN, nobody, the account, then the anonymous step.
+    assert.deepEqual(seen[1].params, ['anon', '', '']);
+    assert.deepEqual(seen[2].params, ['user', ACCOUNT, SESSION]);
     assert.deepEqual(seen[3].params, ['anon', '', '']);
+  });
+
+  test('a route\'s transaction cannot change who it is: no `as` on withActor\'s handle, at run time either (13)', async () => {
+    // mokawlon-47, batch 12: `as` skipped the live-sign-in check, so a route holding it could
+    // become any account, a suspended one included. The type has no `as`; neither does the object.
+    for (const actor of [{ role: 'anon' as const }, { role: 'user' as const, accountId: ACCOUNT, sessionId: SESSION }]) {
+      const { pool } = fakePool();
+      const keys = await withActor(pool, actor, async (tx) => Object.keys(tx));
+      assert.deepEqual(keys, ['query'], JSON.stringify(actor));
+    }
+    // And sign-in's handle starts as nobody: it takes no actor at all.
+    const { pool, seen } = fakePool();
+    await withSignIn(pool, async () => {});
+    assert.deepEqual(seen[1].params, ['anon', '', '']);
+    assert.ok(!seen.some((q) => /app_session_assert/.test(q.sql)), 'nobody was checked for a sign-in');
   });
 
   test('an impossible actor is refused before any connection is taken', async () => {

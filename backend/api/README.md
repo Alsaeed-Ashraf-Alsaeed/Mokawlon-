@@ -154,3 +154,12 @@ the whole country shares one meter. `loopback` (or `127.0.0.1`) takes the
 rightmost `X-Forwarded-For` address, the one Caddy appended, so an address a
 client prepends is ignored; `TRUST_PROXY=true` refuses to start. (Measured by
 `mokawlon-47`, batch 11.)
+
+**A moderator's second factor (A7) needs `TOTP_KEK`**: 32 bytes of base64, kept with
+the other secrets. Unset, `POST /api/v1/auth/elevate` alone answers 503
+`not_configured`. Moderators enrol from a machine holding the owner URL and that key,
+never from the app: `node backend/api/src/enrol-moderator.ts +9665XXXXXXXX` prints
+the secret and its `otpauth://` URI once (`--replace` issues a new one and ends any
+elevation the old one made). Firebase's moderator secrets are not migrated; each
+moderator enrols again. Changing `TOTP_KEK` means every moderator enrols again, since
+the sealed secrets open only under the key that sealed them.

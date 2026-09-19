@@ -2768,7 +2768,10 @@ describe('a grant cannot be talked into anything', () => {
         'otp_issue', 'otp_verify', 'otp_bind_account', 'signup_ticket_issue', 'account_register',
         'session_start', 'session_rotate',
         // 12: the sign-out doors — each ends sessions and answers how many, which A6 returns.
-        'session_logout', 'session_logout_all']],
+        'session_logout', 'session_logout_all',
+        // 13: A7's doors — each writes its own challenge or elevation and answers a challenge
+        // id, a sealed secret the API opens, or an expiry the route returns; none is stored.
+        'moderator_totp_challenge', 'moderator_totp_fail', 'moderator_elevate']],
       ['a JS helper in the exporter shares the name; the SQL digest is reached, and pinned, through '
        + 'complaint_digest', ['digest']],
     ];

@@ -6,7 +6,7 @@
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import pg from 'pg';
-import { isSessionEnded, withActor } from '../../core/src/actor.ts';
+import { isSessionEnded, withActor, withSignIn } from '../../core/src/actor.ts';
 import { describeRejection } from '../../core/src/errors.ts';
 
 const CONN = process.env.DATABASE_URL ?? '';
@@ -81,7 +81,7 @@ describe('withActor on a real connection, as the app role', () => {
 
   test('tx.as changes identity inside the one transaction, and an anonymous step names nobody', async (t) => {
     if (needDb(t)) return;
-    const steps = await withActor(pool!, { role: 'anon' }, async (tx) => {
+    const steps = await withSignIn(pool!, async (tx) => {
       const read = async () => (await tx.query(
         'SELECT app_role() AS role, app_account_id()::text AS account')).rows[0];
       const first = await read();

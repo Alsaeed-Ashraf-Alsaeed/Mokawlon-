@@ -30,6 +30,14 @@ describe('sign-in configuration: every missing or bad piece is a named reason, n
     assert.ok(r.ok && r.auth.secureCookies);
   });
 
+  test('TOTP_KEK is optional: absent, no key; present, the key', async () => {
+    const without = await authFromEnv(good, () => {});
+    assert.ok(without.ok && without.auth.totpKey === null);
+    const kek = Buffer.alloc(32, 3);
+    const withKey = await authFromEnv({ ...good, TOTP_KEK: kek.toString('base64') }, () => {});
+    assert.ok(withKey.ok && withKey.auth.totpKey?.equals(kek));
+  });
+
   const cases: [string, Record<string, string | undefined>, RegExp][] = [
     ['no pepper', { OTP_PEPPER: undefined }, /OTP_PEPPER is not set/],
     ['a short pepper', { OTP_PEPPER: 'short' }, /OTP_PEPPER is shorter/],
@@ -41,6 +49,7 @@ describe('sign-in configuration: every missing or bad piece is a named reason, n
     ['no sender', { OTP_SENDER: undefined }, /OTP_SENDER is not set/],
     ['a sender this build does not have', { OTP_SENDER: 'carrier-pigeon' }, /does not have/],
     ['no site origin', { SITE_ORIGIN: undefined }, /SITE_ORIGIN/],
+    ['a TOTP key that is not 32 bytes', { TOTP_KEK: Buffer.alloc(16, 1).toString('base64') }, /TOTP_KEK/],
   ];
   for (const [name, over, reason] of cases) {
     test(name, async () => {

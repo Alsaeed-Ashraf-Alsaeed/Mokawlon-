@@ -7,7 +7,7 @@
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import pg from 'pg';
-import { withActor } from '../../core/src/actor.ts';
+import { withActor, withSignIn } from '../../core/src/actor.ts';
 import {
   refresh, register, requestCode, slugFor, verifyCode, type AuthConfig,
 } from '../../core/src/auth.ts';
@@ -64,7 +64,9 @@ function needDb(t: { skip(r: string): void }): boolean {
 
 const anon = <T>(work: Parameters<typeof withActor<T>>[2]) => withActor(pool!, { role: 'anon' }, work);
 const ask = (phone: string) => anon((tx) => requestCode(tx, cfg, { phone, channel: 'whatsapp', ip: IP }));
-const check = (phone: string, code: string) => anon((tx) => verifyCode(tx, cfg, { phone, code, device: { ip: IP } }));
+/** Sign-in's own transaction, the only one that may change who it is (13). */
+const signIn = <T>(work: Parameters<typeof withSignIn<T>>[1]) => withSignIn(pool!, work);
+const check = (phone: string, code: string) => signIn((tx) => verifyCode(tx, cfg, { phone, code, device: { ip: IP } }));
 const attempts = async (phone: string) =>
   Number((await owner!.query('SELECT attempts FROM otp_requests WHERE phone = $1', [phone])).rows[0]?.attempts);
 
@@ -89,7 +91,7 @@ describe('sign-in, end to end', () => {
     const v = await check(NEW, sent.code!);
     assert.equal(v.outcome, 'new_number');
     if (v.outcome !== 'new_number') return;
-    const me = await anon((tx) => register(tx, { signupToken: v.signupToken, role: 'contractor', name: 'مؤسسة التسجيل' }));
+    const me = await signIn((tx) => register(tx, { signupToken: v.signupToken, role: 'contractor', name: 'مؤسسة التسجيل' }));
     assert.match(me.accountId, /^[0-9a-f-]{36}$/);
     assert.match(me.refreshToken, /^[A-Za-z0-9_-]{43}$/);
     const row = (await owner!.query(
@@ -106,7 +108,7 @@ describe('sign-in, end to end', () => {
     const s = (await owner!.query('SELECT refresh_hash FROM sessions WHERE id = $1', [me.sessionId])).rows[0];
     assert.ok(s && !s.refresh_hash.toString('latin1').includes(me.refreshToken));
     // The ticket signs in once.
-    await assert.rejects(() => anon((tx) => register(tx, { signupToken: v.signupToken, role: 'customer', name: 'x' })),
+    await assert.rejects(() => signIn((tx) => register(tx, { signupToken: v.signupToken, role: 'customer', name: 'x' })),
       /ticket_invalid|already_registered/);
   });
 
@@ -153,9 +155,9 @@ describe('sign-in, end to end', () => {
     assert.equal(v.outcome, 'new_number');
     if (v.outcome !== 'new_number') return;
     const input = { signupToken: v.signupToken, role: 'customer' as const, name };
-    await assert.rejects(() => anon((tx) => register(tx, input, () => U)), /slug_taken/);
+    await assert.rejects(() => signIn((tx) => register(tx, input, () => U)), /slug_taken/);
     const tries: string[] = [];
-    const me = await anon((tx) => register(tx, input, () => { const u = tries.length ? V : U; tries.push(u); return u; }));
+    const me = await signIn((tx) => register(tx, input, () => { const u = tries.length ? V : U; tries.push(u); return u; }));
     assert.deepEqual(tries, [U, V]);
     const slug = (await owner!.query('SELECT slug FROM accounts WHERE id = $1', [me.accountId])).rows[0].slug;
     assert.equal(slug, slugFor(name, V));

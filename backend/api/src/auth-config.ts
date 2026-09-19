@@ -12,6 +12,7 @@
 import type { AuthConfig } from '../../core/src/auth.ts';
 import { makeSigner, makeVerifier, SignerInvalidError, type TokenSigner, type TokenVerifier } from './tokens.ts';
 import { jwkSet, keysFromEnv } from './jwks.ts';
+import { readKek } from './totp.ts';
 import { logSender, type OtpSender } from './otp-sender.ts';
 
 export interface AuthDeps {
@@ -19,6 +20,12 @@ export interface AuthDeps {
   signer: TokenSigner;
   /** Checks a signed-in request's access token against the keys the JWKS publishes. */
   verifier: TokenVerifier;
+  /**
+   * `TOTP_KEK`: opens a moderator's sealed authenticator secret (A7, `totp.ts`). Null when
+   * unset, and then A7 alone answers 503 `not_configured` — the rest of sign-in is not a
+   * moderator's and does not wait for it.
+   */
+  totpKey: Buffer | null;
   sender: OtpSender;
   /** The site's own origin, for the cross-site check on cookie requests: `https://mokawlon.com`. */
   siteOrigin: string;
@@ -85,6 +92,12 @@ async function read(
     return { ok: false, reason: 'the published key set could not be read' };
   }
 
+  // Absent is allowed (see `totpKey`); present and not a 32-byte base64 key is refused, as
+  // every malformed piece here is: a key that opens nothing would answer every moderator
+  // "wrong code" and look like a typo on the phone.
+  const totpKey = env.TOTP_KEK === undefined || env.TOTP_KEK === '' ? null : readKek(env.TOTP_KEK);
+  if (env.TOTP_KEK && totpKey === null) return { ok: false, reason: 'TOTP_KEK is not 32 bytes of base64' };
+
   let sender: OtpSender;
   if (env.OTP_SENDER === 'log') {
     if (production) return { ok: false, reason: 'OTP_SENDER=log writes codes to the log and is refused in production' };
@@ -109,7 +122,7 @@ async function read(
     ok: true,
     auth: {
       cfg: { pepper: Buffer.from(pepper, 'utf8'), codeTtlSeconds: 300, cooldownSeconds: 60, demoCodes: demo },
-      signer, verifier, sender, siteOrigin,
+      signer, verifier, totpKey, sender, siteOrigin,
       secureCookies: new URL(siteOrigin).protocol === 'https:',
     },
   };

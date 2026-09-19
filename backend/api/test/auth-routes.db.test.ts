@@ -1,12 +1,13 @@
 // منصة مقاولون — A1-A4 over HTTP, against the database, as the app role (11c).
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { generateKeyPairSync } from 'node:crypto';
+import { generateKeyPairSync, randomBytes } from 'node:crypto';
 import pg from 'pg';
 import { importSPKI, jwtVerify } from 'jose';
 import { buildServer } from '../src/server.ts';
 import { makeSigner, makeVerifier, ISSUER, AUDIENCE } from '../src/tokens.ts';
 import { jwkSet } from '../src/jwks.ts';
+import { base32Decode, codeFor, generateSecret, sealSecret, STEP_SECONDS } from '../src/totp.ts';
 import type { AuthDeps } from '../src/auth-config.ts';
 import { describeRejection } from '../../core/src/errors.ts';
 import { isSessionEnded, withActor } from '../../core/src/actor.ts';
@@ -22,13 +23,17 @@ const SUSPENDED = '+966552170027';
 const APPOUT = '+966552170030';
 const WEBOUT = '+966552170031';
 const OTHER = '+966552170032';
-const ALL = [APPNEW, WEBBACK, SUSPENDED, APPOUT, WEBOUT, OTHER];
+const MOD = '+966552170035';
+const MODNEW = '+966552170036';
+const PLAIN = '+966552170037';
+const ALL = [APPNEW, WEBBACK, SUSPENDED, APPOUT, WEBOUT, OTHER, MOD, MODNEW, PLAIN];
 const SITE = 'https://mokawlon.com';
 
 const keys = generateKeyPairSync('rsa', {
   modulusLength: 2048,
   publicKeyEncoding: { type: 'spki', format: 'pem' }, privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
 });
+const KEK = randomBytes(32);
 const sent = new Map<string, string>();
 let auth: AuthDeps;
 
@@ -37,6 +42,8 @@ async function clean(): Promise<void> {
   await owner!.query('DELETE FROM otp_requests WHERE phone = ANY($1)', [ALL]);
   await owner!.query("DELETE FROM rate_limits WHERE key = ANY($1) OR key = '127.0.0.1'", [ALL]);
   await owner!.query('DELETE FROM push_tokens WHERE account_id IN (SELECT id FROM accounts WHERE phone = ANY($1))', [ALL]);
+  await owner!.query('DELETE FROM moderators WHERE account_id IN (SELECT id FROM accounts WHERE phone = ANY($1))', [ALL]);
+  await owner!.query("DELETE FROM rate_limits WHERE scope = 'moderator_totp' AND key IN (SELECT id::text FROM accounts WHERE phone = ANY($1))", [ALL]);
   await owner!.query('DELETE FROM accounts WHERE phone = ANY($1)', [ALL]);
 }
 
@@ -45,6 +52,7 @@ before(async () => {
     cfg: { pepper: Buffer.alloc(32, 9), codeTtlSeconds: 300, cooldownSeconds: 60, demoCodes: new Map() },
     signer: await makeSigner('k1', keys.privateKey, keys.publicKey),
     verifier: makeVerifier(await jwkSet([{ kid: 'k1', publicKeyPem: keys.publicKey }])),
+    totpKey: KEK,
     sender: { name: 'capture', send: async (phone, code) => { sent.set(phone, code); } },
     siteOrigin: SITE, secureCookies: true,
   };
@@ -313,5 +321,150 @@ describe('signing out over HTTP (12)', () => {
       tx.query(`UPDATE accounts SET name = 'written after sign-out' WHERE id = app_account_id()`)), (e) => isSessionEnded(e));
     assert.equal((await owner!.query('SELECT name FROM accounts WHERE id = $1', [id])).rows[0].name, 'عميل المتصفح الثاني');
     await app.close();
+  });
+});
+
+describe('the moderator second factor over HTTP (13)', () => {
+  const secret = generateSecret();
+  const now = () => codeFor(base32Decode(secret)!, Math.floor(Date.now() / 1000 / STEP_SECONDS));
+  /** A returning account signed in as the app; answers its id, its session and the Bearer header. */
+  const signedIn = async (app: ReturnType<typeof server>, phone: string) => {
+    await owner!.query(`UPDATE otp_requests SET last_sent_at = now() - interval '2 minutes' WHERE phone = $1`, [phone]);
+    await app.inject({ method: 'POST', url: '/api/v1/auth/otp/request', payload: { phone }, headers: APP });
+    const me = (await app.inject({ method: 'POST', url: '/api/v1/auth/otp/verify', payload: { phone, code: sent.get(phone) }, headers: APP })).json();
+    const sid = JSON.parse(Buffer.from(me.accessToken.split('.')[1], 'base64url').toString()).sid as string;
+    return { id: me.accountId as string, sid, headers: { ...APP, authorization: `Bearer ${me.accessToken}` } };
+  };
+  const elevateWith = (app: ReturnType<typeof server>, headers: Record<string, string>, code: string) =>
+    app.inject({ method: 'POST', url: '/api/v1/auth/elevate', payload: { code }, headers });
+  const failures = async (id: string) => Number((await owner!.query(
+    'SELECT count(*) FROM moderator_totp_challenges WHERE account_id = $1 AND failed', [id])).rows[0].count);
+  const isModerator = (id: string, sid: string) => withActor(pool!, { role: 'user', accountId: id, sessionId: sid },
+    async (tx) => (await tx.query('SELECT app_is_moderator() AS v')).rows[0].v);
+
+  test('a wrong code is refused AND counted; the right one elevates this sign-in; a second tap spends nothing', async (t) => {
+    if (needDb(t)) return;
+    const id = (await owner!.query(`INSERT INTO accounts (phone, name) VALUES ($1, 'مشرف') RETURNING id`, [MOD])).rows[0].id;
+    await owner!.query('INSERT INTO moderators (account_id, totp_secret_enc, enrolled_at) VALUES ($1, $2, now())',
+      [id, sealSecret(KEK, id, secret)]);
+    const app = server();
+    const me = await signedIn(app, MOD);
+    assert.equal(await isModerator(me.id, me.sid), false);
+
+    const right = now();
+    const wrong = await elevateWith(app, me.headers, right === '000000' ? '111111' : '000000');
+    assert.deepEqual([wrong.statusCode, wrong.json()], [403, { error: { code: 'wrong_code' } }]);
+    // COMMITTED: the guess cost its attempt.
+    assert.equal(await failures(id), 1);
+    assert.equal(await isModerator(me.id, me.sid), false, 'a wrong code elevated');
+
+    const ok = await elevateWith(app, me.headers, right);
+    assert.equal(ok.statusCode, 200);
+    const until = Date.parse(ok.json().modUntil);
+    assert.ok(Math.abs(until - (Date.now() + 12 * 3600_000)) < 60_000, 'not twelve hours');
+    assert.deepEqual(Object.keys(ok.json()), ['modUntil']);
+    assert.equal(await isModerator(me.id, me.sid), true);
+
+    const challenges = async () => Number((await owner!.query('SELECT count(*) FROM moderator_totp_challenges WHERE account_id = $1', [id])).rows[0].count);
+    const before = await challenges();
+    const again = await elevateWith(app, me.headers, right);
+    assert.deepEqual([again.statusCode, again.json()], [409, { error: { code: 'conflict', reason: 'already_elevated' } }]);
+    assert.equal(await challenges(), before, 'a second tap spent an attempt');
+
+    // The same six digits on ANOTHER device's sign-in: matched, but its step is spent — refused and counted.
+    const second = await signedIn(app, MOD);
+    const replay = await elevateWith(app, second.headers, right);
+    assert.deepEqual([replay.statusCode, replay.json()], [403, { error: { code: 'wrong_code' } }]);
+    assert.equal(await failures(id), 2);
+    assert.equal(await isModerator(second.id, second.sid), false, 'a replayed code elevated a second sign-in');
+
+    // Five failures in fifteen minutes lock the account out, the right code included.
+    for (let i = 0; i < 3; i++) assert.equal((await elevateWith(app, second.headers, right === '000000' ? '111111' : '000000')).statusCode, 403);
+    const locked = await elevateWith(app, second.headers, right);
+    assert.deepEqual([locked.statusCode, locked.json()], [429, { error: { code: 'too_many_attempts' } }]);
+
+    // Signing out ends the elevation with the sign-in.
+    assert.equal((await app.inject({ method: 'POST', url: '/api/v1/auth/logout', payload: {}, headers: me.headers })).statusCode, 204);
+    const s2 = await owner!.query('SELECT count(*)::int AS n FROM moderator_elevations WHERE account_id = $1 AND revoked_at IS NULL', [id]);
+    assert.equal(s2.rows[0].n, 0, 'the elevation outlived its sign-in');
+    await app.close();
+  });
+
+  test('not a moderator is 403; a moderator with no authenticator is 412; a secret sealed for another moderator does not open', async (t) => {
+    if (needDb(t)) return;
+    const plain = (await owner!.query(`INSERT INTO accounts (phone, name) VALUES ($1, 'عادي') RETURNING id`, [PLAIN])).rows[0].id;
+    const fresh = (await owner!.query(`INSERT INTO accounts (phone, name) VALUES ($1, 'مشرف جديد') RETURNING id`, [MODNEW])).rows[0].id;
+    await owner!.query('INSERT INTO moderators (account_id) VALUES ($1)', [fresh]);
+    const app = server();
+    const p = await signedIn(app, PLAIN);
+    assert.deepEqual((await elevateWith(app, p.headers, now())).json(), { error: { code: 'forbidden' } });
+    const f = await signedIn(app, MODNEW);
+    const pending = await elevateWith(app, f.headers, now());
+    assert.deepEqual([pending.statusCode, pending.json()], [412, { error: { code: 'not_enrolled' } }]);
+    // The moderator's row is given the PLAIN account's sealed secret: the right digits, and still refused.
+    await owner!.query('UPDATE moderators SET totp_secret_enc = $2, enrolled_at = now() WHERE account_id = $1',
+      [fresh, sealSecret(KEK, plain, secret)]);
+    assert.deepEqual((await elevateWith(app, f.headers, now())).json(), { error: { code: 'wrong_code' } });
+    assert.equal(await isModerator(f.id, f.sid), false);
+    // A malformed code is the schema's 400, and costs nothing.
+    assert.equal((await elevateWith(app, f.headers, '12345')).statusCode, 400);
+    await app.close();
+  });
+
+  test('with no TOTP_KEK, A7 alone is 503 not_configured', async (t) => {
+    if (needDb(t)) return;
+    const app = buildServer({ probes: [], keys: [], auth: { ...auth, totpKey: null }, tx: pool! });
+    const p = await signedIn(app, PLAIN);
+    const r = await elevateWith(app, p.headers, '123456');
+    assert.deepEqual([r.statusCode, r.json()], [503, { error: { code: 'not_configured' } }]);
+    await app.close();
+  });
+});
+
+describe('enrolling a moderator, out of band (13)', () => {
+  test('only as the owner, only a listed moderator, once unless replaced — and a replacement ends the old elevation', async (t) => {
+    if (needDb(t)) return;
+    const { enrolModerator } = await import('../src/enrol-moderator.ts');
+    const { openSecret: open } = await import('../src/totp.ts');
+    const id = (await owner!.query('SELECT id FROM accounts WHERE phone = $1', [MODNEW])).rows[0]?.id
+      ?? (await owner!.query(`INSERT INTO accounts (phone, name) VALUES ($1, 'مشرف جديد') RETURNING id`, [MODNEW])).rows[0].id;
+    await owner!.query('DELETE FROM moderators WHERE account_id = $1', [id]);
+
+    // The app role is refused before anything is read.
+    const asApp = await pool!.connect();
+    try {
+      const refused = await enrolModerator(asApp, KEK, MODNEW);
+      assert.ok(!refused.ok && /owner url/.test(refused.reason));
+    } finally { asApp.release(); }
+
+    const notListed = await enrolModerator(owner!, KEK, MODNEW);
+    assert.ok(!notListed.ok && /not a moderator/.test(notListed.reason));
+    await owner!.query('INSERT INTO moderators (account_id) VALUES ($1)', [id]);
+    const first = await enrolModerator(owner!, KEK, MODNEW);
+    assert.ok(first.ok);
+    if (!first.ok) return;
+    assert.match(first.uri, /^otpauth:\/\/totp\/Mokawlon%3A%2B966552170036\?secret=/);
+    const row = (await owner!.query('SELECT totp_secret_enc AS s FROM moderators WHERE account_id = $1', [id])).rows[0];
+    assert.equal(open(KEK, id, row.s), first.secret, 'the stored secret does not open to the one printed');
+    assert.ok(!row.s.includes(Buffer.from(first.secret)), 'the secret is stored as it is');
+
+    const twice = await enrolModerator(owner!, KEK, MODNEW);
+    assert.ok(!twice.ok && /--replace/.test(twice.reason));
+    // A live elevation, then a replacement: new secret, old step forgotten, elevation ended.
+    const sid = (await owner!.query(
+      `INSERT INTO sessions (account_id, family_id, refresh_hash, expires_at)
+       VALUES ($1, uuidv7(), sha256(gen_random_uuid()::text::bytea), now() + interval '1 day') RETURNING id`, [id])).rows[0].id;
+    await owner!.query(`INSERT INTO moderator_elevations (account_id, session_id, expires_at) VALUES ($1, $2, now() + interval '1 hour')`, [id, sid]);
+    await owner!.query('UPDATE moderators SET totp_last_step = 1 WHERE account_id = $1', [id]);
+    const replaced = await enrolModerator(owner!, KEK, MODNEW, true);
+    assert.ok(replaced.ok && replaced.secret !== first.secret);
+    const after = (await owner!.query(
+      `SELECT m.totp_last_step AS step, (SELECT count(*)::int FROM moderator_elevations e WHERE e.account_id = m.account_id AND e.revoked_at IS NULL) AS live
+         FROM moderators m WHERE m.account_id = $1`, [id])).rows[0];
+    assert.deepEqual(after, { step: null, live: 0 });
+    for (const bad of ['0552170036', '+9665', 'x']) {
+      const r = await enrolModerator(owner!, KEK, bad);
+      assert.ok(!r.ok, bad);
+    }
   });
 });

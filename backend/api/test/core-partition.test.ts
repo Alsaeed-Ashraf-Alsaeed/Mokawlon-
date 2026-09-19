@@ -153,10 +153,11 @@ describe('each module sits where the partition rule puts it', () => {
     // The WRITE arm (11b) sees the write it exists for, through a route module (11c).
     assert.ok(writes.has(join(CORE, 'auth.ts')), 'auth.ts is a served write and the writes arm did not see it');
     assert.ok(apiServers.includes(join(API_SRC, 'auth-routes.ts')), 'the route module auth-routes.ts is not counted as serving');
-    // A TYPE import serves nothing: core's auth.ts imports only the Tx type from actor.ts.
+    // A TYPE import serves nothing: core's auth.ts imports only types from actor.ts (Tx, SignInTx).
     // (server.ts was the example until 12 gave it a value import, isSessionEnded, and the
     // control went red on its premise rather than on the rule — so it is checked here too.)
-    assert.ok(/^import type \{ Tx \} from '\.\/actor\.ts';$/m.test(source.get(join(CORE, 'auth.ts'))!),
+    assert.ok(/^import type \{ [\w, ]+ \} from '\.\/actor\.ts';$/m.test(source.get(join(CORE, 'auth.ts'))!)
+      && !/^import \{[^}]*\} from '\.\/actor\.ts';$/m.test(source.get(join(CORE, 'auth.ts'))!),
       'the control\'s premise moved: auth.ts no longer imports only a type from actor.ts');
     assert.ok(!importsOf(join(CORE, 'auth.ts')).has(join(CORE, 'actor.ts')),
       'auth.ts\'s `import type` from actor.ts was counted as serving it');

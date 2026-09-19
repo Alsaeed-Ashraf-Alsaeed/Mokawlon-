@@ -6,6 +6,7 @@
 //   POST /api/v1/auth/refresh       { refreshToken? }           → the next pair
 //   POST /api/v1/auth/logout        { pushToken? }              → 204, this sign-in ended
 //   POST /api/v1/auth/logout-all    {}                          → { revoked }, every sign-in ended
+//   POST /api/v1/auth/elevate       { code }                    → { modUntil }, this sign-in a moderator
 //
 // ## A signed-in request carries its access token
 //
@@ -37,11 +38,12 @@
 // which a cross-site HTML form cannot send without a preflight.
 
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { withActor, type TxPool } from '../../core/src/actor.ts';
+import { withActor, withSignIn, type TxPool } from '../../core/src/actor.ts';
 import {
-  logout, logoutAll, refresh, register, requestCode, verifyCode, type Device, type Platform, type SignedIn,
+  elevate, logout, logoutAll, refresh, register, requestCode, verifyCode, type Device, type Platform, type SignedIn,
 } from '../../core/src/auth.ts';
 import type { AuthDeps } from './auth-config.ts';
+import { matchStep, openSecret } from './totp.ts';
 
 const REFRESH_COOKIE = 'mk_rt';
 const ACCESS_COOKIE = 'mk_at';
@@ -78,7 +80,7 @@ const SIGNED_IN = {
   required: ['accountId'],
 } as const;
 
-const errorResponses = { 400: ERROR, 401: ERROR, 403: ERROR, 409: ERROR, 429: ERROR, 502: ERROR, 503: ERROR };
+const errorResponses = { 400: ERROR, 401: ERROR, 403: ERROR, 409: ERROR, 412: ERROR, 429: ERROR, 502: ERROR, 503: ERROR };
 
 export interface AuthRouteDeps {
   auth?: AuthDeps;
@@ -267,7 +269,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRouteDeps): v
     const body = req.body as { phone: string; code: string };
     let out;
     try {
-      out = await withActor(r.tx, anon, (tx) =>
+      out = await withSignIn(r.tx, (tx) =>
         verifyCode(tx, r.auth.cfg, { phone: body.phone, code: body.code, device: deviceOf(req) }));
     } catch (err) {
       const known = refusal(err);
@@ -303,7 +305,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRouteDeps): v
     const body = req.body as { signupToken: string; name: string; role: 'customer' | 'contractor' };
     let s: SignedIn;
     try {
-      s = await withActor(r.tx, anon, (tx) =>
+      s = await withSignIn(r.tx, (tx) =>
         register(tx, { signupToken: body.signupToken, role: body.role, name: body.name.trim(), device: deviceOf(req) }));
     } catch (err) {
       const known = refusal(err);
@@ -374,5 +376,41 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRouteDeps): v
     clearCookies(req, reply, r.auth);
     const out = await withActor(r.tx, r.actor, (tx) => logoutAll(tx));
     return reply.code(200).send({ revoked: out.ended });
+  });
+
+  // A7. The moderator's authenticator code elevates THIS sign-in for twelve hours; the
+  // database decides everything but whether the code is right (0020), which is checked
+  // here, against the secret only this process can open. Nothing goes in the token:
+  // `app_is_moderator()` reads the elevation live on every request, so stepping down or a
+  // revoked moderator takes effect at once, not when a token expires.
+  app.post('/api/v1/auth/elevate', {
+    schema: {
+      body: {
+        type: 'object', additionalProperties: false, required: ['code'],
+        properties: { code: { type: 'string', pattern: '^[0-9]{6}$' } },
+      },
+      response: {
+        200: { type: 'object', properties: { modUntil: { type: 'string' } }, required: ['modUntil'] },
+        ...errorResponses,
+      },
+    },
+  }, async (req, reply) => {
+    const r = await signedIn(req, reply); if (!r) return reply;
+    const key = r.auth.totpKey;
+    if (key === null) return fail(reply, 503, 'not_configured');
+    const { code } = req.body as { code: string };
+    const accountId = r.actor.accountId;
+    const out = await withActor(r.tx, r.actor, (tx) => elevate(tx, { code, ip: req.ip }, (sealed) => {
+      const secret = openSecret(key, accountId, sealed);
+      return secret === null ? null : matchStep(secret, code);
+    }));
+    switch (out.outcome) {
+      case 'elevated': return reply.code(200).send({ modUntil: out.modUntil });
+      case 'wrong_code': return fail(reply, 403, 'wrong_code');
+      case 'forbidden': return fail(reply, 403, 'forbidden');
+      case 'not_enrolled': return fail(reply, 412, 'not_enrolled');
+      case 'too_many_attempts': return fail(reply, 429, 'too_many_attempts');
+      case 'already_elevated': return fail(reply, 409, 'conflict', { reason: 'already_elevated' });
+    }
   });
 }

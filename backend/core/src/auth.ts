@@ -17,7 +17,7 @@
 // the API with a key core never holds (`jose` and the key stay out of core).
 
 import { createHash, createHmac, randomBytes, randomInt, randomUUID } from 'node:crypto';
-import type { Tx } from './actor.ts';
+import type { SignInTx, Tx } from './actor.ts';
 
 export type Channel = 'whatsapp' | 'sms';
 export type Platform = 'ios' | 'android' | 'web';
@@ -154,7 +154,7 @@ export type VerifyOutcome =
   | { outcome: 'wrong_code'; attemptsRemaining: number }
   | { outcome: 'expired' | 'no_pending_code' | 'too_many_attempts' | 'ip_limit' | 'invalid_phone' | 'invalid_code' };
 
-async function startSession(tx: Tx, accountId: string, proofHash: Buffer, device: Device): Promise<SignedIn> {
+async function startSession(tx: SignInTx, accountId: string, proofHash: Buffer, device: Device): Promise<SignedIn> {
   await tx.as({ role: 'user', accountId });
   const refreshToken = newToken();
   const { rows } = await tx.query(
@@ -176,7 +176,7 @@ async function startSession(tx: Tx, accountId: string, proofHash: Buffer, device
  * spent here: it never leaves this function.
  */
 export async function verifyCode(
-  tx: Tx, cfg: AuthConfig, input: { phone: unknown; code: unknown; device?: Device },
+  tx: SignInTx, cfg: AuthConfig, input: { phone: unknown; code: unknown; device?: Device },
 ): Promise<VerifyOutcome> {
   const device = input.device ?? {};
   const phone = await normalisePhone(tx, input.phone);
@@ -238,7 +238,7 @@ export interface Registration {
  * inside a savepoint, because the refusal aborts whatever it runs in. `mint` is the uuid
  * the six characters come from: a parameter so a test can make the first one collide.
  */
-export async function register(tx: Tx, input: Registration, mint: () => string = randomUUID): Promise<SignedIn> {
+export async function register(tx: SignInTx, input: Registration, mint: () => string = randomUUID): Promise<SignedIn> {
   const ticketHash = tokenHash(input.signupToken);
   let accountId: string | null = null;
   for (let attempt = 1; accountId === null; attempt++) {
@@ -350,4 +350,76 @@ export async function logout(tx: Tx, input: { pushToken?: string | null } = {}):
 export async function logoutAll(tx: Tx): Promise<{ ended: number }> {
   const { rows: [r] } = await tx.query('SELECT session_logout_all() AS n');
   return { ended: Number(r?.n ?? 0) };
+}
+
+// ---------------------------------------------------------------------------------------
+// A7 — the moderator's second factor
+// ---------------------------------------------------------------------------------------
+
+export type ElevateOutcome =
+  | { outcome: 'elevated'; modUntil: string }
+  | { outcome: 'wrong_code' | 'forbidden' | 'not_enrolled' | 'too_many_attempts' | 'already_elevated' };
+
+/**
+ * A7. Elevates THIS sign-in to moderator for twelve hours, on a correct authenticator code.
+ * The database counts the attempt, hands back the sealed secret, and records the step;
+ * `check` — the API's, which holds `TOTP_KEK` — opens the secret and answers the step the
+ * code matched, or null. The database cannot tell a checked code from an unchecked one
+ * (0020, «What the API must do»), so this is the one place the comparison happens, and a
+ * null never reaches `moderator_elevate`.
+ *
+ * OUTCOMES, NOT THROWS, where an attempt was spent: a wrong code is settled as failed and
+ * COMMITTED, so a guess is never free, and so is a code the database refuses after it
+ * matched (a step already used: the same six digits replayed). Each definer runs under a
+ * savepoint, because its refusal aborts whatever it runs in.
+ */
+export async function elevate(
+  tx: Tx, input: { code: string; ip?: string | null }, check: (sealed: Buffer) => number | null,
+): Promise<ElevateOutcome> {
+  // Asked first, so a moderator tapping twice spends no attempt on the second tap.
+  const { rows: [m] } = await tx.query('SELECT app_is_moderator() AS v');
+  if (m?.v === true) return { outcome: 'already_elevated' };
+
+  const issued = await guarded(tx, 'SELECT challenge, secret_enc FROM moderator_totp_challenge()', []);
+  if ('refusal' in issued) {
+    const why = issued.refusal;
+    if (why === 'forbidden' || why === 'not_enrolled' || why === 'too_many_attempts') return { outcome: why };
+    throw issued.error;
+  }
+  const { challenge, secret_enc: sealed } = issued.rows[0] as { challenge: string; secret_enc: Buffer };
+  const step = check(sealed);
+  if (step === null) {
+    await tx.query('SELECT moderator_totp_fail($1)', [challenge]);
+    return { outcome: 'wrong_code' };
+  }
+  const done = await guarded(tx, 'SELECT moderator_elevate($1, $2, $3::inet) AS until', [challenge, step, input.ip ?? null]);
+  if ('refusal' in done) {
+    // Matched, and still refused: a step already spent, or the API's clock a step away
+    // from the database's. Either way the attempt counts.
+    if (done.refusal === 'code_reused' || done.refusal === 'step_out_of_window') {
+      await tx.query('SELECT moderator_totp_fail($1)', [challenge]);
+      return { outcome: 'wrong_code' };
+    }
+    if (done.refusal === 'already_elevated') return { outcome: 'already_elevated' };
+    throw done.error;
+  }
+  const until = done.rows[0].until;
+  return { outcome: 'elevated', modUntil: until instanceof Date ? until.toISOString() : String(until) };
+}
+
+/** A definer's refusal by its reason, after rolling back to before it; anything else rethrown. */
+async function guarded(
+  tx: Tx, sql: string, params: unknown[],
+): Promise<{ rows: Record<string, unknown>[] } | { refusal: string; error: unknown }> {
+  await tx.query('SAVEPOINT guarded');
+  try {
+    const out = await tx.query(sql, params);
+    await tx.query('RELEASE SAVEPOINT guarded');
+    return out;
+  } catch (error) {
+    await tx.query('ROLLBACK TO SAVEPOINT guarded');
+    const msg = error instanceof Error ? error.message : '';
+    const known = /^(forbidden|not_enrolled|too_many_attempts|code_reused|step_out_of_window|already_elevated|challenge_invalid)\b/.exec(msg);
+    return { refusal: known ? known[1] : '', error };
+  }
 }
