@@ -5,7 +5,8 @@
 //   PUT   /api/v1/me/services   { tradeIds: [≤20, distinct] }                          → MeView
 //   POST  /api/v1/me/contact-proof         { kind }        → { expiresInSeconds }: a code to the typed number
 //   POST  /api/v1/me/contact-proof/verify  { kind, code }  → MeView, the number now proved
-//   DELETE /api/v1/me                                     → { done: true }: the account, soft-deleted (B6)
+//   POST  /api/v1/me/delete-code                           → { expiresInSeconds }: a code to the login number
+//   DELETE /api/v1/me             { code }                → { done: true }: the account, soft-deleted (B6, BG)
 //
 // The last two are owner decision BE (0222): a typed contact or WhatsApp number is shown on
 // the contractor page only once a code sent TO IT has come back.
@@ -22,7 +23,7 @@
 import type { FastifyInstance } from 'fastify';
 import { withActor } from '../../core/src/actor.ts';
 import {
-  deleteMe, proofHash, readMe, requestContactProof, setServices, updateMe, verifyContactProof,
+  deleteCodeHash, deleteMe, proofHash, readMe, requestDeleteCode, requestContactProof, setServices, updateMe, verifyContactProof,
   type ContactKind, type MeView, type ProfilePatch,
 } from '../../core/src/me.ts';
 import { newCode } from '../../core/src/auth.ts';
@@ -238,17 +239,58 @@ export function registerMeRoutes(app: FastifyInstance, deps: AuthRouteDeps): voi
     return answer(await withActor(r.tx, r.actor, (tx) => readMe(tx)), reply);
   });
 
-  // B6. A SOFT delete (0210): marked, nothing erased; every sign-in ends inside it, so this
-  // token is dead the moment it answers. The browser's cookies go whatever happens.
-  app.delete('/api/v1/me', {
+  // BG: a code to the account's OWN login number, before B6 will delete anything.
+  app.post('/api/v1/me/delete-code', {
     schema: {
-      response: { 200: { type: 'object', properties: { done: { type: 'boolean' } }, required: ['done'] }, ...errorResponses },
+      response: {
+        200: { type: 'object', properties: { expiresInSeconds: { type: 'integer' } }, required: ['expiresInSeconds'] },
+        ...errorResponses, 409: ERROR_WITH_FIELD, 429: ERROR_WITH_FIELD,
+      },
     },
   }, async (req, reply) => {
     const r = await signedIn(req, reply); if (!r) return reply;
+    const code = newCode();
+    const out = await withActor(r.tx, r.actor, (tx) =>
+      requestDeleteCode(tx, deleteCodeHash(r.auth.cfg.pepper, r.actor.accountId, code)));
+    switch (out.outcome) {
+      case 'sent':
+        try {
+          await r.auth.sender.send(out.phone, code, 'whatsapp', 'account_delete');
+        } catch {
+          return fail(reply, 502, 'send_failed');
+        }
+        return reply.code(200).send({ expiresInSeconds: PROOF_TTL_SECONDS });
+      case 'cooldown':
+        reply.header('retry-after', String(out.retryAfterSeconds));
+        return fail(reply, 429, 'cooldown', { retryAfterSeconds: out.retryAfterSeconds });
+      case 'daily_limit': return fail(reply, 429, 'daily_limit');
+      default: return fail(reply, 409, 'conflict', { reason: out.outcome });
+    }
+  });
+
+  // B6. A SOFT delete (0210), and only with the code (BG, 0224). A wrong code is counted,
+  // commits, and leaves the person signed in; the right one ends every sign-in inside the
+  // delete, and only then are a browser's cookies cleared.
+  app.delete('/api/v1/me', {
+    schema: {
+      body: {
+        type: 'object', additionalProperties: false, required: ['code'],
+        properties: { code: { type: 'string', pattern: '^[0-9]{6}$' } },
+      },
+      response: {
+        200: { type: 'object', properties: { done: { type: 'boolean' } }, required: ['done'] },
+        ...errorResponses, 400: ERROR_WITH_FIELD, 429: ERROR_WITH_FIELD,
+      },
+    },
+  }, async (req, reply) => {
+    const r = await signedIn(req, reply); if (!r) return reply;
+    const { code } = req.body as { code: string };
+    const out = await withActor(r.tx, r.actor, (tx) => deleteMe(tx, deleteCodeHash(r.auth.cfg.pepper, r.actor.accountId, code)));
+    if (out.outcome === 'wrong_code') return fail(reply, 400, 'wrong_code', { attemptsRemaining: out.attemptsRemaining });
+    if (out.outcome === 'too_many_attempts') return fail(reply, 429, 'too_many_attempts');
+    if (out.outcome !== 'deleted') return fail(reply, 400, out.outcome);
     clearCookies(req, reply, r.auth);
-    const out = await withActor(r.tx, r.actor, (tx) => deleteMe(tx));
-    return reply.code(200).send(out);
+    return reply.code(200).send({ done: true });
   });
 }
 

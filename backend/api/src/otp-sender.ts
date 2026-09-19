@@ -20,7 +20,9 @@
 // receives them:
 //   * `sign_in` — a code for signing in to the recipient's OWN account, which they asked for;
 //   * `contact_proof` — a code proving that a CONTRACTOR may publish this number as their
-//     contact (owner decision BE, 0222). The recipient may never have heard of them.
+//     contact (owner decision BE, 0222). The recipient may never have heard of them;
+//   * `account_delete` — a code to confirm DELETING the recipient's own account (BG, 0224).
+//     Its message must say so plainly: a person tricked into reading it back loses the account.
 // Sent with the login wording, a contact proof reads as an unrequested Mokawlon login code,
 // and "I sent you a code by mistake, read it back to me" publishes a stranger's number as
 // the attacker's business line (mokawlon-a0, batch 15). So the purpose is an argument no
@@ -31,7 +33,7 @@
 
 import type { Channel } from '../../core/src/auth.ts';
 
-export type CodePurpose = 'sign_in' | 'contact_proof';
+export type CodePurpose = 'sign_in' | 'contact_proof' | 'account_delete';
 
 export interface OtpSender {
   readonly name: string;
@@ -43,7 +45,8 @@ export function logSender(sink: (line: string) => void): OtpSender {
   return {
     name: 'log',
     async send(phone, code, channel, purpose) {
-      const what = purpose === 'contact_proof' ? 'contact-number proof code' : 'sign-in code';
+      const what = purpose === 'contact_proof' ? 'contact-number proof code'
+        : purpose === 'account_delete' ? 'ACCOUNT DELETION code' : 'sign-in code';
       sink(`${what} for ${phone} (${channel}): ${code}`);
     },
   };

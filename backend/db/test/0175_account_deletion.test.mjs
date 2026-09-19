@@ -49,6 +49,18 @@ async function asApp(accountId, role, body) {
   try { return await body(q); } finally { await app.query('COMMIT'); }
 }
 
+/**
+ * Deleting one's own account, the way the app now must (owner decision BG, 0224): a code is
+ * issued for the account and confirmed in the same step. The app role may no longer call
+ * `account_delete` directly, so this is the only path the tests below can take as the app.
+ */
+async function deleteOwn(q, me) {
+  const code = `delete:${me}`;
+  const issued = (await q('SELECT outcome FROM account_delete_code_issue(sha256($1::bytea))', [code])).rows[0].outcome;
+  const confirmed = (await q('SELECT outcome FROM account_delete_confirm(sha256($1::bytea))', [code])).rows[0].outcome;
+  return { issued, confirmed };
+}
+
 /** The ETL runs as the owner with `app.role='etl'`, transaction-local. */
 const asEtl = async (sql, params) => {
   await db.query('BEGIN');
@@ -227,7 +239,7 @@ describe('decision AA as answered on 17 September — deleting an account marks 
     const live = async () => Object.fromEntries(await Promise.all(SWITCHED_OFF.map(async ([t, col, mark]) =>
       [t, await one(`SELECT count(*)::int AS v FROM ${t} WHERE ${col} = $1 AND ${mark} IS NULL`, [s.me])])));
     const liveBefore = await live();
-    await asApp(s.me, 'user', (q) => q('SELECT account_delete($1)', [s.me]));
+    await asApp(s.me, 'user', (q) => deleteOwn(q, s.me));
     const after = await counts(s.me);
     for (const [t] of KEPT) {
       assert.ok(before[t] > 0, `fixture gap: no ${t} row existed to keep`);
@@ -272,7 +284,7 @@ describe('decision AA as answered on 17 September — deleting an account marks 
     // assertion below is satisfied by a fixture that was never on a board.
     assert.ok(Number(before.l) + Number(before.p) + Number(before.a) + Number(before.r) > 0,
       'the fixture is on no public surface, so hiding it proves nothing');
-    await asApp(s.me, 'user', (q) => q('SELECT account_delete($1)', [s.me]));
+    await asApp(s.me, 'user', (q) => deleteOwn(q, s.me));
     const after = await live();
     assert.deepEqual(
       { l: Number(after.l), p: Number(after.p), a: Number(after.a), r: Number(after.r) },
@@ -290,7 +302,7 @@ describe('decision AA as answered on 17 September — deleting an account marks 
     assert.equal(was.v.name, 'مؤسسة الاختبار');
     assert.ok(was.v.email && was.v.image_url && was.v.about_me && was.v.phone,
       JSON.stringify(was.v));
-    await asApp(s.me, 'user', (q) => q('SELECT account_delete($1)', [s.me]));
+    await asApp(s.me, 'user', (q) => deleteOwn(q, s.me));
     const now = await row();
     assert.ok(now.deleted_at, 'deleted_at is the mark every read filters on');
     assert.deepEqual(now.v, was.v, 'the door changed the account beyond the mark');
@@ -298,7 +310,7 @@ describe('decision AA as answered on 17 September — deleting an account marks 
 
   test('a block someone else set against them is not theirs to remove', async () => {
     const s = await subject('d');
-    await asApp(s.me, 'user', (q) => q('SELECT account_delete($1)', [s.me]));
+    await asApp(s.me, 'user', (q) => deleteOwn(q, s.me));
     assert.equal(await one('SELECT count(*)::int AS v FROM blocks WHERE blocked_id = $1', [s.me]), 1,
       'the other person still does not want to be contacted');
   });
@@ -315,7 +327,7 @@ describe('decision AA as answered on 17 September — deleting an account marks 
     const eng = await one('SELECT id AS v FROM engagements WHERE request_id=$1', [req]);
     assert.ok(eng, 'control: the approval trigger must have made the engagement');
 
-    await asApp(s.me, 'user', (q) => q('SELECT account_delete($1)', [s.me]));
+    await asApp(s.me, 'user', (q) => deleteOwn(q, s.me));
     assert.equal(await one('SELECT count(*)::int AS v FROM requests WHERE id=$1', [req]), 1,
       'a request with a job behind it was erased, taking the engagement with it');
     assert.equal(await one('SELECT count(*)::int AS v FROM engagements WHERE id=$1', [eng]), 1);
@@ -336,7 +348,7 @@ describe('decision AA as answered on 17 September — deleting an account marks 
     assert.ok(was.contact_phone, 'control: the fixture must put a number on the profile');
     const listed = () => one('SELECT count(*)::int AS v FROM contractor_directory WHERE id = $1', [s.me]);
     const listedBefore = await listed();
-    await asApp(s.me, 'user', (q) => q('SELECT account_delete($1)', [s.me]));
+    await asApp(s.me, 'user', (q) => deleteOwn(q, s.me));
     const after = await prof();
     assert.deepEqual(after.v, was, 'the door changed the contractor profile');
     assert.equal(after.owner_visible, false, 'the stored flag did not follow the deletion');
@@ -356,7 +368,7 @@ describe('decision AA as answered on 17 September — deleting an account marks 
     const was = await names();
     assert.equal(was.name, 'مؤسسة الاختبار', 'control: the name shows before the deletion');
     assert.equal(was.image, 'https://x/a.webp');
-    await asApp(s.me, 'user', (q) => q('SELECT account_delete($1)', [s.me]));
+    await asApp(s.me, 'user', (q) => deleteOwn(q, s.me));
     assert.deepEqual(await names(), { name: '', image: '', other: 'الطرف الآخر' });
   });
 
@@ -401,7 +413,7 @@ describe('decision AA as answered on 17 September — deleting an account marks 
     assert.equal(await one(`SELECT count(*)::int AS v FROM plan_stages WHERE plan_id=$1 AND status='paid'`, [req]), 1,
       'control: there must be a paid stage to lose');
 
-    await asApp(s.me, 'user', (q) => q('SELECT account_delete($1)', [s.me]));
+    await asApp(s.me, 'user', (q) => deleteOwn(q, s.me));
     assert.equal(await one('SELECT deleted_at IS NOT NULL AS v FROM accounts WHERE id=$1', [s.me]), true,
       'control: the door must have run — a door that never ran looks like a guard that held');
     assert.equal(await one('SELECT count(*)::int AS v FROM requests WHERE id=$1', [req]), 1);
@@ -412,18 +424,28 @@ describe('decision AA as answered on 17 September — deleting an account marks 
 
   test('an account is deleted by the person who owns it, and by nobody else', async () => {
     const s = await subject('f');
+    // Two walls since 0224 (owner decision BG). The app role may not call the function at
+    // all — only `account_delete_confirm`, with a code, reaches it — ...
     await asApp(s.other, 'user', async (q) => {
       await assert.rejects(() => q('SELECT account_delete($1)', [s.me]),
-        (e) => e.code === '42501' && /deleted by the person who owns it/.test(e.message));
+        (e) => e.code === '42501' && /permission denied for function account_delete/.test(e.message));
     });
+    // ... and the function's own rule still holds for whoever CAN reach it: a caller is not
+    // the owner of somebody else's account.
+    await db.query('BEGIN');
+    try {
+      await db.query("SELECT set_config('app.role','user',true), set_config('app.account_id',$1,true)", [s.other]);
+      await assert.rejects(() => db.query('SELECT account_delete($1)', [s.me]),
+        (e) => e.code === '42501' && /deleted by the person who owns it/.test(e.message));
+    } finally { await db.query('ROLLBACK'); }
     assert.equal(await one('SELECT deleted_at IS NULL AS v FROM accounts WHERE id=$1', [s.me]), true);
   });
 
   test('deleting twice is not an error — B6 answers done in one call', async () => {
     const s = await subject('g');
-    await asApp(s.me, 'user', (q) => q('SELECT account_delete($1)', [s.me]));
+    await asApp(s.me, 'user', (q) => deleteOwn(q, s.me));
     const first = await one('SELECT deleted_at AS v FROM accounts WHERE id=$1', [s.me]);
-    await asApp(s.me, 'user', (q) => q('SELECT account_delete($1)', [s.me]));
+    await asApp(s.me, 'user', (q) => deleteOwn(q, s.me));
     assert.deepEqual(await one('SELECT deleted_at AS v FROM accounts WHERE id=$1', [s.me]), first,
       'a retry after a dropped connection moved the timestamp');
   });

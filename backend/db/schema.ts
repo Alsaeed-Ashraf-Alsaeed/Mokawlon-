@@ -311,6 +311,14 @@ export interface AccountConsents {
   version: string;
 }
 
+export interface AccountDeleteCodes {
+  accountId: string;
+  attempts: Generated<number>;
+  codeHash: Buffer;
+  expiresAt: Timestamp;
+  issuedAt: Generated<Timestamp>;
+}
+
 export interface AccountIdentity {
   accountId: string;
   assertedAt: Generated<Timestamp>;
@@ -1970,6 +1978,7 @@ export interface ViewTargets {
 
 export interface DB {
   accountConsents: AccountConsents;
+  accountDeleteCodes: AccountDeleteCodes;
   accountIdentity: AccountIdentity;
   accountModeration: AccountModeration;
   accounts: Accounts;

@@ -371,20 +371,49 @@ export async function verifyContactProof(tx: Tx, kind: ContactKind, codeHash: Bu
 }
 
 // ---------------------------------------------------------------------------------------
-// B6 — delete the account
+// B6 — delete the account, with a code (owner decisions of 17 September and BG)
 // ---------------------------------------------------------------------------------------
+//
+// A SOFT delete that erases nothing (0210): the account is marked deleted, its open
+// requests close, every sign-in ends, its push tokens and any moderator standing retire.
+// And since BG (0224) it needs a fresh code sent to the account's OWN login number: a
+// signed-in token alone — a stolen one, an unlocked phone, a mis-tap — ends nothing. The
+// app role cannot call `account_delete` at all any more; only the confirm function can.
+//
+// Afterwards the number cannot sign in or register again: the account keeps it (11 Sep).
 
-/**
- * B6. Deletes the caller's own account: a SOFT delete that erases nothing (owner, 17
- * September 2026; 0210). `account_delete` marks the account deleted, closes its open
- * requests, ends every sign-in, retires its push tokens and any moderator standing — all
- * in this one transaction. The id is `app_account_id()`, never an argument from the
- * request: the function refuses anyone but the owner, and this cannot name anyone else.
- *
- * Afterwards the number cannot sign in or register again (`session_start` refuses a
- * deleted account; the number stays on it — the 11 September decision).
- */
-export async function deleteMe(tx: Tx): Promise<{ done: true }> {
-  await tx.query('SELECT account_delete(app_account_id())');
-  return { done: true };
+/** A deletion code's stored form: HMAC under the sign-in pepper, bound to the account. */
+export const deleteCodeHash = (pepper: Buffer, accountId: string, code: string): Buffer =>
+  createHmac('sha256', pepper).update(`account-delete:${accountId}:${code}`).digest();
+
+export type DeleteCodeRequest =
+  | { outcome: 'sent'; phone: string }
+  | { outcome: 'cooldown'; retryAfterSeconds: number }
+  | { outcome: 'daily_limit' | 'no_number' };
+
+/** Stores a deletion code's hash and answers the account's own number to send it to. */
+export async function requestDeleteCode(tx: Tx, codeHash: Buffer): Promise<DeleteCodeRequest> {
+  const { rows: [r] } = await tx.query('SELECT outcome, phone, retry_after FROM account_delete_code_issue($1)', [codeHash]);
+  switch (r?.outcome) {
+    case 'sent': return { outcome: 'sent', phone: String(r.phone) };
+    case 'cooldown': return { outcome: 'cooldown', retryAfterSeconds: Number(r.retry_after ?? 60) };
+    case 'daily_limit': case 'no_number': return { outcome: r.outcome };
+    default: throw new Error(`account_delete_code_issue answered '${String(r?.outcome)}'`);
+  }
+}
+
+export type DeleteOutcome =
+  | { outcome: 'deleted' }
+  | { outcome: 'wrong_code'; attemptsRemaining: number }
+  | { outcome: 'no_pending_code' | 'expired' | 'too_many_attempts' };
+
+/** B6. Checks the code and, if right, deletes the account in the same transaction. A wrong code is counted and COMMITS. */
+export async function deleteMe(tx: Tx, codeHash: Buffer): Promise<DeleteOutcome> {
+  const { rows: [r] } = await tx.query('SELECT outcome, attempts_remaining FROM account_delete_confirm($1)', [codeHash]);
+  switch (r?.outcome) {
+    case 'deleted': return { outcome: 'deleted' };
+    case 'wrong_code': return { outcome: 'wrong_code', attemptsRemaining: Number(r.attempts_remaining ?? 0) };
+    case 'no_pending_code': case 'expired': case 'too_many_attempts': return { outcome: r.outcome };
+    default: throw new Error(`account_delete_confirm answered '${String(r?.outcome)}'`);
+  }
 }

@@ -125,7 +125,10 @@ const APP_DEFINERS = [
   // account — so it cannot reach a row here, and the call is rolled back either
   // way. Deleting somebody else's account is not a moderator power: that is
   // what `account_suspend` above is for.
-  { sig: 'account_delete(uuid)', call: 'account_delete($1)', open: null },
+  // 0224 (owner decision BG): the app no longer deletes an account directly — only with a
+  // code, through these two. `account_delete` itself is the owner's, called by the confirm.
+  { sig: 'account_delete_code_issue(bytea)', call: "account_delete_code_issue(sha256('x'))", open: null },
+  { sig: 'account_delete_confirm(bytea)', call: "account_delete_confirm(sha256('x'))", open: null },
   { sig: 'moderation_bars()', call: 'moderation_bars()', open: null },
   // Decision W on the register. Returns nothing to a caller who has not
   // elevated, for the same reason `moderation_bars` does: a queue asking what
@@ -2244,6 +2247,7 @@ describe('nothing is declared and then forgotten', () => {
       'accounts_related', 'accounts_conflict_arms',
       'account_suspend', 'account_unsuspend', 'moderation_bars',
       'account_delete',                                   // decision AA, self-service
+      'account_delete_code_issue', 'account_delete_confirm', // and BG: only with a code (0224)
       // W on the complaints register: the per-moderator bar, the shared
       // "is anybody able to act" predicate, the deadlock permit built on it,
       // and the standing list of cases nobody may decide.
@@ -2781,7 +2785,11 @@ describe('a grant cannot be talked into anything', () => {
         // 15: the proof doors (0222) — each writes its own pending code or proof and answers
         // an outcome, a number to send to, or attempts left; none is stored.
         'contact_proof_issue', 'contact_proof_verify',
-        // 16: B6 — marks the caller's own account deleted and ends what it holds; returns nothing.
+        // 16/17: B6 — a code for the caller's own number, then the delete it confirms (0224);
+        // each writes its own rows and answers an outcome, never a stored value.
+        'account_delete_code_issue', 'account_delete_confirm',
+        // and the delete itself, now reached only through the confirm (0224): it marks the
+        // account and ends what it holds, and returns nothing.
         'account_delete']],
       ['a JS helper in the exporter shares the name; the SQL digest is reached, and pinned, through '
        + 'complaint_digest', ['digest']],

@@ -75,6 +75,15 @@ function needDb(t: { skip(r: string): void }): boolean {
 }
 
 const APP = { 'x-mokawlon-build': '34', 'x-mokawlon-platform': 'android' };
+/** Raw SQL as the app role, identity set by hand: to show what the ROLE may do, below any route. */
+async function withActorDirect(accountId: string, sql: string) {
+  const c = await pool!.connect();
+  try {
+    await c.query('BEGIN');
+    await c.query("SELECT set_config('app.role', 'user', true), set_config('app.account_id', $1, true)", [accountId]);
+    return await c.query(sql);
+  } finally { await c.query('ROLLBACK').catch(() => {}); c.release(); }
+}
 // `db` too: the contractor page (C2) is a public read on the server's read handle.
 const server = () => buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool! });
 
@@ -293,24 +302,45 @@ describe('the account\'s own row over HTTP (14)', () => {
     await app.close();
   });
 
-  test('B6: deleting marks the account and ERASES NOTHING; every sign-in ends, the page goes, the number cannot come back', async (t) => {
+  test('B6: deleting needs a code sent to the login number (BG); then it marks the account and ERASES NOTHING', async (t) => {
     if (needDb(t)) return;
     const app = server();
     // Not a canary: the test must see the contractor leave the directory and its page.
     const me = await signIn(app, LEAVER, true, false);
-    const del = (headers: Record<string, string>) => app.inject({ method: 'DELETE', url: '/api/v1/me', headers });
+    const del = (headers: Record<string, string>, payload?: object) =>
+      app.inject({ method: 'DELETE', url: '/api/v1/me', headers, ...(payload ? { payload } : {}) });
+    const askCode = () => app.inject({ method: 'POST', url: '/api/v1/me/delete-code', headers: me.headers });
     const slug = `me-${LEAVER.slice(-4)}-x7k2m9`;
+    const alive = async () => (await owner!.query('SELECT deleted_at IS NULL AS a FROM accounts WHERE id = $1', [me.id])).rows[0].a;
     await app.inject({ method: 'PUT', url: '/api/v1/me/services', payload: { tradeIds: [trades[0]] }, headers: me.headers });
     await owner!.query(`INSERT INTO push_tokens (token, account_id, platform) VALUES ('leaver-token-000000000000', $1, 'android')`, [me.id]);
     await owner!.query('INSERT INTO moderators (account_id) VALUES ($1)', [me.id]);
     assert.equal((await app.inject({ method: 'GET', url: `/api/v1/contractors/${slug}` })).statusCode, 200);
 
-    // Refused before anything: no token; another site.
-    assert.equal((await del(APP)).statusCode, 401);
-    assert.equal((await app.inject({ method: 'DELETE', url: '/api/v1/me', headers: { 'sec-fetch-site': 'cross-site' } })).statusCode, 403);
-    assert.equal((await owner!.query('SELECT deleted_at FROM accounts WHERE id = $1', [me.id])).rows[0].deleted_at, null);
+    // Refused before anything: no token; another site; no code; a code never sent.
+    assert.equal((await del(APP, { code: '123456' })).statusCode, 401);
+    assert.equal((await app.inject({ method: 'DELETE', url: '/api/v1/me', payload: { code: '123456' }, headers: { 'sec-fetch-site': 'cross-site' } })).statusCode, 403);
+    assert.equal((await del(me.headers, {})).statusCode, 400, 'a delete with no code');
+    assert.equal((await del(me.headers)).statusCode, 400, 'a delete with no body');
+    assert.deepEqual((await del(me.headers, { code: '123456' })).json(), { error: { code: 'no_pending_code' } });
+    // THE WALL BEHIND THE DOOR: the app role can no longer call 0210's function itself.
+    await assert.rejects(() => withActorDirect(me.id, "SELECT account_delete(app_account_id())"), (e: { code?: string }) => e.code === '42501');
+    assert.equal(await alive(), true);
 
-    const gone = await del(me.headers);
+    const asked = await askCode();
+    assert.deepEqual([asked.statusCode, asked.json()], [200, { expiresInSeconds: 300 }]);
+    const code = sent.get(LEAVER)!;
+    // To the account's OWN number, as a deletion code, and in no response.
+    assert.equal(purposes.get(LEAVER), 'account_delete');
+    assert.ok(!asked.body.includes(code));
+    assert.equal((await askCode()).statusCode, 429, 'a second code inside the minute');
+    const wrong = await del(me.headers, { code: code === '000000' ? '111111' : '000000' });
+    assert.deepEqual([wrong.statusCode, wrong.json()], [400, { error: { code: 'wrong_code', attemptsRemaining: 4 } }]);
+    // A wrong code leaves the person signed in and the account whole.
+    assert.equal((await app.inject({ method: 'GET', url: '/api/v1/me', headers: me.headers })).statusCode, 200);
+    assert.equal(await alive(), true);
+
+    const gone = await del(me.headers, { code });
     assert.deepEqual([gone.statusCode, gone.json()], [200, { done: true }]);
     const row = (await owner!.query(
       `SELECT a.deleted_at IS NOT NULL AS deleted, a.name, a.phone,
@@ -322,11 +352,9 @@ describe('the account\'s own row over HTTP (14)', () => {
          FROM accounts a WHERE a.id = $1`, [me.id])).rows[0];
     // Marked, and NOTHING erased (owner, 17 Sep): the row, its name, its number, profile, trades.
     assert.deepEqual(row, { deleted: true, name: 'قبل', phone: LEAVER, profile: 1, trades: 1, live: 0, tokens: 0, moderator: 0 });
-    // Off the public surfaces at once.
     assert.equal((await app.inject({ method: 'GET', url: `/api/v1/contractors/${slug}` })).statusCode, 404);
-    // The token is dead the moment it answered: 0221 refuses it.
     assert.deepEqual((await app.inject({ method: 'GET', url: '/api/v1/me', headers: me.headers })).json(), { error: { code: 'session_revoked' } });
-    assert.equal((await del(me.headers)).statusCode, 401, 'a second delete with the dead token');
+    assert.equal((await del(me.headers, { code })).statusCode, 401, 'the code, again, with the dead token');
     // And the number cannot sign in again: the account keeps it (11 Sep).
     await owner!.query(`UPDATE otp_requests SET last_sent_at = now() - interval '2 minutes' WHERE phone = $1`, [LEAVER]);
     await app.inject({ method: 'POST', url: '/api/v1/auth/otp/request', payload: { phone: LEAVER }, headers: APP });
@@ -335,7 +363,7 @@ describe('the account\'s own row over HTTP (14)', () => {
     await app.close();
   });
 
-  test('B6 from a browser clears both sign-in cookies', async (t) => {
+  test('B6 from a browser: a wrong code keeps the cookies; the right one clears both', async (t) => {
     if (needDb(t)) return;
     const app = server();
     await owner!.query(`INSERT INTO accounts (phone, name, slug, is_canary) VALUES ($1, 'متصفح', 'me-web-leaver-x7k2m9', true)`, [WEB_LEAVER]);
@@ -344,7 +372,13 @@ describe('the account\'s own row over HTTP (14)', () => {
     const a2 = await app.inject({ method: 'POST', url: '/api/v1/auth/otp/verify', payload: { phone: WEB_LEAVER, code: sent.get(WEB_LEAVER) }, headers: WEB });
     const raw = a2.headers['set-cookie'];
     const at = (Array.isArray(raw) ? raw : [String(raw)]).find((c) => c.startsWith('mk_at='))!.split(';')[0];
-    const gone = await app.inject({ method: 'DELETE', url: '/api/v1/me', headers: { ...WEB, cookie: at } });
+    const headers = { ...WEB, cookie: at };
+    assert.equal((await app.inject({ method: 'POST', url: '/api/v1/me/delete-code', headers })).statusCode, 200);
+    const code = sent.get(WEB_LEAVER)!;
+    const wrong = await app.inject({ method: 'DELETE', url: '/api/v1/me', payload: { code: code === '000000' ? '111111' : '000000' }, headers });
+    assert.equal(wrong.statusCode, 400);
+    assert.equal(wrong.headers['set-cookie'], undefined, 'a wrong code signed the browser out');
+    const gone = await app.inject({ method: 'DELETE', url: '/api/v1/me', payload: { code }, headers });
     assert.equal(gone.statusCode, 200);
     const cleared = [gone.headers['set-cookie']].flat().join('\n');
     assert.match(cleared, /mk_at=; Path=\/; Max-Age=0/);
