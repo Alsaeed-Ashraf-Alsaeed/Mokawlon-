@@ -38,10 +38,13 @@ Four questions, asked 18 and 19 September and answered in conversation on 19 Sep
 | BB · what «٤٫٥ فأعلى» filters on in the contractor directory | **keep it**: the rating SCORE, as the live site does | nothing to change: built this way in batch 8b (39b9e52a). One five-star review does not clear 4.5 |
 | BC · the advertiser's login number and name on the new ad page | **keep**: the ad page shows only the number the advertiser typed on the advert, and no publisher card | nothing to change: built this way in batch 9. The per-advert and account-wide switches from F7 still come with the account screens |
 | BD · where old undated work photos sit in the gallery | **give them the old date** | built: the data load gives a work photo with no readable date 1 January 2000 (Riyadh), so it sorts after every dated one. No page prints that date; the raw text is kept |
+| BE · which number a contractor's page shows | **"do the best"** — decided as: a number the contractor types is shown **only after it is proved** by a code sent to it; until then the page keeps the login number | to build, after batch 14 closes: a code sent to the typed number (the same WhatsApp sender as sign-in), and only a proved number replaces the login number on the page and its call and WhatsApp buttons. A changed number is unproved again. The website field stays stored and unshown until the same question is asked of it |
 
-## Open, 19 September 2026
+## Asked and answered, 19 September 2026
 
 ### BE · Which number does a contractor's page show: the login number, or one they type?
+
+**ANSWERED 19 September 2026 — "do the best", taken as option 3 (see the table above). What follows is the question as it was asked.**
 
 **Today (built, and what the live site does):** the contractor's page and its call and
 WhatsApp buttons show the number the contractor **logs in with**. You decided that on
