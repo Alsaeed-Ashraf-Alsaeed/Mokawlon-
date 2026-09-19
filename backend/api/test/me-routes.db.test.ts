@@ -16,7 +16,10 @@ let pool: pg.Pool | null = null, owner: pg.Client | null = null, why = '';
 // Declared in backend/etl/fixtures/known-numbers.txt.
 const BUILDER = '+966552170038';
 const CUSTOMER = '+966552170039';
-const ALL = [BUILDER, CUSTOMER];
+const PROVER = '+966552170043';
+const TYPED = '+966552170044';
+const TYPED_WA = '+966552170045';
+const ALL = [BUILDER, CUSTOMER, PROVER];
 // From the reference seed: two cities of region 1, and region 1's own row.
 const CITY = 14, OTHER_CITY = 15, REGION_ROW = 1;
 
@@ -30,7 +33,8 @@ let trades: number[] = [];
 
 async function clean(): Promise<void> {
   await owner!.query('DELETE FROM otp_requests WHERE phone = ANY($1)', [ALL]);
-  await owner!.query("DELETE FROM rate_limits WHERE key = ANY($1) OR key = '127.0.0.1'", [ALL]);
+  await owner!.query("DELETE FROM rate_limits WHERE key = ANY($1) OR key = '127.0.0.1'", [[...ALL, TYPED, TYPED_WA]]);
+  await owner!.query("DELETE FROM rate_limits WHERE scope = 'contact_proof' AND key LIKE ANY (SELECT id::text || ':%' FROM accounts WHERE phone = ANY($1))", [ALL]);
   await owner!.query('DELETE FROM accounts WHERE phone = ANY($1)', [ALL]);
 }
 
@@ -68,15 +72,16 @@ function needDb(t: { skip(r: string): void }): boolean {
 }
 
 const APP = { 'x-mokawlon-build': '34', 'x-mokawlon-platform': 'android' };
-const server = () => buildServer({ probes: [], keys: [], auth, tx: pool! });
+// `db` too: the contractor page (C2) is a public read on the server's read handle.
+const server = () => buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool! });
 
 /** An existing account, signed in as the app: its id and the headers that carry its token. */
-async function signIn(app: ReturnType<typeof server>, phone: string, contractor: boolean) {
+async function signIn(app: ReturnType<typeof server>, phone: string, contractor: boolean, canary = true) {
   const id = (await owner!.query(
-    // A CANARY, which the directory leaves out: the test files run at once, and a contractor
-    // committed here mid-walk moved contractors.db's newest page under it (14, measured).
-    `INSERT INTO accounts (phone, name, slug, signed_up_as, is_canary) VALUES ($1, 'قبل', $2, $3::party_role, true) RETURNING id`,
-    [phone, `me-${phone.slice(-4)}-x7k2m9`, contractor ? 'contractor' : 'customer'])).rows[0].id as string;
+    // A CANARY, which the directory leaves out, unless a test must read the contractor's
+    // own page (15): the directory's readers are in other files, and those run one at a time.
+    `INSERT INTO accounts (phone, name, slug, signed_up_as, is_canary) VALUES ($1, 'قبل', $2, $3::party_role, $4) RETURNING id`,
+    [phone, `me-${phone.slice(-4)}-x7k2m9`, contractor ? 'contractor' : 'customer', canary])).rows[0].id as string;
   if (contractor) await owner!.query('INSERT INTO contractor_profiles (account_id) VALUES ($1)', [id]);
   await app.inject({ method: 'POST', url: '/api/v1/auth/otp/request', payload: { phone }, headers: APP });
   const me = (await app.inject({ method: 'POST', url: '/api/v1/auth/otp/verify', payload: { phone, code: sent.get(phone) }, headers: APP })).json();
@@ -188,6 +193,95 @@ describe('the account\'s own row over HTTP (14)', () => {
     // A browser from another site is refused before anything is read.
     const cross = await app.inject({ method: 'GET', url: '/api/v1/me', headers: { 'sec-fetch-site': 'cross-site' } });
     assert.equal(cross.statusCode, 403);
+    await app.close();
+  });
+
+  test('A TYPED NUMBER IS SHOWN ONLY ONCE PROVED: the page keeps the login number until a code sent to it comes back (15, BE)', async (t) => {
+    if (needDb(t)) return;
+    const app = server();
+    const p = await signIn(app, PROVER, true, false);
+    const page = async () => (await app.inject({ method: 'GET', url: `/api/v1/contractors/me-${PROVER.slice(-4)}-x7k2m9` })).json();
+    const prove = (kind: string) => app.inject({ method: 'POST', url: '/api/v1/me/contact-proof', payload: { kind }, headers: p.headers });
+    const check = (kind: string, code: string) =>
+      app.inject({ method: 'POST', url: '/api/v1/me/contact-proof/verify', payload: { kind, code }, headers: p.headers });
+
+    assert.deepEqual((await prove('contact')).json(), { error: { code: 'conflict', reason: 'no_number' } });
+    await app.inject({ method: 'PATCH', url: '/api/v1/me', payload: { contractor: { contactPhone: TYPED, whatsappPhone: TYPED_WA } }, headers: p.headers });
+    const before = await page();
+    assert.deepEqual([before.phone, before.whatsapp], [PROVER, PROVER], 'an unproved typed number is on the page');
+
+    const asked = await prove('contact');
+    assert.deepEqual([asked.statusCode, asked.json()], [200, { expiresInSeconds: 300 }]);
+    const code = sent.get(TYPED)!;
+    assert.match(code, /^\d{6}$/, 'the code did not go to the TYPED number');
+    assert.ok(!asked.body.includes(code));
+    // A second ask inside the minute waits; the code is not re-sent.
+    const again = await prove('contact');
+    assert.equal(again.statusCode, 429);
+    assert.equal(again.json().error.code, 'cooldown');
+
+    const wrong = await check('contact', code === '000000' ? '111111' : '000000');
+    assert.deepEqual([wrong.statusCode, wrong.json()], [400, { error: { code: 'wrong_code', attemptsRemaining: 4 } }]);
+    // The contact code does not prove the WhatsApp number: bound to its kind.
+    assert.equal((await check('whatsapp', code)).json().error.code, 'no_pending_code');
+    const ok = await check('contact', code);
+    assert.equal(ok.statusCode, 200);
+    assert.equal(ok.json().contractor.contactPhoneProved, true);
+    assert.equal(ok.json().contractor.whatsappPhoneProved, false);
+    let now = await page();
+    assert.deepEqual([now.phone, now.whatsapp], [TYPED, TYPED], 'the proved number is not on the page');
+    assert.equal((await check('contact', code)).json().error.code, 'no_pending_code', 'a code proved twice');
+    assert.deepEqual((await prove('contact')).json(), { error: { code: 'conflict', reason: 'already_proved' } });
+
+    // The WhatsApp number, separately.
+    await owner!.query(`UPDATE contact_proofs SET issued_at = now() - interval '2 minutes' WHERE kind = 'whatsapp'`);
+    assert.equal((await prove('whatsapp')).statusCode, 200);
+    assert.equal((await check('whatsapp', sent.get(TYPED_WA)!)).statusCode, 200);
+    now = await page();
+    assert.deepEqual([now.phone, now.whatsapp], [TYPED, TYPED_WA]);
+
+    // CHANGING a number unproves it at once, and the page goes back to the login number.
+    await app.inject({ method: 'PATCH', url: '/api/v1/me', payload: { contractor: { contactPhone: '+966552170042' } }, headers: p.headers });
+    now = await page();
+    assert.deepEqual([now.phone, now.whatsapp], [PROVER, TYPED_WA], 'a changed number kept its proof');
+    assert.equal((await app.inject({ method: 'GET', url: '/api/v1/me', headers: p.headers })).json().contractor.contactPhoneProved, false);
+    await app.close();
+  });
+
+  test('a code for a number that changed while pending proves nothing; a stranger\'s number gets three codes a day, whoever asks', async (t) => {
+    if (needDb(t)) return;
+    const app = server();
+    const id = (await owner!.query('SELECT id FROM accounts WHERE phone = $1', [PROVER])).rows[0].id;
+    const headersOf = async () => {
+      await owner!.query(`UPDATE otp_requests SET last_sent_at = now() - interval '2 minutes' WHERE phone = $1`, [PROVER]);
+      await app.inject({ method: 'POST', url: '/api/v1/auth/otp/request', payload: { phone: PROVER }, headers: APP });
+      const me = (await app.inject({ method: 'POST', url: '/api/v1/auth/otp/verify', payload: { phone: PROVER, code: sent.get(PROVER) }, headers: APP })).json();
+      return { ...APP, authorization: `Bearer ${me.accessToken}` };
+    };
+    const h = await headersOf();
+    const post = (url: string, payload: object) => app.inject({ method: 'POST', url, payload, headers: h });
+    await owner!.query("DELETE FROM rate_limits WHERE scope IN ('contact_proof', 'contact_proof_to')");
+    await app.inject({ method: 'PATCH', url: '/api/v1/me', payload: { contractor: { contactPhone: TYPED } }, headers: h });
+    assert.equal((await post('/api/v1/me/contact-proof', { kind: 'contact' })).statusCode, 200);
+    const code = sent.get(TYPED)!;
+    // The number changes while the code is pending: the code proves nothing.
+    await app.inject({ method: 'PATCH', url: '/api/v1/me', payload: { contractor: { contactPhone: '+966552170042' } }, headers: h });
+    const late = await post('/api/v1/me/contact-proof/verify', { kind: 'contact', code });
+    assert.equal(late.json().error.code, 'no_pending_code');
+    assert.equal((await owner!.query('SELECT contact_phone_proved_at FROM contractor_profiles WHERE account_id = $1', [id])).rows[0].contact_phone_proved_at, null);
+    // The destination meter: three codes a day to one number, then refused.
+    await app.inject({ method: 'PATCH', url: '/api/v1/me', payload: { contractor: { contactPhone: TYPED } }, headers: h });
+    await owner!.query("DELETE FROM rate_limits WHERE scope = 'contact_proof'");
+    for (let i = 0; i < 2; i++) {
+      await owner!.query('UPDATE contact_proofs SET issued_at = now() - interval \'2 minutes\' WHERE account_id = $1', [id]);
+      assert.equal((await post('/api/v1/me/contact-proof', { kind: 'contact' })).statusCode, 200, `send ${i + 2}`);
+    }
+    await owner!.query('UPDATE contact_proofs SET issued_at = now() - interval \'2 minutes\' WHERE account_id = $1', [id]);
+    const capped = await post('/api/v1/me/contact-proof', { kind: 'contact' });
+    assert.deepEqual([capped.statusCode, capped.json()], [429, { error: { code: 'daily_limit' } }]);
+    // A customer has nothing to prove.
+    const c = (await owner!.query('SELECT id FROM accounts WHERE phone = $1', [CUSTOMER])).rows[0];
+    assert.ok(c, 'the customer fixture is gone');
     await app.close();
   });
 });

@@ -22,7 +22,7 @@ import type { PlaceCatalogue } from "../../../../backend/core/src/places.ts";
 const DETAIL_KEYS = [
   "aboutMe", "canonicalPath", "city", "hourlyRate", "imageUrl", "jobsDone", "joinedAt", "name",
   "phone", "portfolio", "portfolioTotal", "rating", "respondsFast", "response", "reviews",
-  "trades", "verificationLine", "verified", "writeKey",
+  "trades", "verificationLine", "verified", "whatsapp", "writeKey",
 ];
 const REVIEW_KEYS = ["body", "id", "rate", "raterImageUrl", "raterKey", "raterName", "reply", "when"];
 const PORTFOLIO_KEYS = ["imageUrl", "note", "title", "when"];
@@ -30,6 +30,7 @@ const PORTFOLIO_KEYS = ["imageUrl", "note", "title", "when"];
 // Declared in backend/etl/fixtures/known-numbers.txt.
 const PHONE = "+966552170006";
 const RATER = "+966552170007";
+const PROVED_WA = "+966552170042";
 
 const user = (over: Record<string, unknown> = {}): UserModel => userFromJson({
   name: "مؤسسة البناء", imageUrl: "", location: "الرياض", aboutMe: "نبذة",
@@ -47,7 +48,7 @@ const fsReview: Review = {
 const core = (over: Partial<CoreDetail> = {}): CoreDetail => ({
   id: "01890a5d-ac96-774b-bcce-b302099d0001", slug: "moassasat-albinaa-7h3k", matchedBy: "slug",
   name: "مؤسسة البناء", imageUrl: "", aboutMe: "نبذة", cityId: 1, regionId: 1, verified: false,
-  nafathVerified: false, phone: PHONE, joinedAt: "2025-01-02", isAvailable: true, ratingCount: 4,
+  nafathVerified: false, phone: PHONE, whatsapp: PHONE, joinedAt: "2025-01-02", isAvailable: true, ratingCount: 4,
   ratingAvg: 4.5, avgResponseMinutes: 42.5, hourlyRateMinor: 20000, hourlyRateText: " 200 ريال ",
   trades: [{ tradeId: 9, ordinal: 1, isPrimary: false }, { tradeId: 7, ordinal: 2, isPrimary: true }],
   serviceAreas: [{ cityId: 1, isPrimary: true }],
@@ -93,13 +94,19 @@ describe("a Postgres contractor's page carries one number, in one field", () => 
       .toBe("/contractor/01890a5d-ac96-774b-bcce-b302099d0001");
   });
 
-  it("the contact number is in `phone` and NOWHERE ELSE: no write key, no reviewer key", () => {
+  it("the contact number is in `phone` and `whatsapp` and NOWHERE ELSE: no write key, no reviewer key", () => {
     expect(v.phone).toBe(PHONE);
+    expect(v.whatsapp).toBe(PHONE);
     expect(v.writeKey).toBeNull();
     expect(v.reviews[0].raterKey).toBeNull();
-    const { phone: _phone, ...rest } = v;
+    const { phone: _phone, whatsapp: _whatsapp, ...rest } = v;
     expect(JSON.stringify(rest)).not.toContain("552170006");
     expect(pageActions(v)).toEqual({ review: false, reply: false, leadCounter: false, chat: false, save: false, report: false });
+  });
+
+  it("a separate PROVED WhatsApp number opens WhatsApp, and the call button keeps `phone` (15, BE)", () => {
+    const w = contractorDetailFromCore(core({ whatsapp: PROVED_WA }), [], names);
+    expect([w.phone, w.whatsapp]).toEqual([PHONE, PROVED_WA]);
   });
 
   it("a nameless contractor reads «مقاول», never a number", () => {

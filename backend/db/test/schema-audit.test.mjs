@@ -100,6 +100,10 @@ const APP_DEFINERS = [
   // 0221: every signed-in transaction's first statement. No argument; it answers about the
   // caller alone, and a caller with no live sign-in of its own is refused.
   { sig: 'app_session_assert()', call: 'app_session_assert()', open: null },
+  // 0222 (owner decision BE): proving a contractor's typed number. Both derive the caller
+  // and refuse one with no account; neither takes an account argument.
+  { sig: 'contact_proof_issue(text,bytea)', call: "contact_proof_issue('contact', sha256('x'))", open: null },
+  { sig: 'contact_proof_verify(text,bytea)', call: "contact_proof_verify('contact', sha256('x'))", open: null },
   { sig: 'blocked_between(uuid,uuid)', call: 'blocked_between($1,$2)',
     open: null },
   // Decision P's guard. Same shape and same reason as the one above: a definer
@@ -2147,6 +2151,8 @@ describe('nothing is declared and then forgotten', () => {
     const ENTRY = new Set([
       'app_account_id', 'app_session_id', 'app_role', 'app_is_moderator',   // called by policies and handlers
       'app_session_assert',                               // every signed-in transaction's first check (0221)
+      'contact_proof_issue', 'contact_proof_verify',      // BE: proving a contractor's typed number (0222)
+      'contractor_profiles_unprove',                      // and the trigger that unproves a changed one
       'ar_fold', 'ar_digits', 'norm_phone', 'complaint_phone',
       'spec_count',                                       // the four room-count columns on properties (0204)
       'jsonb_key_count', 'rating_score', 'add_business_days',                  // called by the API
@@ -2771,7 +2777,10 @@ describe('a grant cannot be talked into anything', () => {
         'session_logout', 'session_logout_all',
         // 13: A7's doors — each writes its own challenge or elevation and answers a challenge
         // id, a sealed secret the API opens, or an expiry the route returns; none is stored.
-        'moderator_totp_challenge', 'moderator_totp_fail', 'moderator_elevate']],
+        'moderator_totp_challenge', 'moderator_totp_fail', 'moderator_elevate',
+        // 15: the proof doors (0222) — each writes its own pending code or proof and answers
+        // an outcome, a number to send to, or attempts left; none is stored.
+        'contact_proof_issue', 'contact_proof_verify']],
       ['a JS helper in the exporter shares the name; the SQL digest is reached, and pinned, through '
        + 'complaint_digest', ['digest']],
     ];

@@ -22,10 +22,12 @@
 //
 // The name, the about text and the city are published (directory, contractor page). The
 // contact number, the WhatsApp number and the website are STORED here and published
-// nowhere yet: the contractor page shows the login number (0200, 0202). Whether a typed
-// number replaces it is an owner decision (docs/YOUR-STEPS.md, BE) — a typed number is
-// any number that normalises, with no proof it is the contractor's (mokawlon-a0, 14).
+// only once PROVED: the owner decided (YOUR-STEPS BE) that a typed number replaces the
+// login number on the contractor page only after a code sent to it is entered back
+// (`requestContactProof`, `verifyContactProof`, 0222). Changing a number unproves it. The
+// website is stored and shown nowhere.
 
+import { createHmac } from 'node:crypto';
 import type { Tx } from './actor.ts';
 
 export interface MeTrade { id: number; label: string; primary: boolean }
@@ -35,7 +37,10 @@ export interface MeContractor {
   hourlyRateMinor: number | null;
   hourlyRateText: string | null;
   contactPhone: string | null;
+  /** Proved by a code sent to it (0222): only then is it shown on the contractor page. */
+  contactPhoneProved: boolean;
   whatsappPhone: string | null;
+  whatsappPhoneProved: boolean;
   website: string | null;
   teamSize: number | null;
   foundedYear: number | null;
@@ -80,7 +85,8 @@ export async function readMe(tx: Tx): Promise<MeView | null> {
             a.verified_at, a.nafath_verified_at IS NOT NULL AS nafath, a.email_verified_at IS NOT NULL AS email_verified,
             a.created_at, app_is_moderator() AS moderator,
             p.account_id IS NOT NULL AS has_profile, p.is_available, p.hourly_rate_minor, p.hourly_rate_text,
-            p.contact_phone, p.whatsapp_phone, p.website, p.team_size, p.founded_year, p.travel_radius_km,
+            p.contact_phone, p.contact_phone_proved_at IS NOT NULL AS contact_proved,
+            p.whatsapp_phone, p.whatsapp_phone_proved_at IS NOT NULL AS whatsapp_proved, p.website, p.team_size, p.founded_year, p.travel_radius_km,
             p.min_project_value, p.max_project_value, p.services_freetext, p.rating_count, p.rating_avg
        FROM accounts a
        LEFT JOIN cities c ON c.id = a.city_id
@@ -97,7 +103,9 @@ export async function readMe(tx: Tx): Promise<MeView | null> {
       hourlyRateMinor: num(a.hourly_rate_minor),
       hourlyRateText: (a.hourly_rate_text as string | null) ?? null,
       contactPhone: (a.contact_phone as string | null) ?? null,
+      contactPhoneProved: a.contact_proved === true,
       whatsappPhone: (a.whatsapp_phone as string | null) ?? null,
+      whatsappPhoneProved: a.whatsapp_proved === true,
       website: (a.website as string | null) ?? null,
       teamSize: num(a.team_size),
       foundedYear: num(a.founded_year),
@@ -308,4 +316,56 @@ export async function setServices(tx: Tx, tradeIds: number[]): Promise<ServicesO
          FROM unnest($1::smallint[]) WITH ORDINALITY AS t(id, n)`, [tradeIds]);
   }
   return { outcome: 'updated' };
+}
+
+// ---------------------------------------------------------------------------------------
+// Proving a typed number (owner decision BE, 0222)
+// ---------------------------------------------------------------------------------------
+
+export type ContactKind = 'contact' | 'whatsapp';
+
+/**
+ * The stored form of a proof code: HMAC under the sign-in pepper, bound to the contractor
+ * and the kind, so a code for one cannot be replayed as the other's. The number is not in
+ * it — the database holds the number the code went to, and refuses if it has changed.
+ */
+export const proofHash = (pepper: Buffer, accountId: string, kind: ContactKind, code: string): Buffer =>
+  createHmac('sha256', pepper).update(`contact-proof:${accountId}:${kind}:${code}`).digest();
+
+export type ProofRequest =
+  | { outcome: 'sent'; phone: string }
+  | { outcome: 'cooldown'; retryAfterSeconds: number }
+  | { outcome: 'not_a_contractor' | 'no_number' | 'already_proved' | 'daily_limit' };
+
+/**
+ * Charges the meters and stores a code's hash for the caller's own `kind` number. The CODE
+ * is the caller's to send: this answers the number to send it to, and only on 'sent'.
+ */
+export async function requestContactProof(tx: Tx, kind: ContactKind, codeHash: Buffer): Promise<ProofRequest> {
+  const { rows: [r] } = await tx.query(
+    'SELECT outcome, phone, retry_after FROM contact_proof_issue($1, $2)', [kind, codeHash]);
+  switch (r?.outcome) {
+    case 'sent': return { outcome: 'sent', phone: String(r.phone) };
+    case 'cooldown': return { outcome: 'cooldown', retryAfterSeconds: Number(r.retry_after ?? 60) };
+    case 'not_a_contractor': case 'no_number': case 'already_proved': case 'daily_limit':
+      return { outcome: r.outcome };
+    default: throw new Error(`contact_proof_issue answered '${String(r?.outcome)}'`);
+  }
+}
+
+export type ProofCheck =
+  | { outcome: 'proved' }
+  | { outcome: 'wrong_code'; attemptsRemaining: number }
+  | { outcome: 'no_pending_code' | 'expired' | 'too_many_attempts' };
+
+/** Checks a code. A wrong one is counted and COMMITS: it is an outcome, never a throw. */
+export async function verifyContactProof(tx: Tx, kind: ContactKind, codeHash: Buffer): Promise<ProofCheck> {
+  const { rows: [r] } = await tx.query(
+    'SELECT outcome, attempts_remaining FROM contact_proof_verify($1, $2)', [kind, codeHash]);
+  switch (r?.outcome) {
+    case 'ok': return { outcome: 'proved' };
+    case 'wrong_code': return { outcome: 'wrong_code', attemptsRemaining: Number(r.attempts_remaining ?? 0) };
+    case 'no_pending_code': case 'expired': case 'too_many_attempts': return { outcome: r.outcome };
+    default: throw new Error(`contact_proof_verify answered '${String(r?.outcome)}'`);
+  }
 }

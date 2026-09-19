@@ -3,6 +3,11 @@
 //   GET   /api/v1/me            → MeView
 //   PATCH /api/v1/me            { name?, cityId?, aboutMe?, locale?, contractor?: {…} } → MeView
 //   PUT   /api/v1/me/services   { tradeIds: [≤20, distinct] }                          → MeView
+//   POST  /api/v1/me/contact-proof         { kind }        → { expiresInSeconds }: a code to the typed number
+//   POST  /api/v1/me/contact-proof/verify  { kind, code }  → MeView, the number now proved
+//
+// The last two are owner decision BE (0222): a typed contact or WhatsApp number is shown on
+// the contractor page only once a code sent TO IT has come back.
 //
 // Signed in through `guards().signedIn` — the same guard as sign-out, the same live-sign-in
 // check in `withActor`. Every write answers the row as it now is, read in the SAME
@@ -15,7 +20,11 @@
 
 import type { FastifyInstance } from 'fastify';
 import { withActor } from '../../core/src/actor.ts';
-import { readMe, setServices, updateMe, type MeView, type ProfilePatch } from '../../core/src/me.ts';
+import {
+  proofHash, readMe, requestContactProof, setServices, updateMe, verifyContactProof,
+  type ContactKind, type MeView, type ProfilePatch,
+} from '../../core/src/me.ts';
+import { newCode } from '../../core/src/auth.ts';
 import { errorResponses, fail, guards, type AuthRouteDeps } from './auth-routes.ts';
 
 const str = (max: number) => ({ type: 'string', maxLength: max }) as const;
@@ -28,7 +37,10 @@ const ERROR_WITH_FIELD = {
   properties: {
     error: {
       type: 'object',
-      properties: { code: { type: 'string' }, field: { type: 'string' }, reason: { type: 'string' } },
+      properties: {
+        code: { type: 'string' }, field: { type: 'string' }, reason: { type: 'string' },
+        attemptsRemaining: { type: 'integer' }, retryAfterSeconds: { type: 'integer' },
+      },
       required: ['code'],
     },
   },
@@ -53,7 +65,9 @@ const ME_VIEW = {
       properties: {
         isAvailable: { type: 'boolean' }, hourlyRateMinor: { type: ['integer', 'null'] },
         hourlyRateText: { type: ['string', 'null'] }, contactPhone: { type: ['string', 'null'] },
-        whatsappPhone: { type: ['string', 'null'] }, website: { type: ['string', 'null'] },
+        contactPhoneProved: { type: 'boolean' },
+        whatsappPhone: { type: ['string', 'null'] }, whatsappPhoneProved: { type: 'boolean' },
+        website: { type: ['string', 'null'] },
         teamSize: { type: ['integer', 'null'] }, foundedYear: { type: ['integer', 'null'] },
         travelRadiusKm: { type: ['integer', 'null'] }, minProjectValue: { type: ['integer', 'null'] },
         maxProjectValue: { type: ['integer', 'null'] },
@@ -72,7 +86,7 @@ const ME_VIEW = {
   required: ['id', 'name', 'role', 'contractor'],
 } as const;
 
-const responses = { 200: ME_VIEW, ...errorResponses, 400: ERROR_WITH_FIELD, 409: ERROR_WITH_FIELD };
+const responses = { 200: ME_VIEW, ...errorResponses, 400: ERROR_WITH_FIELD, 409: ERROR_WITH_FIELD, 429: ERROR_WITH_FIELD };
 
 export function registerMeRoutes(app: FastifyInstance, deps: AuthRouteDeps): void {
   const { signedIn } = guards(deps);
@@ -166,7 +180,67 @@ export function registerMeRoutes(app: FastifyInstance, deps: AuthRouteDeps): voi
     }
     return answer(out, reply);
   });
+
+  // BE — send a code to the typed number. The code's hash is stored and both meters are
+  // charged in one committed transaction BEFORE the message goes, so a failed send cannot
+  // be retried faster than the cooldown.
+  app.post('/api/v1/me/contact-proof', {
+    schema: {
+      body: { type: 'object', additionalProperties: false, required: ['kind'], properties: { kind: KIND } },
+      response: {
+        200: { type: 'object', properties: { expiresInSeconds: { type: 'integer' } }, required: ['expiresInSeconds'] },
+        ...errorResponses, 409: ERROR_WITH_FIELD, 429: ERROR_WITH_FIELD,
+      },
+    },
+  }, async (req, reply) => {
+    const r = await signedIn(req, reply); if (!r) return reply;
+    const { kind } = req.body as { kind: ContactKind };
+    const code = newCode();
+    const out = await withActor(r.tx, r.actor, (tx) =>
+      requestContactProof(tx, kind, proofHash(r.auth.cfg.pepper, r.actor.accountId, kind, code)));
+    switch (out.outcome) {
+      case 'sent':
+        try {
+          await r.auth.sender.send(out.phone, code, 'whatsapp');
+        } catch {
+          return fail(reply, 502, 'send_failed');
+        }
+        // The number is the caller's own and not echoed: the screen already shows it.
+        return reply.code(200).send({ expiresInSeconds: PROOF_TTL_SECONDS });
+      case 'cooldown':
+        reply.header('retry-after', String(out.retryAfterSeconds));
+        return fail(reply, 429, 'cooldown', { retryAfterSeconds: out.retryAfterSeconds });
+      case 'daily_limit': return fail(reply, 429, 'daily_limit');
+      default: return fail(reply, 409, 'conflict', { reason: out.outcome });
+    }
+  });
+
+  // BE — check the code; the number is proved, and the contractor page shows it.
+  app.post('/api/v1/me/contact-proof/verify', {
+    schema: {
+      body: {
+        type: 'object', additionalProperties: false, required: ['kind', 'code'],
+        properties: { kind: KIND, code: { type: 'string', pattern: '^[0-9]{6}$' } },
+      },
+      response: responses,
+    },
+  }, async (req, reply) => {
+    const r = await signedIn(req, reply); if (!r) return reply;
+    const { kind, code } = req.body as { kind: ContactKind; code: string };
+    // Two transactions, not one: a wrong code's counted attempt must COMMIT, and the view
+    // afterwards is read as it now is.
+    const out = await withActor(r.tx, r.actor, (tx) =>
+      verifyContactProof(tx, kind, proofHash(r.auth.cfg.pepper, r.actor.accountId, kind, code)));
+    if (out.outcome === 'wrong_code') return fail(reply, 400, 'wrong_code', { attemptsRemaining: out.attemptsRemaining });
+    if (out.outcome === 'too_many_attempts') return fail(reply, 429, 'too_many_attempts');
+    if (out.outcome !== 'proved') return fail(reply, 400, out.outcome);
+    return answer(await withActor(r.tx, r.actor, (tx) => readMe(tx)), reply);
+  });
 }
+
+const KIND = { type: 'string', enum: ['contact', 'whatsapp'] } as const;
+/** How long a proof code lives: 0222's `expires_at`. */
+const PROOF_TTL_SECONDS = 300;
 
 /** A refusal carried out of the transaction, so the transaction rolls back rather than commits half. */
 class Refused extends Error {

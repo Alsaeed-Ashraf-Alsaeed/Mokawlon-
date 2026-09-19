@@ -125,6 +125,11 @@ export interface ContractorDetail {
    * anything else.
    */
   phone: string;
+  /**
+   * The number the WhatsApp button opens: the contractor's PROVED WhatsApp number, else
+   * `phone`. Never an unproved typed number (owner decision BE, 0222).
+   */
+  whatsapp: string;
   joinedAt: string;
   isAvailable: boolean;
   ratingCount: number;
@@ -302,7 +307,8 @@ function detail(r: Record<string, unknown>, matchedBy: MatchedBy): ContractorDet
     // account passed Nafath is the whole of the public fact, and the WHEN is
     // nobody's business.
     nafathVerified: r.nafath_verified_at !== null && r.nafath_verified_at !== undefined,
-    phone: String(r.phone ?? ''),
+    phone: String(r.proved_contact ?? r.login_phone ?? ''),
+    whatsapp: String(r.proved_whatsapp ?? r.proved_contact ?? r.login_phone ?? ''),
     // The Riyadh DAY, never the instant — as C1's card (`contractors.ts` says why). The
     // card rounded it and this page, one link away, still published the instant to the
     // microsecond (`mokawlon-47`, 8a verification).
@@ -360,7 +366,14 @@ export async function contractorById(
             -- A shared view is the wrong place for a column not every reader
             -- may see. This subquery is one primary-key lookup on the single row
             -- this route already fetched, and only mokawlon_app can run it.
-            (SELECT a.phone FROM accounts a WHERE a.id = d.id) AS phone,
+            (SELECT a.phone FROM accounts a WHERE a.id = d.id) AS login_phone,
+            -- A TYPED NUMBER ONLY ONCE PROVED (owner decision BE, 0222): a code sent to it
+            -- came back. Unproved, the page keeps the login number, as it always has; a
+            -- changed number is unproved again by 0222's trigger.
+            (SELECT CASE WHEN p.contact_phone_proved_at IS NOT NULL THEN p.contact_phone END
+               FROM contractor_profiles p WHERE p.account_id = d.id) AS proved_contact,
+            (SELECT CASE WHEN p.whatsapp_phone_proved_at IS NOT NULL THEN p.whatsapp_phone END
+               FROM contractor_profiles p WHERE p.account_id = d.id) AS proved_whatsapp,
             d.verification_status, d.nafath_verified_at,
             to_char(d.created_at AT TIME ZONE 'Asia/Riyadh', 'YYYY-MM-DD') AS joined_on,
             d.is_available, d.rating_count, d.rating_avg,
@@ -451,6 +464,7 @@ export const CONTRACTOR_DETAIL_SCHEMA = {
     verified: { type: 'boolean' },
     nafathVerified: { type: 'boolean' },
     phone: { type: 'string' },
+    whatsapp: { type: 'string' },
     joinedAt: { type: 'string' },
     isAvailable: { type: 'boolean' },
     ratingCount: { type: 'integer' },

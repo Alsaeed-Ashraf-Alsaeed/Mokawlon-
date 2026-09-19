@@ -54,13 +54,17 @@ export async function makeSigner(kid: string, privateKeyPem: string, publishedPu
   return {
     kid,
     async sign({ accountId, sessionId }) {
+      // ONE reading of the clock for both claims: `setIssuedAt()` and a relative
+      // `setExpirationTime('900s')` each read it, and across a second's edge the token
+      // lived 901 seconds (the push gate caught it, batch 15).
+      const now = Math.floor(Date.now() / 1000);
       const token = await new SignJWT({ sid: sessionId })
         .setProtectedHeader({ alg: 'RS256', kid, typ: 'JWT' })
         .setIssuer(ISSUER)
         .setAudience(AUDIENCE)
         .setSubject(accountId)
-        .setIssuedAt()
-        .setExpirationTime(`${ACCESS_TTL_SECONDS}s`)
+        .setIssuedAt(now)
+        .setExpirationTime(now + ACCESS_TTL_SECONDS)
         .setJti(randomUUID())
         .sign(key);
       return { token, expiresInSeconds: ACCESS_TTL_SECONDS };

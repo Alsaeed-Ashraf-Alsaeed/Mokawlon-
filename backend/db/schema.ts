@@ -658,6 +658,16 @@ export interface ComplaintTimelinePublic {
   statusLabel: string | null;
 }
 
+export interface ContactProofs {
+  accountId: string;
+  attempts: Generated<number>;
+  codeHash: Buffer;
+  expiresAt: Timestamp;
+  issuedAt: Generated<Timestamp>;
+  kind: string;
+  phone: string;
+}
+
 export interface ContentViewCounts {
   contentId: string;
   lastAt: Timestamp | null;
@@ -775,6 +785,7 @@ export interface ContractorProfiles {
   accountId: string;
   avgResponseMinutes: Generated<Numeric | null>;
   contactPhone: string | null;
+  contactPhoneProvedAt: Timestamp | null;
   createdAt: Generated<Timestamp>;
   foundedYear: number | null;
   hourlyRateMinor: Int8 | null;
@@ -796,6 +807,7 @@ export interface ContractorProfiles {
   updatedAt: Generated<Timestamp>;
   website: string | null;
   whatsappPhone: string | null;
+  whatsappPhoneProvedAt: Timestamp | null;
 }
 
 export interface ContractorServiceAreas {
@@ -1980,6 +1992,7 @@ export interface DB {
   complaintStatuses: ComplaintStatuses;
   complaintTimeline: ComplaintTimeline;
   complaintTimelinePublic: ComplaintTimelinePublic;
+  contactProofs: ContactProofs;
   contentViewCounts: ContentViewCounts;
   contentViews: ContentViews;
   contentViewsOf: ContentViewsOf;

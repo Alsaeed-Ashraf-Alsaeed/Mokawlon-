@@ -238,8 +238,10 @@ describe('what the route answers', () => {
     // it. YOUR-STEPS AQ: the owner was asked whether a contractor's phone is
     // public and said yes, so `d.phone` is now a declared field. The two
     // columns beside it are NOT — `contractor_profiles.contact_phone` and
-    // `whatsapp_phone` sit on the table this view joins, `mokawlon_app` may
-    // read both, and nothing writes either.
+    // `whatsapp_phone` sit on the table this view joins and `mokawlon_app` may
+    // read both. Since batch 14 a contractor writes them, and since 15 (owner
+    // decision BE) they reach the page ONLY through the query's own proved_*
+    // columns: raw, as here, they must never come through.
     //
     // Which makes this a sharper adversarial case than it was. Before, every
     // phone-shaped column had to vanish, and a test that drops everything
@@ -249,7 +251,7 @@ describe('what the route answers', () => {
     // like a phone".
     const OWN = '+9665YYYYYYYY';
     const { db } = fake([[/portfolio_total/, [directoryRow({
-      contact_phone: LEAK, whatsapp_phone: LEAK, phone: OWN,
+      contact_phone: LEAK, whatsapp_phone: LEAK, login_phone: OWN, proved_contact: null, proved_whatsapp: null,
       email: 'x@y.z', suspension_reason: 'fraud', name_folded: 'x', search: 'x',
     })]]]);
     const body = await contractorById(db, ID, 'id') as unknown as Record<string, unknown>;
@@ -258,6 +260,7 @@ describe('what the route answers', () => {
       assert.equal(body[leaked], undefined, `the shaping passed ${leaked} through`);
     }
     assert.equal(body.phone, OWN, 'the contractor s own number was dropped (AQ says it is public)');
+    assert.equal(body.whatsapp, OWN, 'with nothing proved, WhatsApp is not the login number');
     assert.ok(!JSON.stringify(body).includes('XXXX'),
       'a number the contractor never published reached the body');
     // The control: it did not simply return nothing.

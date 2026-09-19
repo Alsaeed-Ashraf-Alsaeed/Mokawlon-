@@ -24,11 +24,10 @@
  * contractor will get decides whether it is shown at all; until that switch exists it is
  * shown, as the live page shows it (F7's pattern: shown until they turn it off).
  *
- * WHEN THE ACCOUNT SCREENS BUILD THAT SWITCH: C2 publishes `accounts.phone`, the login
- * number, because nothing writes `contractor_profiles.contact_phone` yet and Firestore has
- * one number per user. Whatever starts writing a separate contact number must also change
- * which one C2 publishes: the marketplace's rule, dial the advertised number and never the
- * login, would then apply here too (`mokawlon-47`, 8c audit).
+ * WHICH NUMBER (batch 15, owner decision BE): on Postgres, C2 publishes the contractor's
+ * typed contact number only once it is PROVED by a code sent to it, and the login number
+ * until then; `whatsapp` is the proved WhatsApp number, else `phone`. Firestore has one
+ * number per user, so there both are that number.
  *
  * ## What only a Firestore page carries, until the write flip
  *
@@ -69,8 +68,10 @@ export interface ContractorDetailView {
   /** Trade labels, primary first. The first is the one the related rail and the quote link use. */
   trades: string[];
   aboutMe: string;
-  /** The contractor's business contact, for the call and WhatsApp buttons. `''` when none. */
+  /** The contractor's business contact, for the call button and the structured data. `''` when none. */
   phone: string;
+  /** The number the WhatsApp button opens: a proved WhatsApp number, else `phone`. */
+  whatsapp: string;
   portfolio: PortfolioView[];
   /** How many works there are in all; the strip may show fewer. */
   portfolioTotal: number;
@@ -144,6 +145,7 @@ export function detailFromUser(u: UserModel, reviews: readonly Review[]): Contra
     trades: u.services,
     aboutMe: u.aboutMe,
     phone: u.phone,
+    whatsapp: u.phone,
     portfolio: portfolioOf(u.projects).map((p) => ({
       imageUrl: p.imageUrl, title: p.name, note: p.comment, when: parseStamp(p.date),
     })),
@@ -187,6 +189,7 @@ export function contractorDetailFromCore(
     trades: names.trades,
     aboutMe: d.aboutMe,
     phone: d.phone,
+    whatsapp: d.whatsapp,
     portfolio: d.portfolio.map((p) => ({
       imageUrl: p.imageUrl, title: p.title, note: p.note, when: riyadhDay(p.completedOn ?? ""),
     })),

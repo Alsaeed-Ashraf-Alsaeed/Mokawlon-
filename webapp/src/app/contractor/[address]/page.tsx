@@ -400,12 +400,12 @@ export default async function ContractorPage({ params }: Params) {
                   target={{ kind: "worker", ownerPhone: worker.writeKey.phone }}
                   className="space-y-2.5"
                 >
-                  <CallLinks phone={worker.phone} />
+                  <CallLinks phone={worker.phone} whatsapp={worker.whatsapp} />
                 </ContactLead>
               ) : (
                 // The number itself, without the lead counter, which writes Firestore.
                 <div className="space-y-2.5">
-                  <CallLinks phone={worker.phone} />
+                  <CallLinks phone={worker.phone} whatsapp={worker.whatsapp} />
                 </div>
               ))}
               {actions.chat && worker.writeKey && (
@@ -498,9 +498,9 @@ function Section({
   );
 }
 
-/** The call and WhatsApp links: the number itself. The primary action on a profile — a
+/** The call and WhatsApp links: the numbers themselves (WhatsApp may be a separate, proved number). The primary action on a profile — a
  *  `tel:` link works for a visitor who has never installed the app. */
-function CallLinks({ phone }: { phone: string }) {
+function CallLinks({ phone, whatsapp }: { phone: string; whatsapp: string }) {
   return (
     <>
       <a href={`tel:${phone}`} className="btn btn-primary w-full">
@@ -510,7 +510,7 @@ function CallLinks({ phone }: { phone: string }) {
         اتصال
       </a>
       <a
-        href={`https://wa.me/${phone.replace(/\D/g, "")}`}
+        href={`https://wa.me/${(whatsapp || phone).replace(/\D/g, "")}`}
         target="_blank"
         rel="noopener noreferrer"
         className="btn btn-outline w-full"
