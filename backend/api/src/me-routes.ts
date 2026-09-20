@@ -25,10 +25,11 @@
 import type { FastifyInstance } from 'fastify';
 import { withActor } from '../../core/src/actor.ts';
 import {
-  clearPhoto, completeUpload, deleteCodeHash, deleteMe, proofHash, readMe, requestDeleteCode,
+  addPortfolio, clearPhoto, completeUpload, deleteCodeHash, deleteMe, proofHash, readMe,
+  readPortfolio, removePortfolio, requestDeleteCode,
   requestContactProof, setPhoto,
   setServices, signUpload, updateMe, uploadKeys, verifyContactProof,
-  type ContactKind, type MeView, type ProfilePatch, type UploadKind,
+  type ContactKind, type MeView, type PortfolioAdd, type ProfilePatch, type UploadKind,
 } from '../../core/src/me.ts';
 import type { ObjectStore } from './object-store.ts';
 import { newCode } from '../../core/src/auth.ts';
@@ -230,6 +231,88 @@ export function registerMeRoutes(app: FastifyInstance, deps: MeRouteDeps): void 
       await clearPhoto(tx);
       return readMe(tx);
     }), reply);
+  });
+
+  // B4/B5 — the portfolio: past work, from pictures the caller uploaded (0237). A GET as
+  // well, which the plan does not list: the owner's own list includes hidden rows, and a
+  // client cannot offer to delete a row whose id it has no way to learn.
+  const PORTFOLIO_ITEM = {
+    type: 'object',
+    properties: {
+      id: { type: 'string' }, title: { type: 'string' }, note: { type: 'string' },
+      imageUrl: { type: 'string' }, cityId: { type: ['integer', 'null'] },
+      completedOn: { type: ['string', 'null'] }, projectValue: { type: ['integer', 'null'] },
+      isHidden: { type: 'boolean' }, addedAt: { type: 'string' },
+    },
+    required: ['id', 'title', 'note', 'imageUrl', 'isHidden', 'addedAt'],
+  } as const;
+  const PORTFOLIO_PAGE = {
+    type: 'object', properties: { items: { type: 'array', items: PORTFOLIO_ITEM } }, required: ['items'],
+  } as const;
+
+  app.get('/api/v1/me/portfolio', {
+    schema: { response: { 200: PORTFOLIO_PAGE, ...errorResponses } },
+  }, async (req, reply) => {
+    const r = await signedIn(req, reply); if (!r) return reply;
+    const items = await withActor(r.tx, r.actor, (tx) => readPortfolio(tx));
+    return reply.code(200).send({ items });
+  });
+
+  app.post('/api/v1/me/portfolio', {
+    schema: {
+      body: {
+        type: 'object', additionalProperties: false, required: ['uploadIds'],
+        properties: {
+          // Ten is the database's rule too (0237). The schema says it here so a caller that
+          // sends eleven is told which field is wrong rather than getting an outcome code.
+          uploadIds: {
+            type: 'array', minItems: 1, maxItems: 10, uniqueItems: true,
+            items: { type: 'string', pattern: '^[0-9a-fA-F-]{36}$' },
+          },
+          title: str(200),
+          note: str(2000),
+          cityId: nint(1, 32767),
+          // A date, not a timestamp: a project was finished on a day.
+          completedOn: { type: ['string', 'null'], pattern: '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' },
+          projectValue: nint(0, Number.MAX_SAFE_INTEGER),
+        },
+      },
+      response: {
+        200: { type: 'object', properties: { added: { type: 'integer' } }, required: ['added'] },
+        ...errorResponses, 409: ERROR_WITH_FIELD, 422: ERROR_WITH_FIELD,
+      },
+    },
+  }, async (req, reply) => {
+    const r = await signedIn(req, reply); if (!r) return reply;
+    const body = req.body as PortfolioAdd;
+    const out = await withActor(r.tx, r.actor, (tx) => addPortfolio(tx, body));
+    switch (out.outcome) {
+      case 'added': return reply.code(200).send({ added: out.added });
+      case 'not_a_contractor': return fail(reply, 409, 'conflict', { reason: 'not_a_contractor' });
+      // The cap is a limit on what may exist, not a malformed request: 422, with the number.
+      case 'too_many': return fail(reply, 422, 'too_many_projects', { field: 'uploadIds' });
+      case 'too_many_photos': return fail(reply, 422, 'too_many_photos', { field: 'uploadIds' });
+      case 'unknown_city': return fail(reply, 409, 'conflict', { reason: 'unknown_city' });
+      // One answer for a picture that is not the caller's and one that was never finished:
+      // the id came from this client's own upload, so it knows which of its ids it sent.
+      default: return fail(reply, 409, 'conflict', { reason: 'unknown_photo' });
+    }
+  });
+
+  app.delete('/api/v1/me/portfolio/:id', {
+    schema: {
+      params: {
+        type: 'object', required: ['id'],
+        properties: { id: { type: 'string', pattern: '^[0-9a-fA-F-]{36}$' } },
+      },
+      response: { 204: { type: 'null' }, ...errorResponses, 404: ERROR_WITH_FIELD },
+    },
+  }, async (req, reply) => {
+    const r = await signedIn(req, reply); if (!r) return reply;
+    const { id } = req.params as { id: string };
+    const out = await withActor(r.tx, r.actor, (tx) => removePortfolio(tx, id));
+    if (out === 'unknown') return fail(reply, 404, 'not_found');
+    return reply.code(204).send();
   });
 
   // BE — send a code to the typed number. The code's hash is stored and both meters are

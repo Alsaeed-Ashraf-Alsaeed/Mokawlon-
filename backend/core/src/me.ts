@@ -352,6 +352,86 @@ export async function clearPhoto(tx: Tx): Promise<void> {
 }
 
 // ---------------------------------------------------------------------------------------
+// The portfolio: past work a contractor publishes (B4/B5, 0237)
+
+export interface PortfolioItem {
+  id: string;
+  title: string;
+  note: string;
+  imageUrl: string;
+  cityId: number | null;
+  completedOn: string | null;
+  projectValue: number | null;
+  isHidden: boolean;
+  addedAt: string;
+}
+
+/** The caller's own, hidden rows included — this is their list, not the public gallery. */
+export async function readPortfolio(tx: Tx): Promise<PortfolioItem[]> {
+  const { rows } = await tx.query(
+    // A DAY, FORMATTED BY THE DATABASE. `date` arrives as a JS Date at LOCAL midnight, and
+    // `toISOString()` then converts it to UTC — which in Riyadh (+03) moves it to the
+    // previous day. Measured: a project finished on 2026-03-01 came back as 2026-02-28.
+    // A date is a day, not an instant, so it never becomes a Date at all.
+    `SELECT id, title, note, image_url, city_id,
+            to_char(completed_on, 'YYYY-MM-DD') AS completed_on,
+            project_value, is_hidden, created_at
+       FROM contractor_portfolio WHERE account_id = app_account_id()
+      ORDER BY ordinal, id`);
+  return rows.map((r) => ({
+    id: String(r.id),
+    title: String(r.title ?? ''),
+    note: String(r.note ?? ''),
+    imageUrl: String(r.image_url),
+    cityId: r.city_id === null || r.city_id === undefined ? null : Number(r.city_id),
+    completedOn: r.completed_on === null || r.completed_on === undefined ? null : String(r.completed_on),
+    projectValue: r.project_value === null || r.project_value === undefined ? null : Number(r.project_value),
+    isHidden: r.is_hidden === true,
+    addedAt: new Date(r.created_at as string).toISOString(),
+  }));
+}
+
+export interface PortfolioAdd {
+  uploadIds: string[];
+  title?: string;
+  note?: string;
+  cityId?: number | null;
+  completedOn?: string | null;
+  projectValue?: number | null;
+}
+export type PortfolioOutcome =
+  | { outcome: 'added'; added: number }
+  | { outcome: 'not_a_contractor' | 'too_many' | 'too_many_photos' | 'unknown_city' | 'unknown_photo' };
+
+/**
+ * B4. The pictures are UPLOAD IDS, checked the same way the profile photo is (0235), and
+ * `trade_ids`/`city_id` are copied from the account by the database — a client that chose
+ * them would be filing its work under trades it does not have, and the gallery's filters are
+ * what that would turn into advertising space.
+ */
+export async function addPortfolio(tx: Tx, p: PortfolioAdd): Promise<PortfolioOutcome> {
+  const { rows: [r] } = await tx.query(
+    'SELECT outcome, added FROM portfolio_add($1::uuid[], $2, $3, $4::smallint, $5::date, $6::bigint)',
+    [p.uploadIds, p.title ?? '', p.note ?? '', p.cityId ?? null, p.completedOn ?? null, p.projectValue ?? null]);
+  switch (r?.outcome) {
+    case 'added': return { outcome: 'added', added: Number(r.added) };
+    case 'not_a_contractor': case 'too_many': case 'too_many_photos':
+    case 'unknown_city': case 'unknown_photo':
+      return { outcome: r.outcome };
+    default: throw new Error(`portfolio_add answered '${String(r?.outcome)}'`);
+  }
+}
+
+/** B5. The row goes and its picture is let go, for the worker to remove an hour later. */
+export async function removePortfolio(tx: Tx, id: string): Promise<'removed' | 'unknown'> {
+  const { rows: [r] } = await tx.query('SELECT portfolio_remove($1) AS outcome', [id]);
+  if (r?.outcome !== 'removed' && r?.outcome !== 'unknown') {
+    throw new Error(`portfolio_remove answered '${String(r?.outcome)}'`);
+  }
+  return r.outcome;
+}
+
+// ---------------------------------------------------------------------------------------
 // Proving a typed number (owner decision BE, 0222)
 // ---------------------------------------------------------------------------------------
 

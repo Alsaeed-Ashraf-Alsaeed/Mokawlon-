@@ -400,6 +400,100 @@ describe('uploading a file (19a)', () => {
     await app.close();
   });
 
+  // 19d — the portfolio (0237). Here for the same reason the photo is: what a client sends is
+  // an upload id, so the whole path runs through U1/U2.
+  test('past work is published from uploads, listed back, and removing it lets the picture go', async (t) => {
+    if (needDb(t)) return;
+    const { sweepUploads } = await import('../src/worker.ts');
+    const objects = new Map<string, StoredObject>();
+    const { store, deleted } = fakeStore(objects);
+    const app = buildServer({ probes: [], keys: [], auth, tx: pool!, store });
+    const uploaded = async () => {
+      const { id } = (await app.inject({ method: 'POST', url: '/api/v1/uploads/sign', payload: { kind: 'public_image', contentType: 'image/webp', bytes: 64 }, headers: me.headers })).json();
+      const row = (await owner!.query('SELECT object_key, public_key FROM uploads WHERE id = $1', [id])).rows[0];
+      objects.set(row.object_key, { bytes: 64, contentType: 'image/webp' });
+      const done = await app.inject({ method: 'POST', url: `/api/v1/uploads/${id}/complete`, headers: me.headers });
+      assert.equal(done.statusCode, 200, 'the fixture never completed, so this would measure nothing');
+      return { id, url: done.json().url as string, key: row.public_key as string };
+    };
+    // This account signed up as a customer, so the portfolio door refuses it until it has a
+    // contractor profile — which is itself one of the rules under test.
+    const noProfile = await uploaded();
+    const refused = await app.inject({ method: 'POST', url: '/api/v1/me/portfolio', payload: { uploadIds: [noProfile.id] }, headers: me.headers });
+    assert.deepEqual([refused.statusCode, refused.json()], [409, { error: { code: 'conflict', reason: 'not_a_contractor' } }]);
+    await owner!.query('INSERT INTO contractor_profiles (account_id) VALUES ($1) ON CONFLICT DO NOTHING', [me.id]);
+
+    const a = await uploaded(); const b = await uploaded();
+    const made = await app.inject({ method: 'POST', url: '/api/v1/me/portfolio', payload: { uploadIds: [a.id, b.id], title: 'مجلس', note: 'تشطيب', completedOn: '2026-03-01' }, headers: me.headers });
+    assert.deepEqual([made.statusCode, made.json()], [200, { added: 2 }]);
+
+    // SOMEBODY ELSE'S WORK, so the list has something to leak. The read policy on this table
+    // is `USING (true)` for the app role — RLS does NOT scope this, the WHERE clause in the
+    // query is the only layer — and a test with one account's rows in it cannot tell the
+    // difference. Measured: dropping that WHERE left this file green until this row existed.
+    // Made fresh, not upserted: a run that died before its cleanup would otherwise leave the
+    // row behind and the insert below would collide on (account_id, image_url).
+    await owner!.query("DELETE FROM accounts WHERE phone = '+966552170075'");
+    const stranger = (await owner!.query(
+      `INSERT INTO accounts (phone, name, is_canary) VALUES ('+966552170075', 'غريب', true) RETURNING id`)).rows[0].id;
+    await owner!.query('INSERT INTO contractor_profiles (account_id) VALUES ($1) ON CONFLICT DO NOTHING', [stranger]);
+    await owner!.query(
+      `INSERT INTO contractor_portfolio (account_id, ordinal, title, image_url)
+       VALUES ($1, 1, 'ليس لي', 'https://files.mokawlon.com/public/images/stranger.webp')`, [stranger]);
+
+    const list = await app.inject({ method: 'GET', url: '/api/v1/me/portfolio', headers: me.headers });
+    assert.equal(list.statusCode, 200);
+    const items = list.json().items as { id: string; imageUrl: string; title: string; completedOn: string }[];
+    assert.ok(!items.some((i) => i.title === 'ليس لي'), 'the list published another account\'s portfolio');
+    assert.deepEqual(items.map((i) => i.imageUrl), [a.url, b.url]);
+    assert.deepEqual(items.map((i) => i.title), ['مجلس', 'مجلس']);
+    assert.equal(items[0].completedOn, '2026-03-01', 'a date came back as something other than a day');
+
+    // Removing one lets its picture go; the worker removes the object an hour later.
+    const gone = await app.inject({ method: 'DELETE', url: `/api/v1/me/portfolio/${items[0].id}`, headers: me.headers });
+    assert.equal(gone.statusCode, 204);
+    assert.equal((await app.inject({ method: 'DELETE', url: `/api/v1/me/portfolio/${items[0].id}`, headers: me.headers })).statusCode, 404);
+    const worker = new pg.Pool({ connectionString: CONN.replace('mokawlon_owner', 'mokawlon_worker') });
+    try {
+      await owner!.query("UPDATE uploads SET detached_at = now() - interval '2 hours' WHERE id = $1", [a.id]);
+      await sweepUploads(worker, store);
+      assert.ok(deleted.includes(a.key), 'the removed project\'s photograph is still served');
+      assert.equal(objects.has(b.key), true, 'the sweep took a picture that is still published');
+    } finally {
+      await worker.end();
+    }
+    // The row that is still there kept its picture.
+    assert.deepEqual(((await app.inject({ method: 'GET', url: '/api/v1/me/portfolio', headers: me.headers })).json().items as { imageUrl: string }[]).map((i) => i.imageUrl), [b.url]);
+    await owner!.query('DELETE FROM contractor_portfolio WHERE account_id = $1', [me.id]);
+    await owner!.query("DELETE FROM accounts WHERE phone = '+966552170075'");
+    await app.close();
+  });
+
+  test('the portfolio refuses a picture that is not the caller\'s, and a body that is not ids', async (t) => {
+    if (needDb(t)) return;
+    const objects = new Map<string, StoredObject>();
+    const { store } = fakeStore(objects);
+    const app = buildServer({ probes: [], keys: [], auth, tx: pool!, store });
+    await owner!.query('INSERT INTO contractor_profiles (account_id) VALUES ($1) ON CONFLICT DO NOTHING', [me.id]);
+    // Signed but never sent, and an id that is nobody's: one answer for both.
+    const { id } = (await app.inject({ method: 'POST', url: '/api/v1/uploads/sign', payload: { kind: 'public_image', contentType: 'image/webp', bytes: 64 }, headers: me.headers })).json();
+    for (const uploadIds of [[id], ['01890a5d-ac96-774b-bcce-b30209a00999']]) {
+      const out = await app.inject({ method: 'POST', url: '/api/v1/me/portfolio', payload: { uploadIds }, headers: me.headers });
+      assert.deepEqual([out.statusCode, out.json()], [409, { error: { code: 'conflict', reason: 'unknown_photo' } }]);
+    }
+    // The schema refuses a URL, an empty list, eleven, duplicates and an unknown field.
+    const eleven = Array.from({ length: 11 }, (_, i) => `01890a5d-ac96-774b-bcce-b30209a0${String(i).padStart(4, '0')}`);
+    for (const payload of [{ uploadIds: ['https://elsewhere.example/x.webp'] }, { uploadIds: [] },
+                           { uploadIds: eleven }, { uploadIds: [id, id] },
+                           { uploadIds: [id], imageUrl: 'https://elsewhere.example/x.webp' },
+                           { uploadIds: [id], completedOn: 'yesterday' }]) {
+      assert.equal((await app.inject({ method: 'POST', url: '/api/v1/me/portfolio', payload, headers: me.headers })).statusCode, 400,
+        `the route accepted ${JSON.stringify(payload)}`);
+    }
+    assert.equal(Number((await owner!.query('SELECT count(*) FROM contractor_portfolio WHERE account_id = $1', [me.id])).rows[0].count), 0);
+    await app.close();
+  });
+
   test('the worker sweeps a signature nobody finished: the OBJECT first, then the row', async (t) => {
     if (needDb(t)) return;
     const { sweepUploads } = await import('../src/worker.ts');

@@ -795,6 +795,7 @@ export interface ContractorPortfolio {
    * The trades THIS photograph shows, overriding the contractor's own list. '{}' means the photograph does not say, and the account answers instead — not that it shows no trade. See 0203.
    */
   tradeIds: Generated<number[]>;
+  uploadId: string | null;
 }
 
 export interface ContractorProfiles {

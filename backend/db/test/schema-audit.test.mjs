@@ -113,6 +113,12 @@ const APP_DEFINERS = [
   // an id that is not the caller's answers `unknown`, the same as one that never existed.
   { sig: 'account_photo_set(uuid)', call: 'account_photo_set($1)', open: null },
   { sig: 'account_photo_clear()', call: 'account_photo_clear()', open: null },
+  // 19d (0237): the portfolio. Same shape — upload ids, never URLs — and the filter columns
+  // are copied from the account inside the door, so a caller cannot file work under a trade
+  // it does not have. A row that is not the caller's answers `unknown`.
+  { sig: 'portfolio_add(uuid[],text,text,smallint,date,bigint)',
+    call: "portfolio_add(ARRAY[$1]::uuid[], '', '', NULL, NULL, NULL)", open: null },
+  { sig: 'portfolio_remove(uuid)', call: 'portfolio_remove($1)', open: null },
   { sig: 'blocked_between(uuid,uuid)', call: 'blocked_between($1,$2)',
     open: null },
   // Decision P's guard. Same shape and same reason as the one above: a definer
@@ -2214,6 +2220,7 @@ describe('nothing is declared and then forgotten', () => {
       'uploads_stale', 'upload_forget',                   // and the worker's sweep of what nobody finished (0231)
       'account_photo_set', 'account_photo_clear',         // 19c: the picture, from an upload (0235)
       'uploads_detached',                                 // and the sweep of the one it replaced
+      'portfolio_add', 'portfolio_remove',                // 19d: past work, from checked uploads (0237)
       'parse_loose_price',                                // the free-text price, at last
       'trg_listings_publish', 'trg_listing_photo_floor',
       // AA: a deleted or suspended owner's adverts stay in the table and come
@@ -2827,7 +2834,10 @@ describe('a grant cannot be talked into anything', () => {
         'uploads_stale', 'upload_forget',
         // 19c: the picture write and the sweep of the picture it replaced (0235). Each writes
         // its own rows and answers an outcome the caller acts on once; nothing keeps them.
-        'account_photo_set', 'account_photo_clear', 'uploads_detached']],
+        'account_photo_set', 'account_photo_clear', 'uploads_detached',
+        // 19d: the portfolio writes. Each writes its own rows and answers an outcome and a
+        // count the caller acts on once; nothing keeps either answer (0237).
+        'portfolio_add', 'portfolio_remove']],
       ['a JS helper in the exporter shares the name; the SQL digest is reached, and pinned, through '
        + 'complaint_digest', ['digest']],
     ];

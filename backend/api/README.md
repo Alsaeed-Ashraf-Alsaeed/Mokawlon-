@@ -186,6 +186,16 @@ removes its object an hour later — an hour because a page somebody has open is
 it. A client should NOT poll a completed upload: completing is charged 300 a day (0234), and
 the charge is per ask, whether or not the row was already done.
 
+**The portfolio is published the moment it lands** (19d, 0237). `GET /api/v1/me/portfolio`
+lists the caller's own rows, hidden ones included; `POST` takes `{uploadIds[1..10], title?,
+note?, cityId?, completedOn?, projectValue?}` and makes one row per picture; `DELETE
+/api/v1/me/portfolio/:id` removes one and lets its picture go, for the worker to sweep an
+hour later. The app role writes none of it — `app_write_surface` says ins/upd/del false — and
+`trade_ids` and `city_id` are copied from the ACCOUNT inside the door: they are what the
+`/ideas` gallery filters on, so a contractor who could choose them would be filing work under
+trades they do not have. Two hundred rows is the cap, ten photographs the most in one call,
+and a call with one bad picture publishes none of them.
+
 **A moderator's second factor (A7) needs `TOTP_KEK`**: 32 bytes of base64, kept with
 the other secrets. Unset, `POST /api/v1/auth/elevate` alone answers 503
 `not_configured`. Moderators enrol from a machine holding the owner URL and that key,
