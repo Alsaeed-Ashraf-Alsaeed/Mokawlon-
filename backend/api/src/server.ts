@@ -73,6 +73,7 @@ import type { TxPool } from '../../core/src/actor.ts';
 import type { AuthDeps } from './auth-config.ts';
 import { registerAuthRoutes } from './auth-routes.ts';
 import { registerMeRoutes } from './me-routes.ts';
+import type { ObjectStore } from './object-store.ts';
 import { isSessionEnded } from '../../core/src/actor.ts';
 
 export interface ServerDeps {
@@ -86,6 +87,8 @@ export interface ServerDeps {
   tx?: TxPool;
   /** Sign-in's configuration; absent, the sign-in routes answer 503 (`auth-config.ts`). */
   auth?: AuthDeps;
+  /** Where uploaded bytes go (U1, U2). Absent until a store box exists: those routes 503. */
+  store?: ObjectStore;
   /**
    * Which proxy's `X-Forwarded-For` to believe for the caller's address — the per-IP
    * sign-in meters key on it. Behind Caddy on the same box that is the loopback; `false`
@@ -275,7 +278,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
   // Sign-in, in its own module: the first routes that write (11c).
   registerAuthRoutes(app, { auth: deps.auth, tx: deps.tx, report: (name, message) => reportFailure(deps.health, name, message) });
   // B1-B3: the signed-in account's own row (14), behind the same guard.
-  registerMeRoutes(app, { auth: deps.auth, tx: deps.tx });
+  registerMeRoutes(app, { auth: deps.auth, tx: deps.tx, store: deps.store });
 
   // ---------------------------------------------------------------- C1
   //

@@ -218,7 +218,9 @@ describe('the deliberate divergences, so they are decisions and not drift', () =
   });
 
   test('every type with no Dart source is named and accounted for', () => {
-    const invented = ['request_photo_kind', 'saved_kind', 'device_platform', 'outbox_status'];
+    // `upload_kind` (0230) is invented too: the live app has no enum for it — each screen
+    // calls its own uploader — and the four kinds are the store's prefixes (plan §8).
+    const invented = ['request_photo_kind', 'saved_kind', 'device_platform', 'outbox_status', 'upload_kind'];
     const external = ['registry_outcome', 'complaint_actor', 'otp_channel', 'notification_target'];
     const accounted = new Set([...Object.keys(PORTS), ...invented, ...external]);
     const orphans = [...pgEnums.keys()].filter((n) => !accounted.has(n));

@@ -417,3 +417,52 @@ export async function deleteMe(tx: Tx, codeHash: Buffer): Promise<DeleteOutcome>
     default: throw new Error(`account_delete_confirm answered '${String(r?.outcome)}'`);
   }
 }
+
+// ---------------------------------------------------------------------------------------
+// U1, U2 — uploading a file
+// ---------------------------------------------------------------------------------------
+
+export type UploadKind = 'public_image' | 'verification_doc' | 'stage_evidence' | 'chat_image';
+
+export type SignOutcome =
+  | { outcome: 'signed'; id: string; objectKey: string }
+  | { outcome: 'unsupported_type' | 'too_large' | 'daily_limit' };
+
+/**
+ * U1. The DATABASE mints the key (0230): a client that chose its own could write over
+ * somebody else's object, or put a file where the public bucket serves it. What comes back
+ * is the id to complete with and the key to sign a PUT for — never a URL to anywhere else.
+ */
+export async function signUpload(
+  tx: Tx, kind: UploadKind, contentType: string, bytes: number,
+): Promise<SignOutcome> {
+  const { rows: [r] } = await tx.query(
+    'SELECT outcome, id, object_key FROM upload_sign($1::upload_kind, $2, $3)', [kind, contentType, bytes]);
+  switch (r?.outcome) {
+    case 'signed': return { outcome: 'signed', id: String(r.id), objectKey: String(r.object_key) };
+    case 'unsupported_type': case 'too_large': case 'daily_limit': return { outcome: r.outcome };
+    default: throw new Error(`upload_sign answered '${String(r?.outcome)}'`);
+  }
+}
+
+export type CompleteOutcome =
+  | { outcome: 'done'; url: string | null }
+  | { outcome: 'unknown' | 'mismatch' };
+
+/**
+ * U2. `bytes` and `contentType` are what the STORE reported for the object, never what the
+ * client said: the signature promised a size and a type, and this is where that promise is
+ * kept. `publicUrl` is recorded only for a public image; the private kinds are served by a
+ * signed GET to whoever may see them.
+ */
+export async function completeUpload(
+  tx: Tx, id: string, bytes: number, contentType: string, publicUrl: string | null,
+): Promise<CompleteOutcome> {
+  const { rows: [r] } = await tx.query(
+    'SELECT outcome, url FROM upload_complete($1, $2, $3, $4)', [id, bytes, contentType, publicUrl]);
+  switch (r?.outcome) {
+    case 'done': return { outcome: 'done', url: r.url === null || r.url === undefined ? null : String(r.url) };
+    case 'unknown': case 'mismatch': return { outcome: r.outcome };
+    default: throw new Error(`upload_complete answered '${String(r?.outcome)}'`);
+  }
+}

@@ -7,6 +7,8 @@
 //   POST  /api/v1/me/contact-proof/verify  { kind, code }  → MeView, the number now proved
 //   POST  /api/v1/me/delete-code                           → { expiresInSeconds }: a code to the login number
 //   DELETE /api/v1/me             { code }                → { done: true }: the account, soft-deleted (B6, BG)
+//   POST  /api/v1/uploads/sign    { kind, contentType, bytes } → { id, upload }: a PUT to make (U1)
+//   POST  /api/v1/uploads/:id/complete                     → { done, url }: what the store has (U2)
 //
 // The last two are owner decision BE (0222): a typed contact or WhatsApp number is shown on
 // the contractor page only once a code sent TO IT has come back.
@@ -23,9 +25,11 @@
 import type { FastifyInstance } from 'fastify';
 import { withActor } from '../../core/src/actor.ts';
 import {
-  deleteCodeHash, deleteMe, proofHash, readMe, requestDeleteCode, requestContactProof, setServices, updateMe, verifyContactProof,
-  type ContactKind, type MeView, type ProfilePatch,
+  completeUpload, deleteCodeHash, deleteMe, proofHash, readMe, requestDeleteCode, requestContactProof,
+  setServices, signUpload, updateMe, verifyContactProof,
+  type ContactKind, type MeView, type ProfilePatch, type UploadKind,
 } from '../../core/src/me.ts';
+import type { ObjectStore } from './object-store.ts';
 import { newCode } from '../../core/src/auth.ts';
 import { errorResponses, fail, guards, type AuthRouteDeps } from './auth-routes.ts';
 
@@ -90,7 +94,12 @@ const ME_VIEW = {
 
 const responses = { 200: ME_VIEW, ...errorResponses, 400: ERROR_WITH_FIELD, 409: ERROR_WITH_FIELD, 429: ERROR_WITH_FIELD };
 
-export function registerMeRoutes(app: FastifyInstance, deps: AuthRouteDeps): void {
+export interface MeRouteDeps extends AuthRouteDeps {
+  /** Where uploaded bytes go. Absent — no store is built yet — U1 and U2 answer 503. */
+  store?: ObjectStore;
+}
+
+export function registerMeRoutes(app: FastifyInstance, deps: MeRouteDeps): void {
   const { signedIn, clearCookies } = guards(deps);
   /** The row as it now is, or 401 when the account is gone (it cannot pass 0221, so rarely). */
   const answer = (me: MeView | null, reply: Parameters<typeof fail>[0]) =>
@@ -291,6 +300,98 @@ export function registerMeRoutes(app: FastifyInstance, deps: AuthRouteDeps): voi
     if (out.outcome !== 'deleted') return fail(reply, 400, out.outcome);
     clearCookies(req, reply, r.auth);
     return reply.code(200).send({ done: true });
+  });
+
+  // U1. The key is the DATABASE's (0230); the store signs a PUT for that key and nothing
+  // else, so a client cannot choose where its bytes land.
+  app.post('/api/v1/uploads/sign', {
+    schema: {
+      body: {
+        type: 'object', additionalProperties: false, required: ['kind', 'contentType', 'bytes'],
+        properties: {
+          kind: { type: 'string', enum: ['public_image', 'verification_doc', 'stage_evidence', 'chat_image'] },
+          contentType: { type: 'string', maxLength: 100 },
+          bytes: { type: 'integer', minimum: 1, maximum: 8388608 },
+        },
+      },
+      response: {
+        200: {
+          type: 'object',
+          properties: {
+            id: { type: 'string' },
+            upload: {
+              type: 'object',
+              properties: {
+                url: { type: 'string' },
+                headers: { type: 'object', additionalProperties: { type: 'string' } },
+                expiresInSeconds: { type: 'integer' },
+              },
+            },
+          },
+          required: ['id', 'upload'],
+        },
+        ...errorResponses, 409: ERROR_WITH_FIELD, 413: ERROR_WITH_FIELD, 415: ERROR_WITH_FIELD, 429: ERROR_WITH_FIELD,
+      },
+    },
+  }, async (req, reply) => {
+    const r = await signedIn(req, reply); if (!r) return reply;
+    if (!deps.store) return fail(reply, 503, 'not_configured');
+    const body = req.body as { kind: UploadKind; contentType: string; bytes: number };
+    const out = await withActor(r.tx, r.actor, (tx) => signUpload(tx, body.kind, body.contentType, body.bytes));
+    if (out.outcome === 'unsupported_type') return fail(reply, 415, 'unsupported_type');
+    if (out.outcome === 'too_large') return fail(reply, 413, 'upload_too_large');
+    if (out.outcome === 'daily_limit') return fail(reply, 429, 'daily_limit');
+    if (out.outcome !== 'signed') return fail(reply, 503, 'unavailable');
+    let upload;
+    try {
+      upload = await deps.store.signPut(out.objectKey, body.contentType.toLowerCase(), body.bytes);
+    } catch {
+      // The store is there and would not sign: the row stays unused and the client retries.
+      return fail(reply, 503, 'not_configured');
+    }
+    return reply.code(200).send({ id: out.id, upload });
+  });
+
+  // U2. What the STORE has, not what the client says it sent.
+  app.post('/api/v1/uploads/:id/complete', {
+    schema: {
+      params: {
+        type: 'object', required: ['id'],
+        properties: { id: { type: 'string', pattern: '^[0-9a-fA-F-]{36}$' } },
+      },
+      response: {
+        200: {
+          type: 'object',
+          properties: { done: { type: 'boolean' }, url: { type: ['string', 'null'] } },
+          required: ['done'],
+        },
+        ...errorResponses, 404: ERROR_WITH_FIELD, 409: ERROR_WITH_FIELD,
+      },
+    },
+  }, async (req, reply) => {
+    const r = await signedIn(req, reply); if (!r) return reply;
+    const store = deps.store;
+    if (!store) return fail(reply, 503, 'not_configured');
+    const { id } = req.params as { id: string };
+    // The key is read under the caller's own row (0230), so this cannot HEAD anybody else's.
+    const key = await withActor(r.tx, r.actor, async (tx) =>
+      (await tx.query('SELECT object_key FROM upload_key($1)', [id])).rows[0]?.object_key ?? null);
+    if (key === null) return fail(reply, 404, 'not_found');
+    let object;
+    try {
+      object = await store.head(String(key));
+    } catch {
+      return fail(reply, 503, 'not_configured');
+    }
+    // Nothing there: the client has not sent the bytes, or the store refused them.
+    if (object === null) return fail(reply, 409, 'conflict', { reason: 'nothing_uploaded' });
+    const out = await withActor(r.tx, r.actor, (tx) =>
+      completeUpload(tx, id, object.bytes, object.contentType, store.publicUrl(String(key))));
+    if (out.outcome === 'unknown') return fail(reply, 404, 'not_found');
+    // Not what the signature promised: the row stays unfinished, and the object is the
+    // store's to sweep.
+    if (out.outcome !== 'done') return fail(reply, 409, 'conflict', { reason: 'not_what_was_signed' });
+    return reply.code(200).send({ done: true, url: out.url });
   });
 }
 

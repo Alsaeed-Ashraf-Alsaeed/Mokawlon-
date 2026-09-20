@@ -256,6 +256,13 @@ export enum StageStatus {
   SUBMITTED = "submitted",
 }
 
+export enum UploadKind {
+  CHAT_IMAGE = "chat_image",
+  PUBLIC_IMAGE = "public_image",
+  STAGE_EVIDENCE = "stage_evidence",
+  VERIFICATION_DOC = "verification_doc",
+}
+
 export enum VerificationDocument {
   COMMERCIAL_REGISTRATION = "commercialRegistration",
   FREELANCE_CERTIFICATE = "freelanceCertificate",
@@ -1898,6 +1905,18 @@ export interface Trades {
   ordinal: number;
 }
 
+export interface Uploads {
+  accountId: string;
+  bytes: Int8;
+  completedAt: Timestamp | null;
+  contentType: string;
+  createdAt: Generated<Timestamp>;
+  id: Generated<string>;
+  kind: UploadKind;
+  objectKey: string;
+  publicUrl: string | null;
+}
+
 export interface VerificationDocuments {
   accountId: string;
   bytes: Int8 | null;
@@ -2096,6 +2115,7 @@ export interface DB {
   sponsoredAdTrades: SponsoredAdTrades;
   stageTransitions: StageTransitions;
   trades: Trades;
+  uploads: Uploads;
   verificationDocuments: VerificationDocuments;
   verificationQueue: VerificationQueue;
   verificationRequests: VerificationRequests;

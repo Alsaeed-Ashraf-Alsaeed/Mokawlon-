@@ -104,6 +104,11 @@ const APP_DEFINERS = [
   // and refuse one with no account; neither takes an account argument.
   { sig: 'contact_proof_issue(text,bytea)', call: "contact_proof_issue('contact', sha256('x'))", open: null },
   { sig: 'contact_proof_verify(text,bytea)', call: "contact_proof_verify('contact', sha256('x'))", open: null },
+  // 19a (0230): uploading a file. Each derives the caller and takes no account argument; an
+  // id that is not the caller's answers nothing, so none can be asked about another account.
+  { sig: 'upload_sign(upload_kind,text,bigint)', call: "upload_sign('public_image','image/webp',1000)", open: null },
+  { sig: 'upload_complete(uuid,bigint,text,text)', call: "upload_complete($1,1,'image/webp','https://x/y')", open: null },
+  { sig: 'upload_key(uuid)', call: 'upload_key($1)', open: null },
   { sig: 'blocked_between(uuid,uuid)', call: 'blocked_between($1,$2)',
     open: null },
   // Decision P's guard. Same shape and same reason as the one above: a definer
@@ -2201,6 +2206,7 @@ describe('nothing is declared and then forgotten', () => {
       'property_review', 'retire_expired_properties',
       'property_licence_sweep',                           // 18a: the worker's, and the notice (0226)
       'outbox_claim_kinds', 'push_job',                   // 18b: the queue by kind, and one push (0228)
+      'upload_sign', 'upload_complete', 'upload_key',     // 19a: U1 and U2 (0230)
       'parse_loose_price',                                // the free-text price, at last
       'trg_listings_publish', 'trg_listing_photo_floor',
       // AA: a deleted or suspended owner's adverts stay in the table and come
@@ -2805,7 +2811,10 @@ describe('a grant cannot be talked into anything', () => {
         // since 0229 it writes nothing — it answers the words and the live devices, and the
         // guards it asks (push_allowed, account_is_live) are read by a reader, not a writer.
         'outbox_claim_kinds', 'outbox_ack', 'outbox_fail', 'push_token_bury', 'push_quota_take',
-        'push_job']],
+        'push_job',
+        // 19a: U1 mints the key and records the signature; U2 records what the STORE reported.
+        // Each writes its own row and answers an outcome, an id, or a key the API uses once.
+        'upload_sign', 'upload_complete', 'upload_key']],
       ['a JS helper in the exporter shares the name; the SQL digest is reached, and pinned, through '
        + 'complaint_digest', ['digest']],
     ];
