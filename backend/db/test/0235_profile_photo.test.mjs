@@ -158,6 +158,15 @@ describe('0235 the profile picture', () => {
     // the public address (0233), so there is no second place to look.
     assert.match(row.object_key, /^public\/images\//);
     assert.ok(!(await list()).includes(live.id), 'the picture in use was swept');
+    // 0236: and a row something still POINTS AT is off the list even when it is detached.
+    // Through the doors that cannot happen — both writers move `image_url` before they
+    // detach — so this is the state a future writer would have to create by forgetting the
+    // order, and the sweep refuses it rather than deleting an object an account names.
+    await db.query('UPDATE uploads SET detached_at = now() - $1::interval WHERE id = $2',
+      ['2 hours', live.id]);
+    assert.ok(!(await list()).includes(live.id),
+      'a detached row an account still points at was swept: its image_url now names a deleted object');
+    await db.query('UPDATE uploads SET detached_at = NULL WHERE id = $1', [live.id]);
     // And `upload_forget` removes it, while refusing the one still in use.
     assert.equal((await worker.query('SELECT upload_forget($1) AS n', [gone.id])).rows[0].n, 1);
     assert.equal((await worker.query('SELECT upload_forget($1) AS n', [live.id])).rows[0].n, 0);

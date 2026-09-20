@@ -13,10 +13,12 @@
 //   * EMAIL — the app role may write it and may not read it back (0180): it is hidden from
 //     every other reader of an account row, and a read path for one's own needs its own
 //     door. Nothing verifies an email yet, so nothing shows one.
-//   * THE PHOTO is shown but not writable here: until uploads exist (U1/U2) there is no
-//     image this service has checked, and the photo IS published — on the contractor
-//     page and the directory — so a typed URL would be a tracking pixel or somebody
-//     else's picture.
+//   * THE PHOTO is not part of the patch, and it is now writable — through its own door.
+//     `setPhoto` / `clearPhoto` below take the id of an upload the caller made and U2
+//     confirmed (0233/0235), never a URL: the photo IS published, on the contractor page
+//     and the directory, so a typed URL would be a tracking pixel or somebody else's
+//     picture. `accounts.image_url` is a locked column, so this is not a rule the patch
+//     path could break by forgetting it — the app role cannot write that column at all.
 //
 // ## What is stored and what is published
 //

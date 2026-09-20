@@ -1053,3 +1053,11 @@ Verifying the 503 split, I ran a probe whose earlier steps had already spent the
 
 ### A private prefix is private by the LAST rule, not the one that names it (batch 19b)
 The store's front door denies three prefixes by name and 404s everything else. The schema now mints four private prefixes, three of which are not in that list and are private only because of the final catch-all — while the comment above it claims the matcher is what makes privacy a property of the server. Nothing is exposed, and the sentence is still false, which is how a later `handle /incoming/*` gets added without anyone noticing what it opens. When a change adds a member to a set that a CONFIG enumerates, grep the config, not only the code: reachability stops at the repo's edge.
+
+## 2026-09-20 — batch 19c, audited by mokawlon-a0
+
+### A restatement grants what it does not name, so check it with a catalogue diff (batch 19c)
+`app_lock_cols` re-grants every column it is not told to lock, at INSERT as well as UPDATE, so restating the list for one new column silently handed the app role back the table-level INSERT that the migration beside it had revoked — the ability to make an ACCOUNT, in a diff about a picture. Reading the four columns you expected to change cannot find that, because the damage is in what the statement did NOT mention. Build a database WITHOUT the migration, dump every table and column privilege from both, and diff: the answer is then the whole set rather than the part you thought to look at.
+
+### The sentence a change falsifies is often in the file the change is in (batch 19c)
+The module header of `core/src/me.ts` says the photo is "not writable here: until uploads exist" — directly above the functions this batch added to write it. The route comment and the README were corrected; the file's own header was not. When a batch makes something possible, grep the files it TOUCHED for the sentence that said it was impossible, before grepping the rest of the tree.
