@@ -1,0 +1,196 @@
+// منصة مقاولون — the worker's push delivery against the database, as the worker role (18b).
+//
+// What the database decides — the block, the ceiling, a deleted recipient, a read
+// notification, the device list — is decided inside `push_job` (0228). These are its arms.
+import { test, describe, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import pg from 'pg';
+import { deliverPushes } from '../src/worker.ts';
+import type { PushMessage, PushResult, PushSender, PushTarget } from '../src/push-sender.ts';
+import { describeRejection } from '../../core/src/errors.ts';
+
+const CONN = process.env.DATABASE_URL ?? '';
+const REQUIRED = process.env.MK_DB_OPTIONAL !== '1';
+let worker: pg.Pool | null = null, owner: pg.Client | null = null, why = '';
+
+// Declared in backend/etl/fixtures/known-numbers.txt.
+const READER = '+966552170060';
+const ACTOR = '+966552170061';
+let reader = '', actor = '';
+
+/** As one account, in its own transaction: some rows are only theirs to write or remove. */
+async function asAccount<T>(id: string, work: () => Promise<T>): Promise<T> {
+  await owner!.query('BEGIN');
+  try {
+    await owner!.query("SELECT set_config('app.role','user',true), set_config('app.account_id',$1,true)", [id]);
+    const out = await work();
+    await owner!.query('COMMIT');
+    return out;
+  } catch (e) { await owner!.query('ROLLBACK'); throw e; }
+}
+
+async function clean(): Promise<void> {
+  await owner!.query('DELETE FROM outbox WHERE aggregate = $1', ['notification']);
+  // A block first, and as its owner: deleting an account cascades into `blocks`, and the
+  // trigger there refuses a row that is not the caller's — which blocked this cleanup once.
+  const { rows } = await owner!.query('SELECT id FROM accounts WHERE phone = ANY($1)', [[READER, ACTOR]]);
+  for (const r of rows) {
+    await asAccount(String(r.id), () => owner!.query('DELETE FROM blocks WHERE blocker_id = $1', [r.id]));
+  }
+  await owner!.query('DELETE FROM accounts WHERE phone = ANY($1)', [[READER, ACTOR]]);
+}
+before(async () => {
+  if (!CONN) {
+    why = 'DATABASE_URL is not set';
+    if (REQUIRED) throw new Error(`no database was reached (${why}) — every check below would have skipped`);
+    return;
+  }
+  try {
+    owner = new pg.Client({ connectionString: CONN });
+    await owner.connect();
+    worker = new pg.Pool({ connectionString: CONN.replace('mokawlon_owner', 'mokawlon_worker') });
+    await worker.query('SELECT 1');
+    await clean();
+    reader = (await owner.query(`INSERT INTO accounts (phone, name, is_canary) VALUES ($1, 'قارئ', true) RETURNING id`, [READER])).rows[0].id;
+    actor = (await owner.query(`INSERT INTO accounts (phone, name, is_canary) VALUES ($1, 'فاعل', true) RETURNING id`, [ACTOR])).rows[0].id;
+    await owner.query(`INSERT INTO push_tokens (token, account_id, platform) VALUES ('reader-phone-000000000001', $1, 'android')`, [reader]);
+  } catch (err) {
+    worker = null; why = describeRejection(err);
+    if (REQUIRED) throw new Error(`no database was reached (${why})`);
+  }
+});
+after(async () => { if (owner && worker) await clean(); await worker?.end(); await owner?.end(); });
+function needDb(t: { skip(r: string): void }): boolean {
+  if (worker) return false;
+  t.skip(`no database: ${why}`); return true;
+}
+
+/** A notification, which the trigger enqueues as a push event. */
+async function notify(over: { account?: string; actorId?: string | null; bySystem?: boolean; title?: string } = {}): Promise<string> {
+  const { rows: [n] } = await owner!.query(
+    `INSERT INTO notifications (account_id, type, title, body, actor_id, by_system, target_type, target_id)
+     VALUES ($1, 'system', $2, 'نص الإشعار', $3, $4, 'property', uuidv7()) RETURNING id`,
+    [over.account ?? reader, over.title ?? 'عنوان الإشعار', over.actorId === undefined ? actor : over.actorId, over.bySystem ?? false]);
+  return n.id as string;
+}
+const outboxLeft = async () => Number((await owner!.query(
+  "SELECT count(*) FROM outbox WHERE aggregate = 'notification' AND status <> 'done'")).rows[0].count);
+/** Each test starts from an empty queue: a failed event waits for its backoff and would
+ *  otherwise be counted by the next test (measured — it was). */
+const emptyQueue = async () => {
+  await owner!.query("DELETE FROM outbox WHERE aggregate = 'notification'");
+  await owner!.query('DELETE FROM notifications WHERE account_id = ANY($1)', [[reader, actor]]);
+};
+/** What the queue did with one notification's event. */
+const eventOf = async (notification: string) => (await owner!.query(
+  'SELECT status::text, attempts, run_after > now() AS waiting FROM outbox WHERE aggregate_id = $1', [notification])).rows[0];
+
+/** A sender that records what it was asked to send, and answers as told. */
+function sender(answer: (t: PushTarget) => PushResult = (t) => ({ token: t.token, ok: true })): PushSender & { sent: { targets: PushTarget[]; message: PushMessage }[] } {
+  const sent: { targets: PushTarget[]; message: PushMessage }[] = [];
+  return { name: 'capture', sent, async send(targets, message) { sent.push({ targets: [...targets], message }); return targets.map(answer); } };
+}
+
+describe('the worker delivering pushes, as the worker role', () => {
+  test('a notification becomes one push, with its words and its target, and the event is done', async (t) => {
+    if (needDb(t)) return;
+    await emptyQueue();
+    await notify({ title: 'رسالة جديدة' });
+    const s = sender();
+    const out = await deliverPushes(worker!, s, () => {});
+    assert.deepEqual([out.sent, out.nothing, out.retried], [1, 0, 0]);
+    assert.equal(s.sent.length, 1);
+    assert.deepEqual(s.sent[0].targets, [{ token: 'reader-phone-000000000001', platform: 'android' }]);
+    assert.equal(s.sent[0].message.title, 'رسالة جديدة');
+    assert.equal(s.sent[0].message.targetType, 'property');
+    assert.equal(await outboxLeft(), 0, 'the event was not finished');
+  });
+
+  test('the database decides: a block, a read notification, a deleted recipient and no device each send nothing', async (t) => {
+    if (needDb(t)) return;
+    await emptyQueue();
+    // Blocked: the recipient blocked the actor.
+    // A block is written by the person who sets it: the trigger reads app.account_id.
+    await asAccount(reader, () => owner!.query('INSERT INTO blocks (blocker_id, blocked_id) VALUES ($1, $2)', [reader, actor]));
+    await notify();
+    let out = await deliverPushes(worker!, sender(), () => {});
+    assert.deepEqual([out.sent, out.nothing], [0, 1], 'a blocked actor got through');
+    await asAccount(reader, () => owner!.query('DELETE FROM blocks WHERE blocker_id = $1', [reader]));
+    // Read before the queue reached it.
+    const read = await notify();
+    await owner!.query('UPDATE notifications SET read = true WHERE id = $1', [read]);
+    out = await deliverPushes(worker!, sender(), () => {});
+    assert.deepEqual([out.sent, out.nothing], [0, 1], 'a read notification was pushed');
+    // A recipient with no device at all.
+    const silent = (await owner!.query(`INSERT INTO accounts (phone, name, is_canary) VALUES ('+966552170062', 'بلا جهاز', true) RETURNING id`)).rows[0].id;
+    try {
+      await notify({ account: silent });
+      out = await deliverPushes(worker!, sender(), () => {});
+      assert.deepEqual([out.sent, out.nothing], [0, 1]);
+      // And the ceiling was NOT spent on it: the actor's quota is untouched.
+      assert.equal(Number((await owner!.query("SELECT coalesce(sum(sent), 0) FROM push_quota WHERE account_id = $1", [actor])).rows[0].coalesce), 1,
+        'the ceiling was charged for an account with no device');
+    } finally {
+      await owner!.query('DELETE FROM accounts WHERE id = $1', [silent]);
+    }
+    // A deleted recipient.
+    await notify();
+    await owner!.query('UPDATE accounts SET deleted_at = now() WHERE id = $1', [reader]);
+    out = await deliverPushes(worker!, sender(), () => {});
+    assert.deepEqual([out.sent, out.nothing], [0, 1], 'a deleted account was pushed');
+    await owner!.query('UPDATE accounts SET deleted_at = NULL WHERE id = $1', [reader]);
+  });
+
+  test('a dead token is retired for good, and the next round finds no device', async (t) => {
+    if (needDb(t)) return;
+    await emptyQueue();
+    const id = await notify();
+    const out = await deliverPushes(worker!, sender((tk) => ({ token: tk.token, ok: false, dead: true, why: 'UNREGISTERED' })), () => {});
+    assert.deepEqual([out.sent, out.retired, out.retried], [0, 1, 1]);
+    const tok = (await owner!.query("SELECT dead_at IS NOT NULL AS dead, dead_reason FROM push_tokens WHERE token = 'reader-phone-000000000001'")).rows[0];
+    assert.deepEqual(tok, { dead: true, dead_reason: 'UNREGISTERED' });
+    // The event is not finished: it waits out its backoff before anyone claims it again.
+    assert.deepEqual(await eventOf(id), { status: 'pending', attempts: 1, waiting: true });
+    // Once it is due, the round finds the device gone and finishes it.
+    await owner!.query('UPDATE outbox SET run_after = now() WHERE aggregate_id = $1', [id]);
+    const again = await deliverPushes(worker!, sender(), () => {});
+    assert.deepEqual([again.sent, again.nothing], [0, 1]);
+    assert.equal((await eventOf(id)).status, 'done');
+    await owner!.query("UPDATE push_tokens SET dead_at = NULL, dead_reason = NULL WHERE token = 'reader-phone-000000000001'");
+  });
+
+  test('an event older than the cutoff is dropped unsent, and the notification stays in the inbox', async (t) => {
+    if (needDb(t)) return;
+    await emptyQueue();
+    const id = await notify({ title: 'قديم' });
+    await owner!.query("UPDATE outbox SET created_at = now() - interval '30 hours' WHERE aggregate_id = $1", [id]);
+    const s = sender();
+    const out = await deliverPushes(worker!, s, () => {}, { maxAgeHours: 24 });
+    assert.deepEqual([out.stale, out.sent], [1, 0]);
+    assert.equal(s.sent.length, 0);
+    assert.equal(await outboxLeft(), 0);
+    assert.equal(Number((await owner!.query('SELECT count(*) FROM notifications WHERE id = $1', [id])).rows[0].count), 1);
+  });
+
+  test('one recipient gets at most the round\'s cap, however many notifications arrive', async (t) => {
+    if (needDb(t)) return;
+    await emptyQueue();
+    for (let i = 0; i < 5; i++) await notify({ bySystem: true, actorId: null, title: `إشعار ${i}` });
+    const s = sender();
+    const out = await deliverPushes(worker!, s, () => {}, { perRecipient: 3 });
+    assert.deepEqual([out.sent, out.coalesced], [3, 2]);
+    assert.equal(s.sent.length, 3);
+    assert.equal(await outboxLeft(), 0, 'a coalesced event was left unfinished');
+  });
+
+  test('the app role can run neither the claim nor the job', async (t) => {
+    if (needDb(t)) return;
+    const app = new pg.Client({ connectionString: CONN.replace('mokawlon_owner', 'mokawlon_app') });
+    await app.connect();
+    try {
+      for (const sql of ["SELECT * FROM outbox_claim_kinds(ARRAY['notification.created'])", `SELECT * FROM push_job('${reader}')`]) {
+        await assert.rejects(() => app.query(sql), (e: { code?: string }) => e.code === '42501', sql);
+      }
+    } finally { await app.end(); }
+  });
+});

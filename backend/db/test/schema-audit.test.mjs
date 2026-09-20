@@ -2200,6 +2200,7 @@ describe('nothing is declared and then forgotten', () => {
       'trg_properties_publish', 'trg_property_photo_floor', 'trg_property_nafath',
       'property_review', 'retire_expired_properties',
       'property_licence_sweep',                           // 18a: the worker's, and the notice (0226)
+      'outbox_claim_kinds', 'push_job',                   // 18b: the queue by kind, and one push (0228)
       'parse_loose_price',                                // the free-text price, at last
       'trg_listings_publish', 'trg_listing_photo_floor',
       // AA: a deleted or suspended owner's adverts stay in the table and come
@@ -2798,7 +2799,12 @@ describe('a grant cannot be talked into anything', () => {
         // sweep called the three retire_* before this, by a name assembled at run time, which
         // is why the scan never saw them until the worker named them.
         'property_licence_sweep', 'retire_expired_ads', 'retire_expired_listings', 'retire_expired_properties',
-        'suspension_end_sweep', 'session_expire_due']],
+        'suspension_end_sweep', 'session_expire_due',
+        // 18b: delivering a push. The queue's own doors write the row's state; `push_job`
+        // charges the ceiling and answers the words and the devices, which the worker sends
+        // and does not store; the guards it asks answer about the caller's right to send.
+        'outbox_claim_kinds', 'outbox_ack', 'outbox_fail', 'push_job', 'push_token_bury',
+        'push_allowed', 'push_quota_take', 'account_is_live']],
       ['a JS helper in the exporter shares the name; the SQL digest is reached, and pinned, through '
        + 'complaint_digest', ['digest']],
     ];

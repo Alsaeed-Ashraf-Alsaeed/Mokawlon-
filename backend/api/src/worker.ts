@@ -14,9 +14,13 @@
 //   * session_expire_due       — a sign-in past its ninety days is marked expired, so "live"
 //                                keeps meaning live (0020).
 //
+// And the queue (18b): every `notification.created` event becomes a push to the recipient's
+// devices, through `push_job` (0228), which applies the block, the ceiling and the device
+// list inside the database — the worker holds no privilege on an inbox or a device.
+//
 // NOT run, on purpose: `owner_visibility_sweep` — YOUR-STEPS AW says it is not scheduled and
-// does not know about contractor profiles; `complaints_undecided_alert` belongs with the push
-// delivery (the next batch), because an alert nobody receives is not an alert.
+// does not know about contractor profiles; `complaints_undecided_alert` needs somewhere to
+// send an alert to (an operator's channel), which the plan puts with the Telegram alerting.
 //
 // Every sweep answers to the worker role only (`app_is_system()`), so this refuses to start
 // on any other login: the app role would be refused sweep by sweep, and the owner role would
@@ -26,6 +30,7 @@
 // tried again next round.
 
 import pg from 'pg';
+import { logPushSender, type PushSender, type PushTarget } from './push-sender.ts';
 
 export interface Sweep { name: string; sql: string }
 
@@ -82,6 +87,110 @@ export function errorClass(err: unknown): string {
   }
 }
 
+/** What one delivery round did. Every claimed event ends in exactly one of these. */
+export interface Delivered {
+  claimed: number;
+  /** Events whose push was sent (to at least one device). */
+  sent: number;
+  /** Too old to buzz anybody about: acknowledged, and the inbox keeps the notification. */
+  stale: number;
+  /** Beyond this recipient's pushes for this round: acknowledged, the notification stays. */
+  coalesced: number;
+  /** The database had nothing to send: read, blocked, no device, over the ceiling, gone. */
+  nothing: number;
+  /** Left for the next round (the gateway's weather), by pg code or sender reason. */
+  retried: number;
+  /** Dead tokens retired (uninstalled, replaced). */
+  retired: number;
+}
+
+export interface DeliverOptions {
+  /** How many events to claim in one round. */
+  batch?: number;
+  /** Older than this and the push is dropped, not sent: nobody wants yesterday's buzz. */
+  maxAgeHours?: number;
+  /** At most this many pushes to ONE recipient in one round: 450 lapsed licences are 450
+   *  notifications by design, and must not be 450 buzzes (mokawlon-a0, 18a). */
+  perRecipient?: number;
+}
+
+/**
+ * One delivery round. Claims `notification.created` events BY KIND (0228), asks the database
+ * for each one's message and devices, sends, and then acknowledges — so an event is finished
+ * only once it has been sent, dropped for a stated reason, or left for the next round.
+ */
+export async function deliverPushes(
+  db: Db, sender: PushSender | null, report: (line: string) => void = () => {}, opts: DeliverOptions = {},
+): Promise<Delivered> {
+  const out: Delivered = { claimed: 0, sent: 0, stale: 0, coalesced: 0, nothing: 0, retried: 0, retired: 0 };
+  if (!sender) {
+    report('worker: no push sender configured; the queue is left alone');
+    return out;
+  }
+  const batch = opts.batch ?? 20;
+  const maxAgeMs = (opts.maxAgeHours ?? 24) * 3600_000;
+  const perRecipient = opts.perRecipient ?? 3;
+  const { rows: events } = await db.query(
+    `SELECT id, aggregate_id, created_at FROM outbox_claim_kinds(ARRAY['notification.created'], ${Number(batch) | 0})`);
+  out.claimed = events.length;
+  const pushedTo = new Map<string, number>();
+  for (const e of events) {
+    const id = String(e.id);
+    const age = Date.now() - new Date(String(e.created_at)).getTime();
+    // A push is about now. An event older than the cutoff is acknowledged unsent: the
+    // notification is in the inbox either way, and a worker started after a week away must
+    // not deliver a week of buzzes at once (mokawlon-a0, 18a).
+    if (age > maxAgeMs) {
+      await db.query(`SELECT outbox_ack('${id}')`);
+      out.stale++;
+      continue;
+    }
+    const { rows: job } = await db.query(`SELECT * FROM push_job('${String(e.aggregate_id)}')`);
+    if (job.length === 0) { await db.query(`SELECT outbox_ack('${id}')`); out.nothing++; continue; }
+    const recipient = String(job[0].recipient);
+    const already = pushedTo.get(recipient) ?? 0;
+    if (already >= perRecipient) { await db.query(`SELECT outbox_ack('${id}')`); out.coalesced++; continue; }
+    const targets: PushTarget[] = job.map((r) => ({ token: String(r.token), platform: String(r.platform) }));
+    const message = {
+      title: String(job[0].title ?? ''), body: String(job[0].body ?? ''),
+      targetType: job[0].target_type === null || job[0].target_type === undefined ? null : String(job[0].target_type),
+      targetId: job[0].target_id === null || job[0].target_id === undefined ? null : String(job[0].target_id),
+    };
+    let results;
+    try {
+      results = await sender.send(targets, message);
+    } catch (err) {
+      // The gateway refused the batch: the event is the next round's.
+      await db.query(`SELECT outbox_fail('${id}', ${literal(errorClass(err))})`);
+      out.retried++;
+      continue;
+    }
+    for (const r of results) {
+      if (r.ok || !r.dead) continue;
+      // Dead by the gateway's word: retire it, so the next push is not sent into the dark.
+      await db.query(`SELECT push_token_bury(${literal(r.token)}, ${literal(r.why.slice(0, 200))})`);
+      out.retired++;
+    }
+    if (results.some((r) => r.ok)) {
+      await db.query(`SELECT outbox_ack('${id}')`);
+      out.sent++;
+      pushedTo.set(recipient, already + 1);
+    } else {
+      // Every device refused, and not because the tokens are dead: try the event again.
+      const why = results.find((r) => !r.ok && !r.dead);
+      const reason = why && !why.ok ? why.why.slice(0, 200) : 'every device refused';
+      await db.query(`SELECT outbox_fail('${id}', ${literal(reason)})`);
+      out.retried++;
+    }
+  }
+  const said = Object.entries(out).filter(([, v]) => v > 0);
+  if (said.length) report(`worker: pushes ${said.map(([k, v]) => `${k}=${v}`).join(' ')}`);
+  return out;
+}
+
+/** A string for SQL this module builds itself: the worker's own values, never a caller's. */
+const literal = (v: string): string => `'${v.replace(/'/g, "''")}'`;
+
 /** Refuses anything but the worker login: see the header. */
 export async function assertWorkerRole(db: Db): Promise<void> {
   const who = String((await db.query('SELECT current_user AS u')).rows[0]?.u);
@@ -94,7 +203,9 @@ export async function assertWorkerRole(db: Db): Promise<void> {
  * Runs a round now and then every `everyMs`. Rounds never overlap: the next is scheduled when
  * the last one ends. Answers a stop function.
  */
-export function startWorker(db: Db, everyMs: number, report: (line: string) => void): () => void {
+export function startWorker(
+  db: Db, everyMs: number, report: (line: string) => void, push: PushSender | null = null,
+): () => void {
   let stopped = false;
   let timer: NodeJS.Timeout | null = null;
   const tick = async () => {
@@ -105,6 +216,9 @@ export function startWorker(db: Db, everyMs: number, report: (line: string) => v
       const round = await runSweeps(db, report);
       const handled = Object.entries(round).filter(([, v]) => typeof v === 'number' && v > 0);
       if (handled.length) report(`worker: ${handled.map(([k, v]) => `${k}=${v}`).join(' ')}`);
+      // The sweeps write notifications; delivering them in the same round means an expiry
+      // notice reaches the phone in this round rather than the next.
+      await deliverPushes(db, push, report);
     } catch {
       /* the next round is still scheduled below */
     }
@@ -123,7 +237,13 @@ if (import.meta.main) {
   // A pool's idle-client error is an event, not a rejection: heard, or it ends the process raw.
   pool.on('error', () => console.error('worker: a pooled connection failed; it will be replaced'));
   await assertWorkerRole(pool);
-  const stop = startWorker(pool, every, (line) => console.log(line));
+  // The dev sender until FCM is ported, and only where it is not production: a log line is
+  // not a push, and a queue marked sent by nobody is worse than a queue left alone.
+  const push = process.env.PUSH_SENDER === 'log' && process.env.NODE_ENV !== 'production'
+    ? logPushSender((line) => console.log(line))
+    : null;
+  if (!push) console.log('worker: PUSH_SENDER is not set to a sender this build has; nothing is pushed');
+  const stop = startWorker(pool, every, (line) => console.log(line), push);
   for (const sig of ['SIGINT', 'SIGTERM'] as const) {
     process.on(sig, () => { stop(); void pool.end().then(() => process.exit(0)); });
   }

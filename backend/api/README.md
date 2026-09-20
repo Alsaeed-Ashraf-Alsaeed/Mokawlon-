@@ -180,4 +180,14 @@ owners are told, expired ads and listings leave the board, suspensions whose dat
 end (with their notice), and sign-ins past ninety days are marked expired. It must run as
 the worker login — `DATABASE_URL=<worker url> node backend/api/src/worker.ts` — and refuses
 any other. Until it runs, the boards still hide expired adverts (the views check the date),
-but grow slower, and suspensions do not end on their own. Push delivery is not in it yet.
+but grow slower, and suspensions do not end on their own.
+
+**It also delivers the pushes** (18b): each round claims `notification.created` events by
+kind and asks the database for the words and the devices (`push_job`, 0228), which applies
+the block, the sixty-a-day ceiling and the device list itself — the worker holds no
+privilege on an inbox or a device. `PUSH_SENDER=log` prints what it would send, and is
+refused in production; with no sender the queue is LEFT ALONE rather than marked sent.
+FCM is not ported: it needs a Google service account on the server. Two rules worth
+knowing: an event older than 24 hours is dropped unsent (the notification stays in the
+inbox), and one recipient gets at most 3 pushes a round, so 450 lapsed licences are not 450
+buzzes.
