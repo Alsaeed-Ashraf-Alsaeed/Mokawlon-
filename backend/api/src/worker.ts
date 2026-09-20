@@ -156,6 +156,15 @@ export async function deliverPushes(
     if (already >= perRecipient) { await db.query(`SELECT outbox_ack('${id}')`); out.coalesced++; continue; }
     // The sixty-a-day ceiling, taken here rather than in `push_job` (0229), and only on an
     // event's FIRST attempt: a refusing gateway charged four times for one notification.
+    //
+    // TAKEN BEFORE THE SEND, NOT AFTER IT, and the difference is a decision. Taking it after
+    // a device accepts would spend the ceiling only on a push that arrived (mokawlon-a0's
+    // property, 18b) — but `push_quota_take` is the only check there is, and it charges as it
+    // checks, so "after" means the sixty-first push goes out and is refused afterwards. This
+    // way the ceiling is enforced before anything is sent, and the cost is one unit for a
+    // notification whose devices were all unreachable: at most one per notification, never
+    // one per attempt. a0 measured that cost as 1 against 8 for a notification that died
+    // after nine rounds.
     if (Number(e.attempts ?? 1) <= 1) {
       const actor = job[0].actor === null || job[0].actor === undefined ? null : String(job[0].actor);
       const { rows: [meter] } = await db.query(
