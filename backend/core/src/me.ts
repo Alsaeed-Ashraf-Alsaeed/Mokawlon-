@@ -401,7 +401,8 @@ export interface PortfolioAdd {
 }
 export type PortfolioOutcome =
   | { outcome: 'added'; added: number }
-  | { outcome: 'not_a_contractor' | 'too_many' | 'too_many_photos' | 'unknown_city' | 'unknown_photo' };
+  | { outcome: 'not_a_contractor' | 'too_many' | 'too_many_photos' | 'unknown_city' | 'unknown_photo'
+      | 'already_used' };
 
 /**
  * B4. The pictures are UPLOAD IDS, checked the same way the profile photo is (0235), and
@@ -416,7 +417,7 @@ export async function addPortfolio(tx: Tx, p: PortfolioAdd): Promise<PortfolioOu
   switch (r?.outcome) {
     case 'added': return { outcome: 'added', added: Number(r.added) };
     case 'not_a_contractor': case 'too_many': case 'too_many_photos':
-    case 'unknown_city': case 'unknown_photo':
+    case 'unknown_city': case 'unknown_photo': case 'already_used':
       return { outcome: r.outcome };
     default: throw new Error(`portfolio_add answered '${String(r?.outcome)}'`);
   }

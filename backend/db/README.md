@@ -439,6 +439,24 @@ body, parsed clean, and reported zero keys. A coverage test that finds nothing
 and passes is worse than no coverage test, so it now asserts the extracted body
 contains what it must before trusting it.
 
+## A new column referencing `uploads` joins the sweep's guard
+
+The worker deletes the object behind an upload once it is detached and an hour has passed
+(`uploads_detached`, 0235). It refuses to delete one that something still points at — and it
+does that by NAMING the referencing tables, one `NOT EXISTS` each. So that guard is a LIST,
+not a rule the database enforces on its own.
+
+It has already fallen behind once. 0236 named `accounts.photo_upload_id` and was complete for
+exactly one batch; 19d added `contractor_portfolio.upload_id` and nobody extended it, so a
+picture used as both a profile photo and a project photograph was deleted the moment the
+photo changed — leaving the project published, its address a 404, and its owner no way to see
+why (`mokawlon-a0`, measured through the doors).
+
+**If you add a column that references `uploads`, add it to `uploads_detached` in the same
+migration.** The alternative — a catalogue-driven guard that walks `pg_constraint` — was
+considered and is worse here: it would silently cover a table whose rows should NOT hold the
+object alive, and this list is short enough to read.
+
 ## Running the suite twice
 
 `npm test` is re-runnable without resetting the container. Two things make it so,

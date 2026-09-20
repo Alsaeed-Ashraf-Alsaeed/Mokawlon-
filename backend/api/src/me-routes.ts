@@ -293,6 +293,9 @@ export function registerMeRoutes(app: FastifyInstance, deps: MeRouteDeps): void 
       case 'too_many': return fail(reply, 422, 'too_many_projects', { field: 'uploadIds' });
       case 'too_many_photos': return fail(reply, 422, 'too_many_photos', { field: 'uploadIds' });
       case 'unknown_city': return fail(reply, 409, 'conflict', { reason: 'unknown_city' });
+      // A picture already in this portfolio. `uniqueItems` covers one call; the second call
+      // is the one people make, and it was a 500 until 0238 (mokawlon-a0, 19d).
+      case 'already_used': return fail(reply, 409, 'conflict', { reason: 'already_used' });
       // One answer for a picture that is not the caller's and one that was never finished:
       // the id came from this client's own upload, so it knows which of its ids it sent.
       default: return fail(reply, 409, 'conflict', { reason: 'unknown_photo' });

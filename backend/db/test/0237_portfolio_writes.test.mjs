@@ -30,8 +30,10 @@ before(async () => {
     await db.query('INSERT INTO contractor_profiles (account_id) VALUES ($1)', [who]);
   }
   // Two real cities and three real trades, read rather than invented: the door checks both
-  // against the reference tables, so a made-up id would measure the wrong refusal.
-  const cities = (await db.query('SELECT id FROM cities ORDER BY id LIMIT 2')).rows;
+  // against the reference tables, so a made-up id would measure the wrong refusal. NOT
+  // is_region, and this fixture had it wrong: `cities` holds the thirteen regions too, and
+  // the lowest ids are regions — so these two "cities" were regions until 0238 refused them.
+  const cities = (await db.query('SELECT id FROM cities WHERE NOT is_region ORDER BY id LIMIT 2')).rows;
   riyadh = cities[0].id; jeddah = cities[1].id;
   trades = (await db.query('SELECT id FROM trades ORDER BY id LIMIT 7')).rows.map((r) => r.id);
   await db.query('UPDATE accounts SET city_id = $1 WHERE id = $2', [riyadh, me]);
@@ -175,6 +177,67 @@ describe('0237 the portfolio', () => {
     // without this, deleting a project would leave its photographs served for ever.
     assert.ok((await db.query('SELECT detached_at FROM uploads WHERE id = $1', [pic.id])).rows[0].detached_at);
     await assert.rejects(() => remove(me, null), (e) => e.code === '22023');
+  });
+
+  // The four a0 built in 19d's audit. Each is the scenario, not a re-reading of the fix.
+  test('0238: a picture a project still shows survives the sweep, whoever let go of it', async () => {
+    const pic = await picture(me);
+    await asApp(me, 'SELECT * FROM account_photo_set($1)', [pic.id]);
+    await add(me, [pic.id], { title: 'نفس الصورة' });
+    // Changing the profile picture detaches the upload — and a project is still showing it.
+    await asApp(me, 'SELECT account_photo_clear()');
+    await db.query("UPDATE uploads SET detached_at = now() - interval '2 hours' WHERE id = $1", [pic.id]);
+    const list = async () => (await db.query('SELECT id FROM uploads_detached(200)')).rows.map((r) => r.id);
+    assert.ok(!(await list()).includes(pic.id),
+      'the object would be deleted while a published project still names its address');
+    // Once the project goes too, nothing points at it and the sweep may have it.
+    const row = (await mine(me)).find((r) => r.upload_id === pic.id);
+    assert.equal(await remove(me, row.id), 'removed');
+    await db.query("UPDATE uploads SET detached_at = now() - interval '2 hours' WHERE id = $1", [pic.id]);
+    assert.ok((await list()).includes(pic.id), 'nothing references it and it is still not swept');
+  });
+
+  test('0238: at the cap, deleting one makes room — the ordinal comes from the first free number', async () => {
+    await db.query('DELETE FROM contractor_portfolio WHERE account_id = $1', [other]);
+    await db.query(
+      `INSERT INTO contractor_portfolio (account_id, ordinal, title, image_url)
+       SELECT $1, n, 'قديم', 'https://files.mokawlon.com/public/images/full-' || n || '.webp'
+         FROM generate_series(1, 200) AS n`, [other]);
+    const first = (await mine(other))[0];
+    assert.equal(await remove(other, first.id), 'removed');
+    // `max(ordinal) + 1` would ask for 201 here, which the column's CHECK refuses — a 500 on
+    // the feature's own "delete one to make room" (a0, 19d).
+    const pic = await picture(other);
+    assert.equal((await add(other, [pic.id], { title: 'جديد' })).outcome, 'added');
+    const rows = await mine(other);
+    assert.equal(rows.length, 200);
+    assert.equal(rows.find((r) => r.upload_id === pic.id).ordinal, 1, 'the freed number was not reused');
+    // Two at once take the next two free numbers, in the order they were sent.
+    await remove(other, rows[1].id); await remove(other, rows[2].id);
+    const a = await picture(other); const b = await picture(other);
+    assert.equal((await add(other, [a.id, b.id])).added, 2);
+    const after = await mine(other);
+    assert.deepEqual(
+      [after.find((r) => r.upload_id === a.id).ordinal, after.find((r) => r.upload_id === b.id).ordinal],
+      [2, 3]);
+    await db.query('DELETE FROM contractor_portfolio WHERE account_id = $1', [other]);
+  });
+
+  test('0238: the same picture twice is an outcome, and a REGION is not a city', async () => {
+    const pic = await picture(me);
+    assert.equal((await add(me, [pic.id])).outcome, 'added');
+    // `UNIQUE (account_id, image_url)` used to surface as a 500 on the second call.
+    assert.equal((await add(me, [pic.id])).outcome, 'already_used');
+    // And it is per account: the same address in somebody else's portfolio is their business.
+    const before = (await mine(me)).length;
+    const fresh = await picture(me);
+    assert.equal((await add(me, [fresh.id, pic.id])).outcome, 'already_used');
+    assert.equal((await mine(me)).length, before, 'part of a refused call was published');
+    // `cities` holds the thirteen regions too, and a region filed as a city is a project the
+    // gallery filters under something nobody lives in.
+    const region = (await db.query('SELECT id FROM cities WHERE is_region ORDER BY id LIMIT 1')).rows[0].id;
+    const away = await picture(me);
+    assert.equal((await add(me, [away.id], { cityId: region })).outcome, 'unknown_city');
   });
 
   test('the app writes none of it in a grant, and the declaration says so', async () => {

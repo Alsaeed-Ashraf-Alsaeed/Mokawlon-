@@ -1061,3 +1061,11 @@ The store's front door denies three prefixes by name and 404s everything else. T
 
 ### The sentence a change falsifies is often in the file the change is in (batch 19c)
 The module header of `core/src/me.ts` says the photo is "not writable here: until uploads exist" — directly above the functions this batch added to write it. The route comment and the README were corrected; the file's own header was not. When a batch makes something possible, grep the files it TOUCHED for the sentence that said it was impossible, before grepping the rest of the tree.
+
+## 2026-09-20 — batch 19d, audited by mokawlon-a0
+
+### A guard that names one referencing table is half a guarantee (batch 19d)
+0236 stopped the sweep deleting an object something still points at, by naming the one table that pointed at it. 19d added a second — a portfolio row referencing the same upload — and the guard was not extended, so clearing a profile picture that a project also uses deletes the object and leaves the project published with a dead address. When a guard is written as "nothing else references this", it is really a LIST of references, and every new referencing column is a new member of that list. Write the guard's rule in the header of the table that joins it, so the next table to reference it meets the sentence rather than the sweep.
+
+### A counter that only goes up meets a CHECK that does not (batch 19d)
+`ordinal` is capped at 200 by a CHECK and allocated as `max(ordinal) + n`. At the cap, deleting a row and adding another asks for 201 and the door answers 500 — the feature's own "delete one to make room" path. A monotonic allocator and a bounded column are compatible only while nothing is ever deleted; allocate from the first free value, or the bound and the allocator disagree exactly when the user does what the interface invites.
