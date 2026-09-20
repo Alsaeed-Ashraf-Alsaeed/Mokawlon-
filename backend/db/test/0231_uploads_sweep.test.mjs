@@ -88,20 +88,27 @@ describe('0231 the uploads sweep', () => {
 
   test('the app role is refused at the GRANT, and no claimed role gets it past', async () => {
     const doors = ['SELECT * FROM uploads_stale(10)', "SELECT upload_forget('01890a5d-ac96-774b-bcce-b30209a00999')"];
-    // WHICH LAYER refuses, measured rather than assumed: the app holds no EXECUTE, so it never
-    // reaches the body, and the message says so. The in-body `app_is_system()` is a SECOND layer
-    // with no behavioural shadow today — every login that can execute these (owner, worker) IS
-    // system, so nothing can red when it is removed. Mutating it away leaves this suite green,
-    // which is disclosed here rather than hidden: the ACL is what is doing the work, and
-    // schema-audit pins the ACL. The guard earns its place only if someone later grants EXECUTE.
+    // WHICH LAYER refuses, pinned at the PRIVILEGE rather than at the wording (mokawlon-a0,
+    // 19a): both layers raise 42501, so the code cannot tell them apart — but a message is a
+    // locale- and version-dependent string PostgreSQL translates and may reword, and the
+    // catalogue is not. The in-body `app_is_system()` is a SECOND layer with no behavioural
+    // shadow today: every login that can execute these IS system, so removing it reds nothing.
+    // That is disclosed in 0233 beside the guard itself, with what would give it a shadow.
+    for (const fn of ['uploads_stale(int)', 'upload_forget(uuid)']) {
+      assert.equal(
+        (await db.query('SELECT has_function_privilege($1, $2, $3) AS v', ['mokawlon_app', fn, 'EXECUTE'])).rows[0].v,
+        false, `the app holds EXECUTE on ${fn}, so the grant is not the layer refusing it`);
+      assert.equal(
+        (await db.query('SELECT has_function_privilege($1, $2, $3) AS v', ['mokawlon_worker', fn, 'EXECUTE'])).rows[0].v,
+        true, `the worker cannot execute ${fn}`);
+    }
     for (const claimed of ['user', 'system', 'moderator']) {
       for (const sql of doors) {
         await app.query('BEGIN');
         await app.query("SELECT set_config('app.role', $1, true)", [claimed]);
         await app.query("SELECT set_config('app.account_id', $1, true)", [me]);
-        await assert.rejects(() => app.query(sql),
-          (e) => e.code === '42501' && /permission denied for function/.test(e.message),
-          `the grant refuses the app while it claims ${claimed}: ${sql}`);
+        await assert.rejects(() => app.query(sql), (e) => e.code === '42501',
+          `the app is refused while it claims ${claimed}: ${sql}`);
         await app.query('ROLLBACK');
       }
     }

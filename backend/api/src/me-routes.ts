@@ -26,7 +26,7 @@ import type { FastifyInstance } from 'fastify';
 import { withActor } from '../../core/src/actor.ts';
 import {
   completeUpload, deleteCodeHash, deleteMe, proofHash, readMe, requestDeleteCode, requestContactProof,
-  setServices, signUpload, updateMe, verifyContactProof,
+  setServices, signUpload, updateMe, uploadKeys, verifyContactProof,
   type ContactKind, type MeView, type ProfilePatch, type UploadKind,
 } from '../../core/src/me.ts';
 import type { ObjectStore } from './object-store.ts';
@@ -375,13 +375,21 @@ export function registerMeRoutes(app: FastifyInstance, deps: MeRouteDeps): void 
     const store = deps.store;
     if (!store) return fail(reply, 503, 'not_configured');
     const { id } = req.params as { id: string };
-    // The key is read under the caller's own row (0230), so this cannot HEAD anybody else's.
-    const key = await withActor(r.tx, r.actor, async (tx) =>
-      (await tx.query('SELECT object_key FROM upload_key($1)', [id])).rows[0]?.object_key ?? null);
-    if (key === null) return fail(reply, 404, 'not_found');
-    let object;
+    // The keys are read under the caller's own row (0230), so this cannot HEAD anybody else's.
+    const keys = await withActor(r.tx, r.actor, (tx) => uploadKeys(tx, id));
+    if (keys === null) return fail(reply, 404, 'not_found');
+    // WHERE TO LOOK, and this is the retry path: U2 may be called again after the move
+    // succeeded and this process died before the row was promoted. The bytes are then at the
+    // public address and gone from `incoming/`, which is not "nothing uploaded" — it is the
+    // same upload, one step further on. So a public image is looked for in both places, its
+    // own private key first.
+    let object = null, movedAlready = false;
     try {
-      object = await store.head(String(key));
+      object = await store.head(keys.objectKey);
+      if (object === null && keys.publicKey !== null) {
+        object = await store.head(keys.publicKey);
+        movedAlready = object !== null;
+      }
     } catch {
       return fail(reply, 503, 'store_unavailable');
     }
@@ -391,8 +399,24 @@ export function registerMeRoutes(app: FastifyInstance, deps: MeRouteDeps): void 
     // would otherwise never match the signature, and that upload could never complete
     // (mokawlon-a0, 19a).
     const seen = object.contentType.split(';')[0].trim().toLowerCase();
+    // THE ORDER IS THE WHOLE OF IT (0233): the bytes reach the public address only after the
+    // store's own numbers have been compared with the signature, and a refusal moves nothing,
+    // so an unchecked object is never served. The check is `completeUpload`'s, and it is
+    // therefore made twice for a public image — once here so nothing moves on a mismatch, and
+    // once in the database, which is the one that decides.
+    if (keys.publicKey !== null && !movedAlready) {
+      if (object.bytes !== keys.bytes || seen !== keys.contentType) {
+        return fail(reply, 409, 'conflict', { reason: 'not_what_was_signed' });
+      }
+      try {
+        await store.move(keys.objectKey, keys.publicKey);
+      } catch {
+        return fail(reply, 503, 'store_unavailable');
+      }
+    }
+    const landed = keys.publicKey ?? keys.objectKey;
     const out = await withActor(r.tx, r.actor, (tx) =>
-      completeUpload(tx, id, object.bytes, seen, store.publicUrl(String(key))));
+      completeUpload(tx, id, object.bytes, seen, keys.publicKey === null ? null : store.publicUrl(landed)));
     if (out.outcome === 'unknown') return fail(reply, 404, 'not_found');
     // Not what the signature promised: the row stays unfinished, and the WORKER sweeps both
     // — object first, then row — an hour later (0231). The store deletes nothing on its own.

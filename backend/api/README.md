@@ -158,14 +158,20 @@ client prepends is ignored; `TRUST_PROXY=true` refuses to start. (Measured by
 **Uploads need an object store, and the store must keep the seam's promise.** U1 signs a
 PUT for a key the DATABASE minted and U2 records what the store reports; with no store both
 answer 503 `not_configured`, and a store that is there and will not answer is 503
-`store_unavailable`. Whoever implements `object-store.ts` against MinIO must, and the
-reasons are at the seam: bind the content TYPE and LENGTH into the signature (an S3 POST
-policy, or SigV4 signing both headers) — a URL that signs only the key lets a signed-in
-caller PUT 8 MB of anything under the public prefix, a hundred times a day; serve the public
-prefix with the stored type and `X-Content-Type-Options: nosniff`; make `delete` idempotent;
-and assert at startup that `publicUrl` is https and ends with the key. The worker sweeps
-signatures nobody finished — object first, then row — and does nothing at all without a
-store, so a forgotten row never strands an object.
+`store_unavailable`. A public image is signed into `incoming/<account>/…`, which is private,
+and moved to `public/images/…` only once U2 has asked the store what it received and been
+told the size and type that were signed (0233) — so an unchecked object is never at an
+address anybody can fetch. U2 is retryable across a crash between the move and the
+completion: it looks for the bytes at both addresses. Whoever implements `object-store.ts`
+against MinIO must, and the reasons are at the seam: bind the content TYPE and LENGTH into
+the signature (an S3 POST policy, or SigV4 signing both headers) — a URL that signs only the
+key lets a signed-in caller PUT 8 MB of anything, a hundred times a day; serve ONLY the
+`public/` prefix anonymously, with the stored type and `X-Content-Type-Options: nosniff`;
+make `move` an in-store copy (never a stream through this process) that is safe to call
+twice; make `delete` idempotent; and assert at startup that `publicUrl` is https and ends
+with the key. The worker sweeps signatures nobody finished — objects first, both addresses
+of a public image, then the row — and does nothing at all without a store, so a forgotten
+row never strands an object.
 
 **A moderator's second factor (A7) needs `TOTP_KEK`**: 32 bytes of base64, kept with
 the other secrets. Unset, `POST /api/v1/auth/elevate` alone answers 503
@@ -190,8 +196,8 @@ machine, about three minutes under a heavy load from other work.
 `WORKER_EVERY_SECONDS` (default 300): expired property licences leave the board and their
 owners are told, expired ads and listings leave the board, suspensions whose date passed
 end (with their notice), sign-ins past ninety days are marked expired, and an upload nobody
-finished within the hour is removed — the object first, then its row (0231), and nothing at
-all when no store is configured. It must run as
+finished within the hour is removed — its objects first, BOTH addresses of a public image
+(0233), then its row (0231), and nothing at all when no store is configured. It must run as
 the worker login — `DATABASE_URL=<worker url> node backend/api/src/worker.ts` — and refuses
 any other. Until it runs, the boards still hide expired adverts (the views check the date),
 but grow slower, and suspensions do not end on their own.

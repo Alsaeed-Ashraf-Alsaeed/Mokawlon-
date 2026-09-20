@@ -59,8 +59,10 @@ describe('0230 uploads', () => {
 
   test('the type decides the extension, a PDF is a document only, and eight megabytes is the ceiling', async () => {
     const key = async (kind, type) => (await sign(me, kind, type, 1000)).object_key;
-    assert.match(await key('public_image', 'image/webp'), /^public\/images\/[0-9a-f-]{36}\.webp$/);
-    assert.match(await key('public_image', 'IMAGE/JPEG'), /^public\/images\/[0-9a-f-]{36}\.jpg$/);
+    // A public image is SIGNED into the private prefix and only moved to `public/` once the
+    // store's numbers have been checked (0233), so this is the key the client PUTs to.
+    assert.match(await key('public_image', 'image/webp'), new RegExp(`^incoming/${me}/[0-9a-f-]{36}\\.webp$`));
+    assert.match(await key('public_image', 'IMAGE/JPEG'), new RegExp(`^incoming/${me}/[0-9a-f-]{36}\\.jpg$`));
     assert.match(await key('verification_doc', 'application/pdf'), new RegExp(`^verification/${me}/[0-9a-f-]{36}\\.pdf$`));
     assert.match(await key('stage_evidence', 'image/png'), new RegExp(`^stages/${me}/[0-9a-f-]{36}\\.png$`));
     assert.match(await key('chat_image', 'image/webp'), new RegExp(`^chat/${me}/[0-9a-f-]{36}\\.webp$`));

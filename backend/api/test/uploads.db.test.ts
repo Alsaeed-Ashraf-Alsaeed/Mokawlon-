@@ -24,13 +24,20 @@ const sent = new Map<string, string>();
 let auth: AuthDeps;
 
 /** A store that answers what the test tells it, and remembers what it was asked. */
-function fakeStore(objects: Map<string, StoredObject>, refuse?: 'sign' | 'head') {
+function fakeStore(objects: Map<string, StoredObject>, refuse?: 'sign' | 'head' | 'move' | 'delete') {
   const signed: { key: string; contentType: string; bytes: number }[] = [];
   const headed: string[] = [];
   const deleted: string[] = [];
+  const moved: { from: string; to: string }[] = [];
   const store: ObjectStore = {
     name: 'fake',
-    async delete(key) { deleted.push(key); objects.delete(key); },
+    async delete(key) { if (refuse === 'delete') throw new Error('AccessDenied'); deleted.push(key); objects.delete(key); },
+    async move(from, to) {
+      if (refuse === 'move') throw new Error('the store would not copy');
+      moved.push({ from, to });
+      // Inside the store: the bytes arrive at `to` and are gone from `from`, as the contract says.
+      const o = objects.get(from); if (o) { objects.set(to, o); objects.delete(from); }
+    },
     async signPut(key, contentType, bytes) {
       if (refuse === 'sign') throw new Error('the store would not sign');
       signed.push({ key, contentType, bytes });
@@ -39,7 +46,7 @@ function fakeStore(objects: Map<string, StoredObject>, refuse?: 'sign' | 'head')
     async head(key) { if (refuse === 'head') throw new Error('the store is away'); headed.push(key); return objects.get(key) ?? null; },
     publicUrl: (key) => `https://files.mokawlon.com/${key}`,
   };
-  return { store, signed, headed, deleted };
+  return { store, signed, headed, deleted, moved };
 }
 
 async function clean(): Promise<void> {
@@ -114,16 +121,19 @@ describe('uploading a file (19a)', () => {
   test('sign then complete: the store is asked for the key the DATABASE minted, and the answer is the store\'s', async (t) => {
     if (needDb(t)) return;
     const objects = new Map<string, StoredObject>();
-    const { store, signed, headed } = fakeStore(objects);
+    const { store, signed, headed, moved } = fakeStore(objects);
     const app = buildServer({ probes: [], keys: [], auth, tx: pool!, store });
     const sign = await app.inject({ method: 'POST', url: '/api/v1/uploads/sign', payload: { kind: 'public_image', contentType: 'IMAGE/WEBP', bytes: 4096 }, headers: me.headers });
     assert.equal(sign.statusCode, 200);
     const { id, upload } = sign.json();
     // The key was the database's, and the signature is for it and for what was asked.
-    const key = (await owner!.query('SELECT object_key FROM uploads WHERE id = $1', [id])).rows[0].object_key;
+    const row = (await owner!.query('SELECT object_key, public_key FROM uploads WHERE id = $1', [id])).rows[0];
+    const key = row.object_key;
     assert.deepEqual(signed, [{ key, contentType: 'image/webp', bytes: 4096 }]);
     assert.equal(upload.url, `https://store.test/${key}?sig=x`);
-    assert.match(key, /^public\/images\//);
+    // THE CLIENT PUTS SOMEWHERE PRIVATE (0233): the public address is where it lands, later.
+    assert.match(key, new RegExp(`^incoming/${me.id}/`));
+    assert.match(row.public_key, /^public\/images\//);
 
     // Nothing sent yet.
     const early = await app.inject({ method: 'POST', url: `/api/v1/uploads/${id}/complete`, headers: me.headers });
@@ -133,11 +143,20 @@ describe('uploading a file (19a)', () => {
     const wrong = await app.inject({ method: 'POST', url: `/api/v1/uploads/${id}/complete`, headers: me.headers });
     assert.deepEqual([wrong.statusCode, wrong.json()], [409, { error: { code: 'conflict', reason: 'not_what_was_signed' } }]);
     assert.equal((await owner!.query('SELECT completed_at FROM uploads WHERE id = $1', [id])).rows[0].completed_at, null);
-    // What was signed: recorded, with the address the store serves it at.
+    // A REFUSAL MOVES NOTHING — the whole point of 0233. The bytes are still where only a
+    // signed GET could reach them, and the public address has never existed.
+    assert.deepEqual(moved, []);
+    assert.equal(objects.has(row.public_key), false);
+    // What was signed: moved, and then recorded at the address the store serves it at.
     objects.set(key, { bytes: 4096, contentType: 'image/webp' });
     const done = await app.inject({ method: 'POST', url: `/api/v1/uploads/${id}/complete`, headers: me.headers });
-    assert.deepEqual([done.statusCode, done.json()], [200, { done: true, url: `https://files.mokawlon.com/${key}` }]);
-    assert.deepEqual(headed, [key, key, key]);
+    assert.deepEqual([done.statusCode, done.json()], [200, { done: true, url: `https://files.mokawlon.com/${row.public_key}` }]);
+    assert.deepEqual(moved, [{ from: key, to: row.public_key }]);
+    assert.equal(objects.has(key), false, 'nothing is left in the private prefix');
+    // Three heads on the private key (nothing there, wrong thing there, right thing there),
+    // and one on the public key for the attempt that found nothing: the retry path looking
+    // for an object a previous call might already have moved.
+    assert.deepEqual(headed, [key, row.public_key, key, key]);
     await app.close();
   });
 
@@ -207,6 +226,74 @@ describe('uploading a file (19a)', () => {
     await app.close();
   });
 
+  test('a store that will not move is 503, and the bytes stay private (0233)', async (t) => {
+    if (needDb(t)) return;
+    const objects = new Map<string, StoredObject>();
+    const { store, moved } = fakeStore(objects, 'move');
+    const app = buildServer({ probes: [], keys: [], auth, tx: pool!, store });
+    const { id } = (await app.inject({ method: 'POST', url: '/api/v1/uploads/sign', payload: { kind: 'public_image', contentType: 'image/webp', bytes: 64 }, headers: me.headers })).json();
+    const row = (await owner!.query('SELECT object_key, public_key FROM uploads WHERE id = $1', [id])).rows[0];
+    objects.set(row.object_key, { bytes: 64, contentType: 'image/webp' });
+    const out = await app.inject({ method: 'POST', url: `/api/v1/uploads/${id}/complete`, headers: me.headers });
+    assert.deepEqual([out.statusCode, out.json()], [503, { error: { code: 'store_unavailable' } }]);
+    assert.deepEqual(moved, []);
+    // The row is unfinished and still names the private address, so the sweep will clear it.
+    const after = (await owner!.query('SELECT object_key, completed_at FROM uploads WHERE id = $1', [id])).rows[0];
+    assert.deepEqual([after.object_key, after.completed_at], [row.object_key, null]);
+    assert.equal(objects.has(row.public_key), false);
+    await app.close();
+  });
+
+  test('U2 is retryable across a crash between the move and the completion (0233)', async (t) => {
+    if (needDb(t)) return;
+    const objects = new Map<string, StoredObject>();
+    const { store, moved, headed } = fakeStore(objects);
+    const app = buildServer({ probes: [], keys: [], auth, tx: pool!, store });
+    const { id } = (await app.inject({ method: 'POST', url: '/api/v1/uploads/sign', payload: { kind: 'public_image', contentType: 'image/webp', bytes: 128 }, headers: me.headers })).json();
+    const row = (await owner!.query('SELECT object_key, public_key FROM uploads WHERE id = $1', [id])).rows[0];
+    // THE STATE A CRASH LEAVES: the move happened, the row was never promoted. The bytes are
+    // at the public address and gone from the private one — which is not "nothing uploaded",
+    // it is the same upload one step further on, and the caller may simply ask again.
+    objects.set(row.public_key, { bytes: 128, contentType: 'image/webp' });
+    const done = await app.inject({ method: 'POST', url: `/api/v1/uploads/${id}/complete`, headers: me.headers });
+    assert.deepEqual([done.statusCode, done.json()], [200, { done: true, url: `https://files.mokawlon.com/${row.public_key}` }]);
+    assert.deepEqual(moved, [], 'nothing is moved twice');
+    assert.deepEqual(headed, [row.object_key, row.public_key]);
+    // And what the store reports at the public address is still judged: a second signature
+    // whose moved object is the wrong size is refused there too.
+    const second = (await app.inject({ method: 'POST', url: '/api/v1/uploads/sign', payload: { kind: 'public_image', contentType: 'image/webp', bytes: 128 }, headers: me.headers })).json();
+    const row2 = (await owner!.query('SELECT public_key FROM uploads WHERE id = $1', [second.id])).rows[0];
+    objects.set(row2.public_key, { bytes: 129, contentType: 'image/webp' });
+    const bad = await app.inject({ method: 'POST', url: `/api/v1/uploads/${second.id}/complete`, headers: me.headers });
+    assert.deepEqual([bad.statusCode, bad.json()], [409, { error: { code: 'conflict', reason: 'not_what_was_signed' } }]);
+    await app.close();
+  });
+
+  test('the sweep removes BOTH addresses of an unfinished public image (0233)', async (t) => {
+    if (needDb(t)) return;
+    const { sweepUploads } = await import('../src/worker.ts');
+    const objects = new Map<string, StoredObject>();
+    const { store, deleted } = fakeStore(objects);
+    const app = buildServer({ probes: [], keys: [], auth, tx: pool!, store });
+    const { id } = (await app.inject({ method: 'POST', url: '/api/v1/uploads/sign', payload: { kind: 'public_image', contentType: 'image/webp', bytes: 64 }, headers: me.headers })).json();
+    const row = (await owner!.query('SELECT object_key, public_key FROM uploads WHERE id = $1', [id])).rows[0];
+    // The crash state again, and now nobody retries: an object sits at the PUBLIC address
+    // with a row that names the private one. It is the public copy that must not survive.
+    objects.set(row.public_key, { bytes: 64, contentType: 'image/webp' });
+    await owner!.query("UPDATE uploads SET created_at = now() - interval '2 hours' WHERE id = $1", [id]);
+    const worker = new pg.Pool({ connectionString: CONN.replace('mokawlon_owner', 'mokawlon_worker') });
+    try {
+      const out = await sweepUploads(worker, store);
+      assert.deepEqual([out.swept, out.failed], [1, 0]);
+      assert.deepEqual(deleted, [row.object_key, row.public_key]);
+      assert.equal(objects.has(row.public_key), false, 'the public copy is gone');
+      assert.equal(Number((await owner!.query('SELECT count(*) FROM uploads WHERE id = $1', [id])).rows[0].count), 0);
+    } finally {
+      await worker.end();
+    }
+    await app.close();
+  });
+
   test('the worker sweeps a signature nobody finished: the OBJECT first, then the row', async (t) => {
     if (needDb(t)) return;
     const { sweepUploads } = await import('../src/worker.ts');
@@ -228,7 +315,11 @@ describe('uploading a file (19a)', () => {
     try {
       const out = await sweepUploads(worker, store);
       assert.deepEqual(out, { swept: 1, failed: 0 });
-      assert.deepEqual(deleted, [key], 'the object was not removed, or the wrong one was');
+      // BOTH addresses of a public image (0233): the private one it was signed into, and the
+      // public one a crashed move could have left it at. `delete` is idempotent, so removing
+      // an address nothing reached is one call and not an error.
+      assert.deepEqual(deleted.slice(0, 1), [key], 'the object was not removed, or the wrong one was');
+      assert.equal(deleted.length, 2, 'the public address of an unfinished image is swept too');
       const left = (await owner!.query('SELECT id FROM uploads WHERE id = ANY($1) ORDER BY id', [[abandoned, kept.id, fresh]])).rows.map((r) => r.id);
       assert.deepEqual(left.sort(), [kept.id, fresh].sort(), 'the sweep took a completed or a fresh row');
       // With NO store, nothing is swept: a row forgotten before its object strands the object.

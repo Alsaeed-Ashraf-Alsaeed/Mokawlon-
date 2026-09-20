@@ -1914,6 +1914,7 @@ export interface Uploads {
   id: Generated<string>;
   kind: UploadKind;
   objectKey: string;
+  publicKey: string | null;
   publicUrl: string | null;
 }
 

@@ -424,6 +424,15 @@ export async function deleteMe(tx: Tx, codeHash: Buffer): Promise<DeleteOutcome>
 
 export type UploadKind = 'public_image' | 'verification_doc' | 'stage_evidence' | 'chat_image';
 
+/** `publicKey` is null for the three private kinds: they are served where they were signed. */
+export interface UploadKeys {
+  objectKey: string;
+  publicKey: string | null;
+  /** What the signature promised, so a caller can refuse BEFORE it moves anything (0233). */
+  bytes: number;
+  contentType: string;
+}
+
 export type SignOutcome =
   | { outcome: 'signed'; id: string; objectKey: string }
   | { outcome: 'unsupported_type' | 'too_large' | 'daily_limit' };
@@ -449,11 +458,27 @@ export type CompleteOutcome =
   | { outcome: 'done'; url: string | null }
   | { outcome: 'unknown' | 'mismatch' };
 
+/** Where the caller's own bytes are now, and — for a public image — where they go (0233). */
+export async function uploadKeys(tx: Tx, id: string): Promise<UploadKeys | null> {
+  const { rows: [r] } = await tx.query(
+    'SELECT object_key, public_key, bytes, content_type FROM upload_key($1)', [id]);
+  if (!r) return null;
+  return {
+    objectKey: String(r.object_key),
+    publicKey: r.public_key === null || r.public_key === undefined ? null : String(r.public_key),
+    bytes: Number(r.bytes),
+    contentType: String(r.content_type),
+  };
+}
+
 /**
  * U2. `bytes` and `contentType` are what the STORE reported for the object, never what the
  * client said: the signature promised a size and a type, and this is where that promise is
  * kept. `publicUrl` is recorded only for a public image; the private kinds are served by a
  * signed GET to whoever may see them.
+ *
+ * For a public image this is the PROMOTION (0233): the caller says the bytes have been moved
+ * to the public address, and the row follows them.
  */
 export async function completeUpload(
   tx: Tx, id: string, bytes: number, contentType: string, publicUrl: string | null,
