@@ -458,17 +458,29 @@ export type CompleteOutcome =
   | { outcome: 'done'; url: string | null }
   | { outcome: 'unknown' | 'mismatch' };
 
-/** Where the caller's own bytes are now, and — for a public image — where they go (0233). */
-export async function uploadKeys(tx: Tx, id: string): Promise<UploadKeys | null> {
+/**
+ * Where the caller's own bytes are now, and — for a public image — where they go (0233).
+ *
+ * METERED (0234): U2 asks the store twice on the miss path, so asking is charged, three
+ * hundred a day. The charge is taken before the row is looked up, so `unknown` costs what an
+ * answer costs.
+ */
+export async function uploadKeys(tx: Tx, id: string): Promise<UploadKeys | 'unknown' | 'daily_limit'> {
   const { rows: [r] } = await tx.query(
-    'SELECT object_key, public_key, bytes, content_type FROM upload_key($1)', [id]);
-  if (!r) return null;
-  return {
+    'SELECT outcome, object_key, public_key, bytes, content_type FROM upload_completing($1)', [id]);
+  if (r?.outcome === 'daily_limit' || r?.outcome === 'unknown') return r.outcome;
+  if (r?.outcome !== 'ok') throw new Error(`upload_completing answered '${String(r?.outcome)}'`);
+  const keys = {
     objectKey: String(r.object_key),
     publicKey: r.public_key === null || r.public_key === undefined ? null : String(r.public_key),
     bytes: Number(r.bytes),
     contentType: String(r.content_type),
   };
+  // EVERY NUMBER FINITE, adjacent to where it is read (mokawlon-a0, 19b): a SELECT that omits
+  // a column this maps makes `Number(undefined)` NaN, every comparison below false, and every
+  // upload refused — silently, and only in the arm a test with weak assertions never checks.
+  if (!Number.isFinite(keys.bytes)) throw new Error('upload_completing did not answer a size');
+  return keys;
 }
 
 /**

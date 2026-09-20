@@ -149,6 +149,52 @@ describe('every table and column the restore drill names is real', () => {
       + 'dated table without one sends the drill back to reading a Firestore date.');
   });
 
+  // The SECOND crossing from infra into the schema, and it arrived the same way: the store's
+  // front door names the prefixes it refuses, the schema decides which prefixes exist, and
+  // nothing said so. `mokawlon-a0`, batch 19b: 0233 minted `incoming/` and the deny list still
+  // named three prefixes from before, one of which nothing mints. Nothing was exposed — the
+  // final `respond 404` catches everything — but the list is what a later reader trusts, and
+  // it is where a `handle /incoming/*` would look harmless.
+  //
+  // The list cannot be derived from the list. So this asks the DATABASE what it mints, by
+  // minting one of each, and holds the config to that.
+  test('the store denies every private prefix the schema actually mints', async () => {
+    const CADDY = readFileSync(join(REPO, 'backend/infra/caddy/Caddyfile.store'), 'utf8');
+    const line = /^\s*@private path (.+)$/m.exec(CADDY);
+    assert.ok(line, 'the store Caddyfile no longer has an @private matcher in the shape this reads');
+    const denied = line[1].trim().split(/\s+/).map((p) => p.replace(/^\//, '').replace(/\*$/, ''));
+    assert.ok(denied.length >= 3, 'the deny list came back suspiciously short — the matcher was misread');
+
+    const phone = '+966552170069';  // declared in backend/etl/fixtures/known-numbers.txt
+    await db.query('DELETE FROM accounts WHERE phone = $1', [phone]);
+    const me = (await db.query(
+      `INSERT INTO accounts (phone, name, is_canary) VALUES ($1, 'رافع', true) RETURNING id`, [phone])).rows[0].id;
+    try {
+      await db.query("SELECT set_config('app.account_id', $1, false)", [me]);
+      const minted = [];
+      for (const [kind, type] of [['public_image', 'image/webp'], ['verification_doc', 'application/pdf'],
+                                  ['stage_evidence', 'image/png'], ['chat_image', 'image/webp']]) {
+        const { rows: [r] } = await db.query(
+          'SELECT outcome, object_key FROM upload_sign($1::upload_kind, $2, 100)', [kind, type]);
+        assert.equal(r.outcome, 'signed', `upload_sign refused ${kind}, so this measured nothing`);
+        minted.push(String(r.object_key).split('/')[0] + '/');
+      }
+      assert.equal(uniq(minted).length, 4, 'four kinds must live in four places, or this check is weaker than it reads');
+      for (const prefix of uniq(minted)) {
+        assert.ok(denied.includes(prefix),
+          `the schema mints ${prefix} and the store does not deny it by name. Nothing is exposed while the `
+          + 'final `respond 404` stands, but the list is the statement a later reader trusts: add it to '
+          + '@private in backend/infra/caddy/Caddyfile.store.');
+      }
+      // And the one prefix that MUST be served is not in the list.
+      assert.ok(!denied.includes('public/'), 'the deny list swallowed the public prefix: nothing would be served');
+    } finally {
+      await db.query("SELECT set_config('app.account_id', '', false)");
+      await db.query('DELETE FROM accounts WHERE phone = $1', [phone]);
+      await db.query("DELETE FROM rate_limits WHERE scope = 'uploads' AND key = $1", [me]);
+    }
+  });
+
   test('the floor is counted by arrival, not by the date the ETL carried over', async () => {
     // The drill must ask `row_created_at`. `created_at` for a migrated account
     // is the original Firestore date, so a restore aimed before the ETL fails

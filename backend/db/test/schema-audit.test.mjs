@@ -108,7 +108,7 @@ const APP_DEFINERS = [
   // id that is not the caller's answers nothing, so none can be asked about another account.
   { sig: 'upload_sign(upload_kind,text,bigint)', call: "upload_sign('public_image','image/webp',1000)", open: null },
   { sig: 'upload_complete(uuid,bigint,text,text)', call: "upload_complete($1,1,'image/webp','https://x/y')", open: null },
-  { sig: 'upload_key(uuid)', call: 'upload_key($1)', open: null },
+  { sig: 'upload_completing(uuid)', call: 'upload_completing($1)', open: null },
   { sig: 'blocked_between(uuid,uuid)', call: 'blocked_between($1,$2)',
     open: null },
   // Decision P's guard. Same shape and same reason as the one above: a definer
@@ -2206,7 +2206,7 @@ describe('nothing is declared and then forgotten', () => {
       'property_review', 'retire_expired_properties',
       'property_licence_sweep',                           // 18a: the worker's, and the notice (0226)
       'outbox_claim_kinds', 'push_job',                   // 18b: the queue by kind, and one push (0228)
-      'upload_sign', 'upload_complete', 'upload_key',     // 19a: U1 and U2 (0230)
+      'upload_sign', 'upload_complete', 'upload_completing',  // 19a/19b: U1 and U2 (0230, 0234)
       'uploads_stale', 'upload_forget',                   // and the worker's sweep of what nobody finished (0231)
       'parse_loose_price',                                // the free-text price, at last
       'trg_listings_publish', 'trg_listing_photo_floor',
@@ -2815,7 +2815,7 @@ describe('a grant cannot be talked into anything', () => {
         'push_job',
         // 19a: U1 mints the key and records the signature; U2 records what the STORE reported.
         // Each writes its own row and answers an outcome, an id, or a key the API uses once.
-        'upload_sign', 'upload_complete', 'upload_key',
+        'upload_sign', 'upload_complete', 'upload_completing',
         // 19a: the sweep of signatures nobody finished — the worker deletes the object, then
         // forgets the row, and neither answer is stored anywhere (0231).
         'uploads_stale', 'upload_forget']],

@@ -367,7 +367,7 @@ export function registerMeRoutes(app: FastifyInstance, deps: MeRouteDeps): void 
           properties: { done: { type: 'boolean' }, url: { type: ['string', 'null'] } },
           required: ['done'],
         },
-        ...errorResponses, 404: ERROR_WITH_FIELD, 409: ERROR_WITH_FIELD,
+        ...errorResponses, 404: ERROR_WITH_FIELD, 409: ERROR_WITH_FIELD, 429: ERROR_WITH_FIELD,
       },
     },
   }, async (req, reply) => {
@@ -377,7 +377,9 @@ export function registerMeRoutes(app: FastifyInstance, deps: MeRouteDeps): void 
     const { id } = req.params as { id: string };
     // The keys are read under the caller's own row (0230), so this cannot HEAD anybody else's.
     const keys = await withActor(r.tx, r.actor, (tx) => uploadKeys(tx, id));
-    if (keys === null) return fail(reply, 404, 'not_found');
+    // Asking is charged, because asking costs the store two calls (0234).
+    if (keys === 'daily_limit') return fail(reply, 429, 'daily_limit');
+    if (keys === 'unknown') return fail(reply, 404, 'not_found');
     // WHERE TO LOOK, and this is the retry path: U2 may be called again after the move
     // succeeded and this process died before the row was promoted. The bytes are then at the
     // public address and gone from `incoming/`, which is not "nothing uploaded" — it is the

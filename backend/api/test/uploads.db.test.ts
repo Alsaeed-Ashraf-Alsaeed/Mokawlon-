@@ -269,6 +269,37 @@ describe('uploading a file (19a)', () => {
     await app.close();
   });
 
+  test('asking whether it has arrived is charged, and a flood of misses is refused (0234)', async (t) => {
+    if (needDb(t)) return;
+    const objects = new Map<string, StoredObject>();
+    const { store, headed } = fakeStore(objects);
+    const app = buildServer({ probes: [], keys: [], auth, tx: pool!, store });
+    const { id } = (await app.inject({ method: 'POST', url: '/api/v1/uploads/sign', payload: { kind: 'public_image', contentType: 'image/webp', bytes: 64 }, headers: me.headers })).json();
+    // THE MISS PATH IS THE EXPENSIVE ONE (mokawlon-a0, 19b, measured): nothing was ever PUT,
+    // so each call asks the store twice — where it was signed, then where it would have
+    // landed — and before 0234 nothing counted those.
+    // A DELTA, not a total: this file signs in once and shares one account, so earlier tests
+    // have already spent this meter — the same shape that made one of a0's own probe arms
+    // measure nothing (19a, low 1).
+    const spent = async () => Number((await owner!.query(
+      "SELECT coalesce(day_count, 0) AS n FROM rate_limits WHERE scope = 'uploads_complete' AND key = $1",
+      [me.id])).rows[0]?.n ?? 0);
+    const before = await spent();
+    const miss = await app.inject({ method: 'POST', url: `/api/v1/uploads/${id}/complete`, headers: me.headers });
+    assert.deepEqual([miss.statusCode, miss.json()], [409, { error: { code: 'conflict', reason: 'nothing_uploaded' } }]);
+    assert.equal(headed.length, 2, 'the miss path costs two store calls, which is why it is metered');
+    assert.equal(await spent(), before + 1, 'the call was not charged');
+    // At the ceiling: refused before the store is asked anything at all.
+    await owner!.query(
+      "UPDATE rate_limits SET day_count = 300, day_stamp = (now() AT TIME ZONE 'Asia/Riyadh')::date"
+      + " WHERE scope = 'uploads_complete' AND key = $1", [me.id]);
+    const shut = await app.inject({ method: 'POST', url: `/api/v1/uploads/${id}/complete`, headers: me.headers });
+    assert.deepEqual([shut.statusCode, shut.json()], [429, { error: { code: 'daily_limit' } }]);
+    assert.equal(headed.length, 2, 'a refused call must not reach the store');
+    await owner!.query("DELETE FROM rate_limits WHERE scope = 'uploads_complete' AND key = $1", [me.id]);
+    await app.close();
+  });
+
   test('the sweep removes BOTH addresses of an unfinished public image (0233)', async (t) => {
     if (needDb(t)) return;
     const { sweepUploads } = await import('../src/worker.ts');

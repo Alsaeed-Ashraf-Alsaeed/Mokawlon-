@@ -168,7 +168,10 @@ the signature (an S3 POST policy, or SigV4 signing both headers) — a URL that 
 key lets a signed-in caller PUT 8 MB of anything, a hundred times a day; serve ONLY the
 `public/` prefix anonymously, with the stored type and `X-Content-Type-Options: nosniff`;
 make `move` an in-store copy (never a stream through this process) that is safe to call
-twice; make `delete` idempotent; and assert at startup that `publicUrl` is https and ends
+twice and that FAILS rather than reporting success while the source object is still there —
+a half-move reported as done completes the row, and the leftover source is then outside the
+sweep for ever; meter-wise, completing is charged three hundred a day (0234) because asking
+costs the store two calls; make `delete` idempotent; and assert at startup that `publicUrl` is https and ends
 with the key. The worker sweeps signatures nobody finished — objects first, both addresses
 of a public image, then the row — and does nothing at all without a store, so a forgotten
 row never strands an object.

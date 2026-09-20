@@ -49,7 +49,7 @@ describe('0230 uploads', () => {
           false, `${role} has ${priv} on uploads`);
       }
     }
-    for (const fn of ['upload_sign(upload_kind,text,bigint)', 'upload_complete(uuid,bigint,text,text)', 'upload_key(uuid)']) {
+    for (const fn of ['upload_sign(upload_kind,text,bigint)', 'upload_complete(uuid,bigint,text,text)', 'upload_completing(uuid)']) {
       const may = async (role) => (await db.query('SELECT has_function_privilege($1, $2, $3) AS v', [role, fn, 'EXECUTE'])).rows[0].v;
       assert.deepEqual([await may('mokawlon_app'), await may('mokawlon_worker'), await may('mokawlon_ro')], [true, false, false], fn);
     }
@@ -102,10 +102,10 @@ describe('0230 uploads', () => {
 
   test('an upload id is not a way into another account: neither its key nor its completion', async () => {
     const s = await sign(me, 'public_image', 'image/webp', 100);
-    assert.equal((await asApp(other, 'SELECT * FROM upload_key($1)', [s.id])).rows.length, 0);
+    assert.equal((await asApp(other, 'SELECT * FROM upload_completing($1)', [s.id])).rows[0].outcome, 'unknown');
     assert.equal((await complete(other, s.id, 100, 'image/webp')).outcome, 'unknown');
     // And the owner's own key is there.
-    assert.equal((await asApp(me, 'SELECT * FROM upload_key($1)', [s.id])).rows[0].object_key, s.object_key);
+    assert.equal((await asApp(me, 'SELECT * FROM upload_completing($1)', [s.id])).rows[0].object_key, s.object_key);
     assert.equal((await complete(me, '01890a5d-ac96-774b-bcce-b30209a00999', 1, 'image/webp')).outcome, 'unknown');
   });
 

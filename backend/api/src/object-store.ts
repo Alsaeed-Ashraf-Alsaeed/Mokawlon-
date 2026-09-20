@@ -37,6 +37,11 @@
 //     through this process — a 2-core box that also serves every page does not stream 8 MB to
 //     move it. It MUST be safe to call twice: U2 is retryable, so a second call whose source
 //     is already gone and whose destination is already there has done its job and resolves.
+//     AND IT MUST NOT REPORT SUCCESS WHILE THE SOURCE IS STILL THERE (mokawlon-a0, 19b, low
+//     1). A copy that lands and a delete that fails is a HALF move, and reporting it as done
+//     completes the row — at which point the source is outside the sweep for ever, because
+//     the sweep looks only at rows with no `completed_at`. Throw instead: U2 answers 503, and
+//     the retry finds the bytes still where they were signed and moves them again.
 //   * `publicUrl` MUST be the address the store actually serves that key at, over https.
 //     Assert it at startup where the base is configured — the schema does not pin it,
 //     because a deployment variable does not belong in a migration.

@@ -28,7 +28,7 @@ before(async () => {
   await db.query("DELETE FROM rate_limits WHERE scope = 'uploads' AND key = ANY($1)", [[me, other]]);
 });
 after(async () => {
-  await db?.query("DELETE FROM rate_limits WHERE scope = 'uploads' AND key = ANY($1)", [[me, other]]);
+  await db?.query("DELETE FROM rate_limits WHERE key = ANY($1)", [[me, other]]);
   await db?.query('DELETE FROM accounts WHERE phone = ANY($1)', [[ME, OTHER]]);
   await db?.end(); await app?.end(); await worker?.end();
 });
@@ -45,7 +45,7 @@ const asApp = async (who, sql, params = []) => {
 };
 const sign = (who, kind, type, bytes = 512) =>
   asApp(who, 'SELECT * FROM upload_sign($1::upload_kind, $2, $3)', [kind, type, bytes]).then((r) => r.rows[0]);
-const keysOf = (who, id) => asApp(who, 'SELECT * FROM upload_key($1)', [id]).then((r) => r.rows[0] ?? null);
+const keysOf = (who, id) => asApp(who, 'SELECT * FROM upload_completing($1)', [id]).then((r) => r.rows[0] ?? null);
 const complete = (who, id, bytes, type, url) =>
   asApp(who, 'SELECT * FROM upload_complete($1, $2, $3, $4)', [id, bytes, type, url]).then((r) => r.rows[0]);
 const rowOf = async (id) => (await db.query('SELECT * FROM uploads WHERE id = $1', [id])).rows[0];
@@ -89,16 +89,22 @@ describe('0233 a public image is checked before it is public', () => {
       [before.object_key, before.public_key, null]);
   });
 
-  test('upload_key hands the caller what was signed, and hands a stranger nothing', async () => {
+  test('upload_completing hands the caller what was signed, and hands a stranger nothing', async () => {
     const pic = await sign(me, 'public_image', 'image/jpeg', 777);
     const k = await keysOf(me, pic.id);
     // The API compares these with what the store reports BEFORE it moves anything, so they
     // are part of the answer rather than something a caller re-derives.
+    assert.equal(k.outcome, 'ok');
     assert.equal(k.bytes, '777');
     assert.equal(k.content_type, 'image/jpeg');
     assert.equal(k.object_key, pic.object_key);
     assert.match(k.public_key, /^public\/images\//);
-    assert.equal(await keysOf(other, pic.id), null, 'an upload id is not a way into another account');
+    // One answer for a stranger's id and for an id that never existed, and NEITHER carries a
+    // key: the charge is the same, so the cheap answer does not say which ids are real.
+    const stranger = await keysOf(other, pic.id);
+    assert.deepEqual([stranger.outcome, stranger.object_key], ['unknown', null]);
+    const nobody = await keysOf(me, '01890a5d-ac96-774b-bcce-b30209a00999');
+    assert.deepEqual([nobody.outcome, nobody.object_key], ['unknown', null]);
   });
 
   test('the sweep can still find both addresses of an unfinished image', async () => {
@@ -116,6 +122,24 @@ describe('0233 a public image is checked before it is public', () => {
     await complete(me, done.id, 512, 'image/webp', 'https://files.mokawlon.com/x.webp');
     await db.query("UPDATE uploads SET created_at = now() - interval '2 hours' WHERE id = $1", [done.id]);
     assert.ok(!(await worker.query('SELECT * FROM uploads_stale(200)')).rows.some((r) => r.id === done.id));
+  });
+
+  test('0234: asking whether it has arrived is charged, and the charge lands before the answer', async () => {
+    const pic = await sign(me, 'public_image', 'image/webp');
+    const meter = async () => (await db.query(
+      "SELECT day_count FROM rate_limits WHERE scope = 'uploads_complete' AND key = $1", [me])).rows[0]?.day_count ?? 0;
+    const before = Number(await meter());
+    await keysOf(me, pic.id);
+    await keysOf(me, '01890a5d-ac96-774b-bcce-b30209a00999');  // an id that is nobody's
+    assert.equal(Number(await meter()), before + 2, 'a miss must cost what an answer costs');
+    // At the ceiling the door closes, and it closes without saying anything about the id.
+    await db.query(`INSERT INTO rate_limits (scope, key, window_start, window_count, day_stamp, day_count, updated_at)
+      VALUES ('uploads_complete', $1, now(), 0, (now() AT TIME ZONE 'Asia/Riyadh')::date, 300, now())
+      ON CONFLICT (scope, key) DO UPDATE SET day_count = 300,
+        day_stamp = (now() AT TIME ZONE 'Asia/Riyadh')::date`, [me]);
+    const shut = await keysOf(me, pic.id);
+    assert.deepEqual([shut.outcome, shut.object_key, shut.bytes], ['daily_limit', null, null]);
+    await db.query("DELETE FROM rate_limits WHERE scope = 'uploads_complete' AND key = $1", [me]);
   });
 
   test('two rows never aim at one public address', async () => {

@@ -1,15 +1,26 @@
 # منصة مقاولون — the store box's public face.
 #
-# Only `public/` is reachable from the internet. `verification/` and
-# `evidence/` are identity documents and complaint attachments; they are
-# reached exclusively through the API's presigned URLs over wg0, and the path
-# matcher below is what makes that a property of the server rather than a habit
-# of the code.
+# Only `public/` is reachable from the internet. Everything else is reached
+# exclusively through the API's presigned URLs over wg0.
+#
+# WHICH RULE MAKES THAT TRUE, corrected by `mokawlon-a0` in batch 19b: it is the
+# final `respond 404`, not the deny list. The list is an explicit, greppable
+# statement of what must never be served — a second reader of the same fact —
+# and it is therefore only as complete as whoever last added a prefix. The
+# schema mints four private prefixes (0230, 0233): `incoming/` holds a public
+# image that has NOT yet been checked against its signature, `verification/`
+# identity documents, `stages/` payment-stage evidence, `chat/` pictures sent to
+# one person. `evidence/` is the complaints register's, planned in §8 and not
+# minted yet; it is listed because the day it is minted is not the day anybody
+# will re-read this file.
+#
+# So: a new prefix belongs in the list, and a `handle` block for anything but
+# `public/` is a hole however harmless it looks.
 files.mokawlon.com {
 	encode zstd gzip
 
 	# Deny first. A later block cannot re-open what this closes.
-	@private path /verification/* /evidence/* /pgbackrest/*
+	@private path /incoming/* /verification/* /stages/* /chat/* /evidence/* /pgbackrest/*
 	respond @private 404
 
 	# UptimeRobot's target — cheap, static, and not a MinIO call.

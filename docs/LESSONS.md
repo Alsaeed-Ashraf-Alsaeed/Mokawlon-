@@ -1045,3 +1045,11 @@ Three codes a day per number meant one attacker account shut the number's real h
 
 ### An exhausted meter makes both arms of a probe say the same thing (batch 19a)
 Verifying the 503 split, I ran a probe whose earlier steps had already spent the account's 100-a-day upload ceiling, so the red and green arms both answered 429 daily_limit and the comparison measured nothing. A probe that walks a metered door must clear the meter between the steps that spend it and the step being measured, and a control that returns an unexpected status is a reason to stop, not a result to write down.
+
+## 2026-09-20 — batch 19b, audited by mokawlon-a0
+
+### A cleanup that keys on "unfinished" cannot reclaim what a finished row abandoned (batch 19b)
+0233 moves a public image from a private prefix to the public one, and the sweep removes both addresses of an UNFINISHED upload. A store whose copy succeeds and whose source delete fails then completes the row — and the source object is instantly outside the sweep's predicate, for ever, because that predicate is `completed_at IS NULL`. When a step can half-succeed, ask which predicate the half-state lands in: a cleanup written for "abandoned" does not cover "finished, but not entirely". The fix belongs in the contract — a move that leaves the source behind has not succeeded — so the retry path heals it.
+
+### A private prefix is private by the LAST rule, not the one that names it (batch 19b)
+The store's front door denies three prefixes by name and 404s everything else. The schema now mints four private prefixes, three of which are not in that list and are private only because of the final catch-all — while the comment above it claims the matcher is what makes privacy a property of the server. Nothing is exposed, and the sentence is still false, which is how a later `handle /incoming/*` gets added without anyone noticing what it opens. When a change adds a member to a set that a CONFIG enumerates, grep the config, not only the code: reachability stops at the repo's edge.
