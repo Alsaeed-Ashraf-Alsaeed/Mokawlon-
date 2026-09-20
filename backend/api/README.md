@@ -196,6 +196,18 @@ hour later. The app role writes none of it — `app_write_surface` says ins/upd/
 trades they do not have. Two hundred rows is the cap, ten photographs the most in one call,
 and a call with one bad picture publishes none of them.
 
+**A listing is published for review, never approved** (batch 20, 0239). `POST /api/v1/listings`
+takes what a seller chooses and answers `{id, slug, status: 'pending'}`; `GET
+/api/v1/me/listings` is the seller's own list, in whatever state each row is in, with the
+moderator's note on a rejected one — the only place a seller learns why. Three rules are
+worth knowing: the OFFER GROUP is derived from the offer type, never accepted; the category
+and the offer must be a pair `listing_type_offers` actually lists (until 0239 nothing
+referenced that table, so cement could be offered for daily rent); and the photographs are
+upload ids checked the way the profile picture is, so a listing cannot carry a URL pointing
+anywhere. A listing that is not `wanted` needs at least one picture — the photo floor is a
+DEFERRED constraint, so the row and its pictures go in one transaction and a refused create
+leaves nothing behind.
+
 **A moderator's second factor (A7) needs `TOTP_KEK`**: 32 bytes of base64, kept with
 the other secrets. Unset, `POST /api/v1/auth/elevate` alone answers 503
 `not_configured`. Moderators enrol from a machine holding the owner URL and that key,

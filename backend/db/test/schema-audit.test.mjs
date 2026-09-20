@@ -119,6 +119,9 @@ const APP_DEFINERS = [
   { sig: 'portfolio_add(uuid[],text,text,smallint,date,bigint)',
     call: "portfolio_add(ARRAY[$1]::uuid[], '', '', NULL, NULL, NULL)", open: null },
   { sig: 'portfolio_remove(uuid)', call: 'portfolio_remove($1)', open: null },
+  // 20 (0239): the photographs on a listing, replaced in one call. Derives the caller; a
+  // listing that is not theirs answers `unknown`, the same as one that does not exist.
+  { sig: 'listing_photos_set(uuid,uuid[])', call: 'listing_photos_set($1, ARRAY[$1]::uuid[])', open: null },
   { sig: 'blocked_between(uuid,uuid)', call: 'blocked_between($1,$2)',
     open: null },
   // Decision P's guard. Same shape and same reason as the one above: a definer
@@ -2223,6 +2226,8 @@ describe('nothing is declared and then forgotten', () => {
       'portfolio_add', 'portfolio_remove',                // 19d: past work, from checked uploads (0237)
       'parse_loose_price',                                // the free-text price, at last
       'trg_listings_publish', 'trg_listing_photo_floor',
+      'trg_listing_offer_fits_type',                      // 20: the offer is one the category is listed under (0239)
+      'listing_photos_set',                               // and the pictures are checked uploads
       // AA: a deleted or suspended owner's adverts stay in the table and come
       // off the board. The second one is the insert path a fan-out design
       // forgets — an advert created by an already-suspended seller.
@@ -2837,7 +2842,10 @@ describe('a grant cannot be talked into anything', () => {
         'account_photo_set', 'account_photo_clear', 'uploads_detached',
         // 19d: the portfolio writes. Each writes its own rows and answers an outcome and a
         // count the caller acts on once; nothing keeps either answer (0237).
-        'portfolio_add', 'portfolio_remove']],
+        'portfolio_add', 'portfolio_remove',
+        // 20: the listing's pictures. Writes its own rows and answers an outcome and a count
+        // the caller acts on once; nothing keeps either answer (0239).
+        'listing_photos_set']],
       ['a JS helper in the exporter shares the name; the SQL digest is reached, and pinned, through '
        + 'complaint_digest', ['digest']],
     ];

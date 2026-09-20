@@ -985,6 +985,7 @@ export interface ListingGroups {
 export interface ListingImages {
   listingId: string;
   ordinal: number;
+  uploadId: string | null;
   url: string;
 }
 

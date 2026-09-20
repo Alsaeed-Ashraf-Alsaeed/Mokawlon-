@@ -1,0 +1,280 @@
+// منصة مقاولون — H4 and H9 over HTTP, against the database (batch 20).
+//
+// The listing and its photographs go in one transaction, so a route that answered 200 and
+// then failed the deferred photo floor at COMMIT would be a listing the seller believes in
+// and nobody has. Every test here drives the real routes.
+import { test, describe, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { generateKeyPairSync } from 'node:crypto';
+import pg from 'pg';
+import { buildServer } from '../src/server.ts';
+import { makeSigner, makeVerifier } from '../src/tokens.ts';
+import { jwkSet } from '../src/jwks.ts';
+import type { AuthDeps } from '../src/auth-config.ts';
+import type { ObjectStore, StoredObject } from '../src/object-store.ts';
+import { describeRejection } from '../../core/src/errors.ts';
+// Imported directly as well as driven through the routes: `core-coverage.test.ts` asks that
+// a module running SQL be reached by a test with a real schema behind it, and going through
+// HTTP alone does not satisfy that — nor should it, since the point is that these statements
+// meet the real grants and the real triggers.
+import { myListings } from '../../core/src/listing-write.ts';
+import { withActor } from '../../core/src/actor.ts';
+
+const CONN = process.env.DATABASE_URL ?? '';
+const REQUIRED = process.env.MK_DB_OPTIONAL !== '1';
+let pool: pg.Pool | null = null, owner: pg.Client | null = null, why = '';
+
+// Declared in backend/etl/fixtures/known-numbers.txt.
+const SELLER = '+966552170078';
+const keys = generateKeyPairSync('rsa', {
+  modulusLength: 2048,
+  publicKeyEncoding: { type: 'spki', format: 'pem' }, privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+});
+const sent = new Map<string, string>();
+let auth: AuthDeps;
+let me: { id: string; headers: Record<string, string> };
+let city = 0;
+
+const objects = new Map<string, StoredObject>();
+const store: ObjectStore = {
+  name: 'fake',
+  async delete(key) { objects.delete(key); },
+  async move(from, to) { const o = objects.get(from); if (o) { objects.set(to, o); objects.delete(from); } },
+  async signPut(key, contentType, bytes) {
+    return { url: `https://store.test/${key}`, headers: { 'content-type': contentType, 'content-length': String(bytes) }, expiresInSeconds: 600 };
+  },
+  async head(key) { return objects.get(key) ?? null; },
+  publicUrl: (key) => `https://files.mokawlon.com/${key}`,
+};
+
+async function clean(): Promise<void> {
+  await owner!.query(
+    "DELETE FROM rate_limits WHERE key IN (SELECT id::text FROM accounts WHERE phone = $1) OR key = $1 OR key = '127.0.0.1'",
+    [SELLER]);
+  await owner!.query('DELETE FROM otp_requests WHERE phone = $1', [SELLER]);
+  await owner!.query('DELETE FROM accounts WHERE phone = ANY($1)', [[SELLER, '+966552170080']]);
+}
+
+const APP = { 'x-mokawlon-build': '34', 'x-mokawlon-platform': 'android' };
+before(async () => {
+  auth = {
+    cfg: { pepper: Buffer.alloc(32, 7), codeTtlSeconds: 300, cooldownSeconds: 60, demoCodes: new Map() },
+    signer: await makeSigner('k1', keys.privateKey, keys.publicKey),
+    verifier: makeVerifier(await jwkSet([{ kid: 'k1', publicKeyPem: keys.publicKey }])),
+    totpKey: null,
+    sender: { name: 'capture', send: async (phone, code) => { sent.set(phone, code); } },
+    siteOrigin: 'https://mokawlon.com', secureCookies: true,
+  };
+  if (!CONN) {
+    why = 'DATABASE_URL is not set';
+    if (REQUIRED) throw new Error(`no database was reached (${why}) — every check below would have skipped`);
+    return;
+  }
+  try {
+    owner = new pg.Client({ connectionString: CONN });
+    await owner.connect();
+    pool = new pg.Pool({ connectionString: CONN.replace('mokawlon_owner', 'mokawlon_app') });
+    await pool.query('SELECT 1');
+    await clean();
+    // A real city, NOT a region: `cities` holds the thirteen regions too.
+    city = Number((await owner.query('SELECT id FROM cities WHERE NOT is_region ORDER BY id LIMIT 1')).rows[0].id);
+    const first = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
+    const id = (await owner.query(
+      `INSERT INTO accounts (phone, name, is_canary) VALUES ($1, 'بائع', true) RETURNING id`, [SELLER])).rows[0].id as string;
+    await first.inject({ method: 'POST', url: '/api/v1/auth/otp/request', payload: { phone: SELLER }, headers: APP });
+    const signed = (await first.inject({ method: 'POST', url: '/api/v1/auth/otp/verify', payload: { phone: SELLER, code: sent.get(SELLER) }, headers: APP })).json();
+    me = { id, headers: { ...APP, authorization: `Bearer ${signed.accessToken}` } };
+    await first.close();
+  } catch (err) {
+    pool = null; why = describeRejection(err);
+    if (REQUIRED) throw new Error(`no database was reached (${why})`);
+  }
+});
+after(async () => { if (owner && pool) await clean(); await pool?.end(); await owner?.end(); });
+function needDb(t: { skip(r: string): void }): boolean {
+  if (pool) return false;
+  t.skip(`no database: ${why}`); return true;
+}
+
+/** A picture all the way through U1 and U2, which is the only thing H4 accepts. */
+async function uploaded(app: ReturnType<typeof buildServer>): Promise<string> {
+  const { id } = (await app.inject({ method: 'POST', url: '/api/v1/uploads/sign', payload: { kind: 'public_image', contentType: 'image/webp', bytes: 64 }, headers: me.headers })).json();
+  const row = (await owner!.query('SELECT object_key FROM uploads WHERE id = $1', [id])).rows[0];
+  objects.set(row.object_key, { bytes: 64, contentType: 'image/webp' });
+  const done = await app.inject({ method: 'POST', url: `/api/v1/uploads/${id}/complete`, headers: me.headers });
+  assert.equal(done.statusCode, 200, 'the fixture never completed, so the test would measure nothing');
+  return id;
+}
+const post = (app: ReturnType<typeof buildServer>, payload: object) =>
+  app.inject({ method: 'POST', url: '/api/v1/listings', payload, headers: me.headers });
+
+describe('publishing a listing (H4, H9)', () => {
+  test('a listing is born pending, with its pictures, and the seller sees it waiting', async (t) => {
+    if (needDb(t)) return;
+    const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
+    const a = await uploaded(app); const b = await uploaded(app);
+    const made = await post(app, {
+      title: 'أسمنت مقاوم للكبريتات', description: 'خمسون طنًا', categoryKey: 'cement',
+      offerType: 'sale', price: 22.5, quantity: 50, cityId: city, uploadIds: [a, b],
+      contactPhone: '+966552170079', specs: { brandOrigin: 'سعودي', notAKeyAnybodyDeclared: 'x' },
+    });
+    assert.equal(made.statusCode, 200);
+    const { id, slug, status } = made.json();
+    // PENDING, said out loud: a seller whose listing does not appear needs to know it is
+    // waiting rather than lost.
+    assert.equal(status, 'pending');
+    assert.match(slug, /-[0-9a-z]{6}$/, 'the address is minted from the title with a random tail');
+
+    const row = (await owner!.query(
+      'SELECT status, offer_group, owner_id, specs, price, contact_phone FROM listings WHERE id = $1', [id])).rows[0];
+    assert.equal(row.status, 'pending');
+    // The GROUP is derived from the offer, never taken from the client.
+    assert.equal(row.offer_group, 'sale');
+    assert.equal(row.owner_id, me.id);
+    assert.equal(Number(row.price), 22.5);
+    assert.equal(row.contact_phone, '+966552170079');
+    // The specs went through the READ side's own filter, so a key no page would show is not
+    // stored at all.
+    assert.ok(!('notAKeyAnybodyDeclared' in row.specs), 'an undeclared spec key was stored');
+
+    const photos = (await owner!.query(
+      'SELECT ordinal, upload_id FROM listing_images WHERE listing_id = $1 ORDER BY ordinal', [id])).rows;
+    assert.deepEqual(photos.map((p) => p.upload_id), [a, b], 'the pictures, in the order they were sent');
+
+    // SOMEBODY ELSE'S LISTING, approved, so the list has something to leak. `listings_board`
+    // lets the app role SELECT every approved listing, so RLS does NOT scope `/me/listings`
+    // — the WHERE in the query is the only layer, and a test with one seller's rows in it
+    // cannot tell. (The same shape mokawlon-a0 found in the portfolio, 19d.)
+    await owner!.query("DELETE FROM accounts WHERE phone = '+966552170080'");
+    const stranger = (await owner!.query(
+      `INSERT INTO accounts (phone, name, is_canary) VALUES ('+966552170080', 'غريب', true) RETURNING id`)).rows[0].id;
+    // Born pending and approved afterwards: `trg_listings_publish` refuses an insert that
+    // claims to be approved, whoever is connected. Row and photograph in one transaction,
+    // because the photo floor is deferred to COMMIT.
+    await owner!.query('BEGIN');
+    const theirs = (await owner!.query(
+      `INSERT INTO listings (owner_id, slug, title, category_key, offer_type, offer_group, price)
+       VALUES ($1, $2, 'أسمنت الغريب', 'cement', 'sale', 'sale', 30) RETURNING id`,
+      [stranger, `غريب-${Date.now()}`])).rows[0].id;
+    await owner!.query(
+      "INSERT INTO listing_images (listing_id, ordinal, url) VALUES ($1, 1, 'https://files.mokawlon.com/public/images/theirs.webp')",
+      [theirs]);
+    await owner!.query('COMMIT');
+    await owner!.query("UPDATE listings SET status = 'approved', reviewed_at = now() WHERE id = $1", [theirs]);
+
+    // H9 — the seller's own list shows it waiting, with its cover.
+    const mine = await app.inject({ method: 'GET', url: '/api/v1/me/listings', headers: me.headers });
+    assert.equal(mine.statusCode, 200);
+    const items = mine.json().items as { id: string; status: string; photos: number; coverImage: string }[];
+    const item = items.find((i) => i.id === id)!;
+    assert.deepEqual([item.status, item.photos], ['pending', 2]);
+    assert.ok(!items.some((i) => i.id === theirs), 'the list published another seller\'s listing');
+    assert.match(item.coverImage, /^https:\/\/files\.mokawlon\.com\/public\/images\//);
+    // AND IT IS NOT ON THE BOARD: the board reads `listings_live`, which is approved only.
+    const board = await app.inject({ method: 'GET', url: '/api/v1/listings' });
+    assert.ok(!(board.json().items as { id: string }[]).some((i) => i.id === id),
+      'a listing nobody has reviewed is on the public board');
+    await app.close();
+  });
+
+  test('a category that is not offered that way, and the other refusals, by name', async (t) => {
+    if (needDb(t)) return;
+    const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
+    const pic = await uploaded(app);
+    const base = { title: 'أسمنت مقاوم للكبريتات', categoryKey: 'cement', offerType: 'sale', uploadIds: [pic] };
+    const before = Number((await owner!.query('SELECT count(*) FROM listings WHERE owner_id = $1', [me.id])).rows[0].count);
+
+    // Cement is not rented by the day — `listing_type_offers` says which offers each type is
+    // listed under, and until 0239 nothing referenced it.
+    const wrong = await post(app, { ...base, offerType: 'dailyRent' });
+    assert.deepEqual([wrong.statusCode, wrong.json().error.reason], [409, 'offer_not_for_category']);
+    const noType = await post(app, { ...base, categoryKey: 'nothingLikeThis' });
+    assert.deepEqual([noType.statusCode, noType.json().error.reason], [409, 'unknown_category']);
+    const noOffer = await post(app, { ...base, offerType: 'nothingLikeThis' });
+    assert.deepEqual([noOffer.statusCode, noOffer.json().error.reason], [409, 'unknown_offer']);
+    // A REGION is not a city, and a district must belong to the city named.
+    const region = Number((await owner!.query('SELECT id FROM cities WHERE is_region ORDER BY id LIMIT 1')).rows[0].id);
+    const asRegion = await post(app, { ...base, cityId: region });
+    assert.deepEqual([asRegion.statusCode, asRegion.json().error.reason], [409, 'unknown_city']);
+    // Somebody else's picture is not the caller's to publish.
+    // A finished picture belonging to somebody else. The key is made unique per run: a
+    // fixed one collides with the row a previous run left behind, and the test then fails
+    // on its own fixture rather than on what it is about.
+    const strangerKey = `public/images/theirs-${Date.now()}.webp`;
+    const strangerUpload = (await owner!.query(
+      `INSERT INTO uploads (account_id, kind, object_key, content_type, bytes, completed_at, public_url)
+       SELECT id, 'public_image', $2, 'image/webp', 64, now(), 'https://files.mokawlon.com/' || $2
+         FROM accounts WHERE phone <> $1 AND deleted_at IS NULL LIMIT 1
+       RETURNING id`, [SELLER, strangerKey])).rows[0].id;
+    const notMine = await post(app, { ...base, uploadIds: [strangerUpload] });
+    assert.deepEqual([notMine.statusCode, notMine.json().error.reason], [409, 'unknown_photo']);
+    // A listing that is not `wanted` needs a photograph, and the floor would otherwise raise
+    // at COMMIT — after the route had answered.
+    const bare = await post(app, { ...base, uploadIds: [] });
+    assert.deepEqual([bare.statusCode, bare.json().error.code], [422, 'needs_a_photo']);
+    // `wanted` needs none.
+    const wanted = await post(app, { ...base, offerType: 'wantedBuy', uploadIds: [] });
+    assert.equal(wanted.statusCode, 200);
+
+    // Every refusal above left nothing behind but the one `wanted` row.
+    const after = Number((await owner!.query('SELECT count(*) FROM listings WHERE owner_id = $1', [me.id])).rows[0].count);
+    assert.equal(after, before + 1, 'a refused listing was written anyway');
+    await app.close();
+  });
+
+  test('the schema refuses what a seller may not decide at all', async (t) => {
+    if (needDb(t)) return;
+    const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
+    const pic = await uploaded(app);
+    const base = { title: 'أسمنت مقاوم للكبريتات', categoryKey: 'cement', offerType: 'sale', uploadIds: [pic] };
+    for (const extra of [
+      { status: 'approved' },            // the moderator's
+      { expiresAt: '2030-01-01' },       // the moderator's, through listing_review
+      { ownerId: '01890a5d-ac96-774b-bcce-b30209a00999' },
+      { slug: 'chosen-by-the-client' },  // minted from the title
+      { migrated: true },                // the loader's
+      { reviewNote: 'looks fine to me' },
+    ]) {
+      const out = await post(app, { ...base, ...extra });
+      assert.equal(out.statusCode, 400, `the route accepted ${JSON.stringify(extra)}`);
+    }
+    // And the shapes: a title too short for the table, zero as a price (0216: not a price),
+    // eleven pictures, a made-up condition.
+    assert.equal((await post(app, { ...base, title: 'أربع' })).statusCode, 400);
+    assert.equal((await post(app, { ...base, price: 0 })).statusCode, 400);
+    assert.equal((await post(app, { ...base, condition: 'immaculate' })).statusCode, 400);
+    assert.equal((await post(app, {
+      ...base, uploadIds: Array.from({ length: 11 }, (_, i) => `01890a5d-ac96-774b-bcce-b30209a0${String(i).padStart(4, '0')}`),
+    })).statusCode, 400);
+    await app.close();
+  });
+
+  test('myListings reads the base table as the app role, with the columns it may read', async (t) => {
+    if (needDb(t)) return;
+    // Straight at the core function, under a real actor: the app role cannot read
+    // `legacy_slug`, `legacy_key`, `legacy_contact_phone` or `location_raw` at all (0090),
+    // so a `SELECT *` here would not be a wrong shape — it would be a 42501.
+    // The REAL session: `withActor` refuses a signed-in actor that does not name one, and
+    // every signed-in transaction asserts the session is live (0221). A null here is not a
+    // shortcut, it is a different code path.
+    const session = (await owner!.query(
+      'SELECT id FROM sessions WHERE account_id = $1 AND revoked_at IS NULL ORDER BY created_at DESC LIMIT 1',
+      [me.id])).rows[0].id as string;
+    const rows = await withActor(pool!, { role: 'user', accountId: me.id, sessionId: session }, (tx) => myListings(tx, 50));
+    assert.ok(Array.isArray(rows));
+    for (const r of rows) {
+      assert.equal(typeof r.status, 'string');
+      assert.equal(typeof r.photos, 'number');
+      assert.ok(Number.isFinite(r.photos), 'a count came back as something that is not a number');
+    }
+  });
+
+  test('signed out, none of it is reachable', async (t) => {
+    if (needDb(t)) return;
+    const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
+    const anon = await app.inject({ method: 'POST', url: '/api/v1/listings', payload: { title: 'أسمنت مقاوم', categoryKey: 'cement', offerType: 'sale', uploadIds: [] }, headers: APP });
+    assert.equal(anon.statusCode, 401);
+    assert.equal((await app.inject({ method: 'GET', url: '/api/v1/me/listings', headers: APP })).statusCode, 401);
+    await app.close();
+  });
+});
