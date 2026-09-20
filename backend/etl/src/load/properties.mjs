@@ -39,6 +39,20 @@ export const FLAGS_HERE = [
   'sentinel_city',
   'under_photo_floor',
 ];
+/**
+ * The pair the database will check, from one document. `(offer_type, offer_group)` is a
+ * VALIDATED composite foreign key to `property_offer_types`, and a pair the catalogue does
+ * not list aborts the whole load — see the same function in `load/listings.mjs` for why this
+ * is one definition shared with the pre-load check rather than two readings of `data`.
+ */
+export function catalogueKeys(data) {
+  return {
+    propertyType: data.propertyType || null,
+    offerType: data.offerType || null,
+    offerGroup: data.offerGroup || null,
+  };
+}
+
 export async function run({ sql, dir, runId, log }) {
   const done = await alreadyLoaded(sql, 'properties');
   const docs = load(source, dir).filter((d) => !done.has(d.path));
@@ -92,9 +106,9 @@ export async function run({ sql, dir, runId, log }) {
       description: String(data.description ?? '').slice(0, 4000),
       contact_phone: data.contactPhone || null,
       advertiser_role: data.advertiserRole || null,
-      property_type: data.propertyType || null,
-      offer_type: data.offerType || null,
-      offer_group: data.offerGroup || null,
+      property_type: catalogueKeys(data).propertyType,
+      offer_type: catalogueKeys(data).offerType,
+      offer_group: catalogueKeys(data).offerGroup,
       city_id: city, region_id: region, district_id: district,
       location_raw: city ? null : (isBlank(data.city) ? null : data.city),
       district_raw: district ? null : (data.district || null),

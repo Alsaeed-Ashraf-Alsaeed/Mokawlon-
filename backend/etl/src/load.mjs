@@ -21,6 +21,8 @@ import { EXPORT_DIR, DB_VERIFIERS, manifest } from './verifiers.mjs';
 // together, 5-10 together — because a half-migrated contractor is worse than
 // none: a profile row with no trades appears in the directory and matches no
 // filter. Either the whole group lands or none of it does.
+import { cataloguePairsExist } from './verifiers.mjs';
+
 const names = process.argv.slice(2).filter((a) => !a.startsWith('--'));
 const COMMIT = process.argv.includes('--commit');
 if (!names.length) { console.error('usage: node src/load.mjs <loader…> [--commit]'); process.exit(2); }
@@ -76,6 +78,27 @@ async function countTargets(sql, targets) {
     n += c.n;
   }
   return n;
+}
+
+// THE CATALOGUE PAIRS, BEFORE A SINGLE INSERT (batch 21, `mokawlon-a0`).
+//
+// `listings` and `properties` carry VALIDATED composite foreign keys whose values come
+// verbatim from the export, and this file runs everything in ONE transaction with no per-row
+// savepoint — so a pair today's catalogue does not list does not quarantine a row, it aborts
+// the whole load at whatever row it reaches, after however long it has been running, with
+// nothing written. Asking first costs three queries and turns that into a list somebody reads.
+//
+// It runs HERE as well as in `verify.mjs` because a load can be started without running the
+// verifier, and the failure it prevents is measured in hours.
+if (mods.some((m) => ['listings', 'properties'].includes(m.id))) {
+  const pairs = await cataloguePairsExist.run({ dir: EXPORT_DIR, sql });
+  if (pairs.skipped || !pairs.ok) {
+    log(`\nC1 ${pairs.skipped ? 'could not run' : 'FAILED'}: ${cataloguePairsExist.name}`);
+    for (const d of pairs.detail ?? []) log(`   ${d}`);
+    log('\nREFUSING TO START. Nothing has been written.');
+    await sql.end();
+    process.exit(1);
+  }
 }
 
 try {

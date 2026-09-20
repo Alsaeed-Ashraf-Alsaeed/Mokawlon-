@@ -439,6 +439,21 @@ body, parsed clean, and reported zero keys. A coverage test that finds nothing
 and passes is worse than no coverage test, so it now asserts the extracted body
 contains what it must before trusting it.
 
+## FORCE ROW LEVEL SECURITY on a child table would stop the ETL dead
+
+0240 gave the six advert child tables — `request_photos`, `request_trades`, `property_images`,
+`listing_images`, `sponsored_ad_images`, `sponsored_ad_trades` — an owner-scoped write policy,
+so the app role may only write rows whose parent belongs to the caller. The ETL writes those
+same tables and has no `app_account_id()`, and the only reason it still works is that it
+connects as `mokawlon_owner`, the table owner, who is not subject to RLS while
+`relforcerowsecurity` is false. It is false on all six today (`mokawlon-a0` checked the flag
+rather than assuming it).
+
+**So switching FORCE ROW LEVEL SECURITY on for any of them stops the loader.** That is a
+hardening somebody does on purpose, believing it strictly safer, and the failure will look
+like the loader being broken rather than like a policy being enforced. If it is ever wanted,
+the ETL needs a policy of its own keyed on `app_is_etl()` first.
+
 ## A new column referencing `uploads` joins the sweep's guard
 
 The worker deletes the object behind an upload once it is detached and an hour has passed

@@ -22,7 +22,8 @@ import { createHash } from 'node:crypto';
 import { digest, canonical, complaintDigest } from '../src/canonical.mjs';
 import { exportComplete, exportIntact, complaintsRecompute, goodsAccountedFor,
          sourceParity, noPhoneInSlugs, applicationsMatchSource,
-         triggersAsExpected, analyticsValueCarriesNumber } from '../src/verifiers.mjs';
+         triggersAsExpected, analyticsValueCarriesNumber,
+         cataloguePairsExist } from '../src/verifiers.mjs';
 
 let dir;
 before(() => { dir = mkdtempSync(join(tmpdir(), 'mk-verify-')); });
@@ -399,6 +400,32 @@ test('L6: is_active may be either value only for an advert the sweep may retire'
   assert.equal(bad(row(false, 'approved', future), { isActive: false }).length, 0);
 });
 
+// The catalogue check's place in `load.mjs`, pinned the same way as the sweep below it: a
+// SCRIPT no test runs, so the guarantee is its text. BEFORE the BEGIN is the whole of it —
+// a check that runs inside the transaction has already let the loaders start.
+test('load.mjs asks the catalogue BEFORE it opens the transaction', () => {
+  const src = readFileSync(new URL('../src/load.mjs', import.meta.url), 'utf8')
+    .replace(/\/\*[\s\S]*?\*\//g, '').split('\n').map((l) => l.replace(/\/\/.*$/, '')).join('\n');
+  const check = src.indexOf('cataloguePairsExist.run(');
+  assert.ok(check > 0, 'load.mjs does not ask the catalogue at all');
+  assert.ok(check < src.indexOf("await sql.query('BEGIN')"),
+    'the catalogue check runs inside the transaction, so the loaders have already started');
+  // And it REFUSES rather than warning: a check whose failure the run continues past is a
+  // line in a log nobody reads at row forty thousand.
+  const after = src.slice(check, check + 900);
+  assert.match(after, /process\.exit\(1\)/, 'a failing catalogue check does not stop the load');
+  // AND THE GUARD ABOVE IT, by exact text, the way the sweep's `if (ok) {` is pinned below:
+  // a disabled guard leaves the call where it is and the position assertions all still pass,
+  // which is how `if (false)` survived a mutation round. A harmless rewrite reds here and
+  // should be re-pinned.
+  const guard = src.lastIndexOf('if (', check);
+  assert.equal(src.slice(guard, src.indexOf('\n', guard)).trim(),
+    "if (mods.some((m) => ['listings', 'properties'].includes(m.id))) {",
+    'the catalogue check is guarded by something other than which loaders are running');
+  assert.match(after, /pairs\.skipped \|\| !pairs\.ok/,
+    'a check that could not run is treated as a pass');
+});
+
 // load.mjs is a SCRIPT, so no test runs it; the sweep's place in it is pinned by its text
 // (comments removed): called on the load transaction's own handle, after the loaders and
 // BEFORE the deferred constraints and the verifiers, so they judge what will be committed.
@@ -419,4 +446,114 @@ test('load.mjs sweeps expired adverts inside the load, before its checks', () =>
   assert.equal(src.slice(guard, src.indexOf('\n', guard)).trim(), 'if (ok) {',
     'the sweep is not guarded by `if (ok) {` — if the guard was only rewritten, re-pin it here');
   assert.ok(!/\}/.test(src.slice(guard, sweep).replace(/\{[^{}]*\}/g, '')), 'the sweep sits outside its guard');
+});
+
+
+// ---------------------------------------------------------------------------
+// C1 — the catalogue pairs, which is the check whose FAILING arm is the test
+// ---------------------------------------------------------------------------
+// A verifier run over an export that happens to carry no offending pair measures nothing —
+// the shape that has caught this project repeatedly (`mokawlon-a0`, at the close of 20). So
+// the export written here CARRIES one, and the green case is the control rather than the
+// test.
+describe('C1 — every catalogue pair in the export is one the catalogue lists', () => {
+  /** The catalogue, as three small tables the check will read. */
+  const catalogue = (rows) => ({
+    async query(text) {
+      if (/listing_type_units/.test(text)) return { rows: rows.units };
+      if (/listing_offer_types/.test(text)) return { rows: rows.offers };
+      if (/property_offer_types/.test(text)) return { rows: rows.propertyOffers };
+      throw new Error(`the check asked for a table this fake does not have: ${text}`);
+    },
+  });
+  const CATALOGUE = {
+    units: [{ a: 'cement', b: 'كيس' }, { a: 'cement', b: 'طن' }],
+    offers: [{ a: 'sale', b: 'sale' }, { a: 'wantedBuy', b: 'wanted' }],
+    propertyOffers: [{ a: 'sale', b: 'sale' }, { a: 'rent', b: 'rent' }],
+  };
+  /** An export whose listings, goods and properties are exactly what is passed. */
+  function writeExport({ listings = [], goods = [], properties = [] }) {
+    writeCollection('listings', listings.map((data, i) => ({ path: `listings/l${i}`, id: `l${i}`, data })));
+    writeCollection('*/goods', goods.map((data, i) => ({ path: `users/+966552170099/goods/g${i}`, id: `g${i}`, data })));
+    writeCollection('properties', properties.map((data, i) => ({ path: `properties/p${i}`, id: `p${i}`, data })));
+  }
+  const GOOD_LISTING = { category: 'cement', unit: 'كيس', offerType: 'sale', offerGroup: 'sale' };
+  const GOOD_PROPERTY = { propertyType: 'apartment', offerType: 'sale', offerGroup: 'sale' };
+
+  test('an export the catalogue covers passes — the control', async () => {
+    writeExport({ listings: [GOOD_LISTING], properties: [GOOD_PROPERTY] });
+    const r = await cataloguePairsExist.run({ dir, sql: catalogue(CATALOGUE) });
+    assert.equal(r.ok, true, (r.detail ?? []).join('; '));
+  });
+
+  test('a UNIT the category is not sold in fails, and is named with its count', async () => {
+    writeExport({
+      listings: [GOOD_LISTING, { ...GOOD_LISTING, unit: 'ساعة' }, { ...GOOD_LISTING, unit: 'ساعة' }],
+      properties: [GOOD_PROPERTY],
+    });
+    const r = await cataloguePairsExist.run({ dir, sql: catalogue(CATALOGUE) });
+    assert.equal(r.ok, false, 'the check passed over a pair the catalogue does not list');
+    assert.match(r.detail[0], /listing category × unit/);
+    assert.match(r.detail[0], /2 document\(s\)/, 'the count of affected documents is what makes the list actionable');
+    // And it says what the consequence is, because "one row" is the wrong mental model.
+    assert.ok(r.detail.some((d) => /ABORTS THE WHOLE LOAD/.test(d)));
+  });
+
+  test('an OFFER the catalogue does not list fails, on a listing and on a property alike', async () => {
+    writeExport({ listings: [{ ...GOOD_LISTING, offerType: 'dailyRent', offerGroup: 'rent' }], properties: [GOOD_PROPERTY] });
+    const listing = await cataloguePairsExist.run({ dir, sql: catalogue(CATALOGUE) });
+    assert.equal(listing.ok, false);
+    assert.match(listing.detail[0], /listing offer × group/);
+
+    writeExport({ listings: [GOOD_LISTING], properties: [{ ...GOOD_PROPERTY, offerType: 'auction', offerGroup: 'sale' }] });
+    const property = await cataloguePairsExist.run({ dir, sql: catalogue(CATALOGUE) });
+    assert.equal(property.ok, false);
+    assert.match(property.detail[0], /property offer × group/);
+  });
+
+  test('a GOOD carries its pair too, through the loader\'s own normalisation', async () => {
+    // A good becomes a listing at load time, so its holding category and `sale` offer are
+    // pairs the database will check — and they are read here through `normaliseGood`, not
+    // re-derived, so this cannot drift from what the loader sends.
+    writeExport({ goods: [{ name: 'أسمنت', price: 20, isAvailable: true }] });
+    const r = await cataloguePairsExist.run({
+      dir, sql: catalogue({ ...CATALOGUE, offers: [{ a: 'wantedBuy', b: 'wanted' }] }),
+    });
+    assert.equal(r.ok, false, 'the goods were not examined at all');
+    assert.match(r.detail[0], /listing offer × group: sale × sale/);
+  });
+
+  test('a null on EITHER side is not a pair, and is not reported', async () => {
+    // The foreign key does not check a row with a NULL in the key, and neither does this.
+    // BOTH sides, because the near side is caught by the reader returning null and the FAR
+    // side is caught by the guard after it — a test that only nulls `unit` leaves the second
+    // half unmeasured, which is how the mutant that drops the guard first survived.
+    writeExport({ listings: [
+      { ...GOOD_LISTING, unit: null },                       // the reader answers null
+      { category: 'cement', offerType: null },               // the reader answers null
+      { ...GOOD_LISTING, category: null },                   // pair is [null, 'كيس']
+      { ...GOOD_LISTING, offerGroup: null },                 // pair is ['sale', null]
+    ] });
+    const r = await cataloguePairsExist.run({ dir, sql: catalogue(CATALOGUE) });
+    assert.equal(r.ok, true, (r.detail ?? []).join('; '));
+  });
+
+  test('a key prints as itself, and a phone number typed into a unit does not', async () => {
+    // The list is for a person to rule on, so `cement × ساعة` has to be readable — a list of
+    // shapes would say nothing. A value carrying a run of digits is shaped anyway.
+    writeExport({ listings: [{ ...GOOD_LISTING, unit: 'ساعة' }] });
+    const readable = await cataloguePairsExist.run({ dir, sql: catalogue(CATALOGUE) });
+    assert.match(readable.detail[0], /cement × ساعة/);
+    writeExport({ listings: [{ ...GOOD_LISTING, unit: '0552170099' }] });   // declared in fixtures/known-numbers.txt
+    const shaped = await cataloguePairsExist.run({ dir, sql: catalogue(CATALOGUE) });
+    assert.equal(shaped.ok, false);
+    assert.ok(!/0552170099/.test(shaped.detail.join(' ')), 'a number typed into a unit was printed');
+  });
+
+  test('with no database it SKIPS rather than passing', async () => {
+    writeExport({ listings: [{ ...GOOD_LISTING, unit: 'ساعة' }] });
+    const r = await cataloguePairsExist.run({ dir, sql: null });
+    assert.equal(r.skipped, true, 'a check that cannot read the catalogue must not report ok');
+    assert.notEqual(r.ok, true);
+  });
 });

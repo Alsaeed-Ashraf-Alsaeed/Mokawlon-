@@ -102,6 +102,30 @@ const HOLDING_MATERIAL = 'cement';
  * that has to guess the mapping is the second implementation in a different
  * coat. (`mokawlon-90`, who measured the branch and found it never taken.)
  */
+/**
+ * THE PAIRS THE DATABASE WILL CHECK, from one document, in one place.
+ *
+ * `listings` carries two composite foreign keys that come VERBATIM from the export —
+ * `(category_key, unit_key) → listing_type_units` and
+ * `(offer_type, offer_group) → listing_offer_types` — and both are VALIDATED, so the database
+ * refuses a pair its catalogue does not list. The loader runs in one transaction with no
+ * per-row savepoint (`load.mjs`), so the first refusal aborts the WHOLE load, at whatever row
+ * it reaches, with nothing written (`mokawlon-a0`, batch 20).
+ *
+ * The pre-load check (verifier C1) therefore has to ask exactly the question the insert will
+ * ask, and this is the function both of them use. Re-reading `data.category` in the verifier
+ * would be a second definition, and a second definition of "what the loader sends" is how a
+ * check and the thing it checks come to disagree.
+ */
+export function catalogueKeys(data) {
+  return {
+    categoryKey: data.category || null,
+    unitKey: data.unit || null,
+    offerType: data.offerType || null,
+    offerGroup: data.offerGroup || null,
+  };
+}
+
 export function normaliseGood(g) {
   const d = g.data ?? {};
   const owner = g.path.split('/')[1];
@@ -246,14 +270,14 @@ export async function run({ sql, dir, runId, log }) {
       legacy_contact_phone: data.contactPhone || null,
       title: String(data.title ?? '').slice(0, 200),
       description: String(data.description ?? '').slice(0, 2000),
-      category_key: data.category || null,
-      offer_type: data.offerType || null,
-      offer_group: data.offerGroup || null,
+      category_key: catalogueKeys(data).categoryKey,
+      offer_type: catalogueKeys(data).offerType,
+      offer_group: catalogueKeys(data).offerGroup,
       was_large_equipment: heavy,
       condition: wire('condition', data.condition),
       brand: data.brand || null, model: data.model || null,
       quantity: data.quantity ?? null,
-      unit_key: data.unit || null,
+      unit_key: catalogueKeys(data).unitKey,
       min_order: data.minOrder ?? null,
       // Zero is Firestore's «السعر عند الطلب», not a price (`price.mjs`); words that parse
       // set it too — see PRICE above.
