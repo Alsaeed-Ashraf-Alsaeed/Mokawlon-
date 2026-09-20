@@ -372,6 +372,7 @@ export interface Accounts {
   phone: string | null;
   phoneChangedAt: Timestamp | null;
   phoneVerifiedAt: Timestamp | null;
+  photoUploadId: string | null;
   previousPhone: string | null;
   privacyAcceptedAt: Timestamp | null;
   privacyVersion: string | null;
@@ -1911,6 +1912,7 @@ export interface Uploads {
   completedAt: Timestamp | null;
   contentType: string;
   createdAt: Generated<Timestamp>;
+  detachedAt: Timestamp | null;
   id: Generated<string>;
   kind: UploadKind;
   objectKey: string;

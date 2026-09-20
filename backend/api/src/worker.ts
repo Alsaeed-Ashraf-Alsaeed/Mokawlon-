@@ -13,10 +13,11 @@
 //                                person is told (owner, 17 September; 0211).
 //   * session_expire_due       — a sign-in past its ninety days is marked expired, so "live"
 //                                keeps meaning live (0020).
-//   * the uploads sweep (19a)  — a signature nobody finished: the OBJECTS first — both
-//                                addresses of a public image, since 0233 — and then the row
-//                                (0231). Not in SWEEPS, because it is not one statement: it
-//                                needs the store, and does nothing at all without one.
+//   * the uploads sweep (19a)  — a signature nobody finished, AND (19c) a picture somebody
+//                                replaced: the OBJECTS first — both addresses of a public
+//                                image, since 0233 — and then the row (0231, 0235). Not in
+//                                SWEEPS, because it is not one statement: it needs the store,
+//                                and does nothing at all without one.
 //
 // And the queue (18b): every `notification.created` event becomes a push to the recipient's
 // devices, through `push_job` (0228), which applies the block, the ceiling and the device
@@ -228,8 +229,14 @@ export async function sweepUploads(
 ): Promise<{ swept: number; failed: number }> {
   const out = { swept: 0, failed: 0 };
   if (!store) return out;
-  const { rows } = await db.query('SELECT id, object_key, public_key FROM uploads_stale(200)');
-  for (const row of rows) {
+  // TWO LISTS, one rule. `uploads_stale` is a signature nobody finished; `uploads_detached`
+  // (0235) is a picture somebody REPLACED — finished, and referenced by nothing. The second
+  // exists because the first cannot see it: its predicate is `completed_at IS NULL`, and a
+  // replaced profile photo is completed. Without it every person who changes their picture
+  // leaves the old one served at its public address for ever.
+  const { rows: abandoned } = await db.query('SELECT id, object_key, public_key FROM uploads_stale(200)');
+  const { rows: letGo } = await db.query('SELECT id, object_key, NULL AS public_key FROM uploads_detached(200)');
+  for (const row of [...abandoned, ...letGo]) {
     try {
       // BOTH ADDRESSES (0233). The row names where the bytes were signed to; if this process
       // died between the move and the completion they are at the public one instead, and that
@@ -247,7 +254,7 @@ export async function sweepUploads(
     await db.query(`SELECT upload_forget('${String(row.id)}')`);
     out.swept++;
   }
-  if (out.swept || out.failed) report(`worker: abandoned uploads swept=${out.swept} failed=${out.failed}`);
+  if (out.swept || out.failed) report(`worker: uploads swept=${out.swept} failed=${out.failed}`);
   return out;
 }
 

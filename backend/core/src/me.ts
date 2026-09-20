@@ -319,6 +319,37 @@ export async function setServices(tx: Tx, tradeIds: number[]): Promise<ServicesO
 }
 
 // ---------------------------------------------------------------------------------------
+// The profile picture (B2's imageUrl, 0235)
+
+export type PhotoOutcome = { outcome: 'done'; url: string } | { outcome: 'unknown' | 'not_ready' };
+
+/**
+ * B2. NOT A URL — the id of an upload the caller made, whose bytes the store confirmed were
+ * what was signed (0233). A URL from a client is a URL to anywhere: another account's
+ * picture, a pixel on somebody else's server that logs everyone who opens the directory, or
+ * forty megabytes the phones pay for. `accounts.image_url` is a locked column, so this door
+ * is the only writer of it and a handler bug cannot become one.
+ *
+ * The picture it replaces is DETACHED, and the worker sweeps detached uploads an hour later:
+ * a replaced photo is a finished upload nobody references, which the abandoned-upload sweep
+ * would never have looked at.
+ */
+export async function setPhoto(tx: Tx, uploadId: string): Promise<PhotoOutcome> {
+  const { rows: [r] } = await tx.query('SELECT outcome, url FROM account_photo_set($1)', [uploadId]);
+  switch (r?.outcome) {
+    case 'done': return { outcome: 'done', url: String(r.url) };
+    case 'unknown': case 'not_ready': return { outcome: r.outcome };
+    default: throw new Error(`account_photo_set answered '${String(r?.outcome)}'`);
+  }
+}
+
+/** And taking it off: the same detach, so the object stops being served. */
+export async function clearPhoto(tx: Tx): Promise<void> {
+  const { rows: [r] } = await tx.query('SELECT account_photo_clear() AS outcome');
+  if (r?.outcome !== 'done') throw new Error(`account_photo_clear answered '${String(r?.outcome)}'`);
+}
+
+// ---------------------------------------------------------------------------------------
 // Proving a typed number (owner decision BE, 0222)
 // ---------------------------------------------------------------------------------------
 

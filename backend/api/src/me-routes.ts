@@ -25,7 +25,8 @@
 import type { FastifyInstance } from 'fastify';
 import { withActor } from '../../core/src/actor.ts';
 import {
-  completeUpload, deleteCodeHash, deleteMe, proofHash, readMe, requestDeleteCode, requestContactProof,
+  clearPhoto, completeUpload, deleteCodeHash, deleteMe, proofHash, readMe, requestDeleteCode,
+  requestContactProof, setPhoto,
   setServices, signUpload, updateMe, uploadKeys, verifyContactProof,
   type ContactKind, type MeView, type ProfilePatch, type UploadKind,
 } from '../../core/src/me.ts';
@@ -190,6 +191,45 @@ export function registerMeRoutes(app: FastifyInstance, deps: MeRouteDeps): void 
       return fail(reply, 409, 'conflict', { reason: 'not_a_contractor' });
     }
     return answer(out, reply);
+  });
+
+  // B2's picture (0235). A SEPARATE ROUTE, not a field on PATCH /me, and the plan's §5 puts
+  // `imageUrl` in ProfilePatch: PATCH writes columns the app role may write, and this one it
+  // may not — `accounts.image_url` is locked, and `account_photo_set` is its only door. Two
+  // different kinds of write do not belong behind one handler.
+  //
+  // The body is an UPLOAD ID, never a URL. See the core function for what a client-supplied
+  // URL would let anybody put on the directory.
+  app.put('/api/v1/me/photo', {
+    schema: {
+      body: {
+        type: 'object', additionalProperties: false, required: ['uploadId'],
+        properties: { uploadId: { type: 'string', pattern: '^[0-9a-fA-F-]{36}$' } },
+      },
+      response: responses,
+    },
+  }, async (req, reply) => {
+    const r = await signedIn(req, reply); if (!r) return reply;
+    const { uploadId } = req.body as { uploadId: string };
+    const out = await withActor(r.tx, r.actor, async (tx) => {
+      const set = await setPhoto(tx, uploadId);
+      // The row as it now is, read in the SAME transaction, so a client never renders its
+      // own guess of what was saved.
+      return set.outcome === 'done' ? { set, me: await readMe(tx) } : { set, me: null };
+    });
+    if (out.set.outcome === 'unknown') return fail(reply, 404, 'not_found');
+    // Theirs, but U2 has not confirmed it yet: a 409 they can act on by completing the
+    // upload, not a 404 that says the id is wrong.
+    if (out.set.outcome === 'not_ready') return fail(reply, 409, 'conflict', { reason: 'upload_not_complete' });
+    return answer(out.me, reply);
+  });
+
+  app.delete('/api/v1/me/photo', { schema: { response: responses } }, async (req, reply) => {
+    const r = await signedIn(req, reply); if (!r) return reply;
+    return answer(await withActor(r.tx, r.actor, async (tx) => {
+      await clearPhoto(tx);
+      return readMe(tx);
+    }), reply);
   });
 
   // BE — send a code to the typed number. The code's hash is stored and both meters are

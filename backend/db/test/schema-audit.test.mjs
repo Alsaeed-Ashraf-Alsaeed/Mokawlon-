@@ -109,6 +109,10 @@ const APP_DEFINERS = [
   { sig: 'upload_sign(upload_kind,text,bigint)', call: "upload_sign('public_image','image/webp',1000)", open: null },
   { sig: 'upload_complete(uuid,bigint,text,text)', call: "upload_complete($1,1,'image/webp','https://x/y')", open: null },
   { sig: 'upload_completing(uuid)', call: 'upload_completing($1)', open: null },
+  // 19c (0235): the profile picture. Takes an UPLOAD ID, never a URL, and derives the caller;
+  // an id that is not the caller's answers `unknown`, the same as one that never existed.
+  { sig: 'account_photo_set(uuid)', call: 'account_photo_set($1)', open: null },
+  { sig: 'account_photo_clear()', call: 'account_photo_clear()', open: null },
   { sig: 'blocked_between(uuid,uuid)', call: 'blocked_between($1,$2)',
     open: null },
   // Decision P's guard. Same shape and same reason as the one above: a definer
@@ -2208,6 +2212,8 @@ describe('nothing is declared and then forgotten', () => {
       'outbox_claim_kinds', 'push_job',                   // 18b: the queue by kind, and one push (0228)
       'upload_sign', 'upload_complete', 'upload_completing',  // 19a/19b: U1 and U2 (0230, 0234)
       'uploads_stale', 'upload_forget',                   // and the worker's sweep of what nobody finished (0231)
+      'account_photo_set', 'account_photo_clear',         // 19c: the picture, from an upload (0235)
+      'uploads_detached',                                 // and the sweep of the one it replaced
       'parse_loose_price',                                // the free-text price, at last
       'trg_listings_publish', 'trg_listing_photo_floor',
       // AA: a deleted or suspended owner's adverts stay in the table and come
@@ -2818,7 +2824,10 @@ describe('a grant cannot be talked into anything', () => {
         'upload_sign', 'upload_complete', 'upload_completing',
         // 19a: the sweep of signatures nobody finished — the worker deletes the object, then
         // forgets the row, and neither answer is stored anywhere (0231).
-        'uploads_stale', 'upload_forget']],
+        'uploads_stale', 'upload_forget',
+        // 19c: the picture write and the sweep of the picture it replaced (0235). Each writes
+        // its own rows and answers an outcome the caller acts on once; nothing keeps them.
+        'account_photo_set', 'account_photo_clear', 'uploads_detached']],
       ['a JS helper in the exporter shares the name; the SQL digest is reached, and pinned, through '
        + 'complaint_digest', ['digest']],
     ];

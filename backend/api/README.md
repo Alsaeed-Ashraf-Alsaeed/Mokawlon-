@@ -176,6 +176,16 @@ with the key. The worker sweeps signatures nobody finished — objects first, bo
 of a public image, then the row — and does nothing at all without a store, so a forgotten
 row never strands an object.
 
+**The profile picture is an upload, not a URL** (19c, 0235). `PUT /api/v1/me/photo` takes
+`{uploadId}` — the id of a public image the caller uploaded and U2 confirmed — and
+`DELETE /api/v1/me/photo` takes it off. `accounts.image_url` is a LOCKED column, so
+`account_photo_set` is its only writer and `PATCH /me` still answers 400 for the field: a URL
+from a client is a URL to anywhere, including a pixel on somebody else's server that logs
+everyone who opens the directory. Replacing a picture DETACHES the old upload and the worker
+removes its object an hour later — an hour because a page somebody has open is still showing
+it. A client should NOT poll a completed upload: completing is charged 300 a day (0234), and
+the charge is per ask, whether or not the row was already done.
+
 **A moderator's second factor (A7) needs `TOTP_KEK`**: 32 bytes of base64, kept with
 the other secrets. Unset, `POST /api/v1/auth/elevate` alone answers 503
 `not_configured`. Moderators enrol from a machine holding the owner URL and that key,

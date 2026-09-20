@@ -206,14 +206,18 @@ describe('server-owned columns are owned by the server', () => {
   for (const col of ['verification_status', 'verified_at', 'nafath_verified_at', 'phone',
                      'signed_up_as', 'suspended_at', 'is_canary', 'is_platform', 'slug', 'created_at',
                      'email_verified_at', 'terms_accepted_at', 'terms_version', 'privacy_accepted_at',
-                     'privacy_version']) {
+                     'privacy_version',
+                     // 19c: the picture is written by `account_photo_set` from an upload the
+                     // caller made and the store confirmed (0235) — never in a grant, so a
+                     // handler bug cannot point it at somebody else's server.
+                     'image_url', 'photo_upload_id']) {
     test(`the app role cannot UPDATE accounts.${col}`, async () => {
       assert.equal(await one(
         `SELECT has_column_privilege('mokawlon_app','accounts',$1,'UPDATE') AS v`, [col]), false);
     });
   }
 
-  for (const col of ['name', 'about_me', 'image_url', 'city_id', 'email', 'locale']) {
+  for (const col of ['name', 'about_me', 'city_id', 'email', 'locale']) {
     test(`but may UPDATE accounts.${col}`, async () => {
       assert.equal(await one(
         `SELECT has_column_privilege('mokawlon_app','accounts',$1,'UPDATE') AS v`, [col]), true);

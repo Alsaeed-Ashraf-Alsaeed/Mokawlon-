@@ -325,6 +325,81 @@ describe('uploading a file (19a)', () => {
     await app.close();
   });
 
+  // 19c — the picture (0235). It lives here rather than beside the other /me routes because
+  // a profile photo IS an upload: the only thing the route accepts is the id of one.
+  test('a finished upload becomes the picture, and the one it replaces is let go and swept', async (t) => {
+    if (needDb(t)) return;
+    const { sweepUploads } = await import('../src/worker.ts');
+    const objects = new Map<string, StoredObject>();
+    const { store, deleted } = fakeStore(objects);
+    const app = buildServer({ probes: [], keys: [], auth, tx: pool!, store });
+    /** U1, the client's PUT, and U2 — the whole way a picture legitimately arrives. */
+    const uploaded = async () => {
+      const { id } = (await app.inject({ method: 'POST', url: '/api/v1/uploads/sign', payload: { kind: 'public_image', contentType: 'image/webp', bytes: 64 }, headers: me.headers })).json();
+      const row = (await owner!.query('SELECT object_key, public_key FROM uploads WHERE id = $1', [id])).rows[0];
+      objects.set(row.object_key, { bytes: 64, contentType: 'image/webp' });
+      const done = await app.inject({ method: 'POST', url: `/api/v1/uploads/${id}/complete`, headers: me.headers });
+      assert.equal(done.statusCode, 200, 'the fixture never completed, so this would measure nothing');
+      return { id, url: done.json().url as string, key: row.public_key as string };
+    };
+
+    const first = await uploaded();
+    const set = await app.inject({ method: 'PUT', url: '/api/v1/me/photo', payload: { uploadId: first.id }, headers: me.headers });
+    assert.equal(set.statusCode, 200);
+    // The row as it now is, in the same transaction — not the client's guess.
+    assert.equal(set.json().imageUrl, first.url);
+    assert.equal((await owner!.query('SELECT image_url FROM accounts WHERE id = $1', [me.id])).rows[0].image_url, first.url);
+
+    const second = await uploaded();
+    const swap = await app.inject({ method: 'PUT', url: '/api/v1/me/photo', payload: { uploadId: second.id }, headers: me.headers });
+    assert.equal(swap.json().imageUrl, second.url);
+    const detached = (await owner!.query('SELECT detached_at FROM uploads WHERE id = $1', [first.id])).rows[0].detached_at;
+    assert.ok(detached, 'the replaced picture would be served for ever');
+
+    // AN HOUR OF GRACE, then the object goes. A page somebody has open is still showing it.
+    const worker = new pg.Pool({ connectionString: CONN.replace('mokawlon_owner', 'mokawlon_worker') });
+    try {
+      await sweepUploads(worker, store);
+      assert.ok(objects.has(first.key), 'the old picture was yanked out of a screen being looked at');
+      await owner!.query("UPDATE uploads SET detached_at = now() - interval '2 hours' WHERE id = $1", [first.id]);
+      const out = await sweepUploads(worker, store);
+      assert.equal(out.failed, 0);
+      assert.ok(deleted.includes(first.key), 'the replaced object is still in the store');
+      assert.equal(objects.has(second.key), true, 'the sweep took the picture in use');
+      assert.equal(Number((await owner!.query('SELECT count(*) FROM uploads WHERE id = $1', [first.id])).rows[0].count), 0);
+      // The account kept its picture while its predecessor was removed.
+      assert.equal((await owner!.query('SELECT image_url FROM accounts WHERE id = $1', [me.id])).rows[0].image_url, second.url);
+    } finally {
+      await worker.end();
+    }
+
+    // And off entirely.
+    const off = await app.inject({ method: 'DELETE', url: '/api/v1/me/photo', headers: me.headers });
+    assert.deepEqual([off.statusCode, off.json().imageUrl], [200, '']);
+    await app.close();
+  });
+
+  test('the picture must be a finished upload of the caller\'s own', async (t) => {
+    if (needDb(t)) return;
+    const objects = new Map<string, StoredObject>();
+    const { store } = fakeStore(objects);
+    const app = buildServer({ probes: [], keys: [], auth, tx: pool!, store });
+    // Signed but never sent: theirs, and not ready — a 409 they can act on, not a 404.
+    const { id } = (await app.inject({ method: 'POST', url: '/api/v1/uploads/sign', payload: { kind: 'public_image', contentType: 'image/webp', bytes: 64 }, headers: me.headers })).json();
+    const early = await app.inject({ method: 'PUT', url: '/api/v1/me/photo', payload: { uploadId: id }, headers: me.headers });
+    assert.deepEqual([early.statusCode, early.json()], [409, { error: { code: 'conflict', reason: 'upload_not_complete' } }]);
+    // An id that is nobody's, and a body that is a URL rather than an id.
+    const nobody = await app.inject({ method: 'PUT', url: '/api/v1/me/photo', payload: { uploadId: '01890a5d-ac96-774b-bcce-b30209a00999' }, headers: me.headers });
+    assert.deepEqual([nobody.statusCode, nobody.json()], [404, { error: { code: 'not_found' } }]);
+    for (const payload of [{ imageUrl: 'https://elsewhere.example/tracker.gif' }, { uploadId: 'https://elsewhere.example/x.webp' }, {}]) {
+      assert.equal((await app.inject({ method: 'PUT', url: '/api/v1/me/photo', payload, headers: me.headers })).statusCode, 400,
+        `the route accepted ${JSON.stringify(payload)}`);
+    }
+    // PATCH /me still refuses the field outright, so there is one door and not two.
+    assert.equal((await app.inject({ method: 'PATCH', url: '/api/v1/me', payload: { imageUrl: 'https://elsewhere.example/x.webp' }, headers: me.headers })).statusCode, 400);
+    await app.close();
+  });
+
   test('the worker sweeps a signature nobody finished: the OBJECT first, then the row', async (t) => {
     if (needDb(t)) return;
     const { sweepUploads } = await import('../src/worker.ts');
