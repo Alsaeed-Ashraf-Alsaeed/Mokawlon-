@@ -31,6 +31,7 @@
 
 import pg from 'pg';
 import { logPushSender, type PushSender, type PushTarget } from './push-sender.ts';
+import type { ObjectStore } from './object-store.ts';
 
 export interface Sweep { name: string; sql: string }
 
@@ -212,6 +213,33 @@ export async function deliverPushes(
 /** A string for SQL this module builds itself: the worker's own values, never a caller's. */
 const literal = (v: string): string => `'${v.replace(/'/g, "''")}'`;
 
+/**
+ * Signatures nobody finished: the OBJECT first, then the row (0231). A row deleted before
+ * its object leaves a key nobody remembers; an object deleted before its row leaves a row
+ * whose next sweep deletes nothing. With no store configured this does nothing at all —
+ * forgetting the row would strand the object for ever (mokawlon-a0, 19a).
+ */
+export async function sweepUploads(
+  db: Db, store: ObjectStore | null, report: (line: string) => void = () => {},
+): Promise<{ swept: number; failed: number }> {
+  const out = { swept: 0, failed: 0 };
+  if (!store) return out;
+  const { rows } = await db.query('SELECT id, object_key FROM uploads_stale(200)');
+  for (const row of rows) {
+    try {
+      await store.delete(String(row.object_key));
+    } catch (err) {
+      out.failed++;
+      report(`worker: an abandoned upload could not be removed from the store (${errorClass(err)}); its row stays`);
+      continue;
+    }
+    await db.query(`SELECT upload_forget('${String(row.id)}')`);
+    out.swept++;
+  }
+  if (out.swept || out.failed) report(`worker: abandoned uploads swept=${out.swept} failed=${out.failed}`);
+  return out;
+}
+
 /** Refuses anything but the worker login: see the header. */
 export async function assertWorkerRole(db: Db): Promise<void> {
   const who = String((await db.query('SELECT current_user AS u')).rows[0]?.u);
@@ -226,6 +254,7 @@ export async function assertWorkerRole(db: Db): Promise<void> {
  */
 export function startWorker(
   db: Db, everyMs: number, report: (line: string) => void, push: PushSender | null = null,
+  store: ObjectStore | null = null,
 ): () => void {
   let stopped = false;
   let timer: NodeJS.Timeout | null = null;
@@ -240,6 +269,7 @@ export function startWorker(
       // The sweeps write notifications; delivering them in the same round means an expiry
       // notice reaches the phone in this round rather than the next.
       await deliverPushes(db, push, report);
+      await sweepUploads(db, store, report);
     } catch {
       /* the next round is still scheduled below */
     }

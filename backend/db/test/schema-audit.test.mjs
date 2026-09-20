@@ -2207,6 +2207,7 @@ describe('nothing is declared and then forgotten', () => {
       'property_licence_sweep',                           // 18a: the worker's, and the notice (0226)
       'outbox_claim_kinds', 'push_job',                   // 18b: the queue by kind, and one push (0228)
       'upload_sign', 'upload_complete', 'upload_key',     // 19a: U1 and U2 (0230)
+      'uploads_stale', 'upload_forget',                   // and the worker's sweep of what nobody finished (0231)
       'parse_loose_price',                                // the free-text price, at last
       'trg_listings_publish', 'trg_listing_photo_floor',
       // AA: a deleted or suspended owner's adverts stay in the table and come
@@ -2814,7 +2815,10 @@ describe('a grant cannot be talked into anything', () => {
         'push_job',
         // 19a: U1 mints the key and records the signature; U2 records what the STORE reported.
         // Each writes its own row and answers an outcome, an id, or a key the API uses once.
-        'upload_sign', 'upload_complete', 'upload_key']],
+        'upload_sign', 'upload_complete', 'upload_key',
+        // 19a: the sweep of signatures nobody finished — the worker deletes the object, then
+        // forgets the row, and neither answer is stored anywhere (0231).
+        'uploads_stale', 'upload_forget']],
       ['a JS helper in the exporter shares the name; the SQL digest is reached, and pinned, through '
        + 'complaint_digest', ['digest']],
     ];

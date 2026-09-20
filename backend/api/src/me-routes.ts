@@ -5,13 +5,13 @@
 //   PUT   /api/v1/me/services   { tradeIds: [≤20, distinct] }                          → MeView
 //   POST  /api/v1/me/contact-proof         { kind }        → { expiresInSeconds }: a code to the typed number
 //   POST  /api/v1/me/contact-proof/verify  { kind, code }  → MeView, the number now proved
+//
+// The contact-proof pair is owner decision BE (0222): a typed contact or WhatsApp number is
+// shown on the contractor's page only once a code sent TO IT has come back.
 //   POST  /api/v1/me/delete-code                           → { expiresInSeconds }: a code to the login number
 //   DELETE /api/v1/me             { code }                → { done: true }: the account, soft-deleted (B6, BG)
 //   POST  /api/v1/uploads/sign    { kind, contentType, bytes } → { id, upload }: a PUT to make (U1)
 //   POST  /api/v1/uploads/:id/complete                     → { done, url }: what the store has (U2)
-//
-// The last two are owner decision BE (0222): a typed contact or WhatsApp number is shown on
-// the contractor page only once a code sent TO IT has come back.
 //
 // Signed in through `guards().signedIn` — the same guard as sign-out, the same live-sign-in
 // check in `withActor`. Every write answers the row as it now is, read in the SAME
@@ -346,8 +346,10 @@ export function registerMeRoutes(app: FastifyInstance, deps: MeRouteDeps): void 
     try {
       upload = await deps.store.signPut(out.objectKey, body.contentType.toLowerCase(), body.bytes);
     } catch {
-      // The store is there and would not sign: the row stays unused and the client retries.
-      return fail(reply, 503, 'not_configured');
+      // A store that IS configured and would not sign: a different answer from having no
+      // store at all, so a client can tell "retry later" from "this build has no uploads"
+      // (mokawlon-a0, 19a). The signature is spent either way; the row goes unused.
+      return fail(reply, 503, 'store_unavailable');
     }
     return reply.code(200).send({ id: out.id, upload });
   });
@@ -381,12 +383,16 @@ export function registerMeRoutes(app: FastifyInstance, deps: MeRouteDeps): void 
     try {
       object = await store.head(String(key));
     } catch {
-      return fail(reply, 503, 'not_configured');
+      return fail(reply, 503, 'store_unavailable');
     }
     // Nothing there: the client has not sent the bytes, or the store refused them.
     if (object === null) return fail(reply, 409, 'conflict', { reason: 'nothing_uploaded' });
+    // THE MEDIA TYPE, WITHOUT ITS PARAMETERS: a store that echoes `image/webp; charset=utf-8`
+    // would otherwise never match the signature, and that upload could never complete
+    // (mokawlon-a0, 19a).
+    const seen = object.contentType.split(';')[0].trim().toLowerCase();
     const out = await withActor(r.tx, r.actor, (tx) =>
-      completeUpload(tx, id, object.bytes, object.contentType, store.publicUrl(String(key))));
+      completeUpload(tx, id, object.bytes, seen, store.publicUrl(String(key))));
     if (out.outcome === 'unknown') return fail(reply, 404, 'not_found');
     // Not what the signature promised: the row stays unfinished, and the object is the
     // store's to sweep.

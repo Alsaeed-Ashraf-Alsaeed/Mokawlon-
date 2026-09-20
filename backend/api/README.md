@@ -155,6 +155,18 @@ rightmost `X-Forwarded-For` address, the one Caddy appended, so an address a
 client prepends is ignored; `TRUST_PROXY=true` refuses to start. (Measured by
 `mokawlon-47`, batch 11.)
 
+**Uploads need an object store, and the store must keep the seam's promise.** U1 signs a
+PUT for a key the DATABASE minted and U2 records what the store reports; with no store both
+answer 503 `not_configured`, and a store that is there and will not answer is 503
+`store_unavailable`. Whoever implements `object-store.ts` against MinIO must, and the
+reasons are at the seam: bind the content TYPE and LENGTH into the signature (an S3 POST
+policy, or SigV4 signing both headers) — a URL that signs only the key lets a signed-in
+caller PUT 8 MB of anything under the public prefix, a hundred times a day; serve the public
+prefix with the stored type and `X-Content-Type-Options: nosniff`; make `delete` idempotent;
+and assert at startup that `publicUrl` is https and ends with the key. The worker sweeps
+signatures nobody finished — object first, then row — and does nothing at all without a
+store, so a forgotten row never strands an object.
+
 **A moderator's second factor (A7) needs `TOTP_KEK`**: 32 bytes of base64, kept with
 the other secrets. Unset, `POST /api/v1/auth/elevate` alone answers 503
 `not_configured`. Moderators enrol from a machine holding the owner URL and that key,

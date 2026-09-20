@@ -24,19 +24,22 @@ const sent = new Map<string, string>();
 let auth: AuthDeps;
 
 /** A store that answers what the test tells it, and remembers what it was asked. */
-function fakeStore(objects: Map<string, StoredObject>) {
+function fakeStore(objects: Map<string, StoredObject>, refuse?: 'sign' | 'head') {
   const signed: { key: string; contentType: string; bytes: number }[] = [];
   const headed: string[] = [];
+  const deleted: string[] = [];
   const store: ObjectStore = {
     name: 'fake',
+    async delete(key) { deleted.push(key); objects.delete(key); },
     async signPut(key, contentType, bytes) {
+      if (refuse === 'sign') throw new Error('the store would not sign');
       signed.push({ key, contentType, bytes });
       return { url: `https://store.test/${key}?sig=x`, headers: { 'content-type': contentType }, expiresInSeconds: 600 };
     },
-    async head(key) { headed.push(key); return objects.get(key) ?? null; },
+    async head(key) { if (refuse === 'head') throw new Error('the store is away'); headed.push(key); return objects.get(key) ?? null; },
     publicUrl: (key) => `https://files.mokawlon.com/${key}`,
   };
-  return { store, signed, headed };
+  return { store, signed, headed, deleted };
 }
 
 async function clean(): Promise<void> {
@@ -177,6 +180,67 @@ describe('uploading a file (19a)', () => {
       assert.deepEqual(headed, [], 'the store was asked about another account\'s key');
     } finally {
       await owner!.query('DELETE FROM accounts WHERE id = $1', [stranger]);
+    }
+    await app.close();
+  });
+
+  test('a store that will not answer is store_unavailable, not not_configured (19a, mokawlon-a0)', async (t) => {
+    if (needDb(t)) return;
+    const { store } = fakeStore(new Map(), 'sign');
+    const app = buildServer({ probes: [], keys: [], auth, tx: pool!, store });
+    const out = await app.inject({ method: 'POST', url: '/api/v1/uploads/sign', payload: { kind: 'public_image', contentType: 'image/webp', bytes: 100 }, headers: me.headers });
+    assert.deepEqual([out.statusCode, out.json()], [503, { error: { code: 'store_unavailable' } }]);
+    await app.close();
+  });
+
+  test('a type with parameters still completes: the media type is what was signed', async (t) => {
+    if (needDb(t)) return;
+    const objects = new Map<string, StoredObject>();
+    const { store } = fakeStore(objects);
+    const app = buildServer({ probes: [], keys: [], auth, tx: pool!, store });
+    const { id } = (await app.inject({ method: 'POST', url: '/api/v1/uploads/sign', payload: { kind: 'public_image', contentType: 'image/webp', bytes: 64 }, headers: me.headers })).json();
+    const key = (await owner!.query('SELECT object_key FROM uploads WHERE id = $1', [id])).rows[0].object_key;
+    // MinIO echoes what the client PUT, parameters and all.
+    objects.set(key, { bytes: 64, contentType: 'image/webp; charset=utf-8' });
+    const done = await app.inject({ method: 'POST', url: `/api/v1/uploads/${id}/complete`, headers: me.headers });
+    assert.deepEqual([done.statusCode, done.json().done], [200, true]);
+    await app.close();
+  });
+
+  test('the worker sweeps a signature nobody finished: the OBJECT first, then the row', async (t) => {
+    if (needDb(t)) return;
+    const { sweepUploads } = await import('../src/worker.ts');
+    const objects = new Map<string, StoredObject>();
+    const { store, deleted } = fakeStore(objects);
+    const app = buildServer({ probes: [], keys: [], auth, tx: pool!, store });
+    const abandoned = (await app.inject({ method: 'POST', url: '/api/v1/uploads/sign', payload: { kind: 'public_image', contentType: 'image/webp', bytes: 64 }, headers: me.headers })).json().id;
+    const kept = (await app.inject({ method: 'POST', url: '/api/v1/uploads/sign', payload: { kind: 'public_image', contentType: 'image/webp', bytes: 64 }, headers: me.headers })).json();
+    const key = (await owner!.query('SELECT object_key FROM uploads WHERE id = $1', [abandoned])).rows[0].object_key;
+    objects.set(key, { bytes: 900_000, contentType: 'text/html' });
+    // The finished one, and a fresh unfinished one: neither is the sweep's.
+    const keptKey = (await owner!.query('SELECT object_key FROM uploads WHERE id = $1', [kept.id])).rows[0].object_key;
+    objects.set(keptKey, { bytes: 64, contentType: 'image/webp' });
+    await app.inject({ method: 'POST', url: `/api/v1/uploads/${kept.id}/complete`, headers: me.headers });
+    const fresh = (await app.inject({ method: 'POST', url: '/api/v1/uploads/sign', payload: { kind: 'chat_image', contentType: 'image/png', bytes: 10 }, headers: me.headers })).json().id;
+    await owner!.query("UPDATE uploads SET created_at = now() - interval '2 hours' WHERE id = $1", [abandoned]);
+
+    const worker = new pg.Pool({ connectionString: CONN.replace('mokawlon_owner', 'mokawlon_worker') });
+    try {
+      const out = await sweepUploads(worker, store);
+      assert.deepEqual(out, { swept: 1, failed: 0 });
+      assert.deepEqual(deleted, [key], 'the object was not removed, or the wrong one was');
+      const left = (await owner!.query('SELECT id FROM uploads WHERE id = ANY($1) ORDER BY id', [[abandoned, kept.id, fresh]])).rows.map((r) => r.id);
+      assert.deepEqual(left.sort(), [kept.id, fresh].sort(), 'the sweep took a completed or a fresh row');
+      // With NO store, nothing is swept: a row forgotten before its object strands the object.
+      await owner!.query("UPDATE uploads SET created_at = now() - interval '2 hours' WHERE id = $1", [fresh]);
+      assert.deepEqual(await sweepUploads(worker, null), { swept: 0, failed: 0 });
+      assert.equal(Number((await owner!.query('SELECT count(*) FROM uploads WHERE id = $1', [fresh])).rows[0].count), 1);
+      // A store that cannot delete: the row stays for the next round.
+      const angry = { ...store, async delete() { throw new Error('no'); } };
+      assert.deepEqual(await sweepUploads(worker, angry), { swept: 0, failed: 1 });
+      assert.equal(Number((await owner!.query('SELECT count(*) FROM uploads WHERE id = $1', [fresh])).rows[0].count), 1);
+    } finally {
+      await worker.end();
     }
     await app.close();
   });
