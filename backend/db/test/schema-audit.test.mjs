@@ -2800,11 +2800,12 @@ describe('a grant cannot be talked into anything', () => {
         // is why the scan never saw them until the worker named them.
         'property_licence_sweep', 'retire_expired_ads', 'retire_expired_listings', 'retire_expired_properties',
         'suspension_end_sweep', 'session_expire_due',
-        // 18b: delivering a push. The queue's own doors write the row's state; `push_job`
-        // charges the ceiling and answers the words and the devices, which the worker sends
-        // and does not store; the guards it asks answer about the caller's right to send.
-        'outbox_claim_kinds', 'outbox_ack', 'outbox_fail', 'push_job', 'push_token_bury',
-        'push_allowed', 'push_quota_take', 'account_is_live']],
+        // 18b: delivering a push. The queue's own doors write the row's state; the worker
+        // takes the ceiling itself (0229) and retires a dead device. `push_job` is not here:
+        // since 0229 it writes nothing — it answers the words and the live devices, and the
+        // guards it asks (push_allowed, account_is_live) are read by a reader, not a writer.
+        'outbox_claim_kinds', 'outbox_ack', 'outbox_fail', 'push_token_bury', 'push_quota_take',
+        'push_job']],
       ['a JS helper in the exporter shares the name; the SQL digest is reached, and pinned, through '
        + 'complaint_digest', ['digest']],
     ];

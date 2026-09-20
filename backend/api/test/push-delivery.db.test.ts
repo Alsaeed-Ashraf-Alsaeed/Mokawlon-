@@ -183,6 +183,54 @@ describe('the worker delivering pushes, as the worker role', () => {
     assert.equal(await outboxLeft(), 0, 'a coalesced event was left unfinished');
   });
 
+  test('a dead device is not in the send list, though a live one on the same account is', async (t) => {
+    if (needDb(t)) return;
+    await emptyQueue();
+    await owner!.query(
+      `INSERT INTO push_tokens (token, account_id, platform, dead_at, dead_reason)
+       VALUES ('reader-old-phone-00000001', $1, 'ios', now(), 'UNREGISTERED')`, [reader]);
+    try {
+      await notify();
+      const s = sender();
+      const out = await deliverPushes(worker!, s, () => {});
+      assert.equal(out.sent, 1);
+      // The live device only: a0's mutant removed this filter from the returning SELECT and
+      // nothing went red, because the pre-check kept the count right (18b).
+      assert.deepEqual(s.sent[0].targets.map((x) => x.token), ['reader-phone-000000000001']);
+    } finally {
+      await owner!.query("DELETE FROM push_tokens WHERE token = 'reader-old-phone-00000001'");
+    }
+  });
+
+  test('THE CEILING IS SPENT ONLY ON A PUSH THAT GOES OUT: ten notices, a cap of three, three charged', async (t) => {
+    if (needDb(t)) return;
+    await emptyQueue();
+    const day = "(now() AT TIME ZONE 'Asia/Riyadh')::date";
+    await owner!.query(`DELETE FROM push_quota WHERE account_id = $1`, [actor]);
+    for (let i = 0; i < 10; i++) await notify({ title: `إشعار ${i}` });
+    const out = await deliverPushes(worker!, sender(), () => {}, { perRecipient: 3 });
+    assert.deepEqual([out.sent, out.coalesced], [3, 7]);
+    const spent = Number((await owner!.query(
+      `SELECT coalesce(sum(sent), 0) AS n FROM push_quota WHERE account_id = $1 AND day = ${day}`, [actor])).rows[0].n);
+    assert.equal(spent, 3, `the ceiling was spent ${spent} times for 3 pushes`);
+  });
+
+  test('a refusing gateway charges the ceiling ONCE, however many rounds it takes', async (t) => {
+    if (needDb(t)) return;
+    await emptyQueue();
+    await owner!.query('DELETE FROM push_quota WHERE account_id = $1', [actor]);
+    const id = await notify();
+    const refusing = sender((tk) => ({ token: tk.token, ok: false, dead: false, why: 'UNAVAILABLE' }));
+    for (let round = 0; round < 3; round++) {
+      const out = await deliverPushes(worker!, refusing, () => {});
+      assert.equal(out.retried, 1, `round ${round}`);
+      await owner!.query('UPDATE outbox SET run_after = now() WHERE aggregate_id = $1', [id]);
+    }
+    const spent = Number((await owner!.query(
+      'SELECT coalesce(sum(sent), 0) AS n FROM push_quota WHERE account_id = $1', [actor])).rows[0].n);
+    assert.equal(spent, 1, `three rounds spent the ceiling ${spent} times`);
+  });
+
   test('the app role can run neither the claim nor the job', async (t) => {
     if (needDb(t)) return;
     const app = new pg.Client({ connectionString: CONN.replace('mokawlon_owner', 'mokawlon_app') });

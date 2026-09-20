@@ -102,6 +102,8 @@ export interface Delivered {
   retried: number;
   /** Dead tokens retired (uninstalled, replaced). */
   retired: number;
+  /** The actor is at its sixty for the day: finished unsent, and the inbox keeps it. */
+  overCeiling: number;
 }
 
 export interface DeliverOptions {
@@ -122,7 +124,7 @@ export interface DeliverOptions {
 export async function deliverPushes(
   db: Db, sender: PushSender | null, report: (line: string) => void = () => {}, opts: DeliverOptions = {},
 ): Promise<Delivered> {
-  const out: Delivered = { claimed: 0, sent: 0, stale: 0, coalesced: 0, nothing: 0, retried: 0, retired: 0 };
+  const out: Delivered = { claimed: 0, sent: 0, stale: 0, coalesced: 0, nothing: 0, retried: 0, retired: 0, overCeiling: 0 };
   if (!sender) {
     report('worker: no push sender configured; the queue is left alone');
     return out;
@@ -131,7 +133,7 @@ export async function deliverPushes(
   const maxAgeMs = (opts.maxAgeHours ?? 24) * 3600_000;
   const perRecipient = opts.perRecipient ?? 3;
   const { rows: events } = await db.query(
-    `SELECT id, aggregate_id, created_at FROM outbox_claim_kinds(ARRAY['notification.created'], ${Number(batch) | 0})`);
+    `SELECT id, aggregate_id, created_at, attempts FROM outbox_claim_kinds(ARRAY['notification.created'], ${Number(batch) | 0})`);
   out.claimed = events.length;
   const pushedTo = new Map<string, number>();
   for (const e of events) {
@@ -149,7 +151,17 @@ export async function deliverPushes(
     if (job.length === 0) { await db.query(`SELECT outbox_ack('${id}')`); out.nothing++; continue; }
     const recipient = String(job[0].recipient);
     const already = pushedTo.get(recipient) ?? 0;
+    // The cap BEFORE the meter, so a push that will not be sent costs the sender nothing
+    // (mokawlon-a0, 18b: ten notices with a cap of three charged all ten).
     if (already >= perRecipient) { await db.query(`SELECT outbox_ack('${id}')`); out.coalesced++; continue; }
+    // The sixty-a-day ceiling, taken here rather than in `push_job` (0229), and only on an
+    // event's FIRST attempt: a refusing gateway charged four times for one notification.
+    if (Number(e.attempts ?? 1) <= 1) {
+      const actor = job[0].actor === null || job[0].actor === undefined ? null : String(job[0].actor);
+      const { rows: [meter] } = await db.query(
+        `SELECT push_quota_take(${actor === null ? 'NULL' : literal(actor)}::uuid, 60, ${job[0].by_system === true}) AS ok`);
+      if (meter?.ok !== true) { await db.query(`SELECT outbox_ack('${id}')`); out.overCeiling++; continue; }
+    }
     const targets: PushTarget[] = job.map((r) => ({ token: String(r.token), platform: String(r.platform) }));
     const message = {
       title: String(job[0].title ?? ''), body: String(job[0].body ?? ''),

@@ -6,14 +6,15 @@ import { logPushSender, type PushResult, type PushSender } from '../src/push-sen
 
 const HOUR = 3600_000;
 /** A database of events and jobs, answering the SQL the round actually sends. */
-function fakeDb(events: { id: string; aggregate_id: string; created_at: Date }[],
-                jobs: Record<string, Record<string, unknown>[]>) {
+function fakeDb(events: { id: string; aggregate_id: string; created_at: Date; attempts?: number }[],
+                jobs: Record<string, Record<string, unknown>[]>, meter: () => boolean = () => true) {
   const ran: string[] = [];
   return {
     ran,
     async query(sql: string) {
       ran.push(sql);
       if (sql.includes('outbox_claim_kinds')) return { rows: events };
+      if (sql.includes('push_quota_take')) return { rows: [{ ok: meter() }] };
       const job = /push_job\('([^']+)'\)/.exec(sql);
       if (job) return { rows: jobs[job[1]] ?? [] };
       return { rows: [] };
@@ -21,7 +22,8 @@ function fakeDb(events: { id: string; aggregate_id: string; created_at: Date }[]
   };
 }
 const job = (recipient: string, tokens: string[]) => tokens.map((token) => ({
-  recipient, token, platform: 'android', title: 'عنوان', body: 'نص', target_type: 'property', target_id: 'p1',
+  recipient, actor: '01890a5d-ac96-774b-bcce-b30209a00001', by_system: false,
+  token, platform: 'android', title: 'عنوان', body: 'نص', target_type: 'property', target_id: 'p1',
 }));
 const capture = (results: (t: string) => PushResult): PushSender & { sent: string[][] } => {
   const sent: string[][] = [];
@@ -60,7 +62,10 @@ describe('one delivery round', () => {
     const db = fakeDb(events, jobs);
     const sender = capture(() => ({ token: 'tok-a', ok: true }));
     const out = await deliverPushes(db, sender, () => {}, { maxAgeHours: 24, perRecipient: 3 });
-    assert.deepEqual(out, { claimed: 7, sent: 3, stale: 1, coalesced: 2, nothing: 1, retried: 0, retired: 0 });
+    assert.deepEqual(out, { claimed: 7, sent: 3, stale: 1, coalesced: 2, nothing: 1, retried: 0, retired: 0, overCeiling: 0 });
+    // THE CEILING IS SPENT ONLY ON A PUSH THAT GOES OUT (mokawlon-a0, 18b): three sends,
+    // three takes — not one for each of the seven that were coalesced or stale.
+    assert.equal(db.ran.filter((s) => s.includes('push_quota_take')).length, 3);
     // Every claimed event was acknowledged or failed exactly once.
     const acks = db.ran.filter((s) => s.includes('outbox_ack')).length;
     const fails = db.ran.filter((s) => s.includes('outbox_fail')).length;
@@ -119,5 +124,22 @@ describe('one delivery round', () => {
     const out = await sender.send([{ token: 'abcdef12345', platform: 'ios' }], { title: 'ع', body: 'ن', targetType: null, targetId: null });
     assert.deepEqual(out, [{ token: 'abcdef12345', ok: true }]);
     assert.match(heard[0], /push to ios abcdef12…: ع/);
+  });
+
+  test('a retry does not charge the ceiling again: only an event\'s first attempt takes it', async () => {
+    const now = new Date();
+    const db = fakeDb([{ id: 'e1', aggregate_id: 'n1', created_at: now, attempts: 3 }], { n1: job('A', ['tok']) });
+    const out = await deliverPushes(db, capture(() => ({ token: 'tok', ok: true })), () => {});
+    assert.equal(out.sent, 1);
+    assert.equal(db.ran.filter((s) => s.includes('push_quota_take')).length, 0, 'a retry charged the ceiling');
+  });
+
+  test('an actor at its ceiling: the event is finished unsent, and nothing is sent', async () => {
+    const db = fakeDb([{ id: 'e1', aggregate_id: 'n1', created_at: new Date(), attempts: 1 }], { n1: job('A', ['tok']) }, () => false);
+    const s = capture(() => ({ token: 'tok', ok: true }));
+    const out = await deliverPushes(db, s, () => {});
+    assert.deepEqual([out.overCeiling, out.sent], [1, 0]);
+    assert.equal(s.sent.length, 0);
+    assert.ok(db.ran.some((q) => q.includes("outbox_ack('e1')")));
   });
 });

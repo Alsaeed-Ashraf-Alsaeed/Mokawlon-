@@ -183,9 +183,10 @@ any other. Until it runs, the boards still hide expired adverts (the views check
 but grow slower, and suspensions do not end on their own.
 
 **It also delivers the pushes** (18b): each round claims `notification.created` events by
-kind and asks the database for the words and the devices (`push_job`, 0228), which applies
-the block, the sixty-a-day ceiling and the device list itself — the worker holds no
-privilege on an inbox or a device. `PUSH_SENDER=log` prints what it would send, and is
+kind and asks the database for the words and the live devices (`push_job`, 0228/0229),
+which applies the block and the live-recipient rule itself — the worker holds no privilege
+on an inbox or a device. The sixty-a-day ceiling is taken by the worker, after the cap and
+once per event, so it is spent only on a push that goes out (0229). `PUSH_SENDER=log` prints what it would send, and is
 refused in production; with no sender the queue is LEFT ALONE rather than marked sent.
 FCM is not ported: it needs a Google service account on the server. Two rules worth
 knowing: an event older than 24 hours is dropped unsent (the notification stays in the
