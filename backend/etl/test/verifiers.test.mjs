@@ -19,7 +19,7 @@ import { mkdtempSync, writeFileSync, rmSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
-import { digest, canonical, complaintDigest } from '../src/canonical.mjs';
+import { digest, canonical, complaintDigest, shape } from '../src/canonical.mjs';
 import { exportComplete, exportIntact, complaintsRecompute, goodsAccountedFor,
          sourceParity, noPhoneInSlugs, applicationsMatchSource,
          triggersAsExpected, analyticsValueCarriesNumber,
@@ -456,6 +456,34 @@ test('load.mjs sweeps expired adverts inside the load, before its checks', () =>
 // the shape that has caught this project repeatedly (`mokawlon-a0`, at the close of 20). So
 // the export written here CARRIES one, and the green case is the control rather than the
 // test.
+// `shape()` is the redactor every verifier's output goes through, and it named character
+// classes: ASCII and Arabic-Indic digits, Arabic letters, ASCII letters. PERSIAN digits were
+// in none of them, so a number written in them shaped to ITSELF — in this file's output and
+// in every other caller's (found through C1, batch 21).
+test('shape() matches the PROPERTY, so a script nobody listed is still redacted', () => {
+  // Enumerating scripts is a denylist over Unicode: it protects what somebody thought of.
+  // The last two here were named by NOBODY when the fix was written — they are the check
+  // that `\p{Nd}` is being used rather than a longer list (`mokawlon-a0`'s ruling).
+  for (const digits of ['0552170099',      // ASCII
+                        '٠٥٥٢١٧٠٠٩٩',      // Arabic-Indic
+                        '۰۵۵۲۱۷۰۰۹۹',      // Extended Arabic-Indic (Persian, Urdu)
+                        '१२३४५६७८९०',      // Devanagari
+                        '১২৩৪৫৬৭৮৯০']) {   // Bengali
+    assert.equal(shape(digits), '9999999999', `${digits} survived the redactor`);
+    assert.notEqual(shape(digits), digits, 'a shape equal to its input hides nothing');
+  }
+  // The structure survives, which is the whole point of a shape…
+  assert.equal(shape('0552/170/099'), '9999/999/999');
+  // …and so does the script, because a reader needs to tell an Arabic name from a Latin one.
+  assert.equal(shape('أبو محمد'), 'ااا اااا');
+  assert.equal(shape('ahmed@example.com'), 'aaaaa@aaaaaaa.aaa');
+  // A letter in a script with no special case is still a letter.
+  assert.equal(shape('日本'), 'aa');
+  // DECIDED, NOT MISSED: combining marks pass through. They carry nothing on their own, and
+  // redacting them would make every shape unreadable.
+  assert.equal(shape('مُحَمَّد'), 'اُاَاَّا');
+});
+
 describe('C1 — every catalogue pair in the export is one the catalogue lists', () => {
   /** The catalogue, as three small tables the check will read. */
   const catalogue = (rows) => ({
@@ -467,7 +495,9 @@ describe('C1 — every catalogue pair in the export is one the catalogue lists',
     },
   });
   const CATALOGUE = {
-    units: [{ a: 'cement', b: 'كيس' }, { a: 'cement', b: 'طن' }],
+    // `ساعة` is a real unit, but of another category: that is the pair worth PRINTING, and
+    // the allowlist in `key()` is what tells it from a value nobody has ever heard of.
+    units: [{ a: 'cement', b: 'كيس' }, { a: 'cement', b: 'طن' }, { a: 'excavator', b: 'ساعة' }],
     offers: [{ a: 'sale', b: 'sale' }, { a: 'wantedBuy', b: 'wanted' }],
     propertyOffers: [{ a: 'sale', b: 'sale' }, { a: 'rent', b: 'rent' }],
   };
@@ -520,7 +550,10 @@ describe('C1 — every catalogue pair in the export is one the catalogue lists',
       dir, sql: catalogue({ ...CATALOGUE, offers: [{ a: 'wantedBuy', b: 'wanted' }] }),
     });
     assert.equal(r.ok, false, 'the goods were not examined at all');
-    assert.match(r.detail[0], /listing offer × group: sale × sale/);
+    // `sale` is not in this fixture's catalogue at all, so it is shaped rather than printed —
+    // which is the allowlist doing its job. The CHECK is what this test is about.
+    assert.match(r.detail[0], /listing offer × group/);
+    assert.match(r.detail[0], /1 document\(s\)/);
   });
 
   test('a null on EITHER side is not a pair, and is not reported', async () => {
@@ -538,16 +571,37 @@ describe('C1 — every catalogue pair in the export is one the catalogue lists',
     assert.equal(r.ok, true, (r.detail ?? []).join('; '));
   });
 
-  test('a key prints as itself, and a phone number typed into a unit does not', async () => {
-    // The list is for a person to rule on, so `cement × ساعة` has to be readable — a list of
-    // shapes would say nothing. A value carrying a run of digits is shaped anyway.
+  test('a value the catalogue KNOWS prints; anything else is shaped', async () => {
+    // THE ALLOWLIST, and the denylist it replaced was backwards: a pair prints BECAUSE the
+    // catalogue does not list it, so the printed population is selected for not being
+    // vocabulary. Only a value the catalogue has heard of somewhere is safe to print.
     writeExport({ listings: [{ ...GOOD_LISTING, unit: 'ساعة' }] });
     const readable = await cataloguePairsExist.run({ dir, sql: catalogue(CATALOGUE) });
-    assert.match(readable.detail[0], /cement × ساعة/);
-    writeExport({ listings: [{ ...GOOD_LISTING, unit: '0552170099' }] });   // declared in fixtures/known-numbers.txt
-    const shaped = await cataloguePairsExist.run({ dir, sql: catalogue(CATALOGUE) });
-    assert.equal(shaped.ok, false);
-    assert.ok(!/0552170099/.test(shaped.detail.join(' ')), 'a number typed into a unit was printed');
+    assert.equal(readable.ok, false);
+    assert.match(readable.detail[0], /cement × ساعة/, 'a real unit on the wrong category must be readable');
+
+    // Everything the old phone-shaped denylist let through, measured by a0. Each is a value
+    // the catalogue has never heard of, so each must be shaped — and none of them is caught
+    // by a rule about runs of digits.
+    for (const typed of ['0552/170/099', '0552,170,099', '0552_170_099', '۰۵۵۲۱۷۰۰۹۹',
+                         'ahmed@example.com', 'أبو محمد العتيبي', 'bag']) {
+      writeExport({ listings: [{ ...GOOD_LISTING, unit: typed }] });
+      const r = await cataloguePairsExist.run({ dir, sql: catalogue(CATALOGUE) });
+      assert.equal(r.ok, false, `${typed} was not even reported`);
+      assert.ok(!r.detail.join(' ').includes(typed), `a value nobody has heard of was printed: ${typed}`);
+    }
+  });
+
+  test('a PARTIAL export skips rather than throwing, so the loader still refuses', async () => {
+    // `load()` throws when a collection is absent, and an uncaught throw never reaches the
+    // skipped/ok branch — so a half-finished export, which is what somebody has while
+    // debugging, turned a designed refusal into a Node stack (a0, measured end to end).
+    writeCollection('listings', [{ path: 'listings/l0', id: 'l0', data: GOOD_LISTING }]);
+    rmSync(join(dir, '__goods.jsonl'), { force: true });
+    const r = await cataloguePairsExist.run({ dir, sql: catalogue(CATALOGUE) });
+    assert.equal(r.skipped, true, 'a missing export file crashed instead of refusing');
+    assert.notEqual(r.ok, true);
+    assert.match(r.detail[0], /the export is not complete/);
   });
 
   test('with no database it SKIPS rather than passing', async () => {

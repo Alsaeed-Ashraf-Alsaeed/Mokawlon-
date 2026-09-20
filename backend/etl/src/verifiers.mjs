@@ -2393,19 +2393,23 @@ function same(got, want) {
  * definition of what the loader sends.
  */
 /**
- * A catalogue key, printed as itself rather than as its shape.
+ * A catalogue key, printed as itself only when the catalogue has ever heard of it.
  *
- * `shape()` is what keeps a person's data out of this output, and a catalogue key is not a
- * person's data: it is product vocabulary — `cement`, `dailyRent`, `كيس` — bounded by the
- * seeds and meaningless to anybody but the catalogue. A list of shapes would also be useless
- * for the one thing this check is for, which is a person deciding, pair by pair, whether the
- * catalogue is missing an offer or the documents want repair.
+ * THIS WAS A DENYLIST AND THE DENYLIST WAS BACKWARDS (`mokawlon-a0`, batch 21). The first
+ * version printed any value that did not look like a phone number, justified by "a catalogue
+ * key is product vocabulary". That is true of every value which never reaches this function
+ * — and a pair is printed BECAUSE the catalogue does not list it, so the printed population
+ * is selected for NOT being vocabulary. It is free text somebody typed into a unit field.
+ * Measured bypasses of the phone rule alone: digits separated by `/`, `,` or `_`; Persian
+ * digits; an email address; a person's name. One of them reached a terminal in a real run.
  *
- * The one thing that could arrive here and should not be printed is a value somebody typed
- * into a unit field that is really a phone number, so a run of seven or more digits is shaped
- * anyway. The bar is the same one `slugFor` uses for a name.
+ * So the recogniser is the catalogue itself, which this check already holds in memory. A
+ * value the catalogue knows — a unit that exists but is paired with the wrong category, which
+ * is the interesting case — prints as itself. Anything else is shaped, because there is no
+ * reading of a value that exists nowhere which needs its characters, and this output goes to
+ * an operator's terminal and into whatever they paste next.
  */
-const key = (v) => (/[0-9\u0660-\u0669]{7,}/.test(String(v).replace(/[\s\-().+]/g, '')) ? shape(v) : String(v));
+const key = (v, known) => (known.has(String(v)) ? String(v) : shape(v));
 
 export const cataloguePairsExist = {
   id: 'C1', name: 'every catalogue pair in the export is one the catalogue lists',
@@ -2425,9 +2429,19 @@ export const cataloguePairsExist = {
     const counts = {};
     for (const c of checks) {
       // The goods become listings too, through the loader's own normalisation.
-      const docs = c.from === 'listings'
-        ? [...load('listings', dir).map((l) => l.data), ...load('*/goods', dir).map(normaliseGood)]
-        : load('properties', dir).map((p) => p.data);
+      // A MISSING FILE IS A SKIP, NOT A STACK TRACE. `load()` throws when a collection is
+      // absent, and an uncaught throw here never reaches `pairs.skipped || !pairs.ok` — so a
+      // partial export, which is what somebody has while debugging, turned the refusal this
+      // check exists to make into a Node stack (a0, measured). `load.mjs` treats a skip as a
+      // refusal, so returning one gives the behaviour that was already written.
+      let docs;
+      try {
+        docs = c.from === 'listings'
+          ? [...load('listings', dir).map((l) => l.data), ...load('*/goods', dir).map(normaliseGood)]
+          : load('properties', dir).map((p) => p.data);
+      } catch (e) {
+        return { skipped: true, detail: [`the export is not complete: ${e.message}`] };
+      }
       const wanted = new Map();
       for (const d of docs) {
         const pair = c.keys(d);
@@ -2438,11 +2452,13 @@ export const cataloguePairsExist = {
       }
       const { rows } = await sql.query(`SELECT ${c.cols[0]} a, ${c.cols[1]} b FROM ${c.table}`);
       const have = new Set(rows.map((r) => `${r.a}\u0000${r.b}`));
+      // Every value this catalogue knows, on either side: the allowlist `key()` prints from.
+      const known = new Set(rows.flatMap((r) => [String(r.a), String(r.b)]));
       const missing = [...wanted].filter(([k]) => !have.has(k));
       counts[c.from === 'listings' ? c.what.split(' ').slice(1).join('') : 'propertyOffers'] = wanted.size;
       for (const [k, n] of missing.sort((x, y) => y[1] - x[1])) {
         const [a, b] = k.split('\u0000');
-        bad.push(`${c.what}: ${key(a)} × ${key(b)} — ${n} document(s), and ${c.table} does not list it`);
+        bad.push(`${c.what}: ${key(a, known)} × ${key(b, known)} — ${n} document(s), and ${c.table} does not list it`);
       }
     }
     return {

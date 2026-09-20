@@ -65,7 +65,24 @@ export function complaintDigest({ name, phone, email, category, subject, details
  * keeps. `+966551234567` becomes `+999999999999`: still an E.164 of thirteen
  * characters, no longer anybody's.
  */
-export const shape = (s) => String(s)
-  .replace(/[0-9\u0660-\u0669]/g, '9')
-  .replace(/[\u0621-\u064A]/g, 'ا')
-  .replace(/[A-Za-z]/g, 'a');
+// THE PROPERTY, NOT THE ALPHABET. This named four character classes — ASCII digits,
+// Arabic-Indic digits, Arabic letters, ASCII letters — and passed through everything else,
+// so a phone number in PERSIAN digits shaped to ITSELF and was published verbatim by every
+// caller (measured on `۰۵۵۲۱۷۰۰۹۹`, batch 21). Widening the list to Extended Arabic-Indic
+// was the first fix and it was the same mistake one size larger: a denylist over Unicode,
+// as wide as the scripts somebody thought of, and a shape that equals its input is
+// indistinguishable from a value that happened to be boring.
+//
+// `\p{Nd}` is every decimal digit in Unicode and `\p{L}` every letter, so Devanagari,
+// Bengali, Tamil, Urdu and whatever a keyboard produces next are covered without anybody
+// enumerating them (`mokawlon-a0`'s ruling, batch 21).
+//
+// One pass, because the Arabic replacement emits a letter: two sequential `replace` calls
+// would shape `ا` again on the second. And Arabic keeps its own character rather than
+// becoming `a`, because the shape is read by people who need to tell an Arabic name from a
+// Latin one.
+//
+// DECIDED, NOT MISSED: combining marks (`\p{Mn}` — Arabic diacritics) pass through. They
+// carry nothing on their own, and widening to them would make every shape unreadable.
+export const shape = (s) => String(s).replace(/[\p{Nd}\p{L}]/gu, (ch) => (
+  /\p{Nd}/u.test(ch) ? '9' : (/[\u0621-\u064A]/.test(ch) ? 'ا' : 'a')));
