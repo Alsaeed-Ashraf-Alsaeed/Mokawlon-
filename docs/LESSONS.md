@@ -1034,3 +1034,14 @@ The per-number meter existed to stop MANY accounts reaching one stranger. Every 
 
 ### A cap that protects a stranger can be spent to lock out the owner (batch 15)
 Three codes a day per number meant one attacker account shut the number's real holder out for the day, and charged the holder's own meter on the refusal. Size a protective cap by what it takes an attacker to exhaust it (now 5 accounts, each with a proven phone). Make a refusal spend nothing: take every meter in one subtransaction and roll back on the first no.
+
+## 2026-09-20 — batch 19a, audited and verified by mokawlon-a0
+
+### A promise a seam cannot enforce needs a conformance test, not a paragraph (batch 19a)
+`object-store.ts` now says in capitals that `signPut` must bind the content type and length into the signature. Nothing fails if an implementation signs only the key, and the failure it prevents — 8 MB of anything under the public prefix — is invisible until the store exists. When an interface's correctness lives in the implementation, ship the checklist AS A TEST the implementation must pass (a conformance suite the real store is run against, skipped until one is configured), so the promise is executable the day someone writes the adapter. A paragraph is the fallback, not the answer.
+
+### A sweep is a new member of a set that several places enumerate (batch 19a)
+0231 added a sweep to the worker. Two lists of "what the worker runs" — the module header and the README runbook — still name the old five, and a comment two lines from the change still says the store sweeps abandoned objects. When you add a member to a set, grep for the OTHER enumerations of that set (module header, runbook, migration comment) before the diff closes; reachability does not find them, because none of them is code.
+
+### An exhausted meter makes both arms of a probe say the same thing (batch 19a)
+Verifying the 503 split, I ran a probe whose earlier steps had already spent the account's 100-a-day upload ceiling, so the red and green arms both answered 429 daily_limit and the comparison measured nothing. A probe that walks a metered door must clear the meter between the steps that spend it and the step being measured, and a control that returns an unexpected status is a reason to stop, not a result to write down.

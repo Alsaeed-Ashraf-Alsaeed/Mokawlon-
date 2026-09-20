@@ -394,8 +394,8 @@ export function registerMeRoutes(app: FastifyInstance, deps: MeRouteDeps): void 
     const out = await withActor(r.tx, r.actor, (tx) =>
       completeUpload(tx, id, object.bytes, seen, store.publicUrl(String(key))));
     if (out.outcome === 'unknown') return fail(reply, 404, 'not_found');
-    // Not what the signature promised: the row stays unfinished, and the object is the
-    // store's to sweep.
+    // Not what the signature promised: the row stays unfinished, and the WORKER sweeps both
+    // — object first, then row — an hour later (0231). The store deletes nothing on its own.
     if (out.outcome !== 'done') return fail(reply, 409, 'conflict', { reason: 'not_what_was_signed' });
     return reply.code(200).send({ done: true, url: out.url });
   });

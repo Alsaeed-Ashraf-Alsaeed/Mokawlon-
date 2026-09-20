@@ -13,6 +13,9 @@
 //                                person is told (owner, 17 September; 0211).
 //   * session_expire_due       — a sign-in past its ninety days is marked expired, so "live"
 //                                keeps meaning live (0020).
+//   * the uploads sweep (19a)  — a signature nobody finished: the OBJECT first, then the row
+//                                (0231). Not in SWEEPS, because it is not one statement — it
+//                                needs the store, and does nothing at all without one.
 //
 // And the queue (18b): every `notification.created` event becomes a push to the recipient's
 // devices, through `push_job` (0228), which applies the block, the ceiling and the device

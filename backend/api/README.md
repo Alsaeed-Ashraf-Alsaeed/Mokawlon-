@@ -189,7 +189,9 @@ machine, about three minutes under a heavy load from other work.
 **The background worker** (`src/worker.ts`) runs the sweeps nothing else runs, every
 `WORKER_EVERY_SECONDS` (default 300): expired property licences leave the board and their
 owners are told, expired ads and listings leave the board, suspensions whose date passed
-end (with their notice), and sign-ins past ninety days are marked expired. It must run as
+end (with their notice), sign-ins past ninety days are marked expired, and an upload nobody
+finished within the hour is removed — the object first, then its row (0231), and nothing at
+all when no store is configured. It must run as
 the worker login — `DATABASE_URL=<worker url> node backend/api/src/worker.ts` — and refuses
 any other. Until it runs, the boards still hide expired adverts (the views check the date),
 but grow slower, and suspensions do not end on their own.
