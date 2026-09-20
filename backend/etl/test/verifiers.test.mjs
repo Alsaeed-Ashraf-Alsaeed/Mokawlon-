@@ -479,9 +479,16 @@ test('shape() matches the PROPERTY, so a script nobody listed is still redacted'
   assert.equal(shape('ahmed@example.com'), 'aaaaa@aaaaaaa.aaa');
   // A letter in a script with no special case is still a letter.
   assert.equal(shape('日本'), 'aa');
-  // DECIDED, NOT MISSED: combining marks pass through. They carry nothing on their own, and
-  // redacting them would make every shape unreadable.
+  // DECIDED, NOT MISSED, so the next reader finds a decision rather than a gap. Combining
+  // marks pass through: they carry nothing alone, and redacting them makes every shape
+  // unreadable. So do the non-decimal numerics — a phone number does not survive being
+  // written in circled digits or Roman numerals, and `\p{N}` would shape `½` in prose.
   assert.equal(shape('مُحَمَّد'), 'اُاَاَّا');
+  for (const kept of ['①②③', 'Ⅻ', '²³']) assert.equal(shape(kept), kept, `${kept} is not a decimal digit`);
+  // And four scripts named by NOBODY while the fix was written (a0's verification).
+  for (const digits of ['௦௫௫௨௧௭௦௦௯௯', '૦૫૫૨૧૭૦૦૯૯', '๐๕๕๒๑๗๐๐๙๙', '０５５２１７００９９']) {
+    assert.equal(shape(digits), '9999999999', `${digits} survived the redactor`);
+  }
 });
 
 describe('C1 — every catalogue pair in the export is one the catalogue lists', () => {

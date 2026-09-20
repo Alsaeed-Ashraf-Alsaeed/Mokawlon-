@@ -83,6 +83,17 @@ export function complaintDigest({ name, phone, email, category, subject, details
 // Latin one.
 //
 // DECIDED, NOT MISSED: combining marks (`\p{Mn}` — Arabic diacritics) pass through. They
-// carry nothing on their own, and widening to them would make every shape unreadable.
+// carry nothing on their own, and widening to them would make every shape unreadable. So do
+// `\p{No}` and `\p{Nl}` — circled digits, superscripts, Roman numerals — which are not
+// decimal digits and in which no phone number survives being written; `\p{N}` would shape
+// `½` and `Ⅻ` in ordinary prose for no gain (`mokawlon-a0`, measured, batch 21).
+//
+// WHAT A SHAPE STILL PUBLISHES, and the one caller this function is wrong for. The output
+// carries SCRIPT, LENGTH and punctuation structure: `aaaaa@aaaaaaa.aaa` says the domain has
+// seven characters and a three-letter suffix. For a name or a unit that is nothing — "an
+// Arabic name of three letters and four" identifies nobody, and the distinction between a
+// typed name and a mangled key is exactly what the reader of that output needs. But where
+// the STRUCTURE IS THE IDENTIFIER — a national id, an IBAN, a Wathq licence number — length
+// alone is already too much, and such a caller wants a constant, not a shape.
 export const shape = (s) => String(s).replace(/[\p{Nd}\p{L}]/gu, (ch) => (
   /\p{Nd}/u.test(ch) ? '9' : (/[\u0621-\u064A]/.test(ch) ? 'ا' : 'a')));
