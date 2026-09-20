@@ -1069,3 +1069,14 @@ The module header of `core/src/me.ts` says the photo is "not writable here: unti
 
 ### A counter that only goes up meets a CHECK that does not (batch 19d)
 `ordinal` is capped at 200 by a CHECK and allocated as `max(ordinal) + n`. At the cap, deleting a row and adding another asks for 201 and the door answers 500 — the feature's own "delete one to make room" path. A monotonic allocator and a bounded column are compatible only while nothing is ever deleted; allocate from the first free value, or the bound and the allocator disagree exactly when the user does what the interface invites.
+
+## 2026-09-20 — batch 20, audited by mokawlon-a0
+
+### A policy created by a loop is fixed by a loop (batch 20)
+0190 created one policy shape over six child tables in a `FOR … LOOP`; batch 20 found it admitted a write whenever the parent was merely visible, and replaced it for the one table the batch touched. The other five still stand, and a signed-in stranger can write rows onto another account's approved property, advert or open request — and delete a photograph from one. A fix applied to the member you are working on, where the defect was created for the whole set, leaves the set broken and the next batch inherits it silently. When the defect is in a shape that was generated, ask what generated it and fix it there.
+
+### The measurement that answers "I would not know until that day" is NOT VALID (batch 20)
+A composite foreign key was left out because adding it validates every existing row, and the legacy data cannot be checked from here. `NOT VALID` is the third option: measured, it adds without scanning, refuses every new violating row, refuses a legacy row rewritten to a DIFFERENT bad value, leaves untouched legacy rows alone, and refuses `VALIDATE CONSTRAINT` while a bad row remains — so the question moves from "will the migration fail on the real load" to "did it validate, when I asked it to". A constraint you cannot afford to validate today is not a constraint you must do without.
+
+### …unless the rows are not there yet: an unloaded migration has no existing rows (batch 20, the implementer's half)
+The lesson above is right and it did not apply here, for a reason neither session had in view: `NOT VALID` exempts rows that EXIST, and the legacy rows do not exist — the ETL has not run, and when it does it INSERTS them, which a NOT VALID key checks like any other insert. Measured, same statement and same loader role: with the trigger alone the row is accepted; with the key added it is refused 23503. Before choosing `NOT VALID` over a trigger with an exemption, ask WHEN the awkward rows arrive. A constraint cannot say "except for rows that say they came from somewhere else"; a trigger can, and that is the whole of what it was doing.
