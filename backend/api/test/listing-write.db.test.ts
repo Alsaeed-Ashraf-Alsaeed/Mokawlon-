@@ -269,12 +269,145 @@ describe('publishing a listing (H4, H9)', () => {
     }
   });
 
+  test('an edit goes back for review, and the seller is told so', async (t) => {
+    if (needDb(t)) return;
+    const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
+    const pic = await uploaded(app);
+    const { id } = (await post(app, {
+      title: 'أسمنت مقاوم للكبريتات', categoryKey: 'cement', offerType: 'sale', uploadIds: [pic],
+    })).json();
+    // Approved, so the edit has an approval to lose.
+    await owner!.query("UPDATE listings SET status = 'approved', reviewed_at = now(), review_note = 'تمام' WHERE id = $1", [id]);
+
+    const fresh = await uploaded(app);
+    const edited = await app.inject({ method: 'PUT', url: `/api/v1/listings/${id}`, payload: {
+      title: 'أسمنت مقاوم محدّث', description: 'وصف جديد', categoryKey: 'cement',
+      offerType: 'clearance', price: 19, uploadIds: [fresh],
+    }, headers: me.headers });
+    assert.equal(edited.statusCode, 200);
+    // THE NEW STATUS, said out loud: a seller not told will think it is still on the board.
+    assert.equal(edited.json().status, 'pending');
+    const row = (await owner!.query(
+      'SELECT title, offer_type, status, review_note, price FROM listings WHERE id = $1', [id])).rows[0];
+    assert.deepEqual([row.title, row.offer_type, row.status], ['أسمنت مقاوم محدّث', 'clearance', 'pending']);
+    assert.equal(row.review_note, '', 'the old moderator note survived an edit');
+    // The pictures are the new list, and the one it replaced was let go.
+    const photos = (await owner!.query(
+      'SELECT upload_id FROM listing_images WHERE listing_id = $1 ORDER BY ordinal', [id])).rows;
+    assert.deepEqual(photos.map((p) => p.upload_id), [fresh]);
+    assert.ok((await owner!.query('SELECT detached_at FROM uploads WHERE id = $1', [pic])).rows[0].detached_at,
+      'the picture the edit removed is still nobody\'s to sweep');
+    // A REFUSED edit changes nothing at all.
+    const before = (await owner!.query('SELECT title, category_key FROM listings WHERE id = $1', [id])).rows[0];
+    const bad = await app.inject({ method: 'PUT', url: `/api/v1/listings/${id}`, payload: {
+      title: 'أسمنت مقاوم محدّث', categoryKey: 'cement', offerType: 'dailyRent', uploadIds: [fresh],
+    }, headers: me.headers });
+    assert.deepEqual([bad.statusCode, bad.json().error.reason], [409, 'offer_not_for_category']);
+    assert.deepEqual(
+      (await owner!.query('SELECT title, category_key FROM listings WHERE id = $1', [id])).rows[0], before);
+    // A REFUSAL AFTER THE UPDATE, which is the one the savepoint exists for. The refusals
+    // above all happen BEFORE the row is touched, so they cannot tell whether the rollback
+    // works — a mutant that removed it survived until this case existed. Here the draft is
+    // good and the PICTURE is not, so the UPDATE has already run when the refusal comes.
+    const wasTitle = (await owner!.query('SELECT title FROM listings WHERE id = $1', [id])).rows[0].title;
+    const photoRefused = await app.inject({ method: 'PUT', url: `/api/v1/listings/${id}`, payload: {
+      title: 'عنوان لا يجب أن يبقى', categoryKey: 'cement', offerType: 'sale',
+      uploadIds: ['01890a5d-ac96-774b-bcce-b30209a00999'],
+    }, headers: me.headers });
+    assert.deepEqual([photoRefused.statusCode, photoRefused.json().error.reason], [409, 'unknown_photo']);
+    assert.equal(
+      (await owner!.query('SELECT title FROM listings WHERE id = $1', [id])).rows[0].title, wasTitle,
+      'a refused edit kept its new words: the savepoint did not roll the UPDATE back');
+    // And the pictures it did have are untouched.
+    assert.deepEqual(
+      (await owner!.query('SELECT upload_id FROM listing_images WHERE listing_id = $1 ORDER BY ordinal', [id])).rows.map((r) => r.upload_id),
+      [fresh], 'a refused edit changed the photographs');
+
+    // Somebody else's listing is a 404, not a refusal that says it exists.
+    const strangerId = (await owner!.query(
+      `INSERT INTO accounts (phone, name, is_canary) VALUES ('+966552170085', 'غريب', true)
+       ON CONFLICT (phone) DO UPDATE SET name = 'غريب' RETURNING id`)).rows[0].id;
+    await owner!.query('BEGIN');
+    const theirs = (await owner!.query(
+      `INSERT INTO listings (owner_id, slug, title, category_key, offer_type, offer_group, price)
+       VALUES ($1, $2, 'أسمنت الغريب', 'cement', 'sale', 'sale', 30) RETURNING id`,
+      [strangerId, `غريب-e-${Date.now()}`])).rows[0].id;
+    await owner!.query("INSERT INTO listing_images (listing_id, ordinal, url) VALUES ($1, 1, 'https://files.mokawlon.com/x.webp')", [theirs]);
+    await owner!.query('COMMIT');
+    const notMine = await app.inject({ method: 'PUT', url: `/api/v1/listings/${theirs}`, payload: {
+      title: 'أسمنت مسروق', categoryKey: 'cement', offerType: 'sale', uploadIds: [fresh],
+    }, headers: me.headers });
+    assert.equal(notMine.statusCode, 404);
+    assert.equal((await owner!.query('SELECT title FROM listings WHERE id = $1', [theirs])).rows[0].title, 'أسمنت الغريب');
+    await owner!.query("DELETE FROM accounts WHERE phone = '+966552170085'");
+    await app.close();
+  });
+
+  test('pausing and selling do NOT send it back for review', async (t) => {
+    if (needDb(t)) return;
+    const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
+    const pic = await uploaded(app);
+    const { id } = (await post(app, {
+      title: 'أسمنت مقاوم للكبريتات', categoryKey: 'cement', offerType: 'sale', uploadIds: [pic],
+    })).json();
+    await owner!.query("UPDATE listings SET status = 'approved', reviewed_at = now() WHERE id = $1", [id]);
+
+    const paused = await app.inject({ method: 'PATCH', url: `/api/v1/listings/${id}/availability`, payload: { isActive: false }, headers: me.headers });
+    assert.deepEqual([paused.statusCode, paused.json()], [200, { isActive: false, dealStatus: 'available' }]);
+    const sold = await app.inject({ method: 'PATCH', url: `/api/v1/listings/${id}/availability`, payload: { dealStatus: 'sold', isActive: true }, headers: me.headers });
+    assert.deepEqual([sold.statusCode, sold.json()], [200, { isActive: true, dealStatus: 'sold' }]);
+    // THE APPROVAL SURVIVES — these columns are exempt from the re-review trigger, and a
+    // seller marking something sold must not have to be approved again.
+    assert.equal((await owner!.query('SELECT status FROM listings WHERE id = $1', [id])).rows[0].status, 'approved');
+    // A sold listing is off the board all the same.
+    assert.equal(Number((await owner!.query('SELECT count(*) FROM listings_live WHERE id = $1', [id])).rows[0].count), 0);
+    // A made-up deal status, and an empty body, are 400s.
+    assert.equal((await app.inject({ method: 'PATCH', url: `/api/v1/listings/${id}/availability`, payload: { dealStatus: 'haggling' }, headers: me.headers })).statusCode, 400);
+    assert.equal((await app.inject({ method: 'PATCH', url: `/api/v1/listings/${id}/availability`, payload: {}, headers: me.headers })).statusCode, 400);
+    await app.close();
+  });
+
+  test('withdrawing takes it off for good, and its picture with it', async (t) => {
+    if (needDb(t)) return;
+    const { sweepUploads } = await import('../src/worker.ts');
+    const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
+    const pic = await uploaded(app);
+    const { id } = (await post(app, {
+      title: 'أسمنت مقاوم للكبريتات', categoryKey: 'cement', offerType: 'sale', uploadIds: [pic],
+    })).json();
+    const key = (await owner!.query('SELECT object_key FROM uploads WHERE id = $1', [pic])).rows[0].object_key;
+
+    assert.equal((await app.inject({ method: 'DELETE', url: `/api/v1/listings/${id}`, headers: me.headers })).statusCode, 204);
+    // Twice is a 404, not an error: the same answer as a listing that was never there.
+    assert.equal((await app.inject({ method: 'DELETE', url: `/api/v1/listings/${id}`, headers: me.headers })).statusCode, 404);
+    // Off the seller's own list too, which is what they will look at next.
+    const mine = (await app.inject({ method: 'GET', url: '/api/v1/me/listings', headers: me.headers })).json().items as { id: string }[];
+    assert.ok(!mine.some((i) => i.id === id), 'a withdrawn listing is still in the seller\'s list');
+    // And it cannot be edited or paused afterwards.
+    assert.equal((await app.inject({ method: 'PATCH', url: `/api/v1/listings/${id}/availability`, payload: { isActive: true }, headers: me.headers })).statusCode, 404);
+
+    // THE PICTURE GOES, an hour later, which is the whole reason withdrawal is a door.
+    const worker = new pg.Pool({ connectionString: CONN.replace('mokawlon_owner', 'mokawlon_worker') });
+    try {
+      await owner!.query("UPDATE uploads SET detached_at = now() - interval '2 hours' WHERE id = $1", [pic]);
+      await sweepUploads(worker, store);
+      assert.equal(objects.has(key), false, 'a withdrawn listing\'s photograph is stored for ever');
+    } finally {
+      await worker.end();
+    }
+    await app.close();
+  });
+
   test('signed out, none of it is reachable', async (t) => {
     if (needDb(t)) return;
     const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
     const anon = await app.inject({ method: 'POST', url: '/api/v1/listings', payload: { title: 'أسمنت مقاوم', categoryKey: 'cement', offerType: 'sale', uploadIds: [] }, headers: APP });
     assert.equal(anon.statusCode, 401);
     assert.equal((await app.inject({ method: 'GET', url: '/api/v1/me/listings', headers: APP })).statusCode, 401);
+    const someId = '01890a5d-ac96-774b-bcce-b30209a00001';
+    assert.equal((await app.inject({ method: 'PUT', url: `/api/v1/listings/${someId}`, payload: { title: 'أسمنت مقاوم', categoryKey: 'cement', offerType: 'sale', uploadIds: [] }, headers: APP })).statusCode, 401);
+    assert.equal((await app.inject({ method: 'PATCH', url: `/api/v1/listings/${someId}/availability`, payload: { isActive: false }, headers: APP })).statusCode, 401);
+    assert.equal((await app.inject({ method: 'DELETE', url: `/api/v1/listings/${someId}`, headers: APP })).statusCode, 401);
     await app.close();
   });
 });

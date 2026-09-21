@@ -208,6 +208,18 @@ anywhere. A listing that is not `wanted` needs at least one picture — the phot
 DEFERRED constraint, so the row and its pictures go in one transaction and a refused create
 leaves nothing behind.
 
+**Editing a listing sends it back for review; pausing it does not** (batch 22, 0241). `PUT
+/api/v1/listings/:id` takes the whole listing as it now stands — it replaces rather than
+patches, so an omitted field means "clear it" — and answers the NEW status, because
+`trg_listings_publish` resets an approved listing to pending on any content change and a
+seller who is not told will think it is still on the board. `PATCH
+/api/v1/listings/:id/availability` sets `isActive` and `dealStatus`, which are exempt from
+that trigger: marking something sold must not cost the approval. `DELETE
+/api/v1/listings/:id` withdraws it — SOFT (the row is a record, and `listings_live` already
+filters `deleted_at`), FINAL (the photographs are let go the moment it happens, so there is
+nothing to restore), and it does NOT retire the address, because a withdrawn listing has
+nowhere to redirect to.
+
 **A moderator's second factor (A7) needs `TOTP_KEK`**: 32 bytes of base64, kept with
 the other secrets. Unset, `POST /api/v1/auth/elevate` alone answers 503
 `not_configured`. Moderators enrol from a machine holding the owner URL and that key,

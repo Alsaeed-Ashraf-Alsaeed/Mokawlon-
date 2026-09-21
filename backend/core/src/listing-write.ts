@@ -169,6 +169,129 @@ export async function createListing(
   return { outcome: 'created', ...made };
 }
 
+export type EditOutcome =
+  | { outcome: 'saved'; status: string }
+  | { outcome: 'unknown' | 'unknown_category' | 'unknown_offer' | 'offer_not_for_category'
+      | 'unknown_city' | 'unknown_photo' | 'needs_a_photo' };
+
+/**
+ * H5. An edit sends the listing as it now stands — every field, and the photographs as a
+ * list — so this REPLACES rather than patches: a client that omits a field means to clear it,
+ * and a partial update would make "I removed the brand" indistinguishable from "I did not
+ * mention the brand".
+ *
+ * AN EDIT SENDS IT BACK FOR REVIEW, and that is the database's doing, not this function's:
+ * `trg_listings_publish` resets `status` to pending on any change outside its exemption list,
+ * and clears the moderator's note with it. The caller is TOLD the new status rather than left
+ * to assume the listing is still on the board — which is the one thing a seller editing an
+ * approved listing needs to know.
+ */
+export async function editListing(
+  tx: Queryer, id: string, draft: ListingDraft,
+): Promise<EditOutcome> {
+  // The same catalogue questions as a create, in the same order and with the same answers.
+  const { rows: [offer] } = await tx.query(
+    'SELECT group_key FROM listing_offer_types WHERE key = $1', [draft.offerType]);
+  if (!offer) return { outcome: 'unknown_offer' };
+  const offerGroup = String(offer.group_key);
+  const { rows: [type] } = await tx.query(
+    'SELECT 1 AS ok FROM listing_types WHERE key = $1', [draft.categoryKey]);
+  if (!type) return { outcome: 'unknown_category' };
+  const { rows: [pair] } = await tx.query(
+    'SELECT 1 AS ok FROM listing_type_offers WHERE type_key = $1 AND offer_key = $2',
+    [draft.categoryKey, draft.offerType]);
+  if (!pair) return { outcome: 'offer_not_for_category' };
+
+  let cityId: number | null = null, regionId: number | null = null;
+  if (draft.cityId !== undefined && draft.cityId !== null) {
+    const { rows: [city] } = await tx.query(
+      'SELECT region_id FROM cities WHERE id = $1 AND NOT is_region', [draft.cityId]);
+    if (!city) return { outcome: 'unknown_city' };
+    cityId = draft.cityId; regionId = Number(city.region_id);
+  }
+  if (draft.districtId !== undefined && draft.districtId !== null) {
+    if (cityId === null) return { outcome: 'unknown_city' };
+    const { rows: [d] } = await tx.query(
+      'SELECT 1 AS ok FROM districts WHERE id = $1 AND city_id = $2', [draft.districtId, cityId]);
+    if (!d) return { outcome: 'unknown_city' };
+  }
+  if (offerGroup !== 'wanted' && draft.uploadIds.length === 0) return { outcome: 'needs_a_photo' };
+
+  const specs = filterListingSpecs(
+    await loadListingCatalogue(tx), await loadFamilies(tx),
+    draft.categoryKey, offerGroup, draft.specs ?? {});
+
+  await tx.query('SAVEPOINT listing_edit');
+  // The WHERE carries the owner as well as the policy: `listings_own` already refuses another
+  // account's row, and saying it here means a policy that is ever widened does not silently
+  // widen this. A withdrawn listing is not editable either — it has let its pictures go.
+  const { rows: [row] } = await tx.query(
+    `UPDATE listings SET title = $2, description = $3, category_key = $4, offer_type = $5,
+            offer_group = $6, contact_phone = $7, condition = $8::listing_condition, brand = $9,
+            model = $10, quantity = $11, unit_key = $12, unit_raw = $13, min_order = $14,
+            price = $15, price_unit = $16::price_unit, price_negotiable = $17, price_text = $18,
+            vat_included = $19, city_id = $20, region_id = $21, district_id = $22,
+            location_url = $23, delivery_scope = $24::delivery_scope, specs = $25
+      WHERE id = $1 AND owner_id = app_account_id() AND deleted_at IS NULL
+      RETURNING status::text AS status`,
+    [id, draft.title, draft.description ?? '', draft.categoryKey, draft.offerType, offerGroup,
+     draft.contactPhone ?? null, draft.condition ?? null, draft.brand ?? '', draft.model ?? '',
+     draft.quantity ?? 0, draft.unitKey ?? null, draft.unitRaw ?? null, draft.minOrder ?? 0,
+     draft.price ?? null, draft.priceUnit ?? null, draft.priceNegotiable ?? false,
+     draft.priceText ?? '', draft.vatIncluded ?? false, cityId, regionId,
+     draft.districtId ?? null, draft.locationUrl ?? '', draft.deliveryScope ?? null,
+     JSON.stringify(specs)]);
+  if (!row) {
+    await tx.query('ROLLBACK TO SAVEPOINT listing_edit');
+    return { outcome: 'unknown' };
+  }
+
+  const { rows: [set] } = await tx.query(
+    'SELECT outcome, photos FROM listing_photos_set($1, $2::uuid[])', [id, draft.uploadIds]);
+  if (set?.outcome !== 'set') {
+    // Same rule as a create: a refused save leaves nothing changed, rather than a listing
+    // carrying new words and the old pictures.
+    await tx.query('ROLLBACK TO SAVEPOINT listing_edit');
+    return { outcome: 'unknown_photo' };
+  }
+  await tx.query('RELEASE SAVEPOINT listing_edit');
+  return { outcome: 'saved', status: String(row.status) };
+}
+
+export type AvailabilityOutcome = { outcome: 'saved'; isActive: boolean; dealStatus: string }
+  | { outcome: 'unknown' };
+
+/**
+ * H6. Pausing a listing, and marking it reserved or sold.
+ *
+ * NOT AN EDIT, and the difference is the whole reason this is its own route: `is_active` and
+ * `deal_status` are on `trg_listings_publish`'s exemption list, so changing them does NOT
+ * send an approved listing back for review. A seller marking something sold must not lose
+ * their approval for it.
+ */
+export async function setAvailability(
+  tx: Queryer, id: string, patch: { isActive?: boolean; dealStatus?: string },
+): Promise<AvailabilityOutcome> {
+  const { rows: [row] } = await tx.query(
+    `UPDATE listings
+        SET is_active = coalesce($2, is_active),
+            deal_status = coalesce($3::listing_deal_status, deal_status)
+      WHERE id = $1 AND owner_id = app_account_id() AND deleted_at IS NULL
+      RETURNING is_active, deal_status::text AS deal_status`,
+    [id, patch.isActive ?? null, patch.dealStatus ?? null]);
+  if (!row) return { outcome: 'unknown' };
+  return { outcome: 'saved', isActive: row.is_active === true, dealStatus: String(row.deal_status) };
+}
+
+/** H7. Off the marketplace for good, and its photographs let go with it (0241). */
+export async function withdrawListing(tx: Queryer, id: string): Promise<'withdrawn' | 'unknown'> {
+  const { rows: [r] } = await tx.query('SELECT listing_withdraw($1) AS outcome', [id]);
+  if (r?.outcome !== 'withdrawn' && r?.outcome !== 'unknown') {
+    throw new Error(`listing_withdraw answered '${String(r?.outcome)}'`);
+  }
+  return r.outcome;
+}
+
 /** One of the caller's own listings, in whatever state it is in. */
 export interface MyListing {
   id: string;

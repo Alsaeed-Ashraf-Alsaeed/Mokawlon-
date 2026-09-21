@@ -122,6 +122,9 @@ const APP_DEFINERS = [
   // 20 (0239): the photographs on a listing, replaced in one call. Derives the caller; a
   // listing that is not theirs answers `unknown`, the same as one that does not exist.
   { sig: 'listing_photos_set(uuid,uuid[])', call: 'listing_photos_set($1, ARRAY[$1]::uuid[])', open: null },
+  // 22 (0241): withdrawing a listing. Derives the caller; a listing that is not theirs — or is
+  // already withdrawn — answers `unknown`, the same as one that never existed.
+  { sig: 'listing_withdraw(uuid)', call: 'listing_withdraw($1)', open: null },
   { sig: 'blocked_between(uuid,uuid)', call: 'blocked_between($1,$2)',
     open: null },
   // Decision P's guard. Same shape and same reason as the one above: a definer
@@ -2151,6 +2154,34 @@ describe('nothing is declared and then forgotten', () => {
       assert.ok(present.has(e), `${e} was reserved and does not exist`);
   });
 
+  // A VARIABLE NAMED `found` SHADOWS PL/pgSQL'S BUILT-IN, and `SELECT … INTO` leaves a
+  // shadowing variable NULL when nothing matched — so `IF NOT FOUND` becomes `NOT NULL`,
+  // which is NULL, which is not true, and the guard never fires. That is not a style
+  // preference: 0241's first version let a STRANGER withdraw another seller's listing, and
+  // every arm of it looked right (batch 22, measured — caller and owner different, the
+  // owner predicate matching zero rows, and the function still answering `withdrawn`).
+  //
+  // The safe idiom is the one `conversation_open` already uses: keep the VALUE and test
+  // `IS NULL`. This separates them — a function may declare `found` as long as it does not
+  // then test the built-in.
+  test('no function shadows the built-in FOUND and then tests it', async () => {
+    const { rows } = await db.query(
+      `SELECT proname FROM pg_proc
+        WHERE pronamespace = 'public'::regnamespace
+          AND prosrc ~* 'IF\\s+(NOT\\s+)?FOUND\\s+THEN'
+          AND substring(prosrc from 1 for position('BEGIN' in prosrc)) ~* '\\mfound\\M'
+        ORDER BY proname`);
+    assert.deepEqual(rows.map((r) => r.proname), [],
+      'these declare a variable named `found` AND test the built-in FOUND, so the test reads '
+      + 'NOT NULL and the guard never fires. Keep the value and test `IS NULL` instead.');
+    // A CONTROL, because a query matching nothing is the failure this whole file is about:
+    // the pattern must find the functions that DO test the built-in safely.
+    const { rows: users } = await db.query(
+      `SELECT count(*)::int n FROM pg_proc
+        WHERE pronamespace = 'public'::regnamespace AND prosrc ~* 'IF\\s+(NOT\\s+)?FOUND\\s+THEN'`);
+    assert.ok(users[0].n > 20, `only ${users[0].n} functions matched the FOUND pattern — the detector is broken`);
+  });
+
   test('every function in the schema is one this file has been told about', async () => {
     // RENAMED, because the old name — «called by something, or is an entry
     // point» — promised a check this does not perform. `mokawlon-40` read it as
@@ -2228,6 +2259,7 @@ describe('nothing is declared and then forgotten', () => {
       'trg_listings_publish', 'trg_listing_photo_floor',
       'trg_listing_offer_fits_type',                      // 20: the offer is one the category is listed under (0239)
       'listing_photos_set',                               // and the pictures are checked uploads
+      'listing_withdraw',                                 // 22: off the marketplace, pictures let go (0241)
       // AA: a deleted or suspended owner's adverts stay in the table and come
       // off the board. The second one is the insert path a fan-out design
       // forgets — an advert created by an already-suspended seller.
@@ -2845,7 +2877,9 @@ describe('a grant cannot be talked into anything', () => {
         'portfolio_add', 'portfolio_remove',
         // 20: the listing's pictures. Writes its own rows and answers an outcome and a count
         // the caller acts on once; nothing keeps either answer (0239).
-        'listing_photos_set']],
+        'listing_photos_set',
+        // 22: withdrawal writes its own rows and answers an outcome the caller acts on once.
+        'listing_withdraw']],
       ['a JS helper in the exporter shares the name; the SQL digest is reached, and pinned, through '
        + 'complaint_digest', ['digest']],
     ];

@@ -15,12 +15,13 @@
 import type { FastifyInstance } from 'fastify';
 import { withActor } from '../../core/src/actor.ts';
 import {
-  createListing, myListings, type ListingDraft,
+  createListing, editListing, myListings, setAvailability, withdrawListing, type ListingDraft,
 } from '../../core/src/listing-write.ts';
 import { errorResponses, fail, guards, type AuthRouteDeps } from './auth-routes.ts';
 
 const LISTING_CONDITIONS = ['new', 'likeNew', 'good', 'fair', 'used', 'refurbished', 'unstated'] as const;
 const DELIVERY_SCOPES = ['none', 'city', 'region', 'kingdom', 'unstated'] as const;
+const DEAL_STATUSES = ['available', 'reserved', 'sold', 'closed'] as const;
 const PRICE_UNITS = ['total', 'perUnit', 'perHour', 'perDay', 'perWeek', 'perMonth', 'perSquareMetre', 'perMetre'] as const;
 
 const ERROR_WITH_FIELD = {
@@ -76,47 +77,144 @@ export function registerListingRoutes(app: FastifyInstance, deps: AuthRouteDeps)
     return reply.code(200).send({ items });
   });
 
+  // ONE DEFINITION of what a seller may say, used by the create and the edit. Two copies of
+  // this object is how a field becomes settable on one route and not the other, and the one
+  // that matters here is the set of fields NOT in it: `status`, `expiresAt`, `slug`,
+  // `ownerId`, `migrated`, `reviewNote` are all locked against the app role in the schema.
+  const DRAFT_BODY = {
+    type: 'object', additionalProperties: false,
+    required: ['title', 'categoryKey', 'offerType', 'uploadIds'],
+    properties: {
+      // Five characters is the table's own floor for a row that is not migrated.
+      title: { type: 'string', minLength: 5, maxLength: 80 },
+      description: { type: 'string', maxLength: 2000 },
+      categoryKey: { type: 'string', maxLength: 60 },
+      offerType: { type: 'string', maxLength: 40 },
+      // The number a buyer dials, which is NOT the seller's login number: E.164, as the
+      // column's CHECK has it, and null to leave it off.
+      contactPhone: { type: ['string', 'null'], pattern: '^\\+[0-9]{6,15}$' },
+      condition: { type: ['string', 'null'], enum: [...LISTING_CONDITIONS, null] },
+      brand: { type: 'string', maxLength: 40 },
+      model: { type: 'string', maxLength: 40 },
+      quantity: { type: 'number', minimum: 0, maximum: 99999999999 },
+      unitKey: { type: ['string', 'null'], maxLength: 24 },
+      unitRaw: { type: ['string', 'null'], maxLength: 24 },
+      minOrder: { type: 'number', minimum: 0, maximum: 99999999999 },
+      // NULL is unpriced and 0 is not a price (0216), so the floor is exclusive.
+      price: { type: ['number', 'null'], exclusiveMinimum: 0, maximum: 100000000000 },
+      priceUnit: { type: ['string', 'null'], enum: [...PRICE_UNITS, null] },
+      priceNegotiable: { type: 'boolean' },
+      priceText: { type: 'string', maxLength: 40 },
+      vatIncluded: { type: 'boolean' },
+      cityId: { type: ['integer', 'null'], minimum: 1, maximum: 32767 },
+      districtId: { type: ['integer', 'null'], minimum: 1 },
+      locationUrl: { type: 'string', maxLength: 500 },
+      deliveryScope: { type: ['string', 'null'], enum: [...DELIVERY_SCOPES, null] },
+      specs: { type: 'object', maxProperties: 60 },
+      // Ten is `ordinal BETWEEN 1 AND 10` (0090). Empty is allowed here and refused by
+      // name for everything but `wanted`, which needs no photograph.
+      uploadIds: {
+        type: 'array', maxItems: 10, uniqueItems: true,
+        items: { type: 'string', pattern: '^[0-9a-fA-F-]{36}$' },
+      },
+    },
+  } as const;
+
+  /** The answers a draft can earn, shared by the create and the edit. */
+  const draftRefusal = (reply: Parameters<typeof fail>[0], outcome: string) => {
+    switch (outcome) {
+      case 'unknown': return fail(reply, 404, 'not_found');
+      case 'unknown_category': return fail(reply, 409, 'conflict', { reason: 'unknown_category', field: 'categoryKey' });
+      case 'unknown_offer': return fail(reply, 409, 'conflict', { reason: 'unknown_offer', field: 'offerType' });
+      case 'offer_not_for_category': return fail(reply, 409, 'conflict', { reason: 'offer_not_for_category', field: 'offerType' });
+      case 'unknown_city': return fail(reply, 409, 'conflict', { reason: 'unknown_city', field: 'cityId' });
+      case 'needs_a_photo': return fail(reply, 422, 'needs_a_photo', { field: 'uploadIds' });
+      default: return fail(reply, 409, 'conflict', { reason: 'unknown_photo', field: 'uploadIds' });
+    }
+  };
+
+  // H5 — edit. The whole listing as it now stands, and it goes back for review.
+  app.put('/api/v1/listings/:id', {
+    schema: {
+      params: {
+        type: 'object', required: ['id'],
+        properties: { id: { type: 'string', pattern: '^[0-9a-fA-F-]{36}$' } },
+      },
+      body: DRAFT_BODY,
+      response: {
+        200: {
+          type: 'object',
+          properties: { id: { type: 'string' }, status: { type: 'string' } },
+          required: ['id', 'status'],
+        },
+        ...errorResponses, 404: ERROR_WITH_FIELD, 409: ERROR_WITH_FIELD, 422: ERROR_WITH_FIELD,
+      },
+    },
+  }, async (req, reply) => {
+    const r = await signedIn(req, reply); if (!r) return reply;
+    const { id } = req.params as { id: string };
+    const out = await withActor(r.tx, r.actor, (tx) => editListing(tx, id, req.body as ListingDraft));
+    if (out.outcome !== 'saved') return draftRefusal(reply, out.outcome);
+    // THE NEW STATUS, said out loud. An edit to an approved listing sends it back for review
+    // (`trg_listings_publish`), and a seller who is not told will think it is still on the
+    // board and wonder why nobody is calling.
+    return reply.code(200).send({ id, status: out.status });
+  });
+
+  // H6 — pause it, or mark it reserved or sold. NOT an edit: these columns are exempt from
+  // the re-review trigger, so an approved listing keeps its approval.
+  app.patch('/api/v1/listings/:id/availability', {
+    schema: {
+      params: {
+        type: 'object', required: ['id'],
+        properties: { id: { type: 'string', pattern: '^[0-9a-fA-F-]{36}$' } },
+      },
+      body: {
+        type: 'object', additionalProperties: false, minProperties: 1,
+        properties: {
+          isActive: { type: 'boolean' },
+          dealStatus: { type: 'string', enum: [...DEAL_STATUSES] },
+        },
+      },
+      response: {
+        200: {
+          type: 'object',
+          properties: { isActive: { type: 'boolean' }, dealStatus: { type: 'string' } },
+          required: ['isActive', 'dealStatus'],
+        },
+        ...errorResponses, 404: ERROR_WITH_FIELD,
+      },
+    },
+  }, async (req, reply) => {
+    const r = await signedIn(req, reply); if (!r) return reply;
+    const { id } = req.params as { id: string };
+    const body = req.body as { isActive?: boolean; dealStatus?: string };
+    const out = await withActor(r.tx, r.actor, (tx) => setAvailability(tx, id, body));
+    if (out.outcome === 'unknown') return fail(reply, 404, 'not_found');
+    return reply.code(200).send({ isActive: out.isActive, dealStatus: out.dealStatus });
+  });
+
+  // H7 — off the marketplace. FINAL: the photographs are let go with it (0241).
+  app.delete('/api/v1/listings/:id', {
+    schema: {
+      params: {
+        type: 'object', required: ['id'],
+        properties: { id: { type: 'string', pattern: '^[0-9a-fA-F-]{36}$' } },
+      },
+      response: { 204: { type: 'null' }, ...errorResponses, 404: ERROR_WITH_FIELD },
+    },
+  }, async (req, reply) => {
+    const r = await signedIn(req, reply); if (!r) return reply;
+    const { id } = req.params as { id: string };
+    const out = await withActor(r.tx, r.actor, (tx) => withdrawListing(tx, id));
+    if (out === 'unknown') return fail(reply, 404, 'not_found');
+    return reply.code(204).send();
+  });
+
   // H4 — publish a listing. It is born pending.
   app.post('/api/v1/listings', {
     schema: {
-      body: {
-        type: 'object', additionalProperties: false,
-        required: ['title', 'categoryKey', 'offerType', 'uploadIds'],
-        properties: {
-          // Five characters is the table's own floor for a row that is not migrated.
-          title: { type: 'string', minLength: 5, maxLength: 80 },
-          description: { type: 'string', maxLength: 2000 },
-          categoryKey: { type: 'string', maxLength: 60 },
-          offerType: { type: 'string', maxLength: 40 },
-          // The number a buyer dials, which is NOT the seller's login number: E.164, as the
-          // column's CHECK has it, and null to leave it off.
-          contactPhone: { type: ['string', 'null'], pattern: '^\\+[0-9]{6,15}$' },
-          condition: { type: ['string', 'null'], enum: [...LISTING_CONDITIONS, null] },
-          brand: { type: 'string', maxLength: 40 },
-          model: { type: 'string', maxLength: 40 },
-          quantity: { type: 'number', minimum: 0, maximum: 99999999999 },
-          unitKey: { type: ['string', 'null'], maxLength: 24 },
-          unitRaw: { type: ['string', 'null'], maxLength: 24 },
-          minOrder: { type: 'number', minimum: 0, maximum: 99999999999 },
-          // NULL is unpriced and 0 is not a price (0216), so the floor is exclusive.
-          price: { type: ['number', 'null'], exclusiveMinimum: 0, maximum: 100000000000 },
-          priceUnit: { type: ['string', 'null'], enum: [...PRICE_UNITS, null] },
-          priceNegotiable: { type: 'boolean' },
-          priceText: { type: 'string', maxLength: 40 },
-          vatIncluded: { type: 'boolean' },
-          cityId: { type: ['integer', 'null'], minimum: 1, maximum: 32767 },
-          districtId: { type: ['integer', 'null'], minimum: 1 },
-          locationUrl: { type: 'string', maxLength: 500 },
-          deliveryScope: { type: ['string', 'null'], enum: [...DELIVERY_SCOPES, null] },
-          specs: { type: 'object', maxProperties: 60 },
-          // Ten is `ordinal BETWEEN 1 AND 10` (0090). Empty is allowed here and refused by
-          // name for everything but `wanted`, which needs no photograph.
-          uploadIds: {
-            type: 'array', maxItems: 10, uniqueItems: true,
-            items: { type: 'string', pattern: '^[0-9a-fA-F-]{36}$' },
-          },
-        },
-      },
+      body: DRAFT_BODY,
       response: {
         200: {
           type: 'object',
@@ -130,18 +228,11 @@ export function registerListingRoutes(app: FastifyInstance, deps: AuthRouteDeps)
     const r = await signedIn(req, reply); if (!r) return reply;
     const draft = req.body as ListingDraft;
     const out = await withActor(r.tx, r.actor, (tx) => createListing(tx, draft));
-    switch (out.outcome) {
-      case 'created':
-        // `pending`, said out loud: a seller whose listing does not appear needs to know it
-        // is waiting rather than lost.
-        return reply.code(200).send({ id: out.id, slug: out.slug, status: 'pending' });
-      case 'unknown_category': return fail(reply, 409, 'conflict', { reason: 'unknown_category', field: 'categoryKey' });
-      case 'unknown_offer': return fail(reply, 409, 'conflict', { reason: 'unknown_offer', field: 'offerType' });
-      // The category exists and the offer exists, and this category is not offered that way.
-      case 'offer_not_for_category': return fail(reply, 409, 'conflict', { reason: 'offer_not_for_category', field: 'offerType' });
-      case 'unknown_city': return fail(reply, 409, 'conflict', { reason: 'unknown_city', field: 'cityId' });
-      case 'needs_a_photo': return fail(reply, 422, 'needs_a_photo', { field: 'uploadIds' });
-      default: return fail(reply, 409, 'conflict', { reason: 'unknown_photo', field: 'uploadIds' });
-    }
+    // `pending`, said out loud: a seller whose listing does not appear needs to know it is
+    // waiting rather than lost.
+    if (out.outcome === 'created') return reply.code(200).send({ id: out.id, slug: out.slug, status: 'pending' });
+    // A create cannot answer `unknown` — there is no row to miss — and `draftRefusal` maps it
+    // to a 404, which would be a lie here. Everything else is the same set of answers.
+    return draftRefusal(reply, out.outcome);
   });
 }
