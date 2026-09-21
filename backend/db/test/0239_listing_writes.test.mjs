@@ -220,11 +220,14 @@ describe('0239 writing a listing', () => {
           [role, 'listing_photos_set(uuid,uuid[])', 'EXECUTE'])).rows[0].v,
         may, `${role} EXECUTE on listing_photos_set`);
     }
-    // The app still writes listings and their images directly — this batch changed WHICH
-    // rows, not whether. The declaration must still say so.
-    for (const t of ['listings', 'listing_images']) {
-      const d = (await db.query('SELECT ins, upd, del FROM app_write_surface WHERE table_name = $1', [t])).rows[0];
-      assert.deepEqual([d.ins, d.upd, d.del], [true, true, true], `${t} is declared differently`);
-    }
+    // The app still INSERTS and UPDATES listings and their images directly — this batch
+    // changed WHICH rows, not whether. DELETE on `listings` was taken away later, by 0242,
+    // because a hard delete cascades the picture rows away and strands their objects in the
+    // store: withdrawal is `listing_withdraw` (0241) and nothing else.
+    const listings = (await db.query("SELECT ins, upd, del FROM app_write_surface WHERE table_name = 'listings'")).rows[0];
+    assert.deepEqual([listings.ins, listings.upd, listings.del], [true, true, false]);
+    const images = (await db.query("SELECT ins, upd, del FROM app_write_surface WHERE table_name = 'listing_images'")).rows[0];
+    assert.deepEqual([images.ins, images.upd, images.del], [true, true, true],
+      'the images must stay deletable: replacing a listing\'s photographs deletes rows');
   });
 });

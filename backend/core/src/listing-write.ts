@@ -222,9 +222,16 @@ export async function editListing(
     draft.categoryKey, offerGroup, draft.specs ?? {});
 
   await tx.query('SAVEPOINT listing_edit');
-  // The WHERE carries the owner as well as the policy: `listings_own` already refuses another
-  // account's row, and saying it here means a policy that is ever widened does not silently
-  // widen this. A withdrawn listing is not editable either — it has let its pictures go.
+  // THE WHERE CARRIES THE OWNER AS WELL AS THE POLICY, and the reason is dated rather than
+  // general. `listings_own` refuses another account's row today, so removing this clause
+  // changes nothing and a mutant of it survives — I disclosed that. What makes it two
+  // defences rather than one is that the POLICY IS THE LAYER THAT GROWS: `listings_board`
+  // already carries three arms and `accounts_read` seven, and H10/H11 will add a MODERATOR
+  // arm to exactly this table. The day that lands on `listings_own`, this clause is what
+  // stops an elevated moderator's session using the SELLER's door to edit somebody else's
+  // row (`mokawlon-a0`, batch 22). Do not simplify it away.
+  //
+  // A withdrawn listing is not editable either — it has let its pictures go.
   const { rows: [row] } = await tx.query(
     `UPDATE listings SET title = $2, description = $3, category_key = $4, offer_type = $5,
             offer_group = $6, contact_phone = $7, condition = $8::listing_condition, brand = $9,

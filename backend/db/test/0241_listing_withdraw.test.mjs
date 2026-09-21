@@ -118,6 +118,29 @@ describe('0241 withdrawing a listing', () => {
     assert.equal((await db.query('SELECT slug FROM listings WHERE id = $1', [id])).rows[0].slug, slug);
   });
 
+  test('0242: the hard DELETE the door replaces is taken away from the app', async () => {
+    // The door is soft BECAUSE a hard delete cascades the picture rows away and strands
+    // their objects — so leaving the grant in place left the guarantee stated and not
+    // enforced (a0, batch 22, measured: DELETED 1, images cascaded, the upload still
+    // attached and no sweep that will ever take it).
+    assert.equal(
+      (await db.query("SELECT has_table_privilege('mokawlon_app', 'listings', 'DELETE') AS v")).rows[0].v,
+      false, 'the app can still hard-delete a listing, which strands its photographs for ever');
+    const decl = (await db.query("SELECT del FROM app_write_surface WHERE table_name = 'listings'")).rows[0];
+    assert.equal(decl.del, false, 'the declaration still says the app may delete a listing');
+    // Behaviourally, on the app's OWN listing — the row it is otherwise allowed to write.
+    const { id } = await listing(me);
+    await app.query('BEGIN');
+    try {
+      await app.query("SELECT set_config('app.role', 'user', true)");
+      await app.query("SELECT set_config('app.account_id', $1, true)", [me]);
+      await assert.rejects(() => app.query('DELETE FROM listings WHERE id = $1', [id]),
+        (e) => e.code === '42501', 'the app deleted its own listing outright');
+    } finally { await app.query('ROLLBACK'); }
+    // And the seller's real route still works.
+    assert.equal(await withdraw(me, id), 'withdrawn');
+  });
+
   test('the door is the app\'s alone, and the app still cannot write deleted_at itself', async () => {
     for (const [role, may] of [['mokawlon_app', true], ['mokawlon_worker', false], ['mokawlon_ro', false]]) {
       assert.equal(

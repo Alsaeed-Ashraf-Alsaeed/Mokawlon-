@@ -212,7 +212,8 @@ leaves nothing behind.
 /api/v1/listings/:id` takes the whole listing as it now stands — it replaces rather than
 patches, so an omitted field means "clear it" — and answers the NEW status, because
 `trg_listings_publish` resets an approved listing to pending on any content change and a
-seller who is not told will think it is still on the board. `PATCH
+seller who is not told will think it is still on the board. The edit REPLACES rather than merges, so a client that omits a
+field clears it — send the listing as it stands, not the fields that changed. `PATCH
 /api/v1/listings/:id/availability` sets `isActive` and `dealStatus`, which are exempt from
 that trigger: marking something sold must not cost the approval. `DELETE
 /api/v1/listings/:id` withdraws it — SOFT (the row is a record, and `listings_live` already

@@ -2156,30 +2156,45 @@ describe('nothing is declared and then forgotten', () => {
 
   // A VARIABLE NAMED `found` SHADOWS PL/pgSQL'S BUILT-IN, and `SELECT … INTO` leaves a
   // shadowing variable NULL when nothing matched — so `IF NOT FOUND` becomes `NOT NULL`,
-  // which is NULL, which is not true, and the guard never fires. That is not a style
-  // preference: 0241's first version let a STRANGER withdraw another seller's listing, and
-  // every arm of it looked right (batch 22, measured — caller and owner different, the
-  // owner predicate matching zero rows, and the function still answering `withdrawn`).
+  // which is NULL, which is not true, and the guard never fires. Not a style preference:
+  // 0241's first version let a STRANGER withdraw another seller's listing, and every arm of
+  // it looked right (batch 22, measured).
   //
-  // The safe idiom is the one `conversation_open` already uses: keep the VALUE and test
-  // `IS NULL`. This separates them — a function may declare `found` as long as it does not
-  // then test the built-in.
+  // THE FIRST VERSION OF THIS RULE WAS A DENYLIST OVER SYNTAX and a0 walked past it. It
+  // matched `IF [NOT] FOUND THEN` and read declarations only before the first `BEGIN`, and
+  // this schema already contains four other spellings — `IF NOT FOUND OR …` in
+  // `account_delete_code_issue`, `IF FOUND AND …` in `otp_issue`, `CONTINUE WHEN NOT FOUND`
+  // in `owner_visibility_sweep`, `RETURN FOUND` in `content_view`. Worse, a declaration in a
+  // NESTED block was invisible: a0 built a function that way, reproduced the 0241 bug
+  // exactly, and this rule said nothing.
+  //
+  // So it asks for the PRESENCE OF BOTH HALVES instead, case-sensitively, over the whole
+  // body with line comments stripped — the identifier `found` and the built-in `FOUND`.
+  // Over-matching is the safe direction when the assertion is a conjunction: a false
+  // positive is a function worth renaming anyway. Comments are stripped because the prose in
+  // this schema says "found this" often enough to flag half of it.
+  //
+  // NOT a concern, measured by a0 rather than assumed: an OUT PARAMETER named `found` does
+  // NOT shadow the built-in, so looking at the body alone is right.
   test('no function shadows the built-in FOUND and then tests it', async () => {
+    const STRIP = "regexp_replace(prosrc, '--[^\n]*', '', 'g')";
     const { rows } = await db.query(
       `SELECT proname FROM pg_proc
         WHERE pronamespace = 'public'::regnamespace
-          AND prosrc ~* 'IF\\s+(NOT\\s+)?FOUND\\s+THEN'
-          AND substring(prosrc from 1 for position('BEGIN' in prosrc)) ~* '\\mfound\\M'
+          AND ${STRIP} ~ '\\mfound\\M' AND ${STRIP} ~ '\\mFOUND\\M'
         ORDER BY proname`);
     assert.deepEqual(rows.map((r) => r.proname), [],
-      'these declare a variable named `found` AND test the built-in FOUND, so the test reads '
-      + 'NOT NULL and the guard never fires. Keep the value and test `IS NULL` instead.');
-    // A CONTROL, because a query matching nothing is the failure this whole file is about:
-    // the pattern must find the functions that DO test the built-in safely.
-    const { rows: users } = await db.query(
-      `SELECT count(*)::int n FROM pg_proc
-        WHERE pronamespace = 'public'::regnamespace AND prosrc ~* 'IF\\s+(NOT\\s+)?FOUND\\s+THEN'`);
-    assert.ok(users[0].n > 20, `only ${users[0].n} functions matched the FOUND pattern — the detector is broken`);
+      'these hold BOTH a variable named `found` and the built-in FOUND, so a test of the '
+      + 'built-in reads the variable and `NOT NULL` is not true. Keep the value and test '
+      + '`IS NULL`, as `conversation_open` does.');
+    // TWO CONTROLS, because a conjunction can match nothing for either reason — and a rule
+    // that matches nothing is the failure this whole file exists to catch.
+    const { rows: [n] } = await db.query(
+      `SELECT count(*) FILTER (WHERE ${STRIP} ~ '\\mFOUND\\M')::int AS builtin,
+              count(*) FILTER (WHERE ${STRIP} ~ '\\mfound\\M')::int AS named
+         FROM pg_proc WHERE pronamespace = 'public'::regnamespace`);
+    assert.ok(n.builtin > 40, `only ${n.builtin} functions mention the built-in — the detector is broken`);
+    assert.ok(n.named > 0, `no function mentions a lowercase found — the other half matches nothing`);
   });
 
   test('every function in the schema is one this file has been told about', async () => {
