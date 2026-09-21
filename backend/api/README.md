@@ -221,6 +221,18 @@ filters `deleted_at`), FINAL (the photographs are let go the moment it happens, 
 nothing to restore), and it does NOT retire the address, because a withdrawn listing has
 nowhere to redirect to.
 
+**The first `/admin` routes, and the guard every later one will copy** (batch 23, 0243).
+`GET /api/v1/admin/listings?status` is the moderator's queue — the BASE table, oldest first,
+because it is worked through rather than browsed — and `POST
+/api/v1/admin/listings/:id/decision {status, note?, runDays?}` approves or rejects one.
+`guards().elevated` is what stands in front: signed in, in `moderators`, AND holding a live
+elevation on THIS session (A7). It is asked of the database on every request, never read from
+a token claim, so stepping a moderator down or revoking an elevation takes effect on the next
+request. A signed-in caller who is not elevated gets 403 `not_elevated`, not 404: the product
+having an /admin is not a secret, and telling the two apart would make the queue a way to
+probe for listing ids. A DECISION TELLS THE SELLER in the same transaction, in Firebase's own
+words, with the moderator's note — the only place a seller learns why.
+
 **A moderator's second factor (A7) needs `TOTP_KEK`**: 32 bytes of base64, kept with
 the other secrets. Unset, `POST /api/v1/auth/elevate` alone answers 503
 `not_configured`. Moderators enrol from a machine holding the owner URL and that key,

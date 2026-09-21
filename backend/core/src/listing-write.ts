@@ -360,3 +360,93 @@ export async function myListings(tx: Queryer, limit = 50): Promise<MyListing[]> 
       ? null : new Date(r.expires_at as string).toISOString(),
   }));
 }
+
+// ---------------------------------------------------------------------------------------
+// H10/H11 — the moderator's queue, and the decision (batch 23)
+//
+// A listing is born `pending` and an EDIT returns an approved one to `pending` (batch 22), so
+// without these two a listing that anybody edits never reaches the board again. The queue
+// reads the BASE TABLE, because every row in it is one no public view returns.
+
+export interface QueuedListing {
+  id: string;
+  slug: string;
+  title: string;
+  description: string;
+  categoryKey: string;
+  offerType: string;
+  price: number | null;
+  priceText: string;
+  status: string;
+  reviewNote: string;
+  cityId: number | null;
+  photos: string[];
+  sellerId: string;
+  sellerName: string;
+  postedAt: string;
+  updatedAt: string;
+}
+
+/**
+ * H10. What is waiting. Ordered OLDEST FIRST — a queue a moderator works through, not a
+ * board: the newest-first ordering every public surface uses would leave the first advert
+ * somebody posted at the bottom for ever.
+ *
+ * Only a moderator sees it, and that is the ROUTE's guard plus the `listings_board` policy's
+ * `OR app_is_moderator()` arm; this query adds no owner filter because it is the one reader
+ * that is meant to see everybody's.
+ */
+export async function listingQueue(
+  tx: Queryer, opts: { status?: string; limit?: number } = {},
+): Promise<QueuedListing[]> {
+  const { rows } = await tx.query(
+    `SELECT l.id, l.slug, l.title, l.description, l.category_key, l.offer_type, l.price,
+            l.price_text, l.status::text AS status, l.review_note, l.city_id,
+            l.posted_at, l.updated_at, a.id AS seller_id, a.name AS seller_name,
+            coalesce((SELECT array_agg(i.url ORDER BY i.ordinal)
+                        FROM listing_images i WHERE i.listing_id = l.id), '{}') AS photos
+       FROM listings l JOIN accounts a ON a.id = l.owner_id
+      WHERE l.deleted_at IS NULL AND l.status = coalesce($1::moderation_status, 'pending')
+      ORDER BY l.updated_at, l.id
+      LIMIT $2`,
+    [opts.status ?? null, Math.min(Math.max(opts.limit ?? 25, 1), 50)]);
+  return rows.map((r) => ({
+    id: String(r.id),
+    slug: String(r.slug),
+    title: String(r.title),
+    description: String(r.description ?? ''),
+    categoryKey: String(r.category_key),
+    offerType: String(r.offer_type),
+    price: r.price === null || r.price === undefined ? null : Number(r.price),
+    priceText: String(r.price_text ?? ''),
+    status: String(r.status),
+    reviewNote: String(r.review_note ?? ''),
+    cityId: r.city_id === null || r.city_id === undefined ? null : Number(r.city_id),
+    photos: (r.photos as string[] | null) ?? [],
+    sellerId: String(r.seller_id),
+    sellerName: String(r.seller_name ?? ''),
+    postedAt: new Date(r.posted_at as string).toISOString(),
+    updatedAt: new Date(r.updated_at as string).toISOString(),
+  }));
+}
+
+/**
+ * H11. The decision, and the seller is told in the same transaction (0243) — including the
+ * moderator's note, which is the only place a seller learns why.
+ *
+ * `runDays` is how long an approved advert stays on the board. The database refuses NULL or
+ * less than a day rather than defaulting silently, because the run window is what takes a
+ * listing off the board again.
+ */
+export async function decideListing(
+  tx: Queryer, id: string, status: 'approved' | 'rejected' | 'pending',
+  note?: string | null, runDays = 90,
+): Promise<'decided' | 'unknown'> {
+  const { rows: [r] } = await tx.query(
+    'SELECT listing_review($1, $2::moderation_status, $3, $4) AS outcome',
+    [id, status, note ?? null, runDays]);
+  if (r?.outcome !== 'decided' && r?.outcome !== 'unknown') {
+    throw new Error(`listing_review answered '${String(r?.outcome)}'`);
+  }
+  return r.outcome;
+}

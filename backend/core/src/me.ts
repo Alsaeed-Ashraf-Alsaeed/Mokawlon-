@@ -320,6 +320,24 @@ export async function setServices(tx: Tx, tradeIds: number[]): Promise<ServicesO
   return { outcome: 'updated' };
 }
 
+/**
+ * Is the CALLER's session elevated right now? (batch 23, the first /admin guard.)
+ *
+ * `app_is_moderator()` takes no argument and answers about `app_session_id()` alone (0020):
+ * live session, live elevation on its family, live `moderators` row. There is nothing to ask
+ * it about anybody else, which is why the guard is one statement and not a query somebody
+ * could widen.
+ *
+ * It lives in core rather than in the route because the partition rule says so, and the rule
+ * was right: a route that runs its own SQL is a statement no core test covers — adding this
+ * to `auth-routes.ts` moved that file into the "writes" set and pulled `totp.ts` over the
+ * shared-by-two-readers line, which is how the rule announced it.
+ */
+export async function amModerator(tx: Tx): Promise<boolean> {
+  const { rows: [r] } = await tx.query('SELECT app_is_moderator() AS v');
+  return r?.v === true;
+}
+
 // ---------------------------------------------------------------------------------------
 // The profile picture (B2's imageUrl, 0235)
 

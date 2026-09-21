@@ -15,7 +15,8 @@
 import type { FastifyInstance } from 'fastify';
 import { withActor } from '../../core/src/actor.ts';
 import {
-  createListing, editListing, myListings, setAvailability, withdrawListing, type ListingDraft,
+  createListing, decideListing, editListing, listingQueue, myListings, setAvailability,
+  withdrawListing, type ListingDraft,
 } from '../../core/src/listing-write.ts';
 import { errorResponses, fail, guards, type AuthRouteDeps } from './auth-routes.ts';
 
@@ -54,7 +55,85 @@ const MY_LISTING = {
 } as const;
 
 export function registerListingRoutes(app: FastifyInstance, deps: AuthRouteDeps): void {
-  const { signedIn } = guards(deps);
+  const { signedIn, elevated } = guards(deps);
+
+  // ---------------------------------------------------------------------------------------
+  // H10/H11 — the moderator's queue. THE FIRST /admin ROUTES IN THIS SERVICE.
+  //
+  // `guards().elevated` is what stands in front of them: signed in, in `moderators`, AND
+  // holding a live elevation on THIS session (A7). It is asked of the database on every
+  // request rather than read from a claim, so stepping a moderator down takes effect at once
+  // — which is the whole reason the access token carries no `mod` claim (batch 13).
+  // ---------------------------------------------------------------------------------------
+  const QUEUED = {
+    type: 'object',
+    properties: {
+      id: { type: 'string' }, slug: { type: 'string' }, title: { type: 'string' },
+      description: { type: 'string' }, categoryKey: { type: 'string' }, offerType: { type: 'string' },
+      price: { type: ['number', 'null'] }, priceText: { type: 'string' },
+      status: { type: 'string' }, reviewNote: { type: 'string' },
+      cityId: { type: ['integer', 'null'] },
+      photos: { type: 'array', items: { type: 'string' } },
+      sellerId: { type: 'string' }, sellerName: { type: 'string' },
+      postedAt: { type: 'string' }, updatedAt: { type: 'string' },
+    },
+    required: ['id', 'slug', 'title', 'status', 'photos', 'sellerId', 'postedAt', 'updatedAt'],
+  } as const;
+
+  app.get('/api/v1/admin/listings', {
+    schema: {
+      querystring: {
+        type: 'object', additionalProperties: false,
+        properties: {
+          status: { type: 'string', enum: ['pending', 'approved', 'rejected'] },
+          limit: { type: 'integer', minimum: 1, maximum: 50 },
+        },
+      },
+      response: {
+        200: { type: 'object', properties: { items: { type: 'array', items: QUEUED } }, required: ['items'] },
+        ...errorResponses, 403: ERROR_WITH_FIELD,
+      },
+    },
+  }, async (req, reply) => {
+    const r = await elevated(req, reply); if (!r) return reply;
+    const { status, limit } = req.query as { status?: string; limit?: number };
+    const items = await withActor(r.tx, r.actor, (tx) => listingQueue(tx, { status, limit }));
+    return reply.code(200).send({ items });
+  });
+
+  app.post('/api/v1/admin/listings/:id/decision', {
+    schema: {
+      params: {
+        type: 'object', required: ['id'],
+        properties: { id: { type: 'string', pattern: '^[0-9a-fA-F-]{36}$' } },
+      },
+      body: {
+        type: 'object', additionalProperties: false, required: ['status'],
+        properties: {
+          // `pending` is deliberately NOT here: it is the state an edit returns a listing to,
+          // not a decision a moderator makes, and a route that offered it would put a listing
+          // back in the queue it was just taken from.
+          status: { type: 'string', enum: ['approved', 'rejected'] },
+          // The seller reads this. 300 is the column's own cap (0090).
+          note: { type: ['string', 'null'], maxLength: 300 },
+          // How long an approved advert runs. The database refuses anything under a day.
+          runDays: { type: 'integer', minimum: 1, maximum: 365 },
+        },
+      },
+      response: {
+        200: { type: 'object', properties: { status: { type: 'string' } }, required: ['status'] },
+        ...errorResponses, 403: ERROR_WITH_FIELD, 404: ERROR_WITH_FIELD,
+      },
+    },
+  }, async (req, reply) => {
+    const r = await elevated(req, reply); if (!r) return reply;
+    const { id } = req.params as { id: string };
+    const body = req.body as { status: 'approved' | 'rejected'; note?: string | null; runDays?: number };
+    const out = await withActor(r.tx, r.actor, (tx) =>
+      decideListing(tx, id, body.status, body.note, body.runDays ?? 90));
+    if (out === 'unknown') return fail(reply, 404, 'not_found');
+    return reply.code(200).send({ status: body.status });
+  });
 
   // H9 — the seller's own listings, in whatever state they are in. NOT the board's view:
   // the rows that matter here are the ones that are not live, and the moderator's note on a

@@ -42,6 +42,7 @@ import { withActor, withSignIn, type TxPool } from '../../core/src/actor.ts';
 import {
   elevate, logout, logoutAll, refresh, register, requestCode, verifyCode, type Device, type Platform, type SignedIn,
 } from '../../core/src/auth.ts';
+import { amModerator } from '../../core/src/me.ts';
 import type { AuthDeps } from './auth-config.ts';
 import { matchStep, openSecret } from './totp.ts';
 
@@ -213,6 +214,29 @@ export function guards(deps: AuthRouteDeps) {
     if (!v.ok) { fail(reply, 401, v.code); return null; }
     return { ...r, actor: { role: 'user' as const, accountId: v.accountId, sessionId: v.sessionId } };
   };
+  /**
+   * THE FIRST ADMIN GUARD, and every `/admin` route will copy it — so it is written once
+   * here rather than per route.
+   *
+   * Signed in is not enough and being IN `moderators` is not enough: the elevation is per
+   * SESSION and lasts twelve hours (A7, batch 13), so a moderator whose phone was taken and
+   * whose sign-in was re-made has a session that is not elevated. `app_is_moderator()` is
+   * the one authority — it reads the live session, the live elevation and the live
+   * moderators row in one place (0020) — and it is asked INSIDE the actor's own transaction,
+   * because it answers about `app_session_id()` and there is no way to ask it about anybody
+   * else. Nothing is cached: stepping a moderator down takes effect on the next request.
+   *
+   * 403 `forbidden`, never 404: a signed-in person who is not a moderator learns that the
+   * route exists, which is not a secret — the whole product has an /admin — and telling them
+   * apart from a missing row is how a queue becomes a way to probe for listing ids.
+   */
+  const elevated = async (req: FastifyRequest, reply: FastifyReply) => {
+    const r = await signedIn(req, reply); if (!r) return null;
+    const ok = await withActor(r.tx, r.actor, (tx) => amModerator(tx));
+    if (!ok) { fail(reply, 403, 'forbidden', { reason: 'not_elevated' }); return null; }
+    return r;
+  };
+
   /** A browser's sign-in cookies, expired: sent by every route that ends a sign-in, whatever the outcome. */
   const clearCookies = (req: FastifyRequest, reply: FastifyReply, auth: AuthDeps) => {
     if (isApp(req)) return;
@@ -221,7 +245,7 @@ export function guards(deps: AuthRouteDeps) {
       cookie(REFRESH_COOKIE, '', { path: REFRESH_PATH, maxAge: 0, secure: auth.secureCookies }),
     ]);
   };
-  return { ready, signedIn, clearCookies };
+  return { ready, signedIn, elevated, clearCookies };
 }
 
 export function registerAuthRoutes(app: FastifyInstance, deps: AuthRouteDeps): void {

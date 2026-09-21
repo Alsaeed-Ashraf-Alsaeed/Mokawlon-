@@ -2894,7 +2894,10 @@ describe('a grant cannot be talked into anything', () => {
         // the caller acts on once; nothing keeps either answer (0239).
         'listing_photos_set',
         // 22: withdrawal writes its own rows and answers an outcome the caller acts on once.
-        'listing_withdraw']],
+        'listing_withdraw',
+        // 23: the decision writes the listing and the seller's notice in one transaction, and
+        // answers `decided` or `unknown` — nothing keeps either (0243).
+        'listing_review']],
       ['a JS helper in the exporter shares the name; the SQL digest is reached, and pinned, through '
        + 'complaint_digest', ['digest']],
     ];

@@ -398,6 +398,109 @@ describe('publishing a listing (H4, H9)', () => {
     await app.close();
   });
 
+  // H10/H11 — the first /admin routes. The guard is elevation, not "is a moderator": the
+  // elevation is per session and lasts twelve hours (A7), and `app_is_moderator()` is asked
+  // of the database on every request rather than read from a claim.
+  test('the queue and the decision answer only to an ELEVATED session', async (t) => {
+    if (needDb(t)) return;
+    const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
+    const pic = await uploaded(app);
+    const { id } = (await post(app, {
+      title: 'أسمنت مقاوم للكبريتات', categoryKey: 'cement', offerType: 'sale', uploadIds: [pic],
+    })).json();
+
+    // THE SELLER, signed in and not a moderator at all.
+    const seen = await app.inject({ method: 'GET', url: '/api/v1/admin/listings', headers: me.headers });
+    assert.deepEqual([seen.statusCode, seen.json().error.reason], [403, 'not_elevated']);
+    const tried = await app.inject({ method: 'POST', url: `/api/v1/admin/listings/${id}/decision`, payload: { status: 'approved' }, headers: me.headers });
+    assert.equal(tried.statusCode, 403);
+    assert.equal((await owner!.query('SELECT status FROM listings WHERE id = $1', [id])).rows[0].status, 'pending');
+
+    // NOW A MODERATOR — in `moderators`, with a live elevation bound to THIS session. The
+    // elevation names the session and the family is derived by a trigger, so supplying the
+    // family instead leaves it NULL and the join can never match.
+    await owner!.query('INSERT INTO moderators (account_id) VALUES ($1) ON CONFLICT DO NOTHING', [me.id]);
+    const session = (await owner!.query(
+      'SELECT id FROM sessions WHERE account_id = $1 AND revoked_at IS NULL ORDER BY created_at DESC LIMIT 1',
+      [me.id])).rows[0].id;
+    await owner!.query(
+      `INSERT INTO moderator_elevations (account_id, session_id, expires_at)
+       VALUES ($1, $2, now() + interval '12 hours')`, [me.id, session]);
+    try {
+      // A QUEUE NEEDS MORE THAN ONE ROW TO BE A QUEUE. With a single pending listing, its
+      // ordering, its status filter and its exclusions are all unmeasurable — three mutants
+      // survived until these existed. So: a second pending one that is NEWER, one already
+      // approved, and one withdrawn.
+      const second = (await post(app, {
+        title: 'حديد تسليح مقاس ١٢', categoryKey: 'cement', offerType: 'sale', uploadIds: [await uploaded(app)],
+      })).json().id;
+      const approvedOne = (await post(app, {
+        title: 'رمل أبيض مغسول', categoryKey: 'cement', offerType: 'sale', uploadIds: [await uploaded(app)],
+      })).json().id;
+      await owner!.query("UPDATE listings SET status = 'approved', reviewed_at = now() WHERE id = $1", [approvedOne]);
+      const withdrawn = (await post(app, {
+        title: 'بلوك خرساني مفرغ', categoryKey: 'cement', offerType: 'sale', uploadIds: [await uploaded(app)],
+      })).json().id;
+      await app.inject({ method: 'DELETE', url: `/api/v1/listings/${withdrawn}`, headers: me.headers });
+      // `id` is the oldest pending one because it was made first, and nothing has touched it
+      // since. NOT aged with an UPDATE: `listings_touch` sets `updated_at` to now() on every
+      // update, so an attempt to backdate it makes the row the NEWEST — which is how this
+      // assertion first failed, pointing at the code rather than at the fixture.
+
+      const queue = await app.inject({ method: 'GET', url: '/api/v1/admin/listings', headers: me.headers });
+      assert.equal(queue.statusCode, 200);
+      const items = queue.json().items as { id: string; status: string; sellerName: string; photos: string[] }[];
+      const mine = items.find((i) => i.id === id)!;
+      assert.equal(mine.status, 'pending');
+      // The queue carries what a moderator needs to judge without another request.
+      assert.equal(mine.sellerName, 'بائع');
+      assert.equal(mine.photos.length, 1);
+      // PENDING ONLY, by default: an approved listing is not waiting for anybody.
+      assert.ok(items.every((i) => i.status === 'pending'), 'the queue carries rows nobody is waiting on');
+      assert.ok(!items.some((i) => i.id === approvedOne), 'an approved listing is in the pending queue');
+      // A WITHDRAWN one is in no queue at all, whatever its status was.
+      assert.ok(!items.some((i) => i.id === withdrawn), 'a withdrawn listing is still in the queue');
+      // OLDEST FIRST — a queue somebody works through, not a board. Newest-first would leave
+      // the first advert anybody posted at the bottom for ever.
+      const order = items.map((i) => i.id);
+      assert.ok(order.indexOf(id) < order.indexOf(second),
+        'the queue is newest-first, so the longest-waiting listing is last');
+      // And the filter reaches the others by name.
+      const approvedQueue = (await app.inject({ method: 'GET', url: '/api/v1/admin/listings?status=approved', headers: me.headers })).json().items as { id: string }[];
+      assert.ok(approvedQueue.some((i) => i.id === approvedOne), 'the status filter does not reach approved rows');
+
+      // THE DECISION, and the seller is told in the same transaction.
+      const decided = await app.inject({ method: 'POST', url: `/api/v1/admin/listings/${id}/decision`, payload: { status: 'rejected', note: 'الصور غير واضحة' }, headers: me.headers });
+      assert.deepEqual([decided.statusCode, decided.json()], [200, { status: 'rejected' }]);
+      const row = (await owner!.query('SELECT status, review_note FROM listings WHERE id = $1', [id])).rows[0];
+      assert.deepEqual([row.status, row.review_note], ['rejected', 'الصور غير واضحة']);
+      // A moderator deciding on their OWN listing is not notified — which is this case, since
+      // the seller and the moderator are the same account here.
+      assert.equal(
+        Number((await owner!.query("SELECT count(*) FROM notifications WHERE account_id = $1 AND type = 'listingUpdate'", [me.id])).rows[0].count),
+        0, 'a moderator was told about their own decision');
+
+      // A listing that does not exist is a 404, not a decision reported for nothing.
+      assert.equal((await app.inject({ method: 'POST', url: '/api/v1/admin/listings/01890a5d-ac96-774b-bcce-b30209a00999/decision', payload: { status: 'approved' }, headers: me.headers })).statusCode, 404);
+      // `pending` is not a decision a moderator may make: it is where an edit puts a listing.
+      assert.equal((await app.inject({ method: 'POST', url: `/api/v1/admin/listings/${id}/decision`, payload: { status: 'pending' }, headers: me.headers })).statusCode, 400);
+      // And a run window under a day is refused by the schema before the door sees it.
+      assert.equal((await app.inject({ method: 'POST', url: `/api/v1/admin/listings/${id}/decision`, payload: { status: 'approved', runDays: 0 }, headers: me.headers })).statusCode, 400);
+      // Filtering the queue by status is the moderator's, and nothing else is accepted.
+      assert.equal((await app.inject({ method: 'GET', url: '/api/v1/admin/listings?status=rejected', headers: me.headers })).statusCode, 200);
+      assert.equal((await app.inject({ method: 'GET', url: '/api/v1/admin/listings?status=withdrawn', headers: me.headers })).statusCode, 400);
+
+      // REVOKING THE ELEVATION takes effect on the very next request: nothing is cached, and
+      // the token is unchanged.
+      await owner!.query('UPDATE moderator_elevations SET revoked_at = now() WHERE account_id = $1', [me.id]);
+      assert.equal((await app.inject({ method: 'GET', url: '/api/v1/admin/listings', headers: me.headers })).statusCode, 403);
+    } finally {
+      await owner!.query('DELETE FROM moderator_elevations WHERE account_id = $1', [me.id]);
+      await owner!.query('DELETE FROM moderators WHERE account_id = $1', [me.id]);
+    }
+    await app.close();
+  });
+
   test('signed out, none of it is reachable', async (t) => {
     if (needDb(t)) return;
     const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
@@ -408,6 +511,9 @@ describe('publishing a listing (H4, H9)', () => {
     assert.equal((await app.inject({ method: 'PUT', url: `/api/v1/listings/${someId}`, payload: { title: 'أسمنت مقاوم', categoryKey: 'cement', offerType: 'sale', uploadIds: [] }, headers: APP })).statusCode, 401);
     assert.equal((await app.inject({ method: 'PATCH', url: `/api/v1/listings/${someId}/availability`, payload: { isActive: false }, headers: APP })).statusCode, 401);
     assert.equal((await app.inject({ method: 'DELETE', url: `/api/v1/listings/${someId}`, headers: APP })).statusCode, 401);
+    // The admin routes answer 401 to a stranger, not 403: not signed in is the earlier gate.
+    assert.equal((await app.inject({ method: 'GET', url: '/api/v1/admin/listings', headers: APP })).statusCode, 401);
+    assert.equal((await app.inject({ method: 'POST', url: `/api/v1/admin/listings/${someId}/decision`, payload: { status: 'approved' }, headers: APP })).statusCode, 401);
     await app.close();
   });
 });
