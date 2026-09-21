@@ -67,6 +67,17 @@ checked: `place.mjs` composes them from ids it reads out of `cities` and `distri
 they cannot disagree with the catalogue, and a check there would be asking the catalogue
 about itself.
 
+**C1 covers `(property_type, offer_group)` and NOT `(property_type, offer_type)`, and that is
+safe only because the loader is exempt from the trigger that checks the second one.** Batch 24
+added `trg_property_offer_fits_type` (0245), which holds every new advertisement to
+`property_type_offers` — the property-board twin of `trg_listing_offer_fits_type`. Both begin
+`IF app_is_etl() THEN RETURN NEW`, so a legacy pair the catalogue does not list still loads;
+it is refused only for a person posting through the API. If either exemption is ever narrowed,
+C1 has to grow that pair first, or the load aborts on the first legacy row instead of
+quarantining it — which is the whole failure this section exists to prevent. (`mokawlon-a0`
+raised the gap while auditing batch 24; the trigger is in an applied migration, whose text is
+checksummed on first apply, so the note belongs here rather than appended to 0245.)
+
 ## Quarantine and flags are different things
 
 `migration_runs_check` is `source_rows = loaded_rows + quarantined`, enforced

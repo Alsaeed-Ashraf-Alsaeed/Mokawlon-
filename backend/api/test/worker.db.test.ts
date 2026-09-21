@@ -65,6 +65,17 @@ async function lapsedProperty(ownerId: string, title: string): Promise<string> {
       `UPDATE properties SET ad_license_expiry = '2019-06-01' WHERE id = $1`, [id]);
     await owner!.query('COMMIT');
     await owner!.query(`UPDATE properties SET status = 'approved', reviewed_at = now(), expires_at = now() + interval '60 days' WHERE id = $1`, [id]);
+    // THE FIXTURE IS ONLY A FIXTURE IF IT IS THE ROW THE TEST MEANS. The ageing UPDATE above
+    // is a content edit and resets `status` to pending; the approval after it puts that back.
+    // If either half ever stops working, this row would be pending — and a sweep test on a
+    // pending advertisement measures nothing, quietly.
+    const row = (await owner!.query(
+      `SELECT status::text AS status, is_active,
+              ad_license_expiry <= (now() AT TIME ZONE 'Asia/Riyadh')::date AS lapsed
+         FROM properties WHERE id = $1`, [id])).rows[0];
+    assert.equal(row.status, 'approved', 'the fixture is not approved, so the sweep has nothing to retire');
+    assert.equal(row.is_active, true, 'the fixture is already off the board');
+    assert.equal(row.lapsed, true, 'the fixture\'s licence has not lapsed, so this measures nothing');
     return id;
   } catch (e) { await owner!.query('ROLLBACK'); throw e; }
 }

@@ -476,12 +476,19 @@ Batch 20 added `listing_images.upload_id` (0239) and batch 24 `property_images.u
 (0246), so the guard names four columns today. Do not trust that number — count it, because
 a list written into prose is exactly the thing this section exists to warn about:
 
+**You do not have to remember to run this.** `0246_property_photos.test.mjs` asserts it on
+every `npm test`, and the query below is the same predicate, here so the rule can be read
+beside its check:
+
 ```sql
--- every column that references `uploads`, and whether the guard names it
-WITH g AS (SELECT prosrc FROM pg_proc WHERE proname = 'uploads_detached')
-SELECT c.relname, a.attname,
-       (SELECT prosrc FROM g) ~ ('\m' || c.relname || '\M')
-         AND (SELECT prosrc FROM g) ~ ('\m' || a.attname || '\M') AS in_the_guard
+-- every column that references `uploads`, and whether the guard names it IN A CLAUSE
+WITH g AS (SELECT regexp_replace(prosrc, '--[^' || chr(10) || ']*', '', 'g') AS src
+             FROM pg_proc WHERE proname = 'uploads_detached')
+SELECT c.relname, a.attname, EXISTS (
+         SELECT 1 FROM regexp_split_to_table((SELECT src FROM g), chr(10)) AS line
+          WHERE line ~ ('\m' || c.relname || '\M')
+            AND line ~ ('\m' || a.attname || '\M')
+            AND line ~ '=\s*u\.id') AS in_the_guard
   FROM pg_constraint k
   JOIN pg_class c ON c.oid = k.conrelid
   JOIN pg_attribute a ON a.attrelid = k.conrelid AND a.attnum = k.conkey[1]
@@ -493,11 +500,17 @@ A row with `in_the_guard = false` is either a new referencing column nobody adde
 that deliberately does not hold its object alive — and the second kind should say so in the
 migration that made it.
 
-**Match the table and the column separately, as above, and not as `table.column`.** The first
-version of this query looked for `accounts\.photo_upload_id` in the function's source and
-reported all four members MISSING, because the guard is written with aliases (`FROM accounts
-a … a.photo_upload_id`) and that string appears nowhere in it. A remedy printed in a README is
-code nobody ran; this one was run, and was wrong.
+**Two things this query had to be taught, both of them found by running it.** It must match the
+table and the column SEPARATELY and never as `table.column`: the guard is written with aliases
+(`FROM accounts a … a.photo_upload_id`), so the joined string appears nowhere in it and the
+first version reported all four members missing. And it must strip comments and require the
+CLAUSE — the pair on a line that joins `= u.id`. Without that, `mokawlon-a0` deleted the
+`property_images` clause, left the words behind in `-- property_images upload_id is handled
+elsewhere`, and the check still reported four members present over a guard that had three.
+
+That second one is the reason the check is a test now. A printed remedy is code nobody ran;
+a printed remedy that passes while the rule is broken is worse than none, because the next
+person adding a fifth member runs it and believes it.
 
 ## Running the suite twice
 

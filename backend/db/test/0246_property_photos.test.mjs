@@ -206,4 +206,78 @@ describe('0246 the sweep\'s guard gains its fourth member', () => {
         false, `the app can write property_images.upload_id directly (${priv})`);
     }
   });
+
+  test('this door and the listings door are the SAME door, and stay that way', async () => {
+    // `property_photos_set` is a near-copy of `listing_photos_set` and was not factored
+    // together with it. `mokawlon-a0` normalised both and measured that the only differences
+    // are the table names and line wrapping — so it inherits the listings door exactly,
+    // including its audit history, which is the good half.
+    //
+    // The bad half is the one this pins: a fix to one that forgets the other. Rather than
+    // merge them — which would mean a generated door, and batch 20 already recorded what a
+    // loop-made object costs when it is wrong — the COPY is pinned. Normalise the names away
+    // and the two bodies must be identical; the day somebody fixes one, this fails and names
+    // the other.
+    // The substitutions are EXPLICIT and longest-first. A stem («propert») does not work —
+    // `properties` and `property` do not share one cleanly — and getting that wrong makes
+    // this test fail on its own normalisation rather than on the doors, which is what it did
+    // the first time it ran.
+    const NAMES = [
+      ['property_images', 'listing_images', 'PARENT_IMAGES'],
+      ['property_id', 'listing_id', 'PARENT_ID'],
+      ['properties', 'listings', 'PARENT'],
+      ['property', 'listing', 'PARENT'],
+    ];
+    const body = async (name, side) => {
+      const { rows: [r] } = await db.query('SELECT prosrc FROM pg_proc WHERE proname = $1', [name]);
+      assert.ok(r, `${name} is missing, so this comparison would pass over nothing`);
+      let src = String(r.prosrc).replace(/--[^\n]*/g, '');   // comments differ on purpose
+      for (const row of NAMES) src = src.replaceAll(row[side], row[2]);
+      return src.replace(/\s+/g, ' ').trim();                // wrapping is not a difference
+    };
+    const [mine, theirs] = [await body('property_photos_set', 0), await body('listing_photos_set', 1)];
+    // CONTROL: the normalisation actually fired. Two empty strings compare equal, and so do
+    // two bodies that were reduced to nothing by a substitution that matched everything.
+    assert.ok(mine.includes('PARENT_IMAGES') && mine.length > 400,
+      'the normalisation did not do what it claims, so the comparison below means nothing');
+    assert.equal(mine, theirs,
+      'the two photograph doors have drifted apart: whatever was fixed in one is owed to the other');
+  });
+
+  test('EVERY column that references uploads is named by a real clause, not by a comment', async () => {
+    // `backend/db/README.md` states the rule — a new column referencing `uploads` joins this
+    // guard — and printed a query to check it. `mokawlon-a0` attacked that query and it PASSED
+    // ON A COMMENT: with the `property_images` clause deleted and the words left behind in
+    // `-- property_images upload_id is handled elsewhere`, the guard had three clauses and the
+    // check still reported four members. Reproduced here before fixing it, both arms.
+    //
+    // So the predicate is not "do these words appear". Comments are stripped, and the pair
+    // must appear on a line that JOINS to the upload — `= u.id` — which is what a clause is
+    // and what a comment is not. Same correction as batch 21: a rule that matches a spelling
+    // is a denylist over spellings.
+    //
+    // A clause wrapped across two lines would read as MISSING, which is the safe direction:
+    // it fails loudly and whoever wrapped it puts it back on one line or widens this.
+    const { rows } = await db.query(
+      `WITH g AS (SELECT regexp_replace(prosrc, '--[^' || chr(10) || ']*', '', 'g') AS src
+                    FROM pg_proc WHERE proname = 'uploads_detached')
+       SELECT c.relname, a.attname, EXISTS (
+                SELECT 1 FROM regexp_split_to_table((SELECT src FROM g), chr(10)) AS line
+                 WHERE line ~ ('\\m' || c.relname || '\\M')
+                   AND line ~ ('\\m' || a.attname || '\\M')
+                   AND line ~ '=\\s*u\\.id') AS in_the_guard
+         FROM pg_constraint k
+         JOIN pg_class c ON c.oid = k.conrelid
+         JOIN pg_attribute a ON a.attrelid = k.conrelid AND a.attnum = k.conkey[1]
+        WHERE k.contype = 'f' AND k.confrelid = 'uploads'::regclass
+        ORDER BY c.relname`);
+    // CONTROL FIRST: the population is not empty. ∀ over nothing is the way this check would
+    // pass while saying nothing at all — and it would, the day somebody renames `uploads`.
+    assert.ok(rows.length >= 4,
+      `only ${rows.length} columns reference uploads; this assertion is passing over an empty set`);
+    assert.deepEqual(rows.filter((r) => !r.in_the_guard).map((r) => `${r.relname}.${r.attname}`), [],
+      'these reference `uploads` and the sweep does not hold their objects alive — add a '
+      + '`NOT EXISTS` clause to uploads_detached, or say in the migration why this column '
+      + 'deliberately does not keep its object');
+  });
 });

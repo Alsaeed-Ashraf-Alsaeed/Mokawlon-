@@ -90,6 +90,17 @@ async function advert(over = {}) {
     // pending, which is where an insert leaves it anyway, and every caller approves after.
     if (lapsed) {
       await db.query('UPDATE properties SET ad_license_expiry = $2 WHERE id = $1', [id, asked]);
+      // THE SUBSTITUTION IS ONLY SAFE IF IT CHANGES ONE THING. `mokawlon-a0` measured that
+      // the ageing UPDATE is a content edit and so resets `status` to pending — which is
+      // where an insert leaves it anyway, so an aged fixture and a fresh one are the same row
+      // apart from the licence date. Asserted rather than reasoned: if `ad_license_expiry`
+      // ever joins the re-review trigger's exemption list, or leaves it in the other
+      // direction, every caller of this helper is relying on this and should find out here.
+      const after = (await db.query(
+        'SELECT status::text AS s, is_active FROM properties WHERE id = $1', [id])).rows[0];
+      assert.equal(after.status ?? after.s, 'pending',
+        'ageing the licence left a status the caller did not choose');
+      assert.equal(after.is_active, true, 'ageing the licence switched the advertisement off');
     }
     await db.query('COMMIT');
     return id;

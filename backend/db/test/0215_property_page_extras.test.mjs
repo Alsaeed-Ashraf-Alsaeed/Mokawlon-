@@ -41,6 +41,13 @@ before(async () => {
       ($1,1,'https://x/1.webp'), ($1,2,'https://x/2.webp'), ($1,3,'https://x/3.webp')`, [id]);
     if (lapsed) {
       await db.query('UPDATE properties SET ad_license_expiry = $2::date WHERE id = $1', [id, expiry]);
+      // One thing changed and one only: the ageing UPDATE resets `status` to pending, which is
+      // where the insert left it, so an aged fixture differs from a fresh one in the licence
+      // date alone. Asserted, because every caller then approves and would not notice.
+      const after = (await db.query(
+        'SELECT status::text AS s, is_active FROM properties WHERE id = $1', [id])).rows[0];
+      assert.equal(after.s, 'pending', 'ageing the licence left a status the caller did not choose');
+      assert.equal(after.is_active, true, 'ageing the licence switched the advertisement off');
     }
     await db.query('COMMIT');
     return id;

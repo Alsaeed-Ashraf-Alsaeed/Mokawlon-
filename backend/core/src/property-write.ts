@@ -267,10 +267,24 @@ export async function editProperty(
 
   await tx.query('SAVEPOINT property_edit');
   // THE WHERE CARRIES THE OWNER AS WELL AS THE POLICY, for the reason batch 22 recorded on the
-  // listings side: `properties_own` refuses another account's row today, so removing this
-  // changes nothing — but the POLICY IS THE LAYER THAT GROWS, and G13/G14 add a moderator arm
-  // to exactly this table. The day that lands, this clause is what stops an elevated
-  // moderator's session using the OWNER's door to edit somebody else's advertisement.
+  // listings side. Removing it changes nothing TODAY and the mutant survives; that is
+  // disclosed rather than hidden, and it is measured rather than assumed:
+  //
+  //   `properties_own` is the ONLY policy governing an UPDATE here — `USING (owner_id =
+  //   app_account_id())`, no moderator arm. Built and run, not read: an account with a live
+  //   elevation (`app_is_moderator()` true, asserted first) CAN SELECT another owner's
+  //   advertisement, because `properties_board` does carry `OR app_is_moderator()` — and the
+  //   same session running this UPDATE with the owner clause removed changes 0 ROWS.
+  //
+  // So RLS refuses it, not this clause. `mokawlon-a0` read the moderator arm on the SELECT
+  // policy and concluded the clause was the only thing standing there; it is not, and the
+  // asymmetry is the whole point — the moderator arm exists on the policy that READS and not
+  // on the policy that WRITES.
+  //
+  // It stays because THE POLICY IS THE LAYER THAT GROWS, and that asymmetry is exactly what a
+  // later batch closes: the day `properties_own` gains the arm `properties_board` already has,
+  // this clause is the only thing left stopping an elevated moderator using the OWNER's door
+  // to edit somebody else's advertisement. Do not simplify it away.
   const { rows: [row] } = await tx.query(
     `UPDATE properties SET ${WRITTEN}
       WHERE id = $1 AND owner_id = app_account_id() AND deleted_at IS NULL
