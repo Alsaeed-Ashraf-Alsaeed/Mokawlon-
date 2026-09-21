@@ -54,9 +54,8 @@ export function registerAdRoutes(app: FastifyInstance, deps: AuthRouteDeps): voi
       // FREE TEXT, and forty characters is the column's cap. The numeric price is the
       // database's to derive.
       priceText: { type: 'string', maxLength: 40 },
-      // Three is `ordinal BETWEEN 1 AND 3` (0100). Duplicates are collapsed in core rather
-      // than refused, because a client sending one trade twice meant to send it once — but
-      // `uniqueItems` makes that a 400 instead, which is a clearer answer.
+      // Three is `ordinal BETWEEN 1 AND 3` (0100), and a repeat is refused rather than
+      // collapsed — by `uniqueItems` here and by `duplicate_trade` in core, which agree.
       tradeIds: {
         type: 'array', maxItems: 3, uniqueItems: true,
         items: { type: 'integer', minimum: 1, maximum: 32767 },
@@ -76,6 +75,16 @@ export function registerAdRoutes(app: FastifyInstance, deps: AuthRouteDeps): voi
       case 'unknown': return fail(reply, 404, 'not_found');
       case 'unknown_city': return fail(reply, 409, 'conflict', { reason: 'unknown_city', field: 'cityId' });
       case 'unknown_trade': return fail(reply, 409, 'conflict', { reason: 'unknown_trade', field: 'tradeIds' });
+      // THESE THREE ARE UNREACHABLE THROUGH THIS DOOR, and that is recorded rather than
+      // pretended. `maxItems`/`uniqueItems` refuse first, with a 400 `validation_failed`
+      // whose `issues` already name the field (`/tradeIds must NOT have more than 3 items`),
+      // so an HTTP client never sees these 422s. They are the IN-PROCESS contract: AGENTS.md
+      // has the website's server code calling core directly with no HTTP hop, and that caller
+      // gets the named outcome. Measured by `mokawlon-a0` over the real route stack with
+      // positive controls, after core and the schema were found to disagree about what a
+      // repeated trade means — they now agree that it is refused. Do not delete these as dead
+      // code, and do not widen the schema to reach them: the caps fail closed and are cheap.
+      case 'duplicate_trade': return fail(reply, 422, 'duplicate_trade', { field: 'tradeIds' });
       case 'too_many_trades': return fail(reply, 422, 'too_many_trades', { field: 'tradeIds' });
       case 'too_many_photos': return fail(reply, 422, 'too_many_photos', { field: 'uploadIds' });
       default: return fail(reply, 409, 'conflict', { reason: 'unknown_photo', field: 'uploadIds' });

@@ -47,7 +47,7 @@ export interface AdDraft {
 }
 
 export type Refusal =
-  | 'unknown_city' | 'unknown_trade' | 'too_many_trades'
+  | 'unknown_city' | 'unknown_trade' | 'too_many_trades' | 'duplicate_trade'
   | 'unknown_photo' | 'too_many_photos';
 
 export type CreateOutcome = { outcome: 'created'; id: string; slug: string } | { outcome: Refusal };
@@ -77,10 +77,20 @@ async function check(tx: Queryer, draft: AdDraft): Promise<Checked | { refusal: 
     if (!d) return { refusal: 'unknown_city' };
   }
 
-  // THE TRADES, de-duplicated before they are counted. `sponsored_ad_trades` has PRIMARY KEY
-  // (ad_id, trade_id), so a repeated id is a 23505 — a 500 where an answer belongs — and a
-  // client that sends the same trade twice meant to send it once.
-  const tradeIds = [...new Set(draft.tradeIds ?? [])];
+  // THE TRADES. A repeat is REFUSED, not collapsed — and the first version collapsed it.
+  //
+  // `mokawlon-a0` measured the two doors disagreeing about what a repeat MEANS: the HTTP
+  // schema's `uniqueItems` made `[x,x]` a 400, while core silently de-duplicated it and
+  // created the announcement. Worse, core de-duplicated BEFORE counting, so `[x,x,x,x]` was
+  // one trade to core and four to the schema. AGENTS.md specifies both doors as live — the
+  // website's server code calls core in-process with no HTTP hop — so that is two answers to
+  // one input, waiting for the first webapp caller.
+  //
+  // Refusing is the right half to keep. A client sending the same trade twice has made a
+  // mistake, and silently accepting a corrected version of what somebody sent is the shape
+  // `a-schema-that-strips-cannot-refuse` warns about. The count is taken on what was SENT.
+  const tradeIds = draft.tradeIds ?? [];
+  if (new Set(tradeIds).size !== tradeIds.length) return { refusal: 'duplicate_trade' };
   if (tradeIds.length > MAX_TRADES) return { refusal: 'too_many_trades' };
   if (tradeIds.length > 0) {
     const { rows } = await tx.query(

@@ -267,6 +267,50 @@ describe('editing a sponsored announcement (I4)', () => {
     await app.close();
   });
 
+  test('the TWO DOORS agree on meaning, and the in-process one is named', async (t) => {
+    if (needDb(t)) return;
+    // `mokawlon-a0` measured these apart: the HTTP schema made a repeated trade a 400 while
+    // core silently de-duplicated it and created the announcement — two answers to one input,
+    // and AGENTS.md has BOTH doors live (the website's server code calls core in-process).
+    //
+    // They now agree that a repeat is REFUSED. They still differ in SHAPE, and that is
+    // declared here rather than left for somebody to discover: the HTTP door refuses first
+    // with a 400 whose `issues` name the field, so the 422s are reachable only in process.
+    const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
+    const sessionId = (await owner!.query(
+      `SELECT id FROM sessions WHERE account_id = $1 AND revoked_at IS NULL
+        ORDER BY created_at DESC LIMIT 1`, [me.id])).rows[0].id as string;
+    const inProcess = (d: Record<string, unknown>) => withActor(
+      pool!, { role: 'user', accountId: me.id, sessionId }, (tx) => createAd(tx, draft(d) as AdDraft));
+
+    const cases: Array<[string, Record<string, unknown>, string]> = [
+      ['a repeated trade', { tradeIds: [trades[0], trades[0]] }, 'duplicate_trade'],
+      ['four trades', { tradeIds: trades }, 'too_many_trades'],
+      ['five pictures', { uploadIds: ['a', 'b', 'c', 'd', 'e'] }, 'too_many_photos'],
+    ];
+    for (const [what, over, named] of cases) {
+      // IN PROCESS: the named outcome, which is the contract a webapp caller gets.
+      const patched = what === 'five pictures'
+        ? { uploadIds: [await uploaded(app), await uploaded(app), await uploaded(app),
+                        await uploaded(app), await uploaded(app)] }
+        : over;
+      assert.equal((await inProcess(patched)).outcome, named, `in process, ${what}`);
+      // OVER HTTP: a 400 that NAMES THE FIELD in `issues` — which is why the 422 above is not
+      // a loss to a client, and why widening the schema to reach it would be the wrong fix.
+      const res = await post(app, draft(patched));
+      assert.equal(res.statusCode, 400, `over HTTP, ${what}`);
+      const body = res.json() as { error: { code: string; issues?: string[] } };
+      assert.equal(body.error.code, 'validation_failed');
+      const field = what === 'five pictures' ? '/uploadIds' : '/tradeIds';
+      assert.ok((body.error.issues ?? []).some((i) => i.startsWith(field)),
+        `the 400 does not name ${field}: ${JSON.stringify(body.error.issues)}`);
+    }
+    // CONTROL: the same door accepts the valid version of each, so the refusals above are the
+    // rule and not a payload that could never succeed.
+    assert.equal((await post(app, draft({ tradeIds: [trades[0], trades[1]] }))).statusCode, 200);
+    await app.close();
+  });
+
   test('core is reached directly too, with the real grants behind it', async (t) => {
     if (needDb(t)) return;
     const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });

@@ -86,9 +86,30 @@ const noticesFor = async (who) => (await db.query(
   `SELECT title, body, type::text AS type, target_type::text AS target_type, target_id,
           actor_id, by_system
      FROM notifications WHERE account_id = $1 ORDER BY created_at, id`, [who])).rows;
+// THE RUN WINDOW IS MEASURED AS AN INTERVAL, NOT AS A DIFFERENCE OF DATES, and the first
+// version of it was red for three hours a day.
+//
+// It said `expires_at::date - (now() AT TIME ZONE 'Asia/Riyadh')::date`, which casts the two
+// sides in DIFFERENT ZONES: the left in the session's (UTC in every dev container), the right
+// in Riyadh. From 21:00 UTC — midnight in Riyadh — the right-hand side has rolled to the next
+// day and the left has not, so the answer is 59 where the code stored 60. Reproduced without
+// waiting for the window, by evaluating the same expression at four instants:
+//
+//     12:00 UTC -> 60     20:55 -> 60     21:05 -> 59     23:59 -> 59
+//
+// `backend/db` is in `pre-push`, so this made every push in that window fail a gate for a
+// reason unrelated to the change — and the obvious escape is `--no-verify`, which is
+// forbidden as a rule. A gate that is wrong at a predictable hour teaches people to reach for
+// the one command they are told never to use. (`mokawlon-a0`, batch 26, running the suite at
+// 21:05 UTC; I had run mine earlier and reported 1432/1432 as a fact about the code when it
+// was a fact about the hour.)
+//
+// `property_review` stores `now() + make_interval(days => 60)` — an INSTANT, unambiguous in
+// any zone. So the measurement drops dates entirely and reads the interval back. No zone
+// appears on either side, which is why there is no longer a wrong hour to be right about.
 const rowOf = async (id) => (await db.query(
   `SELECT status::text AS status, review_note, reviewed_by, expires_at,
-          (expires_at::date - (now() AT TIME ZONE 'Asia/Riyadh')::date) AS run_days
+          round(extract(epoch FROM (expires_at - now())) / 86400.0) AS run_days
      FROM properties WHERE id = $1`, [id])).rows[0];
 
 describe('0249 the decision, and the notice', () => {

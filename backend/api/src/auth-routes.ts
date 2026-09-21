@@ -60,6 +60,21 @@ const ERROR = {
         attemptsRemaining: { type: 'integer' },
         retryAfterSeconds: { type: 'integer' },
         reason: { type: 'string' },
+        // `issues` WAS MISSING HERE, AND EVERY 400 IN THE SERVICE WAS SILENTLY LOSING IT.
+        //
+        // `setErrorHandler` builds `issues` from ajv's report — «/tradeIds must NOT have more
+        // than 3 items» — with a comment explaining that it names what to fix and deliberately
+        // withholds the value that failed. That reply is then serialised through THIS schema,
+        // and `fast-json-stringify` drops any property the schema does not declare. So the
+        // work was done, the body was built, and the field-naming half never left the process:
+        // callers got `{"error":{"code":"validation_failed"}}` and nothing else.
+        //
+        // Found by a test asserting the 400 named the field, written while closing a finding
+        // whose recommended fix RESTED on the 400 naming the field. The premise was false for
+        // both of us until this line existed. Same family as `a-schema-that-strips-cannot-
+        // refuse`, on the response side rather than the request side: a schema that strips
+        // cannot report either.
+        issues: { type: 'array', items: { type: 'string' } },
       },
       required: ['code'],
     },
