@@ -226,9 +226,24 @@ export function guards(deps: AuthRouteDeps) {
    * because it answers about `app_session_id()` and there is no way to ask it about anybody
    * else. Nothing is cached: stepping a moderator down takes effect on the next request.
    *
-   * 403 `forbidden`, never 404: a signed-in person who is not a moderator learns that the
-   * route exists, which is not a secret — the whole product has an /admin — and telling them
-   * apart from a missing row is how a queue becomes a way to probe for listing ids.
+   * 403 `forbidden`, never 404, and the reason is sharper than "an /admin is not a secret":
+   * a 404 from an AUTHORISATION guard must be produced before the row is looked up, or it
+   * becomes the oracle it was meant to avoid — and the decision door already answers 404 for
+   * "no such row". Two meanings on one code is how a reader comes to confuse "not yours"
+   * with "not there" (`mokawlon-a0`, batch 23).
+   *
+   * THE WINDOW, and the trap in closing it. This check is its own transaction and the
+   * handler opens another, so an elevation revoked between them is honoured for that one
+   * request. Measured: it cannot leak — calling the queue as a caller whose elevation had
+   * just been revoked returns 0 rows, because `listings_board`'s moderator arm is evaluated
+   * inside the READ's transaction, so the window costs a 200 with nothing in it.
+   *
+   * So DO NOT "fix" it by folding the guard and the handler into one transaction.
+   * `app_is_moderator()` is STABLE, and within a single transaction its answer may be reused
+   * from the snapshot — today that cannot bite, because the guard's call and the door's own
+   * re-check are in different transactions. Put them in one and a cached `true` would share
+   * a snapshot with a revoked elevation, which is the case nobody has built yet and the one
+   * that batch would have to build.
    */
   const elevated = async (req: FastifyRequest, reply: FastifyReply) => {
     const r = await signedIn(req, reply); if (!r) return null;
