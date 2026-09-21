@@ -56,11 +56,28 @@
 //                     the argument carries: `advertiser_role` says whether this
 //                     is an owner, a broker or an agent, which is what a buyer
 //                     needs, without a stable handle to join on.
-//   fal_license_number, extra_license_number, rights_notes, has_disputes,
-//   review_note, reviewed_by
-//                     moderation and rights disclosure. The first four belong on
-//                     the detail page where a buyer is deciding; the last two are
-//                     operational and belong to nobody outside the queue.
+//   fal_license_number, extra_license_number, rights_notes, has_disputes
+//                     rights disclosure. These belong on the detail page, where a
+//                     buyer is deciding, and not on a card.
+//   review_note       the OWNER reads it, on their own list (G12) and nowhere
+//                     public — it is the only place they learn why an
+//                     advertisement was rejected. A moderator reads it in the
+//                     queue (G13). Neither is this board.
+//   reviewed_by       operational, and it reaches nobody: no select list in the
+//                     repository names it. Publishing it would say which
+//                     moderator refused which advertisement.
+//
+// THE PAIR ABOVE USED TO BE ONE LINE, and it said both columns "are operational
+// and belong to nobody outside the queue." That was true when it was written and
+// G9/G12 made half of it false: `myProperties` selects `review_note` and gives it
+// to the owner, correctly — `myListings` has done the same since batch 21.
+//
+// The defect was the SENTENCE, not the code, and it is the kind no diff reaches:
+// a claim of the form "X reaches nobody outside Y" is a claim about a SET OF
+// READERS, so it is falsified by ADDING one, in another file, which no test and
+// no type-check can see. Split rather than deleted, because it was false for
+// `review_note` and is still true of `reviewed_by` — grepped, both of them, one
+// name at a time. (`mokawlon-a0`, batch 25.)
 //
 // WHAT IT DOES PUBLISH AND WHY, for the one that looks out of place:
 // `ad_license_number` is on the card TODAY — `webapp/src/components/PropertyCard.tsx`

@@ -366,12 +366,18 @@ export async function setPropertyFlags(
     return { outcome: 'saved', isActive: row.is_active === true, dealStatus: String(row.deal_status) };
   } catch (err) {
     await tx.query('ROLLBACK TO SAVEPOINT property_flags');
-    // Matched on the ERRCODE and the trigger's own words together. The code alone is every
-    // CHECK on the table — `properties_check1` is a 23514 too, and answering `licence_expired`
-    // to a licence NUMBER that is missing would send the owner to the wrong box.
-    const message = err instanceof Error ? err.message : '';
-    const code = (err as { code?: string } | null)?.code;
-    if (code === '23514' && /licence has lapsed/.test(message)) {
+    // MATCHED ON THE NAME, not on the sentence. The code alone is every CHECK on the table,
+    // so this has to tell one 23514 from another — and the first version did it by testing the
+    // trigger's English (`/licence has lapsed/`), which is a denylist over spellings.
+    //
+    // `properties_licence_current` is not a row in `pg_constraint`: it is the NAME 0250 gives
+    // the rule, through `RAISE … USING CONSTRAINT`, so a caller can ask for it instead of
+    // reading a message. Reword the refusal and this keeps working; rename the rule and every
+    // site that cares reds together. (`mokawlon-a0`, batch 25 — who also measured that the
+    // confusion the string guarded against was unreachable, and that the one site protecting
+    // the user-visible 422 was pinned only in the suite easiest to skip.)
+    const e = err as { code?: string; constraint?: string } | null;
+    if (e?.code === '23514' && e?.constraint === 'properties_licence_current') {
       return { outcome: 'licence_expired' };
     }
     throw err;

@@ -1119,3 +1119,64 @@ A `CREATE OR REPLACE` of a forty-line function changes one branch and restates t
 
 ### A mutant can kill for a reason that is not the mutation (batch 24)
 I reported a drift mutant reddening 7 tests; the reviewer, changing the same line, measured 2. The gap was not the mutation, it was my instrument. I replayed the function from the migration source by slicing up to its `REVOKE`/`GRANT` block, so `CREATE OR REPLACE` on a SECURITY DEFINER came back WITHOUT its grants and five of the seven failed because the app role could no longer call the function at all. Red is evidence only for the reason you believe it is: a mutant that also removes a PRECONDITION — a grant, a default, a trigger, a signature the callers depend on — proves the tests notice the precondition, not the behaviour, and it inflates the check's apparent reach — the mirror of green by absence of the mechanism. The discipline already said to restate grants and print the ACL, and I did print it — on the RESTORE, which is the side that cannot be wrong in this direction. Print it on the MUTANT, beside the failure count, and read the failing test NAMES against the ones the mutation should be able to reach; two numbers that disagree are two different mutations until proven otherwise.
+
+## Batch 25 — a first reader falsifies "nobody reads it"
+
+`backend/core/src/properties.ts` carries a column-by-column note on what the
+property board withholds. Of `review_note` and `reviewed_by` it said: "the last
+two are operational and belong to nobody outside the queue." G9 added
+`myProperties`, which selects `p.review_note` and publishes it to the owner —
+correctly; it is the only place an owner learns why an advertisement was
+rejected, and the listings twin has done it since batch 21. The code is right
+and the sentence is now untrue of half its pair.
+
+A claim of the form "X reaches nobody outside Y" is a claim about a SET OF
+READERS, and it is falsified by ADDING one — never by editing the sentence's own
+file. So no diff reaches it, no test reads it and no type-check sees it. The
+forms it takes here are a withheld-columns note, an "operational only" comment,
+a privacy table and a list in `SECURITY.md`. It is the read-side twin of "a
+first writer falsifies «nothing writes it»", asked on the other side of the
+grant.
+
+The instrument is cheap and mechanical: **list the columns the new surface
+NEWLY publishes, then grep each column name across the repo for a sentence that
+names it.** The review note was found that way, in a file six commits older
+than the batch. This is the only routine that covers the hole the batching
+cycle creates on purpose — batch N+1's audit covers what N+1 reaches, so a
+sentence N+1 falsifies is in no audit's scope unless somebody asks this question
+deliberately.
+
+Two things the fix has to get right. The fix is the SENTENCE, not the code — a
+correct new reader is not a defect. And it SPLITS the pair: a claim naming two
+columns can be false for one of them, and `reviewed_by` still reaches nobody.
+Reporting "the comment is wrong" without that would have lost a true sentence.
+
+The same question asked of the moderator queue came back the other way, which is
+worth recording because it is the more common answer. The queue publishes
+`fal_license_number`, `ad_license_number` and `advertiser_role`, which reads
+like a disclosure until you check the PUBLIC surface: `property-detail.ts`
+already publishes all three to anyone, because REGA م٨/١١ requires the licence
+number on the advertisement, and `property_advertiser_name()` publishes the
+owner's account name on every live advert. A queue can only leak what the detail
+page withholds — so check the public surface before calling an internal one a
+leak, and the fields left over (`owner_id`, `review_note`, the name before the
+row is live) are then a short list somebody can actually decide about.
+
+## Batch 25 — a gate's exit code belongs to the gate, not the pipe
+
+Reporting this round's gates I wrote `core tsc exit=0` on the strength of
+`npx tsc --noEmit 2>&1 | tail -5; echo $?`. Two faults at once. `$?` after a
+pipeline is the LAST command's — `tail`'s, which always succeeds — and
+`backend/core` has no `typescript` dependency at all, so what actually ran was
+npx printing an install prompt. A gate that was never installed reported
+success, and the prompt text was visible in the output I had just pasted.
+
+AGENTS.md already says to name the invocation rather than the gate. The next
+question after it is whether the invocation's exit code comes FROM the gate: run
+it unpiped with `echo $?` on its own line, or read `$pipestatus` (zsh) /
+`${PIPESTATUS[@]}` (bash). And before trusting a clean type-check, check the
+package has a compiler — a missing gate and a passing gate print the same 0.
+
+`backend/core` is type-checked only because `backend/api/tsconfig.json` includes
+`../core/src/**/*.ts`. That is where the invocation lives, and there it really
+is exit 0.

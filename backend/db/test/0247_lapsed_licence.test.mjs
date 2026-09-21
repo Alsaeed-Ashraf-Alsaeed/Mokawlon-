@@ -58,7 +58,14 @@ async function property(over = {}, role = 'user') {
     return id;
   } catch (e) { await db.query('ROLLBACK'); throw e; }
 }
-const lapsed = (e) => e.code === '23514' && /licence has lapsed/.test(e.message);
+// THE NAME IS THE DISCRIMINATOR, and the sentence is only the operator's text. 0250 gives
+// both arms `CONSTRAINT = 'properties_licence_current'` so a caller can tell this 23514 from
+// every other CHECK on the table without reading English — `setPropertyFlags` answers 422
+// `licence_expired` on exactly this. Both are asserted: the name because code depends on it,
+// the sentence because a person reads it.
+const LICENCE_RULE = 'properties_licence_current';
+const lapsed = (e) => e.code === '23514' && e.constraint === LICENCE_RULE
+  && /licence has lapsed/.test(e.message);
 
 describe('0247 a lapsed licence refuses the create', () => {
   test('six years ago is refused, and a year from now is not', async () => {
@@ -102,6 +109,25 @@ describe('0247 a lapsed licence refuses the create', () => {
     assert.ok(await property({ expiryDays: null, licence: '',
       offerType: 'wantedBuy', offerGroup: 'wanted' }),
       'somebody looking for a villa was asked for an advertising licence');
+  });
+
+  test('BOTH arms name the rule, and it is a name rather than a real constraint', async () => {
+    // The create arm, reached above; the reactivation arm, reached in the next test. Asserted
+    // here together because the point is that they agree: one rule, one name, two paths.
+    const { rows: [r] } = await db.query(
+      `SELECT count(*) FILTER (WHERE line ~ 'properties_licence_current') AS named,
+              count(*) FILTER (WHERE line ~ 'licence has lapsed') AS raises
+         FROM regexp_split_to_table(
+                regexp_replace((SELECT prosrc FROM pg_proc WHERE proname = 'trg_properties_publish'),
+                               '--[^' || chr(10) || ']*', '', 'g'), chr(10)) AS line`);
+    assert.equal(Number(r.raises), 2, 'the licence refusal no longer has exactly two arms');
+    assert.equal(Number(r.named), 2, 'an arm raises the licence refusal without naming the rule');
+    // AND IT IS NOT A CONSTRAINT. `RAISE … USING CONSTRAINT` names a rule the trigger
+    // enforces; there is no such row in `pg_constraint`, and a reader who goes looking for
+    // one should find this sentence instead of concluding the catalogue is broken.
+    assert.equal(Number((await db.query(
+      `SELECT count(*) FROM pg_constraint WHERE conname = 'properties_licence_current'`)).rows[0].count),
+      0, 'something created a real constraint by this name; the raise and it would now collide');
   });
 
   test('created switched off is not on the board — and switching it on is still refused', async () => {
