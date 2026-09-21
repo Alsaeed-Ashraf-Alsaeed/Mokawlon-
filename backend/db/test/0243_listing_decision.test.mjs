@@ -161,6 +161,26 @@ describe('0243 the decision, and the notice', () => {
       sellerBefore);
   });
 
+  test('0244: a WITHDRAWN listing cannot be decided, so the queue and the door agree', async () => {
+    // a0's scenario, end to end: before this, a withdrawn advert could be approved and its
+    // seller told «تم نشر عرضك في السوق» about a row no view returns.
+    const id = await listing(seller);
+    await asApp(seller, null, 'SELECT listing_withdraw($1)', [id]);
+    const before = Number((await db.query(
+      'SELECT count(*) FROM notifications WHERE account_id = $1', [seller])).rows[0].count);
+    assert.equal(await decide(mod, modSession, id, 'approved'), 'unknown',
+      'a withdrawn listing was decided on');
+    const row = (await db.query('SELECT status, deleted_at FROM listings WHERE id = $1', [id])).rows[0];
+    assert.equal(row.status, 'pending', 'the withdrawn row was moved to a state nobody can reach');
+    assert.ok(row.deleted_at, 'it is still withdrawn');
+    assert.equal(
+      Number((await db.query('SELECT count(*) FROM notifications WHERE account_id = $1', [seller])).rows[0].count),
+      before, 'the seller was told their withdrawn advert had been published');
+    // Rejecting one is refused the same way: `unknown` covers both, because to a moderator a
+    // withdrawn listing is exactly as absent as one that never existed.
+    assert.equal(await decide(mod, modSession, id, 'rejected', 'لا يهم'), 'unknown');
+  });
+
   test('a listing that does not exist is `unknown`, so the route can answer 404', async () => {
     assert.equal(await decide(mod, modSession, '01890a5d-ac96-774b-bcce-b30209a00999', 'approved'), 'unknown');
     // And a run window under a day is refused rather than defaulted.

@@ -480,6 +480,15 @@ describe('publishing a listing (H4, H9)', () => {
         Number((await owner!.query("SELECT count(*) FROM notifications WHERE account_id = $1 AND type = 'listingUpdate'", [me.id])).rows[0].count),
         0, 'a moderator was told about their own decision');
 
+      // 0244 — A WITHDRAWN LISTING IS 404 AT THE DOOR, not a decision on a row nobody can
+      // see. Before it, the moderator got 200 and the seller was told their withdrawn advert
+      // had been published (a0, measured through these same routes).
+      const gone = await app.inject({ method: 'POST', url: `/api/v1/admin/listings/${withdrawn}/decision`, payload: { status: 'approved' }, headers: me.headers });
+      assert.equal(gone.statusCode, 404, 'a withdrawn listing was decided on');
+      const goneRow = (await owner!.query('SELECT status, deleted_at FROM listings WHERE id = $1', [withdrawn])).rows[0];
+      assert.equal(goneRow.status, 'pending', 'the withdrawn row moved to a state nobody can reach');
+      assert.ok(goneRow.deleted_at);
+
       // A listing that does not exist is a 404, not a decision reported for nothing.
       assert.equal((await app.inject({ method: 'POST', url: '/api/v1/admin/listings/01890a5d-ac96-774b-bcce-b30209a00999/decision', payload: { status: 'approved' }, headers: me.headers })).statusCode, 404);
       // `pending` is not a decision a moderator may make: it is where an edit puts a listing.
