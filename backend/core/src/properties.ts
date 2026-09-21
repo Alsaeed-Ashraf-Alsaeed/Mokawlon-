@@ -70,13 +70,27 @@
 //
 //                     Measured scope, because the first version of this line
 //                     said "no select list in the repository" and that is false:
-//                     `git grep reviewed_by|reviewedBy` is 205 lines across 68
-//                     files. Both Firestore front ends parse `reviewedBy` into
-//                     their models and the admin queues WRITE it; no page renders
-//                     it, and `webapp/src/lib/__tests__/propertyDetail.test.ts`
-//                     asserts it is absent from the detail page. So it is off
-//                     every rendered surface, which is not the same claim as
-//                     reaching nobody.
+//                     `git grep reviewed_by|reviewedBy` is a couple of hundred
+//                     lines across ~68 files, and NOT ONE of them is an
+//                     application selector. Both Firestore front ends parse
+//                     `reviewedBy` into their models and the admin queues WRITE
+//                     it; no page renders it, and
+//                     `webapp/src/lib/__tests__/propertyDetail.test.ts` asserts
+//                     it is absent from the detail page. So it is off every
+//                     rendered surface, which is not the same claim as reaching
+//                     nobody.
+//
+//                     THE ABSOLUTE LINE COUNT IS DELIBERATELY NOT HERE. It was,
+//                     and it was self-invalidating: the sentence quoting it is
+//                     itself counted, so writing "205 lines" took the total to
+//                     210 and a reader checking the claim got a mismatch on
+//                     their first try, in the one line that exists to be
+//                     checkable. The figures that carry the argument — SEVEN
+//                     select lists, NONE of them an application selector — do
+//                     not move when somebody writes the word. Verify with:
+//                       git grep -nE 'SELECT[^;]*reviewed_by' -- .
+//                     (`mokawlon-a0`, batch 25. Same family as citing file:line
+//                     across files.)
 //
 // THE PAIR ABOVE USED TO BE ONE LINE, and it said both columns "are operational
 // and belong to nobody outside the queue." That was true when it was written and
