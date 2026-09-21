@@ -18,7 +18,8 @@
 import type { FastifyInstance } from 'fastify';
 import { withActor } from '../../core/src/actor.ts';
 import {
-  createProperty, editProperty, type PropertyDraft,
+  createProperty, decideProperty, editProperty, myProperties, propertyQueue,
+  setPropertyFlags, withdrawProperty, type PropertyDraft,
 } from '../../core/src/property-write.ts';
 import { errorResponses, fail, guards, type AuthRouteDeps } from './auth-routes.ts';
 
@@ -39,7 +40,7 @@ const ERROR_WITH_FIELD = {
 } as const;
 
 export function registerPropertyRoutes(app: FastifyInstance, deps: AuthRouteDeps): void {
-  const { signedIn } = guards(deps);
+  const { signedIn, elevated } = guards(deps);
 
   // ONE DEFINITION of what an owner may say, used by the create and the edit. Two copies is how
   // a field becomes settable on one route and not the other.
@@ -171,5 +172,199 @@ export function registerPropertyRoutes(app: FastifyInstance, deps: AuthRouteDeps
     // review (`trg_properties_publish`), and an owner who is not told will think it is still on
     // the board and wonder why nobody is calling.
     return reply.code(200).send({ id, status: out.status });
+  });
+
+  // G9 — pause it, or mark the deal reserved or closed. NOT an edit: these two columns are
+  // exempt from the re-review trigger, so an approved advertisement keeps its approval.
+  //
+  // Switching one back ON is the one that can be refused: `trg_properties_publish` will not
+  // reactivate an advertisement whose REGA licence has lapsed, which is the rule that replaced
+  // Firebase's `onPropertyReactivated` — there the advert went live and a trigger pulled it
+  // back a moment later, here it never goes live at all.
+  app.patch('/api/v1/properties/:id/flags', {
+    schema: {
+      params: {
+        type: 'object', required: ['id'],
+        properties: { id: { type: 'string', pattern: '^[0-9a-fA-F-]{36}$' } },
+      },
+      body: {
+        type: 'object', additionalProperties: false, minProperties: 1,
+        properties: {
+          isActive: { type: 'boolean' },
+          // `available`, `reserved`, `closed` — a property is closed, never `sold`; that value
+          // is the marketplace enum's and is not in `property_deal_status`.
+          dealStatus: { type: 'string', enum: ['available', 'reserved', 'closed'] },
+        },
+      },
+      response: {
+        200: {
+          type: 'object',
+          properties: { isActive: { type: 'boolean' }, dealStatus: { type: 'string' } },
+          required: ['isActive', 'dealStatus'],
+        },
+        ...REFUSALS,
+      },
+    },
+  }, async (req, reply) => {
+    const r = await signedIn(req, reply); if (!r) return reply;
+    const { id } = req.params as { id: string };
+    const body = req.body as { isActive?: boolean; dealStatus?: string };
+    const out = await withActor(r.tx, r.actor, (tx) => setPropertyFlags(tx, id, body));
+    // Narrowed on `saved` rather than on each refusal in turn: the refusal member's
+    // `outcome` is itself a union, so checking its members one at a time never narrows the
+    // type and the success fields stay unreachable. The compiler is right — a third refusal
+    // added later would fall through a chain of equality checks into the 200.
+    if (out.outcome !== 'saved') {
+      // 422 and not 409: the licence is a field the owner can put right by renewing it, and
+      // the client shows the message against `adLicenseExpiry` — the box the create uses.
+      if (out.outcome === 'licence_expired') {
+        return fail(reply, 422, 'licence_expired', { field: 'adLicenseExpiry' });
+      }
+      return fail(reply, 404, 'not_found');
+    }
+    return reply.code(200).send({ isActive: out.isActive, dealStatus: out.dealStatus });
+  });
+
+  // G10 — off the board. FINAL: the photographs are let go with it (0248).
+  app.delete('/api/v1/properties/:id', {
+    schema: {
+      params: {
+        type: 'object', required: ['id'],
+        properties: { id: { type: 'string', pattern: '^[0-9a-fA-F-]{36}$' } },
+      },
+      response: { 204: { type: 'null' }, ...REFUSALS },
+    },
+  }, async (req, reply) => {
+    const r = await signedIn(req, reply); if (!r) return reply;
+    const { id } = req.params as { id: string };
+    const out = await withActor(r.tx, r.actor, (tx) => withdrawProperty(tx, id));
+    if (out === 'unknown') return fail(reply, 404, 'not_found');
+    return reply.code(204).send();
+  });
+
+  // G12 — the owner's own advertisements, in whatever state each is in. NOT the board's view:
+  // the rows that matter here are the ones that are not live, and the moderator's note on a
+  // rejected one is the only place an owner learns why.
+  const MY_PROPERTY = {
+    type: 'object',
+    properties: {
+      id: { type: 'string' }, slug: { type: 'string' }, title: { type: 'string' },
+      propertyType: { type: 'string' }, offerType: { type: 'string' }, offerGroup: { type: 'string' },
+      price: { type: ['number', 'null'] }, status: { type: 'string' }, reviewNote: { type: 'string' },
+      dealStatus: { type: 'string' }, isActive: { type: 'boolean' }, ownerVisible: { type: 'boolean' },
+      adLicenseNumber: { type: 'string' }, adLicenseExpiry: { type: ['string', 'null'] },
+      licenceLapsed: { type: 'boolean' }, coverImage: { type: ['string', 'null'] },
+      photos: { type: 'integer' }, postedAt: { type: 'string' }, expiresAt: { type: ['string', 'null'] },
+    },
+    required: ['id', 'slug', 'title', 'status', 'dealStatus', 'isActive', 'licenceLapsed',
+               'photos', 'postedAt'],
+  } as const;
+
+  app.get('/api/v1/me/properties', {
+    schema: {
+      querystring: {
+        type: 'object', additionalProperties: false,
+        properties: { limit: { type: 'integer', minimum: 1, maximum: 50 } },
+      },
+      response: {
+        200: { type: 'object', properties: { items: { type: 'array', items: MY_PROPERTY } }, required: ['items'] },
+        ...errorResponses,
+      },
+    },
+  }, async (req, reply) => {
+    const r = await signedIn(req, reply); if (!r) return reply;
+    const { limit } = req.query as { limit?: number };
+    const items = await withActor(r.tx, r.actor, (tx) => myProperties(tx, limit ?? 50));
+    return reply.code(200).send({ items });
+  });
+
+  // ---------------------------------------------------------------------------------------
+  // G13/G14 — the moderator's queue, and the decision.
+  //
+  // `guards().elevated` is what stands in front: signed in, in `moderators`, AND holding a
+  // live elevation on THIS session (A7), asked of the database on every request rather than
+  // read from a claim. A signed-in caller who is not elevated gets 403 `not_elevated`, not
+  // 404 — a 404 from an authorisation guard would have to be produced before the row is
+  // looked up or it becomes an oracle, and the door already uses 404 for "no such row".
+  //
+  // THE QUEUE CARRIES THE LICENCE COLUMNS, because this is the REGA review and they are what
+  // a moderator is checking. A queue showing the title and the price would be asking somebody
+  // to approve an advertisement without its licence in front of them.
+  // ---------------------------------------------------------------------------------------
+  const QUEUED = {
+    type: 'object',
+    properties: {
+      id: { type: 'string' }, slug: { type: 'string' }, title: { type: 'string' },
+      description: { type: 'string' }, propertyType: { type: 'string' }, offerType: { type: 'string' },
+      price: { type: ['number', 'null'] }, area: { type: 'number' },
+      status: { type: 'string' }, reviewNote: { type: 'string' },
+      cityId: { type: ['integer', 'null'] },
+      adLicenseNumber: { type: 'string' }, adLicenseExpiry: { type: ['string', 'null'] },
+      licenceLapsed: { type: 'boolean' }, advertiserRole: { type: 'string' },
+      falLicenseNumber: { type: 'string' },
+      photos: { type: 'array', items: { type: 'string' } },
+      ownerId: { type: 'string' }, ownerName: { type: 'string' },
+      postedAt: { type: 'string' }, updatedAt: { type: 'string' },
+    },
+    required: ['id', 'slug', 'title', 'status', 'photos', 'ownerId', 'licenceLapsed',
+               'postedAt', 'updatedAt'],
+  } as const;
+
+  app.get('/api/v1/admin/properties', {
+    schema: {
+      querystring: {
+        type: 'object', additionalProperties: false,
+        properties: {
+          status: { type: 'string', enum: ['pending', 'approved', 'rejected'] },
+          limit: { type: 'integer', minimum: 1, maximum: 50 },
+        },
+      },
+      response: {
+        200: { type: 'object', properties: { items: { type: 'array', items: QUEUED } }, required: ['items'] },
+        ...REFUSALS,
+      },
+    },
+  }, async (req, reply) => {
+    const r = await elevated(req, reply); if (!r) return reply;
+    const { status, limit } = req.query as { status?: string; limit?: number };
+    const items = await withActor(r.tx, r.actor, (tx) => propertyQueue(tx, { status, limit }));
+    return reply.code(200).send({ items });
+  });
+
+  app.post('/api/v1/admin/properties/:id/decision', {
+    schema: {
+      params: {
+        type: 'object', required: ['id'],
+        properties: { id: { type: 'string', pattern: '^[0-9a-fA-F-]{36}$' } },
+      },
+      body: {
+        type: 'object', additionalProperties: false, required: ['status'],
+        properties: {
+          // `pending` is deliberately NOT here: it is the state an edit returns an
+          // advertisement to, not a decision a moderator makes, and a route offering it would
+          // put a row back in the queue it was just taken from.
+          status: { type: 'string', enum: ['approved', 'rejected'] },
+          // The owner reads this. 300 is the column's own cap (0080).
+          note: { type: ['string', 'null'], maxLength: 300 },
+          // How long an approved advertisement runs. SIXTY days by default here and ninety on
+          // the marketplace, because a property advertisement's run is bounded by its licence.
+          runDays: { type: 'integer', minimum: 1, maximum: 365 },
+        },
+      },
+      response: {
+        200: { type: 'object', properties: { status: { type: 'string' } }, required: ['status'] },
+        ...REFUSALS,
+      },
+    },
+  }, async (req, reply) => {
+    const r = await elevated(req, reply); if (!r) return reply;
+    const { id } = req.params as { id: string };
+    const body = req.body as { status: 'approved' | 'rejected'; note?: string | null; runDays?: number };
+    const out = await withActor(r.tx, r.actor, (tx) =>
+      decideProperty(tx, id, body.status, body.note, body.runDays ?? 60));
+    // A withdrawn advertisement answers the same as one that never existed, which is what it
+    // is from the queue's point of view (0249).
+    if (out === 'unknown') return fail(reply, 404, 'not_found');
+    return reply.code(200).send({ status: body.status });
   });
 }

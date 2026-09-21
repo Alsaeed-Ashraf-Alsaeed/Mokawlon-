@@ -128,6 +128,9 @@ const APP_DEFINERS = [
   // 22 (0241): withdrawing a listing. Derives the caller; a listing that is not theirs — or is
   // already withdrawn — answers `unknown`, the same as one that never existed.
   { sig: 'listing_withdraw(uuid)', call: 'listing_withdraw($1)', open: null },
+  // 25 (0248): withdrawing a property advertisement. Same shape and same answers as the
+  // listings door — a row that is not the caller's, or is already withdrawn, is `unknown`.
+  { sig: 'property_withdraw(uuid)', call: 'property_withdraw($1)', open: null },
   { sig: 'blocked_between(uuid,uuid)', call: 'blocked_between($1,$2)',
     open: null },
   // Decision P's guard. Same shape and same reason as the one above: a definer
@@ -2267,7 +2270,9 @@ describe('nothing is declared and then forgotten', () => {
       'trg_properties_publish', 'trg_property_photo_floor', 'trg_property_nafath',
       'trg_property_offer_fits_type',                      // 24: the offer fits the type (0245)
       'property_photos_set',                               // and the pictures are checked uploads (0246)
-      'property_review', 'retire_expired_properties',
+      'property_review',                                  // 25: and it tells the owner (0249)
+      'property_withdraw',                                // 25: off the board, pictures let go (0248)
+      'retire_expired_properties',
       'property_licence_sweep',                           // 18a: the worker's, and the notice (0226)
       'outbox_claim_kinds', 'push_job',                   // 18b: the queue by kind, and one push (0228)
       'upload_sign', 'upload_complete', 'upload_completing',  // 19a/19b: U1 and U2 (0230, 0234)
@@ -2902,9 +2907,14 @@ describe('a grant cannot be talked into anything', () => {
         'property_photos_set',
         // 22: withdrawal writes its own rows and answers an outcome the caller acts on once.
         'listing_withdraw',
+        // 25: the property advertisement's withdrawal, on the same terms (0248).
+        'property_withdraw',
         // 23: the decision writes the listing and the seller's notice in one transaction, and
         // answers `decided` or `unknown` — nothing keeps either (0243).
-        'listing_review']],
+        'listing_review',
+        // 25: the property decision writes the advertisement and the owner's notice in one
+        // transaction, and answers `decided` or `unknown` — nothing keeps either (0249).
+        'property_review']],
       ['a JS helper in the exporter shares the name; the SQL digest is reached, and pinned, through '
        + 'complaint_digest', ['digest']],
     ];

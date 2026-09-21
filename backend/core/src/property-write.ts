@@ -322,3 +322,244 @@ async function setPhotos(tx: Queryer, id: string, uploadIds: string[]): Promise<
     default: throw new Error(`property_photos_set answered '${String(set?.outcome)}'`);
   }
 }
+
+// ---------------------------------------------------------------------------------------
+// G9–G14 — the advertisement's life after it is published (batch 25)
+//
+// The shape is the listings one, proven in batches 21–23. What is not shared is the LICENCE:
+// an advertisement can be paused freely and can only be switched back ON while its REGA
+// licence is live, which is a refusal no marketplace listing has.
+
+export type FlagsOutcome =
+  | { outcome: 'saved'; isActive: boolean; dealStatus: string }
+  | { outcome: 'unknown' | 'licence_expired' };
+
+/**
+ * G9. Pausing an advertisement, and marking the deal reserved or closed.
+ *
+ * NOT AN EDIT, and the difference is the whole reason this is its own route: `is_active` and
+ * `deal_status` are on `trg_properties_publish`'s exemption list, so changing them does NOT
+ * send an approved advertisement back for review. An owner marking a villa reserved must not
+ * lose the approval they waited for.
+ *
+ * REACTIVATION IS THE ONE THAT CAN BE REFUSED. `trg_properties_publish` raises 23514 when
+ * `is_active` goes false → true on a licence that has lapsed — the rule that replaced
+ * Firebase's `onPropertyReactivated`, where «فور» meant "a second or two later" and the advert
+ * was live in between. Here it never goes live at all. The raise aborts the statement, so the
+ * call sits inside a SAVEPOINT: without one, the transaction is poisoned and the route cannot
+ * answer 422, it can only fail.
+ */
+export async function setPropertyFlags(
+  tx: Queryer, id: string, patch: { isActive?: boolean; dealStatus?: string },
+): Promise<FlagsOutcome> {
+  await tx.query('SAVEPOINT property_flags');
+  try {
+    const { rows: [row] } = await tx.query(
+      `UPDATE properties
+          SET is_active = coalesce($2, is_active),
+              deal_status = coalesce($3::property_deal_status, deal_status)
+        WHERE id = $1 AND owner_id = app_account_id() AND deleted_at IS NULL
+        RETURNING is_active, deal_status::text AS deal_status`,
+      [id, patch.isActive ?? null, patch.dealStatus ?? null]);
+    await tx.query('RELEASE SAVEPOINT property_flags');
+    if (!row) return { outcome: 'unknown' };
+    return { outcome: 'saved', isActive: row.is_active === true, dealStatus: String(row.deal_status) };
+  } catch (err) {
+    await tx.query('ROLLBACK TO SAVEPOINT property_flags');
+    // Matched on the ERRCODE and the trigger's own words together. The code alone is every
+    // CHECK on the table — `properties_check1` is a 23514 too, and answering `licence_expired`
+    // to a licence NUMBER that is missing would send the owner to the wrong box.
+    const message = err instanceof Error ? err.message : '';
+    const code = (err as { code?: string } | null)?.code;
+    if (code === '23514' && /licence has lapsed/.test(message)) {
+      return { outcome: 'licence_expired' };
+    }
+    throw err;
+  }
+}
+
+/** G10. Off the board for good, and its photographs let go with it (0248). */
+export async function withdrawProperty(tx: Queryer, id: string): Promise<'withdrawn' | 'unknown'> {
+  const { rows: [r] } = await tx.query('SELECT property_withdraw($1) AS outcome', [id]);
+  if (r?.outcome !== 'withdrawn' && r?.outcome !== 'unknown') {
+    throw new Error(`property_withdraw answered '${String(r?.outcome)}'`);
+  }
+  return r.outcome;
+}
+
+/** One of the caller's own advertisements, in whatever state it is in. */
+export interface MyProperty {
+  id: string;
+  slug: string;
+  title: string;
+  propertyType: string;
+  offerType: string;
+  offerGroup: string;
+  price: number | null;
+  status: string;
+  reviewNote: string;
+  dealStatus: string;
+  isActive: boolean;
+  ownerVisible: boolean;
+  adLicenseNumber: string;
+  adLicenseExpiry: string | null;
+  licenceLapsed: boolean;
+  coverImage: string | null;
+  photos: number;
+  postedAt: string;
+  expiresAt: string | null;
+}
+
+/**
+ * G12. NOT `properties_live` — the whole point is the rows that are not live: pending,
+ * rejected with the moderator's note, paused, reserved, past their run, or lapsed. The base
+ * table, under the `properties_own` policy, with an explicit column list because the app role
+ * cannot read `legacy_key`, `legacy_contact_phone` or `location_raw` at all (0080) and
+ * `SELECT *` would fail.
+ *
+ * `licenceLapsed` is computed IN SQL against Riyadh's date, the same comparison the board, the
+ * reactivation guard and the hourly sweep use. A client deciding this for itself from
+ * `adLicenseExpiry` would be a fourth reader of that rule, in another timezone.
+ */
+export async function myProperties(tx: Queryer, limit = 50): Promise<MyProperty[]> {
+  const { rows } = await tx.query(
+    `SELECT p.id, p.slug, p.title, p.property_type, p.offer_type, p.offer_group, p.price,
+            p.status::text AS status, p.review_note, p.deal_status::text AS deal_status,
+            p.is_active, p.owner_visible, p.ad_license_number, p.posted_at, p.expires_at,
+            to_char(p.ad_license_expiry, 'YYYY-MM-DD') AS ad_license_expiry,
+            (p.offer_group <> 'wanted'
+             AND (p.ad_license_expiry IS NULL
+                  OR p.ad_license_expiry <= (now() AT TIME ZONE 'Asia/Riyadh')::date)) AS licence_lapsed,
+            (SELECT i.url FROM property_images i WHERE i.property_id = p.id
+              ORDER BY i.ordinal LIMIT 1) AS cover_image,
+            (SELECT count(*) FROM property_images i WHERE i.property_id = p.id) AS photos
+       FROM properties p
+      WHERE p.owner_id = app_account_id() AND p.deleted_at IS NULL
+      ORDER BY p.posted_at DESC, p.id DESC
+      LIMIT $1`, [Math.min(Math.max(limit, 1), 50)]);
+  return rows.map((r) => ({
+    id: String(r.id),
+    slug: String(r.slug),
+    title: String(r.title),
+    propertyType: String(r.property_type),
+    offerType: String(r.offer_type),
+    offerGroup: String(r.offer_group),
+    price: r.price === null || r.price === undefined ? null : Number(r.price),
+    status: String(r.status),
+    reviewNote: String(r.review_note ?? ''),
+    dealStatus: String(r.deal_status),
+    isActive: r.is_active === true,
+    ownerVisible: r.owner_visible === true,
+    adLicenseNumber: String(r.ad_license_number ?? ''),
+    // `to_char` in SQL, never `new Date(...).toISOString()`: a date read back through a JS
+    // Date is the SERVER's day, and in Riyadh (+03) that turned 2026-03-01 into 2026-02-28
+    // once already (batch 19d).
+    adLicenseExpiry: r.ad_license_expiry === null || r.ad_license_expiry === undefined
+      ? null : String(r.ad_license_expiry),
+    licenceLapsed: r.licence_lapsed === true,
+    coverImage: r.cover_image === null || r.cover_image === undefined ? null : String(r.cover_image),
+    photos: Number(r.photos),
+    postedAt: new Date(r.posted_at as string).toISOString(),
+    expiresAt: r.expires_at === null || r.expires_at === undefined
+      ? null : new Date(r.expires_at as string).toISOString(),
+  }));
+}
+
+export interface QueuedProperty {
+  id: string;
+  slug: string;
+  title: string;
+  description: string;
+  propertyType: string;
+  offerType: string;
+  price: number | null;
+  area: number;
+  status: string;
+  reviewNote: string;
+  cityId: number | null;
+  adLicenseNumber: string;
+  adLicenseExpiry: string | null;
+  licenceLapsed: boolean;
+  advertiserRole: string;
+  falLicenseNumber: string;
+  photos: string[];
+  ownerId: string;
+  ownerName: string;
+  postedAt: string;
+  updatedAt: string;
+}
+
+/**
+ * G13. What is waiting. Ordered OLDEST FIRST — a queue a moderator works through, not a
+ * board: the newest-first ordering every public surface uses would leave the first
+ * advertisement somebody posted at the bottom for ever.
+ *
+ * THE LICENCE COLUMNS ARE IN THE QUEUE because they are what a moderator is checking. This is
+ * the REGA review: the advertisement number, whether it is still live, the advertiser's role
+ * and their فال number if they are not the owner. A queue that showed the title and the price
+ * would be asking a moderator to approve an advertisement without its licence in front of them.
+ */
+export async function propertyQueue(
+  tx: Queryer, opts: { status?: string; limit?: number } = {},
+): Promise<QueuedProperty[]> {
+  const { rows } = await tx.query(
+    `SELECT p.id, p.slug, p.title, p.description, p.property_type, p.offer_type, p.price,
+            p.area, p.status::text AS status, p.review_note, p.city_id, p.ad_license_number,
+            p.advertiser_role::text AS advertiser_role, p.fal_license_number,
+            p.posted_at, p.updated_at, a.id AS owner_id, a.name AS owner_name,
+            to_char(p.ad_license_expiry, 'YYYY-MM-DD') AS ad_license_expiry,
+            (p.offer_group <> 'wanted'
+             AND (p.ad_license_expiry IS NULL
+                  OR p.ad_license_expiry <= (now() AT TIME ZONE 'Asia/Riyadh')::date)) AS licence_lapsed,
+            coalesce((SELECT array_agg(i.url ORDER BY i.ordinal)
+                        FROM property_images i WHERE i.property_id = p.id), '{}') AS photos
+       FROM properties p JOIN accounts a ON a.id = p.owner_id
+      WHERE p.deleted_at IS NULL AND p.status = coalesce($1::moderation_status, 'pending')
+      ORDER BY p.updated_at, p.id
+      LIMIT $2`,
+    [opts.status ?? null, Math.min(Math.max(opts.limit ?? 25, 1), 50)]);
+  return rows.map((r) => ({
+    id: String(r.id),
+    slug: String(r.slug),
+    title: String(r.title),
+    description: String(r.description ?? ''),
+    propertyType: String(r.property_type),
+    offerType: String(r.offer_type),
+    price: r.price === null || r.price === undefined ? null : Number(r.price),
+    area: Number(r.area),
+    status: String(r.status),
+    reviewNote: String(r.review_note ?? ''),
+    cityId: r.city_id === null || r.city_id === undefined ? null : Number(r.city_id),
+    adLicenseNumber: String(r.ad_license_number ?? ''),
+    adLicenseExpiry: r.ad_license_expiry === null || r.ad_license_expiry === undefined
+      ? null : String(r.ad_license_expiry),
+    licenceLapsed: r.licence_lapsed === true,
+    advertiserRole: String(r.advertiser_role),
+    falLicenseNumber: String(r.fal_license_number ?? ''),
+    photos: (r.photos as string[] | null) ?? [],
+    ownerId: String(r.owner_id),
+    ownerName: String(r.owner_name ?? ''),
+    postedAt: new Date(r.posted_at as string).toISOString(),
+    updatedAt: new Date(r.updated_at as string).toISOString(),
+  }));
+}
+
+/**
+ * G14. The decision, and the owner is told in the same transaction (0249) — including the
+ * moderator's note, which is the only place an owner learns why.
+ *
+ * `runDays` defaults to SIXTY here and ninety on the marketplace. That is not an oversight to
+ * be tidied: a property advertisement's run is bounded by the licence behind it.
+ */
+export async function decideProperty(
+  tx: Queryer, id: string, status: 'approved' | 'rejected' | 'pending',
+  note?: string | null, runDays = 60,
+): Promise<'decided' | 'unknown'> {
+  const { rows: [r] } = await tx.query(
+    'SELECT property_review($1, $2::moderation_status, $3, $4) AS outcome',
+    [id, status, note ?? null, runDays]);
+  if (r?.outcome !== 'decided' && r?.outcome !== 'unknown') {
+    throw new Error(`property_review answered '${String(r?.outcome)}'`);
+  }
+  return r.outcome;
+}

@@ -388,3 +388,231 @@ describe('editing an advertisement (G8)', () => {
     await app.close();
   });
 });
+
+// ---------------------------------------------------------------------------------------
+// G9–G14 — the advertisement's life after it is published (batch 25)
+
+const patchFlags = (app: ReturnType<typeof buildServer>, id: string, payload: object) =>
+  app.inject({ method: 'PATCH', url: `/api/v1/properties/${id}/flags`, payload, headers: me.headers });
+const approveInDb = (id: string) => owner!.query(
+  `UPDATE properties SET status = 'approved', reviewed_at = now(),
+     expires_at = now() + interval '60 days' WHERE id = $1`, [id]);
+
+describe('pausing and withdrawing (G9, G10, G12)', () => {
+  test('pausing and marking the deal do NOT cost the owner their approval', async (t) => {
+    if (needDb(t)) return;
+    const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
+    const { id } = (await post(app, await draft(await three(app)))).json();
+    await approveInDb(id);
+
+    const paused = await patchFlags(app, id, { isActive: false, dealStatus: 'reserved' });
+    assert.equal(paused.statusCode, 200, JSON.stringify(paused.json()));
+    assert.deepEqual(paused.json(), { isActive: false, dealStatus: 'reserved' });
+    // THE POINT OF THE ROUTE: `is_active` and `deal_status` are on the re-review trigger's
+    // exemption list, so an owner marking a villa reserved keeps the approval they waited for.
+    assert.equal((await owner!.query('SELECT status FROM properties WHERE id = $1', [id])).rows[0].status,
+      'approved', 'marking a villa reserved sent it back for review');
+    // `sold` is the MARKETPLACE's enum value and is not in `property_deal_status` — a property
+    // is closed. The schema refuses it before it reaches the database.
+    assert.equal((await patchFlags(app, id, { dealStatus: 'sold' })).statusCode, 400);
+    // And an empty body says nothing, so it is refused rather than answered.
+    assert.equal((await patchFlags(app, id, {})).statusCode, 400);
+    await app.close();
+  });
+
+  test('an advertisement whose licence lapsed cannot be switched back on', async (t) => {
+    if (needDb(t)) return;
+    const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
+    const { id } = (await post(app, await draft(await three(app)))).json();
+    await approveInDb(id);
+    // Paused first, while the licence is still live — so the refusal below is about the
+    // licence and not about the pause.
+    assert.equal((await patchFlags(app, id, { isActive: false })).statusCode, 200);
+    // Then time passes. The licence is aged by hand because the clock cannot be moved; the
+    // row is otherwise untouched.
+    await owner!.query(`UPDATE properties SET ad_license_expiry = '2020-01-01' WHERE id = $1`, [id]);
+
+    const back = await patchFlags(app, id, { isActive: true });
+    assert.equal(back.statusCode, 422, JSON.stringify(back.json()));
+    assert.deepEqual(back.json().error, { code: 'licence_expired', field: 'adLicenseExpiry' });
+    // IT NEVER WENT LIVE. Firebase's `onPropertyReactivated` let it through and pulled it back
+    // a moment later — «فور» meaning "a second or two". Here the write is refused outright.
+    assert.equal((await owner!.query('SELECT is_active FROM properties WHERE id = $1', [id])).rows[0].is_active,
+      false, 'the advertisement was switched on despite a lapsed licence');
+    // CONTROL: renew the licence and the same call goes through, so the refusal was the date
+    // and not the route being unable to reactivate anything at all.
+    await owner!.query(
+      `UPDATE properties SET ad_license_expiry = (now() AT TIME ZONE 'Asia/Riyadh')::date + 90
+        WHERE id = $1`, [id]);
+    assert.equal((await patchFlags(app, id, { isActive: true })).statusCode, 200);
+    await app.close();
+  });
+
+  test('withdrawing is final, takes it off the board, and lets the pictures go', async (t) => {
+    if (needDb(t)) return;
+    const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
+    const pics = await three(app);
+    const { id } = (await post(app, await draft(pics))).json();
+    await approveInDb(id);
+    const gone = await app.inject({ method: 'DELETE', url: `/api/v1/properties/${id}`, headers: me.headers });
+    assert.equal(gone.statusCode, 204);
+    const row = (await owner!.query(
+      'SELECT deleted_at, is_active FROM properties WHERE id = $1', [id])).rows[0];
+    assert.ok(row.deleted_at);
+    assert.equal(row.is_active, false);
+    assert.equal(Number((await owner!.query(
+      'SELECT count(*) FROM properties_live WHERE id = $1', [id])).rows[0].count), 0);
+    assert.equal(Number((await owner!.query(
+      'SELECT count(*) FROM uploads WHERE id = ANY($1) AND detached_at IS NOT NULL', [pics])).rows[0].count),
+      3, 'the withdrawn advertisement\'s photographs are stored for ever');
+    // Twice over is not an error, and it is not a 204 either: there is nothing left to withdraw.
+    assert.equal((await app.inject({ method: 'DELETE', url: `/api/v1/properties/${id}`, headers: me.headers })).statusCode, 404);
+    // And a withdrawn advertisement is no longer editable or pausable.
+    assert.equal((await patchFlags(app, id, { isActive: true })).statusCode, 404);
+    await app.close();
+  });
+
+  test('/me/properties shows what no board shows, and ONLY the caller\'s', async (t) => {
+    if (needDb(t)) return;
+    const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
+    const { id } = (await post(app, await draft(await three(app)))).json();
+    await approveInDb(id);
+    await owner!.query(`UPDATE properties SET ad_license_expiry = '2020-01-01' WHERE id = $1`, [id]);
+
+    // SOMEBODY ELSE'S ADVERTISEMENT, approved, so the list has something to leak.
+    // `properties_board` lets the app role SELECT every approved property, so RLS does NOT
+    // scope this route — the WHERE in the query is the only layer, and a test with one
+    // account's rows in it cannot tell. (The shape a0 found in the portfolio, 19d.)
+    await owner!.query('DELETE FROM accounts WHERE phone = $1', [STRANGER]);
+    const them = (await owner!.query(
+      `INSERT INTO accounts (phone, name, is_canary) VALUES ($1, 'غريب', true) RETURNING id`,
+      [STRANGER])).rows[0].id;
+    await owner!.query('BEGIN');
+    const theirs = (await owner!.query(
+      `INSERT INTO properties (owner_id, slug, title, property_type, offer_type, offer_group,
+                               area, ad_license_number, ad_license_expiry)
+       VALUES ($1, $2, 'فيلا الغريب في حي الورود', 'villa', 'sale', 'sale', 300, '7000099999',
+               (now() AT TIME ZONE 'Asia/Riyadh')::date + 200) RETURNING id`,
+      [them, `غريب-${Date.now()}`])).rows[0].id;
+    for (const i of [1, 2, 3]) {
+      await owner!.query('INSERT INTO property_images (property_id, ordinal, url) VALUES ($1, $2, $3)',
+        [theirs, i, `https://files.mokawlon.com/public/images/theirs-${i}.webp`]);
+    }
+    await owner!.query('COMMIT');
+    await approveInDb(theirs);
+
+    const mine = (await app.inject({ method: 'GET', url: '/api/v1/me/properties', headers: me.headers })).json();
+    const ids = mine.items.map((i: { id: string }) => i.id);
+    assert.ok(ids.includes(id), 'the owner cannot see their own advertisement');
+    assert.ok(!ids.includes(theirs), 'the list leaked another account\'s advertisement');
+    const row = mine.items.find((i: { id: string }) => i.id === id);
+    // THE LAPSED FLAG IS COMPUTED IN SQL against Riyadh's date — the same comparison the
+    // board, the reactivation guard and the hourly sweep use. A client working it out from
+    // `adLicenseExpiry` would be a fourth reader of that rule, in another timezone.
+    assert.equal(row.licenceLapsed, true, 'the owner is not told their licence has lapsed');
+    assert.equal(row.adLicenseExpiry, '2020-01-01', 'the expiry lost a day on the way out');
+    assert.equal(row.photos, 3);
+    await app.close();
+  });
+});
+
+describe('the moderator\'s queue and decision (G13, G14)', () => {
+  test('a signed-in owner is 403 not_elevated; an elevated moderator works the queue', async (t) => {
+    if (needDb(t)) return;
+    const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
+    const first = (await post(app, await draft(await three(app), { title: 'فيلا أولى للبيع' }))).json().id;
+
+    // THE OWNER, signed in and not a moderator at all.
+    const seen = await app.inject({ method: 'GET', url: '/api/v1/admin/properties', headers: me.headers });
+    assert.deepEqual([seen.statusCode, seen.json().error.reason], [403, 'not_elevated']);
+    const tried = await app.inject({
+      method: 'POST', url: `/api/v1/admin/properties/${first}/decision`,
+      payload: { status: 'approved' }, headers: me.headers });
+    assert.equal(tried.statusCode, 403);
+    assert.equal((await owner!.query('SELECT status FROM properties WHERE id = $1', [first])).rows[0].status,
+      'pending');
+
+    // NOW A MODERATOR — in `moderators`, with a live elevation bound to THIS session. The
+    // elevation names the session and the family is derived by a trigger.
+    await owner!.query('INSERT INTO moderators (account_id) VALUES ($1) ON CONFLICT DO NOTHING', [me.id]);
+    const session = (await owner!.query(
+      'SELECT id FROM sessions WHERE account_id = $1 AND revoked_at IS NULL ORDER BY created_at DESC LIMIT 1',
+      [me.id])).rows[0].id;
+    await owner!.query(
+      `INSERT INTO moderator_elevations (account_id, session_id, expires_at)
+       VALUES ($1, $2, now() + interval '12 hours')`, [me.id, session]);
+    try {
+      // A QUEUE NEEDS MORE THAN ONE ROW TO BE A QUEUE. With a single pending advertisement its
+      // ordering, its status filter and its exclusions are all unmeasurable — three mutants
+      // survived on the listings side until these existed. So: a second pending one that is
+      // NEWER, one already approved, and one withdrawn.
+      const second = (await post(app, await draft(await three(app), { title: 'فيلا ثانية للبيع' }))).json().id;
+      const done = (await post(app, await draft(await three(app), { title: 'فيلا ثالثة للبيع' }))).json().id;
+      await approveInDb(done);
+      const gone = (await post(app, await draft(await three(app), { title: 'فيلا رابعة للبيع' }))).json().id;
+      await app.inject({ method: 'DELETE', url: `/api/v1/properties/${gone}`, headers: me.headers });
+
+      const queue = (await app.inject({ method: 'GET', url: '/api/v1/admin/properties', headers: me.headers })).json();
+      const ids = queue.items.map((i: { id: string }) => i.id);
+      assert.ok(ids.includes(first) && ids.includes(second), 'a pending advertisement is missing');
+      assert.ok(!ids.includes(done), 'an already-approved advertisement is in the pending queue');
+      assert.ok(!ids.includes(gone), 'a WITHDRAWN advertisement is in the queue');
+      // OLDEST FIRST: a queue is worked through, not browsed. Newest-first would leave the
+      // first advertisement somebody posted at the bottom for ever.
+      assert.ok(ids.indexOf(first) < ids.indexOf(second), 'the queue is not oldest-first');
+      // The licence is IN the queue, because that is what the moderator is checking.
+      const row = queue.items.find((i: { id: string }) => i.id === first);
+      assert.equal(row.adLicenseNumber, '7000012345');
+      assert.equal(row.licenceLapsed, false);
+      assert.equal(row.advertiserRole, 'owner');
+      assert.equal(row.photos.length, 3);
+      // The filter is real: asking for approved returns the approved one and not the pending.
+      const approved = (await app.inject({
+        method: 'GET', url: '/api/v1/admin/properties?status=approved', headers: me.headers })).json();
+      const aids = approved.items.map((i: { id: string }) => i.id);
+      assert.ok(aids.includes(done), 'the status filter does not return approved rows');
+      assert.ok(!aids.includes(first), 'the status filter returned a pending row as approved');
+
+      // THE DECISION, on somebody else's advertisement so the owner is actually told. `me` is
+      // the moderator now, so a decision on their own row is exempt by design (Firebase too).
+      await owner!.query('DELETE FROM accounts WHERE phone = $1', [STRANGER]);
+      const them = (await owner!.query(
+        `INSERT INTO accounts (phone, name, is_canary) VALUES ($1, 'غريب', true) RETURNING id`,
+        [STRANGER])).rows[0].id;
+      await owner!.query('UPDATE properties SET owner_id = $2 WHERE id = $1', [second, them]);
+
+      const decided = await app.inject({
+        method: 'POST', url: `/api/v1/admin/properties/${second}/decision`,
+        payload: { status: 'rejected', note: 'رقم الترخيص لا يطابق الإعلان' }, headers: me.headers });
+      assert.equal(decided.statusCode, 200, JSON.stringify(decided.json()));
+      const after = (await owner!.query(
+        'SELECT status, review_note, reviewed_by FROM properties WHERE id = $1', [second])).rows[0];
+      assert.equal(after.status, 'rejected');
+      assert.equal(after.review_note, 'رقم الترخيص لا يطابق الإعلان');
+      assert.equal(after.reviewed_by, me.id);
+      // AND THE OWNER IS TOLD, in the same transaction, in Firebase's own words.
+      const notice = (await owner!.query(
+        `SELECT title, body, type::text AS type FROM notifications
+          WHERE account_id = $1 ORDER BY created_at DESC LIMIT 1`, [them])).rows[0];
+      assert.equal(notice.title, 'لم يتم نشر إعلانك العقاري');
+      assert.equal(notice.body, 'إعلانك "فيلا ثانية للبيع": رقم الترخيص لا يطابق الإعلان');
+      assert.equal(notice.type, 'propertyUpdate');
+
+      // A WITHDRAWN advertisement is a 404: the door agrees with the queue that showed nothing.
+      const late = await app.inject({
+        method: 'POST', url: `/api/v1/admin/properties/${gone}/decision`,
+        payload: { status: 'approved' }, headers: me.headers });
+      assert.equal(late.statusCode, 404);
+      assert.equal((await owner!.query('SELECT status FROM properties WHERE id = $1', [gone])).rows[0].status,
+        'pending', 'a withdrawn advertisement was approved');
+      // `pending` is not a decision a route may make — it is where an edit puts a row.
+      assert.equal((await app.inject({
+        method: 'POST', url: `/api/v1/admin/properties/${first}/decision`,
+        payload: { status: 'pending' }, headers: me.headers })).statusCode, 400);
+    } finally {
+      await owner!.query('DELETE FROM moderator_elevations WHERE account_id = $1', [me.id]);
+      await owner!.query('DELETE FROM moderators WHERE account_id = $1', [me.id]);
+    }
+    await app.close();
+  });
+});

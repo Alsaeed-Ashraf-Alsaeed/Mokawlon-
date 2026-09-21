@@ -261,6 +261,37 @@ behind. And a licence that has already lapsed is refused on CREATE (0247) as it 
 been on reactivation — `(now() AT TIME ZONE 'Asia/Riyadh')::date`, compared in SQL, because
 the board's day is Riyadh's and a date built in the API process is the server's.
 
+**After it is published: pausing, withdrawing, and the REGA review** (batch 25, 0248–0249).
+`PATCH /api/v1/properties/:id/flags` sets `isActive` and `dealStatus` — both exempt from the
+re-review trigger, so an owner marking a villa reserved keeps the approval they waited for. A
+property is `available`, `reserved` or `closed`; `sold` is the marketplace's value and is not
+in `property_deal_status`. **Switching one back ON is refused outright when the REGA licence
+has lapsed** — 422 `licence_expired` against `adLicenseExpiry` — which is the rule that
+replaced Firebase's `onPropertyReactivated`, where the advert went live and a trigger pulled
+it back «فور» (a second or two) later. Here it never goes live.
+
+`DELETE /api/v1/properties/:id` withdraws it: SOFT (the row is a record, and `properties_live`
+already filters `deleted_at`), FINAL, and it detaches the photographs so the worker can remove
+their objects. Withdrawal also sets `is_active = false`, which matters twice here — a
+withdrawn advertisement left switched on is one the licence sweep keeps finding, and its owner
+would be told their licence had lapsed on something they took down themselves.
+
+`GET /api/v1/me/properties` is the owner's own list, in whatever state each row is in, and it
+carries `licenceLapsed` computed **in SQL** against Riyadh's date — the same comparison the
+board, the reactivation guard and the hourly sweep use, rather than a fourth reader of that
+rule sitting in a client's timezone.
+
+`GET /api/v1/admin/properties?status` is the moderator's queue — the BASE table, oldest first,
+withdrawn rows excluded — and `POST /api/v1/admin/properties/:id/decision {status, note?,
+runDays?}` decides one. **The queue carries the licence columns** (`adLicenseNumber`,
+`adLicenseExpiry`, `licenceLapsed`, `advertiserRole`, `falLicenseNumber`) because this is the
+REGA review and they are what a moderator is checking; a queue showing the title and the price
+would be asking somebody to approve an advertisement without its licence in front of them.
+A DECISION TELLS THE OWNER in the same transaction, in Firebase's own words — «تم نشر إعلانك
+العقاري» / «لم يتم نشر إعلانك العقاري» — with the moderator's note, which is the only place an
+owner learns why. `runDays` defaults to **60** here and 90 on the marketplace, and that is not
+an inconsistency to tidy: a property advertisement's run is bounded by its licence.
+
 **A moderator's second factor (A7) needs `TOTP_KEK`**: 32 bytes of base64, kept with
 the other secrets. Unset, `POST /api/v1/auth/elevate` alone answers 503
 `not_configured`. Moderators enrol from a machine holding the owner URL and that key,
