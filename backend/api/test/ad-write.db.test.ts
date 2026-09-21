@@ -189,6 +189,8 @@ describe('posting a sponsored announcement (I3)', () => {
     const mine = await uploaded(app);
     const before = Number((await owner!.query(
       'SELECT count(*) FROM sponsored_ads WHERE publisher_id = $1', [me.id])).rows[0].count);
+    const tradesBefore = Number((await owner!.query(
+      'SELECT count(*) FROM sponsored_ad_trades')).rows[0].count);
     await owner!.query('DELETE FROM accounts WHERE phone = $1', [STRANGER]);
     const them = (await owner!.query(
       `INSERT INTO accounts (phone, name, is_canary) VALUES ($1, 'غريب', true) RETURNING id`,
@@ -204,11 +206,26 @@ describe('posting a sponsored announcement (I3)', () => {
     assert.equal(Number((await owner!.query(
       'SELECT count(*) FROM sponsored_ads WHERE publisher_id = $1', [me.id])).rows[0].count), before,
       'a refused announcement was left in the table');
-    // And no orphan trades either — they were written before the pictures were checked.
+    // THE TRADES ARE THE POINT HERE, because `setTrades` runs BEFORE the pictures are checked.
+    //
+    // The first version of this assertion counted ORPHANED trade rows and expected zero. That
+    // check cannot fail: `sponsored_ad_trades_ad_id_fkey` is ON DELETE CASCADE, so a trade row
+    // without a parent is impossible by construction, and the assertion was green whether the
+    // rollback worked, whether `setTrades` ran, or whether either existed at all. Green by
+    // absence of the mechanism, in the assertion written to answer my own weak point — found
+    // by `mokawlon-a0` asking to test this properly rather than by the test failing.
+    //
+    // What CAN be false is the count returning to its baseline, and it is paired with positive
+    // evidence that `setTrades` does write rows at all — otherwise "no trades were left" is
+    // satisfied by never writing any.
     assert.equal(Number((await owner!.query(
-      `SELECT count(*) FROM sponsored_ad_trades t
-        WHERE NOT EXISTS (SELECT 1 FROM sponsored_ads a WHERE a.id = t.ad_id)`)).rows[0].count), 0,
-      'the rollback left trade rows behind');
+      'SELECT count(*) FROM sponsored_ad_trades')).rows[0].count), tradesBefore,
+      'the refused create left trade rows behind');
+    const good = await post(app, draft({ tradeIds: [trades[0], trades[1]] }));
+    assert.equal(good.statusCode, 200);
+    assert.equal(Number((await owner!.query(
+      'SELECT count(*) FROM sponsored_ad_trades WHERE ad_id = $1', [good.json().id])).rows[0].count),
+      2, 'setTrades writes nothing, so the assertion above was never measuring a rollback');
     await app.close();
   });
 });

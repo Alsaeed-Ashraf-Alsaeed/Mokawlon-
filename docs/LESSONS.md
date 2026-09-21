@@ -1213,3 +1213,39 @@ The same round supplied the counter-example, from the reviewer: `npx tsc
 --noEmit 2>&1 | tail -5; echo $?` reported exit 0 from a package with no
 compiler installed. Instrument narrower than the claim, in both directions,
 twice in one batch.
+
+## Batch 26 — a schema that strips cannot report either
+
+Fastify serialises responses through `fast-json-stringify`, which drops any
+property the response schema does not declare. `setErrorHandler` built an
+`issues` array naming which field failed, and the shared `ERROR` response schema
+never declared `issues` — so every ajv validation failure in the service arrived
+as `{"error":{"code":"validation_failed"}}` and nothing else. Thirty-one
+declarations across five route files, stripped for as long as the schema had
+existed, while the handler that composed them read as correct.
+
+This is `a schema that strips cannot refuse` pointed outward. The request-side
+version drops unknown input and returns 200; the response-side version drops
+composed output and returns a 400 that says less than the code believes it says.
+Both are silent, and both are invisible in the file you would naturally read —
+the handler is not the last word on what leaves the process.
+
+**How it surfaced is the transferable part, and it is not "we found a bug".** The
+reviewer recommended an option that RESTED on the 400 naming the field. The
+implementer wrote that into a route comment as fact — and then wrote a test for
+it, which failed. Neither had checked the premise. A recommendation is a claim,
+and it inherits the same evidence standard as a finding: the reviewer had just
+measured that the 422s were unreachable and did not measure what the 400
+replacing them actually contained, because the shape of the reply was not what
+was being looked at. **Writing the claim down as a test is what converted an
+agreed sentence into a red arm.** An agreed sentence is the failure mode the
+verification step exists to catch, and here it was caught by the implementer, on
+themselves, by making the claim testable instead of only writing it.
+
+**And a fix that makes a previously-dropped field arrive OPENS a channel.**
+Everything the handler had been building and discarding now reaches every
+client, service-wide, on the day of the fix. That is a disclosure question with
+no diff behind it, so it has to be asked out loud: measured here with sentinel
+values planted in the request bodies, no message echoes the submitted value, and
+an enum failure names no members. Clean — but the day a stripped field starts
+arriving is the day it becomes a surface.
