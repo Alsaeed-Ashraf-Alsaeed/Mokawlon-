@@ -207,42 +207,13 @@ describe('0246 the sweep\'s guard gains its fourth member', () => {
     }
   });
 
-  test('this door and the listings door are the SAME door, and stay that way', async () => {
-    // `property_photos_set` is a near-copy of `listing_photos_set` and was not factored
-    // together with it. `mokawlon-a0` normalised both and measured that the only differences
-    // are the table names and line wrapping — so it inherits the listings door exactly,
-    // including its audit history, which is the good half.
-    //
-    // The bad half is the one this pins: a fix to one that forgets the other. Rather than
-    // merge them — which would mean a generated door, and batch 20 already recorded what a
-    // loop-made object costs when it is wrong — the COPY is pinned. Normalise the names away
-    // and the two bodies must be identical; the day somebody fixes one, this fails and names
-    // the other.
-    // The substitutions are EXPLICIT and longest-first. A stem («propert») does not work —
-    // `properties` and `property` do not share one cleanly — and getting that wrong makes
-    // this test fail on its own normalisation rather than on the doors, which is what it did
-    // the first time it ran.
-    const NAMES = [
-      ['property_images', 'listing_images', 'PARENT_IMAGES'],
-      ['property_id', 'listing_id', 'PARENT_ID'],
-      ['properties', 'listings', 'PARENT'],
-      ['property', 'listing', 'PARENT'],
-    ];
-    const body = async (name, side) => {
-      const { rows: [r] } = await db.query('SELECT prosrc FROM pg_proc WHERE proname = $1', [name]);
-      assert.ok(r, `${name} is missing, so this comparison would pass over nothing`);
-      let src = String(r.prosrc).replace(/--[^\n]*/g, '');   // comments differ on purpose
-      for (const row of NAMES) src = src.replaceAll(row[side], row[2]);
-      return src.replace(/\s+/g, ' ').trim();                // wrapping is not a difference
-    };
-    const [mine, theirs] = [await body('property_photos_set', 0), await body('listing_photos_set', 1)];
-    // CONTROL: the normalisation actually fired. Two empty strings compare equal, and so do
-    // two bodies that were reduced to nothing by a substitution that matched everything.
-    assert.ok(mine.includes('PARENT_IMAGES') && mine.length > 400,
-      'the normalisation did not do what it claims, so the comparison below means nothing');
-    assert.equal(mine, theirs,
-      'the two photograph doors have drifted apart: whatever was fixed in one is owed to the other');
-  });
+  // THE SAME-BODY PIN MOVED, it was not deleted. It lived here as a TWO-way comparison
+  // (`property_photos_set` against `listing_photos_set`); 0251 added a third sibling and the
+  // pin became three-way, in `0251_ad_photos.test.mjs`. Two pins over one family are two
+  // normalisers that can disagree, and the three-way subsumes this one — it still asserts
+  // that these two bodies are identical, and it carries the controls that catch a normaliser
+  // eating its own input (`p_upload_ids` -> `p_uploPARENT_IDs`, which is what the first
+  // version of it did).
 
   test('EVERY column that references uploads is named by a real clause, not by a comment', async () => {
     // `backend/db/README.md` states the rule — a new column referencing `uploads` joins this

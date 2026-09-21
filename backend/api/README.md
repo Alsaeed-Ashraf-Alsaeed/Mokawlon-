@@ -292,6 +292,33 @@ A DECISION TELLS THE OWNER in the same transaction, in Firebase's own words — 
 owner learns why. `runDays` defaults to **60** here and 90 on the marketplace, and that is not
 an inconsistency to tidy: a property advertisement's run is bounded by its licence.
 
+**A sponsored announcement is the third of a family, and the differences are the point**
+(batch 26, 0251). `POST /api/v1/ads` and `PUT /api/v1/ads/:id` have the shape of the listings
+and properties pairs — born pending, an edit replaces rather than patches and goes back for
+review, the pictures are checked upload ids. Four things it does NOT do:
+
+* **no catalogue pair to satisfy** — an announcement has a `kind` (`offering`/`seeking`) and
+  up to three trades, with no rule binding them;
+* **no photo floor** — an announcement with no pictures at all is allowed, where a listing
+  needs one and a property three. The ceiling is FOUR, not ten;
+* **no price is sent.** `price` is `GENERATED ALWAYS AS (parse_loose_price(price_text))
+  STORED` (0100), so a client sends «١٢٥٠ ريال قابل للتفاوض» as text and the board reads
+  1250.00. The app role holds no grant on `price` and needs none — do not add the field;
+* **the trades are written directly**, not through a definer. They carry no upload and no
+  secret, and `sponsored_ad_trades_own` (0240) already scopes writes to the parent's
+  publisher, so RLS is the whole guard.
+
+The owner column here is `publisher_id`, not `owner_id`.
+
+**Why `ad_photos_set` is a third copy rather than a factored door**, measured because a third
+sibling is where copying stops being obviously right: normalised for names, the three bodies
+differ by **one literal** — the photo ceiling. That is the condition under which factoring
+should win, and it loses anyway, because PL/pgSQL cannot take a table name as a parameter.
+Measured: a function declared `(t regclass)` selecting `FROM t` creates without complaint and
+fails at CALL time with 42P01. The only route is `EXECUTE format('%I')` — dynamic SQL inside a
+`SECURITY DEFINER` function, and the loss of compile-time column checking. Three pinned copies
+it is; `0251_ad_photos.test.mjs` holds them identical and permits exactly that one divergence.
+
 **A moderator's second factor (A7) needs `TOTP_KEK`**: 32 bytes of base64, kept with
 the other secrets. Unset, `POST /api/v1/auth/elevate` alone answers 503
 `not_configured`. Moderators enrol from a machine holding the owner URL and that key,

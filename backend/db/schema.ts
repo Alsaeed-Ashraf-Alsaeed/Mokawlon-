@@ -1826,6 +1826,7 @@ export interface SpecFields {
 export interface SponsoredAdImages {
   adId: string;
   ordinal: number;
+  uploadId: string | null;
   url: string;
 }
 

@@ -125,6 +125,9 @@ const APP_DEFINERS = [
   // 24 (0246): the same door for a property advertisement. Same shape and same answers; the
   // floor of three is the deferred constraint trigger's, not this function's.
   { sig: 'property_photos_set(uuid,uuid[])', call: 'property_photos_set($1, ARRAY[$1]::uuid[])', open: null },
+  // 26 (0251): the third sibling. Same shape and same answers; the ceiling is four, which is
+  // the only line that differs from the other two (the family pin in 0251's test).
+  { sig: 'ad_photos_set(uuid,uuid[])', call: 'ad_photos_set($1, ARRAY[$1]::uuid[])', open: null },
   // 22 (0241): withdrawing a listing. Derives the caller; a listing that is not theirs — or is
   // already withdrawn — answers `unknown`, the same as one that never existed.
   { sig: 'listing_withdraw(uuid)', call: 'listing_withdraw($1)', open: null },
@@ -2270,6 +2273,7 @@ describe('nothing is declared and then forgotten', () => {
       'trg_properties_publish', 'trg_property_photo_floor', 'trg_property_nafath',
       'trg_property_offer_fits_type',                      // 24: the offer fits the type (0245)
       'property_photos_set',                               // and the pictures are checked uploads (0246)
+      'ad_photos_set',                                     // 26: and the announcement's, too (0251)
       'property_review',                                  // 25: and it tells the owner (0249)
       'property_withdraw',                                // 25: off the board, pictures let go (0248)
       'retire_expired_properties',
@@ -2905,6 +2909,8 @@ describe('a grant cannot be talked into anything', () => {
         'listing_photos_set',
         // 24: the property advertisement's pictures, on the same terms (0246).
         'property_photos_set',
+        // 26: and the sponsored announcement's, the third of the family (0251).
+        'ad_photos_set',
         // 22: withdrawal writes its own rows and answers an outcome the caller acts on once.
         'listing_withdraw',
         // 25: the property advertisement's withdrawal, on the same terms (0248).
