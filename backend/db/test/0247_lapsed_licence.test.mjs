@@ -125,9 +125,31 @@ describe('0247 a lapsed licence refuses the create', () => {
     // AND IT IS NOT A CONSTRAINT. `RAISE … USING CONSTRAINT` names a rule the trigger
     // enforces; there is no such row in `pg_constraint`, and a reader who goes looking for
     // one should find this sentence instead of concluding the catalogue is broken.
+    //
+    // DO NOT DELETE THIS AS A TAUTOLOGY. It is a COLLISION DETECTOR: the day somebody adds a
+    // real `properties_licence_current` CHECK, two different refusals start arriving under
+    // one name and `setPropertyFlags` answers 422 for both. This reds at that migration
+    // rather than in a handler months later. (`mokawlon-a0` pointed out that the assertion
+    // does this, which I had not noticed I was building.)
     assert.equal(Number((await db.query(
       `SELECT count(*) FROM pg_constraint WHERE conname = 'properties_licence_current'`)).rows[0].count),
       0, 'something created a real constraint by this name; the raise and it would now collide');
+
+    // THE THIRD RAISE IN THIS TRIGGER HAS NO NAME, and that is recorded rather than left to
+    // read as deliberate. «an advertisement is published for review, not approved» is the
+    // INSERT-status arm: unreachable through the door — core never inserts a non-pending
+    // status, and the ETL leaves by the `app_is_etl()` exit above it — so nothing needs to
+    // tell it apart from another 23514 and it was not worth a migration of its own. If a
+    // caller ever has to distinguish it, name it the way 0250 named these two.
+    const { rows: [u] } = await db.query(
+      `SELECT count(*) FILTER (WHERE line ~ 'RAISE EXCEPTION') AS raises,
+              count(*) FILTER (WHERE line ~ 'CONSTRAINT =') AS named
+         FROM regexp_split_to_table(
+                regexp_replace((SELECT prosrc FROM pg_proc WHERE proname = 'trg_properties_publish'),
+                               '--[^' || chr(10) || ']*', '', 'g'), chr(10)) AS line`);
+    assert.equal(Number(u.raises), 3, 'the trigger no longer raises exactly three times');
+    assert.equal(Number(u.named), 2,
+      'the count of NAMED raises moved: name the third one here, or say why it stays unnamed');
   });
 
   test('created switched off is not on the board — and switching it on is still refused', async () => {

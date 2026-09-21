@@ -1180,3 +1180,36 @@ package has a compiler — a missing gate and a passing gate print the same 0.
 `backend/core` is type-checked only because `backend/api/tsconfig.json` includes
 `../core/src/**/*.ts`. That is where the invocation lives, and there it really
 is exit 0.
+
+## Batch 25 — a corrected claim is a claim, and it earns the same census
+
+The fix to "`review_note` and `reviewed_by` belong to nobody outside the queue"
+replaced it with "`reviewed_by` … reaches nobody: no select list in the
+repository names it". Verified by census, that sentence is wrong twice. Seven
+select lists in the repository name the column — `property-write.db.test.ts`,
+`0080_properties`, `0243`, `0247`, `0249` and `0100_sponsored_ads` twice, all
+tests reading a decision back. And `reviewedBy` is parsed out of Firestore into
+live models in both front ends, so "reaches nobody" holds for every rendered
+page and not for the process.
+
+Nothing behind the sentence changed: the column is still published nowhere, and
+the front-end gates still keep it off the page. What was wrong was the SCOPE.
+The grep that justified it ran over core's select lists; the sentence claims the
+repository. **A claim's scope is the scope of the instrument that checked it** —
+so the sentence gets "no application select list", which is what was measured,
+and not "no select list in the repository", which was not.
+
+This is the same defect class as the one being fixed, one iteration later, in
+the paragraph that explains the class. That is the ordinary case and not an
+embarrassment: the replacement for a too-wide claim is written in the same
+breath as the lesson, by the person most convinced they have just understood it.
+The reviewer caught it only by re-running the detector against the NEW sentence
+rather than against the old defect — which is the transferable habit. When a fix
+is PROSE, verification is not reading the new prose and agreeing; it is pointing
+the original instrument at it, and widening the instrument to whatever the new
+sentence claims.
+
+The same round supplied the counter-example, from the reviewer: `npx tsc
+--noEmit 2>&1 | tail -5; echo $?` reported exit 0 from a package with no
+compiler installed. Instrument narrower than the claim, in both directions,
+twice in one batch.

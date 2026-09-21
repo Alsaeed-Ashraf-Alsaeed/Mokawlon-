@@ -63,9 +63,20 @@
 //                     public — it is the only place they learn why an
 //                     advertisement was rejected. A moderator reads it in the
 //                     queue (G13). Neither is this board.
-//   reviewed_by       operational, and it reaches nobody: no select list in the
-//                     repository names it. Publishing it would say which
-//                     moderator refused which advertisement.
+//   reviewed_by       operational. NO APPLICATION SELECT LIST NAMES IT — seven
+//                     test select lists do, reading a decision back, and that is
+//                     all. Publishing it would say which moderator refused which
+//                     advertisement.
+//
+//                     Measured scope, because the first version of this line
+//                     said "no select list in the repository" and that is false:
+//                     `git grep reviewed_by|reviewedBy` is 205 lines across 68
+//                     files. Both Firestore front ends parse `reviewedBy` into
+//                     their models and the admin queues WRITE it; no page renders
+//                     it, and `webapp/src/lib/__tests__/propertyDetail.test.ts`
+//                     asserts it is absent from the detail page. So it is off
+//                     every rendered surface, which is not the same claim as
+//                     reaching nobody.
 //
 // THE PAIR ABOVE USED TO BE ONE LINE, and it said both columns "are operational
 // and belong to nobody outside the queue." That was true when it was written and
@@ -76,8 +87,17 @@
 // a claim of the form "X reaches nobody outside Y" is a claim about a SET OF
 // READERS, so it is falsified by ADDING one, in another file, which no test and
 // no type-check can see. Split rather than deleted, because it was false for
-// `review_note` and is still true of `reviewed_by` — grepped, both of them, one
-// name at a time. (`mokawlon-a0`, batch 25.)
+// `review_note` and is still true of `reviewed_by`. (`mokawlon-a0`, batch 25.)
+//
+// AND THE REPLACEMENT WAS WRONG THE SAME WAY, one iteration later, which is why
+// the scope is spelled out above rather than asserted. My grep ran over the
+// application selectors in three directories; the sentence I wrote from it
+// claimed the repository. A CLAIM'S SCOPE IS THE SCOPE OF THE INSTRUMENT THAT
+// CHECKED IT — and the person most likely to overreach is the one who has just
+// understood the lesson, writing the fix in the same breath. It was caught by
+// pointing the original detector at the NEW sentence instead of at the old
+// defect, which is the habit worth copying: when a fix is PROSE, verifying it is
+// not reading it and agreeing.
 //
 // WHAT IT DOES PUBLISH AND WHY, for the one that looks out of place:
 // `ad_license_number` is on the card TODAY — `webapp/src/components/PropertyCard.tsx`
