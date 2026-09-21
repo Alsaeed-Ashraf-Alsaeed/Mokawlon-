@@ -220,6 +220,9 @@ describe('the board pages over real rows without dropping or repeating one', () 
       `INSERT INTO accounts (phone, name, slug) VALUES ($1,$2,$3) RETURNING id`,
       [phone, 'مالك', `own-g1-${phone.slice(-4)}`])).rows[0].id;
     const a = await own(OWNER_A), b = await own(OWNER_B);
+    // A licence that has NOT lapsed, by Riyadh's date and read from the database (0247).
+    const liveLicence = (await client.query(
+      `SELECT to_char((now() AT TIME ZONE 'Asia/Riyadh')::date + 365, 'YYYY-MM-DD') AS d`)).rows[0].d as string;
     // Prices chosen so two rows TIE — the id tiebreak is only exercised by a
     // tie, and a keyset that forgets it drops one of the pair on every page
     // boundary.
@@ -327,7 +330,9 @@ describe('the board pages over real rows without dropping or repeating one', () 
                                new Date(Date.now() - k * 86_400_000)];
       if (group !== 'wanted') {
         cols.push('ad_license_number', 'ad_license_expiry');
-        vals.push('7200012345', '2027-01-01');
+        // RELATIVE, and Riyadh's. 0247 refuses an insert on a licence that has already
+        // lapsed, so a fixed date is a fixture that starts refusing on a particular morning.
+        vals.push('7200012345', liveLicence);
       }
       const id = (await client.query(
         `INSERT INTO properties (${cols.join(',')})
@@ -349,14 +354,23 @@ describe('the board pages over real rows without dropping or repeating one', () 
     // the case's, because what is published depends on what the type declares.
     let n = 0;
     for (const c of ROOM_CASES) {
+      // THE OFFER HAS TO BE ONE THIS TYPE IS ADVERTISED UNDER. This used to take the first
+      // `rent` offer alphabetically — `dailyRent` — and pair it with every case's type,
+      // including `residentialLand`, which nobody lets by the night. `property_type_offers`
+      // said so all along and nothing read it until 0245; the fixture was inventing pairs
+      // the catalogue never listed, which is the thing that trigger exists to stop.
       const offer = (await client.query(
-        `SELECT key FROM property_offer_types WHERE group_key = 'rent' ORDER BY key LIMIT 1`)).rows[0].key;
+        `SELECT o.offer_key AS key FROM property_type_offers o
+           JOIN property_offer_types f ON f.key = o.offer_key
+          WHERE o.type_key = $1 AND f.group_key = 'rent'
+          ORDER BY o.offer_key LIMIT 1`, [c.type])).rows[0]?.key;
+      assert.ok(offer, `${c.type} is advertised under no rent offer, so this case would insert NULL`);
       const id = (await client.query(
         `INSERT INTO properties (owner_id, slug, title, property_type, offer_type, offer_group,
                                  price, specs, ad_license_number, ad_license_expiry, posted_at)
          VALUES ($1, $2, 'عقار للإيجار', $3, $4, 'rent', 50000, $5::jsonb,
-                 '7200012345', '2027-01-01', now() - interval '30 days') RETURNING id`,
-        [a, `g1rf-${n++}`, c.type, offer, JSON.stringify(c.specs)])).rows[0].id;
+                 '7200012345', $6::date, now() - interval '30 days') RETURNING id`,
+        [a, `g1rf-${n++}`, c.type, offer, JSON.stringify(c.specs), liveLicence])).rows[0].id;
       await client.query(
         `INSERT INTO property_images (property_id, ordinal, url) VALUES
            ($1,1,'https://x/1.webp'), ($1,2,'https://x/2.webp'), ($1,3,'https://x/3.webp')`, [id]);

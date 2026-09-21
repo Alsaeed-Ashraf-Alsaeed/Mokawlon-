@@ -1497,6 +1497,7 @@ export interface PropertyGroups {
 export interface PropertyImages {
   ordinal: number;
   propertyId: string;
+  uploadId: string | null;
   url: string;
 }
 

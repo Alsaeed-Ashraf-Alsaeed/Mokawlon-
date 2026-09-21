@@ -42,17 +42,27 @@ function needDb(t: { skip(r: string): void }): boolean {
   t.skip(`no database: ${why}`); return true;
 }
 
-/** An approved property whose ad licence lapsed, with its three photos, committed together. */
+/**
+ * An approved property whose ad licence lapsed, with its three photos, committed together.
+ *
+ * Created on a LIVE licence and aged afterwards, because 0247 refuses an insert on a licence
+ * that is already spent — an advertisement cannot be created on one. A lapsed advertisement
+ * is still a real state, and this is how one comes about: time passes. The ageing happens
+ * before the approval, so the content-edit reset it causes is overwritten by it.
+ */
 async function lapsedProperty(ownerId: string, title: string): Promise<string> {
   await owner!.query('BEGIN');
   try {
     const id = (await owner!.query(
       `INSERT INTO properties (owner_id, slug, title, property_type, offer_type, offer_group, city_id, region_id,
                                price, area, ad_license_number, ad_license_expiry)
-       VALUES ($1, $2, $3, 'villa', 'sale', 'sale', $4, $5, 2500000, 400, '7200012345', '2019-06-01') RETURNING id`,
+       VALUES ($1, $2, $3, 'villa', 'sale', 'sale', $4, $5, 2500000, 400, '7200012345',
+               (now() AT TIME ZONE 'Asia/Riyadh')::date + 365) RETURNING id`,
       [ownerId, `worker-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, title, CITY, REGION])).rows[0].id as string;
     await owner!.query(`INSERT INTO property_images (property_id, ordinal, url) VALUES
       ($1,1,'https://x/1.webp'), ($1,2,'https://x/2.webp'), ($1,3,'https://x/3.webp')`, [id]);
+    await owner!.query(
+      `UPDATE properties SET ad_license_expiry = '2019-06-01' WHERE id = $1`, [id]);
     await owner!.query('COMMIT');
     await owner!.query(`UPDATE properties SET status = 'approved', reviewed_at = now(), expires_at = now() + interval '60 days' WHERE id = $1`, [id]);
     return id;

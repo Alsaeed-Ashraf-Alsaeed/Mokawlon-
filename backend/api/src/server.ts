@@ -74,6 +74,7 @@ import type { AuthDeps } from './auth-config.ts';
 import { registerAuthRoutes } from './auth-routes.ts';
 import { registerMeRoutes } from './me-routes.ts';
 import { registerListingRoutes } from './listing-routes.ts';
+import { registerPropertyRoutes } from './property-routes.ts';
 import type { ObjectStore } from './object-store.ts';
 import { isSessionEnded } from '../../core/src/actor.ts';
 
@@ -281,6 +282,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
   // B1-B3: the signed-in account's own row (14), behind the same guard.
   registerMeRoutes(app, { auth: deps.auth, tx: deps.tx, store: deps.store });
   registerListingRoutes(app, { auth: deps.auth, tx: deps.tx });
+  registerPropertyRoutes(app, { auth: deps.auth, tx: deps.tx });
 
   // ---------------------------------------------------------------- C1
   //

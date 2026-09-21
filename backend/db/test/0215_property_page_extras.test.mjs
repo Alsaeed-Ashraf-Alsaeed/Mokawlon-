@@ -22,14 +22,26 @@ before(async () => {
   owner = (await db.query(`INSERT INTO accounts (phone, name, slug) VALUES ($1, 'مؤسسة العقار', 'own-0215') RETURNING id`,
     [PHONES[0]])).rows[0].id;
   const advert = async (slug, key, expiry = '2999-01-01') => {
+    // 0247 refuses an INSERT on a licence that has already lapsed, so a lapsed advert is
+    // created on a live licence and AGED inside the same transaction — which is what time
+    // does to one. The ageing UPDATE is a content edit and resets `status` to pending; that
+    // is harmless here BECAUSE every caller approves afterwards, and it is the reason the
+    // ageing happens here rather than after `approve`.
+    const lapsed = (await db.query(
+      `SELECT $1::date <= (now() AT TIME ZONE 'Asia/Riyadh')::date AS v`, [expiry])).rows[0].v;
     await db.query('BEGIN');
     const id = (await db.query(
       `INSERT INTO properties (owner_id, slug, legacy_key, title, property_type, offer_type, offer_group,
                                ad_license_number, ad_license_expiry)
-       VALUES ($1, $2, $3, 'فيلا للبيع', 'villa', 'sale', 'sale', '7200077', $4::date) RETURNING id`,
-      [owner, slug, key, expiry])).rows[0].id;
+       VALUES ($1, $2, $3, 'فيلا للبيع', 'villa', 'sale', 'sale', '7200077',
+               CASE WHEN $5 THEN (now() AT TIME ZONE 'Asia/Riyadh')::date + 365
+                    ELSE $4::date END) RETURNING id`,
+      [owner, slug, key, expiry, lapsed])).rows[0].id;
     await db.query(`INSERT INTO property_images (property_id, ordinal, url) VALUES
       ($1,1,'https://x/1.webp'), ($1,2,'https://x/2.webp'), ($1,3,'https://x/3.webp')`, [id]);
+    if (lapsed) {
+      await db.query('UPDATE properties SET ad_license_expiry = $2::date WHERE id = $1', [id, expiry]);
+    }
     await db.query('COMMIT');
     return id;
   };
@@ -47,8 +59,9 @@ before(async () => {
   expired = await advert('p-0215-expired', 'Fs4ExpiredAutoId0004');
   await approve(expired);
   await db.query(`UPDATE properties SET expires_at = now() - interval '1 minute' WHERE id = $1`, [expired]);
-  // The licence lapses TODAY in Riyadh — set at INSERT, because an UPDATE of the expiry
-  // is a content edit that sends the advert back to pending, not live for another reason.
+  // The licence lapses TODAY in Riyadh. The advert is created on a live licence and aged
+  // inside `advert` (0247), then approved here — so what this row tests is still a lapsed
+  // licence and nothing else, rather than an advert that is pending for another reason.
   lapsed = await advert('p-0215-lapsed', 'Fs5LapsedAutoId00005',
     (await db.query(`SELECT ((now() AT TIME ZONE 'Asia/Riyadh')::date)::text AS d`)).rows[0].d);
   await approve(lapsed);

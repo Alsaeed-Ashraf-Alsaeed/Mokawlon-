@@ -233,6 +233,34 @@ having an /admin is not a secret, and telling the two apart would make the queue
 probe for listing ids. A DECISION TELLS THE SELLER in the same transaction, in Firebase's own
 words, with the moderator's note — the only place a seller learns why.
 
+**A property advertisement is a regulated object, and that is the whole difference** (batch
+24, 0245–0247). `POST /api/v1/properties` and `PUT /api/v1/properties/:id` have the shape of
+the listings pair — born pending, an edit replaces rather than patches and sends it back for
+review, the photographs are checked upload ids — plus the rules النظام puts on advertising
+property, each of which answers with its own code and names its own FIELD:
+
+| refusal | status | field | means |
+|---|---|---|---|
+| `licence_required` | 422 | `adLicenseNumber` | no REGA number, or no expiry |
+| `licence_expired` | 422 | `adLicenseExpiry` | the expiry is today or earlier, by RIYADH's date |
+| `fal_licence_required` | 422 | `falLicenseNumber` | a broker or agent advertising somebody else's property |
+| `nafath_required` | 403 | — | نفاذ is switched on and this advertiser is not verified |
+| `needs_photos` | 422 | `uploadIds` | fewer than THREE, and it is not a `wanted` advertisement |
+
+`nafath_required` is a 403 rather than a 422 because it is about WHO is asking: no correction
+to the form makes it go through. The switch is `app_config` key `nafath`,
+`{"requiredForPublishers": true}` — there is no row today, so it is off, and
+`trg_property_nafath` is what enforces it. That trigger was written in 0080 and NOT ATTACHED
+until 0245: it had never run once. If you add a guard function, attach it in the same
+migration and assert the TRIGGER, not the function.
+
+Two more that have no listings equivalent. Three photographs, not one, and the floor is a
+DEFERRED constraint trigger — it fires at COMMIT, so the row and its pictures must go in one
+transaction and a refused create must roll back to a savepoint or leave half an advertisement
+behind. And a licence that has already lapsed is refused on CREATE (0247) as it has always
+been on reactivation — `(now() AT TIME ZONE 'Asia/Riyadh')::date`, compared in SQL, because
+the board's day is Riyadh's and a date built in the API process is the server's.
+
 **A moderator's second factor (A7) needs `TOTP_KEK`**: 32 bytes of base64, kept with
 the other secrets. Unset, `POST /api/v1/auth/elevate` alone answers 503
 `not_configured`. Moderators enrol from a machine holding the owner URL and that key,

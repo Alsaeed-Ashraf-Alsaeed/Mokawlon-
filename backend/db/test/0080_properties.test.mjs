@@ -44,6 +44,10 @@ async function owner() {
   return (await db.query(`INSERT INTO accounts (phone) VALUES ($1) RETURNING id`,
     [`+9665560${String(++seq).padStart(4, '0')}`])).rows[0].id;
 }
+/** A live licence, relative to RIYADH's today. A fixed date is a test that expires. */
+const LIVE_LICENCE = async () => (await db.query(
+  `SELECT to_char((now() AT TIME ZONE 'Asia/Riyadh')::date + 365, 'YYYY-MM-DD') AS v`)).rows[0].v;
+
 /** A licensed, approved, live advertisement with its three photos. */
 async function advert(over = {}) {
   const o = over.owner_id ?? await owner();
@@ -52,9 +56,20 @@ async function advert(over = {}) {
     property_type: 'villa', offer_type: 'sale', offer_group: 'sale',
     city_id: riyadh.id, region_id: riyadhRegion, price: 2500000, area: 400,
     ad_license_number: '7200012345',
-    ad_license_expiry: '2027-01-01',
+    ad_license_expiry: await LIVE_LICENCE(),
     ...over,
   };
+  // 0247 refuses an INSERT whose licence has ALREADY lapsed: an advertisement cannot be
+  // created on a licence that is spent. A lapsed advertisement is still a real state — it is
+  // the state the sweeper exists for — and the way one comes about is that TIME PASSES. So
+  // where a test asks for a lapsed licence, this fixture does what time does: the row is
+  // created on a live licence and the expiry is moved back afterwards. The row that results
+  // is the same row, and the test below that reads the comparison out of all three callers
+  // is what keeps this honest.
+  const asked = base.ad_license_expiry;
+  const lapsed = asked != null && (await db.query(
+    `SELECT $1::date <= (now() AT TIME ZONE 'Asia/Riyadh')::date AS v`, [asked])).rows[0].v;
+  if (lapsed) base.ad_license_expiry = await LIVE_LICENCE();
   // In ONE transaction. The photo floor is a DEFERRABLE constraint trigger, and
   // deferring means "to the end of the transaction" — under autocommit each
   // statement is its own, so the advert would be checked before its photos
@@ -69,6 +84,12 @@ async function advert(over = {}) {
     if (base.offer_group !== 'wanted') {
       await db.query(`INSERT INTO property_images (property_id, ordinal, url) VALUES
         ($1,1,'https://x/1.webp'), ($1,2,'https://x/2.webp'), ($1,3,'https://x/3.webp')`, [id]);
+    }
+    // The licence ages. `is_active` does not move, so the reactivation arm (which asks for
+    // `NEW.is_active AND NOT OLD.is_active`) is not what this trips; it resets `status` to
+    // pending, which is where an insert leaves it anyway, and every caller approves after.
+    if (lapsed) {
+      await db.query('UPDATE properties SET ad_license_expiry = $2 WHERE id = $1', [id, asked]);
     }
     await db.query('COMMIT');
     return id;
@@ -179,8 +200,12 @@ describe('a lapsed licence stops covering the advertisement, immediately', () =>
     const found = async (sql) => [...(await one(sql)).matchAll(cmp)].map((m) => m[1]);
     assert.deepEqual(await found("SELECT pg_get_viewdef('properties_live'::regclass) AS v"), ['>'],
       'properties_live');
-    assert.deepEqual(await found("SELECT prosrc AS v FROM pg_proc WHERE proname = 'trg_properties_publish'"), ['<='],
-      'the refusal to switch an advertisement back on');
+    // TWO in this one since 0247, and the count is the point: the trigger refuses a lapsed
+    // licence on the path that CREATES an advertisement as well as the one that switches it
+    // back on. Both must be `<=` and both must be Riyadh's day, so a third arm added later
+    // has to come here and say so rather than quietly inherit a passing assertion.
+    assert.deepEqual(await found("SELECT prosrc AS v FROM pg_proc WHERE proname = 'trg_properties_publish'"),
+      ['<=', '<='], 'the refusals to advertise on, and to switch back on, a lapsed licence');
     assert.deepEqual(await found("SELECT prosrc AS v FROM pg_proc WHERE proname = 'retire_expired_properties'"), ['<='],
       'the hourly sweep');
   });
@@ -265,13 +290,33 @@ describe('the type and the offer cannot disagree', () => {
       (e) => e.code === '23503');
   });
 
-  test('an offer type nobody defined is refused', async () => {
+  // THE REFUSAL MOVED, AND THE FOREIGN KEY DID NOT. Until 0245 these two rows were refused by
+  // the foreign keys on `offer_type` and `property_type`, and the assertion was the code
+  // 23503. `trg_property_offer_fits_type` is a BEFORE trigger, so it now answers first, with
+  // 23514 and a sentence naming the pair — which is a better answer and a different one.
+  //
+  // So the code assertion is replaced by two: the row is still REFUSED, and the foreign keys
+  // are still THERE. Left as it was, this test would have gone green again the day somebody
+  // dropped a foreign key, because the trigger in front of it would keep refusing — and that
+  // is the shape of the mistake, not the code that changed.
+  test('an offer type nobody defined is refused, and the key behind it is still there', async () => {
     await assert.rejects(() => advert({ offer_type: 'barter', offer_group: 'sale' }),
-      (e) => e.code === '23503');
+      (e) => e.code === '23514' && /villa is not advertised as barter/.test(e.message));
+    assert.equal(await one(
+      `SELECT count(*)::int AS v FROM pg_constraint
+        WHERE conrelid = 'properties'::regclass AND contype = 'f'
+          AND conname = 'properties_offer_type_offer_group_fkey'`), 1,
+      'the composite key to property_offer_types is gone and only a trigger refuses now');
   });
 
   test('so is a property type nobody defined', async () => {
-    await assert.rejects(() => advert({ property_type: 'spaceship' }), (e) => e.code === '23503');
+    await assert.rejects(() => advert({ property_type: 'spaceship' }),
+      (e) => e.code === '23514' && /spaceship is not advertised as sale/.test(e.message));
+    assert.equal(await one(
+      `SELECT count(*)::int AS v FROM pg_constraint
+        WHERE conrelid = 'properties'::regclass AND contype = 'f'
+          AND conname = 'properties_property_type_fkey'`), 1,
+      'the key to property_types is gone and only a trigger refuses now');
   });
 
   test('a city and its region must agree', async () => {

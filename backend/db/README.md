@@ -472,6 +472,33 @@ migration.** The alternative — a catalogue-driven guard that walks `pg_constra
 considered and is worse here: it would silently cover a table whose rows should NOT hold the
 object alive, and this list is short enough to read.
 
+Batch 20 added `listing_images.upload_id` (0239) and batch 24 `property_images.upload_id`
+(0246), so the guard names four columns today. Do not trust that number — count it, because
+a list written into prose is exactly the thing this section exists to warn about:
+
+```sql
+-- every column that references `uploads`, and whether the guard names it
+WITH g AS (SELECT prosrc FROM pg_proc WHERE proname = 'uploads_detached')
+SELECT c.relname, a.attname,
+       (SELECT prosrc FROM g) ~ ('\m' || c.relname || '\M')
+         AND (SELECT prosrc FROM g) ~ ('\m' || a.attname || '\M') AS in_the_guard
+  FROM pg_constraint k
+  JOIN pg_class c ON c.oid = k.conrelid
+  JOIN pg_attribute a ON a.attrelid = k.conrelid AND a.attnum = k.conkey[1]
+ WHERE k.contype = 'f' AND k.confrelid = 'uploads'::regclass
+ ORDER BY c.relname;
+```
+
+A row with `in_the_guard = false` is either a new referencing column nobody added, or a column
+that deliberately does not hold its object alive — and the second kind should say so in the
+migration that made it.
+
+**Match the table and the column separately, as above, and not as `table.column`.** The first
+version of this query looked for `accounts\.photo_upload_id` in the function's source and
+reported all four members MISSING, because the guard is written with aliases (`FROM accounts
+a … a.photo_upload_id`) and that string appears nowhere in it. A remedy printed in a README is
+code nobody ran; this one was run, and was wrong.
+
 ## Running the suite twice
 
 `npm test` is re-runnable without resetting the container. Two things make it so,

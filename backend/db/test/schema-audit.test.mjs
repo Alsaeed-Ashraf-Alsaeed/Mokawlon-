@@ -122,6 +122,9 @@ const APP_DEFINERS = [
   // 20 (0239): the photographs on a listing, replaced in one call. Derives the caller; a
   // listing that is not theirs answers `unknown`, the same as one that does not exist.
   { sig: 'listing_photos_set(uuid,uuid[])', call: 'listing_photos_set($1, ARRAY[$1]::uuid[])', open: null },
+  // 24 (0246): the same door for a property advertisement. Same shape and same answers; the
+  // floor of three is the deferred constraint trigger's, not this function's.
+  { sig: 'property_photos_set(uuid,uuid[])', call: 'property_photos_set($1, ARRAY[$1]::uuid[])', open: null },
   // 22 (0241): withdrawing a listing. Derives the caller; a listing that is not theirs — or is
   // already withdrawn — answers `unknown`, the same as one that never existed.
   { sig: 'listing_withdraw(uuid)', call: 'listing_withdraw($1)', open: null },
@@ -2262,6 +2265,8 @@ describe('nothing is declared and then forgotten', () => {
       'trg_reviews_gate', 'trg_reviews_reply', 'trg_reviews_aggregate',
       'trg_review_criteria_touch', 'review_delete', 'can_review',
       'trg_properties_publish', 'trg_property_photo_floor', 'trg_property_nafath',
+      'trg_property_offer_fits_type',                      // 24: the offer fits the type (0245)
+      'property_photos_set',                               // and the pictures are checked uploads (0246)
       'property_review', 'retire_expired_properties',
       'property_licence_sweep',                           // 18a: the worker's, and the notice (0226)
       'outbox_claim_kinds', 'push_job',                   // 18b: the queue by kind, and one push (0228)
@@ -2893,6 +2898,8 @@ describe('a grant cannot be talked into anything', () => {
         // 20: the listing's pictures. Writes its own rows and answers an outcome and a count
         // the caller acts on once; nothing keeps either answer (0239).
         'listing_photos_set',
+        // 24: the property advertisement's pictures, on the same terms (0246).
+        'property_photos_set',
         // 22: withdrawal writes its own rows and answers an outcome the caller acts on once.
         'listing_withdraw',
         // 23: the decision writes the listing and the seller's notice in one transaction, and
