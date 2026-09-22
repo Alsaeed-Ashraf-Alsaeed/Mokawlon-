@@ -2057,6 +2057,46 @@ describe('every table can be addressed and secured', () => {
       + 'this defect class returning: give the refusal a CONSTRAINT name and match that. If a '
       + 'door was legitimately added with prose and no name, say so here and raise the number '
       + 'in the same commit.');
+    // THE ONE SHAPE NEITHER DIRECTION CAN SEE, banned rather than chased (`mokawlon-a0`,
+    // who fed ten candidate shapes to the extractor and found exactly one survivor).
+    //
+    //     const why = /only the two parties/;      <- the text is here
+    //     ...
+    //     assert.rejects(f, (e) => why.test(e.message));   <- `.message` is here
+    //
+    // Neither line carries both, so A finds no needle at the use site and B finds no message
+    // text there. Closing it properly means searching across lines, which means dropping the
+    // comparison-line filter — the thing keeping the false positives down, and this gate has
+    // already paid once for a search that ranged too widely (19 hits, all prose).
+    //
+    // IT IS UNPOPULATED — measured at zero, before the fix and after — so this is a fence
+    // around an empty field, and it is cheap enough to be worth it: one regex, no exception
+    // list, and it fails CLOSED. A structural claim cannot drift into false positives the way
+    // a wider search can.
+    //
+    // AND IT CAUGHT ITSELF FIRST. The example two paragraphs up — `const why = /…/` and
+    // `why.test(e.message)` — is the banned shape, written to explain the ban, and the first
+    // run reported this file. Describing a forbidden pattern is one more occurrence of it, so
+    // the scan reads the source with comments stripped. The catch is also the proof the ban
+    // works on a real instance, which no empty field could have given.
+    const bound = [];
+    for (const f of files) {
+      const src = readFileSync(f, 'utf8').split('\n')
+        .filter((l) => { const t = l.trim(); return !t.startsWith('//') && !t.startsWith('*'); })
+        .join('\n');
+      // `const x = /…/;` or `const x = new RegExp(…)` — a needle given a name.
+      for (const m of src.matchAll(/(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:\/(?:[^/\\\n[]|\\.|\[[^\]]*\])+\/[gimsuy]*|new\s+RegExp\s*\()/g)) {
+        const name = m[1];
+        const used = new RegExp(`\\b${name}\\.test\\s*\\([^)]*\\.message`);
+        if (used.test(src)) bound.push(`${relative(REPO, f)}  ${name}`);
+      }
+    }
+    assert.deepEqual(bound, [],
+      'these bind a regex to a variable and then test it against an error MESSAGE, which puts '
+      + 'the text and the comparison on different lines where neither half of this gate can '
+      + 'see them. Inline the matcher, or match `err.constraint` — the shape is banned '
+      + `because it is the one way to evade this test:\n  ${bound.join('\n  ')}`);
+
     assert.ok(debt >= 60,
       `only ${debt} lines were found where ${DECLARED_UNNAMED} were measured — the scan has `
       + 'probably stopped matching, and a sweep over nothing passes everything. Lower the '
