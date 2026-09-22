@@ -1274,3 +1274,25 @@ The same habit answers a second question for free: a reviewer's container drifts
 as artefacts accumulate, so a number that matches a from-empty build is also
 evidence that the reviewer's database is not contaminated — which is otherwise a
 thing you can only argue about.
+
+## A guard whose subject is absent from the fixture is asserted, not tested
+
+`application_decide`'s ETL early return — «nothing on the ETL path: those people
+were told by Firebase at the time» — is stated three times in 0259's header and
+caught by no test. Deleting the line leaves 1478/1478 in backend/db and 317/317
+in backend/api green; the same ETL-path approval then writes two notifications
+where it wrote none, with EXECUTE intact on both arms, so the green is real
+coverage failing rather than a broken instrument.
+
+The reason it hid is the reason the guard exists. Today's export holds thirteen
+applications and every one is `pending`, so the guarded branch is unreachable
+FROM THE DATA rather than from the code — and a fixture built by the loader
+inherits exactly that. Every test in the suite reaches the door as a signed-in
+customer, which is the one caller the guard does not concern.
+
+So: when a guard's whole purpose is a caller that today's data never produces,
+the suite cannot stumble into it. The test has to name that caller — set
+`app.role = 'etl'` and assert the absence — and carry the non-ETL control beside
+it in the same test, or the assertion passes the day the branch stops running at
+all. This is the read-side twin of the ETL bypass closed in 071f668: there the
+guard was missing, here it is present and unheld.

@@ -404,6 +404,7 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
       case 'unknown': return fail(reply, 404, 'not_found');
       case 'not_open': return fail(reply, 409, 'conflict', { reason: 'not_open' });
       case 'already_hired': return fail(reply, 409, 'conflict', { reason: 'already_hired' });
+      case 'blocked': return fail(reply, 409, 'conflict', { reason: 'blocked' });
       default: return fail(reply, 409, 'conflict', { reason: 'not_pending' });
     }
   });

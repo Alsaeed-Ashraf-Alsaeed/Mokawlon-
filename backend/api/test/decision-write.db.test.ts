@@ -127,6 +127,31 @@ describe('the decision that hires (D16)', () => {
     assert.deepEqual(refusal(await decide(app, customer, req, win, 'approved')), { status: 409, code: 'conflict', reason: 'not_open' });
     assert.equal(await status(win), 'pending'); await app.close();
   });
+  test('a contractor who blocked the customer cannot be hired — 409 by name, and the quote is untouched', async (t) => {
+    if (needDb(t)) return; const app = serve();
+    const { req, win } = await situation(app);
+    // ONE CLIENT FOR THE WHOLE TRANSACTION. `pool.query('BEGIN')` runs on whichever pooled
+    // client is free and the next `pool.query` may land on another — the first version of
+    // this test did exactly that, left a client idle-in-transaction holding the block's row,
+    // and the api db arm hung for minutes on a lock nobody would release.
+    const asWinner = async (sql: string, params: unknown[]) => {
+      const c = await pool!.connect();
+      try {
+        await c.query('BEGIN');
+        await c.query("SELECT set_config('app.role','user',true), set_config('app.account_id',$1,true)", [winner.id]);
+        await c.query(sql, params); await c.query('COMMIT');
+      } catch (e) { await c.query('ROLLBACK'); throw e; } finally { c.release(); }
+    };
+    await asWinner('INSERT INTO blocks (blocker_id, blocked_id) VALUES ($1, $2)', [winner.id, customer.id]);
+    try {
+      assert.deepEqual(refusal(await decide(app, customer, req, win, 'approved')), { status: 409, code: 'conflict', reason: 'blocked' });
+      assert.equal(await status(win), 'pending');
+    } finally {
+      // A block belongs to the person who set it, so it is removed as them too.
+      await asWinner('DELETE FROM blocks WHERE blocker_id = $1', [winner.id]);
+    }
+    await app.close();
+  });
   test('THE ORACLE: not yours, no such quote, and a quote on the WRONG project are ONE 404', async (t) => {
     if (needDb(t)) return; const app = serve();
     const a = await situation(app), b = await situation(app);

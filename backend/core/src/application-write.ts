@@ -245,7 +245,7 @@ export async function myQuote(tx: Queryer, requestId: string): Promise<MyQuote |
 
 export type DecideOutcome =
   | { outcome: 'decided'; status: 'approved' | 'rejected' }
-  | { outcome: 'unknown' | 'not_open' | 'already_hired' | 'bad_move' };
+  | { outcome: 'unknown' | 'not_open' | 'already_hired' | 'bad_move' | 'blocked' };
 
 /**
  * D16. The customer decides a quote. `application_decide` does the whole of it in one
@@ -276,6 +276,9 @@ export async function decideApplication(
       case 'quote_is_yours': return { outcome: 'unknown' };
       case 'project_open': return { outcome: 'not_open' };
       case 'request_already_hired': return { outcome: 'already_hired' };
+      // One of the two blocked the other (0260): the owner chose refusal over a thread-less
+      // hire whose notice promised a thread.
+      case 'hire_blocked': return { outcome: 'blocked' };
       case 'quote_move': return { outcome: 'bad_move' };
       default: throw err;
     }

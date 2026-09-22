@@ -91,7 +91,7 @@ describe('0259 the names, the oracle, the grant', () => {
       assert.equal(Number(r.named), Number(r.raises), `${r.proname} has an unnamed raise`);
     }
     for (const name of ['decision_required', 'quote_is_yours', 'quote_move', 'request_already_hired',
-                        'project_open', 'engagement_finished', 'plan_started']) {
+                        'project_open', 'hire_blocked', 'engagement_finished', 'plan_started']) {
       assert.equal(Number((await db.query('SELECT count(*) FROM pg_constraint WHERE conname = $1', [name])).rows[0].count), 0,
         `a real constraint named ${name} would collide with the raise`);
     }
@@ -203,17 +203,25 @@ describe('0259 THE DECISION: who is rejected, who is told, what survives', () =>
     } finally { await db.query('UPDATE accounts SET name = $2 WHERE id = $1', [ids.customer, NAME]); }
   });
 
-  test('a blocked pair is hired without a thread — withheld, not refused', async () => {
-    const { req, q } = await fixture();
-    // A block belongs to the person who set it, so it is set AS the customer.
-    await asApp(app, ids.customer, 'INSERT INTO blocks (blocker_id, blocked_id) VALUES ($1, $2)', [ids.customer, ids.winner]);
-    try {
-      await decide(ids.customer, q.winner, 'approved');
-      assert.equal(Number((await db.query('SELECT count(*) FROM engagements WHERE request_id = $1 AND cancelled_at IS NULL', [req])).rows[0].count), 1, 'the block refused the hire');
-      assert.equal((await notices(ids.winner)).length, 1);
-      assert.equal(Number((await db.query(
-        'SELECT count(*) FROM conversations WHERE party_low = least($1::uuid,$2::uuid) AND party_high = greatest($1::uuid,$2::uuid)', [ids.customer, ids.winner])).rows[0].count), 0, 'a thread was opened for a blocked pair');
-    } finally { await asApp(app, ids.customer, 'DELETE FROM blocks WHERE blocker_id = $1', [ids.customer]); }
+  test('a blocked pair is NOT hired — in either direction — and nobody is told', async () => {
+    // 0259 hired and withheld the thread; the winner was still told «يمكنك الآن التواصل معه
+    // مباشرة» (`mokawlon-c8`). Elsaid chose refusal (0260). Both directions, because the
+    // block a real contractor sets is the one the first test here did not use.
+    for (const [blocker, blocked] of [[ids.customer, ids.winner], [ids.winner, ids.customer]]) {
+      const { req, q } = await fixture();
+      await asApp(app, blocker, 'INSERT INTO blocks (blocker_id, blocked_id) VALUES ($1, $2)', [blocker, blocked]);
+      try {
+        const r = await refusalOf(ids.customer, "SELECT application_decide($1, 'approved')", [q.winner]);
+        assert.deepEqual(r, { code: '23514', constraint: 'hire_blocked' }, `blocker=${blocker === ids.customer ? 'customer' : 'contractor'}`);
+        assert.equal((await statusOf(q.winner)).s, 'pending');
+        assert.equal((await statusOf(q.rival)).s, 'pending', 'a refused hire still rejected the rivals');
+        assert.equal(Number((await db.query('SELECT count(*) FROM engagements WHERE request_id = $1', [req])).rows[0].count), 0);
+        assert.equal(Number((await db.query('SELECT count(*) FROM notifications WHERE target_id = $1', [req])).rows[0].count), 0, 'a refused hire told somebody');
+        // REJECTING stays possible: a rejection creates nothing and opens nothing.
+        await decide(ids.customer, q.winner, 'rejected');
+        assert.equal((await statusOf(q.winner)).s, 'rejected');
+      } finally { await asApp(app, blocker, 'DELETE FROM blocks WHERE blocker_id = $1', [blocker]); }
+    }
   });
 });
 

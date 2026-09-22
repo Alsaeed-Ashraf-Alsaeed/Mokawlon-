@@ -2013,6 +2013,12 @@ describe('every table can be addressed and secured', () => {
           .concat([...line.matchAll(/'([^'\\]{5,})'|"([^"\\]{5,})"/g)].map((m) => m[1] ?? m[2])
             .filter((x) => x.length >= 12 || ALL.has(x)));
         for (const text of needles) {
+          // AN EXACT WHOLE MESSAGE NAMES ITS OWN DOOR. `e.message === 'blocked'` matches
+          // `conversation_open`'s one-word raise, which is unnamed — debt, not a violation —
+          // even though 'blocked' is also a substring of 0260's NAMED «one of you has blocked
+          // the other». Without this precedence, naming a refusal whose words happen to
+          // contain another door's whole message produced six false hits (batch 33).
+          if (ALL.has(text) && !NAMED.has(text)) { unnamed = true; continue; }
           for (const [msg, con] of NAMED) if (msg.includes(text)) { named = named ?? con; break; }
           if (named) break;
           for (const msg of ALL) if (msg.includes(text)) { unnamed = true; break; }
