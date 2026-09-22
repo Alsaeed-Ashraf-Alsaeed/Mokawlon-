@@ -309,3 +309,92 @@ describe('editing a project, and the customer\'s own (D4, D9, D10)', () => {
     await app.close();
   });
 });
+
+// ---------------------------------------------------------------------------------------
+// D6/D7 — the customer ends their project (batch 29)
+
+describe('finishing and withdrawing a project (D6, D7)', () => {
+  test('finishing answers ONE thing for not-yours and not-there', async (t) => {
+    if (needDb(t)) return;
+    const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
+    await owner!.query('DELETE FROM accounts WHERE phone = $1', [STRANGER]);
+    const them = (await owner!.query(
+      `INSERT INTO accounts (phone, name, is_canary) VALUES ($1, 'غريب', true) RETURNING id`,
+      [STRANGER])).rows[0].id;
+    const theirs = (await owner!.query(
+      `INSERT INTO requests (customer_id, slug, details, status, published_at, reviewed_at)
+       VALUES ($1, $2, 'مشروع الغريب قيد التنفيذ', 'inProgress', now(), now()) RETURNING id`,
+      [them, `غريب-fin-${Date.now()}`])).rows[0].id;
+    const finish = (id: string) => app.inject({ method: 'POST',
+      url: `/api/v1/requests/${id}/complete`, payload: {}, headers: me.headers });
+
+    // BEFORE 0256 the first was 403 and the second 404 — a stranger could walk uuids and
+    // learn which ones are projects. Both are 404 now.
+    assert.equal((await finish(theirs)).statusCode, 404);
+    assert.equal((await finish('01890a5d-ac96-774b-bcce-b30209a00999')).statusCode, 404);
+    assert.equal((await owner!.query('SELECT status FROM requests WHERE id = $1', [theirs])).rows[0].status,
+      'inProgress', 'a stranger finished somebody else\'s project');
+    await app.close();
+  });
+
+  test('a project not in progress is its own answer, and one in progress finishes', async (t) => {
+    if (needDb(t)) return;
+    const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
+    const { id } = (await post(app, draft({ details: 'تجديد واجهة المحل التجاري بالكامل' }))).json();
+    // Still `pending`: a refusal the customer can act on, not a generic conflict.
+    const early = await app.inject({ method: 'POST', url: `/api/v1/requests/${id}/complete`,
+      payload: {}, headers: me.headers });
+    assert.equal(early.statusCode, 409);
+    assert.equal(early.json().error.reason, 'not_in_progress');
+
+    // In progress, with a hire, and no payment plan — the lump-sum case.
+    await owner!.query(
+      `UPDATE requests SET status = 'inProgress', published_at = now(), reviewed_at = now()
+        WHERE id = $1`, [id]);
+    await owner!.query('DELETE FROM accounts WHERE phone = $1', [STRANGER]);
+    const them = (await owner!.query(
+      `INSERT INTO accounts (phone, name, is_canary) VALUES ($1, 'مقاول', true) RETURNING id`,
+      [STRANGER])).rows[0].id;
+    await owner!.query(
+      'INSERT INTO engagements (request_id, customer_id, contractor_id) VALUES ($1, $2, $3)',
+      [id, me.id, them]);
+    const done = await app.inject({ method: 'POST', url: `/api/v1/requests/${id}/complete`,
+      payload: { title: 'تجديد واجهة محل' }, headers: me.headers });
+    assert.equal(done.statusCode, 200, JSON.stringify(done.json()));
+    assert.deepEqual(done.json(), { status: 'completed' });
+    const row = (await owner!.query(
+      'SELECT status, completed_at FROM requests WHERE id = $1', [id])).rows[0];
+    assert.equal(row.status, 'completed');
+    assert.ok(row.completed_at);
+    // The engagement closes with it — a hire that is still open on a finished project is the
+    // state reviews and the contractor's public count are built from.
+    assert.equal(Number((await owner!.query(
+      'SELECT count(*) FROM engagements WHERE request_id = $1 AND completed_at IS NOT NULL',
+      [id])).rows[0].count), 1);
+    await app.close();
+  });
+
+  test('withdrawing is final, lets both galleries go, and a stranger gets 404', async (t) => {
+    if (needDb(t)) return;
+    const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
+    const site = [await uploaded(app)];
+    const insp = [await uploaded(app)];
+    const { id } = (await post(app, draft({ details: 'تركيب نظام ري بالتنقيط للحديقة',
+      siteUploadIds: site, inspirationUploadIds: insp }))).json();
+    const gone = await app.inject({ method: 'DELETE', url: `/api/v1/requests/${id}`,
+      headers: me.headers });
+    assert.equal(gone.statusCode, 204);
+    assert.ok((await owner!.query('SELECT deleted_at FROM requests WHERE id = $1', [id])).rows[0].deleted_at);
+    assert.equal(Number((await owner!.query(
+      'SELECT count(*) FROM uploads WHERE id = ANY($1) AND detached_at IS NOT NULL',
+      [[...site, ...insp]])).rows[0].count), 2, 'a withdrawn project\'s pictures are kept for ever');
+    // Twice over is a 404, and a withdrawn project is no longer editable or listable.
+    assert.equal((await app.inject({ method: 'DELETE', url: `/api/v1/requests/${id}`,
+      headers: me.headers })).statusCode, 404);
+    assert.equal((await app.inject({ method: 'GET', url: `/api/v1/me/requests/${id}`,
+      headers: me.headers })).statusCode, 404);
+    assert.equal((await app.inject({ method: 'PATCH', url: `/api/v1/requests/${id}`,
+      headers: me.headers, payload: draft({ details: 'تعديل مشروع مسحوب من اللوحة' }) })).statusCode, 404);
+    await app.close();
+  });
+});

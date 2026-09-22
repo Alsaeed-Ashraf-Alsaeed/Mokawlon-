@@ -141,6 +141,8 @@ const APP_DEFINERS = [
   { sig: 'property_withdraw(uuid)', call: 'property_withdraw($1)', open: null },
   // 27 (0252): the third withdrawal door. Same shape and same answers as its siblings.
   { sig: 'ad_withdraw(uuid)', call: 'ad_withdraw($1)', open: null },
+  // 29 (0256): the fourth withdrawal door, and a member of that family.
+  { sig: 'request_withdraw(uuid)', call: 'request_withdraw($1)', open: null },
   { sig: 'blocked_between(uuid,uuid)', call: 'blocked_between($1,$2)',
     open: null },
   // Decision P's guard. Same shape and same reason as the one above: a definer
@@ -2285,6 +2287,7 @@ describe('nothing is declared and then forgotten', () => {
       'property_review',                                  // 25: and it tells the owner (0249)
       'property_withdraw',                                // 25: off the board, pictures let go (0248)
       'ad_withdraw',                                      // 27: and the announcement's (0252)
+      'request_withdraw',                                 // 29: and the project's (0256)
       'retire_expired_properties',
       'property_licence_sweep',                           // 18a: the worker's, and the notice (0226)
       'outbox_claim_kinds', 'push_job',                   // 18b: the queue by kind, and one push (0228)
@@ -2929,6 +2932,12 @@ describe('a grant cannot be talked into anything', () => {
         'property_withdraw',
         // 27: and the announcement's, the third of that family (0252).
         'ad_withdraw',
+        // 29: and the project's, the fourth (0256).
+        'request_withdraw',
+        // 29: finishing a project writes the request, the engagement and the contractor's
+        // completed-job credit in one transaction, and returns nothing a caller keeps — the
+        // outcome reaches core as a named refusal or as success (0256).
+        'request_complete',
         // 23: the decision writes the listing and the seller's notice in one transaction, and
         // answers `decided` or `unknown` — nothing keeps either (0243).
         'listing_review',

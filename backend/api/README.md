@@ -371,6 +371,25 @@ discriminator, and a pin over four bodies where one has a different key would ei
 constantly or be loosened until it proved nothing. A test asserts that justification from the
 catalogue, so it stays true.
 
+**Finishing and withdrawing a project** (batch 29, 0256). `POST /api/v1/requests/:id/complete`
+is «تم إنجاز المشروع», and `DELETE /api/v1/requests/:id` withdraws it — soft, because
+applications, negotiation rounds and an engagement hang off the row.
+
+`request_complete` has existed since 0040 and nothing had ever called it, which hid two things
+until this batch gave it a route. **It answered 42501 for "not yours" and 23503 for "no such
+project"** — two codes, so a caller could walk uuids and learn which ones are real projects.
+Both are 404 now, as in every other door in this family. And **every refusal carries a
+`CONSTRAINT` name** rather than a message, because the API maps no PostgreSQL error codes at
+all, so an unhandled raise is a 500 and matching English would be a denylist over spellings:
+
+    request_is_yours          no such project, or not the caller's — ONE answer, 404
+    request_in_progress       only a project in progress finishes
+    request_plan_unpaid       a milestone is still unpaid
+    request_plan_unaccepted   the plan has not finished
+
+The last two are other sessions' findings, enforced in the door and answered separately so a
+customer is told which applies. Do not fold them together.
+
 **A moderator's second factor (A7) needs `TOTP_KEK`**: 32 bytes of base64, kept with
 the other secrets. Unset, `POST /api/v1/auth/elevate` alone answers 503
 `not_configured`. Moderators enrol from a machine holding the owner URL and that key,

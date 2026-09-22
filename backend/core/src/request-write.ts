@@ -361,3 +361,56 @@ export async function myRequestById(tx: Queryer, id: string): Promise<MyRequest 
       WHERE r.id = $1 AND r.customer_id = app_account_id() AND r.deleted_at IS NULL`, [id]);
   return row ? myRequest(row) : null;
 }
+
+// ---------------------------------------------------------------------------------------
+// D6/D7 — the customer ends their project (batch 29)
+
+export type CompleteOutcome = { outcome: 'completed' }
+  | { outcome: 'unknown' | 'not_in_progress' | 'plan_unpaid' | 'plan_unaccepted' };
+
+/**
+ * D6. «تم إنجاز المشروع» — the customer says the work is done.
+ *
+ * EVERY REFUSAL IS MATCHED ON A NAME, not on its words. `request_complete` raises rather than
+ * returning an outcome (0256 kept its signature deliberately), the API maps no PostgreSQL
+ * error codes at all, so an unhandled raise here would be a 500 — and matching the English
+ * would be a denylist over spellings. 0256 gives each refusal a `CONSTRAINT`, the way 0250
+ * named the licence rule.
+ *
+ * TWO OF THE FOUR ARE OTHER SESSIONS' FINDINGS and are worth knowing about before anybody
+ * "simplifies" this: a plan with an unpaid milestone must not be finished by this button
+ * (`mokawlon-e6`), and neither must a plan that was shrunk until no milestone was unpaid
+ * (`mokawlon-2f`, HIGH — it completed a project 200,000 short). They are the plan's rules,
+ * enforced in the door, and they answer separately so a customer is told which one applies.
+ */
+export async function completeRequest(
+  tx: Queryer, id: string, title?: string | null,
+): Promise<CompleteOutcome> {
+  await tx.query('SAVEPOINT request_finish');
+  try {
+    await tx.query('SELECT request_complete($1, $2)', [id, title ?? null]);
+    await tx.query('RELEASE SAVEPOINT request_finish');
+    return { outcome: 'completed' };
+  } catch (err) {
+    await tx.query('ROLLBACK TO SAVEPOINT request_finish');
+    const e = err as { code?: string; constraint?: string } | null;
+    switch (e?.constraint) {
+      // ONE ANSWER for "not yours" and "no such project" — 0256 collapsed them, so this
+      // cannot be used to learn which ids are real.
+      case 'request_is_yours': return { outcome: 'unknown' };
+      case 'request_in_progress': return { outcome: 'not_in_progress' };
+      case 'request_plan_unpaid': return { outcome: 'plan_unpaid' };
+      case 'request_plan_unaccepted': return { outcome: 'plan_unaccepted' };
+      default: throw err;
+    }
+  }
+}
+
+/** D7. Off the board for good, and both galleries let go with it (0256). */
+export async function withdrawRequest(tx: Queryer, id: string): Promise<'withdrawn' | 'unknown'> {
+  const { rows: [r] } = await tx.query('SELECT request_withdraw($1) AS outcome', [id]);
+  if (r?.outcome !== 'withdrawn' && r?.outcome !== 'unknown') {
+    throw new Error(`request_withdraw answered '${String(r?.outcome)}'`);
+  }
+  return r.outcome;
+}

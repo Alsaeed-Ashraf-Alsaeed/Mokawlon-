@@ -183,8 +183,20 @@ describe('the payment schedule takes no raw DML at all', () => {
       // the two `plan_stage_move` tests below reached «permission denied for
       // function», which is also 42501 — so all three were green while testing
       // nothing. (`mokawlon-e6`.)
+      //
+      // 0256 CHANGED WHAT THIS REFUSAL LOOKS LIKE, and it makes e6's point sharper
+      // rather than weaker. The door used to answer 42501 «belongs to the customer
+      // who asked», which is the code a MISSING GRANT also produces — the exact
+      // confusion that left this test green while measuring nothing. It now answers
+      // 23503 with `CONSTRAINT = 'request_is_yours'`, which no permission failure
+      // can produce, so the distinction e6 was defending is now structural.
+      //
+      // The reason for the change was a different defect: 42501 for «not yours» and
+      // 23503 for «no such project» told a stranger which ids are real. Both are
+      // 23503 now, and `0256_request_finish_and_withdraw.test.mjs` asserts they are
+      // indistinguishable.
       await assert.rejects(() => q('SELECT request_complete($1)', [fixture.mine]),
-        (e) => e.code === '42501' && /belongs to the customer who asked/.test(e.message));
+        (e) => e.code === '23503' && e.constraint === 'request_is_yours');
     });
     assert.equal(await one(
       `SELECT count(*)::int AS v FROM contractor_jobs_done WHERE account_id=$1`,
@@ -486,12 +498,30 @@ describe('the worker is a login, not a second application role', () => {
     // And the doors that derive one refuse it. A savepoint per statement, or
     // the first refusal aborts the transaction and the rest read as refused
     // without ever running.
-    for (const sql of [`SELECT request_complete('${fixture.mine}')`,
-                       `SELECT moderator_elevate(gen_random_uuid(), 1)`]) {
+    //
+    // THE CODES DIFFER PER DOOR AND THAT IS THE POINT, not an inconvenience.
+    // `moderator_elevate` refuses with 42501 because it is about permission.
+    // `request_complete` answers 23503 «no such project» since 0256, because it
+    // collapses «not yours» into «not there» so a caller cannot learn which ids
+    // are real — and a worker with a NULL `app_account_id()` is «not yours» like
+    // anybody else. Asserting one code for both would have made this test pass on
+    // whichever refusal happened to arrive.
+    for (const [sql, codes] of [[`SELECT request_complete('${fixture.mine}')`, ['23503']],
+                                [`SELECT moderator_elevate(gen_random_uuid(), 1)`, ['42501']]]) {
       await worker.query('SAVEPOINT w');
-      await assert.rejects(() => worker.query(sql), refused(['42501']));
+      await assert.rejects(() => worker.query(sql), refused(codes));
       await worker.query('ROLLBACK TO SAVEPOINT w');
     }
+    await worker.query('ROLLBACK');
+    // AND THE PROJECT IS UNTOUCHED, which is the property the codes are only evidence
+    // for — a refusal that changed the row would be a worse failure than a wrong code.
+    //
+    // Read as the OWNER, not as the worker: the worker holds no SELECT on `requests` at
+    // all, so asking it would have failed with a permission error of its own and told us
+    // nothing about the row. (It did, on the first attempt.)
+    assert.equal(await one('SELECT status::text AS v FROM requests WHERE id=$1', [fixture.mine]),
+      'inProgress', 'the worker finished somebody else\'s project');
+    await worker.query('BEGIN');
     await worker.query('ROLLBACK');
   });
 });

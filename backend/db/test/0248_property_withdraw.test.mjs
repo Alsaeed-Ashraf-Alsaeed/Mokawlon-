@@ -159,18 +159,23 @@ describe('0248 withdrawing a property advertisement', () => {
       false, 'the app can mark an advertisement deleted without going through the door');
   });
 
-  test('the THREE withdrawal doors are one door, and the owner column is visible', async () => {
+  test('the FOUR withdrawal doors are one door, and the owner column is visible', async () => {
     // Was a TWO-way pin; 0252 added the third sibling. Same amendment as the photograph
     // family: THE OWNERSHIP COLUMN IS NOT MAPPED, so the line deciding whose rows a caller
     // may touch appears in the diff instead of being absorbed into the name list
     // (`mokawlon-a0`, closing batch 26).
     const NAMES = [
-      ['listing_withdraw', 'listing_images', 'p_listing_id', 'listing_id', 'listings', 'listing'],
-      ['property_withdraw', 'property_images', 'p_property_id', 'property_id', 'properties', 'property'],
-      ['ad_withdraw', 'sponsored_ad_images', 'p_ad_id', 'ad_id', 'sponsored_ads', 'ad'],
+      // All four take `p_id`, so there is no per-entity parameter name to map. The first
+      // version mapped `p_listing_id` and friends — names these bodies do not contain — and
+      // reported five differing lines that were the instrument. Third time a normaliser in
+      // this repo has done that; it is why the controls below exist.
+      ['listing_withdraw', 'listing_images', 'listing_id', 'listings', 'listing'],
+      ['property_withdraw', 'property_images', 'property_id', 'properties', 'property'],
+      ['ad_withdraw', 'sponsored_ad_images', 'ad_id', 'sponsored_ads', 'ad'],
+      ['request_withdraw', 'request_photos', 'request_id', 'requests', 'request'],
     ];
-    const TOKENS = ['FN', 'CHILD', 'P_ID', 'PARENT_ID', 'PARENT', 'PARENT'];
-    const OWNER_LINE = [/owner_id = me/, /owner_id = me/, /publisher_id = me/];
+    const TOKENS = ['FN', 'CHILD', 'PARENT_ID', 'PARENT', 'PARENT'];
+    const OWNER_LINE = [/owner_id = me/, /owner_id = me/, /publisher_id = me/, /customer_id = me/];
     const normalise = (src, row) => {
       let t = src.replace(/--[^\n]*/g, '');
       for (const [i, name] of row.entries()) {
@@ -196,13 +201,40 @@ describe('0248 withdrawing a property advertisement', () => {
     assert.deepEqual(diff(bodies[0], bodies[1]), [],
       'the listings and properties withdrawal doors have drifted apart');
     // The ad door differs ONLY on its ownership column — there is no ceiling here to diverge on.
-    const adDiff = diff(bodies[1], bodies[2]);
-    assert.equal(adDiff.length, 2, `the ad door diverges on ${adDiff.length / 2} lines, not 1:\n`
-      + adDiff.join('\n'));
-    for (const line of adDiff) {
-      assert.match(line, /(owner_id|publisher_id) = me/,
-        `the ad door's only permitted divergence is the owner column, not: ${line}`);
+    // FOUR doors now. Each differs from the listings one ONLY on its ownership column —
+    // there is no ceiling on this family to diverge on — and that column is unmapped on
+    // purpose so it appears here rather than being absorbed.
+    // THE PERMITTED DIVERGENCES ARE DECLARED PER DOOR, and the fourth earned a second one.
+    //
+    // `requests` HAS NO `is_active` COLUMN — measured, where all three boards do — so its
+    // withdrawal marks `deleted_at` and nothing else. The other three also switch the row off,
+    // because a live row left active is one their expiry sweeps keep finding. A project has no
+    // such sweep and no such column.
+    //
+    // The pin found that rather than my declaring it: I added the fourth door expecting one
+    // divergence and it reported two. That is the pin working — a claim of equivalence that
+    // stops being true should fail, not be widened until the difference disappears.
+    const PERMITTED = [
+      [2, 'ad', [/(owner_id|publisher_id) = me/]],
+      [3, 'request', [/(owner_id|customer_id) = me/, /deleted_at = now\(\)/]],
+    ];
+    for (const [i, name, allowed] of PERMITTED) {
+      const d = diff(bodies[0], bodies[i]);
+      for (const line of d) {
+        assert.ok(allowed.some((re) => re.test(line)),
+          `the ${name} door diverges somewhere it may not:\n${line}`);
+      }
+      assert.equal(d.length, allowed.length * 2,
+        `the ${name} door diverges on ${d.length / 2} lines, not ${allowed.length}:\n` + d.join('\n'));
     }
+    // And the one that is NOT about ownership is asserted positively, so a door that quietly
+    // stopped switching its row off would red here rather than pass as "a permitted difference".
+    for (const [i, name] of [[0, 'listing'], [1, 'property'], [2, 'ad']]) {
+      assert.ok(bodies[i].some((l) => /is_active = false/.test(l)),
+        `${name}_withdraw no longer switches the row off, so its expiry sweep keeps finding it`);
+    }
+    assert.ok(!bodies[3].some((l) => /is_active/.test(l)),
+      'request_withdraw names is_active, which requests does not have');
     // And each scopes its lock CORRECTLY, which a diff cannot show.
     for (const [i, re] of OWNER_LINE.entries()) {
       assert.ok(bodies[i].some((l) => re.test(l)), `${NAMES[i][0]} does not scope by ${re.source}`);

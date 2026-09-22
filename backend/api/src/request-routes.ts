@@ -17,7 +17,8 @@
 import type { FastifyInstance } from 'fastify';
 import { withActor } from '../../core/src/actor.ts';
 import {
-  createRequest, editRequest, myRequestById, myRequests, type RequestDraft,
+  completeRequest, createRequest, editRequest, myRequestById, myRequests, withdrawRequest,
+  type RequestDraft,
 } from '../../core/src/request-write.ts';
 import { errorResponses, fail, guards, type AuthRouteDeps } from './auth-routes.ts';
 
@@ -199,5 +200,56 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
     const row = await withActor(r.tx, r.actor, (tx) => myRequestById(tx, id));
     if (!row) return fail(reply, 404, 'not_found');
     return reply.code(200).send(row);
+  });
+
+  // D6 — «تم إنجاز المشروع». The customer says the work is done.
+  //
+  // FOUR REFUSALS, EACH ITS OWN ANSWER, and two of them are other sessions' findings: a plan
+  // with an unpaid milestone does not finish here, and neither does one shrunk until none is
+  // unpaid. A customer told only "conflict" would retry the same button.
+  app.post('/api/v1/requests/:id/complete', {
+    schema: {
+      params: { type: 'object', required: ['id'],
+        properties: { id: { type: 'string', pattern: '^[0-9a-fA-F-]{36}$' } } },
+      body: {
+        type: 'object', additionalProperties: false,
+        // What the job is called on the contractor's public record. 200 is the column's cap;
+        // omitted, the door takes the project's own opening words.
+        properties: { title: { type: ['string', 'null'], maxLength: 200 } },
+      },
+      response: {
+        200: { type: 'object', properties: { status: { type: 'string' } }, required: ['status'] },
+        ...REFUSALS,
+      },
+    },
+  }, async (req, reply) => {
+    const r = await signedIn(req, reply); if (!r) return reply;
+    const { id } = req.params as { id: string };
+    const { title } = (req.body ?? {}) as { title?: string | null };
+    const out = await withActor(r.tx, r.actor, (tx) => completeRequest(tx, id, title));
+    switch (out.outcome) {
+      case 'completed': return reply.code(200).send({ status: 'completed' });
+      // "not yours" and "no such project" are ONE answer (0256), so this cannot be walked to
+      // learn which ids are real.
+      case 'unknown': return fail(reply, 404, 'not_found');
+      case 'not_in_progress': return fail(reply, 409, 'conflict', { reason: 'not_in_progress' });
+      case 'plan_unpaid': return fail(reply, 409, 'conflict', { reason: 'plan_unpaid' });
+      default: return fail(reply, 409, 'conflict', { reason: 'plan_unaccepted' });
+    }
+  });
+
+  // D7 — off the board. SOFT: applications, rounds and an engagement hang off this row.
+  app.delete('/api/v1/requests/:id', {
+    schema: {
+      params: { type: 'object', required: ['id'],
+        properties: { id: { type: 'string', pattern: '^[0-9a-fA-F-]{36}$' } } },
+      response: { 204: { type: 'null' }, ...REFUSALS },
+    },
+  }, async (req, reply) => {
+    const r = await signedIn(req, reply); if (!r) return reply;
+    const { id } = req.params as { id: string };
+    const out = await withActor(r.tx, r.actor, (tx) => withdrawRequest(tx, id));
+    if (out === 'unknown') return fail(reply, 404, 'not_found');
+    return reply.code(204).send();
   });
 }
