@@ -64,8 +64,10 @@ async function property(over = {}, role = 'user') {
 // `licence_expired` on exactly this. Both are asserted: the name because code depends on it,
 // the sentence because a person reads it.
 const LICENCE_RULE = 'properties_licence_current';
-const lapsed = (e) => e.code === '23514' && e.constraint === LICENCE_RULE
-  && /licence has lapsed/.test(e.message);
+// THE NAME ONLY. The message half was dropped in batch 32: a door that names its refusal
+// is answered by the name, and a second check on the words it happens to use is a spelling
+// dependency that reds when the Arabic or the English is reworded.
+const lapsed = (e) => e.code === '23514' && e.constraint === LICENCE_RULE;
 
 describe('0247 a lapsed licence refuses the create', () => {
   test('six years ago is refused, and a year from now is not', async () => {
@@ -159,7 +161,10 @@ describe('0247 a lapsed licence refuses the create', () => {
     const id = await property({ expiryDays: -2000, isActive: false });
     await assert.rejects(
       () => db.query('UPDATE properties SET is_active = true WHERE id = $1', [id]),
-      (e) => e.code === '23514' && /renew it before reactivating/.test(e.message),
+      // Both arms of `trg_properties_publish` raise `properties_licence_current` on purpose
+      // (0250). WHICH arm this is comes from the statement the test just issued — an UPDATE
+      // setting is_active — not from the wording, so the message match added nothing.
+      (e) => e.code === '23514' && e.constraint === 'properties_licence_current',
       'a lapsed advertisement was switched back on');
     assert.equal((await db.query('SELECT is_active FROM properties WHERE id = $1', [id])).rows[0].is_active,
       false);

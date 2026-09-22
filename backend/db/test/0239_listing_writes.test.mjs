@@ -93,7 +93,7 @@ describe('0239 writing a listing', () => {
     // until 0239 nothing referenced it: cement could be offered for daily rent.
     await assert.rejects(
       () => listing(me, { category: 'cement', offer: 'dailyRent', group: 'rent' }),
-      (e) => e.code === '23514' && /not offered as/.test(e.message));
+      (e) => e.code === '23514' && e.constraint === 'listing_offer_fits_type');
     // The pair that IS in the catalogue goes in.
     const ok = await listing(me, { category: 'cement', offer: 'clearance', group: 'sale' });
     assert.ok(ok);

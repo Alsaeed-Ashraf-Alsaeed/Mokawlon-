@@ -546,7 +546,7 @@ describe('a schedule is opened, agreed to, and only then finishes a job', () => 
     // milestone was unpaid, and after the shrink none is — so it completed the
     // job the plan had refused to (`mokawlon-2f`, HIGH, the audit of 0b60995).
     await assert.rejects(() => asParty(h.cu, 'SELECT request_complete($1)', [h.req]),
-      (e) => e.code === '23514' && /payment plan has not finished/.test(e.message));
+      (e) => e.code === '23514' && e.constraint === 'request_plan_unaccepted');
     // THE WHOLE DEFENCE IS THAT A REMOVAL CLEARS THE ACCEPTANCE, as every
     // redraft does. If a later change narrowed that to "terms changed", the
     // acceptance would survive a pure removal and this plan would complete on

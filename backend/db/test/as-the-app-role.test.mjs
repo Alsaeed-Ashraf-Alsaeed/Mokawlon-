@@ -230,7 +230,7 @@ describe('the payment schedule takes no raw DML at all', () => {
     // milestones on the finished project. (`mokawlon-e6`.)
     await asApp(fixture.customer, 'user', async (q) => {
       await assert.rejects(() => q('SELECT request_complete($1)', [fixture.mine]),
-        (e) => e.code === '23514' && /milestones still to pay/.test(e.message));
+        (e) => e.code === '23514' && e.constraint === 'request_plan_unpaid');
     });
   });
 
@@ -1140,7 +1140,7 @@ describe('a quote is decided by the customer who asked, through one door', () =>
       await q(`SELECT application_decide($1, 'approved')`, [mine]);
       await q("SELECT set_config('app.account_id',$1,true)", [fixture.stranger]);
       await assert.rejects(() => q('SELECT application_requote($1)', [rivalApp]),
-        (e) => e.code === '23514' && /not open for quotes/.test(e.message));
+        (e) => e.code === '23514' && e.constraint === 'project_open');
     });
   });
 

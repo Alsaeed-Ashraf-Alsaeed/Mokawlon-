@@ -192,7 +192,7 @@ describe('a lapsed licence stops covering the advertisement, immediately', () =>
         await db.query('UPDATE properties SET is_active=true WHERE id=$1', [id]);
         return 'reactivated';
       } catch (e) {
-        if (e.code === '23514' && /licence has lapsed/.test(e.message)) return 'refused';
+        if (e.code === '23514' && e.constraint === 'properties_licence_current') return 'refused';
         throw e;
       }
     });
@@ -228,7 +228,7 @@ describe('a lapsed licence stops covering the advertisement, immediately', () =>
     await approve(id);
     await db.query('UPDATE properties SET is_active=false WHERE id=$1', [id]);
     await assert.rejects(() => db.query('UPDATE properties SET is_active=true WHERE id=$1', [id]),
-      (e) => e.code === '23514' && /licence has lapsed/.test(e.message));
+      (e) => e.code === '23514' && e.constraint === 'properties_licence_current');
   });
 
   test('but a «مطلوب» advertisement needs no licence at all', async () => {

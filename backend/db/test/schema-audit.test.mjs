@@ -1891,6 +1891,104 @@ describe('every table can be addressed and secured', () => {
       + 'Put the permit under a positively-true WHEN, or use IS DISTINCT FROM.');
   });
 
+  test('no test matches the WORDS of a refusal that has a NAME', async () => {
+    // BATCH 32. The defect class: a test asserting `/only a rejected or withdrawn quote/`
+    // against `err.message` is a denylist over spellings. Reword the message — in English or
+    // in Arabic — and the test either goes red far from the change or, worse, silently stops
+    // testing what it says. Four migrations (0250, 0253, 0256, 0257) each converted the door
+    // they were about and the class did not shrink, because nobody swept the others: batch 30
+    // inherited three stale matchers in a file two directories away and found them by going
+    // red. **A class is drained by a gate, not by a fifth conversion.**
+    //
+    // THE TWO SIDES COME FROM DIFFERENT PLACES ON PURPOSE. The refusals are read from
+    // `pg_proc` — what the database actually raises — and the matchers from the test files on
+    // disk. A gate reading both from one place would agree with itself.
+    //
+    // AND IT MATCHES ON THE VALUE, NOT ON A SPELLING OF THE MATCHER, which is the same
+    // lesson one level up. The first version of this instrument enumerated matcher SYNTAXES
+    // and found 111 of the form `/…/.test(e.message)` — then a second count found 14 more as
+    // `.message.includes(`, 22 as `.message ===` and 7 as `assert.match(e…`. An instrument
+    // that enumerates spellings of the thing it is policing has the defect it is policing. So
+    // this extracts every REGEX LITERAL and asks whether its text appears inside a message we
+    // raise. That also means Postgres's OWN wording — `permission denied`, `null value in
+    // column`, `ECONNREFUSED` — is excluded by construction rather than by an allowlist
+    // somebody has to maintain: those strings are in no `RAISE` of ours.
+    const bodies = (await rows(`
+      SELECT p.proname AS fn, ${stripComments('p.prosrc')} AS body
+        FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+       WHERE n.nspname = 'public'`));
+
+    const NAMED = new Map();   // message text -> constraint name
+    const ALL = new Set();     // every message we raise, named or not
+    const named = /RAISE\s+EXCEPTION\s+'((?:[^']|'')*)'[\s\S]{0,200}?CONSTRAINT\s*=\s*'([a-z_]+)'/gi;
+    const any = /RAISE\s+EXCEPTION\s+'((?:[^']|'')*)'/gi;
+    for (const r of bodies) {
+      for (const m of r.body.matchAll(named)) NAMED.set(m[1].replaceAll("''", "'"), m[2]);
+      for (const m of r.body.matchAll(any)) ALL.add(m[1].replaceAll("''", "'"));
+    }
+    // FLOORS, because an empty catalogue read passes everything.
+    assert.ok(ALL.size >= 150, `only ${ALL.size} RAISE messages were found; the extractor has stopped matching`);
+    assert.ok(NAMED.size >= 10, `only ${NAMED.size} raises carry a CONSTRAINT; the extractor has stopped matching`);
+
+    const roots = [join(REPO, 'backend/db/test'), join(REPO, 'backend/api/test'),
+                   join(REPO, 'backend/api/src'), join(REPO, 'backend/core/src'),
+                   join(REPO, 'backend/etl/src')];
+    const files = [];
+    const walk = (d) => {
+      for (const e of readdirSync(d, { withFileTypes: true })) {
+        const full = join(d, e.name);
+        if (e.isDirectory()) { if (e.name !== 'node_modules') walk(full); }
+        else if (/\.(mjs|ts|js)$/.test(e.name)) files.push(full);
+      }
+    };
+    for (const r of roots) if (existsSync(r)) walk(r);
+    assert.ok(files.length >= 150, `only ${files.length} source files were walked; the roots are wrong`);
+
+    const LITERAL = /\/((?:[^/\\\n[]|\\.|\[[^\]]*\])+)\/[gimsuy]*/g;
+    const onNamed = [];
+    let onUnnamed = 0;
+    for (const f of files) {
+      const rel = relative(REPO, f);
+      readFileSync(f, 'utf8').split('\n').forEach((line, i) => {
+        const t = line.trim();
+        if (t.startsWith('//') || t.startsWith('*')) return;
+        // Only lines doing a comparison, so a regex used for parsing is not swept in.
+        if (!line.includes('.message') && !line.includes('match(')) return;
+        for (const m of line.matchAll(LITERAL)) {
+          const text = m[1].replace(/\\(.)/g, '$1');
+          if (text.length < 6) continue;
+          let hitNamed = false;
+          for (const [msg, con] of NAMED) {
+            if (msg.includes(text)) { onNamed.push(`${rel}:${i + 1}  /${text}/  is ${con}`); hitNamed = true; break; }
+          }
+          if (hitNamed) continue;
+          for (const msg of ALL) if (msg.includes(text)) { onUnnamed += 1; break; }
+        }
+      });
+    }
+
+    // THE GATE. Zero, and it stays zero as more doors get named — a conversion that names a
+    // refusal makes every matcher on its words fail here, in the commit that names it.
+    assert.deepEqual(onNamed, [],
+      'these match the WORDS of a refusal that already carries a NAME. Match `err.constraint` '
+      + 'instead — the name is the contract, the message is prose and may be reworded or '
+      + `translated:\n  ${onNamed.join('\n  ')}`);
+
+    // AND THE DEBT IS DECLARED SO IT CANNOT GROW QUIETLY. These match a refusal of ours that
+    // has no name yet; each is a door waiting to be converted. The number may FALL freely and
+    // may not rise: a new matcher on our own prose is the class coming back.
+    const DECLARED_UNNAMED = 85;
+    assert.ok(onUnnamed <= DECLARED_UNNAMED,
+      `${onUnnamed} matchers now test our own refusal text, up from ${DECLARED_UNNAMED}. `
+      + 'A new one is this defect class returning: give the refusal a CONSTRAINT name and '
+      + 'match that. If a door was legitimately added with prose and no name, say so here and '
+      + 'raise the number in the same commit.');
+    assert.ok(onUnnamed >= 40,
+      `only ${onUnnamed} matchers were found where ${DECLARED_UNNAMED} were measured — the `
+      + 'literal extractor has probably stopped matching, and a sweep over nothing passes '
+      + 'everything. Lower the declared number only with a commit that shows the conversions.');
+  });
+
   test('and the definers the WORKER may execute are the ones we named', async () => {
     // THE OTHER HALF OF THE ONE BELOW, and it did not exist until batch 31. The event
     // trigger in `bootstrap.sql` takes the blanket EXECUTE back from PUBLIC, `mokawlon_ro`
