@@ -299,6 +299,9 @@ const APP_DEFINERS = [
   // writers. Before these were named, the test that claimed they all refused
   // the app passed on «permission denied» for every one.
   { sig: 'request_review(uuid,request_status,text)', call: "request_review($1,'open'::request_status)", open: null },
+  // 36 (0264): the customer closes or reopens their own project. Derives the caller; "not
+  // yours" and "not there" are one answer, as the completion door's.
+  { sig: 'request_set_open(uuid,boolean)', call: 'request_set_open($1, false)', open: null },
   { sig: 'ad_review(uuid,moderation_status,text,integer)', call: "ad_review($1,'approved'::moderation_status)", open: null },
   { sig: 'property_review(uuid,moderation_status,text,integer)', call: "property_review($1,'approved'::moderation_status)", open: null },
   { sig: 'listing_review(uuid,moderation_status,text,integer)', call: "listing_review($1,'approved'::moderation_status)", open: null },
@@ -2709,6 +2712,7 @@ describe('nothing is declared and then forgotten', () => {
       'account_record_consent',
       'trg_accounts_email_unverified',
       'request_review', 'request_complete', 'job_key',
+      'request_set_open',                                 // 36: the customer's open/close (0264)
       'deny_change', 'touch_updated_at',                  // trigger functions
       'row_arrival',                                      // and the one that must not exempt the ETL
       'otp_issue', 'otp_verify', 'otp_bind_account',      // A1/A2, called by the API
@@ -3317,7 +3321,10 @@ describe('a grant cannot be talked into anything', () => {
         'otp_demo_max_attempts_per_day', 'otp_max_attempts', 'otp_max_sends_per_day', 'rate_limit_take',
         'slug_resolve', 'complaint_has_decider',
         // 11b: sign-in asks which account a verified number signs in to, then acts on the answer.
-        'otp_account']],
+        'otp_account',
+        // 36: `account_is_live` decides WHETHER a contractor is announced a project (0264): a
+        // predicate over the account, kept nowhere.
+        'account_is_live']],
       ['a read a page renders and nothing stores — core calls it inside a SELECT whose rows go to a caller, '
        + 'never into a table (0215)',
        ['property_advertiser_name', 'property_firestore_id']],
@@ -3420,6 +3427,9 @@ describe('a grant cannot be talked into anything', () => {
         // completed-job credit in one transaction, and returns nothing a caller keeps — the
         // outcome reaches core as a named refusal or as success (0256).
         'request_complete',
+        // 36: the customer's open/close writes the status and the applicants' notices in one
+        // transaction, and answers the status it set, which nothing keeps (0264).
+        'request_set_open',
         // 23: the decision writes the listing and the seller's notice in one transaction, and
         // answers `decided` or `unknown` — nothing keeps either (0243).
         'listing_review',
@@ -3428,7 +3438,11 @@ describe('a grant cannot be talked into anything', () => {
         'property_review',
         // 27: the announcement's decision writes the row and the publisher's notice in one
         // transaction, and answers `decided` or `unknown` — nothing keeps either (0253).
-        'ad_review']],
+        'ad_review',
+        // 36: the project decision writes the status, the customer's notice and the announcement
+        // rows in one transaction, and answers how many were announced — a count nothing keeps
+        // (0264). `content_view` writes its own dedup row and answers whether it counted (0224).
+        'request_review', 'content_view']],
       ['a JS helper in the exporter shares the name; the SQL digest is reached, and pinned, through '
        + 'complaint_digest', ['digest']],
       // `pg_trgm`'s own function, read by D3's duplicate check (0028 batch). It computes and

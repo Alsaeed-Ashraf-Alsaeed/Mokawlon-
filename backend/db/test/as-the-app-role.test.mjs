@@ -706,7 +706,8 @@ describe('every definer door the app can reach is knocked on', () => {
     // every definer the app could not execute.
     const doors = [
       [`SELECT verification_decide($1, 1,'verified')`, [fixture.contractor], /moderators only/],
-      [`SELECT request_review($1,'open')`, [fixture.theirs], /moderators only/],
+      // 0264 named this one: the NAME is matched, not the words (the matcher gate).
+      [`SELECT request_review($1,'open')`, [fixture.theirs], 'moderator_elevated'],
       [`SELECT complaint_decide('MK-2026-000001','resolved')`, [], /moderators only/],
       [`SELECT report_resolve(gen_random_uuid(),'dismissed')`, [], /moderators only/],
       [`SELECT report_restore(gen_random_uuid())`, [], /moderators only/],
@@ -718,10 +719,13 @@ describe('every definer door the app can reach is knocked on', () => {
       [`SELECT * FROM moderator_totp_challenge()`, [], /forbidden/],
       [`SELECT moderator_enrol(sha256('x'))`, [], /forbidden/],
     ];
+    // A string is a CONSTRAINT name (a named refusal); a regex matches the words of one that
+    // has no name yet.
+    const byOwnCheck = (why, e) => (typeof why === 'string' ? e.constraint === why : why.test(e.message));
     await asApp(fixture.stranger, 'user', async (q) => {
       for (const [sql, params, why] of doors) {
         await assert.rejects(() => q(sql, params),
-          (e) => e.code === '42501' && why.test(e.message),
+          (e) => e.code === '42501' && byOwnCheck(why, e),
           `not refused by its own check: ${sql.slice(0, 46)}`);
       }
     });
@@ -731,7 +735,7 @@ describe('every definer door the app can reach is knocked on', () => {
       await q("SELECT set_config('app.session_id',$1,true)", [moderator.session]);
       for (const [sql, params, why] of doors) {
         try { await q(sql, params); } catch (e) {
-          assert.ok(!why.test(e.message),
+          assert.ok(!byOwnCheck(why, e),
             `an elevated moderator was refused as a stranger: ${sql.slice(0, 46)} — ${e.message}`);
         }
       }

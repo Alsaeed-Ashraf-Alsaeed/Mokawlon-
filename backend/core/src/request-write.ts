@@ -414,3 +414,45 @@ export async function withdrawRequest(tx: Queryer, id: string): Promise<'withdra
   }
   return r.outcome;
 }
+
+export type OpenOutcome = { outcome: 'set'; status: string } | { outcome: 'unknown' | 'not_toggleable' };
+
+/**
+ * D5. The customer closes their open project, or reopens a closed one — nothing else:
+ * `inProgress` is the decision's, `completed` is D6's, `pending`/`rejected` the moderator's.
+ * The applicants with a stake are told by the door (0264). "Not yours" and "not there" are
+ * ONE answer.
+ */
+export async function setRequestOpen(tx: Queryer, id: string, open: boolean): Promise<OpenOutcome> {
+  await tx.query('SAVEPOINT request_open');
+  try {
+    const { rows: [r] } = await tx.query('SELECT request_set_open($1, $2) AS status', [id, open]);
+    await tx.query('RELEASE SAVEPOINT request_open');
+    return { outcome: 'set', status: String(r.status) };
+  } catch (err) {
+    await tx.query('ROLLBACK TO SAVEPOINT request_open');
+    const e = err as { constraint?: string } | null;
+    switch (e?.constraint) {
+      case 'request_is_yours': return { outcome: 'unknown' };
+      case 'request_toggleable': return { outcome: 'not_toggleable' };
+      default: throw err;
+    }
+  }
+}
+
+/**
+ * D8. One view of a PUBLIC project, deduplicated per viewer per day by `content_view`
+ * (0224): the account when there is one, else the client's own key. `null` is "no such
+ * project on the board" — the counter table has no foreign key to what it counts, so the
+ * existence check is here, and a key cannot be spent on ids that are not published.
+ * Returns whether this view counted.
+ */
+export async function recordRequestView(
+  tx: Queryer, id: string, viewerKey?: string | null,
+): Promise<boolean | null> {
+  const { rows: [on] } = await tx.query('SELECT 1 FROM request_board WHERE id = $1', [id]);
+  if (!on) return null;
+  const { rows: [r] } = await tx.query(
+    "SELECT content_view('request', $1, $2) AS counted", [id, viewerKey ?? null]);
+  return r.counted === true;
+}

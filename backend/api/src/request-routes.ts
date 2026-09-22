@@ -23,7 +23,9 @@ import {
 import {
   fileQuote, myQuote, withdrawQuote, type QuoteDraft,
 } from '../../core/src/application-write.ts';
-import { errorResponses, fail, guards, type AuthRouteDeps } from './auth-routes.ts';
+import { accessToken, errorResponses, fail, guards, type AuthRouteDeps } from './auth-routes.ts';
+import { decideRequest, requestQueue, type RequestDecision } from '../../core/src/request-admin.ts';
+import { recordRequestView, setRequestOpen } from '../../core/src/request-write.ts';
 import { decideApplication, fileRound, setVisit, type RoundDraft, type VisitMove } from '../../core/src/application-write.ts';
 
 const ERROR_WITH_FIELD = {
@@ -42,7 +44,7 @@ const ERROR_WITH_FIELD = {
 } as const;
 
 export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps): void {
-  const { signedIn } = guards(deps);
+  const { ready, signedIn, elevated } = guards(deps);
 
   const DRAFT_BODY = {
     type: 'object', additionalProperties: false,
@@ -463,5 +465,126 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
       case 'not_in_future': return fail(reply, 400, 'validation_failed', { issues: ['visitAt must be in the future'] });
       default: return fail(reply, 409, 'conflict', { reason: out.outcome });
     }
+  });
+
+  // ---- batch 36: the customer's open/close (D5), a view (D8), the moderator's queue (D20)
+  // and decision (D21). Migration 0264.
+
+  // D5 — closed, or reopened. Only those two: `inProgress` is the decision's (D16),
+  // `completed` is D6's, `pending`/`rejected` are the moderator's. The door tells the
+  // applicants with a stake; the same state again is a no-op.
+  app.post('/api/v1/requests/:id/status', {
+    schema: {
+      params: { type: 'object', required: ['id'], properties: { id: UUID } },
+      body: { type: 'object', additionalProperties: false, required: ['status'],
+        properties: { status: { type: 'string', enum: ['open', 'closed'] } } },
+      response: { 200: { type: 'object', properties: { status: { type: 'string' } }, required: ['status'] }, ...REFUSALS },
+    },
+  }, async (req, reply) => {
+    const r = await signedIn(req, reply); if (!r) return reply;
+    const { id } = req.params as { id: string };
+    const { status } = req.body as { status: 'open' | 'closed' };
+    const out = await withActor(r.tx, r.actor, (tx) => setRequestOpen(tx, id, status === 'open'));
+    switch (out.outcome) {
+      case 'set': return reply.code(200).send({ status: out.status });
+      // "not yours" and "no such project" are ONE answer (0256).
+      case 'unknown': return fail(reply, 404, 'not_found');
+      default: return fail(reply, 409, 'conflict', { reason: 'not_toggleable' });
+    }
+  });
+
+  // D8 — one view of a public project, from anyone. Signed in, the account is the dedup key;
+  // not signed in, the client's own `viewer` key is (8–64 characters, the column's CHECK), and
+  // without one nothing is counted. A token that is present but bad is a 401, not an
+  // anonymous view: a client that thinks it is signed in should learn it is not.
+  app.post('/api/v1/requests/:id/views', {
+    schema: {
+      params: { type: 'object', required: ['id'], properties: { id: UUID } },
+      body: { type: 'object', additionalProperties: false,
+        properties: { viewer: { type: 'string', minLength: 8, maxLength: 64 } } },
+      response: { 200: { type: 'object', properties: { counted: { type: 'boolean' } }, required: ['counted'] }, ...REFUSALS },
+    },
+  }, async (req, reply) => {
+    const r = ready(req, reply); if (!r) return reply;
+    const { id } = req.params as { id: string };
+    const { viewer } = (req.body ?? {}) as { viewer?: string };
+    const token = accessToken(req);
+    let actor: { role: 'anon' } | { role: 'user'; accountId: string; sessionId: string } = { role: 'anon' };
+    if (token !== null) {
+      const v = await r.auth.verifier.verify(token);
+      if (!v.ok) return fail(reply, 401, v.code);
+      actor = { role: 'user', accountId: v.accountId, sessionId: v.sessionId };
+    }
+    const counted = await withActor(r.tx, actor, (tx) => recordRequestView(tx, id, viewer ?? null));
+    if (counted === null) return fail(reply, 404, 'not_found');
+    return reply.code(200).send({ counted });
+  });
+
+  const QUEUED_REQUEST = {
+    type: 'object',
+    properties: {
+      id: { type: 'string' }, slug: { type: 'string' }, details: { type: 'string' },
+      status: { type: 'string' }, reviewNote: { type: 'string' },
+      cityId: { type: ['integer', 'null'] }, districtId: { type: ['integer', 'null'] },
+      projectTypeKey: { type: ['string', 'null'] }, contractScope: { type: ['string', 'null'] },
+      budgetMin: { type: 'number' }, budgetMax: { type: 'number' }, isUrgent: { type: 'boolean' },
+      tradeIds: { type: 'array', items: { type: 'integer' } },
+      sitePhotos: { type: 'array', items: { type: 'string' } },
+      inspirationPhotos: { type: 'array', items: { type: 'string' } },
+      customerId: { type: 'string' }, customerName: { type: 'string' },
+      postedAt: { type: 'string' }, updatedAt: { type: 'string' },
+    },
+    required: ['id', 'slug', 'details', 'status', 'tradeIds', 'sitePhotos', 'customerId', 'postedAt', 'updatedAt'],
+  } as const;
+
+  // D20 — the review queue, oldest first. The guard is elevation (H10's reasoning applies
+  // verbatim: per session, twelve hours, asked inside the actor's own transaction).
+  app.get('/api/v1/admin/requests', {
+    schema: {
+      querystring: {
+        type: 'object', additionalProperties: false,
+        properties: {
+          status: { type: 'string', enum: ['pending', 'rejected'] },
+          limit: { type: 'integer', minimum: 1, maximum: 50 },
+        },
+      },
+      response: {
+        200: { type: 'object', properties: { items: { type: 'array', items: QUEUED_REQUEST } }, required: ['items'] },
+        ...REFUSALS, 403: ERROR_WITH_FIELD,
+      },
+    },
+  }, async (req, reply) => {
+    const r = await elevated(req, reply); if (!r) return reply;
+    const { status, limit } = req.query as { status?: string; limit?: number };
+    const items = await withActor(r.tx, r.actor, (tx) => requestQueue(tx, { status, limit }));
+    return reply.code(200).send({ items });
+  });
+
+  // D21 — the decision. `open` publishes (and, the first time, announces the project to the
+  // contractors it fits — `announced` is how many); `rejected` records the note the customer
+  // reads. `pending` is not offered: it is where a project starts, not a verdict.
+  app.post('/api/v1/admin/requests/:id/decision', {
+    schema: {
+      params: { type: 'object', required: ['id'], properties: { id: UUID } },
+      body: {
+        type: 'object', additionalProperties: false, required: ['status'],
+        properties: {
+          status: { type: 'string', enum: ['open', 'rejected'] },
+          // The customer reads this. 500 is the column's own cap (0040).
+          note: { type: ['string', 'null'], maxLength: 500 },
+        },
+      },
+      response: {
+        200: { type: 'object', properties: { status: { type: 'string' }, announced: { type: 'integer' } }, required: ['status', 'announced'] },
+        ...REFUSALS, 403: ERROR_WITH_FIELD,
+      },
+    },
+  }, async (req, reply) => {
+    const r = await elevated(req, reply); if (!r) return reply;
+    const { id } = req.params as { id: string };
+    const body = req.body as { status: RequestDecision; note?: string | null };
+    const out = await withActor(r.tx, r.actor, (tx) => decideRequest(tx, id, body.status, body.note));
+    if (out.outcome === 'unknown') return fail(reply, 404, 'not_found');
+    return reply.code(200).send({ status: body.status, announced: out.announced });
   });
 }

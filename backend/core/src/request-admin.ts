@@ -1,0 +1,112 @@
+// منصة مقاولون — the moderator's side of projects: the review queue (D20) and the
+// decision (D21). Batch 36, migration 0264.
+//
+// The guard is the ROUTE's (`guards().elevated`) plus the `requests_board` policy's
+// `OR app_is_moderator()` arm; the decision door re-checks `app_is_moderator()` inside its
+// own transaction. Neither function here adds an owner filter — the queue is the one reader
+// meant to see everybody's — so a caller who is not elevated sees nothing through the
+// policy and is refused by the door, in that order.
+import type { Queryer } from './properties.ts';
+
+export interface QueuedRequest {
+  id: string;
+  slug: string;
+  details: string;
+  status: string;
+  reviewNote: string;
+  cityId: number | null;
+  districtId: number | null;
+  projectTypeKey: string | null;
+  contractScope: string | null;
+  budgetMin: number;
+  budgetMax: number;
+  isUrgent: boolean;
+  tradeIds: number[];
+  sitePhotos: string[];
+  inspirationPhotos: string[];
+  customerId: string;
+  customerName: string;
+  postedAt: string;
+  updatedAt: string;
+}
+
+/**
+ * D20. What is waiting. OLDEST FIRST — a queue a moderator works through, not a board
+ * (H10). `pending` by default; `rejected` is the other queue both front ends offer, so a
+ * moderator can revisit a refusal. Withdrawn projects are not in either: the door acts only
+ * on what the queue shows (0243's lesson), and the same predicate is written in both.
+ *
+ * What the card carries is what the two admin screens show — the project as the customer
+ * wrote it, the customer's name, and the previous rejection note. NOT the customer's phone:
+ * neither screen needs a number to decide whether a project may be published.
+ */
+export async function requestQueue(
+  tx: Queryer, opts: { status?: string; limit?: number } = {},
+): Promise<QueuedRequest[]> {
+  const { rows } = await tx.query(
+    `SELECT r.id, r.slug, r.details, r.status::text AS status, r.review_note, r.city_id,
+            r.district_id, r.project_type_key, r.contract_scope, r.budget_min, r.budget_max,
+            r.is_urgent, r.posted_at, r.updated_at, a.id AS customer_id, a.name AS customer_name,
+            coalesce((SELECT array_agg(t.trade_id ORDER BY t.ordinal)
+                        FROM request_trades t WHERE t.request_id = r.id), '{}') AS trade_ids,
+            coalesce((SELECT array_agg(p.url ORDER BY p.ordinal) FROM request_photos p
+                       WHERE p.request_id = r.id AND p.kind = 'site'), '{}') AS site_photos,
+            coalesce((SELECT array_agg(p.url ORDER BY p.ordinal) FROM request_photos p
+                       WHERE p.request_id = r.id AND p.kind = 'inspiration'), '{}') AS inspiration_photos
+       FROM requests r JOIN accounts a ON a.id = r.customer_id
+      WHERE r.deleted_at IS NULL AND r.status = coalesce($1::request_status, 'pending')
+      ORDER BY r.posted_at, r.id
+      LIMIT $2`,
+    [opts.status ?? null, Math.min(Math.max(opts.limit ?? 25, 1), 50)]);
+  return rows.map((r) => ({
+    id: String(r.id),
+    slug: String(r.slug),
+    details: String(r.details ?? ''),
+    status: String(r.status),
+    reviewNote: String(r.review_note ?? ''),
+    cityId: r.city_id === null || r.city_id === undefined ? null : Number(r.city_id),
+    districtId: r.district_id === null || r.district_id === undefined ? null : Number(r.district_id),
+    projectTypeKey: r.project_type_key === null || r.project_type_key === undefined ? null : String(r.project_type_key),
+    contractScope: r.contract_scope === null || r.contract_scope === undefined ? null : String(r.contract_scope),
+    budgetMin: Number(r.budget_min ?? 0),
+    budgetMax: Number(r.budget_max ?? 0),
+    isUrgent: r.is_urgent === true,
+    tradeIds: ((r.trade_ids as number[] | null) ?? []).map(Number),
+    sitePhotos: (r.site_photos as string[] | null) ?? [],
+    inspirationPhotos: (r.inspiration_photos as string[] | null) ?? [],
+    customerId: String(r.customer_id),
+    customerName: String(r.customer_name ?? ''),
+    postedAt: new Date(r.posted_at as string).toISOString(),
+    updatedAt: new Date(r.updated_at as string).toISOString(),
+  }));
+}
+
+export type RequestDecision = 'open' | 'rejected';
+export type DecideRequestOutcome = { outcome: 'decided'; announced: number } | { outcome: 'unknown' };
+
+/**
+ * D21. The decision, and everything it sets off is the door's (0264): the customer is told,
+ * and a first publication is announced to up to twenty-five contractors whose trades and
+ * place fit. `announced` is how many were told — the door's own return, since the app role
+ * cannot read anybody else's notifications to count them — so the caller and the tests have
+ * positive evidence the fan-out ran.
+ *
+ * `unknown` is "no project awaiting review here": not there, withdrawn, or already past
+ * review (in progress, completed, closed). The route answers 404.
+ */
+export async function decideRequest(
+  tx: Queryer, id: string, status: RequestDecision, note?: string | null,
+): Promise<DecideRequestOutcome> {
+  await tx.query('SAVEPOINT request_decision');
+  try {
+    const { rows: [r] } = await tx.query(
+      'SELECT request_review($1, $2::request_status, $3) AS announced', [id, status, note ?? null]);
+    await tx.query('RELEASE SAVEPOINT request_decision');
+    return { outcome: 'decided', announced: Number(r?.announced ?? 0) };
+  } catch (err) {
+    await tx.query('ROLLBACK TO SAVEPOINT request_decision');
+    const e = err as { constraint?: string } | null;
+    if (e?.constraint === 'request_reviewable') return { outcome: 'unknown' };
+    throw err;
+  }
+}
