@@ -1063,8 +1063,14 @@ describe('a quote is decided by the customer who asked, through one door', () =>
       `INSERT INTO applications (request_id, contractor_id, price) VALUES ($1,$2,30000) RETURNING id`,
       [spare, fixture.contractor])).rows[0].id;
     await asApp(fixture.customer, 'user', async (q) => {
+      // THE ANSWER MOVED IN 0257 and so did what this asserts on. It used to be 42501 with
+      // «only the contractor who filed», which told a caller the quote existed; it is now the
+      // same 23503 `quote_is_yours` that a quote id which does not exist gets, so the door
+      // cannot be walked. Matched on the CONSTRAINT rather than the message, because a
+      // message match is a denylist over spellings — and it was a message match here that
+      // made batch 30 rediscover this test instead of being warned by it.
       await assert.rejects(() => q(`SELECT application_withdraw($1)`, [q2]),
-        (e) => e.code === '42501' && /only the contractor who filed/.test(e.message));
+        (e) => e.code === '23503' && e.constraint === 'quote_is_yours');
     });
     await asApp(fixture.contractor, 'user', async (q) => {
       await q(`SELECT application_withdraw($1)`, [q2]);
@@ -1104,12 +1110,13 @@ describe('a quote is decided by the customer who asked, through one door', () =>
 
   test('but nobody re-files for them, and only a turned-down quote is re-filed', async () => {
     await asApp(fixture.customer, 'user', async (q) => {
+      // One answer for "not yours" and "no such quote" (0257), on this door too.
       await assert.rejects(() => q('SELECT application_requote($1)', [rivalApp]),
-        (e) => e.code === '42501' && /only the contractor who filed/.test(e.message));
+        (e) => e.code === '23503' && e.constraint === 'quote_is_yours');
     });
     await asApp(fixture.contractor, 'user', async (q) => {
       await assert.rejects(() => q('SELECT application_requote($1)', [mine]),
-        (e) => e.code === '23514' && /only a rejected or withdrawn quote/.test(e.message));
+        (e) => e.code === '23514' && e.constraint === 'quote_refilable');
     });
   });
 
