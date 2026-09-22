@@ -133,6 +133,9 @@ const APP_DEFINERS = [
   // and writes a discriminator the others do not have.
   { sig: 'request_photos_set(uuid,uuid[],uuid[])',
     call: 'request_photos_set($1, ARRAY[$1]::uuid[], ARRAY[]::uuid[])', open: null },
+  // 38 (0268): a milestone's evidence — the contractor's own `stage_evidence` uploads, the
+  // whole set replaced. Keyed by the milestone; the caller is a ROLE on the plan.
+  { sig: 'plan_stage_photos_set(uuid,uuid[])', call: 'plan_stage_photos_set($1, ARRAY[$1]::uuid[])', open: null },
   // 22 (0241): withdrawing a listing. Derives the caller; a listing that is not theirs — or is
   // already withdrawn — answers `unknown`, the same as one that never existed.
   { sig: 'listing_withdraw(uuid)', call: 'listing_withdraw($1)', open: null },
@@ -2739,6 +2742,7 @@ describe('nothing is declared and then forgotten', () => {
       'property_photos_set',                               // and the pictures are checked uploads (0246)
       'ad_photos_set',                                     // 26: and the announcement's, too (0251)
       'request_photos_set',                                // 28: a project's two galleries (0254)
+      'plan_stage_photos_set',                             // 38: a milestone's evidence (0268)
       'property_review',                                  // 25: and it tells the owner (0249)
       'property_withdraw',                                // 25: off the board, pictures let go (0248)
       'ad_withdraw',                                      // 27: and the announcement's (0252)
@@ -3384,6 +3388,9 @@ describe('a grant cannot be talked into anything', () => {
         // 28: a project's site and inspiration galleries, set together (0254). Writes its
         // own rows and answers an outcome and a count the caller acts on once.
         'request_photos_set',
+        // 38: a milestone's evidence, on the same terms — its own rows, an outcome and a count
+        // the caller acts on once (0268).
+        'plan_stage_photos_set',
         // 22: withdrawal writes its own rows and answers an outcome the caller acts on once.
         'listing_withdraw',
         // 25: the property advertisement's withdrawal, on the same terms (0248).

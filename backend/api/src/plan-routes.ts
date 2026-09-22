@@ -1,5 +1,5 @@
 // منصة مقاولون — the payment schedule over HTTP: E1 read, E2 draft, E3 accept, E4 move,
-// E6 close. Batch 37, migration 0267. E5 (photographs as checked uploads) is its own batch.
+// E6 close (batch 37, 0267); E5 the evidence photographs as checked uploads (batch 38, 0268).
 //
 // Every rule is the door's (0060, named in 0267); a route here only says who is asking and
 // maps the door's names to answers. "Not a party" and "not there" are ONE answer, 404, on
@@ -7,9 +7,11 @@
 import type { FastifyInstance } from 'fastify';
 import { withActor } from '../../core/src/actor.ts';
 import {
-  acceptPlan, closePlan, moveStage, planFor, savePlan, type StageDraft, type StageMove,
+  acceptPlan, closePlan, moveStage, planFor, savePlan, setStagePhotos, stagePhoto,
+  type PlanView, type StageDraft, type StageMove,
 } from '../../core/src/plan.ts';
 import { errorResponses, fail, guards, type AuthRouteDeps } from './auth-routes.ts';
+import type { ObjectStore } from './object-store.ts';
 
 const ERROR_WITH_FIELD = {
   type: 'object',
@@ -26,7 +28,7 @@ const ERROR_WITH_FIELD = {
   required: ['error'],
 } as const;
 
-export function registerPlanRoutes(app: FastifyInstance, deps: AuthRouteDeps): void {
+export function registerPlanRoutes(app: FastifyInstance, deps: AuthRouteDeps & { store?: ObjectStore }): void {
   const { signedIn } = guards(deps);
   const UUID = { type: 'string', pattern: '^[0-9a-fA-F-]{36}$' } as const;
   const REFUSALS = { ...errorResponses, 404: ERROR_WITH_FIELD, 409: ERROR_WITH_FIELD, 422: ERROR_WITH_FIELD };
@@ -55,6 +57,17 @@ export function registerPlanRoutes(app: FastifyInstance, deps: AuthRouteDeps): v
       'totalAmount', 'paidAmount', 'completedAt', 'createdAt', 'updatedAt', 'myRole', 'stages'],
   } as const;
 
+  // A photograph attached through E5 is a private object: the wire carries the API's own
+  // address for it, which answers a party with a signed GET. A legacy address the loader kept
+  // is carried as it is.
+  const withPhotoAddresses = (plan: PlanView) => ({
+    ...plan,
+    stages: plan.stages.map((st) => ({
+      ...st,
+      photos: st.photos.map((ph) => ph.url ?? `/api/v1/requests/${plan.requestId}/plan/stages/${st.id}/photos/${ph.ordinal}`),
+    })),
+  });
+
   // E1 — the schedule, to its two parties.
   app.get('/api/v1/requests/:id/plan', {
     schema: {
@@ -66,7 +79,7 @@ export function registerPlanRoutes(app: FastifyInstance, deps: AuthRouteDeps): v
     const { id } = req.params as { id: string };
     const plan = await withActor(r.tx, r.actor, (tx) => planFor(tx, id));
     if (!plan) return fail(reply, 404, 'not_found');
-    return reply.code(200).send(plan);
+    return reply.code(200).send(withPhotoAddresses(plan));
   });
 
   // E2 — the customer's draft: opens the schedule the first time, then writes the milestones.
@@ -104,7 +117,7 @@ export function registerPlanRoutes(app: FastifyInstance, deps: AuthRouteDeps): v
     switch (out.saved.outcome) {
       case 'saved':
         if (!out.plan) return fail(reply, 404, 'not_found');
-        return reply.code(200).send(out.plan);
+        return reply.code(200).send(withPhotoAddresses(out.plan));
       case 'unknown': return fail(reply, 404, 'not_found');
       case 'not_the_customer': return fail(reply, 403, 'forbidden', { reason: 'not_the_customer' });
       case 'too_many_stages': return fail(reply, 422, 'too_many_stages', { reason: 'max 30' });
@@ -159,6 +172,49 @@ export function registerPlanRoutes(app: FastifyInstance, deps: AuthRouteDeps): v
       case 'move_not_allowed': return fail(reply, 403, 'move_not_allowed', { reason: next });
       default: return fail(reply, 409, 'conflict', { reason: out.outcome });
     }
+  });
+
+  // E5 — the contractor's evidence on a milestone, the whole set: the caller's own completed
+  // `stage_evidence` uploads (U1/U2), six at most.
+  app.put('/api/v1/requests/:id/plan/stages/:stageId/photos', {
+    schema: {
+      params: { type: 'object', required: ['id', 'stageId'], properties: { id: UUID, stageId: UUID } },
+      body: { type: 'object', additionalProperties: false, required: ['uploadIds'],
+        properties: { uploadIds: { type: 'array', maxItems: 6, items: UUID } } },
+      response: { 200: { type: 'object', properties: { photos: { type: 'integer' } }, required: ['photos'] }, ...REFUSALS, 403: ERROR_WITH_FIELD },
+    },
+  }, async (req, reply) => {
+    const r = await signedIn(req, reply); if (!r) return reply;
+    const { id, stageId } = req.params as { id: string; stageId: string };
+    const { uploadIds } = req.body as { uploadIds: string[] };
+    const out = await withActor(r.tx, r.actor, (tx) => setStagePhotos(tx, id, stageId, uploadIds));
+    switch (out.outcome) {
+      case 'set': return reply.code(200).send({ photos: out.photos });
+      case 'unknown': return fail(reply, 404, 'not_found');
+      case 'not_the_contractor': return fail(reply, 403, 'forbidden', { reason: 'not_the_contractor' });
+      default: return fail(reply, 409, 'conflict', { reason: out.outcome });
+    }
+  });
+
+  // E5's read: one photograph, to a party, as a short-lived signed address on the store — a
+  // private object is never at a public address. A store that cannot sign a GET answers 503
+  // `not_configured`, never a guess. A legacy picture is the address the loader kept.
+  app.get('/api/v1/requests/:id/plan/stages/:stageId/photos/:ordinal', {
+    schema: {
+      params: { type: 'object', required: ['id', 'stageId', 'ordinal'],
+        properties: { id: UUID, stageId: UUID, ordinal: { type: 'integer', minimum: 1, maximum: 6 } } },
+      response: { 302: { type: 'null' }, ...REFUSALS, 503: ERROR_WITH_FIELD },
+    },
+  }, async (req, reply) => {
+    const r = await signedIn(req, reply); if (!r) return reply;
+    const { id, stageId, ordinal } = req.params as { id: string; stageId: string; ordinal: number };
+    const hit = await withActor(r.tx, r.actor, (tx) => stagePhoto(tx, id, stageId, ordinal));
+    if (!hit) return fail(reply, 404, 'not_found');
+    if ('url' in hit) return reply.code(302).header('location', hit.url).header('cache-control', 'private, no-store').send();
+    const store = deps.store;
+    if (!store?.signGet) return fail(reply, 503, 'not_configured');
+    const signed = await store.signGet(hit.key, 300);
+    return reply.code(302).header('location', signed.url).header('cache-control', 'private, no-store').send();
   });
 
   // E6 — the customer drops a schedule nobody has accepted and nothing has started on.

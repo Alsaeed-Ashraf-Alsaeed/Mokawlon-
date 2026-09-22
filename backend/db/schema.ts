@@ -1328,6 +1328,7 @@ export interface PlanStagePhotos {
   addedBy: string | null;
   ordinal: number;
   stageId: string;
+  uploadId: string | null;
   url: string;
 }
 

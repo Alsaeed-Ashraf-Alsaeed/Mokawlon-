@@ -279,19 +279,27 @@ describe('the payment schedule takes no raw DML at all', () => {
     });
   });
 
-  test('and a milestone’s photographs are attached by the contractor, through the move', async () => {
+  test('and a milestone’s photographs are attached by the contractor, through the evidence door — never the move (0268)', async () => {
     const stage = await one('SELECT id AS v FROM plan_stages WHERE plan_id=$1', [fixture.mine]);
     const url = 'https://files.mokawlon.com/public/images/evidence.webp';
+    const evidence = async (who) => (await owner.query(
+      `INSERT INTO uploads (account_id, kind, object_key, content_type, bytes, completed_at)
+       VALUES ($1, 'stage_evidence', $2, 'image/webp', 64, now()) RETURNING id`, [who, `stages/${who}/as-the-app.webp`])).rows[0].id;
     await asApp(fixture.customer, 'user', async (q) => {
       await assert.rejects(() => q(
         'INSERT INTO plan_stage_photos (stage_id, ordinal, url) VALUES ($1, 1, $2)', [stage, url]),
         (e) => e.code === '42501' && /permission denied/.test(e.message));
+      // The move carries no photographs for the app, whoever asks (0268).
       await assert.rejects(() => q(
         `SELECT plan_stage_move($1, 'pending', NULL, $2::text[])`, [stage, [url]]),
-        (e) => e.code === '42501' && e.constraint === 'photos_contractor');
+        (e) => e.code === '42501' && e.constraint === 'photos_by_door');
+      assert.equal((await q('SELECT outcome FROM plan_stage_photos_set($1, $2::uuid[])', [stage, [await evidence(fixture.customer)]])).rows[0].outcome, 'not_the_contractor');
     });
     await asApp(fixture.contractor, 'user', async (q) => {
-      await q(`SELECT plan_stage_move($1, 'pending', NULL, $2::text[])`, [stage, [url]]);
+      await assert.rejects(() => q(
+        `SELECT plan_stage_move($1, 'pending', NULL, $2::text[])`, [stage, [url]]),
+        (e) => e.code === '42501' && e.constraint === 'photos_by_door');
+      assert.equal((await q('SELECT outcome FROM plan_stage_photos_set($1, $2::uuid[])', [stage, [await evidence(fixture.contractor)]])).rows[0].outcome, 'set');
       assert.equal((await q('SELECT count(*)::int AS v FROM plan_stage_photos WHERE stage_id=$1',
         [stage])).rows[0].v, 1);
     });

@@ -290,7 +290,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
   registerAdRoutes(app, { auth: deps.auth, tx: deps.tx });
   registerRequestRoutes(app, { auth: deps.auth, tx: deps.tx });
   registerQuoteReadRoutes(app, { auth: deps.auth, tx: deps.tx });
-  registerPlanRoutes(app, { auth: deps.auth, tx: deps.tx });
+  registerPlanRoutes(app, { auth: deps.auth, tx: deps.tx, store: deps.store });
 
   // ---------------------------------------------------------------- C1
   //

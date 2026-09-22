@@ -901,28 +901,31 @@ describe('a schedule is opened, agreed to, and only then finishes a job', () => 
       [h.req]), 0);
   });
 
-  test('the photographs are the contractor’s evidence: six at most, and https', async () => {
+  test('the photographs are the contractor’s evidence: six at most, checked uploads, and not through the move', async () => {
     // `mokawlon-2f`: the customer could attach, the two shared six slots, the
     // overflow vanished while the call reported success, and `javascript:` was
-    // stored as a photograph.
+    // stored as a photograph. Since 0268 the pictures are the contractor's own
+    // completed `stage_evidence` uploads through `plan_stage_photos_set`, and the
+    // move refuses an address list from anyone but the loader.
     const h = await hired(21);
     await drafted(h);
     await accept(h);
     const s1 = await stageId(h, 's1');
-    const photo = (n) => `https://files.mokawlon.com/public/images/evidence-${n}.webp`;
-    const attach = (who, next, urls) => asParty(who,
-      'SELECT plan_stage_move($1, $2, NULL, $3::text[])', [s1, next, urls]);
-    await attach(h.co, 'inProgress', [photo(1), photo(2)]);
-    await assert.rejects(() => attach(h.cu, 'inProgress', [photo(3)]),
-      (e) => e.code === '42501' && e.constraint === 'photos_contractor');
-    await assert.rejects(() => attach(h.co, 'inProgress', [3, 4, 5, 6, 7].map(photo)),
-      (e) => e.code === '23514' && e.constraint === 'photos_full');
-    await assert.rejects(() => attach(h.co, 'inProgress', ['javascript:alert(1)']),
-      (e) => e.code === '23514' && e.constraint === 'photo_https');
-    // A NULL element went past the scheme check, because `NULL !~ …` is NULL,
-    // and surfaced as a raw not-null violation (`mokawlon-2f`).
-    await assert.rejects(() => attach(h.co, 'inProgress', [null]),
-      (e) => e.code === '23514' && e.constraint === 'photo_https');
+    const evidence = async (who, n) => (await db.query(
+      `INSERT INTO uploads (account_id, kind, object_key, content_type, bytes, completed_at)
+       VALUES ($1, 'stage_evidence', $2, 'image/webp', 64, now()) RETURNING id`,
+      [who, `stages/${who}/evidence-${n}.webp`])).rows[0].id;
+    const attach = async (who, ids) => (await asParty(who,
+      'SELECT outcome FROM plan_stage_photos_set($1, $2::uuid[])', [s1, ids])).rows[0].outcome;
+    const mine = [await evidence(h.co, 1), await evidence(h.co, 2)];
+    assert.equal(await attach(h.co, mine), 'set');
+    assert.equal(await attach(h.cu, [await evidence(h.cu, 3)]), 'not_the_contractor');
+    assert.equal(await attach(h.co, [...mine, ...(await Promise.all([3, 4, 5, 6, 7].map((n) => evidence(h.co, n))))]), 'too_many_photos');
+    // Somebody else's upload, a public image, an unfinished one: none is evidence.
+    assert.equal(await attach(h.co, [await evidence(h.cu, 8)]), 'unknown_photo');
+    await assert.rejects(() => asParty(h.co,
+      "SELECT plan_stage_move($1, 'inProgress', NULL, $2::text[])", [s1, ['https://files.mokawlon.com/x.webp']]),
+      (e) => e.code === '42501' && e.constraint === 'photos_by_door');
     assert.equal(await one('SELECT count(*)::int AS v FROM plan_stage_photos WHERE stage_id=$1',
       [s1]), 2);
   });

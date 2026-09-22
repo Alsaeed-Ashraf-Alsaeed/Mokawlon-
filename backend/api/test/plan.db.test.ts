@@ -162,6 +162,63 @@ describe('the schedule is drafted, read, accepted and walked (E1–E4)', () => {
   });
 });
 
+describe('the evidence on a milestone (E5): checked uploads, private, served to a party by a signed GET', () => {
+  /** A completed `stage_evidence` upload by `who`, through U1/U2 with the fake store. */
+  async function evidence(app: Server, who: Who): Promise<string> {
+    const signed = await app.inject({ method: 'POST', url: '/api/v1/uploads/sign', payload: { kind: 'stage_evidence', contentType: 'image/webp', bytes: 64 }, headers: who.headers });
+    assert.equal(signed.statusCode, 200, JSON.stringify(signed.json()));
+    const id = signed.json().id as string;
+    const row = (await owner!.query('SELECT object_key FROM uploads WHERE id = $1', [id])).rows[0];
+    objects.set(row.object_key, { bytes: 64, contentType: 'image/webp' });
+    const done = await app.inject({ method: 'POST', url: `/api/v1/uploads/${id}/complete`, headers: who.headers });
+    assert.deepEqual([done.statusCode, done.json()], [200, { done: true, url: null }], 'a private upload completed with a public address');
+    return id;
+  }
+  const photos = (app: Server, who: Who, req: string, stage: string, uploadIds: string[]) =>
+    app.inject({ method: 'PUT', url: `/api/v1/requests/${req}/plan/stages/${stage}/photos`, headers: who.headers, payload: { uploadIds } });
+  test('the contractor attaches, the read carries the API\'s address, and the address answers a party with a signed GET — or 503 without a signer', async (t) => {
+    if (needDb(t)) return; const app = serve();
+    try {
+      const req = await hired(app);
+      await put(app, customer, req, THREE);
+      const s1 = (await get(app, contractor, req)).json().stages[0].id as string;
+      const [a, b] = [await evidence(app, contractor), await evidence(app, contractor)];
+      assert.deepEqual(refusal(await photos(app, customer, req, s1, [await evidence(app, customer)])), { status: 403, code: 'forbidden', reason: 'not_the_contractor' });
+      assert.deepEqual(refusal(await photos(app, rival, req, s1, [a])), { status: 404, code: 'not_found' });
+      assert.deepEqual(refusal(await photos(app, contractor, req, s1, [a, NOWHERE])), { status: 409, code: 'conflict', reason: 'unknown_photo' });
+      assert.deepEqual(refusal(await photos(app, contractor, req, s1, [a, a])), { status: 409, code: 'conflict', reason: 'duplicate_photo' });
+      assert.equal((await photos(app, contractor, req, s1, Array.from({ length: 7 }, () => a))).statusCode, 400, 'seven: the wire\'s own cap');
+      const set = await photos(app, contractor, req, s1, [a, b]);
+      assert.deepEqual([set.statusCode, set.json()], [200, { photos: 2 }]);
+      const shown = (await get(app, customer, req)).json().stages[0].photos as string[];
+      assert.deepEqual(shown, [1, 2].map((n) => `/api/v1/requests/${req}/plan/stages/${s1}/photos/${n}`));
+      // THE OBJECT KEY NEVER REACHES THE WIRE: the read carries the API's address, not the key.
+      const keyA = (await owner!.query('SELECT object_key FROM uploads WHERE id = $1', [a])).rows[0].object_key as string;
+      assert.match(keyA, /^stages\//); assert.ok(!(await get(app, customer, req)).body.includes(keyA), 'a private object key reached the wire');
+      // The fake store cannot sign a GET: 503, never a guess at an address.
+      assert.deepEqual(refusal(await app.inject({ method: 'GET', url: shown[0], headers: customer.headers })), { status: 503, code: 'not_configured' });
+      assert.deepEqual(refusal(await app.inject({ method: 'GET', url: shown[0], headers: rival.headers })), { status: 404, code: 'not_found' });
+      assert.deepEqual(refusal(await app.inject({ method: 'GET', url: `/api/v1/requests/${req}/plan/stages/${s1}/photos/3`, headers: customer.headers })), { status: 404, code: 'not_found' });
+      // A store that can sign: 302 to the signed address, no-store, for both parties.
+      const signing = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!,
+        store: { ...store, async signGet(key, seconds) { return { url: `https://store.test/signed/${key}?ttl=${seconds}`, expiresInSeconds: seconds }; } } });
+      try {
+        for (const who of [customer, contractor]) {
+          const r = await signing.inject({ method: 'GET', url: shown[1], headers: who.headers });
+          assert.equal(r.statusCode, 302, r.body);
+          const key = (await owner!.query('SELECT url FROM plan_stage_photos WHERE stage_id = $1 AND ordinal = 2', [s1])).rows[0].url as string;
+          assert.equal(r.headers.location, `https://store.test/signed/${key}?ttl=300`); assert.equal(r.headers['cache-control'], 'private, no-store');
+          assert.match(key, /^stages\//);
+        }
+      } finally { await signing.close(); }
+      // Replacing the set lets the dropped picture go (detached), and keeps the kept one.
+      assert.deepEqual((await photos(app, contractor, req, s1, [b])).json(), { photos: 1 });
+      const rows = (await owner!.query('SELECT id, detached_at IS NOT NULL AS gone FROM uploads WHERE id = ANY($1) ORDER BY id = $2 DESC', [[a, b], a])).rows;
+      assert.deepEqual(rows.map((x) => [x.id === a ? 'a' : 'b', x.gone]), [['a', true], ['b', false]]);
+    } finally { await app.close(); }
+  });
+});
+
 describe('the schedule is closed (E6), and core is reached directly', () => {
   test('the customer closes an unaccepted, unstarted schedule; accepted is 409; a stranger and no schedule are 404', async (t) => {
     if (needDb(t)) return; const app = serve();
@@ -192,6 +249,19 @@ describe('the schedule is closed (E6), and core is reached directly', () => {
       assert.equal((await withActor(pool!, asContractor, (tx) => planFor(tx, req)))?.myRole, 'contractor');
       assert.deepEqual(await withActor(pool!, asContractor, (tx) => savePlan(tx, req, THREE)), { outcome: 'not_the_customer' });
       assert.deepEqual(await withActor(pool!, asRival, (tx) => savePlan(tx, req, THREE)), { outcome: 'unknown' });
+      // THE SAVEPOINT (c8, batch 37): a first draft the door refuses leaves no empty schedule
+      // behind AND core answers an outcome rather than the transaction dying — the conjunction
+      // is the property, since removing the savepoint also leaves nothing (the whole
+      // transaction aborts) but throws instead of answering.
+      const fresh = await hired(app);
+      const asCustomer = { role: 'user' as const, accountId: customer.id, sessionId: await session(customer) };
+      const out = await withActor(pool!, asCustomer, async (tx) => {
+        const o = await savePlan(tx, fresh, Array.from({ length: 31 }, (_, i) => ({ title: `م${i}`, amount: 1 })));
+        const { rows: [n] } = await tx.query('SELECT count(*)::int AS n FROM project_plans WHERE request_id = $1', [fresh]);
+        return { o, inside: n.n as number };
+      });
+      assert.deepEqual(out, { o: { outcome: 'too_many_stages' }, inside: 0 });
+      assert.equal(Number((await owner!.query('SELECT count(*) FROM project_plans WHERE request_id = $1', [fresh])).rows[0].count), 0, 'a refused first draft left an empty schedule');
     } finally { await app.close(); }
   });
 });

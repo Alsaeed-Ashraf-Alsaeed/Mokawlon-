@@ -80,4 +80,11 @@ export interface ObjectStore {
   delete(key: string): Promise<void>;
   /** Moves an object inside the store, from the private prefix to the public one (0233). */
   move(from: string, to: string): Promise<void>;
+  /**
+   * A GET for exactly this key, for a short while (E5: a milestone's evidence, which lives
+   * under the private `stages/` prefix and is served only to the two parties). Optional
+   * because the seam predates it: a store without it answers 503 `not_configured` on the
+   * routes that need one, never a public address for a private object.
+   */
+  signGet?(key: string, expiresInSeconds: number): Promise<{ url: string; expiresInSeconds: number }>;
 }

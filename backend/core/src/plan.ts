@@ -10,6 +10,14 @@ import type { Queryer } from './properties.ts';
 
 export type PlanRole = 'customer' | 'contractor';
 
+/**
+ * One photograph on a milestone. `url` is an ADDRESS only for a legacy picture the loader
+ * wrote (a Firebase public address, no upload behind it); a picture attached through E5 is a
+ * private `stage_evidence` object and has none — the API serves it to a party through a
+ * signed GET (`stagePhotoKey`), so `url` is null and the route builds its own address.
+ */
+export interface PlanPhoto { ordinal: number; url: string | null }
+
 export interface PlanStage {
   id: string;
   key: string;
@@ -20,7 +28,7 @@ export interface PlanStage {
   note: string;
   dueAt: string | null;
   updatedAt: string;
-  photos: string[];
+  photos: PlanPhoto[];
 }
 
 export interface PlanView {
@@ -53,8 +61,9 @@ export async function planFor(tx: Queryer, requestId: string): Promise<PlanView 
   const { rows } = await tx.query(
     `SELECT s.id, s.stage_key, s.ordinal, s.title, s.amount, s.status::text AS status, s.note,
             s.due_at::text AS due_at, s.updated_at,
-            coalesce((SELECT array_agg(ph.url ORDER BY ph.ordinal)
-                        FROM plan_stage_photos ph WHERE ph.stage_id = s.id), '{}') AS photos
+            coalesce((SELECT jsonb_agg(jsonb_build_object('ordinal', ph.ordinal,
+                                     'url', CASE WHEN ph.upload_id IS NULL THEN ph.url END) ORDER BY ph.ordinal)
+                        FROM plan_stage_photos ph WHERE ph.stage_id = s.id), '[]'::jsonb) AS photos
        FROM plan_stages s WHERE s.plan_id = $1 ORDER BY s.ordinal, s.id`, [requestId]);
   return {
     requestId: String(p.request_id),
@@ -79,7 +88,8 @@ export async function planFor(tx: Queryer, requestId: string): Promise<PlanView 
       note: String(s.note ?? ''),
       dueAt: s.due_at === null || s.due_at === undefined ? null : String(s.due_at),
       updatedAt: new Date(s.updated_at as string).toISOString(),
-      photos: (s.photos as string[] | null) ?? [],
+      photos: ((s.photos as { ordinal: number; url: string | null }[] | null) ?? [])
+        .map((ph) => ({ ordinal: Number(ph.ordinal), url: ph.url === null || ph.url === undefined ? null : String(ph.url) })),
     })),
   };
 }
@@ -200,4 +210,44 @@ export async function closePlan(tx: Queryer, requestId: string): Promise<CloseOu
       default: throw err;
     }
   }
+}
+
+export type PhotosOutcome =
+  | { outcome: 'set'; photos: number }
+  | { outcome: 'unknown' | 'not_the_contractor' | 'finished' | 'too_many_photos' | 'duplicate_photo' | 'unknown_photo' };
+
+/**
+ * E5. The contractor's evidence on a milestone, the whole set replaced: the caller's own
+ * completed `stage_evidence` uploads (0268). The stage must belong to the project named, or
+ * it is `unknown` — one answer with "not a party" and "no such milestone".
+ */
+export async function setStagePhotos(
+  tx: Queryer, requestId: string, stageId: string, uploadIds: string[],
+): Promise<PhotosOutcome> {
+  const { rows: [pair] } = await tx.query('SELECT 1 FROM plan_stages WHERE id = $1 AND plan_id = $2', [stageId, requestId]);
+  if (!pair) return { outcome: 'unknown' };
+  const { rows: [r] } = await tx.query(
+    'SELECT outcome, photos FROM plan_stage_photos_set($1, $2::uuid[])', [stageId, uploadIds]);
+  switch (r?.outcome) {
+    case 'set': return { outcome: 'set', photos: Number(r.photos ?? 0) };
+    case 'unknown': case 'not_the_contractor': case 'finished':
+    case 'too_many_photos': case 'duplicate_photo': case 'unknown_photo':
+      return { outcome: r.outcome };
+    default: throw new Error(`plan_stage_photos_set answered '${String(r?.outcome)}'`);
+  }
+}
+
+/**
+ * E5's read half: where one photograph's bytes are, for a party. `plan_stage_photos_party`
+ * (RLS) hides the row from anyone else, so a stranger and a missing picture are one answer:
+ * `null`. `key` is the object key of an E5 upload; `url` is a legacy address the loader kept.
+ */
+export async function stagePhoto(
+  tx: Queryer, requestId: string, stageId: string, ordinal: number,
+): Promise<{ key: string } | { url: string } | null> {
+  const { rows: [r] } = await tx.query(
+    `SELECT ph.url, ph.upload_id FROM plan_stage_photos ph JOIN plan_stages s ON s.id = ph.stage_id
+      WHERE ph.stage_id = $1 AND s.plan_id = $2 AND ph.ordinal = $3`, [stageId, requestId, ordinal]);
+  if (!r) return null;
+  return r.upload_id ? { key: String(r.url) } : { url: String(r.url) };
 }
