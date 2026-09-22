@@ -1628,22 +1628,47 @@ describe('every table can be addressed and secured', () => {
            AND coalesce(array_length(p.proargtypes, 1), 0) = 0
            AND has_function_privilege('mokawlon_worker', p.oid, 'EXECUTE')
          ORDER BY 1`)).rows;
-      assert.ok(zero.length >= 5,
-        `only ${zero.length} zero-argument definers are reachable by the worker — the query `
-        + 'has probably stopped matching, and a sweep over nothing passes everything');
+      // THE FLOOR IS 1, NOT 5, AND BATCH 31 IS WHY. When this was written the worker could
+      // execute seven zero-argument definers, all but one of them by the blanket default;
+      // 0258 left it `app_is_moderator()`, which a policy evaluates rather than the worker
+      // calling. So the sweep below now runs over a much smaller set, and its value has
+      // changed with it: it is no longer mainly a sweep, it is the TRIPWIRE for the next
+      // zero-argument definer that arrives worker-reachable — which, until `bootstrap.sql`'s
+      // event trigger reaches a given database, is still every one of them.
+      assert.ok(zero.length >= 1,
+        `no zero-argument definer is reachable by the worker — either the query has stopped `
+        + 'matching, or app_is_moderator lost its grant and the policies that call it now '
+        + 'fail with "permission denied" instead of returning no rows');
 
       const touched = async () => Number((await worker.query(
         `SELECT coalesce(sum(n_tup_ins + n_tup_upd + n_tup_del), 0)::bigint AS n
            FROM pg_stat_xact_all_tables`)).rows[0].n);
+
+      // The control's fixture, made by the OWNER because the worker can write no table —
+      // which is the assertion two blocks up, so it is the reason this cannot be done inline.
+      // Declared in backend/etl/fixtures/known-numbers.txt.
+      await db.query("DELETE FROM accounts WHERE phone = '+966552180013'");
+      const quotaAccount = (await db.query(
+        `INSERT INTO accounts (phone, name, is_canary) VALUES ('+966552180013', 'مقياس', true)
+         RETURNING id`)).rows[0].id;
+
       const wroteAsNobody = [];
       await worker.query('BEGIN');
       try {
         // POSITIVE CONTROL, and it has to go through a definer too, since the assertion
         // above says the worker can write no table directly. Without it a row of zeroes
         // below is equally well a counter that never moves.
+        //
+        // IT USED TO BE `rate_limit_take` AND BATCH 31 REVOKED THAT, which is worth a line:
+        // a control is code like any other, it can be broken by the change under test, and a
+        // control that raises makes the test red for a reason that is not the finding. The
+        // replacement is chosen from the 22 the worker KEEPS, so it moves with that list
+        // rather than with the whole catalogue — and it takes a REAL account, because
+        // `push_quota` has a foreign key and a random uuid raises 23503 instead of writing,
+        // which is a control that proves nothing while looking like it failed.
         await worker.query('SAVEPOINT c');
         const c0 = await touched();
-        await worker.query("SELECT rate_limit_take('probe', 'zero-arg-sweep', 1000, interval '1 hour', 1000)");
+        await worker.query('SELECT push_quota_take($1, 100, false)', [quotaAccount]);
         const c1 = await touched();
         await worker.query('ROLLBACK TO SAVEPOINT c');
         assert.ok(c1 > c0,
@@ -1662,7 +1687,10 @@ describe('every table can be addressed and secured', () => {
           const after = await touched();
           if (after !== before) wroteAsNobody.push(`${d.fn}()  ${outcome}, and changed ${after - before} row(s)`);
         }
-      } finally { await worker.query('ROLLBACK'); }
+      } finally {
+        await worker.query('ROLLBACK');
+        await db.query("DELETE FROM accounts WHERE phone = '+966552180013'");
+      }
 
       assert.deepEqual(wroteAsNobody, [],
         'these definers wrote rows for a caller with no identity, reached by a login that '
@@ -1861,6 +1889,80 @@ describe('every table can be addressed and secured', () => {
       + 'so the refusal branch cannot be reached by the caller who proved least:\n  '
       + `${bad.join('\n  ')}\n  `
       + 'Put the permit under a positively-true WHEN, or use IS DISTINCT FROM.');
+  });
+
+  test('and the definers the WORKER may execute are the ones we named', async () => {
+    // THE OTHER HALF OF THE ONE BELOW, and it did not exist until batch 31. The event
+    // trigger in `bootstrap.sql` takes the blanket EXECUTE back from PUBLIC, `mokawlon_ro`
+    // and `mokawlon_app` on every new definer; it never named `mokawlon_worker`. So the
+    // REVOKE-by-default / GRANT-by-name discipline — and the reconciliation below that makes
+    // it stick — covered one of the two roles that get the blanket grant, and the asymmetry
+    // was invisible because it is an ABSENCE: every reading of either confirms the roles they
+    // NAME are handled.
+    //
+    // 0258 revoked the 55 the worker does not use and `bootstrap.sql` now names it in the
+    // trigger. THIS TEST IS WHAT ACTUALLY HOLDS THE PROPERTY, because the bootstrap edit
+    // reaches only databases built from empty AFTER it — and an event trigger cannot be
+    // changed by a migration at all, since it and its function are owned by `postgres` while
+    // migrations run as the non-superuser `mokawlon_owner` (measured: `CREATE OR REPLACE`
+    // from a migration is refused 42501 `must be owner of function`). A database built before
+    // that edit keeps the old behaviour forever, and only this list will say so.
+    //
+    // WHY IT IS A LIST AND NOT A RULE. There is no predicate separating "the worker needs
+    // this" from "the worker happens to hold this" — it is a product decision per function,
+    // and the 22 below were derived by REVOKE-AND-RUN (revoke all, run both suites, read the
+    // needed set from what breaks) rather than by reading `worker.ts`, which is one of two
+    // declared consumers: `bootstrap.sql` says "the outbox worker AND THE CRON JOBS", and
+    // most of the cron half is not written yet.
+    const WORKER_NAMED = [
+      // The outbox loop. Held only by the blanket default until 0258 — revoking it without
+      // measuring would have stopped the worker claiming, acking or failing a single job.
+      'outbox_claim(integer,interval)', 'outbox_claim_kinds(text[],integer,interval)',
+      'outbox_ack(uuid)', 'outbox_fail(uuid,text)',
+      // Push delivery.
+      'push_allowed(uuid,uuid)', 'push_quota_take(uuid,integer,boolean)', 'push_job(uuid)',
+      'push_token_bury(text,text)',
+      // The sweeps — the cron half of the charter. No suite calls these AS THE WORKER, and
+      // they are kept deliberately: `a sweep the worker cannot execute is a sweep that never
+      // runs` is asserted elsewhere in this file, and the consumer is unwritten rather than
+      // absent.
+      'retire_expired_ads(integer)', 'retire_expired_listings(integer)',
+      'retire_expired_properties(integer)', 'owner_visibility_sweep(integer)',
+      'suspension_end_sweep(integer)', 'property_licence_sweep(integer)',
+      'session_expire_due(integer)',
+      // Uploads: what nobody finished, what nobody references, and forgetting one.
+      'uploads_stale(integer)', 'uploads_detached(integer)', 'upload_forget(uuid)',
+      // Verification: the scan it claims and the two results it records.
+      'verification_claim_scan(uuid,integer)',
+      'verification_record_scan(uuid,uuid,integer,boolean,boolean,text)',
+      'verification_record_registry(uuid,uuid,registry_outcome,text,text)',
+      // AND THE PREDICATES A POLICY EVALUATES UNDERNEATH THE WORKER'S OWN READS. Not doors
+      // it opens: revoking one does not refuse a call, it makes a SELECT fail with
+      // "permission denied" instead of returning no rows. Derived from the catalogue —
+      // every definer named in a policy expression on a table the worker may SELECT —
+      // because the revoke-and-run's own output does not name them: that failure reads
+      // `the worker cannot read these at all: project_plans`, not `permission denied for
+      // function`, and grepping for the latter is measuring the projection, not the set.
+      'app_is_moderator()', 'plan_role_of(uuid)',
+    ].sort();
+
+    const actual = (await rows(`
+      SELECT replace(p.oid::regprocedure::text, ' ', '') AS f
+        FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+       WHERE n.nspname = 'public' AND p.prokind = 'f' AND p.prosecdef
+         AND p.prorettype <> 'trigger'::regtype
+         AND has_function_privilege('mokawlon_worker', p.oid, 'EXECUTE')
+       ORDER BY 1`)).map((r) => r.f);
+
+    // A floor, because two empty lists are also deepEqual.
+    assert.ok(WORKER_NAMED.length >= 20,
+      `the declared list has ${WORKER_NAMED.length} entries; it has been emptied rather than edited`);
+    assert.deepEqual(actual, WORKER_NAMED,
+      'the worker\'s definer surface is not the one declared here. A definer it GAINED is the '
+      + 'blanket ALTER DEFAULT PRIVILEGES creeping back — decide whether the worker should '
+      + 'reach it and add it here, or REVOKE it in a migration. One it LOST is either a '
+      + '`CREATE OR REPLACE` that dropped the grant without restating it, or a database built '
+      + 'before 0258.');
   });
 
   test('and the definers the application may execute are the ones we named', async () => {
@@ -3324,12 +3426,18 @@ describe('a grant cannot be talked into anything', () => {
     // That last one is the hardest kind of stale entry to notice: a reason that
     // is true and no longer load-bearing, which re-reading cannot detect.
     const OPEN_BY_DESIGN = {
+      // REMOVED IN BATCH 31, and the removal is the point rather than tidying: `complaint_open`
+      // and `conversation_recount` were exempted here because they were REACHABLE and
+      // unguarded. Both were reachable only by `mokawlon_worker`, and only because of the
+      // blanket default 0258 drained — the event trigger had already taken them from the app.
+      // Now nothing can call either directly; both are still called from inside other
+      // definers, which needs no grant. An entry here may never claim unreachability (see
+      // below), so an entry that BECOMES unreachable has to leave rather than gain a sentence.
       complaint_register: 'anyone may file a complaint — that is the whole point of the register',
       // Nothing here may claim to be unreachable — a function whose EXECUTE is
       // actually revoked never reaches this filter, so an entry saying so is
       // the shape that hid `complaint_stage`: an unguarded definer INSERT into
       // an append-only register, exempted by a comment that was not true.
-      complaint_open: 'the credential IS the pair it takes — a case number and the phone it was filed under',
       otp_issue: 'requesting a code is the anonymous act; the cooldown and the daily cap are enforced inside it rather than by the caller',
       otp_verify: 'the credential IS the hash it takes, and it returns an outcome rather than the stored hash — there is nothing to read back',
       otp_bind_account: 'scoped by its own WHERE to a code that has already verified; with no such row it updates nothing',
@@ -3338,11 +3446,10 @@ describe('a grant cannot be talked into anything', () => {
       session_rotate: 'the credential IS the hash it takes — the refresh token only its holder has, unreadable to both roles — and it answers an outcome, never a stored hash',
       account_register: 'a single-use signup ticket IS the credential, spent in the same statement that makes the account for the number it proved',
       otp_account: 'the credential IS the proof it takes — minted by otp_verify for that number, live and unspent — and it answers one account id for that one number; without the code there is no proof, so it cannot tell whether a number is registered (0219)',
-      conversation_recount: 'derives two counters from rows that are already there; it cannot invent one',
       property_advertiser_name: 'a public read, not a door: it returns the advertiser name REGA requires beside an advert, only for a row properties_live shows, and NULL for anything else — the page it serves prints the same name to everyone (0215)',
       property_firestore_id: 'a public read, not a door: a live advert\'s Firestore auto-id, which is already its public URL, and NULL for anything not live; for the writes that stay on Firestore until the write flip (0215)',
-      contractor_is_visible: 'a policy predicate rather than a door: accounts_read calls it as the app, the worker AND analytics (0214), so it cannot authorise a caller. It answers whether an id is a contractor the public directory shows — which the directory itself publishes — and false for anything else',
-      account_is_live: 'a board predicate rather than a door: every `*_board` policy calls it, as the app, the worker AND analytics, so it cannot authorise a caller — a policy whose own predicate is unexecutable fails with "permission denied" instead of with zero rows. It answers one boolean about an account id and returns false for one that is nobody, so it separates neither a suspended account from a deleted one nor either from an id that never existed',
+      contractor_is_visible: 'a policy predicate rather than a door: accounts_read calls it as the app AND analytics (as the worker too until batch 31 revoked it, the worker reading no table the policy guards), so it cannot authorise a caller. It answers whether an id is a contractor the public directory shows — which the directory itself publishes — and false for anything else',
+      account_is_live: 'a board predicate rather than a door: every `*_board` policy calls it, as the app AND analytics, so it cannot authorise a caller (the worker held it until batch 31 and reads none of those tables, which is why revoking it broke nothing) — a policy whose own predicate is unexecutable fails with "permission denied" instead of with zero rows. It answers one boolean about an account id and returns false for one that is nobody, so it separates neither a suspended account from a deleted one nor either from an id that never existed',
       slug_resolve: 'takes an address and returns where it went. Resolving a published address is what an anonymous visitor following a year-old link does, so there is no caller to authorise — and it cannot enumerate, which is the property that matters: the table is unreadable to every role precisely because `old_slug` for a worker IS the account phone',
     };
     const reachable = await rows(`

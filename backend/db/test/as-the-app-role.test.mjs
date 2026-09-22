@@ -484,9 +484,17 @@ describe('the worker is a login, not a second application role', () => {
   });
 
   test('it cannot name itself a person, however it asks', async () => {
-    // The only thing containing the worker's definer surface is that
-    // `app_account_id()` is NULL for it, so every guard deriving a person
-    // refuses. That was an argument and not an assertion until now.
+    // WHAT CONTAINS THE WORKER IS NOW TWO LAYERS, AND BATCH 31 ADDED THE OUTER
+    // ONE. This comment used to say the ONLY thing containing the worker's
+    // definer surface was that `app_account_id()` is NULL for it. That was
+    // true, and it was the weaker of the two possible answers: it made every
+    // door's own body responsible, forever, for a caller it was not written
+    // for. 0258 revoked the worker's EXECUTE on the 55 definers it does not
+    // use, so these doors are not reachable at all — and the refusals below
+    // moved from 23503/42501-by-the-door to 42501-by-the-grant.
+    //
+    // The identity assertions stay and are still the inner layer, which is what
+    // holds on the 22 the worker DOES keep.
     await worker.query('BEGIN');
     await worker.query("SELECT set_config('app.account_id',$1,true)", [fixture.customer]);
     await worker.query("SELECT set_config('app.role','moderator',true)");
@@ -495,18 +503,25 @@ describe('the worker is a login, not a second application role', () => {
     assert.equal(rows[0].who, null, 'the worker named itself a person');
     assert.equal(rows[0].mod, false);
     assert.equal(rows[0].etl, false);
-    // And the doors that derive one refuse it. A savepoint per statement, or
-    // the first refusal aborts the transaction and the rest read as refused
-    // without ever running.
+    // And the doors that derive a person are refused — BY THE GRANT NOW, both of
+    // them, which is why they share a code where they used to differ. A
+    // savepoint per statement, or the first refusal aborts the transaction and
+    // the rest read as refused without ever running.
     //
-    // THE CODES DIFFER PER DOOR AND THAT IS THE POINT, not an inconvenience.
-    // `moderator_elevate` refuses with 42501 because it is about permission.
-    // `request_complete` answers 23503 «no such project» since 0256, because it
+    // WHAT THE OLD VERSION OF THIS ASSERTION WAS FOR, recorded because the
+    // property it proved is still worth proving and this test no longer does:
+    // `request_complete` answered 23503 «no such project» since 0256, because it
     // collapses «not yours» into «not there» so a caller cannot learn which ids
-    // are real — and a worker with a NULL `app_account_id()` is «not yours» like
-    // anybody else. Asserting one code for both would have made this test pass on
-    // whichever refusal happened to arrive.
-    for (const [sql, codes] of [[`SELECT request_complete('${fixture.mine}')`, ['23503']],
+    // are real, and a worker with a NULL `app_account_id()` was «not yours» like
+    // anybody else. That demonstrated the DOOR refusing. Since 0258 the worker
+    // cannot reach the door, so the demonstration has nowhere to stand for this
+    // role — the door-level collapse is proved for the app role instead, in
+    // `0256`'s and `0257`'s own tests, where a real caller can reach it.
+    //
+    // Asserting one code for both was wrong when they differed; asserting they
+    // differ would now be wrong for the opposite reason. Either way the code is
+    // read from the refusal rather than assumed.
+    for (const [sql, codes] of [[`SELECT request_complete('${fixture.mine}')`, ['42501']],
                                 [`SELECT moderator_elevate(gen_random_uuid(), 1)`, ['42501']]]) {
       await worker.query('SAVEPOINT w');
       await assert.rejects(() => worker.query(sql), refused(codes));

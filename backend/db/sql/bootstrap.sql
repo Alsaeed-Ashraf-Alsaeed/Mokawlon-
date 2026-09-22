@@ -233,7 +233,29 @@ BEGIN
     EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC, mokawlon_ro',
                    obj.object_identity);
     IF obj.prosecdef THEN
-      EXECUTE format('REVOKE ALL ON FUNCTION %s FROM mokawlon_app',
+      -- BOTH ROLES THAT GET THE BLANKET GRANT. `ALTER DEFAULT PRIVILEGES` above
+      -- grants EXECUTE on every new function to `mokawlon_app` AND
+      -- `mokawlon_worker`, and until batch 31 this line named only the app — so
+      -- the REVOKE-by-default / GRANT-by-name discipline the whole schema rests
+      -- on applied to ONE of the two. Measured then: 118 definers, 77 reachable
+      -- by the worker, 16 granted by name, and a definer created and granted to
+      -- NOBODY came out `worker=true app=false` on two independent containers.
+      --
+      -- The asymmetry was invisible because it is an ABSENCE: every reading of
+      -- this loop confirms the roles it NAMES are handled, and a role that is
+      -- not named produces nothing to notice. (`mokawlon-a0` found it; the
+      -- harm it had already allowed is in 0258's header.)
+      --
+      -- AND THIS FILE IS THE ONLY PLACE IT CAN BE FIXED. The event trigger and
+      -- this function are owned by `postgres`, migrations run as the
+      -- non-superuser `mokawlon_owner`, and `CREATE OR REPLACE` on a function
+      -- you do not own is refused 42501 `must be owner of function`. Measured
+      -- by trying it as a migration first. So there is no forward-only fix for
+      -- this line, and a database built before this edit keeps the old
+      -- behaviour forever — which is why `schema-audit` also reconciles the
+      -- worker's definer set against a declared list, and that test is what
+      -- actually holds the property on any database this edit did not reach.
+      EXECUTE format('REVOKE ALL ON FUNCTION %s FROM mokawlon_app, mokawlon_worker',
                      obj.object_identity);
     END IF;
   END LOOP;
