@@ -340,3 +340,186 @@ describe('editing a sponsored announcement (I4)', () => {
     await app.close();
   });
 });
+
+// ---------------------------------------------------------------------------------------
+// I5–I11 — the announcement's life after it is posted (batch 27)
+
+const approveInDb = (id: string) => owner!.query(
+  `UPDATE sponsored_ads SET status = 'approved', reviewed_at = now() WHERE id = $1`, [id]);
+
+describe('pausing, withdrawing and listing my own (I5, I6, I8, I9)', () => {
+  test('pausing does not cost the publisher their approval, and has ONE field', async (t) => {
+    if (needDb(t)) return;
+    const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
+    const { id } = (await post(app, draft())).json();
+    await approveInDb(id);
+    const off = await app.inject({ method: 'PATCH', url: `/api/v1/ads/${id}/active`,
+      payload: { isActive: false }, headers: me.headers });
+    assert.equal(off.statusCode, 200, JSON.stringify(off.json()));
+    assert.deepEqual(off.json(), { isActive: false });
+    assert.equal((await owner!.query('SELECT status FROM sponsored_ads WHERE id = $1', [id])).rows[0].status,
+      'approved', 'pausing sent the announcement back for review');
+    // ONE FIELD. Its siblings take `dealStatus` too; this table has no such column, so
+    // sending one is a 400 rather than a value silently dropped.
+    assert.equal((await app.inject({ method: 'PATCH', url: `/api/v1/ads/${id}/active`,
+      payload: { isActive: true, dealStatus: 'sold' }, headers: me.headers })).statusCode, 400);
+    // AND IT ALWAYS SWITCHES BACK ON. A property can be refused here on a lapsed licence;
+    // an announcement has no licence, so there is no refusal to have.
+    const on = await app.inject({ method: 'PATCH', url: `/api/v1/ads/${id}/active`,
+      payload: { isActive: true }, headers: me.headers });
+    assert.deepEqual([on.statusCode, on.json()], [200, { isActive: true }]);
+
+    // A STRANGER'S ANNOUNCEMENT IS A 404, and this case was missing until a surviving mutant
+    // pointed at it: removing the publisher clause from `setAdActive` left every test green,
+    // because nothing here had ever tried to pause somebody else's row. The mutant still
+    // survives — `sponsored_ads_own` refuses another account's UPDATE, so the clause is
+    // redundant today exactly as it is in `editAd` — but the BEHAVIOUR is pinned now, which
+    // is what was actually missing. Disclosed rather than presented as a kill.
+    await owner!.query('DELETE FROM accounts WHERE phone = $1', [STRANGER]);
+    const them = (await owner!.query(
+      `INSERT INTO accounts (phone, name, is_canary) VALUES ($1, 'غريب', true) RETURNING id`,
+      [STRANGER])).rows[0].id;
+    const theirs = (await owner!.query(
+      `INSERT INTO sponsored_ads (publisher_id, slug, title, details, kind, is_active)
+       VALUES ($1, $2, 'إعلان الغريب', 'تفاصيل', 'offering', true) RETURNING id`,
+      [them, `غريب-pause-${Date.now()}`])).rows[0].id;
+    assert.equal((await app.inject({ method: 'PATCH', url: `/api/v1/ads/${theirs}/active`,
+      payload: { isActive: false }, headers: me.headers })).statusCode, 404,
+      'a stranger paused somebody else\'s announcement');
+    assert.equal((await owner!.query(
+      'SELECT is_active FROM sponsored_ads WHERE id = $1', [theirs])).rows[0].is_active, true,
+      'the stranger\'s announcement was switched off');
+    await app.close();
+  });
+
+  test('withdrawing is final and lets the pictures go; a stranger gets 404', async (t) => {
+    if (needDb(t)) return;
+    const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
+    const pics = [await uploaded(app), await uploaded(app)];
+    const { id } = (await post(app, draft({ uploadIds: pics }))).json();
+    await approveInDb(id);
+    const gone = await app.inject({ method: 'DELETE', url: `/api/v1/ads/${id}`, headers: me.headers });
+    assert.equal(gone.statusCode, 204);
+    const row = (await owner!.query(
+      'SELECT deleted_at, is_active FROM sponsored_ads WHERE id = $1', [id])).rows[0];
+    assert.ok(row.deleted_at);
+    assert.equal(row.is_active, false);
+    assert.equal(Number((await owner!.query(
+      'SELECT count(*) FROM uploads WHERE id = ANY($1) AND detached_at IS NOT NULL', [pics])).rows[0].count),
+      2, 'the withdrawn announcement\'s pictures are stored for ever');
+    // Twice over is a 404, and a withdrawn announcement is no longer pausable or editable.
+    assert.equal((await app.inject({ method: 'DELETE', url: `/api/v1/ads/${id}`, headers: me.headers })).statusCode, 404);
+    assert.equal((await app.inject({ method: 'PATCH', url: `/api/v1/ads/${id}/active`,
+      payload: { isActive: true }, headers: me.headers })).statusCode, 404);
+    assert.equal((await app.inject({ method: 'GET', url: `/api/v1/me/ads/${id}`, headers: me.headers })).statusCode, 404);
+    await app.close();
+  });
+
+  test('/me/ads shows what no strip shows, and ONLY the caller\'s', async (t) => {
+    if (needDb(t)) return;
+    const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
+    const { id } = (await post(app, draft({ tradeIds: [trades[0], trades[1]] }))).json();
+    // SOMEBODY ELSE'S, approved, so the list has something to leak. `sponsored_ads_board`
+    // lets the app role SELECT every approved row, so RLS does not scope this route — the
+    // WHERE is the only layer, and a single-publisher fixture could not tell.
+    await owner!.query('DELETE FROM accounts WHERE phone = $1', [STRANGER]);
+    const them = (await owner!.query(
+      `INSERT INTO accounts (phone, name, is_canary) VALUES ($1, 'غريب', true) RETURNING id`,
+      [STRANGER])).rows[0].id;
+    const theirs = (await owner!.query(
+      `INSERT INTO sponsored_ads (publisher_id, slug, title, details, kind)
+       VALUES ($1, $2, 'إعلان الغريب', 'تفاصيل', 'offering') RETURNING id`,
+      [them, `غريب-ad-${Date.now()}`])).rows[0].id;
+    await approveInDb(theirs);
+
+    const mine = (await app.inject({ method: 'GET', url: '/api/v1/me/ads', headers: me.headers })).json();
+    const ids = mine.items.map((i: { id: string }) => i.id);
+    assert.ok(ids.includes(id), 'the publisher cannot see their own announcement');
+    assert.ok(!ids.includes(theirs), 'the list leaked another account\'s announcement');
+    const row = mine.items.find((i: { id: string }) => i.id === id);
+    assert.equal(row.status, 'pending');
+    assert.deepEqual(row.tradeIds, [trades[0], trades[1]]);
+    assert.equal(Number(row.price), 1250, 'the generated price is not published');
+
+    // I9 — one by id, and a stranger's is a 404 rather than a different answer.
+    const one = await app.inject({ method: 'GET', url: `/api/v1/me/ads/${id}`, headers: me.headers });
+    assert.equal(one.statusCode, 200);
+    assert.equal(one.json().id, id);
+    assert.equal((await app.inject({ method: 'GET', url: `/api/v1/me/ads/${theirs}`,
+      headers: me.headers })).statusCode, 404, 'a stranger\'s announcement was readable by id');
+    await app.close();
+  });
+});
+
+describe('the moderator\'s queue and decision (I10, I11)', () => {
+  test('403 for a publisher; oldest-first, filtered and exclusive for a moderator', async (t) => {
+    if (needDb(t)) return;
+    const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
+    const first = (await post(app, draft({ title: 'إعلان أول' }))).json().id;
+
+    const seen = await app.inject({ method: 'GET', url: '/api/v1/admin/ads', headers: me.headers });
+    assert.deepEqual([seen.statusCode, seen.json().error.reason], [403, 'not_elevated']);
+    assert.equal((await app.inject({ method: 'POST', url: `/api/v1/admin/ads/${first}/decision`,
+      payload: { status: 'approved' }, headers: me.headers })).statusCode, 403);
+
+    await owner!.query('INSERT INTO moderators (account_id) VALUES ($1) ON CONFLICT DO NOTHING', [me.id]);
+    const session = (await owner!.query(
+      'SELECT id FROM sessions WHERE account_id = $1 AND revoked_at IS NULL ORDER BY created_at DESC LIMIT 1',
+      [me.id])).rows[0].id;
+    await owner!.query(
+      `INSERT INTO moderator_elevations (account_id, session_id, expires_at)
+       VALUES ($1, $2, now() + interval '12 hours')`, [me.id, session]);
+    try {
+      // A QUEUE NEEDS MORE THAN ONE ROW: a second pending one that is NEWER, one already
+      // approved, and one withdrawn. Three mutants survived on the listings side without this.
+      const second = (await post(app, draft({ title: 'إعلان ثانٍ' }))).json().id;
+      const done = (await post(app, draft({ title: 'إعلان ثالث' }))).json().id;
+      await approveInDb(done);
+      const gone = (await post(app, draft({ title: 'إعلان رابع' }))).json().id;
+      await app.inject({ method: 'DELETE', url: `/api/v1/ads/${gone}`, headers: me.headers });
+
+      const queue = (await app.inject({ method: 'GET', url: '/api/v1/admin/ads', headers: me.headers })).json();
+      const ids = queue.items.map((i: { id: string }) => i.id);
+      assert.ok(ids.includes(first) && ids.includes(second), 'a pending announcement is missing');
+      assert.ok(!ids.includes(done), 'an approved announcement is in the pending queue');
+      assert.ok(!ids.includes(gone), 'a WITHDRAWN announcement is in the queue');
+      assert.ok(ids.indexOf(first) < ids.indexOf(second), 'the queue is not oldest-first');
+      const row = queue.items.find((i: { id: string }) => i.id === first);
+      assert.equal(row.publisherId, me.id);
+      assert.ok(typeof row.updatedAt === 'string');
+      const approved = (await app.inject({ method: 'GET', url: '/api/v1/admin/ads?status=approved',
+        headers: me.headers })).json();
+      const aids = approved.items.map((i: { id: string }) => i.id);
+      assert.ok(aids.includes(done) && !aids.includes(first), 'the status filter does not filter');
+
+      // THE DECISION, on somebody else's so the publisher is actually told.
+      await owner!.query('DELETE FROM accounts WHERE phone = $1', [STRANGER]);
+      const them = (await owner!.query(
+        `INSERT INTO accounts (phone, name, is_canary) VALUES ($1, 'غريب', true) RETURNING id`,
+        [STRANGER])).rows[0].id;
+      await owner!.query('UPDATE sponsored_ads SET publisher_id = $2 WHERE id = $1', [second, them]);
+      const decided = await app.inject({ method: 'POST', url: `/api/v1/admin/ads/${second}/decision`,
+        payload: { status: 'rejected', note: 'المحتوى لا يطابق شروط النشر' }, headers: me.headers });
+      assert.equal(decided.statusCode, 200, JSON.stringify(decided.json()));
+      const after = (await owner!.query(
+        'SELECT status, review_note FROM sponsored_ads WHERE id = $1', [second])).rows[0];
+      assert.equal(after.status, 'rejected');
+      const notice = (await owner!.query(
+        `SELECT title, body, type::text AS type FROM notifications
+          WHERE account_id = $1 ORDER BY created_at DESC LIMIT 1`, [them])).rows[0];
+      assert.equal(notice.title, 'لم يتم نشر إعلانك المموّل');
+      assert.equal(notice.body, 'إعلانك "إعلان ثانٍ": المحتوى لا يطابق شروط النشر');
+      assert.equal(notice.type, 'sponsoredAdUpdate');
+
+      // A withdrawn announcement is a 404, and `pending` is not a decision a route may make.
+      assert.equal((await app.inject({ method: 'POST', url: `/api/v1/admin/ads/${gone}/decision`,
+        payload: { status: 'approved' }, headers: me.headers })).statusCode, 404);
+      assert.equal((await app.inject({ method: 'POST', url: `/api/v1/admin/ads/${first}/decision`,
+        payload: { status: 'pending' }, headers: me.headers })).statusCode, 400);
+    } finally {
+      await owner!.query('DELETE FROM moderator_elevations WHERE account_id = $1', [me.id]);
+      await owner!.query('DELETE FROM moderators WHERE account_id = $1', [me.id]);
+    }
+    await app.close();
+  });
+});

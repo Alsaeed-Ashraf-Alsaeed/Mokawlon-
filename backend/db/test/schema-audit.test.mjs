@@ -134,6 +134,8 @@ const APP_DEFINERS = [
   // 25 (0248): withdrawing a property advertisement. Same shape and same answers as the
   // listings door — a row that is not the caller's, or is already withdrawn, is `unknown`.
   { sig: 'property_withdraw(uuid)', call: 'property_withdraw($1)', open: null },
+  // 27 (0252): the third withdrawal door. Same shape and same answers as its siblings.
+  { sig: 'ad_withdraw(uuid)', call: 'ad_withdraw($1)', open: null },
   { sig: 'blocked_between(uuid,uuid)', call: 'blocked_between($1,$2)',
     open: null },
   // Decision P's guard. Same shape and same reason as the one above: a definer
@@ -2276,6 +2278,7 @@ describe('nothing is declared and then forgotten', () => {
       'ad_photos_set',                                     // 26: and the announcement's, too (0251)
       'property_review',                                  // 25: and it tells the owner (0249)
       'property_withdraw',                                // 25: off the board, pictures let go (0248)
+      'ad_withdraw',                                      // 27: and the announcement's (0252)
       'retire_expired_properties',
       'property_licence_sweep',                           // 18a: the worker's, and the notice (0226)
       'outbox_claim_kinds', 'push_job',                   // 18b: the queue by kind, and one push (0228)
@@ -2915,12 +2918,17 @@ describe('a grant cannot be talked into anything', () => {
         'listing_withdraw',
         // 25: the property advertisement's withdrawal, on the same terms (0248).
         'property_withdraw',
+        // 27: and the announcement's, the third of that family (0252).
+        'ad_withdraw',
         // 23: the decision writes the listing and the seller's notice in one transaction, and
         // answers `decided` or `unknown` — nothing keeps either (0243).
         'listing_review',
         // 25: the property decision writes the advertisement and the owner's notice in one
         // transaction, and answers `decided` or `unknown` — nothing keeps either (0249).
-        'property_review']],
+        'property_review',
+        // 27: the announcement's decision writes the row and the publisher's notice in one
+        // transaction, and answers `decided` or `unknown` — nothing keeps either (0253).
+        'ad_review']],
       ['a JS helper in the exporter shares the name; the SQL digest is reached, and pinned, through '
        + 'complaint_digest', ['digest']],
     ];

@@ -16,7 +16,10 @@
 
 import type { FastifyInstance } from 'fastify';
 import { withActor } from '../../core/src/actor.ts';
-import { createAd, editAd, type AdDraft } from '../../core/src/ad-write.ts';
+import {
+  adQueue, createAd, decideAd, editAd, myAd_, myAds, setAdActive, withdrawAd,
+  type AdDraft,
+} from '../../core/src/ad-write.ts';
 import { errorResponses, fail, guards, type AuthRouteDeps } from './auth-routes.ts';
 
 const ERROR_WITH_FIELD = {
@@ -34,7 +37,7 @@ const ERROR_WITH_FIELD = {
 } as const;
 
 export function registerAdRoutes(app: FastifyInstance, deps: AuthRouteDeps): void {
-  const { signedIn } = guards(deps);
+  const { signedIn, elevated } = guards(deps);
 
   // ONE DEFINITION of what a publisher may say, used by the create and the edit.
   const DRAFT_BODY = {
@@ -143,5 +146,156 @@ export function registerAdRoutes(app: FastifyInstance, deps: AuthRouteDeps): voi
     if (out.outcome !== 'saved') return draftRefusal(reply, out.outcome);
     // THE NEW STATUS, said out loud. An edit sends an approved announcement back for review.
     return reply.code(200).send({ id, status: out.status });
+  });
+
+  const AD_VIEW = {
+    type: 'object',
+    properties: {
+      id: { type: 'string' }, slug: { type: 'string' }, title: { type: 'string' },
+      details: { type: 'string' }, kind: { type: 'string' }, priceText: { type: 'string' },
+      price: { type: ['number', 'null'] }, status: { type: 'string' },
+      reviewNote: { type: 'string' }, isActive: { type: 'boolean' },
+      ownerVisible: { type: 'boolean' }, cityId: { type: ['integer', 'null'] },
+      tradeIds: { type: 'array', items: { type: 'integer' } },
+      photos: { type: 'array', items: { type: 'string' } },
+      postedAt: { type: 'string' }, expiresAt: { type: ['string', 'null'] },
+    },
+    required: ['id', 'slug', 'title', 'kind', 'status', 'isActive', 'tradeIds', 'photos', 'postedAt'],
+  } as const;
+
+  // I5 — pause it, or switch it back on. NOT an edit: `is_active` is exempt from the
+  // re-review trigger, so an approved announcement keeps its approval.
+  //
+  // ONE FIELD, where the siblings take two. A listing is sold and a property is closed;
+  // `sponsored_ads` has no `deal_status` at all. And there is no licence here, so unlike a
+  // property this can never be refused — a paused announcement always switches back on.
+  app.patch('/api/v1/ads/:id/active', {
+    schema: {
+      params: { type: 'object', required: ['id'],
+        properties: { id: { type: 'string', pattern: '^[0-9a-fA-F-]{36}$' } } },
+      body: { type: 'object', additionalProperties: false, required: ['isActive'],
+        properties: { isActive: { type: 'boolean' } } },
+      response: {
+        200: { type: 'object', properties: { isActive: { type: 'boolean' } }, required: ['isActive'] },
+        ...REFUSALS,
+      },
+    },
+  }, async (req, reply) => {
+    const r = await signedIn(req, reply); if (!r) return reply;
+    const { id } = req.params as { id: string };
+    const { isActive } = req.body as { isActive: boolean };
+    const out = await withActor(r.tx, r.actor, (tx) => setAdActive(tx, id, isActive));
+    if (out.outcome === 'unknown') return fail(reply, 404, 'not_found');
+    return reply.code(200).send({ isActive: out.isActive });
+  });
+
+  // I6 — off the strip. FINAL: the pictures are let go with it (0252).
+  app.delete('/api/v1/ads/:id', {
+    schema: {
+      params: { type: 'object', required: ['id'],
+        properties: { id: { type: 'string', pattern: '^[0-9a-fA-F-]{36}$' } } },
+      response: { 204: { type: 'null' }, ...REFUSALS },
+    },
+  }, async (req, reply) => {
+    const r = await signedIn(req, reply); if (!r) return reply;
+    const { id } = req.params as { id: string };
+    const out = await withActor(r.tx, r.actor, (tx) => withdrawAd(tx, id));
+    if (out === 'unknown') return fail(reply, 404, 'not_found');
+    return reply.code(204).send();
+  });
+
+  // I8 — the publisher's own announcements, in whatever state each is in.
+  app.get('/api/v1/me/ads', {
+    schema: {
+      querystring: { type: 'object', additionalProperties: false,
+        properties: { limit: { type: 'integer', minimum: 1, maximum: 50 } } },
+      response: {
+        200: { type: 'object', properties: { items: { type: 'array', items: AD_VIEW } }, required: ['items'] },
+        ...errorResponses,
+      },
+    },
+  }, async (req, reply) => {
+    const r = await signedIn(req, reply); if (!r) return reply;
+    const { limit } = req.query as { limit?: number };
+    const items = await withActor(r.tx, r.actor, (tx) => myAds(tx, limit ?? 50));
+    return reply.code(200).send({ items });
+  });
+
+  // I9 — one of them, by id. A stranger's answers 404, the same as one that never existed,
+  // so this cannot be asked whose an announcement is.
+  app.get('/api/v1/me/ads/:id', {
+    schema: {
+      params: { type: 'object', required: ['id'],
+        properties: { id: { type: 'string', pattern: '^[0-9a-fA-F-]{36}$' } } },
+      response: { 200: AD_VIEW, ...REFUSALS },
+    },
+  }, async (req, reply) => {
+    const r = await signedIn(req, reply); if (!r) return reply;
+    const { id } = req.params as { id: string };
+    const row = await withActor(r.tx, r.actor, (tx) => myAd_(tx, id));
+    if (!row) return fail(reply, 404, 'not_found');
+    return reply.code(200).send(row);
+  });
+
+  // I10/I11 — the moderator's queue and the decision. `guards().elevated`: signed in, in
+  // `moderators`, AND holding a live elevation on THIS session, asked of the database every
+  // request rather than read from a claim.
+  const QUEUED_AD = {
+    type: 'object',
+    properties: {
+      ...AD_VIEW.properties,
+      publisherId: { type: 'string' }, publisherName: { type: 'string' },
+      updatedAt: { type: 'string' },
+    },
+    required: [...AD_VIEW.required, 'publisherId', 'updatedAt'],
+  } as const;
+
+  app.get('/api/v1/admin/ads', {
+    schema: {
+      querystring: { type: 'object', additionalProperties: false,
+        properties: {
+          status: { type: 'string', enum: ['pending', 'approved', 'rejected'] },
+          limit: { type: 'integer', minimum: 1, maximum: 50 },
+        } },
+      response: {
+        200: { type: 'object', properties: { items: { type: 'array', items: QUEUED_AD } }, required: ['items'] },
+        ...REFUSALS,
+      },
+    },
+  }, async (req, reply) => {
+    const r = await elevated(req, reply); if (!r) return reply;
+    const { status, limit } = req.query as { status?: string; limit?: number };
+    const items = await withActor(r.tx, r.actor, (tx) => adQueue(tx, { status, limit }));
+    return reply.code(200).send({ items });
+  });
+
+  app.post('/api/v1/admin/ads/:id/decision', {
+    schema: {
+      params: { type: 'object', required: ['id'],
+        properties: { id: { type: 'string', pattern: '^[0-9a-fA-F-]{36}$' } } },
+      body: {
+        type: 'object', additionalProperties: false, required: ['status'],
+        properties: {
+          // `pending` is deliberately NOT here: it is where an edit puts a row, not a
+          // decision a moderator makes.
+          status: { type: 'string', enum: ['approved', 'rejected'] },
+          note: { type: ['string', 'null'], maxLength: 300 },
+          // THIRTY by default (0100), where the marketplace is 90 and the property board 60.
+          runDays: { type: 'integer', minimum: 1, maximum: 365 },
+        },
+      },
+      response: {
+        200: { type: 'object', properties: { status: { type: 'string' } }, required: ['status'] },
+        ...REFUSALS,
+      },
+    },
+  }, async (req, reply) => {
+    const r = await elevated(req, reply); if (!r) return reply;
+    const { id } = req.params as { id: string };
+    const body = req.body as { status: 'approved' | 'rejected'; note?: string | null; runDays?: number };
+    const out = await withActor(r.tx, r.actor, (tx) =>
+      decideAd(tx, id, body.status, body.note, body.runDays ?? 30));
+    if (out === 'unknown') return fail(reply, 404, 'not_found');
+    return reply.code(200).send({ status: body.status });
   });
 }

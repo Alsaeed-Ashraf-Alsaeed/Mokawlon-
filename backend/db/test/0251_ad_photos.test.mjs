@@ -157,12 +157,20 @@ describe('0251 the photograph doors are ONE door in three places', () => {
   // still loses, because PL/pgSQL cannot take a table name as a parameter — the only route is
   // `EXECUTE format('%I')`, which is dynamic SQL inside a SECURITY DEFINER function. 0251's
   // header carries that measurement.
+  // THE OWNERSHIP COLUMN IS DELIBERATELY NOT MAPPED. It was — `owner_id`/`publisher_id` folded
+  // into the name list like any other — and `mokawlon-a0` pointed out the consequence: a
+  // normaliser that maps the ownership column CANNOT SEE the line that decides whose rows you
+  // may touch. That is the single most security-relevant statement in the function, and the
+  // one an unfaithful copy would get wrong. Left unmapped, it shows as a difference every
+  // time and a reader sees the predicate itself in the diff.
   const NAMES = [
-    ['listing_photos_set', 'listing_images', 'p_listing_id', 'listing_id', 'listings', 'listing', 'owner_id'],
-    ['property_photos_set', 'property_images', 'p_property_id', 'property_id', 'properties', 'property', 'owner_id'],
-    ['ad_photos_set', 'sponsored_ad_images', 'p_ad_id', 'ad_id', 'sponsored_ads', 'ad', 'publisher_id'],
+    ['listing_photos_set', 'listing_images', 'p_listing_id', 'listing_id', 'listings', 'listing'],
+    ['property_photos_set', 'property_images', 'p_property_id', 'property_id', 'properties', 'property'],
+    ['ad_photos_set', 'sponsored_ad_images', 'p_ad_id', 'ad_id', 'sponsored_ads', 'ad'],
   ];
-  const TOKENS = ['FN', 'CHILD', 'P_ID', 'PARENT_ID', 'PARENT', 'PARENT', 'OWNER'];
+  const TOKENS = ['FN', 'CHILD', 'P_ID', 'PARENT_ID', 'PARENT', 'PARENT'];
+  /** The ownership predicate each door must carry, read rather than normalised away. */
+  const OWNER_LINE = [/owner_id = me/, /owner_id = me/, /publisher_id = me/];
 
   /**
    * WORD-BOUNDARY substitution, longest first.
@@ -194,8 +202,14 @@ describe('0251 the photograph doors are ONE door in three places', () => {
     // broken version ate them, and two strings damaged the same way still compare equal.
     for (const [i, b] of bodies.entries()) {
       const t = b.join(' ');
-      assert.ok(t.includes('PARENT') && t.includes('CHILD') && t.includes('OWNER'),
+      assert.ok(t.includes('PARENT') && t.includes('CHILD'),
         `${NAMES[i][0]}: the normalisation did not fire`);
+      // AND IT LEFT THE OWNERSHIP COLUMN ALONE — the amendment's whole point. If a future
+      // edit folds it back into the map this reds, rather than the divergence quietly
+      // disappearing from the diff.
+      assert.ok(!t.includes('OWNER'),
+        `${NAMES[i][0]}: the ownership column was normalised away, so the diff can no longer `
+        + 'show the line that decides whose rows a caller may touch');
       assert.ok(t.includes('p_upload_ids') && t.includes('uploads') && !t.includes('uploPARENT'),
         `${NAMES[i][0]}: the normalisation MANGLED a token, so any agreement below is worthless`);
       assert.ok(t.length > 800, `${NAMES[i][0]}: normalised to ${t.length} characters`);
@@ -209,11 +223,19 @@ describe('0251 the photograph doors are ONE door in three places', () => {
     assert.deepEqual(diff(bodies[0], bodies[1]), [],
       'the listings and properties photograph doors have drifted apart');
     const adDiff = diff(bodies[1], bodies[2]);
-    assert.equal(adDiff.length, 2, `the ad door diverges on ${adDiff.length / 2} lines, not 1:\n`
+    // TWO permitted divergences now, not one: the photo ceiling, and the OWNERSHIP COLUMN,
+    // which is unmapped on purpose so it appears here instead of being absorbed.
+    assert.equal(adDiff.length, 4, `the ad door diverges on ${adDiff.length / 2} lines, not 2:\n`
       + adDiff.join('\n'));
     for (const line of adDiff) {
-      assert.match(line, /IF want > (10|4) THEN/,
-        `the ad door's only permitted divergence is the photo ceiling, not: ${line}`);
+      assert.match(line, /IF want > (10|4) THEN|(owner_id|publisher_id) = me/,
+        `the ad door's permitted divergences are the photo ceiling and the owner column, not: ${line}`);
+    }
+    // AND EACH DOOR CARRIES ITS OWN OWNERSHIP PREDICATE, read directly. The diff above proves
+    // the three differ there; this proves each differs CORRECTLY, which a diff cannot.
+    for (const [i, re] of OWNER_LINE.entries()) {
+      assert.ok(bodies[i].some((l) => re.test(l)),
+        `${NAMES[i][0]} does not scope its lock by ${re.source}`);
     }
   });
 });

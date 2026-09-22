@@ -223,3 +223,159 @@ export async function editAd(tx: Queryer, id: string, draft: AdDraft): Promise<E
   await tx.query('RELEASE SAVEPOINT ad_edit');
   return { outcome: 'saved', status: String(row.status) };
 }
+
+// ---------------------------------------------------------------------------------------
+// I5–I11 — the announcement's life after it is posted (batch 27)
+
+export type ActiveOutcome = { outcome: 'saved'; isActive: boolean } | { outcome: 'unknown' };
+
+/**
+ * I5. Pausing an announcement, or switching it back on.
+ *
+ * NOT AN EDIT: `is_active` is on `trg_sponsored_ads_publish`'s exemption list, so a publisher
+ * pausing their advertisement keeps the approval they waited for.
+ *
+ * AND THERE IS NO SECOND FIELD. Its siblings take `dealStatus` too — a listing is sold, a
+ * property is closed — and `sponsored_ads` has no such column. A paid placement is on or off.
+ * There is also no licence to have lapsed, so unlike a property this can never be refused.
+ */
+export async function setAdActive(tx: Queryer, id: string, isActive: boolean): Promise<ActiveOutcome> {
+  // THE PUBLISHER CLAUSE IS REDUNDANT TODAY and is kept, same as in `editAd` and both sibling
+  // modules: `sponsored_ads_own` is the only policy governing an UPDATE here and it already
+  // refuses another account's row, so a mutant removing this survives. Disclosed rather than
+  // hidden — and it came to light late, because until batch 27 NO TEST HAD EVER TRIED TO
+  // PAUSE SOMEBODY ELSE'S ANNOUNCEMENT. The mutant surviving was correct; the missing case
+  // was the real gap, and it is pinned now.
+  const { rows: [row] } = await tx.query(
+    `UPDATE sponsored_ads SET is_active = $2
+      WHERE id = $1 AND publisher_id = app_account_id() AND deleted_at IS NULL
+      RETURNING is_active`, [id, isActive]);
+  if (!row) return { outcome: 'unknown' };
+  return { outcome: 'saved', isActive: row.is_active === true };
+}
+
+/** I6. Off the strip for good, and its pictures let go with it (0252). */
+export async function withdrawAd(tx: Queryer, id: string): Promise<'withdrawn' | 'unknown'> {
+  const { rows: [r] } = await tx.query('SELECT ad_withdraw($1) AS outcome', [id]);
+  if (r?.outcome !== 'withdrawn' && r?.outcome !== 'unknown') {
+    throw new Error(`ad_withdraw answered '${String(r?.outcome)}'`);
+  }
+  return r.outcome;
+}
+
+/** One of the caller's own announcements, in whatever state it is in. */
+export interface MyAd {
+  id: string;
+  slug: string;
+  title: string;
+  details: string;
+  kind: string;
+  priceText: string;
+  price: number | null;
+  status: string;
+  reviewNote: string;
+  isActive: boolean;
+  ownerVisible: boolean;
+  cityId: number | null;
+  tradeIds: number[];
+  photos: string[];
+  postedAt: string;
+  expiresAt: string | null;
+}
+
+/** The columns `/me/ads` and the queue both read. The app role cannot SELECT
+ *  `legacy_key`, `legacy_contact_phone` or `location_raw` at all (0100), so `SELECT *` fails. */
+const AD_COLUMNS = `a.id, a.slug, a.title, a.details, a.kind::text AS kind, a.price_text,
+            a.price, a.status::text AS status, a.review_note, a.is_active, a.owner_visible,
+            a.city_id, a.posted_at, a.expires_at,
+            coalesce((SELECT array_agg(i.url ORDER BY i.ordinal)
+                        FROM sponsored_ad_images i WHERE i.ad_id = a.id), '{}') AS photos,
+            coalesce((SELECT array_agg(t.trade_id ORDER BY t.ordinal)
+                        FROM sponsored_ad_trades t WHERE t.ad_id = a.id), '{}') AS trade_ids`;
+
+const myAd = (r: Record<string, unknown>): MyAd => ({
+  id: String(r.id),
+  slug: String(r.slug),
+  title: String(r.title),
+  details: String(r.details ?? ''),
+  kind: String(r.kind),
+  priceText: String(r.price_text ?? ''),
+  price: r.price === null || r.price === undefined ? null : Number(r.price),
+  status: String(r.status),
+  reviewNote: String(r.review_note ?? ''),
+  isActive: r.is_active === true,
+  ownerVisible: r.owner_visible === true,
+  cityId: r.city_id === null || r.city_id === undefined ? null : Number(r.city_id),
+  tradeIds: ((r.trade_ids as number[] | null) ?? []).map(Number),
+  photos: (r.photos as string[] | null) ?? [],
+  postedAt: new Date(r.posted_at as string).toISOString(),
+  expiresAt: r.expires_at === null || r.expires_at === undefined
+    ? null : new Date(r.expires_at as string).toISOString(),
+});
+
+/**
+ * I8. NOT the live strip — the whole point is the rows that are not live: pending, rejected
+ * with the moderator's note, paused, or past their run.
+ */
+export async function myAds(tx: Queryer, limit = 50): Promise<MyAd[]> {
+  const { rows } = await tx.query(
+    `SELECT ${AD_COLUMNS} FROM sponsored_ads a
+      WHERE a.publisher_id = app_account_id() AND a.deleted_at IS NULL
+      ORDER BY a.posted_at DESC, a.id DESC
+      LIMIT $1`, [Math.min(Math.max(limit, 1), 50)]);
+  return rows.map(myAd);
+}
+
+/** I9. One of the caller's own, by id. `null` is "not yours or not there" — one answer. */
+export async function myAd_(tx: Queryer, id: string): Promise<MyAd | null> {
+  const { rows: [row] } = await tx.query(
+    `SELECT ${AD_COLUMNS} FROM sponsored_ads a
+      WHERE a.id = $1 AND a.publisher_id = app_account_id() AND a.deleted_at IS NULL`, [id]);
+  return row ? myAd(row) : null;
+}
+
+export interface QueuedAd extends MyAd { publisherId: string; publisherName: string; updatedAt: string }
+
+/**
+ * I10. What is waiting. OLDEST FIRST — a queue a moderator works through, not a board.
+ *
+ * Only a moderator sees it: the ROUTE's guard plus `sponsored_ads_board`'s
+ * `OR app_is_moderator()` arm. No publisher filter here, because this is the one reader that
+ * is meant to see everybody's.
+ */
+export async function adQueue(
+  tx: Queryer, opts: { status?: string; limit?: number } = {},
+): Promise<QueuedAd[]> {
+  const { rows } = await tx.query(
+    `SELECT ${AD_COLUMNS}, a.updated_at, p.id AS publisher_id, p.name AS publisher_name
+       FROM sponsored_ads a JOIN accounts p ON p.id = a.publisher_id
+      WHERE a.deleted_at IS NULL AND a.status = coalesce($1::moderation_status, 'pending')
+      ORDER BY a.updated_at, a.id
+      LIMIT $2`,
+    [opts.status ?? null, Math.min(Math.max(opts.limit ?? 25, 1), 50)]);
+  return rows.map((r) => ({
+    ...myAd(r),
+    publisherId: String(r.publisher_id),
+    publisherName: String(r.publisher_name ?? ''),
+    updatedAt: new Date(r.updated_at as string).toISOString(),
+  }));
+}
+
+/**
+ * I11. The decision, and the publisher is told in the same transaction (0253).
+ *
+ * `runDays` defaults to THIRTY — 0100's number, not one chosen here. The three boards differ
+ * on purpose: 90 on the marketplace, 60 on the property board, 30 for a paid placement.
+ */
+export async function decideAd(
+  tx: Queryer, id: string, status: 'approved' | 'rejected' | 'pending',
+  note?: string | null, runDays = 30,
+): Promise<'decided' | 'unknown'> {
+  const { rows: [r] } = await tx.query(
+    'SELECT ad_review($1, $2::moderation_status, $3, $4) AS outcome',
+    [id, status, note ?? null, runDays]);
+  if (r?.outcome !== 'decided' && r?.outcome !== 'unknown') {
+    throw new Error(`ad_review answered '${String(r?.outcome)}'`);
+  }
+  return r.outcome;
+}

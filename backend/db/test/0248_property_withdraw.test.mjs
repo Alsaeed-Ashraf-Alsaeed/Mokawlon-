@@ -159,30 +159,53 @@ describe('0248 withdrawing a property advertisement', () => {
       false, 'the app can mark an advertisement deleted without going through the door');
   });
 
-  test('this door and the listings door are the SAME door, and stay that way', async () => {
-    // The same pin 0246 puts on the photograph doors, for the same reason: `property_withdraw`
-    // is `listing_withdraw` with the table names changed, so it inherits that function's audit
-    // history — and a fix to one that forgets the other is the failure worth catching. The
-    // substitutions are explicit and longest-first; «propert» is not a stem `properties` and
-    // `property` share, and getting that wrong makes the test fail on its own normalisation.
+  test('the THREE withdrawal doors are one door, and the owner column is visible', async () => {
+    // Was a TWO-way pin; 0252 added the third sibling. Same amendment as the photograph
+    // family: THE OWNERSHIP COLUMN IS NOT MAPPED, so the line deciding whose rows a caller
+    // may touch appears in the diff instead of being absorbed into the name list
+    // (`mokawlon-a0`, closing batch 26).
     const NAMES = [
-      ['property_images', 'listing_images', 'PARENT_IMAGES'],
-      ['property_id', 'listing_id', 'PARENT_ID'],
-      ['properties', 'listings', 'PARENT'],
-      ['property', 'listing', 'PARENT'],
+      ['listing_withdraw', 'listing_images', 'p_listing_id', 'listing_id', 'listings', 'listing'],
+      ['property_withdraw', 'property_images', 'p_property_id', 'property_id', 'properties', 'property'],
+      ['ad_withdraw', 'sponsored_ad_images', 'p_ad_id', 'ad_id', 'sponsored_ads', 'ad'],
     ];
-    const body = async (name, side) => {
-      const { rows: [r] } = await db.query('SELECT prosrc FROM pg_proc WHERE proname = $1', [name]);
-      assert.ok(r, `${name} is missing, so this comparison would pass over nothing`);
-      let src = String(r.prosrc).replace(/--[^\n]*/g, '');
-      for (const row of NAMES) src = src.replaceAll(row[side], row[2]);
-      return src.replace(/\s+/g, ' ').trim();
+    const TOKENS = ['FN', 'CHILD', 'P_ID', 'PARENT_ID', 'PARENT', 'PARENT'];
+    const OWNER_LINE = [/owner_id = me/, /owner_id = me/, /publisher_id = me/];
+    const normalise = (src, row) => {
+      let t = src.replace(/--[^\n]*/g, '');
+      for (const [i, name] of row.entries()) {
+        t = t.replace(new RegExp(`(?<![A-Za-z0-9_])${name}(?![A-Za-z0-9_])`, 'g'), TOKENS[i]);
+      }
+      return t.replace(/\s+/g, ' ').replaceAll("'an PARENT id", "'a PARENT id")
+        .replaceAll(';', ';\n').split('\n').map((l) => l.trim()).filter(Boolean);
     };
-    const [mine, theirs] = [await body('property_withdraw', 0), await body('listing_withdraw', 1)];
-    // CONTROL: the normalisation fired. Two strings reduced to nothing also compare equal.
-    assert.ok(mine.includes('PARENT_IMAGES') && mine.length > 300,
-      'the normalisation did not do what it claims, so the comparison below means nothing');
-    assert.equal(mine, theirs,
-      'the two withdrawal doors have drifted apart: whatever was fixed in one is owed to the other');
+    const bodies = [];
+    for (const row of NAMES) {
+      const { rows: [r] } = await db.query('SELECT prosrc FROM pg_proc WHERE proname = $1', [row[0]]);
+      assert.ok(r, `${row[0]} is missing, so this comparison would pass over nothing`);
+      bodies.push(normalise(String(r.prosrc), row));
+    }
+    for (const [i, b] of bodies.entries()) {
+      const t = b.join(' ');
+      assert.ok(t.includes('PARENT') && t.includes('CHILD'), `${NAMES[i][0]}: normalisation did not fire`);
+      assert.ok(!t.includes('OWNER'), `${NAMES[i][0]}: the ownership column was normalised away`);
+      assert.ok(t.includes('uploads') && !t.includes('uploPARENT'), `${NAMES[i][0]}: a token was MANGLED`);
+      assert.ok(t.length > 500, `${NAMES[i][0]}: normalised to ${t.length} characters`);
+    }
+    const diff = (a, b) => a.filter((l, i) => b[i] !== l).concat(b.filter((l, i) => a[i] !== l));
+    assert.deepEqual(diff(bodies[0], bodies[1]), [],
+      'the listings and properties withdrawal doors have drifted apart');
+    // The ad door differs ONLY on its ownership column — there is no ceiling here to diverge on.
+    const adDiff = diff(bodies[1], bodies[2]);
+    assert.equal(adDiff.length, 2, `the ad door diverges on ${adDiff.length / 2} lines, not 1:\n`
+      + adDiff.join('\n'));
+    for (const line of adDiff) {
+      assert.match(line, /(owner_id|publisher_id) = me/,
+        `the ad door's only permitted divergence is the owner column, not: ${line}`);
+    }
+    // And each scopes its lock CORRECTLY, which a diff cannot show.
+    for (const [i, re] of OWNER_LINE.entries()) {
+      assert.ok(bodies[i].some((l) => re.test(l)), `${NAMES[i][0]} does not scope by ${re.source}`);
+    }
   });
 });

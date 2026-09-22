@@ -319,6 +319,32 @@ fails at CALL time with 42P01. The only route is `EXECUTE format('%I')` — dyna
 `SECURITY DEFINER` function, and the loss of compile-time column checking. Three pinned copies
 it is; `0251_ad_photos.test.mjs` holds them identical and permits exactly that one divergence.
 
+**After it is posted: pausing, withdrawing, and the review** (batch 27, 0252–0253).
+`PATCH /api/v1/ads/:id/active` takes **one** field — a listing is sold and a property closed,
+and `sponsored_ads` has no `deal_status` at all — and it can never be refused, because there
+is no licence here to have lapsed. `DELETE /api/v1/ads/:id` withdraws it: soft, final, and it
+detaches the pictures. `GET /api/v1/me/ads` and `/me/ads/:id` are the publisher's own, in
+whatever state each is in. `GET /api/v1/admin/ads?status` is the queue, oldest first and
+withdrawn rows excluded, and `POST /api/v1/admin/ads/:id/decision` decides one.
+
+**THE PUBLISHER'S NOTICE IS THE ONLY COPY IN THIS BACKEND WITH NO FIREBASE ORIGINAL.**
+`onListingDecided` and `onPropertyDecided` existed and were ported character for character;
+there is no `onAdDecided` — Firebase never told a publisher anything. The slots existed
+though: `notification_type.sponsoredAdUpdate` and `notification_target.sponsoredAd` have been
+in the schema since 0160 and nothing ever filled them. The words are derived from the
+product's own copy — `sponsored_ad_form_page.dart` promises «إعلانك يظهر أعلى الصفحة
+الرئيسية», so the approval says the announcement is where the form promised:
+
+    approved   «تم نشر إعلانك المموّل»     / «إعلانك "…" ظاهر الآن أعلى الصفحة الرئيسية»
+    rejected   «لم يتم نشر إعلانك المموّل» / the note, or «… لم يُقبل. يمكنك تعديله وإعادة إرساله»
+
+This is the wording to change if the owner wants different words.
+
+Two numbers that differ from the siblings on purpose, neither of them chosen here: `runDays`
+defaults to **30** (0100), against 90 on the marketplace and 60 on the property board; and
+approval uses `coalesce(expires_at, …)` rather than an overwrite, so a moderator cannot
+silently extend a run window a publisher was already sold.
+
 **A moderator's second factor (A7) needs `TOTP_KEK`**: 32 bytes of base64, kept with
 the other secrets. Unset, `POST /api/v1/auth/elevate` alone answers 503
 `not_configured`. Moderators enrol from a machine holding the owner URL and that key,
