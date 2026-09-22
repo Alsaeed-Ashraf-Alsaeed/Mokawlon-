@@ -63,7 +63,7 @@ describe('0262 names, oracle, grants', () => {
       WHERE proname IN ('application_round', 'application_visit') GROUP BY 1 ORDER BY 1`);
     assert.equal(rows.length, 2);
     for (const r of rows) { assert.ok(Number(r.raises) >= 4, `${r.proname}: ${r.raises}`); assert.equal(Number(r.named), Number(r.raises), `${r.proname} has an unnamed raise`); }
-    for (const name of ['round_required', 'quote_negotiable', 'rounds_full', 'visit_move_required', 'visit_quote_live', 'visit_in_future', 'visit_proposed', 'visit_answered_by_other'])
+    for (const name of ['round_required', 'quote_negotiable', 'rounds_full', 'accept_answers_counter', 'accept_carries_no_number', 'visit_move_required', 'visit_quote_live', 'visit_in_future', 'visit_proposed', 'visit_answered_by_other'])
       assert.equal(Number((await db.query('SELECT count(*) FROM pg_constraint WHERE conname = $1', [name])).rows[0].count), 0, `${name} collides with a real constraint`);
   });
   test('not a party and no such quote are ONE answer, and nothing is written or told', async () => {
@@ -98,14 +98,62 @@ describe('0262 rounds: the summary follows the round, and the other side is told
     assert.deepEqual([t[0].title, t[0].body, t[0].actor_id, t[0].target_id], ['عرض مقابل جديد', `${NAMES.customer} يقترح 25000 ريال`, ids.customer, req]);
     assert.equal((await told(ids.customer)).length, 0, 'the maker of a round was told about it');
 
-    assert.equal((await round(ids.contractor, q, 'accepted', 25000, 20)).rows[0].n, 'agreed');
+    // The acceptance carries NO number (0263): the quote takes the counter's 25000, and the
+    // fixture's numbers are all distinct so "the counter's number" and "the accepter's number"
+    // are different runs (c8, batch 35).
+    assert.equal((await round(ids.contractor, q, 'accepted')).rows[0].n, 'agreed');
     s = await quote(q);
-    assert.equal(Number(s.price), 25000); assert.equal(Number(s.duration_days), 20); assert.equal(s.negotiation, 'agreed');
+    assert.equal(Number(s.price), 25000); assert.equal(Number(s.duration_days), 0, 'a counter with no duration moved the duration'); assert.equal(s.negotiation, 'agreed');
     t = await told(ids.customer);
     assert.deepEqual([t[0].title, t[0].body], ['تم قبول العرض المقابل', `${NAMES.contractor} وافق على السعر المقترح`]);
     const rows = (await db.query('SELECT ordinal, by_role::text AS r, kind::text AS k, note FROM negotiation_rounds WHERE application_id = $1 ORDER BY ordinal', [q])).rows;
     assert.deepEqual(rows.map((x) => [Number(x.ordinal), x.r, x.k]), [[1, 'customer', 'counter'], [2, 'contractor', 'accepted']]);
     assert.equal(rows[0].note, 'ممكن؟');
+  });
+  test('0263: an acceptance records the number it accepts, not the accepter\'s — and the hire inherits it', async () => {
+    const { q } = await situation();
+    await db.query('UPDATE applications SET price = 50000, duration_days = 30 WHERE id = $1', [q]);
+    await round(ids.customer, q, 'counter', 30000, 0, 'أقل شوي');
+    assert.equal(Number((await quote(q)).price), 50000, 'a customer\'s counter moved the price');
+    // Arm B (c8): the contractor "accepts" carrying a number of their own — refused by name,
+    // nothing written, nobody told.
+    assert.deepEqual(await refusalOf(ids.contractor, "SELECT application_round($1, 'accepted', 47000, 0, '')", [q]), { code: '22023', constraint: 'accept_carries_no_number' });
+    assert.deepEqual(await refusalOf(ids.contractor, "SELECT application_round($1, 'accepted', 0, 25, '')", [q]), { code: '22023', constraint: 'accept_carries_no_number' }, 'a duration the counter never carried');
+    let s = await quote(q);
+    assert.equal(Number(s.price), 50000); assert.equal(s.negotiation, 'countered');
+    assert.equal(Number((await db.query('SELECT count(*) FROM negotiation_rounds WHERE application_id = $1', [q])).rows[0].count), 1);
+    assert.equal((await told(ids.customer)).length, 0);
+    // Echoing the counter's number is fine — the client may repeat what it accepts.
+    assert.equal((await round(ids.contractor, q, 'accepted', 30000)).rows[0].n, 'agreed');
+    s = await quote(q);
+    assert.equal(Number(s.price), 30000, 'the accepted counter\'s number was not recorded'); assert.equal(Number(s.duration_days), 30, 'a counter without a duration moved the duration');
+    const acc = (await db.query("SELECT price, duration_days FROM negotiation_rounds WHERE application_id = $1 AND kind = 'accepted'", [q])).rows[0];
+    assert.equal(Number(acc.price), 30000, 'the acceptance row records what was accepted'); assert.equal(Number(acc.duration_days), 0);
+    assert.equal((await told(ids.customer))[0].body, `${NAMES.contractor} وافق على السعر المقترح`);
+    // And the engagement — what a plan, a commission and a dispute read — carries 30000.
+    await asApp(ids.customer, "SELECT application_decide($1, 'approved')", [q]);
+    const e = (await db.query('SELECT agreed_price FROM engagements WHERE application_id = $1', [q])).rows[0];
+    assert.equal(Number(e.agreed_price), 30000, 'the hire inherited a number nobody accepted');
+  });
+  test('0263: the customer accepts the contractor\'s LATEST counter, whatever the customer countered since', async () => {
+    const { q } = await situation();
+    await round(ids.contractor, q, 'counter', 18000, 12);
+    await round(ids.customer, q, 'counter', 16000);
+    await round(ids.contractor, q, 'counter', 17000, 10);
+    assert.equal((await round(ids.customer, q, 'accepted')).rows[0].n, 'agreed');
+    const s = await quote(q);
+    assert.equal(Number(s.price), 17000); assert.equal(Number(s.duration_days), 10);
+  });
+  test('0263: an acceptance with no counter by the other side to answer is refused by name', async () => {
+    const { q } = await situation();
+    for (const who of ['contractor', 'customer'])
+      assert.deepEqual(await refusalOf(ids[who], "SELECT application_round($1, 'accepted', 0, 0, '')", [q]), { code: '23514', constraint: 'accept_answers_counter' }, who);
+    // A counter by MY side, and a decline by theirs, are not counters of theirs.
+    await round(ids.customer, q, 'counter', 12000);
+    await round(ids.contractor, q, 'declined');
+    assert.deepEqual(await refusalOf(ids.customer, "SELECT application_round($1, 'accepted', 0, 0, '')", [q]), { code: '23514', constraint: 'accept_answers_counter' });
+    assert.equal((await quote(q)).negotiation, 'declined');
+    assert.equal(Number((await db.query('SELECT count(*) FROM negotiation_rounds WHERE application_id = $1', [q])).rows[0].count), 2);
   });
   test('a counter with no number, and a decline, in Firebase\'s words', async () => {
     const { q } = await situation();
@@ -172,6 +220,22 @@ describe('0262 visits: a proposal is owned, and answered by the other side', () 
     assert.deepEqual([t[0].title, t[0].body], ['تعذر موعد المعاينة', `اعتذر ${NAMES.contractor} عن موعد المعاينة المقترح، يمكنكما الاتفاق على موعد آخر`]);
     assert.equal((await visit(ids.contractor, q, 'proposed', '2026-12-03T16:00:00+03:00')).rows[0].v, 'proposed');
     assert.equal((await quote(q)).visit_proposed_by, ids.contractor);
+  });
+  test('0263: a proposal with no owner on record — the loader\'s row — is answerable by NOBODY, and a fresh one is', async () => {
+    const { q } = await situation();
+    // What `load/requests.mjs` writes when Firebase had no `visitProposedBy`, or its account
+    // did not resolve: proposed, dated, unowned.
+    await db.query("UPDATE applications SET visit_status = 'proposed', visit_at = now() + interval '3 days', visit_proposed_by = NULL WHERE id = $1", [q]);
+    for (const who of ['contractor', 'customer']) {
+      assert.deepEqual(await refusalOf(ids[who], "SELECT application_visit($1, 'confirmed', NULL)", [q]), { code: '23514', constraint: 'visit_answered_by_other' }, `${who} confirmed a proposal nobody owns`);
+      assert.deepEqual(await refusalOf(ids[who], "SELECT application_visit($1, 'declined', NULL)", [q]), { code: '23514', constraint: 'visit_answered_by_other' }, who);
+    }
+    assert.equal((await quote(q)).visit_status, 'proposed');
+    assert.equal((await told(ids.customer)).length + (await told(ids.contractor)).length, 0, 'somebody was told a visit was answered');
+    // Propose afresh: now it is owned, and the other side can answer.
+    assert.equal((await visit(ids.contractor, q, 'proposed', AT)).rows[0].v, 'proposed');
+    assert.equal((await quote(q)).visit_proposed_by, ids.contractor);
+    assert.equal((await visit(ids.customer, q, 'confirmed')).rows[0].v, 'confirmed');
   });
   test('nothing to answer, a dead quote, and «none» are each refused by name', async () => {
     const { q } = await situation();

@@ -1339,3 +1339,45 @@ making that line raise hangs. So a test written to catch a guard regressing must
 use the file's own transaction helper rather than a raw BEGIN — and a mutation
 that produces a hang instead of a red is a finding about the test, not a flaky
 run. Third hang to hide a signal in two batches.
+
+## Equal inputs cannot tell two rules apart
+
+This is not a gap in coverage. The test runs the code, exercises the path, and
+passes under two different rules — so it pins whichever one the author had in
+mind, and reads afterwards as proof of that one.
+
+0262's negotiation test has the customer counter at 25000 and the contractor
+accept with a price of 25000, then asserts the quote is 25000. Two hypotheses
+fit that run: "accepting records the price being accepted", and "the accepting
+party's own argument wins". The door implements the second. With the numbers
+made distinct: an acceptance carrying 47000 moves the quote to 47000, and an
+acceptance carrying nothing leaves the quote at the contractor's original 50000
+while the customer's accepted counter was 30000 — `negotiation` says `agreed`,
+the notice says «وافق على السعر المقترح», and `engagements.agreed_price`, which a
+plan and a commission and a dispute all read, records 50000.
+
+So: when a fixture passes the same value through two parameters, ask which rules
+that run cannot distinguish. Make every input distinct unless equality is itself
+the property under test — the same discipline a plan fixture needs when its sort
+keys collapse into one tie group. A number appearing twice is a fixture that
+answers one question fewer than it appears to.
+
+## A nullable column in an equality guard falls through to allow
+
+`IF a.visit_proposed_by = me THEN RAISE 'a proposed visit is answered by the
+other side'` refuses the proposer and permits the other party. With
+`visit_proposed_by` NULL the comparison is NULL, the IF does not fire, and the
+row lands in permitted rather than refused. The guard knows proposed-by-me and
+proposed-by-them; it does not know proposed-by-nobody-recorded.
+
+The loader writes exactly that row. `load/requests.mjs` sets `visit_proposed_by`
+to null both when the source has no `visitProposedBy` and when the account lookup
+does not resolve, while `visit_status` copies `d.visitStatus` and can be
+`proposed`. Confirming such a visit as the contractor succeeds, and the customer
+is told «أكد … معاينة الموقع» — the harm the guard's own comment names.
+
+Two things to carry. For every `x = app_account_id()` guard, ask whether `x` is
+nullable and who writes NULL; the loader usually does, and the repo's better rule
+is already written in `trg_applications_gate` — "NOT FOUND IS A REFUSAL, never a
+pass". And a mutant on the WRITER — unset the owner at proposal time — does not
+reach a READER meeting a row the writer never made; the two need separate cases.

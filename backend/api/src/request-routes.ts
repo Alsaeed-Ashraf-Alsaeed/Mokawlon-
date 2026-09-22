@@ -433,6 +433,10 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
       case 'filed': return reply.code(200).send({ negotiation: out.negotiation });
       case 'unknown': return fail(reply, 404, 'not_found');
       case 'rounds_full': return fail(reply, 409, 'conflict', { reason: 'rounds_full' });
+      // 0263: an acceptance answers the other side's counter and carries no number of its own.
+      case 'nothing_to_accept': return fail(reply, 409, 'conflict', { reason: 'nothing_to_accept' });
+      case 'accept_carries_no_number':
+        return fail(reply, 400, 'validation_failed', { issues: [`an acceptance carries no price or duration of its own; the counter's ${out.accepted} is what is accepted`] });
       default: return fail(reply, 409, 'conflict', { reason: 'not_pending' });
     }
   });

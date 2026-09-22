@@ -110,6 +110,36 @@ describe('a round in the negotiation (D15)', () => {
     assert.deepEqual(refusal(await round(app, customer, req, q, { kind: 'counter' })), { status: 409, code: 'conflict', reason: 'rounds_full' });
     } finally { await app.close(); }
   });
+  test('0263: an acceptance records the counter it answers; a number of its own is 400, nothing to answer is 409', async (t) => {
+    if (needDb(t)) return; const app = serve();
+    try { const { req, q } = await situation(app);
+    // Nothing to accept yet: the contractor has quoted, nobody has countered.
+    assert.deepEqual(refusal(await round(app, contractor, req, q, { kind: 'accepted' })), { status: 409, code: 'conflict', reason: 'nothing_to_accept' });
+    assert.equal((await round(app, customer, req, q, { kind: 'counter', price: 9000 })).statusCode, 200);
+    // Arm B (c8): the contractor "accepts" carrying 13000 — refused, and the issue names the counter.
+    const b = await round(app, contractor, req, q, { kind: 'accepted', price: 13000 });
+    assert.equal(b.statusCode, 400, JSON.stringify(b.json()));
+    assert.equal(b.json().error.code, 'validation_failed'); assert.match(b.json().error.issues[0], /9000/);
+    let mine = (await app.inject({ method: 'GET', url: `/api/v1/requests/${req}/applications/me`, headers: contractor.headers })).json();
+    assert.equal(mine.price, 15000, 'a refused acceptance moved the price'); assert.equal(mine.negotiation, 'countered');
+    // Arm A (c8): the contractor accepts carrying nothing — the quote takes the counter's 9000.
+    const a = await round(app, contractor, req, q, { kind: 'accepted' });
+    assert.equal(a.statusCode, 200, JSON.stringify(a.json())); assert.equal(a.json().negotiation, 'agreed');
+    mine = (await app.inject({ method: 'GET', url: `/api/v1/requests/${req}/applications/me`, headers: contractor.headers })).json();
+    assert.equal(mine.price, 9000, 'the accepted counter\'s number was not recorded');
+    } finally { await app.close(); }
+  });
+  test('0263: a proposal with no owner on record is answerable by nobody over the wire', async (t) => {
+    if (needDb(t)) return; const app = serve();
+    try { const { req, q } = await situation(app);
+    await owner!.query("UPDATE applications SET visit_status = 'proposed', visit_at = now() + interval '3 days', visit_proposed_by = NULL WHERE id = $1", [q]);
+    for (const who of [contractor, customer])
+      assert.deepEqual(refusal(await visit(app, who, req, q, { status: 'confirmed' })), { status: 409, code: 'conflict', reason: 'own_proposal' });
+    const r = await visit(app, contractor, req, q, { status: 'proposed', visitAt: FUTURE });
+    assert.equal(r.statusCode, 200, JSON.stringify(r.json()));
+    assert.equal((await visit(app, customer, req, q, { status: 'confirmed' })).statusCode, 200);
+    } finally { await app.close(); }
+  });
   test('the wire refuses a bad kind, an oversized note, a decided quote, and a stranger', async (t) => {
     if (needDb(t)) return; const app = serve();
     try { const { req, q } = await situation(app);

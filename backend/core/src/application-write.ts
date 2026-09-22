@@ -309,7 +309,10 @@ export type RoundKind = 'counter' | 'accepted' | 'declined';
 export interface RoundDraft { kind: RoundKind; price?: number; durationDays?: number; note?: string }
 export type RoundOutcome =
   | { outcome: 'filed'; negotiation: string }
-  | { outcome: 'unknown' | 'not_negotiable' | 'rounds_full' };
+  | { outcome: 'unknown' | 'not_negotiable' | 'rounds_full' | 'nothing_to_accept' }
+  // 0263: an acceptance carries no number of its own — one that differs from the counter it
+  // answers is refused, not recorded and not dropped. `accepted` names what would have been.
+  | { outcome: 'accept_carries_no_number'; accepted: string };
 
 export async function fileRound(
   tx: Queryer, requestId: string, applicationId: string, draft: RoundDraft,
@@ -326,11 +329,15 @@ export async function fileRound(
     return { outcome: 'filed', negotiation: String(r.negotiation) };
   } catch (err) {
     await tx.query('ROLLBACK TO SAVEPOINT quote_round');
-    const e = err as { constraint?: string } | null;
+    const e = err as { constraint?: string; message?: string } | null;
     switch (e?.constraint) {
       case 'quote_is_yours': return { outcome: 'unknown' };
       case 'quote_negotiable': return { outcome: 'not_negotiable' };
       case 'rounds_full': return { outcome: 'rounds_full' };
+      case 'accept_answers_counter': return { outcome: 'nothing_to_accept' };
+      case 'accept_carries_no_number':
+        // «… the counter's 30000.00 / 0 days is what is accepted» — the door's own figures.
+        return { outcome: 'accept_carries_no_number', accepted: (e?.message ?? '').replace(/^.*counter's /, '').replace(/ is what is accepted$/, '') };
       default: throw err;
     }
   }

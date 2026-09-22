@@ -1281,7 +1281,9 @@ describe('a quote is decided by the customer who asked, through one door', () =>
       await assert.rejects(() => q(
         `INSERT INTO negotiation_rounds (application_id, ordinal, by_id, by_role, kind, price)
          VALUES ($1, 1, $2, 'contractor', 'accepted', 1)`, [mine, fixture.contractor]), refused(['42501']));
-      await q("SELECT application_round($1, 'accepted', 1, 0, '')", [mine]);
+      // 0263: an acceptance answers a counter by the other side, and there is none here — a counter
+      // proves the same thing, that the door files in the session's own name.
+      await q("SELECT application_round($1, 'counter', 1, 0, '')", [mine]);
       const r = (await q('SELECT by_id, by_role::text AS role FROM negotiation_rounds WHERE application_id = $1', [mine])).rows[0];
       assert.deepEqual([r.by_id, r.role], [fixture.contractor, 'contractor']);
     });
