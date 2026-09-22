@@ -123,10 +123,16 @@ describe('0262 rounds: the summary follows the round, and the other side is told
     assert.equal(Number(s.price), 50000); assert.equal(s.negotiation, 'countered');
     assert.equal(Number((await db.query('SELECT count(*) FROM negotiation_rounds WHERE application_id = $1', [q])).rows[0].count), 1);
     assert.equal((await told(ids.customer)).length, 0);
-    // Echoing the counter's number is fine — the client may repeat what it accepts.
-    assert.equal((await round(ids.contractor, q, 'accepted', 30000)).rows[0].n, 'agreed');
+    // THE ONE ACCEPTANCE THAT SEPARATES THE TWO RULES carries nothing: the old rule left
+    // 50000, the new one records 30000. An echo (below) passes under both — c8 mutated the
+    // price rule back and all four 0263 tests stayed green, the round's own lesson one level in.
+    assert.equal((await round(ids.contractor, q, 'accepted')).rows[0].n, 'agreed');
     s = await quote(q);
     assert.equal(Number(s.price), 30000, 'the accepted counter\'s number was not recorded'); assert.equal(Number(s.duration_days), 30, 'a counter without a duration moved the duration');
+    // Echoing the counter's number is fine too — the client may repeat what it accepts.
+    await db.query("UPDATE applications SET price = 50000, negotiation = 'countered' WHERE id = $1", [q]);
+    assert.equal((await round(ids.contractor, q, 'accepted', 30000)).rows[0].n, 'agreed');
+    assert.equal(Number((await quote(q)).price), 30000);
     const acc = (await db.query("SELECT price, duration_days FROM negotiation_rounds WHERE application_id = $1 AND kind = 'accepted'", [q])).rows[0];
     assert.equal(Number(acc.price), 30000, 'the acceptance row records what was accepted'); assert.equal(Number(acc.duration_days), 0);
     assert.equal((await told(ids.customer))[0].body, `${NAMES.contractor} وافق على السعر المقترح`);
