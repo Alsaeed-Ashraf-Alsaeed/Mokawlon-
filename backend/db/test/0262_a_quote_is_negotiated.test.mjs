@@ -150,6 +150,22 @@ describe('0262 rounds: the summary follows the round, and the other side is told
     const s = await quote(q);
     assert.equal(Number(s.price), 17000); assert.equal(Number(s.duration_days), 10);
   });
+  test('0265: a decline closes the round — an acceptance after it answers nothing until a fresh counter (Elsaid, 23 Sep)', async () => {
+    const { q } = await situation();
+    await round(ids.customer, q, 'counter', 30000);        // 1
+    await round(ids.contractor, q, 'counter', 40000, 12);  // 2
+    await round(ids.customer, q, 'declined');              // 3 — the customer walks away
+    // c8's build on 0263: this was `agreed` at 30000, a number its maker had withdrawn.
+    assert.deepEqual(await refusalOf(ids.contractor, "SELECT application_round($1, 'accepted', 0, 0, '')", [q]), { code: '23514', constraint: 'accept_answers_counter' });
+    assert.deepEqual(await refusalOf(ids.customer, "SELECT application_round($1, 'accepted', 0, 0, '')", [q]), { code: '23514', constraint: 'accept_answers_counter' }, 'the contractor\'s 40000 was declined too');
+    let s = await quote(q);
+    assert.equal(s.negotiation, 'declined'); assert.equal(Number(s.price), 40000, 'the contractor\'s counter had moved the quote; a refused acceptance must not move it back');
+    // A fresh counter reopens the round, and THAT is what an acceptance answers.
+    await round(ids.customer, q, 'counter', 32000);        // 4
+    assert.equal((await round(ids.contractor, q, 'accepted')).rows[0].n, 'agreed');
+    s = await quote(q);
+    assert.equal(Number(s.price), 32000); assert.equal(Number(s.duration_days), 12, 'the fresh counter carried no duration; the quote keeps its own');
+  });
   test('0263: an acceptance with no counter by the other side to answer is refused by name', async () => {
     const { q } = await situation();
     for (const who of ['contractor', 'customer'])

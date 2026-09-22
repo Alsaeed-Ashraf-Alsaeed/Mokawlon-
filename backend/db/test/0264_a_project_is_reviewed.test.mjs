@@ -14,7 +14,17 @@ const PH = {
   otherCity: '+966552180034', regionCity: '+966552180035', dead: '+966552180036',
 };
 const NAMES = { customer: 'سالم العتيبي', moderator: 'مشرف', blocked: 'محجوب', unavailable: 'غير متاح', otherCity: 'من جدة', regionCity: 'من المنطقة', dead: 'محذوف' };
-const contractorPhone = (i) => `+9665521800${String(40 + i).padStart(2, '0')}`; // 040 … 070
+// Thirty-one contractors, DECLARED one by one so the ledger lists what ships (c8, batch 36): a
+// generator would assemble phone-shaped values nobody had looked at.
+const CONTRACTOR_PHONES = [
+  '+966552180040', '+966552180041', '+966552180042', '+966552180043', '+966552180044', '+966552180045',
+  '+966552180046', '+966552180047', '+966552180048', '+966552180049', '+966552180050', '+966552180051',
+  '+966552180052', '+966552180053', '+966552180054', '+966552180055', '+966552180056', '+966552180057',
+  '+966552180058', '+966552180059', '+966552180060', '+966552180061', '+966552180062', '+966552180063',
+  '+966552180064', '+966552180065', '+966552180066', '+966552180067', '+966552180068', '+966552180069',
+  '+966552180070',
+];
+const contractorPhone = (i) => { const p = CONTRACTOR_PHONES[i]; if (!p) throw new Error(`no declared phone for contractor ${i}`); return p; };
 let db, app, ids = {}, modSession, region, cityA, cityB, cityFar, tradeA, tradeB, tradeC, labelA;
 // Trade A: 14 in cityA, i = 0..13 (newest first: created_at = now() - i minutes). Trade B: 14 in
 // cityA, i = 14..27, and the two newest of B (14, 15) ALSO hold A. Trade C: 3 in cityA, i = 28..30.
@@ -220,6 +230,23 @@ describe('0264 D21: the decision tells the customer and announces the project', 
     await decide(id, 'rejected', 'صور غير واضحة'); await decide(id, 'open', 'ignored on approval');
     r = await row(id);
     assert.equal(r.review_note, '', 'a rejection note survived the approval'); assert.equal(r.status, 'open');
+  });
+  test('THE EXCLUSIONS COME BEFORE THE PAGE OF TWELVE (Elsaid, 23 Sep): a trade whose twelve newest are unavailable reaches the ones behind them', async () => {
+    // Firebase paged first and filtered after, so this project announced to nobody (c8's
+    // build). Here the twelve newest of trade A step out; trade A has sixteen live holders in
+    // the city (0–15), so the four behind the page — 12, 13, and 14/15 who hold A second — are
+    // told, and they are exactly the four Firebase's page could never reach.
+    const newest = A.slice(0, 12).map((i) => con[i]);
+    await db.query('UPDATE contractor_profiles SET is_available = false WHERE account_id = ANY($1)', [newest]);
+    try {
+      const id = await project({ trades: [tradeA] });
+      assert.equal(Number((await decide(id, 'open')).rows[0].announced), 4, 'the page was taken before the exclusions');
+      const who = new Set((await told(id)).map((x) => x.account_id));
+      for (const i of A.slice(0, 12)) assert.ok(!who.has(con[i]), `unavailable contractor ${i} was told`);
+      for (const i of [12, 13, 14, 15]) assert.ok(who.has(con[i]), `available contractor ${i}, behind the page, was not told`);
+    } finally {
+      await db.query('UPDATE contractor_profiles SET is_available = true WHERE account_id = ANY($1)', [newest]);
+    }
   });
   test('a moderator deciding on their own project is not told', async () => {
     const own = await project({ customer: ids.moderator, trades: [tradeA] });
