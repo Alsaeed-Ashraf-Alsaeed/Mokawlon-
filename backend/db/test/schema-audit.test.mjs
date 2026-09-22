@@ -2934,6 +2934,15 @@ describe('a grant cannot be talked into anything', () => {
         'ad_withdraw',
         // 29: and the project's, the fourth (0256).
         'request_withdraw',
+        // 30: and a contractor's own quote (0040, reached for the first time in 0257). It
+        // writes the row's standing and stamps `withdrawn_at`, and returns nothing a caller
+        // keeps — `trg_applications_count` maintains the project's count and the contractor's
+        // quote-response timing, so a new body must not recompute either.
+        'application_withdraw',
+        // 30: and the undo of a decision — back to `pending` with `decided_at` and
+        // `withdrawn_at` cleared. Core calls it and then writes the new terms itself, so what
+        // it wrote is the row's STANDING and nothing else (0257).
+        'application_requote',
         // 29: finishing a project writes the request, the engagement and the contractor's
         // completed-job credit in one transaction, and returns nothing a caller keeps — the
         // outcome reaches core as a named refusal or as success (0256).

@@ -1,0 +1,503 @@
+// منصة مقاولون — D12, D13 and D14 over HTTP, against the database (batch 30).
+//
+// The contractor's side of a project, and the first write surface in this migration with TWO
+// signed-in people in one test: a customer who posts and a contractor who quotes. That is
+// what makes it worth its own file — every refusal here is about WHICH of them is asking.
+//
+// The three things these tests are built to hold, because each has already been got wrong
+// somewhere in this repository:
+//
+//   * A REFILE KEEPS THE VISIT AND THE NEGOTIATION. They belong to both parties. Firebase
+//     expressed this as `scrubRefilePayload`, a denylist of fields to strip; core expresses
+//     it as the column list it writes, so a field is kept by being absent. The test sets a
+//     visit and a negotiation, re-files, and asserts they survived — because a denylist and
+//     a column list are indistinguishable until something is added to the table.
+//   * NOT MINE AND NOT THERE ARE ONE ANSWER. A 404 that means "no quote of yours" and a 404
+//     that means "no such project" have to be the same 404, or the route can be walked to
+//     learn which project ids are real.
+//   * AN APPROVED QUOTE IS NOT REWRITTEN. The customer hired on those terms.
+import { test, describe, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { generateKeyPairSync } from 'node:crypto';
+import pg from 'pg';
+import { buildServer } from '../src/server.ts';
+import { makeSigner, makeVerifier } from '../src/tokens.ts';
+import { jwkSet } from '../src/jwks.ts';
+import type { AuthDeps } from '../src/auth-config.ts';
+import type { ObjectStore, StoredObject } from '../src/object-store.ts';
+import { readFile } from 'node:fs/promises';
+import { describeRejection } from '../../core/src/errors.ts';
+import { withActor } from '../../core/src/actor.ts';
+import { fileQuote, withdrawQuote, myQuote } from '../../core/src/application-write.ts';
+
+const CONN = process.env.DATABASE_URL ?? '';
+const REQUIRED = process.env.MK_DB_OPTIONAL !== '1';
+let pool: pg.Pool | null = null, owner: pg.Client | null = null, why = '';
+
+// Declared in backend/etl/fixtures/known-numbers.txt.
+const CUSTOMER = '+966552180014';
+const CONTRACTOR = '+966552180015';
+const RIVAL = '+966552180016';
+const PHONES = [CUSTOMER, CONTRACTOR, RIVAL];
+
+const keys = generateKeyPairSync('rsa', {
+  modulusLength: 2048,
+  publicKeyEncoding: { type: 'spki', format: 'pem' },
+  privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+});
+const sent = new Map<string, string>();
+let auth: AuthDeps;
+type Who = { id: string; headers: Record<string, string> };
+let customer: Who, contractor: Who, rival: Who;
+let city = 0, trade = 0;
+
+const objects = new Map<string, StoredObject>();
+const store: ObjectStore = {
+  name: 'fake',
+  async delete(key) { objects.delete(key); },
+  async move(from, to) { const o = objects.get(from); if (o) { objects.set(to, o); objects.delete(from); } },
+  async signPut(key, contentType, bytes) {
+    return { url: `https://store.test/${key}`, headers: { 'content-type': contentType, 'content-length': String(bytes) }, expiresInSeconds: 600 };
+  },
+  async head(key) { return objects.get(key) ?? null; },
+  publicUrl: (key) => `https://files.mokawlon.com/${key}`,
+};
+
+async function clean(): Promise<void> {
+  await owner!.query(
+    "DELETE FROM rate_limits WHERE key IN (SELECT id::text FROM accounts WHERE phone = ANY($1)) OR key = ANY($1) OR key = '127.0.0.1'",
+    [PHONES]);
+  await owner!.query('DELETE FROM otp_requests WHERE phone = ANY($1)', [PHONES]);
+  await owner!.query('DELETE FROM accounts WHERE phone = ANY($1)', [PHONES]);
+}
+
+const APP = { 'x-mokawlon-build': '34', 'x-mokawlon-platform': 'android' };
+before(async () => {
+  auth = {
+    cfg: { pepper: Buffer.alloc(32, 7), codeTtlSeconds: 300, cooldownSeconds: 60, demoCodes: new Map() },
+    signer: await makeSigner('k1', keys.privateKey, keys.publicKey),
+    verifier: makeVerifier(await jwkSet([{ kid: 'k1', publicKeyPem: keys.publicKey }])),
+    totpKey: null,
+    sender: { name: 'capture', send: async (phone, code) => { sent.set(phone, code); } },
+    siteOrigin: 'https://mokawlon.com', secureCookies: true,
+  };
+  if (!CONN) {
+    why = 'DATABASE_URL is not set';
+    if (REQUIRED) throw new Error(`no database was reached (${why}) — every check below would have skipped`);
+    return;
+  }
+  try {
+    owner = new pg.Client({ connectionString: CONN });
+    await owner.connect();
+    pool = new pg.Pool({ connectionString: CONN.replace('mokawlon_owner', 'mokawlon_app') });
+    await pool.query('SELECT 1');
+    await clean();
+    city = Number((await owner.query('SELECT id FROM cities WHERE NOT is_region ORDER BY id LIMIT 1')).rows[0].id);
+    trade = Number((await owner.query('SELECT id FROM trades ORDER BY id LIMIT 1')).rows[0].id);
+    const first = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
+    const signIn = async (phone: string, name: string, isContractor: boolean): Promise<Who> => {
+      const id = (await owner!.query(
+        'INSERT INTO accounts (phone, name, is_canary) VALUES ($1, $2, true) RETURNING id',
+        [phone, name])).rows[0].id as string;
+      if (isContractor) {
+        await owner!.query('INSERT INTO contractor_profiles (account_id) VALUES ($1)', [id]);
+      }
+      await first.inject({ method: 'POST', url: '/api/v1/auth/otp/request', payload: { phone }, headers: APP });
+      const done = (await first.inject({ method: 'POST', url: '/api/v1/auth/otp/verify',
+        payload: { phone, code: sent.get(phone) }, headers: APP })).json();
+      assert.ok(done.accessToken, `${name} never signed in: ${JSON.stringify(done)}`);
+      return { id, headers: { ...APP, authorization: `Bearer ${done.accessToken}` } };
+    };
+    customer = await signIn(CUSTOMER, 'عميل', false);
+    contractor = await signIn(CONTRACTOR, 'مقاول', true);
+    rival = await signIn(RIVAL, 'منافس', true);
+    await first.close();
+  } catch (err) {
+    pool = null; why = describeRejection(err);
+    if (REQUIRED) throw new Error(`no database was reached (${why})`);
+  }
+});
+after(async () => { if (owner && pool) await clean(); await pool?.end(); await owner?.end(); });
+function needDb(t: { skip(r: string): void }): boolean {
+  if (pool) return false;
+  t.skip(`no database: ${why}`); return true;
+}
+
+type Server = ReturnType<typeof buildServer>;
+const serve = () => buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
+
+// EACH PROJECT NEEDS ITS OWN WORDS. D3 refuses a second project from the same customer with
+// the same trades and `similarity > 0.85` inside 24 hours, so a numbered template — which is
+// what the first draft of this file used — is refused from the second test onwards. The
+// numbers differ and the words do not, and similarity is over the words.
+const JOBS = [
+  'بناء ملحق خارجي من غرفتين ودورة مياه في حي النرجس',
+  'تمديد شبكة كهرباء كاملة وتركيب لوحة توزيع جديدة',
+  'ترميم المطبخ مع تغيير السيراميك والدواليب',
+  'تركيب مظلة سيارات من الحديد المجلفن أمام المنزل',
+  'عزل مائي لسطح الفيلا ومعالجة تسريبات الخزان العلوي',
+  'تشطيب شقة كاملة دهان وأرضيات وأبواب خشبية',
+  'تنسيق حديقة منزلية وزراعة نجيل طبيعي وشبكة ري',
+  'صيانة مكيفات مركزية وتنظيف مجاري التكييف',
+  'هدم جدار داخلي وتوسعة صالة المجلس',
+  'تركيب مصعد منزلي لثلاثة أدوار مع أعمال الباطون',
+  'سباكة كاملة لدورتي مياه وتغيير المواسير القديمة',
+  'واجهة حجر طبيعي للمنزل مع إضاءة خارجية',
+];
+let n = 0;
+/** A project the moderator has opened, which is the only state a quote may be filed against. */
+async function openProject(app: Server, owner_: Who = customer): Promise<string> {
+  const details = JOBS[n++];
+  assert.ok(details, 'the file has more projects than JOBS has distinct descriptions');
+  const made = await app.inject({ method: 'POST', url: '/api/v1/requests', headers: owner_.headers,
+    payload: { details,
+               cityId: city, isUrgent: false, tradeIds: [trade],
+               siteUploadIds: [], inspirationUploadIds: [] } });
+  assert.equal(made.statusCode, 200, JSON.stringify(made.json()));
+  const { id } = made.json();
+  // Opened the way D21 opens it. Done here rather than through the admin route because this
+  // file is about the contractor's side and a moderator fixture would be a second subject.
+  await owner!.query(
+    `UPDATE requests SET status = 'open', published_at = now(), reviewed_at = now() WHERE id = $1`, [id]);
+  return id as string;
+}
+const quote = (app: Server, who: Who, requestId: string, body: object = {}) =>
+  app.inject({ method: 'PUT', url: `/api/v1/requests/${requestId}/applications/me`,
+               headers: who.headers, payload: { message: 'عرض سعر', price: 15000, ...body } });
+const mine = (app: Server, who: Who, requestId: string) =>
+  app.inject({ method: 'GET', url: `/api/v1/requests/${requestId}/applications/me`, headers: who.headers });
+const withdraw = (app: Server, who: Who, requestId: string) =>
+  app.inject({ method: 'DELETE', url: `/api/v1/requests/${requestId}/applications/me`, headers: who.headers });
+const refusal = (res: { statusCode: number; json(): { error: { code: string; reason?: string } } }) =>
+  ({ status: res.statusCode, ...res.json().error });
+const NOWHERE = '01890a5d-ac96-774b-bcce-b30209a00999';
+
+/** Approve through the existing door, as the customer. D16 has no route yet (batch 30 built
+ *  D12–D14 deliberately ahead of it), so the fixture calls the door the route will call. */
+async function approve(applicationId: string): Promise<void> {
+  await owner!.query('BEGIN');
+  await owner!.query("SELECT set_config('app.role', 'user', true)");
+  await owner!.query("SELECT set_config('app.account_id', $1, true)", [customer.id]);
+  await owner!.query("SELECT application_decide($1, 'approved'::application_status)", [applicationId]);
+  await owner!.query('COMMIT');
+}
+
+describe('filing a quote (D13)', () => {
+  test('the first one is new, and the count is the trigger\'s', async (t) => {
+    if (needDb(t)) return;
+    const app = serve();
+    const id = await openProject(app);
+    const res = await quote(app, contractor, id, { message: 'أنفذ العمل خلال شهر', price: 42000, durationDays: 30 });
+    assert.equal(res.statusCode, 200, JSON.stringify(res.json()));
+    const { isNew, status } = res.json();
+    assert.equal(isNew, true);
+    assert.equal(status, 'pending', 'a client that sent `approved` would be deciding its own quote');
+
+    const row = (await owner!.query(
+      `SELECT a.contractor_id, a.price, a.status::text AS status, r.applications_count
+         FROM applications a JOIN requests r ON r.id = a.request_id WHERE a.request_id = $1`,
+      [id])).rows[0];
+    assert.equal(row.contractor_id, contractor.id);
+    assert.equal(Number(row.price), 42000);
+    // `trg_applications_count` maintains this. Core must not compute it — two writers of one
+    // maintained counter is how they come to disagree.
+    assert.equal(Number(row.applications_count), 1);
+    await app.close();
+  });
+
+  test('THE REFILE KEEPS THE VISIT AND THE NEGOTIATION', async (t) => {
+    if (needDb(t)) return;
+    const app = serve();
+    const id = await openProject(app);
+    assert.equal((await quote(app, contractor, id, { price: 10000 })).statusCode, 200);
+    const appId = (await owner!.query(
+      'SELECT id FROM applications WHERE request_id = $1', [id])).rows[0].id;
+    // A visit both parties agreed to, and a negotiation under way.
+    const when = '2026-12-01T09:00:00.000Z';
+    await owner!.query(
+      `UPDATE applications SET visit_at = $2, visit_status = 'confirmed',
+              visit_proposed_by = $3, negotiation = 'countered' WHERE id = $1`,
+      [appId, when, customer.id]);
+
+    const again = await quote(app, contractor, id, { price: 12500, message: 'سعر محدّث' });
+    assert.equal(again.statusCode, 200, JSON.stringify(again.json()));
+    assert.equal(again.json().isNew, false, 'a re-file made a second quote');
+    assert.equal(again.json().id, appId, 'the re-file did not land on the same row');
+
+    const after_ = (await owner!.query(
+      `SELECT price, message, visit_at, visit_status::text AS visit_status,
+              visit_proposed_by, negotiation::text AS negotiation, status::text AS status
+         FROM applications WHERE id = $1`, [appId])).rows[0];
+    assert.equal(Number(after_.price), 12500, 'the new terms were not written');
+    assert.equal(after_.message, 'سعر محدّث');
+    // THE POINT OF THIS TEST. A contractor correcting a price must not cancel a visit the
+    // customer accepted, and must not erase a negotiation the two of them are inside.
+    assert.equal(new Date(after_.visit_at as string).toISOString(), when, 'the re-file cancelled the visit');
+    assert.equal(after_.visit_status, 'confirmed');
+    assert.equal(after_.visit_proposed_by, customer.id);
+    assert.equal(after_.negotiation, 'countered', 'the re-file erased the negotiation');
+    assert.equal(after_.status, 'pending');
+
+    // CONTROL: the fixture really did set all four, so "they survived" is not "they were
+    // never there". Without this the assertions above pass over a row of defaults.
+    assert.notEqual(after_.negotiation, 'none');
+    await app.close();
+  });
+
+  test('a withdrawn quote is re-filed, and comes back undecided', async (t) => {
+    if (needDb(t)) return;
+    const app = serve();
+    const id = await openProject(app);
+    assert.equal((await quote(app, contractor, id)).statusCode, 200);
+    assert.equal((await withdraw(app, contractor, id)).statusCode, 204);
+    const back = await quote(app, contractor, id, { price: 9000 });
+    assert.equal(back.statusCode, 200, JSON.stringify(back.json()));
+    assert.equal(back.json().status, 'pending');
+    const row = (await owner!.query(
+      `SELECT status::text AS status, decided_at, withdrawn_at, price
+         FROM applications WHERE request_id = $1`, [id])).rows[0];
+    // `application_requote` clears both stamps. A pending row still carrying `decided_at`
+    // reads as decided to anything that asks.
+    assert.equal(row.status, 'pending');
+    assert.equal(row.decided_at, null, 'a pending quote still carries the moment it was decided');
+    assert.equal(row.withdrawn_at, null);
+    assert.equal(Number(row.price), 9000);
+    await app.close();
+  });
+
+  test('an APPROVED quote is not rewritten, and not taken back', async (t) => {
+    if (needDb(t)) return;
+    const app = serve();
+    const id = await openProject(app);
+    assert.equal((await quote(app, contractor, id, { price: 30000 })).statusCode, 200);
+    const appId = (await owner!.query('SELECT id FROM applications WHERE request_id = $1', [id])).rows[0].id;
+    await approve(appId);
+    assert.equal((await owner!.query(
+      'SELECT status::text AS s FROM applications WHERE id = $1', [appId])).rows[0].s, 'approved',
+      'the fixture never approved anything, so both refusals below would be about something else');
+
+    // The customer hired on these terms and an engagement exists.
+    assert.deepEqual(refusal(await quote(app, contractor, id, { price: 1 })),
+      { status: 409, code: 'conflict', reason: 'already_approved' });
+    assert.deepEqual(refusal(await withdraw(app, contractor, id)),
+      { status: 409, code: 'conflict', reason: 'not_undecided' });
+    // AND THE PRICE DID NOT MOVE — the refusal is the point, not the status code.
+    assert.equal(Number((await owner!.query(
+      'SELECT price FROM applications WHERE id = $1', [appId])).rows[0].price), 30000);
+    await app.close();
+  });
+
+  test('the customer cannot quote on their own project', async (t) => {
+    if (needDb(t)) return;
+    const app = serve();
+    const id = await openProject(app);
+    assert.deepEqual(refusal(await quote(app, customer, id)),
+      { status: 409, code: 'conflict', reason: 'own_project' });
+    assert.equal(Number((await owner!.query(
+      'SELECT count(*) AS c FROM applications WHERE request_id = $1', [id])).rows[0].c), 0);
+    await app.close();
+  });
+
+  test('a project that is not open takes no quotes', async (t) => {
+    if (needDb(t)) return;
+    const app = serve();
+    const id = await openProject(app);
+    await owner!.query(`UPDATE requests SET status = 'closed' WHERE id = $1`, [id]);
+    assert.deepEqual(refusal(await quote(app, contractor, id)),
+      { status: 409, code: 'conflict', reason: 'not_open' });
+    await app.close();
+  });
+});
+
+describe('reading and taking back your own quote (D12, D14)', () => {
+  test('D12 returns the caller\'s own, with the fields the screen shows', async (t) => {
+    if (needDb(t)) return;
+    const app = serve();
+    const id = await openProject(app);
+    await quote(app, contractor, id, { price: 22000, durationDays: 14, validDays: 30,
+      materials: 'included', vat: 'included', vatRate: 15, costLabour: 12000, costMaterials: 10000 });
+    const res = await mine(app, contractor, id);
+    assert.equal(res.statusCode, 200, JSON.stringify(res.json()));
+    const q = res.json();
+    assert.equal(q.requestId, id);
+    assert.equal(q.price, 22000);
+    assert.equal(q.durationDays, 14);
+    assert.equal(q.vatRate, 15);
+    assert.equal(q.costLabour, 12000);
+    assert.equal(q.status, 'pending');
+    assert.equal(q.visitStatus, 'none');
+    // The response schema SERIALISES: a field it does not declare is dropped by
+    // `fast-json-stringify` whatever core returned, so the test reads the body, not the row.
+    assert.ok(typeof q.filedAt === 'string' && !Number.isNaN(Date.parse(q.filedAt)));
+    assert.equal(q.decidedAt, null);
+    assert.equal(q.materials, 'included');
+    assert.equal(q.vat, 'included');
+    await app.close();
+  });
+
+  test('withdrawing is once, and only while undecided', async (t) => {
+    if (needDb(t)) return;
+    const app = serve();
+    const id = await openProject(app);
+    await quote(app, contractor, id);
+    assert.equal((await withdraw(app, contractor, id)).statusCode, 204);
+    assert.equal((await owner!.query(
+      'SELECT status::text AS s FROM applications WHERE request_id = $1', [id])).rows[0].s, 'withdrawn');
+    // Twice is refused by name rather than silently answering 204 again.
+    assert.deepEqual(refusal(await withdraw(app, contractor, id)),
+      { status: 409, code: 'conflict', reason: 'not_undecided' });
+    await app.close();
+  });
+
+  test('THE ORACLE: not yours, no quote, and no such project are ONE answer', async (t) => {
+    if (needDb(t)) return;
+    const app = serve();
+    const id = await openProject(app);
+    await quote(app, contractor, id, { price: 77000 });
+
+    // CONTROL FIRST: the quote exists and belongs to somebody. Without this, "every arm
+    // answered 404" is also what four empty tables produce.
+    assert.equal((await mine(app, contractor, id)).statusCode, 200);
+
+    for (const [what, res] of [
+      ['a rival contractor reading a project they never quoted on', await mine(app, rival, id)],
+      ['a rival withdrawing a quote that is not theirs', await withdraw(app, rival, id)],
+      ['the customer reading the quotes route on their own project', await mine(app, customer, id)],
+      ['anyone reading a project id that does not exist', await mine(app, rival, NOWHERE)],
+      ['anyone withdrawing on a project id that does not exist', await withdraw(app, rival, NOWHERE)],
+    ] as const) {
+      assert.deepEqual(refusal(res), { status: 404, code: 'not_found' },
+        `${what} got a distinguishable answer, so the route can be walked for real ids`);
+    }
+
+    // AND NOTHING MOVED. An answer that is identical but destructive is not a collapse.
+    const row = (await owner!.query(
+      'SELECT status::text AS s, price FROM applications WHERE request_id = $1', [id])).rows[0];
+    assert.equal(row.s, 'pending');
+    assert.equal(Number(row.price), 77000);
+    await app.close();
+  });
+
+  test('none of the three answers a stranger who is not signed in', async (t) => {
+    if (needDb(t)) return;
+    const app = serve();
+    const id = await openProject(app);
+    for (const [method, expected] of [['GET', 401], ['PUT', 401], ['DELETE', 401]] as const) {
+      const res = await app.inject({ method, url: `/api/v1/requests/${id}/applications/me`,
+        headers: APP, payload: method === 'PUT' ? { message: 'x', price: 1 } : undefined });
+      assert.equal(res.statusCode, expected, `${method} answered an anonymous caller`);
+    }
+    await app.close();
+  });
+});
+
+describe('the shape core writes is the shape the table has', () => {
+  // WHAT THIS EXISTS FOR. The first draft of `application-write.ts` was wrong about SEVEN of
+  // the eleven columns it writes: `materials` and `vat` are enums and it sent `''`; the five
+  // numerics are NOT NULL DEFAULT 0 and it sent `null`. `tsc` cannot see any of it — the SQL
+  // is a string — so every one of them reached the database as a 22P02 or a 23502, which the
+  // API maps to nothing and returns as a 500.
+  test('AN EMPTY DRAFT FILES, and lands on every column default', async (t) => {
+    if (needDb(t)) return;
+    const app = serve();
+    const id = await openProject(app);
+    // Not one field sent. This is the whole class in one call: a column core omits must have
+    // a default, and a column core sends must take the value core sends.
+    const res = await app.inject({ method: 'PUT', url: `/api/v1/requests/${id}/applications/me`,
+      headers: contractor.headers, payload: {} });
+    assert.equal(res.statusCode, 200, JSON.stringify(res.json()));
+
+    const row = (await owner!.query(
+      `SELECT message, price, duration_days, valid_days, materials::text AS materials,
+              vat::text AS vat, vat_rate, cost_labour, cost_materials, cost_equipment,
+              cost_other, status::text AS status, negotiation::text AS negotiation,
+              visit_status::text AS visit_status
+         FROM applications WHERE request_id = $1`, [id])).rows[0];
+    assert.deepEqual({ ...row, price: Number(row.price), vat_rate: Number(row.vat_rate),
+      cost_labour: Number(row.cost_labour), cost_materials: Number(row.cost_materials),
+      cost_equipment: Number(row.cost_equipment), cost_other: Number(row.cost_other) }, {
+      message: '', price: 0, duration_days: 0, valid_days: 0,
+      // `unspecified` is a third answer, not a missing one — the contractor has not said
+      // whether materials are included, which is not the same as saying they are not.
+      materials: 'unspecified', vat: 'unspecified', vat_rate: 0,
+      cost_labour: 0, cost_materials: 0, cost_equipment: 0, cost_other: 0,
+      status: 'pending', negotiation: 'none', visit_status: 'none',
+    });
+
+    // AND D12 READS IT BACK AS NUMBERS. `pg` returns numeric(12,2) as a string, so a column
+    // passed straight through would serialise as "0.00" and a client comparing it to 0 would
+    // be comparing a string.
+    const q = (await mine(app, contractor, id)).json();
+    for (const k of ['price', 'vatRate', 'costLabour', 'costMaterials', 'costEquipment',
+                     'costOther', 'durationDays', 'validDays']) {
+      assert.equal(typeof q[k], 'number', `${k} came back as ${typeof q[k]}`);
+    }
+    await app.close();
+  });
+
+  test('the enum labels core names are the enum labels the database has', async (t) => {
+    if (needDb(t)) return;
+    // THE TWO SIDES COME FROM DIFFERENT PLACES ON PURPOSE: the labels from `pg_enum`, the
+    // unions from the TypeScript source read off disk. A test that took both from the schema
+    // would agree with itself, and the union is what the route's `enum:` list and every
+    // client type are written from.
+    const src = await readFile(new URL('../../core/src/application-write.ts', import.meta.url), 'utf8');
+    for (const [type, alias] of [['quote_materials', 'QuoteMaterials'], ['quote_vat', 'QuoteVat']] as const) {
+      const declared = new RegExp(`export type ${alias} =([^;]+);`).exec(src);
+      assert.ok(declared, `${alias} is not declared in core, so this test guards nothing`);
+      const named = [...declared[1].matchAll(/'([a-z_]+)'/g)].map((m) => m[1]).sort();
+      const real = (await owner!.query(
+        'SELECT enumlabel FROM pg_enum WHERE enumtypid = $1::regtype ORDER BY enumlabel',
+        [type])).rows.map((r) => r.enumlabel as string);
+      assert.ok(real.length >= 2, `${type} has ${real.length} labels; the query is wrong`);
+      assert.deepEqual(named, real,
+        `${alias} and ${type} disagree. A label added in a migration and not here is a value `
+        + 'the route\'s `enum:` list refuses, so the screen cannot send it.');
+    }
+  });
+});
+
+describe('the same three, called as the website calls them', () => {
+  // THE WEBSITE DOES NOT GO OVER HTTP. `backend/core` is imported in-process by the Next
+  // server, so every function the API serves has a second caller with no route, no schema and
+  // no response serialiser in front of it. Everything above this point is measured through
+  // Fastify, which means a defect the SCHEMA hides — a field core returns that the response
+  // schema drops, a body the route refuses before core is reached — is invisible there and
+  // live on the website.
+  test('core answers the same, and the response schema is what differs', async (t) => {
+    if (needDb(t)) return;
+    const app = serve();
+    const id = await openProject(app);
+    // The session is real: `withActor` refuses a signed-in actor that does not name one
+    // (0221), and the website's own actor comes from the same table.
+    const sessionId = (await owner!.query(
+      'SELECT id FROM sessions WHERE account_id = $1 AND revoked_at IS NULL ORDER BY created_at DESC LIMIT 1',
+      [contractor.id])).rows[0]?.id as string;
+    assert.ok(sessionId, 'the contractor has no live session, so this would test the refusal');
+    const actor = { role: 'user' as const, accountId: contractor.id, sessionId };
+
+    const filed = await withActor(pool!, actor, (tx) => fileQuote(tx, id, { price: 8000, vat: 'excluded' }));
+    assert.equal(filed.outcome, 'filed');
+
+    const read = await withActor(pool!, actor, (tx) => myQuote(tx, id));
+    assert.ok(read, 'core returned nothing for a quote it had just filed');
+    assert.equal(read.price, 8000);
+    assert.equal(read.vat, 'excluded');
+
+    // THE DIVERGENCE, ASSERTED RATHER THAN ASSUMED: core's object and the HTTP body carry
+    // the same keys. If a field is ever added to `MyQuote` and not to `MY_QUOTE`,
+    // `fast-json-stringify` drops it from the API and the website keeps it — the two clients
+    // then show different screens, which is the failure this repository has already had
+    // between the app and the site.
+    const overHttp = (await mine(app, contractor, id)).json();
+    assert.deepEqual(Object.keys(overHttp).sort(), Object.keys(read).sort(),
+      'the response schema and core\'s row shape disagree, so the website and the API '
+      + 'publish different fields for the same quote');
+
+    const gone = await withActor(pool!, actor, (tx) => withdrawQuote(tx, id));
+    assert.deepEqual(gone, { outcome: 'withdrawn' });
+    assert.equal((await owner!.query(
+      'SELECT status::text AS s FROM applications WHERE request_id = $1', [id])).rows[0].s, 'withdrawn');
+    await app.close();
+  });
+});

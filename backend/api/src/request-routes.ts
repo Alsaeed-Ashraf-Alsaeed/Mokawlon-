@@ -20,6 +20,9 @@ import {
   completeRequest, createRequest, editRequest, myRequestById, myRequests, withdrawRequest,
   type RequestDraft,
 } from '../../core/src/request-write.ts';
+import {
+  fileQuote, myQuote, withdrawQuote, type QuoteDraft,
+} from '../../core/src/application-write.ts';
 import { errorResponses, fail, guards, type AuthRouteDeps } from './auth-routes.ts';
 
 const ERROR_WITH_FIELD = {
@@ -250,6 +253,120 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
     const { id } = req.params as { id: string };
     const out = await withActor(r.tx, r.actor, (tx) => withdrawRequest(tx, id));
     if (out === 'unknown') return fail(reply, 404, 'not_found');
+    return reply.code(204).send();
+  });
+
+  // ---------------------------------------------------------------------------------------
+  // D12/D13/D14 — the CONTRACTOR's side. Everything above is the customer's.
+  //
+  // One route to file or re-file, because that is what the screen is: a contractor opens
+  // their offer and saves it, whether or not one exists. `isNew` tells the client which
+  // happened, so it can say «تم إرسال عرضك» or «تم تحديث عرضك» without asking first.
+  // ---------------------------------------------------------------------------------------
+  const MY_QUOTE = {
+    type: 'object',
+    properties: {
+      id: { type: 'string' }, requestId: { type: 'string' }, message: { type: 'string' },
+      price: { type: 'number' }, durationDays: { type: 'integer' },
+      validDays: { type: 'integer' }, materials: { type: 'string' },
+      vat: { type: 'string' }, vatRate: { type: 'number' },
+      costLabour: { type: 'number' }, costMaterials: { type: 'number' },
+      costEquipment: { type: 'number' }, costOther: { type: 'number' },
+      status: { type: 'string' }, negotiation: { type: 'string' },
+      visitAt: { type: ['string', 'null'] }, visitStatus: { type: 'string' },
+      filedAt: { type: 'string' }, decidedAt: { type: ['string', 'null'] },
+    },
+    required: ['id', 'requestId', 'message', 'price', 'status', 'negotiation',
+               'visitStatus', 'filedAt'],
+  } as const;
+
+  const quoteRefusal = (reply: Parameters<typeof fail>[0], outcome: string) => {
+    switch (outcome) {
+      // A project that is not there, is withdrawn, or has no quote of the caller's: ONE
+      // answer, so this cannot be walked to learn which projects exist.
+      case 'unknown': case 'unknown_request': return fail(reply, 404, 'not_found');
+      case 'not_open': return fail(reply, 409, 'conflict', { reason: 'not_open' });
+      case 'own_project': return fail(reply, 409, 'conflict', { reason: 'own_project' });
+      // The customer has hired on these terms and an engagement exists. Changing the price
+      // now would rewrite what was agreed.
+      case 'already_approved': return fail(reply, 409, 'conflict', { reason: 'already_approved' });
+      default: return fail(reply, 409, 'conflict', { reason: 'not_undecided' });
+    }
+  };
+
+  // D12 — the caller's own quote on one project.
+  app.get('/api/v1/requests/:id/applications/me', {
+    schema: {
+      params: { type: 'object', required: ['id'],
+        properties: { id: { type: 'string', pattern: '^[0-9a-fA-F-]{36}$' } } },
+      response: { 200: MY_QUOTE, ...REFUSALS },
+    },
+  }, async (req, reply) => {
+    const r = await signedIn(req, reply); if (!r) return reply;
+    const { id } = req.params as { id: string };
+    const row = await withActor(r.tx, r.actor, (tx) => myQuote(tx, id));
+    if (!row) return fail(reply, 404, 'not_found');
+    return reply.code(200).send(row);
+  });
+
+  // D13 — file it, or re-file the one already there.
+  app.put('/api/v1/requests/:id/applications/me', {
+    schema: {
+      params: { type: 'object', required: ['id'],
+        properties: { id: { type: 'string', pattern: '^[0-9a-fA-F-]{36}$' } } },
+      body: {
+        type: 'object', additionalProperties: false,
+        properties: {
+          message: { type: 'string', maxLength: 1000 },
+          price: { type: 'number', minimum: 0, maximum: 100000000 },
+          durationDays: { type: 'integer', minimum: 0, maximum: 3650 },
+          validDays: { type: 'integer', minimum: 0, maximum: 365 },
+          // ENUMS, not free text, and the values are `quote_materials` and `quote_vat`.
+          // Declared here so a wrong one is a 400 naming the field rather than a 22P02 the
+          // API maps to nothing, which is a 500.
+          materials: { type: 'string', enum: ['unspecified', 'included', 'excluded'] },
+          vat: { type: 'string', enum: ['unspecified', 'included', 'excluded'] },
+          // NOT NULL DEFAULT 0 in the schema, so `null` is not a value a client may send —
+          // omitting the field is how you say nothing, and it lands on the column's default.
+          vatRate: { type: 'number', minimum: 0, maximum: 99.99 },
+          costLabour: { type: 'number', minimum: 0, maximum: 100000000 },
+          costMaterials: { type: 'number', minimum: 0, maximum: 100000000 },
+          costEquipment: { type: 'number', minimum: 0, maximum: 100000000 },
+          costOther: { type: 'number', minimum: 0, maximum: 100000000 },
+        },
+      },
+      response: {
+        200: { type: 'object',
+          properties: { id: { type: 'string' }, isNew: { type: 'boolean' },
+                        status: { type: 'string' } },
+          required: ['id', 'isNew', 'status'] },
+        ...REFUSALS,
+      },
+    },
+  }, async (req, reply) => {
+    const r = await signedIn(req, reply); if (!r) return reply;
+    const { id } = req.params as { id: string };
+    const out = await withActor(r.tx, r.actor,
+      (tx) => fileQuote(tx, id, (req.body ?? {}) as QuoteDraft));
+    if (out.outcome !== 'filed') return quoteRefusal(reply, out.outcome);
+    // A RE-FILE KEEPS THE VISIT AND THE NEGOTIATION. They belong to both parties, and a
+    // contractor correcting a price must not cancel a visit the customer agreed to — so they
+    // are absent from the body above rather than scrubbed out of it.
+    return reply.code(200).send({ id: out.id, isNew: out.isNew, status: out.status });
+  });
+
+  // D14 — take it back. Only an undecided quote can be withdrawn.
+  app.delete('/api/v1/requests/:id/applications/me', {
+    schema: {
+      params: { type: 'object', required: ['id'],
+        properties: { id: { type: 'string', pattern: '^[0-9a-fA-F-]{36}$' } } },
+      response: { 204: { type: 'null' }, ...REFUSALS },
+    },
+  }, async (req, reply) => {
+    const r = await signedIn(req, reply); if (!r) return reply;
+    const { id } = req.params as { id: string };
+    const out = await withActor(r.tx, r.actor, (tx) => withdrawQuote(tx, id));
+    if (out.outcome !== 'withdrawn') return quoteRefusal(reply, out.outcome);
     return reply.code(204).send();
   });
 }

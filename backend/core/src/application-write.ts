@@ -1,0 +1,244 @@
+// منصة مقاولون — a contractor files a quote (D13), sees their own (D12), withdraws it (D14).
+//
+// The other side of `request-write.ts`: a project's customer posts it, and contractors quote.
+// `applications` has existed since 0040 and only the ETL has ever written it.
+//
+// TWO DOORS ALREADY EXISTED AND NEITHER HAD A CALLER — `application_withdraw` and
+// `application_requote` — so 0257 is the first thing to reach them, and it closed the oracle
+// they carried (42501 for "not yours", 23503 for "no such quote", so a caller could walk uuids).
+// Both now answer 23503 `quote_is_yours` to either, and every refusal carries a name because
+// the API maps no PostgreSQL error codes and an unhandled raise is a 500.
+//
+// WHAT THIS FILE DOES NOT DECIDE, because `trg_applications_gate` decides it and a handler
+// cannot get it wrong:
+//   * a quote is filed `pending` — a client claiming `approved` is refused;
+//   * a contractor cannot quote on their own project;
+//   * the project must exist and be `open`, and NOT FOUND is a refusal rather than a pass
+//     (the trigger says so in its own comment, and the reason is that a field of an empty
+//     record is NULL, so every test below it would have waved the row through).
+//
+// It asks those first anyway, so the answer has a NAME. `trg_applications_count` maintains
+// both `applications_count` and the contractor's quote-response timing, so neither is computed
+// here — a second writer of a maintained counter is how two of them disagree.
+
+import type { Queryer } from './properties.ts';
+
+// THE COLUMN TYPES ARE THE SCHEMA'S, NOT THIS FILE'S GUESS, and the first draft of this file
+// got seven of them wrong: `materials` and `vat` are ENUMS, not free text, and the five
+// numerics are NOT NULL DEFAULT 0. Sending `''` to an enum is 22P02 and sending NULL to a
+// NOT NULL column is 23502 — each a 500, because the API maps no PostgreSQL error codes.
+// `quote-write.db.test.ts` now files a quote with an EMPTY draft and asserts every column
+// default, which is the whole class in one call, and reads the enum labels from `pg_enum`
+// rather than from here — so a label added in a migration fails a test, not a request.
+//
+// `unspecified` is a THIRD answer, not a missing one: a contractor who has not said whether
+// materials are included is different from one who has said they are not, and the customer's
+// screen shows «غير محدد» rather than «غير شامل».
+export type QuoteMaterials = 'unspecified' | 'included' | 'excluded';
+export type QuoteVat = 'unspecified' | 'included' | 'excluded';
+
+/** What a contractor may send. Anything about the quote's STANDING is the door's. */
+export interface QuoteDraft {
+  message?: string;
+  price?: number;
+  durationDays?: number;
+  validDays?: number;
+  materials?: QuoteMaterials;
+  vat?: QuoteVat;
+  vatRate?: number;
+  costLabour?: number;
+  costMaterials?: number;
+  costEquipment?: number;
+  costOther?: number;
+}
+
+export type Refusal =
+  | 'unknown_request' | 'not_open' | 'own_project' | 'already_approved' | 'not_a_contractor';
+
+export type FileOutcome =
+  | { outcome: 'filed'; id: string; isNew: boolean; status: string }
+  | { outcome: Refusal };
+
+export type WithdrawOutcome = { outcome: 'withdrawn' }
+  | { outcome: 'unknown' | 'not_undecided' };
+
+const WRITTEN = `message = $2, price = $3, duration_days = $4, valid_days = $5,
+                 materials = $6, vat = $7, vat_rate = $8, cost_labour = $9,
+                 cost_materials = $10, cost_equipment = $11, cost_other = $12`;
+// Every default here is the COLUMN's default, so an omitted field and an absent row agree.
+const values = (d: QuoteDraft): unknown[] => [
+  d.message ?? '', d.price ?? 0, d.durationDays ?? 0, d.validDays ?? 0,
+  d.materials ?? 'unspecified', d.vat ?? 'unspecified', d.vatRate ?? 0, d.costLabour ?? 0,
+  d.costMaterials ?? 0, d.costEquipment ?? 0, d.costOther ?? 0,
+];
+
+/**
+ * D13. File a quote, or re-file the one already there. ONE route, because that is what the
+ * screen is: a contractor opens their offer and saves it, whether or not one exists.
+ *
+ * THE REFILE IS THE PART WITH RULES, and they are the schema's rather than this file's:
+ *
+ *   * an APPROVED quote is not re-filed. The customer has hired on those terms and an
+ *     engagement exists; changing the price afterwards would rewrite what was agreed. It is
+ *     refused by name here rather than left to the `applications_hired_terms` trigger, so the
+ *     contractor is told why instead of receiving a constraint violation.
+ *   * a REJECTED or WITHDRAWN quote goes back to `pending` through `application_requote`,
+ *     which also clears `decided_at` and `withdrawn_at` — a pending row still carrying
+ *     `decided_at` reads as decided to anything that asks (`mokawlon-2f`).
+ *   * a PENDING quote is simply updated.
+ *
+ * WHAT A REFILE KEEPS is as important as what it replaces: `visit_at`, `visit_status`,
+ * `visit_proposed_by` and `negotiation` are NOT in `WRITTEN`. A site visit already arranged,
+ * and a negotiation already under way, belong to both parties — a contractor correcting their
+ * price must not silently cancel a visit the customer agreed to. That is Firebase's
+ * `scrubRefilePayload` and it is expressed here by the column list rather than by a scrub.
+ */
+export async function fileQuote(
+  tx: Queryer, requestId: string, draft: QuoteDraft,
+): Promise<FileOutcome> {
+  // The project, and the three questions the gate would raise on — asked first so each has a
+  // name. `deleted_at` is checked here because the gate tests it too and a withdrawn project
+  // is not a missing one to anybody but this answer.
+  const { rows: [r] } = await tx.query(
+    `SELECT status::text AS status, customer_id, deleted_at
+       FROM requests WHERE id = $1`, [requestId]);
+  if (!r || r.deleted_at) return { outcome: 'unknown_request' };
+  if (String(r.customer_id) === await me(tx)) return { outcome: 'own_project' };
+
+  const { rows: [existing] } = await tx.query(
+    `SELECT id, status::text AS status FROM applications
+      WHERE request_id = $1 AND contractor_id = app_account_id() FOR UPDATE`, [requestId]);
+
+  // THE ORDER OF THESE TWO IS LOAD-BEARING, and the first draft had it the other way round.
+  // Approving a quote moves the project to `inProgress` (`trg_application_approval`), so a
+  // hired contractor's own project is never `open` again — asking "is it open?" first made
+  // `already_approved` unreachable, and the contractor who WON the job was told «المشروع
+  // مغلق» when they opened their offer. Caught by the test, not by reading: both answers are
+  // a 409 `conflict`, so nothing was visibly broken.
+  //
+  // Asking about the caller's own quote first is also the narrower question: it is about a
+  // row that is theirs, where `not_open` is about the project's state and belongs to
+  // everyone who has not been hired.
+  if (existing?.status === 'approved') return { outcome: 'already_approved' };
+  if (String(r.status) !== 'open') return { outcome: 'not_open' };
+
+  if (!existing) {
+    const { rows: [made] } = await tx.query(
+      `INSERT INTO applications (request_id, contractor_id, message, price, duration_days,
+                                 valid_days, materials, vat, vat_rate, cost_labour,
+                                 cost_materials, cost_equipment, cost_other)
+       VALUES ($1, app_account_id(), $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+       RETURNING id, status::text AS status`,
+      [requestId, ...values(draft)]);
+    return { outcome: 'filed', id: String(made.id), isNew: true, status: String(made.status) };
+  }
+
+  if (existing.status === 'rejected' || existing.status === 'withdrawn') {
+    // Back to undecided FIRST, then the new terms — `application_requote` refuses anything
+    // that is not rejected or withdrawn, so it is also the check that the row is refilable.
+    await tx.query('SELECT application_requote($1)', [existing.id]);
+  }
+  const { rows: [saved] } = await tx.query(
+    `UPDATE applications SET ${WRITTEN} WHERE id = $1 RETURNING status::text AS status`,
+    [existing.id, ...values(draft)]);
+  return { outcome: 'filed', id: String(existing.id), isNew: false, status: String(saved.status) };
+}
+
+/** The caller, once, so the comparison above reads as one question rather than two queries. */
+async function me(tx: Queryer): Promise<string> {
+  const { rows: [r] } = await tx.query('SELECT app_account_id()::text AS id');
+  return String(r?.id ?? '');
+}
+
+/**
+ * D14. The contractor takes their quote back.
+ *
+ * `application_withdraw` refuses anything that is not `pending`, which is the rule worth
+ * having: an APPROVED quote cannot be withdrawn, because the customer has hired on it and an
+ * engagement exists. A rejected one cannot either — there is nothing to take back.
+ */
+export async function withdrawQuote(tx: Queryer, requestId: string): Promise<WithdrawOutcome> {
+  const { rows: [existing] } = await tx.query(
+    `SELECT id FROM applications
+      WHERE request_id = $1 AND contractor_id = app_account_id()`, [requestId]);
+  // No quote of the caller's on that project answers the same as no project at all — the
+  // collapse 0257 made in the door, kept here for the path that never reaches it.
+  if (!existing) return { outcome: 'unknown' };
+
+  await tx.query('SAVEPOINT quote_withdraw');
+  try {
+    await tx.query('SELECT application_withdraw($1)', [existing.id]);
+    await tx.query('RELEASE SAVEPOINT quote_withdraw');
+    return { outcome: 'withdrawn' };
+  } catch (err) {
+    await tx.query('ROLLBACK TO SAVEPOINT quote_withdraw');
+    const e = err as { constraint?: string } | null;
+    switch (e?.constraint) {
+      case 'quote_is_yours': return { outcome: 'unknown' };
+      case 'quote_undecided': return { outcome: 'not_undecided' };
+      default: throw err;
+    }
+  }
+}
+
+export interface MyQuote {
+  id: string;
+  requestId: string;
+  message: string;
+  price: number;
+  durationDays: number;
+  validDays: number;
+  materials: QuoteMaterials;
+  vat: QuoteVat;
+  vatRate: number;
+  costLabour: number;
+  costMaterials: number;
+  costEquipment: number;
+  costOther: number;
+  status: string;
+  negotiation: string;
+  visitAt: string | null;
+  visitStatus: string;
+  filedAt: string;
+  decidedAt: string | null;
+}
+
+/** D12. The caller's own quote on one project, or `null` — one answer for "no quote" and
+ *  "no project", so this cannot be asked which projects exist. */
+export async function myQuote(tx: Queryer, requestId: string): Promise<MyQuote | null> {
+  const { rows: [a] } = await tx.query(
+    `SELECT a.id, a.request_id, a.message, a.price, a.duration_days, a.valid_days, a.materials,
+            a.vat, a.vat_rate, a.cost_labour, a.cost_materials, a.cost_equipment, a.cost_other,
+            a.status::text AS status, a.negotiation::text AS negotiation, a.visit_at,
+            a.visit_status::text AS visit_status, a.filed_at, a.decided_at
+       FROM applications a
+      WHERE a.request_id = $1 AND a.contractor_id = app_account_id()`, [requestId]);
+  if (!a) return null;
+  // `pg` hands back numeric(12,2) as a STRING, so every one of these goes through Number —
+  // a column read straight into the response would serialise as "42000.00" and a client
+  // comparing it to a number would be comparing a string.
+  const num = (v: unknown) => Number(v ?? 0);
+  return {
+    id: String(a.id),
+    requestId: String(a.request_id),
+    message: String(a.message ?? ''),
+    price: num(a.price),
+    durationDays: num(a.duration_days),
+    validDays: num(a.valid_days),
+    materials: String(a.materials) as QuoteMaterials,
+    vat: String(a.vat) as QuoteVat,
+    vatRate: num(a.vat_rate),
+    costLabour: num(a.cost_labour),
+    costMaterials: num(a.cost_materials),
+    costEquipment: num(a.cost_equipment),
+    costOther: num(a.cost_other),
+    status: String(a.status),
+    negotiation: String(a.negotiation),
+    visitAt: a.visit_at === null || a.visit_at === undefined
+      ? null : new Date(a.visit_at as string).toISOString(),
+    visitStatus: String(a.visit_status),
+    filedAt: new Date(a.filed_at as string).toISOString(),
+    decidedAt: a.decided_at === null || a.decided_at === undefined
+      ? null : new Date(a.decided_at as string).toISOString(),
+  };
+}
