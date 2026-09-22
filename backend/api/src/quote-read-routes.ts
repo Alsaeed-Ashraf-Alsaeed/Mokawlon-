@@ -1,0 +1,143 @@
+// منصة مقاولون — the quotes on a project, read: D11 (the customer's list), D18 (one quote with
+// its negotiation, to either party), D19 («عروضي», the contractor's offers across every project).
+//
+// A file of its own rather than more of `request-routes.ts`, which the two write batches
+// before this one had already taken past six hundred lines — and because these three are one
+// SHAPE (`QuoteRow`, from `application-read.ts`) with three readers, which is easier to hold
+// to the database when the schema for that shape is declared once, here.
+//
+// EVERY REFUSAL IS ONE 404. A project that is not the caller's, a quote that is not on the
+// project in the URL, a quote the policy hides, a quote that does not exist: the same answer,
+// so none of these routes can be walked for ids. The policy (`applications_read`) decides who
+// is a party; core runs every SELECT as the caller and a row the policy hides is `null`.
+
+import type { FastifyInstance } from 'fastify';
+import { withActor } from '../../core/src/actor.ts';
+import { listQuotes, quoteWithRounds, myOffers } from '../../core/src/application-read.ts';
+import { BadCursorError } from '../../core/src/cursor.ts';
+import { errorResponses, fail, guards, type AuthRouteDeps } from './auth-routes.ts';
+
+const ERROR_WITH_FIELD = {
+  type: 'object',
+  properties: {
+    error: {
+      type: 'object',
+      properties: {
+        code: { type: 'string' }, reason: { type: 'string' }, field: { type: 'string' },
+        issues: { type: 'array', items: { type: 'string' } },
+      },
+      required: ['code'],
+    },
+  },
+  required: ['error'],
+} as const;
+
+export function registerQuoteReadRoutes(app: FastifyInstance, deps: AuthRouteDeps): void {
+  const { signedIn } = guards(deps);
+  const REFUSALS = { ...errorResponses, 404: ERROR_WITH_FIELD, 409: ERROR_WITH_FIELD } as const;
+
+  // ---------------------------------------------------------------------------------------
+  // D11 / D18 / D19 — the quotes on a project, READ (batch 34). Writes are D13/D14 (the
+  // contractor's own, above) and D16 (the decision, above); D15/D17 (rounds, visits) follow.
+  // ---------------------------------------------------------------------------------------
+  const QUOTE_ROW = {
+    type: 'object',
+    properties: {
+      id: { type: 'string' }, requestId: { type: 'string' },
+      contractor: { type: 'object',
+        properties: { id: { type: 'string' }, name: { type: 'string' }, slug: { type: 'string' },
+                      imageUrl: { type: 'string' }, ratingScore: { type: ['number', 'null'] },
+                      ratingCount: { type: 'integer' } },
+        required: ['id', 'name', 'slug', 'imageUrl', 'ratingScore', 'ratingCount'] },
+      message: { type: 'string' }, price: { type: 'number' }, durationDays: { type: 'integer' },
+      validDays: { type: 'integer' }, materials: { type: 'string' }, vat: { type: 'string' },
+      vatRate: { type: 'number' }, status: { type: 'string' }, negotiation: { type: 'string' },
+      rounds: { type: 'integer' },
+      visit: { type: 'object',
+        properties: { at: { type: ['string', 'null'] }, status: { type: 'string' },
+                      proposedBy: { type: ['string', 'null'] } },
+        required: ['at', 'status', 'proposedBy'] },
+      filedAt: { type: 'string' }, decidedAt: { type: ['string', 'null'] },
+    },
+    required: ['id', 'requestId', 'contractor', 'message', 'price', 'durationDays', 'validDays',
+               'materials', 'vat', 'vatRate', 'status', 'negotiation', 'rounds', 'visit',
+               'filedAt', 'decidedAt'],
+  } as const;
+  const ROUND = {
+    type: 'object',
+    properties: { ordinal: { type: 'integer' }, byId: { type: 'string' }, byRole: { type: 'string' },
+                  kind: { type: 'string' }, price: { type: 'number' }, durationDays: { type: 'integer' },
+                  note: { type: 'string' }, at: { type: 'string' } },
+    required: ['ordinal', 'byId', 'byRole', 'kind', 'price', 'durationDays', 'note', 'at'],
+  } as const;
+  const UUID = { type: 'string', pattern: '^[0-9a-fA-F-]{36}$' } as const;
+
+  // D11 — the customer compares every quote on their project. OWNER ONLY: Firebase let anyone
+  // read every application (`read: if true`); the plan tightens it, and the policy enforces it
+  // — a project that is not the caller's answers 404, the same as one that does not exist.
+  app.get('/api/v1/requests/:id/applications', {
+    schema: {
+      params: { type: 'object', required: ['id'], properties: { id: UUID } },
+      response: { 200: { type: 'object', properties: { items: { type: 'array', items: QUOTE_ROW } }, required: ['items'] }, ...REFUSALS },
+    },
+  }, async (req, reply) => {
+    const r = await signedIn(req, reply); if (!r) return reply;
+    const { id } = req.params as { id: string };
+    const items = await withActor(r.tx, r.actor, (tx) => listQuotes(tx, id));
+    if (!items) return fail(reply, 404, 'not_found');
+    return reply.code(200).send({ items });
+  });
+
+  // D18 — one quote with its negotiation, to either party.
+  app.get('/api/v1/requests/:id/applications/:appId', {
+    schema: {
+      params: { type: 'object', required: ['id', 'appId'], properties: { id: UUID, appId: UUID } },
+      response: { 200: { type: 'object', properties: { quote: QUOTE_ROW, rounds: { type: 'array', items: ROUND } }, required: ['quote', 'rounds'] }, ...REFUSALS },
+    },
+  }, async (req, reply) => {
+    const r = await signedIn(req, reply); if (!r) return reply;
+    const { id, appId } = req.params as { id: string; appId: string };
+    const out = await withActor(r.tx, r.actor, (tx) => quoteWithRounds(tx, id, appId));
+    if (!out) return fail(reply, 404, 'not_found');
+    return reply.code(200).send(out);
+  });
+
+  // D19 — «عروضي»: the contractor's quotes across every project, paged.
+  app.get('/api/v1/me/offers', {
+    schema: {
+      querystring: { type: 'object', additionalProperties: false,
+        properties: {
+          status: { type: 'string', enum: ['pending', 'approved', 'rejected', 'withdrawn'] },
+          cursor: { type: 'string', maxLength: 200 },
+          limit: { type: 'integer', minimum: 1, maximum: 50 },
+        } },
+      response: {
+        200: { type: 'object',
+          properties: {
+            items: { type: 'array', items: { ...QUOTE_ROW, properties: { ...QUOTE_ROW.properties,
+              request: { type: ['object', 'null'],
+                properties: { id: { type: 'string' }, slug: { type: 'string' }, details: { type: 'string' },
+                              status: { type: 'string' }, cityId: { type: ['integer', 'null'] } },
+                required: ['id', 'slug', 'details', 'status', 'cityId'] } },
+              required: [...QUOTE_ROW.required, 'request'] } },
+            nextCursor: { type: ['string', 'null'] },
+          },
+          required: ['items', 'nextCursor'] },
+        ...errorResponses,
+      },
+    },
+  }, async (req, reply) => {
+    const r = await signedIn(req, reply); if (!r) return reply;
+    const { status, cursor, limit } = req.query as { status?: string; cursor?: string; limit?: number };
+    try {
+      const out = await withActor(r.tx, r.actor, (tx) => myOffers(tx, { status, cursor, limit }));
+      return reply.code(200).send(out);
+    } catch (err) {
+      // A MANGLED CURSOR IS 400 AND NAMES ITSELF, never a silent first page — the same
+      // mapping every other paged route carries, per route, because the error handler
+      // does not know which errors are a caller's and which are ours.
+      if (err instanceof BadCursorError) return fail(reply, 400, 'bad_cursor');
+      throw err;
+    }
+  });
+}

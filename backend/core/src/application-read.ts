@@ -1,0 +1,179 @@
+// منصة مقاولون — the quotes on a project, read: the customer's list (D11), one quote with its
+// negotiation (D18), and a contractor's offers across every project (D19).
+//
+// THREE READERS, ONE SHAPE. A quote is shown to its customer on the comparison screen, to
+// either party on the negotiation screen, and to its contractor on «عروضي». The row is the
+// same row; what differs is WHO may see it, and that is the policy's (`applications_read`:
+// the contractor, the project's customer, or a moderator) — every SELECT here runs as the
+// caller, so a quote the policy hides is a quote that does not exist to this file.
+//
+// NOT PAGED FOR D11, ON PURPOSE. Firebase read the lot (`limit(50)`, newest first) because "a
+// single request collects a handful of applications, and the owner needs to compare them all
+// at once". D19 is paged, because a contractor's offers across the platform grow forever.
+
+import type { Queryer } from './properties.ts';
+import { decodeCursor, cursorFor, BadCursorError } from './cursor.ts';
+import type { QuoteMaterials, QuoteVat } from './application-write.ts';
+
+/** What the customer's comparison card and the contractor's «عروضي» tile both need. */
+export interface QuoteRow {
+  id: string;
+  requestId: string;
+  contractor: { id: string; name: string; slug: string; imageUrl: string;
+                ratingScore: number | null; ratingCount: number };
+  message: string;
+  price: number;
+  durationDays: number;
+  validDays: number;
+  materials: QuoteMaterials;
+  vat: QuoteVat;
+  vatRate: number;
+  status: string;
+  negotiation: string;
+  rounds: number;
+  visit: { at: string | null; status: string; proposedBy: string | null };
+  filedAt: string;
+  decidedAt: string | null;
+}
+
+export interface QuoteRound {
+  ordinal: number;
+  byId: string;
+  byRole: 'customer' | 'contractor';
+  kind: 'counter' | 'accepted' | 'declined';
+  price: number;
+  durationDays: number;
+  note: string;
+  at: string;
+}
+
+const QUOTE_COLUMNS = `a.id, a.request_id, a.contractor_id, c.name AS contractor_name, c.slug AS contractor_slug,
+        c.image_url AS contractor_image, p.rating_score, p.rating_count,
+        a.message, a.price, a.duration_days, a.valid_days, a.materials::text AS materials,
+        a.vat::text AS vat, a.vat_rate, a.status::text AS status, a.negotiation::text AS negotiation,
+        (SELECT count(*)::int FROM negotiation_rounds nr WHERE nr.application_id = a.id) AS rounds,
+        a.visit_at, a.visit_status::text AS visit_status, a.visit_proposed_by, a.filed_at, a.decided_at`;
+const QUOTE_FROM = `FROM applications a
+        JOIN accounts c ON c.id = a.contractor_id
+        LEFT JOIN contractor_profiles p ON p.account_id = a.contractor_id`;
+
+const iso = (v: unknown): string | null =>
+  v === null || v === undefined ? null : new Date(v as string).toISOString();
+const quoteRow = (r: Record<string, unknown>): QuoteRow => ({
+  id: String(r.id),
+  requestId: String(r.request_id),
+  contractor: {
+    id: String(r.contractor_id), name: String(r.contractor_name ?? ''),
+    slug: String(r.contractor_slug ?? ''), imageUrl: String(r.contractor_image ?? ''),
+    ratingScore: r.rating_score === null || r.rating_score === undefined ? null : Number(r.rating_score),
+    ratingCount: Number(r.rating_count ?? 0),
+  },
+  message: String(r.message ?? ''),
+  // `pg` returns numeric as a string; every number here goes through Number (batch 30).
+  price: Number(r.price ?? 0),
+  durationDays: Number(r.duration_days ?? 0),
+  validDays: Number(r.valid_days ?? 0),
+  materials: String(r.materials) as QuoteMaterials,
+  vat: String(r.vat) as QuoteVat,
+  vatRate: Number(r.vat_rate ?? 0),
+  status: String(r.status),
+  negotiation: String(r.negotiation),
+  rounds: Number(r.rounds ?? 0),
+  visit: { at: iso(r.visit_at), status: String(r.visit_status),
+           proposedBy: r.visit_proposed_by === null || r.visit_proposed_by === undefined ? null : String(r.visit_proposed_by) },
+  filedAt: new Date(r.filed_at as string).toISOString(),
+  decidedAt: iso(r.decided_at),
+});
+
+/**
+ * D11. Every quote on one of the caller's projects, newest first. `null` when the project is
+ * not the caller's or does not exist — one answer, so this cannot be walked for project ids.
+ * A withdrawn quote is still listed: the customer saw it and may have been about to accept
+ * it, and the card says «سحب عرضه» rather than the quote vanishing (Firebase's offerWithdrawn).
+ */
+export async function listQuotes(tx: Queryer, requestId: string): Promise<QuoteRow[] | null> {
+  const { rows: [own] } = await tx.query(
+    'SELECT 1 FROM requests WHERE id = $1 AND customer_id = app_account_id() AND deleted_at IS NULL', [requestId]);
+  if (!own) return null;
+  const { rows } = await tx.query(
+    `SELECT ${QUOTE_COLUMNS} ${QUOTE_FROM} WHERE a.request_id = $1 ORDER BY a.filed_at DESC, a.id DESC LIMIT 50`,
+    [requestId]);
+  return rows.map(quoteRow);
+}
+
+/**
+ * D18. One quote with its negotiation, to either party. The policy decides who is a party; a
+ * row it hides is `null`, the same as a quote that is not on this project or does not exist.
+ */
+export async function quoteWithRounds(
+  tx: Queryer, requestId: string, applicationId: string,
+): Promise<{ quote: QuoteRow; rounds: QuoteRound[] } | null> {
+  const { rows: [r] } = await tx.query(
+    `SELECT ${QUOTE_COLUMNS} ${QUOTE_FROM} WHERE a.id = $1 AND a.request_id = $2`, [applicationId, requestId]);
+  if (!r) return null;
+  const { rows } = await tx.query(
+    `SELECT ordinal, by_id, by_role::text AS by_role, kind::text AS kind, price, duration_days, note, at
+       FROM negotiation_rounds WHERE application_id = $1 ORDER BY ordinal`, [applicationId]);
+  return {
+    quote: quoteRow(r),
+    rounds: rows.map((x) => ({
+      ordinal: Number(x.ordinal), byId: String(x.by_id),
+      byRole: String(x.by_role) as QuoteRound['byRole'], kind: String(x.kind) as QuoteRound['kind'],
+      price: Number(x.price ?? 0), durationDays: Number(x.duration_days ?? 0),
+      note: String(x.note ?? ''), at: new Date(x.at as string).toISOString(),
+    })),
+  };
+}
+
+/** The project a contractor's offer sits on, as «عروضي» shows it — or `null` when the
+ *  project is no longer one the caller may see (withdrawn, or its customer gone). The offer
+ *  is the CONTRACTOR's row and stays listed either way; Firebase showed an orphaned offer
+ *  the same way, since a collection-group query does not know its parent is gone. */
+export interface MyOffer extends QuoteRow {
+  request: { id: string; slug: string; details: string; status: string; cityId: number | null } | null;
+}
+
+/**
+ * D19. The caller's own quotes across every project, newest first, keyset-paged on
+ * `(filed_at, id)`. Firebase needed a collection-group index for this; here it is one WHERE
+ * on the column the policy already restricts to the caller. The project is LEFT JOINed as
+ * the caller: `requests_board` hides a project whose customer is no longer live, and a
+ * withdrawn one is hidden here, and in both cases the offer still lists with `request: null`.
+ *
+ * A cursor this route did not mint is `BadCursorError`, which the server answers 400
+ * `bad_cursor` — never a first page, never a 500 (cursor.ts says why the uuid check matters).
+ */
+export async function myOffers(
+  tx: Queryer, opts: { status?: string; cursor?: string | null; limit?: number } = {},
+): Promise<{ items: MyOffer[]; nextCursor: string | null }> {
+  const limit = Math.min(Math.max(opts.limit ?? 20, 1), 50);
+  let after: { key: string | null; id: string } | null = null;
+  if (opts.cursor) {
+    after = decodeCursor(opts.cursor, 'filed');
+    if (!after || after.key === null) throw new BadCursorError();
+  }
+  const params: unknown[] = [opts.status ?? null, limit + 1];
+  let keyset = '';
+  if (after) { params.push(after.key, after.id); keyset = 'AND (a.filed_at, a.id) < ($3::timestamptz, $4::uuid)'; }
+  const { rows } = await tx.query(
+    `SELECT ${QUOTE_COLUMNS}, a.filed_at::text AS sort_key,
+            r.id AS request_id_seen, r.slug AS request_slug, r.details AS request_details,
+            r.status::text AS request_status, r.city_id AS request_city
+       ${QUOTE_FROM}
+       LEFT JOIN requests r ON r.id = a.request_id AND r.deleted_at IS NULL
+      WHERE a.contractor_id = app_account_id()
+        AND ($1::application_status IS NULL OR a.status = $1::application_status)
+        ${keyset}
+      ORDER BY a.filed_at DESC, a.id DESC LIMIT $2`, params);
+  const page = rows.slice(0, limit);
+  const items: MyOffer[] = page.map((r) => ({
+    ...quoteRow(r),
+    request: r.request_id_seen === null || r.request_id_seen === undefined ? null : {
+      id: String(r.request_id_seen), slug: String(r.request_slug),
+      details: String(r.request_details ?? '').slice(0, 200), status: String(r.request_status),
+      cityId: r.request_city === null || r.request_city === undefined ? null : Number(r.request_city),
+    },
+  }));
+  const last = page[page.length - 1];
+  return { items, nextCursor: rows.length > limit && last ? cursorFor(last, 'filed') : null };
+}

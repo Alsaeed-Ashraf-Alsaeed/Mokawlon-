@@ -1,0 +1,244 @@
+// منصة مقاولون — D11, D18 and D19 over HTTP, against the database (batch 34): the quotes, read.
+//
+// Three readers of one row, and the tests are about WHO sees it: the customer sees every quote
+// on their own project and nobody else's (D11); either party sees one quote with its rounds
+// and a stranger sees nothing (D18); a contractor sees their own offers across every project,
+// paged, including one whose project has gone (D19).
+//
+// EVERY TEST CLOSES THE SERVER IN `finally`. The first version closed it on the last line, so a
+// failed assertion left Fastify listening and `node --test` waited on it forever — twelve
+// minutes of "running" with no output, twice in one evening, looking like a database hang.
+import { test, describe, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { generateKeyPairSync } from 'node:crypto';
+import pg from 'pg';
+import { buildServer } from '../src/server.ts';
+import { makeSigner, makeVerifier } from '../src/tokens.ts';
+import { jwkSet } from '../src/jwks.ts';
+import type { AuthDeps } from '../src/auth-config.ts';
+import type { ObjectStore, StoredObject } from '../src/object-store.ts';
+import { describeRejection } from '../../core/src/errors.ts';
+import { withActor } from '../../core/src/actor.ts';
+import { listQuotes, quoteWithRounds, myOffers } from '../../core/src/application-read.ts';
+
+const CONN = process.env.DATABASE_URL ?? '';
+const REQUIRED = process.env.MK_DB_OPTIONAL !== '1';
+let pool: pg.Pool | null = null, owner: pg.Client | null = null, why = '';
+// Declared in backend/etl/fixtures/known-numbers.txt.
+const CUSTOMER = '+966552180022', CONTRACTOR = '+966552180023', RIVAL = '+966552180024';
+const PHONES = [CUSTOMER, CONTRACTOR, RIVAL];
+const keys = generateKeyPairSync('rsa', { modulusLength: 2048,
+  publicKeyEncoding: { type: 'spki', format: 'pem' }, privateKeyEncoding: { type: 'pkcs8', format: 'pem' } });
+const sent = new Map<string, string>();
+let auth: AuthDeps;
+type Who = { id: string; headers: Record<string, string> };
+let customer: Who, contractor: Who, rival: Who;
+let city = 0, trade = 0;
+const objects = new Map<string, StoredObject>();
+const store: ObjectStore = {
+  name: 'fake', async delete(k) { objects.delete(k); },
+  async move(a, b) { const o = objects.get(a); if (o) { objects.set(b, o); objects.delete(a); } },
+  async signPut(key, contentType, bytes) { return { url: `https://store.test/${key}`, headers: { 'content-type': contentType, 'content-length': String(bytes) }, expiresInSeconds: 600 }; },
+  async head(k) { return objects.get(k) ?? null; }, publicUrl: (k) => `https://files.mokawlon.com/${k}`,
+};
+async function clean(): Promise<void> {
+  await owner!.query("DELETE FROM rate_limits WHERE key IN (SELECT id::text FROM accounts WHERE phone = ANY($1)) OR key = ANY($1) OR key = '127.0.0.1'", [PHONES]);
+  await owner!.query('DELETE FROM otp_requests WHERE phone = ANY($1)', [PHONES]);
+  // AS THE LOADER. This file is the first api test whose fixtures hold `negotiation_rounds`,
+  // and that table is append-only: `deny_change` refuses the cascade from a hard-deleted
+  // account with 42501 `append_only: … is a record, not a working copy` — which is right,
+  // and which stalled this file's `before` hook on every run until the cause was read. The
+  // trigger lets the ETL path through, so the cleanup takes it: owner connection, `app.role`
+  // = 'etl' for the one transaction.
+  await owner!.query('BEGIN');
+  try {
+    await owner!.query("SELECT set_config('app.role', 'etl', true)");
+    await owner!.query('DELETE FROM accounts WHERE phone = ANY($1)', [PHONES]);
+    await owner!.query('COMMIT');
+  } catch (e) { await owner!.query('ROLLBACK'); throw e; }
+}
+const APP = { 'x-mokawlon-build': '34', 'x-mokawlon-platform': 'android' };
+before(async () => {
+  auth = { cfg: { pepper: Buffer.alloc(32, 7), codeTtlSeconds: 300, cooldownSeconds: 60, demoCodes: new Map() },
+    signer: await makeSigner('k1', keys.privateKey, keys.publicKey),
+    verifier: makeVerifier(await jwkSet([{ kid: 'k1', publicKeyPem: keys.publicKey }])), totpKey: null,
+    sender: { name: 'capture', send: async (p, c) => { sent.set(p, c); } }, siteOrigin: 'https://mokawlon.com', secureCookies: true };
+  if (!CONN) { why = 'DATABASE_URL is not set'; if (REQUIRED) throw new Error(`no database was reached (${why})`); return; }
+  try {
+    owner = new pg.Client({ connectionString: CONN }); await owner.connect();
+    pool = new pg.Pool({ connectionString: CONN.replace('mokawlon_owner', 'mokawlon_app') }); await pool.query('SELECT 1');
+    await clean();
+    city = Number((await owner.query('SELECT id FROM cities WHERE NOT is_region ORDER BY id LIMIT 1')).rows[0].id);
+    trade = Number((await owner.query('SELECT id FROM trades ORDER BY id LIMIT 1')).rows[0].id);
+    const first = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
+    // CLOSED IN `finally` BELOW. A sign-in that throws here used to leave this server listening,
+    // and `node --test` then waited on it forever — a hung run that looked like a database hang.
+    const signIn = async (phone: string, name: string, con: boolean): Promise<Who> => {
+      const id = (await owner!.query('INSERT INTO accounts (phone, name, is_canary) VALUES ($1, $2, true) RETURNING id', [phone, name])).rows[0].id as string;
+      if (con) await owner!.query('INSERT INTO contractor_profiles (account_id) VALUES ($1)', [id]);
+      await first.inject({ method: 'POST', url: '/api/v1/auth/otp/request', payload: { phone }, headers: APP });
+      const d = (await first.inject({ method: 'POST', url: '/api/v1/auth/otp/verify', payload: { phone, code: sent.get(phone) }, headers: APP })).json();
+      assert.ok(d.accessToken, `${name} never signed in: ${JSON.stringify(d)}`);
+      return { id, headers: { ...APP, authorization: `Bearer ${d.accessToken}` } };
+    };
+    try {
+      customer = await signIn(CUSTOMER, 'عميل', false); contractor = await signIn(CONTRACTOR, 'مقاول', true); rival = await signIn(RIVAL, 'منافس', true);
+    } finally { await first.close(); }
+  } catch (err) { pool = null; why = describeRejection(err); if (REQUIRED) throw new Error(`no database was reached (${why})`); }
+});
+after(async () => { if (owner && pool) await clean(); await pool?.end(); await owner?.end(); });
+function needDb(t: { skip(r: string): void }): boolean { if (pool) return false; t.skip(`no database: ${why}`); return true; }
+type Server = ReturnType<typeof buildServer>;
+const serve = () => buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
+const JOBS = ['بناء ملحق خارجي من غرفتين ودورة مياه', 'تمديد شبكة كهرباء كاملة وتركيب لوحة توزيع', 'ترميم المطبخ مع تغيير السيراميك والدواليب',
+  'تركيب مظلة سيارات من الحديد المجلفن', 'عزل مائي لسطح الفيلا ومعالجة تسريبات', 'تشطيب شقة كاملة دهان وأرضيات وأبواب',
+  'تنسيق حديقة منزلية وزراعة نجيل طبيعي', 'صيانة مكيفات مركزية وتنظيف المجاري', 'هدم جدار داخلي وتوسعة صالة المجلس', 'تركيب مصعد منزلي لثلاثة أدوار',
+  'سباكة كاملة لدورتي مياه وتغيير المواسير', 'واجهة حجر طبيعي للمنزل مع إضاءة خارجية'];
+let n = 0;
+async function openProject(app: Server): Promise<string> {
+  const details = JOBS[n++]; assert.ok(details, 'more projects than JOBS');
+  const made = await app.inject({ method: 'POST', url: '/api/v1/requests', headers: customer.headers,
+    payload: { details, cityId: city, isUrgent: false, tradeIds: [trade], siteUploadIds: [], inspirationUploadIds: [] } });
+  assert.equal(made.statusCode, 200, JSON.stringify(made.json()));
+  const id = made.json().id as string;
+  await owner!.query("UPDATE requests SET status = 'open', published_at = now(), reviewed_at = now() WHERE id = $1", [id]);
+  return id;
+}
+const quote = async (app: Server, who: Who, req: string, price = 15000) => {
+  const r = await app.inject({ method: 'PUT', url: `/api/v1/requests/${req}/applications/me`, headers: who.headers, payload: { message: 'عرض', price } });
+  assert.equal(r.statusCode, 200, JSON.stringify(r.json())); return r.json().id as string;
+};
+const get = (app: Server, who: Who, url: string) => app.inject({ method: 'GET', url, headers: who.headers });
+const NOWHERE = '01890a5d-ac96-774b-bcce-b30209a00999';
+
+describe('the customer compares the quotes on their project (D11)', () => {
+  test('every quote, newest first, with the contractor card and the visit — and only the owner', async (t) => {
+    if (needDb(t)) return; const app = serve();
+    try {
+    const req = await openProject(app);
+    const a = await quote(app, contractor, req, 20000); const b = await quote(app, rival, req, 18000);
+    await owner!.query(`UPDATE applications SET visit_at = '2026-12-01T09:00:00Z', visit_status = 'proposed', visit_proposed_by = $2 WHERE id = $1`, [a, contractor.id]);
+    const res = await get(app, customer, `/api/v1/requests/${req}/applications`);
+    assert.equal(res.statusCode, 200, JSON.stringify(res.json()));
+    const items = res.json().items as Array<Record<string, any>>;
+    assert.deepEqual(items.map((i) => i.id), [b, a], 'not newest first');
+    const mine = items.find((i) => i.id === a)!;
+    assert.equal(mine.contractor.name, 'مقاول'); assert.equal(typeof mine.contractor.slug, 'string');
+    assert.equal(mine.price, 20000); assert.equal(typeof mine.price, 'number');
+    assert.deepEqual(mine.visit, { at: '2026-12-01T09:00:00.000Z', status: 'proposed', proposedBy: contractor.id });
+    assert.equal(mine.rounds, 0);
+    // OWNER ONLY. Firebase let anyone read every application; the rival — a party to their
+    // own quote, not to the project — gets the same 404 as a project that does not exist.
+    for (const [what, r] of [['the rival', await get(app, rival, `/api/v1/requests/${req}/applications`)],
+                              ['a project that does not exist', await get(app, customer, `/api/v1/requests/${NOWHERE}/applications`)]] as const) {
+      assert.equal(r.statusCode, 404, `${what} got ${r.statusCode}`);
+    }
+    } finally { await app.close(); }
+  });
+  test('a withdrawn quote is still listed, so the card can say it was withdrawn', async (t) => {
+    if (needDb(t)) return; const app = serve();
+    try {
+    const req = await openProject(app); const a = await quote(app, contractor, req);
+    assert.equal((await app.inject({ method: 'DELETE', url: `/api/v1/requests/${req}/applications/me`, headers: contractor.headers })).statusCode, 204);
+    const items = (await get(app, customer, `/api/v1/requests/${req}/applications`)).json().items as Array<Record<string, any>>;
+    assert.equal(items.find((i) => i.id === a)?.status, 'withdrawn');
+    } finally { await app.close(); }
+  });
+});
+
+describe('one quote with its negotiation (D18)', () => {
+  test('either party reads it with the rounds in order; a stranger and a wrong pair get 404', async (t) => {
+    if (needDb(t)) return; const app = serve();
+    try {
+    const req = await openProject(app), other = await openProject(app);
+    const a = await quote(app, contractor, req, 30000); const elsewhere = await quote(app, contractor, other);
+    // Two rounds, written the way the trigger requires (in the maker's own name, in order).
+    for (const [ord, by, role, kind, price] of [[1, customer.id, 'customer', 'counter', 25000], [2, contractor.id, 'contractor', 'accepted', 25000]] as const) {
+      await owner!.query('BEGIN'); await owner!.query("SELECT set_config('app.account_id',$1,true)", [by]);
+      await owner!.query('INSERT INTO negotiation_rounds (application_id, ordinal, by_id, by_role, kind, price) VALUES ($1,$2,$3,$4,$5,$6)', [a, ord, by, role, kind, price]);
+      await owner!.query('COMMIT');
+    }
+    for (const who of [customer, contractor]) {
+      const res = await get(app, who, `/api/v1/requests/${req}/applications/${a}`);
+      assert.equal(res.statusCode, 200, JSON.stringify(res.json()));
+      const { quote: q, rounds } = res.json();
+      assert.equal(q.id, a); assert.equal(q.rounds, 2);
+      assert.deepEqual(rounds.map((r: any) => [r.ordinal, r.byRole, r.kind, r.price]), [[1, 'customer', 'counter', 25000], [2, 'contractor', 'accepted', 25000]]);
+    }
+    for (const [what, r] of [['the rival', await get(app, rival, `/api/v1/requests/${req}/applications/${a}`)],
+                              ['a real quote under the wrong project', await get(app, customer, `/api/v1/requests/${req}/applications/${elsewhere}`)],
+                              ['a quote that does not exist', await get(app, customer, `/api/v1/requests/${req}/applications/${NOWHERE}`)]] as const) {
+      assert.equal(r.statusCode, 404, `${what} got ${r.statusCode}`);
+    }
+    } finally { await app.close(); }
+  });
+});
+
+describe('«عروضي» — the contractor\'s offers across every project (D19)', () => {
+  test('newest first, paged by a cursor this route minted, filtered by status, and an orphaned offer still lists', async (t) => {
+    if (needDb(t)) return; const app = serve();
+    try {
+    const reqs: string[] = []; for (let i = 0; i < 3; i++) reqs.push(await openProject(app));
+    // EXPLICIT moments IN THE FUTURE, oldest first, so the expected order is a fact of the
+    // fixture — and so these three sort ahead of every quote the earlier tests in this file
+    // filed for the same contractor, which are the rows a "newest first" page also shows.
+    // (The first version put them in the PAST and the page came back full of somebody
+    // else's tests.)
+    const ids: string[] = [];
+    for (const [i, r] of reqs.entries()) {
+      ids.push(await quote(app, contractor, r));
+      await owner!.query("UPDATE applications SET filed_at = now() + make_interval(hours => $2) WHERE id = $1", [ids[i], i + 1]);
+    }
+    // The rival's offer must not appear, and the second project is withdrawn: the offer on it
+    // still lists, with `request: null`.
+    await quote(app, rival, reqs[0]);
+    await owner!.query('UPDATE requests SET deleted_at = now() WHERE id = $1', [reqs[1]]);
+    const p1 = await get(app, contractor, '/api/v1/me/offers?limit=2');
+    assert.equal(p1.statusCode, 200, JSON.stringify(p1.json()));
+    assert.deepEqual(p1.json().items.map((i: any) => i.id), [ids[2], ids[1]],
+      `not newest first / not the caller's only — got ${JSON.stringify(p1.json().items.map((i: any) => [i.id, i.filedAt, i.request?.id ?? null]))} for ids ${JSON.stringify(ids)}`);
+    assert.equal(p1.json().items[1].request, null, 'an offer on a withdrawn project lost its row');
+    assert.equal(p1.json().items[0].request.id, reqs[2]);
+    assert.ok(p1.json().nextCursor, 'a full page minted no cursor');
+    // Page two starts exactly where page one stopped, and walking every page to the end
+    // shows each offer once — the tiebreak on `id` is what makes that true across a shared
+    // timestamp.
+    const p2 = await get(app, contractor, `/api/v1/me/offers?limit=2&cursor=${encodeURIComponent(p1.json().nextCursor)}`);
+    assert.equal(p2.json().items[0].id, ids[0], 'page two did not begin where page one stopped');
+    const seen: string[] = []; let cursor: string | null = null;
+    do {
+      const page: { items: Array<{ id: string }>; nextCursor: string | null } =
+        (await get(app, contractor, `/api/v1/me/offers?limit=2${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`)).json();
+      seen.push(...page.items.map((i) => i.id)); cursor = page.nextCursor;
+    } while (cursor);
+    assert.equal(new Set(seen).size, seen.length, 'an offer appeared on two pages');
+    for (const id of ids) assert.ok(seen.includes(id), `${id} never appeared on any page`);
+    // A cursor this route did not mint is a 400, never a first page and never a 500.
+    assert.equal((await get(app, contractor, "/api/v1/me/offers?cursor=Jzsgc2VsZWN0IDE7LS0")).statusCode, 400);
+    // Status filter: withdraw one, ask for the withdrawn ones.
+    assert.equal((await app.inject({ method: 'DELETE', url: `/api/v1/requests/${reqs[2]}/applications/me`, headers: contractor.headers })).statusCode, 204);
+    const withdrawn = (await get(app, contractor, '/api/v1/me/offers?status=withdrawn')).json().items as Array<Record<string, any>>;
+    assert.ok(withdrawn.some((i) => i.id === ids[2]), 'the withdrawn filter left out the one just withdrawn');
+    assert.ok(withdrawn.every((i) => i.status === 'withdrawn'), 'the withdrawn filter returned another status');
+    // And the customer, who has no offers, sees an empty page rather than somebody's.
+    assert.deepEqual((await get(app, customer, '/api/v1/me/offers')).json(), { items: [], nextCursor: null });
+    } finally { await app.close(); }
+  });
+  test('core answers the same, called as the website calls it, and the shapes agree by type', async (t) => {
+    if (needDb(t)) return; const app = serve();
+    try {
+    const req = await openProject(app); const a = await quote(app, contractor, req, 12000);
+    const session = async (who: Who) => ({ role: 'user' as const, accountId: who.id,
+      sessionId: (await owner!.query('SELECT id FROM sessions WHERE account_id = $1 AND revoked_at IS NULL ORDER BY created_at DESC LIMIT 1', [who.id])).rows[0].id as string });
+    const shape = (o: Record<string, unknown>) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, v === null ? 'null' : typeof v]));
+    const fromCore = (await withActor(pool!, await session(customer), (tx) => listQuotes(tx, req)))![0];
+    const overHttp = (await get(app, customer, `/api/v1/requests/${req}/applications`)).json().items[0];
+    assert.deepEqual(shape(overHttp), shape(fromCore as unknown as Record<string, unknown>));
+    const one = await withActor(pool!, await session(contractor), (tx) => quoteWithRounds(tx, req, a));
+    assert.equal(one?.quote.id, a);
+    const offers = await withActor(pool!, await session(contractor), (tx) => myOffers(tx, { limit: 5 }));
+    assert.ok(offers.items.some((o) => o.id === a));
+    assert.equal(shape(offers.items[0].request as Record<string, unknown>).slug, 'string');
+    } finally { await app.close(); }
+  });
+});

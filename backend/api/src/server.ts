@@ -77,6 +77,7 @@ import { registerListingRoutes } from './listing-routes.ts';
 import { registerPropertyRoutes } from './property-routes.ts';
 import { registerAdRoutes } from './ad-routes.ts';
 import { registerRequestRoutes } from './request-routes.ts';
+import { registerQuoteReadRoutes } from './quote-read-routes.ts';
 import type { ObjectStore } from './object-store.ts';
 import { isSessionEnded } from '../../core/src/actor.ts';
 
@@ -287,6 +288,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
   registerPropertyRoutes(app, { auth: deps.auth, tx: deps.tx });
   registerAdRoutes(app, { auth: deps.auth, tx: deps.tx });
   registerRequestRoutes(app, { auth: deps.auth, tx: deps.tx });
+  registerQuoteReadRoutes(app, { auth: deps.auth, tx: deps.tx });
 
   // ---------------------------------------------------------------- C1
   //
