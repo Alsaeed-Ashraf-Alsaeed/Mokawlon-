@@ -225,6 +225,67 @@ describe('0259 THE DECISION: who is rejected, who is told, what survives', () =>
   });
 });
 
+describe('0259 the ETL path tells nobody — and that is TESTED, not asserted', () => {
+  test('a decision loaded as the ETL writes no notice and opens no thread; the same decision as the customer does both', async () => {
+    // `mokawlon-c8`'s finding, TWICE: first that `IF app_is_etl() THEN RETURN p_status; END
+    // IF;` was stated three times in 0259's header and held by nothing — delete the line and
+    // 1795 tests stay green while the same ETL approval writes two notices — and then that
+    // the test written for it never shipped: my next edit replaced a range between two
+    // anchors and cut it out, the suite count stayed at 1478, and the commit message claimed
+    // a red that did not exist. A fix commit that adds a test must RAISE the count; that is
+    // the cheap check I did not make.
+    //
+    // It hid because today's export holds thirteen applications, all `pending`: the guarded
+    // branch is unreachable FROM THE DATA, and a fixture built by the loader inherits that.
+    // THE CONTROL IS THE SAME DECISION AS THE CUSTOMER, in the same test, so this cannot
+    // become an assertion that passes because nothing ran.
+    const { req, q } = await fixture();
+    await db.query('BEGIN');
+    await db.query("SELECT set_config('app.role', 'etl', true)");
+    assert.equal((await db.query('SELECT app_is_etl() AS e')).rows[0].e, true, 'the loader path was not taken, so the absence below is vacuous');
+    await db.query("SELECT application_decide($1, 'approved')", [q.winner]);
+    await db.query('COMMIT');
+    assert.equal((await statusOf(q.winner)).s, 'approved', 'the ETL decision did not land — the mechanism did not run');
+    assert.equal((await statusOf(q.rival)).s, 'rejected');
+    assert.equal(Number((await db.query('SELECT count(*) FROM engagements WHERE request_id = $1', [req])).rows[0].count), 1);
+    assert.equal(Number((await db.query('SELECT count(*) FROM notifications WHERE target_id = $1', [req])).rows[0].count), 0,
+      'a decision loaded by the ETL told somebody — Firebase told them at the time');
+    assert.equal(Number((await db.query('SELECT count(*) FROM conversations WHERE request_id = $1', [req])).rows[0].count), 0);
+
+    // CONTROL: the customer's own decision, same door, fans out.
+    const ctl = await fixture();
+    await decide(ids.customer, ctl.q.winner, 'approved');
+    assert.equal(Number((await db.query('SELECT count(*) FROM notifications WHERE target_id = $1', [ctl.req])).rows[0].count), 2);
+    assert.equal(Number((await db.query('SELECT count(*) FROM conversations WHERE request_id = $1', [ctl.req])).rows[0].count), 1);
+  });
+
+  test('on the ETL path a block does NOT refuse the load (0261, decided), while a second live hire still does', async () => {
+    // `mokawlon-c8`: the four guards before the early return are not one class. Two are data
+    // invariants and refuse corrupt data on any path; `hire_blocked` is 2026 policy, and on a
+    // load it is applied retroactively to a hire that already happened — and aborts the whole
+    // load at the first such pair. Elsaid chose "load it anyway". Both halves pinned here, as
+    // the DECIDED behaviour, not as whatever the door happened to do.
+    const { req, q } = await fixture();
+    await asApp(app, ids.winner, 'INSERT INTO blocks (blocker_id, blocked_id) VALUES ($1, $2)', [ids.winner, ids.customer]);
+    try {
+      // CONTROL: the same pair, as the customer, IS refused — so the exemption below is the
+      // ETL path's and not the block having failed to land.
+      assert.deepEqual(await refusalOf(ids.customer, "SELECT application_decide($1, 'approved')", [q.winner]), { code: '23514', constraint: 'hire_blocked' });
+      await db.query('BEGIN'); await db.query("SELECT set_config('app.role', 'etl', true)");
+      await db.query("SELECT application_decide($1, 'approved')", [q.winner]);
+      await db.query('COMMIT');
+      assert.equal((await statusOf(q.winner)).s, 'approved', 'a loaded hire was refused for a block set since');
+      assert.equal(Number((await db.query('SELECT count(*) FROM engagements WHERE request_id = $1 AND cancelled_at IS NULL', [req])).rows[0].count), 1);
+      // The invariant still holds on the load path: a second live hire on the same project.
+      await db.query("UPDATE applications SET status = 'pending', decided_at = NULL WHERE id = $1", [q.rival]);
+      await db.query('BEGIN'); await db.query("SELECT set_config('app.role', 'etl', true)");
+      let constraint = null; try { await db.query("SELECT application_decide($1, 'approved')", [q.rival]); } catch (e) { constraint = e.constraint; }
+      await db.query('ROLLBACK');
+      assert.equal(constraint, 'request_already_hired', 'the load path let a second live hire through');
+    } finally { await asApp(app, ids.winner, 'DELETE FROM blocks WHERE blocker_id = $1', [ids.winner]); }
+  });
+});
+
 describe('0259 atomicity has a CAUSE, and concurrency has one winner', () => {
   test('a failure BETWEEN the writes leaves none of the six effects behind', async () => {
     // `mokawlon-a0`: "all present or all absent" cannot fire on a happy path. The cause: a
