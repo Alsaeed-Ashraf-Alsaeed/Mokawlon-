@@ -1584,6 +1584,14 @@ describe('every table can be addressed and secured', () => {
   });
 
   test('and the ZERO-ARGUMENT definers, which the sweep above cannot see', async () => {
+    // BEFORE YOU MUTATE ANYTHING IN THIS FILE: creating a function to mutate with first
+    // reddens `every function in the schema is one this file has been told about`, which
+    // fires on ANY new function and masks whichever test you were actually aiming at. Run
+    // the target by name (`--test-name-pattern`) or you will read the inventory guard's red
+    // as your own. (`mokawlon-a0`, who nearly reported a false finding against this test for
+    // a different reason: their first mutant's INSERT violated a CHECK, so the function
+    // RAISED — and raising is one of the two safe answers, so the green was correct. A
+    // mutant for this test must be shown to WRITE before its green means anything.)
     // THE MISSING HALF OF THE TEST ABOVE. It selects `array_length(proargtypes, 1) > 0`,
     // because its instrument is "pass NULL for every argument" and a function with no
     // arguments has no such call. So seven definers the worker may execute have never been

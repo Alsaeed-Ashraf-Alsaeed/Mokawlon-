@@ -490,9 +490,22 @@ describe('the same three, called as the website calls them', () => {
     // then show different screens, which is the failure this repository has already had
     // between the app and the site.
     const overHttp = (await mine(app, contractor, id)).json();
-    assert.deepEqual(Object.keys(overHttp).sort(), Object.keys(read).sort(),
-      'the response schema and core\'s row shape disagree, so the website and the API '
-      + 'publish different fields for the same quote');
+    // TYPES, NOT JUST KEYS, and the difference is the whole point (`mokawlon-a0`, who
+    // measured it). Key-set equality is satisfied by a field that is PRESENT AND WRONG, and
+    // that is exactly the class this seam produces: `fast-json-stringify` coerces silently
+    // and never throws, so core handing it `price: null` is published as `0` and an object
+    // is published as `"[object Object]"`. The API then serves a confidently wrong value
+    // while the website, reading core with no serialiser in front, serves the right one —
+    // two clients, one quote, different numbers, nothing red anywhere.
+    const shape = (o: Record<string, unknown>) => Object.fromEntries(
+      Object.entries(o).map(([k, v]) => [k, v === null ? 'null' : typeof v]));
+    assert.deepEqual(shape(overHttp), shape(read as unknown as Record<string, unknown>),
+      'the response schema and core\'s row shape disagree in the NAME or the TYPE of a '
+      + 'field, so the website and the API publish different values for the same quote');
+    // A floor under it: a comparison of two empty objects is also `deepEqual`.
+    assert.ok(Object.keys(overHttp).length >= 15,
+      `only ${Object.keys(overHttp).length} fields came back; the comparison above is `
+      + 'passing over almost nothing');
 
     const gone = await withActor(pool!, actor, (tx) => withdrawQuote(tx, id));
     assert.deepEqual(gone, { outcome: 'withdrawn' });

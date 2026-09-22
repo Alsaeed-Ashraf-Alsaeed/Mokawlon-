@@ -1249,3 +1249,28 @@ no diff behind it, so it has to be asked out loud: measured here with sentinel
 values planted in the request bodies, no message echoes the submitted value, and
 an enum failure names no members. Clean — but the day a stripped field starts
 arriving is the day it becomes a surface.
+
+## Batch 30 — two builds of the same schema are a free correctness check
+
+The reviewer's container had been migrated forward since batch 25; the
+implementer's was rebuilt from empty during batch 30. Both ran the API's database
+arm and both reported **311 / 311**. Neither of us designed that as a check and it
+is the strongest one either of us ran that day.
+
+`correct ≠ reaches existing state` is normally an expensive question — it needs a
+build-then-upgrade fixture, and a from-empty suite never asks it at all. But a
+migration that only works on a virgin database, or one whose forward path leaves
+different objects behind than the fresh path, shows up as a **difference in the
+count between two containers at the same commit**. Two people already run the
+suite on two differently-aged databases most rounds. The check costs nothing more
+than saying which kind of container produced the number.
+
+**So say it.** "311/311 on a container migrated forward since batch 25" and
+"311/311 rebuilt from empty" are two facts; "311/311" twice is one fact reported
+twice, and the agreement is invisible. When the numbers disagree, the disagreement
+is the finding and it will be about the migration path, not the tests.
+
+The same habit answers a second question for free: a reviewer's container drifts
+as artefacts accumulate, so a number that matches a from-empty build is also
+evidence that the reviewer's database is not contaminated — which is otherwise a
+thing you can only argue about.
