@@ -1270,22 +1270,24 @@ describe('a quote is decided by the customer who asked, through one door', () =>
     assert.ok(e.hired_at > first, 'the re-hire kept the first hire’s moment');
   });
 
-  test('and a negotiation round is offered in its maker’s own name, as the app', async () => {
-    const offer = (by, role) => [
-      `INSERT INTO negotiation_rounds (application_id, ordinal, by_id, by_role, kind, price)
-       VALUES ($1, 1, $2, $3, 'accepted', 1)`, [mine, by, role]];
+  test('and a negotiation round is offered in its maker’s own name — the door derives it, since 0262', async () => {
+    // Until 0262 the app INSERTed rounds directly and `trg_rounds_frozen` checked the row's
+    // `by_id`/`by_role` against the session. The app's direct INSERT is revoked now — a round
+    // filed that way left the quote's `negotiation` and price stale and the other side untold —
+    // and `application_round` derives who is filing from the session, so "offered AS somebody
+    // else" is no longer a sentence a caller can write. What is left to assert: a party files in
+    // their own name, and a stranger is told the quote does not exist.
     await asApp(fixture.contractor, 'user', async (q) => {
-      await assert.rejects(() => q(...offer(fixture.customer, 'customer')),
-        (e) => e.code === '42501' && /in your own name/.test(e.message));
-      await q(...offer(fixture.contractor, 'contractor'));
-    });
-    await asApp(fixture.customer, 'user', async (q) => {
-      await assert.rejects(() => q(...offer(fixture.contractor, 'contractor')),
-        (e) => e.code === '42501' && /in your own name/.test(e.message));
+      await assert.rejects(() => q(
+        `INSERT INTO negotiation_rounds (application_id, ordinal, by_id, by_role, kind, price)
+         VALUES ($1, 1, $2, 'contractor', 'accepted', 1)`, [mine, fixture.contractor]), refused(['42501']));
+      await q("SELECT application_round($1, 'accepted', 1, 0, '')", [mine]);
+      const r = (await q('SELECT by_id, by_role::text AS role FROM negotiation_rounds WHERE application_id = $1', [mine])).rows[0];
+      assert.deepEqual([r.by_id, r.role], [fixture.contractor, 'contractor']);
     });
     await asApp(fixture.stranger, 'user', async (q) => {
-      await assert.rejects(() => q(...offer(fixture.stranger, 'contractor')),
-        (e) => e.code === '42501' && /only the two parties/.test(e.message));
+      await assert.rejects(() => q("SELECT application_round($1, 'counter', 1, 0, '')", [mine]),
+        (e) => e.code === '23503' && e.constraint === 'quote_is_yours');
     });
   });
 });

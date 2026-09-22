@@ -40,12 +40,15 @@ import type { Queryer } from './properties.ts';
 // suite green while the route's `enum:` list still refuses the label and «عروضي» cannot
 // filter by it. These unions are what the pin in `quote-write.db.test.ts` reads, and what the
 // routes' `enum:` lists are written FROM, so the label has one place to be added on this side.
+// THE ARRAY IS THE ONE DECLARATION: each type is `typeof ARRAY[number]`, and the pin reads the
+// array — c8 put a label in the database AND the type, left the array alone, and the pin stayed
+// green while every route still refused the label (batch 34's fixes, residual).
 export const APPLICATION_STATUSES = ['pending', 'approved', 'rejected', 'withdrawn'] as const;
-export type ApplicationStatus = 'pending' | 'approved' | 'rejected' | 'withdrawn';
+export type ApplicationStatus = typeof APPLICATION_STATUSES[number];
 export const NEGOTIATION_STATUSES = ['none', 'countered', 'agreed', 'declined'] as const;
-export type NegotiationStatus = 'none' | 'countered' | 'agreed' | 'declined';
+export type NegotiationStatus = typeof NEGOTIATION_STATUSES[number];
 export const VISIT_STATUSES = ['none', 'proposed', 'confirmed', 'declined'] as const;
-export type VisitStatus = 'none' | 'proposed' | 'confirmed' | 'declined';
+export type VisitStatus = typeof VISIT_STATUSES[number];
 export type QuoteMaterials = 'unspecified' | 'included' | 'excluded';
 export type QuoteVat = 'unspecified' | 'included' | 'excluded';
 
@@ -292,6 +295,75 @@ export async function decideApplication(
       // hire whose notice promised a thread.
       case 'hire_blocked': return { outcome: 'blocked' };
       case 'quote_move': return { outcome: 'bad_move' };
+      default: throw err;
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------------------
+// D15 / D17 — a round in the negotiation, and a site visit (batch 35, 0262). Both are doors
+// whose refusals are named; both check the (quote, project) pair here because the door is
+// keyed by quote alone, and a mismatch is `unknown` — the same answer as a missing quote.
+// ---------------------------------------------------------------------------------------
+export type RoundKind = 'counter' | 'accepted' | 'declined';
+export interface RoundDraft { kind: RoundKind; price?: number; durationDays?: number; note?: string }
+export type RoundOutcome =
+  | { outcome: 'filed'; negotiation: string }
+  | { outcome: 'unknown' | 'not_negotiable' | 'rounds_full' };
+
+export async function fileRound(
+  tx: Queryer, requestId: string, applicationId: string, draft: RoundDraft,
+): Promise<RoundOutcome> {
+  const { rows: [pair] } = await tx.query(
+    'SELECT 1 FROM applications WHERE id = $1 AND request_id = $2', [applicationId, requestId]);
+  if (!pair) return { outcome: 'unknown' };
+  await tx.query('SAVEPOINT quote_round');
+  try {
+    const { rows: [r] } = await tx.query(
+      'SELECT application_round($1, $2::round_kind, $3, $4, $5) AS negotiation',
+      [applicationId, draft.kind, draft.price ?? 0, draft.durationDays ?? 0, draft.note ?? '']);
+    await tx.query('RELEASE SAVEPOINT quote_round');
+    return { outcome: 'filed', negotiation: String(r.negotiation) };
+  } catch (err) {
+    await tx.query('ROLLBACK TO SAVEPOINT quote_round');
+    const e = err as { constraint?: string } | null;
+    switch (e?.constraint) {
+      case 'quote_is_yours': return { outcome: 'unknown' };
+      case 'quote_negotiable': return { outcome: 'not_negotiable' };
+      case 'rounds_full': return { outcome: 'rounds_full' };
+      default: throw err;
+    }
+  }
+}
+
+export type VisitMove = 'proposed' | 'confirmed' | 'declined';
+export type VisitOutcome =
+  | { outcome: 'set'; status: VisitMove }
+  | { outcome: 'unknown' | 'quote_not_live' | 'not_in_future' | 'nothing_proposed' | 'own_proposal' };
+
+/** D17. Propose a visit (either side, `visitAt` required), or confirm/decline the other side's
+ *  open proposal (`visitAt` ignored — the moment is the proposal's). */
+export async function setVisit(
+  tx: Queryer, requestId: string, applicationId: string, move: VisitMove, visitAt?: string | null,
+): Promise<VisitOutcome> {
+  const { rows: [pair] } = await tx.query(
+    'SELECT 1 FROM applications WHERE id = $1 AND request_id = $2', [applicationId, requestId]);
+  if (!pair) return { outcome: 'unknown' };
+  await tx.query('SAVEPOINT quote_visit');
+  try {
+    await tx.query('SELECT application_visit($1, $2::visit_status, $3::timestamptz)',
+      [applicationId, move, move === 'proposed' ? (visitAt ?? null) : null]);
+    await tx.query('RELEASE SAVEPOINT quote_visit');
+    return { outcome: 'set', status: move };
+  } catch (err) {
+    await tx.query('ROLLBACK TO SAVEPOINT quote_visit');
+    const e = err as { constraint?: string } | null;
+    switch (e?.constraint) {
+      case 'quote_is_yours': return { outcome: 'unknown' };
+      case 'visit_quote_live': return { outcome: 'quote_not_live' };
+      case 'visit_in_future': return { outcome: 'not_in_future' };
+      case 'visit_proposed': return { outcome: 'nothing_proposed' };
+      case 'visit_answered_by_other': return { outcome: 'own_proposal' };
       default: throw err;
     }
   }

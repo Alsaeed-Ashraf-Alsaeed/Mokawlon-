@@ -393,7 +393,7 @@ describe('deny_change — the append-only guard', () => {
 
   test('refuses the application role with a permission error', async () => {
     await assert.rejects(() => app.query("UPDATE append_probe SET note = 'edited' WHERE id = 1"),
-      (e) => e.code === '42501' && /append_only/.test(e.message));
+      (e) => e.code === '42501' && e.constraint === 'append_only');
     assert.equal(await one('SELECT note AS v FROM append_probe WHERE id = 1'), 'loaded');
   });
 

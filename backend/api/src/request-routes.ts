@@ -24,7 +24,7 @@ import {
   fileQuote, myQuote, withdrawQuote, type QuoteDraft,
 } from '../../core/src/application-write.ts';
 import { errorResponses, fail, guards, type AuthRouteDeps } from './auth-routes.ts';
-import { decideApplication } from '../../core/src/application-write.ts';
+import { decideApplication, fileRound, setVisit, type RoundDraft, type VisitMove } from '../../core/src/application-write.ts';
 
 const ERROR_WITH_FIELD = {
   type: 'object',
@@ -406,6 +406,58 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
       case 'already_hired': return fail(reply, 409, 'conflict', { reason: 'already_hired' });
       case 'blocked': return fail(reply, 409, 'conflict', { reason: 'blocked' });
       default: return fail(reply, 409, 'conflict', { reason: 'not_pending' });
+    }
+  });
+
+  const UUID = { type: 'string', pattern: '^[0-9a-fA-F-]{36}$' } as const;
+
+  // D15 — a round in the negotiation, by either party. The door keeps the quote's summary
+  // (`negotiation`, and the contractor's number) in step and tells the other side (0262).
+  app.post('/api/v1/requests/:id/applications/:appId/rounds', {
+    schema: {
+      params: { type: 'object', required: ['id', 'appId'], properties: { id: UUID, appId: UUID } },
+      body: { type: 'object', additionalProperties: false, required: ['kind'],
+        properties: {
+          kind: { type: 'string', enum: ['counter', 'accepted', 'declined'] },
+          price: { type: 'number', minimum: 0, maximum: 100000000 },
+          durationDays: { type: 'integer', minimum: 0, maximum: 3650 },
+          note: { type: 'string', maxLength: 280 },
+        } },
+      response: { 200: { type: 'object', properties: { negotiation: { type: 'string' } }, required: ['negotiation'] }, ...REFUSALS },
+    },
+  }, async (req, reply) => {
+    const r = await signedIn(req, reply); if (!r) return reply;
+    const { id, appId } = req.params as { id: string; appId: string };
+    const out = await withActor(r.tx, r.actor, (tx) => fileRound(tx, id, appId, req.body as RoundDraft));
+    switch (out.outcome) {
+      case 'filed': return reply.code(200).send({ negotiation: out.negotiation });
+      case 'unknown': return fail(reply, 404, 'not_found');
+      case 'rounds_full': return fail(reply, 409, 'conflict', { reason: 'rounds_full' });
+      default: return fail(reply, 409, 'conflict', { reason: 'not_pending' });
+    }
+  });
+
+  // D17 — a site visit: propose (with the moment), or answer the other side's proposal.
+  app.put('/api/v1/requests/:id/applications/:appId/visit', {
+    schema: {
+      params: { type: 'object', required: ['id', 'appId'], properties: { id: UUID, appId: UUID } },
+      body: { type: 'object', additionalProperties: false, required: ['status'],
+        properties: {
+          status: { type: 'string', enum: ['proposed', 'confirmed', 'declined'] },
+          visitAt: { type: 'string', format: 'date-time' },
+        } },
+      response: { 200: { type: 'object', properties: { status: { type: 'string' } }, required: ['status'] }, ...REFUSALS },
+    },
+  }, async (req, reply) => {
+    const r = await signedIn(req, reply); if (!r) return reply;
+    const { id, appId } = req.params as { id: string; appId: string };
+    const { status, visitAt } = req.body as { status: VisitMove; visitAt?: string };
+    const out = await withActor(r.tx, r.actor, (tx) => setVisit(tx, id, appId, status, visitAt));
+    switch (out.outcome) {
+      case 'set': return reply.code(200).send({ status: out.status });
+      case 'unknown': return fail(reply, 404, 'not_found');
+      case 'not_in_future': return fail(reply, 400, 'validation_failed', { issues: ['visitAt must be in the future'] });
+      default: return fail(reply, 409, 'conflict', { reason: out.outcome });
     }
   });
 }

@@ -726,7 +726,7 @@ describe('consent is recorded by the platform, to the texts it published', () =>
     // A record is a record, for the owner too.
     await assert.rejects(() => db.query(
       `UPDATE account_consents SET accepted_at = '2000-01-01' WHERE account_id = $1`, [b]),
-      (e) => e.code === '42501' && /append_only/.test(e.message), 'a consent record was edited');
+      (e) => e.code === '42501' && e.constraint === 'append_only', 'a consent record was edited');
     await assert.rejects(() => db.query('DELETE FROM account_consents WHERE account_id = $1', [b]),
       (e) => e.code === '42501', 'a consent record was deleted');
     // A person reads their own records, and nobody else's.

@@ -1,0 +1,191 @@
+// منصة مقاولون — 0262: a quote is haggled over, and a site visit is arranged, through two doors.
+import { test, before, after, describe } from 'node:test';
+import assert from 'node:assert/strict';
+import pg from 'pg';
+import { databaseUrl } from './database-url.mjs';
+
+const OWNER_URL = databaseUrl();
+const APP_URL = OWNER_URL.replace('mokawlon_owner', 'mokawlon_app');
+// Declared in backend/etl/fixtures/known-numbers.txt.
+const PH = { customer: '+966552180011', contractor: '+966552180012', rival: '+966552180013' };
+const NAMES = { customer: 'سالم العتيبي', contractor: 'مقاول الشرق', rival: 'غريب' };
+let db, app, ids = {};
+before(async () => {
+  db = new pg.Client({ connectionString: OWNER_URL }); app = new pg.Client({ connectionString: APP_URL });
+  await db.connect(); await app.connect();
+  assert.equal((await app.query('SELECT current_user AS u')).rows[0].u, 'mokawlon_app');
+  await db.query('DELETE FROM accounts WHERE phone = ANY($1)', [Object.values(PH)]);
+  for (const [k, phone] of Object.entries(PH)) {
+    ids[k] = (await db.query('INSERT INTO accounts (phone, name, is_canary) VALUES ($1, $2, true) RETURNING id', [phone, NAMES[k]])).rows[0].id;
+    if (k !== 'customer') await db.query('INSERT INTO contractor_profiles (account_id) VALUES ($1)', [ids[k]]);
+  }
+});
+after(async () => {
+  // As the loader: the fixtures hold negotiation rounds, which are append-only, and the cascade
+  // from a hard-deleted account is refused by `deny_change` for anyone else (batch 34).
+  if (db) { await db.query('BEGIN'); try { await db.query("SELECT set_config('app.role','etl',true)"); await db.query('DELETE FROM accounts WHERE phone = ANY($1)', [Object.values(PH)]); await db.query('COMMIT'); } catch (e) { await db.query('ROLLBACK'); throw e; } }
+  await db?.end(); await app?.end();
+});
+
+const asApp = async (who, sql, params = []) => {
+  await app.query('BEGIN');
+  try { await app.query("SELECT set_config('app.role','user',true), set_config('app.account_id',$1,true)", [who]);
+    const r = await app.query(sql, params); await app.query('COMMIT'); return r; }
+  catch (e) { await app.query('ROLLBACK'); throw e; }
+};
+const refusalOf = async (who, sql, params) => {
+  try { await asApp(who, sql, params); return { code: null, constraint: null }; }
+  catch (e) { return { code: e.code, constraint: e.constraint ?? null }; }
+};
+let n = 0;
+const situation = async (status = 'pending') => {
+  const req = (await db.query(`INSERT INTO requests (customer_id, slug, details, status, published_at, reviewed_at)
+    VALUES ($1, $2, 'بناء ملحق خارجي من غرفتين', 'open', now(), now()) RETURNING id`, [ids.customer, `d15-${++n}-${Date.now()}`])).rows[0].id;
+  const q = (await db.query(`INSERT INTO applications (request_id, contractor_id, message, price) VALUES ($1, $2, 'عرض', 15000) RETURNING id`, [req, ids.contractor])).rows[0].id;
+  // `applications_check1`: a withdrawn quote carries `withdrawn_at`; `_check2`: a decided one
+  // carries `decided_at`. The first draft stamped both with `decided_at` and the CHECK refused.
+  if (status === 'withdrawn') await db.query("UPDATE applications SET status = 'withdrawn', withdrawn_at = now() WHERE id = $1", [q]);
+  else if (status !== 'pending') await db.query("UPDATE applications SET status = $2::application_status, decided_at = now() WHERE id = $1", [q, status]);
+  await db.query('DELETE FROM notifications WHERE account_id = ANY($1)', [Object.values(ids)]);
+  return { req, q };
+};
+const round = (who, q, kind, price = 0, days = 0, note = '') =>
+  asApp(who, 'SELECT application_round($1, $2::round_kind, $3, $4, $5) AS n', [q, kind, price, days, note]);
+const visit = (who, q, status, at = null) => asApp(who, 'SELECT application_visit($1, $2::visit_status, $3::timestamptz) AS v', [q, status, at]);
+const quote = async (q) => (await db.query('SELECT price, duration_days, negotiation::text AS negotiation, visit_at, visit_status::text AS visit_status, visit_proposed_by FROM applications WHERE id = $1', [q])).rows[0];
+const told = async (who) => (await db.query('SELECT title, body, actor_id, target_id FROM notifications WHERE account_id = $1 ORDER BY created_at', [who])).rows;
+const NOWHERE = '01890a5d-ac96-774b-bcce-b30209a00999';
+
+describe('0262 names, oracle, grants', () => {
+  test('every refusal in both doors is named and none is a real constraint', async () => {
+    const { rows } = await db.query(`SELECT proname, count(*) FILTER (WHERE line LIKE '%RAISE EXCEPTION%') AS raises, count(*) FILTER (WHERE line LIKE '%CONSTRAINT = %') AS named
+      FROM pg_proc, regexp_split_to_table(regexp_replace(prosrc, '--[^' || chr(10) || ']*', '', 'g'), chr(10)) AS line
+      WHERE proname IN ('application_round', 'application_visit') GROUP BY 1 ORDER BY 1`);
+    assert.equal(rows.length, 2);
+    for (const r of rows) { assert.ok(Number(r.raises) >= 4, `${r.proname}: ${r.raises}`); assert.equal(Number(r.named), Number(r.raises), `${r.proname} has an unnamed raise`); }
+    for (const name of ['round_required', 'quote_negotiable', 'rounds_full', 'visit_move_required', 'visit_quote_live', 'visit_in_future', 'visit_proposed', 'visit_answered_by_other'])
+      assert.equal(Number((await db.query('SELECT count(*) FROM pg_constraint WHERE conname = $1', [name])).rows[0].count), 0, `${name} collides with a real constraint`);
+  });
+  test('not a party and no such quote are ONE answer, and nothing is written or told', async () => {
+    const { q } = await situation();
+    for (const door of ["SELECT application_round($1, 'counter', 1, 0, '')", "SELECT application_visit($1, 'proposed', now() + interval '1 day')"]) {
+      const exists = await refusalOf(ids.rival, door, [q]), missing = await refusalOf(ids.rival, door, [NOWHERE]);
+      assert.deepEqual(exists, missing); assert.deepEqual(exists, { code: '23503', constraint: 'quote_is_yours' });
+    }
+    assert.equal(Number((await db.query('SELECT count(*) FROM negotiation_rounds WHERE application_id = $1', [q])).rows[0].count), 0);
+    assert.equal((await told(ids.customer)).length + (await told(ids.contractor)).length, 0);
+  });
+  test('the doors are the application\'s; the direct INSERT the app held is gone', async () => {
+    for (const sig of ['application_round(uuid,round_kind,numeric,integer,text)', 'application_visit(uuid,visit_status,timestamptz)']) {
+      const g = (await db.query(`SELECT has_function_privilege('mokawlon_app', $1, 'EXECUTE') AS app, has_function_privilege('mokawlon_worker', $1, 'EXECUTE') AS worker, has_function_privilege('mokawlon_ro', $1, 'EXECUTE') AS ro`, [sig])).rows[0];
+      assert.deepEqual(g, { app: true, worker: false, ro: false }, sig);
+    }
+    assert.equal((await db.query("SELECT has_table_privilege('mokawlon_app','negotiation_rounds','INSERT') AS p")).rows[0].p, false,
+      'the app can still INSERT a round directly, leaving the quote\'s negotiation and price stale and the other side untold');
+    const { q } = await situation();
+    const direct = await refusalOf(ids.contractor, "INSERT INTO negotiation_rounds (application_id, ordinal, by_id, by_role, kind) VALUES ($1, 1, $2, 'contractor', 'counter')", [q, ids.contractor]);
+    assert.equal(direct.code, '42501');
+  });
+});
+
+describe('0262 rounds: the summary follows the round, and the other side is told', () => {
+  test('a customer\'s counter moves nothing on the quote; the contractor\'s acceptance moves the number', async () => {
+    const { req, q } = await situation();
+    assert.equal((await round(ids.customer, q, 'counter', 25000, 0, 'ممكن؟')).rows[0].n, 'countered');
+    let s = await quote(q);
+    assert.equal(Number(s.price), 15000, 'a customer\'s counter rewrote the contractor\'s price'); assert.equal(s.negotiation, 'countered');
+    let t = await told(ids.contractor);
+    assert.deepEqual([t[0].title, t[0].body, t[0].actor_id, t[0].target_id], ['عرض مقابل جديد', `${NAMES.customer} يقترح 25000 ريال`, ids.customer, req]);
+    assert.equal((await told(ids.customer)).length, 0, 'the maker of a round was told about it');
+
+    assert.equal((await round(ids.contractor, q, 'accepted', 25000, 20)).rows[0].n, 'agreed');
+    s = await quote(q);
+    assert.equal(Number(s.price), 25000); assert.equal(Number(s.duration_days), 20); assert.equal(s.negotiation, 'agreed');
+    t = await told(ids.customer);
+    assert.deepEqual([t[0].title, t[0].body], ['تم قبول العرض المقابل', `${NAMES.contractor} وافق على السعر المقترح`]);
+    const rows = (await db.query('SELECT ordinal, by_role::text AS r, kind::text AS k, note FROM negotiation_rounds WHERE application_id = $1 ORDER BY ordinal', [q])).rows;
+    assert.deepEqual(rows.map((x) => [Number(x.ordinal), x.r, x.k]), [[1, 'customer', 'counter'], [2, 'contractor', 'accepted']]);
+    assert.equal(rows[0].note, 'ممكن؟');
+  });
+  test('a counter with no number, and a decline, in Firebase\'s words', async () => {
+    const { q } = await situation();
+    await round(ids.contractor, q, 'counter', 0, 0, 'السعر ثابت');
+    assert.equal((await told(ids.customer))[0].body, `${NAMES.contractor} ردّ على العرض`);
+    assert.equal(Number((await quote(q)).price), 15000, 'a contractor\'s round with no number moved the price');
+    await round(ids.customer, q, 'declined');
+    const t = await told(ids.contractor);
+    assert.deepEqual([t[0].title, t[0].body], ['تم رفض العرض المقابل', `${NAMES.customer} لم يوافق على السعر المقترح`]);
+    assert.equal((await quote(q)).negotiation, 'declined');
+  });
+  test('eight rounds is the most, named — not the CHECK\'s real name', async () => {
+    const { q } = await situation();
+    for (let i = 0; i < 8; i++) await round(i % 2 ? ids.contractor : ids.customer, q, 'counter', 100 + i);
+    const ninth = await refusalOf(ids.customer, "SELECT application_round($1, 'counter', 1, 0, '')", [q]);
+    assert.deepEqual(ninth, { code: '23514', constraint: 'rounds_full' });
+    assert.equal(Number((await db.query('SELECT count(*) FROM negotiation_rounds WHERE application_id = $1', [q])).rows[0].count), 8);
+  });
+  test('a decided or withdrawn quote is not negotiated; note and numbers are clamped', async () => {
+    for (const st of ['approved', 'withdrawn', 'rejected']) {
+      const { q } = await situation(st);
+      assert.deepEqual(await refusalOf(ids.customer, "SELECT application_round($1, 'counter', 1, 0, '')", [q]), { code: '23514', constraint: 'quote_negotiable' }, st);
+    }
+    const { q } = await situation();
+    await round(ids.contractor, q, 'counter', 1, 99999, 'x'.repeat(400));
+    const r = (await db.query('SELECT length(note) AS l, duration_days FROM negotiation_rounds WHERE application_id = $1', [q])).rows[0];
+    assert.equal(Number(r.l), 280); assert.equal(Number(r.duration_days), 3650);
+  });
+  test('THE INVARIANT: each side is told exactly once per round the OTHER side filed', async () => {
+    const { q } = await situation();
+    const plan = [['customer', 'counter'], ['contractor', 'counter'], ['contractor', 'counter'], ['customer', 'accepted']];
+    for (const [who, kind] of plan) await round(ids[who], q, kind, 5000);
+    assert.equal((await told(ids.contractor)).length, plan.filter(([w]) => w === 'customer').length);
+    assert.equal((await told(ids.customer)).length, plan.filter(([w]) => w === 'contractor').length);
+  });
+});
+
+describe('0262 visits: a proposal is owned, and answered by the other side', () => {
+  const AT = '2026-12-01T09:30:00+03:00';
+  test('propose in the future, the label is the app\'s, the other side answers', async () => {
+    const { req, q } = await situation();
+    assert.deepEqual(await refusalOf(ids.contractor, "SELECT application_visit($1, 'proposed', '2020-01-01T10:00:00Z')", [q]), { code: '23514', constraint: 'visit_in_future' });
+    assert.equal((await quote(q)).visit_status, 'none'); assert.equal((await told(ids.customer)).length, 0);
+    assert.equal((await visit(ids.contractor, q, 'proposed', AT)).rows[0].v, 'proposed');
+    let s = await quote(q);
+    assert.equal(s.visit_status, 'proposed'); assert.equal(s.visit_proposed_by, ids.contractor); assert.equal(new Date(s.visit_at).toISOString(), '2026-12-01T06:30:00.000Z');
+    const label = (await db.query('SELECT visit_moment_label($1::timestamptz) AS l', [AT])).rows[0].l;
+    assert.equal(label, 'الثلاثاء 1 ديسمبر، 9:30 ص');
+    let t = await told(ids.customer);
+    assert.deepEqual([t[0].title, t[0].body, t[0].target_id], ['طلب معاينة للموقع', `${NAMES.contractor} يقترح معاينة الموقع ${label}`, req]);
+    // The proposer cannot answer their own proposal.
+    assert.deepEqual(await refusalOf(ids.contractor, "SELECT application_visit($1, 'confirmed', NULL)", [q]), { code: '23514', constraint: 'visit_answered_by_other' });
+    assert.equal((await visit(ids.customer, q, 'confirmed')).rows[0].v, 'confirmed');
+    s = await quote(q);
+    assert.equal(s.visit_status, 'confirmed'); assert.equal(s.visit_proposed_by, ids.contractor, 'confirming swapped the owner');
+    t = await told(ids.contractor);
+    assert.deepEqual([t[0].title, t[0].body], ['تم تأكيد موعد المعاينة', `أكد ${NAMES.customer} معاينة الموقع ${label}`]);
+  });
+  test('declined, in Firebase\'s words, and a new proposal may follow', async () => {
+    const { q } = await situation();
+    await visit(ids.customer, q, 'proposed', AT);
+    assert.equal((await visit(ids.contractor, q, 'declined')).rows[0].v, 'declined');
+    const t = await told(ids.customer);
+    assert.deepEqual([t[0].title, t[0].body], ['تعذر موعد المعاينة', `اعتذر ${NAMES.contractor} عن موعد المعاينة المقترح، يمكنكما الاتفاق على موعد آخر`]);
+    assert.equal((await visit(ids.contractor, q, 'proposed', '2026-12-03T16:00:00+03:00')).rows[0].v, 'proposed');
+    assert.equal((await quote(q)).visit_proposed_by, ids.contractor);
+  });
+  test('nothing to answer, a dead quote, and «none» are each refused by name', async () => {
+    const { q } = await situation();
+    assert.deepEqual(await refusalOf(ids.customer, "SELECT application_visit($1, 'confirmed', NULL)", [q]), { code: '23514', constraint: 'visit_proposed' });
+    assert.deepEqual(await refusalOf(ids.customer, "SELECT application_visit($1, 'none', NULL)", [q]), { code: '22023', constraint: 'visit_move_required' });
+    const dead = await situation('rejected');
+    assert.deepEqual(await refusalOf(ids.customer, "SELECT application_visit($1, 'proposed', now() + interval '1 day')", [dead.q]), { code: '23514', constraint: 'visit_quote_live' });
+    const live = await situation('approved');
+    assert.equal((await visit(ids.customer, live.q, 'proposed', AT)).rows[0].v, 'proposed', 'a hired quote could not arrange a visit');
+  });
+  test('visit_moment_label is formatVisitMoment, on four moments', async () => {
+    for (const [at, want] of [['2026-05-25T13:30:00+03:00', 'الاثنين 25 مايو، 1:30 م'], ['2026-05-24T00:05:00+03:00', 'الأحد 24 مايو، 12:05 ص'],
+                              ['2026-12-31T12:30:00+03:00', 'الخميس 31 ديسمبر، 12:30 م'], ['2026-09-22T20:59:00+00:00', 'الثلاثاء 22 سبتمبر، 11:59 م']]) {
+      assert.equal((await db.query('SELECT visit_moment_label($1::timestamptz) AS l', [at])).rows[0].l, want, at);
+    }
+  });
+});

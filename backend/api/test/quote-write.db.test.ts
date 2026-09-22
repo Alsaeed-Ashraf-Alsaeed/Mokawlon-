@@ -446,11 +446,17 @@ describe('the shape core writes is the shape the table has', () => {
     // above pinned, adding a label to `application_status` reddened ONLY the Dart pin, whose
     // message says to add it to the Dart enum — after which the suite is green and the route's
     // `enum:` still refuses the label.
-    for (const [type, alias] of [['quote_materials', 'QuoteMaterials'], ['quote_vat', 'QuoteVat'],
-                                 ['application_status', 'ApplicationStatus'], ['negotiation_status', 'NegotiationStatus'],
-                                 ['visit_status', 'VisitStatus']] as const) {
-      const declared = new RegExp(`export type ${alias} =([^;]+);`).exec(src);
-      assert.ok(declared, `${alias} is not declared in core, so this test guards nothing`);
+    // THE PIN READS THE ARRAY WHERE ONE EXISTS, because the routes read the array (`mokawlon-c8`:
+    // a label put in the database AND the type, with the array left alone, kept this green while
+    // every route refused it). The types are `typeof ARRAY[number]`, so the two cannot disagree.
+    for (const [type, alias, array] of [['quote_materials', 'QuoteMaterials', null], ['quote_vat', 'QuoteVat', null],
+                                 ['application_status', 'ApplicationStatus', 'APPLICATION_STATUSES'],
+                                 ['negotiation_status', 'NegotiationStatus', 'NEGOTIATION_STATUSES'],
+                                 ['visit_status', 'VisitStatus', 'VISIT_STATUSES']] as const) {
+      const declared = array
+        ? new RegExp(`export const ${array} = \\[([^\\]]+)\\] as const;`).exec(src)
+        : new RegExp(`export type ${alias} =([^;]+);`).exec(src);
+      assert.ok(declared, `${array ?? alias} is not declared in core, so this test guards nothing`);
       const named = [...declared[1].matchAll(/'([a-z_]+)'/g)].map((m) => m[1]).sort();
       const real = (await owner!.query(
         'SELECT enumlabel FROM pg_enum WHERE enumtypid = $1::regtype ORDER BY enumlabel',

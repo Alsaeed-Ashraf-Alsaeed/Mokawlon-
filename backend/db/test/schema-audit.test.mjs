@@ -220,6 +220,15 @@ const APP_DEFINERS = [
     call: "application_decide($1, 'approved'::application_status)", open: null },
   { sig: 'application_withdraw(uuid)', call: 'application_withdraw($1)', open: null },
   { sig: 'application_requote(uuid)', call: 'application_requote($1)', open: null },
+  // 35 (0262): a round in the negotiation, and a site visit — each refuses a caller who is
+  // not a party with the same «no such quote» a missing quote gets.
+  { sig: 'application_round(uuid,round_kind,numeric,integer,text)',
+    call: "application_round($1, 'counter'::round_kind, 1, 0, '')", open: null },
+  // The audit strips spaces from `regprocedure::text`, so the spelling here is the stripped
+  // one. `visit_moment_label` is NOT in this list: it is a plain IMMUTABLE sql function, not a
+  // definer, and this list reconciles definers only.
+  { sig: 'application_visit(uuid,visit_status,timestampwithtimezone)',
+    call: "application_visit($1, 'proposed'::visit_status, now() + interval '1 day')", open: null },
   { sig: 'rate_limit_take(text,text,integer,interval,integer)',
     call: "rate_limit_take('probe','k',1000,interval '1 hour',1000)",
     open: 'a ceiling charged against a key the caller supplies, counted inside' },
@@ -2711,6 +2720,7 @@ describe('nothing is declared and then forgotten', () => {
       // a migration behind it fails rather than accumulating.
       'trg_rounds_frozen', 'trg_applications_count', 'trg_applications_gate',
       'application_decide', 'application_withdraw', 'application_requote',
+      'application_round', 'application_visit', 'visit_moment_label',  // 35: rounds, visits, the label (0262)
       'trg_applications_hired_terms', 'trg_proposed_stages_offer',
       'trg_engagement_parties', 'trg_engagement_parties_frozen',
       'trg_application_approval',
@@ -3384,6 +3394,17 @@ describe('a grant cannot be talked into anything', () => {
         // `withdrawn_at` cleared. Core calls it and then writes the new terms itself, so what
         // it wrote is the row's STANDING and nothing else (0257).
         'application_requote',
+        // 35: a round writes its own row AND the quote's summary (`negotiation`, and the
+        // contractor's number) — the summary is a DERIVATION of the rounds, maintained by the
+        // door, so a new body must not recompute it from the rows (0262). A visit writes the
+        // quote's three visit columns and returns the status it was handed.
+        'application_round', 'application_visit',
+        // 35: the visit label lands INSIDE a notification body — «يقترح معاينة الموقع الأحد 25
+        // مايو، 4:30 م» — and stays there. That is a message about a moment, not a cache of
+        // `visit_at`: a later proposal sends a later notice with its own label, and rewording
+        // the old notice would rewrite what somebody was told. So it must NOT be recomputed
+        // from the column, which is this list's whole meaning (0262).
+        'visit_moment_label',
         // 33: the decision. It writes the quote's standing; the trigger writes the rivals, the
         // request, the engagement, the parties and the plan; the door then writes the notices
         // and opens the thread — and returns the status it was handed, which nothing keeps
