@@ -197,6 +197,47 @@ describe('0253 the decision, and the publisher\'s notice', () => {
       `إعلانك "${'ا'.repeat(30)}…": ${'ن'.repeat(80)}…`);
   });
 
+  test('THE INVARIANT: the publisher is told it is showing only when it IS', async () => {
+    // 0255. The assertion is over the INVARIANT rather than either path that broke it, which
+    // is `mokawlon-a0`'s framing and the reason it is worth having: it fails for an ETL row
+    // with a spent window and for the edit-then-reapprove lifecycle alike, without knowing
+    // that either exists.
+    //
+    // Whatever a decision does to `expires_at`, an approval that sends
+    // «ظاهر الآن أعلى الصفحة الرئيسية» must leave a row `sponsored_ads_live` returns.
+    const onTheBoard = async (id) => Number((await db.query(
+      'SELECT count(*) FROM sponsored_ads_live WHERE id = $1', [id])).rows[0].count);
+
+    // THE LIFECYCLE THAT BROKE IT, with no ETL: approve, let the window run out, the
+    // publisher edits (back to pending, window untouched — it is on the exempt list), and a
+    // moderator approves again.
+    const id = await ad(me);
+    assert.equal(await decide(id, 'approved'), 'decided');
+    await db.query("UPDATE sponsored_ads SET expires_at = now() - interval '5 days' WHERE id = $1", [id]);
+    await db.query(`UPDATE sponsored_ads SET title = 'إعلان ممول محدث' WHERE id = $1`, [id]);
+    assert.equal((await rowOf(id)).status, 'pending', 'the edit did not send it back for review');
+    assert.equal(await decide(id, 'approved'), 'decided');
+
+    const after = await rowOf(id);
+    assert.equal(after.status, 'approved');
+    const told = (await noticesFor(me)).slice(-1)[0];
+    assert.equal(told.title, 'تم نشر إعلانك المموّل');
+    // THE INVARIANT ITSELF. Before 0255 this was 0 rows beside that notice.
+    assert.equal(await onTheBoard(id), 1,
+      'the publisher was told the announcement is showing while no board returns it');
+    // And the spent window was replaced rather than kept.
+    assert.equal(Number(after.run_days), 30, 'a spent window was carried into the new approval');
+
+    // THE ARM 0253 BUILT COALESCE FOR IS UNTOUCHED: approving during a LIVE window leaves it
+    // exactly as it was, so a moderator still cannot extend what a publisher was sold.
+    const live = await ad(me);
+    await db.query("UPDATE sponsored_ads SET expires_at = now() + interval '5 days' WHERE id = $1", [live]);
+    assert.equal(await decide(live, 'approved', null, 30), 'decided');
+    assert.equal(Number((await rowOf(live)).run_days), 5,
+      'approving extended a window the publisher had already been sold');
+    assert.equal(await onTheBoard(live), 1);
+  });
+
   test('a moderator deciding on their OWN announcement is not told', async () => {
     const before = (await noticesFor(mod)).length;
     const id = await ad(mod);
