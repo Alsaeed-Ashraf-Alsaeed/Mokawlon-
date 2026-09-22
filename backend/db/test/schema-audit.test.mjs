@@ -128,6 +128,11 @@ const APP_DEFINERS = [
   // 26 (0251): the third sibling. Same shape and same answers; the ceiling is four, which is
   // the only line that differs from the other two (the family pin in 0251's test).
   { sig: 'ad_photos_set(uuid,uuid[])', call: 'ad_photos_set($1, ARRAY[$1]::uuid[])', open: null },
+  // 28 (0254): a project's TWO galleries in one call. Not a fourth member of the family
+  // above — `request_photos` keys on (request_id, KIND, ordinal), so this takes two lists
+  // and writes a discriminator the others do not have.
+  { sig: 'request_photos_set(uuid,uuid[],uuid[])',
+    call: 'request_photos_set($1, ARRAY[$1]::uuid[], ARRAY[]::uuid[])', open: null },
   // 22 (0241): withdrawing a listing. Derives the caller; a listing that is not theirs — or is
   // already withdrawn — answers `unknown`, the same as one that never existed.
   { sig: 'listing_withdraw(uuid)', call: 'listing_withdraw($1)', open: null },
@@ -2276,6 +2281,7 @@ describe('nothing is declared and then forgotten', () => {
       'trg_property_offer_fits_type',                      // 24: the offer fits the type (0245)
       'property_photos_set',                               // and the pictures are checked uploads (0246)
       'ad_photos_set',                                     // 26: and the announcement's, too (0251)
+      'request_photos_set',                                // 28: a project's two galleries (0254)
       'property_review',                                  // 25: and it tells the owner (0249)
       'property_withdraw',                                // 25: off the board, pictures let go (0248)
       'ad_withdraw',                                      // 27: and the announcement's (0252)
@@ -2914,6 +2920,9 @@ describe('a grant cannot be talked into anything', () => {
         'property_photos_set',
         // 26: and the sponsored announcement's, the third of the family (0251).
         'ad_photos_set',
+        // 28: a project's site and inspiration galleries, set together (0254). Writes its
+        // own rows and answers an outcome and a count the caller acts on once.
+        'request_photos_set',
         // 22: withdrawal writes its own rows and answers an outcome the caller acts on once.
         'listing_withdraw',
         // 25: the property advertisement's withdrawal, on the same terms (0248).
@@ -2931,6 +2940,11 @@ describe('a grant cannot be talked into anything', () => {
         'ad_review']],
       ['a JS helper in the exporter shares the name; the SQL digest is reached, and pinned, through '
        + 'complaint_digest', ['digest']],
+      // `pg_trgm`'s own function, read by D3's duplicate check (0028 batch). It computes and
+      // returns a score that is compared once and never stored — there is no row for a new
+      // body to recompute differently, which is the property this list is about.
+      ['pg_trgm\'s similarity, compared once in the duplicate check and never written anywhere',
+       ['similarity']],
     ];
     const DECLARED_WRITTEN = new Set([...CACHES.keys(), ...NOT_CACHES.flatMap(([, names]) => names)]);
     assert.equal(DECLARED_WRITTEN.size, CACHES.size + NOT_CACHES.reduce((n, [, names]) => n + names.length, 0),

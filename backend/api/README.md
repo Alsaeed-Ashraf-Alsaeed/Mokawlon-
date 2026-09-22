@@ -345,6 +345,32 @@ defaults to **30** (0100), against 90 on the marketplace and 60 on the property 
 approval uses `coalesce(expires_at, …)` rather than an overwrite, so a moderator cannot
 silently extend a run window a publisher was already sold.
 
+**A project is the fourth write surface and the least like the others** (batch 28, 0254).
+`POST /api/v1/requests` and `PATCH /api/v1/requests/:id`, with `GET /api/v1/me/requests` and
+`/me/requests/:id`. Four differences a reader coming from the three boards will not expect:
+
+* **AN EDIT DOES NOT SEND IT BACK FOR REVIEW.** `status` is not in the app role's UPDATE grant
+  at all, so no handler can move it — the lifecycle is `request_review` (D21) and
+  `request_complete` (D6). Contractors have already applied; pulling an open project off the
+  board would strand them, and Firebase's `ownerReviewOk` said the same.
+* **No publish trigger.** `requests` carries three triggers and none guards status; a project
+  is born `pending` by the column DEFAULT.
+* **Two galleries.** `siteUploadIds` is what the place looks like now, `inspirationUploadIds`
+  what the customer wants — six EACH, ordinals restarting per kind, and they are one save.
+  A picture may not appear in both, which `uniqueItems` cannot catch because it guards each
+  list separately.
+* **A duplicate check nothing else has.** Same customer, same trade set, `similarity > 0.85`
+  over the details, within 24 hours → 409 `duplicate_request`. Approval fans out to as many as
+  25 contractors' inboxes, so a double-tap is refused rather than discouraged. Three
+  narrowings, each tested: 24 hours not for ever, trade sets must match exactly, and withdrawn
+  projects never block a repost.
+
+`request_photos_set` is deliberately NOT in the photograph-door family pin. The other three
+are one body; this one keys on `(request_id, kind, ordinal)`, takes two arrays and writes a
+discriminator, and a pin over four bodies where one has a different key would either fail
+constantly or be loosened until it proved nothing. A test asserts that justification from the
+catalogue, so it stays true.
+
 **A moderator's second factor (A7) needs `TOTP_KEK`**: 32 bytes of base64, kept with
 the other secrets. Unset, `POST /api/v1/auth/elevate` alone answers 503
 `not_configured`. Moderators enrol from a machine holding the owner URL and that key,

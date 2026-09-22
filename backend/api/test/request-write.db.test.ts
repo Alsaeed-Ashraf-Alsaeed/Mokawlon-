@@ -1,0 +1,311 @@
+// منصة مقاولون — D3, D4, D9 and D10 over HTTP, against the database (batch 28).
+//
+// The fourth write surface of this shape and the least like the others. The tests are written
+// to make the DIFFERENCES visible: an edit keeps the project's status, there are two
+// galleries rather than one, and a project can be refused for being a duplicate of one the
+// same customer posted an hour ago — which no board does.
+import { test, describe, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { generateKeyPairSync } from 'node:crypto';
+import pg from 'pg';
+import { buildServer } from '../src/server.ts';
+import { makeSigner, makeVerifier } from '../src/tokens.ts';
+import { jwkSet } from '../src/jwks.ts';
+import type { AuthDeps } from '../src/auth-config.ts';
+import type { ObjectStore, StoredObject } from '../src/object-store.ts';
+import { describeRejection } from '../../core/src/errors.ts';
+import { createRequest, type RequestDraft } from '../../core/src/request-write.ts';
+import { withActor } from '../../core/src/actor.ts';
+
+const CONN = process.env.DATABASE_URL ?? '';
+const REQUIRED = process.env.MK_DB_OPTIONAL !== '1';
+let pool: pg.Pool | null = null, owner: pg.Client | null = null, why = '';
+
+// Declared in backend/etl/fixtures/known-numbers.txt.
+const CUSTOMER = '+966552180008';
+const STRANGER = '+966552180007';
+const keys = generateKeyPairSync('rsa', {
+  modulusLength: 2048,
+  publicKeyEncoding: { type: 'spki', format: 'pem' }, privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+});
+const sent = new Map<string, string>();
+let auth: AuthDeps;
+let me: { id: string; headers: Record<string, string> };
+let city = 0, trades: number[] = [];
+
+const objects = new Map<string, StoredObject>();
+const store: ObjectStore = {
+  name: 'fake',
+  async delete(key) { objects.delete(key); },
+  async move(from, to) { const o = objects.get(from); if (o) { objects.set(to, o); objects.delete(from); } },
+  async signPut(key, contentType, bytes) {
+    return { url: `https://store.test/${key}`, headers: { 'content-type': contentType, 'content-length': String(bytes) }, expiresInSeconds: 600 };
+  },
+  async head(key) { return objects.get(key) ?? null; },
+  publicUrl: (key) => `https://files.mokawlon.com/${key}`,
+};
+
+async function clean(): Promise<void> {
+  await owner!.query(
+    "DELETE FROM rate_limits WHERE key IN (SELECT id::text FROM accounts WHERE phone = ANY($1)) OR key = ANY($1) OR key = '127.0.0.1'",
+    [[CUSTOMER, STRANGER]]);
+  await owner!.query('DELETE FROM otp_requests WHERE phone = ANY($1)', [[CUSTOMER, STRANGER]]);
+  await owner!.query('DELETE FROM accounts WHERE phone = ANY($1)', [[CUSTOMER, STRANGER]]);
+}
+
+const APP = { 'x-mokawlon-build': '34', 'x-mokawlon-platform': 'android' };
+before(async () => {
+  auth = {
+    cfg: { pepper: Buffer.alloc(32, 7), codeTtlSeconds: 300, cooldownSeconds: 60, demoCodes: new Map() },
+    signer: await makeSigner('k1', keys.privateKey, keys.publicKey),
+    verifier: makeVerifier(await jwkSet([{ kid: 'k1', publicKeyPem: keys.publicKey }])),
+    totpKey: null,
+    sender: { name: 'capture', send: async (phone, code) => { sent.set(phone, code); } },
+    siteOrigin: 'https://mokawlon.com', secureCookies: true,
+  };
+  if (!CONN) {
+    why = 'DATABASE_URL is not set';
+    if (REQUIRED) throw new Error(`no database was reached (${why}) — every check below would have skipped`);
+    return;
+  }
+  try {
+    owner = new pg.Client({ connectionString: CONN });
+    await owner.connect();
+    pool = new pg.Pool({ connectionString: CONN.replace('mokawlon_owner', 'mokawlon_app') });
+    await pool.query('SELECT 1');
+    await clean();
+    city = Number((await owner.query('SELECT id FROM cities WHERE NOT is_region ORDER BY id LIMIT 1')).rows[0].id);
+    trades = (await owner.query('SELECT id FROM trades ORDER BY id LIMIT 6')).rows.map((r) => Number(r.id));
+    assert.equal(trades.length, 6, 'the trades catalogue is too small for these cases');
+    const first = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
+    const id = (await owner.query(
+      `INSERT INTO accounts (phone, name, is_canary) VALUES ($1, 'عميل', true) RETURNING id`, [CUSTOMER])).rows[0].id as string;
+    await first.inject({ method: 'POST', url: '/api/v1/auth/otp/request', payload: { phone: CUSTOMER }, headers: APP });
+    const signed = (await first.inject({ method: 'POST', url: '/api/v1/auth/otp/verify', payload: { phone: CUSTOMER, code: sent.get(CUSTOMER) }, headers: APP })).json();
+    me = { id, headers: { ...APP, authorization: `Bearer ${signed.accessToken}` } };
+    await first.close();
+  } catch (err) {
+    pool = null; why = describeRejection(err);
+    if (REQUIRED) throw new Error(`no database was reached (${why})`);
+  }
+});
+after(async () => { if (owner && pool) await clean(); await pool?.end(); await owner?.end(); });
+function needDb(t: { skip(r: string): void }): boolean {
+  if (pool) return false;
+  t.skip(`no database: ${why}`); return true;
+}
+
+async function uploaded(app: ReturnType<typeof buildServer>): Promise<string> {
+  const { id } = (await app.inject({ method: 'POST', url: '/api/v1/uploads/sign', payload: { kind: 'public_image', contentType: 'image/webp', bytes: 64 }, headers: me.headers })).json();
+  const row = (await owner!.query('SELECT object_key FROM uploads WHERE id = $1', [id])).rows[0];
+  objects.set(row.object_key, { bytes: 64, contentType: 'image/webp' });
+  const done = await app.inject({ method: 'POST', url: `/api/v1/uploads/${id}/complete`, headers: me.headers });
+  assert.equal(done.statusCode, 200, 'the fixture never completed, so the test would measure nothing');
+  return id;
+}
+const post = (app: ReturnType<typeof buildServer>, payload: object) =>
+  app.inject({ method: 'POST', url: '/api/v1/requests', payload, headers: me.headers });
+const draft = (over: Record<string, unknown> = {}) => ({
+  details: 'بناء ملحق خارجي من غرفتين ودورة مياه في حي النرجس',
+  cityId: city, budgetMin: 20000, budgetMax: 60000, isUrgent: false,
+  tradeIds: [trades[0]], siteUploadIds: [], inspirationUploadIds: [], ...over,
+});
+const refusal = (res: { statusCode: number; json(): { error: { code: string; field?: string; reason?: string } } }) =>
+  ({ status: res.statusCode, ...res.json().error });
+
+describe('posting a project (D3)', () => {
+  test('it is born pending, with its trades and both galleries', async (t) => {
+    if (needDb(t)) return;
+    const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
+    const site = [await uploaded(app), await uploaded(app)];
+    const insp = [await uploaded(app)];
+    const made = await post(app, draft({
+      tradeIds: [trades[0], trades[1]], siteUploadIds: site, inspirationUploadIds: insp }));
+    assert.equal(made.statusCode, 200, JSON.stringify(made.json()));
+    const { id, slug, status } = made.json();
+    assert.equal(status, 'pending');
+    assert.match(slug, /-[0-9a-z]{6}$/);
+    const row = (await owner!.query(
+      `SELECT customer_id, status::text AS status, region_id, published_at
+         FROM requests WHERE id = $1`, [id])).rows[0];
+    assert.equal(row.customer_id, me.id);
+    assert.equal(row.status, 'pending');
+    assert.ok(row.region_id !== null, 'the region was not derived from the city');
+    // NOT PUBLISHED until a moderator opens it — `requests_check4` ties `published_at` to the
+    // open/inProgress/completed states, and a pending project has neither.
+    assert.equal(row.published_at, null);
+    const photos = (await owner!.query(
+      `SELECT kind::text AS kind, ordinal FROM request_photos WHERE request_id = $1
+        ORDER BY kind, ordinal`, [id])).rows;
+    assert.deepEqual(photos.filter((p) => p.kind === 'site').map((p) => p.ordinal), [1, 2]);
+    assert.deepEqual(photos.filter((p) => p.kind === 'inspiration').map((p) => p.ordinal), [1]);
+    await app.close();
+  });
+
+  test('THE DUPLICATE CHECK: the same job twice in a day is refused', async (t) => {
+    if (needDb(t)) return;
+    const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
+    const words = 'ترميم كامل للمطبخ مع تغيير السيراميك والدواليب';
+    assert.equal((await post(app, draft({ details: words }))).statusCode, 200);
+    // The same words, the same trades, minutes later. Approval fans out to as many as 25
+    // contractors' inboxes, so this is refused rather than merely discouraged.
+    assert.deepEqual(refusal(await post(app, draft({ details: words }))),
+      { status: 409, code: 'duplicate_request' });
+    // NEARLY the same words still counts — `similarity > 0.85` over the raw text.
+    assert.equal((await post(app, draft({ details: words + ' من فضلك' }))).statusCode, 409);
+
+    // THREE NARROWINGS, each tested, because a duplicate check that is too eager blocks real
+    // work. A DIFFERENT TRADE SET is a different project, however similar the words.
+    assert.equal((await post(app, draft({ details: words, tradeIds: [trades[2]] }))).statusCode, 200);
+    // DIFFERENT WORDS are a different project, with the same trades.
+    assert.equal((await post(app, draft({
+      details: 'تمديد شبكة كهرباء لملحق خارجي وتركيب لوحة توزيع جديدة' }))).statusCode, 200);
+    // AND A WITHDRAWN ONE DOES NOT BLOCK A REPOST. Deleting and trying again always works.
+    const fresh = 'تركيب مظلة سيارات من الحديد المجلفن أمام المنزل';
+    const { id } = (await post(app, draft({ details: fresh }))).json();
+    assert.equal((await post(app, draft({ details: fresh }))).statusCode, 409);
+    await owner!.query('UPDATE requests SET deleted_at = now() WHERE id = $1', [id]);
+    assert.equal((await post(app, draft({ details: fresh }))).statusCode, 200,
+      'a withdrawn project still blocks its own repost');
+    await app.close();
+  });
+
+  test('the catalogue, the budget and the galleries are each refused by name', async (t) => {
+    if (needDb(t)) return;
+    const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
+    const uniq = (s: string) => draft({ details: s });
+    assert.deepEqual(refusal(await post(app, { ...uniq('حفر أساسات لمبنى سكني صغير جدا'), projectTypeKey: 'notAType' })),
+      { status: 409, code: 'conflict', reason: 'unknown_project_type', field: 'projectTypeKey' });
+    assert.deepEqual(refusal(await post(app, { ...uniq('دهان واجهة المنزل بالكامل مرتين'), contractScope: 'notAScope' })),
+      { status: 409, code: 'conflict', reason: 'unknown_scope', field: 'contractScope' });
+    assert.deepEqual(refusal(await post(app, { ...uniq('تركيب أبواب خشبية داخلية لست غرف'), tradeIds: [32767] })),
+      { status: 409, code: 'conflict', reason: 'unknown_trade', field: 'tradeIds' });
+    // A maximum below a minimum. ZERO MEANS "not said", so 0/50000 is fine and 50000/20000 is not.
+    assert.deepEqual(refusal(await post(app, { ...uniq('عزل سطح المنزل ومعالجة تسريبات'), budgetMin: 50000, budgetMax: 20000 })),
+      { status: 422, code: 'budget_backwards', field: 'budgetMax' });
+    assert.equal((await post(app, { ...uniq('تبليط الحوش بالكامل بالانترلوك'), budgetMin: 0, budgetMax: 50000 })).statusCode, 200);
+    // A picture in BOTH galleries — reachable over HTTP, because `uniqueItems` guards each
+    // list separately and cannot see across them.
+    const p = await uploaded(app);
+    assert.deepEqual(refusal(await post(app, { ...uniq('تركيب مكيفات سبليت في أربع غرف'),
+      siteUploadIds: [p], inspirationUploadIds: [p] })),
+      { status: 422, code: 'duplicate_photo', field: 'siteUploadIds' });
+    await app.close();
+  });
+
+  test('a refused create leaves NO project', async (t) => {
+    if (needDb(t)) return;
+    const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
+    const before = Number((await owner!.query(
+      'SELECT count(*) FROM requests WHERE customer_id = $1', [me.id])).rows[0].count);
+    const tradesBefore = Number((await owner!.query('SELECT count(*) FROM request_trades')).rows[0].count);
+    await owner!.query('DELETE FROM accounts WHERE phone = $1', [STRANGER]);
+    const them = (await owner!.query(
+      `INSERT INTO accounts (phone, name, is_canary) VALUES ($1, 'غريب', true) RETURNING id`,
+      [STRANGER])).rows[0].id;
+    const theirs = (await owner!.query(
+      `INSERT INTO uploads (account_id, kind, object_key, public_key, content_type, bytes,
+                            completed_at, public_url)
+       VALUES ($1, 'public_image', 'incoming/x/req-theirs.webp', 'public/images/req-theirs.webp',
+               'image/webp', 64, now(), 'https://files.mokawlon.com/public/images/req-theirs.webp')
+       RETURNING id`, [them])).rows[0].id;
+    assert.deepEqual(refusal(await post(app, draft({
+      details: 'سباكة كاملة لدورتي مياه مع تغيير الخلاطات', siteUploadIds: [theirs] }))),
+      { status: 409, code: 'conflict', reason: 'unknown_photo', field: 'siteUploadIds' });
+    assert.equal(Number((await owner!.query(
+      'SELECT count(*) FROM requests WHERE customer_id = $1', [me.id])).rows[0].count), before,
+      'a refused project was left in the table');
+    // The trades are written BEFORE the pictures are checked, so only the rollback keeps them
+    // out. Paired with positive evidence that setTrades writes at all.
+    assert.equal(Number((await owner!.query('SELECT count(*) FROM request_trades')).rows[0].count),
+      tradesBefore, 'the refused create left trade rows behind');
+    const good = await post(app, draft({ details: 'تمديد سباكة لمطبخ خارجي وغسيل',
+      tradeIds: [trades[0], trades[1]] }));
+    assert.equal(good.statusCode, 200);
+    assert.equal(Number((await owner!.query(
+      'SELECT count(*) FROM request_trades WHERE request_id = $1', [good.json().id])).rows[0].count),
+      2, 'setTrades writes nothing, so the assertion above measured nothing');
+    await app.close();
+  });
+});
+
+describe('editing a project, and the customer\'s own (D4, D9, D10)', () => {
+  test('AN EDIT KEEPS THE STATUS — the difference from all three boards', async (t) => {
+    if (needDb(t)) return;
+    const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
+    const { id } = (await post(app, draft({ details: 'إنشاء مجلس خارجي مع مدخل مستقل' }))).json();
+    // Opened by a moderator, the way D21 will.
+    await owner!.query(
+      `UPDATE requests SET status = 'open', published_at = now(), reviewed_at = now() WHERE id = $1`, [id]);
+    const site = [await uploaded(app)];
+    const saved = await app.inject({ method: 'PATCH', url: `/api/v1/requests/${id}`,
+      headers: me.headers,
+      payload: draft({ details: 'إنشاء مجلس خارجي مع مدخل مستقل ودورة مياه',
+        siteUploadIds: site, tradeIds: [trades[3]] }) });
+    assert.equal(saved.statusCode, 200, JSON.stringify(saved.json()));
+    // STILL OPEN. A listing, a property or an announcement would be back at `pending` here;
+    // contractors have already applied to this, and `status` carries no UPDATE grant at all.
+    assert.equal(saved.json().status, 'open', 'an edit sent an open project back for review');
+    const row = (await owner!.query(
+      'SELECT details, status::text AS status FROM requests WHERE id = $1', [id])).rows[0];
+    assert.equal(row.status, 'open');
+    assert.match(row.details, /ودورة مياه$/);
+    assert.deepEqual((await owner!.query(
+      'SELECT trade_id FROM request_trades WHERE request_id = $1', [id])).rows.map((r) => Number(r.trade_id)),
+      [trades[3]], 'the trades were not replaced');
+    await app.close();
+  });
+
+  test('/me/requests shows what no board shows, and ONLY the caller\'s', async (t) => {
+    if (needDb(t)) return;
+    const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
+    const { id } = (await post(app, draft({ details: 'تجديد غرفة نوم رئيسية بالكامل' }))).json();
+    await owner!.query(
+      `UPDATE requests SET status = 'rejected', review_note = 'الوصف غير كافٍ', reviewed_at = now()
+        WHERE id = $1`, [id]);
+    await owner!.query('DELETE FROM accounts WHERE phone = $1', [STRANGER]);
+    const them = (await owner!.query(
+      `INSERT INTO accounts (phone, name, is_canary) VALUES ($1, 'غريب', true) RETURNING id`,
+      [STRANGER])).rows[0].id;
+    // Theirs, OPEN, so it is on the public board and the app role may read it — which is why
+    // the WHERE in the query is the only layer scoping this route.
+    const theirs = (await owner!.query(
+      `INSERT INTO requests (customer_id, slug, details, status, published_at, reviewed_at)
+       VALUES ($1, $2, 'مشروع الغريب', 'open', now(), now()) RETURNING id`,
+      [them, `غريب-req-${Date.now()}`])).rows[0].id;
+
+    const mine = (await app.inject({ method: 'GET', url: '/api/v1/me/requests', headers: me.headers })).json();
+    const ids = mine.items.map((i: { id: string }) => i.id);
+    assert.ok(ids.includes(id), 'the customer cannot see their own project');
+    assert.ok(!ids.includes(theirs), 'the list leaked another account\'s project');
+    const row = mine.items.find((i: { id: string }) => i.id === id);
+    // THE REJECTION NOTE IS THE POINT of this route: it is the only place a customer learns why.
+    assert.equal(row.status, 'rejected');
+    assert.equal(row.reviewNote, 'الوصف غير كافٍ');
+
+    const filtered = (await app.inject({ method: 'GET', url: '/api/v1/me/requests?status=open',
+      headers: me.headers })).json();
+    assert.ok(!filtered.items.some((i: { id: string }) => i.id === id), 'the status filter does not filter');
+
+    const one = await app.inject({ method: 'GET', url: `/api/v1/me/requests/${id}`, headers: me.headers });
+    assert.equal(one.statusCode, 200);
+    assert.equal(one.json().id, id);
+    assert.equal((await app.inject({ method: 'GET', url: `/api/v1/me/requests/${theirs}`,
+      headers: me.headers })).statusCode, 404, 'a stranger\'s project was readable by id');
+    assert.equal((await app.inject({ method: 'PATCH', url: `/api/v1/requests/${theirs}`,
+      headers: me.headers, payload: draft({ details: 'استوليت على هذا المشروع' }) })).statusCode, 404);
+    await app.close();
+  });
+
+  test('core is reached directly too, with the real grants behind it', async (t) => {
+    if (needDb(t)) return;
+    const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
+    const sessionId = (await owner!.query(
+      `SELECT id FROM sessions WHERE account_id = $1 AND revoked_at IS NULL
+        ORDER BY created_at DESC LIMIT 1`, [me.id])).rows[0].id as string;
+    const out = await withActor(pool!, { role: 'user', accountId: me.id, sessionId },
+      (tx) => createRequest(tx, draft({ details: 'تمديد إنارة خارجية حول المنزل والحديقة' }) as RequestDraft));
+    assert.equal(out.outcome, 'created');
+    await app.close();
+  });
+});

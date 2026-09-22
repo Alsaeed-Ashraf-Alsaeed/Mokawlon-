@@ -1669,6 +1669,7 @@ export interface RequestPhotos {
   kind: RequestPhotoKind;
   ordinal: number;
   requestId: string;
+  uploadId: string | null;
   url: string;
 }
 

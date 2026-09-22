@@ -1,0 +1,203 @@
+// منصة مقاولون — posting a project (D3), editing it (D4), and the customer's own (D9/D10).
+//
+// The READ routes live in `server.ts` and are public. These are signed in.
+//
+// WHAT THIS SURFACE DOES DIFFERENTLY FROM THE THREE BOARDS, because a reader coming from
+// `listing-routes.ts` will expect otherwise:
+//
+//   * AN EDIT DOES NOT SEND THE PROJECT BACK FOR REVIEW. `status` is not in the app role's
+//     UPDATE grant at all, so no handler can move it — the lifecycle is `request_review` (D21)
+//     and `request_complete` (D6). Contractors have already applied; pulling an open project
+//     off the board would strand them, and Firebase's `ownerReviewOk` says the same.
+//   * TWO GALLERIES. `siteUploadIds` is what the place looks like now, `inspirationUploadIds`
+//     is what the customer wants. Six each, and they are ONE save (0254).
+//   * A DUPLICATE CHECK. Posting the same job twice inside a day is refused, because approval
+//     fans out to as many as 25 contractors' inboxes.
+
+import type { FastifyInstance } from 'fastify';
+import { withActor } from '../../core/src/actor.ts';
+import {
+  createRequest, editRequest, myRequestById, myRequests, type RequestDraft,
+} from '../../core/src/request-write.ts';
+import { errorResponses, fail, guards, type AuthRouteDeps } from './auth-routes.ts';
+
+const ERROR_WITH_FIELD = {
+  type: 'object',
+  properties: {
+    error: {
+      type: 'object',
+      properties: {
+        code: { type: 'string' }, reason: { type: 'string' }, field: { type: 'string' },
+        issues: { type: 'array', items: { type: 'string' } },
+      },
+      required: ['code'],
+    },
+  },
+  required: ['error'],
+} as const;
+
+export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps): void {
+  const { signedIn } = guards(deps);
+
+  const DRAFT_BODY = {
+    type: 'object', additionalProperties: false,
+    required: ['details', 'siteUploadIds', 'inspirationUploadIds'],
+    properties: {
+      // Four thousand is the column's cap. There is no floor in the schema, but a project
+      // nobody can act on helps nobody, so twenty characters is asked for here — the same
+      // number the Flutter form already asks for.
+      details: { type: 'string', minLength: 20, maxLength: 4000 },
+      cityId: { type: ['integer', 'null'], minimum: 1, maximum: 32767 },
+      districtId: { type: ['integer', 'null'], minimum: 1 },
+      lat: { type: ['number', 'null'], minimum: 15, maximum: 33 },
+      lng: { type: ['number', 'null'], minimum: 34, maximum: 56 },
+      locationUrl: { type: 'string', maxLength: 500 },
+      projectTypeKey: { type: ['string', 'null'], maxLength: 60 },
+      contractScope: { type: ['string', 'null'], maxLength: 60 },
+      // ZERO MEANS "NOT SAID" on this table, which is why the floor is 0 and not exclusive:
+      // `requests_check1` only compares the two when both are above zero.
+      budgetMin: { type: 'number', minimum: 0, maximum: 100000000 },
+      budgetMax: { type: 'number', minimum: 0, maximum: 100000000 },
+      isUrgent: { type: 'boolean' },
+      specs: { type: 'object', maxProperties: 50 },
+      tradeIds: {
+        type: 'array', maxItems: 5, uniqueItems: true,
+        items: { type: 'integer', minimum: 1, maximum: 32767 },
+      },
+      siteUploadIds: {
+        type: 'array', maxItems: 6, uniqueItems: true,
+        items: { type: 'string', pattern: '^[0-9a-fA-F-]{36}$' },
+      },
+      inspirationUploadIds: {
+        type: 'array', maxItems: 6, uniqueItems: true,
+        items: { type: 'string', pattern: '^[0-9a-fA-F-]{36}$' },
+      },
+    },
+  } as const;
+
+  const draftRefusal = (reply: Parameters<typeof fail>[0], outcome: string) => {
+    switch (outcome) {
+      case 'unknown': return fail(reply, 404, 'not_found');
+      case 'unknown_city': return fail(reply, 409, 'conflict', { reason: 'unknown_city', field: 'cityId' });
+      case 'unknown_trade': return fail(reply, 409, 'conflict', { reason: 'unknown_trade', field: 'tradeIds' });
+      case 'unknown_project_type': return fail(reply, 409, 'conflict', { reason: 'unknown_project_type', field: 'projectTypeKey' });
+      case 'unknown_scope': return fail(reply, 409, 'conflict', { reason: 'unknown_scope', field: 'contractScope' });
+      // THE ONE REFUSAL NO OTHER BOARD HAS. 409 rather than 422: nothing about the project is
+      // malformed — it conflicts with one the customer already posted.
+      case 'duplicate_request': return fail(reply, 409, 'duplicate_request');
+      case 'budget_backwards': return fail(reply, 422, 'budget_backwards', { field: 'budgetMax' });
+      // Reachable in process; over HTTP the schema's caps refuse first with a 400 whose
+      // `issues` name the field. Same in-process contract as `ad-routes.ts`.
+      case 'too_many_trades': return fail(reply, 422, 'too_many_trades', { field: 'tradeIds' });
+      case 'duplicate_trade': return fail(reply, 422, 'duplicate_trade', { field: 'tradeIds' });
+      case 'too_many_photos': return fail(reply, 422, 'too_many_photos', { field: 'siteUploadIds' });
+      // A picture in BOTH galleries, or twice in one — reachable over HTTP, because
+      // `uniqueItems` guards each list separately and cannot see across them.
+      case 'duplicate_photo': return fail(reply, 422, 'duplicate_photo', { field: 'siteUploadIds' });
+      default: return fail(reply, 409, 'conflict', { reason: 'unknown_photo', field: 'siteUploadIds' });
+    }
+  };
+
+  const REFUSALS = { ...errorResponses, 404: ERROR_WITH_FIELD, 409: ERROR_WITH_FIELD,
+    422: ERROR_WITH_FIELD };
+
+  const MY_REQUEST = {
+    type: 'object',
+    properties: {
+      id: { type: 'string' }, slug: { type: 'string' }, details: { type: 'string' },
+      status: { type: 'string' }, reviewNote: { type: 'string' },
+      cityId: { type: ['integer', 'null'] }, districtId: { type: ['integer', 'null'] },
+      projectTypeKey: { type: ['string', 'null'] }, contractScope: { type: ['string', 'null'] },
+      budgetMin: { type: 'number' }, budgetMax: { type: 'number' },
+      isUrgent: { type: 'boolean' }, applicationsCount: { type: 'integer' },
+      tradeIds: { type: 'array', items: { type: 'integer' } },
+      sitePhotos: { type: 'array', items: { type: 'string' } },
+      inspirationPhotos: { type: 'array', items: { type: 'string' } },
+      postedAt: { type: 'string' }, publishedAt: { type: ['string', 'null'] },
+      completedAt: { type: ['string', 'null'] },
+    },
+    required: ['id', 'slug', 'details', 'status', 'tradeIds', 'sitePhotos',
+               'inspirationPhotos', 'applicationsCount', 'postedAt'],
+  } as const;
+
+  // D3 — post a project. It is born pending and a moderator opens it.
+  app.post('/api/v1/requests', {
+    schema: {
+      body: DRAFT_BODY,
+      response: {
+        200: {
+          type: 'object',
+          properties: { id: { type: 'string' }, slug: { type: 'string' }, status: { type: 'string' } },
+          required: ['id', 'slug', 'status'],
+        },
+        ...REFUSALS,
+      },
+    },
+  }, async (req, reply) => {
+    const r = await signedIn(req, reply); if (!r) return reply;
+    const out = await withActor(r.tx, r.actor, (tx) => createRequest(tx, req.body as RequestDraft));
+    if (out.outcome === 'created') {
+      return reply.code(200).send({ id: out.id, slug: out.slug, status: 'pending' });
+    }
+    return draftRefusal(reply, out.outcome);
+  });
+
+  // D4 — edit. The whole project as it now stands, and it KEEPS its status.
+  app.patch('/api/v1/requests/:id', {
+    schema: {
+      params: { type: 'object', required: ['id'],
+        properties: { id: { type: 'string', pattern: '^[0-9a-fA-F-]{36}$' } } },
+      body: DRAFT_BODY,
+      response: {
+        200: { type: 'object',
+          properties: { id: { type: 'string' }, status: { type: 'string' } },
+          required: ['id', 'status'] },
+        ...REFUSALS,
+      },
+    },
+  }, async (req, reply) => {
+    const r = await signedIn(req, reply); if (!r) return reply;
+    const { id } = req.params as { id: string };
+    const out = await withActor(r.tx, r.actor, (tx) => editRequest(tx, id, req.body as RequestDraft));
+    if (out.outcome !== 'saved') return draftRefusal(reply, out.outcome);
+    // The status is returned UNCHANGED, and saying so is the point: a client coming from the
+    // other three boards would reasonably expect an edit to have reset it.
+    return reply.code(200).send({ id, status: out.status });
+  });
+
+  // D9 — the customer's own projects, including the ones no board shows.
+  app.get('/api/v1/me/requests', {
+    schema: {
+      querystring: { type: 'object', additionalProperties: false,
+        properties: {
+          status: { type: 'string',
+            enum: ['pending', 'open', 'inProgress', 'completed', 'closed', 'rejected'] },
+          limit: { type: 'integer', minimum: 1, maximum: 50 },
+        } },
+      response: {
+        200: { type: 'object', properties: { items: { type: 'array', items: MY_REQUEST } }, required: ['items'] },
+        ...errorResponses,
+      },
+    },
+  }, async (req, reply) => {
+    const r = await signedIn(req, reply); if (!r) return reply;
+    const { status, limit } = req.query as { status?: string; limit?: number };
+    const items = await withActor(r.tx, r.actor, (tx) => myRequests(tx, { status, limit }));
+    return reply.code(200).send({ items });
+  });
+
+  // D10 — one of them, by id.
+  app.get('/api/v1/me/requests/:id', {
+    schema: {
+      params: { type: 'object', required: ['id'],
+        properties: { id: { type: 'string', pattern: '^[0-9a-fA-F-]{36}$' } } },
+      response: { 200: MY_REQUEST, ...REFUSALS },
+    },
+  }, async (req, reply) => {
+    const r = await signedIn(req, reply); if (!r) return reply;
+    const { id } = req.params as { id: string };
+    const row = await withActor(r.tx, r.actor, (tx) => myRequestById(tx, id));
+    if (!row) return fail(reply, 404, 'not_found');
+    return reply.code(200).send(row);
+  });
+}

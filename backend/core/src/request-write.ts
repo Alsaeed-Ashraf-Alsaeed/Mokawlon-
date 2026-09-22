@@ -1,0 +1,363 @@
+// منصة مقاولون — a customer posts a project (D3), edits it (D4), and sees their own (D9/D10).
+//
+// The READ side is `requests.ts` and `request-detail.ts`. This module writes, and it is the
+// first thing in the codebase that does: until now only the ETL ever made a `requests` row.
+//
+// It is the fourth write surface of this shape and the LEAST like the other three, in ways
+// that are all deliberate and all enforced by the schema rather than by this file:
+//
+//   * AN EDIT DOES NOT SEND IT BACK FOR REVIEW. A listing, a property advertisement and a
+//     sponsored announcement all return to `pending` when their content changes. A project
+//     does not, and Firebase's `ownerReviewOk` says the same thing: once a project is open,
+//     an edit must NOT set it back to pending or rejected. Contractors have already applied.
+//     Here it is stronger than a rule — `status` carries NO UPDATE GRANT for the app role, so
+//     this module cannot change it however it is written, and the lifecycle belongs entirely
+//     to `request_review` (D21) and `request_complete` (D6).
+//   * THERE IS NO PUBLISH TRIGGER. `requests` has three triggers — touch, row arrival, slug —
+//     and none of them guards status. A project is born `pending` by the column's DEFAULT,
+//     and a moderator opens it.
+//   * TWO GALLERIES, not one: `site` and `inspiration`, six each, ordinals restarting per
+//     kind. That is why `request_photos_set` takes two arrays (0254).
+//   * AND A DUPLICATE CHECK NOTHING ELSE HAS. See `createRequest`.
+
+import type { Queryer } from './properties.ts';
+import {
+  filterRequestSpecs, loadProjectCatalogue, loadScopeGroups,
+} from './request-detail.ts';
+import { slugFor } from './auth.ts';
+
+/** What a client may send. Anything else is the database's or a trigger's to decide. */
+export interface RequestDraft {
+  details: string;
+  cityId?: number | null;
+  districtId?: number | null;
+  lat?: number | null;
+  lng?: number | null;
+  locationUrl?: string;
+  projectTypeKey?: string | null;
+  contractScope?: string | null;
+  budgetMin?: number;
+  budgetMax?: number;
+  isUrgent?: boolean;
+  specs?: Record<string, unknown>;
+  /** At most five — `ordinal BETWEEN 1 AND 5` (0040). */
+  tradeIds?: number[];
+  /** Six each, and the two galleries are one save (0254). */
+  siteUploadIds: string[];
+  inspirationUploadIds: string[];
+}
+
+export type Refusal =
+  | 'unknown_city' | 'unknown_trade' | 'too_many_trades' | 'duplicate_trade'
+  | 'unknown_project_type' | 'unknown_scope' | 'budget_backwards'
+  | 'unknown_photo' | 'too_many_photos' | 'duplicate_photo' | 'duplicate_request';
+
+export type CreateOutcome = { outcome: 'created'; id: string; slug: string } | { outcome: Refusal };
+export type EditOutcome = { outcome: 'saved'; status: string } | { outcome: Refusal | 'unknown' };
+
+const SLUG_ATTEMPTS = 3;
+const MAX_TRADES = 5;
+/** The plan's D3 rule: same customer, same trades, and details this alike within a day. */
+const DUPLICATE_SIMILARITY = 0.85;
+
+interface Checked {
+  cityId: number | null;
+  regionId: number | null;
+  tradeIds: number[];
+  specs: Record<string, unknown>;
+}
+
+async function check(tx: Queryer, draft: RequestDraft): Promise<Checked | { refusal: Refusal }> {
+  // A place is a real city with its own region, and a district of that city.
+  let cityId: number | null = null, regionId: number | null = null;
+  if (draft.cityId !== undefined && draft.cityId !== null) {
+    const { rows: [city] } = await tx.query(
+      'SELECT region_id FROM cities WHERE id = $1 AND NOT is_region', [draft.cityId]);
+    if (!city) return { refusal: 'unknown_city' };
+    cityId = draft.cityId; regionId = Number(city.region_id);
+  }
+  if (draft.districtId !== undefined && draft.districtId !== null) {
+    if (cityId === null) return { refusal: 'unknown_city' };
+    const { rows: [d] } = await tx.query(
+      'SELECT 1 AS ok FROM districts WHERE id = $1 AND city_id = $2', [draft.districtId, cityId]);
+    if (!d) return { refusal: 'unknown_city' };
+  }
+
+  if (draft.projectTypeKey) {
+    const { rows: [t] } = await tx.query(
+      'SELECT 1 AS ok FROM project_types WHERE key = $1', [draft.projectTypeKey]);
+    if (!t) return { refusal: 'unknown_project_type' };
+  }
+  if (draft.contractScope) {
+    const { rows: [s] } = await tx.query(
+      'SELECT 1 AS ok FROM project_scopes WHERE key = $1', [draft.contractScope]);
+    if (!s) return { refusal: 'unknown_scope' };
+  }
+
+  // THE TRADES. A repeat is refused rather than collapsed — the composite primary key would
+  // make it a 23505, and a client sending one trade twice meant to send it once. Same rule
+  // and same reason as `ad-write.ts`, where the two doors were found disagreeing about it.
+  const tradeIds = draft.tradeIds ?? [];
+  if (new Set(tradeIds).size !== tradeIds.length) return { refusal: 'duplicate_trade' };
+  if (tradeIds.length > MAX_TRADES) return { refusal: 'too_many_trades' };
+  if (tradeIds.length > 0) {
+    const { rows } = await tx.query(
+      'SELECT id FROM trades WHERE id = ANY($1::smallint[])', [tradeIds]);
+    if (rows.length !== tradeIds.length) return { refusal: 'unknown_trade' };
+  }
+
+  // `requests_check1`: a maximum below a minimum, unless one of them is zero (which means
+  // "not said"). Asked here so it is an answer with a name rather than a 23514.
+  const lo = draft.budgetMin ?? 0, hi = draft.budgetMax ?? 0;
+  if (lo > 0 && hi > 0 && hi < lo) return { refusal: 'budget_backwards' };
+
+  if (draft.siteUploadIds.length > 6 || draft.inspirationUploadIds.length > 6) {
+    return { refusal: 'too_many_photos' };
+  }
+
+  // THE SPECS GO THROUGH THE READ SIDE'S OWN FILTER, the one the project page uses to decide
+  // which keys this project type and contract scope may carry.
+  const specs = filterRequestSpecs(
+    await loadProjectCatalogue(tx), await loadScopeGroups(tx),
+    draft.projectTypeKey ?? null, draft.contractScope ?? null, draft.specs ?? {});
+  return { cityId, regionId, tradeIds, specs };
+}
+
+const WRITTEN = `details = $2, city_id = $3, region_id = $4, district_id = $5,
+                 location = CASE WHEN $6::float8 IS NULL OR $7::float8 IS NULL THEN NULL
+                                 ELSE point($7::float8, $6::float8) END,
+                 location_url = $8, project_type_key = $9, contract_scope = $10,
+                 budget_min = $11, budget_max = $12, is_urgent = $13, specs = $14`;
+const values = (draft: RequestDraft, c: Checked): unknown[] => [
+  draft.details, c.cityId, c.regionId, draft.districtId ?? null,
+  draft.lat ?? null, draft.lng ?? null, draft.locationUrl ?? '',
+  draft.projectTypeKey ?? null, draft.contractScope ?? null,
+  draft.budgetMin ?? 0, draft.budgetMax ?? 0, draft.isUrgent ?? false,
+  JSON.stringify(c.specs),
+];
+
+/** The trades, replaced wholesale — the same rule the pictures follow. */
+async function setTrades(tx: Queryer, id: string, tradeIds: number[]): Promise<void> {
+  await tx.query('DELETE FROM request_trades WHERE request_id = $1', [id]);
+  if (tradeIds.length === 0) return;
+  await tx.query(
+    `INSERT INTO request_trades (request_id, trade_id, ordinal)
+     SELECT $1, t.id, t.n::smallint FROM unnest($2::smallint[]) WITH ORDINALITY AS t(id, n)`,
+    [id, tradeIds]);
+}
+
+/** Both galleries, through the door (0254). Returns the refusal, or null when they are set. */
+async function setPhotos(tx: Queryer, id: string, draft: RequestDraft): Promise<Refusal | null> {
+  const { rows: [set] } = await tx.query(
+    'SELECT outcome, photos FROM request_photos_set($1, $2::uuid[], $3::uuid[])',
+    [id, draft.siteUploadIds, draft.inspirationUploadIds]);
+  switch (set?.outcome) {
+    case 'set': return null;
+    case 'unknown_photo': return 'unknown_photo';
+    case 'too_many_photos': return 'too_many_photos';
+    case 'duplicate_photo': return 'duplicate_photo';
+    // Not reachable through either route — the project was made or read by this same
+    // transaction — but handled, because the door may answer it.
+    case 'unknown': return 'unknown_photo';
+    default: throw new Error(`request_photos_set answered '${String(set?.outcome)}'`);
+  }
+}
+
+/**
+ * D3. One transaction: the row, its trades, then both galleries.
+ *
+ * THE DUPLICATE CHECK IS THE THING NO OTHER BOARD HAS. A customer who taps «post» twice, or
+ * re-describes the same job an hour later, floods every matching contractor's inbox — the
+ * fan-out on approval reaches up to 25 of them (D21). So a project is refused when the SAME
+ * customer already has one, posted within a day, asking for the SAME set of trades, whose
+ * details read the same: `similarity(...) > 0.85`, which is `pg_trgm` over the raw text.
+ *
+ * Three deliberate narrowings, because a duplicate check that is too eager blocks legitimate
+ * work — a customer really may want two bathrooms done by the same trades in one afternoon:
+ *   * the window is 24 hours, not for ever;
+ *   * the trade sets must match exactly, so «plumbing» and «plumbing + tiling» are different
+ *     projects however similar the words;
+ *   * withdrawn projects are excluded, so deleting one and reposting is always allowed.
+ */
+export async function createRequest(
+  tx: Queryer, draft: RequestDraft, mint: () => string = () => crypto.randomUUID(),
+): Promise<CreateOutcome> {
+  const c = await check(tx, draft);
+  if ('refusal' in c) return { outcome: c.refusal };
+
+  const { rows: [dupe] } = await tx.query(
+    `SELECT r.id FROM requests r
+      WHERE r.customer_id = app_account_id()
+        AND r.deleted_at IS NULL
+        AND r.posted_at > now() - interval '24 hours'
+        AND similarity(r.details, $1) > $2
+        AND coalesce((SELECT array_agg(t.trade_id ORDER BY t.trade_id)
+                        FROM request_trades t WHERE t.request_id = r.id), '{}')
+            = coalesce($3::smallint[], '{}')
+      LIMIT 1`,
+    [draft.details, DUPLICATE_SIMILARITY, [...c.tradeIds].sort((a, b) => a - b)]);
+  if (dupe) return { outcome: 'duplicate_request' };
+
+  // EVERYTHING FROM HERE IS ONE UNIT.
+  await tx.query('SAVEPOINT request_write');
+  let made: { id: string; slug: string } | null = null;
+  for (let attempt = 1; made === null; attempt++) {
+    await tx.query('SAVEPOINT request_address');
+    try {
+      // The address is minted from the project's own words. `details` is up to 4,000
+      // characters, so only the opening is a name — `slugFor` takes what it needs.
+      const slug = slugFor(draft.details, mint());
+      const { rows: [row] } = await tx.query(
+        `INSERT INTO requests (customer_id, slug, details, city_id, region_id, district_id,
+                               location, location_url, project_type_key, contract_scope,
+                               budget_min, budget_max, is_urgent, specs)
+         VALUES (app_account_id(), $1, $2, $3, $4, $5,
+                 CASE WHEN $6::float8 IS NULL OR $7::float8 IS NULL THEN NULL
+                      ELSE point($7::float8, $6::float8) END,
+                 $8, $9, $10, $11, $12, $13, $14)
+         RETURNING id, slug`,
+        [slug, ...values(draft, c)]);
+      made = { id: String(row.id), slug: String(row.slug) };
+      await tx.query('RELEASE SAVEPOINT request_address');
+    } catch (err) {
+      await tx.query('ROLLBACK TO SAVEPOINT request_address');
+      const message = err instanceof Error ? err.message : '';
+      const taken = /requests_slug_key|legacy_slugs_reserved/.test(message);
+      if (attempt >= SLUG_ATTEMPTS || !taken) throw err;
+    }
+  }
+
+  await setTrades(tx, made.id, c.tradeIds);
+  if (draft.siteUploadIds.length > 0 || draft.inspirationUploadIds.length > 0) {
+    const refusal = await setPhotos(tx, made.id, draft);
+    if (refusal) {
+      await tx.query('ROLLBACK TO SAVEPOINT request_write');
+      return { outcome: refusal };
+    }
+  }
+  await tx.query('RELEASE SAVEPOINT request_write');
+  return { outcome: 'created', ...made };
+}
+
+/**
+ * D4. An edit replaces the project as it now stands.
+ *
+ * AND IT DOES NOT TOUCH `status`, WHICH IS THE POINT. The other three boards send an edited
+ * row back for review; a project does not, because contractors have already applied to it and
+ * pulling it off the board would strand them. That is Firebase's `ownerReviewOk` and it is
+ * enforced here by the GRANT rather than by this query: `status` is not in the app role's
+ * UPDATE list, so no version of this statement could change it.
+ *
+ * The caller is told the status anyway, unchanged, so a client need not assume.
+ */
+export async function editRequest(tx: Queryer, id: string, draft: RequestDraft): Promise<EditOutcome> {
+  const c = await check(tx, draft);
+  if ('refusal' in c) return { outcome: c.refusal };
+
+  await tx.query('SAVEPOINT request_edit');
+  // The customer clause beside the policy, disclosed as redundant today on all four surfaces:
+  // `requests_own` refuses another account's row, and the ALL policy is the layer that grows.
+  const { rows: [row] } = await tx.query(
+    `UPDATE requests SET ${WRITTEN}
+      WHERE id = $1 AND customer_id = app_account_id() AND deleted_at IS NULL
+      RETURNING status::text AS status`,
+    [id, ...values(draft, c)]);
+  if (!row) {
+    await tx.query('ROLLBACK TO SAVEPOINT request_edit');
+    return { outcome: 'unknown' };
+  }
+
+  await setTrades(tx, id, c.tradeIds);
+  const refusal = await setPhotos(tx, id, draft);
+  if (refusal) {
+    await tx.query('ROLLBACK TO SAVEPOINT request_edit');
+    return { outcome: refusal };
+  }
+  await tx.query('RELEASE SAVEPOINT request_edit');
+  return { outcome: 'saved', status: String(row.status) };
+}
+
+export interface MyRequest {
+  id: string;
+  slug: string;
+  details: string;
+  status: string;
+  reviewNote: string;
+  cityId: number | null;
+  districtId: number | null;
+  projectTypeKey: string | null;
+  contractScope: string | null;
+  budgetMin: number;
+  budgetMax: number;
+  isUrgent: boolean;
+  applicationsCount: number;
+  tradeIds: number[];
+  sitePhotos: string[];
+  inspirationPhotos: string[];
+  postedAt: string;
+  publishedAt: string | null;
+  completedAt: string | null;
+}
+
+/** The app role cannot SELECT `legacy_key`, `legacy_date_text` or `location_raw` (0040). */
+const MY_COLUMNS = `r.id, r.slug, r.details, r.status::text AS status, r.review_note,
+        r.city_id, r.district_id, r.project_type_key, r.contract_scope, r.budget_min,
+        r.budget_max, r.is_urgent, r.applications_count, r.posted_at, r.published_at,
+        r.completed_at,
+        coalesce((SELECT array_agg(t.trade_id ORDER BY t.ordinal)
+                    FROM request_trades t WHERE t.request_id = r.id), '{}') AS trade_ids,
+        coalesce((SELECT array_agg(p.url ORDER BY p.ordinal) FROM request_photos p
+                   WHERE p.request_id = r.id AND p.kind = 'site'), '{}') AS site_photos,
+        coalesce((SELECT array_agg(p.url ORDER BY p.ordinal) FROM request_photos p
+                   WHERE p.request_id = r.id AND p.kind = 'inspiration'), '{}') AS inspiration_photos`;
+
+const myRequest = (r: Record<string, unknown>): MyRequest => ({
+  id: String(r.id),
+  slug: String(r.slug),
+  details: String(r.details ?? ''),
+  status: String(r.status),
+  reviewNote: String(r.review_note ?? ''),
+  cityId: r.city_id === null || r.city_id === undefined ? null : Number(r.city_id),
+  districtId: r.district_id === null || r.district_id === undefined ? null : Number(r.district_id),
+  projectTypeKey: r.project_type_key === null || r.project_type_key === undefined
+    ? null : String(r.project_type_key),
+  contractScope: r.contract_scope === null || r.contract_scope === undefined
+    ? null : String(r.contract_scope),
+  budgetMin: Number(r.budget_min ?? 0),
+  budgetMax: Number(r.budget_max ?? 0),
+  isUrgent: r.is_urgent === true,
+  applicationsCount: Number(r.applications_count ?? 0),
+  tradeIds: ((r.trade_ids as number[] | null) ?? []).map(Number),
+  sitePhotos: (r.site_photos as string[] | null) ?? [],
+  inspirationPhotos: (r.inspiration_photos as string[] | null) ?? [],
+  postedAt: new Date(r.posted_at as string).toISOString(),
+  publishedAt: r.published_at === null || r.published_at === undefined
+    ? null : new Date(r.published_at as string).toISOString(),
+  completedAt: r.completed_at === null || r.completed_at === undefined
+    ? null : new Date(r.completed_at as string).toISOString(),
+});
+
+/**
+ * D9. The customer's own projects, in whatever state each is in — including the ones no board
+ * shows: `pending` while a moderator looks, and `rejected` with the note that says why.
+ */
+export async function myRequests(
+  tx: Queryer, opts: { status?: string; limit?: number } = {},
+): Promise<MyRequest[]> {
+  const { rows } = await tx.query(
+    `SELECT ${MY_COLUMNS} FROM requests r
+      WHERE r.customer_id = app_account_id() AND r.deleted_at IS NULL
+        AND ($1::request_status IS NULL OR r.status = $1::request_status)
+      ORDER BY r.posted_at DESC, r.id DESC
+      LIMIT $2`,
+    [opts.status ?? null, Math.min(Math.max(opts.limit ?? 50, 1), 50)]);
+  return rows.map(myRequest);
+}
+
+/** D10. One of them, by id. `null` is "not yours or not there" — one answer. */
+export async function myRequestById(tx: Queryer, id: string): Promise<MyRequest | null> {
+  const { rows: [row] } = await tx.query(
+    `SELECT ${MY_COLUMNS} FROM requests r
+      WHERE r.id = $1 AND r.customer_id = app_account_id() AND r.deleted_at IS NULL`, [id]);
+  return row ? myRequest(row) : null;
+}
