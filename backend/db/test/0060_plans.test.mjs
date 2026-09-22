@@ -161,7 +161,9 @@ describe('the hole SECURITY.md describes is shut', () => {
     const one_ = JSON.stringify([{ id: 'a', title: 'أ' }]);
     await assert.rejects(
       () => db.query('SELECT plan_save_structure($1::uuid, $2::jsonb)', [null, one_]),
-      (e) => e.code === '42501', 'a NULL plan got past the party check');
+      // 0267: the party check answers a non-party — and a NULL plan has none — with the
+      // missing-schedule answer, still before the argument check.
+      (e) => e.code === '23503' && e.constraint === 'plan_missing', 'a NULL plan got past the party check');
     // — the ETL, which is the loader that will call this in a loop.
     await db.query('BEGIN');
     try {
@@ -222,7 +224,7 @@ describe('the hole SECURITY.md describes is shut', () => {
     await moveAs(p.co, p.stages[0].id, 'inProgress');
     await moveAs(p.co, p.stages[0].id, 'submitted');
     await assert.rejects(() => moveAs(p.co, p.stages[0].id, 'approved'),
-      (e) => e.code === '23514' && /may not move a milestone from submitted to approved/.test(e.message));
+      (e) => e.code === '23514' && e.constraint === 'stage_move_forbidden');
   });
 
   test('and cannot mark it paid', async () => {
@@ -358,7 +360,7 @@ describe('the schedule is the customer’s to draft', () => {
     const many = Array.from({ length: 31 }, (_, i) => ({ id: `s${i}`, title: 'م', amount: 1 }));
     await assert.rejects(() => asRole(p.cu,
       'SELECT plan_save_structure($1, $2::jsonb)', [p.req, JSON.stringify(many)]),
-      (e) => e.code === '23514' && /too_many_stages/.test(e.message));
+      (e) => e.code === '23514' && e.constraint === 'too_many_stages');
   });
 
   test('a started milestone cannot be dropped', async () => {
@@ -400,7 +402,7 @@ describe('the schedule is the customer’s to draft', () => {
     for (const patch of [{ amount: 110000 }, { title: 'الأساسات (معدّل)' }, { dueAt: '2026-12-01' }]) {
       await assert.rejects(() => asRole(p.cu, 'SELECT plan_save_structure($1, $2::jsonb)',
         [p.req, started(patch)]),
-        (e) => e.code === '23514' && /keeps the amount, title and date/.test(e.message),
+        (e) => e.code === '23514' && e.constraint === 'stage_started_frozen',
         `a started milestone accepted ${JSON.stringify(patch)}`);
     }
     // At the column's scale: a figure the column would store identically is
@@ -429,7 +431,7 @@ describe('the schedule is the customer’s to draft', () => {
           { id: 's2', title: 'العظم', amount: 120000 },
           { id: 's3', title: 'التشطيب', amount: 80000 },
         ])]),
-        (e) => e.code === '23514' && /keeps the amount, title and date/.test(e.message));
+        (e) => e.code === '23514' && e.constraint === 'stage_started_frozen');
       assert.deepEqual(await money(), [100000, 100000], 'the record of money paid moved');
     });
 
@@ -504,17 +506,18 @@ describe('a schedule is opened, agreed to, and only then finishes a job', () => 
   test('the customer opens it, once, and only where somebody is working', async () => {
     const h = await hired(15);
     await assert.rejects(() => asParty(h.co, 'SELECT plan_open($1)', [h.req]),
-      (e) => e.code === '42501' && /opened by the customer/.test(e.message));
+      // 0267: not-yours and not-there are ONE answer for the plan's opening, as for D6/D7.
+      (e) => e.code === '23503' && e.constraint === 'request_is_yours');
     await asParty(h.cu, 'SELECT plan_open($1)', [h.req]);
     assert.equal(await one('SELECT contractor_id AS v FROM project_plans WHERE request_id=$1',
       [h.req]), h.co);
     await assert.rejects(() => asParty(h.cu, 'SELECT plan_open($1)', [h.req]),
-      (e) => e.code === '23505' && /already has a payment schedule/.test(e.message));
+      (e) => e.code === '23505' && e.constraint === 'plan_exists');
     const unhired = (await db.query(
       `INSERT INTO requests (customer_id, slug, details, status, published_at)
        VALUES ($1,'r-plan-unhired','x','open',now()) RETURNING id`, [h.cu])).rows[0].id;
     await assert.rejects(() => asParty(h.cu, 'SELECT plan_open($1)', [unhired]),
-      (e) => e.code === '23514' && /contractor working on it/.test(e.message));
+      (e) => e.code === '23514' && e.constraint === 'plan_needs_hire');
   });
 
   test('the contractor accepts it, and a milestone does not start before they do', async () => {
@@ -522,9 +525,9 @@ describe('a schedule is opened, agreed to, and only then finishes a job', () => 
     await drafted(h);
     const s1 = await stageId(h, 's1');
     await assert.rejects(() => moveAs(h.co, s1, 'inProgress'),
-      (e) => e.code === '23514' && /accepted before a milestone starts/.test(e.message));
+      (e) => e.code === '23514' && e.constraint === 'plan_unaccepted');
     await assert.rejects(() => accept(h, h.cu),
-      (e) => e.code === '42501' && /accepted by the contractor it is for/.test(e.message));
+      (e) => e.code === '42501' && e.constraint === 'plan_contractor');
     await accept(h);
     assert.equal(Number(await one(
       'SELECT accepted_total AS v FROM project_plans WHERE request_id=$1', [h.req])), 300000);
@@ -666,10 +669,10 @@ describe('a schedule is opened, agreed to, and only then finishes a job', () => 
     // so `/is finished/` — shared by both — tripped the matcher gate for the wrong door. The
     // plan door's raise is still unnamed (deferred: it lives in two 0060 bodies).
     await assert.rejects(() => asParty(h.cu, 'SELECT plan_save_structure($1, $2::jsonb)',
-      [h.req, three]), (e) => e.code === '23514' && /its schedule is a record now/.test(e.message));
+      [h.req, three]), (e) => e.code === '23514' && e.constraint === 'plan_finished');
     const s1 = await stageId(h, 's1');
     await assert.rejects(() => moveAs(h.co, s1, 'inProgress'),
-      (e) => e.code === '23514' && /its schedule is a record now/.test(e.message));
+      (e) => e.code === '23514' && e.constraint === 'plan_finished');
   });
 
   test('when the hire changes before anything starts, the schedule follows it', async () => {
@@ -692,8 +695,10 @@ describe('a schedule is opened, agreed to, and only then finishes a job', () => 
         WHERE p.request_id = $1`, [h.req])).rows[0];
     assert.deepEqual([p.contractor_id, p.hired, p.accepted_by_contractor_at, p.accepted_total],
       [other, other, null, null], 'the schedule did not follow the hire');
+    // The un-hired contractor is a NON-PARTY now, and a non-party gets the answer a missing
+    // schedule gets (0267): not the 42501 the other party would get.
     await assert.rejects(() => accept(h),
-      (e) => e.code === '42501' && /accepted by the contractor it is for/.test(e.message));
+      (e) => e.code === '23503' && e.constraint === 'plan_missing');
     await accept(h, other);
     await moveAs(other, await stageId(h, 's1'), 'inProgress');
   });
@@ -708,7 +713,7 @@ describe('a schedule is opened, agreed to, and only then finishes a job', () => 
     await asParty(h.cu, 'SELECT plan_save_structure($1, $2::jsonb)', [h.req, JSON.stringify(
       JSON.parse(three).map((s) => ({ ...s, amount: 10000 })))]);
     await assert.rejects(() => asParty(h.co, 'SELECT plan_accept($1, $2)', [h.req, seen]),
-      (e) => e.code === '23514' && /changed after it was opened/.test(e.message));
+      (e) => e.code === '23514' && e.constraint === 'plan_changed');
     await accept(h);
     assert.equal(Number(await one(
       'SELECT accepted_total AS v FROM project_plans WHERE request_id=$1', [h.req])), 30000);
@@ -727,7 +732,7 @@ describe('a schedule is opened, agreed to, and only then finishes a job', () => 
     await asParty(h.cu, 'SELECT plan_save_structure($1, $2::jsonb)', [h.req, JSON.stringify(
       JSON.parse(three).map((s) => ({ ...s, amount: 10000 })))]);
     await assert.rejects(() => asParty(h.co, 'SELECT plan_accept($1, $2)', [h.req, seen]),
-      (e) => e.code === '23514' && /changed after it was opened/.test(e.message));
+      (e) => e.code === '23514' && e.constraint === 'plan_changed');
   });
 
   test('and an acceptance is always of a figure', async () => {
@@ -788,7 +793,7 @@ describe('a schedule is opened, agreed to, and only then finishes a job', () => 
     await asParty(h.cu, 'SELECT plan_save_structure($1, $2::jsonb)',
       [h.req, JSON.stringify([{ id: 'all', title: 'كامل', amount: 50000 }])]);
     await assert.rejects(() => asParty(h.co, 'SELECT plan_close($1)', [h.req]),
-      (e) => e.code === '42501' && /closed by the customer/.test(e.message));
+      (e) => e.code === '42501' && e.constraint === 'plan_customer');
     await asParty(h.cu, 'SELECT plan_close($1)', [h.req]);
     assert.equal(await one(
       'SELECT count(*)::int AS v FROM project_plans WHERE request_id=$1', [h.req]), 0);
@@ -802,7 +807,7 @@ describe('a schedule is opened, agreed to, and only then finishes a job', () => 
     await drafted(h);
     await accept(h);
     await assert.rejects(() => asParty(h.cu, 'SELECT plan_close($1)', [h.req]),
-      (e) => e.code === '23514' && /has accepted this schedule/.test(e.message));
+      (e) => e.code === '23514' && e.constraint === 'plan_accepted');
   });
 
   test('and an empty list is not how a schedule is dropped', async () => {
@@ -810,7 +815,7 @@ describe('a schedule is opened, agreed to, and only then finishes a job', () => 
     const h = await hired(29);
     await drafted(h);
     await assert.rejects(() => asParty(h.cu, 'SELECT plan_save_structure($1, $2::jsonb)',
-      [h.req, '[]']), (e) => e.code === '23514' && /at least one milestone/.test(e.message));
+      [h.req, '[]']), (e) => e.code === '23514' && e.constraint === 'stages_min');
   });
 
   test('a redraft always takes a number no other draft has', async () => {
@@ -909,15 +914,15 @@ describe('a schedule is opened, agreed to, and only then finishes a job', () => 
       'SELECT plan_stage_move($1, $2, NULL, $3::text[])', [s1, next, urls]);
     await attach(h.co, 'inProgress', [photo(1), photo(2)]);
     await assert.rejects(() => attach(h.cu, 'inProgress', [photo(3)]),
-      (e) => e.code === '42501' && /contractor's evidence/.test(e.message));
+      (e) => e.code === '42501' && e.constraint === 'photos_contractor');
     await assert.rejects(() => attach(h.co, 'inProgress', [3, 4, 5, 6, 7].map(photo)),
-      (e) => e.code === '23514' && /six photographs/.test(e.message));
+      (e) => e.code === '23514' && e.constraint === 'photos_full');
     await assert.rejects(() => attach(h.co, 'inProgress', ['javascript:alert(1)']),
-      (e) => e.code === '23514' && /https address/.test(e.message));
+      (e) => e.code === '23514' && e.constraint === 'photo_https');
     // A NULL element went past the scheme check, because `NULL !~ …` is NULL,
     // and surfaced as a raw not-null violation (`mokawlon-2f`).
     await assert.rejects(() => attach(h.co, 'inProgress', [null]),
-      (e) => e.code === '23514' && /https address/.test(e.message));
+      (e) => e.code === '23514' && e.constraint === 'photo_https');
     assert.equal(await one('SELECT count(*)::int AS v FROM plan_stage_photos WHERE stage_id=$1',
       [s1]), 2);
   });

@@ -207,7 +207,7 @@ describe('the payment schedule takes no raw DML at all', () => {
     const stage = await one('SELECT id AS v FROM plan_stages WHERE plan_id=$1', [fixture.mine]);
     await asApp(fixture.stranger, 'user', async (q) => {
       await assert.rejects(() => q(`SELECT plan_stage_move($1,'inProgress')`, [stage]),
-        (e) => e.code === '42501' && /only the two parties/.test(e.message));
+        (e) => e.code === '42501' && e.constraint === 'plan_party');
     });
   });
 
@@ -219,7 +219,7 @@ describe('the payment schedule takes no raw DML at all', () => {
     await asApp(fixture.stranger, 'user', async (q) => {
       await assert.rejects(() => q(
         `SELECT plan_stage_move($1,'pending','مذكرة من غريب')`, [stage]),
-        (e) => e.code === '42501' && /only the two parties/.test(e.message));
+        (e) => e.code === '42501' && e.constraint === 'plan_party');
     });
   });
 
@@ -245,7 +245,8 @@ describe('the payment schedule takes no raw DML at all', () => {
       await asApp(fixture.stranger, 'user', async (q) => {
         await assert.rejects(() => q('SELECT plan_save_structure($1, $2::jsonb)',
           [fixture.mine, draft(1)]),
-          (e) => e.code === '42501' && /belongs to the customer/.test(e.message));
+          // 0267: a stranger is a NON-PARTY and gets the missing-schedule answer, not the contractor's 42501.
+          (e) => e.code === '23503' && e.constraint === 'plan_missing');
       });
       await asApp(fixture.customer, 'user', async (q) => {
         await q('SELECT plan_save_structure($1, $2::jsonb)', [fixture.mine, draft(90000)]);
@@ -256,7 +257,7 @@ describe('the payment schedule takes no raw DML at all', () => {
         await q("SELECT set_config('app.account_id',$1,true)", [fixture.customer]);
         await assert.rejects(() => q('SELECT plan_save_structure($1, $2::jsonb)',
           [fixture.mine, draft(1)]),
-          (e) => e.code === '23514' && /keeps the amount, title and date/.test(e.message));
+          (e) => e.code === '23514' && e.constraint === 'stage_started_frozen');
       });
     });
 
@@ -268,7 +269,7 @@ describe('the payment schedule takes no raw DML at all', () => {
         `UPDATE project_plans SET accepted_by_contractor_at = '2020-01-01' WHERE request_id = $1`,
         [fixture.mine]), (e) => e.code === '42501' && /permission denied/.test(e.message));
       await assert.rejects(() => q('SELECT plan_accept($1, 0)', [fixture.mine]),
-        (e) => e.code === '42501' && /accepted by the contractor it is for/.test(e.message));
+        (e) => e.code === '42501' && e.constraint === 'plan_contractor');
     });
     await asApp(fixture.contractor, 'user', async (q) => {
       assert.ok((await q(
@@ -287,7 +288,7 @@ describe('the payment schedule takes no raw DML at all', () => {
         (e) => e.code === '42501' && /permission denied/.test(e.message));
       await assert.rejects(() => q(
         `SELECT plan_stage_move($1, 'pending', NULL, $2::text[])`, [stage, [url]]),
-        (e) => e.code === '42501' && /contractor's evidence/.test(e.message));
+        (e) => e.code === '42501' && e.constraint === 'photos_contractor');
     });
     await asApp(fixture.contractor, 'user', async (q) => {
       await q(`SELECT plan_stage_move($1, 'pending', NULL, $2::text[])`, [stage, [url]]);

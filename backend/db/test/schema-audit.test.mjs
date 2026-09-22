@@ -3442,7 +3442,12 @@ describe('a grant cannot be talked into anything', () => {
         // 36: the project decision writes the status, the customer's notice and the announcement
         // rows in one transaction, and answers how many were announced — a count nothing keeps
         // (0264). `content_view` writes its own dedup row and answers whether it counted (0224).
-        'request_review', 'content_view']],
+        'request_review', 'content_view',
+        // 37: the schedule's moves and its closing, reached by core for the first time (0267).
+        // A move writes the milestone's status and note, its event row and the other side's
+        // notice, and answers the status it was handed; closing deletes the schedule and
+        // answers nothing.
+        'plan_stage_move', 'plan_close']],
       ['a JS helper in the exporter shares the name; the SQL digest is reached, and pinned, through '
        + 'complaint_digest', ['digest']],
       // `pg_trgm`'s own function, read by D3's duplicate check (0028 batch). It computes and

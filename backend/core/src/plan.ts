@@ -1,0 +1,203 @@
+// منصة مقاولون — the payment schedule (E1–E4, E6). Batch 37, migration 0267.
+//
+// The doors are 0060's, named in 0267; every rule about who may open, draft, accept, move
+// and close a schedule is theirs, and this file only maps their names to outcomes. The read
+// (E1) is party-only through `project_plans_party` / `plan_stages_party` (RLS), so a
+// stranger's read is empty and answers exactly what a missing plan answers: `null`.
+//
+// Photographs are NOT here (E5, its own batch): `moveStage` passes NULL for them.
+import type { Queryer } from './properties.ts';
+
+export type PlanRole = 'customer' | 'contractor';
+
+export interface PlanStage {
+  id: string;
+  key: string;
+  ordinal: number;
+  title: string;
+  amount: number;
+  status: string;
+  note: string;
+  dueAt: string | null;
+  updatedAt: string;
+  photos: string[];
+}
+
+export interface PlanView {
+  requestId: string;
+  contractorId: string;
+  contractorName: string;
+  /** The version an acceptance must name (E3). */
+  structureVersion: string;
+  acceptedAt: string | null;
+  acceptedTotal: number | null;
+  totalAmount: number;
+  paidAmount: number;
+  completedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  /** Which party the caller is. A non-party never reaches this object. */
+  myRole: PlanRole;
+  stages: PlanStage[];
+}
+
+/** E1. The schedule as a party sees it; `null` for a non-party or a project without one. */
+export async function planFor(tx: Queryer, requestId: string): Promise<PlanView | null> {
+  const { rows: [p] } = await tx.query(
+    `SELECT p.request_id, p.contractor_id, a.name AS contractor_name, p.structure_version,
+            p.accepted_by_contractor_at, p.accepted_total, p.total_amount, p.paid_amount,
+            p.completed_at, p.created_at, p.updated_at, plan_role_of(p.request_id)::text AS my_role
+       FROM project_plans p JOIN accounts a ON a.id = p.contractor_id
+      WHERE p.request_id = $1`, [requestId]);
+  if (!p || (p.my_role !== 'customer' && p.my_role !== 'contractor')) return null;
+  const { rows } = await tx.query(
+    `SELECT s.id, s.stage_key, s.ordinal, s.title, s.amount, s.status::text AS status, s.note,
+            s.due_at::text AS due_at, s.updated_at,
+            coalesce((SELECT array_agg(ph.url ORDER BY ph.ordinal)
+                        FROM plan_stage_photos ph WHERE ph.stage_id = s.id), '{}') AS photos
+       FROM plan_stages s WHERE s.plan_id = $1 ORDER BY s.ordinal, s.id`, [requestId]);
+  return {
+    requestId: String(p.request_id),
+    contractorId: String(p.contractor_id),
+    contractorName: String(p.contractor_name ?? ''),
+    structureVersion: String(p.structure_version),
+    acceptedAt: p.accepted_by_contractor_at ? new Date(p.accepted_by_contractor_at as string).toISOString() : null,
+    acceptedTotal: p.accepted_total === null || p.accepted_total === undefined ? null : Number(p.accepted_total),
+    totalAmount: Number(p.total_amount ?? 0),
+    paidAmount: Number(p.paid_amount ?? 0),
+    completedAt: p.completed_at ? new Date(p.completed_at as string).toISOString() : null,
+    createdAt: new Date(p.created_at as string).toISOString(),
+    updatedAt: new Date(p.updated_at as string).toISOString(),
+    myRole: p.my_role as PlanRole,
+    stages: rows.map((s) => ({
+      id: String(s.id),
+      key: String(s.stage_key),
+      ordinal: Number(s.ordinal),
+      title: String(s.title),
+      amount: Number(s.amount ?? 0),
+      status: String(s.status),
+      note: String(s.note ?? ''),
+      dueAt: s.due_at === null || s.due_at === undefined ? null : String(s.due_at),
+      updatedAt: new Date(s.updated_at as string).toISOString(),
+      photos: (s.photos as string[] | null) ?? [],
+    })),
+  };
+}
+
+export interface StageDraft { id?: string | null; title: string; amount: number; dueAt?: string | null }
+
+export type SaveOutcome =
+  | { outcome: 'saved'; created: boolean }
+  | { outcome: 'unknown' | 'not_the_customer' | 'no_hire' | 'finished' | 'stage_started_kept' | 'stage_started_frozen' | 'too_many_stages' | 'stages_min' };
+
+/**
+ * E2. The customer's draft. Opens the schedule the first time (`plan_open`), then writes the
+ * structure (`plan_save_structure`) — one transaction, so a refused structure leaves no empty
+ * schedule behind. A save that changes nothing is the door's no-op.
+ */
+export async function savePlan(tx: Queryer, requestId: string, stages: StageDraft[]): Promise<SaveOutcome> {
+  await tx.query('SAVEPOINT plan_save');
+  try {
+    const { rows: [has] } = await tx.query('SELECT 1 FROM project_plans WHERE request_id = $1', [requestId]);
+    let created = false;
+    if (!has) { await tx.query('SELECT plan_open($1)', [requestId]); created = true; }
+    await tx.query('SELECT plan_save_structure($1, $2::jsonb)', [requestId, JSON.stringify(
+      stages.map((s) => ({ id: s.id ?? null, title: s.title, amount: s.amount, dueAt: s.dueAt ?? null })))]);
+    await tx.query('RELEASE SAVEPOINT plan_save');
+    return { outcome: 'saved', created };
+  } catch (err) {
+    await tx.query('ROLLBACK TO SAVEPOINT plan_save');
+    const e = err as { constraint?: string } | null;
+    switch (e?.constraint) {
+      case 'request_is_yours': return { outcome: 'unknown' };
+      case 'plan_customer': return { outcome: 'not_the_customer' };
+      case 'plan_needs_hire': return { outcome: 'no_hire' };
+      case 'plan_finished': return { outcome: 'finished' };
+      case 'stage_started_kept': return { outcome: 'stage_started_kept' };
+      case 'stage_started_frozen': return { outcome: 'stage_started_frozen' };
+      case 'too_many_stages': return { outcome: 'too_many_stages' };
+      case 'stages_min': return { outcome: 'stages_min' };
+      default: throw err;
+    }
+  }
+}
+
+export type AcceptOutcome =
+  | { outcome: 'accepted'; acceptedAt: string }
+  | { outcome: 'not_the_contractor' | 'empty' | 'changed' | 'unknown' };
+
+/** E3. The contractor accepts the schedule AT a version (0060: «I agree to these terms»). */
+export async function acceptPlan(tx: Queryer, requestId: string, structureVersion: string): Promise<AcceptOutcome> {
+  await tx.query('SAVEPOINT plan_accept');
+  try {
+    const { rows: [r] } = await tx.query('SELECT plan_accept($1, $2::bigint) AS at', [requestId, structureVersion]);
+    await tx.query('RELEASE SAVEPOINT plan_accept');
+    return { outcome: 'accepted', acceptedAt: new Date(r.at as string).toISOString() };
+  } catch (err) {
+    await tx.query('ROLLBACK TO SAVEPOINT plan_accept');
+    const e = err as { constraint?: string } | null;
+    switch (e?.constraint) {
+      case 'plan_contractor': return { outcome: 'not_the_contractor' };
+      case 'plan_empty': return { outcome: 'empty' };
+      case 'plan_changed': return { outcome: 'changed' };
+      case 'plan_missing': return { outcome: 'unknown' };
+      default: throw err;
+    }
+  }
+}
+
+export type StageMove = 'inProgress' | 'submitted' | 'approved' | 'paid';
+export type MoveOutcome =
+  | { outcome: 'moved'; status: string }
+  | { outcome: 'unknown' | 'move_not_allowed' | 'unaccepted' | 'finished' };
+
+/**
+ * E4. One move on the matrix (`stage_transitions`): the contractor starts and submits, the
+ * customer approves, pays, or sends back. The stage must belong to the project named, or it
+ * is `unknown` — one answer with "not a party" and "no such milestone".
+ */
+export async function moveStage(
+  tx: Queryer, requestId: string, stageId: string, next: StageMove, note?: string | null,
+): Promise<MoveOutcome> {
+  const { rows: [pair] } = await tx.query('SELECT 1 FROM plan_stages WHERE id = $1 AND plan_id = $2', [stageId, requestId]);
+  if (!pair) return { outcome: 'unknown' };
+  await tx.query('SAVEPOINT plan_move');
+  try {
+    const { rows: [r] } = await tx.query(
+      'SELECT plan_stage_move($1, $2::stage_status, $3, NULL) AS status', [stageId, next, note ?? null]);
+    await tx.query('RELEASE SAVEPOINT plan_move');
+    return { outcome: 'moved', status: String(r.status) };
+  } catch (err) {
+    await tx.query('ROLLBACK TO SAVEPOINT plan_move');
+    const e = err as { constraint?: string } | null;
+    switch (e?.constraint) {
+      case 'plan_party': case 'stage_missing': return { outcome: 'unknown' };
+      case 'stage_move_forbidden': return { outcome: 'move_not_allowed' };
+      case 'plan_unaccepted': return { outcome: 'unaccepted' };
+      case 'plan_finished': return { outcome: 'finished' };
+      default: throw err;
+    }
+  }
+}
+
+export type CloseOutcome = 'closed' | 'unknown' | 'not_the_customer' | 'accepted' | 'stage_started';
+
+/** E6. The customer drops a schedule nobody has accepted and nothing has started on. */
+export async function closePlan(tx: Queryer, requestId: string): Promise<CloseOutcome> {
+  await tx.query('SAVEPOINT plan_close');
+  try {
+    await tx.query('SELECT plan_close($1)', [requestId]);
+    await tx.query('RELEASE SAVEPOINT plan_close');
+    return 'closed';
+  } catch (err) {
+    await tx.query('ROLLBACK TO SAVEPOINT plan_close');
+    const e = err as { constraint?: string } | null;
+    switch (e?.constraint) {
+      case 'plan_customer': return 'not_the_customer';
+      case 'plan_missing': return 'unknown';
+      case 'plan_accepted': return 'accepted';
+      case 'stage_started': return 'stage_started';
+      default: throw err;
+    }
+  }
+}
