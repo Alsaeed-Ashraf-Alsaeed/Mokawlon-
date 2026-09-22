@@ -14,6 +14,7 @@
 import type { FastifyInstance } from 'fastify';
 import { withActor } from '../../core/src/actor.ts';
 import { listQuotes, quoteWithRounds, myOffers } from '../../core/src/application-read.ts';
+import { APPLICATION_STATUSES, NEGOTIATION_STATUSES, VISIT_STATUSES } from '../../core/src/application-write.ts';
 import { BadCursorError } from '../../core/src/cursor.ts';
 import { errorResponses, fail, guards, type AuthRouteDeps } from './auth-routes.ts';
 
@@ -51,10 +52,11 @@ export function registerQuoteReadRoutes(app: FastifyInstance, deps: AuthRouteDep
         required: ['id', 'name', 'slug', 'imageUrl', 'ratingScore', 'ratingCount'] },
       message: { type: 'string' }, price: { type: 'number' }, durationDays: { type: 'integer' },
       validDays: { type: 'integer' }, materials: { type: 'string' }, vat: { type: 'string' },
-      vatRate: { type: 'number' }, status: { type: 'string' }, negotiation: { type: 'string' },
+      vatRate: { type: 'number' }, status: { type: 'string', enum: [...APPLICATION_STATUSES] },
+      negotiation: { type: 'string', enum: [...NEGOTIATION_STATUSES] },
       rounds: { type: 'integer' },
       visit: { type: 'object',
-        properties: { at: { type: ['string', 'null'] }, status: { type: 'string' },
+        properties: { at: { type: ['string', 'null'] }, status: { type: 'string', enum: [...VISIT_STATUSES] },
                       proposedBy: { type: ['string', 'null'] } },
         required: ['at', 'status', 'proposedBy'] },
       filedAt: { type: 'string' }, decidedAt: { type: ['string', 'null'] },
@@ -107,7 +109,8 @@ export function registerQuoteReadRoutes(app: FastifyInstance, deps: AuthRouteDep
     schema: {
       querystring: { type: 'object', additionalProperties: false,
         properties: {
-          status: { type: 'string', enum: ['pending', 'approved', 'rejected', 'withdrawn'] },
+          // Written FROM core's union, not copied: one place per side for a new label.
+          status: { type: 'string', enum: [...APPLICATION_STATUSES] },
           cursor: { type: 'string', maxLength: 200 },
           limit: { type: 'integer', minimum: 1, maximum: 50 },
         } },

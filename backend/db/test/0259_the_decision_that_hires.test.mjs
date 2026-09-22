@@ -53,6 +53,21 @@ const quote = async (who, req, price = 10000) => (await db.query(
   `INSERT INTO applications (request_id, contractor_id, message, price) VALUES ($1, $2, 'عرض', $3) RETURNING id`,
   [req, who, price])).rows[0].id;
 const decide = (who, appId, status) => asApp(app, who, "SELECT application_decide($1, $2::application_status)", [appId, status]);
+/** As the LOADER, on the shared owner client — and the client is put back whatever happens.
+ *  `mokawlon-c8`: bare BEGIN … COMMIT here left the owner connection `idle in transaction
+ *  (aborted)` when the door raised, `after()`'s cleanup then failed inside it, both app
+ *  connections queued behind its locks, and a REGRESSION IN THE ETL GUARD HUNG THE FILE for
+ *  four and a half minutes instead of going red — with three false reds beside the true one.
+ *  This file exists to catch exactly that regression, so its own hooks cannot be the thing
+ *  that hides it. */
+const asEtl = async (sql, params = []) => {
+  await db.query('BEGIN');
+  try {
+    await db.query("SELECT set_config('app.role', 'etl', true)");
+    assert.equal((await db.query('SELECT app_is_etl() AS e')).rows[0].e, true, 'the loader path was not taken');
+    const r = await db.query(sql, params); await db.query('COMMIT'); return r;
+  } catch (e) { await db.query('ROLLBACK'); throw e; }
+};
 
 /** The full fixture the near-miss checks need: one project with four quotes in four states,
  *  and a second project where the winner and the rival also quoted. */
@@ -240,11 +255,7 @@ describe('0259 the ETL path tells nobody — and that is TESTED, not asserted', 
     // THE CONTROL IS THE SAME DECISION AS THE CUSTOMER, in the same test, so this cannot
     // become an assertion that passes because nothing ran.
     const { req, q } = await fixture();
-    await db.query('BEGIN');
-    await db.query("SELECT set_config('app.role', 'etl', true)");
-    assert.equal((await db.query('SELECT app_is_etl() AS e')).rows[0].e, true, 'the loader path was not taken, so the absence below is vacuous');
-    await db.query("SELECT application_decide($1, 'approved')", [q.winner]);
-    await db.query('COMMIT');
+    await asEtl("SELECT application_decide($1, 'approved')", [q.winner]);
     assert.equal((await statusOf(q.winner)).s, 'approved', 'the ETL decision did not land — the mechanism did not run');
     assert.equal((await statusOf(q.rival)).s, 'rejected');
     assert.equal(Number((await db.query('SELECT count(*) FROM engagements WHERE request_id = $1', [req])).rows[0].count), 1);
@@ -271,16 +282,13 @@ describe('0259 the ETL path tells nobody — and that is TESTED, not asserted', 
       // CONTROL: the same pair, as the customer, IS refused — so the exemption below is the
       // ETL path's and not the block having failed to land.
       assert.deepEqual(await refusalOf(ids.customer, "SELECT application_decide($1, 'approved')", [q.winner]), { code: '23514', constraint: 'hire_blocked' });
-      await db.query('BEGIN'); await db.query("SELECT set_config('app.role', 'etl', true)");
-      await db.query("SELECT application_decide($1, 'approved')", [q.winner]);
-      await db.query('COMMIT');
+      await asEtl("SELECT application_decide($1, 'approved')", [q.winner]);
       assert.equal((await statusOf(q.winner)).s, 'approved', 'a loaded hire was refused for a block set since');
       assert.equal(Number((await db.query('SELECT count(*) FROM engagements WHERE request_id = $1 AND cancelled_at IS NULL', [req])).rows[0].count), 1);
       // The invariant still holds on the load path: a second live hire on the same project.
       await db.query("UPDATE applications SET status = 'pending', decided_at = NULL WHERE id = $1", [q.rival]);
-      await db.query('BEGIN'); await db.query("SELECT set_config('app.role', 'etl', true)");
-      let constraint = null; try { await db.query("SELECT application_decide($1, 'approved')", [q.rival]); } catch (e) { constraint = e.constraint; }
-      await db.query('ROLLBACK');
+      let constraint = null;
+      try { await asEtl("SELECT application_decide($1, 'approved')", [q.rival]); } catch (e) { constraint = e.constraint; }
       assert.equal(constraint, 'request_already_hired', 'the load path let a second live hire through');
     } finally { await asApp(app, ids.winner, 'DELETE FROM blocks WHERE blocker_id = $1', [ids.winner]); }
   });

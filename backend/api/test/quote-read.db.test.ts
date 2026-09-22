@@ -111,6 +111,36 @@ const quote = async (app: Server, who: Who, req: string, price = 15000) => {
 const get = (app: Server, who: Who, url: string) => app.inject({ method: 'GET', url, headers: who.headers });
 const NOWHERE = '01890a5d-ac96-774b-bcce-b30209a00999';
 
+describe('what the customer is NOT shown', () => {
+  test('a contractor\'s cost breakdown reaches no reader of these routes — asserted on the RAW BODY', async (t) => {
+    // `mokawlon-c8` read `cost_labour … cost_other` straight off the row as the customer: the
+    // policy admits them and every column is granted, so the ONLY thing keeping a rival's cost
+    // structure off the comparison screen is a column list in core. This turns that list into
+    // a rule. The RAW body, not the parsed object, because a field can reach the wire as a prop
+    // and render null.
+    if (needDb(t)) return; const app = serve();
+    try {
+      const req = await openProject(app);
+      const a = await quote(app, contractor, req, 20000);
+      await owner!.query('UPDATE applications SET cost_labour = 12000, cost_materials = 9000, cost_equipment = 3000, cost_other = 1500 WHERE id = $1', [a]);
+      // CONTROL: the breakdown really is on the row, and D12 — the contractor's own reader —
+      // publishes it. Without this, "absent from D11" is also what an unset column produces.
+      const own = (await get(app, contractor, `/api/v1/requests/${req}/applications/me`)).json();
+      assert.equal(own.costLabour, 12000, 'the fixture never set the breakdown, so the absence below is vacuous');
+      for (const [what, res] of [
+        ['D11 the customer\'s list', await get(app, customer, `/api/v1/requests/${req}/applications`)],
+        ['D18 the customer\'s view of one', await get(app, customer, `/api/v1/requests/${req}/applications/${a}`)],
+        ['D18 the contractor\'s view of one', await get(app, contractor, `/api/v1/requests/${req}/applications/${a}`)],
+        ['D19 the contractor\'s offers', await get(app, contractor, '/api/v1/me/offers')],
+      ] as const) {
+        assert.equal(res.statusCode, 200, what);
+        assert.ok(!/cost/i.test(res.body) && !res.body.includes('12000') && !res.body.includes('9000'),
+          `${what} carries a cost figure or a cost key on the wire`);
+      }
+    } finally { await app.close(); }
+  });
+});
+
 describe('the customer compares the quotes on their project (D11)', () => {
   test('every quote, newest first, with the contractor card and the visit — and only the owner', async (t) => {
     if (needDb(t)) return; const app = serve();

@@ -1296,3 +1296,46 @@ the suite cannot stumble into it. The test has to name that caller — set
 it in the same test, or the assertion passes the day the branch stops running at
 all. This is the read-side twin of the ETL bypass closed in 071f668: there the
 guard was missing, here it is present and unheld.
+
+## A red can point at a different consumer than the one that broke
+
+A pin is not a fact about a type. It is a LIST of (type → consumer) pairs, and
+the gate that fires names only the consumer somebody wrote into it.
+
+Measured on a dev container: `ALTER TYPE application_status ADD VALUE
+'disputed'`. `0015_enums.test.mjs` went red — it pins Postgres enums to the DART
+enums under `mobile-app/lib`. Batch 30's TypeScript pin stayed green before and
+after, because it loops over `quote_materials` and `quote_vat` only. Batch 34's
+own tests stayed green. So the developer clears the single red the way its
+message instructs — add the label to the Dart enum — the suite goes green, and
+batch 34's hand-written `enum: ['pending','approved','rejected','withdrawn']` is
+still stale: the route answers 400 for a label the database now has.
+
+The fix that clears the red is not the fix that restores the property, and
+nothing says so, because a gate cannot name a consumer nobody added to it.
+
+When a change adds a new consumer of a shared type — a route `enum:`, a union, a
+client model — find the existing pin and join it in the same change. When a pin
+goes red, ask which consumers it does NOT cover before accepting that editing the
+one it names is the whole fix. And a consumer that cannot be pinned because no
+union exists to read (`status: string`) is the thing to fix first.
+
+## A guard's test must survive the guard failing the other way
+
+The ETL test closing F1 discriminates properly: control 13/13, the mutant 12/13
+red on exactly that test, restored 13/13. Mutating the OTHER new guard so the
+door RAISES on the load path did not go red — it HUNG, four and a half minutes,
+until the process was killed. `pg_stat_activity` showed the owner connection
+`idle in transaction (aborted)`, its last statement the `after()` hook's DELETE,
+both app connections queued behind it.
+
+The cause is a bare `db.query('BEGIN')` … `db.query('COMMIT')`: the raise skips
+the COMMIT, the shared client holds its locks in an aborted transaction, and the
+cleanup hook then fails inside it. The recovered output was one true red and
+three false ones, each failing in under a millisecond on the poisoned client.
+
+Same file, same mutation site, opposite signal: deleting a line reds cleanly,
+making that line raise hangs. So a test written to catch a guard regressing must
+use the file's own transaction helper rather than a raw BEGIN — and a mutation
+that produces a hang instead of a red is a finding about the test, not a flaky
+run. Third hang to hide a signal in two batches.

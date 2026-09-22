@@ -34,6 +34,18 @@ import type { Queryer } from './properties.ts';
 // `unspecified` is a THIRD answer, not a missing one: a contractor who has not said whether
 // materials are included is different from one who has said they are not, and the customer's
 // screen shows «غير محدد» rather than «غير شامل».
+// THE LIFECYCLE ENUMS, in TypeScript, beside the two above — because `mokawlon-c8` added a
+// label to `application_status` on a container and watched the only red land in
+// `0015_enums.test.mjs`, whose message says to add it to the DART enum; doing so turns the
+// suite green while the route's `enum:` list still refuses the label and «عروضي» cannot
+// filter by it. These unions are what the pin in `quote-write.db.test.ts` reads, and what the
+// routes' `enum:` lists are written FROM, so the label has one place to be added on this side.
+export const APPLICATION_STATUSES = ['pending', 'approved', 'rejected', 'withdrawn'] as const;
+export type ApplicationStatus = 'pending' | 'approved' | 'rejected' | 'withdrawn';
+export const NEGOTIATION_STATUSES = ['none', 'countered', 'agreed', 'declined'] as const;
+export type NegotiationStatus = 'none' | 'countered' | 'agreed' | 'declined';
+export const VISIT_STATUSES = ['none', 'proposed', 'confirmed', 'declined'] as const;
+export type VisitStatus = 'none' | 'proposed' | 'confirmed' | 'declined';
 export type QuoteMaterials = 'unspecified' | 'included' | 'excluded';
 export type QuoteVat = 'unspecified' | 'included' | 'excluded';
 

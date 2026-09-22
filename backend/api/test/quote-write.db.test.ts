@@ -442,7 +442,13 @@ describe('the shape core writes is the shape the table has', () => {
     // would agree with itself, and the union is what the route's `enum:` list and every
     // client type are written from.
     const src = await readFile(new URL('../../core/src/application-write.ts', import.meta.url), 'utf8');
-    for (const [type, alias] of [['quote_materials', 'QuoteMaterials'], ['quote_vat', 'QuoteVat']] as const) {
+    // THE THREE LIFECYCLE ENUMS JOINED IN BATCH 34's FIXES (`mokawlon-c8`): with only the two
+    // above pinned, adding a label to `application_status` reddened ONLY the Dart pin, whose
+    // message says to add it to the Dart enum — after which the suite is green and the route's
+    // `enum:` still refuses the label.
+    for (const [type, alias] of [['quote_materials', 'QuoteMaterials'], ['quote_vat', 'QuoteVat'],
+                                 ['application_status', 'ApplicationStatus'], ['negotiation_status', 'NegotiationStatus'],
+                                 ['visit_status', 'VisitStatus']] as const) {
       const declared = new RegExp(`export type ${alias} =([^;]+);`).exec(src);
       assert.ok(declared, `${alias} is not declared in core, so this test guards nothing`);
       const named = [...declared[1].matchAll(/'([a-z_]+)'/g)].map((m) => m[1]).sort();

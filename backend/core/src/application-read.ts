@@ -13,7 +13,7 @@
 
 import type { Queryer } from './properties.ts';
 import { decodeCursor, cursorFor, BadCursorError } from './cursor.ts';
-import type { QuoteMaterials, QuoteVat } from './application-write.ts';
+import type { QuoteMaterials, QuoteVat, ApplicationStatus, NegotiationStatus, VisitStatus } from './application-write.ts';
 
 /** What the customer's comparison card and the contractor's «عروضي» tile both need. */
 export interface QuoteRow {
@@ -28,10 +28,10 @@ export interface QuoteRow {
   materials: QuoteMaterials;
   vat: QuoteVat;
   vatRate: number;
-  status: string;
-  negotiation: string;
+  status: ApplicationStatus;
+  negotiation: NegotiationStatus;
   rounds: number;
-  visit: { at: string | null; status: string; proposedBy: string | null };
+  visit: { at: string | null; status: VisitStatus; proposedBy: string | null };
   filedAt: string;
   decidedAt: string | null;
 }
@@ -47,6 +47,14 @@ export interface QuoteRound {
   at: string;
 }
 
+// THE FOUR `cost_*` COLUMNS ARE NOT HERE, AND THAT ABSENCE IS THE WHOLE DEFENCE (`mokawlon-c8`,
+// who read them straight off the row as the customer: the policy admits the project's
+// customer and every column is granted, so the database withholds nothing). A contractor's
+// cost breakdown — labour, materials, equipment, other — is their own; the customer compares
+// PRICES on D11, not how a rival arrived at one. The contractor sees their own breakdown on
+// D12 (`myQuote`), which is the reader for that audience. Do NOT add `a.cost_*` here to serve
+// D18's contractor arm: the same string serves D11's customer arm. The raw-body assertion in
+// `quote-read.db.test.ts` is what turns this comment into a rule.
 const QUOTE_COLUMNS = `a.id, a.request_id, a.contractor_id, c.name AS contractor_name, c.slug AS contractor_slug,
         c.image_url AS contractor_image, p.rating_score, p.rating_count,
         a.message, a.price, a.duration_days, a.valid_days, a.materials::text AS materials,
@@ -76,10 +84,10 @@ const quoteRow = (r: Record<string, unknown>): QuoteRow => ({
   materials: String(r.materials) as QuoteMaterials,
   vat: String(r.vat) as QuoteVat,
   vatRate: Number(r.vat_rate ?? 0),
-  status: String(r.status),
-  negotiation: String(r.negotiation),
+  status: String(r.status) as ApplicationStatus,
+  negotiation: String(r.negotiation) as NegotiationStatus,
   rounds: Number(r.rounds ?? 0),
-  visit: { at: iso(r.visit_at), status: String(r.visit_status),
+  visit: { at: iso(r.visit_at), status: String(r.visit_status) as VisitStatus,
            proposedBy: r.visit_proposed_by === null || r.visit_proposed_by === undefined ? null : String(r.visit_proposed_by) },
   filedAt: new Date(r.filed_at as string).toISOString(),
   decidedAt: iso(r.decided_at),
