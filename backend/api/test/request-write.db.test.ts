@@ -8,6 +8,7 @@ import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync } from 'node:crypto';
 import pg from 'pg';
+import { readFile } from 'node:fs/promises';
 import { buildServer } from '../src/server.ts';
 import { makeSigner, makeVerifier } from '../src/tokens.ts';
 import { jwkSet } from '../src/jwks.ts';
@@ -372,6 +373,48 @@ describe('finishing and withdrawing a project (D6, D7)', () => {
       'SELECT count(*) FROM engagements WHERE request_id = $1 AND completed_at IS NOT NULL',
       [id])).rows[0].count), 1);
     await app.close();
+  });
+
+  test('THE SET IS CLOSED: every raise the door makes, core has a name for', async (t) => {
+    if (needDb(t)) return;
+    // `completeRequest` ends `default: throw err`, which is a 500. So its switch is a claim
+    // about a SET — these four are ALL the refusals the door can produce — and a comment
+    // cannot check that. `mokawlon-a0` measured it by hand auditing batch 29; it is a test
+    // now, because a reading is true when it is made and a test is true when it is run.
+    //
+    // The two sides are read from DIFFERENT PLACES on purpose: the names the door raises come
+    // from `pg_proc`, the names core handles from the source file. A test reading both from
+    // one place would agree with itself.
+    const STRIP = "regexp_replace(prosrc, '--[^' || chr(10) || ']*', '', 'g')";
+    const { rows } = await owner!.query(
+      `SELECT DISTINCT (regexp_match(line, 'CONSTRAINT = ''([a-z_]+)'''))[1] AS name
+         FROM pg_proc, regexp_split_to_table(${STRIP}, chr(10)) AS line
+        WHERE proname = 'request_complete' AND line LIKE '%CONSTRAINT = %'`);
+    const raised = rows.map((r) => String(r.name)).sort();
+
+    const src = await readFile(new URL('../../core/src/request-write.ts', import.meta.url), 'utf8');
+    const body = src.slice(src.indexOf('export async function completeRequest'));
+    const handled = [...body.slice(0, body.indexOf('default:'))
+      .matchAll(/case '([a-z_]+)':/g)].map((m) => m[1]).sort();
+
+    // CONTROLS FIRST, both sides: an empty set compares equal to an empty set, and this would
+    // then pass over nothing at all.
+    assert.ok(raised.length >= 4, `the door raises ${raised.length} named refusals; the query is wrong`);
+    assert.ok(handled.length >= 4, `core handles ${handled.length} names; the parse is wrong`);
+    assert.deepEqual(raised, handled,
+      'the door and core disagree about the set of refusals: a name the door raises and core '
+      + 'does not handle reaches `default: throw` and becomes a 500 nobody can act on');
+
+    // AND NO RAISE IS UNNAMED. Five raises, four names — `request_is_yours` appears twice,
+    // which IS the collapse that closed the oracle, so those two counts differ on purpose.
+    const { rows: [c] } = await owner!.query(
+      `SELECT count(*) FILTER (WHERE line LIKE '%RAISE EXCEPTION%') AS raises,
+              count(*) FILTER (WHERE line LIKE '%CONSTRAINT = %') AS named
+         FROM pg_proc, regexp_split_to_table(${STRIP}, chr(10)) AS line
+        WHERE proname = 'request_complete'`);
+    assert.equal(Number(c.raises), Number(c.named),
+      `${Number(c.raises) - Number(c.named)} raise(s) carry no CONSTRAINT, so they reach `
+      + 'default: throw and become a 500');
   });
 
   test('withdrawing is final, lets both galleries go, and a stranger gets 404', async (t) => {
