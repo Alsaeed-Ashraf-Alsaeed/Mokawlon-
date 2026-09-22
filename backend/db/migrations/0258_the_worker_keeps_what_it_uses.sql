@@ -16,7 +16,17 @@
 --
 -- THIS FILE DRAINS THE PAST, and it is the half with the blast radius:
 -- 77 definers the worker can execute today, of which 16 were granted by name and the other
--- 61 are there because nobody ever revoked the blanket default.
+-- 61 are there because nobody ever revoked the blanket default. What it keeps is the list
+-- below; everything else is taken.
+--
+-- THE COUNT IS DELIBERATELY NOT WRITTEN HERE, and the first version of this header is why:
+-- it said "22 kept, 55 revoked", which was true when it was typed and false one commit later
+-- when `plan_role_of` joined the list. The machine-checked parts stayed consistent — the
+-- assertion compares against `array_length(kept)` — so nothing went red and only a reader
+-- would have been misled. `mokawlon-a0` caught it mid-audit by counting the catalogue and
+-- getting 23 where the prose said 22. A number in prose beside a machine-checked list is a
+-- second source of truth with no test under it; the remedy is to delete it, not to correct
+-- it, because correcting it leaves the same trap for the next entry.
 --
 -- ## HOW THE KEPT LIST WAS DERIVED, because a list read off the code would be wrong
 --
@@ -97,7 +107,7 @@
 -- Up Migration
 
 -- ---------------------------------------------------------------------------------------
--- WHAT THE WORKER KEEPS. Twenty-two, and every one is here because something named it.
+-- WHAT THE WORKER KEEPS. Every one is here because something named it.
 -- ---------------------------------------------------------------------------------------
 
 -- THE OUTBOX LOOP. Held only by the blanket default until now, which is the finding above.
@@ -186,10 +196,10 @@ BEGIN
   END LOOP;
 
   -- THE ASSERTION IS ON THE FINAL STATE, NOT ON THE DELTA, and the first draft of this file
-  -- got that wrong in a way worth recording. It asserted "55 revoked", measured on a database
+  -- got that wrong in a way worth recording. It asserted a fixed delta, measured on a database
   -- built BEFORE the `bootstrap.sql` fix, where 77 definers were worker-reachable. On a
   -- database built AFTER it, the event trigger has already taken the blanket grant at each
-  -- CREATE, so only the by-name grants survive and the delta is nowhere near 55 — the
+  -- CREATE, so only the by-name grants survive and the delta is far smaller — the
   -- migration would have aborted on a correct database for being correct.
   --
   -- A delta is a claim about where you started. The final state is a claim about where you

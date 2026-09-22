@@ -489,12 +489,12 @@ describe('the worker is a login, not a second application role', () => {
     // definer surface was that `app_account_id()` is NULL for it. That was
     // true, and it was the weaker of the two possible answers: it made every
     // door's own body responsible, forever, for a caller it was not written
-    // for. 0258 revoked the worker's EXECUTE on the 55 definers it does not
+    // for. 0258 revoked the worker's EXECUTE on the definers it does not
     // use, so these doors are not reachable at all — and the refusals below
     // moved from 23503/42501-by-the-door to 42501-by-the-grant.
     //
     // The identity assertions stay and are still the inner layer, which is what
-    // holds on the 22 the worker DOES keep.
+    // holds on the ones the worker DOES keep.
     await worker.query('BEGIN');
     await worker.query("SELECT set_config('app.account_id',$1,true)", [fixture.customer]);
     await worker.query("SELECT set_config('app.role','moderator',true)");

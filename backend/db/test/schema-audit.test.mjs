@@ -1662,7 +1662,7 @@ describe('every table can be addressed and secured', () => {
         // IT USED TO BE `rate_limit_take` AND BATCH 31 REVOKED THAT, which is worth a line:
         // a control is code like any other, it can be broken by the change under test, and a
         // control that raises makes the test red for a reason that is not the finding. The
-        // replacement is chosen from the 22 the worker KEEPS, so it moves with that list
+        // replacement is chosen from the set the worker KEEPS, so it moves with that list
         // rather than with the whole catalogue — and it takes a REAL account, because
         // `push_quota` has a foreign key and a random uuid raises 23503 instead of writing,
         // which is a control that proves nothing while looking like it failed.
@@ -1900,7 +1900,7 @@ describe('every table can be addressed and secured', () => {
     // was invisible because it is an ABSENCE: every reading of either confirms the roles they
     // NAME are handled.
     //
-    // 0258 revoked the 55 the worker does not use and `bootstrap.sql` now names it in the
+    // 0258 revoked the ones the worker does not use and `bootstrap.sql` now names it in the
     // trigger. THIS TEST IS WHAT ACTUALLY HOLDS THE PROPERTY, because the bootstrap edit
     // reaches only databases built from empty AFTER it — and an event trigger cannot be
     // changed by a migration at all, since it and its function are owned by `postgres` while
@@ -1910,7 +1910,7 @@ describe('every table can be addressed and secured', () => {
     //
     // WHY IT IS A LIST AND NOT A RULE. There is no predicate separating "the worker needs
     // this" from "the worker happens to hold this" — it is a product decision per function,
-    // and the 22 below were derived by REVOKE-AND-RUN (revoke all, run both suites, read the
+    // and the list below was derived by REVOKE-AND-RUN (revoke all, run both suites, read the
     // needed set from what breaks) rather than by reading `worker.ts`, which is one of two
     // declared consumers: `bootstrap.sql` says "the outbox worker AND THE CRON JOBS", and
     // most of the cron half is not written yet.
@@ -1953,6 +1953,40 @@ describe('every table can be addressed and secured', () => {
          AND p.prorettype <> 'trigger'::regtype
          AND has_function_privilege('mokawlon_worker', p.oid, 'EXECUTE')
        ORDER BY 1`)).map((r) => r.f);
+
+    // TWO CLOSURES THAT ARE STRUCTURAL TODAY AND COULD STOP BEING, held here rather than
+    // measured once (`mokawlon-a0`, who attacked the derivation behind `plan_role_of` and
+    // could not make it leak — these are the two sources it went after).
+    //
+    // The kept list's policy half is derived from "every definer named in a policy expression
+    // on a table the worker may SELECT". That query has two blind spots, and both are empty
+    // for a REASON rather than by luck:
+    //
+    //   * A `security_invoker` VIEW calling a definer needs the INVOKER's EXECUTE, so a
+    //     worker-readable view naming one would be a second source the query never sees. The
+    //     worker can read no view at all, so the class cannot arise — until somebody grants
+    //     it one, which is the day this assertion earns its place.
+    //   * A VIRTUAL generated column CALLS its expression on read (PG18). Every generated
+    //     column here is STORED, so reading one calls nothing. A virtual column added later
+    //     reopens it silently.
+    const views = Number((await rows(`
+      SELECT count(*)::int AS n FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+       WHERE n.nspname = 'public' AND c.relkind IN ('v', 'm')
+         AND has_table_privilege('mokawlon_worker', c.oid, 'SELECT')`))[0].n);
+    assert.equal(views, 0,
+      `the worker can now read ${views} view(s). A security_invoker view calls a definer as `
+      + 'its INVOKER, so the worker may now need EXECUTE on definers no policy names — '
+      + 're-derive the kept list over view definitions as well as policy expressions.');
+
+    const virtual = (await rows(`
+      SELECT c.relname || '.' || a.attname AS col
+        FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid
+        JOIN pg_namespace n ON n.oid = c.relnamespace
+       WHERE n.nspname = 'public' AND a.attgenerated NOT IN ('', 's')`)).map((r) => r.col);
+    assert.deepEqual(virtual, [],
+      'these are VIRTUAL generated columns, evaluated on read rather than on write, so '
+      + 'selecting one calls its expression as the reader. If one names a definer, the kept '
+      + `list needs a third source:\n  ${virtual.join('\n  ')}`);
 
     // A floor, because two empty lists are also deepEqual.
     assert.ok(WORKER_NAMED.length >= 20,
