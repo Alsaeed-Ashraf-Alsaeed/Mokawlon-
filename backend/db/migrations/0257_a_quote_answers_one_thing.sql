@@ -123,12 +123,41 @@ END $$;
 -- 118 definers, 79 executable by the worker, 17 of them granted by name in a migration,
 -- so 62 are held by the default alone.
 --
--- That is not an escalation, and the reason is worth writing next to the fix rather than
--- being rediscovered: `app_account_id()` returns NULL unless `session_user` is
--- `mokawlon_app` or `mokawlon_owner`, so every door deriving its caller from it refuses the
--- worker whatever the grant says. Probed: as `mokawlon_worker`, with `app.account_id` set
--- to the customer's own id, `application_decide` still refused 42501 — and so did the
--- control with nothing set, which is the same answer for the right reason.
+-- That is not an escalation. THE FIRST VERSION OF THIS PARAGRAPH SAID SO FOR A REASON THAT
+-- COVERED 100 OF THE 118 AND CLAIMED ALL OF THEM (`mokawlon-a0` measured the gap, and the
+-- three-way split below came out of chasing it). It said: `app_account_id()` returns NULL
+-- unless `session_user` is `mokawlon_app` or `mokawlon_owner`, so every door deriving its
+-- caller from it refuses the worker. Two things wrong with that as written:
+--
+--   * IT IS NOT TRUE OF THE CLASS IT IS ABOUT. Of the worker-reachable definers, 34 derive
+--     the caller, and a NULL caller does not always raise: `notifications_mark_all_read()`
+--     refuses 42501, while `notifications_unread_count()` answers 0,
+--     `plan_role_of()` answers NULL and `app_is_moderator()` answers false. Answering about
+--     the empty set is just as safe as refusing and is not the same sentence, and "refuses"
+--     is the kind of word a future reader checks a new function against.
+--   * IT DOES NOT REACH 18 OF THEM AT ALL. Those ask the caller nothing — they take identity
+--     as an argument: `otp_issue`, `otp_verify`, `otp_bind_account`, `session_rotate`,
+--     `account_register`, `signup_ticket_issue`, the seven `complaint_*` doors, plus
+--     `rate_limit_take`, `slug_resolve`, `conversation_recount`, `account_is_live`,
+--     `contractor_is_visible`. Measured as the worker with no identity at all,
+--     `account_is_live` and `contractor_is_visible` RAN and returned answers. They are safe,
+--     but for a different reason: each takes a proof, a hash, a ticket or a case-plus-phone
+--     pair — a secret that holding the worker login does not supply — or, like
+--     `conversation_recount`, recomputes a counter from rows that already exist.
+--
+-- WHAT ACTUALLY BOUNDS THE WORKER, measured rather than argued: it holds INSERT, UPDATE or
+-- DELETE on ZERO tables. Every write it can cause goes through a definer, which is the
+-- pattern working. And of the seven zero-argument definers it may execute, none writes a row
+-- when called with no identity — four raise 42501 and three answer about nobody, with a
+-- positive control proving the write counter moves. That population is exactly the one the
+-- existing "no definer WRITES when handed nothing at all" test cannot see, because it
+-- selects `array_length(proargtypes, 1) > 0`; its missing half is now beside it.
+--
+-- THE DEFECT THAT REMAINS IS THE DEFAULT, not these 18: a new definer is worker-executable
+-- unless somebody remembers to revoke, and the argument above will keep sounding true after
+-- a callerless definer that MUTATES joins the class. The fix is one name in the event
+-- trigger, not eighteen revokes, and it is its own change because its blast radius is every
+-- definer the worker legitimately needs.
 --
 -- So this REVOKE buys no privilege back today. It is here because the grant is a SENTENCE:
 -- these doors answer a contractor about their own quote, the design says the worker "acts

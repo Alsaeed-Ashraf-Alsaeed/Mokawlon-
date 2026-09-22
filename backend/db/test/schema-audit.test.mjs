@@ -1583,6 +1583,85 @@ describe('every table can be addressed and secured', () => {
       + `can have meant:\n  ${wrote.join('\n  ')}`);
   });
 
+  test('and the ZERO-ARGUMENT definers, which the sweep above cannot see', async () => {
+    // THE MISSING HALF OF THE TEST ABOVE. It selects `array_length(proargtypes, 1) > 0`,
+    // because its instrument is "pass NULL for every argument" and a function with no
+    // arguments has no such call. So seven definers the worker may execute have never been
+    // in it — including `session_logout_all()` and `notifications_mark_all_read()`, which
+    // both WRITE and both derive their caller. (Batch 30, chasing `mokawlon-a0`'s finding
+    // that the written argument for the worker grant covered 100 definers of 118.)
+    //
+    // RUN AS THE WORKER, not the owner, and that is the point rather than a detail: the
+    // owner and the app are the two logins `app_account_id()` believes, so a probe as either
+    // is asking a different question. This asks the one the grant actually raises — what a
+    // login that holds EXECUTE by a blanket default, and no identity at all, can make happen.
+    const worker = new pg.Client({ connectionString: databaseUrl().replace('mokawlon_owner', 'mokawlon_worker') });
+    await worker.connect();
+    try {
+      assert.equal((await worker.query('SELECT current_user AS u')).rows[0].u, 'mokawlon_worker',
+        'the URL substitution did not produce the worker login, so this measures the wrong role');
+
+      // THE WORKER HOLDS NO TABLE WRITE ANYWHERE, which is what makes the definer the only
+      // route and therefore makes this test the whole question for that login.
+      const direct = (await worker.query(`
+        SELECT count(*)::int AS n FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+         WHERE n.nspname = 'public' AND c.relkind = 'r'
+           AND (has_table_privilege('mokawlon_worker', c.oid, 'INSERT')
+             OR has_table_privilege('mokawlon_worker', c.oid, 'UPDATE')
+             OR has_table_privilege('mokawlon_worker', c.oid, 'DELETE'))`)).rows[0].n;
+      assert.equal(direct, 0,
+        `the worker can write ${direct} table(s) directly. Every write it can cause is `
+        + 'supposed to go through a definer, and this test only covers the definer route.');
+
+      const zero = (await worker.query(`
+        SELECT p.proname AS fn, p.proretset AS setof
+          FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+         WHERE n.nspname = 'public' AND p.prosecdef AND p.prorettype <> 'trigger'::regtype
+           AND coalesce(array_length(p.proargtypes, 1), 0) = 0
+           AND has_function_privilege('mokawlon_worker', p.oid, 'EXECUTE')
+         ORDER BY 1`)).rows;
+      assert.ok(zero.length >= 5,
+        `only ${zero.length} zero-argument definers are reachable by the worker — the query `
+        + 'has probably stopped matching, and a sweep over nothing passes everything');
+
+      const touched = async () => Number((await worker.query(
+        `SELECT coalesce(sum(n_tup_ins + n_tup_upd + n_tup_del), 0)::bigint AS n
+           FROM pg_stat_xact_all_tables`)).rows[0].n);
+      const wroteAsNobody = [];
+      await worker.query('BEGIN');
+      try {
+        // POSITIVE CONTROL, and it has to go through a definer too, since the assertion
+        // above says the worker can write no table directly. Without it a row of zeroes
+        // below is equally well a counter that never moves.
+        await worker.query('SAVEPOINT c');
+        const c0 = await touched();
+        await worker.query("SELECT rate_limit_take('probe', 'zero-arg-sweep', 1000, interval '1 hour', 1000)");
+        const c1 = await touched();
+        await worker.query('ROLLBACK TO SAVEPOINT c');
+        assert.ok(c1 > c0,
+          'the write counter did not move for a write we caused on purpose, so every zero '
+          + 'below is the instrument rather than the schema');
+
+        for (const d of zero) {
+          await worker.query('SAVEPOINT s');
+          const before = await touched();
+          let outcome = 'raised';
+          try {
+            await worker.query(d.setof ? `SELECT count(*) FROM ${d.fn}()` : `SELECT ${d.fn}()`);
+            outcome = 'answered';
+          } catch { /* refusing is one of the two safe answers, and not the one under test */ }
+          await worker.query('ROLLBACK TO SAVEPOINT s');
+          const after = await touched();
+          if (after !== before) wroteAsNobody.push(`${d.fn}()  ${outcome}, and changed ${after - before} row(s)`);
+        }
+      } finally { await worker.query('ROLLBACK'); }
+
+      assert.deepEqual(wroteAsNobody, [],
+        'these definers wrote rows for a caller with no identity, reached by a login that '
+        + `holds EXECUTE only because of the blanket default:\n  ${wroteAsNobody.join('\n  ')}`);
+    } finally { await worker.end(); }
+  });
+
   test('and no plpgsql guard compares a PARAMETER without saying what NULL means', () => {
     // Rebuilt, because the first version matched NOTHING. Its pattern required
     // the parameter to be the first operand immediately after IF, so of the
