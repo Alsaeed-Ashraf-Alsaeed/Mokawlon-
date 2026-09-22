@@ -661,11 +661,15 @@ describe('a schedule is opened, agreed to, and only then finishes a job', () => 
     await accept(h);
     await db.query(
       "UPDATE requests SET status = 'completed', completed_at = now() WHERE id = $1", [h.req]);
+    // The fragment is the PLAN door's, not the hire's: «this hire is finished, and a finished
+    // project is not un-hired» is `trg_application_approval`'s and carries a NAME since 0259,
+    // so `/is finished/` — shared by both — tripped the matcher gate for the wrong door. The
+    // plan door's raise is still unnamed (deferred: it lives in two 0060 bodies).
     await assert.rejects(() => asParty(h.cu, 'SELECT plan_save_structure($1, $2::jsonb)',
-      [h.req, three]), (e) => e.code === '23514' && /is finished/.test(e.message));
+      [h.req, three]), (e) => e.code === '23514' && /its schedule is a record now/.test(e.message));
     const s1 = await stageId(h, 's1');
     await assert.rejects(() => moveAs(h.co, s1, 'inProgress'),
-      (e) => e.code === '23514' && /is finished/.test(e.message));
+      (e) => e.code === '23514' && /its schedule is a record now/.test(e.message));
   });
 
   test('when the hire changes before anything starts, the schedule follows it', async () => {

@@ -167,20 +167,19 @@ describe('0257 the oracle, on both doors this batch uses', () => {
       + 'assertions above, which assume the wide default is still there.');
   });
 
-  test('application_decide is DELIBERATELY still unnamed, and that is recorded', async () => {
-    // 0257 left it alone on purpose: it is D16's door, whose blast radius is a set of OTHER
-    // people's rows, and it should not be restated in a batch that does not build the route.
-    // Asserted so the decision is visible rather than looking like an omission — and so the
-    // batch that DOES build D16 finds this red the moment it names them.
+  test('application_decide is named too, since 0259 built D16', async () => {
+    // 0257 left this door alone on purpose and asserted it was still UNNAMED, so the decision
+    // was visible and the batch that built D16 would find it red. That batch is 0259; this
+    // is the assertion flipped, with the same query, so the flip is a one-line diff.
     const { rows: [d] } = await db.query(
       `SELECT count(*) FILTER (WHERE line LIKE '%RAISE EXCEPTION%') AS raises,
               count(*) FILTER (WHERE line LIKE '%CONSTRAINT = %') AS named
          FROM pg_proc, regexp_split_to_table(
                 regexp_replace(prosrc, '--[^' || chr(10) || ']*', '', 'g'), chr(10)) AS line
         WHERE proname = 'application_decide'`);
-    assert.ok(Number(d.raises) > 0, 'application_decide raises nothing; this test is stale');
-    assert.equal(Number(d.named), 0,
-      'application_decide now names its refusals — good, but this test and 0257\'s comment '
-      + 'both say it does not. Update them with the batch that built D16.');
+    assert.ok(Number(d.raises) >= 5, 'application_decide raises fewer than 5; the query is stale');
+    assert.equal(Number(d.named), Number(d.raises),
+      `application_decide has ${Number(d.raises) - Number(d.named)} unnamed raise(s) — each reaches `
+      + 'core\'s `default: throw` and becomes a 500');
   });
 });

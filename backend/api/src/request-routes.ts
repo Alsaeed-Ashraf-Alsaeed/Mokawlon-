@@ -24,6 +24,7 @@ import {
   fileQuote, myQuote, withdrawQuote, type QuoteDraft,
 } from '../../core/src/application-write.ts';
 import { errorResponses, fail, guards, type AuthRouteDeps } from './auth-routes.ts';
+import { decideApplication } from '../../core/src/application-write.ts';
 
 const ERROR_WITH_FIELD = {
   type: 'object',
@@ -368,5 +369,42 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
     const out = await withActor(r.tx, r.actor, (tx) => withdrawQuote(tx, id));
     if (out.outcome !== 'withdrawn') return quoteRefusal(reply, out.outcome);
     return reply.code(204).send();
+  });
+
+  // D16 — THE DECISION THAT HIRES. The customer's side of a quote: approve one, or turn one
+  // down. Approving is the first write here whose blast radius is other people's rows — every
+  // rival is rejected and told, the project leaves the board, an engagement and both party
+  // rows are created, the winner is told and their thread is opened — and all of it is one
+  // transaction in `application_decide` (0259), so this handler carries no ordering of its own.
+  app.post('/api/v1/requests/:id/applications/:appId/decision', {
+    schema: {
+      params: { type: 'object', required: ['id', 'appId'],
+        properties: { id: { type: 'string', pattern: '^[0-9a-fA-F-]{36}$' },
+                      appId: { type: 'string', pattern: '^[0-9a-fA-F-]{36}$' } } },
+      body: {
+        type: 'object', additionalProperties: false, required: ['decision'],
+        // Un-deciding (back to `pending`) is deliberately not on the wire: it is the un-hire,
+        // whose consequences (a cancelled engagement, a plan reset) are a later batch's.
+        properties: { decision: { type: 'string', enum: ['approved', 'rejected'] } },
+      },
+      response: {
+        200: { type: 'object', properties: { status: { type: 'string' } }, required: ['status'] },
+        ...REFUSALS,
+      },
+    },
+  }, async (req, reply) => {
+    const r = await signedIn(req, reply); if (!r) return reply;
+    const { id, appId } = req.params as { id: string; appId: string };
+    const { decision } = req.body as { decision: 'approved' | 'rejected' };
+    const out = await withActor(r.tx, r.actor, (tx) => decideApplication(tx, id, appId, decision));
+    switch (out.outcome) {
+      case 'decided': return reply.code(200).send({ status: out.status });
+      // Not the caller's project, no such quote, or a quote that is not on THIS project: one
+      // answer, so the pair cannot be walked.
+      case 'unknown': return fail(reply, 404, 'not_found');
+      case 'not_open': return fail(reply, 409, 'conflict', { reason: 'not_open' });
+      case 'already_hired': return fail(reply, 409, 'conflict', { reason: 'already_hired' });
+      default: return fail(reply, 409, 'conflict', { reason: 'not_pending' });
+    }
   });
 }

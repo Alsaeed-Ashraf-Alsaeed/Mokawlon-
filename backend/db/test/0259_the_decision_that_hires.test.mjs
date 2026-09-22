@@ -1,0 +1,310 @@
+// منصة مقاولون — 0259: the decision that hires, and everyone it reaches.
+import { test, before, after, describe } from 'node:test';
+import assert from 'node:assert/strict';
+import pg from 'pg';
+import { databaseUrl } from './database-url.mjs';
+
+const OWNER_URL = databaseUrl();
+const APP_URL = OWNER_URL.replace('mokawlon_owner', 'mokawlon_app');
+// Declared in backend/etl/fixtures/known-numbers.txt.
+const PH = { customer: '+966552180011', winner: '+966552180012', rival: '+966552180013',
+             withdrawn: '+966552180020', rejectedBefore: '+966552180021' };
+const NAME = 'سالم العتيبي';
+
+let db, app, app2, ids = {};
+before(async () => {
+  db = new pg.Client({ connectionString: OWNER_URL });
+  app = new pg.Client({ connectionString: APP_URL });
+  app2 = new pg.Client({ connectionString: APP_URL });
+  await db.connect(); await app.connect(); await app2.connect();
+  assert.equal((await app.query('SELECT current_user AS u')).rows[0].u, 'mokawlon_app');
+  await db.query('DELETE FROM accounts WHERE phone = ANY($1)', [Object.values(PH)]);
+  for (const [k, phone] of Object.entries(PH)) {
+    ids[k] = (await db.query(
+      'INSERT INTO accounts (phone, name, is_canary) VALUES ($1, $2, true) RETURNING id',
+      [phone, k === 'customer' ? NAME : 'مقاول ' + k])).rows[0].id;
+    if (k !== 'customer') await db.query('INSERT INTO contractor_profiles (account_id) VALUES ($1)', [ids[k]]);
+  }
+});
+after(async () => {
+  await db?.query('DELETE FROM accounts WHERE phone = ANY($1)', [Object.values(PH)]);
+  await db?.end(); await app?.end(); await app2?.end();
+});
+
+const asApp = async (client, who, sql, params = []) => {
+  await client.query('BEGIN');
+  try {
+    await client.query("SELECT set_config('app.role', 'user', true), set_config('app.account_id', $1, true)", [who]);
+    const r = await client.query(sql, params);
+    await client.query('COMMIT');
+    return r;
+  } catch (e) { await client.query('ROLLBACK'); throw e; }
+};
+const refusalOf = async (who, sql, params) => {
+  try { await asApp(app, who, sql, params); return { code: null, constraint: null }; }
+  catch (e) { return { code: e.code, constraint: e.constraint ?? null }; }
+};
+let n = 0;
+const project = async () => (await db.query(
+  `INSERT INTO requests (customer_id, slug, details, status, published_at, reviewed_at)
+   VALUES ($1, $2, 'بناء ملحق خارجي من غرفتين ودورة مياه', 'open', now(), now()) RETURNING id`,
+  [ids.customer, `d16-${++n}-${Date.now()}`])).rows[0].id;
+const quote = async (who, req, price = 10000) => (await db.query(
+  `INSERT INTO applications (request_id, contractor_id, message, price) VALUES ($1, $2, 'عرض', $3) RETURNING id`,
+  [req, who, price])).rows[0].id;
+const decide = (who, appId, status) => asApp(app, who, "SELECT application_decide($1, $2::application_status)", [appId, status]);
+
+/** The full fixture the near-miss checks need: one project with four quotes in four states,
+ *  and a second project where the winner and the rival also quoted. */
+async function fixture() {
+  const req = await project(), other = await project();
+  const q = {
+    winner: await quote(ids.winner, req, 42000),
+    rival: await quote(ids.rival, req),
+    withdrawn: await quote(ids.withdrawn, req),
+    rejectedBefore: await quote(ids.rejectedBefore, req),
+    winnerElsewhere: await quote(ids.winner, other),
+    rivalElsewhere: await quote(ids.rival, other),
+  };
+  await db.query("UPDATE applications SET status = 'withdrawn', withdrawn_at = now() WHERE id = $1", [q.withdrawn]);
+  await db.query("UPDATE applications SET status = 'rejected', decided_at = now() - interval '3 days' WHERE id = $1", [q.rejectedBefore]);
+  await db.query('DELETE FROM notifications WHERE account_id = ANY($1)', [Object.values(ids)]);
+  await db.query('DELETE FROM conversations WHERE party_low = ANY($1) OR party_high = ANY($1)', [Object.values(ids)]);
+  return { req, other, q };
+}
+const statusOf = async (id) => (await db.query(
+  'SELECT status::text AS s, decided_at FROM applications WHERE id = $1', [id])).rows[0];
+const notices = async (who) => (await db.query(
+  'SELECT title, body, target_type::text AS target_type, target_id, actor_id FROM notifications WHERE account_id = $1 ORDER BY created_at', [who])).rows;
+
+describe('0259 the names, the oracle, the grant', () => {
+  test('every refusal in the door AND its trigger is named, none is a real constraint', async () => {
+    const { rows } = await db.query(
+      `SELECT proname,
+              count(*) FILTER (WHERE line LIKE '%RAISE EXCEPTION%') AS raises,
+              count(*) FILTER (WHERE line LIKE '%CONSTRAINT = %') AS named
+         FROM pg_proc, regexp_split_to_table(regexp_replace(prosrc, '--[^' || chr(10) || ']*', '', 'g'), chr(10)) AS line
+        WHERE proname IN ('application_decide', 'trg_application_approval') GROUP BY 1 ORDER BY 1`);
+    assert.equal(rows.length, 2);
+    for (const r of rows) {
+      assert.ok(Number(r.raises) >= 2, `${r.proname}: ${r.raises} raises; the query is wrong`);
+      assert.equal(Number(r.named), Number(r.raises), `${r.proname} has an unnamed raise`);
+    }
+    for (const name of ['decision_required', 'quote_is_yours', 'quote_move', 'request_already_hired',
+                        'project_open', 'engagement_finished', 'plan_started']) {
+      assert.equal(Number((await db.query('SELECT count(*) FROM pg_constraint WHERE conname = $1', [name])).rows[0].count), 0,
+        `a real constraint named ${name} would collide with the raise`);
+    }
+  });
+
+  test('exists-but-not-mine and does-not-exist are ONE answer, and nothing moves', async () => {
+    const { q } = await fixture();
+    assert.equal((await statusOf(q.winner)).s, 'pending');
+    const exists = await refusalOf(ids.rival, "SELECT application_decide($1, 'approved')", [q.winner]);
+    const missing = await refusalOf(ids.rival, "SELECT application_decide($1, 'approved')", ['01890a5d-ac96-774b-bcce-b30209a00999']);
+    assert.deepEqual(exists, missing, 'a stranger can tell which quote ids are real');
+    assert.deepEqual(exists, { code: '23503', constraint: 'quote_is_yours' });
+    assert.equal((await statusOf(q.winner)).s, 'pending');
+    assert.equal((await notices(ids.winner)).length, 0, 'a refused decision told somebody');
+  });
+
+  test('the door is the application\'s alone', async () => {
+    const { rows: [g] } = await db.query(
+      `SELECT has_function_privilege('mokawlon_app', oid, 'EXECUTE') AS app,
+              has_function_privilege('mokawlon_worker', oid, 'EXECUTE') AS worker,
+              has_function_privilege('mokawlon_ro', oid, 'EXECUTE') AS ro
+         FROM pg_proc WHERE proname = 'application_decide'`);
+    assert.deepEqual(g, { app: true, worker: false, ro: false });
+  });
+});
+
+describe('0259 THE DECISION: who is rejected, who is told, what survives', () => {
+  test('the three sets agree, read from three places; the near-misses survive', async () => {
+    const { req, q } = await fixture();
+    await decide(ids.customer, q.winner, 'approved');
+
+    // SET 1 — rejected BY THIS DECISION, from `applications`: exactly the pending rival.
+    const rejectedNow = (await db.query(
+      `SELECT contractor_id FROM applications WHERE request_id = $1 AND status = 'rejected'
+          AND decided_at > now() - interval '1 minute' ORDER BY contractor_id`, [req])).rows.map((r) => r.contractor_id);
+    assert.deepEqual(rejectedNow, [ids.rival]);
+    // SET 2 — TOLD they were rejected, from `notifications`.
+    const toldRejected = (await db.query(
+      `SELECT account_id FROM notifications WHERE title = 'لم يتم قبول عرضك' AND target_id = $1 ORDER BY account_id`, [req])).rows.map((r) => r.account_id);
+    assert.deepEqual(toldRejected, rejectedNow, 'the told set and the rejected set differ');
+    // SET 3 — the winner: told ONCE, a DIFFERENT notice, Firebase's words with the customer's name.
+    const w = await notices(ids.winner);
+    assert.equal(w.length, 1, 'the winner was told more than once, or not at all');
+    assert.deepEqual([w[0].title, w[0].body, w[0].target_type, w[0].target_id, w[0].actor_id],
+      ['تم قبول عرضك', `${NAME} قبل عرضك، يمكنك الآن التواصل معه مباشرة`, 'request', req, ids.customer]);
+    const r0 = await notices(ids.rival);
+    assert.equal(r0[0].body, `اعتذر ${NAME} عن عرضك على هذا الطلب`);
+    // NOBODY ELSE is told anything.
+    for (const who of ['withdrawn', 'rejectedBefore', 'customer']) {
+      assert.equal((await notices(ids[who])).length, 0, `${who} was told something`);
+    }
+
+    // THE NEAR-MISSES (`mokawlon-a0`): a door whose WHERE is too wide passes every SET
+    // assertion above. These are the members that must SURVIVE.
+    assert.equal((await statusOf(q.withdrawn)).s, 'withdrawn', 'a withdrawn quote became rejected');
+    const rb = await statusOf(q.rejectedBefore);
+    assert.equal(rb.s, 'rejected');
+    assert.ok(new Date(rb.decided_at) < new Date(Date.now() - 2 * 24 * 3600 * 1000),
+      'an already-rejected quote was RE-STAMPED — membership unchanged, decided_at moved');
+    assert.equal((await statusOf(q.winnerElsewhere)).s, 'pending', 'the winner\'s quote on ANOTHER project moved');
+    assert.equal((await statusOf(q.rivalElsewhere)).s, 'pending', 'the rival\'s quote on ANOTHER project moved');
+
+    // And the hire itself.
+    assert.equal((await db.query('SELECT status::text AS s FROM requests WHERE id = $1', [req])).rows[0].s, 'inProgress');
+    const eng = (await db.query(
+      'SELECT id, agreed_price, cancelled_at FROM engagements WHERE request_id = $1 AND contractor_id = $2', [req, ids.winner])).rows;
+    assert.equal(eng.length, 1); assert.equal(Number(eng[0].agreed_price), 42000); assert.equal(eng[0].cancelled_at, null);
+    assert.equal(Number((await db.query('SELECT count(*) FROM engagement_parties WHERE engagement_id = $1', [eng[0].id])).rows[0].count), 2);
+    // The thread the winner was told they can use.
+    const conv = (await db.query(
+      'SELECT request_id FROM conversations WHERE party_low = least($1::uuid,$2::uuid) AND party_high = greatest($1::uuid,$2::uuid)',
+      [ids.customer, ids.winner])).rows;
+    assert.equal(conv.length, 1, 'no thread was opened for the winner');
+    assert.equal(conv[0].request_id, req);
+  });
+
+  test('turning one quote down tells that contractor, and hires nobody', async () => {
+    const { req, q } = await fixture();
+    await decide(ids.customer, q.rival, 'rejected');
+    const r = await notices(ids.rival);
+    assert.equal(r.length, 1);
+    assert.equal(r[0].title, 'لم يتم قبول عرضك');
+    assert.equal(Number((await db.query('SELECT count(*) FROM engagements WHERE request_id = $1', [req])).rows[0].count), 0);
+    assert.equal((await notices(ids.winner)).length, 0);
+    assert.equal((await db.query('SELECT status::text AS s FROM requests WHERE id = $1', [req])).rows[0].s, 'open');
+  });
+
+  test('THE INVARIANT: told-rejected ⟺ row says rejected; told-hired ⟺ a live engagement', async () => {
+    const { req } = await fixture();
+    const q = (await db.query('SELECT id FROM applications WHERE request_id = $1 AND contractor_id = $2', [req, ids.winner])).rows[0].id;
+    await decide(ids.customer, q, 'approved');
+    for (const [who, id] of Object.entries(ids)) {
+      const told = (await notices(id)).map((x) => x.title);
+      const rejected = Number((await db.query(
+        "SELECT count(*) FROM applications WHERE contractor_id = $1 AND request_id = $2 AND status = 'rejected' AND decided_at > now() - interval '1 minute'", [id, req])).rows[0].count) > 0;
+      const hired = Number((await db.query(
+        'SELECT count(*) FROM engagements WHERE contractor_id = $1 AND request_id = $2 AND cancelled_at IS NULL', [id, req])).rows[0].count) > 0;
+      assert.equal(told.includes('لم يتم قبول عرضك'), rejected, `${who}: told-rejected ≠ rejected`);
+      assert.equal(told.includes('تم قبول عرضك'), hired, `${who}: told-hired ≠ hired`);
+    }
+  });
+
+  test('the customer with no name is «أحد المستخدمين», as in Firebase', async () => {
+    await db.query("UPDATE accounts SET name = '' WHERE id = $1", [ids.customer]);
+    try {
+      const { q } = await fixture();
+      await decide(ids.customer, q.winner, 'approved');
+      assert.equal((await notices(ids.winner))[0].body, 'أحد المستخدمين قبل عرضك، يمكنك الآن التواصل معه مباشرة');
+    } finally { await db.query('UPDATE accounts SET name = $2 WHERE id = $1', [ids.customer, NAME]); }
+  });
+
+  test('a blocked pair is hired without a thread — withheld, not refused', async () => {
+    const { req, q } = await fixture();
+    // A block belongs to the person who set it, so it is set AS the customer.
+    await asApp(app, ids.customer, 'INSERT INTO blocks (blocker_id, blocked_id) VALUES ($1, $2)', [ids.customer, ids.winner]);
+    try {
+      await decide(ids.customer, q.winner, 'approved');
+      assert.equal(Number((await db.query('SELECT count(*) FROM engagements WHERE request_id = $1 AND cancelled_at IS NULL', [req])).rows[0].count), 1, 'the block refused the hire');
+      assert.equal((await notices(ids.winner)).length, 1);
+      assert.equal(Number((await db.query(
+        'SELECT count(*) FROM conversations WHERE party_low = least($1::uuid,$2::uuid) AND party_high = greatest($1::uuid,$2::uuid)', [ids.customer, ids.winner])).rows[0].count), 0, 'a thread was opened for a blocked pair');
+    } finally { await asApp(app, ids.customer, 'DELETE FROM blocks WHERE blocker_id = $1', [ids.customer]); }
+  });
+});
+
+describe('0259 atomicity has a CAUSE, and concurrency has one winner', () => {
+  test('a failure BETWEEN the writes leaves none of the six effects behind', async () => {
+    // `mokawlon-a0`: "all present or all absent" cannot fire on a happy path. The cause: a
+    // second connection holds the RIVAL's row, so the door's own UPDATE lands, the trigger's
+    // rejection of the rival BLOCKS on that lock, and a statement_timeout aborts the lot.
+    const { req, q } = await fixture();
+    await app2.query('BEGIN');
+    await app2.query("SELECT set_config('app.role','user',true), set_config('app.account_id',$1,true)", [ids.rival]);
+    await app2.query('SELECT id FROM applications WHERE id = $1 FOR UPDATE', [q.rival]);
+    let code = null;
+    await app.query('BEGIN');
+    try {
+      await app.query("SELECT set_config('app.role','user',true), set_config('app.account_id',$1,true)", [ids.customer]);
+      await app.query("SET LOCAL statement_timeout = '700ms'");
+      await app.query("SELECT application_decide($1, 'approved')", [q.winner]);
+    } catch (e) { code = e.code; }
+    await app.query('ROLLBACK');
+    await app2.query('ROLLBACK');
+    assert.equal(code, '57014', 'the injected failure did not fire, so the absent arm below is vacuous');
+    // ALL SIX ABSENT.
+    assert.equal((await statusOf(q.winner)).s, 'pending');
+    assert.equal((await statusOf(q.rival)).s, 'pending');
+    assert.equal((await db.query('SELECT status::text AS s FROM requests WHERE id = $1', [req])).rows[0].s, 'open');
+    assert.equal(Number((await db.query('SELECT count(*) FROM engagements WHERE request_id = $1', [req])).rows[0].count), 0);
+    assert.equal((await notices(ids.winner)).length + (await notices(ids.rival)).length, 0, 'a notice survived the rollback');
+    assert.equal(Number((await db.query('SELECT count(*) FROM conversations WHERE request_id = $1', [req])).rows[0].count), 0);
+    // CONTROL: with the lock gone the same decision succeeds, so the fixture COULD succeed.
+    await decide(ids.customer, q.winner, 'approved');
+    assert.equal((await statusOf(q.winner)).s, 'approved');
+  });
+
+  test('two approvals on one project, overlapping: exactly one wins and the loser leaves nothing', async () => {
+    // THE WINDOW IS WIDENED, NOT LEFT TO CHANCE. Fired together, two decisions never collided
+    // in three runs — one finishes before the other's first statement reaches the server. So
+    // a THIRD connection holds the request row until both have issued their first statement,
+    // then lets go. Under 0040's order (quote locked first) each then holds its own quote and
+    // waits for the request, and the winner's trigger needs the loser's quote: 40P01. Under
+    // 0259's order neither holds a quote while it waits, so the second simply reads a quote
+    // the first has already rejected. The gate is what makes this a test of the ORDER rather
+    // than of the scheduler.
+    const { req, q } = await fixture();
+    await db.query('BEGIN');
+    await db.query('SELECT id FROM requests WHERE id = $1 FOR UPDATE', [req]);
+    const race = async (client, appId) => {
+      await client.query('BEGIN');
+      try {
+        await client.query("SELECT set_config('app.role','user',true), set_config('app.account_id',$1,true)", [ids.customer]);
+        await client.query("SELECT application_decide($1, 'approved')", [appId]);
+        await client.query('COMMIT'); return 'approved';
+      } catch (e) { await client.query('ROLLBACK'); return `${e.code} ${e.constraint ?? ''}`.trim(); }
+    };
+    const both = Promise.all([race(app, q.winner), race(app2, q.rival)]);
+    // Both are now queued on the request row (or, under the old order, holding their quotes
+    // and queued). Prove they are actually WAITING before the gate opens — from `pg_locks`,
+    // which every role may read; `pg_stat_activity` hides other users' wait state from a
+    // non-superuser, and the first version of this loop read zeroes from it and timed out.
+    let waiting = 0;
+    for (let i = 0; i < 60 && waiting < 2; i++) {
+      await new Promise((r) => setTimeout(r, 50));
+      waiting = Number((await db.query(
+        'SELECT count(DISTINCT pid) FROM pg_locks WHERE NOT granted AND pid <> pg_backend_pid()')).rows[0].count);
+    }
+    // The gate opens whatever happened, so a failed lining-up cannot leave two transactions
+    // hanging past the test.
+    await db.query('COMMIT');
+    const [a, b] = await both;
+    assert.equal(waiting, 2, 'the two decisions were not both queued when the gate opened, so this run measured the scheduler, not the lock order');
+    assert.deepEqual([a, b].sort(), ['23505 request_already_hired', 'approved'].sort(),
+      `expected one winner and one NAMED refusal, got ${JSON.stringify([a, b])} — 40P01 is the deadlock 0040's lock order produces`);
+    assert.equal(Number((await db.query('SELECT count(*) FROM engagements WHERE request_id = $1 AND cancelled_at IS NULL', [req])).rows[0].count), 1);
+    assert.equal((await db.query(
+      "SELECT count(*)::int AS n FROM notifications WHERE target_id = $1 AND title = 'تم قبول عرضك'", [req])).rows[0].n, 1,
+      'more than one contractor holds «تم قبول عرضك» for the same job');
+  });
+
+  test('THE PIN: every effect of a decision is inside its transaction', async () => {
+    // Green today for a reason, red on the well-meant change that would break every atomicity
+    // claim above: a direct push, an HTTP call, dblink, or an autonomous transaction.
+    const { rows: [ext] } = await db.query(
+      "SELECT coalesce(string_agg(extname, ', '), '') AS x FROM pg_extension WHERE extname IN ('dblink','http','pg_net','pg_background','pg_cron')");
+    assert.equal(ext.x, '', `an extension that does work outside the transaction is installed: ${ext.x}`);
+    const { rows: leaks } = await db.query(
+      `SELECT proname FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+        WHERE n.nspname = 'public' AND regexp_replace(prosrc, '--[^' || chr(10) || ']*', '', 'g')
+              ~* '\\m(dblink|http_(get|post)|net\\.http|pg_background)'`);
+    assert.deepEqual(leaks.map((r) => r.proname), [], 'a function reaches outside the transaction');
+    const { rows: [emit] } = await db.query(
+      "SELECT prosrc ~ 'outbox_emit' AS outbox, prosrc ~ 'pg_notify' AS notify FROM pg_proc WHERE proname = 'trg_notifications_emit'");
+    assert.deepEqual(emit, { outbox: true, notify: true }, 'the notification emit path changed shape; re-derive this pin');
+  });
+});

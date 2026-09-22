@@ -1022,10 +1022,14 @@ describe('a quote is decided by the customer who asked, through one door', () =>
         `UPDATE applications SET status='approved' WHERE id=$1`, [rivalApp]), refused(['42501']));
       await assert.rejects(() => q(
         `SELECT application_decide($1, 'approved')`, [rivalApp]),
-        // BY THE CALLER CHECK, not by a missing grant. Both are 42501, so a test
-        // asserting only the code stays green if EXECUTE is revoked — which is
-        // how three plan_stage_move tests stopped testing anything (mokawlon-e6).
-        (e) => e.code === '42501' && /belongs to the customer who asked/.test(e.message));
+        // BY THE CALLER CHECK, not by a missing grant. Since 0259 the door answers
+        // «no such quote» 23503 `quote_is_yours` to a caller who is not the
+        // customer — the same answer a missing quote gets, so the door cannot be
+        // walked for ids — and a revoked EXECUTE would be 42501, so the two are
+        // now told apart by CODE as well as by name. (Before 0259 both were
+        // 42501 and only the message separated them, which is how three
+        // plan_stage_move tests once stopped testing anything — mokawlon-e6.)
+        (e) => e.code === '23503' && e.constraint === 'quote_is_yours');
     });
     assert.equal(await one('SELECT status::text AS v FROM applications WHERE id=$1', [rivalApp]),
       'rejected');
@@ -1037,7 +1041,7 @@ describe('a quote is decided by the customer who asked, through one door', () =>
         `UPDATE applications SET status='withdrawn' WHERE id=$1`, [mine]), refused(['42501']));
       await assert.rejects(() => q(
         `SELECT application_decide($1, 'approved')`, [mine]),
-        (e) => e.code === '42501' && /belongs to the customer who asked/.test(e.message));
+        (e) => e.code === '23503' && e.constraint === 'quote_is_yours');
     });
   });
 
@@ -1162,7 +1166,7 @@ describe('a quote is decided by the customer who asked, through one door', () =>
     await asApp(fixture.customer, 'user', async (q) => {
       for (const a of shut) {
         await assert.rejects(() => q(`SELECT application_decide($1, 'approved')`, [a]),
-          (e) => e.code === '23514' && /only an open project can hire/.test(e.message));
+          (e) => e.code === '23514' && e.constraint === 'project_open');
         // Turning a quote down creates nothing, so that stays possible.
         await q(`SELECT application_decide($1, 'rejected')`, [a]);
       }
@@ -1178,10 +1182,10 @@ describe('a quote is decided by the customer who asked, through one door', () =>
       assert.equal((await q('SELECT decided_at AS v FROM applications WHERE id=$1', [rivalApp]))
         .rows[0].v, null, 'a reconsidered quote kept the moment of the rejection it undid');
       await assert.rejects(() => q(`SELECT application_decide($1, 'approved')`, [rivalApp]),
-        (e) => e.code === '23505' && /already has a hired contractor/.test(e.message));
+        (e) => e.code === '23505' && e.constraint === 'request_already_hired');
       await q('SELECT request_complete($1)', [req]);
       await assert.rejects(() => q(`SELECT application_decide($1, 'pending')`, [mine]),
-        (e) => e.code === '23514' && /finished project is not un-hired/.test(e.message));
+        (e) => e.code === '23514' && e.constraint === 'engagement_finished');
     });
   });
 

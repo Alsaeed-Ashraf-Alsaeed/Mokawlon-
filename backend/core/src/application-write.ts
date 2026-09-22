@@ -242,3 +242,42 @@ export async function myQuote(tx: Queryer, requestId: string): Promise<MyQuote |
       ? null : new Date(a.decided_at as string).toISOString(),
   };
 }
+
+export type DecideOutcome =
+  | { outcome: 'decided'; status: 'approved' | 'rejected' }
+  | { outcome: 'unknown' | 'not_open' | 'already_hired' | 'bad_move' };
+
+/**
+ * D16. The customer decides a quote. `application_decide` does the whole of it in one
+ * transaction — the trigger rejects the rivals, takes the project off the board and writes the
+ * engagement and both party rows; the door then tells the winner and every loser in Firebase's
+ * words and opens the thread (0259). This function is the switch on its NAMED refusals.
+ *
+ * THE QUOTE MUST BE ON THE PROJECT IN THE URL. The door is keyed by quote alone and checks
+ * that the project is the caller's; a quote of theirs on a DIFFERENT project would decide fine
+ * under the wrong URL. So the pair is checked here, and a mismatch is `unknown` — the same
+ * answer as a quote that does not exist, so this cannot be used to learn which ids pair up.
+ */
+export async function decideApplication(
+  tx: Queryer, requestId: string, applicationId: string, decision: 'approved' | 'rejected',
+): Promise<DecideOutcome> {
+  const { rows: [pair] } = await tx.query(
+    'SELECT 1 FROM applications WHERE id = $1 AND request_id = $2', [applicationId, requestId]);
+  if (!pair) return { outcome: 'unknown' };
+  await tx.query('SAVEPOINT quote_decide');
+  try {
+    await tx.query('SELECT application_decide($1, $2::application_status)', [applicationId, decision]);
+    await tx.query('RELEASE SAVEPOINT quote_decide');
+    return { outcome: 'decided', status: decision };
+  } catch (err) {
+    await tx.query('ROLLBACK TO SAVEPOINT quote_decide');
+    const e = err as { constraint?: string } | null;
+    switch (e?.constraint) {
+      case 'quote_is_yours': return { outcome: 'unknown' };
+      case 'project_open': return { outcome: 'not_open' };
+      case 'request_already_hired': return { outcome: 'already_hired' };
+      case 'quote_move': return { outcome: 'bad_move' };
+      default: throw err;
+    }
+  }
+}

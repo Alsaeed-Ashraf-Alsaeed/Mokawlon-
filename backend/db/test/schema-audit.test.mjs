@@ -3378,6 +3378,17 @@ describe('a grant cannot be talked into anything', () => {
         // `withdrawn_at` cleared. Core calls it and then writes the new terms itself, so what
         // it wrote is the row's STANDING and nothing else (0257).
         'application_requote',
+        // 33: the decision. It writes the quote's standing; the trigger writes the rivals, the
+        // request, the engagement, the parties and the plan; the door then writes the notices
+        // and opens the thread — and returns the status it was handed, which nothing keeps
+        // (0259). The rejected set and the told set are the same rows by construction, and
+        // 0259's test reads each from a different place.
+        'application_decide',
+        // 33: and the thread it opens for the winner. `conversation_open` writes the
+        // conversation row (or finds the pair's existing one) and returns its id; the door
+        // discards the id, and the row's own trigger-maintained counters are the only thing
+        // derived from it (0140, 0259).
+        'conversation_open',
         // 29: finishing a project writes the request, the engagement and the contractor's
         // completed-job credit in one transaction, and returns nothing a caller keeps — the
         // outcome reaches core as a named refusal or as success (0256).
