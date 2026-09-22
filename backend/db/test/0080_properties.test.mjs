@@ -312,7 +312,13 @@ describe('the type and the offer cannot disagree', () => {
   // is the shape of the mistake, not the code that changed.
   test('an offer type nobody defined is refused, and the key behind it is still there', async () => {
     await assert.rejects(() => advert({ offer_type: 'barter', offer_group: 'sale' }),
-      (e) => e.code === '23514' && /villa is not advertised as barter/.test(e.message));
+      // THE NAME, PLUS THE TWO VALUES THIS TEST SENT — not the prose between them. The
+      // message is `format('%s is not advertised as %s', type, offer)`, so a trigger that
+      // interpolated the wrong columns would still raise the right constraint; that is the
+      // property worth keeping. `villa` and `barter` are DATA this test chose, not wording
+      // the schema may reword, so asserting them is not a spelling dependency (batch 32).
+      (e) => e.code === '23514' && e.constraint === 'property_offer_fits_type'
+        && e.message.includes('villa') && e.message.includes('barter'));
     assert.equal(await one(
       `SELECT count(*)::int AS v FROM pg_constraint
         WHERE conrelid = 'properties'::regclass AND contype = 'f'
@@ -322,7 +328,8 @@ describe('the type and the offer cannot disagree', () => {
 
   test('so is a property type nobody defined', async () => {
     await assert.rejects(() => advert({ property_type: 'spaceship' }),
-      (e) => e.code === '23514' && /spaceship is not advertised as sale/.test(e.message));
+      (e) => e.code === '23514' && e.constraint === 'property_offer_fits_type'
+        && e.message.includes('spaceship') && e.message.includes('sale'));
     assert.equal(await one(
       `SELECT count(*)::int AS v FROM pg_constraint
         WHERE conrelid = 'properties'::regclass AND contype = 'f'

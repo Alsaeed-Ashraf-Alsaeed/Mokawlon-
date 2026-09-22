@@ -1944,26 +1944,92 @@ describe('every table can be addressed and secured', () => {
     for (const r of roots) if (existsSync(r)) walk(r);
     assert.ok(files.length >= 150, `only ${files.length} source files were walked; the roots are wrong`);
 
+    // TWO DIRECTIONS, BECAUSE EITHER ALONE HAS A POPULATED HOLE. Measured, both ways:
+    //
+    //   A  a LITERAL contained in one of our messages   named 0   unnamed 85
+    //   B  one of our messages contained in a LINE      named 4   unnamed 36
+    //   UNION                                           named 4   unnamed 101
+    //
+    // The first version of this gate shipped with A alone and claimed zero on the named half.
+    // It was not zero: `/villa is not advertised as barter/` is LONGER than the message
+    // fragment it quotes (the trigger's `%s` placeholders are filled in), so "literal inside
+    // message" is false while "message text inside line" is true. Four such matchers were
+    // invisible to it. (`mokawlon-a0` found the hole by feeding candidate shapes to the
+    // extractor; these four came out of building the fix.)
+    //
+    // A's blind spot is the other way round: it only sees REGEX literals, so a needle written
+    // `e.message === 'blocked'` or `.includes('case_closed')` is invisible — 13 of those
+    // exist. Escaping "enumerate the matcher syntax" by asking for a regex literal is just
+    // enumerating the NEEDLE syntax, one level down. B has no needle extraction at all: it
+    // searches for OUR TEXT, so `new RegExp(…)`, a needle held in a variable and a matcher
+    // split across lines are all caught, because each still has to contain our words.
+    //
+    // B's own floor is 12 characters (and a quoted whole message for anything shorter),
+    // which is what keeps it off prose — the earlier 14-character PREFIX search over ALL
+    // lines returned 19 hits and every one was a test title. A catches what that floor steps
+    // over. Neither is complete; the union is what is asserted.
     const LITERAL = /\/((?:[^/\\\n[]|\\.|\[[^\]]*\])+)\/[gimsuy]*/g;
+    const TERMS = [];
+    for (const msg of ALL) {
+      // A message built with `format()` never appears whole, so its placeholder-free
+      // segments are the searchable text.
+      for (const seg of msg.split(/%[A-Za-z]?/)) {
+        const t = seg.trim();
+        if (t.length >= 12) TERMS.push({ t, con: NAMED.get(msg) ?? null, short: false });
+      }
+      const whole = msg.trim();
+      if (!msg.includes('%') && whole.length >= 5 && whole.length < 12) {
+        TERMS.push({ t: whole, con: NAMED.get(msg) ?? null, short: true });
+      }
+    }
+    assert.ok(TERMS.length >= 150, `only ${TERMS.length} search terms were built from ${ALL.size} messages`);
+
     const onNamed = [];
-    let onUnnamed = 0;
+    const unnamedSites = new Set();
     for (const f of files) {
       const rel = relative(REPO, f);
       readFileSync(f, 'utf8').split('\n').forEach((line, i) => {
         const t = line.trim();
         if (t.startsWith('//') || t.startsWith('*')) return;
-        // Only lines doing a comparison, so a regex used for parsing is not swept in.
+        // Only comparison lines, so a regex used for parsing is not swept in.
         if (!line.includes('.message') && !line.includes('match(')) return;
-        for (const m of line.matchAll(LITERAL)) {
-          const text = m[1].replace(/\\(.)/g, '$1');
-          if (text.length < 6) continue;
-          let hitNamed = false;
-          for (const [msg, con] of NAMED) {
-            if (msg.includes(text)) { onNamed.push(`${rel}:${i + 1}  /${text}/  is ${con}`); hitNamed = true; break; }
-          }
-          if (hitNamed) continue;
-          for (const msg of ALL) if (msg.includes(text)) { onUnnamed += 1; break; }
+        const site = `${rel}:${i + 1}`;
+        let named = null, unnamed = false;
+
+        // DIRECTION A — any QUOTED NEEDLE that is part of one of our messages. Regex
+        // literals AND string literals, because `new RegExp('…')`, `=== '…'` and
+        // `.includes('…')` are the same act with different punctuation — and a version of
+        // this that read only regex literals let `new RegExp('only the two parties')` through
+        // a mutation round while killing the other four shapes.
+        //
+        // A STRING needle must be a WHOLE message or at least 12 characters; a regex literal
+        // needs only 6. The asymmetry is measured, not taste: at 6 characters the string half
+        // reported 19 sites, of which 6 were `'approved'`, `'pending'`, `'details'`,
+        // `'property'`, `'message'` and `'whatsapp'` — ordinary words that happen to sit
+        // inside some refusal, on lines asserting SQL text or a payload field. A regex
+        // literal on a comparison line is unambiguous; a short quoted word is not.
+        const needles = [...line.matchAll(LITERAL)].map((m) => m[1].replace(/\\(.)/g, '$1'))
+          .filter((x) => x.length >= 6)
+          .concat([...line.matchAll(/'([^'\\]{5,})'|"([^"\\]{5,})"/g)].map((m) => m[1] ?? m[2])
+            .filter((x) => x.length >= 12 || ALL.has(x)));
+        for (const text of needles) {
+          for (const [msg, con] of NAMED) if (msg.includes(text)) { named = named ?? con; break; }
+          if (named) break;
+          for (const msg of ALL) if (msg.includes(text)) { unnamed = true; break; }
         }
+        // DIRECTION B — our own message text appearing in the line, in any spelling.
+        if (!named) {
+          for (const { t: term, con, short } of TERMS) {
+            if (!line.includes(term)) continue;
+            // A short whole message must be QUOTED, not merely present as a word.
+            if (short && !(line.includes(`'${term}'`) || line.includes(`"${term}"`)
+                           || line.includes(`/${term}/`))) continue;
+            if (con) { named = con; break; }
+            unnamed = true;
+          }
+        }
+        if (named) onNamed.push(`${site}  is ${named}\n       ${t.slice(0, 92)}`);
+        else if (unnamed) unnamedSites.add(site);
       });
     }
 
@@ -1972,21 +2038,29 @@ describe('every table can be addressed and secured', () => {
     assert.deepEqual(onNamed, [],
       'these match the WORDS of a refusal that already carries a NAME. Match `err.constraint` '
       + 'instead — the name is the contract, the message is prose and may be reworded or '
-      + `translated:\n  ${onNamed.join('\n  ')}`);
+      + 'translated. If the message carries something the name cannot (a value the door '
+      + 'interpolated), assert THAT VALUE, which is data you chose, not wording the schema '
+      + `owns:\n  ${onNamed.join('\n  ')}`);
 
-    // AND THE DEBT IS DECLARED SO IT CANNOT GROW QUIETLY. These match a refusal of ours that
-    // has no name yet; each is a door waiting to be converted. The number may FALL freely and
-    // may not rise: a new matcher on our own prose is the class coming back.
-    const DECLARED_UNNAMED = 85;
-    assert.ok(onUnnamed <= DECLARED_UNNAMED,
-      `${onUnnamed} matchers now test our own refusal text, up from ${DECLARED_UNNAMED}. `
-      + 'A new one is this defect class returning: give the refusal a CONSTRAINT name and '
-      + 'match that. If a door was legitimately added with prose and no name, say so here and '
-      + 'raise the number in the same commit.');
-    assert.ok(onUnnamed >= 40,
-      `only ${onUnnamed} matchers were found where ${DECLARED_UNNAMED} were measured — the `
-      + 'literal extractor has probably stopped matching, and a sweep over nothing passes '
-      + 'everything. Lower the declared number only with a commit that shows the conversions.');
+    // AND THE DEBT IS DECLARED SO IT CANNOT GROW QUIETLY. Each is a door waiting to be
+    // named. The number may FALL freely and may not rise.
+    //
+    // IT COUNTS SITES, NOT MATCHERS, and that is deliberate: counting matchers let the
+    // ratchet be turned by a RENAME — rewriting `/x/.test(e.message)` as
+    // `e.message.includes('x')` moved a site from one spelling to another and dropped the
+    // declared number while nothing improved. A ratchet a rename can turn is satisfied
+    // without the property being satisfied, which is the very class this gate drains.
+    const DECLARED_UNNAMED = 101;
+    const debt = unnamedSites.size;
+    assert.ok(debt <= DECLARED_UNNAMED,
+      `${debt} lines now test our own refusal text, up from ${DECLARED_UNNAMED}. A new one is `
+      + 'this defect class returning: give the refusal a CONSTRAINT name and match that. If a '
+      + 'door was legitimately added with prose and no name, say so here and raise the number '
+      + 'in the same commit.');
+    assert.ok(debt >= 60,
+      `only ${debt} lines were found where ${DECLARED_UNNAMED} were measured — the scan has `
+      + 'probably stopped matching, and a sweep over nothing passes everything. Lower the '
+      + 'declared number only in a commit that shows the conversions.');
   });
 
   test('and the definers the WORKER may execute are the ones we named', async () => {

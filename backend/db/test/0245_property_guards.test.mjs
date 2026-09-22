@@ -154,7 +154,10 @@ describe('0245 an offer the property type is not advertised under', () => {
     // wantedBuy, wantedRent and partnership — never by the day. Before 0245 this row went in.
     await assert.rejects(
       () => property(plain, { property_type: 'residentialLand', offer_type: 'dailyRent', offer_group: 'rent' }),
-      (e) => e.code === '23514' && /residentialLand is not advertised as dailyRent/.test(e.message),
+      // The name, plus the two values this test sent — see 0080 for why the values stay and
+      // the prose goes.
+      (e) => e.code === '23514' && e.constraint === 'property_offer_fits_type'
+        && e.message.includes('residentialLand') && e.message.includes('dailyRent'),
       'a plot of land was advertised by the night');
     assert.ok(await property(plain, { offer_type: 'dailyRent', offer_group: 'rent' }),
       'a villa by the night is a pair the catalogue lists, and it was refused');
@@ -166,7 +169,8 @@ describe('0245 an offer the property type is not advertised under', () => {
     const id = await property(plain, { offer_type: 'dailyRent', offer_group: 'rent' });
     await assert.rejects(
       () => db.query(`UPDATE properties SET property_type = 'residentialLand' WHERE id = $1`, [id]),
-      (e) => e.code === '23514' && /residentialLand is not advertised as dailyRent/.test(e.message),
+      (e) => e.code === '23514' && e.constraint === 'property_offer_fits_type'
+        && e.message.includes('residentialLand') && e.message.includes('dailyRent'),
       'the pair rule held on create and let go on edit');
     // The row is untouched, so the refusal was the trigger's and not a later constraint's.
     assert.equal((await db.query('SELECT property_type FROM properties WHERE id = $1', [id])).rows[0].property_type,
