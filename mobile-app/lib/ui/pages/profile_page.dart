@@ -2,6 +2,11 @@
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 import 'package:flutter/material.dart';
+import 'package:real_state/data/api/secure_token_store.dart';
+import 'package:real_state/data/api/sign_out.dart';
+import 'package:real_state/data/api/auth_api.dart';
+import 'package:real_state/data/api/api_config.dart';
+import 'package:real_state/data/api/api_client.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:real_state/data/build_cost.dart';
@@ -953,19 +958,35 @@ class _ProfilePageState extends State<ProfilePage> {
   Future<void> _signOut() async {
     setState(() => isSigningOut = true);
 
-    // Retire this device's push token before the identity behind it is gone.
-    // Without it the next person to sign in on this phone keeps receiving the
-    // previous user's notifications — a privacy leak, not a stale badge.
-    await PushService.instance.unbind();
+    if (ApiConfig.enabled) {
+      // The API build (55c): A5 revokes the session and forgets this device's
+      // push token in ONE transaction, the keystore is cleared whatever the
+      // server said, and the stored phone goes with the tokens — the order is
+      // `apiSignOut`'s contract, held by its test.
+      await apiSignOut(
+        filedPushToken: () => PushService.instance.filedToken,
+        unbindLocally: () => PushService.instance.unbind(forgetRemotely: false),
+        logout: (String? token) => AuthApi(ApiClient.fromEnvironment(tokens: SecureTokenStore())).logout(pushToken: token),
+        forgetStoredPhone: () async => (await SharedPreferences.getInstance()).remove('phone'),
+        // The type only: a message is not ours to print, and nothing here may
+        // echo the push token.
+        onFailure: (String step, Object e) => debugPrint('sign-out: $step failed (${e.runtimeType})'),
+      );
+    } else {
+      // Retire this device's push token before the identity behind it is gone.
+      // Without it the next person to sign in on this phone keeps receiving the
+      // previous user's notifications — a privacy leak, not a stale badge.
+      await PushService.instance.unbind();
 
-    // End the Firebase session too. Clearing the stored phone only hides the
-    // account from this app's own routing; the session outlives it, refreshes
-    // itself, and would leave the next person on this device holding a valid
-    // `request.auth.uid` for the account that just signed out.
-    await Session.signOut();
+      // End the Firebase session too. Clearing the stored phone only hides the
+      // account from this app's own routing; the session outlives it, refreshes
+      // itself, and would leave the next person on this device holding a valid
+      // `request.auth.uid` for the account that just signed out.
+      await Session.signOut();
 
-    final SharedPreferences pref = await SharedPreferences.getInstance();
-    await pref.remove('phone');
+      final SharedPreferences pref = await SharedPreferences.getInstance();
+      await pref.remove('phone');
+    }
 
     // The النفاذ gate is cached for the run. The next account may be told
     // something different, and a gate held across accounts is a fact about

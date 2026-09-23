@@ -6,6 +6,10 @@ import 'dart:io' show Platform;
 
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
+import 'package:real_state/data/api/secure_token_store.dart';
+import 'package:real_state/data/api/push_tokens_api.dart';
+import 'package:real_state/data/api/api_config.dart';
+import 'package:real_state/data/api/api_client.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -66,7 +70,17 @@ class PushService {
   // only where push actually does something.
   FirebaseMessaging get _messaging => FirebaseMessaging.instance;
 
-  PushTokensFirestore get _tokens => PushTokensFirestore();
+  /// Where the token is filed: the API when the build names one (V1/V2 under
+  /// the bearer), else Firestore under the phone. A test sets [tokenSink]
+  /// before the first bind; the choice is made once, on first use.
+  PushTokenSink? tokenSink;
+  PushTokenSink? _sinkChosen;
+  PushTokenSink get _tokens => _sinkChosen ??=
+      tokenSink ?? (ApiConfig.enabled ? PushTokensApi(ApiClient.fromEnvironment(tokens: SecureTokenStore())) : PushTokensFirestore());
+
+  /// The token this device last filed, for a sign-out that forgets it in the
+  /// same transaction as the session (A5). Null before the first file.
+  String? get filedToken => _token;
 
   /// Set by `main.dart` onto `MaterialApp.navigatorKey`.
   ///
@@ -287,7 +301,7 @@ class PushService {
 
   /// Sign-out. Deletes this device's token so the next person to use the phone
   /// does not receive the previous user's notifications.
-  Future<void> unbind() async {
+  Future<void> unbind({bool forgetRemotely = true}) async {
     _refreshSub?.cancel();
     _refreshSub = null;
 
@@ -302,7 +316,7 @@ class PushService {
       // sign-in's register rather than skipped as "already filed".
       final SharedPreferences prefs = await SharedPreferences.getInstance();
       await prefs.remove(_filedTokenKey(phone));
-      if (token == null) return;
+      if (token == null || !forgetRemotely) return;
       await _tokens.unregister(phone: phone, token: token);
     } catch (e, s) {
       // Best effort: a user signing out must never be blocked by this, and the

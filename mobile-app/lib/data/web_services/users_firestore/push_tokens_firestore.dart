@@ -2,6 +2,7 @@
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:real_state/data/api/push_tokens_api.dart';
 
 /// Data access for `users/{phone}/fcmTokens`.
 ///
@@ -20,7 +21,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 /// Read budget: registering costs one write per app launch **at most**, and
 /// usually zero — [register] skips the write when the token has not changed
 /// since the last launch, which is the overwhelmingly common case.
-class PushTokensFirestore {
+class PushTokensFirestore implements PushTokenSink {
   PushTokensFirestore({FirebaseFirestore? firestore}) : _injectedDb = firestore;
 
   final FirebaseFirestore? _injectedDb;
@@ -61,6 +62,7 @@ class PushTokensFirestore {
   ///
   /// `merge: true` so a device re-registering keeps whatever fields a newer
   /// build has added to its row.
+  @override
   Future<void> register({
     required String phone,
     required String token,
@@ -84,6 +86,7 @@ class PushTokensFirestore {
   /// Without this, the previous user's notifications keep arriving on a device
   /// somebody else is now signed in on, which is a privacy leak rather than a
   /// cosmetic bug.
+  @override
   Future<void> unregister({
     required String phone,
     required String token,
