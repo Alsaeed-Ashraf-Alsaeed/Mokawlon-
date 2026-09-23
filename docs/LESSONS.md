@@ -1468,3 +1468,27 @@ Six arms closed this: no filter, singular, plural, single-value-coerced-to-a-lis
 **4. Widening a parameter type trades away a refusal the compiler was giving for free.**
 
 The client's query map went from `Map<String, String?>` to `Map<String, Object?>` to carry a repeated key, and the null check became a type allowlist. A wrong-typed value used to be a compile error; it is now silently left out of the URL — and a dropped board parameter is a dropped filter, which widens a listing rather than failing closed. Whenever a map is widened to carry one new value shape, the refusal the narrow type provided has to be rebuilt explicitly, or it was spent on the feature.
+
+### Batch 54a — a filter is a read of the column it filters
+
+**1. Three projection pins on one value, and the value was readable under all three.**
+
+The public contractor card publishes `joinedAt` deliberately coarsened — `to_char(d.created_at AT TIME ZONE 'Asia/Riyadh','YYYY-MM-DD')` — and the repo states why in capitals in its own test: *"THE JOIN DATE IS A DAY, NOT AN INSTANT: the exact creation time is a near-unique key."* 54a added a public `joinedAfter` typed `date-time`, comparing `d.created_at > $1` against the raw column.
+
+A `WHERE` clause is a read of the column it names, one bit per request. Two contractors ten minutes apart on one Riyadh day: both cards report the same date; a cutoff between them returned one of the two; cutoffs one second either side of the first returned two and one. About thirty-seven public, unauthenticated requests recover a five-year-wide instant to the millisecond — `city` and `trade` isolate the target, and the card's own `id` is watched appearing and vanishing.
+
+Three assertions were green the whole time: *"the instant is not SELECTed"*, core's SQL-text pin on the WHERE clause, and the **website's** SQL-text pin on the same clause in another package, which the pre-push hook found and neither session knew existed. Each answers *does the code say X*. None answers *can a caller learn Y*.
+
+The arm that does answer it: two rows that must be indistinguishable, and every parameter value returns **both or neither** — with a third control, *a cutoff after both returns neither*, without which a fix that simply ignored the parameter passes everything.
+
+So: when a field reaches a surface in a reduced form, enumerate the **predicates** the surface offers on that column and require each to be no finer than the published form. A coarsened publication is decorative otherwise, and a projection pin cannot see a predicate, because a predicate is not a projection.
+
+**2. Fixing a datetime parameter's basis can open its granularity, and they are separate decisions.**
+
+A bare `format: 'date'` compared against a `timestamptz` resolves by the database **session's** `TimeZone` — one literal measured at seven hours of spread across UTC, Asia/Riyadh and America/New_York — so declaring `date-time` was right, and necessary before a Riyadh box exists to make it bite. It is also exactly what made sub-day questions askable for the first time: the previous caller could physically only send Riyadh midnights.
+
+Which instant a parameter names, and how finely it may name it, are independent properties and both have to be decided. Only the first was, and the second became the finding. The fix keeps both: `date-time` on the wire, truncated in SQL to the Riyadh day.
+
+**3. Constant-folding the parameter keeps a range sargable; wrapping the column does not.**
+
+`d.created_at > (date_trunc('day', $1::timestamptz AT TIME ZONE 'Asia/Riyadh') AT TIME ZONE 'Asia/Riyadh')` plans as an `Index Cond` with the constant folded to Riyadh midnight. The other obvious spelling — `to_char(created_at AT TIME ZONE 'Asia/Riyadh','YYYY-MM-DD') > 'YYYY-MM-DD'` — plans as a `Filter` and loses the index. Measured as three arms with the losing form as the control, because "still sargable" is a claim about the planner and the planner will say so.
