@@ -39,6 +39,12 @@ import '../widgets/ideas/save_to_ideabook_sheet.dart';
 import '../widgets/moderation/moderation_menu.dart';
 import 'idea_photo_page.dart';
 
+/// Whether a handed-in model must be fetched before it is the profile: true
+/// for a directory card from the API (a popup's worth, no phone), false for
+/// a Firestore document, which is already the whole profile. Pure, so the
+/// read count is held by a test and not by a reading.
+bool profileNeedsFetch(UserModel worker) => worker.phone.trim().isEmpty;
+
 class EachWorkerPage extends StatefulWidget {
   const EachWorkerPage({Key? key, required this.worker}) : super(key: key);
 
@@ -368,7 +374,12 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
       loadReviews();
       loadHire();
     }
-    _fetchProfile();
+    // Only a model that is NOT the document fetches (54c fix, c8): a Firestore
+    // model IS the document — every caller on that build already paid its
+    // read, five of them a moment before pushing this page — and a second
+    // read would buy nothing on the build that ships. An API card is a
+    // popup's worth and carries no phone, so it fetches.
+    if (profileNeedsFetch(eachWorker!)) _fetchProfile();
     // No force-unwrap: `currentUserModel` is filled in asynchronously after
     // sign-in, so it can legitimately still be null here.
     currentUser = isGuestUser ? null : usersCubit.currentUserModel;

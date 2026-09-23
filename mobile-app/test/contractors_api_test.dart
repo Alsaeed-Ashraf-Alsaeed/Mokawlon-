@@ -17,6 +17,7 @@ import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/data/models/rate__model.dart';
 import 'package:real_state/data/models/verification.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
+import 'package:real_state/ui/pages/each_worker_page.dart' show profileNeedsFetch;
 
 const Map<String, dynamic> _places = <String, dynamic>{
   'regions': <Map<String, dynamic>>[<String, dynamic>{'id': 1, 'name': 'منطقة الرياض'}],
@@ -231,6 +232,7 @@ void main() {
       expect(r1.hasReply, isTrue);
       expect(r1.criteria.length, 4, reason: 'a fifth key the enum does not name is dropped');
       expect(r1.rateAdderPhone, '', reason: 'the rater is a name only, by design');
+      expect(DateTime.tryParse(r1.projectDate), isNull, reason: 'the «موثّق» sentinel must never half-parse as a date (c8)');
       final RateModel r2 = page.reviews[1];
       expect(r2.isVerified, isFalse);
       expect(r2.displayName, 'عميل');
@@ -248,6 +250,16 @@ void main() {
       expect(none.reviews, isEmpty);
       expect(none.exhausted, isTrue);
       await expectLater(api.fetchReviews('a', startAfter: const PageCursor('junk')), throwsA(isA<ApiException>().having((ApiException e) => e.code, 'code', 'bad_cursor')));
+    });
+  });
+
+  group('the profile page reads once (54c fix, c8)', () {
+    test('a Firestore model is the document and is not fetched again; an API card, which has no phone, is', () {
+      final UserModel document = UserModel.fromJson(<String, dynamic>{'name': 'مؤسسة', 'phone': '+966552180147', 'wasCustomer': false});
+      final UserModel card = UserModel.fromJson(contractorJsonFromApi(_card('c'), PlaceNames.fromJson(_places), TradeNames.fromJson(_trades)));
+      expect(profileNeedsFetch(document), isFalse, reason: 'a second read of a document already held is a billed read for nothing');
+      expect(profileNeedsFetch(card), isTrue);
+      expect(profileNeedsFetch(UserModel.fromJson(<String, dynamic>{'name': 'x', 'phone': '  ', 'wasCustomer': false})), isTrue, reason: 'whitespace is no phone');
     });
   });
 
