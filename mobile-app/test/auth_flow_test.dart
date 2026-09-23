@@ -130,6 +130,33 @@ void main() {
     await c2.close();
   });
 
+  test('the existence check is refused at the SOURCE on the API build, whatever a page does', () async {
+    final _Server s = _Server((http.Request req) => _refuse(404, 'not_found'));
+    final AuthCubit c = s.cubit();
+    await expectLater(c.checkUserExistanceFromCubit(_phone), throwsStateError);
+    expect(s.requests, isEmpty, reason: 'no query of any kind was issued');
+    await c.close();
+  });
+
+  test('a profile write refused AFTER registration is not a failed sign-up: the account exists, the tokens stand, the phone is known', () async {
+    final _Server s = _Server((http.Request req) {
+      if (req.url.path.endsWith('/otp/verify')) return _ok(<String, dynamic>{'isNew': true, 'signupToken': 'tkt-3', 'signupValidUntil': '2026-09-23T12:15:00.000Z'});
+      if (req.url.path.endsWith('/auth/register')) return _ok(_tokens('01a0-me'));
+      if (req.method == 'PATCH') return _refuse(400, 'invalid', <String, dynamic>{'field': 'cityId'});
+      if (req.url.path.endsWith('/me')) return _ok(_me(role: 'contractor'));
+      return _refuse(404, 'not_found');
+    });
+    final AuthCubit c = s.cubit();
+    await c.verifyCode('123456', phone: _phone);
+    final UserModel me = await c.completeApiSignUp(model: UserModel.fromJson(<String, dynamic>{'name': 'مؤسسة', 'phone': _phone, 'wasCustomer': false, 'location': 'الخرج', 'services': <String>['سباكة']}));
+    expect(me.phone, _phone);
+    expect(c.signedInPhone, _phone);
+    expect(s.store.writes, 1);
+    expect(s.calls().where((String call) => call.startsWith('PATCH')).length, 1, reason: 'B2 was tried once and refused');
+    expect(s.calls().where((String call) => call.contains('/me/services')), isEmpty, reason: 'the refusal stops the chain; the profile page is where the rest is set');
+    await c.close();
+  });
+
   test('a wrong code carries the count, an expired one clears the cooldown, and registering without a ticket is refused by name', () async {
     final _Server s = _Server((http.Request req) => (jsonDecode(req.body) as Map)['code'] == '000000'
         ? _refuse(400, 'wrong_code', <String, dynamic>{'attemptsRemaining': 3})

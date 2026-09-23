@@ -12,6 +12,7 @@ import 'package:flutter/cupertino.dart'
 import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
 import 'package:real_state/data/api/secure_token_store.dart';
+import 'package:real_state/data/api/session_bootstrap.dart';
 import 'package:real_state/data/api/me_api.dart';
 import 'package:real_state/data/api/api_config.dart';
 import 'package:real_state/data/api/api_client.dart';
@@ -435,17 +436,17 @@ Future setUserPhone() async {
   // whose. A stored phone with no Firebase session behind it is the NORMAL
   // state there, so the Firestore-era re-login check must not run.
   if (ApiConfig.enabled) {
-    if (userPhone == null && await SecureTokenStore().read() != null) {
-      try {
-        final String phone = (await MeApi(ApiClient.fromEnvironment(tokens: SecureTokenStore())).me()).phone;
-        if (phone.isNotEmpty) {
-          await pref1.setString('phone', phone);
-          userPhone = phone;
-        }
-      } catch (e) {
-        debugPrint('main: tokens present but /me did not answer: $e');
-      }
-    }
+    final SecureTokenStore store = SecureTokenStore();
+    userPhone = await resolveStoredPhone(
+      storedPhone: userPhone,
+      tokens: store,
+      phoneFromMe: () async => (await MeApi(ApiClient.fromEnvironment(tokens: store)).me()).phone,
+      storePhone: (String phone) => pref1.setString('phone', phone),
+      forgetPhone: () async {
+        debugPrint('main: a stored phone with no tokens behind it; signing out.');
+        await pref1.remove('phone');
+      },
+    );
     return;
   }
   if (Session.migrationRequired && Session.needsReauth(userPhone)) {

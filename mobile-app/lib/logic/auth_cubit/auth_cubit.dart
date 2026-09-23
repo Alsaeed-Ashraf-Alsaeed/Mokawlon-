@@ -141,6 +141,14 @@ class AuthCubit extends Cubit<AuthStates> {
 
 
   Future<bool> checkUserExistanceFromCubit(String phone) async {
+    // Removed at the SOURCE on the API build, not only at the pages (c8, 55b):
+    // a pre-code existence answer is the enumeration oracle A1 refuses to be,
+    // and a page that kept its guard on the toast and dropped it on the query
+    // would bring it back. No caller on this build may ask.
+    _armApi();
+    if (apiSignIn) {
+      throw StateError('no account-existence check before the code on the API build');
+    }
     return await usersFirestore.checkUserExistance(phone);
   }
 
@@ -186,12 +194,21 @@ class AuthCubit extends Cubit<AuthStates> {
     final String theName = (name ?? model?.name ?? '').trim();
     final String theRole = role ?? (model == null || model.wasCustomer ? 'customer' : 'contractor');
     await authApi!.register(signupToken: verified.signupToken!, name: theName, role: theRole);
+    // From here the account EXISTS and the tokens are stored: a refusal of the
+    // profile writes below is not a failed sign-up — the ticket is spent, a
+    // retry would meet «انتهت صلاحية التسجيل» for an account that is there —
+    // so they are best effort, logged, and the profile page is where a missing
+    // city or trade is set later (c8, 55b).
     UserModel me = await meApi!.me();
-    final int? cityId = model == null || placesApi == null ? null : await MeApi.cityIdFor(placesApi!, model.location);
-    if (cityId != null) me = await meApi!.patchMe(cityId: cityId);
-    if (theRole == 'contractor' && model != null && tradesApi != null) {
-      final List<int> tradeIds = await MeApi.tradeIdsFor(tradesApi!, model.services);
-      if (tradeIds.isNotEmpty) me = await meApi!.putServices(tradeIds);
+    try {
+      final int? cityId = model == null || placesApi == null ? null : await MeApi.cityIdFor(placesApi!, model.location);
+      if (cityId != null) me = await meApi!.patchMe(cityId: cityId);
+      if (theRole == 'contractor' && model != null && tradesApi != null) {
+        final List<int> tradeIds = await MeApi.tradeIdsFor(tradesApi!, model.services);
+        if (tradeIds.isNotEmpty) me = await meApi!.putServices(tradeIds);
+      }
+    } catch (e) {
+      debugPrint('AuthCubit: registered, but the profile was not saved: $e');
     }
     signedInPhone = me.phone;
     return me;
