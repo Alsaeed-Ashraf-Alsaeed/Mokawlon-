@@ -903,7 +903,12 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
         additionalProperties: false,
         properties: {
           offerGroup: { type: 'string', maxLength: 40 },
-          category: { type: 'string', maxLength: 60 },
+          // ONE key, no comma: `cement,steel` used to be accepted and compared as one literal
+          // (an empty board, silently). Several keys are `categories` (53b fix, c8).
+          category: { type: 'string', maxLength: 60, pattern: '^[^,]+$' },
+          // A whole group at once — what the board's primary filter is. ajv coerces a single
+          // `categories=x` to ['x']; an empty list is refused rather than read as "everything".
+          categories: { type: 'array', items: { type: 'string', maxLength: 60, pattern: '^[^,]+$' }, minItems: 1, maxItems: 10 },
           city: { type: 'integer', minimum: 1 },
           region: { type: 'integer', minimum: 1 },
           district: { type: 'integer', minimum: 1 },
@@ -937,7 +942,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
   }, async (req, reply) => {
     if (!deps.db) return reply.code(503).send({ error: { code: 'not_configured' } });
     const q = req.query as {
-      offerGroup?: string; category?: string; city?: number; region?: number;
+      offerGroup?: string; category?: string; categories?: string[]; city?: number; region?: number;
       district?: number; condition?: string; brand?: string; deliveryOnly?: boolean;
       qtyMin?: number; priceMin?: number; priceMax?: number; postedAfter?: string;
       sort?: ListSort; limit?: number; cursor?: string;

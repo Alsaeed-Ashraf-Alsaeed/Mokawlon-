@@ -61,7 +61,9 @@ ListingDealStatus _dealStatusFrom(dynamic value) {
   // sale. A WORD this build does not know is a newer state — the day the
   // vocabulary gains a member, an old build is still installed — and the wrong
   // direction to be wrong in is "for sale": it shows, marked reserved, and is
-  // never presented as available (mokawlon-c8, 53a).
+  // never presented as available (mokawlon-c8, 53a). Load-bearing on `isLive`,
+  // which drops only `sold`: `reserved` stays on the board with its chip — an
+  // unknown word must not vanish a listing either.
   return raw.isEmpty ? ListingDealStatus.available : ListingDealStatus.reserved;
 }
 

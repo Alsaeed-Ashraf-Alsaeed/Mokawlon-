@@ -62,14 +62,16 @@ class ApiClient {
       };
 
   /// `GET path?query`, decoded. A `null` query value is left out, so a caller
-  /// passes its optional filters without branching.
+  /// passes its optional filters without branching; a `List<String>` value is
+  /// sent as a repeated key (`categories=a&categories=b`), which is how the
+  /// API takes a plural.
   Future<Map<String, dynamic>> getJson(
     String path, {
-    Map<String, String?> query = const <String, String?>{},
+    Map<String, Object?> query = const <String, Object?>{},
   }) async {
-    final Map<String, String> params = <String, String>{
-      for (final MapEntry<String, String?> e in query.entries)
-        if (e.value != null) e.key: e.value!,
+    final Map<String, Object> params = <String, Object>{
+      for (final MapEntry<String, Object?> e in query.entries)
+        if (e.value is String || e.value is List<String>) e.key: e.value!,
     };
     final Uri base = Uri.parse('$baseUrl$path');
     final Uri url = params.isEmpty ? base : base.replace(queryParameters: params);

@@ -3,6 +3,7 @@
 // المؤلف: السيد بدير
 import '../marketplace/listing_schema.dart';
 import '../models/listing_model.dart';
+import '../../data.dart';
 import '../web_services/users_firestore/listings_firestore.dart' show ListingsPage;
 import 'api_client.dart';
 import 'listings_reads.dart';
@@ -47,22 +48,29 @@ class ListingsApi implements ListingsReads {
     int? limit,
   }) async {
     final PlaceNames names = await _places.catalogue();
+    // The same normalisation the Firestore twin does FIRST (53b fix, c8): the
+    // «الكل» sentinel and whitespace are "no place", never a name to look up —
+    // the interface promises the caller cannot tell which store answered.
+    final String wanted = AllCities.placeOrNull(place) ?? '';
     // The picker speaks names; the API takes ids. A region's own row filters
     // with `region=` (every city in it); a city with `city=`; a district only
-    // under its city. An unknown name sends no clause rather than a wrong id.
-    final int? cityId = place.isEmpty ? null : names.cityId(place);
+    // under its city.
+    final int? cityId = wanted.isEmpty ? null : names.cityId(wanted);
     // A place the catalogue does not know matches NOTHING — what the Firestore
     // board did with an unknown tag — never the whole board with the clause dropped.
-    if (place.isNotEmpty && cityId == null) return ListingsPage.end;
+    if (wanted.isNotEmpty && cityId == null) return ListingsPage.end;
     final bool region = cityId != null && names.isRegion(cityId);
     final int? districtId = cityId == null || region || district.isEmpty ? null : names.districtId(cityId, district);
     final bool priced = sort != ListingSort.newest;
-    final Map<String, dynamic> json = await _client.getJson('/listings', query: <String, String?>{
+    final Map<String, dynamic> json = await _client.getJson('/listings', query: <String, Object?>{
       'offerGroup': offerGroup.name,
       if (cityId != null) region ? 'region' : 'city': '$cityId',
       if (districtId != null) 'district': '$districtId',
-      // The API takes ONE category; several are narrowed on the page below.
+      // One key is `category`; a whole group is `categories`, repeated — the
+      // server narrows, never the page (53b fix, c8: a group filter that
+      // narrowed on the phone was a scan of the whole board).
       if (categories.length == 1) 'category': categories.first,
+      if (categories.length > 1) 'categories': categories.toList(),
       // The since-window is a bare local date (see PostedSince.cutoff); the
       // API wants a date-time, so it is sent as that day's midnight in Riyadh.
       if (postedAfter != null && postedAfter.isNotEmpty) 'postedAfter': '${postedAfter}T00:00:00+03:00',
@@ -75,16 +83,13 @@ class ListingsApi implements ListingsReads {
       if (startAfter != null) 'cursor': '${startAfter.token}',
       'limit': '${limit ?? pageSize}',
     });
-    final ListingsPage page = _page(json, names);
-    if (categories.length <= 1) return page;
-    final Set<String> wanted = categories.toSet();
-    return page.withListings(page.listings.where((Listing l) => wanted.contains(l.category)).toList());
+    return _page(json, names);
   }
 
   @override
   Future<ListingsPage> fetchStrip({int? limit}) async {
     final PlaceNames names = await _places.catalogue();
-    final Map<String, dynamic> json = await _client.getJson('/listings/strip', query: <String, String?>{'limit': '${limit ?? stripSize}'});
+    final Map<String, dynamic> json = await _client.getJson('/listings/strip', query: <String, Object?>{'limit': '${limit ?? stripSize}'});
     // The strip is a bare array: one page, no cursor, nothing behind it.
     final List<dynamic> items = json['value'] is List ? json['value'] as List : const <dynamic>[];
     return ListingsPage(listings: _rows(items, names), cursor: null, exhausted: true);

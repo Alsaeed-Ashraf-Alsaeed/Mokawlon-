@@ -396,13 +396,14 @@ void main() {
   test('no group has more leaves than a board filter can query', () {
     // A group filter is not stored; it expands to an `in` over the group's
     // leaf keys, sliced at ten in `listings_firestore.dart` and in the site's
-    // `categoryKeys` because an `in` beside an `array-contains` runs one query
+    // `categoryKeys` (and `maxItems: 10` on the API's `categories`, which the
+    // app's `ListingsApi` sends whole) because an `in` beside an `array-contains` runs one query
     // per value. An eleventh type is not an error anywhere — it is simply
     // never returned by its own group's filter.
     for (final ListingGroup group in ListingGroup.values) {
       expect(typesInGroup(group).length, lessThanOrEqualTo(10),
           reason: '${group.name} has more types than the board queries; '
-              'raise the slice in BOTH clients or split the group');
+              'raise the slice in both clients AND the API\'s maxItems, or split the group');
     }
   });
 }

@@ -15,6 +15,7 @@ import pg from 'pg';
 import { listListings, listingStrip, listingSitemap, liveListingCount, SORTS, type Sort } from '../../core/src/listings.ts';
 import { encodeCursor, decodeCursor } from '../../core/src/cursor.ts';
 import { describeRejection } from '../../core/src/errors.ts';
+import { buildServer } from '../src/server.ts';
 
 const CONN = process.env.DATABASE_URL ?? '';
 const REQUIRED = process.env.MK_DB_OPTIONAL !== '1';
@@ -470,6 +471,56 @@ describe('the board pages over real rows, and an unpriced listing is not free', 
     // `card()` passes it through rather than reading zero as a sentinel.
     assert.equal(page.items.find((i) => i.slug === 'h1-e')?.price, null);
     assert.equal(page.items.find((i) => i.slug === 'h1-e')?.priceText, 'السعر بعد المعاينة');
+  });
+});
+
+describe('a whole group at once (53b fix, c8): H1 takes `categories`', () => {
+  test('several keys narrow the board to those keys on the server; one key with a comma is refused', async (t) => {
+    if (needDb(t)) return;
+    // Fixtures need the owner (the app cannot insert approved rows); the route runs as the app.
+    // Everything after connect() is inside the try, so a killed run leaves neither a client
+    // open nor a row behind — and the sweep at the start clears what one still did.
+    const db = new pg.Client({ connectionString: CONN }); await db.connect();
+    const PHONE = '+966552180139';
+    const sweep = async () => {
+      await db.query('BEGIN'); await db.query("SELECT set_config('app.role', 'etl', true)");
+      await db.query('DELETE FROM listing_images WHERE listing_id IN (SELECT id FROM listings WHERE owner_id IN (SELECT id FROM accounts WHERE phone = $1))', [PHONE]);
+      await db.query('DELETE FROM listings WHERE owner_id IN (SELECT id FROM accounts WHERE phone = $1)', [PHONE]);
+      await db.query('DELETE FROM accounts WHERE phone = $1', [PHONE]);
+      await db.query('COMMIT');
+    };
+    let app: ReturnType<typeof buildServer> | null = null;
+    try {
+      await sweep();
+      const stamp = Date.now().toString(36);
+      const owner = (await db.query("INSERT INTO accounts (phone, name, slug) VALUES ($1, 'بائع', $2) RETURNING id", [PHONE, `grp-${stamp}`])).rows[0].id as string;
+      const keys = (await db.query("SELECT type_key FROM listing_type_offers WHERE offer_key = 'sale' GROUP BY type_key ORDER BY type_key LIMIT 3")).rows.map((row: { type_key: unknown }) => String(row.type_key));
+      assert.equal(keys.length, 3, 'three sale categories in the seed');
+      await db.query('BEGIN');
+      try {
+        for (const k of keys) {
+          const id = (await db.query(`INSERT INTO listings (owner_id, slug, title, category_key, offer_type, offer_group, price, quantity) VALUES ($1, $2, 'صنف للتجربة', $3, 'sale', 'sale', 10, 1) RETURNING id`, [owner, `grp-${stamp}-${k}`, k])).rows[0].id;
+          await db.query("INSERT INTO listing_images (listing_id, ordinal, url) VALUES ($1, 1, 'https://files.mokawlon.com/public/images/g.webp')", [id]);
+          await db.query("UPDATE listings SET status = 'approved', reviewed_at = now() WHERE id = $1", [id]);
+        }
+        await db.query('COMMIT');
+      } catch (e) { await db.query('ROLLBACK'); throw e; }
+      app = buildServer({ probes: [], keys: [], db: pool! });
+      const two = await app.inject({ method: 'GET', url: `/api/v1/listings?offerGroup=sale&categories=${keys[0]}&categories=${keys[2]}&limit=50` });
+      assert.equal(two.statusCode, 200, two.body);
+      const got = (two.json().items as { categoryKey: string; id: string }[]).map((i) => i.categoryKey);
+      assert.ok(got.length >= 2 && got.every((k) => k === keys[0] || k === keys[2]), `rows outside the two keys: ${got}`);
+      assert.ok(got.includes(keys[0]) && got.includes(keys[2]), 'both wanted keys answered');
+      const one = await app.inject({ method: 'GET', url: `/api/v1/listings?offerGroup=sale&categories=${keys[1]}&limit=50` });
+      assert.deepEqual([...new Set((one.json().items as { categoryKey: string }[]).map((i) => i.categoryKey))], [keys[1]], 'a single categories= is that one key');
+      for (const bad of [`category=${keys[0]},${keys[1]}`, `categories=${keys[0]},${keys[1]}`, 'categories=']) {
+        const res: { statusCode: number; body: string } = await app.inject({ method: 'GET', url: `/api/v1/listings?offerGroup=sale&${bad}` });
+        assert.equal(res.statusCode, 400, `${bad} answered ${res.statusCode}: ${res.body}`);
+      }
+    } finally {
+      await app?.close();
+      try { await sweep(); } finally { await db.end(); }
+    }
   });
 });
 

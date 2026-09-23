@@ -126,9 +126,10 @@ export interface ListingQuery {
   category?: string;
   /**
    * Several category keys at once — a whole `listing_groups` group, as the website's
-   * board offers (6a), the way G1's `types` carries a `PropertyGroup`. Not on H1's
-   * querystring. Empty matches nothing, never everything: a group whose types all left
-   * the catalogue is not a request for every category.
+   * board offers (6a), the way G1's `types` carries a `PropertyGroup`. On H1's querystring
+   * as `categories` since 53b (the phone cannot call in-process as the website does). Empty
+   * matches nothing, never everything: a group whose types all left the catalogue is not a
+   * request for every category.
    */
   categories?: readonly string[];
   city?: number;

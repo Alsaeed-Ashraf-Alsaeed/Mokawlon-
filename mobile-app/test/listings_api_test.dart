@@ -97,16 +97,28 @@ void main() {
           reason: 'the window goes whenever the cubit hands one over — the API, unlike the Firestore index, takes it under any sort');
     });
 
-    test('several categories are narrowed on the page, not sent; the verdict survives the narrowing', () async {
+    test('a whole group is sent as repeated categories=, and the page is taken as the server narrowed it', () async {
       final _Server s = _Server((http.Request req) => _ok(<String, dynamic>{
-            'items': <dynamic>[_card('a', category: 'cement'), _card('b', category: 'steel'), _card('c', category: 'sand')],
+            'items': <dynamic>[_card('a', category: 'cement'), _card('c', category: 'sand')],
             'nextCursor': 'more',
           }));
       final ListingsPage page = await s.api().fetchBoard(offerGroup: ListingOfferGroup.sale, categories: const <String>['cement', 'sand']);
-      expect(s.requests.last.url.queryParameters.containsKey('category'), isFalse);
+      final http.Request req = s.requests.last;
+      expect(req.url.queryParameters.containsKey('category'), isFalse);
+      expect(req.url.queryParametersAll['categories'], <String>['cement', 'sand']);
       expect(page.listings.map((Listing l) => l.id).toList(), <String>['a', 'c']);
       expect(page.exhausted, isFalse);
       expect(page.cursor?.token, 'more');
+    });
+
+    test('the place is normalised as the Firestore twin normalises it: the sentinel and whitespace are no place', () async {
+      final _Server s = _Server((http.Request req) => _ok(<String, dynamic>{'items': <dynamic>[], 'nextCursor': null}));
+      final ListingsApi api = s.api();
+      await api.fetchBoard(offerGroup: ListingOfferGroup.sale, place: 'الكل');
+      expect(s.requests.last.url.queryParameters.containsKey('city'), isFalse, reason: 'the sentinel is the whole board, not an unknown city');
+      expect(s.requests.last.url.queryParameters.containsKey('region'), isFalse);
+      await api.fetchBoard(offerGroup: ListingOfferGroup.sale, place: ' الخرج ');
+      expect(s.requests.last.url.queryParameters['city'], '11', reason: 'whitespace around a real name is not a different name');
     });
   });
 
