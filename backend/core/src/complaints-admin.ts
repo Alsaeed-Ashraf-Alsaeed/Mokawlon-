@@ -80,6 +80,9 @@ export async function complaintQueue(tx: Queryer, opts: { open?: boolean; cursor
     const { rows: st } = await tx.query('SELECT status::text AS s FROM complaint_statuses WHERE is_open = $1 ORDER BY 1', [opts.open]);
     // Catalogue labels, never a caller's text: each is one of the enum's words.
     const literals = st.map((r) => String(r.s)).filter((x) => /^[a-zA-Z]+$/.test(x)).map((x) => `'${x}'`);
+    // REFUSE, never strip (c8): a label that is not a bare word would otherwise vanish from
+    // the filter and a class of case would quietly leave the moderator's queue.
+    if (literals.length !== st.length) throw new Error('a status label is not a bare word; the queue filter would narrow silently');
     statusFilter = `AND c.status IN (${literals.join(', ')})`;
   }
   const { rows: page } = await tx.query(
