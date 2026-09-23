@@ -1,4 +1,3 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:real_state/data/web_services/users_firestore/users_firestore.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
@@ -102,20 +101,20 @@ void main() {
 /// each contributing contractor has; the rest of the page is padded out with
 /// portfolio-less accounts, which is what real pages look like.
 QueryPage _page(List<int> portfolios, {bool exhausted = false}) {
-  final List<DocumentSnapshot> docs = <DocumentSnapshot>[];
+  final List<PageRow> rows = <PageRow>[];
   for (int i = 0; i < portfolios.length; i++) {
-    docs.add(_contractor('c${_serial++}', portfolios[i]));
+    rows.add(_contractor('c${_serial++}', portfolios[i]));
   }
-  while (docs.length < UsersFirestore.pageSize) {
-    docs.add(_contractor('c${_serial++}', 0));
+  while (rows.length < UsersFirestore.pageSize) {
+    rows.add(_contractor('c${_serial++}', 0));
   }
-  return QueryPage(docs, exhausted: exhausted);
+  return QueryPage(rows, exhausted: exhausted);
 }
 
 int _serial = 0;
 
-DocumentSnapshot _contractor(String id, int projectCount) {
-  return _FakeDoc(<String, dynamic>{
+PageRow _contractor(String id, int projectCount) {
+  return PageRow(id: id, data: <String, dynamic>{
     'phone': id,
     'name': id,
     'wasCustomer': false,
@@ -151,28 +150,4 @@ class _FakeIdeasFirestore extends UsersFirestore {
     if (_pages.isEmpty) return QueryPage.end;
     return _pages.removeAt(0);
   }
-}
-
-// The diagnostic anchors on the doc comment, so the ignore has to sit above it.
-// ignore: subtype_of_sealed_class
-/// Only `data()` is ever called on these. Everything else on the interface is
-/// forwarded to [noSuchMethod], which throws — a fake that quietly answered
-/// calls the loader is not supposed to make would hide a regression.
-///
-/// `DocumentSnapshot` is sealed, and there is no seam to compose against:
-/// [QueryPage] hands back real snapshots because that is what the SDK returns,
-/// so a test that drives the paginator has to supply the same type. The
-/// alternative is a parallel row abstraction threaded through every feed in
-/// `UsersFirestore` for the sake of one test file.
-class _FakeDoc implements DocumentSnapshot<Object?> {
-  _FakeDoc(this._data);
-
-  final Map<String, dynamic> _data;
-
-  @override
-  Object? data() => _data;
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) =>
-      throw UnimplementedError('${invocation.memberName} is not faked');
 }

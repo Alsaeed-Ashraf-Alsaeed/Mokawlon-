@@ -278,8 +278,8 @@ class UsersCubit extends Cubit<UserStates> {
           reset: wantsFirstPage,
         );
 
-        goods.addAll(page.docs
-            .map((e) => GoodModel.fromJson(e.data() as Map))
+        goods.addAll(page.rows
+            .map((PageRow row) => GoodModel.fromJson(row.data))
             .where((GoodModel good) =>
                 !BlockedUsers.instance.contains(good.phone) &&
                 _goodsSeen.admit(good)));
@@ -385,8 +385,8 @@ class UsersCubit extends Cubit<UserStates> {
           service: service,
         );
 
-        workers.addAll(page.docs
-            .map((e) => UserModel.fromJson(e.data() as Map))
+        workers.addAll(page.rows
+            .map((PageRow row) => UserModel.fromJson(row.data))
             .where((UserModel worker) =>
                 !BlockedUsers.instance.contains(worker.phone)));
         _markLoaded(key, completed: page.exhausted);
@@ -422,8 +422,8 @@ class UsersCubit extends Cubit<UserStates> {
         final QueryPage page = await usersFirestore.paginateAllWorkers(
             byRating: true, reset: wantsFirstPage);
 
-        workersByRating.addAll(page.docs
-            .map((e) => UserModel.fromJson(e.data() as Map))
+        workersByRating.addAll(page.rows
+            .map((PageRow row) => UserModel.fromJson(row.data))
             .where((UserModel worker) =>
                 !BlockedUsers.instance.contains(worker.phone)));
         _markLoaded(key, completed: page.exhausted);
@@ -575,9 +575,8 @@ class UsersCubit extends Cubit<UserStates> {
           );
           isFirstRound = false;
 
-          for (final DocumentSnapshot doc in page.docs) {
-            final UserModel contractor =
-                UserModel.fromJson(doc.data() as Map);
+          for (final PageRow row in page.rows) {
+            final UserModel contractor = UserModel.fromJson(row.data);
             if (BlockedUsers.instance.contains(contractor.phone)) continue;
 
             for (final IdeaPhoto photo
@@ -759,8 +758,8 @@ class UsersCubit extends Cubit<UserStates> {
           // [minRowsPerFetch] rows survive it, so a page that held nothing but
           // blocked customers has to read as "found nothing" and pull the next
           // one.
-          final List<AskedService> visible = page.docs
-              .map((e) => AskedService.fromJson(e.data() as Map))
+          final List<AskedService> visible = page.rows
+              .map((PageRow row) => AskedService.fromJson(row.data))
               .where((AskedService service) =>
                   !BlockedUsers.instance.contains(service.customerPhone) &&
                   // Uncategorised requests match everyone — see
@@ -862,7 +861,7 @@ class UsersCubit extends Cubit<UserStates> {
           isFirstRound = false;
 
           myAskedServices.addAll(
-              page.docs.map((e) => AskedService.fromJson(e.data() as Map)));
+              page.rows.map((PageRow row) => AskedService.fromJson(row.data)));
           added += page.length;
 
           if (page.exhausted) {
@@ -1226,26 +1225,40 @@ class UsersCubit extends Cubit<UserStates> {
   /// The pipeline figures for whatever is currently loaded.
   OffersSummary get myOffersSummary => OffersSummary.of(myOffers);
 
-  /// Rebuilds a [MyOffer] from a document and the path it was found at.
+  /// A project under review, owned by the row's PARENT id rather than by its
+  /// payload: the payload's own `customerPhone` predates the rule that checks
+  /// it, and the review write has to address the right subcollection. A row
+  /// with no payload is not a project. Public and pure, like [offerFrom].
+  static AskedService? projectForReviewFrom(PageRow row) {
+    if (row.data.isEmpty) return null;
+    final AskedService project = AskedService.fromJson(row.data);
+    // .../users/{owner}/askedServices/{date} → ancestors [owner].
+    final String owner = row.ancestors.isEmpty ? '' : row.ancestors.last;
+    if (owner.isNotEmpty) project.customerPhone = owner;
+    return project;
+  }
+
+  /// Rebuilds a [MyOffer] from a row and the ancestors it was found under.
   ///
-  /// The parent ids are the only place the project's identity survives a
-  /// collection group query, and reading them costs nothing. A document whose
-  /// path is not the expected depth is skipped rather than guessed at — it is
-  /// not an offer on a project, whatever else it is.
-  static MyOffer? _offerFrom(DocumentSnapshot doc) {
-    final data = doc.data();
-    if (data is! Map) return null;
+  /// The ancestors are the only place the project's identity survives a
+  /// collection group query, and reading them costs nothing. A row whose
+  /// ancestry is not the expected depth is skipped rather than guessed at — it
+  /// is not an offer on a project, whatever else it is. Public and pure so the
+  /// rule is held by a test rather than by a comment.
+  static MyOffer? offerFrom(PageRow row) {
+    if (row.data.isEmpty) return null;
 
     // .../users/{customerPhone}/askedServices/{serviceDate}/applications/{id}
-    final DocumentReference? serviceRef = doc.reference.parent.parent;
-    final DocumentReference? customerRef = serviceRef?.parent.parent;
-    if (serviceRef == null || customerRef == null) return null;
+    // → ancestors [customerPhone, serviceDate], outermost first.
+    if (row.ancestors.length < 2) return null;
+    final String customerPhone = row.ancestors[row.ancestors.length - 2];
+    final String serviceDate = row.ancestors[row.ancestors.length - 1];
+    if (customerPhone.isEmpty || serviceDate.isEmpty) return null;
 
     return MyOffer(
-      application:
-          ServiceApplication.fromJson(Map<String, dynamic>.from(data)),
-      customerPhone: customerRef.id,
-      serviceDate: serviceRef.id,
+      application: ServiceApplication.fromJson(row.data),
+      customerPhone: customerPhone,
+      serviceDate: serviceDate,
     );
   }
 
@@ -1298,8 +1311,8 @@ class UsersCubit extends Cubit<UserStates> {
           isFirstRound = false;
 
           final List<MyOffer> visible = <MyOffer>[];
-          for (final DocumentSnapshot doc in page.docs) {
-            final MyOffer? offer = _offerFrom(doc);
+          for (final PageRow row in page.rows) {
+            final MyOffer? offer = offerFrom(row);
             if (offer == null) continue;
             // An offer on a project posted by somebody this contractor has
             // blocked stays hidden here too, matching every other listing.
@@ -1944,8 +1957,8 @@ class UsersCubit extends Cubit<UserStates> {
           ownerPhone: me,
           reset: wantsFirstPage,
         );
-        myGoods.addAll(page.docs
-            .map((e) => GoodModel.fromJson(e.data() as Map))
+        myGoods.addAll(page.rows
+            .map((PageRow row) => GoodModel.fromJson(row.data))
             .toList());
 
         _markLoaded(key, completed: page.exhausted);
@@ -2369,15 +2382,9 @@ class UsersCubit extends Cubit<UserStates> {
         reset: restart,
       );
       final List<AskedService> parsed = <AskedService>[];
-      for (final DocumentSnapshot doc in page.docs) {
-        final Object? data = doc.data();
-        if (data is! Map) continue;
-        final AskedService project = AskedService.fromJson(data);
-        // The owner is the PARENT document's id, not the payload: the payload's
-        // own `customerPhone` predates the rule that checks it, and the review
-        // write has to address the right subcollection.
-        final String owner = doc.reference.parent.parent?.id ?? '';
-        if (owner.isNotEmpty) project.customerPhone = owner;
+      for (final PageRow row in page.rows) {
+        final AskedService? project = projectForReviewFrom(row);
+        if (project == null) continue;
         parsed.add(project);
       }
       projectsForReview.addAll(parsed);

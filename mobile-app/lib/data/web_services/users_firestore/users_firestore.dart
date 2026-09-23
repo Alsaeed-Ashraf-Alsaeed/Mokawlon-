@@ -3,6 +3,8 @@
 // المؤلف: السيد بدير
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:real_state/data.dart';
+import 'package:real_state/data/api/page.dart';
+export 'package:real_state/data/api/page.dart' show PageRow, QueryPage;
 import 'package:real_state/data/models/asked_service_model.dart';
 import 'package:real_state/data/models/verification.dart';
 import 'package:real_state/data/models/json_parsing.dart';
@@ -34,40 +36,27 @@ class _QueryCursor {
   }
 }
 
-/// One page of documents, together with whether anything is left behind it.
+/// A [PageRow] from a Firestore document: its id, its payload, and the ids of
+/// the documents above it — outermost first — for the two feeds whose parent
+/// identity survives a collection-group query only in the path.
 ///
-/// The pagination methods used to return `List<DocumentSnapshot>?`, where
-/// `null` meant end-of-data and an empty-but-non-null list meant "a page did
-/// arrive, but a client-side filter rejected every row, so keep paging". Two
-/// states that read almost identically at the call site, and every caller had
-/// to remember the difference or silently stop a list early.
-///
-/// Reporting [exhausted] alongside the documents also fixes an off-by-one the
-/// old shape could not express: when the final page comes back short, the
-/// cursor knows it is spent, but the caller only found out on the *next* call.
-/// Until then every list advertised one more page than existed.
-class QueryPage {
-  const QueryPage(this.docs, {required this.exhausted});
-
-  /// Nothing left to read — and no query was issued to find that out.
-  static const QueryPage end =
-      QueryPage(<DocumentSnapshot>[], exhausted: true);
-
-  final List<DocumentSnapshot> docs;
-
-  /// No further page exists behind this one.
-  final bool exhausted;
-
-  bool get isEmpty => docs.isEmpty;
-  bool get isNotEmpty => docs.isNotEmpty;
-  int get length => docs.length;
-
-  /// The same page with [docs] narrowed, for the wrappers that post-filter.
-  ///
-  /// Keeps the cursor's verdict intact: filtering every row out of a page says
-  /// nothing about whether more pages exist.
-  QueryPage withDocs(List<DocumentSnapshot> filtered) =>
-      QueryPage(filtered, exhausted: exhausted);
+/// A document whose payload is not a map (a deleted or malformed row) becomes
+/// a row with an empty payload rather than a crash: the callers already skip
+/// rows a model cannot be built from, and a page must never fail whole for
+/// one bad document.
+PageRow rowFromDocument(DocumentSnapshot doc) {
+  final Object? data = doc.data();
+  final List<String> ancestors = <String>[];
+  DocumentReference? parent = doc.reference.parent.parent;
+  while (parent != null) {
+    ancestors.insert(0, parent.id);
+    parent = parent.parent.parent;
+  }
+  return PageRow(
+    id: doc.id,
+    data: data is Map ? Map<String, dynamic>.from(data) : <String, dynamic>{},
+    ancestors: ancestors,
+  );
 }
 
 /// Narrows [query] to one place, as the city filters mean it.
@@ -184,7 +173,8 @@ class UsersFirestore {
     // cursor *and* handed back, so the caller can mark the list complete now
     // rather than after one more round trip.
     cursor.exhausted = docs.length < pageSize;
-    return QueryPage(docs, exhausted: cursor.exhausted);
+    return QueryPage(docs.map(rowFromDocument).toList(growable: false),
+        exhausted: cursor.exhausted);
   }
 
   /// Whether an account already exists for [phone].
@@ -786,13 +776,10 @@ class UsersFirestore {
     // described as something it is not.
     if (openOnly) return page;
 
-    return page.withDocs(page.docs.where((DocumentSnapshot doc) {
-      final Object? data = doc.data();
-      final bool isOpen =
-          data is Map ? asBool(data['isOpen'], fallback: true) : true;
-      final AskedServiceStatus status = data is Map
-          ? _statusOf(data['status'], isOpen: isOpen)
-          : AskedServiceStatus.open;
+    return page.withRows(page.rows.where((PageRow row) {
+      final bool isOpen = asBool(row.data['isOpen'], fallback: true);
+      final AskedServiceStatus status =
+          _statusOf(row.data['status'], isOpen: isOpen);
       return filter.matchesPublicly(isOpen, status);
     }).toList());
   }
@@ -907,10 +894,8 @@ class UsersFirestore {
 
     if (filter == AskedServiceFilter.all) return page;
 
-    return page.withDocs(page.docs.where((DocumentSnapshot doc) {
-      final Object? data = doc.data();
-      final bool isOpen =
-          data is Map ? asBool(data['isOpen'], fallback: true) : true;
+    return page.withRows(page.rows.where((PageRow row) {
+      final bool isOpen = asBool(row.data['isOpen'], fallback: true);
       return filter.matches(isOpen);
     }).toList());
   }
