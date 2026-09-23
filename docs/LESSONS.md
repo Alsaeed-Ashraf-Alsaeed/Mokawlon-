@@ -1534,3 +1534,25 @@ The implementer departed from it and killed the token at FCM (`deleteToken`). Ev
 **3. An owed action is marked before it is attempted.**
 
 Anything that must survive a dead signal needs its "still owed" mark written *before* the attempt and cleared after it succeeds. Marked only on failure, an attempt that never returns, because the process died mid-call, leaves no mark, and nothing ever finishes it. The mutant that writes the mark only on failure is the test for this, and it goes red.
+
+### Batch 58a: a code that names a failure is not a code that names the state
+
+**1. Read what the answerer says its code means before acting irreversibly on it.**
+
+58a ended a session on the client whenever a signed request came back 401 with any of `session_revoked`, `token_invalid` or `unauthenticated`. Ending the session cleared the store, refresh token included. Only one of those three is a statement about the session: `session_revoked` comes from the database (`app_session_assert`).
+
+`token_invalid` is the verifier's catch-all for any signature failure, including an unknown `kid` after a key rotation. The verifier's own documentation disclaims the question: *"Only the signature and the clock are checked here. Whether the SESSION is still live is the database's answer."* `unauthenticated` on a request the client *signed* means the bearer never arrived, for example because a proxy stripped the header. The refresh does not use the signing key at all, so in both cases the refresh token was still good and a refresh would have recovered the session. The client destroyed it first.
+
+That would have turned every server-side key fault into a mass, irreversible sign-out. Every user would have had to redo a paid OTP at the moment the fault was being fixed.
+
+It was built with the control doing the work. Against a mock whose refresh succeeds, the two verifier codes ended the session without trying a refresh, while `token_expired` against the same mock recovered. The fix routes an ambiguous refusal through the authority that can decide: the refresh. If the refresh is refused, the session ends. If the refresh is good and the retry is still refused, the client throws and keeps the store, because the session has just been proven alive and the fault is the server's.
+
+**2. A "retries are forgiven" rule is tested at the count that breaks it, not at two.**
+
+The server forgives a refresh token presented again within thirty seconds, so a client that lost the answer can retry. It had been tested with two presentations. The rule has two bounds: the clock, and a cap of three siblings. Driven through the real door, four concurrent presentations of one refresh token counted the fourth as theft and revoked the whole family.
+
+The client has five instances that can refresh, each with its own single-flight, all over one shared store. Today at most two of them race on an app open. The limit is two signed features away. A grace rule is two bounds, and a test that exercises one of them has not tested the rule.
+
+**3. A single-flight belongs on the thing that is single.**
+
+Each client's refresh flight guaranteed one refresh per client. The refresh token is one per process, because it lives in one store. A flight per client over a secret per process means N flights. The flight has to be keyed to the store, and not to the store *object*, because each call site constructs its own.
