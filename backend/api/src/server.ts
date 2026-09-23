@@ -82,6 +82,8 @@ import { registerPlanRoutes } from './plan-routes.ts';
 import { registerReviewRoutes } from './review-routes.ts';
 import { registerChatRoutes } from './chat-routes.ts';
 import { registerNotificationRoutes } from './notification-routes.ts';
+import { registerStreamRoutes } from './stream-routes.ts';
+import type { Realtime } from './realtime.ts';
 import type { ObjectStore } from './object-store.ts';
 import { isSessionEnded } from '../../core/src/actor.ts';
 
@@ -98,6 +100,8 @@ export interface ServerDeps {
   auth?: AuthDeps;
   /** Where uploaded bytes go (U1, U2). Absent until a store box exists: those routes 503. */
   store?: ObjectStore;
+  /** The LISTEN hub the streams fan out from (J7, K3). Absent: those routes 503. */
+  realtime?: Realtime;
   /**
    * Which proxy's `X-Forwarded-For` to believe for the caller's address — the per-IP
    * sign-in meters key on it. Behind Caddy on the same box that is the loopback; `false`
@@ -297,6 +301,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
   registerReviewRoutes(app, { auth: deps.auth, tx: deps.tx });
   registerChatRoutes(app, { auth: deps.auth, tx: deps.tx });
   registerNotificationRoutes(app, { auth: deps.auth, tx: deps.tx });
+  registerStreamRoutes(app, { auth: deps.auth, tx: deps.tx, realtime: deps.realtime });
 
   // ---------------------------------------------------------------- C1
   //

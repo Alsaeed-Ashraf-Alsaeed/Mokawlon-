@@ -24,7 +24,18 @@ export interface Notification {
    */
   targetType: string | null;
   targetId: string | null;
-  /** Who caused it — an account id, never a phone — or null for the system's. */
+  /**
+   * Who caused it — an account id, never a phone — or null for the system's.
+   *
+   * FOR A MODERATOR'S DECISION THIS IS THE MODERATOR (c8, batch 41, built end to end): the
+   * four review doors write `actor_id = me` with an impersonal body. Not a new disclosure —
+   * the same person reads the same id off `reviewed_by` on their own row, by column grant —
+   * and the id becomes a name only for a moderator who is also a visible contractor. So
+   * moderator identity reaches the moderated party by TWO paths, and if it is ever to be
+   * withheld BOTH close, plus the directory route from id to name; closing one is not a
+   * fix. The discriminator would be "the actor is a moderator", not `by_system`, which
+   * 0264's announcement sets true with the customer as actor.
+   */
   actorId: string | null;
 }
 
@@ -52,6 +63,16 @@ const row = (r: Record<string, unknown>): Notification => {
  * K1. The caller's inbox, newest first. Keyset on `id` (uuidv7 is time-ordered): the cursor
  * is the last id of the page, served by `notifications_inbox (account_id, id DESC)` under
  * the policy's equality on `account_id`.
+ *
+ * MEASURED (batch 42, `EXPLAIN (ANALYZE, BUFFERS)` as `mokawlon_app` with the actor set):
+ * 300 accounts × 300 rows interleaved, the measured account ordinary. Both the first page
+ * and a mid-cursor page are `Index Scan using notifications_inbox` with the policy's
+ * expression as an INDEX CONDITION (`account_id = CASE … current_setting …`) and the cursor
+ * beside it, 24 buffers, 21 rows examined for 21 returned. The badge's `NOT read` scan is a
+ * bitmap on `notifications_unread`. Two degenerate fixtures came first and would have read
+ * as a defect: with two accounts, or with the measured account holding a third of the
+ * table, the planner rightly walks the primary key backward and filters — cheaper at that
+ * selectivity, wrong to conclude from.
  */
 export async function myNotifications(tx: Queryer, opts: { cursor?: string | null; limit?: number } = {}): Promise<Page<Notification>> {
   const limit = Math.min(Math.max(opts.limit ?? 20, 1), 50);
@@ -84,4 +105,12 @@ export async function markAllNotificationsRead(tx: Queryer): Promise<number> {
 /** K6. Delete one of mine. Somebody else's, or nobody's: nothing happens. */
 export async function deleteNotification(tx: Queryer, id: string): Promise<void> {
   await tx.query('SELECT notification_delete($1)', [id]);
+}
+
+
+/** K3. One of the caller's notifications by id (the policy's), or null: what the stream writes. */
+export async function notificationById(tx: Queryer, id: string): Promise<Notification | null> {
+  const { rows: [r] } = await tx.query(
+    'SELECT id, type, title, body, read, created_at, target_type, target_id, actor_id FROM notifications WHERE id = $1', [id]);
+  return r ? row(r) : null;
 }

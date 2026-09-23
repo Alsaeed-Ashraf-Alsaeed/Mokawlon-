@@ -47,6 +47,7 @@ import { describeRejection } from '../../core/src/errors.ts';
 import { StartupRefused, openConnection } from '../../core/src/connection.ts';
 import { keysFromEnv } from './jwks.ts';
 import { authFromEnv } from './auth-config.ts';
+import { openRealtime, type Realtime } from './realtime.ts';
 
 export interface Built {
   deps: ServerDeps;
@@ -85,14 +86,23 @@ export async function depsFromEnv(
     // never throws into the printer below (the note at the end of this function).
     const signIn = await authFromEnv(env, devSink);
     if (!signIn.ok) reportFailure(health, 'auth', `sign-in is unavailable: ${signIn.reason}`);
+    // THE LISTENER: one direct `pg.Client` for `LISTEN realtime` (J7, K3), never a pool slot.
+    // pgbouncer's transaction mode cannot carry LISTEN, so `DATABASE_DIRECT_URL` names the
+    // server itself when there is a pooler in front; without one the two URLs are one. A
+    // listener that cannot open is a REFUSAL like the pool's: a server that starts is one
+    // that is hearing. Its failures after start go to the same sink as an idle loss, already
+    // scrubbed: `openRealtime` reports a code, never the URL.
+    step = 'the realtime listener could not be opened';
+    const realtime: Realtime = await openRealtime(env.DATABASE_DIRECT_URL || (env.DATABASE_URL as string),
+      (reason) => reportFailure(health, 'realtime', reason));
     step = 'the health probe could not be built';
     return {
       deps: {
-        db, tx, probes: [databaseProbe((sql) => db.query(sql))], keys, health,
+        db, tx, probes: [databaseProbe((sql) => db.query(sql))], keys, health, realtime,
         ...(signIn.ok ? { auth: signIn.auth } : {}),
         trustProxy: env.TRUST_PROXY ? env.TRUST_PROXY.split(',').map((x) => x.trim()) : false,
       },
-      close,
+      close: async () => { await realtime.close(); await close(); },
     };
   } catch (err) {
     await close().catch(() => {});

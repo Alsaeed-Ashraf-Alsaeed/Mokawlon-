@@ -383,11 +383,18 @@ describe('0259 atomicity has a CAUSE, and concurrency has one winner', () => {
     // EVERY EMITTER, by name: the inbox trigger (0160) and the message door (0273), whose
     // push and stream notify are a row and a commit-time `pg_notify` — structural, and this
     // pin is what keeps it so (mokawlon-c8, batch 40). A new emitter joins this list.
-    const EMITTERS = ['trg_notifications_emit', 'message_send'];
+    // The read-mark (0274) notifies the stream and pushes nobody: notify without outbox.
+    const EMITTERS = { trg_notifications_emit: { outbox: true, notify: true }, message_send: { outbox: true, notify: true },
+                       conversation_mark_read: { outbox: false, notify: true } };
     const { rows: emit } = await db.query(
       `SELECT proname, prosrc ~ 'outbox_emit' AS outbox, prosrc ~ 'pg_notify' AS notify
-         FROM pg_proc WHERE proname = ANY($1) ORDER BY proname`, [EMITTERS]);
-    assert.deepEqual(emit, [...EMITTERS].sort().map((proname) => ({ proname, outbox: true, notify: true })),
+         FROM pg_proc WHERE proname = ANY($1) ORDER BY proname`, [Object.keys(EMITTERS)]);
+    assert.deepEqual(emit, Object.keys(EMITTERS).sort().map((proname) => ({ proname, ...EMITTERS[proname] })),
       'an emit path changed shape or is missing; re-derive this pin');
+    // And no OTHER function notifies the stream: a fourth emitter joins the list or is a finding.
+    const { rows: others } = await db.query(
+      `SELECT proname FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+        WHERE n.nspname = 'public' AND prosrc ~ 'pg_notify\\(''realtime''' AND NOT proname = ANY($1)`, [Object.keys(EMITTERS)]);
+    assert.deepEqual(others.map((r) => r.proname), [], 'a function notifies the stream and is not in the emitter list');
   });
 });

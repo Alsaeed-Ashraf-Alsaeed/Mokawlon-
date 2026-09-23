@@ -227,7 +227,7 @@ export function guards(deps: AuthRouteDeps) {
     if (token === null) { fail(reply, 401, 'unauthenticated'); return null; }
     const v = await r.auth.verifier.verify(token);
     if (!v.ok) { fail(reply, 401, v.code); return null; }
-    return { ...r, actor: { role: 'user' as const, accountId: v.accountId, sessionId: v.sessionId } };
+    return { ...r, actor: { role: 'user' as const, accountId: v.accountId, sessionId: v.sessionId }, expiresAt: v.expiresAt };
   };
   /**
    * THE FIRST ADMIN GUARD, and every `/admin` route will copy it — so it is written once

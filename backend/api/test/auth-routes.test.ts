@@ -116,8 +116,10 @@ describe('the access token, checked', () => {
     const v = await verifier();
     const signer = await makeSigner('k1', A.privateKey, A.publicKey);
     const { token } = await signer.sign({ accountId: ACC, sessionId: SID });
-    assert.deepEqual(await v.verify(token), { ok: true, accountId: ACC, sessionId: SID });
-    assert.deepEqual(await v.verify(await forge({ kid: 'k0', key: B.privateKey })), { ok: true, accountId: ACC, sessionId: SID });
+    const ok = await v.verify(token);
+    assert.equal(ok.ok, true); if (ok.ok) { assert.deepEqual([ok.accountId, ok.sessionId], [ACC, SID]); assert.ok(ok.expiresAt > Date.now() / 1000, 'expiresAt is not the token\'s exp'); }
+    const retired = await v.verify(await forge({ kid: 'k0', key: B.privateKey }));
+    assert.equal(retired.ok, true); if (retired.ok) assert.deepEqual([retired.accountId, retired.sessionId], [ACC, SID]);
   });
 
   test('expired is token_expired; every other fault is token_invalid, never a throw', async () => {

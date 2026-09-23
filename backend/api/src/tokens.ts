@@ -74,7 +74,7 @@ export async function makeSigner(kid: string, privateKeyPem: string, publishedPu
 
 /** Who a verified access token says is asking, or why it does not say. */
 export type Verified =
-  | { ok: true; accountId: string; sessionId: string }
+  | { ok: true; accountId: string; sessionId: string; /** `exp`, epoch seconds: a stream closes here (J7, K3). */ expiresAt: number }
   | { ok: false; code: 'token_expired' | 'token_invalid' };
 
 export interface TokenVerifier { verify(token: string): Promise<Verified> }
@@ -105,7 +105,7 @@ export function makeVerifier(set: JwkSet): TokenVerifier {
         if (typeof accountId !== 'string' || !UUID.test(accountId) || typeof sessionId !== 'string' || !UUID.test(sessionId)) {
           return { ok: false, code: 'token_invalid' };
         }
-        return { ok: true, accountId, sessionId };
+        return { ok: true, accountId, sessionId, expiresAt: Number(payload.exp) };
       } catch (err) {
         return { ok: false, code: err instanceof errors.JWTExpired ? 'token_expired' : 'token_invalid' };
       }

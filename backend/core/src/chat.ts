@@ -201,3 +201,25 @@ export async function markRead(tx: Queryer, conversationId: string): Promise<'re
     throw err;
   }
 }
+
+
+/** J7. One message of an OPEN thread the caller is a party to, or null: what the stream writes. */
+export async function messageById(tx: Queryer, conversationId: string, id: string): Promise<Message | null> {
+  const { rows: [r] } = await tx.query(
+    `SELECT m.id, m.sender_id, m.text, m.image_url, m.sent_at, app_account_id() AS me
+       FROM messages m JOIN chat_threads_open t ON t.id = m.conversation_id
+      WHERE m.conversation_id = $1 AND m.id = $2 AND m.deleted_at IS NULL`, [conversationId, id]);
+  return r ? message(r, String(r.me)) : null;
+}
+
+/** J7. The messages after `afterId` (a replay for `Last-Event-ID`), oldest first, at most `max`. */
+export async function messagesAfter(tx: Queryer, conversationId: string, afterId: string, max: number): Promise<Message[]> {
+  const { rows } = await tx.query(
+    `SELECT m.id, m.sender_id, m.text, m.image_url, m.sent_at, app_account_id() AS me
+       FROM messages m JOIN chat_threads_open t ON t.id = m.conversation_id
+      WHERE m.conversation_id = $1 AND m.id > $2::uuid AND m.deleted_at IS NULL
+      ORDER BY m.id ASC LIMIT $3`, [conversationId, afterId, Math.min(Math.max(max, 1), 200)]);
+  const me = rows[0] ? String(rows[0].me) : '';
+  return rows.map((r) => message(r, me));
+}
+
