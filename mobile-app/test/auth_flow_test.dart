@@ -138,11 +138,12 @@ void main() {
     await c.close();
   });
 
-  test('a profile write refused AFTER registration is not a failed sign-up: the account exists, the tokens stand, the phone is known', () async {
+  test('a profile write refused AFTER registration is not a failed sign-up, and a refused city does not cost the trades', () async {
     final _Server s = _Server((http.Request req) {
       if (req.url.path.endsWith('/otp/verify')) return _ok(<String, dynamic>{'isNew': true, 'signupToken': 'tkt-3', 'signupValidUntil': '2026-09-23T12:15:00.000Z'});
       if (req.url.path.endsWith('/auth/register')) return _ok(_tokens('01a0-me'));
       if (req.method == 'PATCH') return _refuse(400, 'invalid', <String, dynamic>{'field': 'cityId'});
+      if (req.url.path.endsWith('/me/services')) return _ok(_me(role: 'contractor', trades: <Map<String, dynamic>>[<String, dynamic>{'id': 3, 'label': 'سباكة', 'primary': true}]));
       if (req.url.path.endsWith('/me')) return _ok(_me(role: 'contractor'));
       return _refuse(404, 'not_found');
     });
@@ -153,7 +154,9 @@ void main() {
     expect(c.signedInPhone, _phone);
     expect(s.store.writes, 1);
     expect(s.calls().where((String call) => call.startsWith('PATCH')).length, 1, reason: 'B2 was tried once and refused');
-    expect(s.calls().where((String call) => call.contains('/me/services')), isEmpty, reason: 'the refusal stops the chain; the profile page is where the rest is set');
+    expect(s.calls().where((String call) => call.contains('/me/services')).length, 1, reason: 'the refused city is its own failure: the trades are still saved');
+    expect(me.services, <String>['سباكة']);
+    expect(me.location, '', reason: 'the city is the one thing left for the profile page');
     await c.close();
   });
 

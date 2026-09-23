@@ -4,8 +4,9 @@
 import 'tokens.dart';
 
 /// What the API build starts as (55b, 55b fix): on this build the TOKENS are
-/// the identity and the stored phone is a cache of `/me`'s answer. Both
-/// directions of disagreement are decided here, and nowhere else:
+/// the identity and the stored phone is a cache of `/me`'s answer. The phone
+/// and the tokens can disagree THREE ways; two are decided here, and nowhere
+/// else:
 ///
 ///   * tokens present, phone missing → ask `/me` and keep its phone (the
 ///     first launch after a sign-in on a device whose preferences were
@@ -18,6 +19,14 @@ import 'tokens.dart';
 ///     that cannot be read at launch (a known failure of the plugin after an
 ///     OS upgrade) signs the user out rather than leaving them stranded — the
 ///     same answer an unreadable store gives every request.
+///
+/// The third — a stored phone and tokens naming DIFFERENT accounts — is NOT
+/// decided (c8, 55b): not reachable today (a failed token write throws out of
+/// sign-in rather than leaving a stale pair, and every sign-out clears both),
+/// and bounded if it ever happened (the API answers to the tokens; only the
+/// phone-keyed local lists — blocked, saved — would be the other account's).
+/// When it needs deciding, the check is local and costs no request: store the
+/// tokens' `accountId` beside the phone and compare.
 ///
 /// Pure over its two stores, so a test hands it a phone and an empty store.
 /// Answers the phone the app should start with, or null for a guest launch.

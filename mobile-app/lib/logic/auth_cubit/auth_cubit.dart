@@ -198,17 +198,24 @@ class AuthCubit extends Cubit<AuthStates> {
     // profile writes below is not a failed sign-up — the ticket is spent, a
     // retry would meet «انتهت صلاحية التسجيل» for an account that is there —
     // so they are best effort, logged, and the profile page is where a missing
-    // city or trade is set later (c8, 55b).
+    // city or trade is set later (c8, 55b). And each write is its OWN best
+    // effort: a city the server refuses (a stale cached catalogue) says nothing
+    // about the trades, and a contractor who lost both would have two things
+    // to fix instead of one.
     UserModel me = await meApi!.me();
     try {
       final int? cityId = model == null || placesApi == null ? null : await MeApi.cityIdFor(placesApi!, model.location);
       if (cityId != null) me = await meApi!.patchMe(cityId: cityId);
-      if (theRole == 'contractor' && model != null && tradesApi != null) {
+    } catch (e) {
+      debugPrint('AuthCubit: registered, but the city was not saved: $e');
+    }
+    if (theRole == 'contractor' && model != null && tradesApi != null) {
+      try {
         final List<int> tradeIds = await MeApi.tradeIdsFor(tradesApi!, model.services);
         if (tradeIds.isNotEmpty) me = await meApi!.putServices(tradeIds);
+      } catch (e) {
+        debugPrint('AuthCubit: registered, but the trades were not saved: $e');
       }
-    } catch (e) {
-      debugPrint('AuthCubit: registered, but the profile was not saved: $e');
     }
     signedInPhone = me.phone;
     return me;
