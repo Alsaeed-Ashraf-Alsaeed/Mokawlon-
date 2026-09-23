@@ -300,7 +300,11 @@ class PushService {
   }
 
   /// Sign-out. Deletes this device's token so the next person to use the phone
-  /// does not receive the previous user's notifications.
+  /// does not receive the previous user's notifications — unless
+  /// [forgetRemotely] is false, when the caller retires the token itself: the
+  /// API build's sign-out hands it to A5, which forgets it in the same
+  /// transaction as the session (`apiSignOut`). The local half — the refresh
+  /// subscription, the filed-token memory — is dropped either way.
   Future<void> unbind({bool forgetRemotely = true}) async {
     _refreshSub?.cancel();
     _refreshSub = null;

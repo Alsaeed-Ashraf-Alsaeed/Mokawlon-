@@ -22,7 +22,10 @@ import 'tokens.dart';
 ///
 /// The third — a stored phone and tokens naming DIFFERENT accounts — is NOT
 /// decided (c8, 55b): not reachable today (a failed token write throws out of
-/// sign-in rather than leaving a stale pair, and every sign-out clears both),
+/// sign-in rather than leaving a stale pair, and a sign-out only removes —
+/// `apiSignOut` runs every step whatever the others did, so a keystore that
+/// refuses the delete leaves tokens WITHOUT a phone, the first case above,
+/// never a pair),
 /// and bounded if it ever happened (the API answers to the tokens; only the
 /// phone-keyed local lists — blocked, saved — would be the other account's).
 /// When it needs deciding, the check is local and costs no request: store the
