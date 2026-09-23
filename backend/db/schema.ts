@@ -1946,6 +1946,10 @@ export interface VerificationDocuments {
   scanOk: boolean | null;
   scanSubmissions: number | null;
   uploadedAt: Generated<Timestamp>;
+  /**
+   * The checked upload the key was copied from (0283); NULL for a row the ETL loaded.
+   */
+  uploadId: string | null;
 }
 
 export interface VerificationQueue {

@@ -85,6 +85,7 @@ import { registerNotificationRoutes } from './notification-routes.ts';
 import { registerStreamRoutes } from './stream-routes.ts';
 import { registerComplaintRoutes } from './complaint-routes.ts';
 import { registerComplaintAdminRoutes } from './complaint-admin-routes.ts';
+import { registerVerificationRoutes } from './verification-routes.ts';
 import type { Realtime } from './realtime.ts';
 import type { ObjectStore } from './object-store.ts';
 import { isSessionEnded } from '../../core/src/actor.ts';
@@ -310,6 +311,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
   registerStreamRoutes(app, { auth: deps.auth, tx: deps.tx, realtime: deps.realtime, pingMs: deps.streamPingMs });
   registerComplaintRoutes(app, { auth: deps.auth, tx: deps.tx, nidKey: deps.nidKey, store: deps.store });
   registerComplaintAdminRoutes(app, { auth: deps.auth, tx: deps.tx, store: deps.store });
+  registerVerificationRoutes(app, { auth: deps.auth, tx: deps.tx });
 
   // ---------------------------------------------------------------- C1
   //

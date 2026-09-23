@@ -253,6 +253,63 @@ describe('a client may only ever ask', () => {
   });
 });
 
+describe('the ask is a door with a checked upload (0283)', () => {
+  /** A completed `verification_doc` upload of `id`'s, as U1/U2 leave one. */
+  const upload = async (id, over = {}) => (await db.query(
+    `INSERT INTO uploads (account_id, kind, object_key, content_type, bytes, completed_at)
+     VALUES ($1, 'verification_doc', $2, 'application/pdf', 2048, ${over.pending ? 'NULL' : 'now()'}) RETURNING id`,
+    [id, `verification/${id}/${crypto.randomUUID()}.pdf`])).rows[0].id;
+  const asMe = async (id, sql, params = []) => {
+    await db.query('BEGIN');
+    try {
+      await db.query("SELECT set_config('app.role','user',true), set_config('app.account_id',$1,true)", [id]);
+      const out = (await db.query(sql, params)).rows[0]; await db.query('COMMIT'); return out;
+    } catch (e) { await db.query('ROLLBACK'); throw e; }
+  };
+  const submitDoor = (id, number, u, doc = 'commercialRegistration') =>
+    asMe(id, `SELECT * FROM verification_submit($1::verification_document, $2, $3)`, [doc, number, u]);
+
+  test('the key is copied from the upload the store confirmed; not mine, not completed, or filed already is refused; the trigger decides the rest', async () => {
+    const id = await contractor(); const stranger = await contractor();
+    await db.query('INSERT INTO contractor_profiles (account_id) VALUES ($1), ($2)', [id, stranger]);
+    const u = await upload(id);
+    assert.equal((await submitDoor(stranger, '1010101010', u)).outcome, 'unknown_document', 'somebody else\'s upload was filed');
+    assert.equal((await submitDoor(id, '1010101010', await upload(id, { pending: true }))).outcome, 'unknown_document', 'an unfinished upload was filed');
+    const first = await submitDoor(id, '1010101010', u);
+    assert.deepEqual([first.outcome, first.status, first.note, first.submissions], ['submitted', 'pending', 'تم استلام طلبك وهو قيد المراجعة', 1]);
+    const { rows: [d] } = await db.query('SELECT object_path, upload_id, bytes FROM verification_documents WHERE account_id = $1 AND ordinal = 1', [id]);
+    assert.equal(d.upload_id, u); assert.equal(d.object_path, (await db.query('SELECT object_key FROM uploads WHERE id = $1', [u])).rows[0].object_key); assert.equal(Number(d.bytes), 2048);
+    assert.equal(await badge(id), 'pending');
+    assert.equal((await submitDoor(id, '1010101010', u)).outcome, 'duplicate_document');
+    // A resubmission through the door is counted, and a malformed number refused for free.
+    const again = await submitDoor(id, '123', await upload(id));
+    assert.deepEqual([again.outcome, again.status, again.submissions, again.note], ['submitted', 'rejected', 2, 'رقم السجل التجاري يتكون من 10 أرقام']);
+    assert.equal(await one('SELECT document_ordinal AS v FROM verification_requests WHERE account_id = $1', [id]), 2);
+    // A customer has no ask; a caller with no session is refused by name.
+    const customer = (await db.query(`INSERT INTO accounts (phone, name) VALUES ('+966561099001','عميل') RETURNING id`)).rows[0].id;
+    assert.equal((await submitDoor(customer, '1010101010', await upload(customer))).outcome, 'not_a_contractor');
+    await assert.rejects(() => db.query(`SELECT * FROM verification_submit('commercialRegistration', '1010101010', $1)`, [u]), (e) => e.constraint === 'signed_in');
+  });
+
+  test('a referenced document is not a detached upload; a pending ask is withdrawn, a decided one is not', async () => {
+    const worker = new pg.Client({ connectionString: databaseUrl().replace('mokawlon_owner', 'mokawlon_worker') });
+    await worker.connect();
+    try {
+      const id = await contractor();
+      await db.query('INSERT INTO contractor_profiles (account_id) VALUES ($1)', [id]);
+      const u = await upload(id);
+      assert.equal((await submitDoor(id, '1010101010', u)).outcome, 'submitted');
+      await db.query(`UPDATE uploads SET detached_at = now() - interval '2 hours' WHERE id = $1`, [u]);
+      assert.ok(!(await worker.query('SELECT id FROM uploads_detached(200)')).rows.some((r) => r.id === u), 'the sweep listed a document a request holds');
+      assert.equal((await asMe(id, 'SELECT * FROM verification_withdraw()')).outcome, 'withdrawn');
+      assert.equal(await badge(id), 'unverified');
+      assert.equal((await asMe(id, 'SELECT * FROM verification_withdraw()')).outcome, 'none');
+      assert.equal((await submitDoor(id, '12', await upload(id))).status, 'rejected');
+      assert.equal((await asMe(id, 'SELECT * FROM verification_withdraw()')).outcome, 'decided');
+    } finally { await worker.end(); }
+  });
+});
+
 describe('the trigger does not fire on its own mirror write', () => {
   test('the function it replaces produced 167 notifications from one submission', () => {
     assert.match(read(FUNCS), /produced 167 notifications/);

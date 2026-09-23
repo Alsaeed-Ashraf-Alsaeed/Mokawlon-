@@ -323,6 +323,9 @@ const APP_DEFINERS = [
   { sig: 'property_review(uuid,moderation_status,text,integer)', call: "property_review($1,'approved'::moderation_status)", open: null },
   { sig: 'listing_review(uuid,moderation_status,text,integer)', call: "listing_review($1,'approved'::moderation_status)", open: null },
   { sig: 'verification_decide(uuid,integer,verification_status,text)', call: "verification_decide($1, 1, 'verified'::verification_status)", open: null },
+  // 46a: the contractor's ask and its withdrawal (0283) — a caller with no session is refused by name.
+  { sig: 'verification_submit(verification_document,text,uuid)', call: "verification_submit('commercialRegistration'::verification_document, '1010101010', $1)", open: null },
+  { sig: 'verification_withdraw()', call: 'verification_withdraw()', open: null },
   { sig: 'complaint_decide(text,complaint_status,complaint_action,text)', call: "complaint_decide('x','resolved'::complaint_status)", open: null },
   { sig: 'report_resolve(uuid,report_status,text,boolean)', call: "report_resolve($1,'dismissed'::report_status)", open: null },
   { sig: 'report_restore(uuid,text)', call: 'report_restore($1)', open: null },
@@ -2814,6 +2817,7 @@ describe('nothing is declared and then forgotten', () => {
       'trg_verification_submit', 'trg_verification_badge', 'trg_verification_badge_gone',
       'trg_accounts_rename_unverifies',        // Y: the badge outliving its name
       'verification_record_scan', 'verification_record_registry', 'verification_decide',
+      'verification_submit', 'verification_withdraw',       // 46a: the contractor's ask (0283)
       'trg_reports_insert', 'report_resolve', 'report_restore', 'reports_open_against',
       'plan_recount',                                     // called by its trigger
       'arabic_duration', 'riyadh_year', 'case_token',
@@ -3538,6 +3542,11 @@ describe('a grant cannot be talked into anything', () => {
       // stuck list answers which open cases no eligible moderator can decide, computed, kept nowhere.
       ['the register\'s decision, and whether a case is one nobody can decide (0279, 0282)',
        ['complaint_decide', 'complaint_stuck']],
+      // 46a: the contractor's ask through a door (0283). Submit writes the document row and
+      // upserts the request — the trigger decides the rest — and answers what it decided;
+      // withdraw deletes a pending ask and answers a word.
+      ['the contractor\'s ask to be verified, and its withdrawal (0283)',
+       ['verification_submit', 'verification_withdraw']],
       ['a JS helper in the exporter shares the name; the SQL digest is reached, and pinned, through '
        + 'complaint_digest', ['digest']],
       // `pg_trgm`'s own function, read by D3's duplicate check (0028 batch). It computes and
