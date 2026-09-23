@@ -7,6 +7,7 @@ import 'dart:io' show Platform;
 import 'package:http/http.dart' as http;
 
 import 'api_config.dart';
+import 'session_events.dart';
 import 'tokens.dart';
 
 /// What the API said no with: the status, the `code` every client switches
@@ -49,8 +50,10 @@ class ApiClient {
     this.timeout = const Duration(seconds: 20),
     this.tokens,
     DateTime Function()? clock,
+    void Function(String code)? onSessionEnded,
   })  : _client = client ?? http.Client(),
-        _clock = clock ?? DateTime.now;
+        _clock = clock ?? DateTime.now,
+        _onSessionEnded = onSessionEnded ?? SessionEvents.reportEnded;
 
   /// The build's own configuration: [ApiConfig.baseUrl] and [ApiConfig.build],
   /// the platform from the runtime.
@@ -71,6 +74,17 @@ class ApiClient {
 
   /// Where the signed-in tokens live; null for a client that never signs in.
   final TokenStore? tokens;
+
+  /// Told when this client ends the session — [SessionEvents] unless a test
+  /// hands its own (58a).
+  final void Function(String code) _onSessionEnded;
+
+  /// The codes with which the API says a signed-in request's session is OVER,
+  /// as opposed to `token_expired`, which a refresh answers.
+  static const Set<String> _sessionOver = <String>{'session_revoked', 'token_invalid', 'unauthenticated'};
+
+  /// The one end in flight, so N requests refused together report it once.
+  Future<void>? _ending;
 
   /// The one refresh in flight, so N concurrent `token_expired`s wait on one
   /// A4 rather than issuing N: a refresh token is single-use and a second use
@@ -173,6 +187,15 @@ class ApiClient {
       if (await _refreshOrThrow() == null) throw const ApiException(401, 'session_revoked');
       response = await attempt();
     }
+    // A signed-in request the API refused because the session is over. The doc
+    // above has promised since 55a that this clears the store, and until 58a
+    // only a refused REFRESH did: a request answered `session_revoked` left the
+    // tokens in place, and every call failed the same way until the access
+    // token went stale.
+    if (auth && response.statusCode == 401) {
+      final String? code = _codeOf(response);
+      if (code != null && _sessionOver.contains(code)) await _endSession(code);
+    }
     if (noContent && response.statusCode >= 200 && response.statusCode < 300 && response.bodyBytes.isEmpty) {
       return const <String, dynamic>{};
     }
@@ -225,7 +248,7 @@ class ApiClient {
         // answers 401 for both `token_invalid` and `session_revoked` (its A4
         // handler), and nothing but this comment holds the two together.
         if (response.statusCode == 401) {
-          await tokens?.clear();
+          await _endSession(_codeOf(response) ?? 'session_revoked');
           return null;
         }
         final Map<String, dynamic> json = decode(response);
@@ -237,6 +260,26 @@ class ApiClient {
         _refreshing = null;
       }
     }();
+  }
+
+  /// The ONE place a session ends on this side (58a): the stored tokens are
+  /// cleared and the end reported — but only by the client that emptied a store
+  /// that held them. An empty store has already said it: a sign-out that cleared
+  /// it itself, or another client that ended the same session a moment before,
+  /// must not end it a second time.
+  ///
+  /// Released by `whenComplete`, not by a `finally` inside the body: a body that
+  /// returns before its first `await` (a client with no store) would run its
+  /// `finally` BEFORE `??=` assigned the future, leaving a finished future here
+  /// for good — and every later end silently skipped.
+  Future<void> _endSession(String code) =>
+      _ending ??= _clearAndReport(code).whenComplete(() => _ending = null);
+
+  Future<void> _clearAndReport(String code) async {
+    final TokenStore? store = tokens;
+    if (store == null || await store.read() == null) return;
+    await store.clear();
+    _onSessionEnded(code);
   }
 
   static String? _codeOf(http.Response response) {
