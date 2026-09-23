@@ -313,7 +313,7 @@ describe('the account\'s own row over HTTP (14)', () => {
     const slug = `me-${LEAVER.slice(-4)}-x7k2m9`;
     const alive = async () => (await owner!.query('SELECT deleted_at IS NULL AS a FROM accounts WHERE id = $1', [me.id])).rows[0].a;
     await app.inject({ method: 'PUT', url: '/api/v1/me/services', payload: { tradeIds: [trades[0]] }, headers: me.headers });
-    await owner!.query(`INSERT INTO push_tokens (token, account_id, platform) VALUES ('leaver-token-000000000000', $1, 'android')`, [me.id]);
+    await owner!.query(`INSERT INTO push_tokens (token, account_id, platform, legacy) VALUES ('leaver-token-000000000000', $1, 'android', true)`, [me.id]);
     await owner!.query('INSERT INTO moderators (account_id) VALUES ($1)', [me.id]);
     assert.equal((await app.inject({ method: 'GET', url: `/api/v1/contractors/${slug}` })).statusCode, 200);
 

@@ -175,6 +175,10 @@ export async function run({ sql, dir, runId, log }) {
       await insertRow(sql, 'push_tokens', {
         token, account_id: account,
         platform: d.data?.platform || 'android',
+        // The Firestore-era kind (0294): pushed to for thirty days after switch day, retired by
+        // A6, replaced when the device re-files through V1. Stated, because the column has no
+        // default — every writer says which kind it files.
+        legacy: true,
         ...build('push_tokens', d.data ?? {}),
       }, null, { platform: 'device_platform' });
       // Keyed by the TOKEN, because that is this table's primary key. Mapping

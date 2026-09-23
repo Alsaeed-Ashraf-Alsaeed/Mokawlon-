@@ -44,7 +44,12 @@ const send = async (who, conv, text, image = null) => (await asApp(who, 'SELECT 
 const thread = async (id) => (await db.query('SELECT unread_low, unread_high, last_message_text, last_message_sender, party_low FROM conversations WHERE id = $1', [id])).rows[0];
 const queued = async (msg) => (await db.query("SELECT event_type, dedupe_key, payload, status::text AS status FROM outbox WHERE aggregate = 'message' AND aggregate_id = $1", [msg])).rows;
 const job = async (msg) => (await asWorker('SELECT * FROM push_message_job($1)', [msg])).rows;
-const device = (who, token) => db.query("INSERT INTO push_tokens (token, account_id, platform) VALUES ($1, $2, 'android') ON CONFLICT (token) DO NOTHING", [token, who]);
+// A device filed by a live sign-in (0294): push_message_job pushes only where one lives.
+const device = async (who, token) => {
+  const fam = (await db.query(`INSERT INTO sessions (account_id, family_id, refresh_hash, expires_at)
+    VALUES ($1, gen_random_uuid(), sha256(gen_random_uuid()::text::bytea), now() + interval '90 days') RETURNING family_id`, [who])).rows[0].family_id;
+  return db.query("INSERT INTO push_tokens (token, account_id, platform, family_id, legacy) VALUES ($1, $2, 'android', $3, false) ON CONFLICT (token) DO NOTHING", [token, who, fam]);
+};
 const NOWHERE = '01890a5d-ac96-774b-bcce-b30209a00999';
 
 describe('0273 names, oracle, grants', () => {

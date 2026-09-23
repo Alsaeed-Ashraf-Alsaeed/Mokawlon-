@@ -47,6 +47,10 @@ before(async () => {
 after(async () => { await app?.end(); await worker?.end(); await db?.end(); });
 
 const one = async (sql, p = []) => (await db.query(sql, p)).rows[0]?.v;
+/** A live sign-in of `acc`: since 0294 the door files a device under the caller's own session. */
+const sessionOf = async (acc) => (await db.query(
+  `INSERT INTO sessions (account_id, family_id, refresh_hash, expires_at)
+   VALUES ($1, gen_random_uuid(), sha256(gen_random_uuid()::text::bytea), now() + interval '90 days') RETURNING id`, [acc])).rows[0].id;
 const notify = (over = {}) => db.query(
   `INSERT INTO notifications (account_id, type, title, body, actor_id, by_system)
    VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
@@ -324,8 +328,9 @@ describe('a device is a row, and its token is its name', () => {
   });
 
   test('registering twice is one device', async () => {
+    const sid = await sessionOf(a);
     await db.query('BEGIN');
-    await db.query("SELECT set_config('app.account_id',$1,true)", [a]);
+    await db.query("SELECT set_config('app.account_id',$1,true), set_config('app.session_id',$2,true)", [a, sid]);
     await db.query(`SELECT push_token_register($1,'android')`, ['t'.repeat(40)]);
     await db.query(`SELECT push_token_register($1,'android')`, ['t'.repeat(40)]);
     await db.query('COMMIT');
@@ -333,8 +338,9 @@ describe('a device is a row, and its token is its name', () => {
   });
 
   test('and the twenty-first device evicts the oldest rather than being refused', async () => {
+    const sid = await sessionOf(a);
     await db.query('BEGIN');
-    await db.query("SELECT set_config('app.account_id',$1,true)", [a]);
+    await db.query("SELECT set_config('app.account_id',$1,true), set_config('app.session_id',$2,true)", [a, sid]);
     for (let i = 0; i < 25; i++) {
       await db.query(`SELECT push_token_register($1,'ios')`, [`dev-${i}`.padEnd(40, 'x')]);
     }
@@ -580,10 +586,11 @@ describe('the sixty-a-day ceiling is a ceiling under concurrency', () => {
     // flagged this, which is how the two came to be compared at all.
     const acct = (await db.query(
       `INSERT INTO accounts (phone) VALUES ('+966554208801') RETURNING id`)).rows[0].id;
+    const sid = await sessionOf(acct);
     await db.query('BEGIN');
     try {
-      await db.query("SELECT set_config('app.account_id',$1,true), set_config('app.role','user',true)",
-                     [acct]);
+      await db.query("SELECT set_config('app.account_id',$1,true), set_config('app.role','user',true), set_config('app.session_id',$2,true)",
+                     [acct, sid]);
       await db.query(`SELECT push_token_register($1,'android')`, ['tok-bury-000000000000000001']);
       await db.query("SELECT set_config('app.role','system',true)");
       await db.query(`SELECT push_token_bury($1, NULL)`, ['tok-bury-000000000000000001']);

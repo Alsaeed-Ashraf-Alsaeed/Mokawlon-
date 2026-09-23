@@ -16,7 +16,7 @@ let worker: pg.Pool | null = null, owner: pg.Client | null = null, why = '';
 // Declared in backend/etl/fixtures/known-numbers.txt.
 const READER = '+966552170060';
 const ACTOR = '+966552170061';
-let reader = '', actor = '';
+let reader = '', actor = '', readerFamily = '';
 
 /** As one account, in its own transaction: some rows are only theirs to write or remove. */
 async function asAccount<T>(id: string, work: () => Promise<T>): Promise<T> {
@@ -53,7 +53,10 @@ before(async () => {
     await clean();
     reader = (await owner.query(`INSERT INTO accounts (phone, name, is_canary) VALUES ($1, 'قارئ', true) RETURNING id`, [READER])).rows[0].id;
     actor = (await owner.query(`INSERT INTO accounts (phone, name, is_canary) VALUES ($1, 'فاعل', true) RETURNING id`, [ACTOR])).rows[0].id;
-    await owner.query(`INSERT INTO push_tokens (token, account_id, platform) VALUES ('reader-phone-000000000001', $1, 'android')`, [reader]);
+    // Filed by a live sign-in (0294): the jobs push only where one lives.
+    readerFamily = (await owner.query(`INSERT INTO sessions (account_id, family_id, refresh_hash, expires_at)
+      VALUES ($1, gen_random_uuid(), sha256(gen_random_uuid()::text::bytea), now() + interval '90 days') RETURNING family_id`, [reader])).rows[0].family_id;
+    await owner.query(`INSERT INTO push_tokens (token, account_id, platform, family_id, legacy) VALUES ('reader-phone-000000000001', $1, 'android', $2, false)`, [reader, readerFamily]);
   } catch (err) {
     worker = null; why = describeRejection(err);
     if (REQUIRED) throw new Error(`no database was reached (${why})`);
@@ -187,8 +190,8 @@ describe('the worker delivering pushes, as the worker role', () => {
     if (needDb(t)) return;
     await emptyQueue();
     await owner!.query(
-      `INSERT INTO push_tokens (token, account_id, platform, dead_at, dead_reason)
-       VALUES ('reader-old-phone-00000001', $1, 'ios', now(), 'UNREGISTERED')`, [reader]);
+      `INSERT INTO push_tokens (token, account_id, platform, dead_at, dead_reason, family_id, legacy)
+       VALUES ('reader-old-phone-00000001', $1, 'ios', now(), 'UNREGISTERED', $2, false)`, [reader, readerFamily]);
     try {
       await notify();
       const s = sender();

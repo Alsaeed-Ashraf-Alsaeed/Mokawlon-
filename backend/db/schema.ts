@@ -1555,6 +1555,14 @@ export interface PushTokens {
   createdAt: Generated<Timestamp>;
   deadAt: Timestamp | null;
   deadReason: string | null;
+  /**
+   * The sign-in (sessions.family_id) that filed this device through push_token_register; pushed to only while that family has a live head (0294). NULL exactly when legacy.
+   */
+  familyId: string | null;
+  /**
+   * Filed by the Firestore-era app and loaded by the ETL: pushed to for thirty days after app_config legacyPush.from (owner, 23 Sep 2026), retired by A6, and replaced by a family row when the device re-files through V1 (0294).
+   */
+  legacy: boolean;
   platform: DevicePlatform;
   token: string;
   updatedAt: Generated<Timestamp>;

@@ -162,8 +162,9 @@ async function subject(tag) {
   await db.query(`INSERT INTO notifications (account_id, type, title)
                   VALUES ($1,'system','عنوان')`, [me]);
   // A real FCM token is long; the column demands 20-400 characters.
-  await db.query(`INSERT INTO push_tokens (account_id, token, platform)
-                  VALUES ($1,$2,'android')`, [me, `tok-${tag}-`.padEnd(64, 'x')]);
+  // Legacy (0294): this row is only ever removed here, never pushed to.
+  await db.query(`INSERT INTO push_tokens (account_id, token, platform, legacy)
+                  VALUES ($1,$2,'android',true)`, [me, `tok-${tag}-`.padEnd(64, 'x')]);
   await db.query(`INSERT INTO sessions (account_id, family_id, refresh_hash, expires_at)
                   VALUES ($1, gen_random_uuid(), $2, now() + interval '30 days')`,
     [me, Buffer.from(`s${tag}`.padEnd(32, 'x'))]);

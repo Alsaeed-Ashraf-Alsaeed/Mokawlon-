@@ -262,6 +262,10 @@ without affecting anyone.
 4. **The API grows** the rest of its endpoints, tested against a copy.
 5. **Cutover day** — the app and website switch their writes together, with a
    forced app update. This is the only irreversible step.
+   - On that day, set `app_config` key `legacyPush` to `{"from": "<the moment of
+     the switch>"}`. Phones still on the old app keep getting notifications for
+     30 days after it, then stop (your decision, 23 Sep 2026). Left unset, they
+     get none at all. Phones signed in on the new app are not affected either way.
 6. **Firebase is kept read-only for 90 days**, then archived.
 
 ---

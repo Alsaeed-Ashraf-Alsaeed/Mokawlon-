@@ -242,7 +242,8 @@ describe('signing out over HTTP (12)', () => {
 
     // This device's push token goes with it; nobody else's can be named.
     const other = (await owner!.query(`INSERT INTO accounts (phone, name) VALUES ($1, 'آخر') RETURNING id`, [OTHER])).rows[0].id;
-    await owner!.query(`INSERT INTO push_tokens (token, account_id, platform) VALUES ('tok-mine-0000000000000000000000', $1, 'android'), ('tok-theirs-000000000000000000000', $2, 'android')`,
+    // Legacy rows (0294): forgotten here, never pushed to.
+    await owner!.query(`INSERT INTO push_tokens (token, account_id, platform, legacy) VALUES ('tok-mine-0000000000000000000000', $1, 'android', true), ('tok-theirs-000000000000000000000', $2, 'android', true)`,
       [me.accountId, other]);
     const bearer = { authorization: `Bearer ${me.accessToken}` };
     // A suspension ends every sign-in at once, token or not (0221, mokawlon-47).

@@ -2802,6 +2802,7 @@ describe('nothing is declared and then forgotten', () => {
       'retire_expired_properties',
       'property_licence_sweep',                           // 18a: the worker's, and the notice (0226)
       'outbox_claim_kinds', 'push_job',                   // 18b: the queue by kind, and one push (0228)
+      'push_legacy_until', 'push_token_deliverable',      // 56b: a push goes only where a sign-in lives (0294)
       'upload_sign', 'upload_complete', 'upload_completing',  // 19a/19b: U1 and U2 (0230, 0234)
       'uploads_stale', 'upload_forget',                   // and the worker's sweep of what nobody finished (0231)
       'account_photo_set', 'account_photo_clear',         // 19c: the picture, from an upload (0235)

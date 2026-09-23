@@ -23,6 +23,7 @@ import { join } from 'node:path';
 import pg from 'pg';
 import * as properties from '../src/load/properties.mjs';
 import * as listings from '../src/load/listings.mjs';
+import * as notifications from '../src/load/notifications.mjs';
 import { propertiesMatchSource, listingsMatchSource } from '../src/verifiers.mjs';
 
 const CONN = process.env.DATABASE_URL ?? '';
@@ -334,5 +335,29 @@ test('the sweeps retire an expired advert and keep its approval; a live one and 
     const { rows: [left] } = await db.query(
       "SELECT count(*)::int AS n FROM sponsored_ads WHERE slug LIKE 'sweep-many-%' AND is_active");
     assert.equal(left.n, 0, 'the sweep stopped after one batch');
+  });
+});
+
+// ## A Firestore device token loads as the legacy kind (0294)
+//
+// `push_tokens.legacy` has no default: every writer says which kind of device it files, and a
+// CHECK refuses a row that is neither a sign-in's nor legacy. The loader files the
+// Firestore-era kind — pushed to for thirty days after switch day, retired by A6, replaced when
+// the device re-files through V1 — and says so. Without that line the INSERT fails, and one
+// failing device stops the whole load.
+test('a Firestore device token loads as legacy, with no sign-in behind it (0294)', async (t) => {
+  if (needDb(t)) return;
+  await asPipeline(async () => {
+    const who = await owner(++tag);
+    const token = 'fcm-legacy-0294-'.padEnd(48, 'x');
+    write('*/notifications', []);
+    write('*/fcmTokens', [{ path: `users/${who}/fcmTokens/${token}`, id: token,
+                            data: { token, platform: 'ios', updatedAt: '2026-09-01T10:00:00Z' } }]);
+    write('actor_push_quota', []);
+    const out = await notifications.run({ sql: db, dir, runId: await newRun('fcmTokens'), log: () => {} });
+    assert.equal(out.loaded, 1, 'CONTROL: the fabricated device loaded: ' + JSON.stringify(out));
+    assert.deepEqual((await db.query(
+      'SELECT legacy, family_id, platform::text AS platform FROM push_tokens WHERE token = $1', [token])).rows[0],
+      { legacy: true, family_id: null, platform: 'ios' });
   });
 });
