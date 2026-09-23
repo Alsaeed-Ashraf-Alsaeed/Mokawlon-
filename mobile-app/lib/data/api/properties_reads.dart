@@ -10,8 +10,9 @@ import 'page.dart';
 /// the home strip, one property by id, and the similar rail — whichever store
 /// answers. `PropertiesFirestore` implements it today; `PropertiesApi` against
 /// the API; a build chooses by `ApiConfig.enabled`. Writes, the author's own
-/// list, the admin queue and the map's pins stay on `PropertiesFirestore` and
-/// are not part of this seam (the pins are 53d: a different shape).
+/// list and the admin queue stay on `PropertiesFirestore` and are not part of
+/// this seam. The map's pins joined it in 53d, as `List<Property>` with the
+/// cap made visible ([PinsResult.truncated]).
 abstract class PropertiesReads {
   Future<PropertiesPage> fetchBoard({
     required PropertyOfferGroup offerGroup,
@@ -30,5 +31,24 @@ abstract class PropertiesReads {
 
   Future<Property?> fetchById(String id);
 
+  /// The two implementations DIFFER here on purpose (c8, 53c): Firestore
+  /// answers neighbours for a subject in any state; the API answers 404 for a
+  /// subject `properties_live` does not serve — a seller's own expired or
+  /// pending advert — and that is an EMPTY rail, not an error. Empty is the
+  /// safe direction; the seam's promise holds everywhere else.
   Future<List<Property>> fetchSimilar(Property property, {int limit = 4});
+
+  /// Every live, pinned advert — one bounded read. [truncated] says the cap
+  /// was reached, so the map can say «the first 500» instead of implying
+  /// completeness.
+  Future<PinsResult> fetchPins({PropertyOfferGroup? offerGroup, int limit = 500});
+}
+
+class PinsResult {
+  const PinsResult({required this.pins, required this.truncated});
+
+  final List<Property> pins;
+
+  /// The cap was reached: there are pins the map is not showing.
+  final bool truncated;
 }

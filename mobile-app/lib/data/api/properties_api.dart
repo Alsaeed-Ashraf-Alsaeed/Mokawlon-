@@ -116,12 +116,69 @@ class PropertiesApi implements PropertiesReads {
     }
   }
 
+  /// G3: every live pin, newest first, up to the cap; no bbox on the first
+  /// load because the map opens on the whole Kingdom (and the server's
+  /// no-bbox plan is the cheap one). `truncated` is the server's own count of
+  /// pins against the cap. A feature whose geometry is not two finite numbers
+  /// is DROPPED, never thrown: the map asserts `lat!`/`lng!` in seven places
+  /// and one bad point must not take the whole map down.
+  @override
+  Future<PinsResult> fetchPins({PropertyOfferGroup? offerGroup, int limit = 500}) async {
+    final PlaceNames names = await _places.catalogue();
+    final Map<String, dynamic> json = await _client.getJson('/properties/pins', query: <String, Object?>{
+      if (offerGroup != null) 'offerGroup': offerGroup.name,
+      'limit': '$limit',
+    });
+    final List<dynamic> features = json['features'] is List ? json['features'] as List : const <dynamic>[];
+    final List<Property> pins = <Property>[];
+    for (final dynamic f in features) {
+      if (f is! Map) continue;
+      final Map<String, dynamic> row = propertyJsonFromPin(Map<String, dynamic>.from(f), names);
+      final Object? id = (f['properties'] is Map ? (f['properties'] as Map)['id'] : null) ?? f['id'];
+      if (row['lat'] == null || row['lng'] == null || id is! String || id.isEmpty) continue;
+      pins.add(Property.fromJson(row, id: id));
+    }
+    return PinsResult(pins: pins, truncated: json['truncated'] == true);
+  }
+
   List<Property> _rows(List<dynamic> items, PlaceNames names) => items
       .whereType<Map>()
       .map((Map m) => Map<String, dynamic>.from(m))
       .where((Map<String, dynamic> m) => m['id'] is String && (m['id'] as String).isNotEmpty)
       .map((Map<String, dynamic> m) => Property.fromJson(propertyJsonFromApi(m, names), id: m['id'] as String))
       .toList();
+}
+
+/// A GeoJSON pin feature → the document shape `Property.fromJson` reads.
+///
+/// `geometry.coordinates` is `[lng, lat]` — longitude FIRST, the GeoJSON
+/// order (pinned on both sides: property-pins.test.ts and maps_config_test).
+/// Anything that is not two finite numbers leaves `lat`/`lng` null and the
+/// caller drops the feature. The pin publishes what a popup needs and nothing
+/// else (no description, photos, phone, licence): the map hydrates through
+/// G5 before it opens the page. `servedLive` is what makes the row live on
+/// the phone without the licence expiry a pin does not carry.
+Map<String, dynamic> propertyJsonFromPin(Map<String, dynamic> feature, PlaceNames names) {
+  final Map<String, dynamic> p = feature['properties'] is Map
+      ? Map<String, dynamic>.from(feature['properties'] as Map)
+      : <String, dynamic>{};
+  final dynamic geometry = feature['geometry'];
+  final dynamic coords = geometry is Map ? geometry['coordinates'] : null;
+  double? lng;
+  double? lat;
+  if (coords is List && coords.length == 2 && coords[0] is num && coords[1] is num) {
+    final double x = (coords[0] as num).toDouble();
+    final double y = (coords[1] as num).toDouble();
+    if (x.isFinite && y.isFinite) {
+      lng = x;
+      lat = y;
+    }
+  }
+  final Map<String, dynamic> row = propertyJsonFromApi(p, names);
+  row['lat'] = lat;
+  row['lng'] = lng;
+  row['servedLive'] = true;
+  return row;
 }
 
 /// An API card or detail → the document shape `Property.fromJson` reads.
@@ -181,6 +238,9 @@ Map<String, dynamic> propertyJsonFromApi(Map<String, dynamic> a, PlaceNames name
     'expiresAt': '',
     'status': 'approved',
     'isActive': true,
+    // A served row is live by `properties_live`; the card also carries the
+    // licence expiry, which the local check still reads (see Property.servedLive).
+    'servedLive': true,
     'views': a['views'] is num ? a['views'] : 0,
     'lat': null,
     'lng': null,

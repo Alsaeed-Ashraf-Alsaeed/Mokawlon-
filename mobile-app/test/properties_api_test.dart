@@ -10,6 +10,7 @@ import 'package:http/testing.dart';
 import 'package:real_state/data/api/api_client.dart';
 import 'package:real_state/data/api/places_api.dart';
 import 'package:real_state/data/api/properties_api.dart';
+import 'package:real_state/data/api/properties_reads.dart';
 import 'package:real_state/data/models/property_model.dart';
 import 'package:real_state/data/properties/property_schema.dart';
 import 'package:real_state/data/web_services/users_firestore/properties_firestore.dart';
@@ -164,6 +165,60 @@ void main() {
       expect(await api.fetchById('gone'), isNull);
       expect(await api.fetchById(''), isNull);
       expect(await api.fetchSimilar(d), isEmpty, reason: 'a subject the server does not consider live is an empty rail, not an error');
+    });
+  });
+
+  group('the pins (G3)', () {
+    Map<String, dynamic> feature(String id, {List<dynamic> coords = const <dynamic>[46.7, 24.7], int? districtId = 100}) => <String, dynamic>{
+          'type': 'Feature', 'id': id,
+          'geometry': <String, dynamic>{'type': 'Point', 'coordinates': coords},
+          'properties': <String, dynamic>{
+            'id': id, 'slug': 'فيلا-$id', 'title': 'فيلا $id', 'price': 1500000, 'priceNegotiable': false,
+            'propertyType': 'villa', 'offerType': 'sale', 'offerGroup': 'sale', 'cityId': 11, 'districtId': districtId,
+            'districtRaw': 'حي غير مفهرس', 'coverImage': 'https://files.mokawlon.com/public/images/$id.webp',
+          },
+        };
+
+    test('asks for the cap with no bbox on the first load, and a feature becomes a LIVE pinned Property with lng first', () async {
+      final _Server s = _Server((http.Request req) => _ok(<String, dynamic>{
+            'type': 'FeatureCollection', 'truncated': false,
+            'features': <dynamic>[feature('p1'), feature('p2', districtId: 999)],
+          }));
+      final PinsResult r = await s.api().fetchPins(offerGroup: PropertyOfferGroup.sale);
+      expect(s.requests.last.url.path, '/api/v1/properties/pins');
+      expect(s.requests.last.url.queryParameters, <String, String>{'offerGroup': 'sale', 'limit': '500'});
+      expect(r.truncated, isFalse);
+      expect(r.pins.length, 2);
+      final Property p = r.pins.first;
+      expect(p.id, 'p1');
+      expect(p.lng, 46.7, reason: 'coordinates[0] is longitude');
+      expect(p.lat, 24.7);
+      expect(p.hasPin, isTrue);
+      expect(p.isLive, isTrue, reason: 'a served pin is live without a licence expiry to check');
+      expect(p.servedLive, isTrue);
+      expect(p.adLicenseExpiry, '');
+      expect(p.city, 'الخرج');
+      expect(p.district, 'النهضة');
+      expect(r.pins[1].district, 'حي غير مفهرس');
+      expect(p.price, 1500000);
+      expect(p.coverImage, 'https://files.mokawlon.com/public/images/p1.webp');
+      expect(p.offerGroup, PropertyOfferGroup.sale);
+    });
+
+    test('a malformed geometry drops the feature, never throws; truncated is surfaced', () async {
+      final _Server s = _Server((http.Request req) => _ok(<String, dynamic>{
+            'type': 'FeatureCollection', 'truncated': true,
+            'features': <dynamic>[
+              feature('ok'),
+              feature('short', coords: <dynamic>[46.7]),
+              feature('text', coords: <dynamic>['46.7', '24.7']),
+              <String, dynamic>{'type': 'Feature', 'id': 'nogeo', 'properties': <String, dynamic>{'id': 'nogeo', 'title': 'x'}},
+            ],
+          }));
+      final PinsResult r = await s.api().fetchPins();
+      expect(s.requests.last.url.queryParameters, <String, String>{'limit': '500'});
+      expect(r.pins.map((Property p) => p.id).toList(), <String>['ok']);
+      expect(r.truncated, isTrue);
     });
   });
 

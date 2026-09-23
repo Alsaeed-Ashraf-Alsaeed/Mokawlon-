@@ -965,7 +965,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
   // ---------------------------------------------------------------------
   // The click-through from G1, and the endpoint the view/response split was
   // designed around: `contact_phone`, `national_address`, `location_url` and the
-  // licence numbers are carried HERE and dropped on the board. A buyer deciding
+  // FAL and extra licence numbers are carried HERE and dropped on the board. A buyer deciding
   // needs the number to call and the licence to check; a card in a grid needs
   // neither.
   //

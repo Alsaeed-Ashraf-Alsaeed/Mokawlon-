@@ -13,6 +13,7 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:mapbox_maps_flutter/mapbox_maps_flutter.dart'
     hide Settings, Size;
 
+import '../../data/api/properties_reads.dart';
 import '../../data/models/property_model.dart';
 import '../../data/properties/maps_config.dart';
 import '../../data/properties/property_schema.dart';
@@ -94,6 +95,9 @@ class _PropertiesMapPageState extends State<PropertiesMapPage> {
 
   MapboxMap? _map;
   List<Property> _pins = <Property>[];
+
+  /// The store's cap was reached: the map shows the first pins, not all.
+  bool _truncated = false;
   bool _loading = true;
   bool _failed = false;
   bool _styleReady = false;
@@ -150,17 +154,35 @@ class _PropertiesMapPageState extends State<PropertiesMapPage> {
     super.dispose();
   }
 
+  /// A pin is a popup's worth of a property, not the property: the page
+  /// needs its photos, description and phone, so it is fetched by id (G5 over
+  /// the API; one document read on Firestore) before it opens. Gone since the
+  /// pins were read → a word, not an empty page.
+  Future<void> _open(Property pin) async {
+    final PropertiesCubit cubit = context.read<PropertiesCubit>();
+    final Property? full = await cubit.loadById(pin.id);
+    if (!mounted) return;
+    if (full == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('لم يعد هذا الإعلان متاحاً')),
+      );
+      return;
+    }
+    openPropertyPage(context, full);
+  }
+
   Future<void> _load({bool reset = false}) async {
     setState(() {
       _loading = true;
       _failed = false;
     });
     try {
-      final List<Property> pins =
+      final PinsResult result =
           await context.read<PropertiesCubit>().loadPins(reset: reset);
       if (!mounted) return;
       setState(() {
-        _pins = pins;
+        _pins = result.pins;
+        _truncated = result.truncated;
         _loading = false;
       });
       await _pushSource();
@@ -769,7 +791,7 @@ class _PropertiesMapPageState extends State<PropertiesMapPage> {
                       property: items[i],
                       onTap: () {
                         Navigator.of(ctx).pop();
-                        openPropertyPage(context, items[i]);
+                        _open(items[i]);
                       },
                     ),
                   ),
@@ -956,7 +978,7 @@ class _PropertiesMapPageState extends State<PropertiesMapPage> {
                             final Property p = inView[i - 1];
                             return PropertyListTile(
                               property: p,
-                              onTap: () => openPropertyPage(context, p),
+                              onTap: () => _open(p),
                             );
                           },
                         ),
@@ -1026,7 +1048,9 @@ class _PropertiesMapPageState extends State<PropertiesMapPage> {
               const Spacer(),
               if (shown.isNotEmpty)
                 Text(
-                  'من ${shown.length} إعلاناً',
+                  _truncated
+                      ? 'من أول ${shown.length} إعلاناً'
+                      : 'من ${shown.length} إعلاناً',
                   style:
                       TextStyle(fontSize: 11.r, color: AppTheme.textFaint),
                 ),

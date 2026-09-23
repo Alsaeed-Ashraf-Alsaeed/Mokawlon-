@@ -415,7 +415,9 @@ export function card(r: Record<string, unknown>): PropertyCard {
     dealStatus: str(r.deal_status),
     adLicenseNumber: str(r.ad_license_number),
     // The card says WHEN the licence lapses (53c): the app's `isLive` fails closed on an
-    // empty expiry for every non-wanted offer, so a card without it was never live on the
+    // empty expiry. Basis: `properties_live` compares the RIYADH calendar date at read time;
+    // the app compares device-local midnight — named on both sides (c8). It fails closed on
+    // an empty expiry for every non-wanted offer, so a card without it was never live on the
     // phone even though `properties_live` had already applied the rule. Public on the
     // detail already; `YYYY-MM-DD` as text, like there.
     adLicenseExpiry: str(r.ad_license_expiry),

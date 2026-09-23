@@ -145,6 +145,7 @@ class Property {
     this.district = '',
     this.lat,
     this.lng,
+    this.servedLive = false,
     this.locationUrl = '',
     this.nationalAddress = '',
     this.area = 0,
@@ -214,6 +215,17 @@ class Property {
   /// to the Saudi bounding box.
   double? lat;
   double? lng;
+
+  /// True for a row the API served from `properties_live`: the server has
+  /// already applied approval, activity, the deal, expiry and the licence
+  /// clock, and a pin carries none of those fields to re-check. A card DOES
+  /// carry the licence expiry and the local check still runs on it: the
+  /// window it covers is the cubit's five-minute cache, where a board already
+  /// fetched is re-emitted without a re-read, so a card fetched at 23:58 that
+  /// lapsed at midnight leaves the screen before 00:03 (c8, 53c). This flag
+  /// only stands in where the fields are absent. Never written to Firestore;
+  /// `toJson` omits it.
+  final bool servedLive;
 
   /// A pasted maps link, host-whitelisted through
   /// [AskedService.mapsUrlOrEmpty] on the way in and at render.
@@ -362,6 +374,11 @@ class Property {
     if (offerGroup == PropertyOfferGroup.wanted) return false;
     final String until = adLicenseExpiry.trim();
     if (until.isEmpty) return true;
+    // DEVICE-LOCAL midnight of a bare `YYYY-MM-DD`, compared with the device
+    // clock; the server (`properties_live`) uses the RIYADH calendar date. A
+    // device east of Riyadh hides a row up to (offset − 3) hours before the
+    // server stops serving it; west of Riyadh nothing arrives to keep. Bounded,
+    // once a day, fails toward hiding (c8, 53c).
     final DateTime? end = DateTime.tryParse(until);
     if (end == null) return true;
     return !end.isAfter(DateTime.now());
@@ -376,7 +393,8 @@ class Property {
       isActive &&
       dealStatus != PropertyDealStatus.closed &&
       !isExpired &&
-      !isLicenceExpired;
+      // A pin has no expiry to check; the server vouched (see [servedLive]).
+      (!isLicenceExpired || (servedLive && adLicenseExpiry.isEmpty));
 
   bool get isAwaitingReview => status == PropertyStatus.pending;
 
@@ -471,6 +489,7 @@ class Property {
       district: asString(e['district']),
       lat: asNullableNum(e['lat'])?.toDouble(),
       lng: asNullableNum(e['lng'])?.toDouble(),
+      servedLive: e['servedLive'] == true,
       locationUrl: AskedService.mapsUrlOrEmpty(asString(e['locationUrl'])),
       nationalAddress: asString(e['nationalAddress']),
       area: asNum(e['area']),

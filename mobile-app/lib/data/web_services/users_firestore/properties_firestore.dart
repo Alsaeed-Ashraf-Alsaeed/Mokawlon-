@@ -361,17 +361,23 @@ class PropertiesFirestore implements PropertiesReads {
   /// neither can share a range slot with the `date` ordering. The cap is the
   /// cost ceiling; when the section outgrows it the map moves to a viewport
   /// query, which is a different index and a different day.
-  Future<List<Property>> fetchPins({int limit = 500}) async {
-    final QuerySnapshot<Map<String, dynamic>> snapshot = await _properties
-        .where('status', isEqualTo: PropertyStatus.approved.name)
-        .orderBy('date', descending: true)
-        .limit(limit)
-        .get();
-    return snapshot.docs
+  @override
+  Future<PinsResult> fetchPins({PropertyOfferGroup? offerGroup, int limit = 500}) async {
+    Query<Map<String, dynamic>> query = _properties
+        .where('status', isEqualTo: PropertyStatus.approved.name);
+    if (offerGroup != null) {
+      query = query.where('offerGroup', isEqualTo: offerGroup.name);
+    }
+    final QuerySnapshot<Map<String, dynamic>> snapshot =
+        await query.orderBy('date', descending: true).limit(limit).get();
+    final List<Property> pins = snapshot.docs
         .map((QueryDocumentSnapshot<Map<String, dynamic>> doc) =>
             Property.fromJson(doc.data(), id: doc.id))
         .where((Property p) => p.isLive && p.lat != null && p.lng != null)
         .toList();
+    // The cap here counts DOCUMENTS before the liveness filter, so "full" is
+    // the honest signal that more may exist; the API counts pins.
+    return PinsResult(pins: pins, truncated: snapshot.docs.length >= limit);
   }
 
   /// Runs [query] one page at a time. A page shorter than [limit] proves the

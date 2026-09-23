@@ -50,12 +50,12 @@ class PropertiesCubit extends Cubit<PropertiesStates> {
         _notifications = notifications,
         super(PropertiesInitialState());
 
-  /// Writes, the author's list, the admin queue and the pins: Firestore until
-  /// the write flip (the pins until 53d).
+  /// Writes, the author's list and the admin queue: Firestore until the write
+  /// flip.
   final PropertiesFirestore _properties;
 
-  /// The board, the strip, one property and the similar rail: whichever store
-  /// this build reads.
+  /// The board, the strip, one property, the similar rail and the map's pins:
+  /// whichever store this build reads.
   final PropertiesReads _reads;
 
   /// The submit doorbell to the admins. The AUTHOR's decision notification
@@ -122,16 +122,16 @@ class PropertiesCubit extends Cubit<PropertiesStates> {
 
   /// The map's pins, held for [cacheTtl] so opening the map twice in a minute
   /// is one read of the collection, not two.
-  List<Property>? _pins;
+  PinsResult? _pins;
   DateTime? _pinsLoadedAt;
 
-  /// Every live, pinned listing for the map. One bounded read; see
-  /// `PropertiesFirestore.fetchPins` for the ceiling and why.
-  Future<List<Property>> loadPins({bool reset = false}) async {
+  /// Every live, pinned listing for the map, whichever store this build
+  /// reads. One bounded read; [PinsResult.truncated] says the cap bit.
+  Future<PinsResult> loadPins({bool reset = false}) async {
     final bool fresh = _pinsLoadedAt != null &&
         DateTime.now().difference(_pinsLoadedAt!) < cacheTtl;
     if (!reset && fresh && _pins != null) return _pins!;
-    final List<Property> pins = await _properties.fetchPins();
+    final PinsResult pins = await _reads.fetchPins();
     _pins = pins;
     _pinsLoadedAt = DateTime.now();
     return pins;
