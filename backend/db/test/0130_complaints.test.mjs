@@ -110,7 +110,7 @@ describe('رقم قيد الشكوى — the number, and why it is a row', () =>
     await db.query('BEGIN');
     await assert.rejects(() => db.query(
       `SELECT complaint_register('سعد','0551110000','ad','موضوع صالح','قصير')`),
-      (e) => e.message === 'invalid_details');
+      (e) => e.constraint === 'invalid_details');
     await db.query('ROLLBACK');
     assert.equal(await one('SELECT seq AS v FROM complaint_counters WHERE reg_year = riyadh_year()'),
                  before + 2, 'a refused registration burned a number');
@@ -153,12 +153,12 @@ describe('the intake is what was filed', () => {
     const min = Number(/MIN_COMPLAINT_DETAILS = (\d+)/.exec(read(JS))[1]);
     assert.equal(min, 20);
     await assert.rejects(() => file({ details: 'ت'.repeat(min - 1) }),
-      (e) => e.message === 'invalid_details');
+      (e) => e.constraint === 'invalid_details');
     assert.ok(await file({ details: 'ت'.repeat(min) }));
   });
 
   test('a complaint we cannot answer is refused', async () => {
-    await assert.rejects(() => file({ phone: 'ليس رقمًا' }), (e) => e.message === 'invalid_phone');
+    await assert.rejects(() => file({ phone: 'ليس رقمًا' }), (e) => e.constraint === 'invalid_phone');
   });
 
   test('the key never enters the database', () => {
@@ -401,6 +401,27 @@ describe('the complainant’s own three actions', () => {
     assert.equal(await one('SELECT complaint_open($1,$2) AS v', ['MK-2026-999999-ZZZZ', phone]), null);
   });
 
+  test('the pair reads the actions taken and the files attached, and never who signed (0275)', async () => {
+    const { case_number, phone } = await file();
+    await asModerator(() => db.query(
+      `SELECT complaint_decide($1,'inReview','underStudy','بدأنا')`, [case_number]));
+    await db.query(`SELECT complaint_attach($1,$2,'العقد','image/jpeg',120000)`, [case_number, phone]);
+    const stages = (await db.query('SELECT * FROM complaint_track_timeline($1,$2)', [case_number, phone])).rows;
+    assert.deepEqual(stages.map((r) => [r.status, r.action, r.actor]),
+      [['received', 'none', 'platform'], ['inReview', 'underStudy', 'platform'], ['inReview', 'none', 'complainant']]);
+    assert.ok(stages.every((r) => r.status_label && r.action_label && r.at), 'a stage came without its labels or moment');
+    assert.ok(!stages.some((r) => 'by_id' in r), 'the moderator\'s id is in the complainant\'s view');
+    assert.ok(!JSON.stringify(stages).includes(mod), 'the moderator\'s id is in the complainant\'s view');
+    const files = (await db.query('SELECT * FROM complaint_track_evidence($1,$2)', [case_number, phone])).rows;
+    assert.deepEqual(files.map((r) => [r.ordinal, r.name]), [[1, 'العقد']]);
+    assert.ok(!files.some((r) => 'object_path' in r), 'the object path is in the complainant\'s view');
+    // The wrong half of the pair reads nothing — the same nothing as a case that does not exist.
+    for (const [c, p] of [[case_number, '0'], ['MK-2026-999999-ZZZZ', phone]]) {
+      assert.equal((await db.query('SELECT * FROM complaint_track_timeline($1,$2)', [c, p])).rows.length, 0);
+      assert.equal((await db.query('SELECT * FROM complaint_track_evidence($1,$2)', [c, p])).rows.length, 0);
+    }
+  });
+
   test('withdrawing is a closure, not a deletion', async () => {
     const { case_number, phone } = await file();
     await db.query('SELECT complaint_withdraw($1,$2)', [case_number, phone]);
@@ -450,7 +471,7 @@ describe('the complainant’s own three actions', () => {
     await db.query('COMMIT');
     await assert.rejects(() => db.query('SELECT complaint_appeal($1,$2,$3)',
       [case_number, phone, 'متأخر جداً ولكن لنحاول على أي حال.']),
-      (e) => e.message === 'appeal_closed');
+      (e) => e.constraint === 'appeal_closed');
   });
 
   test('a withdrawn case has nothing to appeal against', async () => {
@@ -458,7 +479,7 @@ describe('the complainant’s own three actions', () => {
     await db.query('SELECT complaint_withdraw($1,$2)', [case_number, phone]);
     await assert.rejects(() => db.query('SELECT complaint_appeal($1,$2,$3)',
       [case_number, phone, 'أريد أن أعيد فتح ما سحبته بنفسي.']),
-      (e) => e.message === 'appeal_closed');
+      (e) => e.constraint === 'appeal_closed');
   });
 
   test('and a closed case reopens as a تظلم or not at all', async () => {
@@ -492,7 +513,7 @@ describe('the complainant’s own three actions', () => {
     }
     await assert.rejects(() => db.query(
       `SELECT complaint_attach($1,$2,'واحد أكثر','image/jpeg',1000)`, [case_number, phone]),
-      (e) => e.message === 'too_many_files');
+      (e) => e.constraint === 'too_many_files');
   });
 
   test('evidence is taken while a case can still be answered or appealed', async () => {
@@ -526,7 +547,7 @@ describe('the complainant’s own three actions', () => {
     await db.query('COMMIT');
     await assert.rejects(() => db.query(
       `SELECT complaint_attach($1,$2,'متأخر','image/jpeg',1000)`, [case_number, phone]),
-      (e) => e.message === 'case_closed');
+      (e) => e.constraint === 'case_closed');
   });
 });
 

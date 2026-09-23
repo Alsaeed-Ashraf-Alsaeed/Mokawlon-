@@ -83,6 +83,7 @@ import { registerReviewRoutes } from './review-routes.ts';
 import { registerChatRoutes } from './chat-routes.ts';
 import { registerNotificationRoutes } from './notification-routes.ts';
 import { registerStreamRoutes } from './stream-routes.ts';
+import { registerComplaintRoutes } from './complaint-routes.ts';
 import type { Realtime } from './realtime.ts';
 import type { ObjectStore } from './object-store.ts';
 import { isSessionEnded } from '../../core/src/actor.ts';
@@ -104,6 +105,8 @@ export interface ServerDeps {
   realtime?: Realtime;
   /** The streams' keepalive period in ms — 25 s unless a test shortens it (`stream-routes.ts`). */
   streamPingMs?: number;
+  /** `NID_ENC_KEY`: seals a complainant's national id (Q1). Absent: a form carrying one is 503. */
+  nidKey?: Buffer | null;
   /**
    * Which proxy's `X-Forwarded-For` to believe for the caller's address — the per-IP
    * sign-in meters key on it. Behind Caddy on the same box that is the loopback; `false`
@@ -304,6 +307,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
   registerChatRoutes(app, { auth: deps.auth, tx: deps.tx });
   registerNotificationRoutes(app, { auth: deps.auth, tx: deps.tx });
   registerStreamRoutes(app, { auth: deps.auth, tx: deps.tx, realtime: deps.realtime, pingMs: deps.streamPingMs });
+  registerComplaintRoutes(app, { auth: deps.auth, tx: deps.tx, nidKey: deps.nidKey });
 
   // ---------------------------------------------------------------- C1
   //

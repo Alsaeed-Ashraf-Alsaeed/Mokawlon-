@@ -1,0 +1,139 @@
+// منصة مقاولون — the complaints register over HTTP, the complainant's side: Q1 file, Q2 track,
+// Q3 respond, Q4 appeal, Q5 withdraw. Batch 43, migration 0275. Q6 (evidence, multipart) and
+// Q7–Q9 (the moderator's queue) are their own batches.
+//
+// PUBLIC, and exempt from any build gate by design: a complaints channel never refuses a
+// complainant. Every route is a POST, because every body carries a phone (Q2's precedent,
+// resolve.ts's argument), and the reply never echoes the pair it was given — a 404 that
+// repeated the number would put it into whatever the client logs.
+//
+// The address is metered by the ceilings the register publishes; 429 `rate_limited` with
+// `Retry-After` — one code where the Cloud Function said which ceiling, because the meter
+// answers yes or no and naming the ceiling would be a guess dressed as an answer.
+import type { FastifyInstance } from 'fastify';
+import { withActor } from '../../core/src/actor.ts';
+import {
+  appealComplaint, registerComplaint, respondToComplaint, trackAllowed, trackComplaint, withdrawComplaint,
+  type ComplaintCategory, type ComplaintDraft,
+} from '../../core/src/complaints.ts';
+import { errorResponses, fail, guards, type AuthRouteDeps } from './auth-routes.ts';
+import { sealSecret } from './totp.ts';
+
+export interface ComplaintRouteDeps extends AuthRouteDeps {
+  /** `NID_ENC_KEY`: seals a complainant's national id before it reaches the database. Null: the field is refused as unavailable. */
+  nidKey?: Buffer | null;
+}
+
+const CATEGORIES: ComplaintCategory[] = ['ad', 'advertiser', 'service', 'payment', 'privacy', 'other'];
+/** A Saudi national id: ten digits, 1 (citizen) or 2 (resident) first — the Cloud Function's rule, verbatim. */
+const NATIONAL_ID = /^[12]\d{9}$/;
+/** The sealed id's associated data: the register's, not an account's. */
+export const NID_AAD = 'complaint:national-id';
+
+const ERROR_ONLY = {
+  type: 'object',
+  properties: { error: { type: 'object', properties: { code: { type: 'string' }, reason: { type: 'string' }, issues: { type: 'array', items: { type: 'string' } } }, required: ['code'] } },
+  required: ['error'],
+} as const;
+
+export function registerComplaintRoutes(app: FastifyInstance, deps: ComplaintRouteDeps): void {
+  const { ready } = guards(deps);
+  const anon = { role: 'anon' as const };
+  const REFUSALS = { ...errorResponses, 400: ERROR_ONLY, 404: ERROR_ONLY, 409: ERROR_ONLY, 429: ERROR_ONLY };
+  const STAGE = { type: 'object', properties: { status: { type: 'string' }, statusLabel: { type: 'string' }, action: { type: 'string' }, actionLabel: { type: 'string' }, actor: { type: 'string' }, at: { type: 'string' }, note: { type: 'string' } }, required: ['status', 'statusLabel', 'action', 'actionLabel', 'actor', 'at', 'note'] } as const;
+  const TRACKED = {
+    type: 'object',
+    properties: {
+      caseNumber: { type: 'string' }, registeredAt: { type: 'string' }, dueAt: { type: 'string' }, closedAt: { type: ['string', 'null'] },
+      status: { type: 'string' }, statusLabel: { type: 'string' }, category: { type: 'string' }, categoryLabel: { type: 'string' },
+      subject: { type: 'string' }, details: { type: 'string' }, reference: { type: 'string' },
+      lastAction: { type: 'string' }, actionLabel: { type: 'string' }, resolutionNote: { type: 'string' }, resolvedAt: { type: ['string', 'null'] },
+      appealCount: { type: 'integer' }, processingLabel: { type: 'string' }, processingMinutes: { type: 'integer' },
+      overdue: { type: 'boolean' }, paused: { type: 'boolean' }, metSla: { type: ['boolean', 'null'] },
+      canRespond: { type: 'boolean' }, canWithdraw: { type: 'boolean' }, canAppeal: { type: 'boolean' },
+      timeline: { type: 'array', items: STAGE },
+      evidence: { type: 'array', items: { type: 'object', properties: { name: { type: 'string' }, at: { type: 'string' } }, required: ['name', 'at'] } },
+    },
+    required: ['caseNumber', 'registeredAt', 'dueAt', 'closedAt', 'status', 'statusLabel', 'category', 'categoryLabel', 'subject', 'details', 'reference',
+      'lastAction', 'actionLabel', 'resolutionNote', 'resolvedAt', 'appealCount', 'processingLabel', 'processingMinutes', 'overdue', 'paused', 'metSla',
+      'canRespond', 'canWithdraw', 'canAppeal', 'timeline', 'evidence'],
+  } as const;
+  const WITH_COMPLAINT = { type: 'object', properties: { complaint: TRACKED }, required: ['complaint'] } as const;
+  const PAIR = { caseNumber: { type: 'string', minLength: 1, maxLength: 40 }, phone: { type: 'string', minLength: 1, maxLength: 40 } } as const;
+  const rateLimited = (reply: Parameters<typeof fail>[0]) => { reply.header('retry-after', '3600'); return fail(reply, 429, 'rate_limited'); };
+
+  // Q1 — file.
+  app.post('/api/v1/complaints', {
+    schema: {
+      body: { type: 'object', additionalProperties: false, required: ['name', 'phone', 'category', 'subject', 'details'],
+        properties: {
+          name: { type: 'string', maxLength: 200 }, phone: { type: 'string', maxLength: 40 }, email: { type: ['string', 'null'], maxLength: 200 },
+          nationalId: { type: ['string', 'null'], maxLength: 40 }, category: { type: 'string', maxLength: 20 },
+          subject: { type: 'string', maxLength: 400 }, details: { type: 'string', maxLength: 4000 },
+          againstPhone: { type: ['string', 'null'], maxLength: 40 }, reference: { type: ['string', 'null'], maxLength: 400 },
+          source: { type: 'string', enum: ['web', 'app'] },
+        } },
+      response: { 200: { type: 'object', properties: { caseNumber: { type: 'string' }, registeredAt: { type: 'string' }, dueAt: { type: 'string' } }, required: ['caseNumber', 'registeredAt', 'dueAt'] }, ...REFUSALS },
+    },
+  }, async (req, reply) => {
+    const r = ready(req, reply); if (!r) return reply;
+    const b = req.body as { name: string; phone: string; email?: string | null; nationalId?: string | null; category: string; subject: string; details: string; againstPhone?: string | null; reference?: string | null; source?: 'web' | 'app' };
+    // The two checks only the API can make: the category is one of the six (a bad enum cast
+    // would be a 500 with the body in the log), and the national id's shape — the database
+    // takes ciphertext and cannot see the digits (0130).
+    if (!CATEGORIES.includes(b.category as ComplaintCategory)) return fail(reply, 400, 'invalid_category');
+    let nationalIdEnc: Buffer | null = null;
+    const digits = (b.nationalId ?? '').replace(/\D/g, '');
+    if (digits !== '') {
+      if (!NATIONAL_ID.test(digits)) return fail(reply, 400, 'invalid_national_id');
+      if (!deps.nidKey) return fail(reply, 503, 'not_configured', { reason: 'national_id' });
+      nationalIdEnc = sealSecret(deps.nidKey, NID_AAD, digits);
+    }
+    const draft: ComplaintDraft = {
+      name: b.name, phone: b.phone, email: b.email ?? '', nationalIdEnc, category: b.category as ComplaintCategory,
+      subject: b.subject, details: b.details, againstPhone: b.againstPhone ?? null, reference: b.reference ?? '', source: b.source === 'app' ? 'app' : 'web',
+    };
+    const out = await withActor(r.tx, anon, (tx) => registerComplaint(tx, draft, req.ip));
+    switch (out.outcome) {
+      case 'registered': return reply.code(200).send(out.registered);
+      case 'invalid': return fail(reply, 400, out.code);
+      case 'rate_limited': return rateLimited(reply);
+    }
+  });
+
+  // Q2 — track. The pair is the credential; one answer for every miss.
+  app.post('/api/v1/complaints/track', {
+    schema: { body: { type: 'object', additionalProperties: false, required: ['caseNumber', 'phone'], properties: PAIR }, response: { 200: WITH_COMPLAINT, ...REFUSALS } },
+  }, async (req, reply) => {
+    const r = ready(req, reply); if (!r) return reply;
+    const { caseNumber, phone } = req.body as { caseNumber: string; phone: string };
+    const out = await withActor(r.tx, anon, async (tx) => (await trackAllowed(tx, req.ip)) ? { complaint: await trackComplaint(tx, caseNumber, phone) } : null);
+    if (out === null) return rateLimited(reply);
+    if (out.complaint === null) return fail(reply, 404, 'not_found');
+    return reply.code(200).send(out);
+  });
+
+  // Q3, Q4, Q5 — the complainant's three actions, each answering the fresh case.
+  const action = (path: string, field: 'message' | 'reason', required: boolean, run: (tx: Parameters<Parameters<typeof withActor>[2]>[0], c: string, p: string, text: string | null) => ReturnType<typeof respondToComplaint>) => {
+    app.post(path, {
+      schema: {
+        body: { type: 'object', additionalProperties: false, required: required ? ['caseNumber', 'phone', field] : ['caseNumber', 'phone'],
+          properties: { ...PAIR, [field]: { type: ['string', 'null'], maxLength: 3000 } } },
+        response: { 200: WITH_COMPLAINT, ...REFUSALS },
+      },
+    }, async (req, reply) => {
+      const r = ready(req, reply); if (!r) return reply;
+      const b = req.body as { caseNumber: string; phone: string } & Record<string, string | null | undefined>;
+      const out = await withActor(r.tx, anon, async (tx) => (await trackAllowed(tx, req.ip)) ? run(tx, b.caseNumber, b.phone, b[field] ?? null) : null);
+      if (out === null) return rateLimited(reply);
+      switch (out.outcome) {
+        case 'done': return reply.code(200).send({ complaint: out.complaint });
+        case 'unknown': return fail(reply, 404, 'not_found');
+        case 'refused': return fail(reply, out.code === 'invalid_message' || out.code === 'invalid_reason' ? 400 : 409, out.code);
+      }
+    });
+  };
+  action('/api/v1/complaints/respond', 'message', true, (tx, c, p, t) => respondToComplaint(tx, c, p, t ?? ''));
+  action('/api/v1/complaints/appeal', 'reason', true, (tx, c, p, t) => appealComplaint(tx, c, p, t ?? ''));
+  action('/api/v1/complaints/withdraw', 'reason', false, (tx, c, p, t) => withdrawComplaint(tx, c, p, t));
+}

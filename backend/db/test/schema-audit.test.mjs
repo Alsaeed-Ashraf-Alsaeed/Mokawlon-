@@ -261,6 +261,9 @@ const APP_DEFINERS = [
   // it, appeal it or withdraw it (`mokawlon-e6`, who put them ahead of the
   // moderator doors for that reason: a regulatory channel going dark at cutover).
   { sig: 'complaint_track(text,text)', call: "complaint_track('x','x')", open: null },
+  // 43: the actions taken and the files attached, for the same pair (0275) — never `by_id`.
+  { sig: 'complaint_track_timeline(text,text)', call: "complaint_track_timeline('x','x')", open: null },
+  { sig: 'complaint_track_evidence(text,text)', call: "complaint_track_evidence('x','x')", open: null },
   { sig: 'complaint_respond(text,text,text)', call: "complaint_respond('x','x','xx')", open: null },
   { sig: 'complaint_appeal(text,text,text)', call: "complaint_appeal('x','x','xxxxxxxxxx')", open: null },
   { sig: 'complaint_withdraw(text,text,text)', call: "complaint_withdraw('x','x')", open: null },
@@ -2096,7 +2099,7 @@ describe('every table can be addressed and secured', () => {
     // without the property being satisfied, which is the very class this gate drains.
     // 56 since batch 40: batches 37–40 converted 45 matchers to constraint names (0060, 0070,
     // 0110, 0140, 0150, as-the-app-role) as their doors were named.
-    const DECLARED_UNNAMED = 56;
+    const DECLARED_UNNAMED = 48;
     const debt = unnamedSites.size;
     assert.ok(debt <= DECLARED_UNNAMED,
       `${debt} lines now test our own refusal text, up from ${DECLARED_UNNAMED}. A new one is `
@@ -2144,10 +2147,10 @@ describe('every table can be addressed and secured', () => {
       + `because it is the one way to evade this test:\n  ${bound.join('\n  ')}`);
 
     // THE FLOOR IS A CONTROL THAT THE SCAN STILL MATCHES, not a target: it sat at 60 while the
-    // debt was 101 and 88; batch 40 brought the debt to 56, so the control moves under it.
+    // debt was 101 and 88; batch 40 brought the debt to 56 and batch 43 to 48, so the control moves under it.
     // It falls with the debt and never sits above it; when the debt reaches zero this control
     // needs a different shape (a seeded site the scan must find).
-    assert.ok(debt >= 40,
+    assert.ok(debt >= 32,
       `only ${debt} lines were found where ${DECLARED_UNNAMED} were measured — the scan has `
       + 'probably stopped matching, and a sweep over nothing passes everything. Lower the '
       + 'declared number only in a commit that shows the conversions.');
@@ -2812,6 +2815,7 @@ describe('nothing is declared and then forgotten', () => {
       'complaint_processing', 'complaint_stage', 'complaint_open',
       'complaint_register', 'complaint_decide', 'complaint_respond',
       'complaint_appeal', 'complaint_withdraw', 'complaint_attach', 'complaint_track',
+      'complaint_track_timeline', 'complaint_track_evidence',  // 43: the pair's readers (0275)
       'complaint_intake_quota', 'complaint_track_quota',  // published ceilings
       'complaints_guard', 'complaint_counter_guard',      // the register's lock
       'complaint_evidence_guard',
@@ -3505,7 +3509,13 @@ describe('a grant cannot be talked into anything', () => {
         // write the caller's own row and answer nothing; read-all answers how many rows it
         // flipped; the badge counts to twenty-one and answers a number kept nowhere.
         'notification_mark_read', 'notification_delete', 'notifications_mark_all_read',
-        'notifications_unread_count']],
+        'notifications_unread_count',
+        // 43: the register's complainant doors (0130, named in 0275), first called from core.
+        // Filing writes the row, its counter and its first stage and answers the number and
+        // two dates; respond, appeal and withdraw write a stage and answer true; track and
+        // its two readers answer the pair's own case, computed from the rows and kept nowhere.
+        'complaint_register', 'complaint_respond', 'complaint_appeal', 'complaint_withdraw',
+        'complaint_track', 'complaint_track_timeline', 'complaint_track_evidence']],
       ['a JS helper in the exporter shares the name; the SQL digest is reached, and pinned, through '
        + 'complaint_digest', ['digest']],
       // `pg_trgm`'s own function, read by D3's duplicate check (0028 batch). It computes and

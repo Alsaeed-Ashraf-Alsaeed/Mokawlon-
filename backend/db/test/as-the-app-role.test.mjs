@@ -883,7 +883,7 @@ describe('the register takes nothing from the application role', () => {
       // closed, and it cannot be appealed (`mokawlon-2f`, `mokawlon-e6`).
       await assert.rejects(() => q(
         `SELECT complaint_attach($1,$2,'بعد السحب','image/jpeg',1000)`, [cn, phone]),
-        (e) => e.code === '23514' && /case_closed/.test(e.message));
+        (e) => e.code === '23514' && e.constraint === 'case_closed');
     });
   });
 

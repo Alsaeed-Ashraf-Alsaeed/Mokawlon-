@@ -1,0 +1,182 @@
+// منصة مقاولون — Q1–Q5 over HTTP, against the database (batch 43, migration 0275).
+//
+// What the doors DO — the gapless number, the digest, the clock, the window — is proved in
+// `backend/db/test/0130_complaints.test.mjs`. This file proves the ROUTES: a complaint is
+// filed and answered with its number, every refusal arrives as the code the two clients
+// switch on, the pair is the credential and every miss is one 404 that never echoes the
+// pair, the three actions answer the fresh case with its actions listed and nobody named,
+// a national id is sealed before the database sees it, and an address has a share.
+import { test, describe, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
+import pg from 'pg';
+import { buildServer } from '../src/server.ts';
+import { openSecret } from '../src/totp.ts';
+import { NID_AAD } from '../src/complaint-routes.ts';
+import { describeRejection } from '../../core/src/errors.ts';
+import { withActor } from '../../core/src/actor.ts';
+import { trackComplaint } from '../../core/src/complaints.ts';
+
+const CONN = process.env.DATABASE_URL ?? '';
+const REQUIRED = process.env.MK_DB_OPTIONAL !== '1';
+let pool: pg.Pool | null = null, owner: pg.Client | null = null, why = '';
+// Declared in backend/etl/fixtures/known-numbers.txt. The register stores them E.164.
+const A = '+966552180101', B = '+966552180102', MOD = '+966552180103';
+const PHONES = [A, B, MOD];
+let mod = '', modSession = '';
+async function clean(): Promise<void> {
+  await owner!.query("DELETE FROM rate_limits WHERE scope IN ('complaint_intake', 'complaint_track') AND key = '127.0.0.1'");
+  await owner!.query('BEGIN');
+  try {
+    await owner!.query("SELECT set_config('app.role', 'etl', true)");
+    await owner!.query('DELETE FROM complaint_timeline WHERE complaint_id IN (SELECT id FROM complaints WHERE complainant_phone = ANY($1))', [PHONES]);
+    await owner!.query('DELETE FROM complaint_evidence WHERE complaint_id IN (SELECT id FROM complaints WHERE complainant_phone = ANY($1))', [PHONES]);
+    await owner!.query('DELETE FROM complaints WHERE complainant_phone = ANY($1)', [PHONES]);
+    await owner!.query('DELETE FROM accounts WHERE phone = ANY($1)', [PHONES]);
+    await owner!.query('COMMIT');
+  } catch (e) { await owner!.query('ROLLBACK'); throw e; }
+}
+before(async () => {
+  if (!CONN) { why = 'DATABASE_URL is not set'; if (REQUIRED) throw new Error(`no database was reached (${why})`); return; }
+  try {
+    owner = new pg.Client({ connectionString: CONN }); await owner.connect();
+    pool = new pg.Pool({ connectionString: CONN.replace('mokawlon_owner', 'mokawlon_app') }); await pool.query('SELECT 1');
+    await clean();
+    mod = (await owner.query("INSERT INTO accounts (phone, name, is_canary) VALUES ($1, 'مشرف', true) RETURNING id", [MOD])).rows[0].id as string;
+    await owner.query('INSERT INTO moderators (account_id) VALUES ($1)', [mod]);
+    modSession = (await owner.query(`INSERT INTO sessions (account_id, family_id, refresh_hash, expires_at)
+      VALUES ($1, gen_random_uuid(), sha256(gen_random_bytes(8)), now() + interval '1 day') RETURNING id`, [mod])).rows[0].id as string;
+    await owner.query("INSERT INTO moderator_elevations (account_id, session_id, expires_at) VALUES ($1, $2, now() + interval '1 hour')", [mod, modSession]);
+  } catch (err) { pool = null; why = describeRejection(err); if (REQUIRED) throw new Error(`no database was reached (${why})`); }
+});
+after(async () => { if (owner && pool) await clean(); await pool?.end(); await owner?.end(); });
+function needDb(t: { skip(r: string): void }): boolean { if (pool) return false; t.skip(`no database: ${why}`); return true; }
+/** Every test starts with a fresh share: the intake meter is per address, and the suite is one address. */
+const freshMeter = () => owner!.query("DELETE FROM rate_limits WHERE scope IN ('complaint_intake', 'complaint_track') AND key = '127.0.0.1'");
+type Server = ReturnType<typeof buildServer>;
+const nidKey = randomBytes(32);
+const serve = (over: { nidKey?: Buffer | null } = {}) => buildServer({ probes: [], keys: [], tx: pool!, db: pool!, nidKey: over.nidKey ?? null,
+  // Sign-in is not needed by any route here, but `ready` wants the configuration present.
+  auth: { cfg: { pepper: Buffer.alloc(32, 7), codeTtlSeconds: 300, cooldownSeconds: 60, demoCodes: new Map() },
+    signer: { kid: 'k1', sign: async () => ({ token: '', expiresInSeconds: 0 }) }, verifier: { verify: async () => ({ ok: false, code: 'token_invalid' as const }) },
+    totpKey: null, sender: { name: 'capture', send: async () => {} }, siteOrigin: 'https://mokawlon.com', secureCookies: true } });
+const WEB = { 'sec-fetch-site': 'same-origin', 'content-type': 'application/json' };
+const post = (app: Server, path: string, payload: object) => app.inject({ method: 'POST', url: `/api/v1/complaints${path}`, headers: WEB, payload });
+const refusal = (res: { statusCode: number; json(): { error: { code: string; reason?: string } } }) => ({ status: res.statusCode, ...res.json().error });
+const DRAFT = { name: 'سعد العتيبي', phone: A, category: 'ad', subject: 'إعلان عقاري بسعر غير صحيح', details: 'الإعلان يعرض شقة بسعر مختلف تمامًا عن السعر الحقيقي عند الاتصال.' };
+/** The seeded moderator decides, in a transaction that is rolled back on any failure — an aborted one left open hung the suite once. */
+const decide = async (caseNumber: string, status: string) => {
+  await owner!.query('BEGIN');
+  try {
+    await owner!.query("SELECT set_config('app.account_id',$1,true), set_config('app.role','moderator',true), set_config('app.session_id',$2,true)", [mod, modSession]);
+    await owner!.query("SELECT complaint_decide($1, $2::complaint_status, 'adRemoved', 'تمت إزالة الإعلان.')", [caseNumber, status]);
+    await owner!.query('COMMIT');
+  } catch (e) { await owner!.query('ROLLBACK'); throw e; }
+};
+
+describe('a complaint is filed (Q1)', () => {
+  test('a number comes back; every refusal is its code; the national id is sealed, or refused, or unavailable', async (t) => {
+    if (needDb(t)) return; await freshMeter(); const app = serve();
+    try {
+      const ok = await post(app, '', DRAFT);
+      assert.equal(ok.statusCode, 200, ok.body);
+      const { caseNumber, registeredAt, dueAt } = ok.json();
+      assert.match(caseNumber, /^MK-\d{4}-\d{6}-[A-Z2-9]{4}$/); assert.ok(Date.parse(registeredAt) < Date.parse(dueAt));
+      for (const [over, code] of [
+        [{ name: 'س' }, 'invalid_name'], [{ phone: 'ليس رقمًا' }, 'invalid_phone'], [{ email: 'not-an-email' }, 'invalid_email'],
+        [{ subject: 'قصير' }, 'invalid_subject'], [{ details: 'مشكلة' }, 'invalid_details'], [{ category: 'other2' }, 'invalid_category'],
+        [{ nationalId: '3123456789' }, 'invalid_national_id'],
+      ] as [object, string][]) {
+        assert.deepEqual(refusal(await post(app, '', { ...DRAFT, ...over })), { status: 400, code }, JSON.stringify(over));
+      }
+      assert.equal((await post(app, '', { ...DRAFT, extra: 1 })).statusCode, 400, 'an unknown field was stripped, not refused');
+      assert.deepEqual(refusal(await post(app, '', { ...DRAFT, nationalId: '1012345678' })), { status: 503, code: 'not_configured', reason: 'national_id' });
+      // With the key: the row holds ciphertext that opens to the digits under the register's AAD, and nothing else does.
+      const sealed = serve({ nidKey });
+      try {
+        const withId = await post(sealed, '', { ...DRAFT, nationalId: '1012345678', email: 'saad@example.com', source: 'app' });
+        assert.equal(withId.statusCode, 200, withId.body);
+        const { rows: [row] } = await owner!.query('SELECT complainant_national_id_enc AS enc, source, complainant_email AS email FROM complaints WHERE case_number = $1', [withId.json().caseNumber]);
+        assert.equal(openSecret(nidKey, NID_AAD, row.enc as Buffer), '1012345678');
+        assert.equal(openSecret(nidKey, 'some-account-id', row.enc as Buffer), null, 'the seal opens under another AAD');
+        assert.deepEqual([row.source, row.email], ['app', 'saad@example.com']);
+      } finally { await sealed.close(); }
+    } finally { await app.close(); }
+  });
+});
+
+describe('the pair is the credential (Q2)', () => {
+  test('the right pair reads the case with its first action; any other pair is one 404 that never echoes the pair', async (t) => {
+    if (needDb(t)) return; await freshMeter(); const app = serve();
+    try {
+      const { caseNumber } = (await post(app, '', DRAFT)).json();
+      const hit = await post(app, '/track', { caseNumber, phone: A });
+      assert.equal(hit.statusCode, 200, hit.body);
+      const c = hit.json().complaint;
+      assert.deepEqual([c.caseNumber, c.status, c.canRespond, c.canWithdraw, c.canAppeal, c.appealCount, c.evidence], [caseNumber, 'received', true, true, false, 0, []]);
+      assert.equal(c.timeline.length, 1); assert.deepEqual([c.timeline[0].status, c.timeline[0].actor], ['received', 'platform']);
+      assert.ok(!('id' in c) && !('complainantPhone' in c), 'an internal column reached the wire');
+      assert.ok(!hit.body.includes(A), 'the phone was echoed');
+      // The number in any case, the phone in its local form: complaint_open normalises both.
+      assert.equal((await post(app, '/track', { caseNumber: caseNumber.toLowerCase(), phone: '0552180101' })).statusCode, 200);
+      for (const pair of [{ caseNumber, phone: B }, { caseNumber: 'MK-2026-999999-ZZZZ', phone: A }]) {
+        const miss = await post(app, '/track', pair);
+        assert.deepEqual(refusal(miss), { status: 404, code: 'not_found' });
+        assert.ok(!miss.body.includes(pair.phone) && !miss.body.includes(pair.caseNumber), 'a miss echoed the pair');
+      }
+    } finally { await app.close(); }
+  });
+});
+
+describe('the complainant\'s three actions (Q3, Q4, Q5)', () => {
+  test('respond lists the stage; withdraw closes; a closed case refuses; a grievance needs a decision, a reason and the window', async (t) => {
+    if (needDb(t)) return; await freshMeter(); const app = serve();
+    try {
+      const { caseNumber } = (await post(app, '', DRAFT)).json();
+      assert.deepEqual(refusal(await post(app, '/respond', { caseNumber, phone: A, message: 'x' })), { status: 400, code: 'invalid_message' });
+      assert.deepEqual(refusal(await post(app, '/respond', { caseNumber, phone: B, message: 'رد على الاستيضاح' })), { status: 404, code: 'not_found' });
+      const r = await post(app, '/respond', { caseNumber, phone: A, message: 'رد على الاستيضاح' });
+      assert.equal(r.statusCode, 200, r.body);
+      assert.deepEqual(r.json().complaint.timeline.map((s: { actor: string; note: string }) => [s.actor, s.note]).at(-1), ['complainant', 'رد على الاستيضاح']);
+      assert.deepEqual(refusal(await post(app, '/appeal', { caseNumber, phone: A, reason: 'أطلب إعادة النظر في القرار' })), { status: 409, code: 'appeal_closed' }, 'an open case took a grievance');
+      const w = await post(app, '/withdraw', { caseNumber, phone: A });
+      assert.equal(w.statusCode, 200, w.body); assert.deepEqual([w.json().complaint.status, w.json().complaint.canRespond, w.json().complaint.metSla], ['withdrawn', false, null]);
+      assert.deepEqual(refusal(await post(app, '/respond', { caseNumber, phone: A, message: 'بعد السحب' })), { status: 409, code: 'case_closed' });
+      assert.deepEqual(refusal(await post(app, '/withdraw', { caseNumber, phone: A })), { status: 409, code: 'case_closed' });
+      assert.deepEqual(refusal(await post(app, '/appeal', { caseNumber, phone: A, reason: 'أطلب إعادة النظر في القرار' })), { status: 409, code: 'appeal_closed' }, 'a withdrawn case has nothing to appeal against');
+      // A decided case: the grievance reopens it on the same number with a fresh clock, and its stage names nobody.
+      const second = (await post(app, '', { ...DRAFT, subject: 'إعلان ثانٍ بسعر غير صحيح' })).json().caseNumber as string;
+      await decide(second, 'resolved');
+      assert.equal((await post(app, '/track', { caseNumber: second, phone: A })).json().complaint.canAppeal, true);
+      assert.deepEqual(refusal(await post(app, '/appeal', { caseNumber: second, phone: A, reason: 'قصير' })), { status: 400, code: 'invalid_reason' });
+      const ap = await post(app, '/appeal', { caseNumber: second, phone: A, reason: 'أطلب إعادة النظر في القرار لأن الإعلان ما زال منشورًا' });
+      assert.equal(ap.statusCode, 200, ap.body);
+      const c = ap.json().complaint;
+      assert.deepEqual([c.status, c.appealCount, c.closedAt, c.canRespond], ['appealed', 1, null, true]);
+      assert.ok(c.timeline.some((s: { actor: string; status: string }) => s.actor === 'platform' && s.status === 'resolved'), 'the decision is not listed');
+      assert.ok(!JSON.stringify(c.timeline).includes(mod), 'the moderator\'s id reached the complainant');
+      assert.ok(!Object.keys(c.timeline[0]).includes('byId'));
+      // Core, as a control that the route added nothing: the same case through the reader.
+      const viaCore = await withActor(pool!, { role: 'anon' }, (tx) => trackComplaint(tx, second, A));
+      assert.deepEqual(viaCore?.timeline.length, c.timeline.length);
+    } finally { await app.close(); }
+  });
+});
+
+describe('an address has a share', () => {
+  test('the published intake ceiling refuses the ninth complaint from one address in an hour, with Retry-After', async (t) => {
+    if (needDb(t)) return; await freshMeter(); const app = serve();
+    try {
+      await owner!.query("DELETE FROM rate_limits WHERE scope = 'complaint_intake' AND key = '127.0.0.1'");
+      const { rows: [q] } = await owner!.query('SELECT per_hour FROM complaint_intake_quota()');
+      assert.equal(Number(q.per_hour), 8, 'the published ceiling moved; re-derive this test');
+      for (let i = 1; i <= 8; i++) assert.equal((await post(app, '', { ...DRAFT, phone: B, subject: `شكوى رقم ${i} عن إعلان` })).statusCode, 200, `complaint ${i}`);
+      const ninth = await post(app, '', { ...DRAFT, phone: B });
+      assert.deepEqual(refusal(ninth), { status: 429, code: 'rate_limited' }); assert.equal(ninth.headers['retry-after'], '3600');
+      // A refused form spent the share too: the meter is taken before the door.
+      await owner!.query("DELETE FROM rate_limits WHERE scope = 'complaint_intake' AND key = '127.0.0.1'");
+      for (let i = 1; i <= 8; i++) assert.equal((await post(app, '', { ...DRAFT, name: 'س' })).statusCode, 400);
+      assert.equal((await post(app, '', { ...DRAFT, phone: B })).statusCode, 429, 'eight refused forms did not count');
+    } finally { await app.close(); }
+  });
+});

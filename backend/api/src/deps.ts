@@ -48,6 +48,7 @@ import { StartupRefused, openConnection } from '../../core/src/connection.ts';
 import { keysFromEnv } from './jwks.ts';
 import { authFromEnv } from './auth-config.ts';
 import { openRealtime, type Realtime } from './realtime.ts';
+import { readKek } from './totp.ts';
 
 export interface Built {
   deps: ServerDeps;
@@ -95,10 +96,16 @@ export async function depsFromEnv(
     step = 'the realtime listener could not be opened';
     const realtime: Realtime = await openRealtime(env.DATABASE_DIRECT_URL || (env.DATABASE_URL as string),
       (reason) => reportFailure(health, 'realtime', reason));
+    // The national-id key (Q1): absent is allowed and reported once — the form's optional
+    // field answers 503 — present and malformed is refused, like TOTP_KEK.
+    step = 'NID_ENC_KEY is set but is not 32 bytes of base64';
+    const nidKey = env.NID_ENC_KEY === undefined || env.NID_ENC_KEY === '' ? null : readKek(env.NID_ENC_KEY);
+    if (env.NID_ENC_KEY && nidKey === null) throw new Error('malformed');
+    if (nidKey === null) reportFailure(health, 'complaints', 'NID_ENC_KEY is not set: a complaint carrying a national id is refused as unavailable');
     step = 'the health probe could not be built';
     return {
       deps: {
-        db, tx, probes: [databaseProbe((sql) => db.query(sql))], keys, health, realtime,
+        db, tx, probes: [databaseProbe((sql) => db.query(sql))], keys, health, realtime, nidKey,
         ...(signIn.ok ? { auth: signIn.auth } : {}),
         trustProxy: env.TRUST_PROXY ? env.TRUST_PROXY.split(',').map((x) => x.trim()) : false,
       },

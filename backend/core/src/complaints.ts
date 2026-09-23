@@ -1,0 +1,133 @@
+// منصة مقاولون — the complaints register, the complainant's side (Q1–Q5). Batch 43,
+// migration 0275.
+//
+// Every door is 0130's, keyed on the CREDENTIAL PAIR (case number + phone): a wrong pair
+// reads nothing and changes nothing, and "no such case" and "not your case" are one
+// answer, `null`, on every call — telling them apart would say which numbers exist. The
+// refusals are named (0275) and this file maps names to outcomes; the names are the codes
+// the two clients already switch on.
+//
+// Identity: NONE. A complainant is not signed in — a complaints channel never refuses a
+// complainant — so the caller's address is the only thing metered, by the ceilings the
+// register publishes (`complaint_intake_quota`, `complaint_track_quota`).
+import type { Queryer } from './properties.ts';
+
+export type ComplaintCategory = 'ad' | 'advertiser' | 'service' | 'payment' | 'privacy' | 'other';
+
+export interface ComplaintDraft {
+  name: string; phone: string; email?: string | null;
+  /** Already SEALED by the API (AES-GCM under NID_ENC_KEY); the database takes ciphertext only (0130). */
+  nationalIdEnc?: Buffer | null;
+  category: ComplaintCategory; subject: string; details: string;
+  againstPhone?: string | null; reference?: string | null; source: 'web' | 'app';
+}
+
+export interface Registered { caseNumber: string; registeredAt: string; dueAt: string }
+
+export interface TrackedComplaint {
+  caseNumber: string; registeredAt: string; dueAt: string; closedAt: string | null;
+  status: string; statusLabel: string; category: string; categoryLabel: string;
+  subject: string; details: string; reference: string;
+  lastAction: string; actionLabel: string; resolutionNote: string; resolvedAt: string | null;
+  appealCount: number; processingLabel: string; processingMinutes: number;
+  overdue: boolean; paused: boolean; metSla: boolean | null;
+  canRespond: boolean; canWithdraw: boolean; canAppeal: boolean;
+  /** «الإجراءات التي تمت بشأنها», in order — never who signed a stage. */
+  timeline: { status: string; statusLabel: string; action: string; actionLabel: string; actor: string; at: string; note: string }[];
+  evidence: { name: string; at: string }[];
+}
+
+const iso = (v: unknown): string => new Date(v as string).toISOString();
+const isoOrNull = (v: unknown): string | null => (v === null || v === undefined ? null : iso(v));
+
+/** The published ceilings, then the meter: false when this address has had its share. */
+async function addressAllows(tx: Queryer, scope: 'complaint_intake' | 'complaint_track', ip: string | null | undefined): Promise<boolean> {
+  if (!ip) return true;
+  const fn = scope === 'complaint_intake' ? 'complaint_intake_quota' : 'complaint_track_quota';
+  const { rows: [q] } = await tx.query(`SELECT per_hour, per_day FROM ${fn}()`);
+  const { rows } = await tx.query(
+    `SELECT rate_limit_take($1, $2, $3, interval '1 hour', $4) AS ok`, [scope, ip, Number(q.per_hour), Number(q.per_day)]);
+  return rows[0]?.ok === true;
+}
+
+export type RegisterOutcome =
+  | { outcome: 'registered'; registered: Registered }
+  | { outcome: 'invalid'; code: 'invalid_name' | 'invalid_phone' | 'invalid_email' | 'invalid_subject' | 'invalid_details' }
+  | { outcome: 'rate_limited' };
+
+/** Q1. File a complaint: a case number, or a named refusal. The meter is taken FIRST, so a refused form still spends the address's share. */
+export async function registerComplaint(tx: Queryer, draft: ComplaintDraft, ip: string | null | undefined): Promise<RegisterOutcome> {
+  if (!(await addressAllows(tx, 'complaint_intake', ip))) return { outcome: 'rate_limited' };
+  await tx.query('SAVEPOINT complaint_register');
+  try {
+    const { rows: [r] } = await tx.query(
+      'SELECT case_number, registered_at, due_at FROM complaint_register($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)',
+      [draft.name, draft.phone, draft.category, draft.subject, draft.details, draft.email ?? '', draft.nationalIdEnc ?? null,
+       draft.againstPhone ?? null, draft.reference ?? '', draft.source, ip ?? null]);
+    await tx.query('RELEASE SAVEPOINT complaint_register');
+    return { outcome: 'registered', registered: { caseNumber: String(r.case_number), registeredAt: iso(r.registered_at), dueAt: iso(r.due_at) } };
+  } catch (err) {
+    await tx.query('ROLLBACK TO SAVEPOINT complaint_register');
+    const c = (err as { constraint?: string } | null)?.constraint;
+    if (c === 'invalid_name' || c === 'invalid_phone' || c === 'invalid_email' || c === 'invalid_subject' || c === 'invalid_details') return { outcome: 'invalid', code: c };
+    throw err;
+  }
+}
+
+/** Q2. The case, for the pair that filed it; `null` for any other pair. */
+export async function trackComplaint(tx: Queryer, caseNumber: string, phone: string): Promise<TrackedComplaint | null> {
+  const { rows: [c] } = await tx.query('SELECT * FROM complaint_track($1, $2)', [caseNumber, phone]);
+  if (!c) return null;
+  const [{ rows: timeline }, { rows: evidence }] = await Promise.all([
+    tx.query('SELECT status, status_label, action, action_label, actor, at, note FROM complaint_track_timeline($1, $2)', [caseNumber, phone]),
+    tx.query('SELECT name, at FROM complaint_track_evidence($1, $2)', [caseNumber, phone]),
+  ]);
+  return {
+    caseNumber: String(c.case_number), registeredAt: iso(c.registered_at), dueAt: iso(c.due_at), closedAt: isoOrNull(c.closed_at),
+    status: String(c.status), statusLabel: String(c.status_label ?? ''), category: String(c.category), categoryLabel: String(c.category_label ?? ''),
+    subject: String(c.subject ?? ''), details: String(c.details ?? ''), reference: String(c.reference ?? ''),
+    lastAction: String(c.last_action ?? 'none'), actionLabel: String(c.action_label ?? ''), resolutionNote: String(c.resolution_note ?? ''), resolvedAt: isoOrNull(c.resolved_at),
+    appealCount: Number(c.appeal_count ?? 0), processingLabel: String(c.processing_label ?? ''), processingMinutes: Number(c.processing_minutes ?? 0),
+    overdue: c.overdue === true, paused: c.paused === true, metSla: c.met_sla === null || c.met_sla === undefined ? null : c.met_sla === true,
+    canRespond: c.can_respond === true, canWithdraw: c.can_withdraw === true, canAppeal: c.can_appeal === true,
+    timeline: timeline.map((t) => ({ status: String(t.status), statusLabel: String(t.status_label ?? ''), action: String(t.action), actionLabel: String(t.action_label ?? ''), actor: String(t.actor), at: iso(t.at), note: String(t.note ?? '') })),
+    evidence: evidence.map((e) => ({ name: String(e.name ?? ''), at: iso(e.at) })),
+  };
+}
+
+/** Q2's meter, taken by the route before the lookup: a tracking page is the guessing surface. */
+export async function trackAllowed(tx: Queryer, ip: string | null | undefined): Promise<boolean> {
+  return addressAllows(tx, 'complaint_track', ip);
+}
+
+export type ActionOutcome =
+  | { outcome: 'done'; complaint: TrackedComplaint }
+  | { outcome: 'unknown' }
+  | { outcome: 'refused'; code: 'invalid_message' | 'invalid_reason' | 'case_closed' | 'appeal_closed' };
+
+async function caseAction(tx: Queryer, sql: string, params: unknown[], caseNumber: string, phone: string): Promise<ActionOutcome> {
+  await tx.query('SAVEPOINT complaint_action');
+  try {
+    const { rows: [r] } = await tx.query(sql, params);
+    await tx.query('RELEASE SAVEPOINT complaint_action');
+    if (r.ok !== true) return { outcome: 'unknown' };
+    const complaint = await trackComplaint(tx, caseNumber, phone);
+    if (!complaint) return { outcome: 'unknown' };
+    return { outcome: 'done', complaint };
+  } catch (err) {
+    await tx.query('ROLLBACK TO SAVEPOINT complaint_action');
+    const c = (err as { constraint?: string } | null)?.constraint;
+    if (c === 'invalid_message' || c === 'invalid_reason' || c === 'case_closed' || c === 'appeal_closed') return { outcome: 'refused', code: c };
+    throw err;
+  }
+}
+
+/** Q3. Answer a request for clarification; the SLA clock resumes. */
+export const respondToComplaint = (tx: Queryer, caseNumber: string, phone: string, message: string) =>
+  caseAction(tx, 'SELECT complaint_respond($1, $2, $3) AS ok', [caseNumber, phone, message], caseNumber, phone);
+/** Q4. A grievance on a closed case, inside the published window; a fresh clock. */
+export const appealComplaint = (tx: Queryer, caseNumber: string, phone: string, reason: string) =>
+  caseAction(tx, 'SELECT complaint_appeal($1, $2, $3) AS ok', [caseNumber, phone, reason], caseNumber, phone);
+/** Q5. Withdraw: a closure, not a deletion. */
+export const withdrawComplaint = (tx: Queryer, caseNumber: string, phone: string, reason?: string | null) =>
+  caseAction(tx, 'SELECT complaint_withdraw($1, $2, $3) AS ok', [caseNumber, phone, reason ?? null], caseNumber, phone);
