@@ -13,15 +13,18 @@
 import type { FastifyInstance } from 'fastify';
 import { withActor } from '../../core/src/actor.ts';
 import {
-  appealComplaint, registerComplaint, respondToComplaint, trackAllowed, trackComplaint, withdrawComplaint,
-  type ComplaintCategory, type ComplaintDraft,
+  EVIDENCE_MAX_BYTES, EVIDENCE_TYPES, appealComplaint, completeEvidence, evidenceCompleting, registerComplaint, respondToComplaint,
+  signEvidence, trackAllowed, trackComplaint, withdrawComplaint, type ComplaintCategory, type ComplaintDraft,
 } from '../../core/src/complaints.ts';
 import { errorResponses, fail, guards, type AuthRouteDeps } from './auth-routes.ts';
+import type { ObjectStore } from './object-store.ts';
 import { sealSecret } from './totp.ts';
 
 export interface ComplaintRouteDeps extends AuthRouteDeps {
   /** `NID_ENC_KEY`: seals a complainant's national id before it reaches the database. Null: the field is refused as unavailable. */
   nidKey?: Buffer | null;
+  /** Where evidence goes (Q6). Absent: the two evidence routes answer 503. */
+  store?: ObjectStore;
 }
 
 const CATEGORIES: ComplaintCategory[] = ['ad', 'advertiser', 'service', 'payment', 'privacy', 'other'];
@@ -136,4 +139,62 @@ export function registerComplaintRoutes(app: FastifyInstance, deps: ComplaintRou
   action('/api/v1/complaints/respond', 'message', true, (tx, c, p, t) => respondToComplaint(tx, c, p, t ?? ''));
   action('/api/v1/complaints/appeal', 'reason', true, (tx, c, p, t) => appealComplaint(tx, c, p, t ?? ''));
   action('/api/v1/complaints/withdraw', 'reason', false, (tx, c, p, t) => withdrawComplaint(tx, c, p, t));
+
+  // Q6a — a file, signed. The bytes never come here (Elsaid, 2026-09-23: a presigned PUT like
+  // every other upload): the door mints the row and the key for this size and type, the store
+  // signs a PUT bound to exactly those, and nothing is listed until Q6b has asked the store.
+  app.post('/api/v1/complaints/evidence', {
+    schema: {
+      body: { type: 'object', additionalProperties: false, required: ['caseNumber', 'phone', 'contentType', 'bytes'],
+        properties: { ...PAIR, name: { type: ['string', 'null'], maxLength: 200 }, contentType: { type: 'string', maxLength: 100 },
+          bytes: { type: 'integer', minimum: 1, maximum: EVIDENCE_MAX_BYTES } } },
+      response: { 200: { type: 'object', properties: { ordinal: { type: 'integer' }, upload: { type: 'object', properties: {
+        url: { type: 'string' }, headers: { type: 'object', additionalProperties: { type: 'string' } }, expiresInSeconds: { type: 'integer' } } } },
+        required: ['ordinal', 'upload'] }, ...REFUSALS, 413: ERROR_ONLY, 415: ERROR_ONLY },
+    },
+  }, async (req, reply) => {
+    const r = ready(req, reply); if (!r) return reply;
+    if (!deps.store) return fail(reply, 503, 'not_configured');
+    const b = req.body as { caseNumber: string; phone: string; name?: string | null; contentType: string; bytes: number };
+    const type = b.contentType.split(';')[0].trim().toLowerCase();
+    if (!(EVIDENCE_TYPES as readonly string[]).includes(type)) return fail(reply, 415, 'unsupported_type');
+    const out = await withActor(r.tx, anon, async (tx) => (await trackAllowed(tx, req.ip)) ? signEvidence(tx, b.caseNumber, b.phone, b.name ?? '', type, b.bytes) : null);
+    if (out === null || out.outcome === 'rate_limited') return rateLimited(reply);
+    if (out.outcome === 'unknown') return fail(reply, 404, 'not_found');
+    if (out.outcome === 'refused') return fail(reply, out.code === 'too_many_files' ? 400 : out.code === 'unsupported_type' ? 415 : 409, out.code);
+    let upload;
+    try { upload = await deps.store.signPut(out.objectKey, type, b.bytes); }
+    catch { return fail(reply, 503, 'store_unavailable'); }
+    return reply.code(200).send({ ordinal: out.ordinal, upload });
+  });
+
+  // Q6b — the store has it, or not. The order is U2's (0233): the store's own numbers are
+  // compared with the signature, and the row completes — and the stage is written — only then.
+  app.post('/api/v1/complaints/evidence/complete', {
+    schema: {
+      body: { type: 'object', additionalProperties: false, required: ['caseNumber', 'phone', 'ordinal'],
+        properties: { ...PAIR, ordinal: { type: 'integer', minimum: 1, maximum: 5 } } },
+      response: { 200: WITH_COMPLAINT, ...REFUSALS },
+    },
+  }, async (req, reply) => {
+    const r = ready(req, reply); if (!r) return reply;
+    const store = deps.store;
+    if (!store) return fail(reply, 503, 'not_configured');
+    const b = req.body as { caseNumber: string; phone: string; ordinal: number };
+    const signed = await withActor(r.tx, anon, async (tx) => (await trackAllowed(tx, req.ip)) ? evidenceCompleting(tx, b.caseNumber, b.phone, b.ordinal) : null);
+    if (signed === null) return rateLimited(reply);
+    if (signed.outcome === 'unknown') return fail(reply, 404, 'not_found');
+    if (signed.outcome === 'pending') {
+      let object;
+      try { object = await store.head(signed.objectKey); } catch { return fail(reply, 503, 'store_unavailable'); }
+      if (object === null) return fail(reply, 409, 'conflict', { reason: 'nothing_uploaded' });
+      const seen = object.contentType.split(';')[0].trim().toLowerCase();
+      const done = await withActor(r.tx, anon, (tx) => completeEvidence(tx, b.caseNumber, b.phone, b.ordinal, object.bytes, seen));
+      if (done === 'unknown') return fail(reply, 404, 'not_found');
+      if (done === 'mismatch') return fail(reply, 409, 'conflict', { reason: 'not_what_was_signed' });
+    }
+    const complaint = await withActor(r.tx, anon, (tx) => trackComplaint(tx, b.caseNumber, b.phone));
+    if (!complaint) return fail(reply, 404, 'not_found');
+    return reply.code(200).send({ complaint });
+  });
 }

@@ -406,6 +406,7 @@ describe('the complainant’s own three actions', () => {
     await asModerator(() => db.query(
       `SELECT complaint_decide($1,'inReview','underStudy','بدأنا')`, [case_number]));
     await db.query(`SELECT complaint_attach($1,$2,'العقد','image/jpeg',120000)`, [case_number, phone]);
+    assert.equal(await one(`SELECT complaint_evidence_complete($1,$2,1,120000,'image/jpeg') AS v`, [case_number, phone]), 'completed');
     const stages = (await db.query('SELECT * FROM complaint_track_timeline($1,$2)', [case_number, phone])).rows;
     assert.deepEqual(stages.map((r) => [r.status, r.action, r.actor]),
       [['received', 'none', 'platform'], ['inReview', 'underStudy', 'platform'], ['inReview', 'none', 'complainant']]);
@@ -420,6 +421,64 @@ describe('the complainant’s own three actions', () => {
       assert.equal((await db.query('SELECT * FROM complaint_track_timeline($1,$2)', [c, p])).rows.length, 0);
       assert.equal((await db.query('SELECT * FROM complaint_track_evidence($1,$2)', [c, p])).rows.length, 0);
     }
+  });
+
+  test('a file is evidence once the store has it (0277): minted pending, completed once, listed then, and immutable after', async () => {
+    const { case_number, phone } = await file();
+    const before = await one('SELECT count(*)::int AS v FROM complaint_timeline t JOIN complaints c ON c.id = t.complaint_id WHERE c.case_number = $1', [case_number]);
+    const key = await one(`SELECT complaint_attach($1,$2,'الفاتورة','application/pdf',2048) AS v`, [case_number, phone]);
+    assert.equal(key, `evidence/${case_number}/1.pdf`);
+    // Minted: pending, no stage, not listed, and what was signed is readable by the pair only.
+    assert.equal(await one('SELECT completed_at AS v FROM complaint_evidence WHERE object_path = $1', [key]), null);
+    assert.equal(await one('SELECT count(*)::int AS v FROM complaint_timeline t JOIN complaints c ON c.id = t.complaint_id WHERE c.case_number = $1', [case_number]), before);
+    assert.equal((await db.query('SELECT * FROM complaint_track_evidence($1,$2)', [case_number, phone])).rows.length, 0, 'a pending file is listed');
+    assert.deepEqual((await db.query('SELECT outcome, object_path, bytes::int AS bytes, content_type FROM complaint_evidence_completing($1,$2,1)', [case_number, phone])).rows[0],
+      { outcome: 'pending', object_path: key, bytes: 2048, content_type: 'application/pdf' });
+    assert.deepEqual((await db.query('SELECT outcome FROM complaint_evidence_completing($1,$2,1)', [case_number, '0'])).rows, [], 'a wrong pair read something');
+    assert.deepEqual((await db.query('SELECT outcome FROM complaint_evidence_completing($1,$2,2)', [case_number, phone])).rows, [], 'a row that is not there read something');
+    // Not what was signed: still pending. The wrong pair: unknown, and still pending.
+    assert.equal(await one(`SELECT complaint_evidence_complete($1,$2,1,2047,'application/pdf') AS v`, [case_number, phone]), 'mismatch');
+    assert.equal(await one(`SELECT complaint_evidence_complete($1,$2,1,2048,'image/png') AS v`, [case_number, phone]), 'mismatch');
+    assert.equal(await one(`SELECT complaint_evidence_complete($1,$2,1,2048,'application/pdf') AS v`, [case_number, '0']), null, 'a wrong pair was answered');
+    assert.equal(await one('SELECT completed_at AS v FROM complaint_evidence WHERE object_path = $1', [key]), null);
+    // What was signed: completed, the stage written, listed at its completion; a second completion is `done` and writes nothing more.
+    assert.equal(await one(`SELECT complaint_evidence_complete($1,$2,1,2048,'APPLICATION/PDF') AS v`, [case_number, phone]), 'completed');
+    assert.equal(await one('SELECT count(*)::int AS v FROM complaint_timeline t JOIN complaints c ON c.id = t.complaint_id WHERE c.case_number = $1', [case_number]), before + 1);
+    assert.deepEqual((await db.query('SELECT ordinal, name FROM complaint_track_evidence($1,$2)', [case_number, phone])).rows, [{ ordinal: 1, name: 'الفاتورة' }]);
+    assert.equal(await one(`SELECT complaint_evidence_complete($1,$2,1,2048,'application/pdf') AS v`, [case_number, phone]), 'done');
+    assert.equal(await one('SELECT count(*)::int AS v FROM complaint_timeline t JOIN complaints c ON c.id = t.complaint_id WHERE c.case_number = $1', [case_number]), before + 1);
+    // Immutable after: the name cannot change, the row cannot go, even for the owner.
+    await assert.rejects(() => db.query(`UPDATE complaint_evidence SET name = 'آخر' WHERE object_path = $1`, [key]), (e) => e.constraint === 'evidence_record');
+    await assert.rejects(() => db.query('DELETE FROM complaint_evidence WHERE object_path = $1', [key]), (e) => e.constraint === 'evidence_kept');
+    await assert.rejects(() => db.query(`UPDATE complaint_evidence SET completed_at = now() - interval '1 day' WHERE object_path = $1`, [key]), (e) => e.constraint === 'evidence_record');
+  });
+
+  test('a signature nobody finished holds its number for an hour, then the worker lets it go and the number is free again (0277)', async () => {
+    const worker = new pg.Client({ connectionString: databaseUrl().replace('mokawlon_owner', 'mokawlon_worker') });
+    await worker.connect();
+    try {
+      const { case_number, phone } = await file();
+      for (let i = 1; i <= 5; i++) await db.query(`SELECT complaint_attach($1,$2,$3,'image/jpeg',1000)`, [case_number, phone, `ملف ${i}`]);
+      await db.query(`SELECT complaint_evidence_complete($1,$2,3,1000,'image/jpeg')`, [case_number, phone]);
+      await assert.rejects(() => db.query(`SELECT complaint_attach($1,$2,'سادس','image/jpeg',1000)`, [case_number, phone]), (e) => e.constraint === 'too_many_files',
+        'a pending signature did not hold its number');
+      // Nothing is stale yet; then everything pending is, and the completed one never.
+      assert.equal((await worker.query('SELECT * FROM complaint_evidence_stale(200)')).rows.length, 0);
+      await db.query('BEGIN'); await db.query("SELECT set_config('app.role','etl',true)");
+      await db.query(`UPDATE complaint_evidence SET at = now() - interval '2 hours' WHERE complaint_id = (SELECT id FROM complaints WHERE case_number = $1)`, [case_number]);
+      await db.query('COMMIT');
+      const stale = (await worker.query('SELECT complaint_id, ordinal, object_path FROM complaint_evidence_stale(200)')).rows;
+      assert.deepEqual(stale.map((r) => r.ordinal).sort(), [1, 2, 4, 5]);
+      // The sweep is the worker's: the app role cannot execute it at all (the owner is exempt from every guard).
+      assert.equal(await one(`SELECT has_function_privilege('mokawlon_app', 'complaint_evidence_stale(integer)', 'EXECUTE') AS v`), false);
+      assert.equal(await one(`SELECT has_function_privilege('mokawlon_app', 'complaint_evidence_forget(uuid,integer)', 'EXECUTE') AS v`), false);
+      for (const r of stale) assert.equal(await (async () => (await worker.query('SELECT complaint_evidence_forget($1,$2) AS v', [r.complaint_id, r.ordinal])).rows[0].v)(), 1);
+      assert.equal((await worker.query('SELECT complaint_evidence_forget($1,3) AS v', [stale[0].complaint_id])).rows[0].v, 0, 'the sweep forgot a completed file');
+      assert.deepEqual((await db.query('SELECT ordinal FROM complaint_evidence WHERE complaint_id = $1 ORDER BY 1', [stale[0].complaint_id])).rows.map((r) => r.ordinal), [3]);
+      // The smallest free number, not max + 1: the next file is 1, and the fifth after that is 5, not 6.
+      assert.equal(await one(`SELECT complaint_attach($1,$2,'جديد','image/png',10) AS v`, [case_number, phone]), `evidence/${case_number}/1.png`);
+      for (const n of [2, 4, 5]) assert.equal(await one(`SELECT complaint_attach($1,$2,'جديد','image/png',10) AS v`, [case_number, phone]), `evidence/${case_number}/${n}.png`);
+    } finally { await worker.end(); }
   });
 
   test('withdrawing is a closure, not a deletion', async () => {

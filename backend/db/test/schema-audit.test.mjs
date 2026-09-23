@@ -264,6 +264,9 @@ const APP_DEFINERS = [
   // 43: the actions taken and the files attached, for the same pair (0275) — never `by_id`.
   { sig: 'complaint_track_timeline(text,text)', call: "complaint_track_timeline('x','x')", open: null },
   { sig: 'complaint_track_evidence(text,text)', call: "complaint_track_evidence('x','x')", open: null },
+  // 44: a file's two moments (0277) — what was signed, and the store's numbers against it.
+  { sig: 'complaint_evidence_completing(text,text,integer)', call: "complaint_evidence_completing('x','x',1)", open: null },
+  { sig: 'complaint_evidence_complete(text,text,integer,bigint,text)', call: "complaint_evidence_complete('x','x',1,1,'x')", open: null },
   { sig: 'complaint_respond(text,text,text)', call: "complaint_respond('x','x','xx')", open: null },
   { sig: 'complaint_appeal(text,text,text)', call: "complaint_appeal('x','x','xxxxxxxxxx')", open: null },
   { sig: 'complaint_withdraw(text,text,text)', call: "complaint_withdraw('x','x')", open: null },
@@ -2198,6 +2201,7 @@ describe('every table can be addressed and secured', () => {
       'session_expire_due(integer)',
       // Uploads: what nobody finished, what nobody references, and forgetting one.
       'uploads_stale(integer)', 'uploads_detached(integer)', 'upload_forget(uuid)',
+      'complaint_evidence_stale(integer)', 'complaint_evidence_forget(uuid,integer)',  // 44: evidence nobody finished (0277)
       // Verification: the scan it claims and the two results it records.
       'verification_claim_scan(uuid,integer)',
       'verification_record_scan(uuid,uuid,integer,boolean,boolean,text)',
@@ -2816,6 +2820,8 @@ describe('nothing is declared and then forgotten', () => {
       'complaint_register', 'complaint_decide', 'complaint_respond',
       'complaint_appeal', 'complaint_withdraw', 'complaint_attach', 'complaint_track',
       'complaint_track_timeline', 'complaint_track_evidence',  // 43: the pair's readers (0275)
+      'complaint_evidence_completing', 'complaint_evidence_complete',  // 44: a file's two moments (0277)
+      'complaint_evidence_stale', 'complaint_evidence_forget', 'complaint_evidence_change_guard',
       'complaint_intake_quota', 'complaint_track_quota',  // published ceilings
       'complaints_guard', 'complaint_counter_guard',      // the register's lock
       'complaint_evidence_guard',
@@ -3515,7 +3521,12 @@ describe('a grant cannot be talked into anything', () => {
         // two dates; respond, appeal and withdraw write a stage and answer true; track and
         // its two readers answer the pair's own case, computed from the rows and kept nowhere.
         'complaint_register', 'complaint_respond', 'complaint_appeal', 'complaint_withdraw',
-        'complaint_track', 'complaint_track_timeline', 'complaint_track_evidence']],
+        'complaint_track', 'complaint_track_timeline', 'complaint_track_evidence',
+        // 44: a file's two moments (0277). Attach mints the row and answers its key; completing
+        // answers what was signed; complete stamps the row and writes the stage, answering a
+        // word; the sweep's two answer rows and a count, and delete only what never completed.
+        'complaint_attach', 'complaint_evidence_completing', 'complaint_evidence_complete',
+        'complaint_evidence_stale', 'complaint_evidence_forget']],
       ['a JS helper in the exporter shares the name; the SQL digest is reached, and pinned, through '
        + 'complaint_digest', ['digest']],
       // `pg_trgm`'s own function, read by D3's duplicate check (0028 batch). It computes and

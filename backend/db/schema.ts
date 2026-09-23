@@ -519,6 +519,10 @@ export interface ComplaintEvidence {
   at: Generated<Timestamp>;
   bytes: Int8;
   complaintId: string;
+  /**
+   * When the API confirmed the store holds the bytes the row was signed for; NULL while the signature is unfinished (0277). Only completed rows are evidence.
+   */
+  completedAt: Timestamp | null;
   contentType: string;
   name: Generated<string>;
   objectPath: string;

@@ -307,7 +307,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
   registerChatRoutes(app, { auth: deps.auth, tx: deps.tx });
   registerNotificationRoutes(app, { auth: deps.auth, tx: deps.tx });
   registerStreamRoutes(app, { auth: deps.auth, tx: deps.tx, realtime: deps.realtime, pingMs: deps.streamPingMs });
-  registerComplaintRoutes(app, { auth: deps.auth, tx: deps.tx, nidKey: deps.nidKey });
+  registerComplaintRoutes(app, { auth: deps.auth, tx: deps.tx, nidKey: deps.nidKey, store: deps.store });
 
   // ---------------------------------------------------------------- C1
   //

@@ -265,6 +265,28 @@ export async function sweepUploads(
   return out;
 }
 
+/**
+ * The evidence sweep (0277): a complainant's signature nobody finished within an hour is
+ * listed by the register, its object removed from the store, then the row forgotten — the
+ * same order as the uploads sweep, for the same reason: a row that outlives its object is
+ * inside the sweep, an object that outlives its row is outside everything.
+ */
+export async function sweepEvidence(
+  db: Db, store: ObjectStore | null, report: (line: string) => void = () => {},
+): Promise<{ swept: number; failed: number }> {
+  const out = { swept: 0, failed: 0 };
+  if (!store) return out;
+  const { rows } = await db.query('SELECT complaint_id, ordinal, object_path FROM complaint_evidence_stale(200)');
+  for (const row of rows) {
+    try { await store.delete(String(row.object_path)); }
+    catch (err) { out.failed++; report(`worker: an unfinished evidence file could not be removed from the store (${errorClass(err)}); its row stays`); continue; }
+    await db.query(`SELECT complaint_evidence_forget('${String(row.complaint_id)}', ${Number(row.ordinal) | 0})`);
+    out.swept++;
+  }
+  if (out.swept || out.failed) report(`worker: evidence swept=${out.swept} failed=${out.failed}`);
+  return out;
+}
+
 /** Refuses anything but the worker login: see the header. */
 export async function assertWorkerRole(db: Db): Promise<void> {
   const who = String((await db.query('SELECT current_user AS u')).rows[0]?.u);
@@ -295,6 +317,7 @@ export function startWorker(
       // notice reaches the phone in this round rather than the next.
       await deliverPushes(db, push, report);
       await sweepUploads(db, store, report);
+      await sweepEvidence(db, store, report);
     } catch {
       /* the next round is still scheduled below */
     }

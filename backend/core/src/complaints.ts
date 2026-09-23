@@ -131,3 +131,63 @@ export const appealComplaint = (tx: Queryer, caseNumber: string, phone: string, 
 /** Q5. Withdraw: a closure, not a deletion. */
 export const withdrawComplaint = (tx: Queryer, caseNumber: string, phone: string, reason?: string | null) =>
   caseAction(tx, 'SELECT complaint_withdraw($1, $2, $3) AS ok', [caseNumber, phone, reason ?? null], caseNumber, phone);
+
+// ---------------------------------------------------------------------------------------
+// Q6 — evidence, as a checked upload (batch 44, 0277). The API never takes the bytes: the
+// door mints the row and its key for a size and a type, the route signs a PUT for exactly
+// those, and the row completes only once the store has confirmed what arrived.
+// ---------------------------------------------------------------------------------------
+
+export const EVIDENCE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'] as const;
+/** The register's own ceiling (0130's CHECK): 4 MB a file, five files a case. */
+export const EVIDENCE_MAX_BYTES = 4 * 1024 * 1024;
+
+export type SignEvidenceOutcome =
+  | { outcome: 'signed'; ordinal: number; objectKey: string }
+  | { outcome: 'unknown' }
+  | { outcome: 'rate_limited' }
+  | { outcome: 'refused'; code: 'case_closed' | 'too_many_files' | 'unsupported_type' };
+
+/** The sign path's own ceiling, keyed on the CASE (c8): five slots bound what is outstanding, this bounds the churn. */
+export const EVIDENCE_SIGNS = { perHour: 8, perDay: 20 } as const;
+
+/** Q6a. Mint a file's row and key; `unknown` for any other pair; `rate_limited` when the case has minted its share. */
+export async function signEvidence(tx: Queryer, caseNumber: string, phone: string, name: string, contentType: string, bytes: number): Promise<SignEvidenceOutcome> {
+  // Keyed on the case number as the register spells it, not on the address: a stranger with a
+  // valid pair could otherwise mint signatures in a loop from many addresses (the slots cap
+  // what is OUTSTANDING at five; this caps how often they are re-minted once swept).
+  const { rows: [m] } = await tx.query(`SELECT rate_limit_take('complaint_evidence', upper(btrim($1)), $2, interval '1 hour', $3) AS ok`,
+    [caseNumber, EVIDENCE_SIGNS.perHour, EVIDENCE_SIGNS.perDay]);
+  if (m?.ok !== true) return { outcome: 'rate_limited' };
+  await tx.query('SAVEPOINT evidence_sign');
+  try {
+    const { rows: [r] } = await tx.query('SELECT complaint_attach($1, $2, $3, $4, $5) AS key', [caseNumber, phone, name, contentType.toLowerCase(), bytes]);
+    await tx.query('RELEASE SAVEPOINT evidence_sign');
+    if (r.key === null || r.key === undefined) return { outcome: 'unknown' };
+    const key = String(r.key);
+    return { outcome: 'signed', ordinal: Number(/\/(\d)\.[a-z]+$/.exec(key)?.[1]), objectKey: key };
+  } catch (err) {
+    await tx.query('ROLLBACK TO SAVEPOINT evidence_sign');
+    const c = (err as { constraint?: string } | null)?.constraint;
+    if (c === 'case_closed' || c === 'too_many_files' || c === 'unsupported_type') return { outcome: 'refused', code: c };
+    throw err;
+  }
+}
+
+export type EvidenceCompleting =
+  | { outcome: 'pending'; objectKey: string; bytes: number; contentType: string }
+  | { outcome: 'done' | 'unknown' };
+
+/** Q6b, first half: what was signed, so the route can ask the store about exactly that key. */
+export async function evidenceCompleting(tx: Queryer, caseNumber: string, phone: string, ordinal: number): Promise<EvidenceCompleting> {
+  const { rows: [r] } = await tx.query('SELECT outcome, object_path, bytes, content_type FROM complaint_evidence_completing($1, $2, $3)', [caseNumber, phone, ordinal]);
+  if (!r) return { outcome: 'unknown' };
+  if (r.outcome === 'done') return { outcome: 'done' };
+  return { outcome: 'pending', objectKey: String(r.object_path), bytes: Number(r.bytes), contentType: String(r.content_type) };
+}
+
+/** Q6b, second half: the store's own numbers against the signature; `mismatch` leaves the row for the sweep. */
+export async function completeEvidence(tx: Queryer, caseNumber: string, phone: string, ordinal: number, seenBytes: number, seenType: string): Promise<'completed' | 'done' | 'mismatch' | 'unknown'> {
+  const { rows: [r] } = await tx.query('SELECT complaint_evidence_complete($1, $2, $3, $4, $5) AS outcome', [caseNumber, phone, ordinal, seenBytes, seenType]);
+  return r.outcome === null || r.outcome === undefined ? 'unknown' : (String(r.outcome) as 'completed' | 'done' | 'mismatch');
+}

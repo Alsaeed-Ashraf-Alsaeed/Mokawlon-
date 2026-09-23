@@ -171,7 +171,10 @@ export async function run({ sql, dir, runId, log }) {
         status: t.status || data.status, action: t.action || null,
         actor: t.actor || null, by_id: byPhone.get(t.by) ?? null,
         note: t.note || null, at: parseDate(t.at),
-        // Firestore's timeline IS `publicView`'s: every entry was written for the complainant (0276).
+        // Every Firestore entry is public BY CONSTRUCTION, not by judgement (0276, c8 checked it
+        // against the source): the one internal note class — a conflicted decision's admission —
+        // is a 0130 invention; `backend/functions/complaints.js` has no conflict concept at all,
+        // so no exported entry can be one.
         public: true,
       }, null, { status: 'complaint_status', action: 'complaint_action',
                  actor: 'complaint_actor' });
@@ -187,6 +190,8 @@ export async function run({ sql, dir, runId, log }) {
         continue;
       }
       await insertRow(sql, 'complaint_evidence', {
+        // Firebase Storage held the file: a loaded row is complete at its own moment (0277).
+        completed_at: parseDate(f.at),
         complaint_id: row.id, ordinal: ++e,
         object_path: evidenceKey(f.path, row.case_number), name: f.name ?? null,
         content_type: f.contentType ?? null, bytes: f.bytes ?? null,

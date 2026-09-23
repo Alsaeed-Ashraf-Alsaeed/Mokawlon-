@@ -14,6 +14,8 @@ import { buildServer } from '../src/server.ts';
 import { openSecret } from '../src/totp.ts';
 import { NID_AAD } from '../src/complaint-routes.ts';
 import { describeRejection } from '../../core/src/errors.ts';
+import type { ObjectStore, StoredObject } from '../src/object-store.ts';
+import { sweepEvidence } from '../src/worker.ts';
 import { withActor } from '../../core/src/actor.ts';
 import { trackComplaint } from '../../core/src/complaints.ts';
 
@@ -26,6 +28,7 @@ const PHONES = [A, B, MOD];
 let mod = '', modSession = '';
 async function clean(): Promise<void> {
   await owner!.query("DELETE FROM rate_limits WHERE scope IN ('complaint_intake', 'complaint_track') AND key = '127.0.0.1'");
+  await owner!.query("DELETE FROM rate_limits WHERE scope = 'complaint_evidence' AND key IN (SELECT case_number FROM complaints WHERE complainant_phone = ANY($1))", [PHONES]);
   await owner!.query('BEGIN');
   try {
     await owner!.query("SELECT set_config('app.role', 'etl', true)");
@@ -55,7 +58,16 @@ function needDb(t: { skip(r: string): void }): boolean { if (pool) return false;
 const freshMeter = () => owner!.query("DELETE FROM rate_limits WHERE scope IN ('complaint_intake', 'complaint_track') AND key = '127.0.0.1'");
 type Server = ReturnType<typeof buildServer>;
 const nidKey = randomBytes(32);
-const serve = (over: { nidKey?: Buffer | null } = {}) => buildServer({ probes: [], keys: [], tx: pool!, db: pool!, nidKey: over.nidKey ?? null,
+/** The store, faked: what was signed and what "arrived" (the test PUTs by writing the map). */
+const objects = new Map<string, StoredObject>();
+const signed: { key: string; contentType: string; bytes: number }[] = [];
+const store: ObjectStore = {
+  name: 'fake', async delete(k) { objects.delete(k); },
+  async move(x, y) { const o = objects.get(x); if (o) { objects.set(y, o); objects.delete(x); } },
+  async signPut(key, contentType, bytes) { signed.push({ key, contentType, bytes }); return { url: `https://store.test/${key}`, headers: { 'content-type': contentType, 'content-length': String(bytes) }, expiresInSeconds: 600 }; },
+  async head(k) { return objects.get(k) ?? null; }, publicUrl: (k) => `https://files.mokawlon.com/${k}`,
+};
+const serve = (over: { nidKey?: Buffer | null; store?: ObjectStore | null } = {}) => buildServer({ probes: [], keys: [], tx: pool!, db: pool!, nidKey: over.nidKey ?? null, store: over.store === null ? undefined : (over.store ?? store),
   // Sign-in is not needed by any route here, but `ready` wants the configuration present.
   auth: { cfg: { pepper: Buffer.alloc(32, 7), codeTtlSeconds: 300, cooldownSeconds: 60, demoCodes: new Map() },
     signer: { kid: 'k1', sign: async () => ({ token: '', expiresInSeconds: 0 }) }, verifier: { verify: async () => ({ ok: false, code: 'token_invalid' as const }) },
@@ -160,6 +172,59 @@ describe('the complainant\'s three actions (Q3, Q4, Q5)', () => {
       const viaCore = await withActor(pool!, { role: 'anon' }, (tx) => trackComplaint(tx, second, A));
       assert.deepEqual(viaCore?.timeline.length, c.timeline.length);
     } finally { await app.close(); }
+  });
+});
+
+describe('evidence is a checked upload (Q6)', () => {
+  test('signed for a size and a type, listed once the store has exactly that; every miss is one answer; five files; the sweep frees a number', async (t) => {
+    if (needDb(t)) return; await freshMeter(); const app = serve();
+    const worker = new pg.Pool({ connectionString: CONN.replace('mokawlon_owner', 'mokawlon_worker') });
+    try {
+      const { caseNumber } = (await post(app, '', DRAFT)).json();
+      assert.deepEqual(refusal(await post(app, '/evidence', { caseNumber, phone: A, name: 'الفاتورة', contentType: 'application/x-msdownload', bytes: 10 })), { status: 415, code: 'unsupported_type' });
+      assert.equal((await post(app, '/evidence', { caseNumber, phone: A, contentType: 'image/png', bytes: 4 * 1024 * 1024 + 1 })).statusCode, 400, 'a file over the register\'s ceiling was signed');
+      assert.deepEqual(refusal(await post(app, '/evidence', { caseNumber, phone: B, contentType: 'image/png', bytes: 10 })), { status: 404, code: 'not_found' });
+      const s1 = await post(app, '/evidence', { caseNumber, phone: A, name: 'الفاتورة', contentType: 'application/pdf', bytes: 2048 });
+      assert.equal(s1.statusCode, 200, s1.body);
+      const { ordinal, upload } = s1.json();
+      assert.equal(ordinal, 1); assert.equal(upload.url, `https://store.test/evidence/${caseNumber}/1.pdf`);
+      assert.deepEqual(signed.at(-1), { key: `evidence/${caseNumber}/1.pdf`, contentType: 'application/pdf', bytes: 2048 }, 'the PUT was not signed for exactly the key, type and size');
+      assert.ok(!('objectKey' in s1.json()) && !s1.body.includes('object_path'), 'the object key reached the wire outside the signed address');
+      // Not listed yet; nothing uploaded → 409; a shorter object → 409 and still not listed; the right bytes → listed, with the stage.
+      assert.deepEqual((await post(app, '/track', { caseNumber, phone: A })).json().complaint.evidence, []);
+      assert.deepEqual(refusal(await post(app, '/evidence/complete', { caseNumber, phone: A, ordinal: 1 })), { status: 409, code: 'conflict', reason: 'nothing_uploaded' });
+      objects.set(`evidence/${caseNumber}/1.pdf`, { bytes: 2047, contentType: 'application/pdf' });
+      assert.deepEqual(refusal(await post(app, '/evidence/complete', { caseNumber, phone: A, ordinal: 1 })), { status: 409, code: 'conflict', reason: 'not_what_was_signed' });
+      assert.deepEqual((await post(app, '/track', { caseNumber, phone: A })).json().complaint.evidence, []);
+      objects.set(`evidence/${caseNumber}/1.pdf`, { bytes: 2048, contentType: 'application/pdf; charset=binary' });
+      assert.deepEqual(refusal(await post(app, '/evidence/complete', { caseNumber, phone: B, ordinal: 1 })), { status: 404, code: 'not_found' }, 'somebody else completed a file with the wrong pair');
+      const done = await post(app, '/evidence/complete', { caseNumber, phone: A, ordinal: 1 });
+      assert.equal(done.statusCode, 200, done.body);
+      assert.deepEqual(done.json().complaint.evidence.map((e: { name: string }) => e.name), ['الفاتورة']);
+      assert.equal(done.json().complaint.timeline.at(-1).note, 'أرفق مقدم الشكوى مستنداً.');
+      assert.equal((await post(app, '/evidence/complete', { caseNumber, phone: A, ordinal: 1 })).statusCode, 200, 'a second completion is not idempotent');
+      assert.equal((await post(app, '/track', { caseNumber, phone: A })).json().complaint.timeline.filter((s: { note: string }) => s.note === 'أرفق مقدم الشكوى مستنداً.').length, 1);
+      // Four more signatures fill the case; the sixth is refused; a swept one frees its number.
+      for (let i = 2; i <= 5; i++) assert.equal((await post(app, '/evidence', { caseNumber, phone: A, contentType: 'image/jpeg', bytes: 100 })).json().ordinal, i);
+      assert.deepEqual(refusal(await post(app, '/evidence', { caseNumber, phone: A, contentType: 'image/jpeg', bytes: 100 })), { status: 400, code: 'too_many_files' });
+      await owner!.query('BEGIN'); await owner!.query("SELECT set_config('app.role','etl',true)");
+      await owner!.query(`UPDATE complaint_evidence SET at = now() - interval '2 hours' WHERE complaint_id = (SELECT id FROM complaints WHERE case_number = $1) AND completed_at IS NULL`, [caseNumber]);
+      await owner!.query('COMMIT');
+      for (let i = 2; i <= 5; i++) objects.set(`evidence/${caseNumber}/${i}.jpg`, { bytes: 100, contentType: 'image/jpeg' });
+      const swept = await sweepEvidence(worker, store);
+      assert.deepEqual(swept, { swept: 4, failed: 0 });
+      for (let i = 2; i <= 5; i++) assert.equal(objects.has(`evidence/${caseNumber}/${i}.jpg`), false, `the swept object ${i} is still in the store`);
+      assert.ok(objects.has(`evidence/${caseNumber}/1.pdf`), 'the sweep removed a completed file');
+      assert.equal((await post(app, '/evidence', { caseNumber, phone: A, contentType: 'image/webp', bytes: 7 })).json().ordinal, 2, 'the smallest free number was not reused');
+      // The case's own share: eight signatures an hour, refusals included (the meter is taken
+      // before the door) — the wrong pair, the six that signed, the sixth-file refusal and the
+      // one after the sweep are eight; the ninth is refused whatever it asks.
+      assert.deepEqual(refusal(await post(app, '/evidence', { caseNumber, phone: A, contentType: 'image/webp', bytes: 7 })), { status: 429, code: 'rate_limited' });
+      // Without a store, both routes say so rather than sign an address nobody serves.
+      const bare = serve({ store: null });
+      try { assert.deepEqual(refusal(await bare.inject({ method: 'POST', url: '/api/v1/complaints/evidence', headers: WEB, payload: { caseNumber, phone: A, contentType: 'image/png', bytes: 1 } })), { status: 503, code: 'not_configured' }); }
+      finally { await bare.close(); }
+    } finally { await worker.end(); await app.close(); }
   });
 });
 
