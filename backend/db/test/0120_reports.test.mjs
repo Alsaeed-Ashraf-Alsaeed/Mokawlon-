@@ -324,7 +324,7 @@ describe('the takedown', () => {
     const id = await report({ kind: 'profile' });
     await assert.rejects(() => asModerator(
       () => db.query(`SELECT report_resolve($1,'resolved',NULL,true)`, [id])),
-      (e) => e.code === '23514' && /no automatic takedown/.test(e.message));
+      (e) => e.code === '23514' && e.constraint === 'takedown_unavailable');
     assert.equal(await status(id), 'pending', 'the refusal still closed the report');
   });
 
@@ -332,7 +332,7 @@ describe('the takedown', () => {
     const id = await report({ kind: 'sponsoredAd', content_id: null });
     await assert.rejects(() => asModerator(
       () => db.query(`SELECT report_resolve($1,'resolved',NULL,true)`, [id])),
-      (e) => e.code === '23514' && /does not name a row/.test(e.message));
+      (e) => e.code === '23514' && e.constraint === 'takedown_target_required');
   });
 
   test('taking down something already gone changes nothing and still closes', async () => {
@@ -443,7 +443,7 @@ describe('a moderator does not resolve a report they are part of', () => {
     try { const out = await body(); await db.query('COMMIT'); return out; }
     catch (e) { await db.query('ROLLBACK'); throw e; }
   };
-  const routed = (e) => e.code === '42501' && /another moderator decides/.test(e.message);
+  const routed = (e) => e.code === '42501' && e.constraint === 'report_routed';
   const statusOf = async (id) => (await db.query(
     'SELECT status::text AS v FROM reports WHERE id = $1', [id])).rows[0].v;
 

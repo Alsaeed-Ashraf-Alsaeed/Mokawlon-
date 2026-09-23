@@ -1,0 +1,155 @@
+// منصة مقاولون — O1, O2, O3 over HTTP, against the database (batch 47, migration 0288).
+//
+// What the doors DO — the takedown in the same statement, the restore, the routing — is
+// 0120's. This file proves the ROUTES: anyone files (a guest too) and learns only the id; a
+// filer cannot read the queue; the moderators are told; the queue pages newest first by
+// status with both parties' phones; the verdict takes down and answers by name; the undo.
+import { test, describe, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { generateKeyPairSync } from 'node:crypto';
+import pg from 'pg';
+import { buildServer } from '../src/server.ts';
+import { makeSigner, makeVerifier } from '../src/tokens.ts';
+import { jwkSet } from '../src/jwks.ts';
+import type { AuthDeps } from '../src/auth-config.ts';
+import { describeRejection } from '../../core/src/errors.ts';
+import { withActor } from '../../core/src/actor.ts';
+import { reportQueue } from '../../core/src/reports-admin.ts';
+import { fileReport } from '../../core/src/reports.ts';
+
+const CONN = process.env.DATABASE_URL ?? '';
+const REQUIRED = process.env.MK_DB_OPTIONAL !== '1';
+let pool: pg.Pool | null = null, owner: pg.Client | null = null, why = '';
+// Declared in backend/etl/fixtures/known-numbers.txt.
+const MODERATOR = '+966552180115', REPORTER = '+966552180116', REPORTED = '+966552180117';
+const PHONES = [MODERATOR, REPORTER, REPORTED];
+const keys = generateKeyPairSync('rsa', { modulusLength: 2048,
+  publicKeyEncoding: { type: 'spki', format: 'pem' }, privateKeyEncoding: { type: 'pkcs8', format: 'pem' } });
+const sent = new Map<string, string>();
+let auth: AuthDeps;
+type Who = { id: string; headers: Record<string, string> };
+let moderator: Who, reporter: Who, reported: Who;
+async function clean(): Promise<void> {
+  await owner!.query("DELETE FROM rate_limits WHERE key IN (SELECT id::text FROM accounts WHERE phone = ANY($1)) OR key = ANY($1) OR key = '127.0.0.1'", [PHONES]);
+  await owner!.query('DELETE FROM otp_requests WHERE phone = ANY($1)', [PHONES]);
+  await owner!.query('BEGIN');
+  try {
+    await owner!.query("SELECT set_config('app.role', 'etl', true)");
+    await owner!.query('DELETE FROM reports WHERE reported_id IN (SELECT id FROM accounts WHERE phone = ANY($1)) OR reporter_id IN (SELECT id FROM accounts WHERE phone = ANY($1))', [PHONES]);
+    await owner!.query("DELETE FROM outbox WHERE aggregate = 'notification' AND (payload->>'account')::uuid IN (SELECT id FROM accounts WHERE phone = ANY($1))", [PHONES]);
+    await owner!.query('DELETE FROM accounts WHERE phone = ANY($1)', [PHONES]);
+    await owner!.query('COMMIT');
+  } catch (e) { await owner!.query('ROLLBACK'); throw e; }
+}
+const APP = { 'x-mokawlon-build': '34', 'x-mokawlon-platform': 'android' };
+const WEB = { 'sec-fetch-site': 'same-origin', 'content-type': 'application/json' };
+before(async () => {
+  auth = { cfg: { pepper: Buffer.alloc(32, 7), codeTtlSeconds: 300, cooldownSeconds: 60, demoCodes: new Map() },
+    signer: await makeSigner('k1', keys.privateKey, keys.publicKey),
+    verifier: makeVerifier(await jwkSet([{ kid: 'k1', publicKeyPem: keys.publicKey }])), totpKey: null,
+    sender: { name: 'capture', send: async (p, c) => { sent.set(p, c); } }, siteOrigin: 'https://mokawlon.com', secureCookies: true };
+  if (!CONN) { why = 'DATABASE_URL is not set'; if (REQUIRED) throw new Error(`no database was reached (${why})`); return; }
+  try {
+    owner = new pg.Client({ connectionString: CONN }); await owner.connect();
+    pool = new pg.Pool({ connectionString: CONN.replace('mokawlon_owner', 'mokawlon_app') }); await pool.query('SELECT 1');
+    await clean();
+    const first = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool! });
+    const signIn = async (phone: string, name: string, isContractor: boolean): Promise<Who> => {
+      const id = (await owner!.query('INSERT INTO accounts (phone, name, is_canary) VALUES ($1, $2, true) RETURNING id', [phone, name])).rows[0].id as string;
+      if (isContractor) await owner!.query('INSERT INTO contractor_profiles (account_id) VALUES ($1)', [id]);
+      await first.inject({ method: 'POST', url: '/api/v1/auth/otp/request', payload: { phone }, headers: APP });
+      const d = (await first.inject({ method: 'POST', url: '/api/v1/auth/otp/verify', payload: { phone, code: sent.get(phone) }, headers: APP })).json();
+      assert.ok(d.accessToken, `${name} never signed in: ${JSON.stringify(d)}`);
+      return { id, headers: { ...APP, authorization: `Bearer ${d.accessToken}` } };
+    };
+    moderator = await signIn(MODERATOR, 'مشرف', false); reporter = await signIn(REPORTER, 'مبلّغ', false); reported = await signIn(REPORTED, 'مُبلَّغ عنه', true);
+    await owner.query('INSERT INTO moderators (account_id) VALUES ($1) ON CONFLICT DO NOTHING', [moderator.id]);
+    const session = (await owner.query('SELECT id FROM sessions WHERE account_id = $1 AND revoked_at IS NULL ORDER BY created_at DESC LIMIT 1', [moderator.id])).rows[0].id;
+    await owner.query("INSERT INTO moderator_elevations (account_id, session_id, expires_at) VALUES ($1, $2, now() + interval '12 hours')", [moderator.id, session]);
+    await first.close();
+  } catch (err) { pool = null; why = describeRejection(err); if (REQUIRED) throw new Error(`no database was reached (${why})`); }
+});
+after(async () => { if (owner && pool) await clean(); await pool?.end(); await owner?.end(); });
+function needDb(t: { skip(r: string): void }): boolean { if (pool) return false; t.skip(`no database: ${why}`); return true; }
+type Server = ReturnType<typeof buildServer>;
+const serve = () => buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool! });
+const refusal = (res: { statusCode: number; json(): { error: { code: string; reason?: string } } }) => ({ status: res.statusCode, ...res.json().error });
+const file = (app: Server, headers: Record<string, string>, body: object) => app.inject({ method: 'POST', url: '/api/v1/reports', headers, payload: body });
+const queue = (app: Server, who: Who, qs = '') => app.inject({ method: 'GET', url: `/api/v1/admin/reports${qs}`, headers: who.headers });
+const one = (app: Server, who: Who, id: string) => app.inject({ method: 'GET', url: `/api/v1/admin/reports/${id}`, headers: who.headers });
+const resolve = (app: Server, who: Who, id: string, body: object) => app.inject({ method: 'POST', url: `/api/v1/admin/reports/${id}/resolve`, headers: who.headers, payload: body });
+const restore = (app: Server, who: Who, id: string, body: object = {}) => app.inject({ method: 'POST', url: `/api/v1/admin/reports/${id}/restore`, headers: who.headers, payload: body });
+const NOWHERE = '01890a5d-ac96-774b-bcce-b30209a00999';
+const freshMeter = () => owner!.query("DELETE FROM rate_limits WHERE scope = 'report_file' AND key = '127.0.0.1'");
+
+describe('a report is filed (O1)', () => {
+  test('signed in or a guest; the id only; not oneself; not nobody; the moderators are told; the address has a share', async (t) => {
+    if (needDb(t)) return; await freshMeter(); const app = serve();
+    try {
+      const inboxBefore = Number((await owner!.query("SELECT count(*) FROM notifications WHERE account_id = $1 AND title = 'بلاغ جديد'", [moderator.id])).rows[0].count);
+      const mine = await file(app, reporter.headers, { reportedUserId: reported.id, kind: 'profile', reason: 'spam', details: 'يرسل رسائل مكررة' });
+      assert.equal(mine.statusCode, 200, mine.body); assert.deepEqual(Object.keys(mine.json()), ['id']);
+      const { rows: [r] } = await owner!.query('SELECT reporter_id, reported_id, status FROM reports WHERE id = $1', [mine.json().id]);
+      assert.deepEqual([r.reporter_id, r.reported_id, r.status], [reporter.id, reported.id, 'pending']);
+      const guest = await file(app, WEB, { reportedUserId: reported.id, kind: 'ideaPhoto', reason: 'offensive', contentSummary: 'صورة' });
+      assert.equal(guest.statusCode, 200, guest.body);
+      assert.equal((await owner!.query('SELECT reporter_id FROM reports WHERE id = $1', [guest.json().id])).rows[0].reporter_id, null);
+      assert.deepEqual(refusal(await file(app, reporter.headers, { reportedUserId: reporter.id, kind: 'profile', reason: 'spam' })), { status: 409, code: 'conflict', reason: 'self' });
+      assert.deepEqual(refusal(await file(app, reporter.headers, { reportedUserId: NOWHERE, kind: 'profile', reason: 'spam' })), { status: 404, code: 'not_found' });
+      assert.equal((await file(app, reporter.headers, { reportedUserId: reported.id, kind: 'tiktok', reason: 'spam' })).statusCode, 400);
+      assert.equal((await file(app, { ...APP, authorization: 'Bearer not-a-token' }, { reportedUserId: reported.id, kind: 'profile', reason: 'spam' })).statusCode, 401, 'a bad token filed as a guest');
+      // The moderator was told, once per filing; the filer reads nothing back.
+      assert.equal(Number((await owner!.query("SELECT count(*) FROM notifications WHERE account_id = $1 AND title = 'بلاغ جديد'", [moderator.id])).rows[0].count), inboxBefore + 2);
+      assert.deepEqual(refusal(await queue(app, reporter)), { status: 403, code: 'forbidden', reason: 'not_elevated' });
+      // Core, as the control: a guest (no actor) files with no address and learns only the id.
+      const viaCore = await withActor(pool!, { role: 'anon' }, (tx) => fileReport(tx, { reportedUserId: reported.id, kind: 'review', reason: 'scam' }, null));
+      assert.equal(viaCore.outcome, 'filed');
+      assert.equal((await owner!.query('SELECT reporter_id FROM reports WHERE id = $1', [(viaCore as { id: string }).id])).rows[0].reporter_id, null);
+      // Ten an hour from one address, refusals included.
+      await freshMeter();
+      for (let i = 0; i < 10; i++) assert.equal((await file(app, WEB, { reportedUserId: reported.id, kind: 'profile', reason: 'other', details: `${i}` })).statusCode, 200);
+      const eleventh = await file(app, WEB, { reportedUserId: reported.id, kind: 'profile', reason: 'other' });
+      assert.deepEqual(refusal(eleventh), { status: 429, code: 'rate_limited' }); assert.equal(eleventh.headers['retry-after'], '3600');
+    } finally { await app.close(); }
+  });
+});
+
+describe('the queue, the verdict and its undo (O2, O3)', () => {
+  test('newest first by status with both phones; a takedown hides the content in the same statement; restore brings it back; refusals by name', async (t) => {
+    if (needDb(t)) return; await freshMeter(); const app = serve();
+    try {
+      // Something to take down: a portfolio photo of the reported contractor.
+      const { rows: [photo] } = await owner!.query("INSERT INTO contractor_portfolio (account_id, image_url, ordinal, title) VALUES ($1, 'https://files.mokawlon.com/public/images/x.webp', 1, 'عمل') RETURNING id", [reported.id]);
+      const about = (await file(app, reporter.headers, { reportedUserId: reported.id, kind: 'ideaPhoto', reason: 'offensive', contentId: photo.id, contentSummary: 'صورة مسيئة' })).json().id as string;
+      const p = (await queue(app, moderator, '?status=pending&limit=1')).json();
+      assert.equal(p.items[0].id, about, 'pending is not newest first'); assert.ok(p.nextCursor);
+      const row = p.items[0];
+      assert.deepEqual([row.reporterPhone, row.reportedPhone, row.reportedName, row.kindLabel, row.takedownAvailable, row.contentId], [REPORTER, REPORTED, 'مُبلَّغ عنه', 'صورة عمل', true, photo.id]);
+      assert.ok(row.openAgainstReported >= 2);
+      const p2 = (await queue(app, moderator, `?status=pending&limit=1&cursor=${encodeURIComponent(p.nextCursor)}`)).json();
+      assert.notEqual(p2.items[0].id, about);
+      assert.equal((await queue(app, moderator, '?cursor=garbage')).statusCode, 400);
+      assert.deepEqual(refusal(await one(app, moderator, NOWHERE)), { status: 404, code: 'not_found' });
+      // Refusals by name: nowhere; a kind with no takedown; a report naming no row.
+      assert.deepEqual(refusal(await resolve(app, moderator, NOWHERE, { status: 'resolved' })), { status: 404, code: 'not_found' });
+      const profileReport = (await queue(app, moderator, '?status=pending&limit=50')).json().items.find((x: { kind: string }) => x.kind === 'profile').id as string;
+      assert.deepEqual(refusal(await resolve(app, moderator, profileReport, { status: 'resolved', takedown: true })), { status: 409, code: 'conflict', reason: 'takedown_unavailable' });
+      assert.deepEqual(refusal(await resolve(app, reporter, about, { status: 'resolved' })), { status: 403, code: 'forbidden', reason: 'not_elevated' });
+      assert.deepEqual(refusal(await restore(app, moderator, about)), { status: 409, code: 'conflict', reason: 'restore_nothing' });
+      // The takedown, in the same statement as the verdict.
+      const done = await resolve(app, moderator, about, { status: 'resolved', note: 'أزيلت الصورة', takedown: true });
+      assert.equal(done.statusCode, 200, done.body);
+      assert.deepEqual([done.json().report.status, done.json().report.tookDown, done.json().report.resolvedBy], ['resolved', true, moderator.id]);
+      assert.equal((await owner!.query('SELECT is_hidden FROM contractor_portfolio WHERE id = $1', [photo.id])).rows[0].is_hidden, true, 'the photo is still shown');
+      assert.ok(!(await queue(app, moderator, '?status=pending&limit=50')).json().items.some((x: { id: string }) => x.id === about));
+      assert.ok((await queue(app, moderator, '?status=resolved')).json().items.some((x: { id: string }) => x.id === about));
+      // And back.
+      const back = await restore(app, moderator, about, { note: 'أعيدت' });
+      assert.equal(back.statusCode, 200, back.body); assert.equal(back.json().report.status, 'dismissed');
+      assert.equal((await owner!.query('SELECT is_hidden FROM contractor_portfolio WHERE id = $1', [photo.id])).rows[0].is_hidden, false, 'the photo did not come back');
+      // Core control: nothing for an un-elevated actor.
+      const session = (await owner!.query('SELECT id FROM sessions WHERE account_id = $1 AND revoked_at IS NULL ORDER BY created_at DESC LIMIT 1', [reporter.id])).rows[0].id as string;
+      assert.equal((await withActor(pool!, { role: 'user', accountId: reporter.id, sessionId: session }, (tx) => reportQueue(tx, {}))).items.length, 0);
+    } finally { await app.close(); }
+  });
+});

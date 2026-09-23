@@ -2109,7 +2109,7 @@ describe('every table can be addressed and secured', () => {
     // without the property being satisfied, which is the very class this gate drains.
     // 56 since batch 40: batches 37–40 converted 45 matchers to constraint names (0060, 0070,
     // 0110, 0140, 0150, as-the-app-role) as their doors were named.
-    const DECLARED_UNNAMED = 47;
+    const DECLARED_UNNAMED = 43;
     const debt = unnamedSites.size;
     assert.ok(debt <= DECLARED_UNNAMED,
       `${debt} lines now test our own refusal text, up from ${DECLARED_UNNAMED}. A new one is `
@@ -2157,10 +2157,10 @@ describe('every table can be addressed and secured', () => {
       + `because it is the one way to evade this test:\n  ${bound.join('\n  ')}`);
 
     // THE FLOOR IS A CONTROL THAT THE SCAN STILL MATCHES, not a target: it sat at 60 while the
-    // debt was 101 and 88; batch 40 brought the debt to 56 and batch 43 to 48 and batch 45 to 47, so the control moves under it.
+    // debt was 101 and 88; batch 40 brought the debt to 56 and batch 43 to 48, batch 45 to 47 and batch 47 to 43, so the control moves under it.
     // It falls with the debt and never sits above it; when the debt reaches zero this control
     // needs a different shape (a seeded site the scan must find).
-    assert.ok(debt >= 31,
+    assert.ok(debt >= 27,
       `only ${debt} lines were found where ${DECLARED_UNNAMED} were measured — the scan has `
       + 'probably stopped matching, and a sweep over nothing passes everything. Lower the '
       + 'declared number only in a commit that shows the conversions.');
@@ -2821,6 +2821,7 @@ describe('nothing is declared and then forgotten', () => {
       'verification_record_scan', 'verification_record_registry', 'verification_decide',
       'verification_submit', 'verification_withdraw',       // 46a: the contractor's ask (0283)
       'verification_document_open',                         // 46b: the look, recorded (0284)
+      'trg_reports_tell_moderators',                        // 47: a filing is heard (0288)
       'trg_reports_insert', 'report_resolve', 'report_restore', 'reports_open_against',
       'plan_recount',                                     // called by its trigger
       'arabic_duration', 'riyadh_year', 'case_token',
@@ -3554,6 +3555,10 @@ describe('a grant cannot be talked into anything', () => {
       // answering nothing; the look answers a key and writes the register's row of it.
       ['the moderator\'s verdict and their recorded look at a document (0284)',
        ['verification_decide', 'verification_document_open']],
+      // 47: a report's verdict takes the content down in the same statement and signs the
+      // report; the restore puts it back and dismisses. Both answer nothing (0120, named 0288).
+      ['a report\'s verdict with its takedown, and the restore (0288)',
+       ['report_resolve', 'report_restore']],
       ['a JS helper in the exporter shares the name; the SQL digest is reached, and pinned, through '
        + 'complaint_digest', ['digest']],
       // `pg_trgm`'s own function, read by D3's duplicate check (0028 batch). It computes and

@@ -729,8 +729,8 @@ describe('every definer door the app can reach is knocked on', () => {
       [`SELECT request_review($1,'open')`, [fixture.theirs], 'moderator_elevated'],
       // 0279 named this one too.
       [`SELECT complaint_decide('MK-2026-000001','resolved')`, [], 'moderator_elevated'],
-      [`SELECT report_resolve(gen_random_uuid(),'dismissed')`, [], /moderators only/],
-      [`SELECT report_restore(gen_random_uuid())`, [], /moderators only/],
+      [`SELECT report_resolve(gen_random_uuid(),'dismissed')`, [], 'moderator_elevated'],   // 0288 named them
+      [`SELECT report_restore(gen_random_uuid())`, [], 'moderator_elevated'],
       [`SELECT review_delete(gen_random_uuid())`, [], /moderators only/],
       [`SELECT ad_review(gen_random_uuid(),'approved')`, [], /moderators only/],
       [`SELECT property_review(gen_random_uuid(),'approved')`, [], /moderators only/],

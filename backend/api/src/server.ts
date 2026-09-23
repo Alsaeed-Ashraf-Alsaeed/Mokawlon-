@@ -87,6 +87,7 @@ import { registerComplaintRoutes } from './complaint-routes.ts';
 import { registerComplaintAdminRoutes } from './complaint-admin-routes.ts';
 import { registerVerificationRoutes } from './verification-routes.ts';
 import { registerVerificationAdminRoutes } from './verification-admin-routes.ts';
+import { registerReportRoutes } from './report-routes.ts';
 import type { Realtime } from './realtime.ts';
 import type { ObjectStore } from './object-store.ts';
 import { isSessionEnded } from '../../core/src/actor.ts';
@@ -314,6 +315,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
   registerComplaintAdminRoutes(app, { auth: deps.auth, tx: deps.tx, store: deps.store });
   registerVerificationRoutes(app, { auth: deps.auth, tx: deps.tx });
   registerVerificationAdminRoutes(app, { auth: deps.auth, tx: deps.tx, store: deps.store });
+  registerReportRoutes(app, { auth: deps.auth, tx: deps.tx });
 
   // ---------------------------------------------------------------- C1
   //

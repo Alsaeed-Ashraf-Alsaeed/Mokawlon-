@@ -1,0 +1,108 @@
+// منصة مقاولون — reports, the moderator's side (O2, O3). Batch 47, migration 0288.
+//
+// The queue is 0120's `report_queue` under `reports_triage` (app_is_moderator()): nothing for
+// anybody else, and the route's `elevated` guard has answered 403 first. The moderator sees
+// both parties' phones and names, the words of the report, and what else is open against the
+// reported party. A verdict is `report_resolve` (a takedown in the same statement when asked)
+// and a restore is `report_restore`; both refuse by name (0288).
+import type { Queryer } from './properties.ts';
+// The cursor is `cursor.ts`'s — the module whose header records the defect this batch earned a
+// THIRD time before finding it: minting from the display value of a timestamp (milliseconds)
+// where the key has microseconds. `sort_key` is selected `::text` and minted from, never from a Date.
+import { BadCursorError, cursorFor, decodeCursor } from './cursor.ts';
+export { BadCursorError };
+const AT_TEXT = /^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(\.\d{1,6})?([+-]\d{2}(:?\d{2})?|Z)$/;
+/** The two keys of a cursor this route minted; a refusal for any other. */
+function keys(cursor: string): { at: string | null; id: string } {
+  const c = decodeCursor(cursor, null);
+  if (!c || (c.key !== null && !AT_TEXT.test(c.key))) throw new BadCursorError();
+  return { at: c.key, id: c.id };
+}
+
+export interface QueuedReport {
+  id: string; kind: string; kindLabel: string; reason: string; reasonLabel: string; details: string;
+  contentId: string | null; contentKey: string | null; contentSummary: string; filedAt: string;
+  status: string; resolvedBy: string | null; resolvedAt: string | null; resolutionNote: string;
+  tookDown: boolean; tookDownAt: string | null;
+  reporterId: string | null; reporterPhone: string | null;
+  reportedId: string | null; reportedPhone: string | null; reportedName: string | null;
+  /** How many other reports are still open against the same party. */
+  openAgainstReported: number;
+  /** Whether this kind has an automatic takedown (a table and a column to hide by). */
+  takedownAvailable: boolean;
+}
+
+export interface Page<T> { items: T[]; nextCursor: string | null }
+
+const iso = (v: unknown): string => new Date(v as string).toISOString();
+const isoOrNull = (v: unknown): string | null => (v === null || v === undefined ? null : iso(v));
+const strOrNull = (v: unknown): string | null => (v === null || v === undefined ? null : String(v));
+
+const COLUMNS = `q.id, q.kind, q.kind_label, q.reason, q.reason_label, q.details, q.content_id, q.content_key, q.content_summary, q.filed_at,
+        q.status, q.resolved_by, q.resolved_at, q.resolution_note, q.took_down, q.took_down_at,
+        q.reporter_id, q.reporter_phone, q.reported_id, q.reported_phone, q.reported_name, q.open_against_reported,
+        EXISTS (SELECT 1 FROM report_targets t WHERE t.kind = q.kind AND num_nonnulls(t.hide_at_column, t.hide_flag_column) > 0) AS takedown_available`;
+const row = (r: Record<string, unknown>): QueuedReport => ({
+  id: String(r.id), kind: String(r.kind), kindLabel: String(r.kind_label ?? ''), reason: String(r.reason), reasonLabel: String(r.reason_label ?? ''),
+  details: String(r.details ?? ''), contentId: strOrNull(r.content_id), contentKey: strOrNull(r.content_key), contentSummary: String(r.content_summary ?? ''),
+  filedAt: iso(r.filed_at), status: String(r.status), resolvedBy: strOrNull(r.resolved_by), resolvedAt: isoOrNull(r.resolved_at), resolutionNote: String(r.resolution_note ?? ''),
+  tookDown: r.took_down === true, tookDownAt: isoOrNull(r.took_down_at),
+  reporterId: strOrNull(r.reporter_id), reporterPhone: strOrNull(r.reporter_phone), reportedId: strOrNull(r.reported_id), reportedPhone: strOrNull(r.reported_phone), reportedName: strOrNull(r.reported_name),
+  openAgainstReported: Number(r.open_against_reported ?? 0), takedownAvailable: r.takedown_available === true,
+});
+
+/**
+ * O2. The queue by status, newest filed first, keyset on (filed_at, id). PAGINATE, THEN DECORATE
+ * (the lesson of batch 45): the ids come from `reports` — `reports_queue` serves pending —
+ * and only the page is decorated through the view, whose per-row count is then per page.
+ */
+export async function reportQueue(tx: Queryer, opts: { status?: 'pending' | 'resolved' | 'dismissed'; cursor?: string | null; limit?: number } = {}): Promise<Page<QueuedReport>> {
+  const limit = Math.min(Math.max(opts.limit ?? 20, 1), 50);
+  const status = opts.status ?? 'pending';
+  let afterAt: string | null = null, afterId: string | null = null;
+  if (opts.cursor) { const c = keys(opts.cursor); afterAt = c.at; afterId = c.id; }
+  const { rows: page } = await tx.query(
+    `SELECT r.id, r.filed_at::text AS sort_key FROM reports r WHERE r.status = $1::report_status
+       AND ($2::uuid IS NULL OR (r.filed_at, r.id) < ($3::timestamptz, $2::uuid))
+     ORDER BY r.filed_at DESC, r.id DESC LIMIT $4`, [status, afterId, afterAt, limit + 1]);
+  const ids = page.slice(0, limit).map((r) => String(r.id));
+  const { rows } = ids.length === 0 ? { rows: [] } : await tx.query(`SELECT ${COLUMNS} FROM report_queue q WHERE q.id = ANY($1::uuid[])`, [ids]);
+  const byId = new Map(rows.map((r) => [String(r.id), r]));
+  const items = ids.map((id) => byId.get(id)).filter((r): r is Record<string, unknown> => r !== undefined).map(row);
+  const last = page[limit - 1];
+  return { items, nextCursor: page.length > limit && last ? cursorFor(last, null) : null };
+}
+
+/** O2's one row. */
+export async function reportOf(tx: Queryer, id: string): Promise<QueuedReport | null> {
+  const { rows: [r] } = await tx.query(`SELECT ${COLUMNS} FROM report_queue q WHERE q.id = $1`, [id]);
+  return r ? row(r) : null;
+}
+
+export type ResolveOutcome =
+  | { outcome: 'resolved'; report: QueuedReport }
+  | { outcome: 'unknown' }
+  | { outcome: 'refused'; code: 'report_routed' | 'takedown_unavailable' | 'takedown_target_required' | 'takedown_not_theirs' | 'restore_nothing' | 'moderator_elevated' };
+
+async function verdict(tx: Queryer, id: string, sql: string, params: unknown[]): Promise<ResolveOutcome> {
+  await tx.query('SAVEPOINT report_verdict');
+  try {
+    await tx.query(sql, params);
+    await tx.query('RELEASE SAVEPOINT report_verdict');
+  } catch (err) {
+    await tx.query('ROLLBACK TO SAVEPOINT report_verdict');
+    const c = (err as { constraint?: string } | null)?.constraint;
+    if (c === 'report_missing') return { outcome: 'unknown' };
+    if (c === 'report_routed' || c === 'takedown_unavailable' || c === 'takedown_target_required' || c === 'takedown_not_theirs' || c === 'restore_nothing' || c === 'moderator_elevated') return { outcome: 'refused', code: c };
+    throw err;
+  }
+  const report = await reportOf(tx, id);
+  return report ? { outcome: 'resolved', report } : { outcome: 'unknown' };
+}
+
+/** O3. Close (or reopen with `pending`), taking the content down in the same statement when asked. */
+export const resolveReport = (tx: Queryer, id: string, status: 'resolved' | 'dismissed' | 'pending', note?: string | null, takedown = false) =>
+  verdict(tx, id, 'SELECT report_resolve($1, $2::report_status, $3, $4)', [id, status, note ?? null, takedown]);
+/** O3's undo: what a report took down comes back, and the report is dismissed. */
+export const restoreReport = (tx: Queryer, id: string, note?: string | null) =>
+  verdict(tx, id, 'SELECT report_restore($1, $2)', [id, note ?? null]);
