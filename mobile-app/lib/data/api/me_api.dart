@@ -1,0 +1,100 @@
+// منصة مقاولون
+// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+import '../models/company_model.dart';
+import 'api_client.dart';
+import 'places_api.dart';
+import 'trades_api.dart';
+
+/// The signed-in account's own profile over the API (B1–B3): what the phone
+/// needs after a sign-in or a registration — its phone, its name, its role —
+/// and the two writes the signup form's answers become. `MeView` is the API's
+/// shape; [userModelFromMe] turns it into the app's, and the map is the whole
+/// contract.
+class MeApi {
+  MeApi(this._client);
+
+  factory MeApi.fromEnvironment(ApiClient client) => MeApi(client);
+
+  final ApiClient _client;
+
+  /// B1. The account behind the bearer.
+  Future<UserModel> me() async => userModelFromMe(await _client.getJson('/me', auth: true));
+
+  /// B2. The name and the city; either may be left out. `cityId` is the
+  /// catalogue's id — an unknown one is refused by name (`invalid`, field
+  /// `cityId`), so a caller resolves the picker's word through the catalogue
+  /// first and sends nothing for a word it does not know.
+  Future<UserModel> patchMe({String? name, int? cityId}) async => userModelFromMe(await _client.sendJson('PATCH', '/me', <String, dynamic>{
+        if (name != null && name.trim().isNotEmpty) 'name': name.trim(),
+        if (cityId != null) 'cityId': cityId,
+      }, auth: true));
+
+  /// B3. A contractor's trades by id (≤ 20, unique); a customer is refused
+  /// (`conflict`, reason `not_a_contractor`) — the caller does not call it.
+  Future<UserModel> putServices(List<int> tradeIds) async => userModelFromMe(await _client.sendJson('PUT', '/me/services', <String, dynamic>{
+        'tradeIds': tradeIds.toSet().take(20).toList(),
+      }, auth: true));
+
+  /// The signup form's answers → the API's ids, dropping what the catalogue
+  /// does not know: a write cannot "match nothing" the way a read can.
+  static Future<int?> cityIdFor(PlacesApi places, String location) async {
+    if (location.trim().isEmpty) return null;
+    return (await places.catalogue()).cityId(location.trim());
+  }
+
+  static Future<List<int>> tradeIdsFor(TradesApi trades, List<dynamic> services) async {
+    final TradeNames names = await trades.catalogue();
+    final List<int> ids = <int>[];
+    for (final dynamic label in services) {
+      final int? id = names.idOf('$label'.trim());
+      if (id != null && !ids.contains(id)) ids.add(id);
+    }
+    return ids;
+  }
+}
+
+/// `MeView` → the document shape `UserModel.fromJson` reads. One table:
+///   id → apiId · slug → slug · phone (nullable on the wire) → phone ('' when
+///   null) · name, imageUrl, aboutMe as is · role → wasCustomer (role ==
+///   'customer') · city.name → location · contractor.trades[].label → services
+///   · contractor.isAvailable → isAvailable · contractor.hourlyRateText →
+///   hourlyRate · contractor.ratingAvg/ratingCount → commulativeRating/
+///   ratingCount · verificationStatus as is (the enum's own names) ·
+///   nafathVerified as is · createdAt → date. Not on the view: serial, stars,
+///   projects, jobsDone, goods, comments — '' / [] (the API owns them elsewhere).
+Map<String, dynamic> meJsonFromApi(Map<String, dynamic> m) {
+  final Map<String, dynamic>? contractor = m['contractor'] is Map ? Map<String, dynamic>.from(m['contractor'] as Map) : null;
+  final Map<String, dynamic>? city = m['city'] is Map ? Map<String, dynamic>.from(m['city'] as Map) : null;
+  final List<String> services = contractor != null && contractor['trades'] is List
+      ? (contractor['trades'] as List).whereType<Map>().map((Map t) => '${t['label'] ?? ''}').where((String l) => l.isNotEmpty).toList()
+      : <String>[];
+  return <String, dynamic>{
+    'apiId': m['id'] ?? '',
+    'slug': m['slug'] ?? '',
+    'phone': m['phone'] ?? '',
+    'name': m['name'] ?? '',
+    'imageUrl': m['imageUrl'] ?? '',
+    'aboutMe': m['aboutMe'] ?? '',
+    'wasCustomer': m['role'] == 'customer',
+    'location': city?['name'] ?? '',
+    'services': services,
+    'isAvailable': contractor?['isAvailable'] is bool ? contractor!['isAvailable'] : true,
+    'hourlyRate': contractor?['hourlyRateText'] ?? '',
+    if (contractor?['ratingAvg'] is num) 'commulativeRating': contractor!['ratingAvg'],
+    if (contractor?['ratingCount'] is num) 'ratingCount': contractor!['ratingCount'],
+    'verificationStatus': m['verificationStatus'] ?? 'unverified',
+    'nafathVerified': m['nafathVerified'] == true,
+    'date': m['createdAt'] ?? '',
+    'serial': '',
+    'stars': '',
+    'projects': <dynamic>[],
+    'jobsDone': <dynamic>[],
+    'assessments': <dynamic>[],
+    'comments': <dynamic>[],
+    'goods': <dynamic>[],
+    'criteriaAvg': <String, dynamic>{},
+  };
+}
+
+UserModel userModelFromMe(Map<String, dynamic> m) => UserModel.fromJson(meJsonFromApi(m));

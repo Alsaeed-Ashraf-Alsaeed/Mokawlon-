@@ -116,7 +116,13 @@ class ApiClient {
 
   /// `POST path` with a JSON body, decoded. [auth] attaches the bearer; a
   /// [noContent] call (204) answers an empty map.
-  Future<Map<String, dynamic>> postJson(
+  Future<Map<String, dynamic>> postJson(String path, Map<String, dynamic> body, {bool auth = false, bool noContent = false}) =>
+      sendJson('POST', path, body, auth: auth, noContent: noContent);
+
+  /// Any JSON method — POST, PATCH, PUT, DELETE — through the one path that
+  /// attaches the bearer and refreshes once, so no verb grows its own rule.
+  Future<Map<String, dynamic>> sendJson(
+    String method,
     String path,
     Map<String, dynamic> body, {
     bool auth = false,
@@ -125,7 +131,12 @@ class ApiClient {
     final Uri url = Uri.parse('$baseUrl$path');
     final String encoded = jsonEncode(body);
     return _send(
-      (Map<String, String> headers) => _client.post(url, headers: <String, String>{...headers, 'Content-Type': 'application/json'}, body: encoded),
+      (Map<String, String> headers) {
+        final http.Request req = http.Request(method, url)
+          ..headers.addAll(<String, String>{...headers, 'Content-Type': 'application/json'})
+          ..body = encoded;
+        return _client.send(req).then(http.Response.fromStream);
+      },
       auth: auth,
       noContent: noContent,
     );

@@ -4,6 +4,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:real_state/ui/pages/signup_wall_page.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
@@ -320,10 +321,10 @@ class _OtpPageState extends State<OtpPage> {
     );
   }
 
-  void _goHome(NavigatorState navigator) {
+  void _goHome(NavigatorState navigator, [String? phone]) {
     navigator.pushAndRemoveUntil(
       MaterialPageRoute(
-        builder: (ctx) => HomePage(phone: widget.phone),
+        builder: (ctx) => HomePage(phone: phone ?? widget.phone),
       ),
       (Route<dynamic> route) => false,
     );
@@ -405,7 +406,38 @@ class _OtpPageState extends State<OtpPage> {
     // order pushed HomePage first and then awaited the write on a context whose
     // route had already been removed, so a new user could land on a home page
     // backed by no document at all.
-    if (widget.wasExisted == false && widget.userModel != null) {
+    String signedInPhone = widget.phone;
+    if (authCubit.apiSignIn) {
+      // The API build (55b): the code was right; A2 said whether the number is
+      // new. A new number from a signup page spends the ticket with the profile
+      // it collected; a new number from the sign-in page asks for a name and a
+      // role on the wall — the first moment the app may know there is no
+      // account. An existing number from a signup page is simply signed in and
+      // told so: the check that used to say it BEFORE the code is gone.
+      final bool isNew = authCubit.lastVerify?.isNew == true;
+      if (isNew) {
+        try {
+          if (widget.userModel != null) {
+            await authCubit.completeApiSignUp(model: widget.userModel);
+          } else {
+            final bool? registered = await navigator.push<bool>(MaterialPageRoute<bool>(
+              builder: (ctx) => BlocProvider<AuthCubit>.value(value: authCubit, child: SignupWallPage(phone: widget.phone)),
+            ));
+            if (registered != true) {
+              if (mounted) setState(() => wasConfirming = false);
+              return;
+            }
+          }
+        } catch (e) {
+          if (!mounted) return;
+          showAlertToast(authCubit.describeApiError(e), context);
+          return;
+        }
+      } else if (widget.wasExisted == false && widget.userModel != null) {
+        if (mounted) showAlertToast('هذا الرقم مستخدم مسبقاً، تم تسجيل دخولك', context);
+      }
+      signedInPhone = authCubit.signedInPhone ?? widget.phone;
+    } else if (widget.wasExisted == false && widget.userModel != null) {
       try {
         await authCubit.storeUserDataFromCubit(widget.userModel!);
       } catch (_) {
@@ -417,7 +449,7 @@ class _OtpPageState extends State<OtpPage> {
     }
 
     final SharedPreferences pref1 = await SharedPreferences.getInstance();
-    await pref1.setString('phone', widget.phone);
+    await pref1.setString('phone', signedInPhone);
 
     // Pulls this account's دفاتر أفكار down onto this device.
     //
@@ -440,11 +472,11 @@ class _OtpPageState extends State<OtpPage> {
     // and the home feeds filter on them synchronously), then pull the server
     // copies down (not awaited, forced past the sync interval — this is a
     // new sign-in on this device).
-    await loadDeviceStores(owner: widget.phone);
-    unawaited(syncDeviceStores(widget.phone, force: true));
+    await loadDeviceStores(owner: signedInPhone);
+    unawaited(syncDeviceStores(signedInPhone, force: true));
 
     if (!mounted) return;
-    _goHome(navigator);
+    _goHome(navigator, signedInPhone);
   }
 }
 

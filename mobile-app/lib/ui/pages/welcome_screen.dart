@@ -443,7 +443,8 @@ class _WelcomePageState extends State<WelcomePage> {
     FocusScope.of(context).unfocus();
     setState(() => wasLoggingIn = true);
     try {
-      final bool exists = await cubit.checkUserExistanceFromCubit(phone);
+      // The API build learns "new number" only after the code (see AuthCubit).
+      final bool exists = cubit.apiSignIn || await cubit.checkUserExistanceFromCubit(phone);
       if (!mounted) return;
       if (exists) {
         await cubit.verifyPhoneNumber2(

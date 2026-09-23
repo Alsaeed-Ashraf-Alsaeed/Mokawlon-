@@ -13,6 +13,14 @@ import 'package:real_state/logic/auth_cubit/auth_states.dart';
 import 'package:real_state/logic/auth_cubit/otp_challenge.dart';
 import 'package:real_state/shared.dart';
 
+import 'package:real_state/data/api/api_client.dart';
+import 'package:real_state/data/api/api_config.dart';
+import 'package:real_state/data/api/api_messages.dart';
+import 'package:real_state/data/api/auth_api.dart';
+import 'package:real_state/data/api/me_api.dart';
+import 'package:real_state/data/api/places_api.dart';
+import 'package:real_state/data/api/secure_token_store.dart';
+import 'package:real_state/data/api/trades_api.dart';
 import '../../data/web_services/users_firestore/users_firestore.dart';
 
 import '../../ui/pages/otp_page.dart';
@@ -49,6 +57,49 @@ class AuthCubit extends Cubit<AuthStates> {
         super(AuthInitialStates());
 
   UsersFirestore usersFirestore = UsersFirestore();
+
+  /// The API sign-in (55b), present only when the build names an API — then
+  /// A1/A2/A3/A5 answer here and `OtpApi`/`Session` are never called; with no
+  /// API_URL every line below reaches the same Firestore code in the same
+  /// order. A test injects [authApi]/[meApi] over a MockClient.
+  ///
+  /// What the API build does NOT do, on purpose: ask whether a number has an
+  /// account before the code (A1 answers the same for every well-formed
+  /// number — the old pre-code check was an enumeration oracle over every
+  /// phone in the Kingdom, and this is a security improvement shipping as a
+  /// UX regression: the sign-in page learns "new number" only after the code,
+  /// and then asks for a name and a role); and send SMS (`channel_unavailable`
+  /// until a Saudi vendor exists — the Firebase SMS door is the Firestore
+  /// build's). The contractor's CR `serial` has NO API field: on this build it
+  /// is collected and goes nowhere, and the card's company badge never shows.
+  AuthApi? authApi;
+  MeApi? meApi;
+  PlacesApi? placesApi;
+  TradesApi? tradesApi;
+
+  bool get apiSignIn => authApi != null;
+
+  /// What A2 last answered on this cubit: whether the number is new, and the
+  /// ticket [completeApiSignUp] spends.
+  VerifyOutcome? lastVerify;
+
+  /// The phone the API says is signed in, once B1 answered; the screens store
+  /// THIS, not the typed number (the API's own spelling of it).
+  String? signedInPhone;
+
+  /// Builds the API clients from the environment on first use when the build
+  /// names an API; a test sets the fields before that.
+  void _armApi() {
+    if (authApi != null || !ApiConfig.enabled) return;
+    final ApiClient client = ApiClient.fromEnvironment(tokens: SecureTokenStore());
+    authApi = AuthApi(client);
+    meApi = MeApi(client);
+    placesApi = PlacesApi(client);
+    tradesApi = TradesApi(client);
+  }
+
+  /// The sentence for an API refusal, by code; anything else is the generic one.
+  String describeApiError(Object e) => e is ApiException ? apiMessage(e) : kApiGenericMessage;
 
   /// Used for exactly one thing: the welcome entry written when an account is
   /// created. See [storeUserDataFromCubit].
@@ -91,6 +142,59 @@ class AuthCubit extends Cubit<AuthStates> {
 
   Future<bool> checkUserExistanceFromCubit(String phone) async {
     return await usersFirestore.checkUserExistance(phone);
+  }
+
+  /// A2 over the API. Success stores the tokens for an existing number, or
+  /// keeps the ticket for a new one; the screen reads [lastVerify].
+  Future<OtpResult> _verifyCodeApi(String input, {required String phone}) async {
+    try {
+      lastVerify = await authApi!.verifyOtp(phone, input);
+      if (!lastVerify!.isNew) signedInPhone = (await meApi!.me()).phone;
+      return OtpResult.success;
+    } on ApiException catch (e) {
+      switch (e.code) {
+        case 'wrong_code':
+        case 'invalid_code':
+          return OtpResult.wrongCode;
+        case 'expired':
+          _otp.clearCooldown();
+          return OtpResult.expired;
+        case 'too_many_attempts':
+        case 'rate_limited':
+          return OtpResult.tooManyAttempts;
+        case 'no_pending_code':
+          return OtpResult.noPendingCode;
+        case 'network':
+          return OtpResult.networkError;
+        default:
+          return OtpResult.serverError;
+      }
+    }
+  }
+
+  /// A3 then the profile (API build): spends the ticket A2 left with a name
+  /// and a role, then B2 (the city, resolved through the catalogue — a word
+  /// it does not know is not sent) and, for a contractor, B3 (the trades, the
+  /// same way, at most twenty). `model` is what the signup pages collected;
+  /// `name`/`role` override it for the signup wall. Answers the signed-in
+  /// account as the API sees it, and sets [signedInPhone].
+  Future<UserModel> completeApiSignUp({UserModel? model, String? name, String? role}) async {
+    final VerifyOutcome? verified = lastVerify;
+    if (verified == null || verified.signupToken == null || verified.signupToken!.isEmpty) {
+      throw const ApiException(401, 'signup_token_invalid');
+    }
+    final String theName = (name ?? model?.name ?? '').trim();
+    final String theRole = role ?? (model == null || model.wasCustomer ? 'customer' : 'contractor');
+    await authApi!.register(signupToken: verified.signupToken!, name: theName, role: theRole);
+    UserModel me = await meApi!.me();
+    final int? cityId = model == null || placesApi == null ? null : await MeApi.cityIdFor(placesApi!, model.location);
+    if (cityId != null) me = await meApi!.patchMe(cityId: cityId);
+    if (theRole == 'contractor' && model != null && tradesApi != null) {
+      final List<int> tradeIds = await MeApi.tradeIdsFor(tradesApi!, model.services);
+      if (tradeIds.isNotEmpty) me = await meApi!.putServices(tradeIds);
+    }
+    signedInPhone = me.phone;
+    return me;
   }
 
   /// Creates the account document, then drops a welcome entry into its inbox.
@@ -142,6 +246,8 @@ class AuthCubit extends Cubit<AuthStates> {
   /// the screen already knows it, and the server is the only thing holding a
   /// pending code — there is no local challenge left to disagree with.
   Future<OtpResult> verifyCode(String input, {required String phone}) async {
+    _armApi();
+    if (apiSignIn) return _verifyCodeApi(input, phone: phone);
     // The SMS route checks the code with Firebase, then trades the result for
     // the same `+digits` session `verifyOtp` mints. Everything after the
     // exchange is identical, deliberately: one sign-in path, two doors.
@@ -298,6 +404,33 @@ class AuthCubit extends Cubit<AuthStates> {
     final int wait = secondsUntilResend();
     if (wait > 0 && _otp.pendingPhone == phone) {
       showAlertToast('برجاء الانتظار $wait ثانية قبل طلب كود جديد', context);
+      return;
+    }
+
+    _armApi();
+    if (apiSignIn) {
+      // A1 over the API. The picker's SMS is refused by name (see the header);
+      // a refusal's Arabic is by code. Then the same OTP page as the Firestore
+      // path, with the page's own belief in `wasExisted` — the truth is A2's.
+      try {
+        await authApi!.requestOtp(phone, channel: channel);
+      } catch (e) {
+        if (!context.mounted) return;
+        showAlertToast(describeApiError(e), context);
+        return;
+      }
+      if (!context.mounted) return;
+      _sms.reset();
+      _otp.noteSent(phone: phone);
+      showDoneToast('جاري إرسال كود التحقق عبر واتساب، برجاء إدخاله في الأسفل فور وصوله', context);
+      Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (ctx) => BlocProvider<AuthCubit>.value(
+            value: this,
+            child: OtpPage(phone: phone, wasExisted: wasExisted, userModel: userModel),
+          ),
+        ),
+      );
       return;
     }
 

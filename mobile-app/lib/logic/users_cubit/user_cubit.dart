@@ -3,7 +3,10 @@
 // المؤلف: السيد بدير
 import 'dart:async';
 import 'dart:io';
+import 'package:real_state/data/api/api_client.dart';
 import 'package:real_state/data/api/api_config.dart';
+import 'package:real_state/data/api/me_api.dart';
+import 'package:real_state/data/api/secure_token_store.dart';
 import 'package:real_state/data/api/contractors_api.dart';
 import 'package:real_state/data/api/contractors_reads.dart';
 import 'package:real_state/data/arabic_text.dart';
@@ -218,10 +221,19 @@ class UsersCubit extends Cubit<UserStates> {
     debugPrintStack(stackTrace: stackTrace);
   }
 
+  /// The signed-in account's own profile on the API build (55b): B1, never a
+  /// `users/{phone}` document, which a new API-only account does not have.
+  MeApi? meApi;
+
   Future<UserModel?> getCurrentUserData(phone) async {
     if (!isGuestUser) {
       this.phone = phone;
-      currentUserModel = await usersFirestore.gettUserDataByPhone(phone);
+      if (ApiConfig.enabled || meApi != null) {
+        meApi ??= MeApi(ApiClient.fromEnvironment(tokens: SecureTokenStore()));
+        currentUserModel = await meApi!.me();
+      } else {
+        currentUserModel = await usersFirestore.gettUserDataByPhone(phone);
+      }
 
       _safeEmit(UserDataStates(
         userModel: currentUserModel!,

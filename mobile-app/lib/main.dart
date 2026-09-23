@@ -11,6 +11,10 @@ import 'package:flutter/cupertino.dart'
     show CupertinoPageTransitionsBuilder;
 import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
+import 'package:real_state/data/api/secure_token_store.dart';
+import 'package:real_state/data/api/me_api.dart';
+import 'package:real_state/data/api/api_config.dart';
+import 'package:real_state/data/api/api_client.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_phoenix/flutter_phoenix.dart';
@@ -427,6 +431,23 @@ Future setUserPhone() async {
   // had not updated. Doing this first spreads the re-login out across the
   // rollout while unauthenticated access still works, and costs the same
   // logout either way. See [Session.migrationRequired].
+  // The API build (55b): the keystore's tokens are the identity, and B1 says
+  // whose. A stored phone with no Firebase session behind it is the NORMAL
+  // state there, so the Firestore-era re-login check must not run.
+  if (ApiConfig.enabled) {
+    if (userPhone == null && await SecureTokenStore().read() != null) {
+      try {
+        final String phone = (await MeApi(ApiClient.fromEnvironment(tokens: SecureTokenStore())).me()).phone;
+        if (phone.isNotEmpty) {
+          await pref1.setString('phone', phone);
+          userPhone = phone;
+        }
+      } catch (e) {
+        debugPrint('main: tokens present but /me did not answer: $e');
+      }
+    }
+    return;
+  }
   if (Session.migrationRequired && Session.needsReauth(userPhone)) {
     debugPrint('main: stored login predates Firebase sessions; re-login needed.');
     await pref1.remove('phone');

@@ -265,7 +265,8 @@ class _CustomerLoginPageState extends State<CustomerLoginPage> {
     cubit.channel = _channel;
     setState(() => wasSignig = true);
     try {
-      final bool exists =
+      // The API build learns "already used" only after the code (see AuthCubit).
+      final bool exists = !cubit.apiSignIn &&
           await cubit.checkUserExistanceFromCubit(userModel.phone);
       if (!mounted) return;
       if (exists) {
