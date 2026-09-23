@@ -659,6 +659,10 @@ export interface ComplaintTimeline {
   complaintId: string;
   note: Generated<string>;
   ordinal: number;
+  /**
+   * True when the note was written for the complainant (registration, their own lines, a decision); false for the register's internal entries (a conflicted decision's admission). No default: every writer states it (0276).
+   */
+  public: boolean;
   status: ComplaintStatus;
 }
 

@@ -171,6 +171,8 @@ export async function run({ sql, dir, runId, log }) {
         status: t.status || data.status, action: t.action || null,
         actor: t.actor || null, by_id: byPhone.get(t.by) ?? null,
         note: t.note || null, at: parseDate(t.at),
+        // Firestore's timeline IS `publicView`'s: every entry was written for the complainant (0276).
+        public: true,
       }, null, { status: 'complaint_status', action: 'complaint_action',
                  actor: 'complaint_actor' });
       timeline++;

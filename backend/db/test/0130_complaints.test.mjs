@@ -723,7 +723,8 @@ describe('a moderator does not decide a complaint they are part of', () => {
       await ownLiveSet([m]);
       const against = wphone();
       await mkAccount(against);
-      const { case_number } = await fileAgainst(wphone(), against);
+      const complainant = wphone();
+      const { case_number } = await fileAgainst(complainant, against);
       await tie(m, against);
       const before = await stages(case_number);
       await asGiven(m, () => db.query(`SELECT complaint_decide($1,'inReview','underStudy')`,
@@ -731,6 +732,25 @@ describe('a moderator does not decide a complaint they are part of', () => {
       assert.equal((await caseRow(case_number)).status, 'inReview', 'deadlock did not decide');
       assert.equal(await stages(case_number), before + 2,
         'the decision and the note that it was taken in conflict are both stages');
+      // AND THE ADMISSION IS THE REGISTER'S, NOT THE COMPLAINANT'S (0276, c8's finding): the
+      // file holds both stages, the pair's reader and the public view hold the decision only.
+      const mine = (await db.query('SELECT actor::text AS actor, note, action::text AS action FROM complaint_track_timeline($1,$2)',
+                                   [case_number, complainant])).rows;
+      assert.equal(mine.length, before + 1, 'the complainant\'s view is not the file minus the admission');
+      assert.ok(mine.some((r) => r.action === 'underStudy'), 'the decision itself is hidden from the complainant');
+      assert.ok(!mine.some((r) => /صلة/.test(r.note)), 'the conflict admission reached the complainant');
+      assert.equal((await db.query(
+        `SELECT count(*)::int AS v FROM complaint_timeline t JOIN complaints c ON c.id = t.complaint_id
+          WHERE c.case_number = $1 AND NOT t.public AND t.note ~ 'صلة'`, [case_number])).rows[0].v, 1,
+        'the admission is not in the register as an internal note');
+      assert.equal((await db.query(
+        `SELECT count(*)::int AS v FROM complaint_timeline_public p JOIN complaints c ON c.id = p.complaint_id
+          WHERE c.case_number = $1 AND p.note ~ 'صلة'`, [case_number])).rows[0].v, 0,
+        'the public view carries the admission');
+      // A writer that does not say is refused at the call: there is no five-argument stage.
+      await assert.rejects(() => db.query(
+        `SELECT complaint_stage((SELECT id FROM complaints WHERE case_number = $1), 'inReview', 'none', 'platform', 'x')`,
+        [case_number]), (e) => e.code === '42883', 'a stage was written without saying whether it is public');
       assert.equal((await db.query(
         `SELECT count(*)::int AS v FROM outbox WHERE event_type = 'complaint.decided_in_conflict'`
       )).rows[0].v > 0, true, 'the owner was not told');
