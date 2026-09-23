@@ -41,9 +41,9 @@ class _QueryCursor {
 /// identity survives a collection-group query only in the path.
 ///
 /// A document whose payload is not a map (a deleted or malformed row) becomes
-/// a row with an empty payload rather than a crash: the callers already skip
-/// rows a model cannot be built from, and a page must never fail whole for
-/// one bad document.
+/// a row with an empty payload rather than a crash — a page must never fail
+/// whole for one bad document — and the callers read `QueryPage.wellFormed`,
+/// which is where the skip is performed.
 PageRow rowFromDocument(DocumentSnapshot doc) {
   final Object? data = doc.data();
   final List<String> ancestors = <String>[];

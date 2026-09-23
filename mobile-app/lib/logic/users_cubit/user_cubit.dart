@@ -278,7 +278,7 @@ class UsersCubit extends Cubit<UserStates> {
           reset: wantsFirstPage,
         );
 
-        goods.addAll(page.rows
+        goods.addAll(page.wellFormed
             .map((PageRow row) => GoodModel.fromJson(row.data))
             .where((GoodModel good) =>
                 !BlockedUsers.instance.contains(good.phone) &&
@@ -385,7 +385,7 @@ class UsersCubit extends Cubit<UserStates> {
           service: service,
         );
 
-        workers.addAll(page.rows
+        workers.addAll(page.wellFormed
             .map((PageRow row) => UserModel.fromJson(row.data))
             .where((UserModel worker) =>
                 !BlockedUsers.instance.contains(worker.phone)));
@@ -422,7 +422,7 @@ class UsersCubit extends Cubit<UserStates> {
         final QueryPage page = await usersFirestore.paginateAllWorkers(
             byRating: true, reset: wantsFirstPage);
 
-        workersByRating.addAll(page.rows
+        workersByRating.addAll(page.wellFormed
             .map((PageRow row) => UserModel.fromJson(row.data))
             .where((UserModel worker) =>
                 !BlockedUsers.instance.contains(worker.phone)));
@@ -575,7 +575,7 @@ class UsersCubit extends Cubit<UserStates> {
           );
           isFirstRound = false;
 
-          for (final PageRow row in page.rows) {
+          for (final PageRow row in page.wellFormed) {
             final UserModel contractor = UserModel.fromJson(row.data);
             if (BlockedUsers.instance.contains(contractor.phone)) continue;
 
@@ -758,7 +758,7 @@ class UsersCubit extends Cubit<UserStates> {
           // [minRowsPerFetch] rows survive it, so a page that held nothing but
           // blocked customers has to read as "found nothing" and pull the next
           // one.
-          final List<AskedService> visible = page.rows
+          final List<AskedService> visible = page.wellFormed
               .map((PageRow row) => AskedService.fromJson(row.data))
               .where((AskedService service) =>
                   !BlockedUsers.instance.contains(service.customerPhone) &&
@@ -861,7 +861,7 @@ class UsersCubit extends Cubit<UserStates> {
           isFirstRound = false;
 
           myAskedServices.addAll(
-              page.rows.map((PageRow row) => AskedService.fromJson(row.data)));
+              page.wellFormed.map((PageRow row) => AskedService.fromJson(row.data)));
           added += page.length;
 
           if (page.exhausted) {
@@ -1249,10 +1249,12 @@ class UsersCubit extends Cubit<UserStates> {
     if (row.data.isEmpty) return null;
 
     // .../users/{customerPhone}/askedServices/{serviceDate}/applications/{id}
-    // → ancestors [customerPhone, serviceDate], outermost first.
-    if (row.ancestors.length < 2) return null;
-    final String customerPhone = row.ancestors[row.ancestors.length - 2];
-    final String serviceDate = row.ancestors[row.ancestors.length - 1];
+    // → ancestors [customerPhone, serviceDate], outermost first. EXACTLY two:
+    // a collection-group query matches `applications` at any depth, and an
+    // offer found deeper is not an offer on a project (51 fix, c8).
+    if (row.ancestors.length != 2) return null;
+    final String customerPhone = row.ancestors[0];
+    final String serviceDate = row.ancestors[1];
     if (customerPhone.isEmpty || serviceDate.isEmpty) return null;
 
     return MyOffer(
@@ -1311,7 +1313,7 @@ class UsersCubit extends Cubit<UserStates> {
           isFirstRound = false;
 
           final List<MyOffer> visible = <MyOffer>[];
-          for (final PageRow row in page.rows) {
+          for (final PageRow row in page.wellFormed) {
             final MyOffer? offer = offerFrom(row);
             if (offer == null) continue;
             // An offer on a project posted by somebody this contractor has
@@ -1957,7 +1959,7 @@ class UsersCubit extends Cubit<UserStates> {
           ownerPhone: me,
           reset: wantsFirstPage,
         );
-        myGoods.addAll(page.rows
+        myGoods.addAll(page.wellFormed
             .map((PageRow row) => GoodModel.fromJson(row.data))
             .toList());
 
@@ -2382,7 +2384,7 @@ class UsersCubit extends Cubit<UserStates> {
         reset: restart,
       );
       final List<AskedService> parsed = <AskedService>[];
-      for (final PageRow row in page.rows) {
+      for (final PageRow row in page.wellFormed) {
         final AskedService? project = projectForReviewFrom(row);
         if (project == null) continue;
         parsed.add(project);

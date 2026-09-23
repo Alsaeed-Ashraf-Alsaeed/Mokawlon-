@@ -3,6 +3,8 @@
 // and a project under review (users/{owner}/askedServices/{date}). Before
 // `PageRow` these read `doc.reference.parent.parent` and had no test; a JSON
 // row carries no path, so the rule is held here rather than by a comment.
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:real_state/data/api/page.dart';
 import 'package:real_state/data/models/asked_service_model.dart';
@@ -48,6 +50,16 @@ void main() {
         UsersCubit.offerFrom(PageRow(id: 'app-1', data: _application())),
         isNull,
       );
+      // And too deep (51 fix, c8): a collection-group query matches the
+      // collection at any depth; nearest-two would attach it to the wrong project.
+      expect(
+        UsersCubit.offerFrom(PageRow(
+          id: 'app-1',
+          data: _application(),
+          ancestors: <String>['x', _customer, 'd'],
+        )),
+        isNull,
+      );
     });
 
     test('a row with no payload is not an offer', () {
@@ -89,6 +101,31 @@ void main() {
             const PageRow(id: 'd', data: <String, dynamic>{})),
         isNull,
       );
+    });
+  });
+
+  group('a malformed row is skipped, not rendered blank (51 fix, c8)', () {
+    test('wellFormed drops the empty-payload rows and keeps the rest in order',
+        () {
+      const QueryPage page = QueryPage(<PageRow>[
+        PageRow(id: 'a', data: <String, dynamic>{'name': 'أ'}),
+        PageRow(id: 'gone', data: <String, dynamic>{}),
+        PageRow(id: 'b', data: <String, dynamic>{'name': 'ب'}),
+      ], exhausted: false);
+      expect(page.wellFormed.map((PageRow r) => r.id).toList(), <String>['a', 'b']);
+      expect(page.length, 3, reason: 'the page itself is not narrowed');
+    });
+
+    test('every feed in the cubit reads wellFormed, none reads rows', () {
+      // A gate on the seam: the seven map sites cannot be unit-tested without
+      // Firestore, so the identifier is pinned instead — `page.rows` in the
+      // cubit is a site where a blank card came back.
+      final String src =
+          File('lib/logic/users_cubit/user_cubit.dart').readAsStringSync();
+      expect(src.contains('page.rows'), isFalse);
+      expect(RegExp(r'page\.wellFormed').allMatches(src).length,
+          greaterThanOrEqualTo(9),
+          reason: 'the control: the nine feed sites are there');
     });
   });
 

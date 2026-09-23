@@ -69,6 +69,15 @@ class QueryPage {
   bool get isNotEmpty => rows.isNotEmpty;
   int get length => rows.length;
 
+  /// The rows a model can be built from: a deleted or malformed document
+  /// arrives as a row with an EMPTY payload (see `rowFromDocument`), and a
+  /// feed must skip it rather than render a blank card — every model's
+  /// `fromJson` is hardened to build from `{}` without throwing, so "skip"
+  /// has to be said here; nothing downstream will refuse. (51 fix, c8: the
+  /// skip was promised by a comment and performed at one site of nine.)
+  Iterable<PageRow> get wellFormed =>
+      rows.where((PageRow row) => row.data.isNotEmpty);
+
   /// The same page with [rows] narrowed, for the wrappers that post-filter.
   ///
   /// Keeps the cursor's verdict intact: filtering every row out of a page says
