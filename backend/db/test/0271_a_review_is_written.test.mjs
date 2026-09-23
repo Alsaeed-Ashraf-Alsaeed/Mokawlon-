@@ -18,7 +18,9 @@ before(async () => {
   await cleanup();
   for (const [k, phone] of Object.entries(PH)) {
     ids[k] = (await db.query('INSERT INTO accounts (phone, name, is_canary) VALUES ($1, $2, true) RETURNING id', [phone, NAMES[k]])).rows[0].id;
-    await db.query('INSERT INTO contractor_profiles (account_id) VALUES ($1)', [ids[k]]);
+    // The customer is a CUSTOMER — no contractor profile — so the other direction is a real
+    // customer being rated (0272), not a second contractor.
+    if (k !== 'customer') await db.query('INSERT INTO contractor_profiles (account_id) VALUES ($1)', [ids[k]]);
   }
 });
 async function cleanup() {
@@ -109,10 +111,17 @@ describe('0271 the review, the reply, and who is told', () => {
     const t = await told(ids.contractor, 'newRating');
     assert.deepEqual(t.map((x) => [x.title, x.body, x.actor_id, x.target_type, x.target_id]), [['تقييم جديد', `${NAMES.customer} قام بتقييمك بـ 4.5 من 5`, ids.customer, 'request', req]]);
     assert.equal(Number((await db.query('SELECT rating_count FROM contractor_profiles WHERE account_id = $1', [ids.contractor])).rows[0].rating_count), 1);
-    // Once per job — and the other direction is its own review.
+    // Once per job — and the other direction is its own review: the CUSTOMER is rated (0272,
+    // Elsaid: both sides rate), written with criteria, told, and feeding no cache — the
+    // criteria cache's key references contractor_profiles, and this was a 500 (c8).
     assert.deepEqual(await refusalOf(() => write(ids.customer, ids.contractor, req, 3)), { code: '23505', constraint: 'already_reviewed' });
-    await write(ids.contractor, ids.customer, req, 5);
+    const ofCustomer = (await write(ids.contractor, ids.customer, req, 5, 'عميل ممتاز', { punctuality: 5 })).rows[0].id;
     assert.deepEqual((await told(ids.customer, 'newRating')).map((x) => x.body), [`${NAMES.contractor} قام بتقييمك بـ 5.0 من 5`]);
+    assert.equal(Number((await db.query('SELECT count(*) FROM review_criteria_scores WHERE review_id = $1', [ofCustomer])).rows[0].count), 1);
+    assert.equal(Number((await db.query('SELECT count(*) FROM contractor_criteria_avg WHERE account_id = $1', [ids.customer])).rows[0].count), 0, 'a customer grew a criteria cache');
+    assert.equal(Number((await db.query('SELECT count(*) FROM contractor_profiles WHERE account_id = $1', [ids.customer])).rows[0].count), 0, 'the fixture made the customer a contractor');
+    // And the contractor's own cache is untouched by the review OF the customer.
+    assert.equal(Number((await db.query('SELECT rating_count FROM contractor_profiles WHERE account_id = $1', [ids.contractor])).rows[0].rating_count), 1);
   });
   test('the rating step, self, criteria, and the empty body are each named', async () => {
     const req = await hired();

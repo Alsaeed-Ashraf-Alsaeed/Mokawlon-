@@ -59,16 +59,16 @@ before(async () => {
     city = Number((await owner.query('SELECT id FROM cities WHERE NOT is_region ORDER BY id LIMIT 1')).rows[0].id);
     trade = Number((await owner.query('SELECT id FROM trades ORDER BY id LIMIT 1')).rows[0].id);
     const first = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
-    const signIn = async (phone: string, name: string): Promise<Who> => {
+    const signIn = async (phone: string, name: string, con = true): Promise<Who> => {
       const id = (await owner!.query('INSERT INTO accounts (phone, name, is_canary) VALUES ($1, $2, true) RETURNING id', [phone, name])).rows[0].id as string;
-      // Everybody is a contractor here: a customer can be reviewed too, and C3 reads a profile.
-      await owner!.query('INSERT INTO contractor_profiles (account_id) VALUES ($1)', [id]);
+      // The customer is a customer: no contractor profile, so rating them exercises 0272.
+      if (con) await owner!.query('INSERT INTO contractor_profiles (account_id) VALUES ($1)', [id]);
       await first.inject({ method: 'POST', url: '/api/v1/auth/otp/request', payload: { phone }, headers: APP });
       const d = (await first.inject({ method: 'POST', url: '/api/v1/auth/otp/verify', payload: { phone, code: sent.get(phone) }, headers: APP })).json();
       assert.ok(d.accessToken, `${name} never signed in: ${JSON.stringify(d)}`);
       return { id, headers: { ...APP, authorization: `Bearer ${d.accessToken}` } };
     };
-    customer = await signIn(CUSTOMER, 'عميل'); contractor = await signIn(CONTRACTOR, 'مقاول'); rival = await signIn(RIVAL, 'منافس');
+    customer = await signIn(CUSTOMER, 'عميل', false); contractor = await signIn(CONTRACTOR, 'مقاول'); rival = await signIn(RIVAL, 'منافس');
     await first.close();
   } catch (err) { pool = null; why = describeRejection(err); if (REQUIRED) throw new Error(`no database was reached (${why})`); }
 });
@@ -123,8 +123,11 @@ describe('a review is written and read back (F1, F2)', () => {
       // door instead of a direct INSERT): the review-batch equivalent of the agreed_price check.
       const agg = (await owner!.query('SELECT rating_count, rating_avg FROM contractor_profiles WHERE account_id = $1', [contractor.id])).rows[0];
       assert.deepEqual([Number(agg.rating_count), Number(agg.rating_avg)], [1, 4.5], 'the rating cache disagrees with the reviews');
-      // The other direction is its own review.
-      assert.equal((await write(app, contractor, customer.id, { projectId: req, rate: 5 })).statusCode, 200);
+      // The other direction is its own review — of a CUSTOMER, who has no contractor profile
+      // (c8: this was a 500 on the criteria cache's foreign key; 0272).
+      const ofCustomer = await write(app, contractor, customer.id, { projectId: req, rate: 5, criteria: { punctuality: 5 } });
+      assert.equal(ofCustomer.statusCode, 200, ofCustomer.body);
+      assert.equal(Number((await owner!.query('SELECT count(*) FROM contractor_criteria_avg WHERE account_id = $1', [customer.id])).rows[0].count), 0);
     } finally { await app.close(); }
   });
   test('the wire refuses a fifth criterion, a rate outside the range, a long body; the door refuses a rate off the half-step and self', async (t) => {
