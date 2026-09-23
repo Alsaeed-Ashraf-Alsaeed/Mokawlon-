@@ -81,6 +81,7 @@ import { registerQuoteReadRoutes } from './quote-read-routes.ts';
 import { registerPlanRoutes } from './plan-routes.ts';
 import { registerReviewRoutes } from './review-routes.ts';
 import { registerChatRoutes } from './chat-routes.ts';
+import { registerNotificationRoutes } from './notification-routes.ts';
 import type { ObjectStore } from './object-store.ts';
 import { isSessionEnded } from '../../core/src/actor.ts';
 
@@ -295,6 +296,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
   registerPlanRoutes(app, { auth: deps.auth, tx: deps.tx, store: deps.store });
   registerReviewRoutes(app, { auth: deps.auth, tx: deps.tx });
   registerChatRoutes(app, { auth: deps.auth, tx: deps.tx });
+  registerNotificationRoutes(app, { auth: deps.auth, tx: deps.tx });
 
   // ---------------------------------------------------------------- C1
   //

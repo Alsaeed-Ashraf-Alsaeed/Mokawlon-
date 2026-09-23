@@ -3500,7 +3500,12 @@ describe('a grant cannot be talked into anything', () => {
         'message_send', 'push_message_job',
         // 40: marking read writes the reader's own stamp and recounts their counter (a
         // derivation of the messages, the recount's), answering nothing (0273).
-        'conversation_mark_read']],
+        'conversation_mark_read',
+        // 41: the inbox's four doors (0160), first called from core. Read-one and delete
+        // write the caller's own row and answer nothing; read-all answers how many rows it
+        // flipped; the badge counts to twenty-one and answers a number kept nowhere.
+        'notification_mark_read', 'notification_delete', 'notifications_mark_all_read',
+        'notifications_unread_count']],
       ['a JS helper in the exporter shares the name; the SQL digest is reached, and pinned, through '
        + 'complaint_digest', ['digest']],
       // `pg_trgm`'s own function, read by D3's duplicate check (0028 batch). It computes and

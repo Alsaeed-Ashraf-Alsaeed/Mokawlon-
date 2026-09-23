@@ -11,6 +11,9 @@
 // from the list and opened it fully by id — an inconsistency, not a leak (the messages were
 // ones the caller received and the names are directory names), but a deep link or a cached
 // id then contradicted the list. Every read that names a thread goes through the OPEN view.
+// SYMMETRIC BY CHOICE, not by inheritance: the blocker loses the thread too, as they already
+// lost the send (decision P refuses both directions) — a block closes the pair, and nothing is
+// erased, so lifting it restores the history to both (c8 measured both arms, batch 40 fix).
 import type { Queryer } from './properties.ts';
 
 export interface Thread {
