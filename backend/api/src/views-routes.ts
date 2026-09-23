@@ -42,13 +42,16 @@ export function registerViewRoutes(app: FastifyInstance, deps: AuthRouteDeps): v
     });
   }
 
-  // B7 — have I hired this contractor: the engagements between us, each with its review entitlement.
+  // B7 — have we worked together: the engagements between me and this account, from either
+  // side, each with its review entitlement. The path keeps the catalogue's name; the id is
+  // the OTHER party, whoever they were to me (49 fix, mokawlon-c8).
   app.get('/api/v1/me/hires/:contractorId', {
     schema: {
       params: { type: 'object', required: ['contractorId'], properties: { contractorId: UUID } },
       response: { 200: { type: 'object', properties: { hired: { type: 'boolean' }, hires: { type: 'array', items: { type: 'object', properties: {
         engagementId: { type: 'string' }, requestId: { type: 'string' }, hiredAt: { type: 'string' }, completedAt: { type: ['string', 'null'] }, cancelledAt: { type: ['string', 'null'] },
-        canReview: { type: 'boolean' }, reviewId: { type: ['string', 'null'] } }, required: ['engagementId', 'requestId', 'hiredAt', 'completedAt', 'cancelledAt', 'canReview', 'reviewId'] } } },
+        role: { type: 'string', enum: ['customer', 'contractor'] },
+        canReview: { type: 'boolean' }, reviewId: { type: ['string', 'null'] } }, required: ['engagementId', 'requestId', 'hiredAt', 'completedAt', 'cancelledAt', 'role', 'canReview', 'reviewId'] } } },
         required: ['hired', 'hires'] }, ...REFUSALS },
     },
   }, async (req, reply) => {
@@ -59,7 +62,9 @@ export function registerViewRoutes(app: FastifyInstance, deps: AuthRouteDeps): v
 
   // The canary — the ops timer's smoke test: a signed-in CANARY account writes one metered
   // row (the write path, the actor, the session, RLS — everything a real request needs) and
-  // is answered its own id. Any other account is 403: the canary is not a feature.
+  // is answered its own id. Any other account is 403: the canary is not a feature. What it
+  // proves is the TRANSACTION and the ACTOR, not a domain write: do not "fix" it later into
+  // writing something real (c8).
   app.post('/api/v1/canary', {
     schema: { response: { 200: { type: 'object', properties: { id: { type: 'string' }, at: { type: 'string' } }, required: ['id', 'at'] }, ...REFUSALS, 429: ERROR_ONLY } },
   }, async (req, reply) => {

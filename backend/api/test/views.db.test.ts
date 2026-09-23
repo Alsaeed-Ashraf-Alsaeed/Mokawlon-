@@ -115,7 +115,7 @@ describe('a view is counted (G11, H8, I7)', () => {
   });
 });
 
-describe('have I hired this contractor (B7)', () => {
+describe('have we worked together (B7)', () => {
   test('the engagements between us with the review entitlement; nobody else\'s; none is an empty answer', async (t) => {
     if (needDb(t)) return; const app = serve();
     try {
@@ -125,8 +125,14 @@ describe('have I hired this contractor (B7)', () => {
       assert.deepEqual(none, { hired: false, hires: [] });
       const mine = (await app.inject({ method: 'GET', url: `/api/v1/me/hires/${contractor.id}`, headers: customer.headers })).json();
       assert.equal(mine.hired, true); assert.equal(mine.hires.length, 1);
-      assert.deepEqual([mine.hires[0].engagementId, mine.hires[0].requestId, mine.hires[0].completedAt, mine.hires[0].reviewId, typeof mine.hires[0].canReview], [eng, req, null, null, 'boolean']);
-      // The contractor's side asks about themself as a customer: nothing. A stranger: nothing.
+      assert.deepEqual([mine.hires[0].engagementId, mine.hires[0].requestId, mine.hires[0].completedAt, mine.hires[0].reviewId, mine.hires[0].role, typeof mine.hires[0].canReview], [eng, req, null, null, 'customer', 'boolean']);
+      // The other side (49 fix, c8): the contractor asking about their customer sees the same
+      // engagement from their side, with the entitlement to rate the customer (0272) answered.
+      const theirs = (await app.inject({ method: 'GET', url: `/api/v1/me/hires/${customer.id}`, headers: contractor.headers })).json();
+      assert.equal(theirs.hired, true, 'the contractor was told they never worked with their customer');
+      assert.deepEqual([theirs.hires[0].engagementId, theirs.hires[0].role, typeof theirs.hires[0].canReview], [eng, 'contractor', 'boolean']);
+      // Asking about oneself: nothing (no party row has me as my own counterparty). A stranger: nothing.
+      assert.deepEqual((await app.inject({ method: 'GET', url: `/api/v1/me/hires/${contractor.id}`, headers: contractor.headers })).json(), { hired: false, hires: [] });
       assert.deepEqual((await app.inject({ method: 'GET', url: `/api/v1/me/hires/${contractor.id}`, headers: plain.headers })).json(), { hired: false, hires: [] });
       assert.equal((await app.inject({ method: 'GET', url: `/api/v1/me/hires/${contractor.id}`, headers: APP })).statusCode, 401);
       assert.equal((await withActor(pool!, { role: 'user', accountId: plain.id, sessionId: await session(plain) }, (tx) => myHires(tx, contractor.id))).hired, false);
