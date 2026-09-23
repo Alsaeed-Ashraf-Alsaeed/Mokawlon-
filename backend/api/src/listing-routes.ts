@@ -19,11 +19,11 @@ import {
   withdrawListing, type ListingDraft,
 } from '../../core/src/listing-write.ts';
 import { errorResponses, fail, guards, type AuthRouteDeps } from './auth-routes.ts';
+import { DEAL_STATUSES, DELIVERY_SCOPES, LISTING_CONDITIONS, PRICE_UNITS } from '../../core/src/listings.ts';
 
-const LISTING_CONDITIONS = ['new', 'likeNew', 'good', 'fair', 'used', 'refurbished', 'unstated'] as const;
-const DELIVERY_SCOPES = ['none', 'city', 'region', 'kingdom', 'unstated'] as const;
-const DEAL_STATUSES = ['available', 'reserved', 'sold', 'closed'] as const;
-const PRICE_UNITS = ['total', 'perUnit', 'perHour', 'perDay', 'perWeek', 'perMonth', 'perSquareMetre', 'perMetre'] as const;
+// The vocabularies are the enums' own words, spelled once in core (53a) and pinned against
+// pg_enum — this file used to declare its own (`new`, `good`, `fair`, `perSquareMetre`),
+// which the schema accepted and the `::enum` cast refused with a 500.
 
 const ERROR_WITH_FIELD = {
   type: 'object',

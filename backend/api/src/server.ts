@@ -41,6 +41,8 @@ import {
   propertyStrip, similarProperties, PROPERTY_LIST_SCHEMA, STRIP_MAX,
 } from '../../core/src/property-related.ts';
 import { propertyPlaces, PLACE_INDEX_SCHEMA } from '../../core/src/property-places.ts';
+import { placeCatalogue, PLACE_CATALOGUE_SCHEMA } from '../../core/src/places.ts';
+import { LISTING_CONDITIONS } from '../../core/src/listings.ts';
 import {
   contractorReviews, contractorPhotos, REVIEW_PAGE_SCHEMA, PHOTO_PAGE_SCHEMA,
   MAX_LIMIT as C_MAX_LIMIT,
@@ -162,9 +164,7 @@ const ERROR_ONLY = {
  * (`mokawlon-2f` found it by widening the sweep rather than extending a list.)
  * Pinned in `contractor-reviews.db.test.ts`.
  */
-export const LISTING_CONDITIONS = [
-  'isNew', 'likeNew', 'used', 'refurbished', 'scrap', 'unstated',
-] as const;
+export { LISTING_CONDITIONS } from '../../core/src/listings.ts';
 
 export function buildServer(deps: ServerDeps): FastifyInstance {
   const app = Fastify({
@@ -1114,6 +1114,18 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
   });
 
   // G4. Static, so it sits with the other two above the parameter route.
+  // The place catalogue (53a): regions, cities, districts — the ids every board filter takes
+  // and every card carries, with their names. One fetch, cached an hour, so a client resolves
+  // names locally instead of reading a name per row or carrying a copy of the seed that
+  // drifts on the next reseed (the argument places.ts makes for the website, now for the app).
+  app.get('/api/v1/places', {
+    schema: { querystring: { type: 'object', properties: {}, additionalProperties: false }, response: { 200: PLACE_CATALOGUE_SCHEMA, 503: ERROR_ONLY } },
+  }, async (_req, reply) => {
+    if (!deps.db) return reply.code(503).send({ error: { code: 'not_configured' } });
+    reply.header('cache-control', 'public, max-age=3600');
+    return placeCatalogue(deps.db);
+  });
+
   app.get('/api/v1/properties/places', {
     schema: {
       querystring: {

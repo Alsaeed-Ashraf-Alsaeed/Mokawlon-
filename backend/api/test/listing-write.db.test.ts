@@ -7,7 +7,8 @@ import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync } from 'node:crypto';
 import pg from 'pg';
-import { buildServer } from '../src/server.ts';
+import { buildServer, LISTING_CONDITIONS } from '../src/server.ts';
+import { DEAL_STATUSES, DELIVERY_SCOPES, PRICE_UNITS } from '../../core/src/listings.ts';
 import { makeSigner, makeVerifier } from '../src/tokens.ts';
 import { jwkSet } from '../src/jwks.ts';
 import type { AuthDeps } from '../src/auth-config.ts';
@@ -107,6 +108,31 @@ async function uploaded(app: ReturnType<typeof buildServer>): Promise<string> {
 }
 const post = (app: ReturnType<typeof buildServer>, payload: object) =>
   app.inject({ method: 'POST', url: '/api/v1/listings', payload, headers: me.headers });
+
+describe('the write door speaks the database\'s words (53a)', () => {
+  test('every vocabulary the route declares IS the enum, and a value outside it is 400 not 500', async (t) => {
+    if (needDb(t)) return;
+    const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
+    try {
+      // The pin: the four lists the schema refuses on are read off pg_enum, so a word the
+      // route accepts is always a word the column takes — before this, `condition: 'good'`
+      // passed the schema and died on `::listing_condition` (500), while `isNew`, the
+      // enum's own word, was refused (400).
+      for (const [type, words] of [['listing_condition', LISTING_CONDITIONS], ['price_unit', PRICE_UNITS], ['delivery_scope', DELIVERY_SCOPES], ['listing_deal_status', DEAL_STATUSES]] as const) {
+        const { rows: [r] } = await owner!.query(`SELECT enum_range(NULL::${type})::text[] AS words`);
+        assert.deepEqual([...words].sort(), [...(r.words as string[])].sort(), `${type}: the route's vocabulary is not the enum's`);
+      }
+      const pic = await uploaded(app);
+      const base = { title: 'أسمنت مقاوم للكبريتات', categoryKey: 'cement', offerType: 'sale', uploadIds: [pic] };
+      const ok = await post(app, { ...base, condition: 'isNew', priceUnit: 'perMonth', deliveryScope: 'kingdom' });
+      assert.ok(ok.statusCode < 300, `the enum's own words were refused: ${ok.statusCode} ${ok.body}`);
+      for (const bad of [{ condition: 'good' }, { condition: 'new' }, { priceUnit: 'perSquareMetre' }, { deliveryScope: 'planet' }]) {
+        const r = await post(app, { ...base, ...bad });
+        assert.equal(r.statusCode, 400, `${JSON.stringify(bad)} answered ${r.statusCode}: ${r.body}`);
+      }
+    } finally { await app.close(); }
+  });
+});
 
 describe('publishing a listing (H4, H9)', () => {
   test('a listing is born pending, with its pictures, and the seller sees it waiting', async (t) => {

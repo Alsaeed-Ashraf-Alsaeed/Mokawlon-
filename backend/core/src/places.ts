@@ -39,6 +39,17 @@ export interface PlaceCatalogue {
   districts: { id: number; cityId: number; name: string }[];
 }
 
+/** The catalogue's JSON shape over HTTP (`GET /api/v1/places`, 53a): ids and names, nothing else. */
+export const PLACE_CATALOGUE_SCHEMA = {
+  type: 'object',
+  properties: {
+    regions: { type: 'array', items: { type: 'object', properties: { id: { type: 'integer' }, name: { type: 'string' } }, required: ['id', 'name'] } },
+    cities: { type: 'array', items: { type: 'object', properties: { id: { type: 'integer' }, name: { type: 'string' }, regionId: { type: 'integer' }, isRegion: { type: 'boolean' } }, required: ['id', 'name', 'regionId', 'isRegion'] } },
+    districts: { type: 'array', items: { type: 'object', properties: { id: { type: 'integer' }, cityId: { type: 'integer' }, name: { type: 'string' } }, required: ['id', 'cityId', 'name'] } },
+  },
+  required: ['regions', 'cities', 'districts'],
+} as const;
+
 /** The reference catalogue. Reference tables are public read, with no row security. */
 export async function placeCatalogue(db: Queryer): Promise<PlaceCatalogue> {
   const regions = (await db.query(

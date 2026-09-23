@@ -101,6 +101,19 @@ export interface ListingCard {
  * before this route existed. `properties` needed a twin added; this did not.
  */
 export const SORTS = ['newest', 'priceAsc', 'priceDesc'] as const;
+
+/**
+ * The words a listing's three vocabularies take — the column enums (0015), spelled here
+ * once so the write door's schema refuses on them and nothing else. Pinned against
+ * `enum_range` in listing-write.db.test.ts (53a): before, the route declared its own
+ * lists — `new`/`good`/`fair`, `perSquareMetre` — which the schema accepted and the
+ * `::enum` cast then refused with a 500, while the enum's own words got a 400.
+ * server.ts re-exports `LISTING_CONDITIONS` for the board's filter and the tests that pin it.
+ */
+export const LISTING_CONDITIONS = ['isNew', 'likeNew', 'used', 'refurbished', 'scrap', 'unstated'] as const;
+export const PRICE_UNITS = ['total', 'perUnit', 'perHour', 'perDay', 'perWeek', 'perMonth', 'unstated'] as const;
+export const DELIVERY_SCOPES = ['none', 'city', 'region', 'kingdom', 'unstated'] as const;
+export const DEAL_STATUSES = ['available', 'reserved', 'sold'] as const;  // listing_deal_status: no 'closed' — that was the route's invention
 export type Sort = (typeof SORTS)[number];
 
 export interface ListingQuery {
