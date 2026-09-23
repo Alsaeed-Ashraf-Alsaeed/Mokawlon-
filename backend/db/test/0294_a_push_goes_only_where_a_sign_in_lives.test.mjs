@@ -262,3 +262,47 @@ describe('0294 grants and the set of device readers', () => {
     ]);
   });
 });
+
+describe('0294 the head probe keeps its plan', () => {
+  test('the rule\'s own head probe uses sessions_family_head and removes at most one row, where heads are rare', async () => {
+    // `replaced_by IS NULL` changes no answer any door produces — a sign-out, A6 and reuse end
+    // the whole family, and a family expires together — so no behavioural test holds it
+    // honestly (c8, 56b). It is there for the PLAN: it makes the probe imply the partial index's
+    // predicate. Without it the probe walks the whole rotated history, once per device per
+    // push, on exactly the state the owner's expiry decision introduced: expired, not yet swept.
+    //
+    // The probe is read from the function itself, so this cannot stay green while the function
+    // changes. The fixture is c8's realistic shape — 300 families of 100 rows, one head each,
+    // heads 1% of the table — because the head index is selective only while heads are rare: on
+    // a degenerate fixture the planner leaves it, and a pin run there flaps or passes for the
+    // wrong reason. Built and measured in a transaction that rolls back.
+    const src = (await db.query("SELECT prosrc FROM pg_proc WHERE proname = 'push_token_deliverable'")).rows[0].prosrc;
+    const probe = /EXISTS \((SELECT 1 FROM public\.sessions s[\s\S]*?now\(\))\)/.exec(src);
+    assert.ok(probe, 'the head probe was not found in push_token_deliverable: update this pin with it');
+    await db.query('BEGIN');
+    try {
+      await db.query(`
+        WITH fam AS (SELECT gen_random_uuid() AS f FROM generate_series(1, 300)),
+             r AS (SELECT f, k, gen_random_uuid() AS id FROM fam CROSS JOIN generate_series(1, 100) k)
+        INSERT INTO sessions (id, account_id, family_id, refresh_hash, created_at, last_used_at, expires_at, replaced_by)
+        SELECT id, $1, f, sha256(id::text::bytea), now() - interval '10 days' + k * interval '1 minute',
+               now() - interval '10 days' + k * interval '1 minute', now() + interval '80 days',
+               lead(id) OVER (PARTITION BY f ORDER BY k)
+          FROM r`, [ids.other]);
+      // One family expired and not yet swept: the state the clause earns its keep on.
+      const family = (await db.query('SELECT family_id FROM sessions WHERE account_id = $1 LIMIT 1', [ids.other])).rows[0].family_id;
+      await db.query("UPDATE sessions SET expires_at = now() - interval '1 minute', created_at = now() - interval '91 days' WHERE family_id = $1", [family]);
+      await db.query('ANALYZE sessions');
+      const { pct } = (await db.query(`SELECT round(100.0 * count(*) FILTER (WHERE revoked_at IS NULL AND replaced_by IS NULL)
+                                                / count(*), 2) AS pct FROM sessions`)).rows[0];
+      const plan = (await db.query(`EXPLAIN (ANALYZE, FORMAT JSON) SELECT EXISTS (${probe[1].replace(/p_family/g, `'${family}'::uuid`)})`)).rows[0]['QUERY PLAN'][0].Plan;
+      const scans = [];
+      (function walk(n) { if (n['Relation Name'] === 'sessions') scans.push(n); (n.Plans ?? []).forEach(walk); })(plan);
+      assert.equal(scans.length, 1, `one scan of sessions, heads ${pct}% of the table: ${JSON.stringify(scans)}`);
+      assert.equal(scans[0]['Index Name'], 'sessions_family_head', `heads are ${pct}% of the table`);
+      assert.ok((scans[0]['Rows Removed by Filter'] ?? 0) <= 1, `rows removed ${scans[0]['Rows Removed by Filter']}, heads ${pct}%`);
+    } finally {
+      await db.query('ROLLBACK');
+    }
+  });
+});
