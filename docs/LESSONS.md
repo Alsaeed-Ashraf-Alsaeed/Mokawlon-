@@ -1492,3 +1492,25 @@ Which instant a parameter names, and how finely it may name it, are independent 
 **3. Constant-folding the parameter keeps a range sargable; wrapping the column does not.**
 
 `d.created_at > (date_trunc('day', $1::timestamptz AT TIME ZONE 'Asia/Riyadh') AT TIME ZONE 'Asia/Riyadh')` plans as an `Index Cond` with the constant folded to Riyadh midnight. The other obvious spelling — `to_char(created_at AT TIME ZONE 'Asia/Riyadh','YYYY-MM-DD') > 'YYYY-MM-DD'` — plans as a `Filter` and loses the index. Measured as three arms with the losing form as the control, because "still sargable" is a claim about the planner and the planner will say so.
+
+### Batch 55a — a contract change is not local, however small the diff
+
+**1. One return value meaning two things, read in two places.**
+
+`ApiClient._refresh()` answered `null` both when the server **refused** the session and when the request **never arrived**. The store already recorded the difference correctly — a refusal clears it, a transport failure keeps it — so the discriminator existed the whole time. Neither reader consulted it.
+
+The first reader turned a network failure into `401 unauthenticated` whenever the access token was stale. That is not a rare race: the access token is fifteen minutes, so a phone backgrounded over lunch and opened with no signal reports "not signed in" on *every* request until the signal returns — and the range that maps codes to screens was the next one.
+
+The second reader, after a `401 token_expired`, answered **`session_revoked`** for the same blip. That is the worse half: `unauthenticated` is ambiguous, `session_revoked` is an unambiguous "your session was destroyed" that a screen acts on without hesitating.
+
+Both halves were built with the control doing the work: a genuine refusal answers `session_revoked` with the store **cleared**; a blip answered the same code with the store **kept**. Two causes indistinguishable at the call site, perfectly distinguishable one line away.
+
+**2. The fix's shape mattered as much as the fix.**
+
+The decision now lives in one function that both readers call. Pasting the discriminator into the second branch would have put it in three places, and the reason it was wrong twice is that it was in two. When a rule has to hold at every reader of a value, the rule belongs on the value's producer, not at each reader.
+
+**3. The process rule this cost, and it was the reviewer's to run.**
+
+Changing what a function's return value *means* is a contract change, and a contract change is not local however small the diff looks. The reviewer proposed a one-function fix and called it "the fix"; the function had two readers; the implementer took it at face value; a gate list then held a green run against half a defect.
+
+So: when a proposed fix alters a contract rather than a body, the report carries the **caller list** and what each caller does with the value — grep the symbol, count the readers, state the count. It costs two seconds and it is the difference between a fix and half of one. The same question belongs on the implementing side before a contract change goes out.
