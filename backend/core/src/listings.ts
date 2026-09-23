@@ -113,6 +113,11 @@ export const SORTS = ['newest', 'priceAsc', 'priceDesc'] as const;
 export const LISTING_CONDITIONS = ['isNew', 'likeNew', 'used', 'refurbished', 'scrap', 'unstated'] as const;
 export const PRICE_UNITS = ['total', 'perUnit', 'perHour', 'perDay', 'perWeek', 'perMonth', 'unstated'] as const;
 export const DELIVERY_SCOPES = ['none', 'city', 'region', 'kingdom', 'unstated'] as const;
+/** `moderation_status`, whole — the admin queue filters on it — and the DECISIONS, a deliberate
+ * proper subset: `pending` is the state an edit returns a listing to, never a verdict. Both
+ * pinned (53a fix): equality for the first, subset-with-count for the second. */
+export const MODERATION_STATUSES = ['pending', 'approved', 'rejected'] as const;
+export const MODERATION_DECISIONS = ['approved', 'rejected'] as const;
 export const DEAL_STATUSES = ['available', 'reserved', 'sold'] as const;  // listing_deal_status: no 'closed' — that was the route's invention
 export type Sort = (typeof SORTS)[number];
 

@@ -3,6 +3,7 @@
 // `buildServer` takes what it needs rather than reaching for it, so a test can
 // hand it a probe list and a key set without a database, a network or an
 // environment variable. `main.ts` is the only place that reads the world.
+import { createHash } from 'node:crypto';
 import Fastify, { type FastifyError, type FastifyInstance } from 'fastify';
 import { healthReport, reportFailure, type HealthSink, type Probe } from './health.ts';
 import { describeRejection } from '../../core/src/errors.ts';
@@ -1119,11 +1120,17 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
   // names locally instead of reading a name per row or carrying a copy of the seed that
   // drifts on the next reseed (the argument places.ts makes for the website, now for the app).
   app.get('/api/v1/places', {
-    schema: { querystring: { type: 'object', properties: {}, additionalProperties: false }, response: { 200: PLACE_CATALOGUE_SCHEMA, 503: ERROR_ONLY } },
-  }, async (_req, reply) => {
+    schema: { querystring: { type: 'object', properties: {}, additionalProperties: false }, response: { 200: PLACE_CATALOGUE_SCHEMA, 304: { type: 'null' }, 503: ERROR_ONLY } },
+  }, async (req, reply) => {
     if (!deps.db) return reply.code(503).send({ error: { code: 'not_configured' } });
-    reply.header('cache-control', 'public, max-age=3600');
-    return placeCatalogue(deps.db);
+    // An etag over the answer, so a client holding a copy for longer than the hour — a phone
+    // holds it for an install — asks "still current?" and hears 304 instead of the whole
+    // catalogue again (c8). Weak: the bytes are what fast-json-stringify makes of it.
+    const catalogue = await placeCatalogue(deps.db);
+    const etag = `W/"${createHash('sha1').update(JSON.stringify(catalogue)).digest('hex').slice(0, 20)}"`;
+    reply.header('cache-control', 'public, max-age=3600').header('etag', etag);
+    if (req.headers['if-none-match'] === etag) return reply.code(304).send();
+    return catalogue;
   });
 
   app.get('/api/v1/properties/places', {

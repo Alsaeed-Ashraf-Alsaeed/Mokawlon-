@@ -19,7 +19,7 @@ import {
   withdrawListing, type ListingDraft,
 } from '../../core/src/listing-write.ts';
 import { errorResponses, fail, guards, type AuthRouteDeps } from './auth-routes.ts';
-import { DEAL_STATUSES, DELIVERY_SCOPES, LISTING_CONDITIONS, PRICE_UNITS } from '../../core/src/listings.ts';
+import { DEAL_STATUSES, DELIVERY_SCOPES, LISTING_CONDITIONS, MODERATION_DECISIONS, MODERATION_STATUSES, PRICE_UNITS } from '../../core/src/listings.ts';
 
 // The vocabularies are the enums' own words, spelled once in core (53a) and pinned against
 // pg_enum — this file used to declare its own (`new`, `good`, `fair`, `perSquareMetre`),
@@ -85,7 +85,7 @@ export function registerListingRoutes(app: FastifyInstance, deps: AuthRouteDeps)
       querystring: {
         type: 'object', additionalProperties: false,
         properties: {
-          status: { type: 'string', enum: ['pending', 'approved', 'rejected'] },
+          status: { type: 'string', enum: [...MODERATION_STATUSES] },
           limit: { type: 'integer', minimum: 1, maximum: 50 },
         },
       },
@@ -113,7 +113,7 @@ export function registerListingRoutes(app: FastifyInstance, deps: AuthRouteDeps)
           // `pending` is deliberately NOT here: it is the state an edit returns a listing to,
           // not a decision a moderator makes, and a route that offered it would put a listing
           // back in the queue it was just taken from.
-          status: { type: 'string', enum: ['approved', 'rejected'] },
+          status: { type: 'string', enum: [...MODERATION_DECISIONS] },
           // The seller reads this. 300 is the column's own cap (0090).
           note: { type: ['string', 'null'], maxLength: 300 },
           // How long an approved advert runs. The database refuses anything under a day.
@@ -206,6 +206,7 @@ export function registerListingRoutes(app: FastifyInstance, deps: AuthRouteDeps)
       case 'unknown_category': return fail(reply, 409, 'conflict', { reason: 'unknown_category', field: 'categoryKey' });
       case 'unknown_offer': return fail(reply, 409, 'conflict', { reason: 'unknown_offer', field: 'offerType' });
       case 'offer_not_for_category': return fail(reply, 409, 'conflict', { reason: 'offer_not_for_category', field: 'offerType' });
+      case 'unknown_unit': return fail(reply, 409, 'conflict', { reason: 'unknown_unit', field: 'unitKey' });
       case 'unknown_city': return fail(reply, 409, 'conflict', { reason: 'unknown_city', field: 'cityId' });
       case 'needs_a_photo': return fail(reply, 422, 'needs_a_photo', { field: 'uploadIds' });
       default: return fail(reply, 409, 'conflict', { reason: 'unknown_photo', field: 'uploadIds' });

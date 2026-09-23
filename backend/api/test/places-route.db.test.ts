@@ -35,10 +35,19 @@ describe('the place catalogue (GET /places)', () => {
       assert.ok(cities.some((c) => c.isRegion) && cities.some((c) => !c.isRegion), 'the region-as-city rows are marked');
       assert.ok(regions.every((r) => r.name.length > 0) && cities.every((c) => c.name.length > 0), 'a nameless place');
       // Nothing but names and ids: no coordinates, no counts, no aliases — a shape a client caches whole.
+      assert.deepEqual(Object.keys(regions[0]).sort(), ['id', 'name']);
       assert.deepEqual(Object.keys(cities[0]).sort(), ['id', 'isRegion', 'name', 'regionId']);
       assert.deepEqual(Object.keys(districts[0]).sort(), ['cityId', 'id', 'name']);
       assert.equal((await app.inject({ method: 'GET', url: '/api/v1/places?city=1' })).statusCode, 400, 'a query it does not take is refused, not stripped');
-      // The route is core's answer, whole: the schema drops nothing and adds nothing.
+      // Revalidation (53a fix, c8): the etag names this answer; a client holding it hears 304.
+      const etag = String(res.headers.etag);
+      assert.match(etag, /^W\/"[0-9a-f]{20}"$/);
+      const again = await app.inject({ method: 'GET', url: '/api/v1/places', headers: { 'if-none-match': etag } });
+      assert.deepEqual([again.statusCode, again.body], [304, '']);
+      assert.equal((await app.inject({ method: 'GET', url: '/api/v1/places', headers: { 'if-none-match': 'W/"stale"' } })).statusCode, 200);
+      // The route is core's answer, whole: the schema drops nothing and adds nothing — LOAD-BEARING
+      // in the other direction too: a field added to the catalogue and not to the schema would be
+      // dropped silently, and this equality is what would say so.
       assert.deepEqual(res.json(), await placeCatalogue(pool!));
     } finally { await app.close(); }
   });

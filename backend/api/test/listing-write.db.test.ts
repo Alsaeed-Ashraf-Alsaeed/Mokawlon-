@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { generateKeyPairSync } from 'node:crypto';
 import pg from 'pg';
 import { buildServer, LISTING_CONDITIONS } from '../src/server.ts';
-import { DEAL_STATUSES, DELIVERY_SCOPES, PRICE_UNITS } from '../../core/src/listings.ts';
+import { DEAL_STATUSES, DELIVERY_SCOPES, MODERATION_DECISIONS, MODERATION_STATUSES, PRICE_UNITS } from '../../core/src/listings.ts';
 import { makeSigner, makeVerifier } from '../src/tokens.ts';
 import { jwkSet } from '../src/jwks.ts';
 import type { AuthDeps } from '../src/auth-config.ts';
@@ -122,6 +122,12 @@ describe('the write door speaks the database\'s words (53a)', () => {
         const { rows: [r] } = await owner!.query(`SELECT enum_range(NULL::${type})::text[] AS words`);
         assert.deepEqual([...words].sort(), [...(r.words as string[])].sort(), `${type}: the route's vocabulary is not the enum's`);
       }
+      // The fifth vocabulary relates to its enum the other way: a deliberate SUBSET (c8) — pinned
+      // as subset-with-count, since equality would be the wrong sentence.
+      const { rows: [mod] } = await owner!.query("SELECT enum_range(NULL::moderation_status)::text[] AS words");
+      assert.deepEqual([...MODERATION_STATUSES].sort(), [...(mod.words as string[])].sort());
+      assert.ok(MODERATION_DECISIONS.every((w) => (mod.words as string[]).includes(w)) && MODERATION_DECISIONS.length === 2 && !MODERATION_DECISIONS.includes('pending' as never),
+        'the decisions are two of the enum\'s words and never pending');
       const pic = await uploaded(app);
       const base = { title: 'أسمنت مقاوم للكبريتات', categoryKey: 'cement', offerType: 'sale', uploadIds: [pic] };
       const ok = await post(app, { ...base, condition: 'isNew', priceUnit: 'perMonth', deliveryScope: 'kingdom' });
@@ -130,6 +136,22 @@ describe('the write door speaks the database\'s words (53a)', () => {
         const r = await post(app, { ...base, ...bad });
         assert.equal(r.statusCode, 400, `${JSON.stringify(bad)} answered ${r.statusCode}: ${r.body}`);
       }
+      // The unit (53a fix, c8): the one vocabulary that is a TABLE, composite with the category.
+      // Four arms — a unit cement sells in, a real unit cement does not sell in, a unit that is
+      // nobody's, and the empty string (exempt from the key as NULL is not) — the last three 409
+      // `unknown_unit` by name, where the foreign key answered 500.
+      const { rows: [sold] } = await owner!.query("SELECT unit_key FROM listing_type_units WHERE type_key = 'cement' ORDER BY ordinal LIMIT 1");
+      const { rows: [other] } = await owner!.query("SELECT u.key FROM listing_units u WHERE NOT EXISTS (SELECT 1 FROM listing_type_units t WHERE t.type_key = 'cement' AND t.unit_key = u.key) ORDER BY u.key LIMIT 1");
+      assert.ok(sold && other, 'the seed has a unit cement sells in and one it does not');
+      const withUnit = await post(app, { ...base, uploadIds: [await uploaded(app)], unitKey: sold.unit_key });
+      assert.ok(withUnit.statusCode < 300, `a unit cement sells in was refused: ${withUnit.body}`);
+      for (const unit of [other.key, 'no-such-unit', '']) {
+        const r = await post(app, { ...base, unitKey: unit });
+        assert.deepEqual([r.statusCode, r.json().error.reason, r.json().error.field], [409, 'unknown_unit', 'unitKey'], `unitKey=${JSON.stringify(unit)} answered ${r.statusCode}: ${r.body}`);
+      }
+      // And on the edit (H5), which writes the same column.
+      const edited = await app.inject({ method: 'PUT', url: `/api/v1/listings/${withUnit.json().id}`, payload: { ...base, unitKey: other.key }, headers: me.headers });
+      assert.deepEqual([edited.statusCode, edited.json().error.reason], [409, 'unknown_unit'], `the edit answered ${edited.statusCode}: ${edited.body}`);
     } finally { await app.close(); }
   });
 });

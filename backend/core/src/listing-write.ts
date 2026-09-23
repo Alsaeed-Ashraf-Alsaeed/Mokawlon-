@@ -55,7 +55,7 @@ export interface ListingDraft {
 
 export type CreateOutcome =
   | { outcome: 'created'; id: string; slug: string }
-  | { outcome: 'unknown_category' | 'unknown_offer' | 'offer_not_for_category' | 'unknown_city'
+  | { outcome: 'unknown_category' | 'unknown_offer' | 'offer_not_for_category' | 'unknown_unit' | 'unknown_city'
       | 'unknown_photo' | 'too_many_photos' | 'needs_a_photo' };
 
 const SLUG_ATTEMPTS = 3;
@@ -87,6 +87,16 @@ export async function createListing(
     'SELECT 1 AS ok FROM listing_type_offers WHERE type_key = $1 AND offer_key = $2',
     [draft.categoryKey, draft.offerType]);
   if (!pair) return { outcome: 'offer_not_for_category' };
+
+  // The unit is one the category sells in (`listing_type_units`, a composite key with the
+  // category) — asked by name like the offer above it; NULL is exempt from the key, an empty
+  // string is not, and either way the answer is a word, not a 500 (53a fix, mokawlon-c8).
+  if (draft.unitKey !== undefined && draft.unitKey !== null) {
+    const { rows: [u] } = await tx.query(
+      'SELECT 1 AS ok FROM listing_type_units WHERE type_key = $1 AND unit_key = $2',
+      [draft.categoryKey, draft.unitKey]);
+    if (!u) return { outcome: 'unknown_unit' };
+  }
 
   // A place is a real city with its own region, and a district of that city. `city_id` and
   // `region_id` are a composite foreign key, so the region is read rather than asked for.
@@ -172,7 +182,7 @@ export async function createListing(
 export type EditOutcome =
   | { outcome: 'saved'; status: string }
   | { outcome: 'unknown' | 'unknown_category' | 'unknown_offer' | 'offer_not_for_category'
-      | 'unknown_city' | 'unknown_photo' | 'needs_a_photo' };
+      | 'unknown_unit' | 'unknown_city' | 'unknown_photo' | 'needs_a_photo' };
 
 /**
  * H5. An edit sends the listing as it now stands — every field, and the photographs as a
@@ -201,6 +211,16 @@ export async function editListing(
     'SELECT 1 AS ok FROM listing_type_offers WHERE type_key = $1 AND offer_key = $2',
     [draft.categoryKey, draft.offerType]);
   if (!pair) return { outcome: 'offer_not_for_category' };
+
+  // The unit is one the category sells in (`listing_type_units`, a composite key with the
+  // category) — asked by name like the offer above it; NULL is exempt from the key, an empty
+  // string is not, and either way the answer is a word, not a 500 (53a fix, mokawlon-c8).
+  if (draft.unitKey !== undefined && draft.unitKey !== null) {
+    const { rows: [u] } = await tx.query(
+      'SELECT 1 AS ok FROM listing_type_units WHERE type_key = $1 AND unit_key = $2',
+      [draft.categoryKey, draft.unitKey]);
+    if (!u) return { outcome: 'unknown_unit' };
+  }
 
   let cityId: number | null = null, regionId: number | null = null;
   if (draft.cityId !== undefined && draft.cityId !== null) {
