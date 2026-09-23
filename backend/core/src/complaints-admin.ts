@@ -39,11 +39,13 @@ const isoOrNull = (v: unknown): string | null => (v === null || v === undefined 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export class BadCursorError extends Error { constructor() { super('bad cursor'); this.name = 'BadCursorError'; } }
 
+// `stuck` is asked PER ROW through `complaint_stuck` (0282), never as a whole-table join: c8
+// measured the join at 4.4 s a page at 5,000 cases, evaluating `complaints_no_decider()` in
+// full to decorate twenty-one rows.
 const QUEUE_COLUMNS = `q.id, q.case_number, q.status, q.status_label, q.is_open, q.category, q.category_label, q.subject,
         q.complainant_name, q.complainant_phone, q.against_phone, q.against_id, q.registered_at, q.due_at, q.closed_at,
         q.elapsed_label, q.overdue, q.paused, q.met_sla, q.last_action, q.action_label, q.appeal_count,
-        q.evidence_count, q.stage_count, (nd.case_number IS NOT NULL) AS stuck`;
-const STUCK_JOIN = 'LEFT JOIN complaints_no_decider() nd ON nd.case_number = q.case_number';
+        q.evidence_count, q.stage_count, complaint_stuck(q.id) AS stuck`;
 
 const queued = (r: Record<string, unknown>): QueuedComplaint => ({
   caseNumber: String(r.case_number), status: String(r.status), statusLabel: String(r.status_label ?? ''), isOpen: r.is_open === true,
@@ -58,8 +60,12 @@ const queued = (r: Record<string, unknown>): QueuedComplaint => ({
 });
 
 /**
- * Q7. The queue, newest registered first, keyset on (registered_at, id) — `complaints_open`
- * serves the open half. `open` true lists what still needs a decision; absent lists all.
+ * Q7. The queue, newest registered first, keyset on (registered_at, id). PAGINATE, THEN
+ * DECORATE (c8, batch 45): the page's ids come from `complaints` alone — the open half
+ * through the partial `complaints_open` index, whose predicate names the open statuses as
+ * literals, so the statuses are read from `complaint_statuses` and written into the SQL as
+ * literals for the planner to match — and only those rows are decorated by the view.
+ * MEASURED in the 45 fix commit. `open` true lists what still needs a decision; absent lists all.
  */
 export async function complaintQueue(tx: Queryer, opts: { open?: boolean; cursor?: string | null; limit?: number } = {}): Promise<Page<QueuedComplaint>> {
   const limit = Math.min(Math.max(opts.limit ?? 20, 1), 50);
@@ -69,21 +75,30 @@ export async function complaintQueue(tx: Queryer, opts: { open?: boolean; cursor
     if (!id || !UUID.test(id) || Number.isNaN(Date.parse(at))) throw new BadCursorError();
     afterAt = at; afterId = id;
   }
-  const { rows } = await tx.query(
-    `SELECT ${QUEUE_COLUMNS} FROM complaint_queue q ${STUCK_JOIN}
-      WHERE ($1::boolean IS NULL OR q.is_open = $1)
-        AND ($2::uuid IS NULL OR (q.registered_at, q.id) < ($3::timestamptz, $2::uuid))
-      ORDER BY q.registered_at DESC, q.id DESC LIMIT $4`, [opts.open ?? null, afterId, afterAt, limit + 1]);
-  const items = rows.slice(0, limit).map(queued);
-  const last = rows[limit - 1];
-  return { items, nextCursor: rows.length > limit && last ? `${iso(last.registered_at)}|${String(last.id)}` : null };
+  let statusFilter = '';
+  if (opts.open !== undefined) {
+    const { rows: st } = await tx.query('SELECT status::text AS s FROM complaint_statuses WHERE is_open = $1 ORDER BY 1', [opts.open]);
+    // Catalogue labels, never a caller's text: each is one of the enum's words.
+    const literals = st.map((r) => String(r.s)).filter((x) => /^[a-zA-Z]+$/.test(x)).map((x) => `'${x}'`);
+    statusFilter = `AND c.status IN (${literals.join(', ')})`;
+  }
+  const { rows: page } = await tx.query(
+    `SELECT c.id, c.registered_at FROM complaints c
+      WHERE ($1::uuid IS NULL OR (c.registered_at, c.id) < ($2::timestamptz, $1::uuid)) ${statusFilter}
+      ORDER BY c.registered_at DESC, c.id DESC LIMIT $3`, [afterId, afterAt, limit + 1]);
+  const ids = page.slice(0, limit).map((r) => String(r.id));
+  const { rows } = ids.length === 0 ? { rows: [] } : await tx.query(`SELECT ${QUEUE_COLUMNS} FROM complaint_queue q WHERE q.id = ANY($1::uuid[])`, [ids]);
+  const byId = new Map(rows.map((r) => [String(r.id), r]));
+  const items = ids.map((id) => byId.get(id)).filter((r): r is Record<string, unknown> => r !== undefined).map(queued);
+  const last = page[limit - 1];
+  return { items, nextCursor: page.length > limit && last ? `${iso(last.registered_at)}|${String(last.id)}` : null };
 }
 
 /** Q8. One case, whole: every stage (internal ones and who signed) and every file's row; null when there is none. */
 export async function complaintCase(tx: Queryer, caseNumber: string): Promise<ModeratorCase | null> {
   const { rows: [q] } = await tx.query(
     `SELECT ${QUEUE_COLUMNS}, q.details, q.reference, q.complainant_email, q.source, q.resolution_note, q.resolved_at, q.resolved_by
-       FROM complaint_queue q ${STUCK_JOIN} WHERE q.case_number = upper(btrim($1))`, [caseNumber]);
+       FROM complaint_queue q WHERE q.case_number = upper(btrim($1))`, [caseNumber]);
   if (!q) return null;
   const [{ rows: timeline }, { rows: evidence }] = await Promise.all([
     tx.query(`SELECT t.ordinal, t.status, s.label_ar AS status_label, t.action, a.label_ar AS action_label, t.actor, t.at, t.note, t.public, t.by_id

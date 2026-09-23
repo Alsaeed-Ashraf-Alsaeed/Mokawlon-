@@ -518,6 +518,15 @@ describe('the complainant’s own three actions', () => {
     await assert.rejects(() => asModerator(() => db.query(`SELECT complaint_decide($1,NULL,'none')`, [case_number])), (e) => e.constraint === 'decision_required');
   });
 
+  test('stuck is asked per row, by a moderator, and is nothing to anybody else (0282)', async () => {
+    const { case_number } = await file();
+    const id = (await caseRow(case_number)).id;
+    assert.equal(await one('SELECT complaint_stuck($1) AS v', [id]), false, 'a caller with no elevation was told');
+    assert.equal(await asModerator(() => one('SELECT complaint_stuck($1) AS v', [id])), false, 'a case the seeded moderator can decide is stuck');
+    assert.equal(await one(`SELECT has_function_privilege('mokawlon_app', 'complaint_stuck(uuid)', 'EXECUTE') AS v`), true);
+    assert.equal(await one(`SELECT has_function_privilege('mokawlon_worker', 'complaint_stuck(uuid)', 'EXECUTE') AS v`), false);
+  });
+
   test('withdrawing is a closure, not a deletion', async () => {
     const { case_number, phone } = await file();
     await db.query('SELECT complaint_withdraw($1,$2)', [case_number, phone]);

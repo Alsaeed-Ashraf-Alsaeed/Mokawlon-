@@ -267,6 +267,8 @@ const APP_DEFINERS = [
   // 44: a file's two moments (0277) — what was signed, and the store's numbers against it.
   { sig: 'complaint_evidence_completing(text,text,integer)', call: "complaint_evidence_completing('x','x',1)", open: null },
   { sig: 'complaint_evidence_complete(text,text,integer,bigint,text)', call: "complaint_evidence_complete('x','x',1,1,'x')", open: null },
+  // 45 fix: `stuck`, per page row, false for anybody but an elevated moderator (0282).
+  { sig: 'complaint_stuck(uuid)', call: 'complaint_stuck($1)', open: null },
   { sig: 'complaint_respond(text,text,text)', call: "complaint_respond('x','x','xx')", open: null },
   { sig: 'complaint_appeal(text,text,text)', call: "complaint_appeal('x','x','xxxxxxxxxx')", open: null },
   { sig: 'complaint_withdraw(text,text,text)', call: "complaint_withdraw('x','x')", open: null },
@@ -2823,6 +2825,7 @@ describe('nothing is declared and then forgotten', () => {
       'complaint_evidence_completing', 'complaint_evidence_complete',  // 44: a file's two moments (0277)
       'complaint_evidence_stale', 'complaint_evidence_forget', 'complaint_evidence_change_guard',
       'complaint_takes_evidence',                            // 44 fix: the one question both halves ask (0278)
+      'complaint_stuck',                                     // 45 fix: per row, not per table (0282)
       'complaint_intake_quota', 'complaint_track_quota',  // published ceilings
       'complaints_guard', 'complaint_counter_guard',      // the register's lock
       'complaint_evidence_guard',
@@ -3533,8 +3536,8 @@ describe('a grant cannot be talked into anything', () => {
       // 45: the moderator's door (0130, named in 0279), first called from core — the decision writes
       // the status, the clock, the stage and in conflict the admission, answering nothing; the
       // stuck list answers which open cases no eligible moderator can decide, computed, kept nowhere.
-      ['the register\'s decision, and the list of what nobody can decide (0279)',
-       ['complaint_decide', 'complaints_no_decider']],
+      ['the register\'s decision, and whether a case is one nobody can decide (0279, 0282)',
+       ['complaint_decide', 'complaint_stuck']],
       ['a JS helper in the exporter shares the name; the SQL digest is reached, and pinned, through '
        + 'complaint_digest', ['digest']],
       // `pg_trgm`'s own function, read by D3's duplicate check (0028 batch). It computes and
