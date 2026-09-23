@@ -13,6 +13,20 @@ import 'page.dart';
 /// list and the admin queue stay on `PropertiesFirestore` and are not part of
 /// this seam. The map's pins joined it in 53d, as `List<Property>` with the
 /// cap made visible ([PinsResult.truncated]).
+///
+/// WHERE THE TWO IMPLEMENTATIONS DIFFER, ON PURPOSE — one list, so the next
+/// divergence arrives as the fourth and not as a first, and so the day the
+/// Firestore half is deleted this is the list of behaviours that stop being
+/// divergences and become the behaviour (c8, 53d):
+///   1. the place sentinel — both normalise «الكل»/whitespace first (was a
+///      divergence in 53b, closed; kept here as the rule);
+///   2. [fetchSimilar] on a subject the server does not consider live —
+///      Firestore answers neighbours, the API answers an EMPTY rail (fails
+///      toward showing less);
+///   3. [PinsResult.truncated]'s basis — Firestore: the document cap was
+///      reached before the liveness filter (may say «أول» when N is all there
+///      is, never under-claims); API: the pin cap was reached, exact. The
+///      count shown is the pins rendered on both.
 abstract class PropertiesReads {
   Future<PropertiesPage> fetchBoard({
     required PropertyOfferGroup offerGroup,

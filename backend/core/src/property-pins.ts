@@ -267,7 +267,7 @@ export const PIN_COLLECTION_SCHEMA = {
             type: 'object',
             properties: {
               type: { type: 'string' },
-              coordinates: { type: 'array', items: { type: 'number' } },
+              coordinates: { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 },
             },
             required: ['type', 'coordinates'],
           },

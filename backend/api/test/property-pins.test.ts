@@ -128,6 +128,14 @@ describe('the pin query', () => {
     assert.ok(lat >= KINGDOM.south && lat <= KINGDOM.north, `latitude ${lat} is not a Saudi latitude`);
   });
 
+  test('the response schema says two coordinates — the tuple type is erased at runtime (53d, c8)', () => {
+    // Strip-only TypeScript erases `[number, number]`; the only guarantee that survives to the
+    // wire is the schema, and until 53d it had no minItems/maxItems. What makes a malformed pin
+    // impossible today is `WHERE location IS NOT NULL` in the query; this pins the second layer.
+    const point = PIN_COLLECTION_SCHEMA.properties.features.items.properties.geometry.properties.coordinates as { minItems?: number; maxItems?: number };
+    assert.deepEqual([point.minItems, point.maxItems], [2, 2]);
+  });
+
   test('A PIN CARRIES NOTHING THE VIEW HOLDS AND A POPUP DOES NOT NEED', async () => {
     // What actually bounds exposure here — the cap does not, since anyone who
     // can pass a bbox can tile the Kingdom.

@@ -121,7 +121,10 @@ class PropertiesApi implements PropertiesReads {
   /// no-bbox plan is the cheap one). `truncated` is the server's own count of
   /// pins against the cap. A feature whose geometry is not two finite numbers
   /// is DROPPED, never thrown: the map asserts `lat!`/`lng!` in seven places
-  /// and one bad point must not take the whole map down.
+  /// and one bad point must not take the whole map down. The server's only
+  /// runtime guarantee of two numbers is its `WHERE location IS NOT NULL`
+  /// (a `point` has two components); the TypeScript tuple is erased, and the
+  /// schema says `minItems/maxItems: 2` since 53d — this guard is real (c8).
   @override
   Future<PinsResult> fetchPins({PropertyOfferGroup? offerGroup, int limit = 500}) async {
     final PlaceNames names = await _places.catalogue();

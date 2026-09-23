@@ -225,6 +225,19 @@ class Property {
   /// lapsed at midnight leaves the screen before 00:03 (c8, 53c). This flag
   /// only stands in where the fields are absent. Never written to Firestore;
   /// `toJson` omits it.
+  ///
+  /// WHY IT IS SAFE — not "only the adapters set it", which `fromJson` cannot
+  /// enforce (it reads the key from any map, and property documents are
+  /// world-readable). The flag is INERT whenever the expiry is present, and
+  /// `firestore.rules`' `propertyLicenceOk()` makes the expiry mandatory on
+  /// every non-`wanted` write (create and content edit, the only branches
+  /// that admit a new key) — pinned by "a licence without an expiry is
+  /// refused" in `backend/rules-tests/properties.test.js`. So a document
+  /// carrying `servedLive: true` also carries an expiry, which hands the row
+  /// back to the local check. (`wanted` is exempt inside `isLicenceExpired`
+  /// already.) Do NOT make the stand-in trim: a whitespace expiry is "expired"
+  /// to `isLicenceExpired` and "not absent" here, and that asymmetry fails
+  /// closed (mokawlon-c8, 53d).
   final bool servedLive;
 
   /// A pasted maps link, host-whitelisted through
