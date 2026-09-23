@@ -24,7 +24,10 @@ before(async () => {
 });
 async function cleanup() {
   await db.query('BEGIN');
-  try { await db.query("SELECT set_config('app.role','etl',true)"); await db.query('DELETE FROM accounts WHERE phone = ANY($1)', [Object.values(PH)]); await db.query('COMMIT'); }
+  // THE ONE TRANSACTION THAT NEEDS THE CASCADE ASKS FOR IT (0270): a photo row a mutant left
+  // with the customer's own upload and added_by fails the stage key's re-check mid-cascade
+  // unless the key is deferred for this delete. Every ordinary writer keeps it immediate.
+  try { await db.query("SELECT set_config('app.role','etl',true)"); await db.query('SET CONSTRAINTS plan_stage_photos_stage_id_fkey DEFERRED'); await db.query('DELETE FROM accounts WHERE phone = ANY($1)', [Object.values(PH)]); await db.query('COMMIT'); }
   catch (e) { await db.query('ROLLBACK'); throw e; }
 }
 after(async () => { if (db) await cleanup(); await db?.end(); await app?.end(); await worker?.end(); });
@@ -107,6 +110,37 @@ describe('0268 the door: every answer, and the rows it writes', () => {
     await worker.query('ROLLBACK');
     assert.ok(swept.includes(a), 'the dropped picture is not swept'); assert.ok(!swept.includes(b), 'a picture still on a milestone is swept: the seventh clause is missing');
     await db.query('UPDATE uploads SET detached_at = NULL WHERE id = $1', [b]);
+  });
+});
+
+describe('0270 the stage key is immediate for every writer, and deferred only when asked', () => {
+  test('a violating insert fails AT THE STATEMENT, inside a savepoint — never at the commit past core\'s mapping', async () => {
+    const { rows: [k] } = await db.query("SELECT condeferrable, condeferred FROM pg_constraint WHERE conname = 'plan_stage_photos_stage_id_fkey'");
+    assert.deepEqual(k, { condeferrable: true, condeferred: false });
+    await db.query('BEGIN');
+    try {
+      await db.query('SAVEPOINT s');
+      const now = await refusalOf(() => db.query("INSERT INTO plan_stage_photos (stage_id, ordinal, url) VALUES ($1, 1, 'k')", [NOWHERE]));
+      assert.equal(now.code, '23503', 'the violation waited for the commit (c8\'s mechanism on 0268): a route would have answered 200 and then died');
+      await db.query('ROLLBACK TO SAVEPOINT s');
+      // Asked for, the same insert waits until commit — the cleanup's arm.
+      await db.query('SET CONSTRAINTS plan_stage_photos_stage_id_fkey DEFERRED');
+      await db.query("INSERT INTO plan_stage_photos (stage_id, ordinal, url) VALUES ($1, 1, 'k')", [NOWHERE]);
+      const later = await refusalOf(() => db.query('COMMIT'));
+      assert.equal(later.code, '23503');
+    } finally { await db.query('ROLLBACK').catch(() => null); }
+  });
+  test('the failing cascade shape deletes only with the deferral asked for', async () => {
+    // The shape 0268 measured: the CUSTOMER's own upload and added_by on a row of their project.
+    const { s1 } = await accepted();
+    const theirs = await upload(ids.customer);
+    await db.query("INSERT INTO plan_stage_photos (stage_id, ordinal, url, upload_id, added_by) VALUES ($1, 1, 'k', $2, $3)", [s1, theirs, ids.customer]);
+    const plain = await refusalOf(async () => { await db.query('BEGIN'); try { await db.query("SELECT set_config('app.role','etl',true)"); await db.query('DELETE FROM accounts WHERE id = $1', [ids.customer]); await db.query('ROLLBACK'); } catch (e) { await db.query('ROLLBACK'); throw e; } });
+    assert.equal(plain.code, '23503', 'the failing shape no longer fails plain — the arm below proves nothing');
+    await db.query('BEGIN');
+    try { await db.query("SELECT set_config('app.role','etl',true)"); await db.query('SET CONSTRAINTS plan_stage_photos_stage_id_fkey DEFERRED'); await db.query('DELETE FROM accounts WHERE id = $1', [ids.customer]); await db.query('ROLLBACK'); }
+    catch (e) { await db.query('ROLLBACK'); assert.fail(`asked for, the cascade still fails: ${e.message}`); }
+    await db.query('DELETE FROM plan_stage_photos WHERE stage_id = $1', [s1]);
   });
 });
 

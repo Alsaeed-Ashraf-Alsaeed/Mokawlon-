@@ -40,7 +40,8 @@ async function clean(): Promise<void> {
   await owner!.query("DELETE FROM rate_limits WHERE key IN (SELECT id::text FROM accounts WHERE phone = ANY($1)) OR key = ANY($1) OR key = '127.0.0.1'", [PHONES]);
   await owner!.query('DELETE FROM otp_requests WHERE phone = ANY($1)', [PHONES]);
   await owner!.query('BEGIN');
-  try { await owner!.query("SELECT set_config('app.role', 'etl', true)"); await owner!.query('DELETE FROM accounts WHERE phone = ANY($1)', [PHONES]); await owner!.query('COMMIT'); }
+  // The cleanup asks for the stage key's deferral (0270); every route keeps it immediate.
+  try { await owner!.query("SELECT set_config('app.role', 'etl', true)"); await owner!.query('SET CONSTRAINTS plan_stage_photos_stage_id_fkey DEFERRED'); await owner!.query('DELETE FROM accounts WHERE phone = ANY($1)', [PHONES]); await owner!.query('COMMIT'); }
   catch (e) { await owner!.query('ROLLBACK'); throw e; }
 }
 const APP = { 'x-mokawlon-build': '34', 'x-mokawlon-platform': 'android' };

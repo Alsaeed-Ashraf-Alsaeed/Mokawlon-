@@ -1,0 +1,24 @@
+-- Up Migration
+
+-- 0270 — batch 38 fix (mokawlon-c8): the stage key is deferrable, and only a transaction that
+-- asks for it defers it.
+--
+-- 0268 made `plan_stage_photos_stage_id_fkey` DEFERRABLE INITIALLY DEFERRED to let a fixture
+-- cleanup cascade through a shape the door never writes. c8 built what that costs every
+-- writer: a violating INSERT inside a savepoint succeeds, the RELEASE succeeds, core returns
+-- an outcome, and the error arrives at the outer COMMIT in `withActor` — past the constraint
+-- switch, as a 500 on a request the handler believed had worked. The half-success shape,
+-- inside the layer built to catch it. And the product never runs the cascade: no function in
+-- the schema deletes from `accounts` (deletion is soft), so the relaxation was bought for a
+-- teardown.
+--
+-- INITIALLY IMMEDIATE keeps every ordinary writer's error at statement time, where core maps
+-- it. The one transaction that needs the cascade says so — `SET CONSTRAINTS
+-- plan_stage_photos_stage_id_fkey DEFERRED` before its DELETE — which is the same principle as
+-- the ETL bypasses: the caller that needs the exception asks for it. Measured both arms:
+-- IMMEDIATE + the failing shape → 23503; IMMEDIATE + SET CONSTRAINTS DEFERRED → deleted.
+--
+-- It is the only deferrable FOREIGN KEY in the schema (the deferrable UNIQUEs are the
+-- reference tables' and `plan_stages`' ordinal), and `schema-audit` pins that set, so a
+-- second one is a decision rather than drift.
+ALTER TABLE plan_stage_photos ALTER CONSTRAINT plan_stage_photos_stage_id_fkey DEFERRABLE INITIALLY IMMEDIATE;

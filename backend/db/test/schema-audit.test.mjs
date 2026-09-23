@@ -3828,6 +3828,16 @@ describe('the indexes are the ones the README promises', () => {
     assert.deepEqual(dupes.map((r) => r.d), []);
   });
 
+  test('the deferrable FOREIGN KEYS are exactly the ones decided, and none is deferred by default', async () => {
+    // 0268 made one FK INITIALLY DEFERRED and c8 built the cost: a violation inside a savepoint
+    // succeeds, core answers an outcome, and the error lands at the outer COMMIT past the
+    // constraint switch — a 500 on a request the handler believed had worked. 0270 made it
+    // INITIALLY IMMEDIATE, deferred only by the transaction that asks. A second deferrable FK,
+    // or this one deferred by default again, is a decision that must be made here, not drift.
+    const { rows } = await db.query(
+      `SELECT conname, condeferred FROM pg_constraint WHERE contype = 'f' AND condeferrable ORDER BY conname`);
+    assert.deepEqual(rows, [{ conname: 'plan_stage_photos_stage_id_fkey', condeferred: false }]);
+  });
   test('every ordered index ends in a tiebreak, so keyset pages cannot skip', async () => {
     // `ORDER BY posted_at DESC LIMIT n` with two rows sharing a timestamp makes
     // a page boundary that repeats one and drops the other. The id is what
