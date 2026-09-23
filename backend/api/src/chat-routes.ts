@@ -2,12 +2,13 @@
 // J6 read-mark. Batch 40, migration 0273. J7 (the stream) and pictures (J-3) are their own
 // batches.
 //
-// Every route is party-only. "Not a party" and "no such thread" are ONE answer, 404, on every
-// route that names a thread: a thread id cannot be walked to learn who talks to whom.
+// Every route is party-only. "Not a party", "no such thread" and "closed by a block" are ONE
+// answer, 404, on every route that names a thread (the block on the send is the exception,
+// refused openly — decision P): a thread id cannot be walked to learn who talks to whom.
 import type { FastifyInstance } from 'fastify';
 import { withActor } from '../../core/src/actor.ts';
 import {
-  BadCursorError, markRead, myThreads, olderMessages, openThread, sendMessage, threadWithMessages,
+  BadCursorError, markRead, myThreads, olderMessages, openThread, sendMessage, threadIsOpen, threadWithMessages,
 } from '../../core/src/chat.ts';
 import { errorResponses, fail, guards, type AuthRouteDeps } from './auth-routes.ts';
 
@@ -118,10 +119,7 @@ export function registerChatRoutes(app: FastifyInstance, deps: AuthRouteDeps): v
     const r = await signedIn(req, reply); if (!r) return reply;
     const { id } = req.params as { id: string };
     const { before, limit } = req.query as { before?: string; limit?: number };
-    const out = await withActor(r.tx, r.actor, async (tx) => {
-      const { rows: [t] } = await tx.query('SELECT 1 FROM conversations WHERE id = $1', [id]);
-      return t ? olderMessages(tx, id, { before, limit }) : null;
-    });
+    const out = await withActor(r.tx, r.actor, async (tx) => (await threadIsOpen(tx, id)) ? olderMessages(tx, id, { before, limit }) : null);
     if (!out) return fail(reply, 404, 'not_found');
     return reply.code(200).send(out);
   });

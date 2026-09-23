@@ -380,8 +380,14 @@ describe('0259 atomicity has a CAUSE, and concurrency has one winner', () => {
         WHERE n.nspname = 'public' AND regexp_replace(prosrc, '--[^' || chr(10) || ']*', '', 'g')
               ~* '\\m(dblink|http_(get|post)|net\\.http|pg_background)'`);
     assert.deepEqual(leaks.map((r) => r.proname), [], 'a function reaches outside the transaction');
-    const { rows: [emit] } = await db.query(
-      "SELECT prosrc ~ 'outbox_emit' AS outbox, prosrc ~ 'pg_notify' AS notify FROM pg_proc WHERE proname = 'trg_notifications_emit'");
-    assert.deepEqual(emit, { outbox: true, notify: true }, 'the notification emit path changed shape; re-derive this pin');
+    // EVERY EMITTER, by name: the inbox trigger (0160) and the message door (0273), whose
+    // push and stream notify are a row and a commit-time `pg_notify` — structural, and this
+    // pin is what keeps it so (mokawlon-c8, batch 40). A new emitter joins this list.
+    const EMITTERS = ['trg_notifications_emit', 'message_send'];
+    const { rows: emit } = await db.query(
+      `SELECT proname, prosrc ~ 'outbox_emit' AS outbox, prosrc ~ 'pg_notify' AS notify
+         FROM pg_proc WHERE proname = ANY($1) ORDER BY proname`, [EMITTERS]);
+    assert.deepEqual(emit, [...EMITTERS].sort().map((proname) => ({ proname, outbox: true, notify: true })),
+      'an emit path changed shape or is missing; re-derive this pin');
   });
 });

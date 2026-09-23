@@ -1962,7 +1962,24 @@ describe('every table can be addressed and secured', () => {
         else if (/\.(mjs|ts|js)$/.test(e.name)) files.push(full);
       }
     };
-    for (const r of roots) if (existsSync(r)) walk(r);
+    // PER ROOT, because a global floor cannot see one root go. Measured (mokawlon-c8, batch
+    // 40): with `backend/db/test` dropped from the list the walk still found 170 files against
+    // a floor of 150, and the assertion whose message says "the roots are wrong" passed — the
+    // debt floor below did all the work, and only because 55 of the 56 unnamed sites happen
+    // to sit in that one root. As doors are named from `backend/api/test` too the debt
+    // spreads, and a lost root would then land between a file control 92 files too loose
+    // and a debt floor that sees part of the loss. So each root must exist and must have
+    // contributed at least the floor beside it (about four fifths of what it holds today).
+    const ROOT_FLOOR = { 'backend/db/test': 55, 'backend/api/test': 55, 'backend/api/src': 18,
+                         'backend/core/src': 28, 'backend/etl/src': 26 };
+    for (const r of roots) {
+      const name = relative(REPO, r);
+      assert.ok(existsSync(r), `the root ${name} is gone: the roots are wrong`);
+      const before = files.length;
+      walk(r);
+      assert.ok(files.length - before >= ROOT_FLOOR[name],
+        `only ${files.length - before} source files under ${name} (floor ${ROOT_FLOOR[name]}): the roots are wrong`);
+    }
     assert.ok(files.length >= 150, `only ${files.length} source files were walked; the roots are wrong`);
 
     // TWO DIRECTIONS, BECAUSE EITHER ALONE HAS A POPULATED HOLE. Measured, both ways:

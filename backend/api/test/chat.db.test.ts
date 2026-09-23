@@ -138,20 +138,30 @@ describe('messages are sent, counted, paged and read (J4, J5, J6)', () => {
       assert.equal((await list(app, a, '?cursor=garbage')).statusCode, 400);
     } finally { await app.close(); }
   });
-  test('a block refuses the send openly on the wire, both directions, and the thread leaves the list', async (t) => {
+  test('a block refuses the send openly on the wire, both directions, and the thread is closed on every surface', async (t) => {
     if (needDb(t)) return; const app = serve();
     try {
       const id = (await open(app, a, b.id)).json().id as string;
+      assert.equal((await send(app, a, id, 'قبل الحجب')).statusCode, 200);
       await owner!.query('BEGIN'); await owner!.query("SELECT set_config('app.account_id',$1,true), set_config('app.role','user',true)", [b.id]);
       await owner!.query('INSERT INTO blocks (blocker_id, blocked_id) VALUES ($1, $2) ON CONFLICT DO NOTHING', [b.id, a.id]); await owner!.query('COMMIT');
       try {
         assert.deepEqual(refusal(await send(app, a, id, 'بعد الحجب')), { status: 403, code: 'blocked' });
         assert.deepEqual(refusal(await send(app, b, id, 'بعد الحجب')), { status: 403, code: 'blocked' });
-        assert.ok(!(await list(app, a)).json().items.some((x: { id: string }) => x.id === id), 'a blocked pair\'s thread is still listed');
+        // Closed on both surfaces (Elsaid, on c8's batch-40 measurement): the list drops it AND the
+        // read by id, the older page and the read-mark answer as for no thread — for BOTH parties.
+        for (const who of [a, b]) {
+          assert.ok(!(await list(app, who)).json().items.some((x: { id: string }) => x.id === id), 'a blocked pair\'s thread is still listed');
+          assert.deepEqual(refusal(await read(app, who, id)), { status: 404, code: 'not_found' }, 'a blocked pair\'s thread still opens by id');
+          assert.deepEqual(refusal(await older(app, who, id)), { status: 404, code: 'not_found' }, 'a blocked pair\'s older page still serves');
+          assert.deepEqual(refusal(await markRead(app, who, id)), { status: 404, code: 'not_found' }, 'a blocked pair\'s thread still marks read');
+        }
       } finally {
         await owner!.query('BEGIN'); await owner!.query("SELECT set_config('app.account_id',$1,true), set_config('app.role','user',true)", [b.id]);
         await owner!.query('DELETE FROM blocks WHERE blocker_id = $1 AND blocked_id = $2', [b.id, a.id]); await owner!.query('COMMIT');
       }
+      // And the block lifted, the thread and its history are back: nothing was erased.
+      assert.ok((await read(app, a, id)).json().messages.some((m: { text: string }) => m.text === 'قبل الحجب'), 'the history did not come back with the block lifted');
     } finally { await app.close(); }
   });
   test('core: the list and the read are empty for a stranger', async (t) => {
