@@ -42,7 +42,7 @@ import {
   propertyStrip, similarProperties, PROPERTY_LIST_SCHEMA, STRIP_MAX,
 } from '../../core/src/property-related.ts';
 import { propertyPlaces, PLACE_INDEX_SCHEMA } from '../../core/src/property-places.ts';
-import { placeCatalogue, PLACE_CATALOGUE_SCHEMA } from '../../core/src/places.ts';
+import { placeCatalogue, PLACE_CATALOGUE_SCHEMA, tradeCatalogue, TRADE_CATALOGUE_SCHEMA } from '../../core/src/places.ts';
 import { LISTING_CONDITIONS } from '../../core/src/listings.ts';
 import {
   contractorReviews, contractorPhotos, REVIEW_PAGE_SCHEMA, PHOTO_PAGE_SCHEMA,
@@ -356,7 +356,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
     // from no database is an empty directory, which reads as "no contractors".
     if (!deps.db) return reply.code(503).send({ error: { code: 'not_configured' } });
     const q = req.query as {
-      trade?: number; city?: number; verified?: boolean; minRating?: number;
+      trade?: number; city?: number; region?: number; verified?: boolean; minRating?: number; joinedAfter?: string;
       sort?: Sort; limit?: number; cursor?: string;
     };
     return listContractors(deps.db, q);
@@ -1139,6 +1139,20 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
     reply.header('cache-control', 'public, max-age=3600').header('etag', etag);
     if (req.headers['if-none-match'] === etag) return reply.code(304).send();
     return catalogue;
+  });
+
+  // The trade catalogue (54a): the ids C1's `trade` takes and every card's `trades` carries,
+  // with their Arabic labels — the argument places.ts makes, for the second catalogue. Same
+  // treatment as /places: one fetch, an hour, an etag.
+  app.get('/api/v1/trades', {
+    schema: { querystring: { type: 'object', properties: {}, additionalProperties: false }, response: { 200: TRADE_CATALOGUE_SCHEMA, 304: { type: 'null' }, 503: ERROR_ONLY } },
+  }, async (req, reply) => {
+    if (!deps.db) return reply.code(503).send({ error: { code: 'not_configured' } });
+    const items = await tradeCatalogue(deps.db);
+    const etag = `W/"${createHash('sha1').update(JSON.stringify(items)).digest('hex').slice(0, 20)}"`;
+    reply.header('cache-control', 'public, max-age=3600').header('etag', etag);
+    if (req.headers['if-none-match'] === etag) return reply.code(304).send();
+    return { items };
   });
 
   app.get('/api/v1/properties/places', {

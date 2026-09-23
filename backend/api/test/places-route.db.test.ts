@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import pg from 'pg';
 import { buildServer } from '../src/server.ts';
 import { describeRejection } from '../../core/src/errors.ts';
-import { placeCatalogue } from '../../core/src/places.ts';  // core is also held by places.db.test.ts, the seed's own test
+import { placeCatalogue, tradeCatalogue } from '../../core/src/places.ts';  // core is also held by places.db.test.ts, the seed's own test
 
 const CONN = process.env.DATABASE_URL ?? '';
 const REQUIRED = process.env.MK_DB_OPTIONAL !== '1';
@@ -49,6 +49,27 @@ describe('the place catalogue (GET /places)', () => {
       // in the other direction too: a field added to the catalogue and not to the schema would be
       // dropped silently, and this equality is what would say so.
       assert.deepEqual(res.json(), await placeCatalogue(pool!));
+    } finally { await app.close(); }
+  });
+
+  test('the trade catalogue (GET /trades, 54a): the seeded trades by id with their labels, cacheable, revalidatable', async (t) => {
+    if (needDb(t)) return;
+    const app = buildServer({ probes: [], keys: [], db: pool! });
+    try {
+      const res = await app.inject({ method: 'GET', url: '/api/v1/trades' });
+      assert.equal(res.statusCode, 200, res.body);
+      assert.equal(res.headers['cache-control'], 'public, max-age=3600');
+      const { items } = res.json() as { items: { id: number; label: string }[] };
+      assert.ok(items.length >= 80, `seeded trades expected: ${items.length}`);
+      assert.deepEqual(Object.keys(items[0]).sort(), ['id', 'label']);
+      assert.ok(items.every((tr) => Number.isInteger(tr.id) && tr.label.length > 0));
+      assert.equal(new Set(items.map((tr) => tr.label)).size, items.length, 'a duplicate label');
+      const etag = String(res.headers.etag);
+      assert.match(etag, /^W\/"[0-9a-f]{20}"$/);
+      const again = await app.inject({ method: 'GET', url: '/api/v1/trades', headers: { 'if-none-match': etag } });
+      assert.deepEqual([again.statusCode, again.body], [304, '']);
+      assert.equal((await app.inject({ method: 'GET', url: '/api/v1/trades?x=1' })).statusCode, 400);
+      assert.deepEqual(res.json().items, await tradeCatalogue(pool!), 'the route is core\'s answer, whole');
     } finally { await app.close(); }
   });
 

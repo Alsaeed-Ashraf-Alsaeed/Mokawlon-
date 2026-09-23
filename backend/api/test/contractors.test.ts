@@ -75,7 +75,13 @@ describe('the directory route', () => {
     const { db, seen } = fakeDb([]);
     const app = buildServer({ probes: [], keys: [], db });
     for (const bad of ['limit=abc', 'limit=0', `limit=${1000}`, 'sort=sideways',
-                       'minRating=9', 'city=-1']) {
+                       'minRating=9', 'city=-1', 'region=0',
+                       // 54a: an instant, never a bare date — a bare date resolves by the
+                       // session's TimeZone and means a different moment per connection.
+                       'joinedAfter=notadate', 'joinedAfter=2026-01-01',
+                       // A RAW `+` in a query is a space: `…T00:00:00 03:00` is not an instant. The
+                       // offset must travel as `%2B03:00` (Dart's Uri does; a hand-built URL does not).
+                       'joinedAfter=2026-01-01T00:00:00+03:00']) {
       const res = await app.inject({ method: 'GET', url: `/api/v1/contractors?${bad}` });
       assert.equal(res.statusCode, 400, `${bad} was accepted`);
     }
@@ -239,21 +245,31 @@ describe("the card carries what the website's card shows (8a)", () => {
     assert.ok(!/d\.created_at,/.test(sql), 'the exact creation instant is selected for the card');
   });
 
-  test('a region is its own bound filter, and it is not on the querystring', async () => {
+  test('a region is its own bound filter, on the querystring and in the invariant list (54a)', async () => {
     const { db, seen } = fakeDb([]);
     await listContractors(db, { region: 4 });
     assert.ok(/WHERE d\.region_id = \$1/.test(seen[0].sql), seen[0].sql);
     assert.equal(seen[0].params[0], 4);
-    assert.ok(!('region' in CONTRACTOR_QUERY_SCHEMA.properties), 'region reached the public querystring');
-    assert.ok(!(CONTRACTOR_FILTERS as readonly string[]).includes('region'), "C6's invariant list grew");
+    // Inverted in 54a (Elsaid, 23 Sep): the phone is a caller that cannot ask core in process.
+    // C6's GROUPED_BY is unchanged — the geo test holds GROUPED_BY ⊆ CONTRACTOR_FILTERS.
+    assert.ok('region' in CONTRACTOR_QUERY_SCHEMA.properties, 'region left the public querystring');
+    assert.ok((CONTRACTOR_FILTERS as readonly string[]).includes('region'), "C6's invariant list lost region");
   });
 
-  test('joinedAfter is a bound filter on the account\'s creation, and core-only', async () => {
+  test('joinedAfter is a bound filter on the account\'s creation, declared as an INSTANT (54a)', async () => {
     const { db, seen } = fakeDb([]);
     await listContractors(db, { joinedAfter: '2026-01-01T00:00:00+03:00' });
     assert.ok(/WHERE d\.created_at > \$1/.test(seen[0].sql), seen[0].sql);
     assert.equal(seen[0].params[0], '2026-01-01T00:00:00+03:00');
-    assert.ok(!('joinedAfter' in CONTRACTOR_QUERY_SCHEMA.properties));
+    // And over the route, encoded, the instant reaches core intact.
+    const app = buildServer({ probes: [], keys: [], db });
+    const res = await app.inject({ method: 'GET', url: `/api/v1/contractors?joinedAfter=${encodeURIComponent('2026-01-01T00:00:00+03:00')}` });
+    assert.notEqual(res.statusCode, 400, res.body);
+    assert.ok(seen.some((s) => s.params.includes('2026-01-01T00:00:00+03:00')), 'the encoded instant did not reach the query as itself');
+    await app.close();
+    const declared = (CONTRACTOR_QUERY_SCHEMA.properties as Record<string, { format?: string }>).joinedAfter;
+    assert.equal(declared?.format, 'date-time', 'a bare date would resolve by the session TimeZone');
+    assert.ok((CONTRACTOR_FILTERS as readonly string[]).includes('joinedAfter'), 'it narrows the population');
   });
 
   test('and the response schema names the four fields, so the serialiser keeps them', () => {

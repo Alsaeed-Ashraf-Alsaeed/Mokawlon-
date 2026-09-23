@@ -259,6 +259,16 @@ describe('C6 groups only by dimensions the public directory can filter', () => {
         `C1 refused ?${dim}=1 — either it stopped declaring the filter, or this `
         + 'control has outlived the assumption that every grouped dimension is an integer');
     }
+    // And EVERY declared filter is one the route accepts with a value of its own type (54a):
+    // the list now holds a boolean, a number and an instant beside the integers, so the
+    // probe carries a valid sample per filter rather than assuming `1` fits them all.
+    // The instant is percent-encoded: a raw `+03:00` in a query is read as a SPACE and refused,
+    // which is what every client of an RFC 3339 instant has to know (pinned in contractors.test.ts).
+    const SAMPLE: Record<string, string> = { verified: 'true', minRating: '4', joinedAfter: encodeURIComponent('2026-01-01T00:00:00+03:00') };
+    for (const f of CONTRACTOR_FILTERS) {
+      const res = await app.inject({ method: 'GET', url: `/api/v1/contractors?${f}=${SAMPLE[f] ?? '1'}` });
+      assert.notEqual(res.statusCode, 400, `C1 refused a valid ?${f}= — it is listed as a filter and not accepted`);
+    }
     await app.close();
   });
 

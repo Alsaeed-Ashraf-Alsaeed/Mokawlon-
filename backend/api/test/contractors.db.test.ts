@@ -678,6 +678,17 @@ describe("the card's new fields over real rows (8a)", () => {
       assert.ok(inRegion.items.every((c) => c.regionId === Number(place.region_id)), 'another region got through');
       const elsewhere = await listContractors(via, { region: Number(other), limit: 50 });
       assert.ok(!elsewhere.items.some((c) => c.slug === 'c8a-card'), 'the region filter matched another region');
+      // joinedAfter narrows on the instant (54a): the account joined 400 days ago; a cutoff 401
+      // days back includes it and one 399 days back excludes it — the row that comes back
+      // empty BECAUSE of the filter.
+      const riyadhMidnight = (daysAgo: number) => {
+        const d = new Date(Date.now() - daysAgo * 86400000 + 3 * 3600000);
+        return `${d.toISOString().slice(0, 10)}T00:00:00+03:00`;
+      };
+      const before = await listContractors(via, { joinedAfter: riyadhMidnight(401), limit: 50 });
+      assert.ok(before.items.some((c) => c.slug === 'c8a-card'), 'joinedAfter excluded an account that joined after it');
+      const after = await listContractors(via, { joinedAfter: riyadhMidnight(399), limit: 50 });
+      assert.ok(!after.items.some((c) => c.slug === 'c8a-card'), 'joinedAfter kept an account that joined before it');
     } finally {
       await owner.query('ROLLBACK');
       await owner.end();

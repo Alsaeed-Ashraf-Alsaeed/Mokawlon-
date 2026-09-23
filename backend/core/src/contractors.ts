@@ -95,15 +95,19 @@ export interface ListQuery {
   city?: number;
   /**
    * A whole region — the website's place filter names a province as often as a city
-   * (8a). NOT on C1's querystring, like G1's `types`: it widens nothing the API
-   * publishes, and CONTRACTOR_FILTERS, which C6's disclosure invariant reads, is
-   * unchanged.
+   * (8a). On C1's querystring since 54a (the phone is a caller that cannot ask core in
+   * process), and in CONTRACTOR_FILTERS, which C6's disclosure invariant reads: C6 may
+   * now group by region and still does not — that is a second decision (Elsaid, 23 Sep).
+   * A region bucket would be an exact sum of the city counts C6 already publishes.
    */
   region?: number;
   /**
-   * Accounts created after this instant — the directory's «انضم خلال» control (8a). Also
-   * core-only. The website offers it under the newest order only, as the Firestore board
-   * did, since «rated 4+, newest first» is not a combination the page builds.
+   * Accounts created after this INSTANT — the directory's «انضم خلال» control (8a). On
+   * C1's querystring since 54a as `format: 'date-time'`, never a bare date: a bare date
+   * against a timestamptz resolves by the SESSION's TimeZone, so the same string is a
+   * different instant per connection (seven hours of spread, measured by c8) and the box
+   * this ships to keeps Riyadh time. Every caller sends Riyadh midnight with its offset.
+   * The website offers it under the newest order only, as the Firestore board did.
    */
   joinedAfter?: string;
   verified?: boolean;
@@ -470,13 +474,21 @@ export const CONTRACTOR_QUERY_SCHEMA = {
   properties: {
     trade: { type: 'integer', minimum: 1 },
     city: { type: 'integer', minimum: 1 },
+    region: { type: 'integer', minimum: 1 },
     verified: { type: 'boolean' },
     minRating: { type: 'number', minimum: 1, maximum: 5 },
+    // An instant with its offset (RFC 3339); a bare date is refused — see `ListQuery.joinedAfter`.
+    joinedAfter: { type: 'string', format: 'date-time' },
     sort: { type: 'string', enum: [...SORTS] },
     limit: { type: 'integer', minimum: 1, maximum: MAX_LIMIT, default: DEFAULT_LIMIT },
     cursor: { type: 'string', maxLength: 200 },
   },
 } as const;
 
-/** The subset of the above that NARROWS the population, as opposed to paging it. */
-export const CONTRACTOR_FILTERS = ['trade', 'city', 'verified', 'minRating'] as const;
+/**
+ * The subset of the above that NARROWS the population, as opposed to paging it. `region`
+ * and `joinedAfter` joined in 54a; C6 keeps grouping by city and city×trade (its
+ * `GROUPED_BY`), and the invariant is GROUPED_BY ⊆ this list, so adding a filter never
+ * loosens it — adding a GROUP BY would.
+ */
+export const CONTRACTOR_FILTERS = ['trade', 'city', 'region', 'verified', 'minRating', 'joinedAfter'] as const;

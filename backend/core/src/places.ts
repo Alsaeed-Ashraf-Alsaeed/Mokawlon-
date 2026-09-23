@@ -39,6 +39,13 @@ export interface PlaceCatalogue {
   districts: { id: number; cityId: number; name: string }[];
 }
 
+/** The trade catalogue over HTTP (`GET /api/v1/trades`, 54a): ids and labels, in the seed's order. */
+export const TRADE_CATALOGUE_SCHEMA = {
+  type: 'object',
+  properties: { items: { type: 'array', items: { type: 'object', properties: { id: { type: 'integer' }, label: { type: 'string' } }, required: ['id', 'label'] } } },
+  required: ['items'],
+} as const;
+
 /** The catalogue's JSON shape over HTTP (`GET /api/v1/places`, 53a): ids and names, nothing else. */
 export const PLACE_CATALOGUE_SCHEMA = {
   type: 'object',
