@@ -10,6 +10,13 @@
 // (mokawlon-c8's arm for this batch). And it ends at the token's `exp` with `event: reauth`,
 // because a stream is the one place an access token would otherwise outlive its fifteen minutes.
 //
+// AND THE KEEPALIVE IS A RE-CHECK, not only a ping (Elsaid, 2026-09-23, on c8's measurement):
+// with the session revoked and no traffic on the topic, a stream was still open 2.5 s later
+// and would have stayed so until its next event or `exp` — fifteen minutes at worst, idle and
+// leaking nothing, but open. Every 25 s each stream now runs the same guarded check a wake
+// runs (the session, and for a thread its openness) and ends the same way; a revoked account
+// is off the wire within one keepalive. One short transaction per open stream per 25 s.
+//
 // Caddy serves `/api/v1/**/stream` with `flush_interval -1` and no encode (the plan's Caddyfile).
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { withActor, isSessionEnded, type Actor, type TxPool } from '../../core/src/actor.ts';
@@ -18,14 +25,22 @@ import { notificationById, unreadBadge } from '../../core/src/notifications.ts';
 import type { Realtime, Wake } from './realtime.ts';
 import { fail, guards, type AuthRouteDeps } from './auth-routes.ts';
 
-export interface StreamDeps extends AuthRouteDeps { realtime?: Realtime }
+export interface StreamDeps extends AuthRouteDeps {
+  realtime?: Realtime;
+  /** The keepalive's period; 25 s unless a test shortens it. */
+  pingMs?: number;
+}
 
 const PING_MS = 25_000;
 const REPLAY_MAX = 200;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** One open stream: the hijacked response, its timers, and the one way it ends. */
-function openStream(req: FastifyRequest, reply: FastifyReply, expiresAt: number, onClose: () => void) {
+/**
+ * One open stream: the hijacked response, its timers, and the one way it ends. `check` runs on
+ * every keepalive and answers whether the stream may go on; it ENDS the stream itself when it
+ * may not (it is the route's guarded runner), so the keepalive and a wake share one exit.
+ */
+function openStream(req: FastifyRequest, reply: FastifyReply, expiresAt: number, onClose: () => void, check: () => Promise<boolean>, pingMs: number) {
   reply.hijack();
   const res = reply.raw;
   res.writeHead(200, {
@@ -41,7 +56,10 @@ function openStream(req: FastifyRequest, reply: FastifyReply, expiresAt: number,
     if (ended) return;
     res.write(`${id ? `id: ${id}\n` : ''}event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
   };
-  const ping = setInterval(() => { if (!ended) res.write(': ping\n\n'); }, PING_MS);
+  const ping = setInterval(() => {
+    if (ended) return;
+    check().then((ok) => { if (ended) return; if (ok) res.write(': ping\n\n'); else end(); }).catch(() => end());
+  }, pingMs);
   const reauth = setTimeout(() => { write('reauth', {}); end(); }, Math.max(0, expiresAt * 1000 - Date.now()));
   req.raw.on('close', end);
   return { write, end, get ended() { return ended; } };
@@ -72,8 +90,11 @@ export function registerStreamRoutes(app: FastifyInstance, deps: StreamDeps): vo
     const after = typeof last === 'string' && UUID.test(last) ? last : null;
 
     let unsubscribe = () => {};
-    const stream = openStream(req, reply, r.expiresAt, () => unsubscribe());
-    const run = guarded(r.tx, r.actor, stream);
+    // The keepalive's check: the session (withActor asserts it) and the thread still open.
+    let run: ReturnType<typeof guarded>;
+    const stream = openStream(req, reply, r.expiresAt, () => unsubscribe(),
+      async () => (await run((tx) => threadIsOpen(tx, id))) === true, deps.pingMs ?? PING_MS);
+    run = guarded(r.tx, r.actor, stream);
     type Initial = { replay: Message[] } | { snapshot: Awaited<ReturnType<typeof threadWithMessages>> };
     const initial = await run(async (tx): Promise<Initial> => after
       ? { replay: await messagesAfter(tx, id, after, REPLAY_MAX) }
@@ -108,8 +129,10 @@ export function registerStreamRoutes(app: FastifyInstance, deps: StreamDeps): vo
     const r = await signedIn(req, reply); if (!r) return reply;
     if (!deps.realtime) return fail(reply, 503, 'not_configured');
     let unsubscribe = () => {};
-    const stream = openStream(req, reply, r.expiresAt, () => unsubscribe());
-    const run = guarded(r.tx, r.actor, stream);
+    let run: ReturnType<typeof guarded>;
+    const stream = openStream(req, reply, r.expiresAt, () => unsubscribe(),
+      async () => (await run(async () => true)) === true, deps.pingMs ?? PING_MS);
+    run = guarded(r.tx, r.actor, stream);
     const first = await run((tx) => unreadBadge(tx));
     if (!first) return reply;
     stream.write('unread', first);

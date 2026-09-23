@@ -102,6 +102,8 @@ export interface ServerDeps {
   store?: ObjectStore;
   /** The LISTEN hub the streams fan out from (J7, K3). Absent: those routes 503. */
   realtime?: Realtime;
+  /** The streams' keepalive period in ms — 25 s unless a test shortens it (`stream-routes.ts`). */
+  streamPingMs?: number;
   /**
    * Which proxy's `X-Forwarded-For` to believe for the caller's address — the per-IP
    * sign-in meters key on it. Behind Caddy on the same box that is the loopback; `false`
@@ -301,7 +303,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
   registerReviewRoutes(app, { auth: deps.auth, tx: deps.tx });
   registerChatRoutes(app, { auth: deps.auth, tx: deps.tx });
   registerNotificationRoutes(app, { auth: deps.auth, tx: deps.tx });
-  registerStreamRoutes(app, { auth: deps.auth, tx: deps.tx, realtime: deps.realtime });
+  registerStreamRoutes(app, { auth: deps.auth, tx: deps.tx, realtime: deps.realtime, pingMs: deps.streamPingMs });
 
   // ---------------------------------------------------------------- C1
   //

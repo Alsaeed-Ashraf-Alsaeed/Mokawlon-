@@ -79,8 +79,8 @@ function needDb(t: { skip(r: string): void }): boolean { if (pool) return false;
  * forever (measured — the first mutation round hung the runner instead of going red).
  */
 const readers: { cancel(): void }[] = [];
-async function listen() {
-  const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, realtime: realtime! });
+async function listen(pingMs?: number) {
+  const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, realtime: realtime!, streamPingMs: pingMs });
   const base = await app.listen({ port: 0, host: '127.0.0.1' });
   return { app, base, close: async () => { for (const r of readers.splice(0)) r.cancel(); await app.close(); } };
 }
@@ -184,6 +184,33 @@ describe('J7 — a thread, live', () => {
         await owner!.query("SELECT pg_notify('realtime', json_build_object('t','read','conv',$1::uuid,'by',$2::uuid)::text)", [id, b.id]); await owner!.query('COMMIT');
         assert.equal(await f2.next(), null, 'a frame crossed a block');
         assert.equal(await f2.ended(), true);
+      } finally {
+        await owner!.query('BEGIN'); await owner!.query("SELECT set_config('app.account_id',$1,true), set_config('app.role','user',true)", [b.id]);
+        await owner!.query('DELETE FROM blocks WHERE blocker_id = $1 AND blocked_id = $2', [b.id, a.id]); await owner!.query('COMMIT');
+      }
+    } finally { await s.close(); }
+  });
+});
+
+describe('the keepalive is a re-check (42 fix)', () => {
+  test('a session revoked with NO traffic on the topic is closed by the next keepalive, and a block too', async (t) => {
+    if (needDb(t)) return; const s = await listen(300);
+    try {
+      const { id } = await open(s.base, a, b.id);
+      const res = await stream(s.base, a, `/api/v1/chats/${id}/stream`); const f = frames(res); await f.next();
+      const sid = await session(a);
+      await owner!.query("UPDATE sessions SET revoked_at = now(), revoked_reason = 'logout' WHERE id = $1", [sid]);
+      // No send, no read-mark: only the keepalive can hear it. c8 measured the old shape open 2.5 s on.
+      assert.equal(await f.ended(2500), true, 'a revoked session\'s idle stream stayed open past the keepalive');
+      assert.equal(realtime!.size(), 0);
+      await owner!.query('UPDATE sessions SET revoked_at = NULL, revoked_reason = NULL WHERE id = $1', [sid]);
+      const res2 = await stream(s.base, a, `/api/v1/notifications/stream`); const f2 = frames(res2); await f2.next();
+      const res3 = await stream(s.base, a, `/api/v1/chats/${id}/stream`); const f3 = frames(res3); await f3.next();
+      await owner!.query('BEGIN'); await owner!.query("SELECT set_config('app.account_id',$1,true), set_config('app.role','user',true)", [b.id]);
+      await owner!.query('INSERT INTO blocks (blocker_id, blocked_id) VALUES ($1, $2) ON CONFLICT DO NOTHING', [b.id, a.id]); await owner!.query('COMMIT');
+      try {
+        assert.equal(await f3.ended(2500), true, 'a blocked pair\'s idle thread stream stayed open past the keepalive');
+        assert.equal(await f2.ended(1000), false, 'the inbox stream, which a block does not touch, was ended too');
       } finally {
         await owner!.query('BEGIN'); await owner!.query("SELECT set_config('app.account_id',$1,true), set_config('app.role','user',true)", [b.id]);
         await owner!.query('DELETE FROM blocks WHERE blocker_id = $1 AND blocked_id = $2', [b.id, a.id]); await owner!.query('COMMIT');
