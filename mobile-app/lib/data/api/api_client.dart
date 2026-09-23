@@ -156,8 +156,10 @@ class ApiClient {
 
     http.Response response = await attempt();
     if (auth && response.statusCode == 401 && _codeOf(response) == 'token_expired') {
-      final Tokens? fresh = await _refresh();
-      if (fresh == null) throw const ApiException(401, 'session_revoked');
+      // Refused → the session is over; unreachable → this request failed. The
+      // same rule as `_currentTokens`, in ONE place (55a fix 2, c8: the collapse
+      // happened twice because the decision lived in two).
+      if (await _refreshOrThrow() == null) throw const ApiException(401, 'session_revoked');
       response = await attempt();
     }
     if (noContent && response.statusCode >= 200 && response.statusCode < 300 && response.bodyBytes.isEmpty) {
@@ -172,13 +174,19 @@ class ApiClient {
     final Tokens? t = await tokens?.read();
     if (t == null) return null; // genuinely signed out
     if (!t.accessStaleAt(_clock())) return t;
+    return _refreshOrThrow();
+  }
+
+  /// The refresh, with the reason it failed told apart — the one rule both
+  /// readers of [_refresh]'s null share. A REFUSAL cleared the store: null,
+  /// and the caller names the end of the session. Anything else — the network,
+  /// a 5xx, the refresh endpoint alone unhealthy — left the store, and that is
+  /// a failed REQUEST, not a lapsed session: `network`. Before this a phone
+  /// opened after lunch with no signal heard "sign in again" on every request
+  /// until the signal returned (c8, 55a — twice, once per reader).
+  Future<Tokens?> _refreshOrThrow() async {
     final Tokens? fresh = await _refresh();
     if (fresh != null) return fresh;
-    // The refresh did not succeed, for one of two reasons the caller must
-    // hear apart: a REFUSAL cleared the store (sign in again); anything else —
-    // the network, a 5xx — left it, and that is a failed request, not a lapsed
-    // session. Before this a phone opened after lunch with no signal heard
-    // `unauthenticated` on every request until the signal returned (c8, 55a).
     if (await tokens?.read() != null) throw const ApiException(0, 'network');
     return null;
   }

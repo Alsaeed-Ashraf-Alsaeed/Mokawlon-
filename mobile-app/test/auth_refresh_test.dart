@@ -114,6 +114,22 @@ void main() {
     expect(staleDown.refreshes, 1);
   });
 
+  test('token_expired then a blip on the refresh is a network failure with the store kept; a refused refresh is session_revoked with it cleared (55a fix 2, c8)', () async {
+    // D: refused → 401 session_revoked, store cleared. E: unreachable → 0 network, store kept.
+    final _Server refused = _Server((http.Request req) => req.url.path.endsWith('/auth/refresh')
+        ? _refuse(401, 'session_revoked', <String, dynamic>{'reason': 'expired'}) : _refuse(401, 'token_expired'), tokens: _live());
+    await expectLater(refused.client.getJson('/me', auth: true), throwsA(isA<ApiException>().having((ApiException e) => e.code, 'code', 'session_revoked')));
+    expect(await refused.store.read(), isNull);
+    expect(refused.refreshes, 1);
+    final _Server blip = _Server((http.Request req) => req.url.path.endsWith('/auth/refresh')
+        ? throw Exception('handover') : _refuse(401, 'token_expired'), tokens: _live());
+    await expectLater(blip.client.getJson('/me', auth: true), throwsA(isA<ApiException>()
+        .having((ApiException e) => e.code, 'code', 'network')
+        .having((ApiException e) => e.status, 'status', 0)));
+    expect(await blip.store.read(), isNotNull, reason: 'a blip must not read as "your session was destroyed"');
+    expect(blip.refreshes, 1);
+  });
+
   test('any other 401 is not refreshed: token_invalid is the answer, and no tokens is unauthenticated before any request', () async {
     final _Server s = _Server((http.Request req) => _refuse(401, 'token_invalid'), tokens: _live());
     await expectLater(s.client.getJson('/me', auth: true), throwsA(isA<ApiException>().having((ApiException e) => e.code, 'code', 'token_invalid')));
