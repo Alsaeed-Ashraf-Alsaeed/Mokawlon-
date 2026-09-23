@@ -257,7 +257,7 @@ describe('nobody deletes a thread, and it is a grant that says so', () => {
     const conv = await threadWith('+966553300022');
     await send(a, conv, 'رسالة لها تاريخ');
     await assert.rejects(() => db.query('DELETE FROM conversations WHERE id=$1', [conv]),
-      /record, not a working copy|immutable|append/i,
+      (e) => e.code === '42501' && e.constraint === 'message_record',  // named in 0273
       'a thread with messages was destroyed through the cascade');
   });
 });

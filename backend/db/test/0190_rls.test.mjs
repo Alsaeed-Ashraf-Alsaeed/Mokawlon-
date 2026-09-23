@@ -101,9 +101,8 @@ describe('a private conversation is private', () => {
     await app.query('BEGIN');
     await app.query("SELECT set_config('app.account_id',$1,true)", [A]);
     const conv = (await app.query('SELECT conversation_open($1) AS v', [B])).rows[0].v;
-    await app.query(
-      `INSERT INTO messages (conversation_id, sender_id, text) VALUES ($1,$2,'سر بيننا')`,
-      [conv, A]);
+    // Through the door since 0273: the app's direct INSERT on messages is revoked.
+    await app.query("SELECT message_send($1, 'سر بيننا', NULL)", [conv]);
     await app.query('COMMIT');
   });
 
@@ -171,9 +170,14 @@ describe('a private conversation is private', () => {
     const conv = await asOwner('SELECT id AS v FROM conversations LIMIT 1');
     await app.query('BEGIN');
     await app.query("SELECT set_config('app.account_id',$1,true)", [S]);
+    // Both the raw INSERT (the grant refuses it since 0273) and the door (not a party).
     await assert.rejects(() => app.query(
       `INSERT INTO messages (conversation_id, sender_id, text) VALUES ($1,$2,'دخيل')`,
       [conv, S]), (e) => ['42501', '23503'].includes(e.code));
+    await app.query('ROLLBACK'); await app.query('BEGIN');
+    await app.query("SELECT set_config('app.account_id',$1,true)", [S]);
+    await assert.rejects(() => app.query("SELECT message_send($1, 'دخيل', NULL)", [conv]),
+      (e) => e.code === '42501' && e.constraint === 'conversation_party');
     await app.query('ROLLBACK');
   });
 });

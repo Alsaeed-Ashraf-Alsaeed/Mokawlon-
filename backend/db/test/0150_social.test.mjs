@@ -121,7 +121,7 @@ describe('a block refuses openly, both ways, and lifts cleanly', () => {
 
   test('the blocker cannot open a thread with the person they blocked', async () => {
     await assert.rejects(() => as(a, () => db.query('SELECT conversation_open($1)', [b])),
-      (e) => e.message === 'blocked');
+      (e) => e.constraint === 'blocked');
   });
 
   test('and so is the blocked party, since decision P', async () => {
@@ -131,7 +131,7 @@ describe('a block refuses openly, both ways, and lifts cleanly', () => {
     // disclosure by one step and buys an empty conversation row (`mokawlon-2f`).
     // The gravestone in 0150 carries the full reasoning it replaced.
     await assert.rejects(() => as(b, () => db.query('SELECT conversation_open($1)', [a])),
-      (e) => e.message === 'blocked');
+      (e) => e.constraint === 'blocked');
   });
 
   test('while a pair with no block between them opens normally', async () => {
@@ -238,7 +238,7 @@ describe('a block refuses openly, both ways, and lifts cleanly', () => {
     await block(a, b);
     await assert.rejects(() => as(b, () => db.query(
       `INSERT INTO messages (conversation_id, sender_id, text) VALUES ($1,$2,'مرحبا')`,
-      [conv, b])), (e) => e.message === 'blocked');
+      [conv, b])), (e) => e.constraint === 'blocked');
     // AND THE REFUSAL PREVENTED THE WRITE, rather than raising after it. A raise
     // that does not stop the row reads as a pass from the caller's side.
     assert.equal(await one(
@@ -258,7 +258,7 @@ describe('a block refuses openly, both ways, and lifts cleanly', () => {
     await block(a, b);
     await assert.rejects(() => as(a, () => db.query(
       `INSERT INTO messages (conversation_id, sender_id, text) VALUES ($1,$2,'أنا')`,
-      [conv, a])), (e) => e.message === 'blocked');
+      [conv, a])), (e) => e.constraint === 'blocked');
   });
 
   test('and the guard itself tells a non-party nothing, with the control', async () => {
@@ -325,7 +325,7 @@ describe('a block refuses openly, both ways, and lifts cleanly', () => {
     for (const who of [a, b]) {
       await assert.rejects(() => as(who, () => db.query(
         `INSERT INTO messages (conversation_id, sender_id, text) VALUES ($1,$2,'مرحبا')`,
-        [conv, who])), (e) => e.message === 'blocked',
+        [conv, who])), (e) => e.constraint === 'blocked',
         'a block set by the high party did not refuse this sender');
     }
   });
@@ -339,7 +339,7 @@ describe('a block refuses openly, both ways, and lifts cleanly', () => {
     await block(a, b);
     await assert.rejects(() => as(b, () => db.query(
       `INSERT INTO messages (conversation_id, sender_id, text) VALUES ($1,$2,'قبل')`,
-      [conv, b])), (e) => e.message === 'blocked');
+      [conv, b])), (e) => e.constraint === 'blocked');
     await clearBlocks();
     for (const who of [a, b]) {
       await as(who, () => db.query(

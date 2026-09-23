@@ -140,6 +140,8 @@ const APP_DEFINERS = [
   // no such project / not hired there / a cancelled hire.
   { sig: 'review_write(uuid,uuid,numeric,text,jsonb)', call: "review_write($1, $1, 5, '')", open: null },
   { sig: 'review_reply(uuid,text)', call: "review_reply($1, 'x')", open: null },
+  // 40 (0273): a message is sent through a door. Not a party and no such thread are one answer.
+  { sig: 'message_send(uuid,text,text)', call: "message_send($1, 'x', NULL)", open: null },
   // 22 (0241): withdrawing a listing. Derives the caller; a listing that is not theirs — or is
   // already withdrawn — answers `unknown`, the same as one that never existed.
   { sig: 'listing_withdraw(uuid)', call: 'listing_withdraw($1)', open: null },
@@ -2075,7 +2077,9 @@ describe('every table can be addressed and secured', () => {
     // `e.message.includes('x')` moved a site from one spelling to another and dropped the
     // declared number while nothing improved. A ratchet a rename can turn is satisfied
     // without the property being satisfied, which is the very class this gate drains.
-    const DECLARED_UNNAMED = 101;
+    // 56 since batch 40: batches 37–40 converted 45 matchers to constraint names (0060, 0070,
+    // 0110, 0140, 0150, as-the-app-role) as their doors were named.
+    const DECLARED_UNNAMED = 56;
     const debt = unnamedSites.size;
     assert.ok(debt <= DECLARED_UNNAMED,
       `${debt} lines now test our own refusal text, up from ${DECLARED_UNNAMED}. A new one is `
@@ -2122,7 +2126,11 @@ describe('every table can be addressed and secured', () => {
       + 'see them. Inline the matcher, or match `err.constraint` — the shape is banned '
       + `because it is the one way to evade this test:\n  ${bound.join('\n  ')}`);
 
-    assert.ok(debt >= 60,
+    // THE FLOOR IS A CONTROL THAT THE SCAN STILL MATCHES, not a target: it sat at 60 while the
+    // debt was 101 and 88; batch 40 brought the debt to 56, so the control moves under it.
+    // It falls with the debt and never sits above it; when the debt reaches zero this control
+    // needs a different shape (a seeded site the scan must find).
+    assert.ok(debt >= 40,
       `only ${debt} lines were found where ${DECLARED_UNNAMED} were measured — the scan has `
       + 'probably stopped matching, and a sweep over nothing passes everything. Lower the '
       + 'declared number only in a commit that shows the conversions.');
@@ -2158,6 +2166,7 @@ describe('every table can be addressed and secured', () => {
       'outbox_ack(uuid)', 'outbox_fail(uuid,text)',
       // Push delivery.
       'push_allowed(uuid,uuid)', 'push_quota_take(uuid,integer,boolean)', 'push_job(uuid)',
+      'push_message_job(uuid)',                          // 40: a chat message's push (0273)
       'push_token_bury(text,text)',
       // The sweeps — the cron half of the charter. No suite calls these AS THE WORKER, and
       // they are kept deliberately: `a sweep the worker cannot execute is a sweep that never
@@ -2748,6 +2757,7 @@ describe('nothing is declared and then forgotten', () => {
       'request_photos_set',                                // 28: a project's two galleries (0254)
       'plan_stage_photos_set',                             // 38: a milestone's evidence (0268)
       'review_write', 'review_reply',                      // 39: a review and its reply (0271)
+      'message_send', 'push_message_job',                  // 40: a message, and its push for the worker (0273)
       'property_review',                                  // 25: and it tells the owner (0249)
       'property_withdraw',                                // 25: off the board, pictures let go (0248)
       'ad_withdraw',                                      // 27: and the announcement's (0252)
@@ -3466,7 +3476,14 @@ describe('a grant cannot be talked into anything', () => {
         // 39: a review is written with its scores and the subject's notice in one transaction
         // and answers its id; the reply writes the text, its moment and the rater's notice and
         // answers the moment. The aggregate that follows is the trigger's (0271).
-        'review_write', 'review_reply']],
+        'review_write', 'review_reply',
+        // 40: a message is written with the thread's counters (the fanout trigger's) and the
+        // push event queued, answering its id and moment; the worker's job reads and answers
+        // devices, kept nowhere (0273).
+        'message_send', 'push_message_job',
+        // 40: marking read writes the reader's own stamp and recounts their counter (a
+        // derivation of the messages, the recount's), answering nothing (0273).
+        'conversation_mark_read']],
       ['a JS helper in the exporter shares the name; the SQL digest is reached, and pinned, through '
        + 'complaint_digest', ['digest']],
       // `pg_trgm`'s own function, read by D3's duplicate check (0028 batch). It computes and

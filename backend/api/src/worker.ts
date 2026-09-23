@@ -123,9 +123,11 @@ export interface DeliverOptions {
 }
 
 /**
- * One delivery round. Claims `notification.created` events BY KIND (0228), asks the database
- * for each one's message and devices, sends, and then acknowledges — so an event is finished
- * only once it has been sent, dropped for a stated reason, or left for the next round.
+ * One delivery round. Claims `notification.created` AND `message.created` events BY KIND
+ * (0228, 0273), asks the database for each one's message and devices — `push_job` for a
+ * notification, `push_message_job` for a chat message, which writes no inbox row — sends, and
+ * then acknowledges, so an event is finished only once it has been sent, dropped for a stated
+ * reason, or left for the next round.
  */
 export async function deliverPushes(
   db: Db, sender: PushSender | null, report: (line: string) => void = () => {}, opts: DeliverOptions = {},
@@ -139,7 +141,7 @@ export async function deliverPushes(
   const maxAgeMs = (opts.maxAgeHours ?? 24) * 3600_000;
   const perRecipient = opts.perRecipient ?? 3;
   const { rows: events } = await db.query(
-    `SELECT id, aggregate_id, created_at, attempts FROM outbox_claim_kinds(ARRAY['notification.created'], ${Number(batch) | 0})`);
+    `SELECT id, event_type, aggregate_id, created_at, attempts FROM outbox_claim_kinds(ARRAY['notification.created', 'message.created'], ${Number(batch) | 0})`);
   out.claimed = events.length;
   const pushedTo = new Map<string, number>();
   for (const e of events) {
@@ -153,7 +155,11 @@ export async function deliverPushes(
       out.stale++;
       continue;
     }
-    const { rows: job } = await db.query(`SELECT * FROM push_job('${String(e.aggregate_id)}')`);
+    // The two jobs answer the same columns for the same reasons (a blocked pair, a recipient
+    // who is not live, no device, already read → nothing), from two tables.
+    const { rows: job } = String(e.event_type) === 'message.created'
+      ? await db.query(`SELECT * FROM push_message_job('${String(e.aggregate_id)}')`)
+      : await db.query(`SELECT * FROM push_job('${String(e.aggregate_id)}')`);
     if (job.length === 0) { await db.query(`SELECT outbox_ack('${id}')`); out.nothing++; continue; }
     const recipient = String(job[0].recipient);
     const already = pushedTo.get(recipient) ?? 0;
@@ -173,6 +179,7 @@ export async function deliverPushes(
     // after nine rounds.
     if (Number(e.attempts ?? 1) <= 1) {
       const actor = job[0].actor === null || job[0].actor === undefined ? null : String(job[0].actor);
+      // A chat message is never the system's: the sender's sixty-a-day is what it spends.
       const { rows: [meter] } = await db.query(
         `SELECT push_quota_take(${actor === null ? 'NULL' : literal(actor)}::uuid, 60, ${job[0].by_system === true}) AS ok`);
       if (meter?.ok !== true) { await db.query(`SELECT outbox_ack('${id}')`); out.overCeiling++; continue; }

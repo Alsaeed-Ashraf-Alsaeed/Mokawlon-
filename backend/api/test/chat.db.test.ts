@@ -1,0 +1,167 @@
+// منصة مقاولون — J1–J6 over HTTP, against the database (batch 40, migration 0273).
+//
+// What the doors DO is proved in `backend/db/test/0273_a_message_is_sent.test.mjs`. This file
+// proves the ROUTES: the party-only reads and their one answer, opening and finding a thread
+// either way round, sending and the counters, marking read, the cursors, and the block's open
+// refusal on the wire.
+import { test, describe, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { generateKeyPairSync } from 'node:crypto';
+import pg from 'pg';
+import { buildServer } from '../src/server.ts';
+import { makeSigner, makeVerifier } from '../src/tokens.ts';
+import { jwkSet } from '../src/jwks.ts';
+import type { AuthDeps } from '../src/auth-config.ts';
+import type { ObjectStore, StoredObject } from '../src/object-store.ts';
+import { describeRejection } from '../../core/src/errors.ts';
+import { withActor } from '../../core/src/actor.ts';
+import { myThreads, threadWithMessages } from '../../core/src/chat.ts';
+
+const CONN = process.env.DATABASE_URL ?? '';
+const REQUIRED = process.env.MK_DB_OPTIONAL !== '1';
+let pool: pg.Pool | null = null, owner: pg.Client | null = null, why = '';
+// Declared in backend/etl/fixtures/known-numbers.txt.
+const A = '+966552180093', B = '+966552180094', STRANGER = '+966552180095';
+const PHONES = [A, B, STRANGER];
+const keys = generateKeyPairSync('rsa', { modulusLength: 2048,
+  publicKeyEncoding: { type: 'spki', format: 'pem' }, privateKeyEncoding: { type: 'pkcs8', format: 'pem' } });
+const sent = new Map<string, string>();
+let auth: AuthDeps;
+type Who = { id: string; headers: Record<string, string> };
+let a: Who, b: Who, stranger: Who;
+const objects = new Map<string, StoredObject>();
+const store: ObjectStore = {
+  name: 'fake', async delete(k) { objects.delete(k); },
+  async move(x, y) { const o = objects.get(x); if (o) { objects.set(y, o); objects.delete(x); } },
+  async signPut(key, contentType, bytes) { return { url: `https://store.test/${key}`, headers: { 'content-type': contentType, 'content-length': String(bytes) }, expiresInSeconds: 600 }; },
+  async head(k) { return objects.get(k) ?? null; }, publicUrl: (k) => `https://files.mokawlon.com/${k}`,
+};
+async function clean(): Promise<void> {
+  await owner!.query("DELETE FROM rate_limits WHERE key IN (SELECT id::text FROM accounts WHERE phone = ANY($1)) OR key = ANY($1) OR key = '127.0.0.1'", [PHONES]);
+  await owner!.query('DELETE FROM otp_requests WHERE phone = ANY($1)', [PHONES]);
+  await owner!.query('BEGIN');
+  try { await owner!.query("SELECT set_config('app.role', 'etl', true)"); await owner!.query("DELETE FROM outbox WHERE aggregate = 'message' AND (payload->>'sender')::uuid IN (SELECT id FROM accounts WHERE phone = ANY($1))", [PHONES]); await owner!.query('DELETE FROM accounts WHERE phone = ANY($1)', [PHONES]); await owner!.query('COMMIT'); }
+  catch (e) { await owner!.query('ROLLBACK'); throw e; }
+}
+const APP = { 'x-mokawlon-build': '34', 'x-mokawlon-platform': 'android' };
+before(async () => {
+  auth = { cfg: { pepper: Buffer.alloc(32, 7), codeTtlSeconds: 300, cooldownSeconds: 60, demoCodes: new Map() },
+    signer: await makeSigner('k1', keys.privateKey, keys.publicKey),
+    verifier: makeVerifier(await jwkSet([{ kid: 'k1', publicKeyPem: keys.publicKey }])), totpKey: null,
+    sender: { name: 'capture', send: async (p, c) => { sent.set(p, c); } }, siteOrigin: 'https://mokawlon.com', secureCookies: true };
+  if (!CONN) { why = 'DATABASE_URL is not set'; if (REQUIRED) throw new Error(`no database was reached (${why})`); return; }
+  try {
+    owner = new pg.Client({ connectionString: CONN }); await owner.connect();
+    pool = new pg.Pool({ connectionString: CONN.replace('mokawlon_owner', 'mokawlon_app') }); await pool.query('SELECT 1');
+    await clean();
+    const first = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
+    const signIn = async (phone: string, name: string): Promise<Who> => {
+      const id = (await owner!.query('INSERT INTO accounts (phone, name, is_canary) VALUES ($1, $2, true) RETURNING id', [phone, name])).rows[0].id as string;
+      await first.inject({ method: 'POST', url: '/api/v1/auth/otp/request', payload: { phone }, headers: APP });
+      const d = (await first.inject({ method: 'POST', url: '/api/v1/auth/otp/verify', payload: { phone, code: sent.get(phone) }, headers: APP })).json();
+      assert.ok(d.accessToken, `${name} never signed in: ${JSON.stringify(d)}`);
+      return { id, headers: { ...APP, authorization: `Bearer ${d.accessToken}` } };
+    };
+    a = await signIn(A, 'أحمد'); b = await signIn(B, 'بدر'); stranger = await signIn(STRANGER, 'غريب');
+    await first.close();
+  } catch (err) { pool = null; why = describeRejection(err); if (REQUIRED) throw new Error(`no database was reached (${why})`); }
+});
+after(async () => { if (owner && pool) await clean(); await pool?.end(); await owner?.end(); });
+function needDb(t: { skip(r: string): void }): boolean { if (pool) return false; t.skip(`no database: ${why}`); return true; }
+type Server = ReturnType<typeof buildServer>;
+const serve = () => buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
+const refusal = (res: { statusCode: number; json(): { error: { code: string; reason?: string; issues?: string[] } } }) => ({ status: res.statusCode, ...res.json().error });
+const NOWHERE = '01890a5d-ac96-774b-bcce-b30209a00999';
+const open = (app: Server, who: Who, other: string, extra: object = {}) => app.inject({ method: 'POST', url: '/api/v1/chats', headers: who.headers, payload: { otherUserId: other, ...extra } });
+const list = (app: Server, who: Who, qs = '') => app.inject({ method: 'GET', url: `/api/v1/chats${qs}`, headers: who.headers });
+const read = (app: Server, who: Who, id: string) => app.inject({ method: 'GET', url: `/api/v1/chats/${id}`, headers: who.headers });
+const older = (app: Server, who: Who, id: string, qs = '') => app.inject({ method: 'GET', url: `/api/v1/chats/${id}/messages${qs}`, headers: who.headers });
+const send = (app: Server, who: Who, id: string, text: string) => app.inject({ method: 'POST', url: `/api/v1/chats/${id}/messages`, headers: who.headers, payload: { text } });
+const markRead = (app: Server, who: Who, id: string) => app.inject({ method: 'POST', url: `/api/v1/chats/${id}/read`, headers: who.headers, payload: {} });
+
+describe('a thread is opened and read (J1, J2, J3)', () => {
+  test('opening either way round finds one thread; each side reads the OTHER\'s name; a stranger reads nothing', async (t) => {
+    if (needDb(t)) return; const app = serve();
+    try {
+      const o = await open(app, a, b.id, { projectSummary: 'ترميم المطبخ' });
+      assert.equal(o.statusCode, 200, o.body); assert.equal(o.json().created, true);
+      const id = o.json().id as string;
+      const again = await open(app, b, a.id);
+      assert.deepEqual(again.json(), { id, created: false });
+      assert.deepEqual(refusal(await open(app, a, a.id)), { status: 409, code: 'conflict', reason: 'self' });
+      assert.deepEqual(refusal(await open(app, a, NOWHERE)), { status: 404, code: 'not_found' });
+      const mineA = (await read(app, a, id)).json();
+      assert.deepEqual([mineA.thread.otherId, mineA.thread.otherName, mineA.thread.projectSummary, mineA.thread.unread, mineA.messages], [b.id, 'بدر', 'ترميم المطبخ', 0, []]);
+      assert.equal((await read(app, b, id)).json().thread.otherName, 'أحمد');
+      assert.deepEqual(refusal(await read(app, stranger, id)), { status: 404, code: 'not_found' });
+      assert.deepEqual(refusal(await read(app, a, NOWHERE)), { status: 404, code: 'not_found' });
+      assert.deepEqual(refusal(await older(app, stranger, id)), { status: 404, code: 'not_found' });
+      const l = (await list(app, a)).json();
+      assert.ok(l.items.some((x: { id: string }) => x.id === id), 'the thread is not in my list');
+      assert.equal((await list(app, stranger)).json().items.length, 0);
+    } finally { await app.close(); }
+  });
+});
+
+describe('messages are sent, counted, paged and read (J4, J5, J6)', () => {
+  test('a send lands and moves the other side\'s counter; reading clears it; older pages walk back; a stranger is 404; empty is 400', async (t) => {
+    if (needDb(t)) return; const app = serve();
+    try {
+      const id = (await open(app, a, b.id)).json().id as string;
+      const s = await send(app, a, id, ' السلام عليكم ');
+      assert.equal(s.statusCode, 200, s.body); assert.ok(s.json().id && s.json().sentAt);
+      assert.deepEqual(refusal(await send(app, stranger, id, 'x')), { status: 404, code: 'not_found' });
+      assert.deepEqual(refusal(await send(app, a, NOWHERE, 'x')), { status: 404, code: 'not_found' });
+      assert.equal((await send(app, a, id, '   ')).statusCode, 400);
+      for (let i = 1; i <= 30; i++) assert.equal((await send(app, i % 2 ? b : a, id, `رسالة ${i}`)).statusCode, 200);
+      const forB = (await read(app, b, id)).json();
+      assert.equal(forB.thread.unread, 16, 'b\'s unread is the sixteen a sent'); assert.equal(forB.thread.lastMessageText, 'رسالة 30'); assert.equal(forB.thread.lastMessageMine, false);
+      assert.equal(forB.messages.length, 25); assert.equal(forB.messages[24].text, 'رسالة 30'); assert.equal(forB.messages[0].text, 'رسالة 6');
+      assert.equal(forB.messages[24].mine, false, 'message 30 is a\'s'); assert.equal(forB.messages[23].mine, true, 'message 29 is b\'s');
+      // Older, before the oldest of that page: the six before it, oldest first, then nothing.
+      const page = (await older(app, b, id, `?before=${forB.messages[0].id}&limit=10`)).json();
+      assert.deepEqual(page.items.map((m: { text: string }) => m.text), ['السلام عليكم', 'رسالة 1', 'رسالة 2', 'رسالة 3', 'رسالة 4', 'رسالة 5']);
+      assert.equal(page.nextCursor, null);
+      assert.equal((await older(app, b, id, '?before=not-a-uuid')).statusCode, 400);
+      // Read: b's counter to zero, a's untouched.
+      assert.equal((await markRead(app, b, id)).statusCode, 204);
+      assert.equal((await read(app, b, id)).json().thread.unread, 0);
+      assert.equal((await read(app, a, id)).json().thread.unread, 15);
+      assert.deepEqual(refusal(await markRead(app, stranger, id)), { status: 404, code: 'not_found' });
+      // The list orders by last activity and pages by cursor.
+      const id2 = (await open(app, a, stranger.id)).json().id as string;
+      await send(app, a, id2, 'مرحبا');
+      const l1 = (await list(app, a, '?limit=1')).json();
+      assert.equal(l1.items[0].id, id2); assert.ok(l1.nextCursor);
+      const l2 = (await list(app, a, `?limit=1&cursor=${encodeURIComponent(l1.nextCursor)}`)).json();
+      assert.equal(l2.items[0].id, id); assert.equal(l2.nextCursor, null);
+      assert.equal((await list(app, a, '?cursor=garbage')).statusCode, 400);
+    } finally { await app.close(); }
+  });
+  test('a block refuses the send openly on the wire, both directions, and the thread leaves the list', async (t) => {
+    if (needDb(t)) return; const app = serve();
+    try {
+      const id = (await open(app, a, b.id)).json().id as string;
+      await owner!.query('BEGIN'); await owner!.query("SELECT set_config('app.account_id',$1,true), set_config('app.role','user',true)", [b.id]);
+      await owner!.query('INSERT INTO blocks (blocker_id, blocked_id) VALUES ($1, $2) ON CONFLICT DO NOTHING', [b.id, a.id]); await owner!.query('COMMIT');
+      try {
+        assert.deepEqual(refusal(await send(app, a, id, 'بعد الحجب')), { status: 403, code: 'blocked' });
+        assert.deepEqual(refusal(await send(app, b, id, 'بعد الحجب')), { status: 403, code: 'blocked' });
+        assert.ok(!(await list(app, a)).json().items.some((x: { id: string }) => x.id === id), 'a blocked pair\'s thread is still listed');
+      } finally {
+        await owner!.query('BEGIN'); await owner!.query("SELECT set_config('app.account_id',$1,true), set_config('app.role','user',true)", [b.id]);
+        await owner!.query('DELETE FROM blocks WHERE blocker_id = $1 AND blocked_id = $2', [b.id, a.id]); await owner!.query('COMMIT');
+      }
+    } finally { await app.close(); }
+  });
+  test('core: the list and the read are empty for a stranger', async (t) => {
+    if (needDb(t)) return; const app = serve();
+    try {
+      const id = (await open(app, a, b.id)).json().id as string;
+      const session = async (who: Who) => (await owner!.query('SELECT id FROM sessions WHERE account_id = $1 AND revoked_at IS NULL ORDER BY created_at DESC LIMIT 1', [who.id])).rows[0].id as string;
+      const asStranger = { role: 'user' as const, accountId: stranger.id, sessionId: await session(stranger) };
+      assert.ok(!(await withActor(pool!, asStranger, (tx) => myThreads(tx, {}))).items.some((x) => x.id === id), 'a stranger listed somebody else\'s thread');
+      assert.equal(await withActor(pool!, asStranger, (tx) => threadWithMessages(tx, id)), null);
+    } finally { await app.close(); }
+  });
+});

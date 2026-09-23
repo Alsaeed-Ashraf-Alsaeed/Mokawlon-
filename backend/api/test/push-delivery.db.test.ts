@@ -30,7 +30,7 @@ async function asAccount<T>(id: string, work: () => Promise<T>): Promise<T> {
 }
 
 async function clean(): Promise<void> {
-  await owner!.query('DELETE FROM outbox WHERE aggregate = $1', ['notification']);
+  await owner!.query('DELETE FROM outbox WHERE aggregate = ANY($1)', [['notification', 'message']]);
   // A block first, and as its owner: deleting an account cascades into `blocks`, and the
   // trigger there refuses a row that is not the caller's — which blocked this cleanup once.
   const { rows } = await owner!.query('SELECT id FROM accounts WHERE phone = ANY($1)', [[READER, ACTOR]]);
@@ -78,7 +78,7 @@ const outboxLeft = async () => Number((await owner!.query(
 /** Each test starts from an empty queue: a failed event waits for its backoff and would
  *  otherwise be counted by the next test (measured — it was). */
 const emptyQueue = async () => {
-  await owner!.query("DELETE FROM outbox WHERE aggregate = 'notification'");
+  await owner!.query("DELETE FROM outbox WHERE aggregate IN ('notification', 'message')");
   await owner!.query('DELETE FROM notifications WHERE account_id = ANY($1)', [[reader, actor]]);
 };
 /** What the queue did with one notification's event. */
@@ -229,6 +229,40 @@ describe('the worker delivering pushes, as the worker role', () => {
     const spent = Number((await owner!.query(
       'SELECT coalesce(sum(sent), 0) AS n FROM push_quota WHERE account_id = $1', [actor])).rows[0].n);
     assert.equal(spent, 1, `three rounds spent the ceiling ${spent} times`);
+  });
+
+  test('a chat message becomes one push from message.created — the sender\'s name, the words, the thread — and a blocked pair sends nothing (0273)', async (t) => {
+    if (needDb(t)) return;
+    await emptyQueue();
+    await owner!.query("DELETE FROM outbox WHERE aggregate = 'message'");
+    // The reader and the actor talk: the actor sends, the reader's device is buzzed.
+    const conv = await asAccount(actor, async () => (await owner!.query('SELECT conversation_open($1) AS id', [reader])).rows[0].id as string);
+    const msg = await asAccount(actor, async () => (await owner!.query("SELECT id FROM message_send($1, 'وين وصلنا؟', NULL)", [conv])).rows[0].id as string);
+    const s = sender();
+    const out = await deliverPushes(worker!, s, () => {});
+    assert.deepEqual([out.sent, out.nothing, out.retried], [1, 0, 0]);
+    assert.equal(s.sent.length, 1);
+    assert.deepEqual(s.sent[0].targets, [{ token: 'reader-phone-000000000001', platform: 'android' }]);
+    assert.deepEqual([s.sent[0].message.title, s.sent[0].message.body, s.sent[0].message.targetType, s.sent[0].message.targetId], ['فاعل', 'وين وصلنا؟', 'chat', conv]);
+    const done = (await owner!.query("SELECT status::text AS s FROM outbox WHERE aggregate = 'message' AND aggregate_id = $1", [msg])).rows[0];
+    assert.equal(done.s, 'done', 'the message event was not finished');
+    // The reader blocks the actor after a second message was queued: the job answers nothing.
+    const later = await asAccount(actor, async () => (await owner!.query("SELECT id FROM message_send($1, 'رد؟', NULL)", [conv])).rows[0].id as string);
+    await asAccount(reader, () => owner!.query('INSERT INTO blocks (blocker_id, blocked_id) VALUES ($1, $2)', [reader, actor]));
+    try {
+      const s2 = sender();
+      const out2 = await deliverPushes(worker!, s2, () => {});
+      assert.deepEqual([out2.sent, out2.nothing, s2.sent.length], [0, 1, 0]);
+      assert.equal((await owner!.query("SELECT status::text AS s FROM outbox WHERE aggregate = 'message' AND aggregate_id = $1", [later])).rows[0].s, 'done');
+    } finally {
+      await asAccount(reader, () => owner!.query('DELETE FROM blocks WHERE blocker_id = $1 AND blocked_id = $2', [reader, actor]));
+      await owner!.query("DELETE FROM outbox WHERE aggregate = 'message'");
+      // A message is a record (trg_messages_immutable): only the loader may remove the thread,
+      // and the suite's cleanup deletes the accounts as an ordinary owner session.
+      await owner!.query('BEGIN');
+      try { await owner!.query("SELECT set_config('app.role', 'etl', true)"); await owner!.query('DELETE FROM conversations WHERE id = $1', [conv]); await owner!.query('COMMIT'); }
+      catch (e) { await owner!.query('ROLLBACK'); throw e; }
+    }
   });
 
   test('the app role can run neither the claim nor the job', async (t) => {
