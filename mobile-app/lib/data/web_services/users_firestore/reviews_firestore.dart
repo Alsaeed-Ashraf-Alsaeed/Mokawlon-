@@ -152,12 +152,10 @@ class ReviewsFirestore {
   /// under them. Served by the automatic single-field index; no index deploy.
   Future<List<RateModel>> fetchReviews({
     required String subjectPhone,
-    DocumentSnapshot<Object?>? startAfter,
     int limit = pageSize,
   }) async {
     Query<Map<String, dynamic>> query =
         _reviews(subjectPhone).orderBy('date', descending: true).limit(limit);
-    if (startAfter != null) query = query.startAfterDocument(startAfter);
 
     final QuerySnapshot<Map<String, dynamic>> snapshot = await query.get();
     return snapshot.docs

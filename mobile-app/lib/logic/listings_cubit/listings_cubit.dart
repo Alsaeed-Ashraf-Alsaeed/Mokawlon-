@@ -3,7 +3,7 @@
 // المؤلف: السيد بدير
 import 'dart:async';
 
-import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -123,9 +123,9 @@ class ListingsCubit extends Cubit<ListingsStates> {
   bool mineCompleted = false;
   bool adminCompleted = false;
 
-  DocumentSnapshot<Map<String, dynamic>>? _boardCursor;
-  DocumentSnapshot<Map<String, dynamic>>? _mineCursor;
-  DocumentSnapshot<Map<String, dynamic>>? _adminCursor;
+  PageCursor? _boardCursor;
+  PageCursor? _mineCursor;
+  PageCursor? _adminCursor;
 
   DateTime? _stripLoadedAt;
   DateTime? _boardLoadedAt;

@@ -3,7 +3,6 @@
 // المؤلف: السيد بدير
 import 'dart:async';
 
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:real_state/data/marketplace/listing_schema.dart';
 import 'package:real_state/data/models/listing_model.dart';
@@ -434,7 +433,7 @@ class _FakeListings implements ListingsFirestore {
     ListingSort sort = ListingSort.newest,
     num? priceMin,
     num? priceMax,
-    DocumentSnapshot<Map<String, dynamic>>? startAfter,
+    PageCursor? startAfter,
     int? limit,
   }) async {
     offerGroupsAsked.add(offerGroup);
@@ -469,7 +468,7 @@ class _FakeListings implements ListingsFirestore {
   @override
   Future<ListingsPage> fetchMine(
     String phone, {
-    DocumentSnapshot<Map<String, dynamic>>? startAfter,
+    PageCursor? startAfter,
     int? limit,
   }) async {
     mineCalls++;
@@ -480,7 +479,7 @@ class _FakeListings implements ListingsFirestore {
   @override
   Future<ListingsPage> fetchByStatus(
     ListingStatus status, {
-    DocumentSnapshot<Map<String, dynamic>>? startAfter,
+    PageCursor? startAfter,
     int? limit,
   }) async {
     if (_statusIndex >= statusPages.length) return _page(<Listing>[]);

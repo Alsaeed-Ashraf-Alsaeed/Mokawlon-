@@ -2,6 +2,8 @@
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:real_state/data/api/page.dart';
+export 'package:real_state/data/api/page.dart' show PageCursor;
 import 'package:real_state/data/notifications/notification_events.dart';
 import 'package:real_state/data/models/asked_service_model.dart';
 import 'package:real_state/data/models/good_model.dart';
@@ -13,7 +15,7 @@ class NotificationsPageResult {
 
   /// Snapshot to hand back as `startAfter` for the following page; `null` once
   /// there is nothing left.
-  final DocumentSnapshot<Map<String, dynamic>>? cursor;
+  final PageCursor? cursor;
 
   /// `true` once the server has nothing more to give, so a list that is scrolled
   /// to the bottom stops issuing (billed) queries entirely.
@@ -125,12 +127,12 @@ class NotificationsFirestore {
   /// the older list queries skip and duplicate pages.
   Future<NotificationsPageResult> fetchPage({
     required String phone,
-    DocumentSnapshot<Map<String, dynamic>>? startAfter,
+    PageCursor? startAfter,
   }) async {
     Query<Map<String, dynamic>> query =
         _inbox(phone).orderBy('createdAt', descending: true).limit(pageSize);
     if (startAfter != null) {
-      query = query.startAfterDocument(startAfter);
+      query = query.startAfterDocument(startAfter.token as DocumentSnapshot<Object?>);
     }
 
     final QuerySnapshot<Map<String, dynamic>> snapshot = await query.get();
@@ -141,7 +143,7 @@ class NotificationsFirestore {
 
     return NotificationsPageResult(
       notifications: snapshot.docs.map(_toModel).toList(),
-      cursor: snapshot.docs.last,
+      cursor: PageCursor(snapshot.docs.last),
       // A short page already proves the end of the data - no `count()`
       // aggregation, which would be a second billed operation per page.
       completed: snapshot.docs.length < pageSize,

@@ -2,6 +2,8 @@
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:real_state/data/api/page.dart';
+export 'package:real_state/data/api/page.dart' show PageCursor;
 
 import '../../../data.dart';
 import '../../places.dart';
@@ -31,7 +33,7 @@ class PropertiesPage {
   final List<Property> properties;
 
   /// Pass back as `startAfter` to advance. `null` once the end is reached.
-  final DocumentSnapshot<Map<String, dynamic>>? cursor;
+  final PageCursor? cursor;
 
   final bool exhausted;
 
@@ -137,7 +139,7 @@ class PropertiesFirestore {
     PropertySort sort = PropertySort.newest,
     num? priceMin,
     num? priceMax,
-    DocumentSnapshot<Map<String, dynamic>>? startAfter,
+    PageCursor? startAfter,
     int? limit,
   }) {
     Query<Map<String, dynamic>> query = _properties
@@ -203,7 +205,7 @@ class PropertiesFirestore {
   /// `null` reads every state — the "الكل" tab.
   Future<PropertiesPage> fetchByStatus({
     PropertyStatus? status,
-    DocumentSnapshot<Map<String, dynamic>>? startAfter,
+    PageCursor? startAfter,
     int? limit,
   }) {
     Query<Map<String, dynamic>> query = _properties;
@@ -221,7 +223,7 @@ class PropertiesFirestore {
   /// where an author finds a rejection and its reason.
   Future<PropertiesPage> fetchByOwner(
     String phone, {
-    DocumentSnapshot<Map<String, dynamic>>? startAfter,
+    PageCursor? startAfter,
     int? limit,
   }) {
     if (phone.trim().isEmpty) {
@@ -371,11 +373,11 @@ class PropertiesFirestore {
   /// end — no `count()` aggregation involved.
   Future<PropertiesPage> _run(
     Query<Map<String, dynamic>> query, {
-    required DocumentSnapshot<Map<String, dynamic>>? startAfter,
+    required PageCursor? startAfter,
     required int limit,
   }) async {
     Query<Map<String, dynamic>> paged = query.limit(limit);
-    if (startAfter != null) paged = paged.startAfterDocument(startAfter);
+    if (startAfter != null) paged = paged.startAfterDocument(startAfter.token as DocumentSnapshot<Object?>);
 
     final QuerySnapshot<Map<String, dynamic>> snapshot = await paged.get();
     if (snapshot.docs.isEmpty) return PropertiesPage.end;
@@ -385,7 +387,7 @@ class PropertiesFirestore {
           .map((QueryDocumentSnapshot<Map<String, dynamic>> doc) =>
               Property.fromJson(doc.data(), id: doc.id))
           .toList(),
-      cursor: snapshot.docs.last,
+      cursor: PageCursor(snapshot.docs.last),
       exhausted: snapshot.docs.length < limit,
     );
   }

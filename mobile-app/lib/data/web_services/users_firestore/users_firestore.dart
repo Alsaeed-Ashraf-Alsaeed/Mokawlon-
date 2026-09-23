@@ -4,7 +4,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:real_state/data.dart';
 import 'package:real_state/data/api/page.dart';
-export 'package:real_state/data/api/page.dart' show PageRow, QueryPage;
+export 'package:real_state/data/api/page.dart' show PageRow, QueryPage, PageCursor;
 import 'package:real_state/data/models/asked_service_model.dart';
 import 'package:real_state/data/models/verification.dart';
 import 'package:real_state/data/models/json_parsing.dart';

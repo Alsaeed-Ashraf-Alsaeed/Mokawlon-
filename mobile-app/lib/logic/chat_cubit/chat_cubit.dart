@@ -4,7 +4,7 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../data/models/chat_message_model.dart';
@@ -36,7 +36,7 @@ class ChatCubit extends Cubit<ChatStates> {
   /// Whose inbox this is. Needed to work out the *other* party in a thread,
   /// which is the one a block applies to. Set on the first [loadThreads].
   String _myPhone = '';
-  DocumentSnapshot<Map<String, dynamic>>? _threadCursor;
+  PageCursor? _threadCursor;
   bool _threadsCompleted = false;
   bool _loadingThreads = false;
   Completer<void>? _threadsLoad;
@@ -246,8 +246,8 @@ class ChatCubit extends Cubit<ChatStates> {
     _emitRoom(loadingOlder: true);
 
     try {
-      final DocumentSnapshot<Map<String, dynamic>>? anchor =
-          await _firestore.messageSnapshot(chatId, current.first.id);
+      final PageCursor? anchor =
+          await _firestore.messageCursor(chatId, current.first.id);
       if (anchor == null) {
         _loadingOlder = false;
         _reachedStart = true;

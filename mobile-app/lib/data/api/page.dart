@@ -21,6 +21,21 @@
 /// project's are `[owner]`. The HTTP endpoints that replace those feeds return
 /// the same ids as fields, and the adapter fills [ancestors] from them — the
 /// callers do not change again.
+/// Where a list continues from, held by the caller and never looked into.
+///
+/// Today the token is the last document of the previous page (the SDK's own
+/// `startAfterDocument` position); tomorrow it is the API's `nextCursor`
+/// string, carried opaquely and never re-formatted — the two cursor defects
+/// this migration already paid for were a position minted from a display
+/// value and a timestamp re-formatted on the way back. `Object`, not
+/// `dynamic`, so nothing outside the service that minted it can call into it.
+/// `null` means "from the top".
+class PageCursor {
+  const PageCursor(this.token);
+
+  final Object token;
+}
+
 class PageRow {
   const PageRow({
     required this.id,

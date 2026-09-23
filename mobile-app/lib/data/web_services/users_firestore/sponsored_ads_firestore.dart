@@ -2,6 +2,8 @@
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:real_state/data/api/page.dart';
+export 'package:real_state/data/api/page.dart' show PageCursor;
 
 import '../../models/sponsored_ad_model.dart';
 
@@ -31,7 +33,7 @@ class SponsoredAdsPage {
   final List<SponsoredAd> ads;
 
   /// Pass back as `startAfter` to advance. `null` once the end is reached.
-  final DocumentSnapshot<Map<String, dynamic>>? cursor;
+  final PageCursor? cursor;
 
   /// No further page exists behind this one.
   final bool exhausted;
@@ -123,7 +125,7 @@ class SponsoredAdsFirestore {
   /// caller drops expired ads instead — see [SponsoredAd.isExpired].
   Future<SponsoredAdsPage> fetchPage({
     SponsoredAdStatus? status,
-    DocumentSnapshot<Map<String, dynamic>>? startAfter,
+    PageCursor? startAfter,
     int? limit,
   }) {
     Query<Map<String, dynamic>> query = _ads;
@@ -144,7 +146,7 @@ class SponsoredAdsFirestore {
   /// place the [SponsoredAd.reviewNote] is ever shown.
   Future<SponsoredAdsPage> fetchByPublisher(
     String phone, {
-    DocumentSnapshot<Map<String, dynamic>>? startAfter,
+    PageCursor? startAfter,
     int? limit,
   }) {
     if (phone.trim().isEmpty) {
@@ -248,11 +250,11 @@ class SponsoredAdsFirestore {
   /// correctness trap.
   Future<SponsoredAdsPage> _run(
     Query<Map<String, dynamic>> query, {
-    required DocumentSnapshot<Map<String, dynamic>>? startAfter,
+    required PageCursor? startAfter,
     required int limit,
   }) async {
     Query<Map<String, dynamic>> paged = query.limit(limit);
-    if (startAfter != null) paged = paged.startAfterDocument(startAfter);
+    if (startAfter != null) paged = paged.startAfterDocument(startAfter.token as DocumentSnapshot<Object?>);
 
     final QuerySnapshot<Map<String, dynamic>> snapshot = await paged.get();
     // Never `.last` on an unchecked list: an empty page is end-of-data, not
@@ -264,7 +266,7 @@ class SponsoredAdsFirestore {
           .map((QueryDocumentSnapshot<Map<String, dynamic>> doc) =>
               SponsoredAd.fromJson(doc.data(), id: doc.id))
           .toList(),
-      cursor: snapshot.docs.last,
+      cursor: PageCursor(snapshot.docs.last),
       exhausted: snapshot.docs.length < limit,
     );
   }

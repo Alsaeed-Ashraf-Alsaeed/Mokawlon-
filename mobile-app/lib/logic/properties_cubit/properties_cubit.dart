@@ -3,7 +3,7 @@
 // المؤلف: السيد بدير
 import 'dart:async';
 
-import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:real_state/data.dart';
@@ -118,9 +118,9 @@ class PropertiesCubit extends Cubit<PropertiesStates> {
 
   PropertyFilter adminFilter = PropertyFilter.pending;
 
-  DocumentSnapshot<Map<String, dynamic>>? _boardCursor;
-  DocumentSnapshot<Map<String, dynamic>>? _mineCursor;
-  DocumentSnapshot<Map<String, dynamic>>? _adminCursor;
+  PageCursor? _boardCursor;
+  PageCursor? _mineCursor;
+  PageCursor? _adminCursor;
 
   bool boardCompleted = false;
   bool mineCompleted = false;

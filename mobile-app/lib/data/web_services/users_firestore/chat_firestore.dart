@@ -2,6 +2,8 @@
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:real_state/data/api/page.dart';
+export 'package:real_state/data/api/page.dart' show PageCursor;
 
 import '../../models/chat_message_model.dart';
 import '../../models/chat_thread_model.dart';
@@ -19,7 +21,7 @@ class ChatPage<T> {
   });
 
   final List<T> items;
-  final DocumentSnapshot<Map<String, dynamic>>? cursor;
+  final PageCursor? cursor;
   final bool hasMore;
 }
 
@@ -94,14 +96,14 @@ class ChatFirestore {
   /// Newest-first page of conversations.
   Future<ChatPage<ChatThreadModel>> fetchThreads({
     required String myPhone,
-    DocumentSnapshot<Map<String, dynamic>>? cursor,
+    PageCursor? cursor,
   }) async {
     Query<Map<String, dynamic>> query = _chats
         .where('participants', arrayContains: myPhone)
         .orderBy('lastMessageAt', descending: true)
         .limit(threadsPageSize);
 
-    if (cursor != null) query = query.startAfterDocument(cursor);
+    if (cursor != null) query = query.startAfterDocument(cursor.token as DocumentSnapshot<Object?>);
 
     final QuerySnapshot<Map<String, dynamic>> snap = await query.get();
     final List<ChatThreadModel> items = <ChatThreadModel>[];
@@ -115,7 +117,7 @@ class ChatFirestore {
 
     return ChatPage<ChatThreadModel>(
       items: items,
-      cursor: snap.docs.isEmpty ? cursor : snap.docs.last,
+      cursor: snap.docs.isEmpty ? cursor : PageCursor(snap.docs.last),
       // A short page proves the end without paying for a count() aggregation.
       hasMore: snap.docs.length >= threadsPageSize,
     );
@@ -146,11 +148,11 @@ class ChatFirestore {
   /// One-shot page of OLDER messages, for scroll-back.
   Future<ChatPage<ChatMessageModel>> fetchOlderMessages({
     required String chatId,
-    required DocumentSnapshot<Map<String, dynamic>> before,
+    required PageCursor before,
   }) async {
     final QuerySnapshot<Map<String, dynamic>> snap = await _messages(chatId)
         .orderBy('sentAt', descending: true)
-        .startAfterDocument(before)
+        .startAfterDocument(before.token as DocumentSnapshot<Object?>)
         .limit(messagesPageSize)
         .get();
 
@@ -163,19 +165,23 @@ class ChatFirestore {
 
     return ChatPage<ChatMessageModel>(
       items: items,
-      cursor: snap.docs.isEmpty ? before : snap.docs.last,
+      cursor: snap.docs.isEmpty ? before : PageCursor(snap.docs.last),
       hasMore: snap.docs.length >= messagesPageSize,
     );
   }
 
-  /// Raw snapshot for a message id, needed as a pagination cursor.
-  Future<DocumentSnapshot<Map<String, dynamic>>?> messageSnapshot(
+  /// The cursor for "older than this message", minted from a message id —
+  /// the one cursor in the app rebuilt from a value on screen rather than
+  /// carried, at the price of one document read. `null` for a message that
+  /// no longer exists. (Was `messageSnapshot`, which returned the raw
+  /// document; the caller never looked into it.)
+  Future<PageCursor?> messageCursor(
     String chatId,
     String messageId,
   ) async {
     final DocumentSnapshot<Map<String, dynamic>> doc =
         await _messages(chatId).doc(messageId).get();
-    return doc.exists ? doc : null;
+    return doc.exists ? PageCursor(doc) : null;
   }
 
   /// What the thread list shows for a photo message. Also what the push

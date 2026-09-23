@@ -8,7 +8,7 @@ import 'package:real_state/data/models/my_offer.dart';
 import 'package:real_state/data/models/service_application_model.dart';
 import 'package:real_state/data/models/verification.dart';
 
-import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_styled_toast/flutter_styled_toast.dart';
 import 'package:image_picker/image_picker.dart';

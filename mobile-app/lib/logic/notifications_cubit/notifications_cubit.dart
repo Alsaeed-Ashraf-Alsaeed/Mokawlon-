@@ -3,7 +3,7 @@
 // المؤلف: السيد بدير
 import 'dart:async';
 
-import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:real_state/data/models/asked_service_model.dart';
@@ -62,7 +62,7 @@ class NotificationsCubit extends Cubit<NotificationsStates> {
   bool completed = false;
 
   StreamSubscription<UnreadSnapshot>? _unreadSubscription;
-  DocumentSnapshot<Map<String, dynamic>>? _cursor;
+  PageCursor? _cursor;
   DateTime? _firstPageLoadedAt;
 
   /// The last badge snapshot, kept **unfiltered**.
@@ -336,7 +336,7 @@ class NotificationsCubit extends Cubit<NotificationsStates> {
   /// Loads the page after the current cursor. A no-op once [completed].
   Future<void> loadMore() async {
     if (phone.isEmpty || completed || _loadingMore || _loadingFirstPage) return;
-    final DocumentSnapshot<Map<String, dynamic>>? cursor = _cursor;
+    final PageCursor? cursor = _cursor;
     if (cursor == null) return;
 
     _loadingMore = true;

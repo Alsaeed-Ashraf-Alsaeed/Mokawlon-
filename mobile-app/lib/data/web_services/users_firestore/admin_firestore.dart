@@ -2,6 +2,8 @@
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:real_state/data/api/page.dart';
+export 'package:real_state/data/api/page.dart' show PageCursor;
 
 import '../../models/complaint.dart';
 import '../../models/content_report_model.dart';
@@ -37,7 +39,7 @@ class AdminFirestore {
   /// needed — and that one is declared in `firestore.indexes.json`.
   Future<List<ContentReport>> fetchReports({
     ReportStatus? status,
-    DocumentSnapshot<Object?>? startAfter,
+    PageCursor? startAfter,
     int limit = pageSize,
   }) async {
     Query<Map<String, dynamic>> query = _reports;
@@ -45,14 +47,14 @@ class AdminFirestore {
       query = query.where('status', isEqualTo: status.name);
     }
     query = query.orderBy('createdAt', descending: true).limit(limit);
-    if (startAfter != null) query = query.startAfterDocument(startAfter);
+    if (startAfter != null) query = query.startAfterDocument(startAfter.token as DocumentSnapshot<Object?>);
 
     final QuerySnapshot<Map<String, dynamic>> snapshot = await query.get();
     // An empty page keeps the cursor it was asked from. Nulling it there sent
     // the next "load more" back to page one and re-listed every report
     // already on screen. A fresh first page (no [startAfter]) still resets.
     _reportCursor = snapshot.docs.isNotEmpty
-        ? snapshot.docs.last
+        ? PageCursor(snapshot.docs.last)
         : (startAfter == null ? null : _reportCursor);
     return snapshot.docs
         .map((QueryDocumentSnapshot<Map<String, dynamic>> doc) =>
@@ -61,8 +63,8 @@ class AdminFirestore {
   }
 
   /// Cursor of the last [fetchReports] page, for the caller's "load more".
-  DocumentSnapshot<Object?>? _reportCursor;
-  DocumentSnapshot<Object?>? get reportCursor => _reportCursor;
+  PageCursor? _reportCursor;
+  PageCursor? get reportCursor => _reportCursor;
 
   /// Closes one report: what was decided, by whom, when, and (optionally) what
   /// was done about it.
@@ -104,7 +106,7 @@ class AdminFirestore {
   Future<List<AdminComplaint>> fetchComplaints({
     required List<ComplaintStatus> statuses,
     bool newestFirst = false,
-    DocumentSnapshot<Object?>? startAfter,
+    PageCursor? startAfter,
     int limit = pageSize,
   }) async {
     Query<Map<String, dynamic>> query = _complaints
@@ -112,13 +114,13 @@ class AdminFirestore {
             whereIn: statuses.map((ComplaintStatus s) => s.key).toList())
         .orderBy('createdAt', descending: newestFirst)
         .limit(limit);
-    if (startAfter != null) query = query.startAfterDocument(startAfter);
+    if (startAfter != null) query = query.startAfterDocument(startAfter.token as DocumentSnapshot<Object?>);
 
     final QuerySnapshot<Map<String, dynamic>> snapshot = await query.get();
     // See `fetchReports`: an empty page keeps the cursor it was asked from, so
     // "load more" does not silently restart at page one.
     _complaintCursor = snapshot.docs.isNotEmpty
-        ? snapshot.docs.last
+        ? PageCursor(snapshot.docs.last)
         : (startAfter == null ? null : _complaintCursor);
     return snapshot.docs
         .map((QueryDocumentSnapshot<Map<String, dynamic>> doc) =>
@@ -126,8 +128,8 @@ class AdminFirestore {
         .toList();
   }
 
-  DocumentSnapshot<Object?>? _complaintCursor;
-  DocumentSnapshot<Object?>? get complaintCursor => _complaintCursor;
+  PageCursor? _complaintCursor;
+  PageCursor? get complaintCursor => _complaintCursor;
 
   /// Moves a complaint, recording the action taken.
   ///

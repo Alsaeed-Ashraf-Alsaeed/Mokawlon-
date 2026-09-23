@@ -2,6 +2,8 @@
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:real_state/data/api/page.dart';
+export 'package:real_state/data/api/page.dart' show PageCursor;
 
 import '../../../data.dart';
 import '../../marketplace/listing_schema.dart';
@@ -29,7 +31,7 @@ class ListingsPage {
   final List<Listing> listings;
 
   /// Pass back as `startAfter` to advance. `null` once the end is reached.
-  final DocumentSnapshot<Map<String, dynamic>>? cursor;
+  final PageCursor? cursor;
 
   final bool exhausted;
 
@@ -125,7 +127,7 @@ class ListingsFirestore {
     ListingSort sort = ListingSort.newest,
     num? priceMin,
     num? priceMax,
-    DocumentSnapshot<Map<String, dynamic>>? startAfter,
+    PageCursor? startAfter,
     int? limit,
   }) {
     Query<Map<String, dynamic>> query = _listings
@@ -190,7 +192,7 @@ class ListingsFirestore {
   /// something is still in review or was refused, and reads the reason.
   Future<ListingsPage> fetchMine(
     String phone, {
-    DocumentSnapshot<Map<String, dynamic>>? startAfter,
+    PageCursor? startAfter,
     int? limit,
   }) {
     if (phone.isEmpty) return Future<ListingsPage>.value(ListingsPage.end);
@@ -206,7 +208,7 @@ class ListingsFirestore {
   /// The review queue.
   Future<ListingsPage> fetchByStatus(
     ListingStatus status, {
-    DocumentSnapshot<Map<String, dynamic>>? startAfter,
+    PageCursor? startAfter,
     int? limit,
   }) {
     return _run(
@@ -313,11 +315,11 @@ class ListingsFirestore {
 
   Future<ListingsPage> _run(
     Query<Map<String, dynamic>> query, {
-    DocumentSnapshot<Map<String, dynamic>>? startAfter,
+    PageCursor? startAfter,
     required int limit,
   }) async {
     Query<Map<String, dynamic>> q = query.limit(limit);
-    if (startAfter != null) q = q.startAfterDocument(startAfter);
+    if (startAfter != null) q = q.startAfterDocument(startAfter.token as DocumentSnapshot<Object?>);
     final QuerySnapshot<Map<String, dynamic>> snap = await q.get();
     final List<Listing> rows = snap.docs
         .map((QueryDocumentSnapshot<Map<String, dynamic>> d) =>
@@ -325,7 +327,7 @@ class ListingsFirestore {
         .toList();
     return ListingsPage(
       listings: rows,
-      cursor: snap.docs.isEmpty ? null : snap.docs.last,
+      cursor: snap.docs.isEmpty ? null : PageCursor(snap.docs.last),
       exhausted: snap.docs.length < limit,
     );
   }
