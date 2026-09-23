@@ -86,7 +86,8 @@ describe('a report is filed (O1)', () => {
   test('signed in or a guest; the id only; not oneself; not nobody; the moderators are told; the address has a share', async (t) => {
     if (needDb(t)) return; await freshMeter(); const app = serve();
     try {
-      const inboxBefore = Number((await owner!.query("SELECT count(*) FROM notifications WHERE account_id = $1 AND title = 'بلاغ جديد'", [moderator.id])).rows[0].count);
+      await owner!.query('BEGIN'); await owner!.query("SELECT set_config('app.role','etl',true)"); await owner!.query("DELETE FROM notifications WHERE account_id = $1 AND title = 'بلاغ جديد'", [moderator.id]); await owner!.query('COMMIT');
+      const inboxBefore = 0;
       const mine = await file(app, reporter.headers, { reportedUserId: reported.id, kind: 'profile', reason: 'spam', details: 'يرسل رسائل مكررة' });
       assert.equal(mine.statusCode, 200, mine.body); assert.deepEqual(Object.keys(mine.json()), ['id']);
       const { rows: [r] } = await owner!.query('SELECT reporter_id, reported_id, status FROM reports WHERE id = $1', [mine.json().id]);
@@ -98,8 +99,14 @@ describe('a report is filed (O1)', () => {
       assert.deepEqual(refusal(await file(app, reporter.headers, { reportedUserId: NOWHERE, kind: 'profile', reason: 'spam' })), { status: 404, code: 'not_found' });
       assert.equal((await file(app, reporter.headers, { reportedUserId: reported.id, kind: 'tiktok', reason: 'spam' })).statusCode, 400);
       assert.equal((await file(app, { ...APP, authorization: 'Bearer not-a-token' }, { reportedUserId: reported.id, kind: 'profile', reason: 'spam' })).statusCode, 401, 'a bad token filed as a guest');
-      // The moderator was told, once per filing; the filer reads nothing back.
-      assert.equal(Number((await owner!.query("SELECT count(*) FROM notifications WHERE account_id = $1 AND title = 'بلاغ جديد'", [moderator.id])).rows[0].count), inboxBefore + 2);
+      // The moderator was told ONCE for the two filings (0290: one notice per quarter hour, whatever
+      // the filers do), and the filer reads nothing back.
+      assert.equal(Number((await owner!.query("SELECT count(*) FROM notifications WHERE account_id = $1 AND title = 'بلاغ جديد'", [moderator.id])).rows[0].count), inboxBefore + 1, 'a moderator is told per filing');
+      // A notice older than the quarter hour does not cover a new filing.
+      await owner!.query('BEGIN'); await owner!.query("SELECT set_config('app.role','etl',true)");
+      await owner!.query("UPDATE notifications SET created_at = now() - interval '16 minutes' WHERE account_id = $1 AND title = 'بلاغ جديد'", [moderator.id]); await owner!.query('COMMIT');
+      assert.equal((await file(app, reporter.headers, { reportedUserId: reported.id, kind: 'review', reason: 'other' })).statusCode, 200);
+      assert.equal(Number((await owner!.query("SELECT count(*) FROM notifications WHERE account_id = $1 AND title = 'بلاغ جديد'", [moderator.id])).rows[0].count), inboxBefore + 2, 'the quarter hour did not reopen');
       assert.deepEqual(refusal(await queue(app, reporter)), { status: 403, code: 'forbidden', reason: 'not_elevated' });
       // Core, as the control: a guest (no actor) files with no address and learns only the id.
       const viaCore = await withActor(pool!, { role: 'anon' }, (tx) => fileReport(tx, { reportedUserId: reported.id, kind: 'review', reason: 'scam' }, null));

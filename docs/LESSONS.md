@@ -1402,3 +1402,15 @@ cursor could represent — a cursor's precision is checked against the column's.
 The arm that pins it: every row of the fixture inside ONE millisecond, one
 microsecond apart, a page smaller than the set, and the walk asserted to return
 the whole set exactly once and in order. (`mokawlon-c8`, batch 46b.)
+
+## `INSERT … RETURNING` is a read
+
+A table whose writers may not read it cannot use `RETURNING` at all: under row
+security the returned row must pass the SELECT policy as well as the INSERT
+one, and where no SELECT policy admits the writer the insert itself is refused
+as «new row violates row-level security policy» — a 500 that reads as a broken
+insert. `reports` is that shape (a filer inserts, only a moderator reads), and
+so is `verification_document_views`. Mint the id in the caller and insert it;
+the writer learns what it chose, and RLS keeps the register's read where it
+belongs. (`mokawlon-c8`, batch 47: the filer's no-read is a property of the
+policies, not of the routes.)
