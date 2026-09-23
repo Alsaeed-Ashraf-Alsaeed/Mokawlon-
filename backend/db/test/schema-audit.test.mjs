@@ -2822,6 +2822,7 @@ describe('nothing is declared and then forgotten', () => {
       'complaint_track_timeline', 'complaint_track_evidence',  // 43: the pair's readers (0275)
       'complaint_evidence_completing', 'complaint_evidence_complete',  // 44: a file's two moments (0277)
       'complaint_evidence_stale', 'complaint_evidence_forget', 'complaint_evidence_change_guard',
+      'complaint_takes_evidence',                            // 44 fix: the one question both halves ask (0278)
       'complaint_intake_quota', 'complaint_track_quota',  // published ceilings
       'complaints_guard', 'complaint_counter_guard',      // the register's lock
       'complaint_evidence_guard',
@@ -3527,6 +3528,8 @@ describe('a grant cannot be talked into anything', () => {
         // word; the sweep's two answer rows and a count, and delete only what never completed.
         'complaint_attach', 'complaint_evidence_completing', 'complaint_evidence_complete',
         'complaint_evidence_stale', 'complaint_evidence_forget']],
+      ['decides WHETHER a case still takes evidence — asked by both halves of the attach (0278) — and its answer is a stage\'s audience, not a value stored',
+       ['complaint_takes_evidence']],
       ['a JS helper in the exporter shares the name; the SQL digest is reached, and pinned, through '
        + 'complaint_digest', ['digest']],
       // `pg_trgm`'s own function, read by D3's duplicate check (0028 batch). It computes and

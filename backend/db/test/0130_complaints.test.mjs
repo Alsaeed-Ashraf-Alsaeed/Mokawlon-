@@ -453,6 +453,30 @@ describe('the complainant’s own three actions', () => {
     await assert.rejects(() => db.query(`UPDATE complaint_evidence SET completed_at = now() - interval '1 day' WHERE object_path = $1`, [key]), (e) => e.constraint === 'evidence_record');
   });
 
+  test('a closed case takes a pending file quietly, and the guard compares the whole row (0278, c8)', async () => {
+    const { case_number, phone } = await file();
+    await db.query(`SELECT complaint_attach($1,$2,'قبل السحب','image/png',10)`, [case_number, phone]);
+    await db.query('SELECT complaint_withdraw($1,$2)', [case_number, phone]);
+    await assert.rejects(() => db.query(`SELECT complaint_attach($1,$2,'بعد السحب','image/png',10)`, [case_number, phone]), (e) => e.constraint === 'case_closed');
+    // The two halves of one action answer the same question: the finish lands the bytes and writes the register's own line, not the complainant's.
+    assert.equal(await one(`SELECT complaint_evidence_complete($1,$2,1,10,'image/png') AS v`, [case_number, phone]), 'completed');
+    const stages = (await db.query(`SELECT t.public, t.note FROM complaint_timeline t JOIN complaints c ON c.id = t.complaint_id WHERE c.case_number = $1 ORDER BY t.ordinal`, [case_number])).rows;
+    assert.deepEqual(stages.map((r) => [r.public, /أرفق/.test(r.note)]), [[true, false], [true, false], [false, true]], 'the after-closure attachment is a public line');
+    assert.equal((await db.query('SELECT * FROM complaint_track_timeline($1,$2)', [case_number, phone])).rows.length, 2, 'the complainant sees a line appended after their withdrawal');
+    assert.deepEqual((await db.query('SELECT ordinal FROM complaint_track_evidence($1,$2)', [case_number, phone])).rows.map((r) => r.ordinal), [1], 'the landed file is not listed');
+    // The guard compares the ROW: a column that does not exist today is refused in the one admitted UPDATE the day it does.
+    const other = await file();
+    await db.query(`SELECT complaint_attach($1,$2,'غدًا','image/png',10)`, [other.case_number, other.phone]);
+    await db.query('BEGIN');
+    try {
+      await db.query('ALTER TABLE complaint_evidence ADD COLUMN probe_column text');
+      await assert.rejects(() => db.query(`UPDATE complaint_evidence SET completed_at = now(), probe_column = 'x' WHERE object_path = $1`, [`evidence/${other.case_number}/1.png`]),
+        (e) => e.constraint === 'evidence_record', 'a column added tomorrow is writable in the completion UPDATE');
+    } finally { await db.query('ROLLBACK'); }
+    assert.equal(await one(`SELECT count(*)::int AS v FROM information_schema.columns WHERE table_name = 'complaint_evidence' AND column_name = 'probe_column'`), 0, 'the probe column survived');
+    assert.equal(await one(`SELECT complaint_evidence_complete($1,$2,1,10,'image/png') AS v`, [other.case_number, other.phone]), 'completed', 'the guard refuses the honest completion');
+  });
+
   test('a signature nobody finished holds its number for an hour, then the worker lets it go and the number is free again (0277)', async () => {
     const worker = new pg.Client({ connectionString: databaseUrl().replace('mokawlon_owner', 'mokawlon_worker') });
     await worker.connect();
