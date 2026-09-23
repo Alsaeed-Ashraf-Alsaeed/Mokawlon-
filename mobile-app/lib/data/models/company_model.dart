@@ -7,6 +7,11 @@ import 'verification.dart';
 class UserModel {
   String name, location, date, serial,imageUrl,hourlyRate,aboutMe;
   String phone, stars;
+
+  /// The API's identity for this account (54b): the uuid and the address a
+  /// profile is fetched by (C2), where the Firestore document was keyed by the
+  /// phone. '' on a document; never written back (`toJson` omits both).
+  String apiId, slug;
   List services=[];
   List jobsDone=[];
   List assessments=[];
@@ -160,6 +165,8 @@ class UserModel {
     required this.services,
     required this.comments,
     required this.phone,
+    this.apiId = '',
+    this.slug = '',
     required this.stars,
     required this.wasCustomer,
     required this.jobsDone,
@@ -228,6 +235,8 @@ class UserModel {
       services: asList(e['services']),
       comments: asList(e['comments']),
       phone: asString(e['phone']),
+      apiId: asString(e['apiId']),
+      slug: asString(e['slug']),
       // Stored as a String but semantically numeric: tolerate documents that
       // hold a number here instead of text.
       stars: asString(e['stars']),

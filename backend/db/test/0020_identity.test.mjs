@@ -77,6 +77,11 @@ describe('every field of the user document has somewhere to go', () => {
     verificationNote: 'verification_note',
     nafathVerified: 'nafath_verified_at',   // boolean and stamp are one fact
     nafathVerifiedAt: 'nafath_verified_at',
+    // Not document fields: the API adapter's keys (54b), read by `fromJson` from a card and
+    // landing on the columns they came FROM — the uuid and the address (0020). A document
+    // never carries them; `toJson` never writes them.
+    apiId: 'id',
+    slug: 'slug',
   };
 
   /** Document field -> the migration that takes it. */

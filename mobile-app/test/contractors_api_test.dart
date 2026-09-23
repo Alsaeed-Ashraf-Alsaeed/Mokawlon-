@@ -1,0 +1,166 @@
+// The contractors directory over HTTP, driven by a MockClient: what the client
+// sends for each filter shape (the picker's Arabic words → the API's ids), what
+// it makes of a card, how its cursor registry walks, and what it refuses to
+// trust. Phone-shaped fixtures are declared in backend/etl/fixtures/known-numbers.txt.
+import 'dart:convert';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:real_state/data/api/api_client.dart';
+import 'package:real_state/data/api/contractors_api.dart';
+import 'package:real_state/data/api/page.dart';
+import 'package:real_state/data/api/places_api.dart';
+import 'package:real_state/data/api/trades_api.dart';
+import 'package:real_state/data/models/company_model.dart';
+import 'package:real_state/data/models/verification.dart';
+
+const Map<String, dynamic> _places = <String, dynamic>{
+  'regions': <Map<String, dynamic>>[<String, dynamic>{'id': 1, 'name': 'منطقة الرياض'}],
+  'cities': <Map<String, dynamic>>[
+    <String, dynamic>{'id': 10, 'name': 'الرياض', 'regionId': 1, 'isRegion': true},
+    <String, dynamic>{'id': 11, 'name': 'الخرج', 'regionId': 1, 'isRegion': false},
+  ],
+  'districts': <Map<String, dynamic>>[],
+};
+const Map<String, dynamic> _trades = <String, dynamic>{
+  'items': <Map<String, dynamic>>[
+    <String, dynamic>{'id': 3, 'label': 'سباكة'},
+    <String, dynamic>{'id': 7, 'label': 'كهرباء'},
+  ],
+};
+
+Map<String, dynamic> _card(String id, {List<int> trades = const <int>[3, 7], num? ratingAvg = 4.6, num? responseMinutes = 40, bool? isAvailable}) => <String, dynamic>{
+      'id': id, 'slug': 'مؤسسة-$id', 'name': 'مؤسسة $id', 'imageUrl': 'https://files.mokawlon.com/public/images/$id.webp',
+      'aboutMe': 'نبذة', 'cityId': 11, 'regionId': 1, 'verified': true, if (isAvailable != null) 'isAvailable': isAvailable,
+      'ratingCount': 12, 'ratingAvg': ratingAvg, 'trades': trades, 'portfolioCount': 4, 'responseMinutes': responseMinutes,
+      'joinedAt': '2025-03-09',
+    };
+
+class _Server {
+  _Server(this.handler);
+  final http.Response Function(http.Request) handler;
+  final List<http.Request> requests = <http.Request>[];
+  ContractorsApi api() {
+    final ApiClient client = ApiClient(
+      baseUrl: 'https://mokawlon.test/api/v1', build: '34', platform: 'android',
+      client: MockClient((http.Request req) async {
+        requests.add(req);
+        if (req.url.path.endsWith('/places')) return http.Response(jsonEncode(_places), 200, headers: _json);
+        if (req.url.path.endsWith('/trades')) return http.Response(jsonEncode(_trades), 200, headers: _json);
+        return handler(req);
+      }),
+    );
+    return ContractorsApi(client, PlacesApi(client), TradesApi(client));
+  }
+}
+
+const Map<String, String> _json = <String, String>{'content-type': 'application/json; charset=utf-8'};
+http.Response _ok(Object body) => http.Response(jsonEncode(body), 200, headers: _json);
+Iterable<http.Request> _directory(_Server s) => s.requests.where((http.Request r) => r.url.path == '/api/v1/contractors');
+
+void main() {
+  group('the directory request', () {
+    test('a trade label becomes trade=, a city city=, a region region=, the sort word; the cursor walks per filter shape', () async {
+      int calls = 0;
+      final _Server s = _Server((http.Request req) => _ok(<String, dynamic>{'items': <dynamic>[_card('c${calls++}')], 'nextCursor': 'cur-$calls'}));
+      final ContractorsApi api = s.api();
+      final QueryPage first = await api.paginateAllWorkers(reset: true, service: 'سباكة', location: 'الخرج');
+      expect(_directory(s).last.url.queryParameters, <String, String>{'trade': '3', 'city': '11', 'sort': 'newest', 'limit': '15'});
+      expect(first.exhausted, isFalse);
+      // The next call on the SAME shape carries the token; a different shape starts fresh.
+      await api.paginateAllWorkers(service: 'سباكة', location: 'الخرج');
+      expect(_directory(s).last.url.queryParameters['cursor'], 'cur-1');
+      await api.paginateAllWorkers(reset: true, byRating: true, location: 'الرياض');
+      expect(_directory(s).last.url.queryParameters, <String, String>{'region': '10', 'sort': 'rating', 'limit': '15'});
+      await api.paginateAllWorkers(byRating: true, location: 'الرياض');
+      expect(_directory(s).last.url.queryParameters['cursor'], 'cur-3');
+      // reset on the first shape starts it over.
+      await api.paginateAllWorkers(reset: true, service: 'سباكة', location: 'الخرج');
+      expect(_directory(s).last.url.queryParameters.containsKey('cursor'), isFalse);
+      expect(s.requests.where((http.Request r) => r.url.path.endsWith('/places')).length, 1);
+      expect(s.requests.where((http.Request r) => r.url.path.endsWith('/trades')).length, 1);
+    });
+
+    test('an unknown trade label or place matches nothing without a request; the sentinel is no place', () async {
+      final _Server s = _Server((http.Request req) => _ok(<String, dynamic>{'items': <dynamic>[], 'nextCursor': null}));
+      final ContractorsApi api = s.api();
+      final QueryPage none = await api.paginateAllWorkers(reset: true, service: 'مهنة لا وجود لها');
+      expect(none.exhausted, isTrue);
+      expect(_directory(s), isEmpty);
+      await api.paginateAllWorkers(reset: true, location: 'الكل');
+      expect(_directory(s).last.url.queryParameters.containsKey('city'), isFalse);
+      expect(_directory(s).last.url.queryParameters.containsKey('region'), isFalse);
+    });
+
+    test('exhausted is the absence of a cursor, and a spent shape issues no further request', () async {
+      final _Server s = _Server((http.Request req) => _ok(<String, dynamic>{'items': List<dynamic>.generate(15, (int i) => _card('r$i')), 'nextCursor': null}));
+      final ContractorsApi api = s.api();
+      final QueryPage page = await api.paginateAllWorkers(reset: true);
+      expect(page.length, 15);
+      expect(page.exhausted, isTrue);
+      final int before = _directory(s).length;
+      final QueryPage again = await api.paginateAllWorkers();
+      expect(again.exhausted, isTrue);
+      expect(again.isEmpty, isTrue);
+      expect(_directory(s).length, before, reason: 'a spent cursor issues no query');
+    });
+  });
+
+  group('what comes back', () {
+    test('a card becomes the model the directory card reads: names, chips, rating, badge, response label, identity', () async {
+      final _Server s = _Server((http.Request req) => _ok(<String, dynamic>{'items': <dynamic>[_card('a')], 'nextCursor': null}));
+      final QueryPage page = await s.api().paginateAllWorkers(reset: true);
+      final UserModel u = UserModel.fromJson(page.wellFormed.single.data);
+      expect(page.rows.single.id, 'a');
+      expect(u.apiId, 'a');
+      expect(u.slug, 'مؤسسة-a');
+      expect(u.name, 'مؤسسة a');
+      expect(u.location, 'الخرج');
+      expect(u.services, <String>['سباكة', 'كهرباء']);
+      expect(u.commulativeRating, 4.6);
+      expect(u.ratingCount, 12);
+      expect(u.verificationStatus, VerificationStatus.verified);
+      expect(u.isVerified, isTrue);
+      expect(u.isAvailable, isTrue, reason: 'absent isAvailable is the model default, true');
+      expect(u.responseMinutes, 40);
+      expect(u.date, '2025-03-09');
+      expect(u.wasCustomer, isFalse);
+      expect(u.phone, '', reason: 'the directory withholds the phone by design');
+      expect(u.jobsDone, isEmpty);
+      expect(u.projects, isEmpty);
+      expect(u.nafathVerified, isFalse);
+    });
+
+    test('null rating is «جديد», an unknown trade id is no chip, an explicit isAvailable false is kept, no response figure is no badge', () async {
+      final _Server s = _Server((http.Request req) => _ok(<String, dynamic>{
+            'items': <dynamic>[_card('n', ratingAvg: null, trades: const <int>[3, 999], responseMinutes: null, isAvailable: false)],
+            'nextCursor': null,
+          }));
+      final UserModel u = UserModel.fromJson((await s.api().paginateAllWorkers(reset: true)).wellFormed.single.data);
+      expect(u.commulativeRating, isNull);
+      expect(u.services, <String>['سباكة']);
+      expect(u.isAvailable, isFalse);
+      expect(u.responseMinutes, isNull);
+    });
+
+    test('a stray phone on a card is not trusted, and a row without an id is dropped', () async {
+      final _Server s = _Server((http.Request req) => _ok(<String, dynamic>{
+            'items': <dynamic>[_card('p')..['phone'] = '+966552180142', <String, dynamic>{'name': 'بلا معرف'}],
+            'nextCursor': null,
+          }));
+      final QueryPage page = await s.api().paginateAllWorkers(reset: true);
+      expect(page.length, 1);
+      expect(UserModel.fromJson(page.rows.single.data).phone, '');
+    });
+  });
+
+  group('when the API says no', () {
+    test('bad_cursor is the code; the network is status 0', () async {
+      final _Server s = _Server((http.Request req) => http.Response(jsonEncode(<String, dynamic>{'error': <String, dynamic>{'code': 'bad_cursor'}}), 400, headers: _json));
+      await expectLater(s.api().paginateAllWorkers(reset: true), throwsA(isA<ApiException>().having((ApiException e) => e.code, 'code', 'bad_cursor')));
+      final _Server down = _Server((http.Request req) => throw Exception('refused'));
+      await expectLater(down.api().paginateAllWorkers(reset: true), throwsA(isA<ApiException>().having((ApiException e) => e.isNetwork, 'isNetwork', isTrue)));
+    });
+  });
+}

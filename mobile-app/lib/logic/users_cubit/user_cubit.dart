@@ -3,6 +3,9 @@
 // المؤلف: السيد بدير
 import 'dart:async';
 import 'dart:io';
+import 'package:real_state/data/api/api_config.dart';
+import 'package:real_state/data/api/contractors_api.dart';
+import 'package:real_state/data/api/contractors_reads.dart';
 import 'package:real_state/data/arabic_text.dart';
 import 'package:real_state/data/models/my_offer.dart';
 import 'package:real_state/data/models/service_application_model.dart';
@@ -46,6 +49,15 @@ class UsersCubit extends Cubit<UserStates> {
       : _notifications = notificationsFirestore ?? NotificationsFirestore(),
         super(UserInitialStates());
   UsersFirestore usersFirestore = UsersFirestore();
+
+  /// The directory feed: the API when the build names one, else the same
+  /// `usersFirestore` the writes use. A test sets [contractorsReads] (or
+  /// `usersFirestore`) BEFORE the first feed call — the choice is made once,
+  /// on first use, because tests inject after construction.
+  ContractorsReads? contractorsReads;
+  ContractorsReads? _readsChosen;
+  ContractorsReads get _reads => _readsChosen ??=
+      contractorsReads ?? (ApiConfig.enabled ? ContractorsApi.fromEnvironment() : usersFirestore);
   UserModel? currentUserModel;
   Storage storage = Storage();
 
@@ -379,7 +391,7 @@ class UsersCubit extends Cubit<UserStates> {
 
     await _runGuarded('workers', () async {
       try {
-        final QueryPage page = await usersFirestore.paginateAllWorkers(
+        final QueryPage page = await _reads.paginateAllWorkers(
           location: wantedCity,
           reset: wantsFirstPage,
           service: service,
@@ -419,7 +431,7 @@ class UsersCubit extends Cubit<UserStates> {
 
     await _runGuarded(key, () async {
       try {
-        final QueryPage page = await usersFirestore.paginateAllWorkers(
+        final QueryPage page = await _reads.paginateAllWorkers(
             byRating: true, reset: wantsFirstPage);
 
         workersByRating.addAll(page.wellFormed

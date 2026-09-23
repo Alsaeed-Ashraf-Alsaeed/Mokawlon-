@@ -3,6 +3,7 @@
 // المؤلف: السيد بدير
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:real_state/data.dart';
+import 'package:real_state/data/api/contractors_reads.dart';
 import 'package:real_state/data/api/page.dart';
 export 'package:real_state/data/api/page.dart' show PageRow, QueryPage, PageCursor;
 import 'package:real_state/data/models/asked_service_model.dart';
@@ -79,7 +80,7 @@ Query _whereLocation(Query query, String? location) {
   return query.where('location', whereIn: values);
 }
 
-class UsersFirestore {
+class UsersFirestore implements ContractorsReads {
   UsersFirestore({FirebaseFirestore? firestore}) : _injectedDb = firestore;
 
   final FirebaseFirestore? _injectedDb;
@@ -266,6 +267,7 @@ class UsersFirestore {
     });
   }
 
+  @override
   Future<QueryPage> paginateAllWorkers(
       {bool? reset, String? service, String? location, bool? byRating}) async {
     final bool sortByRating = byRating == true;
