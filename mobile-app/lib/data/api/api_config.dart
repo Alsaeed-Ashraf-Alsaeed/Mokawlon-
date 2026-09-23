@@ -15,6 +15,9 @@
 class ApiConfig {
   ApiConfig._();
 
+  /// No build in the tree, in CI or in any script passes `--dart-define=API_URL`
+  /// yet (c8, 54b): the API path is a build somebody makes deliberately, and
+  /// every "inert on API rows" sentence in this package describes that build.
   static const String baseUrl = String.fromEnvironment('API_URL');
 
   /// Sent as `X-Mokawlon-Build`; the server reads the header's PRESENCE to

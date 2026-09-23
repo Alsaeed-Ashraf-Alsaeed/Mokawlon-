@@ -179,6 +179,39 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
   /// account is a customer is decided by `currentUserModel`, which arrives
   /// asynchronously and is routinely still null here. Reading it for a
   /// contractor costs one miss and keeps the gate from depending on a race.
+  /// The address the store answers to: the phone when the model has one
+  /// (Firestore, and every pre-fetching caller), else the API's uuid, else
+  /// the slug — a card from the API carries the last two and no phone.
+  String get _address {
+    final UserModel w = eachWorker ?? widget.worker;
+    if (w.phone.trim().isNotEmpty) return w.phone.trim();
+    if (w.apiId.isNotEmpty) return w.apiId;
+    return w.slug;
+  }
+
+  /// Fetches the profile behind the card and swaps it in. A card that no
+  /// longer resolves keeps drawing the card: the page never goes blank.
+  Future<void> _fetchProfile() async {
+    final bool hadPhone = eachWorker!.phone.trim().isNotEmpty;
+    UserModel? fetched;
+    try {
+      fetched = await usersCubit.loadProfile(_address);
+    } catch (e) {
+      debugPrint('each_worker_page: profile unreadable, keeping the card: $e');
+    }
+    if (!mounted || fetched == null) return;
+    setState(() {
+      eachWorker = fetched;
+      setReviews();
+      setComments();
+      setProjects();
+    });
+    if (!hadPhone && fetched.phone.trim().isNotEmpty) {
+      loadReviews();
+      loadHire();
+    }
+  }
+
   Future<void> loadHire() async {
     if (isGuestUser) {
       if (mounted) setState(() => hireChecked = true);
@@ -287,7 +320,7 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
   Future<void> loadReviews() async {
     List<RateModel> served = <RateModel>[];
     try {
-      served = await usersCubit.loadReviews(eachWorker!.phone);
+      served = (await usersCubit.loadReviewsPage(_address)).reviews;
     } catch (e) {
       debugPrint('each_worker_page: reviews unreadable, using the array: $e');
     }
@@ -325,9 +358,17 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
     eachWorker = widget.worker;
     setReviews();
     setComments();
-    loadReviews();
-    loadHire();
     setProjects();
+    // The handed-in model draws the whole page on frame one, as before; the
+    // page then fetches its own (54c) — a directory card from the API carries
+    // a popup's worth and no phone. Everything keyed by the phone waits for
+    // one to be known: now, when the model has it (every Firestore caller,
+    // and every caller that pre-fetched); else after the fetch.
+    if (eachWorker!.phone.trim().isNotEmpty) {
+      loadReviews();
+      loadHire();
+    }
+    _fetchProfile();
     // No force-unwrap: `currentUserModel` is filled in asynchronously after
     // sign-in, so it can legitimately still be null here.
     currentUser = isGuestUser ? null : usersCubit.currentUserModel;
@@ -411,13 +452,13 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
           // Sits before the moderation menu, and hides itself on your own
           // profile — saving yourself to your own shortlist is nonsense.
           if (!isViewingSelf)
-            SaveContractorButton(contractorPhone: widget.worker.phone),
+            SaveContractorButton(contractorPhone: eachWorker!.phone),
           ModerationMenu(
-            authorPhone: widget.worker.phone,
-            authorName: widget.worker.name,
+            authorPhone: eachWorker!.phone,
+            authorName: eachWorker!.name,
             kind: ReportedContentKind.profile,
-            contentId: widget.worker.phone,
-            contentSummary: widget.worker.aboutMe,
+            contentId: eachWorker!.phone,
+            contentSummary: eachWorker!.aboutMe,
             iconColor: Colors.black87,
             // The profile being blocked is the one on screen, so staying here
             // would leave the user looking at content they just hid.
@@ -530,9 +571,9 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
                   decimals: 1,
                 ),
                 _statDivider(),
-                _stat('${eachWorker!.jobsDone.length}', 'أعمال منجزة',
+                _stat('${eachWorker!.jobsDoneTotal}', 'أعمال منجزة',
                     Icons.done_all, AppTheme.accent,
-                    countTo: eachWorker!.jobsDone.length.toDouble()),
+                    countTo: eachWorker!.jobsDoneTotal.toDouble()),
                 _statDivider(),
                 _stat(
                   eachWorker!.hourlyRate.trim().isEmpty
@@ -1362,8 +1403,8 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
       backgroundColor: Colors.transparent,
       builder: (_) => InviteToBidSheet(
         cubit: usersCubit,
-        contractorPhone: widget.worker.phone,
-        contractorName: widget.worker.name,
+        contractorPhone: eachWorker!.phone,
+        contractorName: eachWorker!.name,
       ),
     );
   }

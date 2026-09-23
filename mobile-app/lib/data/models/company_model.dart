@@ -12,8 +12,16 @@ class UserModel {
   /// profile is fetched by (C2), where the Firestore document was keyed by the
   /// phone. '' on a document; never written back (`toJson` omits both).
   String apiId, slug;
+
+  /// «N عمل منجز»: the served count, else the document's list.
+  int get jobsDoneTotal => jobsDoneCount ?? jobsDone.length;
   List services=[];
   List jobsDone=[];
+
+  /// The API publishes how many jobs were done, not the list (54c). The
+  /// readers ask [jobsDoneTotal], which is this when the API answered and the
+  /// list's length when a document did. Never written back.
+  int? jobsDoneCount;
   List assessments=[];
   num? commulativeRating;
   bool wasCustomer;
@@ -170,6 +178,7 @@ class UserModel {
     required this.stars,
     required this.wasCustomer,
     required this.jobsDone,
+    this.jobsDoneCount,
     required this.assessments,
     required this.imageUrl,
     required this.hourlyRate,
@@ -243,6 +252,7 @@ class UserModel {
       wasCustomer: asBool(e['wasCustomer']),
       assessments: asList(e['assessments']),
       jobsDone: asList(e['jobsDone']),
+      jobsDoneCount: e['jobsDoneCount'] is num ? (e['jobsDoneCount'] as num).toInt() : null,
       imageUrl: asString(e['imageUrl']),
       hourlyRate: asString(e['hourlyRate']),
       goods: asList(e['goods']),

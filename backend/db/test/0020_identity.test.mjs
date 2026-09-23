@@ -92,6 +92,7 @@ describe('every field of the user document has somewhere to go', () => {
     quoteResponses: '0030_contractors', quoteResponseMinutes: '0030_contractors',
     commulativeRating: '0030_contractors', ratingCount: '0030_contractors',
     ratingScore: '0030_contractors', criteriaAvg: '0030_contractors',
+    jobsDoneCount: '0030_contractors',   // the API's count of `contractor_jobs_done` (54c); a document holds the list
     assessments: '0030_contractors',    // legacy embedded reviews, superseded by 0070
     goods: '0090_listings',             // the pre-migration embedded marketplace
   };

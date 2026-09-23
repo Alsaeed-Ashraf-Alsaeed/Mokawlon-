@@ -9,11 +9,14 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:real_state/data/api/api_client.dart';
 import 'package:real_state/data/api/contractors_api.dart';
+import 'package:real_state/data/api/contractors_reads.dart';
 import 'package:real_state/data/api/page.dart';
 import 'package:real_state/data/api/places_api.dart';
 import 'package:real_state/data/api/trades_api.dart';
 import 'package:real_state/data/models/company_model.dart';
+import 'package:real_state/data/models/rate__model.dart';
 import 'package:real_state/data/models/verification.dart';
+import 'package:real_state/logic/users_cubit/user_cubit.dart';
 
 const Map<String, dynamic> _places = <String, dynamic>{
   'regions': <Map<String, dynamic>>[<String, dynamic>{'id': 1, 'name': 'منطقة الرياض'}],
@@ -155,6 +158,111 @@ void main() {
     });
   });
 
+  group('the profile (C2)', () {
+    Map<String, dynamic> detail(String id) => <String, dynamic>{
+          'id': id, 'slug': 'مؤسسة-$id', 'matchedBy': 'slug', 'name': 'مؤسسة $id', 'imageUrl': 'https://files.mokawlon.com/public/images/$id.webp',
+          'aboutMe': 'نبذة', 'cityId': 11, 'regionId': 1, 'verified': true, 'nafathVerified': true,
+          'phone': '+966552180145', 'whatsapp': '+966552180145', 'joinedAt': '2025-03-09', 'isAvailable': true,
+          'ratingCount': 12, 'ratingAvg': 4.6, 'avgResponseMinutes': 40, 'hourlyRateMinor': 15000, 'hourlyRateText': '150 ريال',
+          'trades': <Map<String, dynamic>>[
+            <String, dynamic>{'tradeId': 7, 'ordinal': 2, 'isPrimary': false},
+            <String, dynamic>{'tradeId': 3, 'ordinal': 1, 'isPrimary': true},
+          ],
+          'serviceAreas': <Map<String, dynamic>>[<String, dynamic>{'cityId': 11, 'isPrimary': true}],
+          'portfolio': <Map<String, dynamic>>[
+            <String, dynamic>{'id': 'ph1', 'ordinal': 1, 'title': 'تشطيب فيلا', 'note': 'ملاحظة', 'imageUrl': 'https://files.mokawlon.com/public/images/ph1.webp', 'tradeIds': <int>[3], 'cityId': 11, 'completedOn': '2025-01-15'},
+          ],
+          'portfolioTotal': 9, 'jobsDoneCount': 27,
+        };
+
+    test('a profile keeps its phone, services in ordinal order, the rate text, the portfolio as projects, the count of jobs; 404 is null', () async {
+      final _Server s = _Server((http.Request req) {
+        if (req.url.path.endsWith('/gone')) return http.Response(jsonEncode(<String, dynamic>{'error': <String, dynamic>{'code': 'not_found'}}), 404, headers: _json);
+        return _ok(detail('a'));
+      });
+      final ContractorsApi api = s.api();
+      final UserModel? u = await api.fetchProfile('مؤسسة-a');
+      expect(s.requests.last.url.path, '/api/v1/contractors/${Uri.encodeComponent('مؤسسة-a')}');
+      expect(u, isNotNull);
+      expect(u!.phone, '+966552180145', reason: 'the profile publishes the phone (owner decision AQ); the card does not');
+      expect(u.apiId, 'a');
+      expect(u.services, <String>['سباكة', 'كهرباء'], reason: 'ordinal order, not wire order');
+      expect(u.hourlyRate, '150 ريال');
+      expect(u.projects.length, 1);
+      expect(u.projects.first['name'], 'تشطيب فيلا');
+      expect(u.projects.first['comment'], 'ملاحظة');
+      expect(u.projects.first['date'], '2025-01-15');
+      expect(u.jobsDoneTotal, 27);
+      expect(u.jobsDone, isEmpty, reason: 'a count, never a padded list');
+      expect(u.nafathVerified, isTrue);
+      expect(u.responseMinutes, 40);
+      expect(u.criteriaAvg, isEmpty, reason: 'C2 serves no per-criterion averages; the summary averages the page');
+      expect(u.location, 'الخرج');
+      expect(await api.fetchProfile('gone'), isNull);
+      expect(await api.fetchProfile(''), isNull);
+    });
+  });
+
+  group('the reviews (C3)', () {
+    Map<String, dynamic> review(String id, {bool legacy = false, String? reply}) => <String, dynamic>{
+          'id': id, 'rate': 4, 'body': 'عمل ممتاز', 'reply': reply, 'repliedAt': reply == null ? null : '2026-02-02T10:00:00.000Z',
+          'writtenAt': '2026-02-01T09:30:00.000Z', 'raterName': legacy ? '' : 'أحمد', 'legacy': legacy,
+          'criteria': <String, dynamic>{'workmanship': 5, 'punctuality': 4, 'cleanliness': 4, 'priceAccuracy': 3, 'kindness': 5},
+        };
+
+    test('a page of reviews: the id carried, the date from writtenAt, «موثّق» from !legacy, the four criteria, no rater phone; the cursor walks', () async {
+      final _Server s = _Server((http.Request req) => _ok(<String, dynamic>{
+            'items': <dynamic>[review('r1', reply: 'شكراً'), review('r2', legacy: true)],
+            'nextCursor': 'rv-2',
+          }));
+      final ContractorsApi api = s.api();
+      final ReviewsPage page = await api.fetchReviews('a');
+      expect(s.requests.last.url.path, '/api/v1/contractors/a/reviews');
+      expect(s.requests.last.url.queryParameters, <String, String>{'limit': '15'});
+      expect(page.exhausted, isFalse);
+      expect(page.cursor?.token, 'rv-2');
+      final RateModel r1 = page.reviews[0];
+      expect(r1.id, 'r1', reason: 'carried, never derived — a reply addresses it');
+      expect(r1.rate, 4);
+      expect(r1.date, '2026-02-01T09:30:00.000Z');
+      expect(r1.isVerified, isTrue);
+      expect(r1.displayName, 'أحمد');
+      expect(r1.reply, 'شكراً');
+      expect(r1.hasReply, isTrue);
+      expect(r1.criteria.length, 4, reason: 'a fifth key the enum does not name is dropped');
+      expect(r1.rateAdderPhone, '', reason: 'the rater is a name only, by design');
+      final RateModel r2 = page.reviews[1];
+      expect(r2.isVerified, isFalse);
+      expect(r2.displayName, 'عميل');
+      await api.fetchReviews('a', startAfter: page.cursor);
+      expect(s.requests.last.url.queryParameters['cursor'], 'rv-2');
+    });
+
+    test('a subject the API does not serve is an empty, exhausted page; bad_cursor surfaces', () async {
+      final _Server s = _Server((http.Request req) {
+        if (req.url.queryParameters['cursor'] == 'junk') return http.Response(jsonEncode(<String, dynamic>{'error': <String, dynamic>{'code': 'bad_cursor'}}), 400, headers: _json);
+        return http.Response(jsonEncode(<String, dynamic>{'error': <String, dynamic>{'code': 'not_found'}}), 404, headers: _json);
+      });
+      final ContractorsApi api = s.api();
+      final ReviewsPage none = await api.fetchReviews('gone');
+      expect(none.reviews, isEmpty);
+      expect(none.exhausted, isTrue);
+      await expectLater(api.fetchReviews('a', startAfter: const PageCursor('junk')), throwsA(isA<ApiException>().having((ApiException e) => e.code, 'code', 'bad_cursor')));
+    });
+  });
+
+  group('the cubit reads the profile through the seam', () {
+    test('loadProfile answers null for an absent account and does not throw; the injected store is the one asked', () async {
+      final _FakeReads fake = _FakeReads();
+      final UsersCubit cubit = UsersCubit()..contractorsReads = fake;
+      expect(await cubit.loadProfile('nobody'), isNull);
+      expect((await cubit.loadProfile('somebody'))?.name, 'مؤسسة الاختبار');
+      expect((await cubit.loadReviewsPage('somebody')).exhausted, isTrue);
+      expect(fake.asked, <String>['nobody', 'somebody', 'somebody']);
+      await cubit.close();
+    });
+  });
+
   group('when the API says no', () {
     test('bad_cursor is the code; the network is status 0', () async {
       final _Server s = _Server((http.Request req) => http.Response(jsonEncode(<String, dynamic>{'error': <String, dynamic>{'code': 'bad_cursor'}}), 400, headers: _json));
@@ -163,4 +271,24 @@ void main() {
       await expectLater(down.api().paginateAllWorkers(reset: true), throwsA(isA<ApiException>().having((ApiException e) => e.isNetwork, 'isNetwork', isTrue)));
     });
   });
+}
+
+class _FakeReads implements ContractorsReads {
+  final List<String> asked = <String>[];
+
+  @override
+  Future<QueryPage> paginateAllWorkers({bool? reset, String? service, String? location, bool? byRating}) async => QueryPage.end;
+
+  @override
+  Future<UserModel?> fetchProfile(String address) async {
+    asked.add(address);
+    if (address == 'nobody') return null;
+    return UserModel.fromJson(<String, dynamic>{'name': 'مؤسسة الاختبار', 'phone': '+966552180146', 'wasCustomer': false});
+  }
+
+  @override
+  Future<ReviewsPage> fetchReviews(String address, {PageCursor? startAfter}) async {
+    asked.add(address);
+    return ReviewsPage.end;
+  }
 }

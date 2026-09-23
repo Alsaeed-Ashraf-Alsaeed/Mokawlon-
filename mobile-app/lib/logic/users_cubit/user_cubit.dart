@@ -1839,6 +1839,15 @@ class UsersCubit extends Cubit<UserStates> {
     return await usersFirestore.getEachWorkerData(phone);
   }
 
+  /// The profile page's own read (54c), by whichever address the model
+  /// carries; null for an account that is not there. Whichever store this
+  /// build reads.
+  Future<UserModel?> loadProfile(String address) => _reads.fetchProfile(address);
+
+  /// The profile page's reviews (54c), whichever store this build reads.
+  Future<ReviewsPage> loadReviewsPage(String address, {PageCursor? startAfter}) =>
+      _reads.fetchReviews(address, startAfter: startAfter);
+
   Future addNewGoodFromCubit2(GoodModel goodModel, context) async {
     await usersFirestore.addNewGood2(goodModel: goodModel, phone: _currentPhone);
     goods.add(goodModel);

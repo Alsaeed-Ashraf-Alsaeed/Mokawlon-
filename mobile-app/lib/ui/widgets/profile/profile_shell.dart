@@ -336,7 +336,7 @@ class ProfileHeaderCard extends StatelessWidget {
                   Expanded(
                     child: _stat(
                       'أعمال منجزة',
-                      '${u?.jobsDone.length ?? 0}',
+                      '${u?.jobsDoneTotal ?? 0}',
                       Icons.done_all,
                     ),
                   ),

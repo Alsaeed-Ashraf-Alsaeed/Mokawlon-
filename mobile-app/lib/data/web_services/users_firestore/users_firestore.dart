@@ -4,6 +4,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:real_state/data.dart';
 import 'package:real_state/data/api/contractors_reads.dart';
+import 'package:real_state/data/web_services/users_firestore/reviews_firestore.dart';
 import 'package:real_state/data/api/page.dart';
 export 'package:real_state/data/api/page.dart' show PageRow, QueryPage, PageCursor;
 import 'package:real_state/data/models/asked_service_model.dart';
@@ -16,6 +17,7 @@ import '../../models/comment_model.dart';
 import '../../models/company_model.dart';
 import '../../models/good_model.dart';
 import '../../models/hire_record.dart';
+import '../../models/rate__model.dart';
 
 /// Pagination position for one specific query shape.
 ///
@@ -458,6 +460,27 @@ class UsersFirestore implements ContractorsReads {
     }
 
     return found.values.toList();
+  }
+
+  /// The seam's profile read (54c): the address is the phone here; an absent
+  /// document is null, not the StateError the direct read throws.
+  @override
+  Future<UserModel?> fetchProfile(String address) async {
+    if (address.trim().isEmpty) return null;
+    try {
+      return await getEachWorkerData(address.trim());
+    } on StateError {
+      return null;
+    }
+  }
+
+  /// The seam's reviews read (54c): one page of `ReviewsFirestore.pageSize`,
+  /// no cursor — the Firestore feed has none; the page is the whole answer.
+  @override
+  Future<ReviewsPage> fetchReviews(String address, {PageCursor? startAfter}) async {
+    if (address.trim().isEmpty || startAfter != null) return ReviewsPage.end;
+    final List<RateModel> reviews = await ReviewsFirestore().fetchReviews(subjectPhone: address.trim());
+    return ReviewsPage(reviews: reviews, cursor: null, exhausted: true);
   }
 
   Future<UserModel> getEachWorkerData(String phone) async {

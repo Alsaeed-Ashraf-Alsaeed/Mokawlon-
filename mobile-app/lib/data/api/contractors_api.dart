@@ -2,6 +2,8 @@
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 import '../../data.dart';
+import '../models/company_model.dart';
+import '../models/rate__model.dart';
 import 'api_client.dart';
 import 'contractors_reads.dart';
 import 'page.dart';
@@ -76,7 +78,78 @@ class ContractorsApi implements ContractorsReads {
     }
     return QueryPage(rows, exhausted: position.exhausted);
   }
+
+  /// C2. A phone address is the legacy path — the API answers 301 to the slug
+  /// and the client follows it; 404 (not there, not a contractor, suspended,
+  /// a typo — one answer) is null.
+  @override
+  Future<UserModel?> fetchProfile(String address) async {
+    if (address.trim().isEmpty) return null;
+    final PlaceNames names = await _places.catalogue();
+    final TradeNames trades = await _trades.catalogue();
+    try {
+      final Map<String, dynamic> json = await _client.getJson('/contractors/${Uri.encodeComponent(address.trim())}');
+      final Object? id = json['id'];
+      if (id is! String || id.isEmpty) return null;
+      return UserModel.fromJson(contractorJsonFromApi(json, names, trades, detail: true));
+    } on ApiException catch (e) {
+      if (e.status == 404) return null;
+      rethrow;
+    }
+  }
+
+  /// C3. A page of 15, newest first; the token is `nextCursor`; a subject the
+  /// API does not serve is an empty, exhausted page rather than an error.
+  @override
+  Future<ReviewsPage> fetchReviews(String address, {PageCursor? startAfter}) async {
+    if (address.trim().isEmpty) return ReviewsPage.end;
+    try {
+      final Map<String, dynamic> json = await _client.getJson('/contractors/${Uri.encodeComponent(address.trim())}/reviews', query: <String, Object?>{
+        if (startAfter != null) 'cursor': '${startAfter.token}',
+        'limit': '$pageSize',
+      });
+      final List<dynamic> items = json['items'] is List ? json['items'] as List : const <dynamic>[];
+      final dynamic next = json['nextCursor'];
+      final List<RateModel> reviews = <RateModel>[];
+      for (final dynamic item in items) {
+        if (item is! Map) continue;
+        final Map<String, dynamic> r = Map<String, dynamic>.from(item);
+        final Object? id = r['id'];
+        if (id is! String || id.isEmpty) continue;
+        reviews.add(RateModel.fromJson(rateJsonFromApi(r), id: id));
+      }
+      return ReviewsPage(
+        reviews: reviews,
+        cursor: next is String && next.isNotEmpty ? PageCursor(next) : null,
+        exhausted: next is! String || next.isEmpty,
+      );
+    } on ApiException catch (e) {
+      if (e.status == 404) return ReviewsPage.end;
+      rethrow;
+    }
+  }
 }
+
+/// A C3 review → the document shape `RateModel.fromJson` reads. `id` is passed
+/// beside it, never derived: a reply addresses the review by it.
+///   writtenAt → date (ISO; the tile prints the first ten characters) ·
+///   reply/repliedAt → reply/replyDate (null → '') · raterName as is ('' →
+///   «عميل») · criteria as is (the four enum names) · !legacy → a sentinel
+///   projectDate so «موثّق» shows; the rater's phone and the subject's are
+///   NOT on the wire, by design, and stay ''.
+Map<String, dynamic> rateJsonFromApi(Map<String, dynamic> r) => <String, dynamic>{
+      'rate': r['rate'] ?? 0,
+      'body': r['body'] ?? '',
+      'date': r['writtenAt'] ?? '',
+      'raterName': r['raterName'] ?? '',
+      'raterImageUrl': '',
+      'rateAdderPhone': '',
+      'subjectPhone': '',
+      'projectDate': r['legacy'] == true ? '' : 'verified',
+      'criteria': r['criteria'] is Map ? Map<String, dynamic>.from(r['criteria'] as Map) : <String, dynamic>{},
+      'reply': r['reply'] ?? '',
+      'replyDate': r['repliedAt'] ?? '',
+    };
 
 class _Position {
   String? cursor;
@@ -87,9 +160,10 @@ class _Position {
   }
 }
 
-/// A C1 card → the document shape `UserModel.fromJson` reads.
+/// A C1 card, or with `detail` a C2 profile, → the document shape
+/// `UserModel.fromJson` reads.
 ///
-/// One table, API name → the model's key:
+/// One table, API name → the model's key (the detail rows marked C2):
 ///   id → apiId, slug → slug (new on the model; the card's address for C2/C3)
 ///   · cityId/regionId → location (the city's name, else the region's) ·
 ///   trades[int] → services (labels from the catalogue; an unknown id is no
@@ -104,12 +178,42 @@ class _Position {
 ///   A stray `phone` on a card is NOT trusted: the directory withholds it by
 ///   design, and a value that arrived anyway is dropped (mirrors
 ///   contractors.test.ts's "no phone reaches the wire").
-Map<String, dynamic> contractorJsonFromApi(Map<String, dynamic> a, PlaceNames names, TradeNames trades) {
+///   C2 (detail): phone → phone (published by owner decision AQ) · whatsapp:
+///   nowhere (the page's واتساب uses phone) · nafathVerified as is ·
+///   hourlyRateText → hourlyRate · trades[{tradeId, ordinal}] → services in
+///   ordinal order · portfolio[{title, note, imageUrl, completedOn}] →
+///   projects[{name, comment, imageUrl, date}] · jobsDoneCount → jobsDoneCount
+///   (a COUNT; the list stays empty) · avgResponseMinutes as C1's
+///   responseMinutes · criteriaAvg: C2 serves none — {} and the summary
+///   averages the page in hand.
+///   The response-time figures restate a gate the SERVER already applied:
+///   `contractors.ts` publishes the minutes only when `quote_responses >= 3`
+///   (its own floor, the same 3 `responseLabel` tests), so `quoteResponses: 3`
+///   is "the floor was met", not a count. The threshold lives in both files;
+///   a reader changing one must meet the other (c8, 54b).
+Map<String, dynamic> contractorJsonFromApi(Map<String, dynamic> a, PlaceNames names, TradeNames trades, {bool detail = false}) {
   final String city = names.cityName(a['cityId']);
-  final List<String> services = a['trades'] is List
-      ? (a['trades'] as List).map(trades.label).where((String l) => l.isNotEmpty).toList()
-      : <String>[];
-  final num? responseMinutes = a['responseMinutes'] is num ? a['responseMinutes'] as num : null;
+  final List<String> services;
+  if (a['trades'] is List) {
+    final List<dynamic> raw = a['trades'] as List;
+    final List<dynamic> ids = raw.every((dynamic t) => t is Map)
+        ? (raw.cast<Map>().toList()..sort((Map x, Map y) => ((x['ordinal'] ?? 0) as num).compareTo((y['ordinal'] ?? 0) as num))).map((Map t) => t['tradeId']).toList()
+        : raw;
+    services = ids.map(trades.label).where((String l) => l.isNotEmpty).toList();
+  } else {
+    services = <String>[];
+  }
+  final num? responseMinutes = (detail ? a['avgResponseMinutes'] : a['responseMinutes']) is num
+      ? (detail ? a['avgResponseMinutes'] : a['responseMinutes']) as num
+      : null;
+  final List<Map<String, dynamic>> projects = detail && a['portfolio'] is List
+      ? (a['portfolio'] as List).whereType<Map>().map((Map p) => <String, dynamic>{
+            'name': p['title'] ?? '',
+            'comment': p['note'] ?? '',
+            'imageUrl': p['imageUrl'] ?? '',
+            'date': p['completedOn'] ?? '',
+          }).toList()
+      : <Map<String, dynamic>>[];
   return <String, dynamic>{
     'apiId': a['id'] ?? '',
     'slug': a['slug'] ?? '',
@@ -126,16 +230,17 @@ Map<String, dynamic> contractorJsonFromApi(Map<String, dynamic> a, PlaceNames na
     'isAvailable': a['isAvailable'] is bool ? a['isAvailable'] : true,
     'date': a['joinedAt'] ?? '',
     'wasCustomer': false,
-    'phone': '',
+    'phone': detail ? (a['phone'] ?? '') : '',
     'stars': '',
     'serial': '',
-    'hourlyRate': '',
-    'projects': <dynamic>[],
+    'hourlyRate': detail ? (a['hourlyRateText'] ?? '') : '',
+    'projects': projects,
     'jobsDone': <dynamic>[],
+    if (detail && a['jobsDoneCount'] is num) 'jobsDoneCount': a['jobsDoneCount'],
     'assessments': <dynamic>[],
     'comments': <dynamic>[],
     'goods': <dynamic>[],
     'criteriaAvg': <String, dynamic>{},
-    'nafathVerified': false,
+    'nafathVerified': detail && a['nafathVerified'] == true,
   };
 }

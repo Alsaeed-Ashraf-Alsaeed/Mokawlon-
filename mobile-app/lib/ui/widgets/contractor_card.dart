@@ -186,17 +186,17 @@ class ContractorCard extends StatelessWidget {
               SizedBox(height: 10.h),
               _services(),
             ],
-            if (worker.jobsDone.isNotEmpty ||
+            if (worker.jobsDoneTotal > 0 ||
                 worker.responseLabel != null) ...[
               SizedBox(height: 8.h),
               Row(
                 mainAxisAlignment: MainAxisAlignment.start,
                 children: [
-                  if (worker.jobsDone.isNotEmpty) ...[
+                  if (worker.jobsDoneTotal > 0) ...[
                     Icon(Icons.done_all, size: 13.r, color: AppTheme.accent),
                     SizedBox(width: 4.w),
                     Text(
-                      '${worker.jobsDone.length} عمل منجز',
+                      '${worker.jobsDoneTotal} عمل منجز',
                       style: TextStyle(
                           fontSize: 11.r, color: AppTheme.textSecondary),
                     ),
