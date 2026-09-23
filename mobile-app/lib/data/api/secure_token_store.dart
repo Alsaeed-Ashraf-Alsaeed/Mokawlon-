@@ -16,6 +16,11 @@ class SecureTokenStore implements TokenStore {
 
   static const String key = 'mk_tokens';
 
+  /// The storage key, not this object (58d): every call site builds its own
+  /// `SecureTokenStore()`, and all of them hold the ONE refresh token.
+  @override
+  Object get flightKey => 'secure:$key';
+
   final FlutterSecureStorage _storage;
 
   @override

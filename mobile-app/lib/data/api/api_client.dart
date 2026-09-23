@@ -98,11 +98,15 @@ class ApiClient {
   /// The one end in flight, so N requests refused together report it once.
   Future<void>? _ending;
 
-  /// The one refresh in flight, so N concurrent refusals of the access token
-  /// wait on one A4 rather than issuing N: a refresh token is single-use and a
-  /// second use outside `session_rotate`'s thirty-second grace revokes the
-  /// whole family.
-  Future<Tokens?>? _refreshing;
+  /// The refresh in flight for each refresh token, PROCESS-WIDE (58d): N
+  /// concurrent refusals of the access token wait on one A4 rather than
+  /// issuing N, across every client over the same store. Keyed by the store's
+  /// [TokenStore.flightKey], not by this client: the app builds a client in
+  /// five places, each over its own `SecureTokenStore()`, and they all hold the
+  /// one refresh token. `session_rotate` forgives fewer than three concurrent
+  /// presentations of one refresh token; the fourth is read as theft and
+  /// revokes the family (c8, measured through the real door, 58a).
+  static final Map<Object, Future<Tokens?>> _flights = <Object, Future<Tokens?>>{};
 
   Map<String, String> get _headers => <String, String>{
         'Accept': 'application/json',
@@ -246,35 +250,47 @@ class ApiClient {
   /// null; the network answering nothing keeps the store and answers null
   /// too, so the caller fails this request without signing the phone out.
   Future<Tokens?> _refresh() {
-    return _refreshing ??= () async {
-      try {
-        final Tokens? current = await tokens?.read();
-        if (current == null || current.refreshToken.isEmpty) return null;
-        final Uri url = Uri.parse('$baseUrl/auth/refresh');
-        http.Response response;
-        try {
-          response = await _client
-              .post(url, headers: <String, String>{..._headers, 'Content-Type': 'application/json'}, body: jsonEncode(<String, dynamic>{'refreshToken': current.refreshToken}))
-              .timeout(timeout);
-        } catch (_) {
-          return null;
-        }
-        // A security action keyed on a status the SERVER chooses: auth-routes.ts
-        // answers 401 for both `token_invalid` and `session_revoked` (its A4
-        // handler), and nothing but this comment holds the two together.
-        if (response.statusCode == 401) {
-          await _endSession(_codeOf(response) ?? 'session_revoked');
-          return null;
-        }
-        final Map<String, dynamic> json = decode(response);
-        final Tokens fresh = Tokens.fromJson(json, now: _clock());
-        if (!fresh.isComplete) return null;
-        await tokens?.write(fresh);
-        return fresh;
-      } finally {
-        _refreshing = null;
-      }
-    }();
+    final TokenStore? store = tokens;
+    if (store == null) return Future<Tokens?>.value();
+    final Object key = store.flightKey;
+    final Future<Tokens?>? inFlight = _flights[key];
+    if (inFlight != null) return inFlight;
+    // Released by `whenComplete`, and only if this flight is still the one on
+    // file: a body that finished before its first await would otherwise leave
+    // a finished future behind (58a's lesson), and a stale release must never
+    // remove a newer flight.
+    late final Future<Tokens?> flight;
+    flight = _refreshOnce().whenComplete(() {
+      if (identical(_flights[key], flight)) _flights.remove(key);
+    });
+    _flights[key] = flight;
+    return flight;
+  }
+
+  Future<Tokens?> _refreshOnce() async {
+    final Tokens? current = await tokens?.read();
+    if (current == null || current.refreshToken.isEmpty) return null;
+    final Uri url = Uri.parse('$baseUrl/auth/refresh');
+    http.Response response;
+    try {
+      response = await _client
+          .post(url, headers: <String, String>{..._headers, 'Content-Type': 'application/json'}, body: jsonEncode(<String, dynamic>{'refreshToken': current.refreshToken}))
+          .timeout(timeout);
+    } catch (_) {
+      return null;
+    }
+    // A security action keyed on a status the SERVER chooses: auth-routes.ts
+    // answers 401 for both `token_invalid` and `session_revoked` (its A4
+    // handler), and nothing but this comment holds the two together.
+    if (response.statusCode == 401) {
+      await _endSession(_codeOf(response) ?? 'session_revoked');
+      return null;
+    }
+    final Map<String, dynamic> json = decode(response);
+    final Tokens fresh = Tokens.fromJson(json, now: _clock());
+    if (!fresh.isComplete) return null;
+    await tokens?.write(fresh);
+    return fresh;
   }
 
   /// The ONE place a session ends on this side (58a): the stored tokens are

@@ -71,10 +71,19 @@ abstract class TokenStore {
   Future<Tokens?> read();
   Future<void> write(Tokens tokens);
   Future<void> clear();
+
+  /// What the refresh's single flight is keyed by (58d): the SECRET it guards,
+  /// not the object that holds it. Two stores over the same storage are one
+  /// refresh token, so they must be one flight.
+  Object get flightKey;
 }
 
 class MemoryTokenStore implements TokenStore {
   MemoryTokenStore([this._tokens]);
+
+  /// Its own storage: this instance, so two test stores never share a flight.
+  @override
+  Object get flightKey => this;
 
   Tokens? _tokens;
   int writes = 0;
