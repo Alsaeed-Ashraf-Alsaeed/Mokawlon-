@@ -196,7 +196,17 @@ describe('the handshake (T1, T2)', () => {
       assert.deepEqual(refusal(await app.inject({ method: 'POST', url: '/api/v1/nafath/start', headers: a.headers, payload: {} })), { status: 503, code: 'not_configured', reason: 'nafath' });
       assert.equal(outcome(await callback(app, { state: 'x'.repeat(40), code: 'y' })), 'not_configured');
       assert.equal(providerFromEnv({ NAFATH_PROVIDER: 'mock' }).provider, null);
-      assert.equal(providerFromEnv({ NAFATH_PROVIDER: 'mock', NAFATH_ALLOW_MOCK: '1' }).provider?.name, 'mock');
+      // The opt-in is a VALUE, not a presence (50 fix, c8): what an operator writes to turn it
+      // OFF turns it off, and only the three spellings of yes turn it on — with a notice.
+      for (const off of ['0', 'false', 'no', 'FALSE', ' ', 'off', 'mock']) {
+        assert.equal(providerFromEnv({ NAFATH_PROVIDER: 'mock', NAFATH_ALLOW_MOCK: off }).provider, null, `NAFATH_ALLOW_MOCK=${JSON.stringify(off)} enabled the mock`);
+      }
+      for (const on of ['1', 'true', 'yes', 'TRUE', ' yes ']) {
+        const got = providerFromEnv({ NAFATH_PROVIDER: 'mock', NAFATH_ALLOW_MOCK: on });
+        assert.equal(got.provider?.name, 'mock', `NAFATH_ALLOW_MOCK=${JSON.stringify(on)} did not enable the mock`);
+        assert.match(String(got.notice), /MOCK/, 'a live mock came with no notice');
+      }
+      assert.equal(providerFromEnv({ NAFATH_PROVIDER: 'oidc', NAFATH_ISSUER: 'https://x', NAFATH_CLIENT_ID: 'c', NAFATH_CLIENT_SECRET: 's', NAFATH_REDIRECT_URI: 'https://mokawlon.com/api/v1/nafath/callback' }).notice, undefined, 'a real provider carried the mock notice');
       assert.equal(providerFromEnv({ NAFATH_PROVIDER: 'oidc', NAFATH_ISSUER: 'https://x' }).provider, null);
     } finally { await app.close(); }
   });

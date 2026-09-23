@@ -75,14 +75,29 @@ export function oidcProvider(cfg: OidcConfig, fetchImpl: typeof fetch = fetch): 
   };
 }
 
-/** The provider the environment names, or null with the reason it is unavailable. */
-export function providerFromEnv(env: Record<string, string | undefined>): { provider: NafathProvider | null; reason?: string } {
+/** The spellings that turn the mock ON. Anything else — absent, '', '0', 'false', 'no' — is OFF. */
+const MOCK_OPT_IN = new Set(['1', 'true', 'yes']);
+
+/**
+ * The provider the environment names, or null with the reason it is unavailable. A mock
+ * comes with a `notice`: a standing condition the log and /health name, so that "we are
+ * running a mock" is something an operator can SEE rather than infer from a silence that
+ * looks the same for a real provider.
+ *
+ * The opt-in is a VALUE check, not a presence check (50 fix, mokawlon-c8): `!env.X` let
+ * `NAFATH_ALLOW_MOCK=false` and `=0` — the two things an operator writes to turn it off —
+ * enable the mock, which mints the strongest trust signal the platform has.
+ */
+export function providerFromEnv(env: Record<string, string | undefined>): { provider: NafathProvider | null; reason?: string; notice?: string } {
   const which = env.NAFATH_PROVIDER ?? 'none';
   const returnUrl = env.NAFATH_RETURN_URL || 'https://mokawlon.com/me/nafath';
   if (which === 'none') return { provider: null, reason: 'NAFATH_PROVIDER is not set: نفاذ is unavailable' };
   if (which === 'mock') {
-    if (!env.NAFATH_ALLOW_MOCK) return { provider: null, reason: 'NAFATH_PROVIDER=mock without NAFATH_ALLOW_MOCK: refused (a mock reachable in production would mint the flag)' };
-    return { provider: mockProvider(returnUrl) };
+    const optIn = String(env.NAFATH_ALLOW_MOCK ?? '').trim().toLowerCase();
+    if (!MOCK_OPT_IN.has(optIn)) {
+      return { provider: null, reason: `NAFATH_PROVIDER=mock with NAFATH_ALLOW_MOCK=${JSON.stringify(env.NAFATH_ALLOW_MOCK ?? '')}: refused — only 1|true|yes turns the mock on (a mock reachable in production would mint the flag)` };
+    }
+    return { provider: mockProvider(returnUrl), notice: 'نفاذ is the MOCK provider (NAFATH_ALLOW_MOCK): every handshake is minted by this process — a staging-only condition, never production' };
   }
   if (which === 'oidc') {
     const need = ['NAFATH_ISSUER', 'NAFATH_CLIENT_ID', 'NAFATH_CLIENT_SECRET', 'NAFATH_REDIRECT_URI'] as const;

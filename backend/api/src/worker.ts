@@ -222,7 +222,13 @@ export async function deliverPushes(
   return out;
 }
 
-/** A string for SQL this module builds itself: the worker's own values, never a caller's. */
+/**
+ * Escapes a value for a single-quoted SQL literal (quote doubling; `standard_conforming_strings`
+ * is on, so a backslash is not an escape). It is the ONLY thing standing between a value that
+ * came from outside — a push token, a provider-supplied name off the outbox — and the
+ * statement, because this module's `Db` takes one string. Not "the worker's own values":
+ * `bindIdentities` splices the identity provider's name through it (50 fix, c8).
+ */
 const literal = (v: string): string => `'${v.replace(/'/g, "''")}'`;
 
 /**

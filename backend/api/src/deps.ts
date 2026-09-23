@@ -111,10 +111,14 @@ export async function depsFromEnv(
     const nafath = providerFromEnv(env);
     if (!nafath.provider) reportFailure(health, 'nafath', nafath.reason ?? 'نفاذ is unavailable');
     else if (nafathHmacKey === null || nidKey === null) reportFailure(health, 'nafath', 'NAFATH_HMAC_KEY and NID_ENC_KEY are both needed for نفاذ: T1 answers 503');
+    // A mock is reported as a STANDING condition, not only when refused (50 fix, c8): the
+    // log hears it at boot, and /health names the live provider on every read.
+    if (nafath.notice) reportFailure(health, 'nafath', nafath.notice);
+    const nafathProbe = nafath.provider ? [{ name: 'nafath', run: async () => nafath.provider!.name }] : [];
     step = 'the health probe could not be built';
     return {
       deps: {
-        db, tx, probes: [databaseProbe((sql) => db.query(sql))], keys, health, realtime, nidKey, nafath: nafath.provider, nafathHmacKey,
+        db, tx, probes: [databaseProbe((sql) => db.query(sql)), ...nafathProbe], keys, health, realtime, nidKey, nafath: nafath.provider, nafathHmacKey,
         ...(signIn.ok ? { auth: signIn.auth } : {}),
         trustProxy: env.TRUST_PROXY ? env.TRUST_PROXY.split(',').map((x) => x.trim()) : false,
       },
