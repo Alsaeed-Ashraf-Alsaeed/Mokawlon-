@@ -7,6 +7,7 @@ import 'dart:io' show Platform;
 import 'package:http/http.dart' as http;
 
 import 'api_config.dart';
+import 'tokens.dart';
 
 /// What the API said no with: the status, the `code` every client switches
 /// on, and the validation `issues` when there are any. Arabic copy is the
@@ -14,11 +15,20 @@ import 'api_config.dart';
 ///
 /// `status == 0` is the network: nothing answered, or nothing parseable did.
 class ApiException implements Exception {
-  const ApiException(this.status, this.code, {this.issues = const <String>[]});
+  const ApiException(this.status, this.code, {this.issues = const <String>[], this.extra = const <String, dynamic>{}});
 
   final int status;
   final String code;
   final List<String> issues;
+
+  /// What the envelope carried beside the code: `retryAfterSeconds` on a
+  /// cooldown, `attemptsRemaining` on a wrong code, `reason` on a revoked
+  /// session or a conflict, `field` on a refused form value.
+  final Map<String, dynamic> extra;
+
+  int? get retryAfterSeconds => extra['retryAfterSeconds'] is num ? (extra['retryAfterSeconds'] as num).toInt() : null;
+  int? get attemptsRemaining => extra['attemptsRemaining'] is num ? (extra['attemptsRemaining'] as num).toInt() : null;
+  String? get reason => extra['reason'] is String ? extra['reason'] as String : null;
 
   bool get isNetwork => status == 0;
 
@@ -37,15 +47,19 @@ class ApiClient {
     this.build = '',
     this.platform = '',
     this.timeout = const Duration(seconds: 20),
-  }) : _client = client ?? http.Client();
+    this.tokens,
+    DateTime Function()? clock,
+  })  : _client = client ?? http.Client(),
+        _clock = clock ?? DateTime.now;
 
   /// The build's own configuration: [ApiConfig.baseUrl] and [ApiConfig.build],
   /// the platform from the runtime.
-  factory ApiClient.fromEnvironment({http.Client? client}) => ApiClient(
+  factory ApiClient.fromEnvironment({http.Client? client, TokenStore? tokens}) => ApiClient(
         baseUrl: ApiConfig.baseUrl,
         client: client,
         build: ApiConfig.build,
         platform: Platform.isIOS ? 'ios' : 'android',
+        tokens: tokens,
       );
 
   final String baseUrl;
@@ -53,6 +67,15 @@ class ApiClient {
   final String platform;
   final Duration timeout;
   final http.Client _client;
+  final DateTime Function() _clock;
+
+  /// Where the signed-in tokens live; null for a client that never signs in.
+  final TokenStore? tokens;
+
+  /// The one refresh in flight, so N concurrent `token_expired`s wait on one
+  /// A4 rather than issuing N: a refresh token is single-use and a second use
+  /// revokes the whole family.
+  Future<Tokens?>? _refreshing;
 
   Map<String, String> get _headers => <String, String>{
         'Accept': 'application/json',
@@ -64,10 +87,12 @@ class ApiClient {
   /// `GET path?query`, decoded. A `null` query value is left out, so a caller
   /// passes its optional filters without branching; a `List<String>` value is
   /// sent as a repeated key (`categories=a&categories=b`), which is how the
-  /// API takes a plural.
+  /// API takes a plural. With [auth] the bearer is attached and a
+  /// `token_expired` is refreshed once.
   Future<Map<String, dynamic>> getJson(
     String path, {
     Map<String, Object?> query = const <String, Object?>{},
+    bool auth = false,
   }) async {
     // Widening the map to carry a repeated key spent the refusal the old
     // `Map<String, String?>` gave for free: a wrong-typed value (an int, a
@@ -86,13 +111,112 @@ class ApiClient {
     }
     final Uri base = Uri.parse('$baseUrl$path');
     final Uri url = params.isEmpty ? base : base.replace(queryParameters: params);
-    http.Response response;
-    try {
-      response = await _client.get(url, headers: _headers).timeout(timeout);
-    } catch (_) {
-      throw const ApiException(0, 'network');
+    return _send((Map<String, String> headers) => _client.get(url, headers: headers), auth: auth);
+  }
+
+  /// `POST path` with a JSON body, decoded. [auth] attaches the bearer; a
+  /// [noContent] call (204) answers an empty map.
+  Future<Map<String, dynamic>> postJson(
+    String path,
+    Map<String, dynamic> body, {
+    bool auth = false,
+    bool noContent = false,
+  }) {
+    final Uri url = Uri.parse('$baseUrl$path');
+    final String encoded = jsonEncode(body);
+    return _send(
+      (Map<String, String> headers) => _client.post(url, headers: <String, String>{...headers, 'Content-Type': 'application/json'}, body: encoded),
+      auth: auth,
+      noContent: noContent,
+    );
+  }
+
+  /// One request, with the bearer when asked, and ONE retry after a refresh
+  /// when the API says `token_expired` — never on any other 401: a revoked or
+  /// invalid session is the end of it, the store is cleared, and the screen
+  /// hears the code.
+  Future<Map<String, dynamic>> _send(
+    Future<http.Response> Function(Map<String, String> headers) issue, {
+    required bool auth,
+    bool noContent = false,
+  }) async {
+    Future<http.Response> attempt() async {
+      final Map<String, String> headers = <String, String>{..._headers};
+      if (auth) {
+        final Tokens? t = await _currentTokens();
+        if (t == null) throw const ApiException(401, 'unauthenticated');
+        headers['Authorization'] = 'Bearer ${t.accessToken}';
+      }
+      try {
+        return await issue(headers).timeout(timeout);
+      } catch (_) {
+        throw const ApiException(0, 'network');
+      }
+    }
+
+    http.Response response = await attempt();
+    if (auth && response.statusCode == 401 && _codeOf(response) == 'token_expired') {
+      final Tokens? fresh = await _refresh();
+      if (fresh == null) throw const ApiException(401, 'session_revoked');
+      response = await attempt();
+    }
+    if (noContent && response.statusCode >= 200 && response.statusCode < 300 && response.bodyBytes.isEmpty) {
+      return const <String, dynamic>{};
     }
     return decode(response);
+  }
+
+  /// The stored tokens, refreshed first when the access token is stale — so
+  /// a request never carries one that lapses in flight.
+  Future<Tokens?> _currentTokens() async {
+    final Tokens? t = await tokens?.read();
+    if (t == null) return null;
+    if (!t.accessStaleAt(_clock())) return t;
+    return _refresh();
+  }
+
+  /// A4, single-flight. The refresh token is rotated by the server: the new
+  /// pair replaces the old in the store. A refusal (`session_revoked`,
+  /// `token_invalid`) clears the store — the session is over — and answers
+  /// null; the network answering nothing keeps the store and answers null
+  /// too, so the caller fails this request without signing the phone out.
+  Future<Tokens?> _refresh() {
+    return _refreshing ??= () async {
+      try {
+        final Tokens? current = await tokens?.read();
+        if (current == null || current.refreshToken.isEmpty) return null;
+        final Uri url = Uri.parse('$baseUrl/auth/refresh');
+        http.Response response;
+        try {
+          response = await _client
+              .post(url, headers: <String, String>{..._headers, 'Content-Type': 'application/json'}, body: jsonEncode(<String, dynamic>{'refreshToken': current.refreshToken}))
+              .timeout(timeout);
+        } catch (_) {
+          return null;
+        }
+        if (response.statusCode == 401) {
+          await tokens?.clear();
+          return null;
+        }
+        final Map<String, dynamic> json = decode(response);
+        final Tokens fresh = Tokens.fromJson(json, now: _clock());
+        if (!fresh.isComplete) return null;
+        await tokens?.write(fresh);
+        return fresh;
+      } finally {
+        _refreshing = null;
+      }
+    }();
+  }
+
+  static String? _codeOf(http.Response response) {
+    try {
+      final dynamic body = jsonDecode(utf8.decode(response.bodyBytes));
+      final dynamic error = body is Map ? body['error'] : null;
+      return error is Map && error['code'] is String ? error['code'] as String : null;
+    } catch (_) {
+      return null;
+    }
   }
 
   /// The body as JSON, or the envelope as an [ApiException]. Public so a
@@ -112,7 +236,10 @@ class ApiClient {
     final List<String> issues = error is Map && error['issues'] is List
         ? (error['issues'] as List).map((dynamic i) => i.toString()).toList()
         : const <String>[];
-    throw ApiException(response.statusCode, code, issues: issues);
+    final Map<String, dynamic> extra = error is Map
+        ? <String, dynamic>{for (final MapEntry<dynamic, dynamic> e in error.entries) if (e.key != 'code' && e.key != 'issues') '${e.key}': e.value}
+        : const <String, dynamic>{};
+    throw ApiException(response.statusCode, code, issues: issues, extra: extra);
   }
 
   void close() => _client.close();
