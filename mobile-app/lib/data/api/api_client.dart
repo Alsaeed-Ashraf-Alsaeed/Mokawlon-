@@ -79,16 +79,29 @@ class ApiClient {
   /// hands its own (58a).
   final void Function(String code) _onSessionEnded;
 
-  /// The codes with which the API says a signed-in request's session is OVER,
-  /// as opposed to `token_expired`, which a refresh answers.
-  static const Set<String> _sessionOver = <String>{'session_revoked', 'token_invalid', 'unauthenticated'};
+  /// The one code with which the API says a signed-in request's SESSION is
+  /// over: `session_revoked`, the database's own answer (`app_session_assert`).
+  /// It ends the session here directly (58a).
+  static const Set<String> _sessionOver = <String>{'session_revoked'};
+
+  /// The codes with which the API says THIS ACCESS TOKEN was not accepted —
+  /// not that the session is over (58a fix, c8's 58a-1). `token_expired` is the
+  /// clock; `token_invalid` is the verifier's catch-all, a signature from a key
+  /// the server no longer lists included; `unauthenticated` on a request that
+  /// WAS signed means the bearer did not arrive. A4 uses none of that — it
+  /// hashes the opaque refresh token — so the refresh is the authority: it
+  /// recovers a live session and ends a dead one (its refusal is `_endSession`).
+  /// Ending on these directly turned a key rotation or a stripped header into
+  /// every user's sign-out.
+  static const Set<String> _tryRefresh = <String>{'token_expired', 'token_invalid', 'unauthenticated'};
 
   /// The one end in flight, so N requests refused together report it once.
   Future<void>? _ending;
 
-  /// The one refresh in flight, so N concurrent `token_expired`s wait on one
-  /// A4 rather than issuing N: a refresh token is single-use and a second use
-  /// revokes the whole family.
+  /// The one refresh in flight, so N concurrent refusals of the access token
+  /// wait on one A4 rather than issuing N: a refresh token is single-use and a
+  /// second use outside `session_rotate`'s thirty-second grace revokes the
+  /// whole family.
   Future<Tokens?>? _refreshing;
 
   Map<String, String> get _headers => <String, String>{
@@ -157,9 +170,12 @@ class ApiClient {
   }
 
   /// One request, with the bearer when asked, and ONE retry after a refresh
-  /// when the API says `token_expired` — never on any other 401: a revoked or
-  /// invalid session is the end of it, the store is cleared, and the screen
-  /// hears the code.
+  /// when the API did not accept the access token ([_tryRefresh]). A refused
+  /// refresh is the end of the session: the store is cleared and the end
+  /// reported. `session_revoked` ends it directly. A retry refused the same way
+  /// after a GOOD refresh throws and keeps the store: the refresh has just
+  /// proved the session alive, so the fault is the server's, and it heals when
+  /// the server does.
   Future<Map<String, dynamic>> _send(
     Future<http.Response> Function(Map<String, String> headers) issue, {
     required bool auth,
@@ -180,18 +196,17 @@ class ApiClient {
     }
 
     http.Response response = await attempt();
-    if (auth && response.statusCode == 401 && _codeOf(response) == 'token_expired') {
+    if (auth && response.statusCode == 401 && _tryRefresh.contains(_codeOf(response))) {
       // Refused → the session is over; unreachable → this request failed. The
       // same rule as `_currentTokens`, in ONE place (55a fix 2, c8: the collapse
       // happened twice because the decision lived in two).
       if (await _refreshOrThrow() == null) throw const ApiException(401, 'session_revoked');
       response = await attempt();
     }
-    // A signed-in request the API refused because the session is over. The doc
-    // above has promised since 55a that this clears the store, and until 58a
-    // only a refused REFRESH did: a request answered `session_revoked` left the
-    // tokens in place, and every call failed the same way until the access
-    // token went stale.
+    // A signed-in request the DATABASE refused because the session is over. Until
+    // 58a only a refused REFRESH ended a session: a request answered
+    // `session_revoked` left the tokens in place, and every call failed the same
+    // way until the access token went stale.
     if (auth && response.statusCode == 401) {
       final String? code = _codeOf(response);
       if (code != null && _sessionOver.contains(code)) await _endSession(code);

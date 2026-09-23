@@ -1,7 +1,9 @@
 // The end of a session, on this side (58a): ONE place clears the stored tokens and reports it —
-// for a request the API refused as well as for a refused refresh — once however many requests
-// were refused together, never for a store that was already empty, never for `token_expired`
-// (a refresh answers that) and never for an unsigned call.
+// for a request the DATABASE refused (`session_revoked`) and for a refused refresh — once however
+// many requests were refused together, never for a store that was already empty and never for an
+// unsigned call. A refusal of the ACCESS TOKEN (`token_expired`, `token_invalid`, `unauthenticated`)
+// is the refresh's to decide (58a fix, c8's 58a-1): A4 uses no signing key, so a key rotation or a
+// stripped header recovers instead of signing the phone out.
 import 'dart:async';
 import 'dart:convert';
 
@@ -38,13 +40,53 @@ class _Rig {
 Matcher _code(String c) => throwsA(isA<ApiException>().having((ApiException e) => e.code, 'code', c));
 
 void main() {
-  for (final String code in <String>['session_revoked', 'token_invalid', 'unauthenticated']) {
-    test('a signed-in request refused with $code ends the session: the store cleared, reported once, the code surfaced', () async {
-      final _Rig r = _Rig((http.Request req, _) => _refuse(401, code));
+  test('A — session_revoked is the database\'s answer: ended directly, no refresh tried', () async {
+    int refreshes = 0;
+    final _Rig r = _Rig((http.Request req, _) {
+      if (req.url.path.endsWith('/auth/refresh')) { refreshes++; return _ok(_rotated()); }
+      return _refuse(401, 'session_revoked');
+    });
+    await expectLater(r.client.getJson('/me', auth: true), _code('session_revoked'));
+    expect(await r.store.read(), isNull);
+    expect(r.store.clears, 1);
+    expect(r.ended, <String>['session_revoked']);
+    expect(refreshes, 0, reason: 'a refresh cannot revive what the database ended');
+  });
+
+  for (final String code in <String>['token_invalid', 'unauthenticated']) {
+    test('$code is the access token\'s refusal, not the session\'s: a good refresh RECOVERS it', () async {
+      // The server refuses the old token — an unknown kid, a stripped header — and would accept
+      // one minted after a refresh; A4 uses no signing key, so it succeeds.
+      int refreshes = 0;
+      final _Rig r = _Rig((http.Request req, _) {
+        if (req.url.path.endsWith('/auth/refresh')) { refreshes++; return _ok(_rotated()); }
+        return req.headers['Authorization'] == 'Bearer acc-new' ? _ok(<String, dynamic>{'id': 'me'}) : _refuse(401, code);
+      });
+      expect((await r.client.getJson('/me', auth: true))['id'], 'me');
+      expect(refreshes, 1);
+      expect((await r.store.read())!.accessToken, 'acc-new', reason: 'the store kept, rotated');
+      expect(r.ended, isEmpty);
+    });
+
+    test('$code, and the refresh refused too: THEN the session is over, by the refresh\'s answer', () async {
+      final _Rig r = _Rig((http.Request req, _) => req.url.path.endsWith('/auth/refresh')
+          ? _refuse(401, 'session_revoked', <String, dynamic>{'reason': 'logout_all'})
+          : _refuse(401, code));
+      await expectLater(r.client.getJson('/me', auth: true), _code('session_revoked'));
+      expect(await r.store.read(), isNull);
+      expect(r.ended, <String>['session_revoked']);
+    });
+
+    test('$code, a GOOD refresh, and the retry refused again: thrown, and the store KEPT — the fault is the server\'s', () async {
+      int refreshes = 0;
+      final _Rig r = _Rig((http.Request req, _) {
+        if (req.url.path.endsWith('/auth/refresh')) { refreshes++; return _ok(_rotated()); }
+        return _refuse(401, code);
+      });
       await expectLater(r.client.getJson('/me', auth: true), _code(code));
-      expect(await r.store.read(), isNull, reason: 'the doc has promised this since 55a');
-      expect(r.store.clears, 1);
-      expect(r.ended, <String>[code]);
+      expect(refreshes, 1, reason: 'one refresh, one retry');
+      expect((await r.store.read())!.accessToken, 'acc-new');
+      expect(r.ended, isEmpty, reason: 'the refresh just proved the session alive');
     });
   }
 
@@ -116,10 +158,10 @@ void main() {
     final List<String> heard = <String>[];
     final StreamSubscription<String> sub = SessionEvents.ended.listen(heard.add);
     try {
-      final _Rig r = _Rig((http.Request req, _) => _refuse(401, 'token_invalid'), report: false);
-      await expectLater(r.client.getJson('/me', auth: true), _code('token_invalid'));
+      final _Rig r = _Rig((http.Request req, _) => _refuse(401, 'session_revoked'), report: false);
+      await expectLater(r.client.getJson('/me', auth: true), _code('session_revoked'));
       await Future<void>.delayed(Duration.zero);
-      expect(heard, <String>['token_invalid']);
+      expect(heard, <String>['session_revoked']);
     } finally {
       await sub.cancel();
     }

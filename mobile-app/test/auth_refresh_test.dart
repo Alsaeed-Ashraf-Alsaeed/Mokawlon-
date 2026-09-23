@@ -130,10 +130,12 @@ void main() {
     expect(blip.refreshes, 1);
   });
 
-  test('any other 401 is not refreshed: token_invalid is the answer, and no tokens is unauthenticated before any request', () async {
+  test('token_invalid is refreshed ONCE and the refresh decides (58a fix); no tokens is unauthenticated before any request', () async {
+    // Every answer token_invalid, A4 included: the refresh is refused, so the session is over.
     final _Server s = _Server((http.Request req) => _refuse(401, 'token_invalid'), tokens: _live());
-    await expectLater(s.client.getJson('/me', auth: true), throwsA(isA<ApiException>().having((ApiException e) => e.code, 'code', 'token_invalid')));
-    expect(s.refreshes, 0);
+    await expectLater(s.client.getJson('/me', auth: true), throwsA(isA<ApiException>().having((ApiException e) => e.code, 'code', 'session_revoked')));
+    expect(s.refreshes, 1);
+    expect(await s.store.read(), isNull);
     final _Server nobody = _Server((http.Request req) => _ok(<String, dynamic>{}));
     await expectLater(nobody.client.getJson('/me', auth: true), throwsA(isA<ApiException>().having((ApiException e) => e.code, 'code', 'unauthenticated')));
     expect(nobody.requests, isEmpty);
