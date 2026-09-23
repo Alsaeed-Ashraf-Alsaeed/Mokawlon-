@@ -1444,3 +1444,27 @@ The catalogue route grew a weak etag so a client holding it beyond the hour can 
 So every deviation costs an unnecessary full response and not one can mint a false 304. That is the direction to be wrong in. Under-matching costs bandwidth; over-matching costs correctness, silently, in a client that will not ask again for an hour — on a phone, for an install — holding the ids every board filter and every write submits. **Anyone completing that compare must keep 304 strictly harder to earn, never easier.**
 
 The same asymmetry governs the hash. It is taken over `JSON.stringify(catalogue)`, not over the bytes the response schema emits, so a field added to core and stripped by the schema moves the tag without moving the wire — clients refetch identical bytes, harmless. The inverse cannot happen, because the schema is a pure projection of the hashed object. That is what makes a weak etag sound here, and it stops being sound the day anything joins the response from outside `PLACE_CATALOGUE_SCHEMA`.
+
+### Batch 53b — a first caller falsifies "not exposed", and a green test guarding a world that is gone
+
+**1. A lower layer's "not exposed here" is a liability that matures when a new caller arrives.**
+
+`backend/core/src/listings.ts` had carried `ListingQuery.categories` — several category keys at once, `l.category_key = ANY($n::text[])` — with a doc comment ending *"Not on H1's querystring."* That was true and harmless for two batches, because the only caller was the website and the website calls core in-process. The moment a phone became a caller it stopped being a note and became a defect: the route published only the singular `category`, so the client could not ask for a group, dropped the filter entirely, and narrowed the page on the device instead.
+
+**The compensation looked local and correct, which is why neither diff shows it.** It carried the cursor and `exhausted` through `withListings`, so none of the pagination work of the previous two batches was undone — and it turned the board's primary filter into a scan of the whole board. Measured from the catalogue: 146 listing types, 27 groups, leaves per group min 1, median 6, max 9 (so the historic ten-cap never binds). A 15-row page of a six-leaf group carries zero wanted rows roughly half the time — arithmetic under a uniformity assumption, stated as such, because the container held 0 approved listings and the real distribution was not measured. The board then renders only its end-footer, whose own doc comment already described this state from another screen, and each tap of it costs a full page over a mobile network with most rows discarded on the phone.
+
+The fix was to publish the plural; core needed nothing. Two sentences elsewhere went stale with it, and both were corrected in the same commit.
+
+**2. A test can stay green while the world it guards is gone, and its remedy string is where that shows.**
+
+`listing_schema_test.dart` pins *"no group has more leaves than a board filter can query"* — ten, because a Firestore `in` beside an `array-contains` runs one query per value. Its comment names where the slice lives, and its failure message reads **"raise the slice in BOTH clients or split the group"**. Every group is at or under nine leaves, so it passed before the batch and after it. But on the API path there was no slice to raise — the group was not being sent at all — so the remedy it would print had become unactionable for one of the two clients it names, and nothing failed. Meanwhile the new path's actual constraint, one category only, was pinned nowhere.
+
+Read a passing test's reason string when the layer beneath it moves. An assertion that still holds can be guarding a mechanism that no longer exists, and the sentence it would have printed is the cheapest place to notice.
+
+**3. Verifying a plural needs an arm where the filter excludes something.**
+
+Six arms closed this: no filter, singular, plural, single-value-coerced-to-a-list, and **a key with no rows**. The last is the one that separates "the clause is applied" from "the clause is always true" — without it, a plural that was parsed and then ignored returns every row and reads as a pass. The same shape applies to any new predicate: one arm must come back empty *because of it*.
+
+**4. Widening a parameter type trades away a refusal the compiler was giving for free.**
+
+The client's query map went from `Map<String, String?>` to `Map<String, Object?>` to carry a repeated key, and the null check became a type allowlist. A wrong-typed value used to be a compile error; it is now silently left out of the URL — and a dropped board parameter is a dropped filter, which widens a listing rather than failing closed. Whenever a map is widened to carry one new value shape, the refusal the narrow type provided has to be rebuilt explicitly, or it was spent on the feature.
