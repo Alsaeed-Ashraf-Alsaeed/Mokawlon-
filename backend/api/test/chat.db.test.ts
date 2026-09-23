@@ -164,6 +164,37 @@ describe('messages are sent, counted, paged and read (J4, J5, J6)', () => {
       assert.ok((await read(app, a, id)).json().messages.some((m: { text: string }) => m.text === 'قبل الحجب'), 'the history did not come back with the block lifted');
     } finally { await app.close(); }
   });
+  test('six threads whose last messages sit inside one millisecond, pages of two: all six exactly once, newest first (c8\'s arm, 46b)', async (t) => {
+    if (needDb(t)) return; const app = serve();
+    try {
+      // Six threads from a to six fresh accounts, one message each, then the six last_message_at
+      // set one microsecond apart inside one millisecond — a burst, as messages arrive.
+      // Declared in backend/etl/fixtures/known-numbers.txt.
+      const BURST = ['+966552180120', '+966552180121', '+966552180122', '+966552180123', '+966552180124', '+966552180125'];
+      const ids: string[] = [];
+      for (let i = 0; i < 6; i++) {
+        const other = (await owner!.query("INSERT INTO accounts (phone, name, is_canary) VALUES ($1, $2, true) RETURNING id", [BURST[i], `طرف ${i}`])).rows[0].id as string;
+        const id = (await open(app, a, other)).json().id as string; ids.push(id);
+        assert.equal((await send(app, a, id, `رسالة ${i}`)).statusCode, 200);
+      }
+      await owner!.query('BEGIN'); await owner!.query("SELECT set_config('app.role','etl',true)");
+      for (let i = 0; i < 6; i++) await owner!.query(`UPDATE conversations SET last_message_at = timestamptz '2026-09-20 07:00:00.123000+00' + ($2::int * interval '1 microsecond') WHERE id = $1`, [ids[i], i + 1]);
+      await owner!.query('COMMIT');
+      try {
+        const seen: string[] = []; let cursor: string | null = null;
+        for (let page = 0; page < 20; page++) {
+          const res: { items: { id: string }[]; nextCursor: string | null } = (await list(app, a, `?limit=2${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`)).json();
+          for (const x of res.items) if (ids.includes(x.id)) seen.push(x.id);
+          cursor = res.nextCursor; if (!cursor) break;
+        }
+        assert.deepEqual(seen, [...ids].reverse(), 'the walk did not return the six exactly once, newest first');
+      } finally {
+        await owner!.query('BEGIN'); await owner!.query("SELECT set_config('app.role','etl',true)");
+        await owner!.query("DELETE FROM outbox WHERE aggregate = 'message' AND (payload->>'sender')::uuid = $1", [a.id]);
+        await owner!.query('DELETE FROM accounts WHERE phone = ANY($1)', [BURST]); await owner!.query('COMMIT');
+      }
+    } finally { await app.close(); }
+  });
   test('core: the list and the read are empty for a stranger', async (t) => {
     if (needDb(t)) return; const app = serve();
     try {

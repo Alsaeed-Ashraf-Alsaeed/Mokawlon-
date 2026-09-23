@@ -114,7 +114,7 @@ describe('the queue and one request (P4)', () => {
       assert.notEqual(p2.items[0]?.accountId, p.items[0].accountId, 'the cursor did not advance');
       const row = all[ia];
       assert.deepEqual([row.contractorPhone, row.status, row.submissions, row.documentOrdinal, row.documentScanned, row.documentMatches, row.documentScanNote, row.numberWellFormed],
-        [A, 'pending', 1, 1, false, null, 'not scanned', true]);
+        [A, 'pending', 1, 1, false, null, 'لم يُفحص المستند بعد', true]);
       // The registry's answer is withheld until a worker writes one: an absence must not read as an answer (c8).
       for (const word of ['registry', 'object_path', 'verification/']) assert.ok(!JSON.stringify(p).includes(word), `${word} reached the queue`);
       assert.equal((await one(app, moderator, a.id)).json().accountId, a.id);

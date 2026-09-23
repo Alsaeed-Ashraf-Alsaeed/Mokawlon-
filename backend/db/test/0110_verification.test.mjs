@@ -1304,7 +1304,7 @@ describe('the triage screen reads one row', () => {
          FROM verification_queue WHERE account_id=$1`, [id])).rows[0];
     assert.equal(row.document_scanned, false);
     assert.equal(row.document_matches, null);
-    assert.equal(row.document_scan_note, 'not scanned');
+    assert.equal(row.document_scan_note, 'لم يُفحص المستند بعد');   // 0286: Arabic, like the rest of the screen
     assert.equal(row.document_path, null);
   });
 
@@ -1335,7 +1335,7 @@ describe('the triage screen reads one row', () => {
     await db.query(
       `UPDATE verification_requests SET document_number = '1010101011' WHERE account_id = $1`, [id]);
     assert.deepEqual(await queue(), { submissions: 2, document_scanned: false,
-      document_matches: null, document_scan_note: 'not scanned' },
+      document_matches: null, document_scan_note: 'لم يُفحص المستند بعد' },
       'a match on the replaced number was shown as evidence for the new one');
     // The evidence is kept, only not offered for a number it never read.
     assert.equal(await one(

@@ -1381,3 +1381,24 @@ nullable and who writes NULL; the loader usually does, and the repo's better rul
 is already written in `trg_applications_gate` — "NOT FOUND IS A REFUSAL, never a
 pass". And a mutant on the WRITER — unset the owner at proposal time — does not
 reach a READER meeting a row the writer never made; the two need separate cases.
+
+## A module's name says what it is for; its header says what it already solved
+
+`cursor.ts` had solved sub-millisecond keysets two batches before, and said in
+its header that a new route would earn the lesson again — and then a helper of
+the same name was written beside it four times (batches 40, 43, 45, 46b: the
+chat threads, the complaints queue, the verification queue, the reports draft),
+each minting the timestamp half of its cursor with `toISOString()` against a
+microsecond `timestamptz`. On a descending keyset the failure is not a skipped
+row: `toISOString()` truncates down, `(key, id) < ('…123000', last)` excludes
+every row at `.123001`–`.123006`, and the queue ends early and silently — the
+moderator sees two complaints, no cursor, and no sign there were four more.
+
+When you reach for a utility that exists, read its header before writing a
+second one: the cost of not reading it is paid once per call site, silently, and
+the four call sites here were found by the fifth. The reviewer's half: three of
+the four keysets were reviewed by reading what the query did, not what the
+cursor could represent — a cursor's precision is checked against the column's.
+The arm that pins it: every row of the fixture inside ONE millisecond, one
+microsecond apart, a page smaller than the set, and the walk asserted to return
+the whole set exactly once and in order. (`mokawlon-c8`, batch 46b.)

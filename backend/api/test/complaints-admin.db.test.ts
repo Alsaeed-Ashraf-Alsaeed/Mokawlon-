@@ -116,6 +116,28 @@ describe('elevation is the guard, and the queue is the register\'s (Q7)', () => 
   });
 });
 
+describe('a page boundary inside one millisecond (c8\'s arm, 46b)', () => {
+  test('six open cases one microsecond apart, pages of two: the walk returns all six exactly once, in order', async (t) => {
+    if (needDb(t)) return; const app = serve();
+    try {
+      await owner!.query("DELETE FROM rate_limits WHERE scope = 'complaint_intake' AND key = '127.0.0.1'");
+      const numbers: string[] = [];
+      for (let i = 0; i < 6; i++) numbers.push(await fileOne(app, { subject: `شكوى داخل الملّي ${i}`, phone: ANOTHER }));
+      // All six inside ONE millisecond, one microsecond apart: every page boundary is sub-millisecond.
+      await owner!.query('BEGIN'); await owner!.query("SELECT set_config('app.role','etl',true)");
+      for (let i = 0; i < 6; i++) await owner!.query(`UPDATE complaints SET registered_at = timestamptz '2026-09-20 07:00:00.123000+00' + ($2::int * interval '1 microsecond') WHERE case_number = $1`, [numbers[i], i + 1]);
+      await owner!.query('COMMIT');
+      const seen: string[] = []; let cursor: string | null = null;
+      for (let page = 0; page < 10; page++) {
+        const res: { items: { caseNumber: string }[]; nextCursor: string | null } = (await queue(app, moderator, `?open=true&limit=2${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`)).json();
+        for (const x of res.items) if (numbers.includes(x.caseNumber)) seen.push(x.caseNumber);
+        cursor = res.nextCursor; if (!cursor) break;
+      }
+      assert.deepEqual(seen, [...numbers].reverse(), 'the walk did not return the six exactly once, newest first');
+    } finally { await app.close(); }
+  });
+});
+
 describe('one case, whole, and its files (Q8)', () => {
   test('every stage with who signed and whether it is public; the sealed id, the address and the digest never; a file is a signed GET, never a key', async (t) => {
     if (needDb(t)) return; const app = serve();
