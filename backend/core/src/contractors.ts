@@ -226,7 +226,16 @@ export async function listContractors(db: Queryer, q: ListQuery = {}): Promise<P
   }
   if (q.city !== undefined) add('d.city_id = ?', q.city);
   if (q.region !== undefined) add('d.region_id = ?', q.region);
-  if (q.joinedAfter !== undefined) add('d.created_at > ?', q.joinedAfter);
+  if (q.joinedAfter !== undefined) {
+    // No finer than the field it filters (54a fix, mokawlon-c8): the card publishes the
+    // Riyadh DAY (`joined_on`), because the exact creation instant is a near-unique key —
+    // and a WHERE discloses a value as surely as a SELECT does, one bit per request. Filtering
+    // on the raw instant let a stranger bisect it to the millisecond in ~37 public requests.
+    // So the instant the caller sends is truncated to its Riyadh day first; a constant
+    // expression of the parameter, still a sargable range on `accounts_created`. The
+    // website's Riyadh midnight truncates to itself.
+    add("d.created_at > (date_trunc('day', ?::timestamptz AT TIME ZONE 'Asia/Riyadh') AT TIME ZONE 'Asia/Riyadh')", q.joinedAfter);
+  }
   if (q.verified) where.push("d.verification_status = 'verified'");
   if (q.minRating !== undefined) add('d.rating_score >= ?', q.minRating);
 

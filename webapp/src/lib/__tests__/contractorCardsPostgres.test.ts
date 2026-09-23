@@ -95,7 +95,9 @@ describe("the directory's filters reach core translated", () => {
   it("«انضم خلال» is Riyadh midnight under the newest order, and dropped under the rating order", async () => {
     const newest = fakeDb([]);
     await contractorCardsFromPostgres(newest.db, places, trades, { joinedAfter: "2026-09-10" });
-    expect(whereOf(newest.seen[0].sql)).toContain("d.created_at > $");
+    // The comparison answers to the Riyadh DAY of the instant, never the instant (54a fix):
+    // the card publishes the join day, and a finer WHERE would leak the rest by bisection.
+    expect(whereOf(newest.seen[0].sql)).toContain("d.created_at > (date_trunc('day', $");
     expect(newest.seen[0].params).toContain("2026-09-10T00:00:00+03:00");
     const rated = fakeDb([]);
     await contractorCardsFromPostgres(rated.db, places, trades, { joinedAfter: "2026-09-10", byRating: true });

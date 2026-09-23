@@ -678,9 +678,10 @@ describe("the card's new fields over real rows (8a)", () => {
       assert.ok(inRegion.items.every((c) => c.regionId === Number(place.region_id)), 'another region got through');
       const elsewhere = await listContractors(via, { region: Number(other), limit: 50 });
       assert.ok(!elsewhere.items.some((c) => c.slug === 'c8a-card'), 'the region filter matched another region');
-      // joinedAfter narrows on the instant (54a): the account joined 400 days ago; a cutoff 401
-      // days back includes it and one 399 days back excludes it — the row that comes back
-      // empty BECAUSE of the filter.
+      // joinedAfter narrows (54a): the account joined 400 days ago; a cutoff 401 days back
+      // includes it and one 399 days back excludes it — the row that comes back empty BECAUSE
+      // of the filter. 400 rather than 2 so a day of clock skew between this process and the
+      // database cannot flip it; do not tighten for speed.
       const riyadhMidnight = (daysAgo: number) => {
         const d = new Date(Date.now() - daysAgo * 86400000 + 3 * 3600000);
         return `${d.toISOString().slice(0, 10)}T00:00:00+03:00`;
@@ -689,6 +690,25 @@ describe("the card's new fields over real rows (8a)", () => {
       assert.ok(before.items.some((c) => c.slug === 'c8a-card'), 'joinedAfter excluded an account that joined after it');
       const after = await listContractors(via, { joinedAfter: riyadhMidnight(399), limit: 50 });
       assert.ok(!after.items.some((c) => c.slug === 'c8a-card'), 'joinedAfter kept an account that joined before it');
+      // THE PROPERTY, not the projection (54a fix, c8): the card publishes the join DAY, so no
+      // caller may tell two accounts of one Riyadh day apart. Two contractors ten minutes apart;
+      // every cutoff — before both, between them to the second, after both — returns both or
+      // neither. The SELECT-list assertion above says the instant is not published; this says
+      // it cannot be recovered through the filter either.
+      for (const [slug, at] of [['c8a-twin-a', '2026-03-05T10:00:00+03:00'], ['c8a-twin-b', '2026-03-05T10:10:00+03:00']] as const) {
+        const { rows: [twin] } = await owner.query(
+          `INSERT INTO accounts (phone, name, slug, city_id, region_id, created_at) VALUES ($1, 'مقاول التوأم', $2, $3, $4, $5::timestamptz) RETURNING id`,
+          [slug === 'c8a-twin-a' ? '+966552180143' : '+966552180144', slug, place.id, place.region_id, at]);
+        await owner.query('INSERT INTO contractor_profiles (account_id) VALUES ($1)', [twin.id]);
+      }
+      const twins = (items: { slug: string | null }[]) => items.filter((c) => c.slug === 'c8a-twin-a' || c.slug === 'c8a-twin-b').length;
+      for (const cutoff of ['2026-03-04T23:59:59+03:00', '2026-03-05T00:00:00+03:00', '2026-03-05T09:59:59+03:00', '2026-03-05T10:00:01+03:00', '2026-03-05T10:05:00+03:00', '2026-03-05T10:09:59+03:00', '2026-03-05T10:10:01+03:00', '2026-03-05T23:59:59+03:00', '2026-03-06T00:00:00+03:00']) {
+        const n = twins((await listContractors(via, { joinedAfter: cutoff, limit: 50 })).items);
+        assert.ok(n === 0 || n === 2, `joinedAfter=${cutoff} told the twins apart: ${n} of 2 — the day is published, the instant is not`);
+      }
+      assert.equal(twins((await listContractors(via, { joinedAfter: '2026-03-04T12:00:00+03:00', limit: 50 })).items), 2, 'the control: a cutoff the day before returns both');
+      assert.equal(twins((await listContractors(via, { joinedAfter: '2026-03-05T12:00:00+03:00', limit: 50 })).items), 2, 'the control: a cutoff ON their day truncates to its midnight, and both joined after that');
+      assert.equal(twins((await listContractors(via, { joinedAfter: '2026-03-06T00:00:00+03:00', limit: 50 })).items), 0, 'the control: a cutoff the day after returns neither');
     } finally {
       await owner.query('ROLLBACK');
       await owner.end();

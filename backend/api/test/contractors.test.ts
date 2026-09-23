@@ -259,7 +259,9 @@ describe("the card carries what the website's card shows (8a)", () => {
   test('joinedAfter is a bound filter on the account\'s creation, declared as an INSTANT (54a)', async () => {
     const { db, seen } = fakeDb([]);
     await listContractors(db, { joinedAfter: '2026-01-01T00:00:00+03:00' });
-    assert.ok(/WHERE d\.created_at > \$1/.test(seen[0].sql), seen[0].sql);
+    // The comparison is against the Riyadh DAY of the instant, never the instant (54a fix):
+    // the published field is a day, and a finer WHERE would leak the rest by bisection.
+    assert.ok(/WHERE d\.created_at > \(date_trunc\('day', \$1::timestamptz AT TIME ZONE 'Asia\/Riyadh'\) AT TIME ZONE 'Asia\/Riyadh'\)/.test(seen[0].sql), seen[0].sql);
     assert.equal(seen[0].params[0], '2026-01-01T00:00:00+03:00');
     // And over the route, encoded, the instant reaches core intact.
     const app = buildServer({ probes: [], keys: [], db });
