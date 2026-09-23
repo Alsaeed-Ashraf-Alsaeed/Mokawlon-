@@ -1414,3 +1414,33 @@ so is `verification_document_views`. Mint the id in the caller and insert it;
 the writer learns what it chose, and RLS keeps the register's read where it
 belongs. (`mokawlon-c8`, batch 47: the filer's no-read is a property of the
 policies, not of the routes.)
+
+### Batch 53a — where a set's authority lives, and which way a conditional request should be wrong
+
+**1. Partition by where the authority lives, not by which instances you found.**
+
+53a fixed a real defect: the listing write door had invented four vocabularies (`good`, `fair`, `new`, `perSquareMetre`, a deal status `closed`) that the column enums do not have, so a seller sending `good` passed the JSON schema and died on the `::listing_condition` cast — a 500 — while `isNew`, the enum's own word, earned a 400. All four were spelled once in core and pinned against `enum_range`.
+
+Correct, and incomplete, in a way the diff cannot show. `DRAFT_BODY` has eight fields whose value must be in a set the database holds, and they do not share an authority:
+
+- four take their set from an **enum type** — `condition`, `priceUnit`, `deliveryScope`, `dealStatus` — fixed by the pin;
+- three take it from a **reference table** — `categoryKey`, `offerType`, `cityId`/`districtId` — and already answered by name (`unknown_category`, `unknown_offer`, `unknown_city`);
+- one takes it from a **composite key**: `unitKey`, against `listing_type_units (type_key, unit_key)`. It had an instrument of neither kind. It went into the INSERT and the foreign key answered 500.
+
+Built, four arms, with the controls named: a valid unit → 200 (the field is live and the harness posts a real listing); a bogus category → 409 `unknown_category` (named refusals work and the harness can see them); an unknown unit → 500; **and a real unit the category does not sell in → 500**. The last is the one that will actually happen — `متر مكعب` is a legitimate row in `listing_units`, simply not one of the four `cement` sells in, which is what a client renders from a catalogue fetched before the seller changed category.
+
+The file had already written the governing sentence twice — *"a client that sends a disagreeing pair earns a 23503 — a 500 dressed as a validation failure"*, and *"which is a 500 where a 409 belongs"* — both about `(offer_type, offer_group)`, the **other** composite key on the same INSERT. Its header even listed the missing check as prose: *"the category and the offer must agree, the unit must be one the category sells in, and the place must be a real city"*, where the first and third are decided by name in the function and the second was left to the key.
+
+Generalisation: the defect class is "a declared set disagrees with the authoritative set". Enumerating the instances you tripped over describes those instances. The authority's HOME is what predicts the rest — and a field whose set lives in a composite key is the one that hides, because each column alone looks valid.
+
+**2. A vocabulary is equal to its enum or a deliberate subset of it, and a pin that can only say "equal" leaves every subset unpinned while looking complete.**
+
+Two `moderation_status` lists were still hand-written six lines above the new import: the admin queue's filter (equal to the enum) and the moderator's verdict (`approved`/`rejected`, with `pending` deliberately absent and correctly commented). Pinning the second as equality would have been wrong, so it had no pin at all — and the file now read as though everything was covered. The subset arm is `every(w => enumWords.includes(w))` plus the count you expect: it catches `pending` creeping back in, and it catches the enum losing `rejected`. Mutant, both arms: `pending` added back → two independent reds, restored → green.
+
+**3. On a conditional request, ask which way the comparison is wrong before making it correct.**
+
+The catalogue route grew a weak etag so a client holding it beyond the hour can ask "still current?" instead of refetching. `if-none-match === etag` is a strict string compare; RFC 9110 §13.1.2 asks for weak comparison over a list, plus `*`. Measured, not read at: the exact tag → 304 with a **zero-byte** body (the route declares `304: { type: 'null' }`, and a serialised `null` there would be a body on a response that must not have one); the strong form, a two-member list containing the right tag, `*`, and a stale tag → 200 with the full body every time; and the tag moves when the data moves.
+
+So every deviation costs an unnecessary full response and not one can mint a false 304. That is the direction to be wrong in. Under-matching costs bandwidth; over-matching costs correctness, silently, in a client that will not ask again for an hour — on a phone, for an install — holding the ids every board filter and every write submits. **Anyone completing that compare must keep 304 strictly harder to earn, never easier.**
+
+The same asymmetry governs the hash. It is taken over `JSON.stringify(catalogue)`, not over the bytes the response schema emits, so a field added to core and stripped by the schema moves the tag without moving the wire — clients refetch identical bytes, harmless. The inverse cannot happen, because the schema is a pure projection of the hashed object. That is what makes a weak etag sound here, and it stops being sound the day anything joins the response from outside `PLACE_CATALOGUE_SCHEMA`.
