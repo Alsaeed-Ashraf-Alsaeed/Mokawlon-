@@ -59,7 +59,7 @@ export function registerChatRoutes(app: FastifyInstance, deps: AuthRouteDeps): v
   app.get('/api/v1/chats', {
     schema: {
       querystring: { type: 'object', additionalProperties: false,
-        properties: { cursor: { type: 'string', maxLength: 80 }, limit: { type: 'integer', minimum: 1, maximum: 50 } } },
+        properties: { cursor: { type: 'string', maxLength: 200 }, limit: { type: 'integer', minimum: 1, maximum: 50 } } },
       response: { 200: page(THREAD), ...REFUSALS },
     },
   }, async (req, reply) => {

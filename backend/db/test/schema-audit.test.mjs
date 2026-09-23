@@ -326,6 +326,8 @@ const APP_DEFINERS = [
   // 46a: the contractor's ask and its withdrawal (0283) — a caller with no session is refused by name.
   { sig: 'verification_submit(verification_document,text,uuid)', call: "verification_submit('commercialRegistration'::verification_document, '1010101010', $1)", open: null },
   { sig: 'verification_withdraw()', call: 'verification_withdraw()', open: null },
+  // 46b: a moderator's look at a document, recorded (0284).
+  { sig: 'verification_document_open(uuid,integer)', call: 'verification_document_open($1, 1)', open: null },
   { sig: 'complaint_decide(text,complaint_status,complaint_action,text)', call: "complaint_decide('x','resolved'::complaint_status)", open: null },
   { sig: 'report_resolve(uuid,report_status,text,boolean)', call: "report_resolve($1,'dismissed'::report_status)", open: null },
   { sig: 'report_restore(uuid,text)', call: 'report_restore($1)', open: null },
@@ -2818,6 +2820,7 @@ describe('nothing is declared and then forgotten', () => {
       'trg_accounts_rename_unverifies',        // Y: the badge outliving its name
       'verification_record_scan', 'verification_record_registry', 'verification_decide',
       'verification_submit', 'verification_withdraw',       // 46a: the contractor's ask (0283)
+      'verification_document_open',                         // 46b: the look, recorded (0284)
       'trg_reports_insert', 'report_resolve', 'report_restore', 'reports_open_against',
       'plan_recount',                                     // called by its trigger
       'arabic_duration', 'riyadh_year', 'case_token',
@@ -3547,6 +3550,10 @@ describe('a grant cannot be talked into anything', () => {
       // withdraw deletes a pending ask and answers a word.
       ['the contractor\'s ask to be verified, and its withdrawal (0283)',
        ['verification_submit', 'verification_withdraw']],
+      // 46b: the verdict (0110, named in 0284) writes the status, the badge and who decided,
+      // answering nothing; the look answers a key and writes the register's row of it.
+      ['the moderator\'s verdict and their recorded look at a document (0284)',
+       ['verification_decide', 'verification_document_open']],
       ['a JS helper in the exporter shares the name; the SQL digest is reached, and pinned, through '
        + 'complaint_digest', ['digest']],
       // `pg_trgm`'s own function, read by D3's duplicate check (0028 batch). It computes and

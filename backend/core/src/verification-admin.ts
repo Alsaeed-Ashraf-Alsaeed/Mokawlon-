@@ -1,0 +1,113 @@
+// منصة مقاولون — verification, the moderator's side (P4, P5, P6). Batch 46b, migration 0284.
+//
+// The queue is 0110's `verification_queue` view under the own-or-moderator policies: a caller
+// who is not elevated reads nothing, and the route's `elevated` guard has answered 403 first.
+// The moderator sees what the contractor is not shown: the registry's answer, the scan's
+// verdict on the document, who decided, and the phone — and NOT the registry's answer until a
+// worker writes one (below). A document is reached through the
+// door that records the look and answers the key — never by the key itself.
+import type { Queryer } from './properties.ts';
+// The cursor is `cursor.ts`'s — the module whose header records the defect this batch earned a
+// THIRD time before finding it: minting from the display value of a timestamp (milliseconds)
+// where the key has microseconds. `sort_key` is selected `::text` and minted from, never from a Date.
+import { BadCursorError, cursorFor, decodeCursor } from './cursor.ts';
+export { BadCursorError };
+const AT_TEXT = /^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(\.\d{1,6})?([+-]\d{2}(:?\d{2})?|Z)$/;
+/** The two keys of a cursor this route minted; a refusal for any other. */
+function keys(cursor: string): { at: string | null; id: string } {
+  const c = decodeCursor(cursor, null);
+  if (!c || (c.key !== null && !AT_TEXT.test(c.key))) throw new BadCursorError();
+  return { at: c.key, id: c.id };
+}
+
+export interface QueuedVerification {
+  accountId: string; contractorName: string; accountName: string; contractorPhone: string;
+  document: string; documentNumber: string; numberWellFormed: boolean; submissions: number;
+  status: string; note: string; submittedAt: string; decidedAt: string | null; decidedBy: string | null;
+  /** The document the request points at, when there is one (its ordinal, for P6). */
+  documentOrdinal: number | null;
+  documentScanned: boolean; documentMatches: boolean | null; documentScanNote: string;
+  // The registry's answer (registry_outcome/name/detail, registry_decision) is WITHHELD until a
+  // worker writes it (c8, batch 46a): today every value is NULL, and NULL on a verification
+  // screen reads as "the registry returned nothing" where the truth is "we never asked" — two
+  // opposite meanings, identical on the wire, in front of a moderator about to decide. When
+  // the worker lands, publish them with the third state explicit (an `asked_at`, or a
+  // `notChecked` label), never as an absence.
+}
+
+export interface Page<T> { items: T[]; nextCursor: string | null }
+
+const iso = (v: unknown): string => new Date(v as string).toISOString();
+const isoOrNull = (v: unknown): string | null => (v === null || v === undefined ? null : iso(v));
+const strOrNull = (v: unknown): string | null => (v === null || v === undefined ? null : String(v));
+
+const COLUMNS = `q.account_id, q.contractor_name, q.account_name, q.contractor_phone, q.document, q.document_number, q.number_well_formed,
+        q.submissions, q.status, q.note, q.submitted_at, q.decided_at, q.decided_by, q.document_ordinal,
+        q.document_scanned, q.document_matches, q.document_scan_note`;
+const row = (r: Record<string, unknown>): QueuedVerification => ({
+  accountId: String(r.account_id), contractorName: String(r.contractor_name ?? ''), accountName: String(r.account_name ?? ''),
+  contractorPhone: String(r.contractor_phone ?? ''), document: String(r.document), documentNumber: String(r.document_number ?? ''),
+  numberWellFormed: r.number_well_formed === true, submissions: Number(r.submissions ?? 1),
+  status: String(r.status), note: String(r.note ?? ''), submittedAt: iso(r.submitted_at), decidedAt: isoOrNull(r.decided_at), decidedBy: strOrNull(r.decided_by),
+  documentOrdinal: r.document_ordinal === null || r.document_ordinal === undefined ? null : Number(r.document_ordinal),
+  documentScanned: r.document_scanned === true, documentMatches: r.document_matches === null || r.document_matches === undefined ? null : r.document_matches === true,
+  documentScanNote: String(r.document_scan_note ?? ''),
+});
+
+/**
+ * P4. The queue by status — pending oldest first (`verification_queue_pending (submitted_at,
+ * account_id)`), decided newest first (`verification_decided (decided_at DESC, account_id)`).
+ */
+export async function verificationQueue(tx: Queryer, opts: { status?: 'pending' | 'verified' | 'rejected'; cursor?: string | null; limit?: number } = {}): Promise<Page<QueuedVerification>> {
+  const limit = Math.min(Math.max(opts.limit ?? 20, 1), 50);
+  const status = opts.status ?? 'pending';
+  let afterAt: string | null = null, afterId: string | null = null;
+  if (opts.cursor) { const c = keys(opts.cursor); afterAt = c.at; afterId = c.id; }
+  const pending = status === 'pending';
+  const { rows } = await tx.query(
+    pending
+      ? `SELECT ${COLUMNS}, q.submitted_at::text AS sort_key FROM verification_queue q WHERE q.status = 'pending'
+           AND ($1::uuid IS NULL OR (q.submitted_at, q.account_id) > ($2::timestamptz, $1::uuid))
+         ORDER BY q.submitted_at, q.account_id LIMIT $3`
+      : `SELECT ${COLUMNS}, q.decided_at::text AS sort_key FROM verification_queue q WHERE q.status = $4::verification_status AND q.decided_at IS NOT NULL
+           AND ($1::uuid IS NULL OR (q.decided_at, q.account_id) < ($2::timestamptz, $1::uuid))
+         ORDER BY q.decided_at DESC, q.account_id DESC LIMIT $3`,
+    pending ? [afterId, afterAt, limit + 1] : [afterId, afterAt, limit + 1, status]);
+  const items = rows.slice(0, limit).map(row);
+  const last = rows[limit - 1];
+  return { items, nextCursor: rows.length > limit && last ? cursorFor({ sort_key: last.sort_key, id: last.account_id }, null) : null };
+}
+
+/** P4's one row, by account. */
+export async function verificationOf(tx: Queryer, accountId: string): Promise<QueuedVerification | null> {
+  const { rows: [r] } = await tx.query(`SELECT ${COLUMNS} FROM verification_queue q WHERE q.account_id = $1`, [accountId]);
+  return r ? row(r) : null;
+}
+
+/** P6. The key of a document, and the look recorded — null for a caller or a document the door refuses to name. */
+export async function openVerificationDocument(tx: Queryer, accountId: string, ordinal: number): Promise<string | null> {
+  const { rows: [r] } = await tx.query('SELECT verification_document_open($1, $2) AS key', [accountId, ordinal]);
+  return r?.key === null || r?.key === undefined ? null : String(r.key);
+}
+
+export type VerdictOutcome =
+  | { outcome: 'decided'; verification: QueuedVerification }
+  | { outcome: 'unknown' }
+  | { outcome: 'refused'; code: 'verification_routed' | 'verification_replaced' | 'verdict_status' | 'verdict_submission' | 'moderator_elevated' };
+
+/** P5. The verdict, on the submission the moderator read (`submissions`): the door refuses one that was replaced. */
+export async function decideVerification(tx: Queryer, accountId: string, submissions: number, status: 'verified' | 'rejected', note?: string | null): Promise<VerdictOutcome> {
+  await tx.query('SAVEPOINT verification_verdict');
+  try {
+    await tx.query('SELECT verification_decide($1, $2, $3::verification_status, $4)', [accountId, submissions, status, note ?? null]);
+    await tx.query('RELEASE SAVEPOINT verification_verdict');
+  } catch (err) {
+    await tx.query('ROLLBACK TO SAVEPOINT verification_verdict');
+    const c = (err as { constraint?: string } | null)?.constraint;
+    if (c === 'verification_missing') return { outcome: 'unknown' };
+    if (c === 'verification_routed' || c === 'verification_replaced' || c === 'verdict_status' || c === 'verdict_submission' || c === 'moderator_elevated') return { outcome: 'refused', code: c };
+    throw err;
+  }
+  const verification = await verificationOf(tx, accountId);
+  return verification ? { outcome: 'decided', verification } : { outcome: 'unknown' };
+}

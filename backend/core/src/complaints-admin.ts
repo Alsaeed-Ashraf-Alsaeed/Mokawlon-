@@ -12,6 +12,18 @@
 // the intake address, the source digest, and the evidence's object path — a file is reached
 // through the route that signs a GET for it, never by its key.
 import type { Queryer } from './properties.ts';
+// The cursor is `cursor.ts`'s — the module whose header records the defect this batch earned a
+// THIRD time before finding it: minting from the display value of a timestamp (milliseconds)
+// where the key has microseconds. `sort_key` is selected `::text` and minted from, never from a Date.
+import { BadCursorError, cursorFor, decodeCursor } from './cursor.ts';
+export { BadCursorError };
+const AT_TEXT = /^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(\.\d{1,6})?([+-]\d{2}(:?\d{2})?|Z)$/;
+/** The two keys of a cursor this route minted; a refusal for any other. */
+function keys(cursor: string): { at: string | null; id: string } {
+  const c = decodeCursor(cursor, null);
+  if (!c || (c.key !== null && !AT_TEXT.test(c.key))) throw new BadCursorError();
+  return { at: c.key, id: c.id };
+}
 
 export interface QueuedComplaint {
   caseNumber: string; status: string; statusLabel: string; isOpen: boolean;
@@ -36,8 +48,6 @@ export interface Page<T> { items: T[]; nextCursor: string | null }
 
 const iso = (v: unknown): string => new Date(v as string).toISOString();
 const isoOrNull = (v: unknown): string | null => (v === null || v === undefined ? null : iso(v));
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-export class BadCursorError extends Error { constructor() { super('bad cursor'); this.name = 'BadCursorError'; } }
 
 // `stuck` is asked PER ROW through `complaint_stuck` (0282), never as a whole-table join: c8
 // measured the join at 4.4 s a page at 5,000 cases, evaluating `complaints_no_decider()` in
@@ -70,11 +80,7 @@ const queued = (r: Record<string, unknown>): QueuedComplaint => ({
 export async function complaintQueue(tx: Queryer, opts: { open?: boolean; cursor?: string | null; limit?: number } = {}): Promise<Page<QueuedComplaint>> {
   const limit = Math.min(Math.max(opts.limit ?? 20, 1), 50);
   let afterAt: string | null = null, afterId: string | null = null;
-  if (opts.cursor) {
-    const [at, id] = opts.cursor.split('|');
-    if (!id || !UUID.test(id) || Number.isNaN(Date.parse(at))) throw new BadCursorError();
-    afterAt = at; afterId = id;
-  }
+  if (opts.cursor) { const c = keys(opts.cursor); afterAt = c.at; afterId = c.id; }
   let statusFilter = '';
   if (opts.open !== undefined) {
     const { rows: st } = await tx.query('SELECT status::text AS s FROM complaint_statuses WHERE is_open = $1 ORDER BY 1', [opts.open]);
@@ -86,7 +92,7 @@ export async function complaintQueue(tx: Queryer, opts: { open?: boolean; cursor
     statusFilter = `AND c.status IN (${literals.join(', ')})`;
   }
   const { rows: page } = await tx.query(
-    `SELECT c.id, c.registered_at FROM complaints c
+    `SELECT c.id, c.registered_at::text AS sort_key FROM complaints c
       WHERE ($1::uuid IS NULL OR (c.registered_at, c.id) < ($2::timestamptz, $1::uuid)) ${statusFilter}
       ORDER BY c.registered_at DESC, c.id DESC LIMIT $3`, [afterId, afterAt, limit + 1]);
   const ids = page.slice(0, limit).map((r) => String(r.id));
@@ -94,7 +100,7 @@ export async function complaintQueue(tx: Queryer, opts: { open?: boolean; cursor
   const byId = new Map(rows.map((r) => [String(r.id), r]));
   const items = ids.map((id) => byId.get(id)).filter((r): r is Record<string, unknown> => r !== undefined).map(queued);
   const last = page[limit - 1];
-  return { items, nextCursor: page.length > limit && last ? `${iso(last.registered_at)}|${String(last.id)}` : null };
+  return { items, nextCursor: page.length > limit && last ? cursorFor(last, null) : null };
 }
 
 /** Q8. One case, whole: every stage (internal ones and who signed) and every file's row; null when there is none. */

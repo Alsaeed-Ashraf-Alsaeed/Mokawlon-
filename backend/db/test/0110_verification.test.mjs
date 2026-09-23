@@ -200,17 +200,13 @@ describe('a client may only ever ask', () => {
     // suddenly write fails, and so does a new column nobody declared either way.
     // 0180's write-surface check compares table-level grants, which a single
     // column never moves.
+    // RE-DECIDED in 0284 (c8, batch 46a, built): the door is the only writer. With direct
+    // INSERT a contractor assembled a pending ask pointing at ANOTHER contractor's file, no
+    // upload behind it — and 46b serves that path to the moderator. So the app role writes
+    // NOTHING here; `verification_submit` and `verification_withdraw` do.
     const WRITES = {
-      verification_requests: {
-        update: ['contractor_name', 'document', 'document_number', 'document_ordinal', 'submitted_at',
-                 'legacy_date_text', 'updated_at'],
-        insert: ['account_id', 'contractor_name', 'document', 'document_number', 'document_ordinal',
-                 'submitted_at', 'legacy_date_text', 'updated_at'],
-      },
-      verification_documents: {
-        update: ['content_type', 'bytes'],
-        insert: ['account_id', 'ordinal', 'object_path', 'content_type', 'bytes', 'uploaded_at'],
-      },
+      verification_requests: { update: [], insert: [] },
+      verification_documents: { update: [], insert: [] },
     };
     for (const [table, allowed] of Object.entries(WRITES)) {
       const { rows } = await db.query(
@@ -231,13 +227,14 @@ describe('a client may only ever ask', () => {
     }
   });
 
-  test('but the submission itself stays the contractor’s own words', async () => {
+  test('but the submission itself stays the contractor’s own words — through the door, since 0284', async () => {
     for (const col of ['contractor_name', 'document', 'document_number',
                        'document_ordinal', 'submitted_at']) {
       assert.equal(await one(
         `SELECT has_column_privilege('mokawlon_app','verification_requests',$1,'UPDATE') AS v`,
-        [col]), true, `${col} is not writable by the app role`);
+        [col]), false, `${col} is writable by the app role without the door`);
     }
+    assert.equal(await one(`SELECT has_function_privilege('mokawlon_app', 'verification_submit(verification_document,text,uuid)', 'EXECUTE') AS v`), true);
   });
 
   test('a malformed number is refused for free, and says which way', async () => {
@@ -303,6 +300,9 @@ describe('the ask is a door with a checked upload (0283)', () => {
       assert.ok(!(await worker.query('SELECT id FROM uploads_detached(200)')).rows.some((r) => r.id === u), 'the sweep listed a document a request holds');
       assert.equal((await asMe(id, 'SELECT * FROM verification_withdraw()')).outcome, 'withdrawn');
       assert.equal(await badge(id), 'unverified');
+      // The withdrawn ask let its documents go (0284): the rows are gone, the upload is detached for the sweep, the slots are free.
+      assert.equal(await one('SELECT count(*)::int AS v FROM verification_documents WHERE account_id = $1', [id]), 0, 'a withdrawn ask kept its documents');
+      assert.ok(await one('SELECT detached_at AS v FROM uploads WHERE id = $1', [u]), 'the withdrawn document\'s upload was not let go');
       assert.equal((await asMe(id, 'SELECT * FROM verification_withdraw()')).outcome, 'none');
       assert.equal((await submitDoor(id, '12', await upload(id))).status, 'rejected');
       assert.equal((await asMe(id, 'SELECT * FROM verification_withdraw()')).outcome, 'decided');
@@ -465,7 +465,7 @@ describe('a verdict lands on the submission it judged, or not at all', () => {
     const opened = (await state(id)).submissions;
     await swap(id);
     await assert.rejects(() => decide(id, opened),
-      (e) => e.code === '23514' && /changed after it was opened/.test(e.message),
+      (e) => e.code === '23514' && e.constraint === 'verification_replaced',
       'a verdict on the old number landed on the new one');
     assert.equal((await state(id)).status, 'pending');
     assert.equal(await badge(id), 'pending');
@@ -1442,7 +1442,7 @@ describe('a moderator does not judge a contractor they are part of', () => {
   const tie = (from, to) => db.query(
     `INSERT INTO reports (reporter_id, reported_id, kind, reason, content_summary)
      VALUES ($1, $2, 'profile', 'spam', 'بلاغ')`, [from, to]);
-  const routed = (e) => e.code === '42501' && /another moderator decides/.test(e.message);
+  const routed = (e) => e.code === '42501' && e.constraint === 'verification_routed';
 
   test('a moderator who reported them may not decide their badge; another may', async () => {
     const mod = await elevate(), other = await elevate();

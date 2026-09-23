@@ -140,8 +140,9 @@ describe('a pending ask is mine to take back; a verdict is not (P3)', () => {
       assert.deepEqual(refusal(await read(app, contractor)), { status: 404, code: 'not_found' });
       assert.equal((await owner!.query('SELECT verification_status FROM accounts WHERE id = $1', [contractor.id])).rows[0].verification_status, 'unverified');
       assert.deepEqual(refusal(await withdraw(app, contractor)), { status: 404, code: 'not_found' });
-      // The documents stay (the sweep will not touch a referenced upload; the rows are the contractor's own).
-      assert.ok(Number((await owner!.query('SELECT count(*) FROM verification_documents WHERE account_id = $1', [contractor.id])).rows[0].count) >= 3);
+      // A withdrawn ask lets its documents go (0284): the rows are gone and their uploads are detached for the sweep.
+      assert.equal(Number((await owner!.query('SELECT count(*) FROM verification_documents WHERE account_id = $1', [contractor.id])).rows[0].count), 0, 'a withdrawn ask kept its documents');
+      assert.equal(Number((await owner!.query("SELECT count(*) FROM uploads WHERE account_id = $1 AND kind = 'verification_doc' AND detached_at IS NULL AND completed_at IS NOT NULL", [contractor.id])).rows[0].count), 0, 'a withdrawn document\'s upload was not let go');
       // Decided: the malformed-number refusal is a verdict, and stands.
       const u2 = await uploaded(app, contractor, 400);
       assert.equal((await ask(app, contractor, { document: 'commercialRegistration', documentNumber: '12', uploadId: u2 })).json().status, 'rejected');

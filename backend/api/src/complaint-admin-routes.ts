@@ -61,7 +61,7 @@ export function registerComplaintAdminRoutes(app: FastifyInstance, deps: AuthRou
   app.get('/api/v1/admin/complaints', {
     schema: {
       querystring: { type: 'object', additionalProperties: false,
-        properties: { open: { type: 'boolean' }, cursor: { type: 'string', maxLength: 80 }, limit: { type: 'integer', minimum: 1, maximum: 50 } } },
+        properties: { open: { type: 'boolean' }, cursor: { type: 'string', maxLength: 200 }, limit: { type: 'integer', minimum: 1, maximum: 50 } } },
       response: { 200: { type: 'object', properties: { items: { type: 'array', items: QUEUED }, nextCursor: { type: ['string', 'null'] } }, required: ['items', 'nextCursor'] }, ...REFUSALS },
     },
   }, async (req, reply) => {

@@ -643,14 +643,23 @@ describe('the badge answers to the worker, not to a caller', () => {
     await owner.query(
       `UPDATE verification_requests SET status='verified', note='تم التوثيق', decided_at=now()
         WHERE account_id=$1`, [pending]);
+    let upload = null;
     try {
       assert.equal(await one(
         'SELECT verification_status::text AS v FROM accounts WHERE id=$1', [pending]), 'verified');
+      // Since 0284 the number is edited through the door (a resubmission with a checked
+      // upload), never by a direct UPDATE — which the app role no longer holds.
+      await owner.query('INSERT INTO contractor_profiles (account_id) VALUES ($1) ON CONFLICT DO NOTHING', [pending]);
+      upload = (await owner.query(
+        `INSERT INTO uploads (account_id, kind, object_key, content_type, bytes, completed_at)
+         VALUES ($1::uuid, 'verification_doc', 'verification/' || $1::text || '/swap.pdf', 'application/pdf', 10, now()) RETURNING id`, [pending])).rows[0].id;
       await asApp(pending, 'user', async (q) => {
-        const { rowCount } = await q(
-          `UPDATE verification_requests SET document_number='1010101011' WHERE account_id=$1`,
-          [pending]);
-        assert.equal(rowCount, 1, 'the contractor could not edit their own number');
+        await assert.rejects(() => q(
+          `UPDATE verification_requests SET document_number='1010101011' WHERE account_id=$1`, [pending]),
+          refused(['42501']), 'the app role still edits the number without the door');
+        const { rows: [door] } = await q(
+          `SELECT outcome FROM verification_submit('commercialRegistration', '1010101011', $1)`, [upload]);
+        assert.equal(door.outcome, 'submitted', 'the contractor could not resubmit their own number');
         const { rows } = await q(
           `SELECT r.status::text AS status, a.verification_status::text AS badge
              FROM verification_requests r JOIN accounts a ON a.id = r.account_id
@@ -661,6 +670,7 @@ describe('the badge answers to the worker, not to a caller', () => {
       await owner.query(
         'UPDATE verification_requests SET status=$2, note=$3, decided_at=$4 WHERE account_id=$1',
         [pending, was.status, was.note, was.decided_at]);
+      if (upload) await owner.query('DELETE FROM uploads WHERE id = $1', [upload]);
     }
   });
 });
@@ -714,7 +724,7 @@ describe('every definer door the app can reach is knocked on', () => {
     // `mokawlon-e6` found in three plan tests, found again here by reconciling
     // every definer the app could not execute.
     const doors = [
-      [`SELECT verification_decide($1, 1,'verified')`, [fixture.contractor], /moderators only/],
+      [`SELECT verification_decide($1, 1,'verified')`, [fixture.contractor], 'moderator_elevated'],   // 0284 named it
       // 0264 named this one: the NAME is matched, not the words (the matcher gate).
       [`SELECT request_review($1,'open')`, [fixture.theirs], 'moderator_elevated'],
       // 0279 named this one too.

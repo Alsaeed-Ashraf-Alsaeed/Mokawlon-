@@ -1952,6 +1952,14 @@ export interface VerificationDocuments {
   uploadId: string | null;
 }
 
+export interface VerificationDocumentViews {
+  accountId: string;
+  id: Generated<string>;
+  ordinal: number;
+  viewedAt: Generated<Timestamp>;
+  viewedBy: string;
+}
+
 export interface VerificationQueue {
   accountId: string | null;
   accountName: string | null;
@@ -2138,6 +2146,7 @@ export interface DB {
   trades: Trades;
   uploads: Uploads;
   verificationDocuments: VerificationDocuments;
+  verificationDocumentViews: VerificationDocumentViews;
   verificationQueue: VerificationQueue;
   verificationRequests: VerificationRequests;
   viewTargets: ViewTargets;

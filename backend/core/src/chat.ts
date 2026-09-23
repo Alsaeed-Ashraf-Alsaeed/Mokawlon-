@@ -15,6 +15,18 @@
 // lost the send (decision P refuses both directions) — a block closes the pair, and nothing is
 // erased, so lifting it restores the history to both (c8 measured both arms, batch 40 fix).
 import type { Queryer } from './properties.ts';
+// The cursor is `cursor.ts`'s — the module whose header records the defect this batch earned a
+// THIRD time before finding it: minting from the display value of a timestamp (milliseconds)
+// where the key has microseconds. `sort_key` is selected `::text` and minted from, never from a Date.
+import { BadCursorError, cursorFor, decodeCursor } from './cursor.ts';
+export { BadCursorError };
+const AT_TEXT = /^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(\.\d{1,6})?([+-]\d{2}(:?\d{2})?|Z)$/;
+/** The two keys of a cursor this route minted; a refusal for any other. */
+function keys(cursor: string): { at: string | null; id: string } {
+  const c = decodeCursor(cursor, null);
+  if (!c || (c.key !== null && !AT_TEXT.test(c.key))) throw new BadCursorError();
+  return { at: c.key, id: c.id };
+}
 
 export interface Thread {
   id: string;
@@ -85,13 +97,9 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export async function myThreads(tx: Queryer, opts: { cursor?: string | null; limit?: number } = {}): Promise<Page<Thread>> {
   const limit = Math.min(Math.max(opts.limit ?? 20, 1), 50);
   let afterAt: string | null = null, afterId: string | null = null;
-  if (opts.cursor) {
-    const [at, id] = opts.cursor.split('|');
-    if (!id || !UUID.test(id) || (at !== '' && Number.isNaN(Date.parse(at)))) throw new BadCursorError();
-    afterAt = at === '' ? null : at; afterId = id;
-  }
+  if (opts.cursor) { const c = keys(opts.cursor); afterAt = c.at; afterId = c.id; }
   const { rows } = await tx.query(
-    `SELECT ${THREAD_COLUMNS} FROM chat_threads_open t
+    `SELECT ${THREAD_COLUMNS}, t.last_message_at::text AS sort_key FROM chat_threads_open t
       WHERE ($1::uuid IS NULL
              OR (t.last_message_at, t.id) < ($2::timestamptz, $1::uuid)
              OR ($2::timestamptz IS NULL AND t.last_message_at IS NULL AND t.id < $1::uuid)
@@ -100,12 +108,9 @@ export async function myThreads(tx: Queryer, opts: { cursor?: string | null; lim
       LIMIT $3`, [afterId, afterAt, limit + 1]);
   const items = rows.slice(0, limit).map(thread);
   const last = rows[limit - 1];
-  const nextCursor = rows.length > limit && last
-    ? `${last.last_message_at ? new Date(last.last_message_at as string).toISOString() : ''}|${String(last.id)}` : null;
+  const nextCursor = rows.length > limit && last ? cursorFor(last, null) : null;
   return { items, nextCursor };
 }
-
-export class BadCursorError extends Error { constructor() { super('bad cursor'); this.name = 'BadCursorError'; } }
 
 export type OpenOutcome = { outcome: 'opened'; id: string; created: boolean } | { outcome: 'self' | 'unknown' | 'blocked' };
 
