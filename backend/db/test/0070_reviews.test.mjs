@@ -167,7 +167,7 @@ describe('the entitlement is a foreign key, and it holds', () => {
     // message too.
     await assert.rejects(() => reviewAs(c.cu, { subject_id: c.co, rater_id: c.cu,
                                                 engagement_id: c.eng, rate: 5 }),
-      (e) => e.code === '23514' && /cancelled/.test(e.message));
+      (e) => e.code === '23514' && e.constraint === 'hire_cancelled');
   });
 
   test('can_review answers the same question the button asks', async () => {
@@ -532,7 +532,7 @@ describe('decision AI — a review opens once the customer hires, and the contra
       'UPDATE engagements SET cancelled_at = now(), cancelled_by = $2 WHERE id = $1',
       [h.eng, h.cu]);
     await assert.rejects(() => file(h, h.cu, h.co),
-      (e) => e.code === '23514' && /that hire was cancelled/.test(e.message));
+      (e) => e.code === '23514' && e.constraint === 'hire_cancelled');
   });
 
   test('the button and the door agree, which they did not under N', async () => {

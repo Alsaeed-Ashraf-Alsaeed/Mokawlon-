@@ -136,6 +136,10 @@ const APP_DEFINERS = [
   // 38 (0268): a milestone's evidence — the contractor's own `stage_evidence` uploads, the
   // whole set replaced. Keyed by the milestone; the caller is a ROLE on the plan.
   { sig: 'plan_stage_photos_set(uuid,uuid[])', call: 'plan_stage_photos_set($1, ARRAY[$1]::uuid[])', open: null },
+  // 39 (0271): a review is written and answered through doors. `not_hired` is one answer for
+  // no such project / not hired there / a cancelled hire.
+  { sig: 'review_write(uuid,uuid,numeric,text,jsonb)', call: "review_write($1, $1, 5, '')", open: null },
+  { sig: 'review_reply(uuid,text)', call: "review_reply($1, 'x')", open: null },
   // 22 (0241): withdrawing a listing. Derives the caller; a listing that is not theirs — or is
   // already withdrawn — answers `unknown`, the same as one that never existed.
   { sig: 'listing_withdraw(uuid)', call: 'listing_withdraw($1)', open: null },
@@ -2743,6 +2747,7 @@ describe('nothing is declared and then forgotten', () => {
       'ad_photos_set',                                     // 26: and the announcement's, too (0251)
       'request_photos_set',                                // 28: a project's two galleries (0254)
       'plan_stage_photos_set',                             // 38: a milestone's evidence (0268)
+      'review_write', 'review_reply',                      // 39: a review and its reply (0271)
       'property_review',                                  // 25: and it tells the owner (0249)
       'property_withdraw',                                // 25: off the board, pictures let go (0248)
       'ad_withdraw',                                      // 27: and the announcement's (0252)
@@ -3328,7 +3333,10 @@ describe('a grant cannot be talked into anything', () => {
         'otp_account',
         // 36: `account_is_live` decides WHETHER a contractor is announced a project (0264): a
         // predicate over the account, kept nowhere.
-        'account_is_live']],
+        'account_is_live',
+        // 39: `can_review` is the button's question — whether a review may be written now — read
+        // by core for F2 and kept nowhere (0271).
+        'can_review']],
       ['a read a page renders and nothing stores — core calls it inside a SELECT whose rows go to a caller, '
        + 'never into a table (0215)',
        ['property_advertiser_name', 'property_firestore_id']],
@@ -3454,7 +3462,11 @@ describe('a grant cannot be talked into anything', () => {
         // A move writes the milestone's status and note, its event row and the other side's
         // notice, and answers the status it was handed; closing deletes the schedule and
         // answers nothing.
-        'plan_stage_move', 'plan_close']],
+        'plan_stage_move', 'plan_close',
+        // 39: a review is written with its scores and the subject's notice in one transaction
+        // and answers its id; the reply writes the text, its moment and the rater's notice and
+        // answers the moment. The aggregate that follows is the trigger's (0271).
+        'review_write', 'review_reply']],
       ['a JS helper in the exporter shares the name; the SQL digest is reached, and pinned, through '
        + 'complaint_digest', ['digest']],
       // `pg_trgm`'s own function, read by D3's duplicate check (0028 batch). It computes and

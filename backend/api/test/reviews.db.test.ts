@@ -1,0 +1,176 @@
+// منصة مقاولون — F1, F2 and F3 over HTTP, against the database (batch 39, migration 0271).
+//
+// What the doors DO is proved in `backend/db/test/0271_a_review_is_written.test.mjs`. This file
+// proves the ROUTES: the one-answer 403 for every way of not being hired, `already_reviewed` as
+// its own 409, the wire's own refusals (a fifth criterion, a rate outside the range, a long
+// body), the author reading back what the public sees, the reply's three refusals, and core
+// reached directly.
+import { test, describe, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { generateKeyPairSync } from 'node:crypto';
+import pg from 'pg';
+import { buildServer } from '../src/server.ts';
+import { makeSigner, makeVerifier } from '../src/tokens.ts';
+import { jwkSet } from '../src/jwks.ts';
+import type { AuthDeps } from '../src/auth-config.ts';
+import type { ObjectStore, StoredObject } from '../src/object-store.ts';
+import { describeRejection } from '../../core/src/errors.ts';
+import { withActor } from '../../core/src/actor.ts';
+import { myReview, writeReview } from '../../core/src/reviews-write.ts';
+
+const CONN = process.env.DATABASE_URL ?? '';
+const REQUIRED = process.env.MK_DB_OPTIONAL !== '1';
+let pool: pg.Pool | null = null, owner: pg.Client | null = null, why = '';
+// Declared in backend/etl/fixtures/known-numbers.txt.
+const CUSTOMER = '+966552180087', CONTRACTOR = '+966552180088', RIVAL = '+966552180089';
+const PHONES = [CUSTOMER, CONTRACTOR, RIVAL];
+const keys = generateKeyPairSync('rsa', { modulusLength: 2048,
+  publicKeyEncoding: { type: 'spki', format: 'pem' }, privateKeyEncoding: { type: 'pkcs8', format: 'pem' } });
+const sent = new Map<string, string>();
+let auth: AuthDeps;
+type Who = { id: string; headers: Record<string, string> };
+let customer: Who, contractor: Who, rival: Who;
+let city = 0, trade = 0;
+const objects = new Map<string, StoredObject>();
+const store: ObjectStore = {
+  name: 'fake', async delete(k) { objects.delete(k); },
+  async move(a, b) { const o = objects.get(a); if (o) { objects.set(b, o); objects.delete(a); } },
+  async signPut(key, contentType, bytes) { return { url: `https://store.test/${key}`, headers: { 'content-type': contentType, 'content-length': String(bytes) }, expiresInSeconds: 600 }; },
+  async head(k) { return objects.get(k) ?? null; }, publicUrl: (k) => `https://files.mokawlon.com/${k}`,
+};
+async function clean(): Promise<void> {
+  await owner!.query("DELETE FROM rate_limits WHERE key IN (SELECT id::text FROM accounts WHERE phone = ANY($1)) OR key = ANY($1) OR key = '127.0.0.1'", [PHONES]);
+  await owner!.query('DELETE FROM otp_requests WHERE phone = ANY($1)', [PHONES]);
+  await owner!.query('BEGIN');
+  try { await owner!.query("SELECT set_config('app.role', 'etl', true)"); await owner!.query('DELETE FROM accounts WHERE phone = ANY($1)', [PHONES]); await owner!.query('COMMIT'); }
+  catch (e) { await owner!.query('ROLLBACK'); throw e; }
+}
+const APP = { 'x-mokawlon-build': '34', 'x-mokawlon-platform': 'android' };
+before(async () => {
+  auth = { cfg: { pepper: Buffer.alloc(32, 7), codeTtlSeconds: 300, cooldownSeconds: 60, demoCodes: new Map() },
+    signer: await makeSigner('k1', keys.privateKey, keys.publicKey),
+    verifier: makeVerifier(await jwkSet([{ kid: 'k1', publicKeyPem: keys.publicKey }])), totpKey: null,
+    sender: { name: 'capture', send: async (p, c) => { sent.set(p, c); } }, siteOrigin: 'https://mokawlon.com', secureCookies: true };
+  if (!CONN) { why = 'DATABASE_URL is not set'; if (REQUIRED) throw new Error(`no database was reached (${why})`); return; }
+  try {
+    owner = new pg.Client({ connectionString: CONN }); await owner.connect();
+    pool = new pg.Pool({ connectionString: CONN.replace('mokawlon_owner', 'mokawlon_app') }); await pool.query('SELECT 1');
+    await clean();
+    city = Number((await owner.query('SELECT id FROM cities WHERE NOT is_region ORDER BY id LIMIT 1')).rows[0].id);
+    trade = Number((await owner.query('SELECT id FROM trades ORDER BY id LIMIT 1')).rows[0].id);
+    const first = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
+    const signIn = async (phone: string, name: string): Promise<Who> => {
+      const id = (await owner!.query('INSERT INTO accounts (phone, name, is_canary) VALUES ($1, $2, true) RETURNING id', [phone, name])).rows[0].id as string;
+      // Everybody is a contractor here: a customer can be reviewed too, and C3 reads a profile.
+      await owner!.query('INSERT INTO contractor_profiles (account_id) VALUES ($1)', [id]);
+      await first.inject({ method: 'POST', url: '/api/v1/auth/otp/request', payload: { phone }, headers: APP });
+      const d = (await first.inject({ method: 'POST', url: '/api/v1/auth/otp/verify', payload: { phone, code: sent.get(phone) }, headers: APP })).json();
+      assert.ok(d.accessToken, `${name} never signed in: ${JSON.stringify(d)}`);
+      return { id, headers: { ...APP, authorization: `Bearer ${d.accessToken}` } };
+    };
+    customer = await signIn(CUSTOMER, 'عميل'); contractor = await signIn(CONTRACTOR, 'مقاول'); rival = await signIn(RIVAL, 'منافس');
+    await first.close();
+  } catch (err) { pool = null; why = describeRejection(err); if (REQUIRED) throw new Error(`no database was reached (${why})`); }
+});
+after(async () => { if (owner && pool) await clean(); await pool?.end(); await owner?.end(); });
+function needDb(t: { skip(r: string): void }): boolean { if (pool) return false; t.skip(`no database: ${why}`); return true; }
+type Server = ReturnType<typeof buildServer>;
+const serve = () => buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
+const JOBS = ['بناء ملحق خارجي من غرفتين ودورة مياه', 'تمديد شبكة كهرباء كاملة وتركيب لوحة توزيع', 'ترميم المطبخ مع تغيير السيراميك والدواليب',
+  'تركيب مظلة سيارات من الحديد المجلفن', 'عزل مائي لسطح الفيلا ومعالجة تسريبات', 'تشطيب شقة كاملة دهان وأرضيات وأبواب'];
+let n = 0;
+/** A hired project, through the doors (D3, D13, D16). */
+async function hired(app: Server): Promise<string> {
+  const details = JOBS[n++]; assert.ok(details, 'more projects than JOBS');
+  const made = await app.inject({ method: 'POST', url: '/api/v1/requests', headers: customer.headers,
+    payload: { details, cityId: city, isUrgent: false, tradeIds: [trade], siteUploadIds: [], inspirationUploadIds: [] } });
+  assert.equal(made.statusCode, 200, JSON.stringify(made.json()));
+  const req = made.json().id as string;
+  await owner!.query("UPDATE requests SET status = 'open', published_at = now(), reviewed_at = now() WHERE id = $1", [req]);
+  const q = await app.inject({ method: 'PUT', url: `/api/v1/requests/${req}/applications/me`, headers: contractor.headers, payload: { message: 'عرض', price: 1000 } });
+  assert.equal(q.statusCode, 200, JSON.stringify(q.json()));
+  const d = await app.inject({ method: 'POST', url: `/api/v1/requests/${req}/applications/${q.json().id}/decision`, headers: customer.headers, payload: { decision: 'approved' } });
+  assert.equal(d.statusCode, 200, JSON.stringify(d.json()));
+  return req;
+}
+const refusal = (res: { statusCode: number; json(): { error: { code: string; reason?: string; issues?: string[] } } }) => ({ status: res.statusCode, ...res.json().error });
+const NOWHERE = '01890a5d-ac96-774b-bcce-b30209a00999';
+const write = (app: Server, who: Who, subject: string, body: object) =>
+  app.inject({ method: 'POST', url: `/api/v1/contractors/${subject}/reviews`, headers: who.headers, payload: body });
+const mine = (app: Server, who: Who, subject: string, projectId: string) =>
+  app.inject({ method: 'GET', url: `/api/v1/contractors/${subject}/reviews/mine?projectId=${projectId}`, headers: who.headers });
+const reply = (app: Server, who: Who, review: string, text: string) =>
+  app.inject({ method: 'POST', url: `/api/v1/reviews/${review}/reply`, headers: who.headers, payload: { reply: text } });
+
+describe('a review is written and read back (F1, F2)', () => {
+  test('every way of not being hired is ONE 403; the hire opens it; once per job is its own 409; the author reads back what the public sees', async (t) => {
+    if (needDb(t)) return; const app = serve();
+    try {
+      const req = await hired(app);
+      assert.deepEqual((await mine(app, customer, contractor.id, req)).json(), { review: null, canReview: true });
+      assert.deepEqual((await mine(app, rival, contractor.id, req)).json(), { review: null, canReview: false });
+      for (const [label, who, subject, project] of [['a stranger', rival, contractor.id, req], ['no such project', customer, contractor.id, NOWHERE], ['hired somebody else', customer, rival.id, req]] as const)
+        assert.deepEqual(refusal(await write(app, who, subject, { projectId: project, rate: 5 })), { status: 403, code: 'not_hired' }, label);
+      const w = await write(app, customer, contractor.id, { projectId: req, rate: 4.5, body: 'عمل ممتاز', criteria: { workmanship: 5, punctuality: 4 } });
+      assert.equal(w.statusCode, 200, JSON.stringify(w.json()));
+      const id = w.json().id as string;
+      assert.deepEqual(refusal(await write(app, customer, contractor.id, { projectId: req, rate: 3 })), { status: 409, code: 'already_reviewed' });
+      const back = (await mine(app, customer, contractor.id, req)).json();
+      assert.equal(back.canReview, false);
+      assert.deepEqual([back.review.id, back.review.rate, back.review.body, back.review.raterName, back.review.legacy, back.review.reply, back.review.criteria],
+        [id, 4.5, 'عمل ممتاز', 'عميل', false, null, { workmanship: 5, punctuality: 4 }]);
+      // And the cached rating moved with it (the aggregate trigger, untouched by 0271, fed by a
+      // door instead of a direct INSERT): the review-batch equivalent of the agreed_price check.
+      const agg = (await owner!.query('SELECT rating_count, rating_avg FROM contractor_profiles WHERE account_id = $1', [contractor.id])).rows[0];
+      assert.deepEqual([Number(agg.rating_count), Number(agg.rating_avg)], [1, 4.5], 'the rating cache disagrees with the reviews');
+      // The other direction is its own review.
+      assert.equal((await write(app, contractor, customer.id, { projectId: req, rate: 5 })).statusCode, 200);
+    } finally { await app.close(); }
+  });
+  test('the wire refuses a fifth criterion, a rate outside the range, a long body; the door refuses a rate off the half-step and self', async (t) => {
+    if (needDb(t)) return; const app = serve();
+    try {
+      const req = await hired(app);
+      assert.equal((await write(app, customer, contractor.id, { projectId: req, rate: 5, criteria: { vibes: 5 } })).statusCode, 400);
+      assert.equal((await write(app, customer, contractor.id, { projectId: req, rate: 6 })).statusCode, 400);
+      assert.equal((await write(app, customer, contractor.id, { projectId: req, rate: 5, body: 'x'.repeat(401) })).statusCode, 400);
+      const half = await write(app, customer, contractor.id, { projectId: req, rate: 4.3 });
+      assert.deepEqual([half.statusCode, half.json().error.code, half.json().error.issues.length], [400, 'validation_failed', 1]);
+      assert.deepEqual(refusal(await write(app, customer, customer.id, { projectId: req, rate: 5 })), { status: 409, code: 'conflict', reason: 'self' });
+      assert.deepEqual((await mine(app, customer, contractor.id, req)).json(), { review: null, canReview: true }, 'a refused write left a review');
+    } finally { await app.close(); }
+  });
+});
+
+describe('the reply (F3), and core reached directly', () => {
+  test('the reviewed party replies once; the rater and a stranger cannot; no such review is 404', async (t) => {
+    if (needDb(t)) return; const app = serve();
+    try {
+      const req = await hired(app);
+      const id = (await write(app, customer, contractor.id, { projectId: req, rate: 4 })).json().id as string;
+      assert.deepEqual(refusal(await reply(app, customer, id, 'أرد على نفسي')), { status: 403, code: 'forbidden', reason: 'not_the_subject' });
+      assert.deepEqual(refusal(await reply(app, rival, id, 'غريب')), { status: 403, code: 'forbidden', reason: 'not_the_subject' });
+      assert.deepEqual(refusal(await reply(app, contractor, NOWHERE, 'x')), { status: 404, code: 'not_found' });
+      assert.equal((await reply(app, contractor, id, '')).statusCode, 400);
+      const r = await reply(app, contractor, id, 'شكرًا لك');
+      assert.equal(r.statusCode, 200, JSON.stringify(r.json())); assert.ok(r.json().repliedAt);
+      assert.deepEqual(refusal(await reply(app, contractor, id, 'ورد آخر')), { status: 409, code: 'conflict', reason: 'already_replied' });
+      const back = (await mine(app, customer, contractor.id, req)).json().review;
+      assert.equal(back.reply, 'شكرًا لك'); assert.ok(back.repliedAt);
+    } finally { await app.close(); }
+  });
+  test('core: a stranger writing is not_hired, and the author\'s read-back is theirs alone', async (t) => {
+    if (needDb(t)) return; const app = serve();
+    try {
+      const req = await hired(app);
+      const session = async (who: Who) => (await owner!.query('SELECT id FROM sessions WHERE account_id = $1 AND revoked_at IS NULL ORDER BY created_at DESC LIMIT 1', [who.id])).rows[0].id as string;
+      const asRival = { role: 'user' as const, accountId: rival.id, sessionId: await session(rival) };
+      const asCustomer = { role: 'user' as const, accountId: customer.id, sessionId: await session(customer) };
+      assert.deepEqual(await withActor(pool!, asRival, (tx) => writeReview(tx, contractor.id, req, { rate: 5 })), { outcome: 'not_hired' });
+      const out = await withActor(pool!, asCustomer, (tx) => writeReview(tx, contractor.id, req, { rate: 3.5, body: 'جيد' }));
+      assert.equal(out.outcome, 'written');
+      assert.equal((await withActor(pool!, asRival, (tx) => myReview(tx, contractor.id, req))).review, null);
+      assert.equal((await withActor(pool!, asCustomer, (tx) => myReview(tx, contractor.id, req))).review?.rate, 3.5);
+    } finally { await app.close(); }
+  });
+});

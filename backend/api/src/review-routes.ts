@@ -1,0 +1,119 @@
+// منصة مقاولون — reviews over HTTP: F1 write, F2 read back, F3 reply. Batch 39, migration 0271.
+//
+// The entitlement is the database's (0070's foreign key, 0271's doors); a route here says who
+// is asking and maps the door's names to answers. "Not hired with them for that job" is ONE
+// answer whatever the reason — no such project, no hire, a cancelled one — so a review route
+// cannot be walked to learn who hired whom.
+import type { FastifyInstance } from 'fastify';
+import { withActor } from '../../core/src/actor.ts';
+import { CRITERIA } from '../../core/src/contractor-reviews.ts';
+import { myReview, replyToReview, writeReview, type ReviewDraft } from '../../core/src/reviews-write.ts';
+import { errorResponses, fail, guards, type AuthRouteDeps } from './auth-routes.ts';
+
+const ERROR_WITH_FIELD = {
+  type: 'object',
+  properties: {
+    error: {
+      type: 'object',
+      properties: {
+        code: { type: 'string' }, reason: { type: 'string' }, field: { type: 'string' },
+        issues: { type: 'array', items: { type: 'string' } },
+      },
+      required: ['code'],
+    },
+  },
+  required: ['error'],
+} as const;
+
+export function registerReviewRoutes(app: FastifyInstance, deps: AuthRouteDeps): void {
+  const { signedIn } = guards(deps);
+  const UUID = { type: 'string', pattern: '^[0-9a-fA-F-]{36}$' } as const;
+  const REFUSALS = { ...errorResponses, 403: ERROR_WITH_FIELD, 404: ERROR_WITH_FIELD, 409: ERROR_WITH_FIELD };
+  // One review on the wire: C3's item shape, so the author reads back what the public sees.
+  const REVIEW = {
+    type: 'object',
+    properties: {
+      id: { type: 'string' }, rate: { type: 'number' }, body: { type: 'string' },
+      reply: { type: ['string', 'null'] }, repliedAt: { type: ['string', 'null'] }, writtenAt: { type: 'string' },
+      raterName: { type: 'string' }, legacy: { type: 'boolean' },
+      criteria: { type: 'object', additionalProperties: { type: 'number' } },
+    },
+    required: ['id', 'rate', 'body', 'reply', 'repliedAt', 'writtenAt', 'raterName', 'legacy', 'criteria'],
+  } as const;
+  // The four criteria are an ENUM in the database and a const array in core; the wire lists
+  // the array, so a fifth criterion is refused here before the door refuses it by name.
+  const CRITERIA_BODY = {
+    type: 'object', additionalProperties: false,
+    properties: Object.fromEntries(CRITERIA.map((c) => [c, { type: 'number', minimum: 1, maximum: 5 }])),
+  } as const;
+
+  // F1 — the caller reviews a contractor (or a customer: either party, the other) for a job.
+  app.post('/api/v1/contractors/:id/reviews', {
+    schema: {
+      params: { type: 'object', required: ['id'], properties: { id: UUID } },
+      body: {
+        type: 'object', additionalProperties: false, required: ['projectId', 'rate'],
+        properties: {
+          projectId: UUID,
+          // One to five in halves: the door refuses anything else by name; the wire keeps the range.
+          rate: { type: 'number', minimum: 1, maximum: 5 },
+          body: { type: ['string', 'null'], maxLength: 400 },
+          criteria: { ...CRITERIA_BODY, type: ['object', 'null'] },
+        },
+      },
+      response: { 200: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] }, ...REFUSALS },
+    },
+  }, async (req, reply) => {
+    const r = await signedIn(req, reply); if (!r) return reply;
+    const { id } = req.params as { id: string };
+    const { projectId, ...draft } = req.body as { projectId: string } & ReviewDraft;
+    const out = await withActor(r.tx, r.actor, (tx) => writeReview(tx, id, projectId, draft));
+    switch (out.outcome) {
+      case 'written': return reply.code(200).send({ id: out.id });
+      case 'not_hired': return fail(reply, 403, 'not_hired');
+      case 'already_reviewed': return fail(reply, 409, 'already_reviewed');
+      case 'self': return fail(reply, 409, 'conflict', { reason: 'self' });
+      case 'bad_rate': return fail(reply, 400, 'validation_failed', { issues: ['rate is one to five, in halves'] });
+      case 'bad_criteria': return fail(reply, 400, 'validation_failed', { issues: ['criteria: an unknown name, or a score outside one to five'] });
+    }
+  });
+
+  // F2 — the caller's own review of this subject for a job, and whether one may be written.
+  app.get('/api/v1/contractors/:id/reviews/mine', {
+    schema: {
+      params: { type: 'object', required: ['id'], properties: { id: UUID } },
+      querystring: { type: 'object', additionalProperties: false, required: ['projectId'], properties: { projectId: UUID } },
+      response: {
+        200: { type: 'object', properties: { review: { ...REVIEW, type: ['object', 'null'] }, canReview: { type: 'boolean' } }, required: ['review', 'canReview'] },
+        ...REFUSALS,
+      },
+    },
+  }, async (req, reply) => {
+    const r = await signedIn(req, reply); if (!r) return reply;
+    const { id } = req.params as { id: string };
+    const { projectId } = req.query as { projectId: string };
+    const out = await withActor(r.tx, r.actor, (tx) => myReview(tx, id, projectId));
+    return reply.code(200).send(out);
+  });
+
+  // F3 — the reviewed party answers, once.
+  app.post('/api/v1/reviews/:reviewId/reply', {
+    schema: {
+      params: { type: 'object', required: ['reviewId'], properties: { reviewId: UUID } },
+      body: { type: 'object', additionalProperties: false, required: ['reply'],
+        properties: { reply: { type: 'string', minLength: 1, maxLength: 300 } } },
+      response: { 200: { type: 'object', properties: { repliedAt: { type: 'string' } }, required: ['repliedAt'] }, ...REFUSALS },
+    },
+  }, async (req, reply) => {
+    const r = await signedIn(req, reply); if (!r) return reply;
+    const { reviewId } = req.params as { reviewId: string };
+    const { reply: text } = req.body as { reply: string };
+    const out = await withActor(r.tx, r.actor, (tx) => replyToReview(tx, reviewId, text));
+    switch (out.outcome) {
+      case 'replied': return reply.code(200).send({ repliedAt: out.repliedAt });
+      case 'unknown': return fail(reply, 404, 'not_found');
+      case 'not_the_subject': return fail(reply, 403, 'forbidden', { reason: 'not_the_subject' });
+      case 'already_replied': return fail(reply, 409, 'conflict', { reason: 'already_replied' });
+    }
+  });
+}

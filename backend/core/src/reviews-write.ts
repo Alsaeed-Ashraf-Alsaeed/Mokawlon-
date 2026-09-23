@@ -1,0 +1,111 @@
+// منصة مقاولون — a review is written, read back by its author, and answered (F1–F3).
+// Batch 39, migration 0271.
+//
+// The entitlement is 0070's foreign key and the doors are 0271's; this file maps names to
+// outcomes. What a review LOOKS like on the wire is C3's `Review` (contractor-reviews.ts),
+// reused here so the author reads back exactly what the public sees, plus what only they
+// see: nothing — a review is public from the moment it is written.
+import type { Queryer } from './properties.ts';
+import { CRITERIA, type Review } from './contractor-reviews.ts';
+
+export type Criterion = typeof CRITERIA[number];
+
+export interface ReviewDraft {
+  rate: number;
+  body?: string | null;
+  criteria?: Partial<Record<Criterion, number>> | null;
+}
+
+export type WriteOutcome =
+  | { outcome: 'written'; id: string }
+  | { outcome: 'not_hired' | 'already_reviewed' | 'self' | 'bad_rate' | 'bad_criteria' };
+
+/**
+ * F1. The caller reviews `subject` for the job `requestId`. `not_hired` is ONE answer for
+ * "no such project", "not hired with them there" and "that hire was cancelled" — the door
+ * cannot be asked who hired whom. The subject is told by the door.
+ */
+export async function writeReview(
+  tx: Queryer, subjectId: string, requestId: string, draft: ReviewDraft,
+): Promise<WriteOutcome> {
+  await tx.query('SAVEPOINT review_write');
+  try {
+    const { rows: [r] } = await tx.query(
+      'SELECT review_write($1, $2, $3, $4, $5::jsonb) AS id',
+      [subjectId, requestId, draft.rate, draft.body ?? '', draft.criteria ? JSON.stringify(draft.criteria) : null]);
+    await tx.query('RELEASE SAVEPOINT review_write');
+    return { outcome: 'written', id: String(r.id) };
+  } catch (err) {
+    await tx.query('ROLLBACK TO SAVEPOINT review_write');
+    const e = err as { constraint?: string } | null;
+    switch (e?.constraint) {
+      case 'not_hired': return { outcome: 'not_hired' };
+      case 'already_reviewed': return { outcome: 'already_reviewed' };
+      case 'review_self': return { outcome: 'self' };
+      case 'review_rate': return { outcome: 'bad_rate' };
+      case 'criteria_unknown': return { outcome: 'bad_criteria' };
+      default: throw err;
+    }
+  }
+}
+
+export interface MyReviewAnswer {
+  /** The caller's own review of this subject for this job, or null. */
+  review: Review | null;
+  /** Whether the caller may write one now — the button's question, `can_review`. */
+  canReview: boolean;
+}
+
+const REVIEW_COLUMNS = `r.id, r.rate, r.body, r.reply, r.replied_at, r.written_at, r.legacy,
+        a.name AS rater_name,
+        coalesce((SELECT jsonb_object_agg(c.criterion::text, c.score)
+                    FROM review_criteria_scores c WHERE c.review_id = r.id), '{}'::jsonb) AS criteria`;
+
+const shape = (r: Record<string, unknown>): Review => ({
+  id: String(r.id),
+  rate: Number(r.rate),
+  body: String(r.body ?? ''),
+  reply: r.reply === null || r.reply === undefined ? null : String(r.reply),
+  repliedAt: r.replied_at ? new Date(r.replied_at as string).toISOString() : null,
+  writtenAt: new Date(r.written_at as string).toISOString(),
+  raterName: String(r.rater_name ?? ''),
+  legacy: r.legacy === true,
+  criteria: Object.fromEntries(
+    Object.entries((r.criteria ?? {}) as Record<string, unknown>).map(([k, v]) => [k, Number(v)])),
+});
+
+/** F2. The caller's own review of `subject` for `requestId`, and whether one may be written. */
+export async function myReview(tx: Queryer, subjectId: string, requestId: string): Promise<MyReviewAnswer> {
+  const { rows: [r] } = await tx.query(
+    `SELECT ${REVIEW_COLUMNS}
+       FROM reviews r JOIN accounts a ON a.id = r.rater_id
+       JOIN engagements e ON e.id = r.engagement_id
+      WHERE r.rater_id = app_account_id() AND r.subject_id = $1 AND e.request_id = $2
+        AND r.deleted_at IS NULL AND NOT r.legacy`, [subjectId, requestId]);
+  const { rows: [c] } = await tx.query(
+    'SELECT can_review(app_account_id(), $1, $2) AS v', [subjectId, requestId]);
+  return { review: r ? shape(r) : null, canReview: c?.v === true };
+}
+
+export type ReplyOutcome =
+  | { outcome: 'replied'; repliedAt: string }
+  | { outcome: 'unknown' | 'not_the_subject' | 'already_replied' };
+
+/** F3. The reviewed party answers, once. The rater is told by the door. */
+export async function replyToReview(tx: Queryer, reviewId: string, reply: string): Promise<ReplyOutcome> {
+  await tx.query('SAVEPOINT review_reply');
+  try {
+    const { rows: [r] } = await tx.query('SELECT review_reply($1, $2) AS at', [reviewId, reply]);
+    await tx.query('RELEASE SAVEPOINT review_reply');
+    return { outcome: 'replied', repliedAt: new Date(r.at as string).toISOString() };
+  } catch (err) {
+    await tx.query('ROLLBACK TO SAVEPOINT review_reply');
+    const e = err as { constraint?: string } | null;
+    switch (e?.constraint) {
+      case 'review_missing': return { outcome: 'unknown' };
+      case 'reply_subject': return { outcome: 'not_the_subject' };
+      case 'reply_once': return { outcome: 'already_replied' };
+      default: throw err;
+    }
+  }
+}
