@@ -20,6 +20,13 @@ Future<void> tearDownSession(Future<void> Function() steps) => _teardown.run(ste
 /// without A5 (the API has already ended it), back to the welcome screen, and
 /// one sentence saying why — the code's own, from `kApiMessages`.
 ///
+/// THE SENTENCE IS GENERIC ON PURPOSE, and it reads the `code`, never the
+/// `reason`. It appears on whichever device meets the 401 — the thief's
+/// included, when the end was a detected theft or «sign out of all devices»
+/// from the owner's other phone — so naming the cause would tell a thief they
+/// were caught. A suspended person still learns it: A2 answers
+/// `account_unavailable` at their next sign-in (c8, 58b audit).
+///
 /// Before this the session could end — signed out elsewhere, «sign out of all
 /// devices», a detected theft, a suspension, the ninety days — and the app kept
 /// a signed-in shell whose every call was refused, with no screen leading back.
