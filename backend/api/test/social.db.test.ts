@@ -105,6 +105,8 @@ describe('push tokens (V1, V2)', () => {
       assert.equal(viaPath.statusCode, 404, 'a register with the token in the path');
       assert.equal((await app.inject({ method: 'DELETE', url: `/api/v1/push-tokens/${token}`, headers: me.headers })).statusCode, 404, 'a forget with the token in the path');
       assert.equal(Number((await owner!.query('SELECT count(*) FROM push_tokens WHERE token = $1', [token])).rows[0].count), 0, 'nothing filed from a path');
+      assert.deepEqual(viaPath.json(), { error: { code: 'not_found' } }, 'the envelope, not Fastify\'s default body');
+      assert.equal(viaPath.body.includes(token), false, 'the refusal does not echo the path');
     } finally { await app.close(); }
   });
 });

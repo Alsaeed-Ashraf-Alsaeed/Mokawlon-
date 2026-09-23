@@ -14,6 +14,26 @@ const okDb: Queryer = { query: async () => ({ rows: [] }) };
 const throwingDb = (e: unknown): Queryer => ({ query: async () => { throw e; } });
 
 describe('every failure arrives in one envelope', () => {
+  test('an unknown route answers the envelope, and does not reflect the path or query it was sent', async () => {
+    // Fastify's default body was `{message: "Route PUT:/… not found", …}`: the request echoed
+    // back, a push token in a path included (56a), in a shape the app decoded as `bad_request`.
+    const app = buildServer({ probes: [], keys: [], db: okDb });
+    try {
+      const asked = [
+        ['GET', '/api/v1/no-such-route'],
+        ['PUT', '/api/v1/push-tokens/SECRET-sent-in-a-path-0000000000'],
+        ['DELETE', '/nowhere/at/all?token=SECRET-sent-in-a-query'],
+        ['POST', '/api/v1/SECRET-as-a-segment'],
+      ] as const;
+      for (const [method, url] of asked) {
+        const res = await app.inject({ method, url });
+        assert.equal(res.statusCode, 404, `${method} ${url}`);
+        assert.deepEqual(res.json(), { error: { code: 'not_found' } }, `${method} ${url}`);
+        assert.equal(res.body.includes('SECRET'), false, `${method} ${url}: the answer reflects what was sent`);
+      }
+    } finally { await app.close(); }
+  });
+
   test('A VALIDATION FAILURE ON A ROUTE THAT DECLARES A 400 IS NOT A 500',
     async () => {
       // THE REGRESSION THIS FILE EXISTS FOR. D1 declares a 400 response schema

@@ -274,6 +274,14 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
     }
   });
 
+  // AN UNKNOWN ROUTE ANSWERS IN THE SAME ENVELOPE, AND NAMES NOTHING IT WAS SENT. Fastify's
+  // default not-found body is `{message: "Route PUT:/api/v1/push-tokens/<the token> not found",
+  // error, statusCode}`. So it reflected the request path back at the caller: a push token sent
+  // in a path came straight back in the 404 (56a, graded by mokawlon-b3). And it was not
+  // `{error:{code}}`, so the app, which switches on the code, read every unknown route as
+  // `bad_request`. One constant answer, whatever was asked.
+  app.setNotFoundHandler((_req, reply) => reply.code(404).send({ error: { code: 'not_found' } }));
+
   /** The body of the handler above. Every read of `raw` happens in here. */
   function route(raw: unknown, reply: Parameters<Parameters<
     FastifyInstance['setErrorHandler']>[0]>[2]) {
