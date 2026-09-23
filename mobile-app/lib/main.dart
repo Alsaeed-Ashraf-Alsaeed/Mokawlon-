@@ -53,6 +53,11 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:mapbox_maps_flutter/mapbox_maps_flutter.dart'
     show MapboxOptions;
 
+import 'package:real_state/data/api/session_events.dart';
+import 'package:real_state/logic/session/session_teardown.dart';
+import 'package:real_state/logic/session/sign_out_device.dart';
+import 'package:real_state/data/nafath/nafath_gate.dart';
+import 'package:real_state/shared.dart';
 import 'firebase_options.dart';
 
 bool isGuestUser = false;
@@ -217,6 +222,8 @@ void main() async {
   // push token alive and marked the kill owed (`PushService.killDeviceToken`).
   // Finished here, as a guest if need be. Not awaited, and it never throws.
   if (ApiConfig.enabled) unawaited(PushService.instance.finishOwedKill());
+  // And a session the API ends from here on takes the device back to sign-in.
+  if (ApiConfig.enabled) listenForEndedSessions();
 
   // DevicePreview was wrapping the app with `enabled: false` — it did nothing
   // at runtime but shipped a debug tool inside every release build.
@@ -378,6 +385,52 @@ void restartApp(BuildContext context) {
 }
 
 String? userPhone;
+
+/// Back to a guest on this device: the local half of the API build's sign-out,
+/// whether the person tapped it (55c) or the API ended the session (58b). The
+/// Firestore build's is inline in `ProfilePage._signOut` — the same four steps;
+/// keep the two in step until that build is retired.
+///
+/// The النفاذ gate is cached for the run, and the next account may be told
+/// something different. `userPhone` is what the route table reads, and
+/// `Phoenix.rebirth` does not re-run `main()`, so it is cleared here or the
+/// rebirth lands straight back on HomePage. The device's guest lists replace
+/// the account's. Then the app restarts on '/', which a null `userPhone` routes
+/// to the welcome screen. The restart uses the navigator's context, which sits
+/// under Phoenix and outlives whichever screen asked.
+Future<void> resetToGuest() async {
+  NafathConfig.forget();
+  userPhone = null;
+  isGuestUser = false;
+  await loadDeviceStores(owner: '');
+  final BuildContext? context = PushService.instance.navigatorKey.currentContext;
+  if (context == null || !context.mounted) return;
+  restartApp(context);
+}
+
+/// The API build (58b): a session the API ended — signed out elsewhere, «sign
+/// out of all devices», a detected theft, a suspension, the ninety days — takes
+/// this device back to the welcome screen with one sentence, instead of leaving
+/// a signed-in shell whose every call is refused. Subscribed once, before the
+/// first frame. The teardown is the one the profile page's button uses, so the
+/// two arriving together run once.
+StreamSubscription<String>? _sessionEndedSub;
+void listenForEndedSessions() {
+  _sessionEndedSub ??= SessionEvents.ended.listen((String code) {
+    unawaited(onSessionEnded(
+      code,
+      signedIn: () => userPhone != null,
+      tearDown: tearDownSession,
+      signOutLocally: () => signOutThisDevice(askTheApi: false),
+      backToGuest: resetToGuest,
+      // After the restart's frame, on the navigator the rebirth kept.
+      tell: (String message) => WidgetsBinding.instance.addPostFrameCallback((_) {
+        final BuildContext? context = PushService.instance.navigatorKey.currentContext;
+        if (context != null && context.mounted) showAlertToast(message, context);
+      }),
+    ));
+  });
+}
 
 /// Whether this build is still served, decided once at startup.
 AppVersionStatus appVersionStatus = AppVersionStatus.ok;

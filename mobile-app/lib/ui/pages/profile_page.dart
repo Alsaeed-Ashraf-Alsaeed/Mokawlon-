@@ -2,11 +2,9 @@
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 import 'package:flutter/material.dart';
-import 'package:real_state/data/api/secure_token_store.dart';
-import 'package:real_state/data/api/sign_out.dart';
-import 'package:real_state/data/api/auth_api.dart';
+import 'package:real_state/logic/session/sign_out_device.dart';
+import 'package:real_state/logic/session/session_teardown.dart';
 import 'package:real_state/data/api/api_config.dart';
-import 'package:real_state/data/api/api_client.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:real_state/data/build_cost.dart';
@@ -966,18 +964,16 @@ class _ProfilePageState extends State<ProfilePage> {
       // the token filed under the old phone, which the live sender reads — so
       // the session is ended and the token killed at FCM as well (c8, 55c-1).
       // The stored phone goes with the tokens. The order is `apiSignOut`'s
-      // contract, held by its test.
-      await apiSignOut(
-        filedPushToken: () => PushService.instance.filedToken,
-        unbindLocally: () => PushService.instance.unbind(forgetRemotely: false),
-        logout: (String? token) => AuthApi(ApiClient.fromEnvironment(tokens: SecureTokenStore())).logout(pushToken: token),
-        endFirebaseSession: Session.signOut,
-        killDeviceToken: PushService.instance.killDeviceToken,
-        forgetStoredPhone: () async => (await SharedPreferences.getInstance()).remove('phone'),
-        // The type only: a message is not ours to print, and nothing here may
-        // echo the push token.
-        onFailure: (String step, Object e) => debugPrint('sign-out: $step failed (${e.runtimeType})'),
-      );
+      // contract, held by its test; the wiring is `signOutThisDevice`.
+      //
+      // One teardown at a time (58b): a session the API ends while this runs
+      // — A5 answered 401 for one already ended elsewhere — joins this one
+      // rather than starting a second restart with the wrong sentence.
+      await tearDownSession(() async {
+        await signOutThisDevice(askTheApi: true);
+        await resetToGuest();
+      });
+      return;
     } else {
       // Retire this device's push token before the identity behind it is gone.
       // Without it the next person to sign in on this phone keeps receiving the
@@ -994,6 +990,10 @@ class _ProfilePageState extends State<ProfilePage> {
       await pref.remove('phone');
     }
 
+    // The Firestore build's local half. The API build's is `resetToGuest` in
+    // main.dart — the same four steps; keep the two in step until this build
+    // is retired (58b).
+    //
     // The النفاذ gate is cached for the run. The next account may be told
     // something different, and a gate held across accounts is a fact about
     // nobody. The «لا تظهر» dismissal is keyed by phone and deliberately
