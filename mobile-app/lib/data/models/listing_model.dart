@@ -57,7 +57,12 @@ ListingDealStatus _dealStatusFrom(dynamic value) {
   for (final ListingDealStatus s in ListingDealStatus.values) {
     if (s.name == raw) return s;
   }
-  return ListingDealStatus.available;
+  // Absent or empty is the document written before the field existed: for
+  // sale. A WORD this build does not know is a newer state — the day the
+  // vocabulary gains a member, an old build is still installed — and the wrong
+  // direction to be wrong in is "for sale": it shows, marked reserved, and is
+  // never presented as available (mokawlon-c8, 53a).
+  return raw.isEmpty ? ListingDealStatus.available : ListingDealStatus.reserved;
 }
 
 extension ListingDealStatusLabel on ListingDealStatus {

@@ -2,6 +2,7 @@
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:real_state/data/api/listings_reads.dart';
 import 'package:real_state/data/api/page.dart';
 export 'package:real_state/data/api/page.dart' show PageCursor;
 
@@ -80,7 +81,7 @@ class ListingsPage {
 /// inside the fetched page. A range filter per facet is what would multiply
 /// the index file past reason; adding a server-side filter here means adding
 /// an index there first.
-class ListingsFirestore {
+class ListingsFirestore implements ListingsReads {
   ListingsFirestore();
 
   /// Bound lazily, never in the initializer list — `FirebaseFirestore.instance`
@@ -118,6 +119,7 @@ class ListingsFirestore {
   /// Liveness is NOT filtered here: expiry cannot share a range slot with the
   /// `date` ordering, so callers over-fetch and drop — the same arrangement
   /// the property board uses.
+  @override
   Future<ListingsPage> fetchBoard({
     required ListingOfferGroup offerGroup,
     String place = '',
@@ -177,6 +179,7 @@ class ListingsFirestore {
 
   /// One page across every offer group, for the home strip — the
   /// `(status, date)` index.
+  @override
   Future<ListingsPage> fetchStrip({int? limit}) {
     return _run(
       _listings
@@ -220,6 +223,7 @@ class ListingsFirestore {
     );
   }
 
+  @override
   Future<Listing?> fetchOne(String id) async {
     if (id.isEmpty) return null;
     final DocumentSnapshot<Map<String, dynamic>> doc =
@@ -234,6 +238,7 @@ class ListingsFirestore {
   /// shared link from before the migration carries. Resolved through
   /// `legacySlug`, which is an automatic single-field index and costs no
   /// composite.
+  @override
   Future<Listing?> fetchByLegacySlug(String slug) async {
     if (!slug.contains('__')) return null;
     final QuerySnapshot<Map<String, dynamic>> snap =

@@ -1,0 +1,202 @@
+// منصة مقاولون
+// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+import '../marketplace/listing_schema.dart';
+import '../models/listing_model.dart';
+import '../web_services/users_firestore/listings_firestore.dart' show ListingsPage;
+import 'api_client.dart';
+import 'listings_reads.dart';
+import 'page.dart';
+import 'places_api.dart';
+
+/// The marketplace's public reads against the API (H1 board, H2 strip, H3
+/// detail), answering the SAME `ListingsPage` and `Listing` the cubit and the
+/// widgets already take — so nothing above this file changes when a build
+/// switches stores.
+///
+/// The API and the model disagree on names and shapes (the model grew up on
+/// Firestore documents), so every row passes through [listingJsonFromApi]
+/// before `Listing.fromJson`; the table in that function is the whole
+/// contract. `exhausted` is the ABSENCE of `nextCursor` — the server's
+/// verdict — and the cursor is carried back opaquely, never read.
+class ListingsApi implements ListingsReads {
+  ListingsApi(this._client, this._places);
+
+  factory ListingsApi.fromEnvironment() {
+    final ApiClient client = ApiClient.fromEnvironment();
+    return ListingsApi(client, PlacesApi(client));
+  }
+
+  final ApiClient _client;
+  final PlacesApi _places;
+
+  static const int pageSize = 15;
+  static const int stripSize = 6;
+
+  @override
+  Future<ListingsPage> fetchBoard({
+    required ListingOfferGroup offerGroup,
+    String place = '',
+    String district = '',
+    List<String> categories = const <String>[],
+    String? postedAfter,
+    ListingSort sort = ListingSort.newest,
+    num? priceMin,
+    num? priceMax,
+    PageCursor? startAfter,
+    int? limit,
+  }) async {
+    final PlaceNames names = await _places.catalogue();
+    // The picker speaks names; the API takes ids. A region's own row filters
+    // with `region=` (every city in it); a city with `city=`; a district only
+    // under its city. An unknown name sends no clause rather than a wrong id.
+    final int? cityId = place.isEmpty ? null : names.cityId(place);
+    // A place the catalogue does not know matches NOTHING — what the Firestore
+    // board did with an unknown tag — never the whole board with the clause dropped.
+    if (place.isNotEmpty && cityId == null) return ListingsPage.end;
+    final bool region = cityId != null && names.isRegion(cityId);
+    final int? districtId = cityId == null || region || district.isEmpty ? null : names.districtId(cityId, district);
+    final bool priced = sort != ListingSort.newest;
+    final Map<String, dynamic> json = await _client.getJson('/listings', query: <String, String?>{
+      'offerGroup': offerGroup.name,
+      if (cityId != null) region ? 'region' : 'city': '$cityId',
+      if (districtId != null) 'district': '$districtId',
+      // The API takes ONE category; several are narrowed on the page below.
+      if (categories.length == 1) 'category': categories.first,
+      // The since-window is a bare local date (see PostedSince.cutoff); the
+      // API wants a date-time, so it is sent as that day's midnight in Riyadh.
+      if (postedAfter != null && postedAfter.isNotEmpty) 'postedAfter': '${postedAfter}T00:00:00+03:00',
+      'sort': _sortWord(sort),
+      // Under a price sort «السعر عند الطلب» (no price) would lead; a floor of
+      // 1 keeps it out unless a window from zero was asked for — the same rule
+      // the Firestore board applies.
+      if (priced) 'priceMin': '${priceMin ?? 1}',
+      if (priced && priceMax != null) 'priceMax': '$priceMax',
+      if (startAfter != null) 'cursor': '${startAfter.token}',
+      'limit': '${limit ?? pageSize}',
+    });
+    final ListingsPage page = _page(json, names);
+    if (categories.length <= 1) return page;
+    final Set<String> wanted = categories.toSet();
+    return page.withListings(page.listings.where((Listing l) => wanted.contains(l.category)).toList());
+  }
+
+  @override
+  Future<ListingsPage> fetchStrip({int? limit}) async {
+    final PlaceNames names = await _places.catalogue();
+    final Map<String, dynamic> json = await _client.getJson('/listings/strip', query: <String, String?>{'limit': '${limit ?? stripSize}'});
+    // The strip is a bare array: one page, no cursor, nothing behind it.
+    final List<dynamic> items = json['value'] is List ? json['value'] as List : const <dynamic>[];
+    return ListingsPage(listings: _rows(items, names), cursor: null, exhausted: true);
+  }
+
+  @override
+  Future<Listing?> fetchOne(String id) => _detail(id);
+
+  /// The API resolves the old marketplace address itself (a 301 the client
+  /// follows), so the legacy read is the same call.
+  @override
+  Future<Listing?> fetchByLegacySlug(String slug) => _detail(slug);
+
+  Future<Listing?> _detail(String slugOrId) async {
+    if (slugOrId.isEmpty) return null;
+    final PlaceNames names = await _places.catalogue();
+    try {
+      final Map<String, dynamic> json = await _client.getJson('/listings/${Uri.encodeComponent(slugOrId)}');
+      return Listing.fromJson(listingJsonFromApi(json, names), id: '${json['id']}');
+    } on ApiException catch (e) {
+      if (e.status == 404) return null;
+      rethrow;
+    }
+  }
+
+  ListingsPage _page(Map<String, dynamic> json, PlaceNames names) {
+    final List<dynamic> items = json['items'] is List ? json['items'] as List : const <dynamic>[];
+    final dynamic next = json['nextCursor'];
+    return ListingsPage(
+      listings: _rows(items, names),
+      cursor: next is String && next.isNotEmpty ? PageCursor(next) : null,
+      exhausted: next is! String || next.isEmpty,
+    );
+  }
+
+  List<Listing> _rows(List<dynamic> items, PlaceNames names) => items
+      .whereType<Map>()
+      .map((Map m) => Map<String, dynamic>.from(m))
+      .where((Map<String, dynamic> m) => m['id'] is String && (m['id'] as String).isNotEmpty)
+      .map((Map<String, dynamic> m) => Listing.fromJson(listingJsonFromApi(m, names), id: m['id'] as String))
+      .toList();
+
+  static String _sortWord(ListingSort sort) {
+    switch (sort) {
+      case ListingSort.newest:
+        return 'newest';
+      case ListingSort.cheapest:
+        return 'priceAsc';
+      case ListingSort.dearest:
+        return 'priceDesc';
+    }
+  }
+}
+
+/// The API's condition words → the model's wire words. `isNew` is the one
+/// the two spell differently (Dart cannot name an enum member `new`; the
+/// Firestore documents carry `new`). `unstated` and null are the model's ''.
+const Map<String, String> _conditionWord = <String, String>{
+  'isNew': 'new', 'likeNew': 'likeNew', 'used': 'used', 'refurbished': 'refurbished', 'scrap': 'scrap',
+};
+
+/// An API card or detail → the document shape `Listing.fromJson` reads.
+///
+/// One table, kept in this order: the API name → the model's key.
+///   categoryKey → category · postedAt → date (ISO, kept as is) ·
+///   unitKey ?? unitRaw → unit · coverImage → images[0] (detail: images) ·
+///   cityId/regionId/districtId → names from the catalogue (districtRaw when
+///   the district is not catalogued) · price/quantity/minOrder null → 0 (the
+///   model's "unstated") · condition isNew → new · status/isActive: a public
+///   row is approved and active, or it would not be served · expiresAt '':
+///   the server's `listings_live` already dropped the expired ·
+///   owner*: withheld by the API, '' here (the detail page reads contactPhone).
+Map<String, dynamic> listingJsonFromApi(Map<String, dynamic> a, PlaceNames names) {
+  final String? cover = a['coverImage'] is String ? a['coverImage'] as String : null;
+  final List<String> images = a['images'] is List
+      ? (a['images'] as List).whereType<String>().toList()
+      : <String>[if (cover != null && cover.isNotEmpty) cover];
+  final String districtName = names.districtName(a['districtId']);
+  return <String, dynamic>{
+    'title': a['title'] ?? '',
+    'description': a['description'] ?? '',
+    'category': a['categoryKey'] ?? '',
+    'offerType': a['offerType'] ?? '',
+    'offerGroup': a['offerGroup'] ?? '',
+    'condition': _conditionWord[a['condition']] ?? '',
+    'brand': a['brand'] ?? '',
+    'model': a['model'] ?? '',
+    'quantity': a['quantity'] ?? 0,
+    'minOrder': a['minOrder'] ?? 0,
+    'unit': a['unitKey'] ?? a['unitRaw'] ?? '',
+    'price': a['price'] ?? 0,
+    'priceText': a['priceText'] ?? '',
+    'priceUnit': a['priceUnit'] ?? '',
+    'priceNegotiable': a['priceNegotiable'] == true,
+    'vatIncluded': a['vatIncluded'] == true,
+    'region': names.regionName(a['regionId']),
+    'city': names.cityName(a['cityId']),
+    'district': districtName.isNotEmpty ? districtName : (a['districtRaw'] ?? ''),
+    'locationUrl': a['locationUrl'] ?? '',
+    'deliveryScope': a['deliveryScope'] ?? '',
+    'deliveryAvailable': a['deliveryAvailable'] == true,
+    'images': images,
+    'specs': a['specs'] is Map ? Map<String, dynamic>.from(a['specs'] as Map) : <String, dynamic>{},
+    'date': a['postedAt'] ?? '',
+    'expiresAt': '',
+    'status': 'approved',
+    'isActive': true,
+    'dealStatus': a['dealStatus'] ?? 'available',
+    'contactPhone': a['contactPhone'] ?? '',
+    'ownerPhone': '',
+    'ownerName': '',
+    'ownerImageUrl': '',
+    'views': 0,
+  };
+}

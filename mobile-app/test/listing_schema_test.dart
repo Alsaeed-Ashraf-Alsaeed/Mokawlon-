@@ -243,7 +243,12 @@ void main() {
       'dealStatus': 'nonsense',
     }, id: 'x');
     expect(listing.status, ListingStatus.pending);
-    expect(listing.dealStatus, ListingDealStatus.available);
+    // A WORD this build does not know is a newer state, and the safe default
+    // for the field that says "still for sale" is the narrower one (53b, c8):
+    // shown, marked reserved, never presented as available. Absent stays
+    // available — see the next expectation.
+    expect(listing.dealStatus, ListingDealStatus.reserved);
+    expect(Listing.fromJson(<String, dynamic>{'title': 'x'}, id: 'x').dealStatus, ListingDealStatus.available);
   });
 
   group('the delivery fold', () {

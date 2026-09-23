@@ -13,6 +13,9 @@ import 'package:real_state/data/marketplace/listing_schema.dart';
 import 'package:real_state/data/models/listing_model.dart';
 import 'package:real_state/data/notifications/notification_events.dart';
 import 'package:real_state/data/posted_since.dart';
+import 'package:real_state/data/api/api_config.dart';
+import 'package:real_state/data/api/listings_api.dart';
+import 'package:real_state/data/api/listings_reads.dart';
 import 'package:real_state/data/web_services/users_firestore/listings_firestore.dart';
 import 'package:real_state/data/web_services/users_firestore/notifications_firestore.dart';
 
@@ -40,12 +43,28 @@ import 'listings_states.dart';
 class ListingsCubit extends Cubit<ListingsStates> {
   ListingsCubit({
     ListingsFirestore? listingsFirestore,
+    ListingsReads? listingsReads,
     NotificationsFirestore? notificationsFirestore,
-  })  : _listings = listingsFirestore ?? ListingsFirestore(),
-        _notifications = notificationsFirestore ?? NotificationsFirestore(),
+  }) : this._(
+          listingsFirestore ?? ListingsFirestore(),
+          listingsReads,
+          notificationsFirestore ?? NotificationsFirestore(),
+        );
+
+  // The public reads come from the API when the build names one
+  // (`--dart-define=API_URL=…`), else from Firestore — the same instance the
+  // writes still use. A test hands in either.
+  ListingsCubit._(ListingsFirestore listings, ListingsReads? reads, NotificationsFirestore notifications)
+      : _listings = listings,
+        _reads = reads ?? (ApiConfig.enabled ? ListingsApi.fromEnvironment() : listings),
+        _notifications = notifications,
         super(ListingsInitialState());
 
+  /// Writes and the owner/admin reads: Firestore until the write flip.
   final ListingsFirestore _listings;
+
+  /// The board, the strip, and one listing: whichever store this build reads.
+  final ListingsReads _reads;
 
   /// The submit doorbell to the admins, and nothing else.
   ///
@@ -191,7 +210,7 @@ class ListingsCubit extends Cubit<ListingsStates> {
       _push(ListingsStripState(listings: const <Listing>[], loading: true));
     }
     try {
-      final ListingsPage page = await _listings.fetchStrip();
+      final ListingsPage page = await _reads.fetchStrip();
       _stripRaw = page.listings;
       _stripLoadedAt = DateTime.now();
       _emitStrip();
@@ -349,7 +368,7 @@ class ListingsCubit extends Cubit<ListingsStates> {
     _loadingBoard = true;
     _emitBoard(loading: board.isEmpty, loadingMore: board.isNotEmpty && more);
     try {
-      final ListingsPage page = await _listings.fetchBoard(
+      final ListingsPage page = await _reads.fetchBoard(
         offerGroup: boardOfferGroup,
         place: boardCity,
         district: boardDistrict,
@@ -750,7 +769,7 @@ class ListingsCubit extends Cubit<ListingsStates> {
   /// notification rather than an error.
   Future<Listing?> loadById(String id) async {
     try {
-      return await _listings.fetchOne(id);
+      return await _reads.fetchOne(id);
     } catch (e, s) {
       _logError('loadById', e, s);
       return null;
@@ -762,7 +781,7 @@ class ListingsCubit extends Cubit<ListingsStates> {
   /// carries.
   Future<Listing?> loadByLegacySlug(String slug) async {
     try {
-      return await _listings.fetchByLegacySlug(slug);
+      return await _reads.fetchByLegacySlug(slug);
     } catch (e, s) {
       _logError('loadByLegacySlug', e, s);
       return null;

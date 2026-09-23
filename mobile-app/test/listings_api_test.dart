@@ -1,0 +1,267 @@
+// The marketplace over HTTP, driven by a MockClient: what the client SENDS
+// for each filter, what it makes of what comes back, and what it does when the
+// API says no. No network, no Firebase. Phone-shaped fixtures are declared in
+// backend/etl/fixtures/known-numbers.txt.
+import 'dart:convert';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:real_state/data/api/api_client.dart';
+import 'package:real_state/data/api/listings_api.dart';
+import 'package:real_state/data/api/places_api.dart';
+import 'package:real_state/data/marketplace/listing_schema.dart';
+import 'package:real_state/data/models/listing_model.dart';
+import 'package:real_state/data/web_services/users_firestore/listings_firestore.dart';
+
+const Map<String, dynamic> _places = <String, dynamic>{
+  'regions': <Map<String, dynamic>>[<String, dynamic>{'id': 1, 'name': 'منطقة الرياض'}],
+  'cities': <Map<String, dynamic>>[
+    <String, dynamic>{'id': 10, 'name': 'الرياض', 'regionId': 1, 'isRegion': true},
+    <String, dynamic>{'id': 11, 'name': 'الخرج', 'regionId': 1, 'isRegion': false},
+  ],
+  'districts': <Map<String, dynamic>>[<String, dynamic>{'id': 100, 'cityId': 11, 'name': 'النهضة'}],
+};
+
+Map<String, dynamic> _card(String id, {String condition = 'isNew', int? cityId = 11, int? districtId = 100, String category = 'cement'}) => <String, dynamic>{
+      'id': id, 'slug': 'اسمنت-$id', 'title': 'أسمنت $id', 'description': 'وصف', 'categoryKey': category,
+      'offerType': 'sale', 'offerGroup': 'sale', 'condition': condition, 'brand': 'ب', 'model': null,
+      'quantity': null, 'minOrder': 5, 'unitKey': 'ton', 'unitRaw': null, 'price': null, 'priceText': 'عند الطلب',
+      'priceUnit': 'perUnit', 'priceNegotiable': true, 'vatIncluded': false, 'cityId': cityId, 'regionId': 1,
+      'districtId': districtId, 'districtRaw': 'حي غير مفهرس', 'deliveryScope': 'city', 'deliveryAvailable': true,
+      'dealStatus': 'available', 'coverImage': 'https://files.mokawlon.com/public/images/$id.webp',
+      'postedAt': '2026-09-23T07:00:00.000Z',
+    };
+
+/// A server: answers /places with the catalogue, everything else through [handler].
+class _Server {
+  _Server(this.handler);
+  final http.Response Function(http.Request) handler;
+  final List<http.Request> requests = <http.Request>[];
+
+  ListingsApi api() {
+    final ApiClient client = ApiClient(
+      baseUrl: 'https://mokawlon.test/api/v1',
+      build: '34',
+      platform: 'android',
+      client: MockClient((http.Request req) async {
+        requests.add(req);
+        if (req.url.path.endsWith('/places')) return http.Response(jsonEncode(_places), 200, headers: _json);
+        return handler(req);
+      }),
+    );
+    return ListingsApi(client, PlacesApi(client));
+  }
+}
+
+const Map<String, String> _json = <String, String>{'content-type': 'application/json; charset=utf-8'};
+http.Response _ok(Object body) => http.Response(jsonEncode(body), 200, headers: _json);
+
+void main() {
+  group('the board request', () {
+    test('sends the API\'s names: ids for places, the sort word, a date-time window, the cursor, the app headers', () async {
+      final _Server s = _Server((http.Request req) => _ok(<String, dynamic>{'items': <dynamic>[_card('a')], 'nextCursor': 'c-2'}));
+      final ListingsApi api = s.api();
+      final ListingsPage page = await api.fetchBoard(
+        offerGroup: ListingOfferGroup.rent, place: 'الخرج', district: 'النهضة', categories: const <String>['cement'],
+        postedAfter: '2026-09-20', sort: ListingSort.newest, limit: 20,
+      );
+      final http.Request req = s.requests.last;
+      expect(req.url.path, '/api/v1/listings');
+      expect(req.url.queryParameters, <String, String>{
+        'offerGroup': 'rent', 'city': '11', 'district': '100', 'category': 'cement',
+        'postedAfter': '2026-09-20T00:00:00+03:00', 'sort': 'newest', 'limit': '20',
+      });
+      expect(req.headers['X-Mokawlon-Build'], '34');
+      expect(req.headers['X-Mokawlon-Platform'], 'android');
+      expect(page.exhausted, isFalse);
+      expect(page.cursor?.token, 'c-2');
+      // The next page carries the token back as it came.
+      await api.fetchBoard(offerGroup: ListingOfferGroup.rent, startAfter: page.cursor);
+      expect(s.requests.last.url.queryParameters['cursor'], 'c-2');
+      expect(s.requests.where((http.Request r) => r.url.path.endsWith('/places')).length, 1, reason: 'the catalogue is fetched once');
+    });
+
+    test('a region filters with region=, a price sort sends the price window with a floor of 1, an unknown place matches nothing', () async {
+      final _Server s = _Server((http.Request req) => _ok(<String, dynamic>{'items': <dynamic>[], 'nextCursor': null}));
+      final ListingsApi api = s.api();
+      await api.fetchBoard(offerGroup: ListingOfferGroup.sale, place: 'الرياض', district: 'النهضة', sort: ListingSort.cheapest, priceMax: 500);
+      expect(s.requests.last.url.queryParameters, <String, String>{'offerGroup': 'sale', 'region': '10', 'sort': 'priceAsc', 'priceMin': '1', 'priceMax': '500', 'limit': '15'});
+      final int before = s.requests.length;
+      final ListingsPage none = await api.fetchBoard(offerGroup: ListingOfferGroup.sale, place: 'مدينة لا وجود لها');
+      expect(s.requests.length, before, reason: 'an unknown place is answered without a request: nothing, as the Firestore tag did — never the whole board');
+      expect(none.exhausted, isTrue);
+      expect(none.listings, isEmpty);
+      await api.fetchBoard(offerGroup: ListingOfferGroup.sale, sort: ListingSort.dearest, priceMin: 0, postedAfter: '2026-09-20');
+      expect(s.requests.last.url.queryParameters, <String, String>{'offerGroup': 'sale', 'sort': 'priceDesc', 'priceMin': '0', 'postedAfter': '2026-09-20T00:00:00+03:00', 'limit': '15'},
+          reason: 'the window goes whenever the cubit hands one over — the API, unlike the Firestore index, takes it under any sort');
+    });
+
+    test('several categories are narrowed on the page, not sent; the verdict survives the narrowing', () async {
+      final _Server s = _Server((http.Request req) => _ok(<String, dynamic>{
+            'items': <dynamic>[_card('a', category: 'cement'), _card('b', category: 'steel'), _card('c', category: 'sand')],
+            'nextCursor': 'more',
+          }));
+      final ListingsPage page = await s.api().fetchBoard(offerGroup: ListingOfferGroup.sale, categories: const <String>['cement', 'sand']);
+      expect(s.requests.last.url.queryParameters.containsKey('category'), isFalse);
+      expect(page.listings.map((Listing l) => l.id).toList(), <String>['a', 'c']);
+      expect(page.exhausted, isFalse);
+      expect(page.cursor?.token, 'more');
+    });
+  });
+
+  group('what comes back', () {
+    test('a card becomes the model the widgets read: names resolved, words translated, nulls unstated, cover as the picture', () async {
+      final _Server s = _Server((http.Request req) => _ok(<String, dynamic>{'items': <dynamic>[_card('a')], 'nextCursor': null}));
+      final Listing l = (await s.api().fetchBoard(offerGroup: ListingOfferGroup.sale)).listings.single;
+      expect(l.id, 'a');
+      expect(l.category, 'cement');
+      expect(l.condition, ListingCondition.isNew, reason: 'the API says isNew, the model\'s wire word is new');
+      expect(l.city, 'الخرج');
+      expect(l.region, 'منطقة الرياض');
+      expect(l.district, 'النهضة');
+      expect(l.unit, 'ton');
+      expect(l.price, 0, reason: 'null is the model\'s «عند الطلب»');
+      expect(l.quantity, 0);
+      expect(l.minOrder, 5);
+      expect(l.images, <String>['https://files.mokawlon.com/public/images/a.webp']);
+      expect(l.date, '2026-09-23T07:00:00.000Z');
+      expect(l.isLive, isTrue, reason: 'a served row is approved, active, unexpired');
+      expect(l.offerType, ListingOfferType.sale);
+    });
+
+    test('exhausted is the absence of a cursor, even on a full page', () async {
+      final _Server s = _Server((http.Request req) => _ok(<String, dynamic>{
+            'items': List<dynamic>.generate(15, (int i) => _card('r$i')), 'nextCursor': null,
+          }));
+      final ListingsPage page = await s.api().fetchBoard(offerGroup: ListingOfferGroup.sale);
+      expect(page.listings.length, 15);
+      expect(page.exhausted, isTrue);
+      expect(page.cursor, isNull);
+    });
+
+    test('a district the catalogue does not know falls back to the raw district; unknown condition is unstated', () async {
+      final _Server s = _Server((http.Request req) => _ok(<String, dynamic>{'items': <dynamic>[_card('a', districtId: 999, condition: 'unstated')], 'nextCursor': null}));
+      final Listing l = (await s.api().fetchBoard(offerGroup: ListingOfferGroup.sale)).listings.single;
+      expect(l.district, 'حي غير مفهرس');
+      expect(l.condition, ListingCondition.unstated);
+    });
+
+    test('the strip is a bare array: one page, exhausted', () async {
+      final _Server s = _Server((http.Request req) => _ok(<dynamic>[_card('a'), _card('b')]));
+      final ListingsPage page = await s.api().fetchStrip();
+      expect(s.requests.last.url.path, '/api/v1/listings/strip');
+      expect(s.requests.last.url.queryParameters, <String, String>{'limit': '6'});
+      expect(page.listings.length, 2);
+      expect(page.exhausted, isTrue);
+    });
+
+    test('a detail carries its pictures, specs and contact phone; 404 is null', () async {
+      final _Server s = _Server((http.Request req) {
+        if (req.url.path.endsWith('/gone')) return http.Response(jsonEncode(<String, dynamic>{'error': <String, dynamic>{'code': 'not_found'}}), 404, headers: _json);
+        final Map<String, dynamic> d = _card('d')..remove('coverImage');
+        d['images'] = <String>['https://files.mokawlon.com/public/images/d1.webp', 'https://files.mokawlon.com/public/images/d2.webp'];
+        d['specs'] = <String, dynamic>{'grade': '42.5'};
+        d['contactPhone'] = '+966552180138';
+        d['locationUrl'] = 'https://maps.example/x';
+        return _ok(d);
+      });
+      final ListingsApi api = s.api();
+      final Listing? d = await api.fetchOne('d');
+      expect(d, isNotNull);
+      expect(d!.images.length, 2);
+      expect(d.specs['grade'], '42.5');
+      expect(d.contactPhone, '+966552180138');
+      expect(d.locationUrl, 'https://maps.example/x');
+      expect(await api.fetchOne('gone'), isNull);
+      expect(await api.fetchOne(''), isNull);
+    });
+  });
+
+  group('the vocabularies, whole', () {
+    test('every member of the four Dart enums has an API word that parses back to it', () async {
+      // The adapter is one table per vocabulary and this is its totality: the API speaks the
+      // enum's own names (condition's `isNew` is the one the model spells `new` on the wire),
+      // and `unstated` is the model's ''. A member this test does not reach is a word the
+      // adapter would drop (c8, 53a audit).
+      final List<Map<String, dynamic>> items = <Map<String, dynamic>>[];
+      int n = 0;
+      for (final ListingCondition c in ListingCondition.values) {
+        items.add(_card('c${n++}', condition: c.name));
+      }
+      for (final ListingPriceUnit u in ListingPriceUnit.values) {
+        items.add(_card('u${n++}')..['priceUnit'] = u.name);
+      }
+      for (final ListingDeliveryScope d in ListingDeliveryScope.values) {
+        items.add(_card('d${n++}')..['deliveryScope'] = d.name);
+      }
+      for (final ListingDealStatus s in ListingDealStatus.values) {
+        items.add(_card('s${n++}')..['dealStatus'] = s.name);
+      }
+      final _Server srv = _Server((http.Request req) => _ok(<String, dynamic>{'items': items, 'nextCursor': null}));
+      final List<Listing> rows = (await srv.api().fetchBoard(offerGroup: ListingOfferGroup.sale)).listings;
+      int i = 0;
+      for (final ListingCondition c in ListingCondition.values) {
+        expect(rows[i++].condition, c, reason: 'condition ${c.name}');
+      }
+      for (final ListingPriceUnit u in ListingPriceUnit.values) {
+        expect(rows[i++].priceUnit, u, reason: 'priceUnit ${u.name}');
+      }
+      for (final ListingDeliveryScope d in ListingDeliveryScope.values) {
+        expect(rows[i++].deliveryScope, d, reason: 'deliveryScope ${d.name}');
+      }
+      for (final ListingDealStatus s in ListingDealStatus.values) {
+        expect(rows[i++].dealStatus, s, reason: 'dealStatus ${s.name}');
+      }
+      expect(i, rows.length);
+    });
+
+    test('a deal-status word this build does not know is reserved, never for sale; absent is for sale', () async {
+      final _Server srv = _Server((http.Request req) => _ok(<String, dynamic>{
+            'items': <dynamic>[_card('a')..['dealStatus'] = 'escrow', _card('b')..['dealStatus'] = null],
+            'nextCursor': null,
+          }));
+      final List<Listing> rows = (await srv.api().fetchBoard(offerGroup: ListingOfferGroup.sale)).listings;
+      expect(rows[0].dealStatus, ListingDealStatus.reserved);
+      expect(rows[0].isLive, isTrue, reason: 'still shown, just not presented as available');
+      expect(rows[1].dealStatus, ListingDealStatus.available);
+    });
+  });
+
+  group('when the API says no', () {
+    test('the code is what the exception carries — bad_cursor with its issues, not a status', () async {
+      final _Server s = _Server((http.Request req) => http.Response(
+          jsonEncode(<String, dynamic>{'error': <String, dynamic>{'code': 'bad_cursor', 'issues': <String>['cursor is not one this route minted']}}), 400, headers: _json));
+      await expectLater(
+        s.api().fetchBoard(offerGroup: ListingOfferGroup.sale, startAfter: const PageCursor('junk')),
+        throwsA(isA<ApiException>().having((ApiException e) => e.code, 'code', 'bad_cursor').having((ApiException e) => e.status, 'status', 400).having((ApiException e) => e.issues, 'issues', hasLength(1))),
+      );
+    });
+
+    test('nothing answering is network, status 0; an unparseable body too', () async {
+      final _Server down = _Server((http.Request req) => throw Exception('connection refused'));
+      await expectLater(down.api().fetchStrip(), throwsA(isA<ApiException>().having((ApiException e) => e.isNetwork, 'isNetwork', isTrue)));
+      final _Server garbage = _Server((http.Request req) => http.Response('<html>', 502));
+      await expectLater(garbage.api().fetchStrip(), throwsA(isA<ApiException>().having((ApiException e) => e.status, 'status', 502).having((ApiException e) => e.code, 'code', 'network')));
+    });
+
+    test('a failed catalogue fetch is not remembered: the next call tries again', () async {
+      int placesCalls = 0;
+      final ApiClient client = ApiClient(
+        baseUrl: 'https://mokawlon.test/api/v1',
+        client: MockClient((http.Request req) async {
+          if (req.url.path.endsWith('/places')) {
+            placesCalls++;
+            if (placesCalls == 1) return http.Response('', 503);
+            return _ok(_places);
+          }
+          return _ok(<String, dynamic>{'items': <dynamic>[], 'nextCursor': null});
+        }),
+      );
+      final ListingsApi api = ListingsApi(client, PlacesApi(client));
+      await expectLater(api.fetchStrip(), throwsA(isA<ApiException>()));
+      expect((await api.fetchStrip()).exhausted, isTrue);
+      expect(placesCalls, 2);
+    });
+  });
+}
