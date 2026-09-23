@@ -170,9 +170,17 @@ class ApiClient {
   /// a request never carries one that lapses in flight.
   Future<Tokens?> _currentTokens() async {
     final Tokens? t = await tokens?.read();
-    if (t == null) return null;
+    if (t == null) return null; // genuinely signed out
     if (!t.accessStaleAt(_clock())) return t;
-    return _refresh();
+    final Tokens? fresh = await _refresh();
+    if (fresh != null) return fresh;
+    // The refresh did not succeed, for one of two reasons the caller must
+    // hear apart: a REFUSAL cleared the store (sign in again); anything else —
+    // the network, a 5xx — left it, and that is a failed request, not a lapsed
+    // session. Before this a phone opened after lunch with no signal heard
+    // `unauthenticated` on every request until the signal returned (c8, 55a).
+    if (await tokens?.read() != null) throw const ApiException(0, 'network');
+    return null;
   }
 
   /// A4, single-flight. The refresh token is rotated by the server: the new
@@ -194,6 +202,9 @@ class ApiClient {
         } catch (_) {
           return null;
         }
+        // A security action keyed on a status the SERVER chooses: auth-routes.ts
+        // answers 401 for both `token_invalid` and `session_revoked` (its A4
+        // handler), and nothing but this comment holds the two together.
         if (response.statusCode == 401) {
           await tokens?.clear();
           return null;

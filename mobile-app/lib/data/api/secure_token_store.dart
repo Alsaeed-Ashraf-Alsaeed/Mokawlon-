@@ -31,6 +31,8 @@ class SecureTokenStore implements TokenStore {
     }
   }
 
+  /// No catch here, on purpose (unlike [read]): a session that cannot be
+  /// persisted must be visible at sign-in, not discovered at the next launch.
   @override
   Future<void> write(Tokens tokens) => _storage.write(key: key, value: jsonEncode(tokens.toJson()));
 

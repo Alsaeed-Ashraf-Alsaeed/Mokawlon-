@@ -97,6 +97,23 @@ void main() {
     expect(await down.store.read(), isNotNull, reason: 'nothing answered: the phone stays signed in, this request failed');
   });
 
+  test('a STALE token with no signal is a network failure, never "not signed in" (55a fix, c8)', () async {
+    // Three arms: fresh + network OK; fresh + network down; stale + network down. The last
+    // used to say 401 unauthenticated while the store still held the session.
+    final _Server ok = _Server((http.Request req) => _ok(<String, dynamic>{'id': 'me'}), tokens: _live());
+    expect((await ok.client.getJson('/me', auth: true))['id'], 'me');
+    final _Server freshDown = _Server((http.Request req) => throw Exception('refused'), tokens: _live());
+    await expectLater(freshDown.client.getJson('/me', auth: true), throwsA(isA<ApiException>().having((ApiException e) => e.code, 'code', 'network')));
+    expect(await freshDown.store.read(), isNotNull);
+    final _Server staleDown = _Server((http.Request req) => throw Exception('refused'),
+        tokens: Tokens(accountId: 'a', accessToken: 'acc-old', accessExpiresAt: DateTime.utc(2026, 9, 23, 9), refreshToken: 'ref-old', refreshValidUntil: DateTime.utc(2027)));
+    await expectLater(staleDown.client.getJson('/me', auth: true), throwsA(isA<ApiException>()
+        .having((ApiException e) => e.code, 'code', 'network')
+        .having((ApiException e) => e.status, 'status', 0)));
+    expect(await staleDown.store.read(), isNotNull, reason: 'the store is kept, so the code must not say sign in again');
+    expect(staleDown.refreshes, 1);
+  });
+
   test('any other 401 is not refreshed: token_invalid is the answer, and no tokens is unauthenticated before any request', () async {
     final _Server s = _Server((http.Request req) => _refuse(401, 'token_invalid'), tokens: _live());
     await expectLater(s.client.getJson('/me', auth: true), throwsA(isA<ApiException>().having((ApiException e) => e.code, 'code', 'token_invalid')));

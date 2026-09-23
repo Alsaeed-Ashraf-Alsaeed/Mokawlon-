@@ -353,7 +353,7 @@ class _OtpPageState extends State<OtpPage> {
     // exactly as it can during the send.
     final OtpResult outcome =
         await authCubit.verifyCode(input, phone: widget.phone);
-    if (!context.mounted) return;
+    if (!mounted) return; // the State's own check: the lint under Dart 3.3 wants it, not context.mounted
 
     switch (outcome) {
       case OtpResult.success:
