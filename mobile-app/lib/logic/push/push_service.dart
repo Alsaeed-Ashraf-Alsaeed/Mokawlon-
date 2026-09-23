@@ -354,8 +354,13 @@ class PushService {
   }
 
   /// Finishes a kill an offline sign-out owed — as a guest if need be, since
-  /// deleting a token at FCM needs no account. Never throws.
-  Future<void> finishOwedKill() async {
+  /// deleting a token at FCM needs no account. Never throws. One at a time:
+  /// the launch and [bind] can both ask within the same second.
+  Future<void> finishOwedKill() => _finishingKill.run(_finishOwedKill);
+
+  final SingleFlight _finishingKill = SingleFlight();
+
+  Future<void> _finishOwedKill() async {
     final SharedPreferences prefs = await SharedPreferences.getInstance();
     await finishOwedPushTokenKill(
       isOwed: () async => prefs.getBool(_killOwedKey) ?? false,

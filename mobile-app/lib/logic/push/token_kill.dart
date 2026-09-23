@@ -42,3 +42,16 @@ Future<void> finishOwedPushTokenKill({
     onFailure(e);
   }
 }
+
+/// One run at a time: a caller arriving while a run is in flight shares that
+/// run instead of starting a second. [PushService.finishOwedKill] has two
+/// callers — the launch, unawaited, and [PushService.bind], awaited before it
+/// reads a token — and without this, two finishes in the same second would
+/// lean on FCM ordering two deletes as they were issued, which nothing here
+/// measured (c8, 55c hardening).
+class SingleFlight {
+  Future<void>? _running;
+
+  Future<void> run(Future<void> Function() body) =>
+      _running ??= body().whenComplete(() => _running = null);
+}

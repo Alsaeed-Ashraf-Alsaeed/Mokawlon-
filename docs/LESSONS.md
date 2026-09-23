@@ -1514,3 +1514,23 @@ The decision now lives in one function that both readers call. Pasting the discr
 Changing what a function's return value *means* is a contract change, and a contract change is not local however small the diff looks. The reviewer proposed a one-function fix and called it "the fix"; the function had two readers; the implementer took it at face value; a gate list then held a green run against half a defect.
 
 So: when a proposed fix alters a contract rather than a body, the report carries the **caller list** and what each caller does with the value — grep the symbol, count the readers, state the count. It costs two seconds and it is the difference between a fix and half of one. The same question belongs on the implementing side before a contract change goes out.
+
+### Batch 55c: a replacement branch inherits the device state of the branch it replaces
+
+**1. Two builds of one app share an install.**
+
+`_signOut` became `if (ApiConfig.enabled) { … } else { <the Firestore steps> }`. The else branch's comments were a specification of what a sign-out has to retire: the Firebase Auth session (*"the next person … holding a valid `request.auth.uid`"*) and this device's push token (*"a privacy leak, not a stale badge"*). The API branch retired the API's session and the Postgres copy of the token. It assumed each device runs one build or the other.
+
+It doesn't. At the flip, every install *upgrades* into the API build and keeps the Firestore build's Firebase session and its Firestore-filed token. The live Cloud Function still sends to that token as OS-tray `notification` messages, which no guard in the app can suppress. The defect was latent until an API build ships, and after that it applies to every existing user, not to a corner case.
+
+When a branch replaces another behind a flag, read the replaced branch's comments as a list of **duties**. For each one, ask whether the state it retires can still exist under the new flag. An app update keeps the old build's state.
+
+**2. Retire a copied secret at its source, not in each store that holds it.**
+
+The reviewer proposed a Firestore `unregister` before ending the Firebase session. That deletes only the document under the *current* account's phone. After a different person signs in on an upgraded install, the legacy copy sits under a phone that has already been forgotten, so the fix would have missed exactly the case it was for.
+
+The implementer departed from it and killed the token at FCM (`deleteToken`). Every copy, in every store, becomes a token FCM answers `UNREGISTERED`. The kill needs no account, which matters because the bearer is gone after sign-out. The live sender already prunes that code, so the legacy document cleans itself up the first time anything sends to it. A server-side forget can only remove what its own store holds. When a secret has been copied into stores you can't enumerate, prefer the fix that needs no enumeration.
+
+**3. An owed action is marked before it is attempted.**
+
+Anything that must survive a dead signal needs its "still owed" mark written *before* the attempt and cleared after it succeeds. Marked only on failure, an attempt that never returns, because the process died mid-call, leaves no mark, and nothing ever finishes it. The mutant that writes the mark only on failure is the test for this, and it goes red.

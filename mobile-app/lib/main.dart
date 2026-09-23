@@ -449,6 +449,13 @@ Future setUserPhone() async {
       storePhone: (String phone) => pref1.setString('phone', phone),
       forgetPhone: () async {
         debugPrint('main: a stored phone with no tokens behind it; signing out.');
+        // NOT a sign-out, on purpose, though it looks like one: the push token
+        // is not killed here. On the first launch after an upgrade this is the
+        // forced re-login, and killing the token would silence the same
+        // person's notifications through the drain — the common case — to
+        // guard the rare different person signing in at this very moment. A
+        // trade, not an omission (55c-1, agreed with c8). A sign-out kills it
+        // (`apiSignOut`).
         await pref1.remove('phone');
       },
     );

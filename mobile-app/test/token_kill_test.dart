@@ -2,6 +2,8 @@
 // attempt, so a kill that never returns — no signal, or the process gone mid-call — is still
 // owed; a kill that lands clears it; an owed kill is finished later, keeps its mark when it
 // fails again, and never throws.
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:real_state/logic/push/token_kill.dart';
 
@@ -50,6 +52,24 @@ void main() {
     );
     expect(owed, isTrue);
     expect(failures.single, isA<StateError>());
+  });
+
+  test('one finish at a time: a second caller shares the run in flight, and a later one starts afresh', () async {
+    final SingleFlight flight = SingleFlight();
+    int runs = 0;
+    final Completer<void> gate = Completer<void>();
+    Future<void> body() async {
+      runs++;
+      await gate.future;
+    }
+
+    final Future<void> first = flight.run(body);
+    final Future<void> second = flight.run(body);
+    expect(runs, 1, reason: 'the launch and bind in the same second must not issue two deletes');
+    gate.complete();
+    await Future.wait(<Future<void>>[first, second]);
+    await flight.run(() async => runs++);
+    expect(runs, 2, reason: 'once the run is done, the next caller runs again');
   });
 
   test('nothing owed: FCM is not asked', () async {
