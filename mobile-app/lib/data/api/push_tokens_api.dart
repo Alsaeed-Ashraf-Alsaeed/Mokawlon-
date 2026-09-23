@@ -14,11 +14,12 @@ abstract class PushTokenSink {
   Future<void> unregister({required String phone, required String token});
 }
 
-/// V1 `PUT /push-tokens/:token {platform}` and V2 `DELETE /push-tokens/:token`
-/// — 204 both, the newest twenty tokens kept per account server-side. The
-/// token is a bearer SECRET for the device: it travels in the path (the API's
-/// own shape) and is never logged here. A sign-out uses A5 instead, which
-/// forgets the token in the same transaction as the session.
+/// V1 `PUT /push-tokens {token, platform}` and V2 `POST /push-tokens/forget
+/// {token}` — 204 both, the newest twenty tokens kept per account server-side.
+/// The token is a bearer SECRET for the device's notification stream, so it
+/// travels in the BODY, never the path: a URL is what an access log records
+/// (56a, c8). Never logged here. A sign-out uses A5 instead, which forgets the
+/// token in the same transaction as the session.
 class PushTokensApi implements PushTokenSink {
   PushTokensApi(this._client);
 
@@ -27,12 +28,12 @@ class PushTokensApi implements PushTokenSink {
   @override
   Future<void> register({required String phone, required String token, required String platform}) async {
     if (token.isEmpty) return;
-    await _client.sendJson('PUT', '/push-tokens/${Uri.encodeComponent(token)}', <String, dynamic>{'platform': platform}, auth: true, noContent: true);
+    await _client.sendJson('PUT', '/push-tokens', <String, dynamic>{'token': token, 'platform': platform}, auth: true, noContent: true);
   }
 
   @override
   Future<void> unregister({required String phone, required String token}) async {
     if (token.isEmpty) return;
-    await _client.sendJson('DELETE', '/push-tokens/${Uri.encodeComponent(token)}', const <String, dynamic>{}, auth: true, noContent: true);
+    await _client.sendJson('POST', '/push-tokens/forget', <String, dynamic>{'token': token}, auth: true, noContent: true);
   }
 }

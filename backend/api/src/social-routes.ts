@@ -21,24 +21,36 @@ export function registerSocialRoutes(app: FastifyInstance, deps: AuthRouteDeps):
   const UUID = { type: 'string', pattern: '^[0-9a-fA-F-]{36}$' } as const;
   const KIND = { type: 'string', enum: [...SAVED_KINDS] } as const;
 
-  // V1, V2 — this device's push token.
-  app.put('/api/v1/push-tokens/:token', {
+  // V1, V2 — this device's push token, in the BODY and never in the path (56a, c8's note on
+  // 55c). The token decides whose notifications a device receives: V1 under any bearer moves it
+  // to the caller, which is right for a sold phone, so it is a bearer secret for a notification
+  // stream. A URL is what an access log records by default. This server logs nothing
+  // (`logger: false`), but the proxy in front of it is configured outside this repository, so a
+  // secret in the path would rest on a file nobody here can read. Bodies are not logged by
+  // default. The path-carrying shapes were removed rather than kept beside these: no client had
+  // shipped against them, and a route that accepts the secret in a URL invites it back.
+  app.put('/api/v1/push-tokens', {
     schema: {
-      params: { type: 'object', required: ['token'], properties: { token: { type: 'string', minLength: 20, maxLength: 400 } } },
-      body: { type: 'object', additionalProperties: false, required: ['platform'], properties: { platform: { type: 'string', enum: ['ios', 'android', 'web'] } } },
+      body: { type: 'object', additionalProperties: false, required: ['token', 'platform'], properties: {
+        token: { type: 'string', minLength: 20, maxLength: 400 },
+        platform: { type: 'string', enum: ['ios', 'android', 'web'] },
+      } },
       response: { 204: { type: 'null' }, ...REFUSALS },
     },
   }, async (req, reply) => {
     const r = await signedIn(req, reply); if (!r) return reply;
-    const { token } = req.params as { token: string }; const { platform } = req.body as { platform: DevicePlatform };
+    const { token, platform } = req.body as { token: string; platform: DevicePlatform };
     await withActor(r.tx, r.actor, (tx) => registerPushToken(tx, token, platform));
     return reply.code(204).send();
   });
-  app.delete('/api/v1/push-tokens/:token', {
-    schema: { params: { type: 'object', required: ['token'], properties: { token: { type: 'string', minLength: 1, maxLength: 400 } } }, response: { 204: { type: 'null' }, ...REFUSALS } },
+  app.post('/api/v1/push-tokens/forget', {
+    schema: {
+      body: { type: 'object', additionalProperties: false, required: ['token'], properties: { token: { type: 'string', minLength: 1, maxLength: 400 } } },
+      response: { 204: { type: 'null' }, ...REFUSALS },
+    },
   }, async (req, reply) => {
     const r = await signedIn(req, reply); if (!r) return reply;
-    const { token } = req.params as { token: string };
+    const { token } = req.body as { token: string };
     await withActor(r.tx, r.actor, (tx) => forgetPushToken(tx, token));
     return reply.code(204).send();
   });

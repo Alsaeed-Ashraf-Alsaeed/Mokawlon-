@@ -1,6 +1,9 @@
 // The device's push token over the API: filed under the bearer with its
-// platform (V1), forgotten by path (V2), 204 both, the token never in a body
-// or a log; an empty token is never sent.
+// platform (V1), forgotten (V2), 204 both, the token in the BODY and never in
+// a URL — a URL is what an access log records (56a); an empty token is never
+// sent.
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -11,7 +14,7 @@ import 'package:real_state/data/api/tokens.dart';
 Tokens _live() => Tokens(accountId: 'a', accessToken: 'acc', accessExpiresAt: DateTime.utc(2027), refreshToken: 'ref', refreshValidUntil: DateTime.utc(2027));
 
 void main() {
-  test('register is PUT /push-tokens/:token {platform} with the bearer, 204; unregister is DELETE by path; empty is never sent', () async {
+  test('register is PUT /push-tokens {token, platform} with the bearer, 204; unregister is POST /push-tokens/forget {token}; the token never in a URL; empty is never sent', () async {
     final List<http.Request> seen = <http.Request>[];
     final ApiClient client = ApiClient(
       baseUrl: 'https://mokawlon.test/api/v1', build: '34', platform: 'android', tokens: MemoryTokenStore(_live()),
@@ -20,13 +23,16 @@ void main() {
     final PushTokensApi sink = PushTokensApi(client);
     await sink.register(phone: '+966552180151', token: 'fcm:abc/DEF-123', platform: 'android');
     expect(seen.single.method, 'PUT');
-    expect(seen.single.url.path, '/api/v1/push-tokens/${Uri.encodeComponent('fcm:abc/DEF-123')}');
+    expect(seen.single.url.toString(), 'https://mokawlon.test/api/v1/push-tokens');
     expect(seen.single.headers['Authorization'], 'Bearer acc');
-    expect(seen.single.body, '{"platform":"android"}');
-    expect(seen.single.body.contains('fcm:abc'), isFalse, reason: 'the token travels in the path, the API\'s shape, not the body');
+    expect(jsonDecode(seen.single.body), <String, dynamic>{'token': 'fcm:abc/DEF-123', 'platform': 'android'});
     await sink.unregister(phone: '+966552180151', token: 'fcm:abc/DEF-123');
-    expect(seen.last.method, 'DELETE');
-    expect(seen.last.url.path, '/api/v1/push-tokens/${Uri.encodeComponent('fcm:abc/DEF-123')}');
+    expect(seen.last.method, 'POST');
+    expect(seen.last.url.toString(), 'https://mokawlon.test/api/v1/push-tokens/forget');
+    expect(jsonDecode(seen.last.body), <String, dynamic>{'token': 'fcm:abc/DEF-123'});
+    for (final http.Request r in seen) {
+      expect(r.url.toString().contains('fcm'), isFalse, reason: 'the token never travels in a URL: that is what an access log records');
+    }
     await sink.register(phone: '+966552180151', token: '', platform: 'android');
     await sink.unregister(phone: '+966552180151', token: '');
     expect(seen.length, 2, reason: 'an empty token is never sent');

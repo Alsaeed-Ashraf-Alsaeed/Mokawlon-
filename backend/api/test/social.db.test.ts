@@ -77,17 +77,34 @@ describe('push tokens (V1, V2)', () => {
     if (needDb(t)) return; const app = serve();
     try {
       const token = 't'.repeat(40);
-      assert.equal((await app.inject({ method: 'PUT', url: `/api/v1/push-tokens/${token}`, headers: me.headers, payload: { platform: 'android' } })).statusCode, 204);
+      const put = (who: Record<string, string>, payload: Record<string, unknown>) => app.inject({ method: 'PUT', url: '/api/v1/push-tokens', headers: who, payload });
+      const forget = (who: Record<string, string>, payload: Record<string, unknown>) => app.inject({ method: 'POST', url: '/api/v1/push-tokens/forget', headers: who, payload });
+      assert.equal((await put(me.headers, { token, platform: 'android' })).statusCode, 204);
       assert.deepEqual((await owner!.query('SELECT account_id, platform::text AS platform FROM push_tokens WHERE token = $1', [token])).rows[0], { account_id: me.id, platform: 'android' });
-      assert.equal((await app.inject({ method: 'PUT', url: `/api/v1/push-tokens/${token}`, headers: other.headers, payload: { platform: 'ios' } })).statusCode, 204, 'a device that changes hands');
+      assert.equal((await put(other.headers, { token, platform: 'ios' })).statusCode, 204, 'a device that changes hands');
       assert.deepEqual((await owner!.query('SELECT account_id, platform::text AS platform FROM push_tokens WHERE token = $1', [token])).rows[0], { account_id: other.id, platform: 'ios' });
-      assert.equal((await app.inject({ method: 'DELETE', url: `/api/v1/push-tokens/${token}`, headers: me.headers })).statusCode, 204);
+      assert.equal((await forget(me.headers, { token })).statusCode, 204);
       assert.equal(Number((await owner!.query('SELECT count(*) FROM push_tokens WHERE token = $1', [token])).rows[0].count), 1, 'somebody else forgot my device');
-      assert.equal((await app.inject({ method: 'DELETE', url: `/api/v1/push-tokens/${token}`, headers: other.headers })).statusCode, 204);
+      assert.equal((await forget(other.headers, { token })).statusCode, 204);
       assert.equal(Number((await owner!.query('SELECT count(*) FROM push_tokens WHERE token = $1', [token])).rows[0].count), 0);
-      assert.equal((await app.inject({ method: 'PUT', url: '/api/v1/push-tokens/short', headers: me.headers, payload: { platform: 'web' } })).statusCode, 400);
-      assert.equal((await app.inject({ method: 'PUT', url: `/api/v1/push-tokens/${token}`, headers: me.headers, payload: { platform: 'blackberry' } })).statusCode, 400);
-      assert.equal((await app.inject({ method: 'PUT', url: `/api/v1/push-tokens/${token}`, headers: APP, payload: { platform: 'web' } })).statusCode, 401);
+      assert.equal((await put(me.headers, { token: 'short', platform: 'web' })).statusCode, 400);
+      assert.equal((await put(me.headers, { token, platform: 'blackberry' })).statusCode, 400);
+      assert.equal((await put(me.headers, { platform: 'android' })).statusCode, 400, 'a register with no token');
+      assert.equal((await put(me.headers, { token, platform: 'android', account: other.id })).statusCode, 400, 'nothing but the token and the platform');
+      assert.equal((await forget(me.headers, {})).statusCode, 400, 'a forget with no token');
+      assert.equal((await put(APP, { token, platform: 'web' })).statusCode, 401);
+      assert.equal((await forget(APP, { token })).statusCode, 401);
+    } finally { await app.close(); }
+  });
+
+  test('the token is never accepted from a URL: the path-carrying shapes are gone', async (t) => {
+    if (needDb(t)) return; const app = serve();
+    try {
+      const token = 'u'.repeat(40);
+      const viaPath = await app.inject({ method: 'PUT', url: `/api/v1/push-tokens/${token}`, headers: me.headers, payload: { platform: 'android' } });
+      assert.equal(viaPath.statusCode, 404, 'a register with the token in the path');
+      assert.equal((await app.inject({ method: 'DELETE', url: `/api/v1/push-tokens/${token}`, headers: me.headers })).statusCode, 404, 'a forget with the token in the path');
+      assert.equal(Number((await owner!.query('SELECT count(*) FROM push_tokens WHERE token = $1', [token])).rows[0].count), 0, 'nothing filed from a path');
     } finally { await app.close(); }
   });
 });
