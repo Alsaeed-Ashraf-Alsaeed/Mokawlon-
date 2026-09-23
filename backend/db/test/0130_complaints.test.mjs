@@ -505,6 +505,19 @@ describe('the complainant’s own three actions', () => {
     } finally { await worker.end(); }
   });
 
+  test('every refusal in the decision door is named, and none is a real constraint (0279)', async () => {
+    const { rows } = await db.query(`SELECT count(*) FILTER (WHERE line LIKE '%RAISE EXCEPTION%') AS raises, count(*) FILTER (WHERE line LIKE '%CONSTRAINT = %') AS named
+      FROM pg_proc, regexp_split_to_table(regexp_replace(prosrc, '--[^' || chr(10) || ']*', '', 'g'), chr(10)) AS line WHERE proname = 'complaint_decide'`);
+    assert.equal(Number(rows[0].raises), 5); assert.equal(Number(rows[0].named), 5, 'the decision door has an unnamed raise');
+    for (const name of ['moderator_elevated', 'decision_required', 'case_missing', 'complaint_routed', 'status_complainants'])
+      assert.equal(Number((await db.query('SELECT count(*) FROM pg_constraint WHERE conname = $1', [name])).rows[0].count), 0, `${name} collides with a real constraint`);
+    const { case_number } = await file();
+    await assert.rejects(() => db.query(`SELECT complaint_decide($1,'inReview','underStudy')`, [case_number]), (e) => e.constraint === 'moderator_elevated');
+    await assert.rejects(() => asModerator(() => db.query(`SELECT complaint_decide('MK-2026-999999-ZZZZ','inReview','underStudy')`)), (e) => e.constraint === 'case_missing');
+    await assert.rejects(() => asModerator(() => db.query(`SELECT complaint_decide($1,'withdrawn','none')`, [case_number])), (e) => e.constraint === 'status_complainants');
+    await assert.rejects(() => asModerator(() => db.query(`SELECT complaint_decide($1,NULL,'none')`, [case_number])), (e) => e.constraint === 'decision_required');
+  });
+
   test('withdrawing is a closure, not a deletion', async () => {
     const { case_number, phone } = await file();
     await db.query('SELECT complaint_withdraw($1,$2)', [case_number, phone]);
@@ -715,7 +728,7 @@ describe('a moderator does not decide a complaint they are part of', () => {
     `SELECT complaint_register($1,$2,$3::complaint_category,$4,$5,'',NULL::bytea,$6)`,
     ['وسيط', who.phone, 'ad', 'شكوى الوسيط',
      'تفاصيل كافية لوصف شكوى تقدم بها الوسيط ضد هذا الطرف.', targetPhone]);
-  const routed = (e) => e.code === '42501' && /another moderator decides/.test(e.message);
+  const routed = (e) => e.code === '42501' && e.constraint === 'complaint_routed';
   const stages = async (n) => (await db.query(
     `SELECT count(*)::int AS v FROM complaint_timeline t JOIN complaints c ON c.id = t.complaint_id
       WHERE c.case_number = $1`, [n])).rows[0].v;

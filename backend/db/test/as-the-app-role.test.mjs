@@ -717,7 +717,8 @@ describe('every definer door the app can reach is knocked on', () => {
       [`SELECT verification_decide($1, 1,'verified')`, [fixture.contractor], /moderators only/],
       // 0264 named this one: the NAME is matched, not the words (the matcher gate).
       [`SELECT request_review($1,'open')`, [fixture.theirs], 'moderator_elevated'],
-      [`SELECT complaint_decide('MK-2026-000001','resolved')`, [], /moderators only/],
+      // 0279 named this one too.
+      [`SELECT complaint_decide('MK-2026-000001','resolved')`, [], 'moderator_elevated'],
       [`SELECT report_resolve(gen_random_uuid(),'dismissed')`, [], /moderators only/],
       [`SELECT report_restore(gen_random_uuid())`, [], /moderators only/],
       [`SELECT review_delete(gen_random_uuid())`, [], /moderators only/],

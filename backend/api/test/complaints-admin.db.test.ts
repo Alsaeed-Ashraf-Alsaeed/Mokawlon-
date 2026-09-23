@@ -1,0 +1,176 @@
+// منصة مقاولون — Q7, Q8, Q9 over HTTP, against the database (batch 45, migration 0279).
+//
+// What the decision door DOES is 0130's (the clock, the closure, the routing, the admission).
+// This file proves the ROUTES: elevation is the guard; the queue pages and says who is stuck;
+// one case carries what the complainant is not shown and never the sealed id, the address
+// or the digest; a file is a signed GET and never a key; the decision answers by name.
+import { test, describe, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { generateKeyPairSync } from 'node:crypto';
+import pg from 'pg';
+import { buildServer } from '../src/server.ts';
+import { makeSigner, makeVerifier } from '../src/tokens.ts';
+import { jwkSet } from '../src/jwks.ts';
+import type { AuthDeps } from '../src/auth-config.ts';
+import type { ObjectStore, StoredObject } from '../src/object-store.ts';
+import { describeRejection } from '../../core/src/errors.ts';
+import { withActor } from '../../core/src/actor.ts';
+import { complaintCase, complaintQueue } from '../../core/src/complaints-admin.ts';
+
+const CONN = process.env.DATABASE_URL ?? '';
+const REQUIRED = process.env.MK_DB_OPTIONAL !== '1';
+let pool: pg.Pool | null = null, owner: pg.Client | null = null, why = '';
+// Declared in backend/etl/fixtures/known-numbers.txt.
+const MODERATOR = '+966552180104', CUSTOMER = '+966552180105', COMPLAINANT = '+966552180106', ANOTHER = '+966552180107';
+const PHONES = [MODERATOR, CUSTOMER, COMPLAINANT, ANOTHER];
+const keys = generateKeyPairSync('rsa', { modulusLength: 2048,
+  publicKeyEncoding: { type: 'spki', format: 'pem' }, privateKeyEncoding: { type: 'pkcs8', format: 'pem' } });
+const sent = new Map<string, string>();
+let auth: AuthDeps;
+type Who = { id: string; headers: Record<string, string> };
+let moderator: Who, customer: Who;
+const objects = new Map<string, StoredObject>();
+const store: ObjectStore = {
+  name: 'fake', async delete(k) { objects.delete(k); },
+  async move(x, y) { const o = objects.get(x); if (o) { objects.set(y, o); objects.delete(x); } },
+  async signPut(key, contentType, bytes) { return { url: `https://store.test/${key}`, headers: { 'content-type': contentType, 'content-length': String(bytes) }, expiresInSeconds: 600 }; },
+  async head(k) { return objects.get(k) ?? null; }, publicUrl: (k) => `https://files.mokawlon.com/${k}`,
+  async signGet(key, expiresInSeconds) { return { url: `https://store.test/signed/${key}?ttl=${expiresInSeconds}`, expiresInSeconds }; },
+};
+async function clean(): Promise<void> {
+  await owner!.query("DELETE FROM rate_limits WHERE key IN (SELECT id::text FROM accounts WHERE phone = ANY($1)) OR key = ANY($1) OR key = '127.0.0.1'", [PHONES]);
+  await owner!.query('DELETE FROM otp_requests WHERE phone = ANY($1)', [PHONES]);
+  await owner!.query("DELETE FROM rate_limits WHERE scope = 'complaint_evidence' AND key IN (SELECT case_number FROM complaints WHERE complainant_phone = ANY($1))", [PHONES]);
+  await owner!.query('BEGIN');
+  try {
+    await owner!.query("SELECT set_config('app.role', 'etl', true)");
+    await owner!.query('DELETE FROM complaint_timeline WHERE complaint_id IN (SELECT id FROM complaints WHERE complainant_phone = ANY($1))', [PHONES]);
+    await owner!.query('DELETE FROM complaint_evidence WHERE complaint_id IN (SELECT id FROM complaints WHERE complainant_phone = ANY($1))', [PHONES]);
+    await owner!.query("DELETE FROM outbox WHERE aggregate = 'complaint' AND aggregate_id IN (SELECT id::text FROM complaints WHERE complainant_phone = ANY($1))", [PHONES]);
+    await owner!.query('DELETE FROM complaints WHERE complainant_phone = ANY($1)', [PHONES]);
+    await owner!.query('DELETE FROM accounts WHERE phone = ANY($1)', [PHONES]);
+    await owner!.query('COMMIT');
+  } catch (e) { await owner!.query('ROLLBACK'); throw e; }
+}
+const APP = { 'x-mokawlon-build': '34', 'x-mokawlon-platform': 'android' };
+before(async () => {
+  auth = { cfg: { pepper: Buffer.alloc(32, 7), codeTtlSeconds: 300, cooldownSeconds: 60, demoCodes: new Map() },
+    signer: await makeSigner('k1', keys.privateKey, keys.publicKey),
+    verifier: makeVerifier(await jwkSet([{ kid: 'k1', publicKeyPem: keys.publicKey }])), totpKey: null,
+    sender: { name: 'capture', send: async (p, c) => { sent.set(p, c); } }, siteOrigin: 'https://mokawlon.com', secureCookies: true };
+  if (!CONN) { why = 'DATABASE_URL is not set'; if (REQUIRED) throw new Error(`no database was reached (${why})`); return; }
+  try {
+    owner = new pg.Client({ connectionString: CONN }); await owner.connect();
+    pool = new pg.Pool({ connectionString: CONN.replace('mokawlon_owner', 'mokawlon_app') }); await pool.query('SELECT 1');
+    await clean();
+    const first = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
+    const signIn = async (phone: string, name: string): Promise<Who> => {
+      const id = (await owner!.query('INSERT INTO accounts (phone, name, is_canary) VALUES ($1, $2, true) RETURNING id', [phone, name])).rows[0].id as string;
+      await first.inject({ method: 'POST', url: '/api/v1/auth/otp/request', payload: { phone }, headers: APP });
+      const d = (await first.inject({ method: 'POST', url: '/api/v1/auth/otp/verify', payload: { phone, code: sent.get(phone) }, headers: APP })).json();
+      assert.ok(d.accessToken, `${name} never signed in: ${JSON.stringify(d)}`);
+      return { id, headers: { ...APP, authorization: `Bearer ${d.accessToken}` } };
+    };
+    moderator = await signIn(MODERATOR, 'مشرف'); customer = await signIn(CUSTOMER, 'عميل');
+    await owner.query('INSERT INTO moderators (account_id) VALUES ($1) ON CONFLICT DO NOTHING', [moderator.id]);
+    const session = (await owner.query('SELECT id FROM sessions WHERE account_id = $1 AND revoked_at IS NULL ORDER BY created_at DESC LIMIT 1', [moderator.id])).rows[0].id;
+    await owner.query("INSERT INTO moderator_elevations (account_id, session_id, expires_at) VALUES ($1, $2, now() + interval '12 hours')", [moderator.id, session]);
+    await first.close();
+  } catch (err) { pool = null; why = describeRejection(err); if (REQUIRED) throw new Error(`no database was reached (${why})`); }
+});
+after(async () => { if (owner && pool) await clean(); await pool?.end(); await owner?.end(); });
+function needDb(t: { skip(r: string): void }): boolean { if (pool) return false; t.skip(`no database: ${why}`); return true; }
+type Server = ReturnType<typeof buildServer>;
+const serve = () => buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
+const refusal = (res: { statusCode: number; json(): { error: { code: string; reason?: string; issues?: string[] } } }) => ({ status: res.statusCode, ...res.json().error });
+const WEB = { 'sec-fetch-site': 'same-origin', 'content-type': 'application/json' };
+const DRAFT = { name: 'سعد العتيبي', phone: COMPLAINANT, category: 'ad', subject: 'إعلان عقاري بسعر غير صحيح', details: 'الإعلان يعرض شقة بسعر مختلف تمامًا عن السعر الحقيقي عند الاتصال.', againstPhone: CUSTOMER, email: 'saad@example.com' };
+const fileOne = async (app: Server, over: object = {}) => (await app.inject({ method: 'POST', url: '/api/v1/complaints', headers: WEB, payload: { ...DRAFT, ...over } })).json().caseNumber as string;
+const queue = (app: Server, who: Who, qs = '') => app.inject({ method: 'GET', url: `/api/v1/admin/complaints${qs}`, headers: who.headers });
+const one = (app: Server, who: Who, c: string) => app.inject({ method: 'GET', url: `/api/v1/admin/complaints/${c}`, headers: who.headers });
+const fileOf = (app: Server, who: Who, c: string, n: number) => app.inject({ method: 'GET', url: `/api/v1/admin/complaints/${c}/evidence/${n}`, headers: who.headers });
+const decide = (app: Server, who: Who, c: string, body: object) => app.inject({ method: 'POST', url: `/api/v1/admin/complaints/${c}/decision`, headers: who.headers, payload: body });
+
+describe('elevation is the guard, and the queue is the register\'s (Q7)', () => {
+  test('a customer is 403; the moderator pages newest first, open only, and sees who is stuck', async (t) => {
+    if (needDb(t)) return; const app = serve();
+    try {
+      await owner!.query("DELETE FROM rate_limits WHERE scope = 'complaint_intake' AND key = '127.0.0.1'");
+      const a = await fileOne(app); const b = await fileOne(app, { subject: 'إعلان ثانٍ بسعر غير صحيح' }); const c = await fileOne(app, { subject: 'إعلان ثالث', phone: ANOTHER });
+      assert.deepEqual(refusal(await queue(app, customer)), { status: 403, code: 'forbidden', reason: 'not_elevated' });
+      assert.equal((await app.inject({ method: 'GET', url: '/api/v1/admin/complaints', headers: APP })).statusCode, 401);
+      const p1 = (await queue(app, moderator, '?open=true&limit=2')).json();
+      assert.deepEqual(p1.items.map((x: { caseNumber: string }) => x.caseNumber), [c, b]); assert.ok(p1.nextCursor);
+      const p2 = (await queue(app, moderator, `?open=true&limit=2&cursor=${encodeURIComponent(p1.nextCursor)}`)).json();
+      assert.deepEqual(p2.items.map((x: { caseNumber: string }) => x.caseNumber).slice(0, 1), [a]);
+      const row = p1.items[1];
+      assert.deepEqual([row.complainantName, row.complainantPhone, row.againstPhone, row.againstId, row.isOpen, row.stuck, row.evidenceCount, row.stageCount],
+        ['سعد العتيبي', COMPLAINANT, CUSTOMER, customer.id, true, false, 0, 1]);
+      assert.ok(!('id' in row) && !JSON.stringify(p1).includes('national') && !JSON.stringify(p1).includes('intake'), 'an internal column reached the queue');
+      assert.equal((await queue(app, moderator, '?cursor=garbage')).statusCode, 400);
+      // Decided → out of the open queue, in the whole one.
+      assert.equal((await decide(app, moderator, b, { status: 'resolved', action: 'adRemoved', note: 'تمت إزالة الإعلان.' })).statusCode, 200);
+      assert.ok(!(await queue(app, moderator, '?open=true')).json().items.some((x: { caseNumber: string }) => x.caseNumber === b));
+      assert.ok((await queue(app, moderator)).json().items.some((x: { caseNumber: string; isOpen: boolean }) => x.caseNumber === b && !x.isOpen));
+    } finally { await app.close(); }
+  });
+});
+
+describe('one case, whole, and its files (Q8)', () => {
+  test('every stage with who signed and whether it is public; the sealed id, the address and the digest never; a file is a signed GET, never a key', async (t) => {
+    if (needDb(t)) return; const app = serve();
+    try {
+      await owner!.query("DELETE FROM rate_limits WHERE scope = 'complaint_intake' AND key = '127.0.0.1'");
+      const c = await fileOne(app, { nationalId: undefined });
+      // A completed file and a pending one, through the complainant's own doors.
+      const sign = async (bytes: number) => (await app.inject({ method: 'POST', url: '/api/v1/complaints/evidence', headers: WEB, payload: { caseNumber: c, phone: COMPLAINANT, name: 'العقد', contentType: 'image/png', bytes } })).json().ordinal as number;
+      const n1 = await sign(100); objects.set(`evidence/${c}/${n1}.png`, { bytes: 100, contentType: 'image/png' });
+      assert.equal((await app.inject({ method: 'POST', url: '/api/v1/complaints/evidence/complete', headers: WEB, payload: { caseNumber: c, phone: COMPLAINANT, ordinal: n1 } })).statusCode, 200);
+      const n2 = await sign(200);
+      assert.equal((await decide(app, moderator, c, { status: 'awaitingComplainant', action: 'clarificationRequested', note: 'نرجو إرفاق صورة الإعلان' })).statusCode, 200);
+      const res = await one(app, moderator, c);
+      assert.equal(res.statusCode, 200, res.body);
+      const v = res.json();
+      assert.deepEqual([v.caseNumber, v.status, v.complainantEmail, v.source, v.resolutionNote, v.paused], [c, 'awaitingComplainant', 'saad@example.com', 'web', 'نرجو إرفاق صورة الإعلان', true]);
+      assert.deepEqual(v.timeline.map((s: { actor: string; public: boolean; byId: string | null }) => [s.actor, s.public, s.byId]),
+        [['platform', true, null], ['complainant', true, null], ['platform', true, moderator.id]]);
+      assert.deepEqual(v.evidence.map((e: { ordinal: number; completed: boolean; bytes: number }) => [e.ordinal, e.completed, e.bytes]), [[n1, true, 100], [n2, false, 200]]);
+      for (const word of ['national', 'intake', 'digest', 'object_path', 'evidence/']) assert.ok(!res.body.includes(word), `${word} reached the moderator's view`);
+      assert.deepEqual(refusal(await one(app, customer, c)), { status: 403, code: 'forbidden', reason: 'not_elevated' });
+      assert.deepEqual(refusal(await one(app, moderator, 'MK-2026-999999-ZZZZ')), { status: 404, code: 'not_found' });
+      const f = await fileOf(app, moderator, c, n1);
+      assert.equal(f.statusCode, 302); assert.equal(f.headers.location, `https://store.test/signed/evidence/${c}/${n1}.png?ttl=300`); assert.equal(f.headers['cache-control'], 'private, no-store');
+      assert.deepEqual(refusal(await fileOf(app, moderator, c, n2)), { status: 404, code: 'not_found' }, 'a pending file was served');
+      assert.deepEqual(refusal(await fileOf(app, moderator, c, 5)), { status: 404, code: 'not_found' });
+      assert.deepEqual(refusal(await fileOf(app, customer, c, n1)), { status: 403, code: 'forbidden', reason: 'not_elevated' });
+      // Core, as the control: the same case through the reader, and nothing for an un-elevated actor.
+      const session = async (who: Who) => (await owner!.query('SELECT id FROM sessions WHERE account_id = $1 AND revoked_at IS NULL ORDER BY created_at DESC LIMIT 1', [who.id])).rows[0].id as string;
+      assert.equal((await withActor(pool!, { role: 'user', accountId: moderator.id, sessionId: await session(moderator) }, (tx) => complaintCase(tx, c)))?.timeline.length, 3);
+      assert.equal(await withActor(pool!, { role: 'user', accountId: customer.id, sessionId: await session(customer) }, (tx) => complaintCase(tx, c)), null);
+      assert.equal((await withActor(pool!, { role: 'user', accountId: customer.id, sessionId: await session(customer) }, (tx) => complaintQueue(tx, {}))).items.length, 0);
+    } finally { await app.close(); }
+  });
+});
+
+describe('the decision answers by name (Q9)', () => {
+  test('a customer is 403; nowhere is 404; the complainant\'s statuses are refused; a decision closes with its clock and the complainant sees it', async (t) => {
+    if (needDb(t)) return; const app = serve();
+    try {
+      await owner!.query("DELETE FROM rate_limits WHERE scope = 'complaint_intake' AND key = '127.0.0.1'");
+      const c = await fileOne(app);
+      assert.deepEqual(refusal(await decide(app, customer, c, { status: 'resolved', action: 'adRemoved' })), { status: 403, code: 'forbidden', reason: 'not_elevated' });
+      assert.deepEqual(refusal(await decide(app, moderator, 'MK-2026-999999-ZZZZ', { status: 'resolved', action: 'adRemoved' })), { status: 404, code: 'not_found' });
+      assert.equal((await decide(app, moderator, c, { status: 'withdrawn', action: 'none' })).statusCode, 400, 'the schema let a complainant\'s status through');
+      assert.equal((await decide(app, moderator, c, { status: 'resolved', action: 'notAnAction' })).statusCode, 400);
+      const d = await decide(app, moderator, c, { status: 'resolved', action: 'noViolationFound', note: 'لم يثبت وجود مخالفة بعد الدراسة.' });
+      assert.equal(d.statusCode, 200, d.body);
+      const v = d.json().complaint;
+      assert.deepEqual([v.status, v.isOpen, v.lastAction, v.resolvedBy, typeof v.metSla], ['resolved', false, 'noViolationFound', moderator.id, 'boolean']);
+      assert.ok(v.closedAt);
+      // The complainant's own view carries the decision and its note, and never who signed.
+      const mine = (await app.inject({ method: 'POST', url: '/api/v1/complaints/track', headers: WEB, payload: { caseNumber: c, phone: COMPLAINANT } })).json().complaint;
+      assert.deepEqual([mine.status, mine.resolutionNote, mine.canAppeal], ['resolved', 'لم يثبت وجود مخالفة بعد الدراسة.', true]);
+      assert.ok(!JSON.stringify(mine).includes(moderator.id));
+    } finally { await app.close(); }
+  });
+});

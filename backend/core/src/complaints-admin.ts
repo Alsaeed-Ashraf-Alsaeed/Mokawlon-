@@ -1,0 +1,133 @@
+// منصة مقاولون — the complaints register, the moderator's side (Q7, Q8, Q9). Batch 45,
+// migration 0279.
+//
+// Every read here is a plain SELECT under the triage policies (`app_is_moderator()`), so
+// what a caller who is not elevated reads is NOTHING, and the route's `elevated` guard has
+// already answered 403 before that. The moderator sees what the complainant is not shown
+// (0130's `complaint_queue`): the complainant's name, phone and email, the party complained
+// about, the live clock, and every stage of the timeline — the internal ones and who signed.
+//
+// WHAT THE MODERATOR IS NOT GIVEN, decided here (batch 45): the sealed national id (no route
+// opens it; if one is ever needed it is a route of its own with an audit row, P6's shape),
+// the intake address, the source digest, and the evidence's object path — a file is reached
+// through the route that signs a GET for it, never by its key.
+import type { Queryer } from './properties.ts';
+
+export interface QueuedComplaint {
+  caseNumber: string; status: string; statusLabel: string; isOpen: boolean;
+  category: string; categoryLabel: string; subject: string;
+  complainantName: string; complainantPhone: string; againstPhone: string; againstId: string | null;
+  registeredAt: string; dueAt: string; closedAt: string | null;
+  elapsedLabel: string; overdue: boolean; paused: boolean; metSla: boolean | null;
+  lastAction: string; actionLabel: string; appealCount: number;
+  evidenceCount: number; stageCount: number;
+  /** True when no live moderator without a connection to it exists: the deadlock the file names. */
+  stuck: boolean;
+}
+
+export interface ModeratorCase extends QueuedComplaint {
+  details: string; reference: string; complainantEmail: string; source: string;
+  resolutionNote: string; resolvedAt: string | null; resolvedBy: string | null;
+  timeline: { ordinal: number; status: string; statusLabel: string; action: string; actionLabel: string; actor: string; at: string; note: string; public: boolean; byId: string | null }[];
+  evidence: { ordinal: number; name: string; contentType: string; bytes: number; at: string; completed: boolean }[];
+}
+
+export interface Page<T> { items: T[]; nextCursor: string | null }
+
+const iso = (v: unknown): string => new Date(v as string).toISOString();
+const isoOrNull = (v: unknown): string | null => (v === null || v === undefined ? null : iso(v));
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export class BadCursorError extends Error { constructor() { super('bad cursor'); this.name = 'BadCursorError'; } }
+
+const QUEUE_COLUMNS = `q.id, q.case_number, q.status, q.status_label, q.is_open, q.category, q.category_label, q.subject,
+        q.complainant_name, q.complainant_phone, q.against_phone, q.against_id, q.registered_at, q.due_at, q.closed_at,
+        q.elapsed_label, q.overdue, q.paused, q.met_sla, q.last_action, q.action_label, q.appeal_count,
+        q.evidence_count, q.stage_count, (nd.case_number IS NOT NULL) AS stuck`;
+const STUCK_JOIN = 'LEFT JOIN complaints_no_decider() nd ON nd.case_number = q.case_number';
+
+const queued = (r: Record<string, unknown>): QueuedComplaint => ({
+  caseNumber: String(r.case_number), status: String(r.status), statusLabel: String(r.status_label ?? ''), isOpen: r.is_open === true,
+  category: String(r.category), categoryLabel: String(r.category_label ?? ''), subject: String(r.subject ?? ''),
+  complainantName: String(r.complainant_name ?? ''), complainantPhone: String(r.complainant_phone ?? ''),
+  againstPhone: String(r.against_phone ?? ''), againstId: r.against_id === null || r.against_id === undefined ? null : String(r.against_id),
+  registeredAt: iso(r.registered_at), dueAt: iso(r.due_at), closedAt: isoOrNull(r.closed_at),
+  elapsedLabel: String(r.elapsed_label ?? ''), overdue: r.overdue === true, paused: r.paused === true,
+  metSla: r.met_sla === null || r.met_sla === undefined ? null : r.met_sla === true,
+  lastAction: String(r.last_action ?? 'none'), actionLabel: String(r.action_label ?? ''), appealCount: Number(r.appeal_count ?? 0),
+  evidenceCount: Number(r.evidence_count ?? 0), stageCount: Number(r.stage_count ?? 0), stuck: r.stuck === true,
+});
+
+/**
+ * Q7. The queue, newest registered first, keyset on (registered_at, id) — `complaints_open`
+ * serves the open half. `open` true lists what still needs a decision; absent lists all.
+ */
+export async function complaintQueue(tx: Queryer, opts: { open?: boolean; cursor?: string | null; limit?: number } = {}): Promise<Page<QueuedComplaint>> {
+  const limit = Math.min(Math.max(opts.limit ?? 20, 1), 50);
+  let afterAt: string | null = null, afterId: string | null = null;
+  if (opts.cursor) {
+    const [at, id] = opts.cursor.split('|');
+    if (!id || !UUID.test(id) || Number.isNaN(Date.parse(at))) throw new BadCursorError();
+    afterAt = at; afterId = id;
+  }
+  const { rows } = await tx.query(
+    `SELECT ${QUEUE_COLUMNS} FROM complaint_queue q ${STUCK_JOIN}
+      WHERE ($1::boolean IS NULL OR q.is_open = $1)
+        AND ($2::uuid IS NULL OR (q.registered_at, q.id) < ($3::timestamptz, $2::uuid))
+      ORDER BY q.registered_at DESC, q.id DESC LIMIT $4`, [opts.open ?? null, afterId, afterAt, limit + 1]);
+  const items = rows.slice(0, limit).map(queued);
+  const last = rows[limit - 1];
+  return { items, nextCursor: rows.length > limit && last ? `${iso(last.registered_at)}|${String(last.id)}` : null };
+}
+
+/** Q8. One case, whole: every stage (internal ones and who signed) and every file's row; null when there is none. */
+export async function complaintCase(tx: Queryer, caseNumber: string): Promise<ModeratorCase | null> {
+  const { rows: [q] } = await tx.query(
+    `SELECT ${QUEUE_COLUMNS}, q.details, q.reference, q.complainant_email, q.source, q.resolution_note, q.resolved_at, q.resolved_by
+       FROM complaint_queue q ${STUCK_JOIN} WHERE q.case_number = upper(btrim($1))`, [caseNumber]);
+  if (!q) return null;
+  const [{ rows: timeline }, { rows: evidence }] = await Promise.all([
+    tx.query(`SELECT t.ordinal, t.status, s.label_ar AS status_label, t.action, a.label_ar AS action_label, t.actor, t.at, t.note, t.public, t.by_id
+                FROM complaint_timeline t JOIN complaint_statuses s ON s.status = t.status JOIN complaint_actions a ON a.action = t.action
+               WHERE t.complaint_id = $1 ORDER BY t.ordinal`, [q.id]),
+    tx.query('SELECT ordinal, name, content_type, bytes, at, completed_at FROM complaint_evidence WHERE complaint_id = $1 ORDER BY ordinal', [q.id]),
+  ]);
+  return {
+    ...queued(q), details: String(q.details ?? ''), reference: String(q.reference ?? ''), complainantEmail: String(q.complainant_email ?? ''),
+    source: String(q.source ?? 'web'), resolutionNote: String(q.resolution_note ?? ''), resolvedAt: isoOrNull(q.resolved_at),
+    resolvedBy: q.resolved_by === null || q.resolved_by === undefined ? null : String(q.resolved_by),
+    timeline: timeline.map((t) => ({ ordinal: Number(t.ordinal), status: String(t.status), statusLabel: String(t.status_label ?? ''), action: String(t.action), actionLabel: String(t.action_label ?? ''),
+      actor: String(t.actor), at: iso(t.at), note: String(t.note ?? ''), public: t.public === true, byId: t.by_id === null || t.by_id === undefined ? null : String(t.by_id) })),
+    evidence: evidence.map((e) => ({ ordinal: Number(e.ordinal), name: String(e.name ?? ''), contentType: String(e.content_type), bytes: Number(e.bytes), at: iso(e.at), completed: e.completed_at !== null && e.completed_at !== undefined })),
+  };
+}
+
+/** Q8's file: the object key of a COMPLETED file on this case, for the route to sign a GET; null otherwise (one answer). */
+export async function complaintEvidenceKey(tx: Queryer, caseNumber: string, ordinal: number): Promise<string | null> {
+  const { rows: [r] } = await tx.query(
+    `SELECT e.object_path FROM complaint_evidence e JOIN complaints c ON c.id = e.complaint_id
+      WHERE c.case_number = upper(btrim($1)) AND e.ordinal = $2 AND e.completed_at IS NOT NULL`, [caseNumber, ordinal]);
+  return r ? String(r.object_path) : null;
+}
+
+export type ModeratorStatus = 'received' | 'inReview' | 'awaitingComplainant' | 'resolved' | 'rejected';
+export type DecideComplaintOutcome =
+  | { outcome: 'decided'; complaint: ModeratorCase }
+  | { outcome: 'unknown' }
+  | { outcome: 'refused'; code: 'complaint_routed' | 'status_complainants' | 'decision_required' | 'moderator_elevated' };
+
+/** Q9. The decision: the door's, with its clock, its stage and — in conflict — its internal admission. */
+export async function decideComplaint(tx: Queryer, caseNumber: string, status: string, action: string, note?: string | null): Promise<DecideComplaintOutcome> {
+  await tx.query('SAVEPOINT complaint_decision');
+  try {
+    await tx.query('SELECT complaint_decide($1, $2::complaint_status, $3::complaint_action, $4)', [caseNumber, status, action, note ?? null]);
+    await tx.query('RELEASE SAVEPOINT complaint_decision');
+  } catch (err) {
+    await tx.query('ROLLBACK TO SAVEPOINT complaint_decision');
+    const c = (err as { constraint?: string } | null)?.constraint;
+    if (c === 'case_missing') return { outcome: 'unknown' };
+    if (c === 'complaint_routed' || c === 'status_complainants' || c === 'decision_required' || c === 'moderator_elevated') return { outcome: 'refused', code: c };
+    throw err;
+  }
+  const complaint = await complaintCase(tx, caseNumber);
+  return complaint ? { outcome: 'decided', complaint } : { outcome: 'unknown' };
+}

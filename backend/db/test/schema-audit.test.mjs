@@ -2102,7 +2102,7 @@ describe('every table can be addressed and secured', () => {
     // without the property being satisfied, which is the very class this gate drains.
     // 56 since batch 40: batches 37–40 converted 45 matchers to constraint names (0060, 0070,
     // 0110, 0140, 0150, as-the-app-role) as their doors were named.
-    const DECLARED_UNNAMED = 48;
+    const DECLARED_UNNAMED = 47;
     const debt = unnamedSites.size;
     assert.ok(debt <= DECLARED_UNNAMED,
       `${debt} lines now test our own refusal text, up from ${DECLARED_UNNAMED}. A new one is `
@@ -2150,10 +2150,10 @@ describe('every table can be addressed and secured', () => {
       + `because it is the one way to evade this test:\n  ${bound.join('\n  ')}`);
 
     // THE FLOOR IS A CONTROL THAT THE SCAN STILL MATCHES, not a target: it sat at 60 while the
-    // debt was 101 and 88; batch 40 brought the debt to 56 and batch 43 to 48, so the control moves under it.
+    // debt was 101 and 88; batch 40 brought the debt to 56 and batch 43 to 48 and batch 45 to 47, so the control moves under it.
     // It falls with the debt and never sits above it; when the debt reaches zero this control
     // needs a different shape (a seeded site the scan must find).
-    assert.ok(debt >= 32,
+    assert.ok(debt >= 31,
       `only ${debt} lines were found where ${DECLARED_UNNAMED} were measured — the scan has `
       + 'probably stopped matching, and a sweep over nothing passes everything. Lower the '
       + 'declared number only in a commit that shows the conversions.');
@@ -3530,6 +3530,11 @@ describe('a grant cannot be talked into anything', () => {
         'complaint_evidence_stale', 'complaint_evidence_forget']],
       ['decides WHETHER a case still takes evidence — asked by both halves of the attach (0278) — and its answer is a stage\'s audience, not a value stored',
        ['complaint_takes_evidence']],
+      // 45: the moderator's door (0130, named in 0279), first called from core — the decision writes
+      // the status, the clock, the stage and in conflict the admission, answering nothing; the
+      // stuck list answers which open cases no eligible moderator can decide, computed, kept nowhere.
+      ['the register\'s decision, and the list of what nobody can decide (0279)',
+       ['complaint_decide', 'complaints_no_decider']],
       ['a JS helper in the exporter shares the name; the SQL digest is reached, and pinned, through '
        + 'complaint_digest', ['digest']],
       // `pg_trgm`'s own function, read by D3's duplicate check (0028 batch). It computes and
