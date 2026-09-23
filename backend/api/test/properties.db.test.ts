@@ -18,6 +18,7 @@ import { listProperties, SORTS, COUNT_KEYS, roomsKeyOf, type Sort } from '../../
 import { propertyById, resetSpecCatalogue } from '../../core/src/property-detail.ts';
 import { encodeCursor, decodeCursor } from '../../core/src/cursor.ts';
 import { describeRejection } from '../../core/src/errors.ts';
+import { buildServer } from '../src/server.ts';
 
 const CONN = process.env.DATABASE_URL ?? '';
 const REQUIRED = process.env.MK_DB_OPTIONAL !== '1';
@@ -146,7 +147,7 @@ describe("G1's statement is valid against the schema it describes", () => {
           offerType: null, offerGroup: null, advertiserRole: null, cityId: null,
           regionId: null, districtId: null, districtRaw: null, area: null,
           price: null, priceNegotiable: false, dealStatus: null,
-          adLicenseNumber: null, coverImage: null, postedAt: '',
+          adLicenseNumber: null, adLicenseExpiry: null, coverImage: null, postedAt: '',
           rooms: null, bedrooms: null, bathrooms: null, floors: null,
         }) as unknown as Record<string, unknown>);
       for (const forbidden of ['contactPhone', 'contact_phone', 'nationalAddress',
@@ -198,6 +199,63 @@ interface RoomCase {
 }
 const ROOM_CASES: RoomCase[] = JSON.parse(readFileSync(
   new URL('../../db/test/room-count-cases.json', import.meta.url), 'utf8')).cases;
+
+describe('a whole group at once (53c): G1 takes `types`, and a card says when its licence lapses', () => {
+  test('several type keys narrow the board on the server, an empty key set is refused, and the card carries adLicenseExpiry', async (t) => {
+    if (needDb(t)) return;
+    const db = new pg.Client({ connectionString: CONN }); await db.connect();
+    const PHONE = '+966552180140';
+    const sweep = async () => {
+      try { await db.query('ROLLBACK'); } catch { /* not in a transaction */ }
+      await db.query('BEGIN'); await db.query("SELECT set_config('app.role', 'etl', true)");
+      await db.query('DELETE FROM property_images WHERE property_id IN (SELECT id FROM properties WHERE owner_id IN (SELECT id FROM accounts WHERE phone = $1))', [PHONE]);
+      await db.query('DELETE FROM properties WHERE owner_id IN (SELECT id FROM accounts WHERE phone = $1)', [PHONE]);
+      await db.query('DELETE FROM accounts WHERE phone = $1', [PHONE]);
+      await db.query('COMMIT');
+    };
+    let app: ReturnType<typeof buildServer> | null = null;
+    try {
+      await sweep();
+      const stamp = Date.now().toString(36);
+      const owner = (await db.query("INSERT INTO accounts (phone, name, slug) VALUES ($1, 'معلن', $2) RETURNING id", [PHONE, `ptypes-${stamp}`])).rows[0].id as string;
+      // Four types the catalogue sells as `sale` (`property_type_offers` decides): three
+      // inserted, the fourth kept for the arm that must come back empty.
+      const sale = (await db.query("SELECT type_key FROM property_type_offers WHERE offer_key = 'sale' ORDER BY type_key LIMIT 4")).rows.map((row: { type_key: unknown }) => String(row.type_key));
+      assert.equal(sale.length, 4, 'four sale types in the seed');
+      const keys = sale.slice(0, 3);
+      await db.query('BEGIN');
+      try {
+        for (const k of keys) {
+          const id = (await db.query(`INSERT INTO properties (owner_id, slug, title, property_type, offer_type, offer_group, area, ad_license_number, ad_license_expiry)
+            VALUES ($1, $2, 'عقار للتجربة', $3, 'sale', 'sale', 300, '7000099998', (now() AT TIME ZONE 'Asia/Riyadh')::date + 200) RETURNING id`, [owner, `ptypes-${stamp}-${k}`, k])).rows[0].id;
+          for (const i of [1, 2, 3]) await db.query('INSERT INTO property_images (property_id, ordinal, url) VALUES ($1, $2, $3)', [id, i, `https://files.mokawlon.com/public/images/t-${i}.webp`]);
+          await db.query("UPDATE properties SET status = 'approved', reviewed_at = now() WHERE id = $1", [id]);
+        }
+        await db.query('COMMIT');
+      } catch (e) { await db.query('ROLLBACK'); throw e; }
+      app = buildServer({ probes: [], keys: [], db: pool! });
+      const mine = (res: { json(): { items: { propertyType: string; adLicenseExpiry: string | null; title: string }[] } }) =>
+        res.json().items.filter((i) => i.title === 'عقار للتجربة');
+      const two = await app.inject({ method: 'GET', url: `/api/v1/properties?offerGroup=sale&types=${keys[0]}&types=${keys[2]}&limit=50` });
+      assert.equal(two.statusCode, 200, two.body);
+      assert.deepEqual(mine(two).map((i) => i.propertyType).sort(), [keys[0], keys[2]].sort(), 'the plural narrows to exactly the two keys');
+      const one = await app.inject({ method: 'GET', url: `/api/v1/properties?offerGroup=sale&types=${keys[1]}&limit=50` });
+      assert.deepEqual(mine(one).map((i) => i.propertyType), [keys[1]], 'a single types= is that one key');
+      const none = await app.inject({ method: 'GET', url: `/api/v1/properties?offerGroup=sale&types=${sale[3]}&limit=50` });
+      assert.deepEqual(mine(none), [], 'a key with no rows answers none of mine — the clause narrows, it is not always true');
+      // The card says when the licence lapses: a date, YYYY-MM-DD, 200 days out.
+      const card = mine(two)[0];
+      assert.match(String(card.adLicenseExpiry), /^\d{4}-\d{2}-\d{2}$/, `adLicenseExpiry on the card: ${card.adLicenseExpiry}`);
+      for (const bad of [`type=${keys[0]},${keys[2]}`, `types=${keys[0]},${keys[2]}`, 'types=']) {
+        const res: { statusCode: number; body: string } = await app.inject({ method: 'GET', url: `/api/v1/properties?offerGroup=sale&${bad}` });
+        assert.equal(res.statusCode, 400, `${bad} answered ${res.statusCode}: ${res.body}`);
+      }
+    } finally {
+      await app?.close();
+      try { await sweep(); } finally { await db.end(); }
+    }
+  });
+});
 
 describe('the board pages over real rows without dropping or repeating one', () => {
   // THE ONE THING NO UNIT TEST CAN CHECK. `cursor.ts` says so itself: it cannot
@@ -667,7 +725,7 @@ describe('the board pages over real rows without dropping or repeating one', () 
     await listProperties(recording, { limit: 1 });
     assert.ok(raw.length > 0, 'no row came back, so the key set was not read');
     assert.deepEqual(Object.keys(raw[0]).sort(), [
-      'ad_license_number', 'advertiser_role', 'area', 'bathrooms', 'bedrooms', 'city_id',
+      'ad_license_expiry', 'ad_license_number', 'advertiser_role', 'area', 'bathrooms', 'bedrooms', 'city_id',
       'cover_image', 'deal_status', 'description', 'district_id', 'district_raw', 'floors',
       'id', 'offer_group', 'offer_type', 'posted_at', 'price', 'price_negotiable',
       'property_type', 'region_id', 'rooms', 'slug', 'sort_key', 'title',

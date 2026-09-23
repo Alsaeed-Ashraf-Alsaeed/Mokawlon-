@@ -197,6 +197,7 @@ export interface PropertyCard {
   priceNegotiable: boolean;
   dealStatus: string | null;
   adLicenseNumber: string | null;
+  adLicenseExpiry: string | null;
   coverImage: string | null;
   postedAt: string;
   rooms: number | null;
@@ -223,7 +224,8 @@ export interface PropertyQuery {
   type?: string;
   /**
    * Several type keys at once — a whole `PropertyGroup`, as the website's board
-   * offers (5d). Not on G1's querystring. Empty matches nothing, never everything:
+   * offers (5d). On G1's querystring as `types` since 53c (the phone cannot call
+   * in-process as the website does). Empty matches nothing, never everything:
    * a group whose types all left the catalogue is not a request for every type.
    */
   types?: readonly string[];
@@ -364,7 +366,7 @@ export function publishedCount(col: (typeof COUNT_KEYS)[number]): string {
 export const CARD_COLUMNS = `p.id, p.slug, p.title, p.description, p.property_type,
             p.offer_type, p.offer_group, p.advertiser_role, p.city_id, p.region_id,
             p.district_id, p.district_raw, p.area, p.price, p.price_negotiable,
-            p.deal_status, p.ad_license_number, p.posted_at,
+            p.deal_status, p.ad_license_number, p.ad_license_expiry::text AS ad_license_expiry, p.posted_at,
             ${publishedCount('rooms')} AS rooms,
             ${publishedCount('bedrooms')} AS bedrooms,
             ${publishedCount('bathrooms')} AS bathrooms,
@@ -381,7 +383,7 @@ export const PROPERTY_CARD_COLUMNS = [
   'id', 'slug', 'title', 'description', 'property_type', 'offer_type',
   'offer_group', 'advertiser_role', 'city_id', 'region_id', 'district_id',
   'district_raw', 'area', 'price', 'price_negotiable', 'deal_status',
-  'ad_license_number', 'posted_at', 'rooms', 'bedrooms', 'bathrooms', 'floors',
+  'ad_license_number', 'ad_license_expiry', 'posted_at', 'rooms', 'bedrooms', 'bathrooms', 'floors',
   'cover_image',
 ] as const;
 
@@ -412,6 +414,11 @@ export function card(r: Record<string, unknown>): PropertyCard {
     priceNegotiable: r.price_negotiable === true,
     dealStatus: str(r.deal_status),
     adLicenseNumber: str(r.ad_license_number),
+    // The card says WHEN the licence lapses (53c): the app's `isLive` fails closed on an
+    // empty expiry for every non-wanted offer, so a card without it was never live on the
+    // phone even though `properties_live` had already applied the rule. Public on the
+    // detail already; `YYYY-MM-DD` as text, like there.
+    adLicenseExpiry: str(r.ad_license_expiry),
     coverImage: str(r.cover_image),
     postedAt: iso(r.posted_at),
     // smallint, so pg hands back a number; `num` still maps NULL to null, which is
@@ -592,6 +599,7 @@ export const PROPERTY_CARD_SCHEMA = {
     priceNegotiable: { type: 'boolean' },
     dealStatus: { type: ['string', 'null'] },
     adLicenseNumber: { type: ['string', 'null'] },
+    adLicenseExpiry: { type: ['string', 'null'] },
     coverImage: { type: ['string', 'null'] },
     postedAt: { type: 'string' },
     rooms: { type: ['integer', 'null'] },

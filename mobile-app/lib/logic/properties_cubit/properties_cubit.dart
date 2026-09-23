@@ -7,6 +7,9 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:real_state/data.dart';
+import 'package:real_state/data/api/api_config.dart';
+import 'package:real_state/data/api/properties_api.dart';
+import 'package:real_state/data/api/properties_reads.dart';
 import 'package:real_state/data/models/property_model.dart';
 import 'package:real_state/data/notifications/notification_events.dart';
 import 'package:real_state/data/properties/property_schema.dart';
@@ -30,12 +33,30 @@ import '../../data/posted_since.dart';
 class PropertiesCubit extends Cubit<PropertiesStates> {
   PropertiesCubit({
     PropertiesFirestore? propertiesFirestore,
+    PropertiesReads? propertiesReads,
     NotificationsFirestore? notificationsFirestore,
-  })  : _properties = propertiesFirestore ?? PropertiesFirestore(),
-        _notifications = notificationsFirestore ?? NotificationsFirestore(),
+  }) : this._(
+          propertiesFirestore ?? PropertiesFirestore(),
+          propertiesReads,
+          notificationsFirestore ?? NotificationsFirestore(),
+        );
+
+  // The public reads come from the API when the build names one
+  // (`--dart-define=API_URL=…`), else from Firestore — the same instance the
+  // writes still use. A test hands in either. (`ListingsCubit._` is the twin.)
+  PropertiesCubit._(PropertiesFirestore properties, PropertiesReads? reads, NotificationsFirestore notifications)
+      : _properties = properties,
+        _reads = reads ?? (ApiConfig.enabled ? PropertiesApi.fromEnvironment() : properties),
+        _notifications = notifications,
         super(PropertiesInitialState());
 
+  /// Writes, the author's list, the admin queue and the pins: Firestore until
+  /// the write flip (the pins until 53d).
   final PropertiesFirestore _properties;
+
+  /// The board, the strip, one property and the similar rail: whichever store
+  /// this build reads.
+  final PropertiesReads _reads;
 
   /// The submit doorbell to the admins. The AUTHOR's decision notification
   /// is deliberately NOT sent from here: `onPropertyDecided` writes it
@@ -224,7 +245,7 @@ class PropertiesCubit extends Cubit<PropertiesStates> {
       emit(PropertiesStripState(properties: const <Property>[], loading: true));
     }
     try {
-      final PropertiesPage page = await _properties.fetchStrip(
+      final PropertiesPage page = await _reads.fetchStrip(
         limit: PropertiesFirestore.pageSize,
       );
       _stripRaw = page.properties;
@@ -368,7 +389,7 @@ class PropertiesCubit extends Cubit<PropertiesStates> {
       _emitBoard(loadingMore: more);
     }
     try {
-      final PropertiesPage page = await _properties.fetchBoard(
+      final PropertiesPage page = await _reads.fetchBoard(
         offerGroup: boardOfferGroup,
         place: boardCity,
         district: boardDistrict,
@@ -848,7 +869,7 @@ class PropertiesCubit extends Cubit<PropertiesStates> {
   /// One document read, on tap of a notification. `null` when deleted since.
   Future<Property?> loadById(String id) async {
     try {
-      return await _properties.fetchById(id);
+      return await _reads.fetchById(id);
     } catch (e, s) {
       _logError('loadById', e, s);
       return null;
@@ -858,7 +879,7 @@ class PropertiesCubit extends Cubit<PropertiesStates> {
   /// Up to four live lookalikes for the detail page. Bounded, best-effort.
   Future<List<Property>> loadSimilar(Property property) async {
     try {
-      return await _properties.fetchSimilar(property);
+      return await _reads.fetchSimilar(property);
     } catch (e, s) {
       _logError('loadSimilar', e, s);
       return <Property>[];

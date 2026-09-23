@@ -3,6 +3,7 @@
 // المؤلف: السيد بدير
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:real_state/data/api/page.dart';
+import 'package:real_state/data/api/properties_reads.dart';
 export 'package:real_state/data/api/page.dart' show PageCursor;
 
 import '../../../data.dart';
@@ -71,7 +72,7 @@ class PropertiesPage {
 /// `firestore.indexes.json` past reason. Six composite indexes cover every
 /// shape this file issues; adding a filter here means adding an index there
 /// first.
-class PropertiesFirestore {
+class PropertiesFirestore implements PropertiesReads {
   PropertiesFirestore({FirebaseFirestore? firestore}) : _injectedDb = firestore;
 
   final FirebaseFirestore? _injectedDb;
@@ -130,6 +131,7 @@ class PropertiesFirestore {
   /// allows one range field per query and the ordered one owns it. Under the
   /// default date order the price range is applied AFTER the fetch by the
   /// caller, over the page the cursor walked, exactly as area and rooms are.
+  @override
   Future<PropertiesPage> fetchBoard({
     required PropertyOfferGroup offerGroup,
     String place = '',
@@ -191,6 +193,7 @@ class PropertiesFirestore {
 
   /// One page across every offer group, for the home strip: approved only,
   /// newest first — the `(status, date)` index.
+  @override
   Future<PropertiesPage> fetchStrip({int? limit}) {
     return _run(
       _properties
@@ -240,6 +243,7 @@ class PropertiesFirestore {
 
   /// A single listing by id, or `null` when it is gone. One read by known
   /// path — the notification deep link and the similar-listings tap.
+  @override
   Future<Property?> fetchById(String id) async {
     if (id.trim().isEmpty) return null;
     final DocumentSnapshot<Map<String, dynamic>> doc =
@@ -252,6 +256,7 @@ class PropertiesFirestore {
   /// Up to [limit] live listings that look like [property]: same offer group,
   /// same city, same type, excluding itself. Served by the widest composite
   /// index; costs [limit] + 1 reads at most.
+  @override
   Future<List<Property>> fetchSimilar(Property property, {int limit = 4}) async {
     if (property.city.trim().isEmpty) return <Property>[];
     final QuerySnapshot<Map<String, dynamic>> snapshot = await _properties

@@ -142,7 +142,7 @@ describe('THE PUBLISHED CARD IS A LITERAL LIST, and both the mapper and the sche
   const PUBLISHED = [
     'id', 'slug', 'title', 'description', 'propertyType', 'offerType', 'offerGroup',
     'advertiserRole', 'cityId', 'regionId', 'districtId', 'districtRaw', 'area', 'price',
-    'priceNegotiable', 'dealStatus', 'adLicenseNumber', 'coverImage', 'postedAt',
+    'priceNegotiable', 'dealStatus', 'adLicenseExpiry', 'adLicenseNumber', 'coverImage', 'postedAt',
     'rooms', 'bedrooms', 'bathrooms', 'floors',
   ].sort();
 

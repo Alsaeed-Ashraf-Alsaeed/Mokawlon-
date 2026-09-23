@@ -69,10 +69,21 @@ class ApiClient {
     String path, {
     Map<String, Object?> query = const <String, Object?>{},
   }) async {
-    final Map<String, Object> params = <String, Object>{
-      for (final MapEntry<String, Object?> e in query.entries)
-        if (e.value is String || e.value is List<String>) e.key: e.value!,
-    };
+    // Widening the map to carry a repeated key spent the refusal the old
+    // `Map<String, String?>` gave for free: a wrong-typed value (an int, a
+    // `List<dynamic>`) was a compile error and would now vanish from the URL —
+    // and a dropped board parameter is a dropped FILTER, which widens the
+    // board. Rebuilt here as a thrown ArgumentError (c8, 53b).
+    final Map<String, Object> params = <String, Object>{};
+    for (final MapEntry<String, Object?> e in query.entries) {
+      final Object? v = e.value;
+      if (v == null) continue;
+      if (v is String || v is List<String>) {
+        params[e.key] = v;
+      } else {
+        throw ArgumentError('getJson: unsupported query value for ${e.key}: ${v.runtimeType}');
+      }
+    }
     final Uri base = Uri.parse('$baseUrl$path');
     final Uri url = params.isEmpty ? base : base.replace(queryParameters: params);
     http.Response response;

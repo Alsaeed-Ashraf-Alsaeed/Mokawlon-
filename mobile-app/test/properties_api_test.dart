@@ -1,0 +1,184 @@
+// قسم العقارات over HTTP, driven by a MockClient: what the client sends, what it
+// makes of a card and a detail, and the two rules the survey named — a card is
+// LIVE on the phone (the licence clock), and the four counts reach `specs`.
+// Phone-shaped fixtures are declared in backend/etl/fixtures/known-numbers.txt.
+import 'dart:convert';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:real_state/data/api/api_client.dart';
+import 'package:real_state/data/api/places_api.dart';
+import 'package:real_state/data/api/properties_api.dart';
+import 'package:real_state/data/models/property_model.dart';
+import 'package:real_state/data/properties/property_schema.dart';
+import 'package:real_state/data/web_services/users_firestore/properties_firestore.dart';
+
+const Map<String, dynamic> _places = <String, dynamic>{
+  'regions': <Map<String, dynamic>>[<String, dynamic>{'id': 1, 'name': 'منطقة الرياض'}],
+  'cities': <Map<String, dynamic>>[
+    <String, dynamic>{'id': 10, 'name': 'الرياض', 'regionId': 1, 'isRegion': true},
+    <String, dynamic>{'id': 11, 'name': 'الخرج', 'regionId': 1, 'isRegion': false},
+  ],
+  'districts': <Map<String, dynamic>>[<String, dynamic>{'id': 100, 'cityId': 11, 'name': 'النهضة'}],
+};
+
+Map<String, dynamic> _card(String id, {String type = 'villa', String? expiry = '2027-12-31'}) => <String, dynamic>{
+      'id': id, 'slug': 'فيلا-$id', 'title': 'فيلا في حي النهضة $id', 'description': 'وصف', 'propertyType': type,
+      'offerType': 'sale', 'offerGroup': 'sale', 'advertiserRole': 'broker', 'cityId': 11, 'regionId': 1,
+      'districtId': 100, 'districtRaw': null, 'area': 300, 'price': null, 'priceNegotiable': true,
+      'dealStatus': 'available', 'adLicenseNumber': '7000099998', 'adLicenseExpiry': expiry,
+      'coverImage': 'https://files.mokawlon.com/public/images/$id.webp', 'postedAt': '2026-09-23T07:00:00.000Z',
+      'rooms': 5, 'bedrooms': 4, 'bathrooms': null, 'floors': 2,
+    };
+
+class _Server {
+  _Server(this.handler);
+  final http.Response Function(http.Request) handler;
+  final List<http.Request> requests = <http.Request>[];
+  PropertiesApi api() {
+    final ApiClient client = ApiClient(
+      baseUrl: 'https://mokawlon.test/api/v1', build: '34', platform: 'android',
+      client: MockClient((http.Request req) async {
+        requests.add(req);
+        if (req.url.path.endsWith('/places')) return http.Response(jsonEncode(_places), 200, headers: _json);
+        return handler(req);
+      }),
+    );
+    return PropertiesApi(client, PlacesApi(client));
+  }
+}
+
+const Map<String, String> _json = <String, String>{'content-type': 'application/json; charset=utf-8'};
+http.Response _ok(Object body) => http.Response(jsonEncode(body), 200, headers: _json);
+
+void main() {
+  group('the board request', () {
+    test('sends ids for places, the sort word as is, a whole group as repeated types=, the window, the cursor', () async {
+      final _Server s = _Server((http.Request req) => _ok(<String, dynamic>{'items': <dynamic>[_card('a')], 'nextCursor': 'c-2'}));
+      final PropertiesApi api = s.api();
+      final PropertiesPage page = await api.fetchBoard(
+        offerGroup: PropertyOfferGroup.rent, place: 'الخرج', district: 'النهضة',
+        propertyTypes: const <String>['villa', 'duplex'], postedAfter: '2026-09-20', sort: PropertySort.priceAsc, priceMax: 900000, limit: 20,
+      );
+      final http.Request req = s.requests.last;
+      expect(req.url.path, '/api/v1/properties');
+      expect(req.url.queryParameters, <String, String>{
+        'offerGroup': 'rent', 'city': '11', 'district': '100', 'types': 'duplex',
+        'postedAfter': '2026-09-20T00:00:00+03:00', 'sort': 'priceAsc', 'priceMin': '1', 'priceMax': '900000', 'limit': '20',
+      });
+      expect(req.url.queryParametersAll['types'], <String>['villa', 'duplex']);
+      expect(page.exhausted, isFalse);
+      expect(page.cursor?.token, 'c-2');
+      await api.fetchBoard(offerGroup: PropertyOfferGroup.rent, propertyTypes: const <String>['villa'], startAfter: page.cursor);
+      expect(s.requests.last.url.queryParameters['type'], 'villa', reason: 'one key is the singular');
+      expect(s.requests.last.url.queryParameters['cursor'], 'c-2');
+      expect(s.requests.where((http.Request r) => r.url.path.endsWith('/places')).length, 1);
+    });
+
+    test('a region sends region=; the sentinel and an unknown place behave as the Firestore twin', () async {
+      final _Server s = _Server((http.Request req) => _ok(<String, dynamic>{'items': <dynamic>[], 'nextCursor': null}));
+      final PropertiesApi api = s.api();
+      await api.fetchBoard(offerGroup: PropertyOfferGroup.sale, place: 'الرياض');
+      expect(s.requests.last.url.queryParameters['region'], '10');
+      await api.fetchBoard(offerGroup: PropertyOfferGroup.sale, place: 'الكل');
+      expect(s.requests.last.url.queryParameters.containsKey('region'), isFalse);
+      expect(s.requests.last.url.queryParameters.containsKey('city'), isFalse);
+      final int before = s.requests.length;
+      final PropertiesPage none = await api.fetchBoard(offerGroup: PropertyOfferGroup.sale, place: 'مدينة لا وجود لها');
+      expect(s.requests.length, before);
+      expect(none.exhausted, isTrue);
+    });
+  });
+
+  group('what comes back', () {
+    test('a card is LIVE on the phone, its counts reach specs, names resolve, on request is 0', () async {
+      final _Server s = _Server((http.Request req) => _ok(<String, dynamic>{'items': <dynamic>[_card('a')], 'nextCursor': null}));
+      final Property p = (await s.api().fetchBoard(offerGroup: PropertyOfferGroup.sale)).properties.single;
+      expect(p.id, 'a');
+      expect(p.isLive, isTrue, reason: 'a served row is live: approved, active, licence unexpired — the card must say so');
+      expect(p.adLicenseExpiry, '2027-12-31');
+      expect(p.specs, <String, dynamic>{'rooms': 5, 'bedrooms': 4, 'floors': 2}, reason: 'null counts are omitted, not zeroed');
+      expect(p.city, 'الخرج');
+      expect(p.district, 'النهضة');
+      expect(p.region, 'منطقة الرياض');
+      expect(p.propertyType, 'villa');
+      expect(p.offerType, PropertyOfferType.sale);
+      expect(p.advertiserRole, AdvertiserRole.broker);
+      expect(p.price, 0);
+      expect(p.priceOnRequest, isTrue);
+      expect(p.area, 300);
+      expect(p.images, <String>['https://files.mokawlon.com/public/images/a.webp']);
+      expect(p.coverImage, 'https://files.mokawlon.com/public/images/a.webp');
+      expect(p.date, '2026-09-23T07:00:00.000Z');
+      expect(p.lat, isNull);
+    });
+
+    test('a card whose licence has lapsed is NOT live — the clock is the server\'s value, not a sentinel', () async {
+      final _Server s = _Server((http.Request req) => _ok(<String, dynamic>{'items': <dynamic>[_card('old', expiry: '2020-01-01')], 'nextCursor': null}));
+      final Property p = (await s.api().fetchBoard(offerGroup: PropertyOfferGroup.sale)).properties.single;
+      expect(p.isLicenceExpired, isTrue);
+      expect(p.isLive, isFalse);
+    });
+
+    test('exhausted is the absence of a cursor; the strip and the similar rail are wrapped in items', () async {
+      final _Server s = _Server((http.Request req) => _ok(<String, dynamic>{
+            'items': List<dynamic>.generate(req.url.path.endsWith('/similar') ? 4 : 15, (int i) => _card('r$i')), 'nextCursor': null,
+          }));
+      final PropertiesApi api = s.api();
+      final PropertiesPage board = await api.fetchBoard(offerGroup: PropertyOfferGroup.sale);
+      expect(board.properties.length, 15);
+      expect(board.exhausted, isTrue);
+      final PropertiesPage strip = await api.fetchStrip();
+      expect(s.requests.last.url.path, '/api/v1/properties/strip');
+      expect(s.requests.last.url.queryParameters, <String, String>{'limit': '6'});
+      expect(strip.exhausted, isTrue);
+      final List<Property> similar = await api.fetchSimilar(board.properties.first);
+      expect(s.requests.last.url.path, '/api/v1/properties/r0/similar');
+      expect(similar.length, 4);
+    });
+
+    test('a detail carries its pictures, the API\'s specs (a hotel\'s roomsCount stays), the advertiser and the phone; 404 is null', () async {
+      final _Server s = _Server((http.Request req) {
+        if (req.url.path.endsWith('/gone')) return http.Response(jsonEncode(<String, dynamic>{'error': <String, dynamic>{'code': 'not_found'}}), 404, headers: _json);
+        if (req.url.path.endsWith('/similar')) return http.Response(jsonEncode(<String, dynamic>{'error': <String, dynamic>{'code': 'not_found'}}), 404, headers: _json);
+        final Map<String, dynamic> d = _card('h', type: 'hotel')..remove('coverImage')..remove('rooms');
+        d['images'] = <String>['https://files.mokawlon.com/public/images/h1.webp', 'https://files.mokawlon.com/public/images/h2.webp'];
+        d['specs'] = <String, dynamic>{'roomsCount': 40, 'stars': 4};
+        d['advertiserName'] = 'مكتب النهضة';
+        d['contactPhone'] = '+966552180141';
+        d['views'] = 12;
+        d['locationUrl'] = 'https://maps.app.goo.gl/x';
+        return _ok(d);
+      });
+      final PropertiesApi api = s.api();
+      final Property? d = await api.fetchById('h');
+      expect(d, isNotNull);
+      expect(d!.images.length, 2);
+      expect(d.specs['roomsCount'], 40);
+      expect(d.specs['bedrooms'], 4, reason: 'the flat counts still reach specs on a detail');
+      expect(d.ownerName, 'مكتب النهضة');
+      expect(d.contactPhone, '+966552180141');
+      expect(d.views, 12);
+      expect(d.isLive, isTrue);
+      expect(await api.fetchById('gone'), isNull);
+      expect(await api.fetchById(''), isNull);
+      expect(await api.fetchSimilar(d), isEmpty, reason: 'a subject the server does not consider live is an empty rail, not an error');
+    });
+  });
+
+  group('when the API says no', () {
+    test('bad_cursor is the code; the network is status 0; a wrong-typed query value is refused before any request', () async {
+      final _Server s = _Server((http.Request req) => http.Response(
+          jsonEncode(<String, dynamic>{'error': <String, dynamic>{'code': 'bad_cursor', 'issues': <String>['cursor is not one this route minted']}}), 400, headers: _json));
+      await expectLater(
+        s.api().fetchBoard(offerGroup: PropertyOfferGroup.sale, startAfter: const PageCursor('junk')),
+        throwsA(isA<ApiException>().having((ApiException e) => e.code, 'code', 'bad_cursor')),
+      );
+      final _Server down = _Server((http.Request req) => throw Exception('refused'));
+      await expectLater(down.api().fetchStrip(), throwsA(isA<ApiException>().having((ApiException e) => e.isNetwork, 'isNetwork', isTrue)));
+      final ApiClient client = ApiClient(baseUrl: 'https://mokawlon.test/api/v1', client: MockClient((http.Request req) async => _ok(<String, dynamic>{})));
+      await expectLater(client.getJson('/properties', query: <String, Object?>{'limit': 15}), throwsArgumentError);
+    });
+  });
+}

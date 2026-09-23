@@ -834,7 +834,10 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
         additionalProperties: false,
         properties: {
           offerGroup: { type: 'string', maxLength: 40 },
-          type: { type: 'string', maxLength: 60 },
+          // ONE key, no comma; a whole PropertyGroup is `types`, repeated (53c, the shape H1's
+          // `categories` took in 53b): ajv coerces a single `types=x` to ['x']; empty is refused.
+          type: { type: 'string', maxLength: 60, pattern: '^[^,]+$' },
+          types: { type: 'array', items: { type: 'string', maxLength: 60, pattern: '^[^,]+$' }, minItems: 1, maxItems: 15 },
           city: { type: 'integer', minimum: 1 },
           region: { type: 'integer', minimum: 1 },
           district: { type: 'integer', minimum: 1 },
@@ -872,7 +875,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
   }, async (req, reply) => {
     if (!deps.db) return reply.code(503).send({ error: { code: 'not_configured' } });
     const q = req.query as {
-      offerGroup?: string; type?: string; city?: number; region?: number;
+      offerGroup?: string; type?: string; types?: string[]; city?: number; region?: number;
       district?: number; priceMin?: number; priceMax?: number; areaMin?: number;
       areaMax?: number; postedAfter?: string; rooms?: number; baths?: number; sort?: PropSort;
       limit?: number; cursor?: string;
