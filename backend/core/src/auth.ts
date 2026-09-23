@@ -341,7 +341,8 @@ export async function refresh(
 export async function logout(tx: Tx, input: { pushToken?: string | null } = {}): Promise<{ ended: number }> {
   const { rows: [r] } = await tx.query('SELECT session_logout() AS n');
   if (typeof input.pushToken === 'string' && input.pushToken !== '') {
-    await tx.query('DELETE FROM push_tokens WHERE account_id = app_account_id() AND token = $1', [input.pushToken]);
+    // Through the door since 0292: the app role no longer holds DELETE on push_tokens.
+    await tx.query('SELECT push_token_forget($1)', [input.pushToken]);
   }
   return { ended: Number(r?.n ?? 0) };
 }

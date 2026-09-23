@@ -145,6 +145,7 @@ export function registerSocialRoutes(app: FastifyInstance, deps: AuthRouteDeps):
       case 'unknown': return fail(reply, 404, 'not_found');
       case 'shelf_full': return fail(reply, 422, 'shelf_full', { reason: 'twenty' });
       case 'duplicate_photo': return fail(reply, 409, 'conflict', { reason: 'duplicate_photo' });
+      case 'unknown_subject': return fail(reply, 409, 'conflict', { reason: 'unknown_subject' });
     }
   });
   app.delete('/api/v1/me/ideabooks/:id', {

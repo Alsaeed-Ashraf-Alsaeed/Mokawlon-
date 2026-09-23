@@ -83,6 +83,11 @@ export async function unblock(tx: Queryer, id: string): Promise<void> {
 
 export type DevicePlatform = 'ios' | 'android' | 'web';
 
+// THE TOKEN IS A SECRET (c8, batch 48): registering moves a device to whoever presents its
+// token, so the token is a bearer credential for that device's notification stream. It is
+// never logged, never echoed in a reply or an error, never sent to analytics; since 0292 the
+// two doors are its only writers.
+
 /** V1. This device's token is mine, newest twenty kept (0160's door). */
 export async function registerPushToken(tx: Queryer, token: string, platform: DevicePlatform): Promise<void> {
   await tx.query('SELECT push_token_register($1, $2::device_platform)', [token, platform]);

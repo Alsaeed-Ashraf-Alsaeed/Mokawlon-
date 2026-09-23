@@ -51,7 +51,7 @@ export async function ideabook(tx: Queryer, id: string): Promise<Ideabook | null
   };
 }
 
-export type PutOutcome = { outcome: 'saved'; book: Ideabook } | { outcome: 'shelf_full' | 'duplicate_photo' | 'unknown' };
+export type PutOutcome = { outcome: 'saved'; book: Ideabook } | { outcome: 'shelf_full' | 'duplicate_photo' | 'unknown' | 'unknown_subject' };
 
 /**
  * N3. Create or replace: the book's id is the client's (a uuid), the title set, the photos
@@ -83,6 +83,8 @@ export async function putIdeabook(tx: Queryer, id: string, title: string, photos
     const e = err as { code?: string; constraint?: string } | null;
     if (e?.constraint === 'ideabook_items_book_id_image_url_key') return { outcome: 'duplicate_photo' };
     if (e?.constraint === 'shelf_full') return { outcome: 'shelf_full' };
+    // The book is mine and found; a photo's contractor or portfolio row is not there (c8, batch 48).
+    if (e?.constraint === 'ideabook_items_contractor_id_fkey' || e?.constraint === 'ideabook_items_portfolio_id_fkey') return { outcome: 'unknown_subject' };
     if (e?.code === '23503' || e?.code === '23505') return { outcome: 'unknown' };
     throw err;
   }
