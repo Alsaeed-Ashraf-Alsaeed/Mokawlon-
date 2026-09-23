@@ -90,6 +90,8 @@ import { registerVerificationAdminRoutes } from './verification-admin-routes.ts'
 import { registerReportRoutes } from './report-routes.ts';
 import { registerSocialRoutes } from './social-routes.ts';
 import { registerViewRoutes } from './views-routes.ts';
+import { registerNafathRoutes } from './nafath-routes.ts';
+import type { NafathProvider } from './nafath-provider.ts';
 import type { Realtime } from './realtime.ts';
 import type { ObjectStore } from './object-store.ts';
 import { isSessionEnded } from '../../core/src/actor.ts';
@@ -111,8 +113,12 @@ export interface ServerDeps {
   realtime?: Realtime;
   /** The streams' keepalive period in ms — 25 s unless a test shortens it (`stream-routes.ts`). */
   streamPingMs?: number;
-  /** `NID_ENC_KEY`: seals a complainant's national id (Q1). Absent: a form carrying one is 503. */
+  /** `NID_ENC_KEY`: seals a complainant's national id (Q1) and a نفاذ identity (T2). Absent: a form carrying one is 503. */
   nidKey?: Buffer | null;
+  /** The نفاذ provider (T1, T2); null when the environment names none. */
+  nafath?: NafathProvider | null;
+  /** `NAFATH_HMAC_KEY`: keys the identity's hash (T2). */
+  nafathHmacKey?: Buffer | null;
   /**
    * Which proxy's `X-Forwarded-For` to believe for the caller's address — the per-IP
    * sign-in meters key on it. Behind Caddy on the same box that is the loopback; `false`
@@ -320,6 +326,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
   registerReportRoutes(app, { auth: deps.auth, tx: deps.tx });
   registerSocialRoutes(app, { auth: deps.auth, tx: deps.tx });
   registerViewRoutes(app, { auth: deps.auth, tx: deps.tx });
+  registerNafathRoutes(app, { auth: deps.auth, tx: deps.tx, nafath: deps.nafath, nafathHmacKey: deps.nafathHmacKey, nidKey: deps.nidKey });
 
   // ---------------------------------------------------------------- C1
   //

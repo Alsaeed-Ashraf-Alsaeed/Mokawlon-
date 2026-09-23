@@ -49,6 +49,7 @@ import { keysFromEnv } from './jwks.ts';
 import { authFromEnv } from './auth-config.ts';
 import { openRealtime, type Realtime } from './realtime.ts';
 import { readKek } from './totp.ts';
+import { providerFromEnv } from './nafath-provider.ts';
 
 export interface Built {
   deps: ServerDeps;
@@ -102,10 +103,18 @@ export async function depsFromEnv(
     const nidKey = env.NID_ENC_KEY === undefined || env.NID_ENC_KEY === '' ? null : readKek(env.NID_ENC_KEY);
     if (env.NID_ENC_KEY && nidKey === null) throw new Error('malformed');
     if (nidKey === null) reportFailure(health, 'complaints', 'NID_ENC_KEY is not set: a complaint carrying a national id is refused as unavailable');
+    // نفاذ (T1, T2): the provider the environment names — none is allowed and reported once —
+    // and the key that hashes an identity; present and malformed is refused like TOTP_KEK.
+    step = 'NAFATH_HMAC_KEY is set but is not 32 bytes of base64';
+    const nafathHmacKey = env.NAFATH_HMAC_KEY === undefined || env.NAFATH_HMAC_KEY === '' ? null : readKek(env.NAFATH_HMAC_KEY);
+    if (env.NAFATH_HMAC_KEY && nafathHmacKey === null) throw new Error('malformed');
+    const nafath = providerFromEnv(env);
+    if (!nafath.provider) reportFailure(health, 'nafath', nafath.reason ?? 'نفاذ is unavailable');
+    else if (nafathHmacKey === null || nidKey === null) reportFailure(health, 'nafath', 'NAFATH_HMAC_KEY and NID_ENC_KEY are both needed for نفاذ: T1 answers 503');
     step = 'the health probe could not be built';
     return {
       deps: {
-        db, tx, probes: [databaseProbe((sql) => db.query(sql))], keys, health, realtime, nidKey,
+        db, tx, probes: [databaseProbe((sql) => db.query(sql))], keys, health, realtime, nidKey, nafath: nafath.provider, nafathHmacKey,
         ...(signIn.ok ? { auth: signIn.auth } : {}),
         trustProxy: env.TRUST_PROXY ? env.TRUST_PROXY.split(',').map((x) => x.trim()) : false,
       },

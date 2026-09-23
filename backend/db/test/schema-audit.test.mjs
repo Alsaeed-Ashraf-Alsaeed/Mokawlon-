@@ -298,6 +298,11 @@ const APP_DEFINERS = [
     open: null },
   { sig: 'push_token_forget(text)', call: "push_token_forget('probe-token-for-nobody-at-all')",
     open: null },
+  // 50: نفاذ's two halves of one handshake (0293), first called from core. The STATE is the
+  // credential — 32 random bytes, single use — so a state nobody minted claims no row and
+  // settles nothing (refused by name).
+  { sig: 'nafath_transaction_claim(text)', call: "nafath_transaction_claim('probe-state-nobody-minted')", open: null },
+  { sig: 'nafath_transaction_settle(text,text,bytea,bytea,text)', call: "nafath_transaction_settle('probe-state-nobody-minted', 'error')", open: null },
   { sig: 'plan_save_structure(uuid,jsonb)', call: "plan_save_structure($1, '[]'::jsonb)",
     open: null },
   // Refused with no session, and not by the check that matters, for the reason
@@ -2198,6 +2203,7 @@ describe('every table can be addressed and secured', () => {
       'push_allowed(uuid,uuid)', 'push_quota_take(uuid,integer,boolean)', 'push_job(uuid)',
       'push_message_job(uuid)',                          // 40: a chat message's push (0273)
       'push_token_bury(text,text)',
+      'nafath_bind(uuid,bytea,bytea,text)',              // 50: the identity is bound by the worker (0293)
       // The sweeps — the cron half of the charter. No suite calls these AS THE WORKER, and
       // they are kept deliberately: `a sweep the worker cannot execute is a sweep that never
       // runs` is asserted elsewhere in this file, and the consumer is unwritten rather than
@@ -2849,6 +2855,7 @@ describe('nothing is declared and then forgotten', () => {
       'push_token_register', 'push_token_forget', 'push_token_bury',
       'trg_content_views_count', 'trg_content_views_frozen', 'content_view',
       'slug_retire', 'nafath_assert', 'trg_slug_not_reserved',
+      'nafath_transaction_claim', 'nafath_transaction_settle', 'nafath_bind',  // 50: the handshake's doors (0293)
       // Suspension (0165). `account_is_suspended` is the one definition of
       // "suspended right now"; `account_is_live` is the same question from
       // outside, for a caller holding an id and not the row. `accounts_related`
@@ -3563,6 +3570,12 @@ describe('a grant cannot be talked into anything', () => {
       // rows are the token itself, answering nothing (0160), first called from core.
       ['a device\'s push token, registered and forgotten (0160)',
        ['push_token_register', 'push_token_forget']],
+      // 50: نفاذ (0293). The claim consumes the single-use state and answers the row's own
+      // fields; the settlement writes the outcome and queues the binding; the binding writes
+      // the final outcome and the notices through `nafath_assert`, which writes the identity
+      // row and the badge. Each writes what it was TOLD — nothing a new body could recompute.
+      ['نفاذ\'s handshake: claimed, settled, bound (0293), and the identity written by nafath_assert (0170)',
+       ['nafath_transaction_claim', 'nafath_transaction_settle', 'nafath_bind', 'nafath_assert']],
       ['a JS helper in the exporter shares the name; the SQL digest is reached, and pinned, through '
        + 'complaint_digest', ['digest']],
       // `pg_trgm`'s own function, read by D3's duplicate check (0028 batch). It computes and
@@ -3868,6 +3881,8 @@ describe('a grant cannot be talked into anything', () => {
       property_firestore_id: 'a public read, not a door: a live advert\'s Firestore auto-id, which is already its public URL, and NULL for anything not live; for the writes that stay on Firestore until the write flip (0215)',
       contractor_is_visible: 'a policy predicate rather than a door: accounts_read calls it as the app AND analytics (as the worker too until batch 31 revoked it, the worker reading no table the policy guards), so it cannot authorise a caller. It answers whether an id is a contractor the public directory shows — which the directory itself publishes — and false for anything else',
       account_is_live: 'a board predicate rather than a door: every `*_board` policy calls it, as the app AND analytics, so it cannot authorise a caller (the worker held it until batch 31 and reads none of those tables, which is why revoking it broke nothing) — a policy whose own predicate is unexecutable fails with "permission denied" instead of with zero rows. It answers one boolean about an account id and returns false for one that is nobody, so it separates neither a suspended account from a deleted one nor either from an id that never existed',
+      nafath_transaction_claim: 'the credential IS the state it takes — 32 random bytes minted by the start, single use, held by the browser that began the handshake — and it answers no row for a state nobody minted; T2 is anonymous by design, so there is no actor to authorise (0293)',
+      nafath_transaction_settle: 'the same state, for the second half of the same handshake: it writes only the outcome the API learned onto a row that was claimed and not yet settled, and refuses by name for any other; the identity it carries is sealed to the account the start recorded, never to the caller (0293)',
       slug_resolve: 'takes an address and returns where it went. Resolving a published address is what an anonymous visitor following a year-old link does, so there is no caller to authorise — and it cannot enumerate, which is the property that matters: the table is unreadable to every role precisely because `old_slug` for a worker IS the account phone',
     };
     const reachable = await rows(`

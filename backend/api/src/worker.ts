@@ -287,6 +287,40 @@ export async function sweepEvidence(
   return out;
 }
 
+/**
+ * The bindings (0293): a verified نفاذ handshake the API settled becomes an identity claim
+ * only here, as the worker, through `nafath_bind` → `nafath_assert` — one identity, one
+ * account. The payload carries the keyed hash and the sealed id, never the digits; the
+ * worker forwards them and reads the verdict, which the door has already written back and
+ * told the person about.
+ */
+export async function bindIdentities(db: Db, report: (line: string) => void = () => {}, batch = 20): Promise<{ bound: number; refused: number; nothing: number; failed: number }> {
+  const out = { bound: 0, refused: 0, nothing: 0, failed: 0 };
+  const { rows: events } = await db.query(`SELECT id, payload, attempts FROM outbox_claim_kinds(ARRAY['nafath.assert'], ${Number(batch) | 0})`);
+  for (const e of events) {
+    const id = String(e.id);
+    const p = (e.payload ?? {}) as { transaction?: string; hmac?: string; enc?: string; name?: string };
+    // The worker's Db takes one string (see `literal`): every payload field is checked to its
+    // shape before it is spliced — a uuid, hex, base64 — and the name goes through `literal`.
+    const shaped = typeof p.transaction === 'string' && /^[0-9a-f-]{36}$/i.test(p.transaction)
+      && typeof p.hmac === 'string' && /^[0-9a-f]{64}$/i.test(p.hmac)
+      && typeof p.enc === 'string' && /^[A-Za-z0-9+/=]{1,4096}$/.test(p.enc);
+    if (!shaped) { await db.query(`SELECT outbox_ack('${id}')`); out.nothing++; continue; }
+    try {
+      const { rows: [r] } = await db.query(
+        `SELECT nafath_bind('${p.transaction}', decode('${p.hmac}', 'hex'), decode('${p.enc}', 'base64'), ${typeof p.name === 'string' ? literal(p.name.slice(0, 200)) : 'NULL'}) AS verdict`);
+      const verdict = String(r?.verdict ?? 'nothing');
+      await db.query(`SELECT outbox_ack('${id}')`);
+      if (verdict === 'verified') out.bound++; else if (verdict === 'nothing') out.nothing++; else out.refused++;
+    } catch (err) {
+      out.failed++;
+      await db.query(`SELECT outbox_fail('${id}', ${literal(errorClass(err))})`);
+    }
+  }
+  if (out.bound || out.refused || out.failed) report(`worker: identities bound=${out.bound} refused=${out.refused} failed=${out.failed}`);
+  return out;
+}
+
 /** Refuses anything but the worker login: see the header. */
 export async function assertWorkerRole(db: Db): Promise<void> {
   const who = String((await db.query('SELECT current_user AS u')).rows[0]?.u);
@@ -318,6 +352,7 @@ export function startWorker(
       await deliverPushes(db, push, report);
       await sweepUploads(db, store, report);
       await sweepEvidence(db, store, report);
+      await bindIdentities(db, report);
     } catch {
       /* the next round is still scheduled below */
     }
