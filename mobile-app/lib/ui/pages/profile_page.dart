@@ -959,14 +959,20 @@ class _ProfilePageState extends State<ProfilePage> {
     setState(() => isSigningOut = true);
 
     if (ApiConfig.enabled) {
-      // The API build (55c): A5 revokes the session and forgets this device's
-      // push token in ONE transaction, the keystore is cleared whatever the
-      // server said, and the stored phone goes with the tokens — the order is
-      // `apiSignOut`'s contract, held by its test.
+      // The API build (55c): A5 revokes the session and forgets the Postgres
+      // copy of the push token in ONE transaction; the keystore is cleared
+      // whatever the server said. An install upgraded from the Firestore build
+      // also carries that build's state — its Firebase session and a copy of
+      // the token filed under the old phone, which the live sender reads — so
+      // the session is ended and the token killed at FCM as well (c8, 55c-1).
+      // The stored phone goes with the tokens. The order is `apiSignOut`'s
+      // contract, held by its test.
       await apiSignOut(
         filedPushToken: () => PushService.instance.filedToken,
         unbindLocally: () => PushService.instance.unbind(forgetRemotely: false),
         logout: (String? token) => AuthApi(ApiClient.fromEnvironment(tokens: SecureTokenStore())).logout(pushToken: token),
+        endFirebaseSession: Session.signOut,
+        killDeviceToken: PushService.instance.killDeviceToken,
         forgetStoredPhone: () async => (await SharedPreferences.getInstance()).remove('phone'),
         // The type only: a message is not ours to print, and nothing here may
         // echo the push token.

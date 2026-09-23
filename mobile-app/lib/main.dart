@@ -213,6 +213,11 @@ void main() async {
     }),
   );
 
+  // The API build: a sign-out that could not reach FCM left this install's
+  // push token alive and marked the kill owed (`PushService.killDeviceToken`).
+  // Finished here, as a guest if need be. Not awaited, and it never throws.
+  if (ApiConfig.enabled) unawaited(PushService.instance.finishOwedKill());
+
   // DevicePreview was wrapping the app with `enabled: false` — it did nothing
   // at runtime but shipped a debug tool inside every release build.
   runApp(Phoenix(child: const MyApp()));

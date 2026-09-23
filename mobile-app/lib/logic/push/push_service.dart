@@ -25,6 +25,7 @@ import '../../ui/widgets/notifications/push_banner.dart';
 import '../chat_cubit/chat_cubit.dart';
 import '../notifications_cubit/notifications_cubit.dart';
 import '../notifications_prefs/notification_prefs.dart';
+import 'token_kill.dart';
 
 /// Entry point for a message that arrives while the app is terminated or
 /// backgrounded.
@@ -224,6 +225,11 @@ class PushService {
     if (phone.isEmpty) return;
     await initialize();
 
+    // A kill an offline sign-out owed goes first: the token about to be read
+    // must not be the one the previous account's copies still point at. The
+    // API build's alone — only its sign-out ever owes one.
+    if (ApiConfig.enabled) await finishOwedKill();
+
     // Switching accounts on one device: retire the old user's token first, or
     // they keep receiving notifications on a phone somebody else now holds.
     if (_phone.isNotEmpty && _phone != phone) {
@@ -302,8 +308,9 @@ class PushService {
   /// Sign-out. Deletes this device's token so the next person to use the phone
   /// does not receive the previous user's notifications — unless
   /// [forgetRemotely] is false, when the caller retires the token itself: the
-  /// API build's sign-out hands it to A5, which forgets it in the same
-  /// transaction as the session (`apiSignOut`). The local half — the refresh
+  /// API build's sign-out hands it to A5, which forgets the Postgres copy in
+  /// the same transaction as the session, and then to [killDeviceToken], which
+  /// ends every copy at FCM (`apiSignOut`). The local half — the refresh
   /// subscription, the filed-token memory — is dropped either way.
   Future<void> unbind({bool forgetRemotely = true}) async {
     _refreshSub?.cancel();
@@ -323,14 +330,51 @@ class PushService {
       if (token == null || !forgetRemotely) return;
       await _tokens.unregister(phone: phone, token: token);
     } catch (e, s) {
-      // Best effort: a user signing out must never be blocked by this, and the
-      // server prunes tokens FCM rejects anyway.
+      // Best effort: a user signing out must never be blocked by this. A failed
+      // delete leaves a VALID token filed, and FCM delivers to it — pruning
+      // only removes tokens FCM refuses — which is why the API build's
+      // sign-out also kills the token at FCM ([killDeviceToken]).
       _log('unbind', e, s);
     }
   }
 
   /// Where the last token filed for [phone] from this install is remembered.
   static String _filedTokenKey(String phone) => 'pushToken|$phone';
+
+  /// This install's token, deleted at FCM itself — see `killPushToken` for why
+  /// a server-side forget is not enough on an upgraded install. Throws when FCM
+  /// could not be reached, after marking the kill owed: the next launch and the
+  /// next [bind] finish it ([finishOwedKill]).
+  Future<void> killDeviceToken() async {
+    final SharedPreferences prefs = await SharedPreferences.getInstance();
+    await killPushToken(
+      deleteAtFcm: () => _messaging.deleteToken(),
+      markOwed: (bool owed) => _markKillOwed(prefs, owed),
+    );
+  }
+
+  /// Finishes a kill an offline sign-out owed — as a guest if need be, since
+  /// deleting a token at FCM needs no account. Never throws.
+  Future<void> finishOwedKill() async {
+    final SharedPreferences prefs = await SharedPreferences.getInstance();
+    await finishOwedPushTokenKill(
+      isOwed: () async => prefs.getBool(_killOwedKey) ?? false,
+      deleteAtFcm: () => _messaging.deleteToken(),
+      markOwed: (bool owed) => _markKillOwed(prefs, owed),
+      onFailure: (Object e) => debugPrint('PushService.finishOwedKill failed (${e.runtimeType})'),
+    );
+  }
+
+  static Future<void> _markKillOwed(SharedPreferences prefs, bool owed) async {
+    if (owed) {
+      await prefs.setBool(_killOwedKey, true);
+    } else {
+      await prefs.remove(_killOwedKey);
+    }
+  }
+
+  /// Set while a token kill is owed to FCM ([killDeviceToken]).
+  static const String _killOwedKey = 'pushTokenKillOwed';
 
   /// A push that arrived while the app was open and on screen.
   ///

@@ -10,9 +10,19 @@
 ///      it, and A5 needs it to retire the token in the same transaction as the
 ///      session;
 ///   2. unbind locally (the refresh subscription and the filed-token memory);
-///      no remote delete, because A5 does it;
-///   3. A5 — revoke the session, forget the token, clear the keystore;
-///   4. forget the stored phone. The tokens and the phone go together, or the
+///      no remote delete, because A5 does it — and the subscription must be
+///      gone before step 5, or the fresh token FCM mints after a delete would
+///      be filed again for the account signing out;
+///   3. A5 — revoke the session, forget the Postgres copy of the token, clear
+///      the keystore;
+///   4. end the Firebase session. The API never makes one, but an install
+///      UPGRADED from the Firestore build still holds that build's, and it
+///      refreshes itself (c8, 55c-1). A no-op on a fresh install;
+///   5. kill the push token at FCM: a server-side forget ends only its own
+///      store's copy, and an upgraded install's token is also filed under the
+///      old phone in Firestore, where the live sender still reads it
+///      (`killPushToken`). Owed and retried when FCM cannot be reached;
+///   6. forget the stored phone. The tokens and the phone go together, or the
 ///      next launch finds a phone with no tokens behind it — the half-session
 ///      `resolveStoredPhone` guards at launch, which a button must never reach
 ///      on purpose (c8, 55b-1).
@@ -25,13 +35,21 @@
 /// [onFailure] with its step; the launch guard is the backstop for a phone
 /// that could not be forgotten.
 ///
-/// The one case this cannot close: A5 unreachable AND the keystore delete
-/// refused — the tokens stay live, and the next launch signs the account back
-/// in through `/me`. Two independent failures on one tap.
+/// Known to stay open after one tap, and not a closed list:
+///   * FCM unreachable: the kill is owed, and until the next launch or sign-in
+///     finishes it, any server still filing the token can deliver to this
+///     install — the Firestore copy on an upgraded one, the Postgres copy when
+///     A5 was unreachable too;
+///   * A5 unreachable AND the keystore delete refused: the tokens stay live,
+///     and the next launch signs the account back in through `/me`;
+///   * the Postgres copy A5 could not reach stays filed until the sender
+///     prunes it — which it can only do once the kill has made FCM refuse it.
 Future<void> apiSignOut({
   required String? Function() filedPushToken,
   required Future<void> Function() unbindLocally,
   required Future<void> Function(String? pushToken) logout,
+  required Future<void> Function() endFirebaseSession,
+  required Future<void> Function() killDeviceToken,
   required Future<void> Function() forgetStoredPhone,
   required void Function(String step, Object error) onFailure,
 }) async {
@@ -45,6 +63,16 @@ Future<void> apiSignOut({
     await logout(token);
   } catch (e) {
     onFailure('logout', e);
+  }
+  try {
+    await endFirebaseSession();
+  } catch (e) {
+    onFailure('firebase', e);
+  }
+  try {
+    await killDeviceToken();
+  } catch (e) {
+    onFailure('kill', e);
   }
   try {
     await forgetStoredPhone();
