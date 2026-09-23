@@ -3559,6 +3559,10 @@ describe('a grant cannot be talked into anything', () => {
       // report; the restore puts it back and dismisses. Both answer nothing (0120, named 0288).
       ['a report\'s verdict with its takedown, and the restore (0288)',
        ['report_resolve', 'report_restore']],
+      // 48: a device's token is registered (upsert, newest twenty kept) and forgotten — the
+      // rows are the token itself, answering nothing (0160), first called from core.
+      ['a device\'s push token, registered and forgotten (0160)',
+       ['push_token_register', 'push_token_forget']],
       ['a JS helper in the exporter shares the name; the SQL digest is reached, and pinned, through '
        + 'complaint_digest', ['digest']],
       // `pg_trgm`'s own function, read by D3's duplicate check (0028 batch). It computes and

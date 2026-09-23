@@ -1,0 +1,158 @@
+// منصة مقاولون — the caller's own lists over HTTP: V1/V2 push tokens, L1–L3 saved things,
+// M1–M3 blocked accounts, N1–N4 ideabooks. Batch 48, migration 0291.
+import type { FastifyInstance } from 'fastify';
+import { withActor } from '../../core/src/actor.ts';
+import {
+  SAVED_KINDS, block, blockedAccounts, forgetPushToken, registerPushToken, save, savedIds, unblock, unsave,
+  type DevicePlatform, type SavedKind,
+} from '../../core/src/social.ts';
+import { deleteIdeabook, ideabook, myIdeabooks, putIdeabook, type IdeabookPhotoDraft } from '../../core/src/ideabooks.ts';
+import { errorResponses, fail, guards, type AuthRouteDeps } from './auth-routes.ts';
+
+const ERROR_ONLY = {
+  type: 'object',
+  properties: { error: { type: 'object', properties: { code: { type: 'string' }, reason: { type: 'string' }, issues: { type: 'array', items: { type: 'string' } } }, required: ['code'] } },
+  required: ['error'],
+} as const;
+
+export function registerSocialRoutes(app: FastifyInstance, deps: AuthRouteDeps): void {
+  const { signedIn } = guards(deps);
+  const REFUSALS = { ...errorResponses, 404: ERROR_ONLY, 409: ERROR_ONLY };
+  const UUID = { type: 'string', pattern: '^[0-9a-fA-F-]{36}$' } as const;
+  const KIND = { type: 'string', enum: [...SAVED_KINDS] } as const;
+
+  // V1, V2 — this device's push token.
+  app.put('/api/v1/push-tokens/:token', {
+    schema: {
+      params: { type: 'object', required: ['token'], properties: { token: { type: 'string', minLength: 20, maxLength: 400 } } },
+      body: { type: 'object', additionalProperties: false, required: ['platform'], properties: { platform: { type: 'string', enum: ['ios', 'android', 'web'] } } },
+      response: { 204: { type: 'null' }, ...REFUSALS },
+    },
+  }, async (req, reply) => {
+    const r = await signedIn(req, reply); if (!r) return reply;
+    const { token } = req.params as { token: string }; const { platform } = req.body as { platform: DevicePlatform };
+    await withActor(r.tx, r.actor, (tx) => registerPushToken(tx, token, platform));
+    return reply.code(204).send();
+  });
+  app.delete('/api/v1/push-tokens/:token', {
+    schema: { params: { type: 'object', required: ['token'], properties: { token: { type: 'string', minLength: 1, maxLength: 400 } } }, response: { 204: { type: 'null' }, ...REFUSALS } },
+  }, async (req, reply) => {
+    const r = await signedIn(req, reply); if (!r) return reply;
+    const { token } = req.params as { token: string };
+    await withActor(r.tx, r.actor, (tx) => forgetPushToken(tx, token));
+    return reply.code(204).send();
+  });
+
+  // L1, L2, L3 — saved things, by kind.
+  app.get('/api/v1/me/saved/:kind', {
+    schema: { params: { type: 'object', required: ['kind'], properties: { kind: KIND } },
+      response: { 200: { type: 'object', properties: { ids: { type: 'array', items: { type: 'string' } } }, required: ['ids'] }, ...REFUSALS } },
+  }, async (req, reply) => {
+    const r = await signedIn(req, reply); if (!r) return reply;
+    const { kind } = req.params as { kind: SavedKind };
+    return reply.code(200).send({ ids: await withActor(r.tx, r.actor, (tx) => savedIds(tx, kind)) });
+  });
+  app.put('/api/v1/me/saved/:kind/:id', {
+    schema: { params: { type: 'object', required: ['kind', 'id'], properties: { kind: KIND, id: UUID } }, response: { 204: { type: 'null' }, ...REFUSALS } },
+  }, async (req, reply) => {
+    const r = await signedIn(req, reply); if (!r) return reply;
+    const { kind, id } = req.params as { kind: SavedKind; id: string };
+    const out = await withActor(r.tx, r.actor, (tx) => save(tx, kind, id));
+    if (out === 'unknown') return fail(reply, 404, 'not_found');
+    if (out === 'self') return fail(reply, 409, 'conflict', { reason: 'self' });
+    return reply.code(204).send();
+  });
+  app.delete('/api/v1/me/saved/:kind/:id', {
+    schema: { params: { type: 'object', required: ['kind', 'id'], properties: { kind: KIND, id: UUID } }, response: { 204: { type: 'null' }, ...REFUSALS } },
+  }, async (req, reply) => {
+    const r = await signedIn(req, reply); if (!r) return reply;
+    const { kind, id } = req.params as { kind: SavedKind; id: string };
+    await withActor(r.tx, r.actor, (tx) => unsave(tx, kind, id));
+    return reply.code(204).send();
+  });
+
+  // M1, M2, M3 — whom I blocked.
+  app.get('/api/v1/me/blocked', {
+    schema: { response: { 200: { type: 'object', properties: { items: { type: 'array', items: { type: 'object', properties: { id: { type: 'string' }, name: { type: 'string' }, at: { type: 'string' } }, required: ['id', 'name', 'at'] } } }, required: ['items'] }, ...REFUSALS } },
+  }, async (req, reply) => {
+    const r = await signedIn(req, reply); if (!r) return reply;
+    return reply.code(200).send({ items: await withActor(r.tx, r.actor, (tx) => blockedAccounts(tx)) });
+  });
+  app.put('/api/v1/me/blocked/:userId', {
+    schema: { params: { type: 'object', required: ['userId'], properties: { userId: UUID } }, response: { 204: { type: 'null' }, ...REFUSALS } },
+  }, async (req, reply) => {
+    const r = await signedIn(req, reply); if (!r) return reply;
+    const { userId } = req.params as { userId: string };
+    const out = await withActor(r.tx, r.actor, (tx) => block(tx, userId));
+    if (out === 'unknown') return fail(reply, 404, 'not_found');
+    if (out === 'self') return fail(reply, 409, 'conflict', { reason: 'self' });
+    return reply.code(204).send();
+  });
+  app.delete('/api/v1/me/blocked/:userId', {
+    schema: { params: { type: 'object', required: ['userId'], properties: { userId: UUID } }, response: { 204: { type: 'null' }, ...REFUSALS } },
+  }, async (req, reply) => {
+    const r = await signedIn(req, reply); if (!r) return reply;
+    const { userId } = req.params as { userId: string };
+    await withActor(r.tx, r.actor, (tx) => unblock(tx, userId));
+    return reply.code(204).send();
+  });
+
+  // N1–N4 — دفاتر الأفكار.
+  const PHOTO = {
+    type: 'object',
+    properties: {
+      ordinal: { type: 'integer' }, imageUrl: { type: 'string' }, title: { type: 'string' }, note: { type: 'string' }, photoNote: { type: 'string' },
+      contractorId: { type: ['string', 'null'] }, contractorName: { type: 'string' }, contractorVerified: { type: 'boolean' }, trades: { type: 'array', items: { type: 'string' } },
+      portfolioId: { type: ['string', 'null'] }, stillPublished: { type: 'boolean' }, savedAt: { type: 'string' },
+    },
+    required: ['ordinal', 'imageUrl', 'title', 'note', 'photoNote', 'contractorId', 'contractorName', 'contractorVerified', 'trades', 'portfolioId', 'stillPublished', 'savedAt'],
+  } as const;
+  const BOOK = { type: 'object', properties: { id: { type: 'string' }, title: { type: 'string' }, updatedAt: { type: 'string' }, photos: { type: 'array', items: PHOTO } }, required: ['id', 'title', 'updatedAt', 'photos'] } as const;
+  app.get('/api/v1/me/ideabooks', {
+    schema: { response: { 200: { type: 'object', properties: { items: { type: 'array', items: { type: 'object', properties: {
+      id: { type: 'string' }, title: { type: 'string' }, updatedAt: { type: 'string' }, photos: { type: 'integer' }, coverUrl: { type: ['string', 'null'] } },
+      required: ['id', 'title', 'updatedAt', 'photos', 'coverUrl'] } } }, required: ['items'] }, ...REFUSALS } },
+  }, async (req, reply) => {
+    const r = await signedIn(req, reply); if (!r) return reply;
+    return reply.code(200).send({ items: await withActor(r.tx, r.actor, (tx) => myIdeabooks(tx)) });
+  });
+  app.get('/api/v1/me/ideabooks/:id', {
+    schema: { params: { type: 'object', required: ['id'], properties: { id: UUID } }, response: { 200: BOOK, ...REFUSALS } },
+  }, async (req, reply) => {
+    const r = await signedIn(req, reply); if (!r) return reply;
+    const { id } = req.params as { id: string };
+    const out = await withActor(r.tx, r.actor, (tx) => ideabook(tx, id));
+    if (!out) return fail(reply, 404, 'not_found');
+    return reply.code(200).send(out);
+  });
+  app.put('/api/v1/me/ideabooks/:id', {
+    schema: {
+      params: { type: 'object', required: ['id'], properties: { id: UUID } },
+      body: { type: 'object', additionalProperties: false, required: ['title', 'items'],
+        properties: { title: { type: 'string', minLength: 1, maxLength: 60 }, items: { type: 'array', maxItems: 60, items: { type: 'object', additionalProperties: false, required: ['imageUrl'],
+          properties: { imageUrl: { type: 'string', pattern: '^https://', minLength: 9, maxLength: 800 }, title: { type: ['string', 'null'], maxLength: 120 }, note: { type: ['string', 'null'], maxLength: 200 },
+            photoNote: { type: ['string', 'null'], maxLength: 2000 }, contractorId: { ...UUID, type: ['string', 'null'] }, contractorName: { type: ['string', 'null'], maxLength: 120 },
+            contractorImageUrl: { type: ['string', 'null'], pattern: '^https://', maxLength: 800 }, contractorLocation: { type: ['string', 'null'], maxLength: 60 }, contractorVerified: { type: ['boolean', 'null'] },
+            trades: { type: ['array', 'null'], maxItems: 20, items: { type: 'string', maxLength: 80 } }, portfolioId: { ...UUID, type: ['string', 'null'] } } } } } },
+      response: { 200: BOOK, ...REFUSALS, 422: ERROR_ONLY },
+    },
+  }, async (req, reply) => {
+    const r = await signedIn(req, reply); if (!r) return reply;
+    const { id } = req.params as { id: string }; const { title, items } = req.body as { title: string; items: IdeabookPhotoDraft[] };
+    const out = await withActor(r.tx, r.actor, (tx) => putIdeabook(tx, id, title, items));
+    switch (out.outcome) {
+      case 'saved': return reply.code(200).send(out.book);
+      case 'unknown': return fail(reply, 404, 'not_found');
+      case 'shelf_full': return fail(reply, 422, 'shelf_full', { reason: 'twenty' });
+      case 'duplicate_photo': return fail(reply, 409, 'conflict', { reason: 'duplicate_photo' });
+    }
+  });
+  app.delete('/api/v1/me/ideabooks/:id', {
+    schema: { params: { type: 'object', required: ['id'], properties: { id: UUID } }, response: { 204: { type: 'null' }, ...REFUSALS } },
+  }, async (req, reply) => {
+    const r = await signedIn(req, reply); if (!r) return reply;
+    const { id } = req.params as { id: string };
+    if (!(await withActor(r.tx, r.actor, (tx) => deleteIdeabook(tx, id)))) return fail(reply, 404, 'not_found');
+    return reply.code(204).send();
+  });
+}
