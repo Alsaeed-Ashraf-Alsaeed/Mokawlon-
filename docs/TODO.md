@@ -252,6 +252,54 @@ order; wrong order breaks the live app.
       Storage in Dammam **is** gated even though Firestore was not. Needs
       task 15b below
 - [ ] **48.** 🤖 Add the new database to `firebase.json` as a deploy target
+- [ ] **90.** 👥 **Choose the object store for the store box** — the file
+      server that will hold every uploaded photo, the private documents
+      (verification papers, complaint evidence) and the database backups, on
+      the Riyadh store box. Decide before that box is built; nothing is
+      blocked until then (your decision AN in `YOUR-STEPS.md`: images stay on
+      Firebase for now).
+      **Why it is open:** the plan chose MinIO's free edition; MinIO has since
+      discontinued it — the project is archived, its downloads answer
+      `410 Gone`, and it gets no security fixes (known high-severity bugs are
+      fixed only in its paid line). Our code does not care which program runs:
+      it speaks the standard S3 language, and our own suite
+      (`backend/api`: `npm run test:store`) is what each candidate was
+      measured against, 24 Sep 2026.
+      1. **RustFS 1.0 — my recommendation.** Free, Apache-2.0, actively
+         patched. Passes all 10 tests behind our proxy (9/10 direct; the one
+         miss is a header our proxy already adds). Same admin tools as MinIO,
+         so our setup script changes one word. Risk: its first stable release
+         is from this month, and its contributor terms let the company
+         relicense future versions (released code stays open). Fenced by our
+         proxy in front and by re-running the suite on every upgrade.
+      2. **SeaweedFS 4.47.** Mature (since 2014), Apache-2.0, weekly releases.
+         9/10 behind the proxy — the miss is harmless (the API's key sees an
+         EMPTY bucket list) but one test would be loosened. More moving parts:
+         nine listening ports in single-box mode and an admin service that is
+         unauthenticated unless configured.
+      3. **MinIO AIStor Free.** MinIO's own free single-machine edition —
+         same software, so our scripts change nothing, and it receives fixes —
+         but under a proprietary licence: "redistribution prohibited";
+         business use, licence key and patch policy are not stated on its
+         pages. Someone reads the licence first. Not run through our tests.
+      4. **AWS S3 — only if AWS opens its Saudi region.** Checked 24 Sep:
+         Saudi Arabia is announced, not open; Bahrain and the UAE are outside
+         the Kingdom, which is the whole point of المادة ٨/١١. If it is open on
+         build day it becomes my recommendation: nothing to patch, and
+         backups to S3 are pgBackRest's native setup. Trade: a pay-per-use bill
+         (storage is pennies; data OUT ≈ $0.10/GB, i.e. every photo view) and
+         a second provider, so two hosting documents for REGA.
+      5. **Managed in-Kingdom stores that exist today** — SCCC (Alibaba,
+         Riyadh; the account you applied for) and Oracle (Jeddah) — speak S3
+         too. Not measured; if the SCCC account clears I can run the suite
+         against it.
+      Excluded: Garage (cannot enforce write-once, which our uploads rely
+      on); staying on free MinIO (no fixes, ever).
+      **What your answer changes:** only
+      `backend/infra/scripts/provision-store.sh` (today it downloads MinIO
+      from the dead URL) and the dev/test image; the API, the proxy and the
+      tests stay as they are. Answer "1" … "5" — or "you pick", and it is
+      RustFS.
 
 ### Move the data
 
