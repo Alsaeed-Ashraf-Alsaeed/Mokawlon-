@@ -394,6 +394,14 @@ export async function withdrawProperty(tx: Queryer, id: string): Promise<'withdr
 }
 
 /** One of the caller's own advertisements, in whatever state it is in. */
+// ONE RULE, spliced into the card, the owner list and the owner detail (mokawlon-c8, H4e-1): a
+// lapsed licence the three disagreed on would be a seller told two different things, and three
+// copies drift one edit at a time with no red. Computed in SQL against Riyadh's date — the same
+// comparison the board, the reactivation guard and the hourly sweep use.
+const LICENCE_LAPSED_SQL = `(p.offer_group <> 'wanted'
+             AND (p.ad_license_expiry IS NULL
+                  OR p.ad_license_expiry <= (now() AT TIME ZONE 'Asia/Riyadh')::date))`;
+
 export interface MyProperty {
   id: string;
   slug: string;
@@ -433,9 +441,7 @@ export async function myProperties(tx: Queryer, limit = 50): Promise<MyProperty[
             p.status::text AS status, p.review_note, p.deal_status::text AS deal_status,
             p.is_active, p.owner_visible, p.ad_license_number, p.posted_at, p.expires_at,
             to_char(p.ad_license_expiry, 'YYYY-MM-DD') AS ad_license_expiry,
-            (p.offer_group <> 'wanted'
-             AND (p.ad_license_expiry IS NULL
-                  OR p.ad_license_expiry <= (now() AT TIME ZONE 'Asia/Riyadh')::date)) AS licence_lapsed,
+            ${LICENCE_LAPSED_SQL} AS licence_lapsed,
             (SELECT i.url FROM property_images i WHERE i.property_id = p.id
               ORDER BY i.ordinal LIMIT 1) AS cover_image,
             (SELECT count(*) FROM property_images i WHERE i.property_id = p.id) AS photos
@@ -514,9 +520,7 @@ export async function propertyQueue(
             p.advertiser_role::text AS advertiser_role, p.fal_license_number,
             p.posted_at, p.updated_at, a.id AS owner_id, a.name AS owner_name,
             to_char(p.ad_license_expiry, 'YYYY-MM-DD') AS ad_license_expiry,
-            (p.offer_group <> 'wanted'
-             AND (p.ad_license_expiry IS NULL
-                  OR p.ad_license_expiry <= (now() AT TIME ZONE 'Asia/Riyadh')::date)) AS licence_lapsed,
+            ${LICENCE_LAPSED_SQL} AS licence_lapsed,
             coalesce((SELECT array_agg(i.url ORDER BY i.ordinal)
                         FROM property_images i WHERE i.property_id = p.id), '{}') AS photos
        FROM properties p JOIN accounts a ON a.id = p.owner_id
@@ -603,9 +607,7 @@ export async function myProperty(tx: Queryer, id: string): Promise<MyPropertyDet
   const { rows: [r] } = await tx.query(
     `SELECT p.id, p.slug, p.status::text AS status, p.review_note, p.deal_status::text AS deal_status,
             p.is_active, p.owner_visible, p.posted_at, p.expires_at,
-            (p.offer_group <> 'wanted'
-             AND (p.ad_license_expiry IS NULL
-                  OR p.ad_license_expiry <= (now() AT TIME ZONE 'Asia/Riyadh')::date)) AS licence_lapsed,
+            ${LICENCE_LAPSED_SQL} AS licence_lapsed,
             p.title, p.description, p.property_type, p.offer_type, p.offer_group,
             p.advertiser_role::text AS advertiser_role, p.contact_phone, p.city_id, p.district_id,
             (p.location)[0] AS lng, (p.location)[1] AS lat,
