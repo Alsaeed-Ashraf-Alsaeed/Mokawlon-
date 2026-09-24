@@ -108,6 +108,12 @@ Map<String, dynamic> propertyDraftToApi(Property p, PlaceNames names) {
 /// the server compares it against Riyadh's day in SQL; a time or a zone here
 /// would be a fourth reader of that rule.
 String? licenceDay(String raw) {
-  final RegExpMatch? m = RegExp(r'^(\d{4}-\d{2}-\d{2})').firstMatch(raw.trim());
-  return m?.group(1);
+  final RegExpMatch? m = RegExp(r'^(\d{4})-(\d{2})-(\d{2})').firstMatch(raw.trim());
+  if (m == null) return null;
+  // A shape is not a date: '2027-13-45' matches, and Dart's DateTime.parse NORMALISES it rather than
+  // refusing it — so the parsed date has to say the same day back. Unreachable from the form, which
+  // holds a DateTime, but the function is honest on its own (mokawlon-c8, H4e-2).
+  final DateTime? parsed = DateTime.tryParse(m.group(0)!);
+  final bool same = parsed != null && parsed.year == int.parse(m.group(1)!) && parsed.month == int.parse(m.group(2)!) && parsed.day == int.parse(m.group(3)!);
+  return same ? m.group(0) : null;
 }

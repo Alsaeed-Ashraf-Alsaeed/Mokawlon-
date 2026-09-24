@@ -88,6 +88,7 @@ void main() {
     expect(licenceDay('2027-09-24T00:00:00.000Z'), '2027-09-24');
     expect(licenceDay('2027-09-24'), '2027-09-24');
     expect(licenceDay('غير محدد'), isNull);
+    expect(licenceDay('2027-13-45'), isNull, reason: 'a shape is not a date');
   });
 
   test('refused before anything is sent: a photograph with no upload, a contact that is no phone', () {
