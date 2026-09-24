@@ -536,3 +536,128 @@ describe('uploading a file (19a)', () => {
     await app.close();
   });
 });
+
+describe('a photo signed with its sizes (0295)', () => {
+  type Server = ReturnType<typeof buildServer>;
+  const sign = (app: Server, payload: object) => app.inject({ method: 'POST', url: '/api/v1/uploads/sign', payload, headers: me.headers });
+  const complete = (app: Server, id: string) => app.inject({ method: 'POST', url: `/api/v1/uploads/${id}/complete`, headers: me.headers });
+  const photo = { kind: 'public_image', contentType: 'image/webp', bytes: 40_000, rungs: { medium: 12_000, small: 4_000 } };
+  const sized = (key: string, suffix: string) => key.replace(/\.webp$/, `${suffix}.webp`);
+  const charges = async () => Number((await owner!.query(
+    "SELECT coalesce(max(day_count), 0) AS n FROM rate_limits WHERE scope = 'uploads' AND key = $1", [me.id])).rows[0].n);
+  const rowOf = async (id: string) => (await owner!.query(
+    'SELECT object_key, public_key, medium_bytes, small_bytes FROM uploads WHERE id = $1', [id])).rows[0];
+
+  test('U1 signs three PUTs — the full size, and each smaller size beside it in its type — for ONE charge', async (t) => {
+    if (needDb(t)) return;
+    const { store, signed } = fakeStore(new Map());
+    const app = buildServer({ probes: [], keys: [], auth, tx: pool!, store });
+    try {
+      const before = await charges();
+      const res = await sign(app, photo);
+      assert.equal(res.statusCode, 200);
+      const body = res.json();
+      const row = await rowOf(body.id);
+      assert.match(row.object_key, new RegExp(`^incoming/${me.id}/${body.id}\\.webp$`));
+      assert.equal(row.public_key, `public/images/t2_${body.id}.webp`, 'the address itself says there are siblings');
+      assert.deepEqual([Number(row.medium_bytes), Number(row.small_bytes)], [12_000, 4_000]);
+      assert.deepEqual(signed, [
+        { key: row.object_key, contentType: 'image/webp', bytes: 40_000 },
+        { key: sized(row.object_key, '_m'), contentType: 'image/webp', bytes: 12_000 },
+        { key: sized(row.object_key, '_s'), contentType: 'image/webp', bytes: 4_000 },
+      ]);
+      assert.equal(body.rungs.medium.url, `https://store.test/${sized(row.object_key, '_m')}?sig=x`);
+      assert.equal(body.rungs.small.url, `https://store.test/${sized(row.object_key, '_s')}?sig=x`);
+      assert.equal(await charges(), before + 1, 'one photo, one charge');
+      // Alone, as before: no marker on the address, no sizes in the answer.
+      const alone = (await sign(app, { kind: 'public_image', contentType: 'image/webp', bytes: 10 })).json();
+      assert.equal(alone.rungs, undefined);
+      assert.equal((await rowOf(alone.id)).public_key, `public/images/${alone.id}.webp`);
+    } finally { await app.close(); }
+  });
+
+  test('sizes for a document, one size without the other, or a size past the cap are refused, and nothing is signed', async (t) => {
+    if (needDb(t)) return;
+    const { store, signed } = fakeStore(new Map());
+    const app = buildServer({ probes: [], keys: [], auth, tx: pool!, store });
+    try {
+      const doc = await sign(app, { kind: 'verification_doc', contentType: 'application/pdf', bytes: 100, rungs: { medium: 10, small: 5 } });
+      assert.deepEqual([doc.statusCode, doc.json()], [400, { error: { code: 'invalid', field: 'rungs' } }]);
+      assert.equal((await sign(app, { ...photo, rungs: { medium: 10 } })).statusCode, 400, 'the schema asks for both');
+      assert.equal((await sign(app, { ...photo, rungs: { medium: 10, small: 8_388_609 } })).statusCode, 400, 'the schema bounds each');
+      assert.deepEqual(signed, [], 'a refusal signs nothing');
+    } finally { await app.close(); }
+  });
+
+  test('U2 checks EVERY size before anything moves, then moves the smaller ones first and the full one last', async (t) => {
+    if (needDb(t)) return;
+    const objects = new Map<string, StoredObject>();
+    const { store, moved } = fakeStore(objects);
+    const app = buildServer({ probes: [], keys: [], auth, tx: pool!, store });
+    try {
+      const { id } = (await sign(app, photo)).json();
+      const row = await rowOf(id);
+      objects.set(row.object_key, { bytes: 40_000, contentType: 'image/webp' });
+      objects.set(sized(row.object_key, '_m'), { bytes: 12_000, contentType: 'image/webp' });
+      // The small size not sent: the photo is not uploaded yet.
+      assert.deepEqual((await complete(app, id)).json(), { error: { code: 'conflict', reason: 'nothing_uploaded' } });
+      // Sent, but not what was signed: refused, and NOTHING moves — not even the sizes that were right.
+      objects.set(sized(row.object_key, '_s'), { bytes: 4_001, contentType: 'image/webp' });
+      assert.deepEqual((await complete(app, id)).json(), { error: { code: 'conflict', reason: 'not_what_was_signed' } });
+      assert.deepEqual(moved, []);
+      objects.set(sized(row.object_key, '_s'), { bytes: 4_000, contentType: 'image/webp; charset=binary' });
+      const done = await complete(app, id);
+      assert.deepEqual([done.statusCode, done.json()], [200, { done: true, url: `https://files.mokawlon.com/${row.public_key}` }]);
+      assert.deepEqual(moved, [
+        { from: sized(row.object_key, '_m'), to: sized(row.public_key, '_m') },
+        { from: sized(row.object_key, '_s'), to: sized(row.public_key, '_s') },
+        { from: row.object_key, to: row.public_key },
+      ], 'the full size last: at its public address, it means every size got there first');
+    } finally { await app.close(); }
+  });
+
+  test('a retry after a crash between two moves completes, moving only what had not moved', async (t) => {
+    if (needDb(t)) return;
+    const objects = new Map<string, StoredObject>();
+    const { store, moved } = fakeStore(objects);
+    const app = buildServer({ probes: [], keys: [], auth, tx: pool!, store });
+    try {
+      const { id } = (await sign(app, photo)).json();
+      const row = await rowOf(id);
+      // The medium size had moved when the process died; the small one and the full one had not.
+      objects.set(sized(row.public_key, '_m'), { bytes: 12_000, contentType: 'image/webp' });
+      objects.set(sized(row.object_key, '_s'), { bytes: 4_000, contentType: 'image/webp' });
+      objects.set(row.object_key, { bytes: 40_000, contentType: 'image/webp' });
+      const done = await complete(app, id);
+      assert.equal(done.statusCode, 200);
+      assert.deepEqual(moved, [
+        { from: sized(row.object_key, '_s'), to: sized(row.public_key, '_s') },
+        { from: row.object_key, to: row.public_key },
+      ]);
+    } finally { await app.close(); }
+  });
+
+  test('the sweep deletes every size an unfinished photo owns, at both addresses', async (t) => {
+    if (needDb(t)) return;
+    const { sweepUploads } = await import('../src/worker.ts');
+    const objects = new Map<string, StoredObject>();
+    const { store, deleted } = fakeStore(objects);
+    const app = buildServer({ probes: [], keys: [], auth, tx: pool!, store });
+    const worker = new pg.Pool({ connectionString: CONN.replace('mokawlon_owner', 'mokawlon_worker') });
+    try {
+      const { id } = (await sign(app, photo)).json();
+      const row = await rowOf(id);
+      await owner!.query("UPDATE uploads SET created_at = now() - interval '2 hours' WHERE id = $1", [id]);
+      const out = await sweepUploads(worker, store);
+      assert.equal(out.failed, 0);
+      // THIS row's keys, not the sweep's total: the sweep takes every stale row in the database,
+      // and a count would measure what other files left behind (it did, once).
+      assert.deepEqual(deleted.filter((k) => k.includes(id)), [
+        row.object_key, row.public_key,
+        sized(row.object_key, '_m'), sized(row.object_key, '_s'),
+        sized(row.public_key, '_m'), sized(row.public_key, '_s'),
+      ]);
+      assert.equal(Number((await owner!.query('SELECT count(*) FROM uploads WHERE id = $1', [id])).rows[0].count), 0);
+    } finally { await worker.end(); await app.close(); }
+  });
+});

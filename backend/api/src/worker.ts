@@ -37,6 +37,7 @@
 import pg from 'pg';
 import { logPushSender, type PushSender, type PushTarget } from './push-sender.ts';
 import type { ObjectStore } from './object-store.ts';
+import { RUNGS, rungKey } from '../../core/src/me.ts';
 
 export interface Sweep { name: string; sql: string }
 
@@ -247,18 +248,22 @@ export async function sweepUploads(
   // exists because the first cannot see it: its predicate is `completed_at IS NULL`, and a
   // replaced profile photo is completed. Without it every person who changes their picture
   // leaves the old one served at its public address for ever.
-  const { rows: abandoned } = await db.query('SELECT id, object_key, public_key FROM uploads_stale(200)');
-  const { rows: letGo } = await db.query('SELECT id, object_key, NULL AS public_key FROM uploads_detached(200)');
+  const { rows: abandoned } = await db.query('SELECT id, object_key, public_key, rungs FROM uploads_stale(200)');
+  const { rows: letGo } = await db.query('SELECT id, object_key, NULL AS public_key, rungs FROM uploads_detached(200)');
   for (const row of [...abandoned, ...letGo]) {
     try {
       // BOTH ADDRESSES (0233). The row names where the bytes were signed to; if this process
       // died between the move and the completion they are at the public one instead, and that
       // is the copy that must not survive. `delete` is idempotent, so removing an address
       // nothing ever reached costs one call and is not an error.
-      await store.delete(String(row.object_key));
-      if (row.public_key !== null && row.public_key !== undefined) {
-        await store.delete(String(row.public_key));
+      const keys = [String(row.object_key)];
+      if (row.public_key !== null && row.public_key !== undefined) keys.push(String(row.public_key));
+      // AND EVERY SIZE beside each (0295): a photo signed with its sizes owns their keys too, and
+      // a sweep that deleted only the full size would leave the smaller ones served for ever.
+      for (const key of row.rungs === true ? [...keys] : []) {
+        for (const { suffix } of RUNGS) keys.push(rungKey(key, suffix));
       }
+      for (const key of keys) await store.delete(key);
     } catch (err) {
       out.failed++;
       report(`worker: an abandoned upload could not be removed from the store (${errorClass(err)}); its row stays`);

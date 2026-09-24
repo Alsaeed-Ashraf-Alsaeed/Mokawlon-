@@ -28,7 +28,7 @@ import {
   addPortfolio, clearPhoto, completeUpload, deleteCodeHash, deleteMe, proofHash, readMe,
   readPortfolio, removePortfolio, requestDeleteCode,
   requestContactProof, setPhoto,
-  setServices, signUpload, updateMe, uploadKeys, verifyContactProof,
+  setServices, signUpload, updateMe, uploadKeys, verifyContactProof, RUNGS, rungKey, type RungBytes,
   type ContactKind, type MeView, type PortfolioAdd, type ProfilePatch, type UploadKind,
 } from '../../core/src/me.ts';
 import type { ObjectStore } from './object-store.ts';
@@ -438,6 +438,14 @@ export function registerMeRoutes(app: FastifyInstance, deps: MeRouteDeps): void 
           kind: { type: 'string', enum: ['public_image', 'verification_doc', 'stage_evidence', 'chat_image'] },
           contentType: { type: 'string', maxLength: 100 },
           bytes: { type: 'integer', minimum: 1, maximum: 8388608 },
+          // A photo's two smaller sizes, in the full size's type (0295): both or neither.
+          rungs: {
+            type: 'object', additionalProperties: false, required: ['medium', 'small'],
+            properties: {
+              medium: { type: 'integer', minimum: 1, maximum: 8388608 },
+              small: { type: 'integer', minimum: 1, maximum: 8388608 },
+            },
+          },
         },
       },
       response: {
@@ -453,31 +461,63 @@ export function registerMeRoutes(app: FastifyInstance, deps: MeRouteDeps): void 
                 expiresInSeconds: { type: 'integer' },
               },
             },
+            // Declared, or the serializer drops it: one signed PUT per smaller size (0295).
+            rungs: {
+              type: 'object',
+              properties: {
+                medium: {
+                type: 'object',
+                properties: {
+                  url: { type: 'string' },
+                  headers: { type: 'object', additionalProperties: { type: 'string' } },
+                  expiresInSeconds: { type: 'integer' },
+                },
+              },
+                small: {
+                type: 'object',
+                properties: {
+                  url: { type: 'string' },
+                  headers: { type: 'object', additionalProperties: { type: 'string' } },
+                  expiresInSeconds: { type: 'integer' },
+                },
+              },
+              },
+            },
           },
           required: ['id', 'upload'],
         },
-        ...errorResponses, 409: ERROR_WITH_FIELD, 413: ERROR_WITH_FIELD, 415: ERROR_WITH_FIELD, 429: ERROR_WITH_FIELD,
+        ...errorResponses, 400: ERROR_WITH_FIELD, 409: ERROR_WITH_FIELD, 413: ERROR_WITH_FIELD, 415: ERROR_WITH_FIELD, 429: ERROR_WITH_FIELD,
       },
     },
   }, async (req, reply) => {
     const r = await signedIn(req, reply); if (!r) return reply;
     if (!deps.store) return fail(reply, 503, 'not_configured');
-    const body = req.body as { kind: UploadKind; contentType: string; bytes: number };
-    const out = await withActor(r.tx, r.actor, (tx) => signUpload(tx, body.kind, body.contentType, body.bytes));
+    const body = req.body as { kind: UploadKind; contentType: string; bytes: number; rungs?: RungBytes };
+    const out = await withActor(r.tx, r.actor, (tx) => signUpload(tx, body.kind, body.contentType, body.bytes, body.rungs ?? null));
     if (out.outcome === 'unsupported_type') return fail(reply, 415, 'unsupported_type');
+    // Sizes for a document, or one size without the other (0295).
+    if (out.outcome === 'unsupported_rungs') return fail(reply, 400, 'invalid', { field: 'rungs' });
     if (out.outcome === 'too_large') return fail(reply, 413, 'upload_too_large');
     if (out.outcome === 'daily_limit') return fail(reply, 429, 'daily_limit');
     if (out.outcome !== 'signed') return fail(reply, 503, 'unavailable');
     let upload;
+    const rungs: Partial<Record<(typeof RUNGS)[number]['name'], unknown>> = {};
     try {
-      upload = await deps.store.signPut(out.objectKey, body.contentType.toLowerCase(), body.bytes);
+      const type = body.contentType.toLowerCase();
+      upload = await deps.store.signPut(out.objectKey, type, body.bytes);
+      // Each smaller size at its key beside the base, in the base's type (0295).
+      if (body.rungs) {
+        for (const { name, suffix } of RUNGS) {
+          rungs[name] = await deps.store.signPut(rungKey(out.objectKey, suffix), type, body.rungs[name]);
+        }
+      }
     } catch {
       // A store that IS configured and would not sign: a different answer from having no
       // store at all, so a client can tell "retry later" from "this build has no uploads"
       // (mokawlon-a0, 19a). The signature is spent either way; the row goes unused.
       return fail(reply, 503, 'store_unavailable');
     }
-    return reply.code(200).send({ id: out.id, upload });
+    return reply.code(200).send(body.rungs ? { id: out.id, upload, rungs } : { id: out.id, upload });
   });
 
   // U2. What the STORE has, not what the client says it sent.
@@ -527,6 +567,31 @@ export function registerMeRoutes(app: FastifyInstance, deps: MeRouteDeps): void 
     // would otherwise never match the signature, and that upload could never complete
     // (mokawlon-a0, 19a).
     const seen = object.contentType.split(';')[0].trim().toLowerCase();
+    // EVERY SIZE OF A PHOTO (0295), each looked for where it was signed and — the retry path
+    // again — where it may already have been moved, and each compared with its signature BEFORE
+    // anything moves. A size in neither place is a photo not yet uploaded.
+    const rungsSeen: Partial<RungBytes> = {};
+    const rungMoves: { from: string; to: string }[] = [];
+    if (keys.rungs) {
+      for (const { name, suffix } of RUNGS) {
+        const from = rungKey(keys.objectKey, suffix);
+        const to = keys.publicKey === null ? null : rungKey(keys.publicKey, suffix);
+        let found = null, moved = false;
+        try {
+          found = await store.head(from);
+          if (found === null && to !== null) { found = await store.head(to); moved = found !== null; }
+        } catch {
+          return fail(reply, 503, 'store_unavailable');
+        }
+        if (found === null) return fail(reply, 409, 'conflict', { reason: 'nothing_uploaded' });
+        const type = found.contentType.split(';')[0].trim().toLowerCase();
+        if (found.bytes !== keys.rungs[name] || type !== keys.contentType) {
+          return fail(reply, 409, 'conflict', { reason: 'not_what_was_signed' });
+        }
+        rungsSeen[name] = found.bytes;
+        if (!moved && to !== null) rungMoves.push({ from, to });
+      }
+    }
     // THE ORDER IS THE WHOLE OF IT (0233): the bytes reach the public address only after the
     // store's own numbers have been compared with the signature, and a refusal moves nothing,
     // so an unchecked object is never served. The check is `completeUpload`'s, and it is
@@ -536,15 +601,20 @@ export function registerMeRoutes(app: FastifyInstance, deps: MeRouteDeps): void 
       if (object.bytes !== keys.bytes || seen !== keys.contentType) {
         return fail(reply, 409, 'conflict', { reason: 'not_what_was_signed' });
       }
-      try {
-        await store.move(keys.objectKey, keys.publicKey);
-      } catch {
-        return fail(reply, 503, 'store_unavailable');
-      }
+    }
+    // THE SMALLER SIZES FIRST, THE FULL ONE LAST (0295): the full size at its public address
+    // then means every size got there before it — which is what the retry above relies on when
+    // it finds the full size already moved.
+    try {
+      for (const m of rungMoves) await store.move(m.from, m.to);
+      if (keys.publicKey !== null && !movedAlready) await store.move(keys.objectKey, keys.publicKey);
+    } catch {
+      return fail(reply, 503, 'store_unavailable');
     }
     const landed = keys.publicKey ?? keys.objectKey;
+    const seenRungs: RungBytes | null = keys.rungs ? { medium: rungsSeen.medium!, small: rungsSeen.small! } : null;
     const out = await withActor(r.tx, r.actor, (tx) =>
-      completeUpload(tx, id, object.bytes, seen, keys.publicKey === null ? null : store.publicUrl(landed)));
+      completeUpload(tx, id, object.bytes, seen, keys.publicKey === null ? null : store.publicUrl(landed), seenRungs));
     if (out.outcome === 'unknown') return fail(reply, 404, 'not_found');
     // Not what the signature promised: the row stays unfinished, and the WORKER sweeps both
     // — object first, then row — an hour later (0231). The store deletes nothing on its own.

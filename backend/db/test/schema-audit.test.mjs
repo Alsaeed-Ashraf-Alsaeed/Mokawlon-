@@ -106,8 +106,8 @@ const APP_DEFINERS = [
   { sig: 'contact_proof_verify(text,bytea)', call: "contact_proof_verify('contact', sha256('x'))", open: null },
   // 19a (0230): uploading a file. Each derives the caller and takes no account argument; an
   // id that is not the caller's answers nothing, so none can be asked about another account.
-  { sig: 'upload_sign(upload_kind,text,bigint)', call: "upload_sign('public_image','image/webp',1000)", open: null },
-  { sig: 'upload_complete(uuid,bigint,text,text)', call: "upload_complete($1,1,'image/webp','https://x/y')", open: null },
+  { sig: 'upload_sign(upload_kind,text,bigint,bigint,bigint)', call: "upload_sign('public_image','image/webp',1000)", open: null },
+  { sig: 'upload_complete(uuid,bigint,text,text,bigint,bigint)', call: "upload_complete($1,1,'image/webp','https://x/y')", open: null },
   { sig: 'upload_completing(uuid)', call: 'upload_completing($1)', open: null },
   // 19c (0235): the profile picture. Takes an UPLOAD ID, never a URL, and derives the caller;
   // an id that is not the caller's answers `unknown`, the same as one that never existed.

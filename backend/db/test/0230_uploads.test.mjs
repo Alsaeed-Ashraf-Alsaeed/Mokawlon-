@@ -49,7 +49,7 @@ describe('0230 uploads', () => {
           false, `${role} has ${priv} on uploads`);
       }
     }
-    for (const fn of ['upload_sign(upload_kind,text,bigint)', 'upload_complete(uuid,bigint,text,text)', 'upload_completing(uuid)']) {
+    for (const fn of ['upload_sign(upload_kind,text,bigint,bigint,bigint)', 'upload_complete(uuid,bigint,text,text,bigint,bigint)', 'upload_completing(uuid)']) {
       const may = async (role) => (await db.query('SELECT has_function_privilege($1, $2, $3) AS v', [role, fn, 'EXECUTE'])).rows[0].v;
       assert.deepEqual([await may('mokawlon_app'), await may('mokawlon_worker'), await may('mokawlon_ro')], [true, false, false], fn);
     }

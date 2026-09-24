@@ -1937,9 +1937,17 @@ export interface Uploads {
   detachedAt: Timestamp | null;
   id: Generated<string>;
   kind: UploadKind;
+  /**
+   * A public image's medium size (`_m`), as signed; NULL with small_bytes when the photo was signed alone (0295).
+   */
+  mediumBytes: Int8 | null;
   objectKey: string;
   publicKey: string | null;
   publicUrl: string | null;
+  /**
+   * A public image's small size (`_s`), as signed; NULL with medium_bytes when the photo was signed alone (0295).
+   */
+  smallBytes: Int8 | null;
 }
 
 export interface VerificationDocuments {

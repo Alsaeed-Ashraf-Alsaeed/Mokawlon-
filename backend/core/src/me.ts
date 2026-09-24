@@ -556,6 +556,26 @@ export async function deleteMe(tx: Tx, codeHash: Buffer): Promise<DeleteOutcome>
 
 export type UploadKind = 'public_image' | 'verification_doc' | 'stage_evidence' | 'chat_image';
 
+/**
+ * A photo's two smaller sizes (0295): the app's ladder (`image_variants.dart`), by the app's own
+ * suffixes. The full size is the base key itself.
+ */
+export const RUNGS = [{ name: 'medium', suffix: '_m' }, { name: 'small', suffix: '_s' }] as const;
+export type RungName = (typeof RUNGS)[number]['name'];
+export type RungBytes = Record<RungName, number>;
+
+/**
+ * A size's key beside its base: the suffix before the last extension — `ImageVariants.pathFor`'s
+ * rule, character for character (a dot inside a directory, or at the very start, is not an
+ * extension). One rule on both sides, held by the same cases.
+ */
+export function rungKey(key: string, suffix: string): string {
+  const separator = key.lastIndexOf('/');
+  const dot = key.lastIndexOf('.');
+  if (dot <= separator || dot <= 0) return key + suffix;
+  return key.slice(0, dot) + suffix + key.slice(dot);
+}
+
 /** `publicKey` is null for the three private kinds: they are served where they were signed. */
 export interface UploadKeys {
   objectKey: string;
@@ -563,11 +583,13 @@ export interface UploadKeys {
   /** What the signature promised, so a caller can refuse BEFORE it moves anything (0233). */
   bytes: number;
   contentType: string;
+  /** The smaller sizes' signed bytes, or null for an object signed alone (0295). */
+  rungs: RungBytes | null;
 }
 
 export type SignOutcome =
   | { outcome: 'signed'; id: string; objectKey: string }
-  | { outcome: 'unsupported_type' | 'too_large' | 'daily_limit' };
+  | { outcome: 'unsupported_type' | 'unsupported_rungs' | 'too_large' | 'daily_limit' };
 
 /**
  * U1. The DATABASE mints the key (0230): a client that chose its own could write over
@@ -575,13 +597,14 @@ export type SignOutcome =
  * is the id to complete with and the key to sign a PUT for — never a URL to anywhere else.
  */
 export async function signUpload(
-  tx: Tx, kind: UploadKind, contentType: string, bytes: number,
+  tx: Tx, kind: UploadKind, contentType: string, bytes: number, rungs: RungBytes | null = null,
 ): Promise<SignOutcome> {
   const { rows: [r] } = await tx.query(
-    'SELECT outcome, id, object_key FROM upload_sign($1::upload_kind, $2, $3)', [kind, contentType, bytes]);
+    'SELECT outcome, id, object_key FROM upload_sign($1::upload_kind, $2, $3, $4, $5)',
+    [kind, contentType, bytes, rungs?.medium ?? null, rungs?.small ?? null]);
   switch (r?.outcome) {
     case 'signed': return { outcome: 'signed', id: String(r.id), objectKey: String(r.object_key) };
-    case 'unsupported_type': case 'too_large': case 'daily_limit': return { outcome: r.outcome };
+    case 'unsupported_type': case 'unsupported_rungs': case 'too_large': case 'daily_limit': return { outcome: r.outcome };
     default: throw new Error(`upload_sign answered '${String(r?.outcome)}'`);
   }
 }
@@ -599,19 +622,24 @@ export type CompleteOutcome =
  */
 export async function uploadKeys(tx: Tx, id: string): Promise<UploadKeys | 'unknown' | 'daily_limit'> {
   const { rows: [r] } = await tx.query(
-    'SELECT outcome, object_key, public_key, bytes, content_type FROM upload_completing($1)', [id]);
+    'SELECT outcome, object_key, public_key, bytes, content_type, medium_bytes, small_bytes FROM upload_completing($1)', [id]);
   if (r?.outcome === 'daily_limit' || r?.outcome === 'unknown') return r.outcome;
   if (r?.outcome !== 'ok') throw new Error(`upload_completing answered '${String(r?.outcome)}'`);
-  const keys = {
+  const sized = r.medium_bytes !== null && r.medium_bytes !== undefined;
+  const keys: UploadKeys = {
     objectKey: String(r.object_key),
     publicKey: r.public_key === null || r.public_key === undefined ? null : String(r.public_key),
     bytes: Number(r.bytes),
     contentType: String(r.content_type),
+    rungs: sized ? { medium: Number(r.medium_bytes), small: Number(r.small_bytes) } : null,
   };
   // EVERY NUMBER FINITE, adjacent to where it is read (mokawlon-a0, 19b): a SELECT that omits
   // a column this maps makes `Number(undefined)` NaN, every comparison below false, and every
   // upload refused — silently, and only in the arm a test with weak assertions never checks.
   if (!Number.isFinite(keys.bytes)) throw new Error('upload_completing did not answer a size');
+  if (keys.rungs && !(Number.isFinite(keys.rungs.medium) && Number.isFinite(keys.rungs.small))) {
+    throw new Error('upload_completing did not answer the sizes of a photo signed with them');
+  }
   return keys;
 }
 
@@ -626,9 +654,11 @@ export async function uploadKeys(tx: Tx, id: string): Promise<UploadKeys | 'unkn
  */
 export async function completeUpload(
   tx: Tx, id: string, bytes: number, contentType: string, publicUrl: string | null,
+  rungs: RungBytes | null = null,
 ): Promise<CompleteOutcome> {
   const { rows: [r] } = await tx.query(
-    'SELECT outcome, url FROM upload_complete($1, $2, $3, $4)', [id, bytes, contentType, publicUrl]);
+    'SELECT outcome, url FROM upload_complete($1, $2, $3, $4, $5, $6)',
+    [id, bytes, contentType, publicUrl, rungs?.medium ?? null, rungs?.small ?? null]);
   switch (r?.outcome) {
     case 'done': return { outcome: 'done', url: r.url === null || r.url === undefined ? null : String(r.url) };
     case 'unknown': case 'mismatch': return { outcome: r.outcome };
