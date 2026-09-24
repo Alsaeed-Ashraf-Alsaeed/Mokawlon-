@@ -299,8 +299,9 @@ backend/etl    npm test                 the suite; the db ones skip without a da
                 node src/load.mjs <name> load one collection (dry unless --commit)
                 node src/verify.mjs      every check, fails on any skip
 
-backend/api        npm test                 everything; the db ones skip without a database
-                npm run test:db          just those; REFUSES if it cannot connect
+backend/api        npm test                 everything; the db and store ones skip without one
+                npm run test:db          just the db ones; REFUSES if it cannot connect
+                npm run test:store       just the store ones; REFUSES without STORE_*
                 npm run typecheck        the compiler
                 npm run dev              run it locally — with the APP url; it refuses the owner
 ```

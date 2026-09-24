@@ -1,0 +1,201 @@
+// منصة مقاولون — what `object-store.ts` says a store MUST do, run against a real one (59c).
+//
+//   eval "$(CONTAINER=<yours> PORT=<free> ./scripts/store-dev-up.sh | tail -2 | sed 's/^ *//; s/ \\$//; s/^/export /')"
+//   npm run test:store
+//
+// The SDK is not the evidence: a presigned URL that looks right in a unit test says what the
+// SIGNER did, and only the store can say what it REFUSES. Every refusal below is paired with the
+// same PUT made correctly and accepted, so a URL that no store would take cannot pass as a store
+// that checks — and every refusal is followed by a HEAD, because the property is that nothing
+// landed, not that a status code came back.
+//
+// `npm test` sets MK_STORE_OPTIONAL=1 and this file skips, saying so. Without it, no store is a
+// FAILURE: a green run that reached no store checked nothing.
+import { test, describe, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { request as httpRequest } from 'node:http';
+import { request as httpsRequest } from 'node:https';
+import { GetBucketLifecycleConfigurationCommand, GetObjectLockConfigurationCommand, S3Client } from '@aws-sdk/client-s3';
+import { PUBLIC_BUCKET, storeFromEnv } from '../src/s3-store.ts';
+import type { ObjectStore, SignedPut } from '../src/object-store.ts';
+
+const REQUIRED = process.env.MK_STORE_OPTIONAL !== '1';
+const env = process.env;
+let store: ObjectStore | null = null, why = '';
+const run = `${process.pid}-${Date.now()}`;
+const made = new Set<string>();
+const key = (prefix: string, name: string): string => { const k = `${prefix}/t-${run}/${name}`; made.add(k); return k; };
+const bytes = (n: number, fill = 7): Uint8Array => new Uint8Array(n).fill(fill);
+
+before(async () => {
+  const got = storeFromEnv(env);
+  if (!got.store) {
+    why = got.reason ?? 'no store';
+    if (REQUIRED) throw new Error(`no store was reached (${why}) — every check below would have skipped`);
+    return;
+  }
+  store = got.store;
+  // THE STORE ANSWERS, before anything is concluded from what it refuses: a HEAD of nothing is
+  // null — not a throw, which is what a wrong endpoint or a wrong key would give.
+  assert.equal(await store.head(key('incoming', 'nothing-yet.webp')), null);
+});
+after(async () => { if (store) for (const k of made) await store.delete(k); });
+const needStore = (t: { skip: (m: string) => void }): boolean => { if (store) return false; t.skip(`no store: ${why}`); return true; };
+
+/** A PUT as a client makes it. fetch computes Content-Length from the body and refuses one set by
+ *  hand, so the length sent is the body's — what an honest client with the wrong bytes sends. */
+async function put(url: string, body: Uint8Array, headers: Record<string, string>): Promise<number> {
+  const { 'content-length': _ignored, ...rest } = headers;
+  const r = await fetch(url, { method: 'PUT', body, headers: rest });
+  await r.arrayBuffer();
+  return r.status;
+}
+/** A PUT with NO length at all — chunked, the shape of an upload that streams until it stops. */
+function putChunked(url: string, body: Uint8Array, headers: Record<string, string>): Promise<number> {
+  const { 'content-length': _ignored, ...rest } = headers;
+  const u = new URL(url);
+  const send = u.protocol === 'https:' ? httpsRequest : httpRequest;
+  return new Promise((resolve, reject) => {
+    const req = send({ method: 'PUT', hostname: u.hostname, port: u.port, path: u.pathname + u.search,
+      headers: { ...rest, 'transfer-encoding': 'chunked' } }, (res) => { res.resume(); res.on('end', () => resolve(res.statusCode ?? 0)); });
+    req.on('error', reject);
+    req.write(body.subarray(0, 3)); req.write(body.subarray(3)); req.end();
+  });
+}
+const refused = (status: number): boolean => status >= 400 && status < 500;
+
+describe('the store checks what was signed (59c)', () => {
+  test('the size, the type and the key are the STORE\'s to refuse: every other PUT is refused and nothing lands', async (t) => {
+    if (needStore(t)) return;
+    const k = key('incoming', 'sized.webp');
+    const s: SignedPut = await store!.signPut(k, 'image/webp', 10);
+    // Made for the address a phone reaches, which is where every PUT below is sent.
+    assert.equal(new URL(s.url).origin, new URL(String(env.STORE_PUBLIC_BASE)).origin);
+    const cases: [string, () => Promise<number>][] = [
+      ['one byte more', () => put(s.url, bytes(11), s.headers)],
+      ['one byte less', () => put(s.url, bytes(9), s.headers)],
+      ['no length: chunked, as long as it likes', () => putChunked(s.url, bytes(10), s.headers)],
+      ['another type', () => put(s.url, bytes(10), { ...s.headers, 'content-type': 'image/png' })],
+      ['a page', () => put(s.url, bytes(10), { ...s.headers, 'content-type': 'text/html' })],
+      ['no type', () => { const { 'content-type': _t, ...h } = s.headers; return put(s.url, bytes(10), h); }],
+      ['the write-once header dropped', () => { const { 'if-none-match': _w, ...h } = s.headers; return put(s.url, bytes(10), h); }],
+    ];
+    for (const [what, attempt] of cases) {
+      const status = await attempt();
+      assert.ok(refused(status), `${what}: the store took it (${status})`);
+      assert.equal(await store!.head(k), null, `${what}: something landed`);
+    }
+    // Another key under the same signature.
+    const other = key('incoming', 'elsewhere.webp');
+    assert.ok(refused(await put(s.url.replace('/sized.webp', '/elsewhere.webp'), bytes(10), s.headers)));
+    assert.equal(await store!.head(other), null);
+    // THE CONTROL: the same URL, the signed bytes, the signed headers — taken, and HEAD says so.
+    assert.equal(await put(s.url, bytes(10), s.headers), 200);
+    assert.deepEqual(await store!.head(k), { bytes: 10, contentType: 'image/webp' });
+  });
+
+  test('write-once: a second PUT to a used URL is refused, and the object U2 would check stays', async (t) => {
+    if (needStore(t)) return;
+    const k = key('stages', 'once.webp');
+    const s = await store!.signPut(k, 'image/webp', 10);
+    assert.equal(await put(s.url, bytes(10, 1), s.headers), 200);
+    assert.equal(await put(s.url, bytes(10, 2), s.headers), 412, 'the same size and type, other bytes: replaced');
+    const got = await fetch((await store!.signGet!(k, 60)).url);
+    assert.deepEqual(new Uint8Array(await got.arrayBuffer()), bytes(10, 1));
+  });
+});
+
+describe('what anonymous reaches (59c)', () => {
+  test('a private object is not served; a public one is, with its stored type and nosniff; neither bucket lists or takes a write', async (t) => {
+    if (needStore(t)) return;
+    const priv = key('incoming', 'unchecked.webp');
+    const s = await store!.signPut(priv, 'image/webp', 12);
+    assert.equal(await put(s.url, bytes(12, 3), s.headers), 200);
+    const endpoint = String(env.STORE_ENDPOINT).replace(/\/+$/, '');
+    const base = String(env.STORE_PUBLIC_BASE).replace(/\/+$/, '');
+    const privateBucket = env.STORE_PRIVATE_BUCKET || 'private';
+    for (const origin of [base, endpoint]) {
+      assert.equal((await fetch(`${origin}/${privateBucket}/${priv}`)).status, 403, `${origin}: an unchecked upload is served to anybody`);
+    }
+
+    const pub = key('public/images', 'checked.webp');
+    await store!.move(priv, pub);
+    const got = await fetch(store!.publicUrl(pub));
+    assert.equal(got.status, 200);
+    assert.equal(got.headers.get('content-type'), 'image/webp');
+    assert.equal(got.headers.get('x-content-type-options'), 'nosniff');
+    assert.deepEqual(new Uint8Array(await got.arrayBuffer()), bytes(12, 3));
+
+    for (const listing of [`${base}/${PUBLIC_BUCKET}/`, `${base}/${PUBLIC_BUCKET}/?list-type=2`, `${endpoint}/${privateBucket}/`, `${endpoint}/`]) {
+      const r = await fetch(listing);
+      const body = await r.text();
+      assert.equal(r.status, 403, `${listing} listed`);
+      assert.ok(!body.includes(`t-${run}`), `${listing} named an object`);
+    }
+    const stranger = key('public/images', 'anonymous.webp');
+    assert.equal((await fetch(store!.publicUrl(stranger), { method: 'PUT', body: bytes(3), headers: { 'content-type': 'image/webp' } })).status, 403);
+    assert.equal(await store!.head(stranger), null);
+    assert.equal((await fetch(store!.publicUrl(pub), { method: 'DELETE' })).status, 403);
+    assert.notEqual(await store!.head(pub), null, 'anonymous deleted a public image');
+  });
+});
+
+describe('move, delete and the signed GET (59c)', () => {
+  test('move copies inside the store and keeps the type; twice is harmless; moving nothing is not a success', async (t) => {
+    if (needStore(t)) return;
+    const from = key('incoming', 'moving.webp');
+    const to = key('public/images', 'moved.webp');
+    const s = await store!.signPut(from, 'image/webp', 20);
+    assert.equal(await put(s.url, bytes(20), s.headers), 200);
+    await store!.move(from, to);
+    assert.equal(await store!.head(from), null, 'the source survived the move');
+    assert.deepEqual(await store!.head(to), { bytes: 20, contentType: 'image/webp' });
+    await store!.move(from, to);
+    assert.deepEqual(await store!.head(to), { bytes: 20, contentType: 'image/webp' }, 'a retried move lost the object');
+    await assert.rejects(store!.move(key('incoming', 'never-sent.webp'), key('public/images', 'never.webp')), 'a move of nothing resolved');
+  });
+
+  test('delete is idempotent', async (t) => {
+    if (needStore(t)) return;
+    const k = key('verification', 'doc.pdf');
+    const s = await store!.signPut(k, 'application/pdf', 8);
+    assert.equal(await put(s.url, bytes(8), s.headers), 200);
+    await store!.delete(k);
+    assert.equal(await store!.head(k), null);
+    await store!.delete(k);
+  });
+
+  test('a signed GET reaches a private object; the same URL tampered with does not', async (t) => {
+    if (needStore(t)) return;
+    const k = key('stages', 'evidence.webp');
+    const s = await store!.signPut(k, 'image/webp', 6);
+    assert.equal(await put(s.url, bytes(6, 9), s.headers), 200);
+    const { url } = await store!.signGet!(k, 60);
+    const ok = await fetch(url);
+    assert.equal(ok.status, 200);
+    assert.deepEqual(new Uint8Array(await ok.arrayBuffer()), bytes(6, 9));
+    const bad = new URL(url);
+    bad.searchParams.set('X-Amz-Signature', '0'.repeat(64));
+    assert.equal((await fetch(bad)).status, 403);
+  });
+
+  test('the store expires incoming/ on its own — the sweep cannot find a PUT made after its row completed', async (t) => {
+    if (needStore(t)) return;
+    const client = new S3Client({
+      endpoint: String(env.STORE_ENDPOINT), region: env.STORE_REGION || 'us-east-1', forcePathStyle: true,
+      credentials: { accessKeyId: String(env.STORE_ACCESS_KEY_ID), secretAccessKey: String(env.STORE_SECRET_ACCESS_KEY) },
+    });
+    const rules = (await client.send(new GetBucketLifecycleConfigurationCommand({ Bucket: env.STORE_PRIVATE_BUCKET || 'private' }))).Rules ?? [];
+    const incoming = rules.filter((r) => r.Status === 'Enabled' && (r.Filter?.Prefix ?? r.Prefix) === 'incoming/' && (r.Expiration?.Days ?? 0) >= 1);
+    assert.equal(incoming.length, 1, JSON.stringify(rules));
+    assert.ok(incoming[0].Expiration!.Days! <= 1, 'kept longer than a day');
+    // AND NOTHING CAN BE LOCKED AGAINST DELETION. On a bucket made with object lock, an unsigned
+    // `x-amz-object-lock-*` on the PUT keeps the object past every sweep and every refusal —
+    // U2's own answer to a bad upload is to delete it. The buckets are made without it.
+    for (const bucket of [PUBLIC_BUCKET, env.STORE_PRIVATE_BUCKET || 'private']) {
+      await assert.rejects(client.send(new GetObjectLockConfigurationCommand({ Bucket: bucket })),
+        (e: Error) => e.name === 'ObjectLockConfigurationNotFoundError', `${bucket} can hold an object against deletion`);
+    }
+    client.destroy();
+  });
+});

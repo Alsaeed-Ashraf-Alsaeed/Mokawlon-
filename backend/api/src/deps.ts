@@ -50,6 +50,7 @@ import { authFromEnv } from './auth-config.ts';
 import { openRealtime, type Realtime } from './realtime.ts';
 import { readKek } from './totp.ts';
 import { providerFromEnv } from './nafath-provider.ts';
+import { storeFromEnv } from './s3-store.ts';
 
 export interface Built {
   deps: ServerDeps;
@@ -115,11 +116,17 @@ export async function depsFromEnv(
     // log hears it at boot, and /health names the live provider on every read.
     if (nafath.notice) reportFailure(health, 'nafath', nafath.notice);
     const nafathProbe = nafath.provider ? [{ name: 'nafath', run: async () => nafath.provider!.name }] : [];
+    // The object store (59c): none configured is allowed and reported once — U1/U2 answer 503
+    // not_configured — and a half-configured one is REFUSED, its reason naming variables only.
+    step = 'the object store is misconfigured';
+    const stored = storeFromEnv(env);
+    if (!stored.store) reportFailure(health, 'store', stored.reason ?? 'no object store is configured');
     step = 'the health probe could not be built';
     return {
       deps: {
         db, tx, probes: [databaseProbe((sql) => db.query(sql)), ...nafathProbe], keys, health, realtime, nidKey, nafath: nafath.provider, nafathHmacKey,
         ...(signIn.ok ? { auth: signIn.auth } : {}),
+        ...(stored.store ? { store: stored.store } : {}),
         trustProxy: env.TRUST_PROXY ? env.TRUST_PROXY.split(',').map((x) => x.trim()) : false,
       },
       close: async () => { await realtime.close(); await close(); },
@@ -132,7 +139,10 @@ export async function depsFromEnv(
     // read: `keysFromEnv` cannot throw, and the key is a PUBLIC key. The day this
     // step reads a private key, or fetches a key set from a URL, its failure can
     // carry what `config` promises not to — route it through the boundary then.
-    // (`mokawlon-2f`.)
+    // (`mokawlon-2f`.) The object store's step DOES read a secret, and keeps the
+    // promise by construction rather than by luck: `storeFromEnv` throws only
+    // sentences it wrote, naming variables, and refuses a malformed endpoint before
+    // any client exists — `s3-store.test.ts` pins that no value comes back (59c).
     throw new StartupRefused(`${step}: ${describeRejection(err)}`, 'config');
   }
 }

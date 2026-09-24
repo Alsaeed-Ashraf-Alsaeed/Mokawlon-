@@ -167,7 +167,8 @@ if [ "${MK_PREPUSH_DB:-1}" != "0" ]; then
   C=mk-pg-prepush; P=55499
   U="postgres://mokawlon_owner:dev@localhost:$P/mokawlon"
   echo "  backend/db: building $C on $P; $U"
-  trap 'docker rm -f '"$C"' >/dev/null 2>&1 || true; rm -f "$log"' EXIT
+  SC=mk-store-prepush; SP=55498
+  trap 'docker rm -f '"$C"' '"$SC"' >/dev/null 2>&1 || true; rm -f "$log"' EXIT
   run "backend/db build"  sh -c "cd backend/db && CONTAINER=$C PORT=$P ./sql/dev-up.sh"
   run "backend/db tests"  sh -c "cd backend/db && DATABASE_URL='$U' npm test --silent"
   # AND THE LOADER TESTS THAT NEED A SCHEMA, here rather than in the etl block
@@ -188,9 +189,18 @@ if [ "${MK_PREPUSH_DB:-1}" != "0" ]; then
   # under it. These are the only ones that would not.
   run "api + core queries (db)" \
     sh -c "cd backend/api && DATABASE_URL='$U' npm run test:db --silent"
+  # AND THE STORE'S OWN REFUSALS (59c), against a store of the hook's own on 55498, built and
+  # destroyed like the database above. Everything else about uploads is tested against a fake
+  # store that believes what it is told; this is the only check that a real one REFUSES a PUT
+  # of another size or type, keeps nothing anonymous can list, and replays the headers U2 has
+  # to look for. Seconds: the store starts in about three.
+  run "object store build" sh -c "cd backend/api && CONTAINER=$SC PORT=$SP ./scripts/store-dev-up.sh"
+  run "object store refuses (59c)" \
+    sh -c "cd backend/api && STORE_ENDPOINT=http://127.0.0.1:$SP STORE_PUBLIC_BASE=http://localhost:$SP STORE_ALLOW_HTTP=1 \
+      STORE_ACCESS_KEY_ID=mkdevaccess STORE_SECRET_ACCESS_KEY=mkdevsecret123 npm run test:store --silent"
 else
   printf '  %-34s%s\n' "backend/db tests" \
-    "SKIPPED BY REQUEST — MK_PREPUSH_DB=0 is set; four db-only checks did not run"
+    "SKIPPED BY REQUEST — MK_PREPUSH_DB=0 is set; six Docker checks did not run (four database, two object store)"
 fi
 
 [ "$fail" -eq 0 ] || { echo "pre-push: refused. --no-verify to override."; exit 1; }

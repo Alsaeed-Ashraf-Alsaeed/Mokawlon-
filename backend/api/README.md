@@ -9,6 +9,7 @@ response schemas (`server.ts`), the health check, the key set, and `main.ts`.
 ```
 npm test            # node --test over test/**/*.test.ts
 npm run test:db     # the ones that need a schema (DATABASE_URL required)
+npm run test:store  # the ones that need an object store (STORE_* required; scripts/store-dev-up.sh)
 npm run typecheck   # tsc --noEmit
 npm run dev         # node --watch src/main.ts
 ```
@@ -36,7 +37,9 @@ commit that wrote the de-numbering rule down.)
 So the split is stated and the integers are not. `npm test` prints both numbers
 every time it runs, which is a better source than a sentence, and
 `npm run test:db` REFUSES rather than skipping — a database is required unless
-`MK_DB_OPTIONAL=1` says otherwise, and only the broad `npm test` says it.
+`MK_DB_OPTIONAL=1` says otherwise, and only the broad `npm test` says it. The
+same holds for `*.store.test.ts` and `npm run test:store`, with a store instead
+of a database and `MK_STORE_OPTIONAL=1` instead (59c).
 
 They are not orphaned: they run in the CI database job, which has a migrated
 schema, and in `pre-push`, which builds a database of its own and now does so on
@@ -162,11 +165,17 @@ answer 503 `not_configured`, and a store that is there and will not answer is 50
 and moved to `public/images/…` only once U2 has asked the store what it received and been
 told the size and type that were signed (0233) — so an unchecked object is never at an
 address anybody can fetch. U2 is retryable across a crash between the move and the
-completion: it looks for the bytes at both addresses. Whoever implements `object-store.ts`
-against MinIO must, and the reasons are at the seam: bind the content TYPE and LENGTH into
-the signature (an S3 POST policy, or SigV4 signing both headers) — a URL that signs only the
-key lets a signed-in caller PUT 8 MB of anything, a hundred times a day; serve ONLY the
-`public/` prefix anonymously, with the stored type and `X-Content-Type-Options: nosniff`;
+completion: it looks for the bytes at both addresses. The implementation is
+`src/s3-store.ts` (59c), configured by `STORE_ENDPOINT`, `STORE_ACCESS_KEY_ID`,
+`STORE_SECRET_ACCESS_KEY` and `STORE_PUBLIC_BASE` — all four or none; half, or a value that is
+not an origin, refuses to start — and proven against a real store by `npm run test:store`.
+What ANY implementation must do, with the reasons at the seam: bind the content TYPE and
+LENGTH into the signature (an S3 POST policy, or SigV4 signing both headers) — a URL that signs
+only the key lets a signed-in caller PUT 8 MB of anything, a hundred times a day; sign every
+URL for the PUBLIC origin, since SigV4 signs the host and a URL made for the store's wg0
+address reaches no phone; make the PUT write-once; serve ONLY the
+`public/` prefix anonymously, and there only GetObject — never ListBucket, which names every
+photo, a rejected listing's included — with the stored type and `X-Content-Type-Options: nosniff`;
 make `move` an in-store copy (never a stream through this process) that is safe to call
 twice and that FAILS rather than reporting success while the source object is still there —
 a half-move reported as done completes the row, and the leftover source is then outside the

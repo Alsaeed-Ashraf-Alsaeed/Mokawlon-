@@ -369,8 +369,10 @@ The cycle, in order, and the order is the point:
    `npm run test:db` with a `DATABASE_URL`, and the pre-push hook runs it only
    when `MK_PREPUSH_DB` is not `0` — set it to `0`, as a machine without Docker
    must, and the hook itself prints `SKIPPED BY REQUEST` while still passing.
-   So say: `tsc --noEmit`, `npm test` **and** `test:db` with a URL,
-   `MK_PREPUSH_DB` unset, plus a mutation round on anything new. Review by
+   So say: `tsc --noEmit`, `npm test` **and** `test:db` with a URL (and
+   `test:store` with a store, for anything that touches uploads — `npm test`
+   skips those the same way), `MK_PREPUSH_DB` unset, plus a mutation round on
+   anything new. Review by
    agent and review by tooling are not interchangeable — two rounds this week
    were spent on something `tsc` would have caught, and a round spent that way
    is the round wasted.

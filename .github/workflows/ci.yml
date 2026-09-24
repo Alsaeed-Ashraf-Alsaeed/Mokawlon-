@@ -215,16 +215,19 @@ jobs:
         working-directory: backend/etl
 
   api:
-    # The read-side API. Nothing here touches a database or a network:
-    # `buildServer` takes its probes and its key set as arguments, so the tests
-    # hand it both and the two endpoints can be driven through `app.inject()`.
+    # The API's own suite touches no database: `buildServer` takes its probes,
+    # its key set and its store as arguments, so the tests hand it all three and
+    # drive the routes through `app.inject()` (the database half is the db job's
+    # `test:db`). The one thing here that reaches a network is the object store
+    # the last two steps build — a store is the only thing that can show what a
+    # store refuses.
     #
     # That is deliberate rather than convenient. `/health` and a JWKS endpoint
     # share one failure mode — going green because the thing they report on does
     # not exist yet — so both are built to REFUSE when unconfigured, and a suite
     # that needed a live database to prove it would be one more thing that
-    # skips. Every test in this job is a refusal case.
-    name: backend/api — health and JWKS
+    # skips.
+    name: backend/api — routes, and the object store's refusals
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -244,6 +247,23 @@ jobs:
       - name: Tests
         run: npm test
         working-directory: backend/api
+      # THE STORE'S OWN REFUSALS (59c). `npm test` skips them, saying so, because they need a
+      # store; this builds the runner's own with the script a developer runs — a CI-only way to
+      # build it would be a second definition of the store, the db job's argument for dev-up.sh.
+      - name: A store of the runner's own
+        run: CONTAINER=mk-store PORT=9000 ./scripts/store-dev-up.sh
+        working-directory: backend/api
+      - name: The store refuses what was not signed, and anonymous reaches only public images
+        run: npm run test:store
+        working-directory: backend/api
+        env:
+          # Two names for one store, as production has two addresses: every URL is signed
+          # for the public one, and a URL signed for the endpoint would fail here.
+          STORE_ENDPOINT: http://127.0.0.1:9000
+          STORE_PUBLIC_BASE: http://localhost:9000
+          STORE_ALLOW_HTTP: '1'
+          STORE_ACCESS_KEY_ID: mkdevaccess
+          STORE_SECRET_ACCESS_KEY: mkdevsecret123
 
   mobile:
     # Analyze clean, 949 tests here and 959 locally; the difference is goldens. The Flutter version is pinned rather than
