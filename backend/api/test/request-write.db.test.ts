@@ -378,6 +378,42 @@ describe('editing a project, and the customer\'s own (D4, D9, D10)', () => {
     } finally { await app.close(); }
   });
 
+  test('an edit tells the applicant with a stake — through the door, once a quarter hour; a refused edit tells nobody (H4g-1c)', async (t) => {
+    if (needDb(t)) return;
+    const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
+    try {
+      const created = await post(app, draft({ details: 'تركيب مكيفات سبليت في ثلاث غرف وصالة كبيرة' }));
+      assert.equal(created.statusCode, 200, created.body);
+      const { id } = created.json();
+      // Opened by the owner: a quote is filed only on an open project (`applications_gate`).
+      await owner!.query("UPDATE requests SET status = 'open', published_at = now() WHERE id = $1", [id]);
+      // A contractor with a pending quote on it, made by the owner: D13 is another suite's.
+      const applicant = (await owner!.query(
+        `INSERT INTO accounts (phone, name, is_canary) VALUES ($1, 'مقاول', true)
+         ON CONFLICT (phone) DO UPDATE SET name = excluded.name RETURNING id`, [STRANGER])).rows[0].id as string;
+      await owner!.query('INSERT INTO contractor_profiles (account_id) VALUES ($1) ON CONFLICT DO NOTHING', [applicant]);
+      await owner!.query("INSERT INTO applications (request_id, contractor_id, message, price) VALUES ($1, $2, 'عرض', 1000)", [id, applicant]);
+      const told = async () => (await owner!.query(
+        "SELECT title, actor_id, by_system FROM notifications WHERE account_id = $1 AND target_id = $2 AND type = 'requestUpdate'",
+        [applicant, id])).rows;
+      assert.deepEqual(await told(), [], 'the quote itself told the applicant something');
+      const edit = (over: Record<string, unknown>) =>
+        app.inject({ method: 'PATCH', url: `/api/v1/requests/${id}`, headers: me.headers, payload: draft(over) });
+      assert.equal((await edit({ details: 'تركيب مكيفات سبليت في أربع غرف وصالة كبيرة' })).statusCode, 200);
+      assert.deepEqual(await told(), [{ title: 'تم تعديل تفاصيل الطلب', actor_id: me.id, by_system: false }]);
+      // A second save within the quarter hour is the same edit to the contractor.
+      assert.equal((await edit({ details: 'تركيب مكيفات سبليت في خمس غرف وصالة كبيرة' })).statusCode, 200);
+      assert.equal((await told()).length, 1, 'the applicant was told twice within a quarter hour');
+      // A refused edit tells nobody — the door is the last step, after the galleries: this refusal
+      // lands in `request_photos_set`, after the row was already written and rolled back.
+      await owner!.query("UPDATE notifications SET created_at = now() - interval '16 minutes' WHERE account_id = $1 AND target_id = $2", [applicant, id]);
+      const refused = await edit({ siteUploadIds: ['01890a5d-ac96-774b-bcce-b30209a00999'] });
+      assert.equal(refused.statusCode, 409, refused.body);
+      assert.equal(refused.json().error.reason, 'unknown_photo');
+      assert.equal((await told()).length, 1, 'a refused edit told the applicant');
+    } finally { await app.close(); }
+  });
+
   test('core is reached directly too, with the real grants behind it', async (t) => {
     if (needDb(t)) return;
     const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });

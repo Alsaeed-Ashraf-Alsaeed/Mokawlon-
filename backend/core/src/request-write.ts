@@ -274,6 +274,10 @@ export async function editRequest(tx: Queryer, id: string, draft: RequestDraft):
     return { outcome: refusal };
   }
   await tx.query('RELEASE SAVEPOINT request_edit');
+  // The applicants with a stake are told by the door (0299) — in this transaction, so a refused
+  // edit tells nobody, and once per applicant per quarter hour, so three saves are one edit to
+  // them. Firebase's client did this from the phone (`_notifyApplicants`); the API's cannot.
+  await tx.query('SELECT request_edit_tells_applicants($1)', [id]);
   return { outcome: 'saved', status: String(row.status) };
 }
 
