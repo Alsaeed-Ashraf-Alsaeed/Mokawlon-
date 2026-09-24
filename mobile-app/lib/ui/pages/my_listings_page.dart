@@ -292,7 +292,13 @@ class _MyListingsPageState extends State<MyListingsPage> {
     final ListingsCubit cubit = context.read<ListingsCubit>();
     switch (action) {
       case 'edit':
-        _openComposer(existing: listing);
+        // Whole, not the card: on the API the card has no description, no specs and no
+        // uploads, and the form puts the listing back exactly as it is (H4d-2).
+        setState(() => _busyIds.add(listing.id));
+        final Listing? whole = await cubit.mineDetail(listing.id);
+        if (!mounted) return;
+        setState(() => _busyIds.remove(listing.id));
+        _openComposer(existing: whole ?? listing);
         return;
       case 'toggleActive':
         setState(() => _busyIds.add(listing.id));

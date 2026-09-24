@@ -16,6 +16,7 @@ import 'package:real_state/data/posted_since.dart';
 import 'package:real_state/data/api/api_config.dart';
 import 'package:real_state/data/api/api_client.dart';
 import 'package:real_state/data/api/listings_api.dart';
+import 'package:real_state/data/api/listings_owner.dart';
 import 'package:real_state/data/api/listings_writes.dart';
 import 'package:real_state/data/api/listings_reads.dart';
 import 'package:real_state/data/web_services/users_firestore/listings_firestore.dart';
@@ -47,21 +48,24 @@ class ListingsCubit extends Cubit<ListingsStates> {
     ListingsFirestore? listingsFirestore,
     ListingsReads? listingsReads,
     ListingsWrites? listingsWrites,
+    ListingsOwnerReads? listingsOwner,
     NotificationsFirestore? notificationsFirestore,
   }) : this._(
           listingsFirestore ?? ListingsFirestore(),
           listingsReads,
           listingsWrites,
+          listingsOwner,
           notificationsFirestore ?? NotificationsFirestore(),
         );
 
   // The public reads come from the API when the build names one
   // (`--dart-define=API_URL=…`), else from Firestore — the same instance the
   // writes still use. A test hands in either.
-  ListingsCubit._(ListingsFirestore listings, ListingsReads? reads, ListingsWrites? writes, NotificationsFirestore notifications)
+  ListingsCubit._(ListingsFirestore listings, ListingsReads? reads, ListingsWrites? writes, ListingsOwnerReads? owner, NotificationsFirestore notifications)
       : _listings = listings,
         _reads = reads ?? (ApiConfig.enabled ? ListingsApi.fromEnvironment() : listings),
         _writes = writes ?? (ApiConfig.enabled ? ListingsWritesApi.fromEnvironment() : listings),
+        _owner = owner ?? (ApiConfig.enabled ? ListingsOwnerApi.fromEnvironment() : listings),
         _notifications = notifications,
         super(ListingsInitialState());
 
@@ -75,6 +79,11 @@ class ListingsCubit extends Cubit<ListingsStates> {
   /// the same Firestore the owner reads still use. The one that tells the
   /// moderators itself is the one that says so.
   final ListingsWrites _writes;
+
+  /// «عروضي» and one of mine whole (H4d-2): the API when the build names one, else
+  /// the same Firestore. The owner's reads are neither the public reads nor the
+  /// writes — every state, and on the API the uploads an edit sends back.
+  final ListingsOwnerReads _owner;
 
   /// The submit doorbell to the admins, and nothing else.
   ///
@@ -458,7 +467,7 @@ class ListingsCubit extends Cubit<ListingsStates> {
       loadingMore: mine.isNotEmpty && more,
     ));
     try {
-      final ListingsPage page = await _listings.fetchMine(
+      final ListingsPage page = await _owner.fetchMine(
         phone,
         startAfter: more ? _mineCursor : null,
       );
@@ -610,6 +619,18 @@ class ListingsCubit extends Cubit<ListingsStates> {
         error: _describeError(e),
       ));
       return false;
+    }
+  }
+
+  /// One of mine, whole, for the edit form (H4d-2): on the API every field and each
+  /// photograph's upload, which the card in «عروضي» does not carry; on Firestore the
+  /// document. Null when it could not be read — the caller opens what it has.
+  Future<Listing?> mineDetail(String id) async {
+    try {
+      return await _owner.fetchMineDetail(id);
+    } catch (e, s) {
+      _logError('mineDetail', e, s);
+      return null;
     }
   }
 

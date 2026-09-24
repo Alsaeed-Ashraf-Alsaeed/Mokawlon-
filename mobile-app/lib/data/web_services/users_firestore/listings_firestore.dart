@@ -3,6 +3,7 @@
 // المؤلف: السيد بدير
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:real_state/data/api/listings_reads.dart';
+import 'package:real_state/data/api/listings_owner.dart';
 import 'package:real_state/data/api/listings_writes.dart';
 import 'package:real_state/data/api/page.dart';
 export 'package:real_state/data/api/page.dart' show PageCursor;
@@ -82,7 +83,7 @@ class ListingsPage {
 /// inside the fetched page. A range filter per facet is what would multiply
 /// the index file past reason; adding a server-side filter here means adding
 /// an index there first.
-class ListingsFirestore implements ListingsReads, ListingsWrites {
+class ListingsFirestore implements ListingsReads, ListingsWrites, ListingsOwnerReads {
   /// Firestore does not tell the moderators; the cubit writes their inbox after the write.
   @override
   bool get moderatorsAreTold => false;
@@ -199,6 +200,7 @@ class ListingsFirestore implements ListingsReads, ListingsWrites {
   ///
   /// Every status on purpose: this is the page where a seller finds out that
   /// something is still in review or was refused, and reads the reason.
+  @override
   Future<ListingsPage> fetchMine(
     String phone, {
     PageCursor? startAfter,
@@ -228,6 +230,11 @@ class ListingsFirestore implements ListingsReads, ListingsWrites {
       limit: limit ?? queueLimit,
     );
   }
+
+  /// One of mine, whole: the document itself — Firestore carries every field and the
+  /// addresses, and the owner may read their own row in any state (H4d-2).
+  @override
+  Future<Listing?> fetchMineDetail(String id) => fetchOne(id);
 
   @override
   Future<Listing?> fetchOne(String id) async {

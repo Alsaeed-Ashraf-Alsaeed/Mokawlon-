@@ -222,7 +222,7 @@ class _ListingFormPageState extends State<ListingFormPage> {
       _negotiable = existing.priceNegotiable;
       _specs.addAll(existing.specs);
     }
-    _images = PickedPhoto.fromUrls(existing?.images);
+    _images = PickedPhoto.paired(existing?.images, existing?.uploadIds);
     _city = existing?.city ?? widget.user.location;
     // The 'الكل' sentinel is a filter value, not a place — an account that
     // holds it must not leak it into the form.

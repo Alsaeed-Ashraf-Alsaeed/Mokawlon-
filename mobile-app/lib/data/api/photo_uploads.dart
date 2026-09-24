@@ -32,6 +32,17 @@ class PickedPhoto {
   static List<PickedPhoto> fromUrls(Iterable<String>? urls) =>
       <PickedPhoto>[for (final String u in urls ?? const <String>[]) PickedPhoto(url: u)];
 
+  /// A listing's addresses beside the uploads behind them, by position (H4d-2):
+  /// null where the migration carried an address alone, and everywhere when a
+  /// Firestore listing carries no uploads at all.
+  static List<PickedPhoto> paired(Iterable<String>? urls, List<String?>? uploadIds) {
+    final List<String> list = <String>[...?urls];
+    return <PickedPhoto>[
+      for (int i = 0; i < list.length; i++)
+        PickedPhoto(url: list[i], uploadId: uploadIds != null && i < uploadIds.length ? uploadIds[i] : null),
+    ];
+  }
+
   /// The form a draft keeps (H4c-2): the bare address when there is no upload —
   /// so a Firebase build's drafts are byte for byte what they were, and a draft
   /// written today reads back on a build that knows only strings — and a map
