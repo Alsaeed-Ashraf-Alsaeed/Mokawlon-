@@ -9,6 +9,7 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../data.dart';
+import '../../data/api/photo_uploads.dart';
 import '../../data/models/asked_service_model.dart';
 import '../../data/models/company_model.dart';
 import '../../data/projects/project_schema.dart';
@@ -143,8 +144,8 @@ class _RequestFormPageState extends State<RequestFormPage> {
 
   // Step 6 — how it reads.
   late final TextEditingController _details;
-  late List<String> _images;
-  late List<String> _inspiration;
+  late List<PickedPhoto> _images;
+  late List<PickedPhoto> _inspiration;
 
   bool _busy = false;
   String? _error;
@@ -199,10 +200,8 @@ class _RequestFormPageState extends State<RequestFormPage> {
       _services = <String>[...widget.initialServices.take(_Limits.trades)];
     }
 
-    _images = <String>[...?existing?.images];
-    _inspiration = <String>[
-      ...(existing?.inspirationImages ?? widget.initialInspiration),
-    ];
+    _images = PickedPhoto.fromUrls(existing?.images);
+    _inspiration = PickedPhoto.fromUrls(existing?.inspirationImages ?? widget.initialInspiration);
     _city = existing?.location ?? widget.user.location;
     // The 'الكل' sentinel is a filter value, not a place — an account holding
     // it must not leak it into a document the board filters on.
@@ -243,8 +242,8 @@ class _RequestFormPageState extends State<RequestFormPage> {
         'services': _services,
         'isUrgent': _isUrgent,
         'details': _details.text,
-        'images': _images,
-        'inspiration': _inspiration,
+        'images': _images.toDraft(),
+        'inspiration': _inspiration.toDraft(),
       };
 
   Future<void> _saveDraft() async {
@@ -335,9 +334,8 @@ class _RequestFormPageState extends State<RequestFormPage> {
       _services = _strings(d['services']).take(_Limits.trades).toList();
       _isUrgent = d['isUrgent'] == true;
       _details.text = (d['details'] ?? '').toString();
-      _images = _strings(d['images']).take(kMaxRequestImages).toList();
-      _inspiration =
-          _strings(d['inspiration']).take(kMaxRequestImages).toList();
+      _images = PickedPhoto.listFromDraft(d['images'], max: kMaxRequestImages);
+      _inspiration = PickedPhoto.listFromDraft(d['inspiration'], max: kMaxRequestImages);
       _draftRestored = true;
     });
   }
@@ -502,8 +500,8 @@ class _RequestFormPageState extends State<RequestFormPage> {
       services: _services,
       budgetMin: num.tryParse(_budgetMin.text.trim()) ?? 0,
       budgetMax: num.tryParse(_budgetMax.text.trim()) ?? 0,
-      images: _images,
-      inspirationImages: _inspiration,
+      images: _images.urls,
+      inspirationImages: _inspiration.urls,
       isUrgent: _isUrgent,
       locationUrl: AskedService.mapsUrlOrEmpty(_locationUrl.text.trim()),
       projectType: spec.key,
@@ -1166,10 +1164,10 @@ class _RequestFormPageState extends State<RequestFormPage> {
           'اختياري وحتى $kMaxRequestImages — صورة واحدة توفّر زيارة معاينة'),
       SizedBox(height: 8.h),
       SitePhotoPicker(
-        cubit: widget.cubit,
-        urls: _images,
+        upload: widget.cubit.uploadPublicPhoto,
+        photos: _images,
         enabled: !_busy,
-        onChanged: (List<String> next) => setState(() => _images = next),
+        onChanged: (List<PickedPhoto> next) => setState(() => _images = next),
       ),
       if (_inspiration.isNotEmpty) ...<Widget>[
         SizedBox(height: 20.h),
@@ -1179,10 +1177,10 @@ class _RequestFormPageState extends State<RequestFormPage> {
                 : 'من ${widget.inspirationSource}'),
         SizedBox(height: 8.h),
         SitePhotoPicker(
-          cubit: widget.cubit,
-          urls: _inspiration,
+          upload: widget.cubit.uploadPublicPhoto,
+          photos: _inspiration,
           enabled: !_busy,
-          onChanged: (List<String> next) =>
+          onChanged: (List<PickedPhoto> next) =>
               setState(() => _inspiration = next),
         ),
       ],

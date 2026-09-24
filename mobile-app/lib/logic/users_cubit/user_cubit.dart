@@ -9,6 +9,8 @@ import 'package:real_state/data/api/me_api.dart';
 import 'package:real_state/data/api/secure_token_store.dart';
 import 'package:real_state/data/api/contractors_api.dart';
 import 'package:real_state/data/api/contractors_reads.dart';
+import 'package:real_state/data/api/photo_uploads.dart';
+import 'package:real_state/data/api/uploads_api.dart';
 import 'package:real_state/data/arabic_text.dart';
 import 'package:real_state/data/models/my_offer.dart';
 import 'package:real_state/data/models/service_application_model.dart';
@@ -63,6 +65,16 @@ class UsersCubit extends Cubit<UserStates> {
       contractorsReads ?? (ApiConfig.enabled ? ContractorsApi.fromEnvironment() : usersFirestore);
   UserModel? currentUserModel;
   Storage storage = Storage();
+
+  /// Where a picked public photo goes (H4c-2): the API's U1/U2 when the build
+  /// names one, else the same `storage` the writes use — chosen once, on first
+  /// use, like [contractorsReads], because tests inject after construction.
+  PhotoUploads? photoUploads;
+  PhotoUploads? _uploadsChosen;
+  PhotoUploads get _uploads => _uploadsChosen ??= photoUploads ??
+      (ApiConfig.enabled
+          ? ApiPhotoUploads(UploadsApi(ApiClient.fromEnvironment(tokens: SecureTokenStore())))
+          : FirebasePhotoUploads(storage));
 
   /// Writes inbox documents, which is also what triggers push delivery — see
   /// [NotificationEvents]. Held here rather than reached for through a
@@ -1877,6 +1889,18 @@ class UsersCubit extends Cubit<UserStates> {
   Future<String> uploadImage(File file, String name) async {
     return await storage.uploadImage(file, name);
   }
+
+  /// A photo anyone may see — a listing's, a property's, an announcement's, a
+  /// request's — to whichever store this build writes (H4c-2): the address, and
+  /// on the API the upload id the write routes take.
+  Future<PickedPhoto> uploadPublicPhoto(File file) => _uploads.uploadPublicImage(file);
+
+  /// A milestone's photograph goes where the plan goes. The plan's writes are
+  /// Firestore in every build until the plans batch moves them, so this is
+  /// Firebase Storage in every build — one named seam for that batch to move,
+  /// rather than the public uploader reached by accident for evidence only the
+  /// two parties may see.
+  Future<PickedPhoto> uploadStagePhoto(File file) => FirebasePhotoUploads(storage).uploadPublicImage(file);
 
   Future updateHourRateFormCubit(
       {required String rate, required BuildContext context}) async {

@@ -10,6 +10,7 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../data.dart';
+import '../../data/api/photo_uploads.dart';
 import '../../data/marketplace/listing_schema.dart';
 import '../../data/models/company_model.dart';
 import '../../data/web_services/users_firestore/session.dart';
@@ -155,7 +156,7 @@ class _ListingFormPageState extends State<ListingFormPage> {
   late final TextEditingController _description;
   late final TextEditingController _brand;
   late final TextEditingController _model;
-  late List<String> _images;
+  late List<PickedPhoto> _images;
 
   bool _busy = false;
   String? _error;
@@ -221,7 +222,7 @@ class _ListingFormPageState extends State<ListingFormPage> {
       _negotiable = existing.priceNegotiable;
       _specs.addAll(existing.specs);
     }
-    _images = <String>[...?existing?.images];
+    _images = PickedPhoto.fromUrls(existing?.images);
     _city = existing?.city ?? widget.user.location;
     // The 'الكل' sentinel is a filter value, not a place — an account that
     // holds it must not leak it into the form.
@@ -269,7 +270,7 @@ class _ListingFormPageState extends State<ListingFormPage> {
         'description': _description.text,
         'brand': _brand.text,
         'model': _model.text,
-        'images': _images,
+        'images': _images.toDraft(),
       };
 
   Future<void> _saveDraft() async {
@@ -344,10 +345,7 @@ class _ListingFormPageState extends State<ListingFormPage> {
       _brand.text = (d['brand'] ?? '').toString();
       _model.text = (d['model'] ?? '').toString();
       if (d['images'] is List) {
-        _images = (d['images'] as List)
-            .whereType<String>()
-            .take(kMaxListingImages)
-            .toList();
+        _images = PickedPhoto.listFromDraft(d['images'], max: kMaxListingImages);
       }
     });
   }
@@ -507,7 +505,7 @@ class _ListingFormPageState extends State<ListingFormPage> {
       // which had a second control for the same fact and could contradict it.
       deliveryAvailable: deliveryAvailableFor(_deliveryScope),
       deliveryScope: _deliveryScope,
-      images: _isWanted ? <String>[] : _images,
+      images: _isWanted ? <String>[] : _images.urls,
       specs: Map<String, dynamic>.from(_specs)
         ..removeWhere((String key, dynamic value) => value == null),
       // An edit keeps its original date — no queue jumping; the run restarts.
@@ -1195,11 +1193,11 @@ class _ListingFormPageState extends State<ListingFormPage> {
         ),
         SizedBox(height: 8.h),
         SitePhotoPicker(
-          cubit: context.read<UsersCubit>(),
-          urls: _images,
+          upload: context.read<UsersCubit>().uploadPublicPhoto,
+          photos: _images,
           enabled: !_busy,
           maxImages: kMaxListingImages,
-          onChanged: (List<String> next) => setState(() => _images = next),
+          onChanged: (List<PickedPhoto> next) => setState(() => _images = next),
         ),
       ],
       SizedBox(height: 18.h),

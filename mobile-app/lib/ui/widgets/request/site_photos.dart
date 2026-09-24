@@ -21,9 +21,10 @@
 /// ## Cost
 ///
 /// Nothing here adds a Firestore read: the URLs ride on the request document
-/// every listing already fetches. [Storage.uploadImage] stores each photo at
-/// three sizes, so a card pulls a ~30 KB thumbnail and only [SitePhotoViewer]
-/// pays for the full-size file.
+/// every listing already fetches. The upload — [Storage.uploadImage] today,
+/// the API's U1/U2 in an API build, the same ladder either way — stores each
+/// photo at three sizes, so a card pulls a ~30 KB thumbnail and only
+/// [SitePhotoViewer] pays for the full-size file.
 library;
 
 import 'dart:io';
@@ -32,8 +33,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:image_picker/image_picker.dart';
 
+import '../../../data/api/photo_uploads.dart';
 import '../../../data/models/asked_service_model.dart';
-import '../../../logic/users_cubit/user_cubit.dart';
 import '../../../styles/app_theme.dart';
 import '../../../styles/motion.dart';
 import '../home/remote_image.dart';
@@ -41,26 +42,39 @@ import '../home/remote_image.dart';
 
 /// The editable grid used while composing or editing a request.
 ///
-/// Owns nothing but the picker: the list of URLs lives with the caller, which
+/// Owns nothing but the picker: the list of photos lives with the caller, which
 /// is what lets the same widget serve the create sheet (a list that has never
 /// been written) and the edit sheet (a list read back off the server).
+///
+/// Each photo is a [PickedPhoto] — the address, and on an API build the upload
+/// id the write routes take (H4c-2). The picker does not know which store it is
+/// talking to: [upload] is the caller's, and each form hands in the one for
+/// what it is uploading, so a milestone's photograph and a listing's cannot go
+/// to the same place by accident.
 class SitePhotoPicker extends StatefulWidget {
   const SitePhotoPicker({
     super.key,
-    required this.cubit,
-    required this.urls,
+    required this.upload,
+    required this.photos,
     required this.onChanged,
     this.enabled = true,
     this.maxImages = kMaxRequestImages,
+    this.pickFiles,
   });
 
-  final UsersCubit cubit;
+  /// Where a picked file goes — `UsersCubit.uploadPublicPhoto` for everything a
+  /// visitor may see, and a store of its own for what they may not.
+  final Future<PickedPhoto> Function(File file) upload;
 
   /// Already-uploaded photos, newest last. Never mutated in place — every
   /// change goes back through [onChanged] as a fresh list.
-  final List<String> urls;
+  final List<PickedPhoto> photos;
 
-  final ValueChanged<List<String>> onChanged;
+  final ValueChanged<List<PickedPhoto>> onChanged;
+
+  /// The gallery, behind a seam: the platform's picker needs a platform, and a
+  /// widget test has none. Null means the system gallery.
+  final Future<List<XFile>> Function()? pickFiles;
 
   /// Cleared while the sheet is submitting, so a photo cannot be added to a
   /// request that is already on its way to Firestore.
@@ -93,14 +107,16 @@ class _SitePhotoPickerState extends State<SitePhotoPicker> {
 
   bool get _busy => _uploading > 0;
 
-  int get _remaining => widget.maxImages - widget.urls.length;
+  int get _remaining => widget.maxImages - widget.photos.length;
+
+  static Future<List<XFile>> _gallery() => ImagePicker().pickMultiImage();
 
   Future<void> _pick() async {
     if (!widget.enabled || _busy || _remaining <= 0) return;
 
     List<XFile> picked;
     try {
-      picked = await ImagePicker().pickMultiImage();
+      picked = await (widget.pickFiles ?? _gallery)();
     } catch (_) {
       if (!mounted) return;
       setState(() => _error = 'تعذر فتح معرض الصور');
@@ -122,22 +138,19 @@ class _SitePhotoPickerState extends State<SitePhotoPicker> {
           : null;
     });
 
-    // Accumulated locally rather than read back off `widget.urls` each time
+    // Accumulated locally rather than read back off `widget.photos` each time
     // round. `onChanged` reaches the parent's `setState`, but this widget's
-    // `urls` field only takes the new value when the parent actually rebuilds
+    // `photos` field only takes the new value when the parent actually rebuilds
     // — a frame later. Two uploads that complete inside one frame would
     // therefore both append to the *same* stale list, and the first photo would
     // silently disappear.
-    final List<String> accumulated = <String>[...widget.urls];
+    final List<PickedPhoto> accumulated = <PickedPhoto>[...widget.photos];
 
     int failed = 0;
     for (final XFile file in accepted) {
-      String? url;
+      PickedPhoto? photo;
       try {
-        url = await widget.cubit.uploadImage(
-          File(file.path),
-          file.path.split('/').last,
-        );
+        photo = await widget.upload(File(file.path));
       } catch (_) {
         failed++;
       }
@@ -148,9 +161,9 @@ class _SitePhotoPickerState extends State<SitePhotoPicker> {
       // and a thumbnail appearing as each one lands is the difference between
       // "it is working" and "it has frozen".
       setState(() => _uploading--);
-      if (url != null && url.isNotEmpty) {
-        accumulated.add(url);
-        widget.onChanged(<String>[...accumulated]);
+      if (photo != null && photo.url.isNotEmpty) {
+        accumulated.add(photo);
+        widget.onChanged(<PickedPhoto>[...accumulated]);
       }
     }
 
@@ -161,14 +174,14 @@ class _SitePhotoPickerState extends State<SitePhotoPicker> {
   }
 
   void _remove(int index) {
-    final List<String> next = <String>[...widget.urls]..removeAt(index);
+    final List<PickedPhoto> next = <PickedPhoto>[...widget.photos]..removeAt(index);
     widget.onChanged(next);
     if (_error != null) setState(() => _error = null);
   }
 
   @override
   Widget build(BuildContext context) {
-    final int slots = widget.urls.length + _uploading;
+    final int slots = widget.photos.length + _uploading;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -180,13 +193,13 @@ class _SitePhotoPickerState extends State<SitePhotoPicker> {
           // and the add button trails the row rather than leading it.
           textDirection: TextDirection.rtl,
           children: <Widget>[
-            for (int i = 0; i < widget.urls.length; i++)
+            for (int i = 0; i < widget.photos.length; i++)
               _Thumb(
-                url: widget.urls[i],
+                url: widget.photos[i].url,
                 onRemove: widget.enabled && !_busy ? () => _remove(i) : null,
                 onTap: () => SitePhotoViewer.open(
                   context,
-                  urls: widget.urls,
+                  urls: widget.photos.urls,
                   initialIndex: i,
                 ),
               ),

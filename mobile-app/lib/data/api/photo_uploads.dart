@@ -18,11 +18,51 @@ import 'uploads_api.dart';
 class PickedPhoto {
   const PickedPhoto({required this.url, this.uploadId});
 
+  /// A photo the store already holds by address alone: a model's list, or a
+  /// draft written before the upload was kept (H4c-2).
+  const PickedPhoto.fromUrl(String url) : this(url: url);
+
   final String url;
 
   /// Null in a Firebase build, and for a photo the migration carried over as an
   /// address — which an API edit has to send again.
   final String? uploadId;
+
+  /// A model's addresses, as photos with no upload behind them.
+  static List<PickedPhoto> fromUrls(Iterable<String>? urls) =>
+      <PickedPhoto>[for (final String u in urls ?? const <String>[]) PickedPhoto(url: u)];
+
+  /// The form a draft keeps (H4c-2): the bare address when there is no upload —
+  /// so a Firebase build's drafts are byte for byte what they were, and a draft
+  /// written today reads back on a build that knows only strings — and a map
+  /// when there is one, because the id is the whole point of keeping it.
+  Object toDraft() => uploadId == null ? url : <String, String>{'url': url, 'uploadId': uploadId!};
+
+  /// One draft entry, either shape; `null` for anything that is not a photo.
+  static PickedPhoto? fromDraft(Object? raw) {
+    if (raw is String) return raw.trim().isEmpty ? null : PickedPhoto(url: raw);
+    if (raw is Map) {
+      final Object? url = raw['url'];
+      final Object? id = raw['uploadId'];
+      if (url is String && url.trim().isNotEmpty) {
+        return PickedPhoto(url: url, uploadId: id is String && id.isNotEmpty ? id : null);
+      }
+    }
+    return null;
+  }
+
+  /// A draft's list, either shape per entry, cut to [max] — the ceiling the
+  /// form would have refused past, restated here because a draft is a file
+  /// nothing validated on the way in.
+  static List<PickedPhoto> listFromDraft(Object? raw, {required int max}) => raw is List
+      ? raw.map(fromDraft).whereType<PickedPhoto>().take(max).toList()
+      : <PickedPhoto>[];
+}
+
+/// What the Firestore writes and the drafts take from a list of photos.
+extension PickedPhotos on List<PickedPhoto> {
+  List<String> get urls => <String>[for (final PickedPhoto p in this) p.url];
+  List<Object> toDraft() => <Object>[for (final PickedPhoto p in this) p.toDraft()];
 }
 
 /// Where a picked public image goes (H4c): Firebase Storage in today's build,

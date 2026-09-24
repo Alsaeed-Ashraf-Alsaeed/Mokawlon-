@@ -10,6 +10,7 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../data.dart';
+import '../../data/api/photo_uploads.dart';
 import '../../data/models/company_model.dart';
 import '../../data/models/property_model.dart';
 import '../../data/nafath/nafath_gate.dart';
@@ -124,7 +125,7 @@ class _PropertyFormPageState extends State<PropertyFormPage> {
   late final TextEditingController _price;
   late final TextEditingController _area;
   bool _negotiable = false;
-  late List<String> _images;
+  late List<PickedPhoto> _images;
 
   // Step 5 — the licence block.
   AdvertiserRole _role = AdvertiserRole.owner;
@@ -222,7 +223,7 @@ class _PropertyFormPageState extends State<PropertyFormPage> {
       _negotiable = existing.priceNegotiable;
       _specs.addAll(existing.specs);
     }
-    _images = <String>[...?existing?.images];
+    _images = PickedPhoto.fromUrls(existing?.images);
     _location = PropertyLocation(
       city: existing?.city ?? widget.user.location,
       district: existing?.district ?? '',
@@ -270,7 +271,7 @@ class _PropertyFormPageState extends State<PropertyFormPage> {
         'price': _price.text,
         'area': _area.text,
         'negotiable': _negotiable,
-        'images': _images,
+        'images': _images.toDraft(),
         'role': _role.name,
         'contact': _contact.text,
         'adLicense': _adLicense.text,
@@ -349,10 +350,7 @@ class _PropertyFormPageState extends State<PropertyFormPage> {
       _area.text = (d['area'] ?? '').toString();
       _negotiable = d['negotiable'] == true;
       if (d['images'] is List) {
-        _images = (d['images'] as List)
-            .whereType<String>()
-            .take(kMaxPropertyImages)
-            .toList();
+        _images = PickedPhoto.listFromDraft(d['images'], max: kMaxPropertyImages);
       }
       _role = _roleFromName((d['role'] ?? '').toString());
       _contact.text = (d['contact'] ?? '').toString();
@@ -552,7 +550,7 @@ class _PropertyFormPageState extends State<PropertyFormPage> {
       area: num.tryParse(_area.text.trim()) ?? 0,
       price: num.tryParse(_price.text.trim()) ?? 0,
       priceNegotiable: _negotiable,
-      images: _isWanted ? <String>[] : _images,
+      images: _isWanted ? <String>[] : _images.urls,
       specs: Map<String, dynamic>.from(_specs)
         ..removeWhere((String key, dynamic value) => value == null),
       adLicenseNumber: _isWanted ? '' : _adLicense.text.trim(),
@@ -1071,11 +1069,11 @@ class _PropertyFormPageState extends State<PropertyFormPage> {
         ),
         SizedBox(height: 8.h),
         SitePhotoPicker(
-          cubit: widget.cubit,
-          urls: _images,
+          upload: widget.cubit.uploadPublicPhoto,
+          photos: _images,
           enabled: !_busy,
           maxImages: kMaxPropertyImages,
-          onChanged: (List<String> next) => setState(() => _images = next),
+          onChanged: (List<PickedPhoto> next) => setState(() => _images = next),
         ),
       ],
     ]);
@@ -1307,7 +1305,7 @@ class _PropertyFormPageState extends State<PropertyFormPage> {
       district: _location.district,
       area: num.tryParse(_area.text.trim()) ?? 0,
       price: num.tryParse(_price.text.trim()) ?? 0,
-      images: _images,
+      images: _images.urls,
       specs: _specs,
       adLicenseNumber: _adLicense.text.trim(),
       status: PropertyStatus.approved,

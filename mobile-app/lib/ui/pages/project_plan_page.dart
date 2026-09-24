@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
+import '../../data/api/photo_uploads.dart';
 import '../../data/models/project_plan_model.dart';
 import '../../data/models/service_application_model.dart';
 import '../../logic/project_plan_cubit/project_plan_cubit.dart';
@@ -635,7 +636,7 @@ class _StageEvidencePrompt extends StatefulWidget {
 }
 
 class _StageEvidencePromptState extends State<_StageEvidencePrompt> {
-  List<String> _photos = <String>[];
+  List<PickedPhoto> _photos = <PickedPhoto>[];
 
   @override
   Widget build(BuildContext context) {
@@ -657,10 +658,10 @@ class _StageEvidencePromptState extends State<_StageEvidencePrompt> {
               ),
               SizedBox(height: 10.h),
               SitePhotoPicker(
-                cubit: widget.cubit,
-                urls: _photos,
+                upload: widget.cubit.uploadStagePhoto,
+                photos: _photos,
                 maxImages: ProjectStage.maxStagePhotos,
-                onChanged: (List<String> next) =>
+                onChanged: (List<PickedPhoto> next) =>
                     setState(() => _photos = next),
               ),
             ],
@@ -674,7 +675,7 @@ class _StageEvidencePromptState extends State<_StageEvidencePrompt> {
           ),
           TextButton(
             // An empty list is a real answer, not a cancellation.
-            onPressed: () => Navigator.of(context).pop(_photos),
+            onPressed: () => Navigator.of(context).pop(_photos.urls),
             child: Text('تأكيد الإنجاز',
                 style: TextStyle(color: AppTheme.accent)),
           ),

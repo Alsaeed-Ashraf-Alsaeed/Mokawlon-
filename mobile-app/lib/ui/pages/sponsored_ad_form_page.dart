@@ -7,6 +7,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
 import '../../data.dart';
+import '../../data/api/photo_uploads.dart';
 import '../../data/models/company_model.dart';
 import '../../data/models/sponsored_ad_model.dart';
 import '../../data/web_services/users_firestore/session.dart';
@@ -111,7 +112,7 @@ class _SponsoredAdFormPageState extends State<SponsoredAdFormPage> {
 
   late SponsoredAdKind _kind;
   late List<String> _trades;
-  late List<String> _images;
+  late List<PickedPhoto> _images;
   late String _location;
 
   bool _busy = false;
@@ -129,7 +130,7 @@ class _SponsoredAdFormPageState extends State<SponsoredAdFormPage> {
     _contact = TextEditingController(text: existing?.contactPhone ?? '');
     _kind = existing?.kind ?? SponsoredAdKind.offering;
     _trades = <String>[...?existing?.services];
-    _images = <String>[...?existing?.images];
+    _images = PickedPhoto.fromUrls(existing?.images);
     // Falls back to the account's own city, which is right far more often than
     // it is wrong and saves the commonest ad a trip through the picker.
     _location = existing?.location ?? widget.user.location;
@@ -246,7 +247,7 @@ class _SponsoredAdFormPageState extends State<SponsoredAdFormPage> {
       location: _location.trim(),
       services: _trades,
       price: _price.text.trim(),
-      images: _images,
+      images: _images.urls,
       // An edit keeps its original publication date, so re-submitting does not
       // jump the ad to the top of a queue ordered by it.
       date: existing?.date ?? now.toString(),
@@ -384,11 +385,11 @@ class _SponsoredAdFormPageState extends State<SponsoredAdFormPage> {
               ),
               SizedBox(height: 8.h),
               SitePhotoPicker(
-                cubit: widget.cubit,
-                urls: _images,
+                upload: widget.cubit.uploadPublicPhoto,
+                photos: _images,
                 enabled: !_busy,
                 maxImages: kMaxAdImages,
-                onChanged: (List<String> next) =>
+                onChanged: (List<PickedPhoto> next) =>
                     setState(() => _images = next),
               ),
               SizedBox(height: 18.h),
@@ -494,7 +495,7 @@ class _SponsoredAdFormPageState extends State<SponsoredAdFormPage> {
       location: _location.trim(),
       services: _trades,
       price: _price.text.trim(),
-      images: _images,
+      images: _images.urls,
       date: widget.existing?.date ?? now.toString(),
       expiresAt:
           now.add(const Duration(days: kSponsoredAdDurationDays)).toString(),
@@ -546,7 +547,7 @@ class _SponsoredAdFormPageState extends State<SponsoredAdFormPage> {
                 onTap: _busy || isCover
                     ? null
                     : () => setState(() {
-                          final String promoted = _images.removeAt(index);
+                          final PickedPhoto promoted = _images.removeAt(index);
                           _images.insert(0, promoted);
                         }),
                 child: Container(
@@ -562,7 +563,7 @@ class _SponsoredAdFormPageState extends State<SponsoredAdFormPage> {
                       ClipRRect(
                         borderRadius: BorderRadius.circular(9.r),
                         child: RemoteImage(
-                          url: _images[index],
+                          url: _images[index].url,
                           width: 56.r,
                           height: 56.r,
                           backgroundColor: AppTheme.tint,
