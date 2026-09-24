@@ -365,7 +365,9 @@ it is; `0251_ad_photos.test.mjs` holds them identical and permits exactly that o
 and `sponsored_ads` has no `deal_status` at all — and it can never be refused, because there
 is no licence here to have lapsed. `DELETE /api/v1/ads/:id` withdraws it: soft, final, and it
 detaches the pictures. `GET /api/v1/me/ads` and `/me/ads/:id` are the publisher's own, in
-whatever state each is in. `GET /api/v1/admin/ads?status` is the queue, oldest first and
+whatever state each is in, each photograph as `{uploadId, url}` (H4f-1): I4 replaces the announcement
+and takes its photographs as uploads, so the edit form needs both, and a photograph the migration
+carried over as an address has `uploadId: null`, so an edit sends it again. `GET /api/v1/admin/ads?status` is the queue, oldest first and
 withdrawn rows excluded, and `POST /api/v1/admin/ads/:id/decision` decides one.
 
 **THE PUBLISHER'S NOTICE IS THE ONLY COPY IN THIS BACKEND WITH NO FIREBASE ORIGINAL.**

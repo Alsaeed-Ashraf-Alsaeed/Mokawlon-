@@ -157,7 +157,12 @@ export function registerAdRoutes(app: FastifyInstance, deps: AuthRouteDeps): voi
       reviewNote: { type: 'string' }, isActive: { type: 'boolean' },
       ownerVisible: { type: 'boolean' }, cityId: { type: ['integer', 'null'] },
       tradeIds: { type: 'array', items: { type: 'integer' } },
-      photos: { type: 'array', items: { type: 'string' } },
+      // Each photograph beside its upload (H4f-1): I4 takes uploads, so the edit form needs them;
+      // `uploadId` null is one the migration carried over as an address.
+      photos: {
+        type: 'array',
+        items: { type: 'object', properties: { uploadId: { type: ['string', 'null'] }, url: { type: 'string' } }, required: ['uploadId', 'url'] },
+      },
       postedAt: { type: 'string' }, expiresAt: { type: ['string', 'null'] },
     },
     required: ['id', 'slug', 'title', 'kind', 'status', 'isActive', 'tradeIds', 'photos', 'postedAt'],

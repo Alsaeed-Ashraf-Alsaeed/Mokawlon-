@@ -450,6 +450,34 @@ describe('pausing, withdrawing and listing my own (I5, I6, I8, I9)', () => {
       headers: me.headers })).statusCode, 404, 'a stranger\'s announcement was readable by id');
     await app.close();
   });
+
+  test('one of mine, whole — for the edit form (H4f-1): each photograph beside the upload behind it, null where the migration left an address alone', async (t) => {
+    if (needDb(t)) return;
+    const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
+    try {
+      const ids = [await uploaded(app), await uploaded(app)];
+      const created = await post(app, draft({ uploadIds: ids }));
+      assert.equal(created.statusCode, 200, created.body);
+      const { id } = created.json();
+      const detail = () => app.inject({ method: 'GET', url: `/api/v1/me/ads/${id}`, headers: me.headers });
+      const d = (await detail()).json();
+      assert.deepEqual(d.photos.map((p: { uploadId: string | null }) => p.uploadId), ids, 'the uploads, in order');
+      assert.ok(d.photos.every((p: { url: string }) => p.url.startsWith('https://files.mokawlon.com/public/images/')), 'a photograph without its public address');
+      // SENT BACK UNCHANGED, IT SAVES UNCHANGED: I4 takes exactly what this answers.
+      const put = await app.inject({ method: 'PUT', url: `/api/v1/ads/${id}`,
+        payload: draft({ uploadIds: d.photos.map((p: { uploadId: string }) => p.uploadId) }), headers: me.headers });
+      assert.equal(put.statusCode, 200, put.body);
+      // A photograph the migration carried over as an address has no upload, and says so.
+      await owner!.query('INSERT INTO sponsored_ad_images (ad_id, ordinal, url) VALUES ($1, 3, $2)',
+        [id, 'https://storage.googleapis.com/x/images/old.gif']);
+      assert.deepEqual((await detail()).json().photos.map((p: { uploadId: string | null }) => p.uploadId), [...ids, null]);
+      // The list carries the same shape, so a card can count what it cannot edit.
+      const mine = (await app.inject({ method: 'GET', url: '/api/v1/me/ads', headers: me.headers })).json();
+      const row = mine.items.find((i: { id: string }) => i.id === id);
+      assert.equal(row.photos.length, 3);
+      assert.equal(row.photos[2].uploadId, null);
+    } finally { await app.close(); }
+  });
 });
 
 describe('the moderator\'s queue and decision (I10, I11)', () => {

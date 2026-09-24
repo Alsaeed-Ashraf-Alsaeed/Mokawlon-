@@ -264,6 +264,10 @@ export async function withdrawAd(tx: Queryer, id: string): Promise<'withdrawn' |
 }
 
 /** One of the caller's own announcements, in whatever state it is in. */
+/// A photograph beside the upload behind it (H4f-1): I4 replaces the announcement and takes its
+/// photographs as uploads, so the edit form needs both. `uploadId` null is one the migration
+/// carried over as an address, which an edit has to upload again — the shape H4a and H4e-1 set.
+export interface MyAdPhoto { uploadId: string | null; url: string }
 export interface MyAd {
   id: string;
   slug: string;
@@ -278,7 +282,7 @@ export interface MyAd {
   ownerVisible: boolean;
   cityId: number | null;
   tradeIds: number[];
-  photos: string[];
+  photos: MyAdPhoto[];
   postedAt: string;
   expiresAt: string | null;
 }
@@ -288,8 +292,8 @@ export interface MyAd {
 const AD_COLUMNS = `a.id, a.slug, a.title, a.details, a.kind::text AS kind, a.price_text,
             a.price, a.status::text AS status, a.review_note, a.is_active, a.owner_visible,
             a.city_id, a.posted_at, a.expires_at,
-            coalesce((SELECT array_agg(i.url ORDER BY i.ordinal)
-                        FROM sponsored_ad_images i WHERE i.ad_id = a.id), '{}') AS photos,
+            coalesce((SELECT json_agg(json_build_object('uploadId', i.upload_id, 'url', i.url) ORDER BY i.ordinal)
+                        FROM sponsored_ad_images i WHERE i.ad_id = a.id), '[]'::json) AS photos,
             coalesce((SELECT array_agg(t.trade_id ORDER BY t.ordinal)
                         FROM sponsored_ad_trades t WHERE t.ad_id = a.id), '{}') AS trade_ids`;
 
@@ -307,7 +311,8 @@ const myAd = (r: Record<string, unknown>): MyAd => ({
   ownerVisible: r.owner_visible === true,
   cityId: r.city_id === null || r.city_id === undefined ? null : Number(r.city_id),
   tradeIds: ((r.trade_ids as number[] | null) ?? []).map(Number),
-  photos: (r.photos as string[] | null) ?? [],
+  photos: ((r.photos as { uploadId: string | null; url: string }[] | null) ?? [])
+    .map((p) => ({ uploadId: p.uploadId === null ? null : String(p.uploadId), url: String(p.url) })),
   postedAt: new Date(r.posted_at as string).toISOString(),
   expiresAt: r.expires_at === null || r.expires_at === undefined
     ? null : new Date(r.expires_at as string).toISOString(),
