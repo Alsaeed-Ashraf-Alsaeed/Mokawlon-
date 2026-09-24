@@ -156,6 +156,13 @@ describe('0298 a submission tells the moderators', () => {
     assert.equal((await db.query(
       `SELECT count(*)::int AS n FROM notifications WHERE account_id = $1 AND type = 'system' AND by_system AND title = $2`,
       [id.modA, TITLE.listings])).rows[0].n, 300);
+    // THE INDEX'S SHAPE, not its name: a same-name index without created_at answers "Index Name" and
+    // "Actual Rows" while reading every old notice — rows RETURNED are not rows EXAMINED (H4a-1), and
+    // an index NAME is not an index SHAPE (mokawlon-c8, H4b-1). Refused by its definition first.
+    const { rows: [{ indexdef }] } = await db.query(
+      "SELECT indexdef FROM pg_indexes WHERE indexname = 'notifications_system_recent'");
+    assert.match(indexdef, /\(account_id, title, created_at\) WHERE \(by_system AND \(type = 'system'::notification_type\)\)/,
+      `notifications_system_recent is not the shape the check reads: `);
     const plan = (await db.query(
       `EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)
        SELECT 1 FROM notifications n
@@ -165,6 +172,8 @@ describe('0298 a submission tells the moderators', () => {
     const scan = nodes.find((x) => x['Relation Name'] === 'notifications');
     assert.equal(scan['Index Name'], 'notifications_system_recent', `the check read notifications by ${scan['Node Type']}`);
     assert.equal(scan['Actual Rows'], 0);
+    assert.equal(scan['Rows Removed by Filter'] ?? 0, 0,
+      'the check examined old notices the index should have kept it from — the range is not in the index');
     await fresh();
   });
 
