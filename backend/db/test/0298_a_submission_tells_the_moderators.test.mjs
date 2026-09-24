@@ -137,13 +137,25 @@ describe('0298 a submission tells the moderators', () => {
     assert.deepEqual([u.modA.listings, u.modB.listings], [0, 1]);
   });
 
-  test('"told already" reads the few system notices, not a moderator\'s whole inbox', async () => {
+  test('"told already" reads the few RECENT system notices — not a moderator\'s whole inbox, and not a month of old ones', async () => {
     await fresh();
-    // NON-DEGENERATE: three thousand ordinary notices in the inbox, and none of the system's.
+    // NON-DEGENERATE, IN BOTH DIRECTIONS. Three thousand ordinary notices in the inbox, which the
+    // partial index leaves out — that proves the predicate. And three hundred OLD notices of the
+    // very title the check looks for, sixteen minutes and older, which the partial index HOLDS —
+    // that proves the created_at range is what bounds the read, which the first version of this
+    // fixture (no system notices at all, an empty index) never did (mokawlon-c8, H4b).
     await db.query(
       `INSERT INTO notifications (account_id, type, title, body, created_at)
        SELECT $1, 'newMessage', 'رسالة', 'نص', now() - (g || ' minutes')::interval FROM generate_series(1, 3000) g`, [id.modA]);
+    await db.query(
+      `INSERT INTO notifications (account_id, type, title, body, by_system, created_at)
+       SELECT $1, 'system', $2, 'نص', true, now() - interval '16 minutes' - (g || ' minutes')::interval
+         FROM generate_series(1, 300) g`, [id.modA, TITLE.listings]);
     await db.query('ANALYZE notifications');
+    // POSITIVE CONTROL: the index really holds the old ones before the plan is read.
+    assert.equal((await db.query(
+      `SELECT count(*)::int AS n FROM notifications WHERE account_id = $1 AND type = 'system' AND by_system AND title = $2`,
+      [id.modA, TITLE.listings])).rows[0].n, 300);
     const plan = (await db.query(
       `EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)
        SELECT 1 FROM notifications n
