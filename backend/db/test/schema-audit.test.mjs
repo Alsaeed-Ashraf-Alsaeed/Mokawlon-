@@ -4369,6 +4369,13 @@ describe('a partial index a route cannot prove it stays inside is not an index',
     // exempted it by substring rather than by subset.
     ['properties_licence_sweep', A_SWEEP],
 
+    // H4a-1 (0297): the create's pending cap probes exactly a seller's live waiting rows.
+    // Built and measured as the app role, not "unbuilt" like the queues above.
+    ['listings_owner_pending',
+      "H4 create's pending cap: core listing-write.ts PENDING_CAP_SQL carries "
+      + "status = 'pending' AND deleted_at IS NULL verbatim, and listing-write.db.test.ts "
+      + 'EXPLAINs it as the app role (0297)'],
+
     ['requests_unresolved_city', AN_ETL], ['accounts_unresolved_city', AN_ETL],
     ['accounts_unresolved_phone', AN_ETL],
   ]);

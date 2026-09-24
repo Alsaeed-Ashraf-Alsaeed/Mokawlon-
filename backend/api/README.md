@@ -234,7 +234,11 @@ CAN read every approved row, so the query's own `owner_id` is the only layer, an
 that. `POST /api/v1/listings` refuses the eleventh listing waiting for review, `409 {reason:
 'too_many_pending'}` — the app's own number (`ListingsCubit.maxPendingPerUser`), now held for
 every client of the API; a withdrawn or decided listing frees its place, and an edit is never
-counted.
+counted — by design: the cap is against CREATING, and a seller correcting an advertisement they
+already had is never refused, however many they have waiting (H4a-1). The count reads
+`listings_owner_pending` (0297), an index of exactly the seller's live waiting rows, so a seller
+with a large catalogue pays ten rows, not the catalogue — measured as the app role, the role that
+runs it, because a `LIMIT` bounds the rows returned and only the index bounds the rows examined.
 
 **Editing a listing sends it back for review; pausing it does not** (batch 22, 0241). `PUT
 /api/v1/listings/:id` takes the whole listing as it now stands — it replaces rather than

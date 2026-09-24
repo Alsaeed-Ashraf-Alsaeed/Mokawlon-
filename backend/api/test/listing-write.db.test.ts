@@ -18,7 +18,7 @@ import { describeRejection } from '../../core/src/errors.ts';
 // a module running SQL be reached by a test with a real schema behind it, and going through
 // HTTP alone does not satisfy that — nor should it, since the point is that these statements
 // meet the real grants and the real triggers.
-import { MAX_PENDING, myListings } from '../../core/src/listing-write.ts';
+import { MAX_PENDING, PENDING_CAP_SQL, myListings } from '../../core/src/listing-write.ts';
 import { withActor } from '../../core/src/actor.ts';
 
 const CONN = process.env.DATABASE_URL ?? '';
@@ -700,6 +700,92 @@ describe('the seller\'s own listing, whole — and a queue one seller cannot pap
     } finally {
       await owner!.query('DELETE FROM listings WHERE owner_id = $1', [me.id]);
       await app.close();
+    }
+  });
+
+  test('the cap examines the seller\'s waiting rows and nothing else — measured as the app role, on a table big enough to have a choice (H4a-1, 0297)', async (t) => {
+    if (needDb(t)) return;
+    // H4a said "one probe, ten rows at most" and mokawlon-c8 measured it false: a LIMIT bounds the
+    // rows RETURNED, and with no index of (owner, pending, live) the probe walked the seller's whole
+    // catalogue — 300 rows removed by filter to answer zero — on every create. 0297 is that index.
+    //
+    // TWO THINGS THIS HAS TO GET RIGHT TO MEASURE ANYTHING. (1) THE ROLE: the audit's plans were the
+    // OWNER's, and the owner is not under row security; the app role's rewritten query carries the
+    // policy's OR, and an index the owner's plan uses can be one the app role's cannot. So the
+    // EXPLAIN runs through `withActor`, as the create does. (2) THE TABLE: the first measurement was
+    // taken on a table that held only the seller's 300 rows, and the planner rightly chose a
+    // sequential scan for every role — a plan chosen over a table that small tells you nothing. So
+    // a second seller with three thousand rows, a third of them waiting, makes the global queue
+    // real and gives the planner a choice; the positive control below asserts that shape before
+    // any plan is read.
+    const BIG = '+966552170080';  // declared in backend/etl/fixtures/known-numbers.txt
+    await owner!.query('DELETE FROM listings WHERE owner_id = $1', [me.id]);
+    await owner!.query('DELETE FROM accounts WHERE phone = $1', [BIG]);
+    const big = (await owner!.query(
+      "INSERT INTO accounts (phone, name, is_canary) VALUES ($1, 'بائع كبير للقياس', true) RETURNING id", [BIG])).rows[0].id as string;
+    const seed = async (who: string, n: number, tag: string) => {
+      await owner!.query("SELECT set_config('app.account_id', $1, false)", [who]);
+      await owner!.query(
+        `INSERT INTO listings (owner_id, slug, title, category_key, offer_type, offer_group)
+         SELECT $1, $2 || g, 'مطلوب أسمنت للقياس', 'cement', 'wantedBuy', 'wanted' FROM generate_series(1, $3::int) g`,
+        [who, `cap-${tag}-${process.pid}-`, n]);
+      await owner!.query("SELECT set_config('app.account_id', '', false)");
+    };
+    try {
+      await seed(me.id, 300, 'me');
+      await owner!.query("UPDATE listings SET status = 'approved', reviewed_at = now() WHERE owner_id = $1", [me.id]);
+      await seed(big, 3000, 'big');
+      await owner!.query(
+        "UPDATE listings SET status = 'approved', reviewed_at = now() WHERE owner_id = $1 AND id IN (SELECT id FROM listings WHERE owner_id = $1 ORDER BY slug LIMIT 1900)", [big]);
+      await owner!.query('VACUUM ANALYZE listings');
+      // POSITIVE CONTROL: the shape the plans below are only meaningful over.
+      const shape = (await owner!.query(
+        `SELECT (SELECT count(*)::int FROM listings) AS total,
+                (SELECT count(*)::int FROM listings WHERE owner_id = $1 AND status = 'approved') AS mine_approved,
+                (SELECT count(*)::int FROM listings WHERE owner_id = $1 AND status = 'pending') AS mine_pending,
+                (SELECT count(*)::int FROM listings WHERE owner_id = $2 AND status = 'pending') AS big_pending`, [me.id, big])).rows[0];
+      assert.ok(shape.total >= 3300 && shape.mine_approved === 300 && shape.mine_pending === 0 && shape.big_pending >= 1000,
+        `the fixture is not the shape the measurement needs: ${JSON.stringify(shape)}`);
+
+      const session = (await owner!.query(
+        'SELECT id FROM sessions WHERE account_id = $1 AND revoked_at IS NULL ORDER BY created_at DESC LIMIT 1', [me.id])).rows[0].id as string;
+      const asMe = { role: 'user' as const, accountId: me.id, sessionId: session };
+      const probe = () => withActor(pool!, asMe, async (tx) => {
+        // THE INDEX IS THERE AND THE ROLE CAN SEE IT — else a "good" plan is the planner ignoring
+        // an index it cannot use, which is the failure this test exists to notice.
+        const idx = (await tx.query("SELECT indexdef FROM pg_indexes WHERE indexname = 'listings_owner_pending'")).rows;
+        assert.equal(idx.length, 1, 'listings_owner_pending is not in the catalogue as the app role sees it');
+        assert.match(String(idx[0].indexdef), /\(owner_id\) WHERE \(\(status = 'pending'::moderation_status\) AND \(deleted_at IS NULL\)\)/);
+        const { rows } = await tx.query(`EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) ${PENDING_CAP_SQL}`, [MAX_PENDING]);
+        const nodes: Array<Record<string, unknown>> = [];
+        (function walk(x: Record<string, unknown>) { nodes.push(x); ((x.Plans as Array<Record<string, unknown>>) ?? []).forEach(walk); })(
+          (rows[0]['QUERY PLAN'] as Array<{ Plan: Record<string, unknown> }>)[0].Plan);
+        const scan = nodes.find((n) => n['Relation Name'] === 'listings');
+        assert.ok(scan, 'no scan of listings in the plan');
+        return scan;
+      });
+
+      // NONE WAITING: the answer is zero and it costs zero rows — not the catalogue.
+      let scan = await probe();
+      assert.equal(scan['Index Name'], 'listings_owner_pending',
+        `the app role's probe read listings by ${scan['Node Type']} on ${scan['Index Name'] ?? 'no index'}, not the index of its waiting rows`);
+      assert.equal(scan['Actual Rows'], 0);
+      assert.equal(scan['Rows Removed by Filter'] ?? 0, 0,
+        'the probe examined rows that were not waiting — the seller\'s catalogue, which is what the index was for');
+
+      // TWELVE WAITING: ten examined, because now the LIMIT bounds what is examined too.
+      await owner!.query(
+        "UPDATE listings SET status = 'pending', reviewed_at = NULL WHERE id IN (SELECT id FROM listings WHERE owner_id = $1 ORDER BY slug LIMIT 12)", [me.id]);
+      await owner!.query('VACUUM ANALYZE listings');
+      scan = await probe();
+      assert.equal(scan['Index Name'], 'listings_owner_pending');
+      assert.equal(scan['Actual Rows'], MAX_PENDING, 'twelve waiting and the probe examined more than the ten it needs');
+      assert.equal(scan['Rows Removed by Filter'] ?? 0, 0);
+    } finally {
+      await owner!.query("SELECT set_config('app.account_id', '', false)");
+      await owner!.query('DELETE FROM listings WHERE owner_id = ANY($1)', [[me.id, big]]);
+      await owner!.query('DELETE FROM accounts WHERE id = $1', [big]);
+      await owner!.query('DELETE FROM rate_limits WHERE key = $1', [big]);
     }
   });
 });

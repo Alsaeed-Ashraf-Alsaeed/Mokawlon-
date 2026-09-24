@@ -63,10 +63,29 @@ const SLUG_ATTEMPTS = 3;
 /**
  * How many listings one seller may have waiting for review at once (H4a) — the app's own number,
  * `ListingsCubit.maxPendingPerUser`. The app kept it on its side because counting inside
- * `firestore.rules` bills a read per create; here it is one probe of `listings_owner`, and it holds
- * for every client of the API, not only the app.
+ * `firestore.rules` bills a read per create; here it is one probe of `listings_owner_pending`,
+ * and it holds for every client of the API, not only the app.
+ *
+ * AGAINST CREATING, NOT AGAINST WAITING (H4a-1): an edit that sends an approved listing back to
+ * pending is never counted and never refused — a seller correcting an advertisement they already
+ * had is not the queue-papering this stops, and it is bounded by what they were already approved
+ * for. So the invariant is "ten waiting FROM CREATES", by design.
  */
 export const MAX_PENDING = 10;
+
+/**
+ * The cap's probe, named so the test can EXPLAIN the statement the create runs and not a copy.
+ * H4a called it "ten rows at most"; it was not (mokawlon-c8): a LIMIT bounds the rows RETURNED,
+ * and until 0297 no index carried (owner, pending, live), so the probe walked the seller's whole
+ * catalogue to find no waiting row — 300 rows examined to answer zero, on every create. Now it
+ * is `listings_owner_pending`, an index of exactly those rows, and the LIMIT bounds what is
+ * examined too. Measured as the app role, the role that runs it: RLS can make an index the
+ * owner's plan uses one the app role's cannot, and it is the app role's plan that is billed.
+ */
+export const PENDING_CAP_SQL =
+  `SELECT count(*)::int AS n FROM (SELECT 1 FROM listings
+     WHERE owner_id = app_account_id() AND status = 'pending' AND deleted_at IS NULL
+     LIMIT $1) w`;
 
 /**
  * H4. One transaction: the row, then its pictures. The photo floor is a DEFERRED constraint
@@ -131,10 +150,7 @@ export async function createListing(
   // of the API is not the app. Read from the seller's own rows through `listings_owner`, ten at
   // most. Two creates racing past the tenth make eleven — a limit against accident, not a lock —
   // and an EDIT is not counted: it puts back a listing the seller already had.
-  const { rows: [waiting] } = await tx.query(
-    `SELECT count(*)::int AS n FROM (SELECT 1 FROM listings
-       WHERE owner_id = app_account_id() AND status = 'pending' AND deleted_at IS NULL
-       LIMIT $1) w`, [MAX_PENDING]);
+  const { rows: [waiting] } = await tx.query(PENDING_CAP_SQL, [MAX_PENDING]);
   if (Number(waiting.n) >= MAX_PENDING) return { outcome: 'too_many_pending' };
 
   const specs = filterListingSpecs(
