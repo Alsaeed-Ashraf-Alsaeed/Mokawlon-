@@ -2809,6 +2809,7 @@ describe('nothing is declared and then forgotten', () => {
       'account_photo_set', 'account_photo_clear',         // 19c: the picture, from an upload (0235)
       'uploads_detached',                                 // and the sweep of the one it replaced
       'uploads_hold', 'uploads_let_go',                   // 59d-1: what holds an upload, and letting go what nothing does (0296)
+      'trg_submission_tells_moderators',                  // H4b: a submission tells the moderators, a quarter hour at a time (0298)
       'portfolio_add', 'portfolio_remove',                // 19d: past work, from checked uploads (0237)
       'parse_loose_price',                                // the free-text price, at last
       'trg_listings_publish', 'trg_listing_photo_floor',

@@ -222,7 +222,9 @@ referenced that table, so cement could be offered for daily rent); and the photo
 upload ids checked the way the profile picture is, so a listing cannot carry a URL pointing
 anywhere. A listing that is not `wanted` needs at least one picture — the photo floor is a
 DEFERRED constraint, so the row and its pictures go in one transaction and a refused create
-leaves nothing behind.
+leaves nothing behind. The moderators hear of it from the DATABASE (0298), not from the client —
+one notice per moderator per kind per quarter hour, for a listing, a property or an announcement
+born pending or sent back to pending by an edit — as they hear of a report (0290).
 
 **The edit form reads the listing whole, and a seller's queue holds ten** (H4a).
 `GET /api/v1/me/listings/:id` answers the seller's own listing, in any state, with every field
