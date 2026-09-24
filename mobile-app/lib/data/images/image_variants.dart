@@ -175,13 +175,17 @@ class ImageVariants {
   /// there is provably no such object to fetch.
   ///
   /// Returns `null` — meaning "use the URL you already have" — for anything
-  /// this cannot vouch for: an empty string, a non-Firebase URL, and every
-  /// object uploaded before [schemeMarker]. A wrong guess here is not a broken
-  /// image, because the caller falls back, but it is a wasted request, and on a
-  /// list that is a wasted request per row.
+  /// this cannot vouch for: an empty string, a URL of neither store below, and
+  /// every object uploaded before [schemeMarker]. A wrong guess here is not a
+  /// broken image, because the caller falls back, but it is a wasted request,
+  /// and on a list that is a wasted request per row.
+  ///
+  /// Two stores are understood. Firebase Storage's download URLs (below), and
+  /// the new store's public addresses (0295, [_newStoreUrlFor]).
   static String? urlFor(String fullDownloadUrl, ImageVariant variant) {
     if (fullDownloadUrl.isEmpty) return null;
     if (variant.isFullSize) return null;
+    if (!fullDownloadUrl.contains('/o/')) return _newStoreUrlFor(fullDownloadUrl, variant);
 
     // The object name sits between `/o/` and the query, percent-encoded, so
     // `images/t2_1.webp` arrives as `images%2Ft2_1.webp`. The name is rewritten
@@ -209,6 +213,28 @@ class ImageVariants {
 
     return '${fullDownloadUrl.substring(0, nameFrom)}'
         '${pathFor(encodedName, variant)}?alt=media';
+  }
+
+  /// The new store's public address (0295): `…/public/images/t2_<id>.<ext>`,
+  /// the object's own path with no token, so a sibling is the same path with
+  /// the rung's suffix — [pathFor] on the path, nothing else. The marker is the
+  /// server's promise here: it mints `t2_` only for a photo signed WITH both
+  /// smaller sizes, and U2 completes it only once every size has arrived. A
+  /// photo signed alone has no marker, so it declines, and the caller keeps the
+  /// full size, as it does for anything it cannot vouch for.
+  static String? _newStoreUrlFor(String url, ImageVariant variant) {
+    final Uri? uri = Uri.tryParse(url);
+    if (uri == null || !uri.hasScheme || uri.host.isEmpty) return null;
+    if (!uri.path.contains('/public/images/')) return null;
+    final String name = uri.pathSegments.isEmpty ? '' : uri.pathSegments.last;
+    if (!name.startsWith(schemeMarker)) return null;
+    if (_hasVariantSuffix(name)) return null;
+    return Uri(
+      scheme: uri.scheme,
+      host: uri.host,
+      port: uri.hasPort ? uri.port : null,
+      path: pathFor(uri.path, variant),
+    ).toString();
   }
 
   static bool _hasVariantSuffix(String objectId) {

@@ -123,6 +123,30 @@ void main() {
     });
   });
 
+  group('ImageVariants.urlFor on the new store (0295)', () {
+    const String base = 'https://files.mokawlon.com/public/images/';
+    test('a photo signed with its sizes: the same path, the rung\'s suffix', () {
+      expect(ImageVariants.urlFor('${base}t2_01a0c1.webp', ImageVariants.small), '${base}t2_01a0c1_s.webp');
+      expect(ImageVariants.urlFor('${base}t2_01a0c1.webp', ImageVariants.medium), '${base}t2_01a0c1_m.webp');
+      expect(ImageVariants.urlFor('${base}t2_01a0c1.jpg', ImageVariants.medium), '${base}t2_01a0c1_m.jpg');
+    });
+
+    test('declines what it cannot vouch for, and the caller keeps the full size', () {
+      // Signed alone: no marker, so no siblings were promised.
+      expect(ImageVariants.urlFor('${base}01a0c1.webp', ImageVariants.small), isNull);
+      // Already a rung: deriving again would compound suffixes.
+      expect(ImageVariants.urlFor('${base}t2_01a0c1_m.webp', ImageVariants.small), isNull);
+      // Not the public images prefix: a document is never served by derivation.
+      expect(ImageVariants.urlFor('https://files.mokawlon.com/verification/t2_01a0c1.pdf', ImageVariants.small), isNull);
+      expect(ImageVariants.urlFor('${base}t2_01a0c1.webp', ImageVariants.full), isNull);
+      expect(ImageVariants.urlFor('not a url', ImageVariants.small), isNull);
+    });
+
+    test('a query or fragment on the address is not carried to a sibling', () {
+      expect(ImageVariants.urlFor('${base}t2_01a0c1.webp?v=2#x', ImageVariants.small), '${base}t2_01a0c1_s.webp');
+    });
+  });
+
   group('ImageVariants.urlFor', () {
     test('rewrites the object name and drops the token', () {
       final String? small = ImageVariants.urlFor(_url(), ImageVariants.small);

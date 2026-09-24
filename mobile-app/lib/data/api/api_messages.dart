@@ -48,6 +48,14 @@ const Map<String, String> kApiMessages = <String, String>{
   'blocked': 'لا يمكن التواصل مع هذا الحساب',
   'validation_failed': 'أحد الحقول غير صحيح',
   'bad_cursor': 'تعذر تحميل المزيد، أعد فتح الصفحة',
+  // Uploads (U1/U2, 0295). `upload_daily_limit` is the client's own label for U1/U2's
+  // `daily_limit`, whose table sentence is the sign-in code's; `upload_failed` is the client's
+  // for a store that refused a PUT or a completion that did not say where the photo is.
+  'unsupported_type': 'نوع الملف غير مدعوم، اختر صورة',
+  'upload_too_large': 'حجم الملف أكبر من المسموح',
+  'upload_daily_limit': 'وصلت إلى الحد اليومي لرفع الصور، حاول غدًا',
+  'upload_failed': 'تعذر رفع الصورة، برجاء المحاولة مرة أخرى',
+  'store_unavailable': 'رفع الصور غير متاح حالياً، برجاء المحاولة لاحقا',
   'not_found': 'العنصر غير موجود',
   'forbidden': 'غير مسموح',
   'rate_limited_generic': 'محاولات كثيرة، برجاء المحاولة لاحقا',
@@ -68,6 +76,9 @@ const Map<String, String> kApiConflictMessages = <String, String>{
   'unknown_unit': 'وحدة القياس لا تناسب هذه الفئة، اختر وحدة من القائمة',
   'unknown_city': 'المدينة غير معروفة، اختر مدينة من القائمة',
   'unknown_photo': 'إحدى الصور لم تكتمل، أعد رفعها',
+  // U2's refusals (0233, 0295): the bytes are not there, or are not what was signed.
+  'nothing_uploaded': 'تعذر رفع الصورة، برجاء المحاولة مرة أخرى',
+  'not_what_was_signed': 'تعذر رفع الصورة، برجاء المحاولة مرة أخرى',
 };
 
 const String kApiGenericMessage = 'حدث خطأ غير متوقع، برجاء المحاولة مرة أخرى';
