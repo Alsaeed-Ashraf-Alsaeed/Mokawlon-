@@ -69,6 +69,15 @@ class _MySponsoredAdsPageState extends State<MySponsoredAdsPage> {
 
   Future<void> _compose({SponsoredAd? existing}) async {
     final SponsoredCubit sponsored = context.read<SponsoredCubit>();
+    // Whole, not the card: on the API the card carries no uploads, and the form puts the
+    // announcement back exactly as it is (H4f-2).
+    SponsoredAd? whole = existing;
+    if (existing != null) {
+      setState(() => _busyIds.add(existing.id));
+      whole = await sponsored.mineDetail(existing.id) ?? existing;
+      if (!mounted) return;
+      setState(() => _busyIds.remove(existing.id));
+    }
     final UsersCubit users = context.read<UsersCubit>();
     await Navigator.of(context).push(
       MaterialPageRoute<bool>(
@@ -77,7 +86,7 @@ class _MySponsoredAdsPageState extends State<MySponsoredAdsPage> {
           child: SponsoredAdFormPage(
             user: widget.user,
             cubit: users,
-            existing: existing,
+            existing: whole,
           ),
         ),
       ),

@@ -1,0 +1,124 @@
+// منصة مقاولون
+// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+import '../models/sponsored_ad_model.dart';
+import '../web_services/users_firestore/sponsored_ads_firestore.dart' show SponsoredAdsPage;
+import 'api_client.dart';
+import 'page.dart';
+import 'places_api.dart';
+import 'secure_token_store.dart';
+import 'trades_api.dart';
+
+/// The publisher's OWN announcements (H4f-2): the list «إعلاناتي» and one of
+/// them whole, for the edit form — every state, and on the API each
+/// photograph's upload. The shape `ListingsOwnerReads` set.
+abstract class SponsoredAdsOwnerReads {
+  /// «إعلاناتي», newest first. [phone] names the publisher on Firestore; the
+  /// API knows the publisher from the bearer and ignores it.
+  Future<SponsoredAdsPage> fetchByPublisher(String phone, {PageCursor? startAfter, int? limit});
+
+  /// One of mine, whole, with each photograph's upload
+  /// (`SponsoredAd.uploadIds`). Null when it is not mine.
+  Future<SponsoredAd?> fetchMineDetail(String id);
+}
+
+/// I8 and I9 over the wire, as the signed-in publisher.
+class SponsoredAdsOwnerApi implements SponsoredAdsOwnerReads {
+  SponsoredAdsOwnerApi(this._client, this._places, this._trades);
+
+  factory SponsoredAdsOwnerApi.fromEnvironment() {
+    final ApiClient client = ApiClient.fromEnvironment(tokens: SecureTokenStore());
+    return SponsoredAdsOwnerApi(client, PlacesApi(client), TradesApi(client));
+  }
+
+  final ApiClient _client;
+  final PlacesApi _places;
+  final TradesApi _trades;
+
+  /// ONE PAGE: `GET /me/ads` takes a limit and no cursor, so the page is the
+  /// whole answer — the newest fifty until I8 pages.
+  static const int pageLimit = 50;
+
+  @override
+  Future<SponsoredAdsPage> fetchByPublisher(String phone, {PageCursor? startAfter, int? limit}) async {
+    if (startAfter != null) return SponsoredAdsPage.end;
+    final PlaceNames names = await _places.catalogue();
+    final TradeNames trades = await _trades.catalogue();
+    final Map<String, dynamic> json =
+        await _client.getJson('/me/ads', query: <String, String>{'limit': '${limit ?? pageLimit}'}, auth: true);
+    final List<SponsoredAd> items = (json['items'] is List ? json['items'] as List : const <dynamic>[])
+        .whereType<Map>()
+        .map((Map m) => Map<String, dynamic>.from(m))
+        .map((Map<String, dynamic> m) => _fromView(m, names, trades))
+        .toList();
+    return SponsoredAdsPage(ads: items, cursor: null, exhausted: true);
+  }
+
+  @override
+  Future<SponsoredAd?> fetchMineDetail(String id) async {
+    if (id.isEmpty) return null;
+    final PlaceNames names = await _places.catalogue();
+    final TradeNames trades = await _trades.catalogue();
+    try {
+      return _fromView(await _client.getJson('/me/ads/${Uri.encodeComponent(id)}', auth: true), names, trades);
+    } on ApiException catch (e) {
+      if (e.status == 404) return null;
+      rethrow;
+    }
+  }
+
+  static SponsoredAd _fromView(Map<String, dynamic> a, PlaceNames names, TradeNames trades) {
+    final List<AdPhoto> photos = adPhotosFromView(a['photos']);
+    return SponsoredAd.fromJson(adJsonFromMine(a, names, trades, photos), id: '${a['id']}',
+        uploadIds: <String?>[for (final AdPhoto p in photos) p.uploadId]);
+  }
+}
+
+/// A photograph on the wire, in either shape: `{uploadId, url}` since H4f-1,
+/// the bare address before it — a build meeting an older server still reads.
+class AdPhoto {
+  const AdPhoto(this.url, this.uploadId);
+  final String url;
+  final String? uploadId;
+}
+
+List<AdPhoto> adPhotosFromView(Object? raw) => raw is List
+    ? <AdPhoto>[
+        for (final Object? p in raw)
+          if (p is String && p.isNotEmpty) AdPhoto(p, null)
+          else if (p is Map && p['url'] is String) AdPhoto(p['url'] as String, p['uploadId'] is String ? p['uploadId'] as String : null),
+      ]
+    : const <AdPhoto>[];
+
+/// AD_VIEW → the document shape `SponsoredAd.fromJson` reads. One table:
+///   kind as is · cityId → location (the city's name) · tradeIds → services
+///   (the catalogue's labels; an id it does not know is dropped) · priceText →
+///   price (the model's free text) · photos → images · postedAt → date ·
+///   status, reviewNote, isActive, expiresAt from the wire · publisher*: the
+///   bearer's own, withheld by the API, '' here.
+Map<String, dynamic> adJsonFromMine(Map<String, dynamic> a, PlaceNames names, TradeNames trades, List<AdPhoto> photos) {
+  final List<String> services = <String>[];
+  for (final Object? id in (a['tradeIds'] is List ? a['tradeIds'] as List : const <dynamic>[])) {
+    final String? label = id is num ? trades.labels[id.toInt()] : null;
+    if (label != null && !services.contains(label)) services.add(label);
+  }
+  return <String, dynamic>{
+    'title': a['title'] ?? '',
+    'details': a['details'] ?? '',
+    'kind': a['kind'] ?? '',
+    'contactPhone': a['contactPhone'] ?? '',
+    'location': names.cityName(a['cityId']),
+    'services': services,
+    'price': a['priceText'] ?? '',
+    'images': <String>[for (final AdPhoto p in photos) p.url],
+    'date': a['postedAt'] ?? '',
+    'expiresAt': a['expiresAt'] ?? '',
+    'status': a['status'] ?? 'pending',
+    'reviewNote': a['reviewNote'] ?? '',
+    'isActive': a['isActive'] == true,
+    'publisherPhone': '',
+    'publisherName': '',
+    'publisherImageUrl': '',
+    'views': 0,
+  };
+}

@@ -7,12 +7,14 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
 import '../../data.dart';
+import '../../data/api/api_messages.dart';
 import '../../data/api/photo_uploads.dart';
 import '../../data/models/company_model.dart';
 import '../../data/models/sponsored_ad_model.dart';
 import '../../data/web_services/users_firestore/session.dart';
 import '../../logic/moderation/content_filter.dart';
 import '../../logic/sponsored_cubit/sponsored_cubit.dart';
+import '../../logic/sponsored_cubit/sponsored_states.dart';
 import '../../logic/users_cubit/user_cubit.dart';
 import '../../shared.dart';
 import '../../styles/app_theme.dart';
@@ -130,7 +132,7 @@ class _SponsoredAdFormPageState extends State<SponsoredAdFormPage> {
     _contact = TextEditingController(text: existing?.contactPhone ?? '');
     _kind = existing?.kind ?? SponsoredAdKind.offering;
     _trades = <String>[...?existing?.services];
-    _images = PickedPhoto.fromUrls(existing?.images);
+    _images = PickedPhoto.paired(existing?.images, existing?.uploadIds);
     // Falls back to the account's own city, which is right far more often than
     // it is wrong and saves the commonest ad a trip through the picker.
     _location = existing?.location ?? widget.user.location;
@@ -248,6 +250,7 @@ class _SponsoredAdFormPageState extends State<SponsoredAdFormPage> {
       services: _trades,
       price: _price.text.trim(),
       images: _images.urls,
+      uploadIds: _images.uploadIds,
       // An edit keeps its original publication date, so re-submitting does not
       // jump the ad to the top of a queue ordered by it.
       date: existing?.date ?? now.toString(),
@@ -264,7 +267,11 @@ class _SponsoredAdFormPageState extends State<SponsoredAdFormPage> {
     setState(() => _busy = false);
 
     if (!ok) {
-      setState(() => _error = 'تعذر إرسال الإعلان، برجاء المحاولة مرة أخرى');
+      // THE SERVER'S OWN REASON when it has one (H4f-2): an unpaired trade, a photograph with no
+      // upload, a contact that is no phone — a publisher has to be able to act on it.
+      final SponsoredStates state = cubit.state;
+      final String? code = state is SponsoredActionFailureState ? state.error : null;
+      setState(() => _error = kApiMessages[code] ?? 'تعذر إرسال الإعلان، برجاء المحاولة مرة أخرى');
       return;
     }
     showDoneToast('تم إرسال إعلانك للمراجعة', context);

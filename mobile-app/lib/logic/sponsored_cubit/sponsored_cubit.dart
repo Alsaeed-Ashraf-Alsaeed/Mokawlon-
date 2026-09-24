@@ -7,6 +7,10 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:real_state/data.dart';
+import 'package:real_state/data/api/api_client.dart';
+import 'package:real_state/data/api/api_config.dart';
+import 'package:real_state/data/api/sponsored_ads_owner.dart';
+import 'package:real_state/data/api/sponsored_ads_writes.dart';
 import 'package:real_state/data/models/sponsored_ad_model.dart';
 import 'package:real_state/data/notifications/notification_events.dart';
 import 'package:real_state/data/web_services/users_firestore/notifications_firestore.dart';
@@ -33,6 +37,8 @@ class SponsoredCubit extends Cubit<SponsoredStates> {
   SponsoredCubit({
     SponsoredAdsFirestore? adsFirestore,
     NotificationsFirestore? notificationsFirestore,
+    this.adsWrites,
+    this.adsOwner,
   })  : _ads = adsFirestore ?? SponsoredAdsFirestore(),
         _notifications = notificationsFirestore ?? NotificationsFirestore(),
         super(SponsoredInitialState());
@@ -44,6 +50,18 @@ class SponsoredCubit extends Cubit<SponsoredStates> {
   /// reached through `NotificationsCubit`, which is how `UsersCubit`,
   /// `ProjectPlanCubit` and `AuthCubit` all send their events.
   final NotificationsFirestore _notifications;
+
+  /// A publisher's publish and edit (H4f-2), and «إعلاناتي» with one of mine whole: the
+  /// API when the build names one, else the same Firestore — chosen once, on first use,
+  /// because tests inject after construction. Null here means "not injected".
+  SponsoredAdsWrites? adsWrites;
+  SponsoredAdsOwnerReads? adsOwner;
+  SponsoredAdsWrites? _writesChosen;
+  SponsoredAdsOwnerReads? _ownerChosen;
+  SponsoredAdsWrites get _writes =>
+      _writesChosen ??= adsWrites ?? (ApiConfig.enabled ? SponsoredAdsWritesApi.fromEnvironment() : _ads);
+  SponsoredAdsOwnerReads get _owner =>
+      _ownerChosen ??= adsOwner ?? (ApiConfig.enabled ? SponsoredAdsOwnerApi.fromEnvironment() : _ads);
 
   /// How long a loaded strip is reused before it is re-read.
   ///
@@ -265,7 +283,7 @@ class SponsoredCubit extends Cubit<SponsoredStates> {
       ));
     }
     try {
-      final SponsoredAdsPage page = await _ads.fetchByPublisher(
+      final SponsoredAdsPage page = await _owner.fetchByPublisher(
         phone,
         startAfter: _mineCursor,
       );
@@ -420,7 +438,7 @@ class SponsoredCubit extends Cubit<SponsoredStates> {
   /// publish over it would be worse in every case.
   Future<String?> publish(SponsoredAd ad) async {
     try {
-      final String id = await _ads.publish(ad);
+      final String id = await _writes.publish(ad);
 
       // Prepend locally rather than re-reading. The author's list has to show
       // the ad the moment the sheet closes, and paying for a page of reads to
@@ -434,7 +452,7 @@ class SponsoredCubit extends Cubit<SponsoredStates> {
         emit(SponsoredMineState(ads: mine, completed: mineCompleted));
       }
 
-      unawaited(_notifyAdmins(id, ad));
+      if (!_writes.moderatorsAreTold) unawaited(_notifyAdmins(id, ad));
 
       if (!isClosed) {
         emit(SponsoredActionSuccessState(
@@ -466,7 +484,7 @@ class SponsoredCubit extends Cubit<SponsoredStates> {
   Future<bool> resubmit(SponsoredAd ad) async {
     if (ad.id.isEmpty) return false;
     try {
-      await _ads.updateContent(ad);
+      await _writes.updateContent(ad);
 
       // Replace the copy in memory rather than mutating the caller's, so a
       // half-applied edit cannot leave the list showing new text under an old
@@ -479,7 +497,7 @@ class SponsoredCubit extends Cubit<SponsoredStates> {
       // is holding is now wrong.
       _stripLoadedAt = null;
 
-      unawaited(_notifyAdmins(ad.id, ad));
+      if (!_writes.moderatorsAreTold) unawaited(_notifyAdmins(ad.id, ad));
 
       if (!isClosed) {
         emit(SponsoredMineState(ads: mine, completed: mineCompleted));
@@ -730,7 +748,25 @@ class SponsoredCubit extends Cubit<SponsoredStates> {
 
   static String _describeError(Object error) {
     if (error is FirebaseException) return error.code;
+    if (error is ApiException) {
+      // The server's refusal by its reason or its code (H4f-2), which `kApiMessages`
+      // turns into the sentence the form shows.
+      final Object? reason = error.extra['reason'];
+      return reason is String ? reason : error.code;
+    }
     return error.toString();
+  }
+
+  /// One of mine, whole, for the edit form (H4f-2): on the API each photograph's upload,
+  /// which the card in «إعلاناتي» does not carry; on Firestore the document. Null when it
+  /// could not be read — the caller opens what it has.
+  Future<SponsoredAd?> mineDetail(String id) async {
+    try {
+      return await _owner.fetchMineDetail(id);
+    } catch (e, s) {
+      _logError('mineDetail', e, s);
+      return null;
+    }
   }
 
   static void _logError(String operation, Object error, StackTrace stackTrace) {

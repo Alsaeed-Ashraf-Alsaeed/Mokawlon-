@@ -184,7 +184,9 @@ class SponsoredAd {
     this.expiresAt = '',
     List<String>? services,
     List<String>? images,
+    List<String?>? uploadIds,
   })  : services = <String>[...(services ?? const <String>[])],
+        uploadIds = <String?>[...(uploadIds ?? const <String?>[])],
         // Capped in the constructor rather than only at the picker, so no
         // construction path — an edit, a test, a document written by a newer
         // build — can produce an ad carrying more photos than the UI lays out.
@@ -252,6 +254,13 @@ class SponsoredAd {
   /// carries the resolution ladder and `RemoteImage` pulls a thumbnail for the
   /// card rather than the full file.
   List<String> images;
+
+  /// The uploads behind [images], in the same order, on an API build (H4f-2): what
+  /// I3/I4 take, never an address. TRANSIENT — a Firestore document carries
+  /// addresses, so `toJson` leaves this out and `fromJson` reads none; the form
+  /// fills it from its `PickedPhoto`s. Null for a photograph the migration carried
+  /// over as an address, which an API edit has to send again.
+  List<String?> uploadIds;
 
   /// Creation timestamp in the app-wide `DateTime.now().toString()` format,
   /// which is lexicographically ordered — so Firestore's string sort on this
@@ -420,7 +429,7 @@ class SponsoredAd {
   /// through the tolerant helpers in `json_parsing.dart`, so a missing or
   /// wrongly-typed value degrades instead of throwing inside `.map()` and
   /// taking down the whole strip.
-  factory SponsoredAd.fromJson(Map<dynamic, dynamic> e, {required String id}) {
+  factory SponsoredAd.fromJson(Map<dynamic, dynamic> e, {required String id, List<String?> uploadIds = const <String?>[]}) {
     return SponsoredAd(
       id: id,
       title: asString(e['title']),
@@ -450,6 +459,7 @@ class SponsoredAd {
       reviewedBy: asString(e['reviewedBy']),
       // Absent field => running. See [isActive].
       isActive: asBool(e['isActive'], fallback: true),
+      uploadIds: uploadIds,
       views: asNum(e['views']).toInt(),
     );
   }

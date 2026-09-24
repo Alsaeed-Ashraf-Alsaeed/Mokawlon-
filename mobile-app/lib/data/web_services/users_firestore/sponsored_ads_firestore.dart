@@ -3,6 +3,8 @@
 // المؤلف: السيد بدير
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:real_state/data/api/page.dart';
+import 'package:real_state/data/api/sponsored_ads_owner.dart';
+import 'package:real_state/data/api/sponsored_ads_writes.dart';
 export 'package:real_state/data/api/page.dart' show PageCursor;
 
 import '../../models/sponsored_ad_model.dart';
@@ -69,7 +71,15 @@ class SponsoredAdsPage {
 /// it. So there is no read rule to write beyond "true". A pending ad is
 /// therefore also readable by anyone who guesses a document id, which is
 /// accepted: it holds nothing the author is not actively asking to broadcast.
-class SponsoredAdsFirestore {
+class SponsoredAdsFirestore implements SponsoredAdsWrites, SponsoredAdsOwnerReads {
+  /// Firestore does not tell the moderators; the cubit writes their inbox after the write.
+  @override
+  bool get moderatorsAreTold => false;
+
+  /// One of mine, whole: the document itself (H4f-2).
+  @override
+  Future<SponsoredAd?> fetchMineDetail(String id) => fetchById(id);
+
   SponsoredAdsFirestore({FirebaseFirestore? firestore})
       : _injectedDb = firestore;
 
@@ -102,6 +112,7 @@ class SponsoredAdsFirestore {
   /// cannot create a document that arrives pre-approved even if a caller
   /// constructed the model with `status: approved`. The rules pin it as well —
   /// two locks on the one thing that must not slip.
+  @override
   Future<String> publish(SponsoredAd ad) async {
     final Map<String, dynamic> data = ad.toJson();
     // Belt and braces over `toJson`: whatever the model was constructed with,
@@ -144,6 +155,7 @@ class SponsoredAdsFirestore {
   /// Every state, deliberately: this is the screen where an author finds out
   /// their ad was refused and why, so hiding rejected ones would hide the only
   /// place the [SponsoredAd.reviewNote] is ever shown.
+  @override
   Future<SponsoredAdsPage> fetchByPublisher(
     String phone, {
     PageCursor? startAfter,
@@ -211,6 +223,7 @@ class SponsoredAdsFirestore {
   /// ad whose text can be rewritten in place is an unreviewed ad on the home
   /// screen — an author could publish something innocuous, wait for the badge,
   /// and swap in anything they liked. Re-review is what closes that.
+  @override
   Future<void> updateContent(SponsoredAd ad) async {
     final Map<String, dynamic> data = ad.toJson();
     data['status'] = SponsoredAdStatus.pending.name;

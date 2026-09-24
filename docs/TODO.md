@@ -300,6 +300,17 @@ order; wrong order breaks the live app.
       from the dead URL) and the dev/test image; the API, the proxy and the
       tests stay as they are. Answer "1" … "5" — or "you pick", and it is
       RustFS.
+- [ ] **91.** 👤 **Animated GIF banners in sponsored announcements** — the announcement
+      form says «ويمكن إضافة صور GIF متحركة», and today's app stores a GIF as picked.
+      The new server signs WebP, JPEG and PNG only, so on the API a GIF is refused
+      before it is sent («نوع الصورة غير مدعوم»). Two choices, and it is yours
+      because it is a feature of a paid product: **(a) keep them** — one type added
+      to the server's allowlist for public images, stored as picked with no smaller
+      sizes (a GIF carries no camera metadata, so the rule that refuses the untouched
+      original does not apply to it), ~a day; **(b) drop them** — the form's sentence
+      changes and existing animated banners keep working as migrated addresses. My
+      recommendation is (a): the form has been promising it. Until you answer, the
+      API refuses GIFs with that message and nothing else changes.
 
 ### Move the data
 

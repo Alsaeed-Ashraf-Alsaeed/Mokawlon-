@@ -1,0 +1,94 @@
+// منصة مقاولون
+// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+import '../models/sponsored_ad_model.dart';
+import 'api_client.dart';
+import 'listings_writes.dart' show contactPhoneE164;
+import 'places_api.dart';
+import 'secure_token_store.dart';
+import 'trades_api.dart';
+
+/// Where a publisher's sponsored announcement is WRITTEN (H4f-2): Firestore
+/// until the write flip, the API's I3/I4 in an API build — the shape
+/// `ListingsWrites` set.
+abstract class SponsoredAdsWrites {
+  /// A new announcement, born pending. Answers its id.
+  Future<String> publish(SponsoredAd ad);
+
+  /// The publisher's own edit — always back into review.
+  Future<void> updateContent(SponsoredAd ad);
+
+  /// Whether this store tells the moderators itself (0298 does, on the API).
+  bool get moderatorsAreTold;
+}
+
+/// I3 and I4 over the wire, as the signed-in publisher.
+class SponsoredAdsWritesApi implements SponsoredAdsWrites {
+  SponsoredAdsWritesApi(this._client, this._places, this._trades);
+
+  factory SponsoredAdsWritesApi.fromEnvironment() {
+    final ApiClient client = ApiClient.fromEnvironment(tokens: SecureTokenStore());
+    return SponsoredAdsWritesApi(client, PlacesApi(client), TradesApi(client));
+  }
+
+  final ApiClient _client;
+  final PlacesApi _places;
+  final TradesApi _trades;
+
+  @override
+  bool get moderatorsAreTold => true;
+
+  @override
+  Future<String> publish(SponsoredAd ad) async {
+    final Map<String, dynamic> body = adDraftToApi(ad, await _places.catalogue(), await _trades.catalogue());
+    final Map<String, dynamic> json = await _client.postJson('/ads', body, auth: true);
+    return '${json['id']}';
+  }
+
+  @override
+  Future<void> updateContent(SponsoredAd ad) async {
+    final Map<String, dynamic> body = adDraftToApi(ad, await _places.catalogue(), await _trades.catalogue());
+    await _client.sendJson('PUT', '/ads/${ad.id}', body, auth: true);
+  }
+}
+
+/// The draft → the API's `DRAFT_BODY` (ad-routes.ts), one table —
+///   kind → the enum's NAME · location (a city's name) → cityId, no district ·
+///   services (trade labels, at most three) → tradeIds from the catalogue ·
+///   price (free text; the server derives the number) → priceText ·
+///   contactPhone → E.164 or null · images → the uploads behind them.
+///
+/// Refused HERE, before a byte is sent: a trade label the catalogue does not
+/// know (`unknown_trade` — the form offers only catalogue trades, so this is
+/// a catalogue drift, not a typo), a photograph with no upload behind it
+/// (`photo_not_uploaded`), and a contact number no shape of a phone
+/// (`invalid_phone`).
+Map<String, dynamic> adDraftToApi(SponsoredAd ad, PlaceNames names, TradeNames trades) {
+  if (ad.uploadIds.length != ad.images.length) throw const ApiException(0, 'photo_not_uploaded');
+  final List<String> ids = <String>[];
+  for (final String? id in ad.uploadIds) {
+    if (id == null || id.isEmpty) throw const ApiException(0, 'photo_not_uploaded');
+    ids.add(id);
+  }
+  final String? contact = contactPhoneE164(ad.contactPhone);
+  if (ad.contactPhone.trim().isNotEmpty && contact == null) throw const ApiException(0, 'invalid_phone');
+  final List<int> tradeIds = <int>[];
+  for (final String label in ad.services) {
+    final int? id = trades.idOf(label.trim());
+    if (id == null) throw const ApiException(0, 'unknown_trade');
+    if (!tradeIds.contains(id)) tradeIds.add(id);
+  }
+  final String city = ad.location.trim();
+  return <String, dynamic>{
+    'title': ad.title.trim(),
+    'details': ad.details.trim(),
+    'kind': ad.kind.name,
+    'contactPhone': contact,
+    'cityId': city.isEmpty ? null : names.cityId(city),
+    'districtId': null,
+    'locationUrl': '',
+    'priceText': ad.price.trim(),
+    'tradeIds': tradeIds,
+    'uploadIds': ids,
+  };
+}
