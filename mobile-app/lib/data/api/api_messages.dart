@@ -85,6 +85,16 @@ const Map<String, String> kApiFieldMessages = <String, String>{
   'aboutMe': 'النبذة أطول من المسموح',
 };
 
+/// «برجاء الانتظار …» for the seconds a cooldown has LEFT — the value on the
+/// wire is the remainder (`otp_issue`'s retry_after), so it runs down to one,
+/// and the count's own form matters for every one of them (c8, 58c audit).
+String _secondsLeft(int n) {
+  if (n <= 1) return 'ثانية واحدة';
+  if (n == 2) return 'ثانيتين';
+  if (n <= 10) return '$n ثوانٍ';
+  return '$n ثانية';
+}
+
 /// «تبقّت لك …» in the count's own Arabic form: none, one, two, three to ten,
 /// eleven and more.
 String _attemptsLeft(int n) {
@@ -103,7 +113,7 @@ String apiMessage(ApiException e) {
     return kApiConflictMessages[e.reason]!;
   }
   if (e.code == 'cooldown' && e.retryAfterSeconds != null) {
-    return 'برجاء الانتظار ${e.retryAfterSeconds} ثانية قبل طلب كود جديد';
+    return 'برجاء الانتظار ${_secondsLeft(e.retryAfterSeconds!)} قبل طلب كود جديد';
   }
   if (e.code == 'wrong_code' && e.attemptsRemaining != null) {
     return '${kApiMessages['wrong_code']}، ${_attemptsLeft(e.attemptsRemaining!)}';

@@ -53,6 +53,17 @@ void main() {
     expect(apiMessage(const ApiException(400, 'wrong_code')), base, reason: 'no count, no clause');
   });
 
+  test('a cooldown says the seconds LEFT in the count\'s own form, down to one (58c follow-up)', () {
+    String wait(int n) => apiMessage(ApiException(429, 'cooldown', extra: <String, dynamic>{'retryAfterSeconds': n}));
+    expect(wait(60), 'برجاء الانتظار 60 ثانية قبل طلب كود جديد');
+    expect(wait(11), 'برجاء الانتظار 11 ثانية قبل طلب كود جديد');
+    expect(wait(10), 'برجاء الانتظار 10 ثوانٍ قبل طلب كود جديد');
+    expect(wait(5), 'برجاء الانتظار 5 ثوانٍ قبل طلب كود جديد');
+    expect(wait(3), 'برجاء الانتظار 3 ثوانٍ قبل طلب كود جديد');
+    expect(wait(2), 'برجاء الانتظار ثانيتين قبل طلب كود جديد');
+    expect(wait(1), 'برجاء الانتظار ثانية واحدة قبل طلب كود جديد');
+  });
+
   test('a refused field is named when it is one this app sends, and the plain sentence otherwise (58c)', () {
     String refused(Object? field) => apiMessage(ApiException(400, 'invalid', extra: <String, dynamic>{if (field != null) 'field': field}));
     expect(refused('cityId'), 'المدينة غير معروفة، اختر مدينة من القائمة');
