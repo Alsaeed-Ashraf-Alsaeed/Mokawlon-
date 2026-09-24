@@ -28,13 +28,14 @@ function fakeStore(objects: Map<string, StoredObject>, refuse?: 'sign' | 'head' 
   const signed: { key: string; contentType: string; bytes: number }[] = [];
   const headed: string[] = [];
   const deleted: string[] = [];
-  const moved: { from: string; to: string }[] = [];
+  const moved: { from: string; to: string; contentType: string }[] = [];
   const store: ObjectStore = {
     name: 'fake',
     async delete(key) { if (refuse === 'delete') throw new Error('AccessDenied'); deleted.push(key); objects.delete(key); },
-    async move(from, to) {
+    async move(from, to, contentType) {
       if (refuse === 'move') throw new Error('the store would not copy');
-      moved.push({ from, to });
+      // The type goes with it: the store sets that and its own policy, nothing the uploader sent (59c-1).
+      moved.push({ from, to, contentType });
       // Inside the store: the bytes arrive at `to` and are gone from `from`, as the contract says.
       const o = objects.get(from); if (o) { objects.set(to, o); objects.delete(from); }
     },
@@ -151,7 +152,8 @@ describe('uploading a file (19a)', () => {
     objects.set(key, { bytes: 4096, contentType: 'image/webp' });
     const done = await app.inject({ method: 'POST', url: `/api/v1/uploads/${id}/complete`, headers: me.headers });
     assert.deepEqual([done.statusCode, done.json()], [200, { done: true, url: `https://files.mokawlon.com/${row.public_key}` }]);
-    assert.deepEqual(moved, [{ from: key, to: row.public_key }]);
+    // The type the DATABASE signed — lowercased at U1 — not the client's spelling of it.
+    assert.deepEqual(moved, [{ from: key, to: row.public_key, contentType: 'image/webp' }]);
     assert.equal(objects.has(key), false, 'nothing is left in the private prefix');
     // Three heads on the private key (nothing there, wrong thing there, right thing there),
     // and one on the public key for the attempt that found nothing: the retry path looking
@@ -215,14 +217,16 @@ describe('uploading a file (19a)', () => {
   test('a type with parameters still completes: the media type is what was signed', async (t) => {
     if (needDb(t)) return;
     const objects = new Map<string, StoredObject>();
-    const { store } = fakeStore(objects);
+    const { store, moved } = fakeStore(objects);
     const app = buildServer({ probes: [], keys: [], auth, tx: pool!, store });
     const { id } = (await app.inject({ method: 'POST', url: '/api/v1/uploads/sign', payload: { kind: 'public_image', contentType: 'image/webp', bytes: 64 }, headers: me.headers })).json();
-    const key = (await owner!.query('SELECT object_key FROM uploads WHERE id = $1', [id])).rows[0].object_key;
+    const row = (await owner!.query('SELECT object_key, public_key FROM uploads WHERE id = $1', [id])).rows[0];
     // MinIO echoes what the client PUT, parameters and all.
-    objects.set(key, { bytes: 64, contentType: 'image/webp; charset=utf-8' });
+    objects.set(row.object_key, { bytes: 64, contentType: 'image/webp; charset=utf-8' });
     const done = await app.inject({ method: 'POST', url: `/api/v1/uploads/${id}/complete`, headers: me.headers });
     assert.deepEqual([done.statusCode, done.json().done], [200, true]);
+    // And the public copy is given the SIGNED type, not the echo (59c-1).
+    assert.deepEqual(moved, [{ from: row.object_key, to: row.public_key, contentType: 'image/webp' }]);
     await app.close();
   });
 
@@ -597,7 +601,7 @@ describe('a photo signed with its sizes (0295)', () => {
     try {
       const { id } = (await sign(app, photo)).json();
       const row = await rowOf(id);
-      objects.set(row.object_key, { bytes: 40_000, contentType: 'image/webp' });
+      objects.set(row.object_key, { bytes: 40_000, contentType: 'image/webp; charset=binary' });
       objects.set(sized(row.object_key, '_m'), { bytes: 12_000, contentType: 'image/webp' });
       // The small size not sent: the photo is not uploaded yet.
       assert.deepEqual((await complete(app, id)).json(), { error: { code: 'conflict', reason: 'nothing_uploaded' } });
@@ -608,10 +612,12 @@ describe('a photo signed with its sizes (0295)', () => {
       objects.set(sized(row.object_key, '_s'), { bytes: 4_000, contentType: 'image/webp; charset=binary' });
       const done = await complete(app, id);
       assert.deepEqual([done.statusCode, done.json()], [200, { done: true, url: `https://files.mokawlon.com/${row.public_key}` }]);
+      // Each with the signed type — the small size's store echoed `; charset=binary`, and that is
+      // not what the public copy is given.
       assert.deepEqual(moved, [
-        { from: sized(row.object_key, '_m'), to: sized(row.public_key, '_m') },
-        { from: sized(row.object_key, '_s'), to: sized(row.public_key, '_s') },
-        { from: row.object_key, to: row.public_key },
+        { from: sized(row.object_key, '_m'), to: sized(row.public_key, '_m'), contentType: 'image/webp' },
+        { from: sized(row.object_key, '_s'), to: sized(row.public_key, '_s'), contentType: 'image/webp' },
+        { from: row.object_key, to: row.public_key, contentType: 'image/webp' },
       ], 'the full size last: at its public address, it means every size got there first');
     } finally { await app.close(); }
   });
@@ -631,8 +637,8 @@ describe('a photo signed with its sizes (0295)', () => {
       const done = await complete(app, id);
       assert.equal(done.statusCode, 200);
       assert.deepEqual(moved, [
-        { from: sized(row.object_key, '_s'), to: sized(row.public_key, '_s') },
-        { from: row.object_key, to: row.public_key },
+        { from: sized(row.object_key, '_s'), to: sized(row.public_key, '_s'), contentType: 'image/webp' },
+        { from: row.object_key, to: row.public_key, contentType: 'image/webp' },
       ]);
     } finally { await app.close(); }
   });

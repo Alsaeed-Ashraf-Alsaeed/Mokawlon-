@@ -23,7 +23,9 @@
 //   * `move` copies INSIDE the store and then deletes the source; it resolves when the source is
 //     already gone and the destination is there (U2 is retryable), and it THROWS when the copy
 //     landed but the delete did not — a half move reported as done would put the source outside
-//     the sweep for ever;
+//     the sweep for ever. The copy REPLACES the metadata (59c-1, mokawlon-c8): the checked type
+//     and PUBLIC_CACHE_CONTROL, nothing the uploader sent — a store keeps the unsigned headers of
+//     a presigned PUT, and a COPY served them from the public address;
 //   * `delete` is idempotent; `head` answers null for nothing there;
 //   * `publicUrl` exists only for public keys, and its base is https unless a developer says
 //     otherwise out loud (STORE_ALLOW_HTTP=1, refused in production by never being set there).
@@ -40,6 +42,16 @@ import type { ObjectStore, SignedPut, StoredObject } from './object-store.ts';
 
 export const PUBLIC_BUCKET = 'public';
 const PUT_SECONDS = 600;
+/**
+ * How long whoever fetched a public image may keep it without asking again — set by the SERVER at
+ * the move, never inherited from the upload (59c-1). An uploader who chose `immutable,
+ * max-age=31536000` put the image beyond a takedown for a year in every browser and cache that
+ * had it (built by mokawlon-c8). An hour, because the app promises to review a report and delete
+ * what breaks the rules within 24 hours, and a detached photo's object is swept an hour after it
+ * is let go; a copy past its hour asks again with its ETag, and an unchanged image answers 304,
+ * not the bytes.
+ */
+export const PUBLIC_CACHE_CONTROL = 'public, max-age=3600';
 
 /** Where a key lives: the public bucket for `public/…`, the private one for everything else. */
 export function locate(key: string, privateBucket: string): { bucket: string; objectKey: string } {
@@ -134,12 +146,17 @@ export function s3Store(cfg: S3StoreConfig, client: S3Client = clientFor(cfg.end
       await client.send(new DeleteObjectCommand({ Bucket: bucket, Key: objectKey }));
     },
 
-    async move(from: string, to: string): Promise<void> {
+    async move(from: string, to: string, contentType: string): Promise<void> {
       const src = where(from);
       const dst = where(to);
       const copySource = `${src.bucket}/${src.objectKey.split('/').map(encodeURIComponent).join('/')}`;
       try {
-        await client.send(new CopyObjectCommand({ Bucket: dst.bucket, Key: dst.objectKey, CopySource: copySource, MetadataDirective: 'COPY' }));
+        await client.send(new CopyObjectCommand({
+          Bucket: dst.bucket, Key: dst.objectKey, CopySource: copySource,
+          // REPLACE, NEVER COPY: what REPLACE is not given it drops, so the uploader's headers stop here.
+          MetadataDirective: 'REPLACE', ContentType: contentType,
+          ...(dst.bucket === PUBLIC_BUCKET ? { CacheControl: PUBLIC_CACHE_CONTROL } : {}),
+        }));
       } catch (err) {
         // A retry after a move that finished: the source is gone and the destination is there.
         if ((statusOf(err) === 404 || nameOf(err) === 'NoSuchKey') && (await head(to)) !== null && (await head(from)) === null) return;

@@ -16,7 +16,7 @@ import assert from 'node:assert/strict';
 import { request as httpRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
 import { GetBucketLifecycleConfigurationCommand, GetObjectLockConfigurationCommand, S3Client } from '@aws-sdk/client-s3';
-import { PUBLIC_BUCKET, storeFromEnv } from '../src/s3-store.ts';
+import { PUBLIC_BUCKET, PUBLIC_CACHE_CONTROL, storeFromEnv } from '../src/s3-store.ts';
 import type { ObjectStore, SignedPut } from '../src/object-store.ts';
 
 const REQUIRED = process.env.MK_STORE_OPTIONAL !== '1';
@@ -119,7 +119,7 @@ describe('what anonymous reaches (59c)', () => {
     }
 
     const pub = key('public/images', 'checked.webp');
-    await store!.move(priv, pub);
+    await store!.move(priv, pub, 'image/webp');
     const got = await fetch(store!.publicUrl(pub));
     assert.equal(got.status, 200);
     assert.equal(got.headers.get('content-type'), 'image/webp');
@@ -147,12 +147,38 @@ describe('move, delete and the signed GET (59c)', () => {
     const to = key('public/images', 'moved.webp');
     const s = await store!.signPut(from, 'image/webp', 20);
     assert.equal(await put(s.url, bytes(20), s.headers), 200);
-    await store!.move(from, to);
+    await store!.move(from, to, 'image/webp');
     assert.equal(await store!.head(from), null, 'the source survived the move');
     assert.deepEqual(await store!.head(to), { bytes: 20, contentType: 'image/webp' });
-    await store!.move(from, to);
+    await store!.move(from, to, 'image/webp');
     assert.deepEqual(await store!.head(to), { bytes: 20, contentType: 'image/webp' }, 'a retried move lost the object');
-    await assert.rejects(store!.move(key('incoming', 'never-sent.webp'), key('public/images', 'never.webp')), 'a move of nothing resolved');
+    await assert.rejects(store!.move(key('incoming', 'never-sent.webp'), key('public/images', 'never.webp'), 'image/webp'), 'a move of nothing resolved');
+  });
+
+  test('the uploader\'s headers stop at the move: the public copy carries the server\'s type and cache policy, nothing else (59c-1)', async (t) => {
+    if (needStore(t)) return;
+    const from = key('incoming', 'chosen.webp');
+    const to = key('public/images', 'chosen.webp');
+    const s = await store!.signPut(from, 'image/webp', 16);
+    // Headers the signature never named, as mokawlon-c8 sent them.
+    const chosen: Record<string, string> = {
+      'cache-control': 'public, max-age=31536000, immutable', 'content-disposition': 'inline; filename="x.html"',
+      'content-language': 'xx', 'content-encoding': 'gzip', expires: 'Tue, 01 Jan 2030 00:00:00 GMT',
+    };
+    assert.equal(await put(s.url, bytes(16), { ...s.headers, ...chosen }), 200);
+    // THE PREMISE, shown rather than assumed: the store kept them, and serves them where they landed.
+    const before = await fetch((await store!.signGet!(from, 60)).url);
+    await before.body?.cancel();
+    assert.equal(before.headers.get('cache-control'), chosen['cache-control'], 'the store dropped an unsigned header — the premise of this test is gone');
+    await store!.move(from, to, 'image/webp');
+    const got = await fetch(store!.publicUrl(to));
+    assert.equal(got.status, 200);
+    assert.equal(got.headers.get('cache-control'), PUBLIC_CACHE_CONTROL);
+    assert.equal(got.headers.get('content-type'), 'image/webp');
+    for (const h of ['content-disposition', 'content-language', 'content-encoding', 'expires']) {
+      assert.equal(got.headers.get(h), null, `${h} survived the move to the public address`);
+    }
+    assert.deepEqual(new Uint8Array(await got.arrayBuffer()), bytes(16), 'the bytes, as sent — not decoded as something else');
   });
 
   test('delete is idempotent', async (t) => {

@@ -176,8 +176,11 @@ URL for the PUBLIC origin, since SigV4 signs the host and a URL made for the sto
 address reaches no phone; make the PUT write-once; serve ONLY the
 `public/` prefix anonymously, and there only GetObject — never ListBucket, which names every
 photo, a rejected listing's included — with the stored type and `X-Content-Type-Options: nosniff`;
-make `move` an in-store copy (never a stream through this process) that is safe to call
-twice and that FAILS rather than reporting success while the source object is still there —
+make `move` an in-store copy (never a stream through this process) that REPLACES the object's
+metadata with the server's — the checked type and, for a public key, the store's one-hour cache
+policy — so no header the uploader sent reaches the public address (59c-1: a COPY carried an
+uploader's `immutable, max-age=31536000`, which a takedown cannot reach), that is safe to call
+twice, and that FAILS rather than reporting success while the source object is still there —
 a half-move reported as done completes the row, and the leftover source is then outside the
 sweep for ever; meter-wise, completing is charged three hundred a day (0234) because asking
 costs the store two calls; make `delete` idempotent; and assert at startup that `publicUrl` is https and ends

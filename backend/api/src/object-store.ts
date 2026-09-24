@@ -42,6 +42,14 @@
 //     completes the row — at which point the source is outside the sweep for ever, because
 //     the sweep looks only at rows with no `completed_at`. Throw instead: U2 answers 503, and
 //     the retry finds the bytes still where they were signed and moves them again.
+//     AND THE COPY MUST CARRY THE SERVER'S METADATA, NOT THE UPLOADER'S (59c-1, mokawlon-c8):
+//     the type the caller checked, and the store's own cache policy for a public key. A store
+//     keeps headers sent with a presigned PUT that the signature never named, and a copy that
+//     inherits them serves the uploader's choices from the public address — measured: an
+//     unsigned `Cache-Control: public, max-age=31536000, immutable` went through a COPY move
+//     and was served anonymously, which puts an image beyond a moderator's takedown for a year
+//     in every browser and cache that fetched it. The move is the one step every public
+//     object passes through, so it is where nothing the uploader chose survives.
 //   * `publicUrl` MUST be the address the store actually serves that key at, over https.
 //     Assert it at startup where the base is configured — the schema does not pin it,
 //     because a deployment variable does not belong in a migration.
@@ -78,8 +86,12 @@ export interface ObjectStore {
   publicUrl(key: string): string;
   /** Removes an object. Idempotent: a key that is not there is not an error. */
   delete(key: string): Promise<void>;
-  /** Moves an object inside the store, from the private prefix to the public one (0233). */
-  move(from: string, to: string): Promise<void>;
+  /**
+   * Moves an object inside the store, from the private prefix to the public one (0233), with
+   * `contentType` — the type the caller checked — and the store's own policy as its metadata,
+   * never what the uploader sent (59c-1).
+   */
+  move(from: string, to: string, contentType: string): Promise<void>;
   /**
    * A GET for exactly this key, for a short while (E5: a milestone's evidence, which lives
    * under the private `stages/` prefix and is served only to the two parties). Optional

@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { S3Client } from '@aws-sdk/client-s3';
-import { PUBLIC_BUCKET, locate, s3Store, storeFromEnv } from '../src/s3-store.ts';
+import { PUBLIC_BUCKET, PUBLIC_CACHE_CONTROL, locate, s3Store, storeFromEnv } from '../src/s3-store.ts';
 
 const cfg = { endpoint: 'http://127.0.0.1:9', region: 'us-east-1', accessKeyId: 'a', secretAccessKey: 's', privateBucket: 'private', publicBase: 'https://files.mokawlon.com' };
 
@@ -86,10 +86,26 @@ test('a HALF move — copied, not deleted — is not reported as done', async ()
     CopyObjectCommand: () => ({}),
     DeleteObjectCommand: () => { throw Object.assign(new Error('AccessDenied'), { $metadata: { httpStatusCode: 403 } }); },
   });
-  await assert.rejects(s3Store(cfg, client).move('incoming/u/a b.webp', 'public/images/t2_a.webp'), /AccessDenied/);
+  await assert.rejects(s3Store(cfg, client).move('incoming/u/a b.webp', 'public/images/t2_a.webp', 'image/webp'), /AccessDenied/);
   assert.deepEqual(sent.map((c) => c.name), ['CopyObjectCommand', 'DeleteObjectCommand']);
-  assert.deepEqual(sent[0].input, { Bucket: 'public', Key: 'images/t2_a.webp', CopySource: 'private/incoming/u/a%20b.webp', MetadataDirective: 'COPY' });
   assert.deepEqual(sent[1].input, { Bucket: 'private', Key: 'incoming/u/a b.webp' });
+});
+
+test('the copy REPLACES the metadata: the checked type and the server\'s cache policy, nothing the uploader sent (59c-1)', async () => {
+  const { client, sent } = scripted({ CopyObjectCommand: () => ({}), DeleteObjectCommand: () => ({}) });
+  await s3Store(cfg, client).move('incoming/u/a b.webp', 'public/images/t2_a.webp', 'image/webp');
+  assert.deepEqual(sent[0].input, {
+    Bucket: 'public', Key: 'images/t2_a.webp', CopySource: 'private/incoming/u/a%20b.webp',
+    MetadataDirective: 'REPLACE', ContentType: 'image/webp', CacheControl: PUBLIC_CACHE_CONTROL,
+  });
+  assert.equal(PUBLIC_CACHE_CONTROL, 'public, max-age=3600', 'a year, or immutable, puts an image beyond a takedown');
+  // Into the private bucket, no public policy.
+  const inside = scripted({ CopyObjectCommand: () => ({}), DeleteObjectCommand: () => ({}) });
+  await s3Store(cfg, inside.client).move('incoming/u/a.pdf', 'verification/u/a.pdf', 'application/pdf');
+  assert.deepEqual(inside.sent[0].input, {
+    Bucket: 'private', Key: 'verification/u/a.pdf', CopySource: 'private/incoming/u/a.pdf',
+    MetadataDirective: 'REPLACE', ContentType: 'application/pdf',
+  });
 });
 
 test('a copy that finds no source is done only when the destination is there and the source is not', async () => {
@@ -99,13 +115,13 @@ test('a copy that finds no source is done only when the destination is there and
   });
   // The retry after a move that finished: resolves, and deletes nothing.
   const done = moved(there, missing);
-  await s3Store(cfg, done.client).move('incoming/u/a.webp', 'public/images/t2_a.webp');
+  await s3Store(cfg, done.client).move('incoming/u/a.webp', 'public/images/t2_a.webp', 'image/webp');
   assert.equal(done.sent.some((c) => c.name === 'DeleteObjectCommand'), false);
   // Nothing anywhere: not a move.
-  await assert.rejects(s3Store(cfg, moved(missing, missing).client).move('incoming/u/a.webp', 'public/images/t2_a.webp'));
+  await assert.rejects(s3Store(cfg, moved(missing, missing).client).move('incoming/u/a.webp', 'public/images/t2_a.webp', 'image/webp'));
   // A failure that is not "no such source" is not looked into at all.
   const broken = scripted({ CopyObjectCommand: () => { throw Object.assign(new Error('SlowDown'), { $metadata: { httpStatusCode: 503 } }); } });
-  await assert.rejects(s3Store(cfg, broken.client).move('incoming/u/a.webp', 'public/images/t2_a.webp'), /SlowDown/);
+  await assert.rejects(s3Store(cfg, broken.client).move('incoming/u/a.webp', 'public/images/t2_a.webp', 'image/webp'), /SlowDown/);
   assert.deepEqual(broken.sent.map((c) => c.name), ['CopyObjectCommand']);
 });
 

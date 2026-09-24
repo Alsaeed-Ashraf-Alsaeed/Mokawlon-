@@ -606,8 +606,9 @@ export function registerMeRoutes(app: FastifyInstance, deps: MeRouteDeps): void 
     // then means every size got there before it — which is what the retry above relies on when
     // it finds the full size already moved.
     try {
-      for (const m of rungMoves) await store.move(m.from, m.to);
-      if (keys.publicKey !== null && !movedAlready) await store.move(keys.objectKey, keys.publicKey);
+      // With the type that was signed and just checked — the store sets nothing else (59c-1).
+      for (const m of rungMoves) await store.move(m.from, m.to, keys.contentType);
+      if (keys.publicKey !== null && !movedAlready) await store.move(keys.objectKey, keys.publicKey, keys.contentType);
     } catch {
       return fail(reply, 503, 'store_unavailable');
     }

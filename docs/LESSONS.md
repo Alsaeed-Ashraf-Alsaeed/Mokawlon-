@@ -1556,3 +1556,17 @@ The client has five instances that can refresh, each with its own single-flight,
 **3. A single-flight belongs on the thing that is single.**
 
 Each client's refresh flight guaranteed one refresh per client. The refresh token is one per process, because it lives in one store. A flight per client over a secret per process means N flights. The flight has to be keyed to the store, and not to the store *object*, because each call site constructs its own.
+
+### Batch 59c: `MetadataDirective: 'COPY'` is the object store's `SELECT *`
+
+**1. Promoting untrusted content to a public surface should replace its metadata, not inherit it.**
+
+U2 moves a checked upload from the private bucket to the public one with a CopyObject. With `MetadataDirective: 'COPY'`, the copy carries every header the *uploader* set on the presigned PUT, and the store keeps unsigned ones. Built against a real store: a signed-in user's PUT carrying an unsigned `Cache-Control: public, max-age=31536000, immutable` was accepted, carried by the move, and served on the anonymous public read. Nobody decided that header. It reached the public surface by inheritance.
+
+**2. Work out which inherited header does the harm before fixing all of them.**
+
+The type was signed and served with `nosniff`, so a hostile `Content-Disposition` or `Content-Language` changed nothing a browser renders. The harmful header was Cache-Control. A one-year `immutable` meant a moderator's takedown could not reach any browser or edge that had already fetched the image. Knowing which header does the damage is what showed that the fix belongs at the move, not in a refusal list on the upload.
+
+**3. Fix it at the one step every public object passes through.**
+
+`MetadataDirective: 'REPLACE'`, with the server's own content type and cache policy, drops every uploader-chosen header in one line. Measured: COPY served the uploader's cache policy, disposition and language, while REPLACE served only the server's. It also means Cache-Control never has to be refused on the upload, where browsers add `no-cache` themselves. That makes it an allowlist of what the server sets rather than a denylist of what an uploader might send.
