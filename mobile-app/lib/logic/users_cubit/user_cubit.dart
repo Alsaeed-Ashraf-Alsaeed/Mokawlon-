@@ -1900,6 +1900,14 @@ class UsersCubit extends Cubit<UserStates> {
   /// Firebase Storage in every build — one named seam for that batch to move,
   /// rather than the public uploader reached by accident for evidence only the
   /// two parties may see.
+  ///
+  /// TODAY THAT EVIDENCE IS WORLD-READABLE, and was before this seam existed:
+  /// `Storage.uploadImage` writes `images/{objectId}`, and `storage.rules`
+  /// allows every read of `images/`. "Only the two parties" is the Postgres
+  /// design (`stage_evidence`, a private kind), not the live Firebase path. So
+  /// the plans batch has to move this to a non-public PATH — moving the name
+  /// alone would keep the exposure and lose the sentence that names it
+  /// (mokawlon-c8, H4c-2, from code).
   Future<PickedPhoto> uploadStagePhoto(File file) => FirebasePhotoUploads(storage).uploadPublicImage(file);
 
   Future updateHourRateFormCubit(
