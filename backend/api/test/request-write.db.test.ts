@@ -299,6 +299,32 @@ describe('editing a project, and the customer\'s own (D4, D9, D10)', () => {
     await app.close();
   });
 
+  test('one of mine, whole — for the edit form (H4g-1): both galleries with each photograph\'s upload beside its address, sent back unchanged they save unchanged, and a migrated address answers null', async (t) => {
+    if (needDb(t)) return;
+    const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
+    try {
+      const site = [await uploaded(app), await uploaded(app)];
+      const inspiration = [await uploaded(app)];
+      const created = await post(app, draft({ details: 'تجديد مطبخ كامل مع تغيير الخزائن والرخام', siteUploadIds: site, inspirationUploadIds: inspiration }));
+      assert.equal(created.statusCode, 200, created.body);
+      const { id } = created.json();
+      const detail = () => app.inject({ method: 'GET', url: `/api/v1/me/requests/${id}`, headers: me.headers });
+      const d = (await detail()).json();
+      assert.deepEqual(d.sitePhotos.map((p: { uploadId: string | null }) => p.uploadId), site, 'the site uploads, in order');
+      assert.deepEqual(d.inspirationPhotos.map((p: { uploadId: string | null }) => p.uploadId), inspiration);
+      assert.ok([...d.sitePhotos, ...d.inspirationPhotos].every((p: { url: string }) => p.url.startsWith('https://files.mokawlon.com/public/images/')));
+      // SENT BACK UNCHANGED, THEY SAVE UNCHANGED: D4 takes exactly what this answers.
+      const patch = await app.inject({ method: 'PATCH', url: `/api/v1/requests/${id}`, headers: me.headers,
+        payload: draft({ details: d.details, siteUploadIds: d.sitePhotos.map((p: { uploadId: string }) => p.uploadId),
+          inspirationUploadIds: d.inspirationPhotos.map((p: { uploadId: string }) => p.uploadId) }) });
+      assert.equal(patch.statusCode, 200, patch.body);
+      // A photograph the migration carried over as an address has no upload, and says so.
+      await owner!.query("INSERT INTO request_photos (request_id, kind, ordinal, url) VALUES ($1, 'site', 3, $2)",
+        [id, 'https://storage.googleapis.com/x/images/old.jpg']);
+      assert.deepEqual((await detail()).json().sitePhotos.map((p: { uploadId: string | null }) => p.uploadId), [...site, null]);
+    } finally { await app.close(); }
+  });
+
   test('core is reached directly too, with the real grants behind it', async (t) => {
     if (needDb(t)) return;
     const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });

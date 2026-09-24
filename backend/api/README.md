@@ -390,7 +390,10 @@ silently extend a run window a publisher was already sold.
 
 **A project is the fourth write surface and the least like the others** (batch 28, 0254).
 `POST /api/v1/requests` and `PATCH /api/v1/requests/:id`, with `GET /api/v1/me/requests` and
-`/me/requests/:id`. Four differences a reader coming from the three boards will not expect:
+`/me/requests/:id` — the latter with each photograph of both galleries as `{uploadId, url}` (H4g-1), since
+D4 replaces the galleries and takes their photographs as uploads, and a photograph the migration
+carried over as an address has `uploadId: null`, so an edit sends it again. Four differences a
+reader coming from the three boards will not expect:
 
 * **AN EDIT DOES NOT SEND IT BACK FOR REVIEW.** `status` is not in the app role's UPDATE grant
   at all, so no handler can move it — the lifecycle is `request_review` (D21) and

@@ -118,8 +118,11 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
       budgetMin: { type: 'number' }, budgetMax: { type: 'number' },
       isUrgent: { type: 'boolean' }, applicationsCount: { type: 'integer' },
       tradeIds: { type: 'array', items: { type: 'integer' } },
-      sitePhotos: { type: 'array', items: { type: 'string' } },
-      inspirationPhotos: { type: 'array', items: { type: 'string' } },
+      // Each photograph beside its upload (H4g-1): D4 takes uploads, so the edit form needs them;
+      // `uploadId` null is one the migration carried over as an address. The moderator's queue
+      // keeps bare addresses — it never edits.
+      sitePhotos: { type: 'array', items: { type: 'object', properties: { uploadId: { type: ['string', 'null'] }, url: { type: 'string' } }, required: ['uploadId', 'url'] } },
+      inspirationPhotos: { type: 'array', items: { type: 'object', properties: { uploadId: { type: ['string', 'null'] }, url: { type: 'string' } }, required: ['uploadId', 'url'] } },
       postedAt: { type: 'string' }, publishedAt: { type: ['string', 'null'] },
       completedAt: { type: ['string', 'null'] },
     },

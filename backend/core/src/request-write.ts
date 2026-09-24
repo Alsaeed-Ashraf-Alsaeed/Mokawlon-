@@ -277,6 +277,10 @@ export async function editRequest(tx: Queryer, id: string, draft: RequestDraft):
   return { outcome: 'saved', status: String(row.status) };
 }
 
+/// A photograph beside the upload behind it (H4g-1): D4 replaces both galleries and takes their
+/// photographs as uploads, so the edit form needs both. `uploadId` null is one the migration carried
+/// over as an address, which an edit has to upload again — the shape H4a, H4e-1 and H4f-1 set.
+export interface MyRequestPhoto { uploadId: string | null; url: string }
 export interface MyRequest {
   id: string;
   slug: string;
@@ -292,8 +296,8 @@ export interface MyRequest {
   isUrgent: boolean;
   applicationsCount: number;
   tradeIds: number[];
-  sitePhotos: string[];
-  inspirationPhotos: string[];
+  sitePhotos: MyRequestPhoto[];
+  inspirationPhotos: MyRequestPhoto[];
   postedAt: string;
   publishedAt: string | null;
   completedAt: string | null;
@@ -306,10 +310,14 @@ const MY_COLUMNS = `r.id, r.slug, r.details, r.status::text AS status, r.review_
         r.completed_at,
         coalesce((SELECT array_agg(t.trade_id ORDER BY t.ordinal)
                     FROM request_trades t WHERE t.request_id = r.id), '{}') AS trade_ids,
-        coalesce((SELECT array_agg(p.url ORDER BY p.ordinal) FROM request_photos p
-                   WHERE p.request_id = r.id AND p.kind = 'site'), '{}') AS site_photos,
-        coalesce((SELECT array_agg(p.url ORDER BY p.ordinal) FROM request_photos p
-                   WHERE p.request_id = r.id AND p.kind = 'inspiration'), '{}') AS inspiration_photos`;
+        coalesce((SELECT json_agg(json_build_object('uploadId', p.upload_id, 'url', p.url) ORDER BY p.ordinal)
+                    FROM request_photos p WHERE p.request_id = r.id AND p.kind = 'site'), '[]'::json) AS site_photos,
+        coalesce((SELECT json_agg(json_build_object('uploadId', p.upload_id, 'url', p.url) ORDER BY p.ordinal)
+                    FROM request_photos p WHERE p.request_id = r.id AND p.kind = 'inspiration'), '[]'::json) AS inspiration_photos`;
+
+const photosOf = (v: unknown): MyRequestPhoto[] =>
+  ((v as { uploadId: string | null; url: string }[] | null) ?? [])
+    .map((p) => ({ uploadId: p.uploadId === null ? null : String(p.uploadId), url: String(p.url) }));
 
 const myRequest = (r: Record<string, unknown>): MyRequest => ({
   id: String(r.id),
@@ -328,8 +336,8 @@ const myRequest = (r: Record<string, unknown>): MyRequest => ({
   isUrgent: r.is_urgent === true,
   applicationsCount: Number(r.applications_count ?? 0),
   tradeIds: ((r.trade_ids as number[] | null) ?? []).map(Number),
-  sitePhotos: (r.site_photos as string[] | null) ?? [],
-  inspirationPhotos: (r.inspiration_photos as string[] | null) ?? [],
+  sitePhotos: photosOf(r.site_photos),
+  inspirationPhotos: photosOf(r.inspiration_photos),
   postedAt: new Date(r.posted_at as string).toISOString(),
   publishedAt: r.published_at === null || r.published_at === undefined
     ? null : new Date(r.published_at as string).toISOString(),
