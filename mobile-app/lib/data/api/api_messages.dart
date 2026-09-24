@@ -72,14 +72,45 @@ const Map<String, String> kApiConflictMessages = <String, String>{
 
 const String kApiGenericMessage = 'حدث خطأ غير متوقع، برجاء المحاولة مرة أخرى';
 
+/// A refused field (`invalid` with `field`), as a whole sentence — each with its
+/// own noun's agreement, never a label glued onto «غير صحيح». ONLY the fields
+/// this app sends today: B2's name and city, B3's trades, the profile's about
+/// text. The API names others (some built in a loop, so no search lists them
+/// all), and any field not here reads as the plain `invalid` sentence: an
+/// allowlist, so a new field on the wire is named less exactly, never wrongly.
+const Map<String, String> kApiFieldMessages = <String, String>{
+  'name': 'الاسم غير صالح، اكتبه بحروف أو أرقام',
+  'cityId': 'المدينة غير معروفة، اختر مدينة من القائمة',
+  'tradeIds': 'إحدى الخدمات غير معروفة، اختر من القائمة',
+  'aboutMe': 'النبذة أطول من المسموح',
+};
+
+/// «تبقّت لك …» in the count's own Arabic form: none, one, two, three to ten,
+/// eleven and more.
+String _attemptsLeft(int n) {
+  if (n <= 0) return 'ولم تتبقَّ لك محاولات، اطلب كودًا جديدًا';
+  if (n == 1) return 'تبقّت لك محاولة واحدة';
+  if (n == 2) return 'تبقّت لك محاولتان';
+  if (n <= 10) return 'تبقّت لك $n محاولات';
+  return 'تبقّت لك $n محاولة';
+}
+
 /// The sentence for a refusal: a `conflict` by its reason, else by code; a
-/// cooldown says how long. Never by status.
+/// cooldown says how long; a wrong code how many tries are left; a refused
+/// field which one, when it is one this app knows (58c). Never by status.
 String apiMessage(ApiException e) {
   if (e.code == 'conflict' && e.reason != null && kApiConflictMessages.containsKey(e.reason)) {
     return kApiConflictMessages[e.reason]!;
   }
   if (e.code == 'cooldown' && e.retryAfterSeconds != null) {
     return 'برجاء الانتظار ${e.retryAfterSeconds} ثانية قبل طلب كود جديد';
+  }
+  if (e.code == 'wrong_code' && e.attemptsRemaining != null) {
+    return '${kApiMessages['wrong_code']}، ${_attemptsLeft(e.attemptsRemaining!)}';
+  }
+  final Object? field = e.extra['field'];
+  if (e.code == 'invalid' && field is String && kApiFieldMessages.containsKey(field)) {
+    return kApiFieldMessages[field]!;
   }
   return kApiMessages[e.code] ?? kApiGenericMessage;
 }

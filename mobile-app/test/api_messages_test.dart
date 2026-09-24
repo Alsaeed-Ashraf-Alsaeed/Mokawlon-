@@ -41,6 +41,32 @@ void main() {
     expect(apiMessage(const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'never_heard'})), kApiGenericMessage);
   });
 
+  test('a wrong code says how many tries are left, in the count\'s own Arabic form (58c)', () {
+    String left(int n) => apiMessage(ApiException(400, 'wrong_code', extra: <String, dynamic>{'attemptsRemaining': n}));
+    final String base = kApiMessages['wrong_code']!;
+    expect(left(4), '$base، تبقّت لك 4 محاولات');
+    expect(left(3), '$base، تبقّت لك 3 محاولات');
+    expect(left(2), '$base، تبقّت لك محاولتان');
+    expect(left(1), '$base، تبقّت لك محاولة واحدة');
+    expect(left(0), '$base، ولم تتبقَّ لك محاولات، اطلب كودًا جديدًا');
+    expect(left(11), '$base، تبقّت لك 11 محاولة');
+    expect(apiMessage(const ApiException(400, 'wrong_code')), base, reason: 'no count, no clause');
+  });
+
+  test('a refused field is named when it is one this app sends, and the plain sentence otherwise (58c)', () {
+    String refused(Object? field) => apiMessage(ApiException(400, 'invalid', extra: <String, dynamic>{if (field != null) 'field': field}));
+    expect(refused('cityId'), 'المدينة غير معروفة، اختر مدينة من القائمة');
+    expect(refused('tradeIds'), 'إحدى الخدمات غير معروفة، اختر من القائمة');
+    expect(refused('name'), kApiFieldMessages['name']);
+    expect(refused('aboutMe'), kApiFieldMessages['aboutMe']);
+    for (final Object? other in <Object?>['teamSize', 'maxProjectValue', 42, null]) {
+      expect(refused(other), kApiMessages['invalid'], reason: 'field $other must read as the plain sentence, never a guess');
+    }
+    for (final String sentence in kApiFieldMessages.values) {
+      expect(RegExp(r'[؀-ۿ]').hasMatch(sentence), isTrue);
+    }
+  });
+
   test('/me becomes the app\'s own model: phone, role, city name, trades as labels, availability, verification', () {
     final UserModel u = userModelFromMe(<String, dynamic>{
       'id': '01a0-me', 'slug': 'مؤسسة', 'phone': '+966552180150', 'name': 'مؤسسة', 'role': 'contractor',
