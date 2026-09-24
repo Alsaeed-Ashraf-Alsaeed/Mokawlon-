@@ -56,9 +56,17 @@ export interface ListingDraft {
 export type CreateOutcome =
   | { outcome: 'created'; id: string; slug: string }
   | { outcome: 'unknown_category' | 'unknown_offer' | 'offer_not_for_category' | 'unknown_unit' | 'unknown_city'
-      | 'unknown_photo' | 'too_many_photos' | 'needs_a_photo' };
+      | 'unknown_photo' | 'too_many_photos' | 'needs_a_photo' | 'too_many_pending' };
 
 const SLUG_ATTEMPTS = 3;
+
+/**
+ * How many listings one seller may have waiting for review at once (H4a) — the app's own number,
+ * `ListingsCubit.maxPendingPerUser`. The app kept it on its side because counting inside
+ * `firestore.rules` bills a read per create; here it is one probe of `listings_owner`, and it holds
+ * for every client of the API, not only the app.
+ */
+export const MAX_PENDING = 10;
 
 /**
  * H4. One transaction: the row, then its pictures. The photo floor is a DEFERRED constraint
@@ -117,6 +125,17 @@ export async function createListing(
   // A listing that is not `wanted` needs a photograph, and the deferred floor would raise at
   // COMMIT — after the route has answered on its way out. Said here, by name, first.
   if (offerGroup !== 'wanted' && draft.uploadIds.length === 0) return { outcome: 'needs_a_photo' };
+
+  // A QUEUE ONE SELLER CANNOT PAPER (H4a). The old marketplace has an account that posted one
+  // advert 43 times; the app stopped the eleventh waiting listing on its own side, and a client
+  // of the API is not the app. Read from the seller's own rows through `listings_owner`, ten at
+  // most. Two creates racing past the tenth make eleven — a limit against accident, not a lock —
+  // and an EDIT is not counted: it puts back a listing the seller already had.
+  const { rows: [waiting] } = await tx.query(
+    `SELECT count(*)::int AS n FROM (SELECT 1 FROM listings
+       WHERE owner_id = app_account_id() AND status = 'pending' AND deleted_at IS NULL
+       LIMIT $1) w`, [MAX_PENDING]);
+  if (Number(waiting.n) >= MAX_PENDING) return { outcome: 'too_many_pending' };
 
   const specs = filterListingSpecs(
     await loadListingCatalogue(tx), await loadFamilies(tx),
@@ -379,6 +398,70 @@ export async function myListings(tx: Queryer, limit = 50): Promise<MyListing[]> 
     expiresAt: r.expires_at === null || r.expires_at === undefined
       ? null : new Date(r.expires_at as string).toISOString(),
   }));
+}
+
+/** One photograph of the seller's own listing, and the upload it came from — null for one the
+ *  migration carried over as an address, which an edit has to send again. */
+export interface MyListingPhoto { uploadId: string | null; url: string }
+
+/** H9's one row, whole (H4a): every field the draft takes, in the draft's own names. */
+export interface MyListingDetail {
+  id: string; slug: string; status: string; reviewNote: string; dealStatus: string;
+  isActive: boolean; ownerVisible: boolean; postedAt: string; expiresAt: string | null;
+  title: string; description: string; categoryKey: string; offerType: string; offerGroup: string;
+  contactPhone: string | null; condition: string | null; brand: string; model: string;
+  quantity: number; minOrder: number; unitKey: string | null; unitRaw: string | null;
+  price: number | null; priceUnit: string | null; priceNegotiable: boolean; vatIncluded: boolean;
+  priceText: string; cityId: number | null; districtId: number | null; locationUrl: string;
+  deliveryScope: string | null; specs: Record<string, unknown>; photos: MyListingPhoto[];
+}
+
+const orNull = <T>(v: unknown, f: (x: unknown) => T): T | null => (v === null || v === undefined ? null : f(v));
+
+/**
+ * The seller's own listing, whole (H4a) — what the edit form needs to put it back exactly as it
+ * is, since H5 REPLACES the listing and takes its photographs as `uploadIds`. H9 is cards; the
+ * public detail reads `listings_live`, which is approved only, and has addresses, not uploads.
+ *
+ * The seller's own row in whatever state; anybody else's is `null`, the same as none. For an
+ * APPROVED listing the WHERE is the only layer saying so — `listings_board` lets the app role
+ * read every approved row — which is the shape `myListings` documents and the test builds.
+ * The column list is explicit for the same reason as there: the app role cannot read the legacy
+ * columns, and `SELECT *` would fail.
+ */
+export async function myListing(tx: Queryer, id: string): Promise<MyListingDetail | null> {
+  const { rows: [r] } = await tx.query(
+    `SELECT l.id, l.slug, l.status::text AS status, l.review_note, l.deal_status::text AS deal_status,
+            l.is_active, l.owner_visible, l.posted_at, l.expires_at, l.title, l.description,
+            l.category_key, l.offer_type, l.offer_group, l.contact_phone, l.condition::text AS condition,
+            l.brand, l.model, l.quantity, l.min_order, l.unit_key, l.unit_raw, l.price,
+            l.price_unit::text AS price_unit, l.price_negotiable, l.vat_included, l.price_text,
+            l.city_id, l.district_id, l.location_url, l.delivery_scope::text AS delivery_scope, l.specs,
+            coalesce((SELECT json_agg(json_build_object('uploadId', i.upload_id, 'url', i.url) ORDER BY i.ordinal)
+                        FROM listing_images i WHERE i.listing_id = l.id), '[]'::json) AS photos
+       FROM listings l
+      WHERE l.id = $1 AND l.owner_id = app_account_id() AND l.deleted_at IS NULL`, [id]);
+  if (!r) return null;
+  return {
+    id: String(r.id), slug: String(r.slug), status: String(r.status), reviewNote: String(r.review_note ?? ''),
+    dealStatus: String(r.deal_status), isActive: r.is_active === true, ownerVisible: r.owner_visible === true,
+    postedAt: new Date(r.posted_at as string).toISOString(),
+    expiresAt: orNull(r.expires_at, (v) => new Date(v as string).toISOString()),
+    title: String(r.title), description: String(r.description ?? ''), categoryKey: String(r.category_key),
+    offerType: String(r.offer_type), offerGroup: String(r.offer_group),
+    contactPhone: orNull(r.contact_phone, String), condition: orNull(r.condition, String),
+    brand: String(r.brand ?? ''), model: String(r.model ?? ''),
+    quantity: Number(r.quantity ?? 0), minOrder: Number(r.min_order ?? 0),
+    unitKey: orNull(r.unit_key, String), unitRaw: orNull(r.unit_raw, String),
+    price: orNull(r.price, Number), priceUnit: orNull(r.price_unit, String),
+    priceNegotiable: r.price_negotiable === true, vatIncluded: r.vat_included === true,
+    priceText: String(r.price_text ?? ''),
+    cityId: orNull(r.city_id, Number), districtId: orNull(r.district_id, Number),
+    locationUrl: String(r.location_url ?? ''), deliveryScope: orNull(r.delivery_scope, String),
+    specs: (r.specs ?? {}) as Record<string, unknown>,
+    photos: (r.photos as { uploadId: string | null; url: string }[])
+      .map((p) => ({ uploadId: p.uploadId === null ? null : String(p.uploadId), url: String(p.url) })),
+  };
 }
 
 // ---------------------------------------------------------------------------------------

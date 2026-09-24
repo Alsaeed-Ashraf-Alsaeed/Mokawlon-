@@ -18,7 +18,7 @@ import { describeRejection } from '../../core/src/errors.ts';
 // a module running SQL be reached by a test with a real schema behind it, and going through
 // HTTP alone does not satisfy that — nor should it, since the point is that these statements
 // meet the real grants and the real triggers.
-import { myListings } from '../../core/src/listing-write.ts';
+import { MAX_PENDING, myListings } from '../../core/src/listing-write.ts';
 import { withActor } from '../../core/src/actor.ts';
 
 const CONN = process.env.DATABASE_URL ?? '';
@@ -573,5 +573,133 @@ describe('publishing a listing (H4, H9)', () => {
     assert.equal((await app.inject({ method: 'GET', url: '/api/v1/admin/listings', headers: APP })).statusCode, 401);
     assert.equal((await app.inject({ method: 'POST', url: `/api/v1/admin/listings/${someId}/decision`, payload: { status: 'approved' }, headers: APP })).statusCode, 401);
     await app.close();
+  });
+});
+
+describe('the seller\'s own listing, whole — and a queue one seller cannot paper (H4a)', () => {
+  type Server = ReturnType<typeof buildServer>;
+  const mine = (app: Server, id: string) => app.inject({ method: 'GET', url: `/api/v1/me/listings/${id}`, headers: me.headers });
+  // What H5 takes, by name — the read must answer every one of them in the same words.
+  const DRAFT_KEYS = ['title', 'description', 'categoryKey', 'offerType', 'contactPhone', 'condition', 'brand', 'model',
+    'quantity', 'minOrder', 'unitKey', 'unitRaw', 'price', 'priceUnit', 'priceNegotiable', 'priceText', 'vatIncluded',
+    'cityId', 'districtId', 'locationUrl', 'deliveryScope', 'specs'] as const;
+  const asDraft = (d: Record<string, unknown>) => ({
+    ...Object.fromEntries(DRAFT_KEYS.map((k) => [k, d[k]])),
+    uploadIds: (d.photos as { uploadId: string }[]).map((p) => p.uploadId),
+  });
+
+  test('every field the draft takes comes back in the draft\'s own words, each photograph with its upload — and sent back as it is, it saves unchanged', async (t) => {
+    if (needDb(t)) return;
+    const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
+    try {
+      const a = await uploaded(app); const b = await uploaded(app);
+      const draft = {
+        title: 'أسمنت أبيض للتشطيبات', description: 'عشرون كيسًا', categoryKey: 'cement', offerType: 'sale',
+        price: 18, quantity: 20, cityId: city, contactPhone: '+966552170079', brand: 'الجزيرة',
+        priceNegotiable: true, vatIncluded: true, priceText: 'للكيس', uploadIds: [a, b],
+        specs: { brandOrigin: 'سعودي' },
+      };
+      const made = await post(app, draft);
+      assert.equal(made.statusCode, 200, made.body);
+      const { id } = made.json();
+      const got = await mine(app, id);
+      assert.equal(got.statusCode, 200, got.body);
+      const d = got.json();
+      for (const k of ['title', 'description', 'categoryKey', 'offerType', 'price', 'quantity', 'cityId', 'contactPhone',
+        'brand', 'priceNegotiable', 'vatIncluded', 'priceText'] as const) {
+        assert.deepEqual(d[k], draft[k], k);
+      }
+      assert.deepEqual([d.status, d.offerGroup], ['pending', 'sale']);
+      // The specs as STORED — after the read side's own filter — not as sent.
+      assert.deepEqual(d.specs, (await owner!.query('SELECT specs FROM listings WHERE id = $1', [id])).rows[0].specs);
+      assert.deepEqual(d.photos.map((p: { uploadId: string }) => p.uploadId), [a, b], 'the photographs, in order, each with its upload');
+      for (const p of d.photos) assert.match(p.url, /^https:\/\/files\.mokawlon\.com\/public\/images\//);
+      for (const k of DRAFT_KEYS) assert.ok(k in d, `the read does not answer ${k}, which the edit takes`);
+      // THE ROUND TRIP: what the read answers is a draft H5 accepts as it stands, and saving it
+      // changes nothing the seller controls.
+      const back = await app.inject({ method: 'PUT', url: `/api/v1/listings/${id}`, payload: asDraft(d), headers: me.headers });
+      assert.equal(back.statusCode, 200, back.body);
+      const again = (await mine(app, id)).json();
+      assert.deepEqual(asDraft(again), asDraft(d));
+    } finally { await app.close(); }
+  });
+
+  test('somebody else\'s listing is 404 — approved, which the app role CAN read, or waiting — and so is one withdrawn; a migrated photograph has no upload', async (t) => {
+    if (needDb(t)) return;
+    const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
+    try {
+      await owner!.query("DELETE FROM accounts WHERE phone = '+966552170080'");
+      const stranger = (await owner!.query(
+        `INSERT INTO accounts (phone, name, is_canary) VALUES ('+966552170080', 'غريب', true) RETURNING id`)).rows[0].id;
+      const listed = async (who: string, approved: boolean, photo = 'https://files.mokawlon.com/public/images/old.webp') => {
+        await owner!.query('BEGIN');
+        const lid = (await owner!.query(
+          `INSERT INTO listings (owner_id, slug, title, category_key, offer_type, offer_group, price)
+           VALUES ($1, $2, 'أسمنت للبيع هنا', 'cement', 'sale', 'sale', 30) RETURNING id`,
+          [who, `h4a-${process.pid}-${Math.random().toString(36).slice(2, 8)}`])).rows[0].id as string;
+        await owner!.query('INSERT INTO listing_images (listing_id, ordinal, url) VALUES ($1, 1, $2)', [lid, photo]);
+        await owner!.query('COMMIT');
+        if (approved) await owner!.query("UPDATE listings SET status = 'approved', reviewed_at = now() WHERE id = $1", [lid]);
+        return lid;
+      };
+      // THE WHERE IS THE ONLY LAYER for an approved one: `listings_board` lets the app role read it.
+      const theirsApproved = await listed(stranger, true);
+      const theirsWaiting = await listed(stranger, false);
+      assert.equal((await pool!.query(
+        "SELECT count(*)::int AS n FROM listings WHERE id = $1", [theirsApproved])).rows[0].n, 1,
+        'the control: the app role can read the stranger\'s approved row, so only the query stands in the way');
+      for (const lid of [theirsApproved, theirsWaiting]) {
+        const r = await mine(app, lid);
+        assert.deepEqual([r.statusCode, r.json()], [404, { error: { code: 'not_found' } }], `a stranger's listing was served (${lid})`);
+        assert.ok(!r.body.includes('+966'), 'a number reached the answer');
+      }
+      // MY migrated listing: its photograph is an address with no upload behind it.
+      const old = await listed(me.id, false);
+      assert.deepEqual((await mine(app, old)).json().photos,
+        [{ uploadId: null, url: 'https://files.mokawlon.com/public/images/old.webp' }]);
+      // Withdrawn: off for good, and not an edit form either.
+      assert.equal((await app.inject({ method: 'DELETE', url: `/api/v1/listings/${old}`, headers: me.headers })).statusCode, 204);
+      assert.equal((await mine(app, old)).statusCode, 404);
+    } finally { await app.close(); }
+  });
+
+  test('the eleventh listing waiting is refused by name; one decided frees a place; an edit is never counted', async (t) => {
+    if (needDb(t)) return;
+    const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
+    try {
+      // From an empty queue of my own: the earlier tests left listings waiting.
+      await owner!.query('DELETE FROM listings WHERE owner_id = $1', [me.id]);
+      const wanted = (n: number) => ({ title: `مطلوب أسمنت رقم ${n}`, categoryKey: 'cement', offerType: 'wantedBuy', uploadIds: [] });
+      const ids: string[] = [];
+      for (let n = 1; n <= MAX_PENDING; n++) {
+        const r = await post(app, wanted(n));
+        assert.equal(r.statusCode, 200, `the ${n}th was refused: ${r.body}`);
+        ids.push(r.json().id);
+      }
+      const eleventh = await post(app, wanted(11));
+      assert.deepEqual([eleventh.statusCode, eleventh.json()], [409, { error: { code: 'conflict', reason: 'too_many_pending' } }]);
+      assert.equal((await owner!.query("SELECT count(*)::int AS n FROM listings WHERE owner_id = $1", [me.id])).rows[0].n, MAX_PENDING,
+        'a refused create left a row behind');
+      // A WITHDRAWN one frees its place: off for good is not waiting.
+      assert.equal((await app.inject({ method: 'DELETE', url: `/api/v1/listings/${ids[MAX_PENDING - 1]}`, headers: me.headers })).statusCode, 204);
+      assert.equal((await post(app, wanted(11))).statusCode, 200, 'a withdrawn listing still counted as waiting');
+      assert.equal((await post(app, wanted(12))).statusCode, 409, 'ten waiting again, and the next was taken');
+      // So does a decision.
+      await owner!.query("UPDATE listings SET status = 'approved', reviewed_at = now() WHERE id = $1", [ids[0]]);
+      assert.equal((await post(app, wanted(12))).statusCode, 200, 'a decided listing still counted as waiting');
+      // Ten waiting again — and editing the approved one sends it back to wait as the eleventh,
+      // which is allowed: an edit puts back a listing the seller already had.
+      const detail = (await mine(app, ids[0])).json();
+      const edited = await app.inject({ method: 'PUT', url: `/api/v1/listings/${ids[0]}`,
+        payload: { ...asDraft(detail), title: 'مطلوب أسمنت مقاوم' }, headers: me.headers });
+      assert.equal(edited.statusCode, 200, edited.body);
+      assert.equal(edited.json().status, 'pending');
+      assert.equal((await owner!.query(
+        "SELECT count(*)::int AS n FROM listings WHERE owner_id = $1 AND status = 'pending' AND deleted_at IS NULL", [me.id])).rows[0].n,
+        MAX_PENDING + 1);
+    } finally {
+      await owner!.query('DELETE FROM listings WHERE owner_id = $1', [me.id]);
+      await app.close();
+    }
   });
 });

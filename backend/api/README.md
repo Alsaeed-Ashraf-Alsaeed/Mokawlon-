@@ -224,6 +224,18 @@ anywhere. A listing that is not `wanted` needs at least one picture — the phot
 DEFERRED constraint, so the row and its pictures go in one transaction and a refused create
 leaves nothing behind.
 
+**The edit form reads the listing whole, and a seller's queue holds ten** (H4a).
+`GET /api/v1/me/listings/:id` answers the seller's own listing, in any state, with every field
+the draft takes in the draft's own names and each photograph as `{uploadId, url}` — what `PUT`
+needs to put the listing back as it stands; sent back unchanged it saves unchanged, and the test
+does exactly that. A photograph the migration carried over as an address has `uploadId: null`,
+so an edit sends it again. A stranger's listing is 404, approved ones included: the app role
+CAN read every approved row, so the query's own `owner_id` is the only layer, and the test builds
+that. `POST /api/v1/listings` refuses the eleventh listing waiting for review, `409 {reason:
+'too_many_pending'}` — the app's own number (`ListingsCubit.maxPendingPerUser`), now held for
+every client of the API; a withdrawn or decided listing frees its place, and an edit is never
+counted.
+
 **Editing a listing sends it back for review; pausing it does not** (batch 22, 0241). `PUT
 /api/v1/listings/:id` takes the whole listing as it now stands — it replaces rather than
 patches, so an omitted field means "clear it" — and answers the NEW status, because

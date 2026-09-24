@@ -15,7 +15,7 @@
 import type { FastifyInstance } from 'fastify';
 import { withActor } from '../../core/src/actor.ts';
 import {
-  createListing, decideListing, editListing, listingQueue, myListings, setAvailability,
+  createListing, decideListing, editListing, listingQueue, myListings, myListing, setAvailability,
   withdrawListing, type ListingDraft,
 } from '../../core/src/listing-write.ts';
 import { errorResponses, fail, guards, type AuthRouteDeps } from './auth-routes.ts';
@@ -52,6 +52,33 @@ const MY_LISTING = {
     expiresAt: { type: ['string', 'null'] },
   },
   required: ['id', 'slug', 'title', 'status', 'dealStatus', 'isActive', 'photos', 'postedAt'],
+} as const;
+
+/** H4a — the seller's own listing, whole: every field the draft takes, and each photograph's upload. */
+const MY_LISTING_DETAIL = {
+  type: 'object',
+  properties: {
+    id: { type: 'string' }, slug: { type: 'string' }, status: { type: 'string' },
+    reviewNote: { type: 'string' }, dealStatus: { type: 'string' }, isActive: { type: 'boolean' },
+    ownerVisible: { type: 'boolean' }, postedAt: { type: 'string' }, expiresAt: { type: ['string', 'null'] },
+    title: { type: 'string' }, description: { type: 'string' }, categoryKey: { type: 'string' },
+    offerType: { type: 'string' }, offerGroup: { type: 'string' }, contactPhone: { type: ['string', 'null'] },
+    condition: { type: ['string', 'null'] }, brand: { type: 'string' }, model: { type: 'string' },
+    quantity: { type: 'number' }, minOrder: { type: 'number' },
+    unitKey: { type: ['string', 'null'] }, unitRaw: { type: ['string', 'null'] },
+    price: { type: ['number', 'null'] }, priceUnit: { type: ['string', 'null'] },
+    priceNegotiable: { type: 'boolean' }, vatIncluded: { type: 'boolean' }, priceText: { type: 'string' },
+    cityId: { type: ['integer', 'null'] }, districtId: { type: ['integer', 'null'] },
+    locationUrl: { type: 'string' }, deliveryScope: { type: ['string', 'null'] },
+    specs: { type: 'object', additionalProperties: true },
+    // `uploadId` null: a photograph the migration carried over as an address. H5 takes uploads,
+    // so an edit sends that one again.
+    photos: {
+      type: 'array',
+      items: { type: 'object', properties: { uploadId: { type: ['string', 'null'] }, url: { type: 'string' } }, required: ['uploadId', 'url'] },
+    },
+  },
+  required: ['id', 'slug', 'status', 'dealStatus', 'isActive', 'postedAt', 'title', 'categoryKey', 'offerType', 'specs', 'photos'],
 } as const;
 
 export function registerListingRoutes(app: FastifyInstance, deps: AuthRouteDeps): void {
@@ -156,6 +183,22 @@ export function registerListingRoutes(app: FastifyInstance, deps: AuthRouteDeps)
     return reply.code(200).send({ items });
   });
 
+  // H4a — one of them, whole, for the edit form: H5 replaces the listing and takes its photographs
+  // as uploads, and nothing else answers either. A stranger's is 404, the same as none.
+  app.get('/api/v1/me/listings/:id', {
+    schema: {
+      params: { type: 'object', required: ['id'],
+        properties: { id: { type: 'string', pattern: '^[0-9a-fA-F-]{36}$' } } },
+      response: { 200: MY_LISTING_DETAIL, ...errorResponses, 404: ERROR_WITH_FIELD },
+    },
+  }, async (req, reply) => {
+    const r = await signedIn(req, reply); if (!r) return reply;
+    const { id } = req.params as { id: string };
+    const row = await withActor(r.tx, r.actor, (tx) => myListing(tx, id));
+    if (!row) return fail(reply, 404, 'not_found');
+    return reply.code(200).send(row);
+  });
+
   // ONE DEFINITION of what a seller may say, used by the create and the edit. Two copies of
   // this object is how a field becomes settable on one route and not the other, and the one
   // that matters here is the set of fields NOT in it: `status`, `expiresAt`, `slug`,
@@ -209,6 +252,8 @@ export function registerListingRoutes(app: FastifyInstance, deps: AuthRouteDeps)
       case 'unknown_unit': return fail(reply, 409, 'conflict', { reason: 'unknown_unit', field: 'unitKey' });
       case 'unknown_city': return fail(reply, 409, 'conflict', { reason: 'unknown_city', field: 'cityId' });
       case 'needs_a_photo': return fail(reply, 422, 'needs_a_photo', { field: 'uploadIds' });
+      // Named, not left to the default below — which would call a full queue a bad photograph.
+      case 'too_many_pending': return fail(reply, 409, 'conflict', { reason: 'too_many_pending' });
       default: return fail(reply, 409, 'conflict', { reason: 'unknown_photo', field: 'uploadIds' });
     }
   };

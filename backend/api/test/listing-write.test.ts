@@ -9,11 +9,13 @@
 // the statements issued rather than about the rows left behind.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { createListing, type ListingDraft } from '../../core/src/listing-write.ts';
+import { createListing, MAX_PENDING, type ListingDraft } from '../../core/src/listing-write.ts';
 
 /** Answers the catalogue lookups from a table, and records everything it is asked. */
 function fakeDb(known: {
   offers?: Record<string, string>; types?: string[]; pairs?: string[]; cities?: Record<number, number>;
+  /** How many of the seller's listings are waiting (H4a's cap). */
+  waiting?: number;
 } = {}) {
   const offers = known.offers ?? { sale: 'sale', wantedBuy: 'wanted', dailyRent: 'rent' };
   const types = known.types ?? ['cement'];
@@ -38,6 +40,8 @@ function fakeDb(known: {
         return { rows: r === undefined ? [] : [{ region_id: r }] };
       }
       if (/FROM districts/.test(text)) return { rows: [] };
+      // The seller's queue (H4a): a count always answers one row, so the fake does too.
+      if (/SELECT count\(\*\)::int AS n FROM \(SELECT 1 FROM listings/.test(text)) return { rows: [{ n: known.waiting ?? 0 }] };
       // The row the insert answers with. Without it the module reads `row.id` off nothing,
       // which is a TypeError rather than the refusal each test is about.
       if (/^INSERT INTO listings/.test(text.trim())) {
@@ -56,6 +60,17 @@ const draft = (over: Partial<ListingDraft> = {}): ListingDraft => ({
 });
 
 describe('createListing refuses before it writes', () => {
+  test('a full queue — ten waiting — is refused before any row is written or any savepoint opened (H4a)', async () => {
+    const f = fakeDb({ waiting: MAX_PENDING });
+    assert.equal((await createListing(f.db, draft())).outcome, 'too_many_pending');
+    assert.equal(f.wrote(), false, 'the eleventh was written before it was refused');
+    assert.ok(!f.sql.some((s) => /^SAVEPOINT/.test(s)));
+    // Nine waiting: the tenth goes through.
+    const g = fakeDb({ waiting: MAX_PENDING - 1 });
+    await createListing(g.db, draft());
+    assert.equal(g.wrote(), true);
+  });
+
   test('an offer nobody lists, a category nobody has, and a pair that is not in the catalogue', async () => {
     for (const [what, d] of [
       ['unknown_offer', draft({ offerType: 'nothingLikeThis' })],
