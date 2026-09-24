@@ -1551,7 +1551,7 @@ It was built with the control doing the work. Against a mock whose refresh succe
 
 The server forgives a refresh token presented again within thirty seconds, so a client that lost the answer can retry. It had been tested with two presentations. The rule has two bounds: the clock, and a cap of three siblings. Driven through the real door, four concurrent presentations of one refresh token counted the fourth as theft and revoked the whole family.
 
-The client has five instances that can refresh, each with its own single-flight, all over one shared store. Today at most two of them race on an app open. The limit is two signed features away. A grace rule is two bounds, and a test that exercises one of them has not tested the rule.
+The client has five instances that can refresh, each with its own single-flight, all over one shared store. Today at most two of them race on an app open. The limit is two signed features away (closed in 58d, one flight per process). A grace rule is two bounds, and a test that exercises one of them has not tested the rule.
 
 **3. A single-flight belongs on the thing that is single.**
 
