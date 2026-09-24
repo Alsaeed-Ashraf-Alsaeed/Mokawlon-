@@ -181,6 +181,30 @@ describe('move, delete and the signed GET (59c)', () => {
     assert.deepEqual(new Uint8Array(await got.arrayBuffer()), bytes(16), 'the bytes, as sent — not decoded as something else');
   });
 
+  test('settle: an upload that is never moved keeps its bytes and loses every header the uploader chose (59d)', async (t) => {
+    if (needStore(t)) return;
+    const k = key('verification', 'chosen.pdf');
+    const s = await store!.signPut(k, 'application/pdf', 14);
+    const chosen: Record<string, string> = {
+      'content-disposition': 'attachment; filename="x.html"', 'content-encoding': 'gzip',
+      'content-language': 'xx', expires: 'Tue, 01 Jan 2030 00:00:00 GMT',
+    };
+    assert.equal(await put(s.url, bytes(14, 4), { ...s.headers, ...chosen }), 200);
+    // THE PREMISE: what a moderator's signed GET would have been served.
+    const before = await fetch((await store!.signGet!(k, 60)).url);
+    await before.body?.cancel();
+    assert.equal(before.headers.get('content-disposition'), chosen['content-disposition'], 'the store dropped an unsigned header — the premise of this test is gone');
+    await store!.settle(k, 'application/pdf');
+    await store!.settle(k, 'application/pdf');
+    const got = await fetch((await store!.signGet!(k, 60)).url);
+    assert.equal(got.status, 200);
+    assert.equal(got.headers.get('content-type'), 'application/pdf');
+    for (const h of Object.keys(chosen)) assert.equal(got.headers.get(h), null, `${h} survived the settle`);
+    assert.deepEqual(new Uint8Array(await got.arrayBuffer()), bytes(14, 4), 'the bytes, as sent');
+    assert.deepEqual(await store!.head(k), { bytes: 14, contentType: 'application/pdf' });
+    await assert.rejects(store!.settle(key('verification', 'never-sent.pdf'), 'application/pdf'), 'a settle of nothing resolved');
+  });
+
   test('delete is idempotent', async (t) => {
     if (needStore(t)) return;
     const k = key('verification', 'doc.pdf');

@@ -34,6 +34,7 @@ const objects = new Map<string, StoredObject>();
 const store: ObjectStore = {
   name: 'fake', async delete(k) { objects.delete(k); },
   async move(x, y) { const o = objects.get(x); if (o) { objects.set(y, o); objects.delete(x); } },
+  async settle(k) { if (!objects.has(k)) throw new Error('NoSuchKey'); },
   async signPut(key, contentType, bytes) { return { url: `https://store.test/${key}`, headers: { 'content-type': contentType, 'content-length': String(bytes) }, expiresInSeconds: 600 }; },
   async head(k) { return objects.get(k) ?? null; }, publicUrl: (k) => `https://files.mokawlon.com/${k}`,
 };
@@ -103,6 +104,9 @@ describe('a contractor asks to be verified (P1, P2)', () => {
       assert.deepEqual(refusal(await ask(app, other, { document: 'commercialRegistration', documentNumber: '1010101010', uploadId: u })), { status: 409, code: 'conflict', reason: 'nothing_uploaded' }, 'somebody else\'s upload was accepted');
       // Not completed yet: refused too.
       const pending = (await app.inject({ method: 'POST', url: '/api/v1/uploads/sign', payload: { kind: 'verification_doc', contentType: 'image/jpeg', bytes: 10 }, headers: contractor.headers })).json().id as string;
+      // Its bytes ARE in the store, never completed — so never settled (59d): refused all the same,
+      // because a submitted document is what a moderator's signed GET opens.
+      objects.set((await owner!.query('SELECT object_key FROM uploads WHERE id = $1', [pending])).rows[0].object_key, { bytes: 10, contentType: 'image/jpeg' });
       assert.deepEqual(refusal(await ask(app, contractor, { document: 'commercialRegistration', documentNumber: '1010101010', uploadId: pending })), { status: 409, code: 'conflict', reason: 'nothing_uploaded' });
       const ok = await ask(app, contractor, { document: 'commercialRegistration', documentNumber: '1010-101-010', uploadId: u });
       assert.equal(ok.statusCode, 200, ok.body);

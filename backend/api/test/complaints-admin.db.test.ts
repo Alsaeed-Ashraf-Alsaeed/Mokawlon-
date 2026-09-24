@@ -33,6 +33,7 @@ const objects = new Map<string, StoredObject>();
 const store: ObjectStore = {
   name: 'fake', async delete(k) { objects.delete(k); },
   async move(x, y) { const o = objects.get(x); if (o) { objects.set(y, o); objects.delete(x); } },
+  async settle(k) { if (!objects.has(k)) throw new Error('NoSuchKey'); },
   async signPut(key, contentType, bytes) { return { url: `https://store.test/${key}`, headers: { 'content-type': contentType, 'content-length': String(bytes) }, expiresInSeconds: 600 }; },
   async head(k) { return objects.get(k) ?? null; }, publicUrl: (k) => `https://files.mokawlon.com/${k}`,
   async signGet(key, expiresInSeconds) { return { url: `https://store.test/signed/${key}?ttl=${expiresInSeconds}`, expiresInSeconds }; },
@@ -162,6 +163,9 @@ describe('one case, whole, and its files (Q8)', () => {
       assert.deepEqual(refusal(await one(app, moderator, 'MK-2026-999999-ZZZZ')), { status: 404, code: 'not_found' });
       const f = await fileOf(app, moderator, c, n1);
       assert.equal(f.statusCode, 302); assert.equal(f.headers.location, `https://store.test/signed/evidence/${c}/${n1}.png?ttl=300`); assert.equal(f.headers['cache-control'], 'private, no-store');
+      // The pending file's bytes ARE in the store — sent, not yet checked or settled (59d) — and
+      // still no signed GET is made for it: it would serve whatever headers the complainant chose.
+      objects.set(`evidence/${c}/${n2}.png`, { bytes: 200, contentType: 'image/png' });
       assert.deepEqual(refusal(await fileOf(app, moderator, c, n2)), { status: 404, code: 'not_found' }, 'a pending file was served');
       assert.deepEqual(refusal(await fileOf(app, moderator, c, 5)), { status: 404, code: 'not_found' });
       assert.deepEqual(refusal(await fileOf(app, customer, c, n1)), { status: 403, code: 'forbidden', reason: 'not_elevated' });

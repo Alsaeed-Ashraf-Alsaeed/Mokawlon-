@@ -50,6 +50,14 @@
 //     and was served anonymously, which puts an image beyond a moderator's takedown for a year
 //     in every browser and cache that fetched it. The move is the one step every public
 //     object passes through, so it is where nothing the uploader chose survives.
+//   * `settle` MUST do the same for an object that is NEVER moved (59d): a document, a
+//     milestone's evidence, a chat picture and a complaint's attachment are completed at the
+//     key they were signed for, so the move never reaches them. Replace their metadata IN PLACE
+//     with the checked type alone — measured: a verification document's PUT carrying an unsigned
+//     `Content-Disposition: attachment; filename="x.html"` was kept, and a signed GET — the
+//     moderator's — served it, naming the file the browser saves; `Content-Encoding: gzip` makes
+//     the signed length a bound on nothing in a reader's app. It MUST reject when nothing is at
+//     the key: a settle that succeeded on nothing would complete an upload nobody made.
 //   * `publicUrl` MUST be the address the store actually serves that key at, over https.
 //     Assert it at startup where the base is configured — the schema does not pin it,
 //     because a deployment variable does not belong in a migration.
@@ -92,6 +100,12 @@ export interface ObjectStore {
    * never what the uploader sent (59c-1).
    */
   move(from: string, to: string, contentType: string): Promise<void>;
+  /**
+   * Replaces an object's metadata where it lies — `contentType`, and nothing the uploader sent —
+   * for the uploads that are completed at the key they were signed for (59d). Rejects when
+   * nothing is at the key.
+   */
+  settle(key: string, contentType: string): Promise<void>;
   /**
    * A GET for exactly this key, for a short while (E5: a milestone's evidence, which lives
    * under the private `stages/` prefix and is served only to the two parties). Optional

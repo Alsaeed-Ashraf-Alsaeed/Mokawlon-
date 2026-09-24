@@ -108,6 +108,16 @@ test('the copy REPLACES the metadata: the checked type and the server\'s cache p
   });
 });
 
+test('settle replaces the metadata IN PLACE — a copy onto itself, nothing deleted — and nothing there is thrown (59d)', async () => {
+  const { client, sent } = scripted({ CopyObjectCommand: () => ({}) });
+  await s3Store(cfg, client).settle('verification/u/a b.pdf', 'application/pdf');
+  assert.deepEqual(sent, [{ name: 'CopyObjectCommand', input: {
+    Bucket: 'private', Key: 'verification/u/a b.pdf', CopySource: 'private/verification/u/a%20b.pdf',
+    MetadataDirective: 'REPLACE', ContentType: 'application/pdf',
+  } }], 'one call, and no delete: the object stays where it was signed');
+  await assert.rejects(s3Store(cfg, scripted({ CopyObjectCommand: missing }).client).settle('stages/u/none.webp', 'image/webp'), /NotFound/);
+});
+
 test('a copy that finds no source is done only when the destination is there and the source is not', async () => {
   const moved = (dst: () => unknown, src: () => unknown) => scripted({
     CopyObjectCommand: missing,

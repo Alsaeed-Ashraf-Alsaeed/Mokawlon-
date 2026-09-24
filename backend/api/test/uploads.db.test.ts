@@ -24,11 +24,12 @@ const sent = new Map<string, string>();
 let auth: AuthDeps;
 
 /** A store that answers what the test tells it, and remembers what it was asked. */
-function fakeStore(objects: Map<string, StoredObject>, refuse?: 'sign' | 'head' | 'move' | 'delete') {
+function fakeStore(objects: Map<string, StoredObject>, refuse?: 'sign' | 'head' | 'move' | 'delete' | 'settle') {
   const signed: { key: string; contentType: string; bytes: number }[] = [];
   const headed: string[] = [];
   const deleted: string[] = [];
   const moved: { from: string; to: string; contentType: string }[] = [];
+  const settled: { key: string; contentType: string; rowOpen: boolean }[] = [];
   const store: ObjectStore = {
     name: 'fake',
     async delete(key) { if (refuse === 'delete') throw new Error('AccessDenied'); deleted.push(key); objects.delete(key); },
@@ -39,6 +40,14 @@ function fakeStore(objects: Map<string, StoredObject>, refuse?: 'sign' | 'head' 
       // Inside the store: the bytes arrive at `to` and are gone from `from`, as the contract says.
       const o = objects.get(from); if (o) { objects.set(to, o); objects.delete(from); }
     },
+    async settle(key, contentType) {
+      if (refuse === 'settle') throw new Error('the store would not copy');
+      if (!objects.has(key)) throw new Error('NoSuchKey');
+      // Whether the row still said "not done" when the store was asked: settle comes FIRST, so no
+      // reader's signed GET — which needs a completed row — can reach an unsettled object (59d).
+      const row = (await owner!.query('SELECT completed_at FROM uploads WHERE object_key = $1', [key])).rows[0];
+      settled.push({ key, contentType, rowOpen: row !== undefined && row.completed_at === null });
+    },
     async signPut(key, contentType, bytes) {
       if (refuse === 'sign') throw new Error('the store would not sign');
       signed.push({ key, contentType, bytes });
@@ -47,7 +56,7 @@ function fakeStore(objects: Map<string, StoredObject>, refuse?: 'sign' | 'head' 
     async head(key) { if (refuse === 'head') throw new Error('the store is away'); headed.push(key); return objects.get(key) ?? null; },
     publicUrl: (key) => `https://files.mokawlon.com/${key}`,
   };
-  return { store, signed, headed, deleted, moved };
+  return { store, signed, headed, deleted, moved, settled };
 }
 
 async function clean(): Promise<void> {
@@ -122,7 +131,7 @@ describe('uploading a file (19a)', () => {
   test('sign then complete: the store is asked for the key the DATABASE minted, and the answer is the store\'s', async (t) => {
     if (needDb(t)) return;
     const objects = new Map<string, StoredObject>();
-    const { store, signed, headed, moved } = fakeStore(objects);
+    const { store, signed, headed, moved, settled } = fakeStore(objects);
     const app = buildServer({ probes: [], keys: [], auth, tx: pool!, store });
     const sign = await app.inject({ method: 'POST', url: '/api/v1/uploads/sign', payload: { kind: 'public_image', contentType: 'IMAGE/WEBP', bytes: 4096 }, headers: me.headers });
     assert.equal(sign.statusCode, 200);
@@ -159,13 +168,14 @@ describe('uploading a file (19a)', () => {
     // and one on the public key for the attempt that found nothing: the retry path looking
     // for an object a previous call might already have moved.
     assert.deepEqual(headed, [key, row.public_key, key, key]);
+    assert.deepEqual(settled, [], 'a public image is given its metadata at the move, not settled where it was signed');
     await app.close();
   });
 
   test('a document keeps no public address, and a type or size nobody serves is refused by name', async (t) => {
     if (needDb(t)) return;
     const objects = new Map<string, StoredObject>();
-    const { store } = fakeStore(objects);
+    const { store, settled, moved } = fakeStore(objects);
     const app = buildServer({ probes: [], keys: [], auth, tx: pool!, store });
     const sign = (payload: object) => app.inject({ method: 'POST', url: '/api/v1/uploads/sign', payload, headers: me.headers });
     assert.equal((await sign({ kind: 'public_image', contentType: 'image/gif', bytes: 10 })).statusCode, 415);
@@ -177,9 +187,18 @@ describe('uploading a file (19a)', () => {
     const { id } = doc.json();
     const key = (await owner!.query('SELECT object_key FROM uploads WHERE id = $1', [id])).rows[0].object_key;
     assert.match(key, new RegExp(`^verification/${me.id}/`));
-    objects.set(key, { bytes: 2048, contentType: 'application/pdf' });
+    // Not what was signed: refused, and NOTHING SETTLED (59d) — the check comes first for a private kind too.
+    objects.set(key, { bytes: 2047, contentType: 'application/pdf' });
+    const wrong = await app.inject({ method: 'POST', url: `/api/v1/uploads/${id}/complete`, headers: me.headers });
+    assert.deepEqual([wrong.statusCode, wrong.json()], [409, { error: { code: 'conflict', reason: 'not_what_was_signed' } }]);
+    assert.deepEqual(settled, []);
+    // What was signed — the store echoing a parameter — is settled IN PLACE with the signed type,
+    // before the row says it is done, and never moved.
+    objects.set(key, { bytes: 2048, contentType: 'application/pdf; charset=binary' });
     const done = await app.inject({ method: 'POST', url: `/api/v1/uploads/${id}/complete`, headers: me.headers });
     assert.deepEqual([done.statusCode, done.json()], [200, { done: true, url: null }]);
+    assert.deepEqual(settled, [{ key, contentType: 'application/pdf', rowOpen: true }], 'settled with the signed type, while the row was still open');
+    assert.deepEqual(moved, []);
     await app.close();
   });
 
@@ -245,6 +264,21 @@ describe('uploading a file (19a)', () => {
     const after = (await owner!.query('SELECT object_key, completed_at FROM uploads WHERE id = $1', [id])).rows[0];
     assert.deepEqual([after.object_key, after.completed_at], [row.object_key, null]);
     assert.equal(objects.has(row.public_key), false);
+    await app.close();
+  });
+
+  test('a store that will not settle is 503, and the document stays unfinished (59d)', async (t) => {
+    if (needDb(t)) return;
+    const objects = new Map<string, StoredObject>();
+    const { store } = fakeStore(objects, 'settle');
+    const app = buildServer({ probes: [], keys: [], auth, tx: pool!, store });
+    const { id } = (await app.inject({ method: 'POST', url: '/api/v1/uploads/sign', payload: { kind: 'stage_evidence', contentType: 'image/webp', bytes: 64 }, headers: me.headers })).json();
+    const key = (await owner!.query('SELECT object_key FROM uploads WHERE id = $1', [id])).rows[0].object_key;
+    objects.set(key, { bytes: 64, contentType: 'image/webp' });
+    const r = await app.inject({ method: 'POST', url: `/api/v1/uploads/${id}/complete`, headers: me.headers });
+    assert.deepEqual([r.statusCode, r.json()], [503, { error: { code: 'store_unavailable' } }]);
+    assert.equal((await owner!.query('SELECT completed_at FROM uploads WHERE id = $1', [id])).rows[0].completed_at, null,
+      'completed with the uploader\'s headers still on the object');
     await app.close();
   });
 

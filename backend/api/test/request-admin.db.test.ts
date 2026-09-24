@@ -34,6 +34,7 @@ const objects = new Map<string, StoredObject>();
 const store: ObjectStore = {
   name: 'fake', async delete(k) { objects.delete(k); },
   async move(a, b) { const o = objects.get(a); if (o) { objects.set(b, o); objects.delete(a); } },
+  async settle(k) { if (!objects.has(k)) throw new Error('NoSuchKey'); },
   async signPut(key, contentType, bytes) { return { url: `https://store.test/${key}`, headers: { 'content-type': contentType, 'content-length': String(bytes) }, expiresInSeconds: 600 }; },
   async head(k) { return objects.get(k) ?? null; }, publicUrl: (k) => `https://files.mokawlon.com/${k}`,
 };

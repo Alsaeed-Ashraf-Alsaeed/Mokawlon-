@@ -595,9 +595,9 @@ export function registerMeRoutes(app: FastifyInstance, deps: MeRouteDeps): void 
     // THE ORDER IS THE WHOLE OF IT (0233): the bytes reach the public address only after the
     // store's own numbers have been compared with the signature, and a refusal moves nothing,
     // so an unchecked object is never served. The check is `completeUpload`'s, and it is
-    // therefore made twice for a public image — once here so nothing moves on a mismatch, and
-    // once in the database, which is the one that decides.
-    if (keys.publicKey !== null && !movedAlready) {
+    // therefore made twice — once here so nothing moves, or is settled (59d), on a mismatch,
+    // and once in the database, which is the one that decides.
+    if (!movedAlready) {
       if (object.bytes !== keys.bytes || seen !== keys.contentType) {
         return fail(reply, 409, 'conflict', { reason: 'not_what_was_signed' });
       }
@@ -609,6 +609,9 @@ export function registerMeRoutes(app: FastifyInstance, deps: MeRouteDeps): void 
       // With the type that was signed and just checked — the store sets nothing else (59c-1).
       for (const m of rungMoves) await store.move(m.from, m.to, keys.contentType);
       if (keys.publicKey !== null && !movedAlready) await store.move(keys.objectKey, keys.publicKey, keys.contentType);
+      // A PRIVATE upload is completed where it was signed, so no move reaches it: its metadata is
+      // replaced in place instead, by the same rule, before the row says it is done (59d).
+      if (keys.publicKey === null) await store.settle(keys.objectKey, keys.contentType);
     } catch {
       return fail(reply, 503, 'store_unavailable');
     }

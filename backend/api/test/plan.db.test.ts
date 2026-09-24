@@ -33,6 +33,7 @@ const objects = new Map<string, StoredObject>();
 const store: ObjectStore = {
   name: 'fake', async delete(k) { objects.delete(k); },
   async move(a, b) { const o = objects.get(a); if (o) { objects.set(b, o); objects.delete(a); } },
+  async settle(k) { if (!objects.has(k)) throw new Error('NoSuchKey'); },
   async signPut(key, contentType, bytes) { return { url: `https://store.test/${key}`, headers: { 'content-type': contentType, 'content-length': String(bytes) }, expiresInSeconds: 600 }; },
   async head(k) { return objects.get(k) ?? null; }, publicUrl: (k) => `https://files.mokawlon.com/${k}`,
 };
@@ -187,6 +188,10 @@ describe('the evidence on a milestone (E5): checked uploads, private, served to 
       assert.deepEqual(refusal(await photos(app, customer, req, s1, [await evidence(app, customer)])), { status: 403, code: 'forbidden', reason: 'not_the_contractor' });
       assert.deepEqual(refusal(await photos(app, rival, req, s1, [a])), { status: 404, code: 'not_found' });
       assert.deepEqual(refusal(await photos(app, contractor, req, s1, [a, NOWHERE])), { status: 409, code: 'conflict', reason: 'unknown_photo' });
+      // Sent and never completed — so never settled (59d): not a photograph a party's signed GET may open.
+      const pending = (await app.inject({ method: 'POST', url: '/api/v1/uploads/sign', payload: { kind: 'stage_evidence', contentType: 'image/webp', bytes: 64 }, headers: contractor.headers })).json().id as string;
+      objects.set((await owner!.query('SELECT object_key FROM uploads WHERE id = $1', [pending])).rows[0].object_key, { bytes: 64, contentType: 'image/webp' });
+      assert.deepEqual(refusal(await photos(app, contractor, req, s1, [pending])), { status: 409, code: 'conflict', reason: 'unknown_photo' });
       assert.deepEqual(refusal(await photos(app, contractor, req, s1, [a, a])), { status: 409, code: 'conflict', reason: 'duplicate_photo' });
       assert.equal((await photos(app, contractor, req, s1, Array.from({ length: 7 }, () => a))).statusCode, 400, 'seven: the wire\'s own cap');
       const set = await photos(app, contractor, req, s1, [a, b]);

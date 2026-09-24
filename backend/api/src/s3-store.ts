@@ -26,6 +26,8 @@
 //     the sweep for ever. The copy REPLACES the metadata (59c-1, mokawlon-c8): the checked type
 //     and PUBLIC_CACHE_CONTROL, nothing the uploader sent — a store keeps the unsigned headers of
 //     a presigned PUT, and a COPY served them from the public address;
+//   * `settle` makes the same replacement IN PLACE, for an upload that is never moved (59d): the
+//     bytes and the ETag stay, every header the uploader chose goes (measured on MinIO);
 //   * `delete` is idempotent; `head` answers null for nothing there;
 //   * `publicUrl` exists only for public keys, and its base is https unless a developer says
 //     otherwise out loud (STORE_ALLOW_HTTP=1, refused in production by never being set there).
@@ -78,6 +80,17 @@ export interface S3StoreConfig {
    */
   publicBase: string;
 }
+
+/**
+ * The metadata an object is given when the server takes it over — at the move, or in place — and
+ * the whole of it: what REPLACE is not given, it drops (59c-1, 59d).
+ */
+const serverMetadata = (bucket: string, contentType: string) => ({
+  MetadataDirective: 'REPLACE' as const,
+  ContentType: contentType,
+  ...(bucket === PUBLIC_BUCKET ? { CacheControl: PUBLIC_CACHE_CONTROL } : {}),
+});
+const copySourceOf = (bucket: string, objectKey: string): string => `${bucket}/${objectKey.split('/').map(encodeURIComponent).join('/')}`;
 
 const statusOf = (err: unknown): number | undefined =>
   (err as { $metadata?: { httpStatusCode?: number } } | null)?.$metadata?.httpStatusCode;
@@ -149,13 +162,11 @@ export function s3Store(cfg: S3StoreConfig, client: S3Client = clientFor(cfg.end
     async move(from: string, to: string, contentType: string): Promise<void> {
       const src = where(from);
       const dst = where(to);
-      const copySource = `${src.bucket}/${src.objectKey.split('/').map(encodeURIComponent).join('/')}`;
       try {
+        // REPLACE, NEVER COPY: the uploader's headers stop here.
         await client.send(new CopyObjectCommand({
-          Bucket: dst.bucket, Key: dst.objectKey, CopySource: copySource,
-          // REPLACE, NEVER COPY: what REPLACE is not given it drops, so the uploader's headers stop here.
-          MetadataDirective: 'REPLACE', ContentType: contentType,
-          ...(dst.bucket === PUBLIC_BUCKET ? { CacheControl: PUBLIC_CACHE_CONTROL } : {}),
+          Bucket: dst.bucket, Key: dst.objectKey, CopySource: copySourceOf(src.bucket, src.objectKey),
+          ...serverMetadata(dst.bucket, contentType),
         }));
       } catch (err) {
         // A retry after a move that finished: the source is gone and the destination is there.
@@ -164,6 +175,14 @@ export function s3Store(cfg: S3StoreConfig, client: S3Client = clientFor(cfg.end
       }
       // Throws if it fails: the source must not survive a move reported as done.
       await client.send(new DeleteObjectCommand({ Bucket: src.bucket, Key: src.objectKey }));
+    },
+
+    async settle(key: string, contentType: string): Promise<void> {
+      const { bucket, objectKey } = where(key);
+      // A copy onto itself: metadata only, and nothing at the key is a 404 that is thrown.
+      await client.send(new CopyObjectCommand({
+        Bucket: bucket, Key: objectKey, CopySource: copySourceOf(bucket, objectKey), ...serverMetadata(bucket, contentType),
+      }));
     },
 
     async signGet(key: string, expiresInSeconds: number): Promise<{ url: string; expiresInSeconds: number }> {

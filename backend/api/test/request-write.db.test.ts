@@ -39,6 +39,7 @@ const store: ObjectStore = {
   name: 'fake',
   async delete(key) { objects.delete(key); },
   async move(from, to) { const o = objects.get(from); if (o) { objects.set(to, o); objects.delete(from); } },
+  async settle(k) { if (!objects.has(k)) throw new Error('NoSuchKey'); },
   async signPut(key, contentType, bytes) {
     return { url: `https://store.test/${key}`, headers: { 'content-type': contentType, 'content-length': String(bytes) }, expiresInSeconds: 600 };
   },

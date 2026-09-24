@@ -61,9 +61,16 @@ const nidKey = randomBytes(32);
 /** The store, faked: what was signed and what "arrived" (the test PUTs by writing the map). */
 const objects = new Map<string, StoredObject>();
 const signed: { key: string; contentType: string; bytes: number }[] = [];
+const settled: [string, string, boolean][] = [];
 const store: ObjectStore = {
   name: 'fake', async delete(k) { objects.delete(k); },
   async move(x, y) { const o = objects.get(x); if (o) { objects.set(y, o); objects.delete(x); } },
+  async settle(k, t) {
+    if (!objects.has(k)) throw new Error('NoSuchKey');
+    // Whether the file was still pending when the store was asked — settle first (59d).
+    const e = (await owner!.query('SELECT completed_at FROM complaint_evidence WHERE object_path = $1', [k])).rows[0];
+    settled.push([k, t, e !== undefined && e.completed_at === null]);
+  },
   async signPut(key, contentType, bytes) { signed.push({ key, contentType, bytes }); return { url: `https://store.test/${key}`, headers: { 'content-type': contentType, 'content-length': String(bytes) }, expiresInSeconds: 600 }; },
   async head(k) { return objects.get(k) ?? null; }, publicUrl: (k) => `https://files.mokawlon.com/${k}`,
 };
@@ -196,10 +203,13 @@ describe('evidence is a checked upload (Q6)', () => {
       objects.set(`evidence/${caseNumber}/1.pdf`, { bytes: 2047, contentType: 'application/pdf' });
       assert.deepEqual(refusal(await post(app, '/evidence/complete', { caseNumber, phone: A, ordinal: 1 })), { status: 409, code: 'conflict', reason: 'not_what_was_signed' });
       assert.deepEqual((await post(app, '/track', { caseNumber, phone: A })).json().complaint.evidence, []);
+      assert.equal(settled.some(([k]) => k === `evidence/${caseNumber}/1.pdf`), false, 'settled on a mismatch (59d)');
       objects.set(`evidence/${caseNumber}/1.pdf`, { bytes: 2048, contentType: 'application/pdf; charset=binary' });
       assert.deepEqual(refusal(await post(app, '/evidence/complete', { caseNumber, phone: B, ordinal: 1 })), { status: 404, code: 'not_found' }, 'somebody else completed a file with the wrong pair');
       const done = await post(app, '/evidence/complete', { caseNumber, phone: A, ordinal: 1 });
       assert.equal(done.statusCode, 200, done.body);
+      // Settled in place with the SIGNED type — not the store's echo — before the file was listed (59d).
+      assert.deepEqual(settled.filter(([k]) => k === `evidence/${caseNumber}/1.pdf`), [[`evidence/${caseNumber}/1.pdf`, 'application/pdf', true]], 'settled with the signed type, while the file was pending');
       assert.deepEqual(done.json().complaint.evidence.map((e: { name: string }) => e.name), ['الفاتورة']);
       assert.equal(done.json().complaint.timeline.at(-1).note, 'أرفق مقدم الشكوى مستنداً.');
       assert.equal((await post(app, '/evidence/complete', { caseNumber, phone: A, ordinal: 1 })).statusCode, 200, 'a second completion is not idempotent');

@@ -189,6 +189,11 @@ export function registerComplaintRoutes(app: FastifyInstance, deps: ComplaintRou
       try { object = await store.head(signed.objectKey); } catch { return fail(reply, 503, 'store_unavailable'); }
       if (object === null) return fail(reply, 409, 'conflict', { reason: 'nothing_uploaded' });
       const seen = object.contentType.split(';')[0].trim().toLowerCase();
+      // Settled only once the store's numbers match the signature — the database, below, still
+      // decides — and before the row completes: a moderator's signed GET must not serve a file
+      // name or an encoding the complainant chose (59d).
+      if (object.bytes !== signed.bytes || seen !== signed.contentType) return fail(reply, 409, 'conflict', { reason: 'not_what_was_signed' });
+      try { await store.settle(signed.objectKey, signed.contentType); } catch { return fail(reply, 503, 'store_unavailable'); }
       const done = await withActor(r.tx, anon, (tx) => completeEvidence(tx, b.caseNumber, b.phone, b.ordinal, object.bytes, seen));
       if (done === 'unknown') return fail(reply, 404, 'not_found');
       if (done === 'mismatch') return fail(reply, 409, 'conflict', { reason: 'not_what_was_signed' });
