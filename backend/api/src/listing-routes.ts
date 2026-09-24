@@ -215,6 +215,10 @@ export function registerListingRoutes(app: FastifyInstance, deps: AuthRouteDeps)
       // The number a buyer dials, which is NOT the seller's login number: E.164, as the
       // column's CHECK has it, and null to leave it off.
       contactPhone: { type: ['string', 'null'], pattern: '^\\+[0-9]{6,15}$' },
+      // TWO SPELLINGS OF ONE MEANING: null and 'unstated' both pass here for condition, priceUnit and
+      // deliveryScope, and the app sends null. They collapse in every reader today (listingJsonFromApi
+      // maps both to '', delivery_available treats them alike), so a filter on "unstated" must say
+      // `IS NULL OR = 'unstated'` — or the column gets a default and one spelling goes (mokawlon-c8, H4d-1).
       condition: { type: ['string', 'null'], enum: [...LISTING_CONDITIONS, null] },
       brand: { type: 'string', maxLength: 40 },
       model: { type: 'string', maxLength: 40 },
