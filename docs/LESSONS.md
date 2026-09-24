@@ -1570,3 +1570,17 @@ The type was signed and served with `nosniff`, so a hostile `Content-Disposition
 **3. Fix it at the one step every public object passes through.**
 
 `MetadataDirective: 'REPLACE'`, with the server's own content type and cache policy, drops every uploader-chosen header in one line. Measured: COPY served the uploader's cache policy, disposition and language, while REPLACE served only the server's. It also means Cache-Control never has to be refused on the upload, where browsers add `no-cache` themselves. That makes it an allowlist of what the server sets rather than a denylist of what an uploader might send.
+
+### Batch 59d: a sweep set is complete only if every terminal state has one
+
+**1. A never-finished upload and a replaced one had sweeps. A finished-but-never-attached one did not.**
+
+Uploads are cleaned by two sweeps, each owning one predicate: never finished (`completed_at IS NULL`), and finished then replaced (`detached_at IS NOT NULL`, set only when an attachment is replaced). An upload completed and then never attached matches neither. Built with four rows two hours old: the never-finished row and the replaced row were each swept, which are the controls, while a finished-never-attached public image and a finished-never-attached chat image were kept for ever.
+
+A public image is moved to the public bucket when it completes, before any attachment or moderation. So a photo someone picks and then cancels the form over stays publicly served on the platform's domain, attached to nothing, reviewed by no one and never removed. And one upload kind was accepted by the sign door even though no door ever attached or read it, so every upload of that kind was an orphan by construction.
+
+List a row's terminal states and name the sweep for each: never finished, finished and attached, finished and replaced, finished and never attached. A state with no sweep is an orphan class.
+
+**2. Extending a sweep makes its guard load-bearing in a new place.**
+
+The fix extends the replaced-photo sweep to cover never-attached uploads past a grace window, under the same "not referenced anywhere" guard. That guard was already pinned complete against the catalogue's own foreign keys. The extension turns an existing convention into a rule: every reference to an upload must be a real foreign key. A reference held in a document field or a text column is invisible to the pin and to the guard, and an upload attached that way would be deleted after the grace window.

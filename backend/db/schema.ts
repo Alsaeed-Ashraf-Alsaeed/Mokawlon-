@@ -1935,6 +1935,10 @@ export interface Uploads {
   contentType: string;
   createdAt: Generated<Timestamp>;
   detachedAt: Timestamp | null;
+  /**
+   * How many rows reference this upload, kept by the uploads_hold trigger on every table with a foreign key to uploads (0296). Zero on a finished upload is what uploads_let_go looks for.
+   */
+  heldBy: Generated<number>;
   id: Generated<string>;
   kind: UploadKind;
   /**

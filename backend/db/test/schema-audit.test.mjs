@@ -2214,6 +2214,7 @@ describe('every table can be addressed and secured', () => {
       'session_expire_due(integer)',
       // Uploads: what nobody finished, what nobody references, and forgetting one.
       'uploads_stale(integer)', 'uploads_detached(integer)', 'upload_forget(uuid)',
+      'uploads_let_go(integer)',                         // 59d-1: letting go what nothing holds (0296)
       'complaint_evidence_stale(integer)', 'complaint_evidence_forget(uuid,integer)',  // 44: evidence nobody finished (0277)
       // Verification: the scan it claims and the two results it records.
       'verification_claim_scan(uuid,integer)',
@@ -2807,6 +2808,7 @@ describe('nothing is declared and then forgotten', () => {
       'uploads_stale', 'upload_forget',                   // and the worker's sweep of what nobody finished (0231)
       'account_photo_set', 'account_photo_clear',         // 19c: the picture, from an upload (0235)
       'uploads_detached',                                 // and the sweep of the one it replaced
+      'uploads_hold', 'uploads_let_go',                   // 59d-1: what holds an upload, and letting go what nothing does (0296)
       'portfolio_add', 'portfolio_remove',                // 19d: past work, from checked uploads (0237)
       'parse_loose_price',                                // the free-text price, at last
       'trg_listings_publish', 'trg_listing_photo_floor',
@@ -3440,6 +3442,10 @@ describe('a grant cannot be talked into anything', () => {
         // 19c: the picture write and the sweep of the picture it replaced (0235). Each writes
         // its own rows and answers an outcome the caller acts on once; nothing keeps them.
         'account_photo_set', 'account_photo_clear', 'uploads_detached',
+        // 59d-1: letting go what nothing has held for a day (0296). It writes `detached_at` — WHEN
+        // the upload was let go, a record a new rule must not move — and answers a count the
+        // worker logs and keeps nowhere.
+        'uploads_let_go',
         // 19d: the portfolio writes. Each writes its own rows and answers an outcome and a
         // count the caller acts on once; nothing keeps either answer (0237).
         'portfolio_add', 'portfolio_remove',

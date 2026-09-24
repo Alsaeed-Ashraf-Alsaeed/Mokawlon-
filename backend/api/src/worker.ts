@@ -48,6 +48,9 @@ export const SWEEPS: readonly Sweep[] = [
   { name: 'retire_expired_listings', sql: 'SELECT count(*)::int AS n FROM retire_expired_listings(200)' },
   { name: 'suspension_end_sweep', sql: 'SELECT suspension_end_sweep(200) AS n' },
   { name: 'session_expire_due', sql: 'SELECT session_expire_due(500) AS n' },
+  // An upload nothing has held for a day is LET GO here (0296) — only marked; `sweepUploads`
+  // removes its object in a later round, behind the guard `uploads_detached` keeps.
+  { name: 'uploads_let_go', sql: 'SELECT uploads_let_go(200) AS n' },
 ];
 
 interface Db { query(sql: string): Promise<{ rows: Record<string, unknown>[] }> }
@@ -244,10 +247,12 @@ export async function sweepUploads(
   const out = { swept: 0, failed: 0 };
   if (!store) return out;
   // TWO LISTS, one rule. `uploads_stale` is a signature nobody finished; `uploads_detached`
-  // (0235) is a picture somebody REPLACED — finished, and referenced by nothing. The second
-  // exists because the first cannot see it: its predicate is `completed_at IS NULL`, and a
-  // replaced profile photo is completed. Without it every person who changes their picture
-  // leaves the old one served at its public address for ever.
+  // (0235) is an upload LET GO — finished, and referenced by nothing: a picture somebody
+  // replaced, or, since 0296, one nothing had held for a day (never attached, or dropped by a
+  // cascade), which `uploads_let_go` marks in the sweeps above. The second exists because the
+  // first cannot see it: its predicate is `completed_at IS NULL`, and a replaced profile photo
+  // is completed. Without it every person who changes their picture leaves the old one served
+  // at its public address for ever.
   const { rows: abandoned } = await db.query('SELECT id, object_key, public_key, rungs FROM uploads_stale(200)');
   const { rows: letGo } = await db.query('SELECT id, object_key, NULL AS public_key, rungs FROM uploads_detached(200)');
   for (const row of [...abandoned, ...letGo]) {

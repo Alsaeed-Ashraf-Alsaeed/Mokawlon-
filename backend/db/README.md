@@ -454,7 +454,7 @@ hardening somebody does on purpose, believing it strictly safer, and the failure
 like the loader being broken rather than like a policy being enforced. If it is ever wanted,
 the ETL needs a policy of its own keyed on `app_is_etl()` first.
 
-## A new column referencing `uploads` joins the sweep's guard
+## A new column referencing `uploads` joins the sweep's guard — and carries the count
 
 The worker deletes the object behind an upload once it is detached and an hour has passed
 (`uploads_detached`, 0235). It refuses to delete one that something still points at — and it
@@ -471,6 +471,16 @@ why (`mokawlon-a0`, measured through the doors).
 migration.** The alternative — a catalogue-driven guard that walks `pg_constraint` — was
 considered and is worse here: it would silently cover a table whose rows should NOT hold the
 object alive, and this list is short enough to read.
+
+**And give it the `uploads_hold` trigger (0296).** `uploads.held_by` counts the rows that
+reference an upload, and `uploads_let_go` lets go — after a day — one that nothing holds:
+never attached (a photo picked on a form nobody sent), or dropped by a cascade (a milestone's
+photograph when an unstarted milestone is redrafted away). A referencing column WITHOUT the
+trigger is invisible to that count, so its upload is let go a day after completion and, an
+hour later, deleted while in use unless the guard above names it. The reference must BE a
+foreign key: one kept in jsonb or in a text column is invisible to the count and to the guard
+alike. `0296_an_upload_nothing_holds.test.mjs` fails on a foreign key to `uploads` without the
+trigger for its column.
 
 Batch 20 added `listing_images.upload_id` (0239) and batch 24 `property_images.upload_id`
 (0246), so the guard names four columns today. Do not trust that number — count it, because
