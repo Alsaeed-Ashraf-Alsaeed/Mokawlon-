@@ -165,9 +165,15 @@ describe('every table and column the restore drill names is real', () => {
   test('nothing the schema mints for an upload is reachable without a signature', async () => {
     const CADDY = readFileSync(join(REPO, 'backend/infra/caddy/Caddyfile.store'), 'utf8')
       .split('\n').filter((l) => !/^\s*#/.test(l)).join('\n');
-    const handles = uniq([...CADDY.matchAll(/^\s*handle\s+(\S+)\s*\{/gm)].map((m) => m[1]));
-    assert.deepEqual(handles, ['@public', '@signed'],
-      'the store\'s door is two handle blocks, and a third is a new door however harmless it looks');
+    // Completeness is keyed on what FORWARDS, not on the `handle` keyword. A `deepEqual` over
+    // `handle <matcher>` blocks read past a third door spelled `handle_path /b/*` — a different
+    // directive the pattern never matched — while a live proxy forwarded /b/* to the backups
+    // (mokawlon-c8, 59e F3). Every door that reaches the store needs a `reverse_proxy`, so the
+    // count of that is the spelling-independent guard; store-proxy.test.sh counts the same handlers
+    // in the ADAPTED config, which is proof against structure too, where caddy is installed.
+    const forwards = [...CADDY.matchAll(/\breverse_proxy\b/g)].length;
+    assert.equal(forwards, 2,
+      `the store forwards through ${forwards} doors, not two — a third forwarding door is new however it is spelled`);
     const matcher = (name) => {
       const m = new RegExp(`@${name}\\s*\\{([^}]*)\\}`).exec(CADDY);
       assert.ok(m, `the @${name} matcher is not in the shape this reads`);

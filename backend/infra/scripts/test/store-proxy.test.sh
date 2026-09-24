@@ -21,7 +21,12 @@ set -uo pipefail
 cd "$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)"
 SP=${STORE_PORT:-55497}
 PP=${PROXY_PORT:-55496}
-S=mk-store-proxy-s C=mk-store-proxy-c NET=mk-store-proxy-net LABEL=mokawlon-store-proxy
+# Names carry this run's PID: two runs at once (a peer's, or CI beside a local one) share the
+# machine, and fixed names made the second `docker rm -f` in setup tear down the first run's
+# container mid-suite — which the 59e probe() retry-once would then mask as a flaky socket
+# (mokawlon-c8, 59e). The label is shared on purpose: the reset guard keys on it, not the name.
+RID=$$
+S=mk-store-proxy-s-$RID C=mk-store-proxy-c-$RID NET=mk-store-proxy-net-$RID LABEL=mokawlon-store-proxy
 # Pinned by digest, a multi-arch index (amd64 for CI, arm64 here). The box installs Caddy from the
 # stable apt channel — 2.10.x today; bump this when that moves.
 CADDY=${CADDY_IMAGE:-caddy@sha256:c3d7ee5d2b11f9dc54f947f68a734c84e9c9666c92c88a7f30b9cba5da182adb}
@@ -66,6 +71,14 @@ logging=$(docker run --rm -v "$TMP/Caddyfile:/etc/caddy/Caddyfile:ro" "$CADDY" c
       if(!servers.length){console.log("no servers");return;}
       console.log(c.logging?.logs?Object.keys(c.logging.logs).filter(k=>k!=="default").join(",")||(servers.some(v=>v.logs)?"access":"none"):(servers.some(v=>v.logs)?"access":"none"));})')
 is "the adapted config logs no request" "$logging" none
+# TWO DOORS, counted where a spelling cannot hide one: the adapted config, not the file's text. A
+# third door spelled `handle_path /b/*` forwards to the store without ever writing the `handle`
+# keyword (mokawlon-c8, 59e F3); every door still adapts to a reverse_proxy handler, so count those.
+doors=$(docker run --rm -v "$TMP/Caddyfile:/etc/caddy/Caddyfile:ro" "$CADDY" caddy adapt --config /etc/caddy/Caddyfile 2>/dev/null \
+  | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const c=JSON.parse(s);let n=0;
+      const walk=(x)=>{if(Array.isArray(x))x.forEach(walk);else if(x&&typeof x==="object"){if(x.handler==="reverse_proxy")n++;for(const k in x)walk(x[k]);}};
+      walk(c.apps?.http?.servers??{});console.log(n);})')
+is "the adapted config forwards through exactly two doors" "$doors" 2
 docker run -d --name "$C" --label "$LABEL=1" --network "$NET" -v "$TMP/Caddyfile:/etc/caddy/Caddyfile:ro" \
   -p "127.0.0.1:$PP:8080" "$CADDY" >/dev/null
 for _ in $(seq 1 30); do [ "$(code "http://localhost:$PP/health.txt")" = 200 ] && break; sleep 1; done

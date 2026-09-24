@@ -15,7 +15,7 @@ import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { request as httpRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
-import { GetBucketLifecycleConfigurationCommand, GetObjectLockConfigurationCommand, ListBucketsCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
+import { GetBucketLifecycleConfigurationCommand, GetObjectCommand, GetObjectLockConfigurationCommand, ListBucketsCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { PUBLIC_BUCKET, PUBLIC_CACHE_CONTROL, storeFromEnv } from '../src/s3-store.ts';
 import type { ObjectStore, SignedPut } from '../src/object-store.ts';
 
@@ -282,6 +282,12 @@ describe('move, delete and the signed GET (59c)', () => {
     // configured without one — and a refusal of nothing proves nothing.
     await assert.rejects(client.send(new PutObjectCommand({ Bucket: 'pgbackrest', Key: `t-${run}`, Body: 'x' })), denied,
       'the API\'s credentials can write the backups — are these the ROOT credentials?');
+    // READ is the disclosure that matters: the backups are the whole database, all PII. And it is
+    // the one Put/List do not cover — a policy that granted GetObject here would leave both green
+    // (mokawlon-c8, 59e F2). 403 not 404: the grant is refused BEFORE the key is looked up, so a
+    // missing key still answers 403 when read is denied and 404 (NoSuchKey) the moment it is not.
+    await assert.rejects(client.send(new GetObjectCommand({ Bucket: 'pgbackrest', Key: `t-${run}-absent` })), denied,
+      'the API\'s credentials can READ the backups — the disclosure the whole store box is arranged to prevent');
     await assert.rejects(client.send(new ListBucketsCommand({})), denied, 'the API\'s credentials can list the buckets');
     client.destroy();
   });
