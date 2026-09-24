@@ -10,6 +10,7 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../data.dart';
+import '../../data/api/api_messages.dart';
 import '../../data/api/photo_uploads.dart';
 import '../../data/models/company_model.dart';
 import '../../data/models/property_model.dart';
@@ -19,6 +20,7 @@ import '../../data/properties/property_schema.dart';
 import '../../data/web_services/users_firestore/session.dart';
 import '../../logic/moderation/content_filter.dart';
 import '../../logic/properties_cubit/properties_cubit.dart';
+import '../../logic/properties_cubit/properties_states.dart';
 import '../../logic/users_cubit/user_cubit.dart';
 import '../../shared.dart';
 import '../../styles/app_theme.dart';
@@ -223,7 +225,7 @@ class _PropertyFormPageState extends State<PropertyFormPage> {
       _negotiable = existing.priceNegotiable;
       _specs.addAll(existing.specs);
     }
-    _images = PickedPhoto.fromUrls(existing?.images);
+    _images = PickedPhoto.paired(existing?.images, existing?.uploadIds);
     _location = PropertyLocation(
       city: existing?.city ?? widget.user.location,
       district: existing?.district ?? '',
@@ -551,6 +553,7 @@ class _PropertyFormPageState extends State<PropertyFormPage> {
       price: num.tryParse(_price.text.trim()) ?? 0,
       priceNegotiable: _negotiable,
       images: _isWanted ? <String>[] : _images.urls,
+      uploadIds: _isWanted ? const <String?>[] : _images.uploadIds,
       specs: Map<String, dynamic>.from(_specs)
         ..removeWhere((String key, dynamic value) => value == null),
       adLicenseNumber: _isWanted ? '' : _adLicense.text.trim(),
@@ -591,8 +594,11 @@ class _PropertyFormPageState extends State<PropertyFormPage> {
     if (!mounted) return;
 
     if (!ok) {
-      setState(
-          () => _error = 'تعذر إرسال الإعلان، برجاء المحاولة مرة أخرى');
+      // THE SERVER'S OWN REASON when it has one (H4e-2): a licence refusal names its field, and a
+      // person filling in the form has to be able to act on it — «الرخصة منتهية» is not «تعذر».
+      final PropertiesStates state = cubit.state;
+      final String? code = state is PropertiesActionFailureState ? state.error : null;
+      setState(() => _error = kApiMessages[code] ?? 'تعذر إرسال الإعلان، برجاء المحاولة مرة أخرى');
       return;
     }
     await _clearDraft();

@@ -1,0 +1,119 @@
+// An advertiser's property written through the API (H4e-2): the draft translated to what G7/G8
+// take, the photographs as the uploads behind them, and what is refused before a byte is sent.
+import 'dart:convert';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:real_state/data/api/api_client.dart';
+import 'package:real_state/data/api/places_api.dart';
+import 'package:real_state/data/api/properties_writes.dart';
+import 'package:real_state/data/api/tokens.dart';
+import 'package:real_state/data/models/property_model.dart';
+
+const Map<String, String> _json = <String, String>{'content-type': 'application/json; charset=utf-8'};
+const String _u1 = '01a0c1d2-0000-7000-8000-000000000001', _u2 = '01a0c1d2-0000-7000-8000-000000000002', _u3 = '01a0c1d2-0000-7000-8000-000000000003';
+// Declared in backend/etl/fixtures/known-numbers.txt.
+const String _contactE164 = '+966552170078';
+Tokens _live() => Tokens(accountId: 'a', accessToken: 'acc', accessExpiresAt: DateTime.utc(2027), refreshToken: 'ref', refreshValidUntil: DateTime.utc(2027));
+
+const Map<String, dynamic> _places = <String, dynamic>{
+  'regions': <Map<String, dynamic>>[<String, dynamic>{'id': 1, 'name': 'منطقة الرياض'}],
+  'cities': <Map<String, dynamic>>[<String, dynamic>{'id': 7, 'name': 'الرياض', 'regionId': 1, 'isRegion': false}],
+  'districts': <Map<String, dynamic>>[<String, dynamic>{'id': 3, 'cityId': 7, 'name': 'النرجس'}],
+};
+PlaceNames _names() => PlaceNames.fromJson(_places);
+
+/// The draft the form builds — `adLicenseExpiry` as the form keeps it, a `DateTime.toString()`.
+Property _draft({
+  List<String> images = const <String>['https://files.mokawlon.com/public/images/t2_a.webp', 'https://files.mokawlon.com/public/images/t2_b.webp', 'https://files.mokawlon.com/public/images/t2_c.webp'],
+  List<String?> uploadIds = const <String?>[_u1, _u2, _u3],
+  String contactPhone = '0552170078',
+  String expiry = '2027-09-24 00:00:00.000',
+  num price = 1800000,
+  String id = '',
+}) =>
+    Property.fromJson(<String, dynamic>{
+      'ownerPhone': _contactE164, 'ownerName': 'معلن', 'ownerImageUrl': '',
+      'title': 'فيلا واسعة في حي النرجس', 'description': 'أربع غرف ومجلس',
+      'contactPhone': contactPhone, 'advertiserRole': 'broker', 'propertyType': 'villa', 'offerType': 'sale',
+      'city': 'الرياض', 'district': 'النرجس', 'lat': 24.7136, 'lng': 46.6753,
+      'locationUrl': 'https://maps.google.com/?q=24.7136,46.6753', 'nationalAddress': 'RRRD1234',
+      'area': 400, 'price': price, 'priceNegotiable': true,
+      'images': images, 'specs': <String, dynamic>{'rooms': 4},
+      'adLicenseNumber': '7000012345', 'adLicenseExpiry': expiry, 'falLicenseNumber': '1200045678',
+      'extraLicenseNumber': '', 'hasDisputes': false, 'rightsNotes': 'لا نزاعات',
+      'date': '2026-09-24 10:00:00.000000', 'expiresAt': '', 'status': 'pending', 'isActive': true,
+    }, id: id, uploadIds: uploadIds);
+
+class _Server {
+  _Server(this.handler);
+  final http.Response Function(http.Request) handler;
+  final List<http.Request> requests = <http.Request>[];
+  PropertiesWritesApi api() {
+    final ApiClient client = ApiClient(
+      baseUrl: 'https://mokawlon.test/api/v1', build: '34', platform: 'android', tokens: MemoryTokenStore(_live()),
+      client: MockClient((http.Request req) async {
+        requests.add(req);
+        if (req.url.path.endsWith('/places')) return http.Response(jsonEncode(_places), 200, headers: _json);
+        return handler(req);
+      }),
+    );
+    return PropertiesWritesApi(client, PlacesApi(client));
+  }
+  Iterable<http.Request> get writes => requests.where((http.Request r) => !r.url.path.endsWith('/places'));
+}
+
+Matcher _code(String c) => throwsA(isA<ApiException>().having((ApiException e) => e.code, 'code', c));
+
+void main() {
+  test('the draft becomes the body G7 takes — the inverse of propertyJsonFromApi, one table', () {
+    expect(propertyDraftToApi(_draft(), _names()), <String, dynamic>{
+      'title': 'فيلا واسعة في حي النرجس', 'description': 'أربع غرف ومجلس',
+      'propertyType': 'villa', 'offerType': 'sale', 'advertiserRole': 'broker',
+      'contactPhone': _contactE164,
+      'cityId': 7, 'districtId': 3, 'lat': 24.7136, 'lng': 46.6753,
+      'locationUrl': 'https://maps.google.com/?q=24.7136,46.6753', 'nationalAddress': 'RRRD1234',
+      'area': 400, 'price': 1800000, 'priceNegotiable': true,
+      'adLicenseNumber': '7000012345', 'adLicenseExpiry': '2027-09-24',   // the day alone, from the form's DateTime.toString()
+      'falLicenseNumber': '1200045678', 'extraLicenseNumber': '', 'hasDisputes': false, 'rightsNotes': 'لا نزاعات',
+      'specs': <String, dynamic>{'rooms': 4},
+      'uploadIds': <String>[_u1, _u2, _u3],
+    });
+  });
+
+  test('what has no value is null, not a stand-in: price 0, no licence expiry, an empty contact', () {
+    final Map<String, dynamic> body = propertyDraftToApi(_draft(price: 0, expiry: '', contactPhone: ''), _names());
+    expect(<Object?>[body['price'], body['adLicenseExpiry'], body['contactPhone']], <Object?>[null, null, null]);
+    expect(licenceDay('2027-09-24T00:00:00.000Z'), '2027-09-24');
+    expect(licenceDay('2027-09-24'), '2027-09-24');
+    expect(licenceDay('غير محدد'), isNull);
+  });
+
+  test('refused before anything is sent: a photograph with no upload, a contact that is no phone', () {
+    expect(() => propertyDraftToApi(_draft(uploadIds: const <String?>[_u1, _u2, null]), _names()), _code('photo_not_uploaded'));
+    expect(() => propertyDraftToApi(_draft(uploadIds: const <String?>[_u1]), _names()), _code('photo_not_uploaded'));
+    expect(() => propertyDraftToApi(_draft(contactPhone: 'اتصل بي'), _names()), _code('invalid_phone'));
+    // Wanted: no pictures, no uploads.
+    expect(propertyDraftToApi(_draft(images: const <String>[], uploadIds: const <String?>[]), _names())['uploadIds'], isEmpty);
+  });
+
+  test('publish: POST /properties as the signed-in advertiser, the id back; an edit is PUT /properties/:id', () async {
+    final _Server s = _Server((http.Request req) =>
+        http.Response(jsonEncode(<String, dynamic>{'id': 'P1', 'slug': 'villa-abc123', 'status': 'pending'}), 200, headers: _json));
+    expect(await s.api().publish(_draft()), 'P1');
+    final http.Request post = s.writes.single;
+    expect(<Object?>[post.method, post.url.path, post.headers['authorization']], <Object?>['POST', '/api/v1/properties', 'Bearer acc']);
+    expect((jsonDecode(post.body) as Map<String, dynamic>)['adLicenseExpiry'], '2027-09-24');
+    await s.api().updateContent(_draft(id: 'P9'));
+    final http.Request put = s.writes.last;
+    expect(<Object?>[put.method, put.url.path], <Object?>['PUT', '/api/v1/properties/P9']);
+  });
+
+  test('the server\'s licence refusal reaches the caller by its code and field', () async {
+    final _Server s = _Server((http.Request req) => http.Response(
+        jsonEncode(<String, dynamic>{'error': <String, dynamic>{'code': 'licence_expired', 'field': 'adLicenseExpiry'}}), 422, headers: _json));
+    await expectLater(s.api().publish(_draft()),
+        throwsA(isA<ApiException>().having((ApiException e) => e.code, 'code', 'licence_expired').having((ApiException e) => e.extra['field'], 'field', 'adLicenseExpiry')));
+  });
+}

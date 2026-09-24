@@ -1,0 +1,113 @@
+// منصة مقاولون
+// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+import '../models/asked_service_model.dart' show AskedService;
+import '../models/property_model.dart';
+import 'api_client.dart';
+import 'listings_writes.dart' show contactPhoneE164;
+import 'places_api.dart';
+import 'secure_token_store.dart';
+
+/// Where an advertiser's property is WRITTEN (H4e-2): Firestore until the write
+/// flip, the API's G7/G8 in an API build — the shape `ListingsWrites` set.
+abstract class PropertiesWrites {
+  /// A new advertisement, born pending. Answers its id.
+  Future<String> publish(Property property);
+
+  /// The advertiser's own edit — always back into review.
+  Future<void> updateContent(Property property);
+
+  /// Whether this store tells the moderators itself (0298 does, on the API).
+  bool get moderatorsAreTold;
+}
+
+/// G7 and G8 over the wire, as the signed-in advertiser.
+class PropertiesWritesApi implements PropertiesWrites {
+  PropertiesWritesApi(this._client, this._places);
+
+  factory PropertiesWritesApi.fromEnvironment() {
+    final ApiClient client = ApiClient.fromEnvironment(tokens: SecureTokenStore());
+    return PropertiesWritesApi(client, PlacesApi(client));
+  }
+
+  final ApiClient _client;
+  final PlacesApi _places;
+
+  @override
+  bool get moderatorsAreTold => true;
+
+  @override
+  Future<String> publish(Property property) async {
+    final Map<String, dynamic> body = propertyDraftToApi(property, await _places.catalogue());
+    final Map<String, dynamic> json = await _client.postJson('/properties', body, auth: true);
+    return '${json['id']}';
+  }
+
+  @override
+  Future<void> updateContent(Property property) async {
+    final Map<String, dynamic> body = propertyDraftToApi(property, await _places.catalogue());
+    await _client.sendJson('PUT', '/properties/${property.id}', body, auth: true);
+  }
+}
+
+/// The draft → the API's `DRAFT_BODY` (property-routes.ts): the inverse of
+/// `propertyJsonFromApi`, one table —
+///   offerType / advertiserRole → the enum's NAME (the server's words are the
+///   app's) · city/district → ids from the catalogue · contactPhone → E.164 or
+///   null · price 0 → null (unpriced) · adLicenseExpiry: the form keeps a
+///   `DateTime.toString()`, the column is a DATE, so the day alone goes and ''
+///   goes as null · locationUrl through the same maps-only filter the
+///   Firestore write uses · images → the uploads behind them.
+///
+/// Refused HERE, before a byte is sent: a photograph with no upload behind it
+/// (`photo_not_uploaded`), and a contact number no shape of a phone
+/// (`invalid_phone`).
+Map<String, dynamic> propertyDraftToApi(Property p, PlaceNames names) {
+  if (p.uploadIds.length != p.images.length) throw const ApiException(0, 'photo_not_uploaded');
+  final List<String> ids = <String>[];
+  for (final String? id in p.uploadIds) {
+    if (id == null || id.isEmpty) throw const ApiException(0, 'photo_not_uploaded');
+    ids.add(id);
+  }
+  final String? contact = contactPhoneE164(p.contactPhone);
+  if (p.contactPhone.trim().isNotEmpty && contact == null) throw const ApiException(0, 'invalid_phone');
+
+  final String city = p.city.trim(), district = p.district.trim();
+  final int? cityId = city.isEmpty ? null : names.cityId(city);
+  final int? districtId = cityId == null || district.isEmpty ? null : names.districtId(cityId, district);
+
+  return <String, dynamic>{
+    'title': p.title.trim(),
+    'description': p.description.trim(),
+    'propertyType': p.propertyType,
+    'offerType': p.offerType.name,
+    'advertiserRole': p.advertiserRole.name,
+    'contactPhone': contact,
+    'cityId': cityId,
+    'districtId': districtId,
+    'lat': p.lat,
+    'lng': p.lng,
+    'locationUrl': AskedService.mapsUrlOrEmpty(p.locationUrl),
+    'nationalAddress': p.nationalAddress.trim(),
+    'area': p.area,
+    'price': p.price > 0 ? p.price : null,
+    'priceNegotiable': p.priceNegotiable,
+    'adLicenseNumber': p.adLicenseNumber.trim(),
+    'adLicenseExpiry': licenceDay(p.adLicenseExpiry),
+    'falLicenseNumber': p.falLicenseNumber.trim(),
+    'extraLicenseNumber': p.extraLicenseNumber.trim(),
+    'hasDisputes': p.hasDisputes,
+    'rightsNotes': p.rightsNotes.trim(),
+    'specs': Map<String, dynamic>.from(p.specs),
+    'uploadIds': ids,
+  };
+}
+
+/// `YYYY-MM-DD` from what the form keeps — a `DateTime.toString()`, an ISO
+/// string, or the day itself — and null for nothing. The column is a DATE and
+/// the server compares it against Riyadh's day in SQL; a time or a zone here
+/// would be a fourth reader of that rule.
+String? licenceDay(String raw) {
+  final RegExpMatch? m = RegExp(r'^(\d{4}-\d{2}-\d{2})').firstMatch(raw.trim());
+  return m?.group(1);
+}

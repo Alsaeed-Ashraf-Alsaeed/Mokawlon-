@@ -3,7 +3,9 @@
 // المؤلف: السيد بدير
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:real_state/data/api/page.dart';
+import 'package:real_state/data/api/properties_owner.dart';
 import 'package:real_state/data/api/properties_reads.dart';
+import 'package:real_state/data/api/properties_writes.dart';
 export 'package:real_state/data/api/page.dart' show PageCursor;
 
 import '../../../data.dart';
@@ -72,7 +74,15 @@ class PropertiesPage {
 /// `firestore.indexes.json` past reason. Six composite indexes cover every
 /// shape this file issues; adding a filter here means adding an index there
 /// first.
-class PropertiesFirestore implements PropertiesReads {
+class PropertiesFirestore implements PropertiesReads, PropertiesWrites, PropertiesOwnerReads {
+  /// Firestore does not tell the moderators; the cubit writes their inbox after the write.
+  @override
+  bool get moderatorsAreTold => false;
+
+  /// One of mine, whole: the document itself (H4e-3).
+  @override
+  Future<Property?> fetchMineDetail(String id) => fetchById(id);
+
   PropertiesFirestore({FirebaseFirestore? firestore}) : _injectedDb = firestore;
 
   final FirebaseFirestore? _injectedDb;
@@ -95,6 +105,7 @@ class PropertiesFirestore implements PropertiesReads {
   ///
   /// Belt and braces over `toJson`: whatever the model was constructed with,
   /// what reaches the collection is pending. The rules pin it as well.
+  @override
   Future<String> publish(Property property) async {
     final Map<String, dynamic> data = property.toJson();
     data['status'] = PropertyStatus.pending.name;
@@ -224,6 +235,7 @@ class PropertiesFirestore implements PropertiesReads {
 
   /// One page of [phone]'s own listings, whatever their status — this is
   /// where an author finds a rejection and its reason.
+  @override
   Future<PropertiesPage> fetchByOwner(
     String phone, {
     PageCursor? startAfter,
@@ -325,6 +337,7 @@ class PropertiesFirestore implements PropertiesReads {
   /// runs through here too, with a fresh licence: a REGA licence is per
   /// advertisement, so a renewal that reused the old number would be
   /// advertising on a licence that no longer covers it.
+  @override
   Future<void> updateContent(Property property) async {
     final Map<String, dynamic> data = property.toJson();
     data['status'] = PropertyStatus.pending.name;

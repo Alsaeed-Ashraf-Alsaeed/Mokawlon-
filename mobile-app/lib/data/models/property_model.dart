@@ -166,8 +166,10 @@ class Property {
     this.views = 0,
     this.expiresAt = '',
     List<String>? images,
+    List<String?>? uploadIds,
     Map<String, dynamic>? specs,
   })  : images = <String>[...(images ?? const <String>[]).take(kMaxPropertyImages)],
+        uploadIds = <String?>[...(uploadIds ?? const <String?>[])],
         specs = Map<String, dynamic>.from(specs ?? const <String, dynamic>{});
 
   /// The Firestore document id — from the snapshot, never stored in the data.
@@ -261,6 +263,13 @@ class Property {
   /// resolution ladder. At least [kMinPropertyImages] except for `wanted`
   /// posts; the rules enforce the same floor.
   List<String> images;
+
+  /// The uploads behind [images], in the same order, on an API build (H4e-2): what
+  /// G7/G8 take, never an address. TRANSIENT — a Firestore document carries
+  /// addresses, so `toJson` leaves this out and `fromJson` reads none; the form
+  /// fills it from its `PickedPhoto`s. Null for a photograph the migration
+  /// carried over as an address, which an API edit has to send again.
+  List<String?> uploadIds;
 
   /// The per-type answers, keyed by `SpecField.key`. Validated client-side by
   /// `validateSpecs` and by the admin's eyes — the rules only bound its size.
@@ -477,7 +486,7 @@ class Property {
   }
 
   /// Reads a document back, tolerantly. [id] comes from the snapshot.
-  factory Property.fromJson(Map<dynamic, dynamic> e, {required String id}) {
+  factory Property.fromJson(Map<dynamic, dynamic> e, {required String id, List<String?> uploadIds = const <String?>[]}) {
     final Map<String, dynamic> specs = <String, dynamic>{};
     final dynamic rawSpecs = e['specs'];
     if (rawSpecs is Map) {
@@ -513,6 +522,7 @@ class Property {
           .where((String url) => url.isNotEmpty)
           .toList(),
       specs: specs,
+      uploadIds: uploadIds,
       adLicenseNumber: asString(e['adLicenseNumber']),
       adLicenseExpiry: asString(e['adLicenseExpiry']),
       falLicenseNumber: asString(e['falLicenseNumber']),

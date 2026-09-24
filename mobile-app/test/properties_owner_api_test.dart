@@ -1,0 +1,119 @@
+// «عقاراتي» and one of mine whole, over the API (H4e-3): the cards in every state, the detail with
+// each photograph's upload beside its address — and the ROUND TRIP: every draft field, non-default,
+// through the detail and back through the translation, with nothing lost (mokawlon-c8's check).
+import 'dart:convert';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:real_state/data/api/api_client.dart';
+import 'package:real_state/data/api/places_api.dart';
+import 'package:real_state/data/api/properties_owner.dart';
+import 'package:real_state/data/api/properties_writes.dart';
+import 'package:real_state/data/api/tokens.dart';
+import 'package:real_state/data/models/property_model.dart';
+import 'package:real_state/data/web_services/users_firestore/properties_firestore.dart';
+
+const Map<String, String> _json = <String, String>{'content-type': 'application/json; charset=utf-8'};
+const String _u1 = '01a0c1d2-0000-7000-8000-000000000001', _u2 = '01a0c1d2-0000-7000-8000-000000000002';
+const String _id = '01a0c1d2-0000-7000-8000-00000000bbbb';
+Tokens _live() => Tokens(accountId: 'a', accessToken: 'acc', accessExpiresAt: DateTime.utc(2027), refreshToken: 'ref', refreshValidUntil: DateTime.utc(2027));
+
+const Map<String, dynamic> _places = <String, dynamic>{
+  'regions': <Map<String, dynamic>>[<String, dynamic>{'id': 1, 'name': 'منطقة الرياض'}],
+  'cities': <Map<String, dynamic>>[<String, dynamic>{'id': 7, 'name': 'الرياض', 'regionId': 1, 'isRegion': false}],
+  'districts': <Map<String, dynamic>>[<String, dynamic>{'id': 3, 'cityId': 7, 'name': 'النرجس'}],
+};
+
+Map<String, dynamic> _card({required String id, String status = 'pending', bool isActive = true, String reviewNote = '', bool lapsed = false}) => <String, dynamic>{
+      'id': id, 'slug': 's-$id', 'title': 'فيلا للبيع', 'propertyType': 'villa', 'offerType': 'sale', 'offerGroup': 'sale',
+      'price': 1800000, 'status': status, 'reviewNote': reviewNote, 'dealStatus': 'available', 'isActive': isActive, 'ownerVisible': true,
+      'adLicenseNumber': '7000012345', 'adLicenseExpiry': lapsed ? '2020-01-01' : '2027-09-24', 'licenceLapsed': lapsed,
+      'coverImage': 'https://files.mokawlon.com/public/images/t2_$id.webp', 'photos': 3, 'postedAt': '2026-09-24T10:00:00.000Z', 'expiresAt': null,
+    };
+
+/// EVERY draft field at a NON-default value: what the detail must carry, and what the translation
+/// must give back unchanged — a field the reader dropped would become a model default and be written
+/// back on every edit, silently.
+Map<String, dynamic> _detail() => <String, dynamic>{
+      ..._card(id: _id, status: 'rejected', isActive: false, reviewNote: 'الرخصة غير واضحة'),
+      'offerType': 'monthlyRent', 'offerGroup': 'rent', 'advertiserRole': 'agent',
+      'description': 'أربع غرف ومجلس وحوش', 'contactPhone': '+966552170078',
+      'cityId': 7, 'districtId': 3, 'lat': 24.7136, 'lng': 46.6753,
+      'locationUrl': 'https://maps.google.com/?q=24.7136,46.6753', 'nationalAddress': 'RRRD1234',
+      'area': 420, 'price': 12500, 'priceNegotiable': true,
+      'adLicenseNumber': '7000012345', 'adLicenseExpiry': '2027-09-24', 'falLicenseNumber': '1200045678',
+      'extraLicenseNumber': '9900011', 'hasDisputes': true, 'rightsNotes': 'حق انتفاع قائم',
+      'specs': <String, dynamic>{'rooms': 4, 'furnished': true},
+      'photos': <Map<String, dynamic>>[
+        <String, dynamic>{'uploadId': _u1, 'url': 'https://files.mokawlon.com/public/images/t2_a.webp'},
+        <String, dynamic>{'uploadId': _u2, 'url': 'https://files.mokawlon.com/public/images/t2_b.webp'},
+        <String, dynamic>{'uploadId': null, 'url': 'https://storage.googleapis.com/x/images/old.jpg'},  // migrated: an address alone
+      ],
+    };
+
+class _Server {
+  final List<http.Request> requests = <http.Request>[];
+  PropertiesOwnerApi api() {
+    final ApiClient client = ApiClient(
+      baseUrl: 'https://mokawlon.test/api/v1', build: '34', platform: 'android', tokens: MemoryTokenStore(_live()),
+      client: MockClient((http.Request req) async {
+        requests.add(req);
+        final String p = req.url.path;
+        if (p.endsWith('/places')) return http.Response(jsonEncode(_places), 200, headers: _json);
+        if (p.endsWith('/me/properties')) {
+          return http.Response(jsonEncode(<String, dynamic>{'items': <Map<String, dynamic>>[
+            _card(id: 'p1'), _card(id: 'r1', status: 'rejected', isActive: false, reviewNote: 'الرخصة غير واضحة'), _card(id: 'a1', status: 'approved', isActive: false, lapsed: true),
+          ]}), 200, headers: _json);
+        }
+        if (p.endsWith('/me/properties/$_id')) return http.Response(jsonEncode(_detail()), 200, headers: _json);
+        return http.Response(jsonEncode(<String, dynamic>{'error': <String, dynamic>{'code': 'not_found', 'field': 'id'}}), 404, headers: _json);
+      }),
+    );
+    return PropertiesOwnerApi(client, PlacesApi(client));
+  }
+}
+
+void main() {
+  test('«عقاراتي»: GET /me/properties as the signed-in advertiser — the cards in every state, the review note, the licence, one page', () async {
+    final _Server s = _Server();
+    final PropertiesPage page = await s.api().fetchByOwner('+966552170078');
+    final http.Request get = s.requests.firstWhere((http.Request r) => r.url.path.endsWith('/me/properties'));
+    expect(<Object?>[get.headers['authorization'], get.url.queryParameters['limit']], <Object?>['Bearer acc', '50']);
+    expect(page.properties.map((Property p) => p.id), <String>['p1', 'r1', 'a1']);
+    expect(page.properties.map((Property p) => p.status.name), <String>['pending', 'rejected', 'approved'],
+        reason: 'the public reader says approved of every row; the owner\'s reader must not');
+    expect(page.properties.map((Property p) => p.isActive), <bool>[true, false, false]);
+    expect(page.properties[2].adLicenseExpiry, '2020-01-01');
+    expect(page.properties.first.images, <String>['https://files.mokawlon.com/public/images/t2_p1.webp']);
+    expect(<Object?>[page.exhausted, page.cursor], <Object?>[true, null]);
+  });
+
+  test('one of mine, whole: each photograph\'s upload beside its address, null where the migration left an address alone; not mine is null', () async {
+    final _Server s = _Server();
+    final Property whole = (await s.api().fetchMineDetail(_id))!;
+    expect(s.requests.last.url.path, '/api/v1/me/properties/$_id');
+    expect(<Object?>[whole.status.name, whole.isActive, whole.lat, whole.lng], <Object?>['rejected', false, 24.7136, 46.6753]);
+    expect(whole.images.length, 3);
+    expect(whole.uploadIds, <String?>[_u1, _u2, null]);
+    expect(await _Server().api().fetchMineDetail('01a0c1d2-0000-7000-8000-0000000000ff'), isNull);
+  });
+
+  test('THE ROUND TRIP: every draft field non-default, through the detail and back through the translation, with nothing lost', () async {
+    final Map<String, dynamic> sent = _detail()..['photos'] = (_detail()['photos'] as List).sublist(0, 2);
+    final _Server s = _Server();
+    // The detail as served, minus the migrated photo (an edit has to upload that one again).
+    final Property whole = Property.fromJson(
+      propertyJsonFromMine(<String, dynamic>{...sent, 'images': <String>['https://files.mokawlon.com/public/images/t2_a.webp', 'https://files.mokawlon.com/public/images/t2_b.webp']}, PlaceNames.fromJson(_places), detail: true),
+      id: _id, uploadIds: const <String?>[_u1, _u2]);
+    final Map<String, dynamic> body = propertyDraftToApi(whole, PlaceNames.fromJson(_places));
+    final Map<String, Object?> lost = <String, Object?>{};
+    for (final String k in body.keys) {
+      final Object? expected = k == 'uploadIds' ? <String>[_u1, _u2] : sent[k];
+      if (jsonEncode(body[k]) != jsonEncode(expected)) lost[k] = <String, Object?>{'sent': expected, 'back': body[k]};
+    }
+    expect(lost, isEmpty, reason: 'a field the owner reader dropped becomes a default and is written back on every edit');
+    expect(body.keys.length, 23, reason: 'DRAFT_BODY\'s keys, every one compared');
+    s.requests.clear();
+  });
+}

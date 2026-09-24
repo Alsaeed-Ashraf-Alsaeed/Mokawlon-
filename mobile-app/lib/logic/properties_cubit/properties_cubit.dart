@@ -9,7 +9,10 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:real_state/data.dart';
 import 'package:real_state/data/api/api_config.dart';
 import 'package:real_state/data/api/properties_api.dart';
+import 'package:real_state/data/api/api_client.dart';
+import 'package:real_state/data/api/properties_owner.dart';
 import 'package:real_state/data/api/properties_reads.dart';
+import 'package:real_state/data/api/properties_writes.dart';
 import 'package:real_state/data/models/property_model.dart';
 import 'package:real_state/data/notifications/notification_events.dart';
 import 'package:real_state/data/properties/property_schema.dart';
@@ -34,19 +37,25 @@ class PropertiesCubit extends Cubit<PropertiesStates> {
   PropertiesCubit({
     PropertiesFirestore? propertiesFirestore,
     PropertiesReads? propertiesReads,
+    PropertiesWrites? propertiesWrites,
+    PropertiesOwnerReads? propertiesOwner,
     NotificationsFirestore? notificationsFirestore,
   }) : this._(
           propertiesFirestore ?? PropertiesFirestore(),
           propertiesReads,
+          propertiesWrites,
+          propertiesOwner,
           notificationsFirestore ?? NotificationsFirestore(),
         );
 
   // The public reads come from the API when the build names one
   // (`--dart-define=API_URL=…`), else from Firestore — the same instance the
   // writes still use. A test hands in either. (`ListingsCubit._` is the twin.)
-  PropertiesCubit._(PropertiesFirestore properties, PropertiesReads? reads, NotificationsFirestore notifications)
+  PropertiesCubit._(PropertiesFirestore properties, PropertiesReads? reads, PropertiesWrites? writes, PropertiesOwnerReads? owner, NotificationsFirestore notifications)
       : _properties = properties,
         _reads = reads ?? (ApiConfig.enabled ? PropertiesApi.fromEnvironment() : properties),
+        _writes = writes ?? (ApiConfig.enabled ? PropertiesWritesApi.fromEnvironment() : properties),
+        _owner = owner ?? (ApiConfig.enabled ? PropertiesOwnerApi.fromEnvironment() : properties),
         _notifications = notifications,
         super(PropertiesInitialState());
 
@@ -57,6 +66,11 @@ class PropertiesCubit extends Cubit<PropertiesStates> {
   /// The board, the strip, one property, the similar rail and the map's pins:
   /// whichever store this build reads.
   final PropertiesReads _reads;
+
+  /// An advertiser's publish and edit (H4e-2), and «عقاراتي» with one of mine whole
+  /// (H4e-3): the API when the build names one, else the same Firestore.
+  final PropertiesWrites _writes;
+  final PropertiesOwnerReads _owner;
 
   /// The submit doorbell to the admins. The AUTHOR's decision notification
   /// is deliberately NOT sent from here: `onPropertyDecided` writes it
@@ -467,7 +481,7 @@ class PropertiesCubit extends Cubit<PropertiesStates> {
       ));
     }
     try {
-      final PropertiesPage page = await _properties.fetchByOwner(
+      final PropertiesPage page = await _owner.fetchByOwner(
         phone,
         startAfter: _mineCursor,
       );
@@ -611,7 +625,7 @@ class PropertiesCubit extends Cubit<PropertiesStates> {
   /// saved but failed to ring the doorbell is still in the queue.
   Future<String?> publish(Property property) async {
     try {
-      final String id = await _properties.publish(property);
+      final String id = await _writes.publish(property);
 
       mine.insert(
         0,
@@ -622,7 +636,7 @@ class PropertiesCubit extends Cubit<PropertiesStates> {
         emit(PropertiesMineState(properties: mine, completed: mineCompleted));
       }
 
-      unawaited(_notifyAdmins(id, property));
+      if (!_writes.moderatorsAreTold) unawaited(_notifyAdmins(id, property));
 
       if (!isClosed) {
         emit(PropertiesActionSuccessState(
@@ -649,7 +663,7 @@ class PropertiesCubit extends Cubit<PropertiesStates> {
   Future<bool> resubmit(Property property) async {
     if (property.id.isEmpty) return false;
     try {
-      await _properties.updateContent(property);
+      await _writes.updateContent(property);
 
       final int index =
           mine.indexWhere((Property other) => other.id == property.id);
@@ -658,7 +672,7 @@ class PropertiesCubit extends Cubit<PropertiesStates> {
       _stripLoadedAt = null;
       _boardLoadedAt = null;
 
-      unawaited(_notifyAdmins(property.id, property));
+      if (!_writes.moderatorsAreTold) unawaited(_notifyAdmins(property.id, property));
 
       if (!isClosed) {
         emit(PropertiesMineState(properties: mine, completed: mineCompleted));
@@ -888,7 +902,27 @@ class PropertiesCubit extends Cubit<PropertiesStates> {
 
   static String _describeError(Object error) {
     if (error is FirebaseException) return error.code;
+    if (error is ApiException) {
+      // The server's refusal by its reason or its code (H4e-2) — licence_required,
+      // licence_expired, needs_photos, unknown_type… — which `kApiMessages` turns into
+      // the sentence the form shows.
+      final Object? reason = error.extra['reason'];
+      return reason is String ? reason : error.code;
+    }
     return error.toString();
+  }
+
+  /// One of mine, whole, for the edit form (H4e-3): on the API every field and each
+  /// photograph's upload, which the card in «عقاراتي» does not carry; on Firestore the
+  /// document. Null when it could not be read — the caller opens what it has.
+  Future<Property?> mineDetail(String id) async {
+    try {
+      return await _owner.fetchMineDetail(id);
+    } catch (e, s) {
+      debugPrint('PropertiesCubit.mineDetail failed: $e');
+      debugPrintStack(stackTrace: s);
+      return null;
+    }
   }
 
   static void _logError(String operation, Object error, StackTrace stackTrace) {

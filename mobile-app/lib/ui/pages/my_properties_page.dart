@@ -252,7 +252,13 @@ class _MyPropertiesPageState extends State<MyPropertiesPage> {
     final PropertiesCubit cubit = context.read<PropertiesCubit>();
     switch (action) {
       case 'edit':
-        _openComposer(existing: property);
+        // Whole, not the card: on the API the card has no description, no specs and no
+        // uploads, and the form puts the advertisement back exactly as it is (H4e-3).
+        setState(() => _busyIds.add(property.id));
+        final Property? whole = await cubit.mineDetail(property.id);
+        if (!mounted) return;
+        setState(() => _busyIds.remove(property.id));
+        _openComposer(existing: whole ?? property);
         return;
       case 'toggleActive':
         setState(() => _busyIds.add(property.id));
