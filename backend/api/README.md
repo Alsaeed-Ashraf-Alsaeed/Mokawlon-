@@ -392,8 +392,11 @@ silently extend a run window a publisher was already sold.
 `POST /api/v1/requests` and `PATCH /api/v1/requests/:id`, with `GET /api/v1/me/requests` and
 `/me/requests/:id` — the latter with each photograph of both galleries as `{uploadId, url}` (H4g-1), since
 D4 replaces the galleries and takes their photographs as uploads, and a photograph the migration
-carried over as an address has `uploadId: null`, so an edit sends it again. Four differences a
-reader coming from the three boards will not expect:
+carried over as an address has `uploadId: null`, so an edit sends it again; and with EVERY field D4
+takes — `locationUrl`, `lat`/`lng`, `specs` as stored — because D4 replaces the row wholesale, so a
+form built from anything less would save a wipe of what it was not shown (H4g-1b; the test sends
+the detail straight back and reads it unchanged). Four differences a reader coming from the three
+boards will not expect:
 
 * **AN EDIT DOES NOT SEND IT BACK FOR REVIEW.** `status` is not in the app role's UPDATE grant
   at all, so no handler can move it — the lifecycle is `request_review` (D21) and

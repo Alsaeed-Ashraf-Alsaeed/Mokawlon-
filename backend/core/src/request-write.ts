@@ -298,6 +298,13 @@ export interface MyRequest {
   tradeIds: number[];
   sitePhotos: MyRequestPhoto[];
   inspirationPhotos: MyRequestPhoto[];
+  /// The rest of what D4 takes (H4g-1b): the edit REPLACES the row, so a form built from a
+  /// detail missing any of these would save a wipe of it. `specs` as STORED, after the read
+  /// side's own filter; `lat`/`lng` null when no pin was set.
+  locationUrl: string;
+  lat: number | null;
+  lng: number | null;
+  specs: Record<string, unknown>;
   postedAt: string;
   publishedAt: string | null;
   completedAt: string | null;
@@ -307,7 +314,7 @@ export interface MyRequest {
 const MY_COLUMNS = `r.id, r.slug, r.details, r.status::text AS status, r.review_note,
         r.city_id, r.district_id, r.project_type_key, r.contract_scope, r.budget_min,
         r.budget_max, r.is_urgent, r.applications_count, r.posted_at, r.published_at,
-        r.completed_at,
+        r.completed_at, r.location_url, r.specs, (r.location)[0] AS lng, (r.location)[1] AS lat,
         coalesce((SELECT array_agg(t.trade_id ORDER BY t.ordinal)
                     FROM request_trades t WHERE t.request_id = r.id), '{}') AS trade_ids,
         coalesce((SELECT json_agg(json_build_object('uploadId', p.upload_id, 'url', p.url) ORDER BY p.ordinal)
@@ -338,6 +345,10 @@ const myRequest = (r: Record<string, unknown>): MyRequest => ({
   tradeIds: ((r.trade_ids as number[] | null) ?? []).map(Number),
   sitePhotos: photosOf(r.site_photos),
   inspirationPhotos: photosOf(r.inspiration_photos),
+  locationUrl: String(r.location_url ?? ''),
+  lat: r.lat === null || r.lat === undefined ? null : Number(r.lat),
+  lng: r.lng === null || r.lng === undefined ? null : Number(r.lng),
+  specs: (r.specs as Record<string, unknown> | null) ?? {},
   postedAt: new Date(r.posted_at as string).toISOString(),
   publishedAt: r.published_at === null || r.published_at === undefined
     ? null : new Date(r.published_at as string).toISOString(),

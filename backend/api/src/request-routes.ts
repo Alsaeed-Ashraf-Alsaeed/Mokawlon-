@@ -123,11 +123,14 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
       // keeps bare addresses — it never edits.
       sitePhotos: { type: 'array', items: { type: 'object', properties: { uploadId: { type: ['string', 'null'] }, url: { type: 'string' } }, required: ['uploadId', 'url'] } },
       inspirationPhotos: { type: 'array', items: { type: 'object', properties: { uploadId: { type: ['string', 'null'] }, url: { type: 'string' } }, required: ['uploadId', 'url'] } },
+      // The rest of what D4 takes (H4g-1b) — the edit replaces the row, so the form needs all of it.
+      locationUrl: { type: 'string' }, lat: { type: ['number', 'null'] }, lng: { type: ['number', 'null'] },
+      specs: { type: 'object', additionalProperties: true },
       postedAt: { type: 'string' }, publishedAt: { type: ['string', 'null'] },
       completedAt: { type: ['string', 'null'] },
     },
     required: ['id', 'slug', 'details', 'status', 'tradeIds', 'sitePhotos',
-               'inspirationPhotos', 'applicationsCount', 'postedAt'],
+               'inspirationPhotos', 'applicationsCount', 'postedAt', 'locationUrl', 'lat', 'lng', 'specs'],
   } as const;
 
   // D3 — post a project. It is born pending and a moderator opens it.

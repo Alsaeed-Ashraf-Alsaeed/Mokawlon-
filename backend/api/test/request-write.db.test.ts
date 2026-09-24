@@ -325,6 +325,59 @@ describe('editing a project, and the customer\'s own (D4, D9, D10)', () => {
     } finally { await app.close(); }
   });
 
+  // What D4 takes, by name — the read must answer every one of them in the same words (H4g-1b),
+  // because D4 REPLACES the row: a form built from a detail missing any of these saves a wipe of it.
+  const DRAFT_KEYS = ['details', 'cityId', 'districtId', 'lat', 'lng', 'locationUrl', 'projectTypeKey', 'contractScope',
+    'budgetMin', 'budgetMax', 'isUrgent', 'specs', 'tradeIds'] as const;
+  const asDraft = (d: Record<string, unknown>) => ({
+    ...Object.fromEntries(DRAFT_KEYS.map((k) => [k, d[k]])),
+    siteUploadIds: (d.sitePhotos as { uploadId: string }[]).map((p) => p.uploadId),
+    inspirationUploadIds: (d.inspirationPhotos as { uploadId: string }[]).map((p) => p.uploadId),
+  });
+
+  test('every field D4 takes comes back in the draft\'s own words (H4g-1b) — and sent back as it is, it saves unchanged', async (t) => {
+    if (needDb(t)) return;
+    const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
+    try {
+      const district = Number((await owner!.query('SELECT id FROM districts WHERE city_id = $1 ORDER BY id LIMIT 1', [city])).rows[0]?.id);
+      assert.ok(district, 'the first city has no district, so districtId would be measured as null');
+      const site = [await uploaded(app), await uploaded(app)];
+      const inspiration = [await uploaded(app)];
+      // Every field non-default, so a field the read dropped could not pass as its default.
+      const full = {
+        details: 'تجديد دورتي مياه بالكامل مع تغيير السباكة والسيراميك', cityId: city, districtId: district,
+        lat: 24.7136, lng: 46.6753, locationUrl: 'https://maps.app.goo.gl/x1', projectTypeKey: 'bathroom',
+        contractScope: 'supplyAndInstall', budgetMin: 5000, budgetMax: 15000, isUrgent: true,
+        specs: { bathroomCount: 2, replumb: true, notAKeyAnybodyDeclared: 'x' },
+        tradeIds: [trades[1], trades[0]], siteUploadIds: site, inspirationUploadIds: inspiration,
+      };
+      const made = await post(app, full);
+      assert.equal(made.statusCode, 200, made.body);
+      const { id } = made.json();
+      const detail = async () => {
+        const r = await app.inject({ method: 'GET', url: `/api/v1/me/requests/${id}`, headers: me.headers });
+        assert.equal(r.statusCode, 200, r.body);
+        return r.json();
+      };
+      const d = await detail();
+      for (const k of DRAFT_KEYS) {
+        assert.ok(k in d, `the read does not answer ${k}, which the edit takes`);
+        if (k !== 'specs') assert.deepEqual(d[k], full[k], k);
+      }
+      // The specs as STORED — after the read side's own filter — not as sent: the declared keys
+      // kept, the stray one dropped; and the fixture is shown to have exercised the field.
+      assert.deepEqual(d.specs, (await owner!.query('SELECT specs FROM requests WHERE id = $1', [id])).rows[0].specs);
+      assert.deepEqual(Object.keys(d.specs).sort(), ['bathroomCount', 'replumb'], 'the fixture did not exercise specs');
+      assert.deepEqual(asDraft(d).siteUploadIds, site, 'the site uploads, in order');
+      assert.deepEqual(asDraft(d).inspirationUploadIds, inspiration);
+      // THE ROUND TRIP: what the read answers is a draft D4 accepts as it stands, and saving it
+      // changes nothing — the whole detail, photographs included, reads the same afterwards.
+      const back = await app.inject({ method: 'PATCH', url: `/api/v1/requests/${id}`, headers: me.headers, payload: asDraft(d) });
+      assert.equal(back.statusCode, 200, back.body);
+      assert.deepEqual(await detail(), d, 'a save of exactly what was read changed something');
+    } finally { await app.close(); }
+  });
+
   test('core is reached directly too, with the real grants behind it', async (t) => {
     if (needDb(t)) return;
     const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
