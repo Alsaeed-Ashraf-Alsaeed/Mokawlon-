@@ -618,7 +618,9 @@ export type CompleteOutcome =
  *
  * METERED (0234): U2 asks the store twice on the miss path, so asking is charged, three
  * hundred a day. The charge is taken before the row is looked up, so `unknown` costs what an
- * answer costs.
+ * answer costs. The meter counts COMPLETIONS, not store operations: since 0295 a photo with its
+ * sizes costs up to six heads and three moves per completion, so three hundred completions
+ * bound the store at a few thousand operations a day (c8, 59a audit).
  */
 export async function uploadKeys(tx: Tx, id: string): Promise<UploadKeys | 'unknown' | 'daily_limit'> {
   const { rows: [r] } = await tx.query(
