@@ -62,6 +62,8 @@ class PickedPhoto {
 /// What the Firestore writes and the drafts take from a list of photos.
 extension PickedPhotos on List<PickedPhoto> {
   List<String> get urls => <String>[for (final PickedPhoto p in this) p.url];
+  /// What an API write sends for the pictures (H4d): null where a photo has none.
+  List<String?> get uploadIds => <String?>[for (final PickedPhoto p in this) p.uploadId];
   List<Object> toDraft() => <Object>[for (final PickedPhoto p in this) p.toDraft()];
 }
 

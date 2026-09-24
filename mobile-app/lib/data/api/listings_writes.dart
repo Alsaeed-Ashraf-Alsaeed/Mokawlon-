@@ -1,0 +1,132 @@
+// منصة مقاولون
+// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+import '../models/listing_model.dart';
+import 'api_client.dart';
+import 'places_api.dart';
+import 'secure_token_store.dart';
+
+/// Where a seller's listing is WRITTEN (H4d): Firestore until the write flip,
+/// the API's H4/H5 in an API build. `ListingsReads` is the other half; the
+/// cubit holds one of each and a test hands in either.
+abstract class ListingsWrites {
+  /// A new listing, born pending. Answers its id.
+  Future<String> publish(Listing listing);
+
+  /// The seller's own edit — always back into review.
+  Future<void> updateContent(Listing listing);
+
+  /// Whether this store tells the moderators itself. Firestore does not — the
+  /// app writes their inbox after the write (`_notifyAdmins`); the database
+  /// does (0298), and an app that rang the bell as well would ring it twice.
+  bool get moderatorsAreTold;
+}
+
+/// The API's create and edit (H4, H5): the draft translated to the body the
+/// routes take, with the photographs as the uploads they came from — never as
+/// addresses, which the API does not accept as pictures (0235).
+class ListingsWritesApi implements ListingsWrites {
+  ListingsWritesApi(this._client, this._places);
+
+  factory ListingsWritesApi.fromEnvironment() {
+    final ApiClient client = ApiClient.fromEnvironment(tokens: SecureTokenStore());
+    return ListingsWritesApi(client, PlacesApi(client));
+  }
+
+  final ApiClient _client;
+  final PlacesApi _places;
+
+  @override
+  bool get moderatorsAreTold => true;
+
+  @override
+  Future<String> publish(Listing listing) async {
+    final Map<String, dynamic> body = listingDraftToApi(listing, await _places.catalogue());
+    final Map<String, dynamic> json = await _client.postJson('/listings', body, auth: true);
+    return '${json['id']}';
+  }
+
+  @override
+  Future<void> updateContent(Listing listing) async {
+    final Map<String, dynamic> body = listingDraftToApi(listing, await _places.catalogue());
+    await _client.sendJson('PUT', '/listings/${listing.id}', body, auth: true);
+  }
+}
+
+/// The draft → the API's `DRAFT_BODY` (listing-routes.ts). The inverse of
+/// `listingJsonFromApi`, kept as one table in the same order:
+///   category → categoryKey · offerType/condition/priceUnit/deliveryScope →
+///   the enum's NAME (the server's words are the app's; `unstated` → null) ·
+///   unit → unitKey (the server's keys ARE the app's labels — listing_units
+///   is seeded from the same catalogue) · price 0 → null (0216: null is
+///   unpriced, 0 is not a price) · city/district → ids from the catalogue ·
+///   contactPhone → E.164 or null · images → the uploads behind them.
+///
+/// Refused HERE, before a byte is sent, by the code the route would answer:
+/// a photograph with no upload behind it (`photo_not_uploaded` — an address
+/// the migration carried over, which an edit has to upload again), and a
+/// contact number no shape of a phone (`invalid_phone`).
+Map<String, dynamic> listingDraftToApi(Listing l, PlaceNames names) {
+  // Every photograph, or none: a wanted listing has no pictures, and a listing
+  // with pictures the API has no upload for cannot be written at all.
+  if (l.uploadIds.length != l.images.length) throw const ApiException(0, 'photo_not_uploaded');
+  final List<String> ids = <String>[];
+  for (final String? id in l.uploadIds) {
+    if (id == null || id.isEmpty) throw const ApiException(0, 'photo_not_uploaded');
+    ids.add(id);
+  }
+  final String? contact = contactPhoneE164(l.contactPhone);
+  if (l.contactPhone.trim().isNotEmpty && contact == null) throw const ApiException(0, 'invalid_phone');
+
+  final String city = l.city.trim(), district = l.district.trim();
+  final int? cityId = city.isEmpty ? null : names.cityId(city);
+  final int? districtId = cityId == null || district.isEmpty ? null : names.districtId(cityId, district);
+
+  return <String, dynamic>{
+    'title': l.title.trim(),
+    'description': l.description.trim(),
+    'categoryKey': l.category,
+    'offerType': l.offerType.name,
+    'contactPhone': contact,
+    'condition': l.condition == ListingCondition.unstated ? null : l.condition.name,
+    'brand': l.brand.trim(),
+    'model': l.model.trim(),
+    'quantity': l.quantity,
+    'unitKey': l.unit.trim().isEmpty ? null : l.unit.trim(),
+    'unitRaw': null,
+    'minOrder': l.minOrder,
+    'price': l.price > 0 ? l.price : null,
+    'priceUnit': l.priceUnit == ListingPriceUnit.unstated ? null : l.priceUnit.name,
+    'priceNegotiable': l.priceNegotiable,
+    'priceText': l.priceText.trim(),
+    'vatIncluded': l.vatIncluded,
+    'cityId': cityId,
+    'districtId': districtId,
+    'locationUrl': l.locationUrl.trim(),
+    'deliveryScope': l.deliveryScope == ListingDeliveryScope.unstated ? null : l.deliveryScope.name,
+    'specs': Map<String, dynamic>.from(l.specs),
+    'uploadIds': ids,
+  };
+}
+
+/// The number a buyer dials, as the column has it: `+` and 6–15 digits. Takes
+/// what a seller types — Arabic-Indic digits, spaces, dashes, a local `05…`,
+/// a `00966…`, a bare `5…` — and answers null for anything that is not a
+/// phone, so the caller refuses it by name rather than sending it to a 400.
+String? contactPhoneE164(String raw) {
+  const String arabicIndic = '٠١٢٣٤٥٦٧٨٩';
+  String s = raw.trim().split('').map((String c) {
+    final int i = arabicIndic.indexOf(c);
+    return i >= 0 ? '$i' : c;
+  }).join().replaceAll(RegExp(r'[\s\-()]'), '');
+  if (s.isEmpty) return null;
+  if (s.startsWith('00')) s = '+${s.substring(2)}';
+  if (RegExp(r'^05\d{8}$').hasMatch(s)) {
+    s = '+966${s.substring(1)}';
+  } else if (RegExp(r'^5\d{8}$').hasMatch(s)) {
+    s = '+966$s';
+  } else if (RegExp(r'^966\d{9}$').hasMatch(s)) {
+    s = '+$s';
+  }
+  return RegExp(r'^\+[0-9]{6,15}$').hasMatch(s) ? s : null;
+}

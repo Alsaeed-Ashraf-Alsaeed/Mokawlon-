@@ -14,7 +14,9 @@ import 'package:real_state/data/models/listing_model.dart';
 import 'package:real_state/data/notifications/notification_events.dart';
 import 'package:real_state/data/posted_since.dart';
 import 'package:real_state/data/api/api_config.dart';
+import 'package:real_state/data/api/api_client.dart';
 import 'package:real_state/data/api/listings_api.dart';
+import 'package:real_state/data/api/listings_writes.dart';
 import 'package:real_state/data/api/listings_reads.dart';
 import 'package:real_state/data/web_services/users_firestore/listings_firestore.dart';
 import 'package:real_state/data/web_services/users_firestore/notifications_firestore.dart';
@@ -44,19 +46,22 @@ class ListingsCubit extends Cubit<ListingsStates> {
   ListingsCubit({
     ListingsFirestore? listingsFirestore,
     ListingsReads? listingsReads,
+    ListingsWrites? listingsWrites,
     NotificationsFirestore? notificationsFirestore,
   }) : this._(
           listingsFirestore ?? ListingsFirestore(),
           listingsReads,
+          listingsWrites,
           notificationsFirestore ?? NotificationsFirestore(),
         );
 
   // The public reads come from the API when the build names one
   // (`--dart-define=API_URL=…`), else from Firestore — the same instance the
   // writes still use. A test hands in either.
-  ListingsCubit._(ListingsFirestore listings, ListingsReads? reads, NotificationsFirestore notifications)
+  ListingsCubit._(ListingsFirestore listings, ListingsReads? reads, ListingsWrites? writes, NotificationsFirestore notifications)
       : _listings = listings,
         _reads = reads ?? (ApiConfig.enabled ? ListingsApi.fromEnvironment() : listings),
+        _writes = writes ?? (ApiConfig.enabled ? ListingsWritesApi.fromEnvironment() : listings),
         _notifications = notifications,
         super(ListingsInitialState());
 
@@ -65,6 +70,11 @@ class ListingsCubit extends Cubit<ListingsStates> {
 
   /// The board, the strip, and one listing: whichever store this build reads.
   final ListingsReads _reads;
+
+  /// A seller's publish and edit: the API when the build names one (H4d), else
+  /// the same Firestore the owner reads still use. The one that tells the
+  /// moderators itself is the one that says so.
+  final ListingsWrites _writes;
 
   /// The submit doorbell to the admins, and nothing else.
   ///
@@ -546,7 +556,7 @@ class ListingsCubit extends Cubit<ListingsStates> {
       return null;
     }
     try {
-      final String id = await _listings.publish(listing);
+      final String id = await _writes.publish(listing);
 
       // Shown immediately, at the top of «عروضي», rather than waiting for a
       // re-read: the seller has just pressed publish, and a list that does not
@@ -555,7 +565,7 @@ class ListingsCubit extends Cubit<ListingsStates> {
       _mineLoadedAt = null;
       _push(MyListingsState(listings: mine, completed: mineCompleted));
 
-      unawaited(_notifyAdmins(id, listing));
+      if (!_writes.moderatorsAreTold) unawaited(_notifyAdmins(id, listing));
 
       _push(ListingsActionSuccessState(
         operation: 'publish',
@@ -577,7 +587,7 @@ class ListingsCubit extends Cubit<ListingsStates> {
   Future<bool> resubmit(Listing listing) async {
     if (listing.id.isEmpty) return false;
     try {
-      await _listings.updateContent(listing);
+      await _writes.updateContent(listing);
 
       final int index = mine.indexWhere((Listing l) => l.id == listing.id);
       if (index >= 0) mine[index] = listing;
@@ -585,7 +595,7 @@ class ListingsCubit extends Cubit<ListingsStates> {
       _boardLoadedAt = null;
       _mineLoadedAt = null;
 
-      unawaited(_notifyAdmins(listing.id, listing));
+      if (!_writes.moderatorsAreTold) unawaited(_notifyAdmins(listing.id, listing));
 
       _push(MyListingsState(listings: mine, completed: mineCompleted));
       _push(ListingsActionSuccessState(
@@ -796,6 +806,15 @@ class ListingsCubit extends Cubit<ListingsStates> {
 
   static String _describeError(Object error) {
     if (error is FirebaseException) return error.code;
+    if (error is ApiException) {
+      // The server's refusal in the app's own token where the page already has a
+      // sentence for it: the cap the app counted on its side is the server's now
+      // (H4a), and its answer lands on the same line. Every other refusal is its
+      // reason or its code, which `kApiMessages` turns into a sentence.
+      final Object? reason = error.extra['reason'];
+      if (reason == 'too_many_pending') return 'too-many-pending';
+      return reason is String ? reason : error.code;
+    }
     return error.toString();
   }
 

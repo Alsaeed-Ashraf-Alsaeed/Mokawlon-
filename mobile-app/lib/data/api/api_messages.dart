@@ -52,6 +52,8 @@ const Map<String, String> kApiMessages = <String, String>{
   // `daily_limit`, whose table sentence is the sign-in code's; `upload_failed` is the client's
   // for a store that refused a PUT or a completion that did not say where the photo is.
   'unsupported_type': 'نوع الملف غير مدعوم، اختر صورة',
+  'too_many_pending': 'لديك 10 عروض قيد المراجعة — انتظر اعتمادها قبل إضافة المزيد',
+  'photo_not_uploaded': 'إحدى الصور لم تُرفع بعد — أزلها وأضفها من جديد ثم حاول مرة أخرى',
   'upload_too_large': 'حجم الملف أكبر من المسموح',
   'upload_daily_limit': 'وصلت إلى الحد اليومي لرفع الصور، حاول غدًا',
   'upload_failed': 'تعذر رفع الصورة، برجاء المحاولة مرة أخرى',

@@ -506,6 +506,7 @@ class _ListingFormPageState extends State<ListingFormPage> {
       deliveryAvailable: deliveryAvailableFor(_deliveryScope),
       deliveryScope: _deliveryScope,
       images: _isWanted ? <String>[] : _images.urls,
+      uploadIds: _isWanted ? const <String?>[] : _images.uploadIds,
       specs: Map<String, dynamic>.from(_specs)
         ..removeWhere((String key, dynamic value) => value == null),
       // An edit keeps its original date — no queue jumping; the run restarts.

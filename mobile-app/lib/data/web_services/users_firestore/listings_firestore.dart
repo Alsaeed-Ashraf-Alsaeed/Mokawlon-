@@ -3,6 +3,7 @@
 // المؤلف: السيد بدير
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:real_state/data/api/listings_reads.dart';
+import 'package:real_state/data/api/listings_writes.dart';
 import 'package:real_state/data/api/page.dart';
 export 'package:real_state/data/api/page.dart' show PageCursor;
 
@@ -81,7 +82,11 @@ class ListingsPage {
 /// inside the fetched page. A range filter per facet is what would multiply
 /// the index file past reason; adding a server-side filter here means adding
 /// an index there first.
-class ListingsFirestore implements ListingsReads {
+class ListingsFirestore implements ListingsReads, ListingsWrites {
+  /// Firestore does not tell the moderators; the cubit writes their inbox after the write.
+  @override
+  bool get moderatorsAreTold => false;
+
   ListingsFirestore();
 
   /// Bound lazily, never in the initializer list — `FirebaseFirestore.instance`
@@ -106,6 +111,7 @@ class ListingsFirestore implements ListingsReads {
   /// what reaches the collection is pending. The rules pin it as well — and
   /// `views` and the review fields are absent, because the create rule refuses
   /// the write if any of them is present.
+  @override
   Future<String> publish(Listing listing) async {
     final Map<String, dynamic> data = listing.toJson();
     data['status'] = ListingStatus.pending.name;
@@ -250,6 +256,7 @@ class ListingsFirestore implements ListingsReads {
 
   /// The seller's own edit. Always returns the listing to review — the rules
   /// refuse a content edit that does not.
+  @override
   Future<void> updateContent(Listing listing) async {
     final Map<String, dynamic> data = listing.toJson();
     data['status'] = ListingStatus.pending.name;

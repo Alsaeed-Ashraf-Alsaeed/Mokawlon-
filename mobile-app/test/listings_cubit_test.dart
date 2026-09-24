@@ -384,6 +384,9 @@ void main() {
 /// A `ListingsFirestore` that records what it was asked and answers from a
 /// queue of prepared pages.
 class _FakeListings implements ListingsFirestore {
+  @override
+  bool get moderatorsAreTold => false;
+
   final List<List<Listing>> boardPages = <List<Listing>>[];
   final List<List<Listing>> minePages = <List<Listing>>[];
   final List<List<Listing>> statusPages = <List<Listing>>[];

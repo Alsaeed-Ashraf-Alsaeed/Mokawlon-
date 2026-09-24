@@ -340,6 +340,7 @@ class Listing {
     required this.isActive,
     required this.views,
     required this.legacySlug,
+    this.uploadIds = const <String?>[],
   });
 
   final String id;
@@ -403,6 +404,13 @@ class Listing {
   /// `{sellerPhone}__{date}`, on migrated listings only — the key the old
   /// `/marketplace/{phone}__{date}` links resolve through.
   final String legacySlug;
+
+  /// The uploads behind [images], in the same order, on an API build (H4d): what
+  /// the write routes take, never an address. TRANSIENT — a Firestore document
+  /// carries addresses, so `toJson` leaves this out and `fromJson` reads none;
+  /// a form fills it from its `PickedPhoto`s. Null for a photograph the
+  /// migration carried over as an address, which an API edit has to send again.
+  final List<String?> uploadIds;
 
   ListingOfferGroup get offerGroup => offerType.group;
 
@@ -512,7 +520,7 @@ class Listing {
         'legacySlug': legacySlug,
       };
 
-  factory Listing.fromJson(Map<dynamic, dynamic> e, {required String id}) {
+  factory Listing.fromJson(Map<dynamic, dynamic> e, {required String id, List<String?> uploadIds = const <String?>[]}) {
     final Map<String, dynamic> specs = <String, dynamic>{};
     final dynamic rawSpecs = e['specs'];
     if (rawSpecs is Map) {
@@ -568,6 +576,7 @@ class Listing {
       isActive: asBool(e['isActive'], fallback: true),
       views: asNum(e['views']).toInt(),
       legacySlug: asString(e['legacySlug']),
+      uploadIds: uploadIds,
     );
   }
 }

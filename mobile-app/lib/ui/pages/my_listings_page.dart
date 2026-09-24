@@ -8,6 +8,7 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import '../../data/models/company_model.dart';
 import '../../data/marketplace/listing_schema.dart';
 import '../../data/models/listing_model.dart';
+import '../../data/api/api_messages.dart';
 import '../../logic/listings_cubit/listings_cubit.dart';
 import '../../logic/listings_cubit/listings_states.dart';
 import '../../logic/users_cubit/user_cubit.dart';
@@ -167,7 +168,8 @@ class _MyListingsPageState extends State<MyListingsPage> {
       case 'unavailable':
         return 'لا يوجد اتصال بالإنترنت، حاول مرة أخرى';
       default:
-        return 'تعذر تنفيذ العملية، حاول مرة أخرى';
+        // An API refusal names its reason (H4d); the sentence for it is the code's own.
+        return kApiMessages[state.error] ?? 'تعذر تنفيذ العملية، حاول مرة أخرى';
     }
   }
 
