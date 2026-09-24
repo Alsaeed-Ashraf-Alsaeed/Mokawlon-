@@ -569,3 +569,71 @@ export async function decideProperty(
   }
   return r.outcome;
 }
+
+// ---------------------------------------------------------------------------------------
+// H4e-1 — the owner's own advertisement, whole, for the edit form.
+//
+// G8 REPLACES the advertisement and takes its photographs as `uploadIds`; the card in
+// `myProperties` has none of the draft's fields and only a count of pictures, and the public
+// detail reads `properties_live` — approved only, addresses only. So an edit needs this, the
+// same as a listing's (H4a): every field the draft takes, and each photograph's upload beside
+// its address. `uploadId` null is a photograph the migration carried over as an address, which
+// an edit has to upload again.
+//
+// The owner's own row in whatever state; anybody else's is null, the same as none. For an
+// APPROVED advertisement the WHERE is the only layer saying so — `properties_board` lets the
+// app role read every approved row — the shape `myProperties` documents and the test builds.
+// ---------------------------------------------------------------------------------------
+export interface MyPropertyPhoto { uploadId: string | null; url: string }
+export interface MyPropertyDetail {
+  id: string; slug: string; status: string; reviewNote: string; dealStatus: string;
+  isActive: boolean; ownerVisible: boolean; postedAt: string; expiresAt: string | null;
+  licenceLapsed: boolean;
+  title: string; description: string; propertyType: string; offerType: string; offerGroup: string;
+  advertiserRole: string; contactPhone: string | null; cityId: number | null; districtId: number | null;
+  lat: number | null; lng: number | null; locationUrl: string; nationalAddress: string; area: number;
+  price: number | null; priceNegotiable: boolean; adLicenseNumber: string; adLicenseExpiry: string | null;
+  falLicenseNumber: string; extraLicenseNumber: string; hasDisputes: boolean; rightsNotes: string;
+  specs: Record<string, unknown>; photos: MyPropertyPhoto[];
+}
+
+const orNullP = <T>(v: unknown, f: (x: unknown) => T): T | null => (v === null || v === undefined ? null : f(v));
+
+export async function myProperty(tx: Queryer, id: string): Promise<MyPropertyDetail | null> {
+  const { rows: [r] } = await tx.query(
+    `SELECT p.id, p.slug, p.status::text AS status, p.review_note, p.deal_status::text AS deal_status,
+            p.is_active, p.owner_visible, p.posted_at, p.expires_at,
+            (p.offer_group <> 'wanted'
+             AND (p.ad_license_expiry IS NULL
+                  OR p.ad_license_expiry <= (now() AT TIME ZONE 'Asia/Riyadh')::date)) AS licence_lapsed,
+            p.title, p.description, p.property_type, p.offer_type, p.offer_group,
+            p.advertiser_role::text AS advertiser_role, p.contact_phone, p.city_id, p.district_id,
+            (p.location)[0] AS lng, (p.location)[1] AS lat,
+            p.location_url, p.national_address, p.area, p.price, p.price_negotiable,
+            p.ad_license_number, to_char(p.ad_license_expiry, 'YYYY-MM-DD') AS ad_license_expiry,
+            p.fal_license_number, p.extra_license_number, p.has_disputes, p.rights_notes, p.specs,
+            coalesce((SELECT json_agg(json_build_object('uploadId', i.upload_id, 'url', i.url) ORDER BY i.ordinal)
+                        FROM property_images i WHERE i.property_id = p.id), '[]'::json) AS photos
+       FROM properties p
+      WHERE p.id = $1 AND p.owner_id = app_account_id() AND p.deleted_at IS NULL`, [id]);
+  if (!r) return null;
+  return {
+    id: String(r.id), slug: String(r.slug), status: String(r.status), reviewNote: String(r.review_note ?? ''),
+    dealStatus: String(r.deal_status), isActive: r.is_active === true, ownerVisible: r.owner_visible === true,
+    postedAt: new Date(r.posted_at as string).toISOString(),
+    expiresAt: orNullP(r.expires_at, (v) => new Date(v as string).toISOString()),
+    licenceLapsed: r.licence_lapsed === true,
+    title: String(r.title), description: String(r.description ?? ''), propertyType: String(r.property_type),
+    offerType: String(r.offer_type), offerGroup: String(r.offer_group), advertiserRole: String(r.advertiser_role),
+    contactPhone: orNullP(r.contact_phone, String), cityId: orNullP(r.city_id, Number), districtId: orNullP(r.district_id, Number),
+    lat: orNullP(r.lat, Number), lng: orNullP(r.lng, Number),
+    locationUrl: String(r.location_url ?? ''), nationalAddress: String(r.national_address ?? ''),
+    area: Number(r.area ?? 0), price: orNullP(r.price, Number), priceNegotiable: r.price_negotiable === true,
+    adLicenseNumber: String(r.ad_license_number ?? ''), adLicenseExpiry: orNullP(r.ad_license_expiry, String),
+    falLicenseNumber: String(r.fal_license_number ?? ''), extraLicenseNumber: String(r.extra_license_number ?? ''),
+    hasDisputes: r.has_disputes === true, rightsNotes: String(r.rights_notes ?? ''),
+    specs: (r.specs ?? {}) as Record<string, unknown>,
+    photos: (r.photos as { uploadId: string | null; url: string }[])
+      .map((p) => ({ uploadId: p.uploadId === null ? null : String(p.uploadId), url: String(p.url) })),
+  };
+}

@@ -18,7 +18,7 @@
 import type { FastifyInstance } from 'fastify';
 import { withActor } from '../../core/src/actor.ts';
 import {
-  createProperty, decideProperty, editProperty, myProperties, propertyQueue,
+  createProperty, decideProperty, editProperty, myProperties, myProperty, propertyQueue,
   setPropertyFlags, withdrawProperty, type PropertyDraft,
 } from '../../core/src/property-write.ts';
 import { errorResponses, fail, guards, type AuthRouteDeps } from './auth-routes.ts';
@@ -276,6 +276,49 @@ export function registerPropertyRoutes(app: FastifyInstance, deps: AuthRouteDeps
     const { limit } = req.query as { limit?: number };
     const items = await withActor(r.tx, r.actor, (tx) => myProperties(tx, limit ?? 50));
     return reply.code(200).send({ items });
+  });
+
+  // H4e-1 — one of them, whole, for the edit form: G8 replaces the advertisement and takes its
+  // photographs as uploads, and nothing else answers either. A stranger's is 404, the same as none.
+  const MY_PROPERTY_DETAIL = {
+    type: 'object',
+    properties: {
+      id: { type: 'string' }, slug: { type: 'string' }, status: { type: 'string' },
+      reviewNote: { type: 'string' }, dealStatus: { type: 'string' }, isActive: { type: 'boolean' },
+      ownerVisible: { type: 'boolean' }, postedAt: { type: 'string' }, expiresAt: { type: ['string', 'null'] },
+      licenceLapsed: { type: 'boolean' },
+      title: { type: 'string' }, description: { type: 'string' }, propertyType: { type: 'string' },
+      offerType: { type: 'string' }, offerGroup: { type: 'string' }, advertiserRole: { type: 'string' },
+      contactPhone: { type: ['string', 'null'] }, cityId: { type: ['integer', 'null'] }, districtId: { type: ['integer', 'null'] },
+      lat: { type: ['number', 'null'] }, lng: { type: ['number', 'null'] },
+      locationUrl: { type: 'string' }, nationalAddress: { type: 'string' }, area: { type: 'number' },
+      price: { type: ['number', 'null'] }, priceNegotiable: { type: 'boolean' },
+      adLicenseNumber: { type: 'string' }, adLicenseExpiry: { type: ['string', 'null'] },
+      falLicenseNumber: { type: 'string' }, extraLicenseNumber: { type: 'string' },
+      hasDisputes: { type: 'boolean' }, rightsNotes: { type: 'string' },
+      specs: { type: 'object', additionalProperties: true },
+      // `uploadId` null: a photograph the migration carried over as an address. G8 takes uploads,
+      // so an edit sends that one again.
+      photos: {
+        type: 'array',
+        items: { type: 'object', properties: { uploadId: { type: ['string', 'null'] }, url: { type: 'string' } }, required: ['uploadId', 'url'] },
+      },
+    },
+    required: ['id', 'slug', 'status', 'dealStatus', 'isActive', 'licenceLapsed', 'postedAt', 'title',
+               'propertyType', 'offerType', 'advertiserRole', 'specs', 'photos'],
+  } as const;
+  app.get('/api/v1/me/properties/:id', {
+    schema: {
+      params: { type: 'object', required: ['id'],
+        properties: { id: { type: 'string', pattern: '^[0-9a-fA-F-]{36}$' } } },
+      response: { 200: MY_PROPERTY_DETAIL, ...errorResponses, 404: ERROR_WITH_FIELD },
+    },
+  }, async (req, reply) => {
+    const r = await signedIn(req, reply); if (!r) return reply;
+    const { id } = req.params as { id: string };
+    const row = await withActor(r.tx, r.actor, (tx) => myProperty(tx, id));
+    if (!row) return fail(reply, 404, 'not_found');
+    return reply.code(200).send(row);
   });
 
   // ---------------------------------------------------------------------------------------

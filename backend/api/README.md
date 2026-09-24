@@ -315,6 +315,13 @@ carries `licenceLapsed` computed **in SQL** against Riyadh's date — the same c
 board, the reactivation guard and the hourly sweep use, rather than a fourth reader of that
 rule sitting in a client's timezone.
 
+`GET /api/v1/me/properties/:id` is one of them whole, for the edit form (H4e-1): every field the draft
+takes, and each photograph as `{uploadId, url}` — what `PUT` needs to put the advertisement back as it
+stands, since G8 replaces it and takes its photographs as uploads. A photograph the migration carried
+over as an address has `uploadId: null`, so an edit sends it again. A stranger's is 404, approved ones
+included: the app role CAN read every approved row, so the query's own `owner_id` is the only layer,
+and the test builds that.
+
 `GET /api/v1/admin/properties?status` is the moderator's queue — the BASE table, oldest first,
 withdrawn rows excluded — and `POST /api/v1/admin/properties/:id/decision {status, note?,
 runDays?}` decides one. **The queue carries the licence columns** (`adLicenseNumber`,

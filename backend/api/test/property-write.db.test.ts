@@ -515,6 +515,68 @@ describe('pausing and withdrawing (G9, G10, G12)', () => {
     assert.equal(row.photos, 3);
     await app.close();
   });
+  test('one of mine, whole — for the edit form (H4e-1): every field the draft took, each photograph\'s upload beside its address, sent back unchanged it saves unchanged; a stranger\'s and a withdrawn one are 404', async (t) => {
+    if (needDb(t)) return;
+    const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
+    try {
+      const ids = await three(app);
+      const { uploadIds: _sentIds, specs: _specs, ...sent } = (await draft(ids, {
+        description: 'أربع غرف ومجلس وحوش', lat: 24.7136, lng: 46.6753, locationUrl: 'https://maps.example/x',
+        nationalAddress: 'RRRD1234', priceNegotiable: true, hasDisputes: false, rightsNotes: 'لا نزاعات قائمة',
+        specs: { rooms: 4 },
+      })) as Record<string, unknown>;
+      const created = await post(app, { ...sent, specs: { rooms: 4 }, uploadIds: ids });
+      assert.equal(created.statusCode, 200, created.body);
+      const { id } = created.json();
+      const detail = () => app.inject({ method: 'GET', url: `/api/v1/me/properties/${id}`, headers: me.headers });
+      const res = await detail();
+      assert.equal(res.statusCode, 200, res.body);
+      const d = res.json();
+      // EVERY FIELD THE DRAFT TOOK, back as it went in — the form puts the advertisement back from this.
+      const back = Object.fromEntries(Object.keys(sent).map((k) => [k, d[k]]));
+      assert.deepEqual(back, sent);
+      assert.equal(typeof d.specs, 'object');
+      assert.deepEqual(d.photos.map((p: { uploadId: string | null }) => p.uploadId), ids, 'the uploads, in order');
+      assert.ok(d.photos.every((p: { url: string }) => p.url.startsWith('https://files.mokawlon.com/public/images/')), 'a photo without its public address');
+      assert.deepEqual([d.status, d.isActive, d.licenceLapsed, d.districtId, d.offerGroup], ['pending', true, false, null, 'sale']);
+      // SENT BACK UNCHANGED, IT SAVES UNCHANGED: what the detail answers is what G8 takes.
+      const put = await app.inject({ method: 'PUT', url: `/api/v1/properties/${id}`,
+        payload: { ...back, specs: d.specs, uploadIds: d.photos.map((p: { uploadId: string }) => p.uploadId) }, headers: me.headers });
+      assert.equal(put.statusCode, 200, put.body);
+      // A photograph the migration carried over as an address has no upload, and says so.
+      await owner!.query('INSERT INTO property_images (property_id, ordinal, url) VALUES ($1, 4, $2)',
+        [id, 'https://storage.googleapis.com/x/images/old.jpg']);
+      assert.deepEqual((await detail()).json().photos.map((p: { uploadId: string | null }) => p.uploadId), [...ids, null]);
+      // A STRANGER'S, APPROVED — the app role can read every approved row, so the query's own
+      // owner_id is the only layer, and this is the control that it holds.
+      await owner!.query('DELETE FROM accounts WHERE phone = $1', [STRANGER]);
+      const them = (await owner!.query(
+        `INSERT INTO accounts (phone, name, is_canary) VALUES ($1, 'غريب', true) RETURNING id`, [STRANGER])).rows[0].id;
+      await owner!.query('BEGIN');
+      const theirs = (await owner!.query(
+        `INSERT INTO properties (owner_id, slug, title, property_type, offer_type, offer_group,
+                                 area, ad_license_number, ad_license_expiry)
+         VALUES ($1, $2, 'فيلا الغريب في حي الورود', 'villa', 'sale', 'sale', 300, '7000099999',
+                 (now() AT TIME ZONE 'Asia/Riyadh')::date + 200) RETURNING id`,
+        [them, `غريب-${Date.now()}`])).rows[0].id;
+      for (const i of [1, 2, 3]) {
+        await owner!.query('INSERT INTO property_images (property_id, ordinal, url) VALUES ($1, $2, $3)',
+          [theirs, i, `https://files.mokawlon.com/public/images/theirs-${i}.webp`]);
+      }
+      await owner!.query('COMMIT');
+      await approveInDb(theirs);
+      // The control that the row IS readable by the app role: the public detail serves it.
+      assert.equal((await app.inject({ method: 'GET', url: `/api/v1/properties/${theirs}` })).statusCode, 200,
+        'the stranger\'s approved advertisement is not public, so a 404 below would prove nothing');
+      assert.equal((await app.inject({ method: 'GET', url: `/api/v1/me/properties/${theirs}`, headers: me.headers })).statusCode, 404,
+        'a stranger\'s advertisement was answered');
+      // WITHDRAWN: off for good, and not an edit form either.
+      const gone = await app.inject({ method: 'DELETE', url: `/api/v1/properties/${id}`, headers: me.headers });
+      assert.ok(gone.statusCode === 200 || gone.statusCode === 204, gone.body);
+      assert.equal((await detail()).statusCode, 404, 'a withdrawn advertisement still answers as an edit form');
+    } finally { await app.close(); }
+  });
+
 });
 
 describe('the moderator\'s queue and decision (G13, G14)', () => {
