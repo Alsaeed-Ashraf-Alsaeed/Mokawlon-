@@ -10,6 +10,7 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../data.dart';
+import '../../data/api/api_messages.dart';
 import '../../data/api/photo_uploads.dart';
 import '../../data/marketplace/listing_schema.dart';
 import '../../data/models/company_model.dart';
@@ -17,6 +18,7 @@ import '../../data/web_services/users_firestore/session.dart';
 import '../../logic/moderation/content_filter.dart';
 import '../../data/models/listing_model.dart';
 import '../../logic/listings_cubit/listings_cubit.dart';
+import '../../logic/listings_cubit/listings_states.dart';
 import '../../logic/users_cubit/user_cubit.dart';
 import '../../shared.dart';
 import '../../styles/app_theme.dart';
@@ -537,7 +539,11 @@ class _ListingFormPageState extends State<ListingFormPage> {
 
     if (!mounted) return;
     if (!ok) {
-      setState(() => _error = 'تعذر إرسال العرض، برجاء المحاولة مرة أخرى');
+      // THE SERVER'S OWN REASON when it has one (H4d-1): the eleventh listing waiting, a unit the
+      // catalogue does not pair, a photograph with no upload — a seller has to be able to act on it.
+      final ListingsStates state = cubit.state;
+      final String? code = state is ListingsActionFailureState ? state.error : null;
+      setState(() => _error = kApiMessages[code] ?? 'تعذر إرسال العرض، برجاء المحاولة مرة أخرى');
       return;
     }
     await _clearDraft();
