@@ -150,20 +150,34 @@ describe('every table and column the restore drill names is real', () => {
   });
 
   // The SECOND crossing from infra into the schema, and it arrived the same way: the store's
-  // front door names the prefixes it refuses, the schema decides which prefixes exist, and
-  // nothing said so. `mokawlon-a0`, batch 19b: 0233 minted `incoming/` and the deny list still
-  // named three prefixes from before, one of which nothing mints. Nothing was exposed — the
-  // final `respond 404` catches everything — but the list is what a later reader trusts, and
-  // it is where a `handle /incoming/*` would look harmless.
+  // front door decides what is served, the schema decides which keys exist, and nothing said so.
+  // `mokawlon-a0`, batch 19b: 0233 minted `incoming/` while the old deny list named prefixes from
+  // before. Since 59e the door is an ALLOWLIST — two `handle` blocks, the public bucket for GET and
+  // HEAD and the private bucket only with a signature — and the property is the same one, restated:
+  // nothing the schema mints for an upload is reachable without a signature.
   //
-  // The list cannot be derived from the list. So this asks the DATABASE what it mints, by
-  // minting one of each, and holds the config to that.
-  test('the store denies every private prefix the schema actually mints', async () => {
-    const CADDY = readFileSync(join(REPO, 'backend/infra/caddy/Caddyfile.store'), 'utf8');
-    const line = /^\s*@private path (.+)$/m.exec(CADDY);
-    assert.ok(line, 'the store Caddyfile no longer has an @private matcher in the shape this reads');
-    const denied = line[1].trim().split(/\s+/).map((p) => p.replace(/^\//, '').replace(/\*$/, ''));
-    assert.ok(denied.length >= 3, 'the deny list came back suspiciously short — the matcher was misread');
+  // Two halves, both read here. The KEYS: `s3-store.ts` puts `public/<rest>` in the public bucket
+  // and every other key, whole, in the private one (`locate`, pinned by `s3-store.test.ts`), so a
+  // signed key must never begin `public/` — it would be a PUT into the bucket anonymous may read.
+  // The DOOR: the Caddyfile's allowlist is exactly those two doors, read from the file. The list
+  // of prefixes cannot be derived from the list, so the database is asked what it mints, by
+  // minting one of each.
+  test('nothing the schema mints for an upload is reachable without a signature', async () => {
+    const CADDY = readFileSync(join(REPO, 'backend/infra/caddy/Caddyfile.store'), 'utf8')
+      .split('\n').filter((l) => !/^\s*#/.test(l)).join('\n');
+    const handles = uniq([...CADDY.matchAll(/^\s*handle\s+(\S+)\s*\{/gm)].map((m) => m[1]));
+    assert.deepEqual(handles, ['@public', '@signed'],
+      'the store\'s door is two handle blocks, and a third is a new door however harmless it looks');
+    const matcher = (name) => {
+      const m = new RegExp(`@${name}\\s*\\{([^}]*)\\}`).exec(CADDY);
+      assert.ok(m, `the @${name} matcher is not in the shape this reads`);
+      return m[1].split('\n').map((l) => l.trim()).filter(Boolean);
+    };
+    assert.deepEqual(matcher('public'), ['path /public/*', 'method GET HEAD'],
+      'the public door is GET and HEAD of the public bucket, and nothing else');
+    const signed = matcher('signed');
+    assert.ok(signed.includes('path /private/*') && signed.includes('query X-Amz-Signature=*'),
+      `the private bucket is reached only with a signature: ${JSON.stringify(signed)}`);
 
     const phone = '+966552170069';  // declared in backend/etl/fixtures/known-numbers.txt
     await db.query('DELETE FROM accounts WHERE phone = $1', [phone]);
@@ -181,13 +195,10 @@ describe('every table and column the restore drill names is real', () => {
       }
       assert.equal(uniq(minted).length, 4, 'four kinds must live in four places, or this check is weaker than it reads');
       for (const prefix of uniq(minted)) {
-        assert.ok(denied.includes(prefix),
-          `the schema mints ${prefix} and the store does not deny it by name. Nothing is exposed while the `
-          + 'final `respond 404` stands, but the list is the statement a later reader trusts: add it to '
-          + '@private in backend/infra/caddy/Caddyfile.store.');
+        assert.notEqual(prefix, 'public/',
+          'the schema signs a PUT into the public bucket — the one anonymous may read. A public image '
+          + 'is signed into incoming/ and reaches public/ only by U2\'s copy, after the check (0233).');
       }
-      // And the one prefix that MUST be served is not in the list.
-      assert.ok(!denied.includes('public/'), 'the deny list swallowed the public prefix: nothing would be served');
     } finally {
       await db.query("SELECT set_config('app.account_id', '', false)");
       await db.query('DELETE FROM accounts WHERE phone = $1', [phone]);

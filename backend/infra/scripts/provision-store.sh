@@ -43,9 +43,12 @@ if [ ! -f /etc/minio/certs/public.crt ]; then
   chmod 600 /etc/minio/certs/private.key
 fi
 
+# CORS for the one origin whose pages upload straight to the store: a browser PUT to a presigned
+# URL is cross-origin (mokawlon.com → files.mokawlon.com), and it carries If-None-Match (59c).
 cat > /etc/default/minio <<EOF
 MINIO_VOLUMES="/var/lib/minio"
 MINIO_OPTS="--address $WG:9000 --console-address 127.0.0.1:9001 --certs-dir /etc/minio/certs"
+MINIO_API_CORS_ALLOW_ORIGIN="https://mokawlon.com"
 EOF
 echo "  put MINIO_ROOT_USER / MINIO_ROOT_PASSWORD in /etc/default/minio from sops"
 
@@ -79,8 +82,11 @@ echo "==> caddy, for the public half"
   apt-get update -qq
 }
 apt-get install -y -qq caddy
-install -m 644 "$(dirname "$0")/../caddy/Caddyfile.store" /etc/caddy/Caddyfile
-sed -i "s/files.mokawlon.com/$DOMAIN/g" /etc/caddy/Caddyfile
+# Through caddyfile-for.sh, the same substitution store-proxy.test.sh proves: the site, and MinIO's
+# wg0 address — MinIO listens there and nowhere else (MINIO_OPTS above), so a proxy aimed at
+# 127.0.0.1:9000, as this file's first version was, reached nothing.
+bash "$(dirname "$0")/caddyfile-for.sh" "$DOMAIN" "$WG" < "$(dirname "$0")/../caddy/Caddyfile.store" > /etc/caddy/Caddyfile
+chmod 644 /etc/caddy/Caddyfile
 
 echo "==> firewall"
 ufw --force reset >/dev/null
@@ -102,8 +108,11 @@ cat <<NEXT
   1. Put MINIO_ROOT_USER / MINIO_ROOT_PASSWORD into /etc/default/minio, then
      systemctl enable --now minio
   2. mc alias set local https://$WG:9000 \$MINIO_ROOT_USER \$MINIO_ROOT_PASSWORD --insecure
-     mc mb local/pgbackrest local/public local/verification local/evidence --insecure
-     mc anonymous set download local/public --insecure     # public/ ONLY
+     STORE_API_SECRET=<the API's store secret, from sops> \\
+       sh $(dirname "$0")/store-buckets.sh local --insecure
+     The same lines every developer store and the hook run: buckets public, private and
+     pgbackrest; anonymous GetObject on public/* and nothing else; incoming/ expiring after a
+     day; and the user mokawlon-api, which is what the API holds — never the root credentials.
   3. Copy /etc/minio/certs/public.crt to the db box so pgBackRest can pin it,
      or leave repo1-s3-verify-tls=n as shipped.
   0. Before anything else, prove this box can shout for help:
@@ -118,5 +127,13 @@ cat <<NEXT
      systemctl enable --now caddy      # Let's Encrypt issues on first request
      Do the DNS record BEFORE starting Caddy or the ACME challenge fails and
      Let's Encrypt rate-limits the domain for an hour.
+
+  5. The API and the worker, on the web box, reach this store as:
+       STORE_ENDPOINT=https://$WG:9000        STORE_PUBLIC_BASE=https://$DOMAIN
+       STORE_ACCESS_KEY_ID=mokawlon-api       STORE_SECRET_ACCESS_KEY=<the same secret as step 2>
+       NODE_EXTRA_CA_CERTS=/etc/mokawlon/store.crt
+     where store.crt is a copy of THIS box's /etc/minio/certs/public.crt — the internal
+     listener's own certificate, which Node must trust to talk to it. Every URL the API signs
+     names $DOMAIN; the proxy above forwards a signed one with its host untouched.
 
 NEXT

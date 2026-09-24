@@ -262,8 +262,13 @@ jobs:
           STORE_ENDPOINT: http://127.0.0.1:9000
           STORE_PUBLIC_BASE: http://localhost:9000
           STORE_ALLOW_HTTP: '1'
-          STORE_ACCESS_KEY_ID: mkdevaccess
-          STORE_SECRET_ACCESS_KEY: mkdevsecret123
+          # The API's own user, which store-dev-up.sh prints — never the root credentials.
+          STORE_ACCESS_KEY_ID: mokawlon-api
+          STORE_SECRET_ACCESS_KEY: mkdevapisecret123
+      # THE STORE BOX'S PUBLIC FACE (59e): the repo's Caddyfile.store, through the substitution
+      # provision-store.sh makes, in front of a TLS store — and the suite above sent through it.
+      - name: The store box's proxy lets through what it must and nothing else
+        run: bash backend/infra/scripts/test/store-proxy.test.sh
 
   mobile:
     # Analyze clean, 949 tests here and 959 locally; the difference is goldens. The Flutter version is pinned rather than

@@ -15,7 +15,7 @@ import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { request as httpRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
-import { GetBucketLifecycleConfigurationCommand, GetObjectLockConfigurationCommand, S3Client } from '@aws-sdk/client-s3';
+import { GetBucketLifecycleConfigurationCommand, GetObjectLockConfigurationCommand, ListBucketsCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { PUBLIC_BUCKET, PUBLIC_CACHE_CONTROL, storeFromEnv } from '../src/s3-store.ts';
 import type { ObjectStore, SignedPut } from '../src/object-store.ts';
 
@@ -63,6 +63,25 @@ function putChunked(url: string, body: Uint8Array, headers: Record<string, strin
   });
 }
 const refused = (status: number): boolean => status >= 400 && status < 500;
+/**
+ * An ANONYMOUS probe's status, its body read so the connection is released. One retry when the
+ * store closed a kept-alive socket as it was reused — measured once in the hook, never in 59
+ * runs here (isolated, six in parallel, a store rebuilt before each). A transport failure is
+ * neither a refusal nor a success, so it is asked again once and then thrown. Never used for a
+ * signed PUT: one that landed and was retried would meet write-once.
+ */
+async function probe(url: string, init?: RequestInit): Promise<{ status: number; body: string; headers: Headers }> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      const r = await fetch(url, init);
+      return { status: r.status, body: await r.text(), headers: r.headers };
+    } catch (e) {
+      const code = (e as { cause?: { code?: string } }).cause?.code;
+      if (attempt < 2 && (code === 'UND_ERR_SOCKET' || code === 'ECONNRESET')) continue;
+      throw e;
+    }
+  }
+}
 
 describe('the store checks what was signed (59c)', () => {
   test('the size, the type and the key are the STORE\'s to refuse: every other PUT is refused and nothing lands', async (t) => {
@@ -114,8 +133,11 @@ describe('what anonymous reaches (59c)', () => {
     const endpoint = String(env.STORE_ENDPOINT).replace(/\/+$/, '');
     const base = String(env.STORE_PUBLIC_BASE).replace(/\/+$/, '');
     const privateBucket = env.STORE_PRIVATE_BUCKET || 'private';
+    // REFUSED, by whichever layer is in front: the store says 403, the store box's proxy stops an
+    // unsigned request with 404 before it gets there (59e). What matters is that nothing is served.
     for (const origin of [base, endpoint]) {
-      assert.equal((await fetch(`${origin}/${privateBucket}/${priv}`)).status, 403, `${origin}: an unchecked upload is served to anybody`);
+      const r = await probe(`${origin}/${privateBucket}/${priv}`);
+      assert.ok(refused(r.status) && !r.body.includes('\u0003'), `${origin}: an unchecked upload is served to anybody (${r.status})`);
     }
 
     const pub = key('public/images', 'checked.webp');
@@ -127,15 +149,14 @@ describe('what anonymous reaches (59c)', () => {
     assert.deepEqual(new Uint8Array(await got.arrayBuffer()), bytes(12, 3));
 
     for (const listing of [`${base}/${PUBLIC_BUCKET}/`, `${base}/${PUBLIC_BUCKET}/?list-type=2`, `${endpoint}/${privateBucket}/`, `${endpoint}/`]) {
-      const r = await fetch(listing);
-      const body = await r.text();
-      assert.equal(r.status, 403, `${listing} listed`);
-      assert.ok(!body.includes(`t-${run}`), `${listing} named an object`);
+      const r = await probe(listing);
+      assert.ok(refused(r.status), `${listing} listed (${r.status})`);
+      assert.ok(!r.body.includes(`t-${run}`), `${listing} named an object`);
     }
     const stranger = key('public/images', 'anonymous.webp');
-    assert.equal((await fetch(store!.publicUrl(stranger), { method: 'PUT', body: bytes(3), headers: { 'content-type': 'image/webp' } })).status, 403);
+    assert.ok(refused((await probe(store!.publicUrl(stranger), { method: 'PUT', body: bytes(3), headers: { 'content-type': 'image/webp' } })).status));
     assert.equal(await store!.head(stranger), null);
-    assert.equal((await fetch(store!.publicUrl(pub), { method: 'DELETE' })).status, 403);
+    assert.ok(refused((await probe(store!.publicUrl(pub), { method: 'DELETE' })).status));
     assert.notEqual(await store!.head(pub), null, 'anonymous deleted a public image');
   });
 });
@@ -226,7 +247,7 @@ describe('move, delete and the signed GET (59c)', () => {
     assert.deepEqual(new Uint8Array(await ok.arrayBuffer()), bytes(6, 9));
     const bad = new URL(url);
     bad.searchParams.set('X-Amz-Signature', '0'.repeat(64));
-    assert.equal((await fetch(bad)).status, 403);
+    assert.equal((await probe(bad.toString())).status, 403);
   });
 
   test('the store expires incoming/ on its own — the sweep cannot find a PUT made after its row completed', async (t) => {
@@ -246,6 +267,22 @@ describe('move, delete and the signed GET (59c)', () => {
       await assert.rejects(client.send(new GetObjectLockConfigurationCommand({ Bucket: bucket })),
         (e: Error) => e.name === 'ObjectLockConfigurationNotFoundError', `${bucket} can hold an object against deletion`);
     }
+    client.destroy();
+  });
+
+  test('the credentials the API holds reach its two buckets and nothing else — not the backups, not the list of buckets (59e)', async (t) => {
+    if (needStore(t)) return;
+    const client = new S3Client({
+      endpoint: String(env.STORE_ENDPOINT), region: env.STORE_REGION || 'us-east-1', forcePathStyle: true,
+      credentials: { accessKeyId: String(env.STORE_ACCESS_KEY_ID), secretAccessKey: String(env.STORE_SECRET_ACCESS_KEY) },
+      requestChecksumCalculation: 'WHEN_REQUIRED', responseChecksumValidation: 'WHEN_REQUIRED',
+    });
+    const denied = (e: unknown) => (e as { $metadata?: { httpStatusCode?: number } }).$metadata?.httpStatusCode === 403;
+    // 403, not 404: the backup bucket exists (store-buckets.sh makes it), so a 404 would be a store
+    // configured without one — and a refusal of nothing proves nothing.
+    await assert.rejects(client.send(new PutObjectCommand({ Bucket: 'pgbackrest', Key: `t-${run}`, Body: 'x' })), denied,
+      'the API\'s credentials can write the backups — are these the ROOT credentials?');
+    await assert.rejects(client.send(new ListBucketsCommand({})), denied, 'the API\'s credentials can list the buckets');
     client.destroy();
   });
 });

@@ -1,41 +1,66 @@
-# منصة مقاولون — the store box's public face.
+# منصة مقاولون — the store box's public face: files.mokawlon.com (59e).
 #
-# Only `public/` is reachable from the internet. Everything else is reached
-# exclusively through the API's presigned URLs over wg0.
+# WHAT REACHES THE STORE FROM THE INTERNET, and nothing else does:
+#   * GET and HEAD of /public/* — the public bucket, whose only anonymous grant is GetObject
+#     (store-buckets.sh; never ListBucket, which names every photo);
+#   * a SIGNED request to /private/* — U1's presigned PUT, the presigned GET of a moderator's
+#     evidence or a milestone's photographs, and a browser's preflight for either. Since 59c every
+#     URL the API signs names THIS origin, not the store's wg0 address, which no phone can reach.
+#     The store checks the signature; an unsigned request stops here.
+# Everything else is the final `respond 404`: the backup bucket, MinIO's own endpoints, a listing
+# of the buckets, a write to the public bucket. Two `handle` blocks are the whole allowlist — a
+# third is a new door, however harmless it looks.
 #
-# WHICH RULE MAKES THAT TRUE, corrected by `mokawlon-a0` in batch 19b: it is the
-# final `respond 404`, not the deny list. The list is an explicit, greppable
-# statement of what must never be served — a second reader of the same fact —
-# and it is therefore only as complete as whoever last added a prefix. The
-# schema mints four private prefixes (0230, 0233): `incoming/` holds a public
-# image that has NOT yet been checked against its signature, `verification/`
-# identity documents, `stages/` payment-stage evidence, `chat/` pictures sent to
-# one person. `evidence/` is the complaints register's, planned in §8 and not
-# minted yet; it is listed because the day it is minted is not the day anybody
-# will re-read this file.
+# TWO THINGS THE SIGNATURE DEPENDS ON (mokawlon-c8, 59c):
+#   * HOST IS PASSED THROUGH UNCHANGED. SigV4 signs the host the URL was made for, so a proxy that
+#     rewrote it toward the upstream would fail every presigned request. Caddy passes it by
+#     default: no `header_up Host`, ever.
+#   * NO ACCESS LOG WITHOUT REDACTING THE QUERY. A presigned URL carries its signature in the
+#     query string, and a logged one is a bearer for its lifetime. There is no `log` directive, and
+#     store-proxy.test.sh fails on an adapted config that logs.
 #
-# So: a new prefix belongs in the list, and a `handle` block for anything but
-# `public/` is a hole however harmless it looks.
+# THE CACHE POLICY IS THE DATA'S, not this file's: the move gives every public object
+# `public, max-age=3600` (s3-store.ts, 59c-1), so a takedown reaches every copy within the hour. The
+# year this file used to set would put back what the data no longer carries.
+#
+# Installed by provision-store.sh through caddyfile-for.sh, which puts in the two values that
+# differ per box — the site and the store's wg0 address — and store-proxy.test.sh runs the same
+# output against a real store: the file the test proves is the file the box gets.
 files.mokawlon.com {
-	encode zstd gzip
-
-	# Deny first. A later block cannot re-open what this closes.
-	@private path /incoming/* /verification/* /stages/* /chat/* /evidence/* /pgbackrest/*
-	respond @private 404
-
-	# UptimeRobot's target — cheap, static, and not a MinIO call.
-	respond /health.txt "ok" 200
-
-	handle /public/* {
-		# Images are content-addressed and write-once, so they can be cached
-		# for a year: a changed picture is a changed object id.
-		header Cache-Control "public, max-age=31536000, immutable"
-		reverse_proxy https://127.0.0.1:9000 {
+	@signed {
+		path /private/*
+		query X-Amz-Signature=*
+		method GET HEAD PUT OPTIONS
+	}
+	handle @signed {
+		# The largest PUT U1 signs is 8 MiB; the store checks the exact length it signed.
+		request_body {
+			max_size 9MiB
+		}
+		reverse_proxy https://10.8.0.3:9000 {
 			transport http {
 				tls_insecure_skip_verify
 			}
 		}
 	}
+
+	@public {
+		path /public/*
+		method GET HEAD
+	}
+	handle @public {
+		# `>`: set when the response is written, REPLACING what the store sends rather than adding a
+		# second value beside it.
+		header >X-Content-Type-Options nosniff
+		reverse_proxy https://10.8.0.3:9000 {
+			transport http {
+				tls_insecure_skip_verify
+			}
+		}
+	}
+
+	# UptimeRobot's target — cheap, static, and not a MinIO call.
+	respond /health.txt "ok" 200
 
 	respond 404
 }

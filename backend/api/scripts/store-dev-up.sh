@@ -4,19 +4,16 @@
 #
 #   CONTAINER=<a name of yours> PORT=<a free port> ./scripts/store-dev-up.sh
 #
-# TWO BUCKETS, as production (s3-store.ts): `public`, which only ever holds public images U2 has
-# checked; `private`, readable by nobody but a signature, for everything else.
+# For the production shape (backend/infra/scripts/test/store-proxy.test.sh uses both):
+#   TLS=1 CERTS=<a directory of yours>   the S3 API over https, with a certificate made there —
+#                                        `public.crt` is what NODE_EXTRA_CA_CERTS names, as the
+#                                        API names the store box's own on the web box
+#   NETWORK=<a docker network>           joined, so a proxy container reaches it by name
 #
-# WHAT ANONYMOUS MAY DO IS ONE ACTION: GetObject, on `public/*`. Not `mc anonymous set download`,
-# which grants ListBucket as well — measured: with it, an anonymous GET of `/public/` answered 200
-# and the name of every public image, a photo on a rejected or a withdrawn listing included, whose
-# only protection is that its name cannot be guessed.
-#
-# `incoming/` EXPIRES ON ITS OWN, after a day. A public image's PUT URL stays good for minutes after
-# U2 has moved the bytes out, and a second PUT then lands in `incoming/` with no unfinished row for
-# the sweep (0231) to find — write-once cannot stop it, the key is empty again. Nothing belongs in
-# `incoming/` for a day: U2 moves a checked photo at once, and the sweep takes an unfinished one
-# after an hour.
+# WHAT THE STORE IS GIVEN is backend/infra/scripts/store-buckets.sh — the buckets, the one thing
+# anonymous may do, the incoming/ expiry, and the API's own user — the same lines the store box
+# runs (59e). And WHAT THIS PRINTS are that user's credentials, never the root ones: the tests run
+# with exactly what the API holds, so a permission the API lacks fails here and not in Riyadh.
 #
 # THE IMAGE IS PINNED BY DIGEST, and from quay.io: Docker Hub no longer serves `minio/minio` (pull
 # access denied, measured 24 Sep 2026), and MinIO stopped publishing images for its free edition in
@@ -27,9 +24,23 @@ set -euo pipefail
 : "${CONTAINER:?CONTAINER is required: the name of a container of your own, which this script destroys and rebuilds}"
 : "${PORT:?PORT is required: a free port for that container}"
 IMAGE=${IMAGE:-quay.io/minio/minio@sha256:14cea493d9a34af32f524e538b8346cf79f3321eff8e708c1e2960462bd8936e}
-ACCESS=${STORE_ACCESS_KEY_ID:-mkdevaccess}
-SECRET=${STORE_SECRET_ACCESS_KEY:-mkdevsecret123}
+ROOT_USER=${STORE_ROOT_USER:-mkdevroot}
+ROOT_PASSWORD=${STORE_ROOT_PASSWORD:-mkdevrootsecret123}
+API_SECRET=${STORE_API_SECRET:-mkdevapisecret123}
 LABEL=mokawlon-devup-store
+BUCKETS="$(cd "$(dirname "$0")/../../infra/scripts" && pwd)/store-buckets.sh"
+
+scheme=http mcflags=() mounts=() net=()
+if [ "${TLS:-0}" = 1 ]; then
+  : "${CERTS:?CERTS is required with TLS=1: a directory of yours for the certificate}"
+  mkdir -p "$CERTS"
+  openssl req -x509 -newkey rsa:2048 -sha256 -days 30 -nodes \
+    -keyout "$CERTS/private.key" -out "$CERTS/public.crt" -subj "/CN=$CONTAINER" \
+    -addext "subjectAltName=IP:127.0.0.1,DNS:localhost,DNS:$CONTAINER" 2>/dev/null
+  chmod 644 "$CERTS/private.key"   # read by the container's own user; the key is a throwaway
+  scheme=https mcflags=(--insecure) mounts=(-v "$CERTS:/root/.minio/certs:ro")
+fi
+if [ -n "${NETWORK:-}" ]; then net=(--network "$NETWORK"); fi
 
 if [ -n "$(docker ps -aq --filter "name=^${CONTAINER}$")" ] \
    && [ "$(docker inspect -f "{{index .Config.Labels \"$LABEL\"}}" "$CONTAINER" 2>/dev/null)" != "1" ]; then
@@ -39,29 +50,29 @@ fi
 
 echo "==> resetting $CONTAINER"
 docker rm -f -v "$CONTAINER" >/dev/null 2>&1 || true
-docker run -d --name "$CONTAINER" --label "$LABEL=1" \
-  -e MINIO_ROOT_USER="$ACCESS" -e MINIO_ROOT_PASSWORD="$SECRET" \
+# `${a[@]+"${a[@]}"}`: an empty array under `set -u` is an error in the bash macOS ships.
+docker run -d --name "$CONTAINER" --label "$LABEL=1" ${net[@]+"${net[@]}"} ${mounts[@]+"${mounts[@]}"} \
+  -e MINIO_ROOT_USER="$ROOT_USER" -e MINIO_ROOT_PASSWORD="$ROOT_PASSWORD" \
   -p "127.0.0.1:$PORT:9000" "$IMAGE" server /data >/dev/null
 
 printf '==> waiting for the store'
 for _ in $(seq 1 60); do
-  curl -fs "http://127.0.0.1:$PORT/minio/health/live" >/dev/null 2>&1 && break
+  curl -fsk "$scheme://127.0.0.1:$PORT/minio/health/live" >/dev/null 2>&1 && break
   printf '.'; sleep 1
 done
 echo " up"
 
-docker exec "$CONTAINER" mc alias set local http://127.0.0.1:9000 "$ACCESS" "$SECRET" >/dev/null
-docker exec "$CONTAINER" mc mb --ignore-existing local/public local/private >/dev/null
-# GetObject on the public bucket and nothing else; the private bucket keeps the default: nothing.
-docker exec -i "$CONTAINER" sh -c 'cat > /tmp/public-read.json' <<'JSON'
-{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"AWS":["*"]},"Action":["s3:GetObject"],"Resource":["arn:aws:s3:::public/*"]}]}
-JSON
-docker exec "$CONTAINER" mc anonymous set-json /tmp/public-read.json local/public >/dev/null
-docker exec "$CONTAINER" mc ilm rule add --prefix incoming/ --expire-days 1 local/private >/dev/null
-echo "==> buckets: $(docker exec "$CONTAINER" mc ls local | awk '{print $NF}' | tr '\n' ' ')"
+docker exec "$CONTAINER" mc alias set local "$scheme://127.0.0.1:9000" "$ROOT_USER" "$ROOT_PASSWORD" ${mcflags[@]+"${mcflags[@]}"} >/dev/null
+docker exec -i -e STORE_API_SECRET="$API_SECRET" "$CONTAINER" sh -s -- local ${mcflags[@]+"${mcflags[@]}"} < "$BUCKETS"
+echo "==> buckets: $(docker exec "$CONTAINER" mc ls ${mcflags[@]+"${mcflags[@]}"} local | awk '{print $NF}' | tr '\n' ' ')"
 echo
 # TWO NAMES FOR ONE STORE, as production has two addresses for it: the API talks to STORE_ENDPOINT
 # (wg0 there), and every URL it signs names STORE_PUBLIC_BASE (files.mokawlon.com there). One name
 # for both would pass a URL signed for the wrong host.
-echo "  STORE_ENDPOINT=http://127.0.0.1:$PORT STORE_ACCESS_KEY_ID=$ACCESS STORE_SECRET_ACCESS_KEY=$SECRET \\"
-echo "  STORE_PUBLIC_BASE=http://localhost:$PORT STORE_ALLOW_HTTP=1 STORE_PRIVATE_BUCKET=private"
+if [ "$scheme" = https ]; then
+  echo "  STORE_ENDPOINT=https://127.0.0.1:$PORT STORE_ACCESS_KEY_ID=mokawlon-api STORE_SECRET_ACCESS_KEY=$API_SECRET \\"
+  echo "  STORE_PUBLIC_BASE=https://localhost:$PORT STORE_PRIVATE_BUCKET=private NODE_EXTRA_CA_CERTS=$CERTS/public.crt"
+else
+  echo "  STORE_ENDPOINT=http://127.0.0.1:$PORT STORE_ACCESS_KEY_ID=mokawlon-api STORE_SECRET_ACCESS_KEY=$API_SECRET \\"
+  echo "  STORE_PUBLIC_BASE=http://localhost:$PORT STORE_ALLOW_HTTP=1 STORE_PRIVATE_BUCKET=private"
+fi

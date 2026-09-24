@@ -197,10 +197,15 @@ if [ "${MK_PREPUSH_DB:-1}" != "0" ]; then
   run "object store build" sh -c "cd backend/api && CONTAINER=$SC PORT=$SP ./scripts/store-dev-up.sh"
   run "object store refuses (59c)" \
     sh -c "cd backend/api && STORE_ENDPOINT=http://127.0.0.1:$SP STORE_PUBLIC_BASE=http://localhost:$SP STORE_ALLOW_HTTP=1 \
-      STORE_ACCESS_KEY_ID=mkdevaccess STORE_SECRET_ACCESS_KEY=mkdevsecret123 npm run test:store --silent"
+      STORE_ACCESS_KEY_ID=mokawlon-api STORE_SECRET_ACCESS_KEY=mkdevapisecret123 npm run test:store --silent"
+  # AND THE STORE BOX'S PUBLIC FACE (59e): the repo's Caddyfile.store, put through the substitution
+  # provision-store.sh makes, in front of a TLS store — and the suite above sent through it, as the
+  # API's own user. Its containers are its own (store 55497, proxy 55496), removed by its own trap;
+  # about sixteen seconds.
+  run "store box, proxy in front (59e)" bash backend/infra/scripts/test/store-proxy.test.sh
 else
   printf '  %-34s%s\n' "backend/db tests" \
-    "SKIPPED BY REQUEST — MK_PREPUSH_DB=0 is set; six Docker checks did not run (four database, two object store)"
+    "SKIPPED BY REQUEST — MK_PREPUSH_DB=0 is set; seven Docker checks did not run (four database, three object store)"
 fi
 
 [ "$fail" -eq 0 ] || { echo "pre-push: refused. --no-verify to override."; exit 1; }
