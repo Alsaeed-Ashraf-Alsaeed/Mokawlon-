@@ -9,6 +9,8 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../data.dart';
+import '../../data/api/api_client.dart';
+import '../../data/api/api_messages.dart';
 import '../../data/api/photo_uploads.dart';
 import '../../data/models/asked_service_model.dart';
 import '../../data/models/company_model.dart';
@@ -200,8 +202,12 @@ class _RequestFormPageState extends State<RequestFormPage> {
       _services = <String>[...widget.initialServices.take(_Limits.trades)];
     }
 
-    _images = PickedPhoto.fromUrls(existing?.images);
-    _inspiration = PickedPhoto.fromUrls(existing?.inspirationImages ?? widget.initialInspiration);
+    // Each photograph beside the upload behind it (H4g-2): what an API edit
+    // sends, null where a Firestore document or the migration knew an address
+    // alone — and then the customer re-adds it, which the form says (H4a).
+    _images = PickedPhoto.paired(existing?.images, existing?.siteUploadIds);
+    _inspiration = PickedPhoto.paired(
+        existing?.inspirationImages ?? widget.initialInspiration, existing?.inspirationUploadIds);
     _city = existing?.location ?? widget.user.location;
     // The 'الكل' sentinel is a filter value, not a place — an account holding
     // it must not leak it into a document the board filters on.
@@ -513,19 +519,35 @@ class _RequestFormPageState extends State<RequestFormPage> {
         for (final MapEntry<String, dynamic> e in _specs.entries)
           if (!specAnswerMissing(e.value)) e.key: e.value,
       },
+      // What the API needs and the form does not show (H4g-2): the project's
+      // API address, the district and the pin carried through from the whole
+      // project the page opened, and the upload behind each photograph.
+      apiId: widget.existing?.apiId ?? '',
+      districtId: widget.existing?.districtId,
+      lat: widget.existing?.lat,
+      lng: widget.existing?.lng,
+      siteUploadIds: _images.uploadIds,
+      inspirationUploadIds: _inspiration.uploadIds,
     );
 
     try {
       if (_isEditing) {
-        await widget.cubit.updateAskedServiceFromCubit(request, context);
+        if (!await widget.cubit.updateAskedServiceFromCubit(request, context)) {
+          if (!mounted) return;
+          setState(() {
+            _busy = false;
+            _error = _failureText(widget.cubit.lastRequestFailure);
+          });
+          return;
+        }
       } else {
         await widget.cubit.uploadAskedService(request, context);
       }
-    } catch (_) {
+    } catch (e) {
       if (!mounted) return;
       setState(() {
         _busy = false;
-        _error = 'تعذّر حفظ الطلب، حاول مرة أخرى';
+        _error = _failureText(e is ApiException ? (e.reason ?? e.code) : null);
       });
       return;
     }
@@ -534,6 +556,13 @@ class _RequestFormPageState extends State<RequestFormPage> {
     if (!mounted) return;
     Navigator.of(context).pop(true);
   }
+
+  /// The line under the form when a save is refused: the server's reason in
+  /// the message table's words when it has them (H4g-2 — `unknown_trade`,
+  /// `duplicate_request`, `photo_not_uploaded`…), else the one sentence the
+  /// form always had.
+  static String _failureText(String? code) =>
+      (code == null ? null : kApiMessages[code]) ?? 'تعذّر حفظ الطلب، حاول مرة أخرى';
 
   /// The city to file under, or `''` when the customer walked away from the
   /// picker — in which case the caller abandons the publish rather than falling

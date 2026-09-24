@@ -327,6 +327,25 @@ class AskedService {
   /// requests genuinely answered none of it.
   Map<String, dynamic> specs;
 
+  /// The API's own address for this project (H4g-2): its uuid, `''` on a
+  /// Firestore document, whose address is [customerPhone] and [date]. Read by
+  /// `fromJson`, never written by [toJson] — a Firestore write cannot carry
+  /// it, and the rules would refuse the field.
+  String apiId;
+
+  /// What D4 takes that the form does not show (H4g-2): the district and the
+  /// pin another front end may have set. Carried through an edit unchanged so
+  /// a save from the phone cannot wipe them; null on Firestore, never written.
+  int? districtId;
+  double? lat;
+  double? lng;
+
+  /// The upload behind each of [images] and [inspirationImages], by position
+  /// (H4g-2): null where the migration carried an address alone, and empty on
+  /// Firestore, which knows only addresses. Never written by [toJson].
+  List<String?> siteUploadIds;
+  List<String?> inspirationUploadIds;
+
   AskedService({
     required this.customerName,
     required this.customerImageUrl,
@@ -351,8 +370,21 @@ class AskedService {
     this.projectType = '',
     this.contractScope = '',
     Map<String, dynamic>? specs,
+    this.apiId = '',
+    this.districtId,
+    this.lat,
+    this.lng,
+    List<String?>? siteUploadIds,
+    List<String?>? inspirationUploadIds,
   })  : status = status ??
             (isOpen ? AskedServiceStatus.open : AskedServiceStatus.closed),
+        // Cut where the photo lists are cut, so the two stay paired by position.
+        siteUploadIds = <String?>[
+          ...(siteUploadIds ?? const <String?>[]).take(kMaxRequestImages),
+        ],
+        inspirationUploadIds = <String?>[
+          ...(inspirationUploadIds ?? const <String?>[]).take(kMaxRequestImages),
+        ],
         services = services ?? <String>[],
         // Capped in the constructor rather than only at the picker, so no
         // construction path — an edit, a test, a legacy document — can produce
@@ -583,9 +615,23 @@ class AskedService {
       projectType: asString(e['projectType']).trim(),
       contractScope: asString(e['contractScope']).trim(),
       specs: _specsFrom(e['specs']),
+      // The API-only fields (H4g-2): absent on every Firestore document, so
+      // each reads as its Firestore value there — '', null, and no uploads.
+      apiId: asString(e['apiId']),
+      districtId: e['districtId'] is num ? (e['districtId'] as num).toInt() : null,
+      lat: e['lat'] is num ? (e['lat'] as num).toDouble() : null,
+      lng: e['lng'] is num ? (e['lng'] as num).toDouble() : null,
+      siteUploadIds: _uploadIdsFrom(e['siteUploadIds']),
+      inspirationUploadIds: _uploadIdsFrom(e['inspirationUploadIds']),
     );
   }
 }
+
+/// The uploads behind a gallery as an owner read carries them: a string per
+/// photograph, or null where there is none. Anything else is no upload.
+List<String?> _uploadIdsFrom(dynamic value) => value is List
+    ? <String?>[for (final dynamic raw in value) raw is String && raw.isNotEmpty ? raw : null]
+    : const <String?>[];
 
 /// A budget bound as the app will trust it: finite, non-negative, and capped.
 ///

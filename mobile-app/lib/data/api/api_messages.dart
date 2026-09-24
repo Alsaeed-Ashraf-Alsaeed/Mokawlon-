@@ -44,6 +44,13 @@ const Map<String, String> kApiMessages = <String, String>{
   'too_many_trades': 'يمكن اختيار ثلاث خدمات كحد أقصى',
   'duplicate_trade': 'اختيرت الخدمة نفسها مرتين',
   'too_many_photos': 'عدد الصور يتجاوز الحد المسموح',
+  // A project's own refusals (D3/D4, H4g-2). `duplicate_request` is the one no other board
+  // has: the same customer, the same trades, the same words, within a day.
+  'unknown_project_type': 'نوع المشروع غير معروف — اختره من القائمة من جديد',
+  'unknown_scope': 'نطاق التعاقد غير معروف — اختره من القائمة من جديد',
+  'budget_backwards': 'الحد الأعلى للميزانية أقل من الحد الأدنى',
+  'duplicate_request': 'لديك مشروع بنفس التفاصيل والخدمات نُشر خلال الأربع والعشرين ساعة الماضية',
+  'duplicate_photo': 'الصورة نفسها أُضيفت مرتين — أزل إحداهما',
   'licence_required': 'أدخل رقم رخصة الإعلان العقاري (فال) قبل النشر',
   'fal_licence_required': 'الوسيط يحتاج إلى رخصة فال إلى جانب رخصة الإعلان',
   'needs_photos': 'يحتاج الإعلان العقاري إلى ثلاث صور على الأقل',

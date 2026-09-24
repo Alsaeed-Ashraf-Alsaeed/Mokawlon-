@@ -4,6 +4,8 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:real_state/data.dart';
 import 'package:real_state/data/api/contractors_reads.dart';
+import 'package:real_state/data/api/requests_owner.dart';
+import 'package:real_state/data/api/requests_writes.dart';
 import 'package:real_state/data/web_services/users_firestore/reviews_firestore.dart';
 import 'package:real_state/data/api/page.dart';
 export 'package:real_state/data/api/page.dart' show PageRow, QueryPage, PageCursor;
@@ -82,7 +84,7 @@ Query _whereLocation(Query query, String? location) {
   return query.where('location', whereIn: values);
 }
 
-class UsersFirestore implements ContractorsReads {
+class UsersFirestore implements ContractorsReads, RequestsWrites, RequestsOwnerReads {
   UsersFirestore({FirebaseFirestore? firestore}) : _injectedDb = firestore;
 
   final FirebaseFirestore? _injectedDb;
@@ -718,6 +720,36 @@ class UsersFirestore implements ContractorsReads {
   ///
   /// `isOpen` goes with it, false, because that is the field the board's
   /// `where` actually reads — see [paginateAskedServices].
+  // ---- The project seams (H4g-2): the same writes and reads, by the names
+  // the cubit chooses between this and the API.
+
+  /// The cubit tells the applicants of an edit itself on Firestore.
+  @override
+  bool get applicantsAreTold => false;
+
+  /// The document's address is the phone and the date; the API's is `''`.
+  @override
+  Future<String> publish(AskedService request) async {
+    await addAskedService(request);
+    return '';
+  }
+
+  @override
+  Future<void> updateContent(AskedService request) => updateAskedService(request);
+
+  @override
+  Future<QueryPage> fetchMine({
+    required String phone,
+    bool reset = false,
+    AskedServiceFilter filter = AskedServiceFilter.all,
+  }) =>
+      paginateMyAskedServices(phone: phone, reset: reset, filter: filter);
+
+  /// One read of the document — whole by construction; [id] is its `date`.
+  @override
+  Future<AskedService?> fetchMineDetail({required String phone, required String id}) =>
+      fetchAskedService(customerPhone: phone, serviceDate: id);
+
   Future addAskedService(AskedService askedService) async {
     final Map<String, dynamic> data = askedService.toJson();
     data['status'] = AskedServiceStatus.pending.name;

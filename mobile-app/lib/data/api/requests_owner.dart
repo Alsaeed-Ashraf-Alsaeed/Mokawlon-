@@ -1,0 +1,151 @@
+// منصة مقاولون
+// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+import '../models/asked_service_model.dart';
+import 'api_client.dart';
+import 'page.dart';
+import 'photo_uploads.dart';
+import 'places_api.dart';
+import 'secure_token_store.dart';
+import 'trades_api.dart';
+
+/// The customer's OWN projects (H4g-2): «طلباتي» in every state, and one of
+/// them whole for the edit form — on the API with each photograph's upload and
+/// every field D4 takes. The shape `ListingsOwnerReads` set, over [QueryPage]
+/// because the users cubit pages rows and builds the models itself.
+abstract class RequestsOwnerReads {
+  /// «طلباتي», newest first, narrowed to [filter]. [phone] names the customer
+  /// on Firestore; the API knows the customer from the bearer and stamps the
+  /// phone onto each row, which is how the cubit tells its own rows apart.
+  Future<QueryPage> fetchMine({
+    required String phone,
+    bool reset = false,
+    AskedServiceFilter filter = AskedServiceFilter.all,
+  });
+
+  /// One of mine, whole — on the API with the uploads behind both galleries
+  /// (`AskedService.siteUploadIds`, `inspirationUploadIds`) and the fields the
+  /// form does not show. Null when it is not mine. [id] is the row's address:
+  /// the API's uuid, the Firestore document's `date`.
+  Future<AskedService?> fetchMineDetail({required String phone, required String id});
+}
+
+/// D9 and D10 over the wire, as the signed-in customer.
+class RequestsOwnerApi implements RequestsOwnerReads {
+  RequestsOwnerApi(this._client, this._places, this._trades);
+
+  factory RequestsOwnerApi.fromEnvironment() {
+    final ApiClient client = ApiClient.fromEnvironment(tokens: SecureTokenStore());
+    return RequestsOwnerApi(client, PlacesApi(client), TradesApi(client));
+  }
+
+  final ApiClient _client;
+  final PlacesApi _places;
+  final TradesApi _trades;
+
+  /// ONE PAGE: `GET /me/requests` takes a limit and no cursor, so the first
+  /// page is the whole answer — the newest fifty until D9 pages — and a call
+  /// for the next answers the end.
+  static const int pageLimit = 50;
+
+  @override
+  Future<QueryPage> fetchMine({
+    required String phone,
+    bool reset = false,
+    AskedServiceFilter filter = AskedServiceFilter.all,
+  }) async {
+    if (!reset) return QueryPage.end;
+    final PlaceNames names = await _places.catalogue();
+    final TradeNames trades = await _trades.catalogue();
+    final Map<String, dynamic> json = await _client
+        .getJson('/me/requests', query: <String, String>{'limit': '$pageLimit'}, auth: true);
+    final List<PageRow> rows = <PageRow>[
+      for (final Map<dynamic, dynamic> m
+          in (json['items'] is List ? json['items'] as List : const <dynamic>[]).whereType<Map>())
+        PageRow(
+          id: '${m['id']}',
+          data: requestJsonFromMine(Map<String, dynamic>.from(m), names, trades, phone: phone),
+        ),
+    ];
+    final QueryPage page = QueryPage(rows, exhausted: true);
+    if (filter == AskedServiceFilter.all) return page;
+    // The same post-filter the Firestore page applies for المغلقة: fifty rows
+    // at most, already in hand, and D9's `status` narrows to one word where
+    // «مغلقة» means every word but `open`.
+    return page.withRows(
+        page.rows.where((PageRow row) => filter.matches(row.data['isOpen'] == true)).toList());
+  }
+
+  @override
+  Future<AskedService?> fetchMineDetail({required String phone, required String id}) async {
+    if (id.isEmpty) return null;
+    final PlaceNames names = await _places.catalogue();
+    final TradeNames trades = await _trades.catalogue();
+    try {
+      final Map<String, dynamic> json =
+          await _client.getJson('/me/requests/${Uri.encodeComponent(id)}', auth: true);
+      return AskedService.fromJson(requestJsonFromMine(json, names, trades, phone: phone));
+    } on ApiException catch (e) {
+      if (e.status == 404) return null;
+      rethrow;
+    }
+  }
+}
+
+/// MY_REQUEST (request-routes.ts) → the document shape `AskedService.fromJson`
+/// reads, plus the fields that exist only on the API (`apiId`, the uploads, the
+/// district and the pin), which `fromJson` reads and `toJson` never writes.
+/// One table:
+///   id → apiId · details → serviceDetails · postedAt → date · cityId →
+///   location (the city's name) · tradeIds → services (the catalogue's labels;
+///   an id it does not know is dropped) · status as is, isOpen derived from it
+///   · sitePhotos / inspirationPhotos → images / inspirationImages and the
+///   uploads beside them · projectTypeKey → projectType · the rest by name ·
+///   customer* : the bearer's own, withheld by the API — [phone] here, names
+///   '' · views: not on the owner's view, 0.
+Map<String, dynamic> requestJsonFromMine(
+  Map<String, dynamic> a,
+  PlaceNames names,
+  TradeNames trades, {
+  required String phone,
+}) {
+  final List<String> services = <String>[];
+  for (final Object? id in (a['tradeIds'] is List ? a['tradeIds'] as List : const <dynamic>[])) {
+    final String? label = id is num ? trades.labels[id.toInt()] : null;
+    if (label != null && !services.contains(label)) services.add(label);
+  }
+  final List<PickedPhoto> site = PickedPhoto.fromView(a['sitePhotos']);
+  final List<PickedPhoto> inspiration = PickedPhoto.fromView(a['inspirationPhotos']);
+  final String status = a['status'] is String ? a['status'] as String : 'pending';
+  return <String, dynamic>{
+    'apiId': a['id'] ?? '',
+    'customerName': '',
+    'customerImageUrl': '',
+    'customerPhone': phone,
+    'serviceDetails': a['details'] ?? '',
+    'date': a['postedAt'] ?? '',
+    'location': names.cityName(a['cityId']),
+    'districtId': a['districtId'],
+    'lat': a['lat'],
+    'lng': a['lng'],
+    'isOpen': status == 'open',
+    'status': status,
+    'completedAt': a['completedAt'] ?? '',
+    'reviewNote': a['reviewNote'] ?? '',
+    'reviewedAt': '',
+    'applicationsCount': a['applicationsCount'] ?? 0,
+    'views': 0,
+    'services': services,
+    'budgetMin': a['budgetMin'] ?? 0,
+    'budgetMax': a['budgetMax'] ?? 0,
+    'images': site.urls,
+    'inspirationImages': inspiration.urls,
+    'siteUploadIds': site.uploadIds,
+    'inspirationUploadIds': inspiration.uploadIds,
+    'isUrgent': a['isUrgent'] == true,
+    'locationUrl': a['locationUrl'] ?? '',
+    'projectType': a['projectTypeKey'] ?? '',
+    'contractScope': a['contractScope'] ?? '',
+    'specs': a['specs'] is Map ? Map<String, dynamic>.from(a['specs'] as Map) : <String, dynamic>{},
+  };
+}

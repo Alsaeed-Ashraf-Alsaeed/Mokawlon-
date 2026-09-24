@@ -1,0 +1,171 @@
+// The users cubit's project writes and own-reads through the API's seams (H4g-2): the address the
+// API answers is kept on the model; the door tells the applicants there, so the cubit does not,
+// while on Firestore the phone still does; a refusal lands by its reason for the form; «طلباتي»
+// and one of mine whole come through the owner seam, Firestore not asked.
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:real_state/data/api/api_client.dart';
+import 'package:real_state/data/api/requests_owner.dart';
+import 'package:real_state/data/api/requests_writes.dart';
+import 'package:real_state/data/models/asked_service_model.dart';
+import 'package:real_state/data/models/company_model.dart';
+import 'package:real_state/data/models/service_application_model.dart';
+import 'package:real_state/data/web_services/users_firestore/notifications_firestore.dart';
+import 'package:real_state/data/web_services/users_firestore/users_firestore.dart';
+import 'package:real_state/logic/users_cubit/user_cubit.dart';
+import 'package:real_state/logic/users_cubit/users_states.dart';
+
+// Declared in backend/etl/fixtures/known-numbers.txt.
+const String _customer = '+966552170078', _applicant = '+966552170080';
+const String _u1 = '01a0c1d2-0000-7000-8000-000000000001';
+const String _id = '01a0c1d2-0000-7000-8000-00000000aa01';
+
+AskedService _one({String apiId = '', String date = '2026-09-24 10:00:00.000000', List<String?> siteUploadIds = const <String?>[]}) =>
+    AskedService.fromJson(<String, dynamic>{
+      'customerName': 'سالم', 'customerPhone': _customer, 'serviceDetails': 'تجديد دورتي مياه بالكامل مع تغيير السباكة', 'date': date,
+      'location': 'الرياض', 'status': 'pending', 'isOpen': false, 'services': <String>['سباكة'],
+      'images': <String>[for (int i = 0; i < siteUploadIds.length; i++) 'https://x/$i.webp'],
+      'apiId': apiId, 'siteUploadIds': siteUploadIds,
+    });
+
+UserModel _me() => UserModel.fromJson(<String, dynamic>{'name': 'سالم', 'phone': _customer, 'location': 'الرياض'});
+
+class _ApiWrites implements RequestsWrites {
+  _ApiWrites({this.refuse});
+  final ApiException? refuse;
+  final List<AskedService> published = <AskedService>[];
+  final List<AskedService> updated = <AskedService>[];
+  @override
+  bool get applicantsAreTold => true;
+  @override
+  Future<String> publish(AskedService request) async {
+    if (refuse != null) throw refuse!;
+    published.add(request);
+    return _id;
+  }
+  @override
+  Future<void> updateContent(AskedService request) async {
+    if (refuse != null) throw refuse!;
+    updated.add(request);
+  }
+}
+
+class _Owner implements RequestsOwnerReads {
+  _Owner({this.mine = const <AskedService>[], this.detail});
+  final List<AskedService> mine;
+  final AskedService? detail;
+  @override
+  Future<QueryPage> fetchMine({required String phone, bool reset = false, AskedServiceFilter filter = AskedServiceFilter.all}) async {
+    if (!reset) return QueryPage.end;
+    return QueryPage(<PageRow>[
+      for (final AskedService r in mine) PageRow(id: r.apiId, data: <String, dynamic>{...r.toJson(), 'apiId': r.apiId}),
+    ], exhausted: true);
+  }
+  @override
+  Future<AskedService?> fetchMineDetail({required String phone, required String id}) async => id == detail?.apiId ? detail : null;
+}
+
+/// Firestore, which the API path must never reach for a project — and which, on its own path,
+/// still tells the applicants from the phone.
+class _Firestore extends UsersFirestore {
+  final List<AskedService> added = <AskedService>[];
+  /// How often the cubit set out to tell the applicants: the read of who they
+  /// are is the first step of that path, and the only one a test without a
+  /// Firebase app can see — the notice itself names `Session.phone`, which
+  /// asks Firebase Auth.
+  int applicantsAsked = 0;
+  @override
+  Future addAskedService(AskedService askedService) async { added.add(askedService); }
+  @override
+  Future<void> updateAskedService(AskedService askedService) async {}
+  @override
+  Future<QueryPage> paginateMyAskedServices({required String phone, bool reset = false, AskedServiceFilter filter = AskedServiceFilter.all}) =>
+      throw StateError('Firestore was asked for «طلباتي» on the API path');
+  @override
+  Future<List<ServiceApplication>> fetchAskedServiceApplications({required String customerPhone, required String serviceDate}) async {
+    applicantsAsked++;
+    return <ServiceApplication>[ServiceApplication.fromJson(<String, dynamic>{'contractorPhone': _applicant, 'contractorName': 'مقاول', 'message': 'عرض'})];
+  }
+}
+
+class _Bell implements NotificationsFirestore {
+  int rang = 0;
+  @override
+  Future<int> createEventForMany({required Iterable<String> recipients, required dynamic event, String? excludePhone}) async {
+    rang++;
+    return recipients.length;
+  }
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// A context that is never mounted: the cubit's toast has nowhere to go.
+class _Ctx implements BuildContext {
+  @override
+  dynamic noSuchMethod(Invocation invocation) => false;
+}
+
+UsersCubit _cubit({RequestsWrites? writes, RequestsOwnerReads? owner, _Bell? bell, _Firestore? firestore}) =>
+    UsersCubit(notificationsFirestore: bell ?? _Bell())
+      ..usersFirestore = firestore ?? _Firestore()
+      ..requestsWrites = writes
+      ..requestsOwner = owner
+      ..currentUserModel = _me();
+
+void main() {
+  test('publish through the API keeps the address the server answered, marks the project pending and lists it in «طلباتي»; Firestore keeps none', () async {
+    final _ApiWrites api = _ApiWrites();
+    final UsersCubit viaApi = _cubit(writes: api, owner: _Owner());
+    final AskedService r = _one(siteUploadIds: const <String?>[_u1]);
+    await viaApi.uploadAskedService(r, _Ctx());
+    expect(<Object?>[r.apiId, r.status.name, viaApi.myAskedServices.single.apiId, api.published.single.siteUploadIds],
+        <Object?>[_id, 'pending', _id, <String?>[_u1]]);
+
+    final _Firestore firestore = _Firestore();
+    final UsersCubit viaFirestore = _cubit(firestore: firestore);
+    final AskedService f = _one();
+    await viaFirestore.uploadAskedService(f, _Ctx());
+    expect(<Object?>[f.apiId, firestore.added.length], <Object?>['', 1]);
+  });
+
+  test('an edit tells the applicants from the door on the API, so the cubit does not even ask who they are; on Firestore the phone still sets out to', () async {
+    final _Bell apiBell = _Bell();
+    final _ApiWrites api = _ApiWrites();
+    final _Firestore apiSide = _Firestore();
+    final UsersCubit viaApi = _cubit(writes: api, owner: _Owner(), bell: apiBell, firestore: apiSide);
+    expect(await viaApi.updateAskedServiceFromCubit(_one(apiId: _id), _Ctx()), isTrue);
+    expect(<int>[api.updated.length, apiSide.applicantsAsked, apiBell.rang], <int>[1, 0, 0]);
+
+    // The Firestore path reads the applicants, as it always did. The notice that follows
+    // names `Session.phone`, which is Firebase Auth's and has no app in a unit test — so the
+    // read is the evidence here, and the bell is the API arm's.
+    final _Firestore firestore = _Firestore();
+    final UsersCubit viaFirestore = _cubit(firestore: firestore);
+    expect(await viaFirestore.updateAskedServiceFromCubit(_one(), _Ctx()), isTrue);
+    expect(firestore.applicantsAsked, 1);
+  });
+
+  test('a refusal lands by its reason, for the form: the edit answers false and says why; a publish throws it and lists nothing', () async {
+    final UsersCubit refused = _cubit(
+        writes: _ApiWrites(refuse: const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'duplicate_request'})), owner: _Owner());
+    expect(await refused.updateAskedServiceFromCubit(_one(apiId: _id), _Ctx()), isFalse);
+    expect(refused.lastRequestFailure, 'duplicate_request');
+    await expectLater(refused.uploadAskedService(_one(), _Ctx()), throwsA(isA<ApiException>()));
+    expect(refused.myAskedServices, isEmpty, reason: 'a refused project was listed as mine');
+  });
+
+  test('«طلباتي» through the owner seam, Firestore not asked; one of mine whole for the form, by its API address', () async {
+    final _Owner owner = _Owner(
+        mine: <AskedService>[_one(apiId: 'a1'), _one(apiId: 'a2', date: '2026-09-23 10:00:00.000000')],
+        detail: _one(apiId: 'a1', siteUploadIds: const <String?>[_u1, null]));
+    final UsersCubit c = _cubit(writes: _ApiWrites(), owner: owner);
+    await c.paginateMyAskedServices(reset: true);
+    expect(c.state, isA<MyAskedServices>());
+    final MyAskedServices mine = c.state as MyAskedServices;
+    expect(mine.askedServices.map((AskedService r) => r.apiId), <String>['a1', 'a2']);
+    expect(<Object?>[mine.completed, mine.error], <Object?>[true, null]);
+    final AskedService whole = (await c.mineDetail(_one(apiId: 'a1')))!;
+    expect(whole.siteUploadIds, <String?>[_u1, null]);
+    expect(await c.mineDetail(_one(apiId: 'zz')), isNull);
+  });
+}

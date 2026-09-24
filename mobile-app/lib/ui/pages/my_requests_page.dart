@@ -767,6 +767,17 @@ class _RequestCard extends StatelessWidget {
       showAlertToast('جارٍ تحميل بياناتك، حاول بعد لحظة', context);
       return;
     }
+    // The WHOLE project, before the form opens (H4g-2): on the API the list
+    // row carries the addresses of its photographs but not the uploads behind
+    // them, nor the fields the form does not show — and D4 replaces the row
+    // wholesale, so a form built from the row would save a wipe. A Firestore
+    // document is already whole; this is one read either way.
+    final AskedService? whole = await usersCubit.mineDetail(askedService);
+    if (!context.mounted) return;
+    if (whole == null) {
+      showAlertToast('تعذّر فتح المشروع، حاول مرة أخرى', context);
+      return;
+    }
     await Navigator.of(context).push(
       MaterialPageRoute<bool>(
         builder: (BuildContext ctx) => BlocProvider<UsersCubit>.value(
@@ -774,7 +785,7 @@ class _RequestCard extends StatelessWidget {
           child: RequestFormPage(
             cubit: usersCubit,
             user: me,
-            existing: askedService,
+            existing: whole,
           ),
         ),
       ),

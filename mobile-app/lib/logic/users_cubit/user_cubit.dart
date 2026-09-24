@@ -10,6 +10,8 @@ import 'package:real_state/data/api/secure_token_store.dart';
 import 'package:real_state/data/api/contractors_api.dart';
 import 'package:real_state/data/api/contractors_reads.dart';
 import 'package:real_state/data/api/photo_uploads.dart';
+import 'package:real_state/data/api/requests_owner.dart';
+import 'package:real_state/data/api/requests_writes.dart';
 import 'package:real_state/data/api/uploads_api.dart';
 import 'package:real_state/data/arabic_text.dart';
 import 'package:real_state/data/models/my_offer.dart';
@@ -75,6 +77,43 @@ class UsersCubit extends Cubit<UserStates> {
       (ApiConfig.enabled
           ? ApiPhotoUploads(UploadsApi(ApiClient.fromEnvironment(tokens: SecureTokenStore())))
           : FirebasePhotoUploads(storage));
+
+  /// Where a customer's project is written, and their own projects read
+  /// (H4g-2): the API's D3/D4 and D9/D10 when the build names one, else the
+  /// same `usersFirestore` — chosen once, on first use, like [contractorsReads].
+  RequestsWrites? requestsWrites;
+  RequestsOwnerReads? requestsOwner;
+  RequestsWrites? _requestsWritesChosen;
+  RequestsOwnerReads? _requestsOwnerChosen;
+  RequestsWrites get _requests => _requestsWritesChosen ??=
+      requestsWrites ?? (ApiConfig.enabled ? RequestsWritesApi.fromEnvironment() : usersFirestore);
+  RequestsOwnerReads get _mine => _requestsOwnerChosen ??=
+      requestsOwner ?? (ApiConfig.enabled ? RequestsOwnerApi.fromEnvironment() : usersFirestore);
+
+  /// Why the last project write was refused, as the code the form's message
+  /// table keys on — the server's `reason` or `code` on the API, the
+  /// exception's code on Firestore. Set by [updateAskedServiceFromCubit] when
+  /// it answers false, so the form can say why rather than only that.
+  String? lastRequestFailure;
+
+  /// One of my projects, whole, for the edit form (H4g-2): on the API with the
+  /// uploads behind both galleries and the fields the form does not show; on
+  /// Firestore the document, which is whole by construction. Null when it is
+  /// not mine, or could not be read — the page says so and does not open a
+  /// form that would save a wipe.
+  Future<AskedService?> mineDetail(AskedService request) async {
+    final UserModel? me = currentUserModel;
+    if (me == null) return null;
+    try {
+      return await _mine.fetchMineDetail(
+        phone: me.phone,
+        id: request.apiId.isNotEmpty ? request.apiId : request.date,
+      );
+    } catch (e, s) {
+      _logError('mineDetail', e, s);
+      return null;
+    }
+  }
 
   /// Writes inbox documents, which is also what triggers push delivery — see
   /// [NotificationEvents]. Held here rather than reached for through a
@@ -225,6 +264,10 @@ class UsersCubit extends Cubit<UserStates> {
     if (error is FirebaseException) {
       return error.code;
     }
+    // The server's refusal by its name (H4g-2): the `reason` a conflict
+    // carries (`unknown_trade`, `duplicate_request`) or else the code — what
+    // `kApiMessages` keys on, as the other cubits describe it.
+    if (error is ApiException) return error.reason ?? error.code;
     return error.toString();
   }
 
@@ -889,7 +932,7 @@ class UsersCubit extends Cubit<UserStates> {
         for (int round = 0;
             round < _askedServicesMaxRoundsPerCall && added < minRowsPerFetch;
             round++) {
-          final QueryPage page = await usersFirestore.paginateMyAskedServices(
+          final QueryPage page = await _mine.fetchMine(
             phone: me,
             reset: isFirstRound,
             filter: wanted,
@@ -2200,7 +2243,10 @@ class UsersCubit extends Cubit<UserStates> {
 
   Future uploadAskedService(
       AskedService askedService, BuildContext context) async {
-    await usersFirestore.addAskedService(askedService);
+    // Through the seam (H4g-2): D3 on the API, which answers the project's
+    // address and keeps it on the model for the edit that follows; Firestore
+    // answers '' — its address is the phone and the date the model already has.
+    askedService.apiId = await _requests.publish(askedService);
     // Telling matching contractors is a Cloud Function's job, and it now fires
     // on APPROVAL rather than on this write — see `onAskedServiceReviewed` in
     // `backend/functions/index.js`. Notifying on create would have sent every matching
@@ -2510,8 +2556,10 @@ class UsersCubit extends Cubit<UserStates> {
     final UserModel? me = currentUserModel;
     if (me == null) return false;
     if (edited.customerPhone != me.phone) return false;
+    lastRequestFailure = null;
     try {
-      await usersFirestore.updateAskedService(edited);
+      // Through the seam (H4g-2): D4 on the API, the document on Firestore.
+      await _requests.updateContent(edited);
 
       for (final List<AskedService> list in <List<AskedService>>[
         askedServices,
@@ -2528,21 +2576,26 @@ class UsersCubit extends Cubit<UserStates> {
           filter: askedServicesFilter));
       _emitMyAskedServices();
 
-      await _notifyApplicants(
-        customerPhone: me.phone,
-        serviceDate: edited.date,
-        event: NotificationEvents.requestEdited(
-          customerName: me.name,
+      // The applicants with a stake are told by the door on the API (0299);
+      // on Firestore the phone tells them, as it always has. Never both, or
+      // every applicant hears of one edit twice.
+      if (!_requests.applicantsAreTold) {
+        await _notifyApplicants(
           customerPhone: me.phone,
           serviceDate: edited.date,
-        ),
-      );
+          event: NotificationEvents.requestEdited(
+            customerName: me.name,
+            customerPhone: me.phone,
+            serviceDate: edited.date,
+          ),
+        );
+      }
       return true;
     } catch (e, s) {
       _logError('updateAskedServiceFromCubit', e, s);
-      if (context.mounted) {
-        showToast('تعذّر حفظ التعديلات', context: context);
-      }
+      // The form says why, in its own line (H4g-2) — the toast that used to
+      // go here said only that, and the form then closed on top of it.
+      lastRequestFailure = _describeError(e);
       return false;
     }
   }

@@ -43,6 +43,24 @@ class PickedPhoto {
     ];
   }
 
+  /// A gallery as an owner read answers it (H4g-2): `{uploadId, url}` per
+  /// photograph since H4a, the bare address before it — a build meeting an
+  /// older server still reads. Anything that is not a photo is dropped.
+  static List<PickedPhoto> fromView(Object? raw) => raw is List
+      ? <PickedPhoto>[
+          for (final Object? p in raw)
+            if (p is String && p.isNotEmpty)
+              PickedPhoto(url: p)
+            else if (p is Map && p['url'] is String && (p['url'] as String).isNotEmpty)
+              PickedPhoto(
+                url: p['url'] as String,
+                uploadId: p['uploadId'] is String && (p['uploadId'] as String).isNotEmpty
+                    ? p['uploadId'] as String
+                    : null,
+              ),
+        ]
+      : const <PickedPhoto>[];
+
   /// The form a draft keeps (H4c-2): the bare address when there is no upload —
   /// so a Firebase build's drafts are byte for byte what they were, and a draft
   /// written today reads back on a build that knows only strings — and a map
