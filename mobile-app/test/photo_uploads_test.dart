@@ -20,30 +20,38 @@ const Map<String, String> _json = <String, String>{'content-type': 'application/
 Tokens _live() => Tokens(accountId: 'a', accessToken: 'acc', accessExpiresAt: DateTime.utc(2027), refreshToken: 'ref', refreshValidUntil: DateTime.utc(2027));
 
 /// A ladder the test decides, written to real files so the uploader reads real bytes.
+/// Each rung is filled with its own byte, so a PUT carrying the wrong rung's bytes at the right
+/// length is caught — lengths alone let a swapped-rung mutant through (mokawlon-c8).
+const int kFullFill = 0x11, kMediumFill = 0x22, kSmallFill = 0x33;
+
 class _Ladder implements PhotoCompressor {
-  _Ladder(this.dir, {this.type = 'image/webp', this.fullBytes = 50, this.sized = true, this.animated = false});
+  _Ladder(this.dir, {this.type = 'image/webp', this.fullBytes = 50, this.sized = true, this.animated = false, this.reencoded = true});
   final Directory dir;
   final String type;
   final int fullBytes;
   final bool sized;
   final bool animated;
+  /// False when the "full" file is the pick untouched — what the platform hands
+  /// back when it could not re-encode.
+  final bool reencoded;
   int calls = 0;
 
-  File _file(String name, int n) => File('${dir.path}/$name')..writeAsBytesSync(Uint8List(n));
+  File _file(String name, int n, int fill) => File('${dir.path}/$name')..writeAsBytesSync(Uint8List(n)..fillRange(0, n, fill));
 
   @override
   Future<LadderedPhoto> ladder(File source, {required String workTag}) async {
     calls++;
     final String ext = type.split('/').last;
     return LadderedPhoto(
-      full: CompressedImage(_file('$workTag-full.$ext', fullBytes), ext, type),
+      full: CompressedImage(_file('$workTag-full.$ext', fullBytes, kFullFill), ext, type),
       smaller: sized
           ? <ImageVariant, CompressedImage>{
-              ImageVariants.medium: CompressedImage(_file('$workTag-m.$ext', 20), ext, type),
-              ImageVariants.small: CompressedImage(_file('$workTag-s.$ext', 7), ext, type),
+              ImageVariants.medium: CompressedImage(_file('$workTag-m.$ext', 20, kMediumFill), ext, type),
+              ImageVariants.small: CompressedImage(_file('$workTag-s.$ext', 7, kSmallFill), ext, type),
             }
           : const <ImageVariant, CompressedImage>{},
       animated: animated,
+      reencoded: reencoded,
     );
   }
 
@@ -52,8 +60,8 @@ class _Ladder implements PhotoCompressor {
 }
 
 class _Rig {
-  _Rig(Directory dir, {String type = 'image/webp', int fullBytes = 50, bool sized = true, bool animated = false})
-      : ladder = _Ladder(dir, type: type, fullBytes: fullBytes, sized: sized, animated: animated);
+  _Rig(Directory dir, {String type = 'image/webp', int fullBytes = 50, bool sized = true, bool animated = false, bool reencoded = true})
+      : ladder = _Ladder(dir, type: type, fullBytes: fullBytes, sized: sized, animated: animated, reencoded: reencoded);
   final _Ladder ladder;
   final List<http.Request> api = <http.Request>[];
   final List<http.Request> puts = <http.Request>[];
@@ -97,7 +105,13 @@ void main() {
     expect(p.url, 'https://files.mokawlon.com/public/images/t2_$_id.webp');
     expect(jsonDecode(r.api.first.body), <String, dynamic>{
       'kind': 'public_image', 'contentType': 'image/webp', 'bytes': 50, 'rungs': <String, dynamic>{'medium': 20, 'small': 7}});
-    expect(<int>[for (final http.Request put in r.puts) put.bodyBytes.length]..sort(), <int>[7, 20, 50]);
+    // Each PUT carries ITS rung's bytes — the URL says which rung, the body says which bytes.
+    expect(r.puts.length, 3);
+    for (final http.Request put in r.puts) {
+      final String key = put.url.path;
+      final (int n, int fill) = key.endsWith('_m.webp') ? (20, kMediumFill) : key.endsWith('_s.webp') ? (7, kSmallFill) : (50, kFullFill);
+      expect(put.bodyBytes, Uint8List(n)..fillRange(0, n, fill), reason: 'the PUT to $key carried another rung\'s bytes');
+    }
     expect(r.ladder.calls, 1, reason: 'compressed once, not per store call');
   });
 
@@ -110,10 +124,14 @@ void main() {
     expect(r.puts.length, 1);
   });
 
-  test('what U1 would refuse is refused first, by its own code, and nothing is sent: an animated GIF, an original the platform could not re-encode, a photo past the ceiling', () async {
+  test('what U1 would refuse is refused first, by its own code, and nothing is sent: an animated GIF, an original the platform could not re-encode — whatever type its extension claims — and a photo past the ceiling', () async {
     for (final _Rig r in <_Rig>[
-      _Rig(dir, type: 'image/gif', sized: false, animated: true),
-      _Rig(dir, type: 'image/heic', sized: false),
+      _Rig(dir, type: 'image/gif', sized: false, animated: true, reencoded: false),
+      _Rig(dir, type: 'image/heic', sized: false, reencoded: false),
+      // THE ORIGINAL, under a type U1 would sign: a camera JPEG the platform could not re-encode
+      // still carries its coordinates, and the type check alone would have let it go (H4c-1 F1).
+      _Rig(dir, type: 'image/jpeg', sized: false, reencoded: false),
+      _Rig(dir, type: 'image/png', sized: false, reencoded: false),
     ]) {
       await expectLater(r.uploads.uploadPublicImage(picked()), _code('unsupported_type'));
       expect(r.api, isEmpty);

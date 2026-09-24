@@ -66,14 +66,24 @@ class ApiPhotoUploads implements PhotoUploads {
     // AN ANIMATED GIF IS NOT SIGNED — 0295 signs WebP, JPEG and PNG — so it is
     // refused by U1's own code before anything is sent. Whether the API should
     // take one (the announcement form offers them) is the owner's to decide.
-    // The ORIGINAL the ladder falls back to goes only when it is one of the
-    // signed types: a HEIC the platform could not re-encode is refused, where
-    // Firebase would have stored it as picked.
-    if (photo.animated || !kApiPhotoTypes.contains(photo.full.contentType)) {
+    //
+    // THE ORIGINAL NEVER GOES. When the platform could not re-encode the pick,
+    // the ladder hands back the file untouched — with everything the camera
+    // wrote into it, the coordinates included — under the type its extension
+    // claims. `keepExif: false` strips that only on the path that re-encodes,
+    // and the server does not read the bytes, so a public image would carry a
+    // person's home. Firebase stores it rather than fail (as it always has); an
+    // API build refuses it as `unsupported_type` — the platform could not read
+    // the file, which is what that code says to the user. That covers the HEIC
+    // case too, where Firebase would have stored it as picked.
+    // (mokawlon-c8, H4c-1 F1.)
+    if (photo.animated || !photo.reencoded || !kApiPhotoTypes.contains(photo.full.contentType)) {
       throw const ApiException(0, 'unsupported_type');
     }
+    // The ceiling is asked of the FILE, before it is read: a 40 MB pick refused
+    // here costs a stat, not a 40 MB allocation on a mid-range phone.
+    if (await photo.full.file.length() > kApiPhotoMaxBytes) throw const ApiException(0, 'upload_too_large');
     final Uint8List full = await photo.full.file.readAsBytes();
-    if (full.length > kApiPhotoMaxBytes) throw const ApiException(0, 'upload_too_large');
     // Both smaller sizes or neither — `LadderedPhoto.smaller` is already all or
     // nothing, and U1 takes the pair or no pair.
     Uint8List? medium, small;

@@ -22,11 +22,21 @@ class CompressedImage {
 /// either store uploads (H4c). Moved out of `Storage` whole, so the Firebase
 /// upload and the API upload compress the same bytes the same way.
 class LadderedPhoto {
-  const LadderedPhoto({required this.full, required this.smaller, this.animated = false});
+  const LadderedPhoto({required this.full, required this.smaller, this.animated = false, this.reencoded = true});
 
   /// The full size — WebP, else JPEG, else the ORIGINAL file when the platform
-  /// could not re-encode it (`CompressedImage.contentType` then says what it is).
+  /// could not re-encode it (`CompressedImage.contentType` then says what it is,
+  /// and [reencoded] says that this is what happened).
   final CompressedImage full;
+
+  /// Whether [full] was written by the ladder, or is the picked file untouched.
+  /// The distinction is what the file CARRIES: re-encoding drops what the camera
+  /// wrote into it (`keepExif: false` — the coordinates included), and the
+  /// original keeps all of it, under the type its extension claims. Firebase
+  /// stores the original rather than fail the upload; an API build refuses it,
+  /// because a public image is not the place for a person's home
+  /// (mokawlon-c8, H4c-1 F1).
+  final bool reencoded;
 
   /// The smaller rungs, in the full size's format. EMPTY unless every rung was
   /// made: the `t2_` marker promises siblings, and a partial set would send a
@@ -62,7 +72,8 @@ class PlatformPhotoCompressor implements PhotoCompressor {
     // smaller rungs either: the scheme marker is a promise that every rung
     // exists and animates, and a static thumbnail of an animated ad breaks it.
     if (extensionOf(source.absolute.path) == 'gif') {
-      return LadderedPhoto(full: asIs(source), smaller: const <ImageVariant, CompressedImage>{}, animated: true);
+      return LadderedPhoto(
+          full: asIs(source), smaller: const <ImageVariant, CompressedImage>{}, animated: true, reencoded: false);
     }
 
     final String workBase = '${pathWithoutExtension(source.absolute.path)}_$workTag';
@@ -75,15 +86,17 @@ class PlatformPhotoCompressor implements PhotoCompressor {
     // Full size first, because it decides the format. WebP is preferred but
     // falls back to JPEG on inputs the platform cannot encode, and every
     // smaller rung has to follow it so the derived paths' extensions are right.
-    final CompressedImage full = await _compressVariant(
-          source,
-          sourceSize: sourceSize,
-          variant: ImageVariants.full,
-          outBase: '${workBase}_${ImageVariants.full.name}',
-        ) ??
-        // Compression can legitimately fail (an input the platform cannot
-        // decode). Uploading the original beats crashing the upload.
-        asIs(source);
+    final CompressedImage? encoded = await _compressVariant(
+      source,
+      sourceSize: sourceSize,
+      variant: ImageVariants.full,
+      outBase: '${workBase}_${ImageVariants.full.name}',
+    );
+    // Compression can legitimately fail (an input the platform cannot decode).
+    // Uploading the original beats crashing the upload — and the result SAYS it
+    // is the original, because that file still carries what the camera wrote
+    // into it; see [LadderedPhoto.reencoded] for who may send it.
+    final CompressedImage full = encoded ?? asIs(source);
 
     // The rest of the ladder, compressed before any upload starts so they can
     // then all go up together.
@@ -101,7 +114,8 @@ class PlatformPhotoCompressor implements PhotoCompressor {
     }
     // All or nothing — see [LadderedPhoto.smaller].
     final bool complete = smaller.length == ImageVariants.ladder.length - 1;
-    return LadderedPhoto(full: full, smaller: complete ? smaller : const <ImageVariant, CompressedImage>{});
+    return LadderedPhoto(
+        full: full, smaller: complete ? smaller : const <ImageVariant, CompressedImage>{}, reencoded: encoded != null);
   }
 
   @override
