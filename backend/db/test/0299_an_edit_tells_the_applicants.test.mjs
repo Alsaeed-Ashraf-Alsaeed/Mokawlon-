@@ -157,9 +157,9 @@ describe('0299 an edit tells the applicants', () => {
       [id.pending, p])).rows[0].n, 300);
     // THE INDEX'S SHAPE, not its name (H4b-1).
     const { rows: [{ indexdef }] } = await db.query(
-      "SELECT indexdef FROM pg_indexes WHERE indexname = 'notifications_request_edit_recent'");
-    assert.match(indexdef, /\(account_id, target_id, created_at\) WHERE \(\(type = 'requestUpdate'::notification_type\) AND \(NOT by_system\)\)/,
-      `notifications_request_edit_recent is not the shape the check reads: ${indexdef}`);
+      "SELECT indexdef FROM pg_indexes WHERE indexname = 'notifications_request_told'");
+    assert.match(indexdef, /\(account_id, target_id, title, created_at\) WHERE \(\(type = 'requestUpdate'::notification_type\) AND \(NOT by_system\)\)/,
+      `notifications_request_told is not the shape the check reads: ${indexdef}`);
     // The check's own predicate, as the definer runs it — the owner, so no policy in the way.
     const plan = (await db.query(
       `EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)
@@ -168,9 +168,12 @@ describe('0299 an edit tells the applicants', () => {
           AND n.title = $3 AND n.created_at > now() - interval '15 minutes'`, [id.pending, p, TITLE])).rows[0]['QUERY PLAN'][0].Plan;
     const nodes = []; (function walk(x) { nodes.push(x); (x.Plans ?? []).forEach(walk); })(plan);
     const scan = nodes.find((x) => x['Relation Name'] === 'notifications');
-    assert.equal(scan['Index Name'], 'notifications_request_edit_recent', `the check read notifications by ${scan['Node Type']}`);
+    // The index node whatever shape the plan takes — an Index Scan carries its relation and its
+    // index, a bitmap plan splits them over two nodes — and NO node filters anything away.
+    const probe = nodes.find((x) => x['Index Name'] !== undefined);
+    assert.equal(probe?.['Index Name'], 'notifications_request_told', `the check read notifications by ${nodes.map((x) => x['Node Type']).join(' > ')}`);
     assert.equal(scan['Actual Rows'], 0);
-    assert.equal(scan['Rows Removed by Filter'] ?? 0, 0,
+    for (const x of nodes) assert.equal(x['Rows Removed by Filter'] ?? 0, 0,
       'the check examined old notices the index should have kept it from — the range is not in the index');
     // And on that inbox the door still tells the applicant: three hundred old notices are not "already".
     assert.equal(await tell(id.customer, p), 2);

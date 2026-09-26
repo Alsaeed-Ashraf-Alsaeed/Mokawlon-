@@ -412,8 +412,6 @@ export async function completeRequest(
   await tx.query('SAVEPOINT request_finish');
   try {
     await tx.query('SELECT request_complete($1, $2)', [id, title ?? null]);
-    await tx.query('RELEASE SAVEPOINT request_finish');
-    return { outcome: 'completed' };
   } catch (err) {
     await tx.query('ROLLBACK TO SAVEPOINT request_finish');
     const e = err as { code?: string; constraint?: string } | null;
@@ -427,15 +425,42 @@ export async function completeRequest(
       default: throw err;
     }
   }
+  // THE HIRE IS TOLD BY THE DOOR (0300) — after the completion, in this transaction. Firebase's
+  // phone wrote `projectCompleted` to the contractor; the API's cannot. Outside the switch above
+  // on purpose: that switch is a claim about the SET of refusals `request_complete` makes, pinned
+  // by the closed-set test, and this door's refusals are unreachable here — the project was just
+  // completed, and it is the caller's. One that fired anyway is a 500, and the transaction, the
+  // completion with it, rolls back: nobody is credited without being told.
+  await tx.query('SELECT request_complete_tells_contractor($1)', [id]);
+  await tx.query('RELEASE SAVEPOINT request_finish');
+  return { outcome: 'completed' };
 }
 
 /** D7. Off the board for good, and both galleries let go with it (0256). */
 export async function withdrawRequest(tx: Queryer, id: string): Promise<'withdrawn' | 'unknown'> {
-  const { rows: [r] } = await tx.query('SELECT request_withdraw($1) AS outcome', [id]);
-  if (r?.outcome !== 'withdrawn' && r?.outcome !== 'unknown') {
-    throw new Error(`request_withdraw answered '${String(r?.outcome)}'`);
+  await tx.query('SAVEPOINT request_withdraw');
+  // THE APPLICANTS ARE TOLD FIRST (0300). The door tells the people with a stake in a LIVE
+  // project of the caller's, and after the withdrawal there is none — the phone read them before
+  // its delete for the same reason (`_applicantsOrEmpty`). Its refusal IS the withdrawal's answer:
+  // not yours, not there and already withdrawn are one `unknown`, so a second DELETE is still a
+  // 404 and tells nobody twice.
+  try {
+    await tx.query('SELECT request_withdraw_tells_applicants($1)', [id]);
+  } catch (err) {
+    await tx.query('ROLLBACK TO SAVEPOINT request_withdraw');
+    if ((err as { constraint?: string } | null)?.constraint === 'request_is_yours') return 'unknown';
+    throw err;
   }
-  return r.outcome;
+  const { rows: [r] } = await tx.query('SELECT request_withdraw($1) AS outcome', [id]);
+  if (r?.outcome === 'withdrawn') {
+    await tx.query('RELEASE SAVEPOINT request_withdraw');
+    return 'withdrawn';
+  }
+  // Unreachable — the row is locked, live and the caller's — but a withdrawal that refused must
+  // not leave its notices standing beside a project that is still on the board.
+  await tx.query('ROLLBACK TO SAVEPOINT request_withdraw');
+  if (r?.outcome === 'unknown') return 'unknown';
+  throw new Error(`request_withdraw answered '${String(r?.outcome)}'`);
 }
 
 export type OpenOutcome = { outcome: 'set'; status: string } | { outcome: 'unknown' | 'not_toggleable' };

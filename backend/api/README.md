@@ -446,6 +446,18 @@ all, so an unhandled raise is a 500 and matching English would be a denylist ove
 The last two are other sessions' findings, enforced in the door and answered separately so a
 customer is told which applies. Do not fold them together.
 
+**Both tell the people they concern, from their own doors** (H4h-2, 0300). Firebase's phone
+wrote `requestWithdrawn` to every applicant before its delete and `projectCompleted` to the hire
+after a completion; the API's cannot write another account's inbox, and 0256's doors tell nobody.
+Neither body was edited — `request_withdraw` is pinned body to body with its three siblings, and
+`request_complete` against 0256 — so core calls two more doors in the same transaction:
+`request_withdraw_tells_applicants` BEFORE the withdrawal (it tells the pending quotes and the
+hire of a LIVE project of the caller's, so a second DELETE is refused there and is still a 404 that
+tells nobody twice), and `request_complete_tells_contractor` AFTER the completion (the live hire,
+once per contractor per project, for ever). The completion's teller is called outside the
+closed-set switch on purpose: its refusals are unreachable there, and one that fired would roll
+the completion back with it rather than finish a job nobody was told about.
+
 **A moderator's second factor (A7) needs `TOTP_KEK`**: 32 bytes of base64, kept with
 the other secrets. Unset, `POST /api/v1/auth/elevate` alone answers 503
 `not_configured`. Moderators enrol from a machine holding the owner URL and that key,

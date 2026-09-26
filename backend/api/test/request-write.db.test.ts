@@ -556,4 +556,44 @@ describe('finishing and withdrawing a project (D6, D7)', () => {
       headers: me.headers, payload: draft({ details: 'تعديل مشروع مسحوب من اللوحة' }) })).statusCode, 404);
     await app.close();
   });
+
+  test('withdrawing tells the applicant with a stake, once; completing tells the hire — by the doors, in the same transaction (H4h-2)', async (t) => {
+    if (needDb(t)) return;
+    const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
+    try {
+      // A contractor, made by the owner: quoting (D13) and hiring (D16) are other suites'.
+      const them = (await owner!.query(
+        `INSERT INTO accounts (phone, name, is_canary) VALUES ($1, 'مقاول', true)
+         ON CONFLICT (phone) DO UPDATE SET name = excluded.name RETURNING id`, [STRANGER])).rows[0].id as string;
+      await owner!.query('INSERT INTO contractor_profiles (account_id) VALUES ($1) ON CONFLICT DO NOTHING', [them]);
+      const told = async (title: string, target: string | null) => Number((await owner!.query(
+        `SELECT count(*) AS n FROM notifications
+          WHERE account_id = $1 AND type = 'requestUpdate' AND title = $2 AND target_id IS NOT DISTINCT FROM $3::uuid`,
+        [them, title, target])).rows[0].n);
+
+      // D7 — a published project with a pending quote on it.
+      const posted = await post(app, draft({ details: 'ترميم سور المنزل الخارجي وإعادة دهانه بالكامل' }));
+      assert.equal(posted.statusCode, 200, posted.body);
+      const gone = posted.json().id as string;
+      await owner!.query("UPDATE requests SET status = 'open', published_at = now() WHERE id = $1", [gone]);
+      await owner!.query("INSERT INTO applications (request_id, contractor_id, message, price) VALUES ($1, $2, 'عرض', 1000)", [gone, them]);
+      const before = await told('تم حذف الطلب', null);
+      assert.equal((await app.inject({ method: 'DELETE', url: `/api/v1/requests/${gone}`, headers: me.headers })).statusCode, 204);
+      assert.equal(await told('تم حذف الطلب', null), before + 1, 'the applicant was not told the project was taken down');
+      // Twice over is still a 404 — and it tells nobody a second time.
+      assert.equal((await app.inject({ method: 'DELETE', url: `/api/v1/requests/${gone}`, headers: me.headers })).statusCode, 404);
+      assert.equal(await told('تم حذف الطلب', null), before + 1, 'a second DELETE told the applicant again');
+
+      // D6 — in progress with that contractor as the hire, and no payment plan: the lump-sum case.
+      const second = await post(app, draft({ details: 'تركيب مظلات سيارات في الفناء الأمامي للمنزل' }));
+      assert.equal(second.statusCode, 200, second.body);
+      const done = second.json().id as string;
+      await owner!.query("UPDATE requests SET status = 'inProgress', published_at = now(), reviewed_at = now() WHERE id = $1", [done]);
+      await owner!.query('INSERT INTO engagements (request_id, customer_id, contractor_id) VALUES ($1, $2, $3)', [done, me.id, them]);
+      assert.equal(await told('تم إنجاز المشروع', done), 0);
+      const finished = await app.inject({ method: 'POST', url: `/api/v1/requests/${done}/complete`, payload: {}, headers: me.headers });
+      assert.equal(finished.statusCode, 200, finished.body);
+      assert.equal(await told('تم إنجاز المشروع', done), 1, 'the hire was not told the project was finished');
+    } finally { await app.close(); }
+  });
 });
