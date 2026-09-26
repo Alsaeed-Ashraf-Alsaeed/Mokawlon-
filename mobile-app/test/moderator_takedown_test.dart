@@ -1,0 +1,290 @@
+// A takedown stays with the moderator; an author's delete goes through the writes (H4h-1).
+//
+// The cubits' deletes serve two callers. The author's goes through the board's writes — the API's
+// H7, G10 and I6 on an API build — and those routes are the AUTHOR'S alone, taking only the API's
+// ids. The moderator's queue is read and decided on Firestore on every build, so its takedown has
+// to stay there. Which one a press reaches is decided by the PAGE, by a flag at four call sites:
+// the three admin queues and the public announcement page. These tests press the real button on
+// each and read which store was asked — the call site is held by a test, not by reading.
+import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:real_state/data.dart';
+import 'package:real_state/data/api/listings_writes.dart';
+import 'package:real_state/data/api/properties_writes.dart';
+import 'package:real_state/data/api/sponsored_ads_writes.dart';
+import 'package:real_state/data/models/listing_model.dart';
+import 'package:real_state/data/models/property_model.dart';
+import 'package:real_state/data/models/sponsored_ad_model.dart';
+import 'package:real_state/data/web_services/users_firestore/listings_firestore.dart';
+import 'package:real_state/data/web_services/users_firestore/notifications_firestore.dart';
+import 'package:real_state/data/web_services/users_firestore/properties_firestore.dart';
+import 'package:real_state/data/web_services/users_firestore/sponsored_ads_firestore.dart';
+import 'package:real_state/logic/listings_cubit/listings_cubit.dart';
+import 'package:real_state/logic/listings_cubit/listings_states.dart';
+import 'package:real_state/logic/properties_cubit/properties_cubit.dart';
+import 'package:real_state/logic/properties_cubit/properties_states.dart';
+import 'package:real_state/logic/sponsored_cubit/sponsored_cubit.dart';
+import 'package:real_state/logic/sponsored_cubit/sponsored_states.dart';
+import 'package:real_state/logic/users_cubit/user_cubit.dart';
+import 'package:real_state/main.dart' show userPhone, isGuestUser;
+import 'package:real_state/ui/pages/listings_admin_page.dart';
+import 'package:real_state/ui/pages/properties_admin_page.dart';
+import 'package:real_state/ui/pages/sponsored_ad_page.dart';
+import 'package:real_state/ui/pages/sponsored_admin_page.dart';
+
+// The moderator phone the other admin-screen tests use (in `Moderators.phones`), and a declared
+// fixture for the author — backend/etl/fixtures/known-numbers.txt.
+const String _admin = '+966559020008';
+const String _author = '+966500000001';
+/// A Firestore document id — the shape the moderator's queue rows carry, and not the uuid H7,
+/// G10 and I6 take.
+const String _queueId = 'fsQueueDoc0000000001';
+
+class _Silent implements NotificationsFirestore {
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _ListingsFs implements ListingsFirestore {
+  final List<String> removed = <String>[];
+  @override
+  Future<void> remove(String id) async => removed.add(id);
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _ListingsApi implements ListingsWrites {
+  final List<String> removed = <String>[];
+  @override
+  bool get moderatorsAreTold => true;
+  @override
+  Future<String> publish(Listing listing) async => '';
+  @override
+  Future<void> updateContent(Listing listing) async {}
+  @override
+  Future<void> setAvailability(String id, {bool? isActive, ListingDealStatus? dealStatus}) async {}
+  @override
+  Future<void> remove(String id) async => removed.add(id);
+}
+
+class _PropertiesFs implements PropertiesFirestore {
+  final List<String> deleted = <String>[];
+  @override
+  Future<void> delete(String id) async => deleted.add(id);
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _PropertiesApi implements PropertiesWrites {
+  final List<String> deleted = <String>[];
+  @override
+  bool get moderatorsAreTold => true;
+  @override
+  Future<String> publish(Property property) async => '';
+  @override
+  Future<void> updateContent(Property property) async {}
+  @override
+  Future<void> setOwnerFlags({required String id, bool? isActive, PropertyDealStatus? dealStatus}) async {}
+  @override
+  Future<void> delete(String id) async => deleted.add(id);
+}
+
+class _AdsFs implements SponsoredAdsFirestore {
+  final List<String> deleted = <String>[];
+  @override
+  Future<void> delete(String id) async => deleted.add(id);
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _AdsApi implements SponsoredAdsWrites {
+  final List<String> deleted = <String>[];
+  @override
+  bool get moderatorsAreTold => true;
+  @override
+  Future<String> publish(SponsoredAd ad) async => '';
+  @override
+  Future<void> updateContent(SponsoredAd ad) async {}
+  @override
+  Future<void> setActive({required String id, required bool isActive}) async {}
+  @override
+  Future<void> delete(String id) async => deleted.add(id);
+}
+
+/// The providers ABOVE the navigator, so a page pushed as a route — as the app pushes the
+/// announcement page — reads them, and its `pop()` after a delete has somewhere to return to.
+Future<void> _pump(WidgetTester tester, List<BlocProvider<dynamic>> providers, Widget page, {bool pushed = false}) async {
+  await tester.pumpWidget(
+    MultiBlocProvider(
+      providers: providers,
+      child: ScreenUtilInit(
+        designSize: const Size(400, 800),
+        builder: (BuildContext context, Widget? _) => MaterialApp(
+          locale: const Locale('ar'),
+          home: Directionality(
+            textDirection: TextDirection.rtl,
+            child: pushed
+                ? Builder(
+                    builder: (BuildContext ctx) => Scaffold(
+                      body: Center(
+                        child: ElevatedButton(
+                          onPressed: () => Navigator.of(ctx).push(MaterialPageRoute<void>(builder: (_) => page)),
+                          child: const Text('افتح'),
+                        ),
+                      ),
+                    ),
+                  )
+                : page,
+          ),
+        ),
+      ),
+    ),
+  );
+  await tester.pump();
+  if (pushed) {
+    await tester.tap(find.text('افتح'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+  }
+}
+
+/// Emits the queue state the way the existing admin-screen tests do: twice-pumped, because the
+/// listener's `setState` and the frame that rebuilds with it are two frames.
+Future<void> _settleState(WidgetTester tester) async {
+  await tester.pump();
+  await tester.pump();
+}
+
+/// Confirm the dialog, let the delete land, and drain the toast's four-second timer so no timer
+/// outlives the test.
+Future<void> _confirm(WidgetTester tester, String confirmText) async {
+  await tester.pump(const Duration(milliseconds: 300));
+  await tester.tap(find.text(confirmText));
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 300));
+  await tester.pump(const Duration(seconds: 5));
+}
+
+Listing _listing() => Listing.fromJson(<String, dynamic>{
+      'ownerPhone': _author, 'ownerName': 'مورد', 'title': 'حديد تسليح للبيع', 'description': 'وصف كافٍ للاختبار',
+      'category': 'cement', 'offerType': 'sale', 'condition': 'new', 'city': 'الرياض', 'placeTags': <String>['الرياض'],
+      'images': <String>['https://x/a.webp'], 'price': 100, 'quantity': 5, 'date': '2026-09-01 10:00:00.000000',
+      'expiresAt': '', 'status': 'pending', 'isActive': true,
+    }, id: _queueId);
+
+Property _property() => Property.fromJson(<String, dynamic>{
+      'ownerPhone': _author, 'ownerName': 'معلن', 'title': 'شقة 3 غرف حي النرجس', 'description': 'ثلاث غرف ومجلس',
+      'contactPhone': '0500000001', 'advertiserRole': 'owner', 'propertyType': 'apartment', 'offerType': 'sale',
+      'city': 'الرياض', 'district': 'النرجس', 'area': 150, 'price': 900000,
+      'images': <String>['https://x/a.webp', 'https://x/b.webp', 'https://x/c.webp'],
+      'adLicenseNumber': '7200012345', 'adLicenseExpiry': '2999-01-01 00:00:00.000',
+      'date': '2026-09-01 10:00:00.000000', 'expiresAt': '', 'status': 'pending', 'isActive': true,
+    }, id: _queueId);
+
+SponsoredAd _ad({String id = _queueId}) => SponsoredAd(
+      id: id, title: 'مقاول تشطيبات', details: 'تنفيذ تشطيبات فلل وشقق بالرياض بخبرة عشر سنوات.',
+      publisherPhone: _author, publisherName: 'السعيد', location: 'الرياض', price: '5000',
+      status: SponsoredAdStatus.approved, isActive: true, expiresAt: '2999-01-01 00:00:00.000000',
+      date: '2026-08-31 10:00:00.000000');
+
+void main() {
+  setUp(() => ModeratorSession.instance.elevatedUntilForTest = DateTime.now().add(const Duration(hours: 1)));
+  tearDown(() => ModeratorSession.instance.elevatedUntilForTest = null);
+  final String? savedPhone = userPhone;
+  final bool savedGuest = isGuestUser;
+  tearDown(() {
+    userPhone = savedPhone;
+    isGuestUser = savedGuest;
+  });
+
+  testWidgets('the listings queue: «حذف نهائي» reaches Firestore, where the queue is — never H7', (WidgetTester tester) async {
+    userPhone = _admin;
+    isGuestUser = false;
+    final _ListingsFs fs = _ListingsFs();
+    final _ListingsApi api = _ListingsApi();
+    final ListingsCubit cubit = ListingsCubit(listingsFirestore: fs, listingsWrites: api, notificationsFirestore: _Silent());
+    cubit.bind(_admin);
+    addTearDown(cubit.close);
+    await _pump(tester, <BlocProvider<dynamic>>[BlocProvider<ListingsCubit>.value(value: cubit)], const ListingsAdminPage());
+    cubit.emit(ListingsAdminState(listings: <Listing>[_listing()], filter: ListingStatus.pending, completed: true));
+    await _settleState(tester);
+    await tester.tap(find.text('حذف'));
+    await _confirm(tester, 'حذف نهائي');
+    expect(<List<String>>[fs.removed, api.removed], <List<String>>[<String>[_queueId], <String>[]]);
+  });
+
+  testWidgets('the properties queue: «حذف نهائي» reaches Firestore, where the queue is — never G10', (WidgetTester tester) async {
+    userPhone = _admin;
+    isGuestUser = false;
+    final _PropertiesFs fs = _PropertiesFs();
+    final _PropertiesApi api = _PropertiesApi();
+    final PropertiesCubit cubit = PropertiesCubit(propertiesFirestore: fs, propertiesWrites: api, notificationsFirestore: _Silent());
+    final UsersCubit users = UsersCubit();
+    cubit.bind(_admin);
+    addTearDown(cubit.close);
+    addTearDown(users.close);
+    await _pump(tester, <BlocProvider<dynamic>>[
+      BlocProvider<PropertiesCubit>.value(value: cubit),
+      BlocProvider<UsersCubit>.value(value: users),
+    ], const PropertiesAdminPage());
+    cubit.emit(PropertiesAdminState(properties: <Property>[_property()], filter: PropertyFilter.pending, completed: true));
+    await _settleState(tester);
+    await tester.tap(find.text('حذف'));
+    await _confirm(tester, 'حذف نهائي');
+    expect(<List<String>>[fs.deleted, api.deleted], <List<String>>[<String>[_queueId], <String>[]]);
+  });
+
+  testWidgets('the announcements queue: «حذف نهائي» reaches Firestore, where the queue is — never I6', (WidgetTester tester) async {
+    userPhone = _admin;
+    isGuestUser = false;
+    final _AdsFs fs = _AdsFs();
+    final _AdsApi api = _AdsApi();
+    final SponsoredCubit cubit = SponsoredCubit(adsFirestore: fs, notificationsFirestore: _Silent(), adsWrites: api);
+    final UsersCubit users = UsersCubit();
+    cubit.bind(_admin);
+    addTearDown(cubit.close);
+    addTearDown(users.close);
+    await _pump(tester, <BlocProvider<dynamic>>[
+      BlocProvider<SponsoredCubit>.value(value: cubit),
+      BlocProvider<UsersCubit>.value(value: users),
+    ], const SponsoredAdminPage());
+    cubit.emit(SponsoredAdminState(ads: <SponsoredAd>[_ad()], filter: SponsoredAdFilter.pending, completed: true));
+    await _settleState(tester);
+    await tester.tap(find.text('حذف'));
+    await _confirm(tester, 'حذف نهائي');
+    expect(<List<String>>[fs.deleted, api.deleted], <List<String>>[<String>[_queueId], <String>[]]);
+  });
+
+  group('the public announcement page', () {
+    Future<(_AdsFs, _AdsApi)> pressDelete(WidgetTester tester, {required String viewer}) async {
+      userPhone = viewer;
+      isGuestUser = false;
+      final _AdsFs fs = _AdsFs();
+      final _AdsApi api = _AdsApi();
+      final SponsoredCubit cubit = SponsoredCubit(adsFirestore: fs, notificationsFirestore: _Silent(), adsWrites: api);
+      final UsersCubit users = UsersCubit();
+      cubit.bind(viewer);
+      addTearDown(cubit.close);
+      addTearDown(users.close);
+      await _pump(tester, <BlocProvider<dynamic>>[
+        BlocProvider<SponsoredCubit>.value(value: cubit),
+        BlocProvider<UsersCubit>.value(value: users),
+      ], SponsoredAdPage(ad: _ad(id: 'ad-on-the-page')), pushed: true);
+      await tester.tap(find.byIcon(Icons.delete_outline));
+      await _confirm(tester, 'حذف');
+      return (fs, api);
+    }
+
+    testWidgets('the author\'s delete goes through the writes — I6 on the API', (WidgetTester tester) async {
+      final (_AdsFs fs, _AdsApi api) = await pressDelete(tester, viewer: _author);
+      expect(<List<String>>[fs.deleted, api.deleted], <List<String>>[<String>[], <String>['ad-on-the-page']]);
+    });
+
+    testWidgets('a moderator\'s takedown on somebody else\'s announcement stays with the moderator\'s store', (WidgetTester tester) async {
+      final (_AdsFs fs, _AdsApi api) = await pressDelete(tester, viewer: _admin);
+      expect(<List<String>>[fs.deleted, api.deleted], <List<String>>[<String>['ad-on-the-page'], <String>[]]);
+    });
+  });
+}

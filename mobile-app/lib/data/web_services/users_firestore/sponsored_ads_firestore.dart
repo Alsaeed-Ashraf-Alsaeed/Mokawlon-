@@ -212,6 +212,7 @@ class SponsoredAdsFirestore implements SponsoredAdsWrites, SponsoredAdsOwnerRead
   /// The author's own pause switch. See [SponsoredAd.isActive] — this must not
   /// touch [SponsoredAd.status], because pausing is not withdrawing from
   /// review and resuming must not require a second approval.
+  @override
   Future<void> setActive({required String id, required bool isActive}) async {
     await _ads.doc(id).update(<String, dynamic>{'isActive': isActive});
   }
@@ -235,6 +236,7 @@ class SponsoredAdsFirestore implements SponsoredAdsWrites, SponsoredAdsOwnerRead
 
   /// Removes an announcement outright. The author's own delete, and the
   /// admin's takedown, are the same operation.
+  @override
   Future<void> delete(String id) async {
     await _ads.doc(id).delete();
   }

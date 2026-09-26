@@ -152,6 +152,14 @@ class ApiClient {
 
   /// Any JSON method — POST, PATCH, PUT, DELETE — through the one path that
   /// attaches the bearer and refreshes once, so no verb grows its own rule.
+  /// A DELETE with no body (H4h): the routes that take one answer 204 and
+  /// nothing else, so an empty answer is the success, not a fault.
+  Future<void> delete(String path, {bool auth = false}) => _send(
+        (Map<String, String> headers) => _client.delete(Uri.parse('$baseUrl$path'), headers: headers),
+        auth: auth,
+        noContent: true,
+      );
+
   Future<Map<String, dynamic>> sendJson(
     String method,
     String path,

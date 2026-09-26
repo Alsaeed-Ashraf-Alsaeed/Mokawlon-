@@ -158,4 +158,29 @@ void main() {
     await expectLater(s.api().publish(_draft(uploadIds: const <String?>[null, null])), _code('photo_not_uploaded'));
     expect(s.writes, isEmpty);
   });
+
+  test('H6 (H4h-1): PATCH /listings/:id/availability with only what changed; nothing to say sends nothing', () async {
+    final _Server s = _Server((http.Request req) =>
+        http.Response(jsonEncode(<String, dynamic>{'isActive': true, 'dealStatus': 'sold'}), 200, headers: _json));
+    await s.api().setAvailability('L9', dealStatus: ListingDealStatus.sold);
+    final http.Request patch = s.writes.single;
+    expect(<Object?>[patch.method, patch.url.path, patch.headers['authorization']],
+        <Object?>['PATCH', '/api/v1/listings/L9/availability', 'Bearer acc']);
+    expect(jsonDecode(patch.body), <String, dynamic>{'dealStatus': 'sold'});
+    await s.api().setAvailability('L9', isActive: false);
+    expect(jsonDecode(s.writes.last.body), <String, dynamic>{'isActive': false});
+    await s.api().setAvailability('L9');
+    expect(s.writes.length, 2, reason: 'an empty change was sent — the route refuses an empty body');
+  });
+
+  test('H7 (H4h-1): DELETE /listings/:id with no body, 204 is the success; not mine is not_found', () async {
+    final _Server s = _Server((http.Request req) => http.Response('', 204));
+    await s.api().remove('L9');
+    final http.Request del = s.writes.single;
+    expect(<Object?>[del.method, del.url.path, del.body, del.headers['authorization']],
+        <Object?>['DELETE', '/api/v1/listings/L9', '', 'Bearer acc']);
+    final _Server r = _Server((http.Request req) =>
+        http.Response(jsonEncode(<String, dynamic>{'error': <String, dynamic>{'code': 'not_found'}}), 404, headers: _json));
+    await expectLater(r.api().remove('L9'), _code('not_found'));
+  });
 }

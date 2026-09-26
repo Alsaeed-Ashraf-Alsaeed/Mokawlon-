@@ -163,8 +163,10 @@ class _SponsoredAdPageState extends State<SponsoredAdPage> {
     );
     if (!confirmed || !mounted) return;
 
+    // The publisher's own delete goes to the API on an API build; a moderator's
+    // stays where the moderator's queue is (H4h-1).
     final NavigatorState navigator = Navigator.of(context);
-    final bool ok = await context.read<SponsoredCubit>().deleteAd(ad);
+    final bool ok = await context.read<SponsoredCubit>().deleteAd(ad, asModerator: !_isMine);
     if (!mounted) return;
     if (!ok) {
       showAlertToast('تعذر حذف الإعلان', context);

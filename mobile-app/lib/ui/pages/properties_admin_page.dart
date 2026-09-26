@@ -378,7 +378,7 @@ class _PropertiesAdminPageState extends State<PropertiesAdminPage> {
 
     setState(() => _busyIds.add(property.id));
     final bool ok =
-        await context.read<PropertiesCubit>().deleteProperty(property);
+        await context.read<PropertiesCubit>().deleteProperty(property, asModerator: true);
     if (!mounted) return;
     setState(() => _busyIds.remove(property.id));
     if (ok) {

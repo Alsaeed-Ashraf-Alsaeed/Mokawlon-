@@ -140,7 +140,7 @@ class _SponsoredAdminPageState extends State<SponsoredAdminPage> {
     if (!confirmed || !mounted) return;
 
     setState(() => _busyIds.add(ad.id));
-    final bool ok = await context.read<SponsoredCubit>().deleteAd(ad);
+    final bool ok = await context.read<SponsoredCubit>().deleteAd(ad, asModerator: true);
     if (!mounted) return;
     setState(() => _busyIds.remove(ad.id));
     if (ok) {

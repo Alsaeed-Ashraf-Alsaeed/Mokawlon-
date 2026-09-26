@@ -275,6 +275,7 @@ class ListingsFirestore implements ListingsReads, ListingsWrites, ListingsOwnerR
 
   /// Pause, resume, or mark sold. Deliberately does NOT re-enter review —
   /// marking a load of cement sold must not need an admin.
+  @override
   Future<void> setAvailability(
     String id, {
     bool? isActive,
@@ -315,6 +316,7 @@ class ListingsFirestore implements ListingsReads, ListingsWrites, ListingsOwnerR
     await _listings.doc(id).update(data);
   }
 
+  @override
   Future<void> remove(String id) => _listings.doc(id).delete();
 
   /// Counts one opening of the detail page.

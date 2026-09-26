@@ -7,14 +7,24 @@ import 'places_api.dart';
 import 'secure_token_store.dart';
 
 /// Where a seller's listing is WRITTEN (H4d): Firestore until the write flip,
-/// the API's H4/H5 in an API build. `ListingsReads` is the other half; the
-/// cubit holds one of each and a test hands in either.
+/// the API's H4/H5 in an API build — and, since H4h-1, the seller's own
+/// actions on it (H6/H7), which went to Firestore on every build before.
+/// `ListingsReads` is the other half; the cubit holds one of each and a test
+/// hands in either.
 abstract class ListingsWrites {
   /// A new listing, born pending. Answers its id.
   Future<String> publish(Listing listing);
 
   /// The seller's own edit — always back into review.
   Future<void> updateContent(Listing listing);
+
+  /// The seller pausing, resuming, or marking reserved or sold (H6) — NOT an
+  /// edit: an approved listing keeps its approval. Nothing to say is nothing
+  /// sent.
+  Future<void> setAvailability(String id, {bool? isActive, ListingDealStatus? dealStatus});
+
+  /// Off the marketplace, for good (H7): the photographs go with it (0241).
+  Future<void> remove(String id);
 
   /// Whether this store tells the moderators itself. Firestore does not — the
   /// app writes their inbox after the write (`_notifyAdmins`); the database
@@ -51,6 +61,22 @@ class ListingsWritesApi implements ListingsWrites {
     final Map<String, dynamic> body = listingDraftToApi(listing, await _places.catalogue());
     await _client.sendJson('PUT', '/listings/${listing.id}', body, auth: true);
   }
+
+  /// H6: `PATCH /listings/:id/availability`, only the fields that changed —
+  /// the route refuses an empty body, and Firestore's twin sends nothing too.
+  @override
+  Future<void> setAvailability(String id, {bool? isActive, ListingDealStatus? dealStatus}) async {
+    final Map<String, dynamic> body = <String, dynamic>{
+      if (isActive != null) 'isActive': isActive,
+      if (dealStatus != null) 'dealStatus': dealStatus.name,
+    };
+    if (body.isEmpty) return;
+    await _client.sendJson('PATCH', '/listings/$id/availability', body, auth: true);
+  }
+
+  /// H7: `DELETE /listings/:id`, answered 204.
+  @override
+  Future<void> remove(String id) => _client.delete('/listings/$id', auth: true);
 }
 
 /// The draft → the API's `DRAFT_BODY` (listing-routes.ts). The inverse of

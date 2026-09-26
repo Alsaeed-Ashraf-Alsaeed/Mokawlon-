@@ -17,6 +17,15 @@ abstract class PropertiesWrites {
   /// The advertiser's own edit — always back into review.
   Future<void> updateContent(Property property);
 
+  /// The advertiser pausing, resuming, or marking the deal reserved or closed
+  /// (G9, H4h-1) — NOT an edit: an approved advertisement keeps its approval,
+  /// and switching one back on under a lapsed licence is the server's to
+  /// refuse (`licence_expired`). Nothing to say is nothing sent.
+  Future<void> setOwnerFlags({required String id, bool? isActive, PropertyDealStatus? dealStatus});
+
+  /// Off the board, for good (G10): the photographs go with it.
+  Future<void> delete(String id);
+
   /// Whether this store tells the moderators itself (0298 does, on the API).
   bool get moderatorsAreTold;
 }
@@ -48,6 +57,22 @@ class PropertiesWritesApi implements PropertiesWrites {
     final Map<String, dynamic> body = propertyDraftToApi(property, await _places.catalogue());
     await _client.sendJson('PUT', '/properties/${property.id}', body, auth: true);
   }
+
+  /// G9: `PATCH /properties/:id/flags`, only the fields that changed — the
+  /// route refuses an empty body, and Firestore's twin sends nothing too.
+  @override
+  Future<void> setOwnerFlags({required String id, bool? isActive, PropertyDealStatus? dealStatus}) async {
+    final Map<String, dynamic> body = <String, dynamic>{
+      if (isActive != null) 'isActive': isActive,
+      if (dealStatus != null) 'dealStatus': dealStatus.name,
+    };
+    if (body.isEmpty) return;
+    await _client.sendJson('PATCH', '/properties/$id/flags', body, auth: true);
+  }
+
+  /// G10: `DELETE /properties/:id`, answered 204.
+  @override
+  Future<void> delete(String id) => _client.delete('/properties/$id', auth: true);
 }
 
 /// The draft → the API's `DRAFT_BODY` (property-routes.ts): the inverse of

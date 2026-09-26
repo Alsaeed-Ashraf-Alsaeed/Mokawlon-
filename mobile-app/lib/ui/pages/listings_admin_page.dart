@@ -394,7 +394,7 @@ class _ListingsAdminPageState extends State<ListingsAdminPage> {
     if (!confirmed || !mounted) return;
 
     setState(() => _busyIds.add(listing.id));
-    final bool ok = await context.read<ListingsCubit>().deleteListing(listing);
+    final bool ok = await context.read<ListingsCubit>().deleteListing(listing, asModerator: true);
     if (!mounted) return;
     setState(() => _busyIds.remove(listing.id));
     if (ok) {

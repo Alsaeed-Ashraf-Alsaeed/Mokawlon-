@@ -724,7 +724,7 @@ class ListingsCubit extends Cubit<ListingsStates> {
   }) async {
     if (listing.id.isEmpty) return false;
     try {
-      await _listings.setAvailability(
+      await _writes.setAvailability(
         listing.id,
         isActive: isActive,
         dealStatus: dealStatus,
@@ -749,10 +749,18 @@ class ListingsCubit extends Cubit<ListingsStates> {
     }
   }
 
-  Future<bool> deleteListing(Listing listing) async {
+  /// The seller's own delete goes through the writes — H7 on the API (H4h-1).
+  /// [asModerator] is the queue's takedown, and it stays on Firestore, where
+  /// the moderator's queue is read and decided on every build: H7 is the
+  /// seller's alone, and it takes the API's ids, which the queue's rows are not.
+  Future<bool> deleteListing(Listing listing, {bool asModerator = false}) async {
     if (listing.id.isEmpty) return false;
     try {
-      await _listings.remove(listing.id);
+      if (asModerator) {
+        await _listings.remove(listing.id);
+      } else {
+        await _writes.remove(listing.id);
+      }
       mine.removeWhere((Listing l) => l.id == listing.id);
       board.removeWhere((Listing l) => l.id == listing.id);
       adminListings.removeWhere((Listing l) => l.id == listing.id);

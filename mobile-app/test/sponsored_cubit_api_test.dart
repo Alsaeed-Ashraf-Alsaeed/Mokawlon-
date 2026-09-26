@@ -34,6 +34,15 @@ class _ApiWrites implements SponsoredAdsWrites {
   Future<String> publish(SponsoredAd ad) async { if (refuse != null) throw refuse!; published.add(ad); return 'A${published.length}'; }
   @override
   Future<void> updateContent(SponsoredAd ad) async { if (refuse != null) throw refuse!; updated.add(ad); }
+  final List<String> active = <String>[];
+  final List<String> deleted = <String>[];
+  @override
+  Future<void> setActive({required String id, required bool isActive}) async {
+    if (refuse != null) throw refuse!;
+    active.add('$id|$isActive');
+  }
+  @override
+  Future<void> delete(String id) async { if (refuse != null) throw refuse!; deleted.add(id); }
 }
 
 class _Owner implements SponsoredAdsOwnerReads {
@@ -49,6 +58,10 @@ class _Owner implements SponsoredAdsOwnerReads {
 
 class _Firestore implements SponsoredAdsFirestore {
   final List<SponsoredAd> published = <SponsoredAd>[];
+  /// The moderator's takedown, which stays here on every build (H4h-1).
+  final List<String> deleted = <String>[];
+  @override
+  Future<void> delete(String id) async { deleted.add(id); }
   @override
   bool get moderatorsAreTold => false;
   @override
@@ -91,6 +104,25 @@ void main() {
     expect(await viaFirestore.publish(_one()), 'F1');
     await _settle();
     expect(fsBell.rang, 1);
+  });
+
+  test('H4h-1: the publisher\'s own actions go through the writes — switch off, delete — Firestore not asked; a refusal lands by its code', () async {
+    final _ApiWrites api = _ApiWrites();
+    final _Firestore fs = _Firestore();
+    final SponsoredCubit cubit = SponsoredCubit(adsFirestore: fs, notificationsFirestore: _Bell(), adsWrites: api, adsOwner: _Owner());
+    cubit.bind(_publisher);
+    expect(await cubit.setActive(ad: _one(id: 'a1'), isActive: false), isTrue);
+    expect(api.active, <String>['a1|false']);
+    expect(await cubit.deleteAd(_one(id: 'a1')), isTrue);
+    expect(<List<String>>[api.deleted, fs.deleted], <List<String>>[<String>['a1'], <String>[]]);
+    // THE MODERATOR'S TAKEDOWN stays where the queue is read — Firestore — and never reaches I6.
+    expect(await cubit.deleteAd(_one(id: 'fsQueueId'), asModerator: true), isTrue);
+    expect(<List<String>>[api.deleted, fs.deleted], <List<String>>[<String>['a1'], <String>['fsQueueId']]);
+    final SponsoredCubit refused = SponsoredCubit(
+        adsFirestore: _Firestore(), notificationsFirestore: _Bell(), adsWrites: _ApiWrites(refuse: const ApiException(404, 'not_found')), adsOwner: _Owner());
+    refused.bind(_publisher);
+    expect(await refused.deleteAd(_one(id: 'a1')), isFalse);
+    expect((refused.state as SponsoredActionFailureState).error, 'not_found');
   });
 
   test('the server\'s refusals land as their code or reason', () async {

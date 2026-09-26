@@ -36,6 +36,15 @@ class _ApiWrites implements PropertiesWrites {
   Future<String> publish(Property p) async { if (refuse != null) throw refuse!; published.add(p); return 'P${published.length}'; }
   @override
   Future<void> updateContent(Property p) async { if (refuse != null) throw refuse!; updated.add(p); }
+  final List<String> flags = <String>[];
+  final List<String> deleted = <String>[];
+  @override
+  Future<void> setOwnerFlags({required String id, bool? isActive, PropertyDealStatus? dealStatus}) async {
+    if (refuse != null) throw refuse!;
+    flags.add('$id|$isActive|${dealStatus?.name}');
+  }
+  @override
+  Future<void> delete(String id) async { if (refuse != null) throw refuse!; deleted.add(id); }
 }
 
 class _Owner implements PropertiesOwnerReads {
@@ -51,6 +60,10 @@ class _Owner implements PropertiesOwnerReads {
 
 class _Firestore implements PropertiesFirestore {
   final List<Property> published = <Property>[];
+  /// The moderator's takedown, which stays here on every build (H4h-1).
+  final List<String> deleted = <String>[];
+  @override
+  Future<void> delete(String id) async { deleted.add(id); }
   @override
   bool get moderatorsAreTold => false;
   @override
@@ -74,6 +87,27 @@ class _Bell implements NotificationsFirestore {
 Future<void> _settle() => Future<void>.delayed(Duration.zero);
 
 void main() {
+  test('H4h-1: the advertiser\'s own actions go through the writes — pause, close the deal, delete — Firestore not asked; a lapsed licence lands by its name', () async {
+    final _ApiWrites api = _ApiWrites();
+    final _Firestore fs = _Firestore();
+    final PropertiesCubit cubit = PropertiesCubit(propertiesFirestore: fs, propertiesWrites: api, propertiesOwner: _Owner(), notificationsFirestore: _Bell());
+    cubit.bind(_owner);
+    expect(await cubit.setOwnerFlags(property: _one(id: 'P1'), dealStatus: PropertyDealStatus.closed), isTrue);
+    expect(await cubit.setOwnerFlags(property: _one(id: 'P1'), isActive: false), isTrue);
+    expect(api.flags, <String>['P1|null|closed', 'P1|false|null']);
+    expect(await cubit.deleteProperty(_one(id: 'P1')), isTrue);
+    expect(<List<String>>[api.deleted, fs.deleted], <List<String>>[<String>['P1'], <String>[]]);
+    // THE MODERATOR'S TAKEDOWN stays where the queue is read — Firestore — and never reaches G10.
+    expect(await cubit.deleteProperty(_one(id: 'fsQueueId'), asModerator: true), isTrue);
+    expect(<List<String>>[api.deleted, fs.deleted], <List<String>>[<String>['P1'], <String>['fsQueueId']]);
+    final PropertiesCubit lapsed = PropertiesCubit(
+        propertiesFirestore: _Firestore(), propertiesWrites: _ApiWrites(refuse: const ApiException(422, 'licence_expired', extra: <String, dynamic>{'field': 'adLicenseExpiry'})),
+        propertiesOwner: _Owner(), notificationsFirestore: _Bell());
+    lapsed.bind(_owner);
+    expect(await lapsed.setOwnerFlags(property: _one(id: 'P1'), isActive: true), isFalse);
+    expect((lapsed.state as PropertiesActionFailureState).error, 'licence_expired');
+  });
+
   test('through the API the database tells the moderators, so the cubit does not; through Firestore it still does', () async {
     final _ApiWrites api = _ApiWrites();
     final _Bell apiBell = _Bell();

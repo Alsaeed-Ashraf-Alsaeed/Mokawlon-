@@ -108,4 +108,20 @@ void main() {
     await expectLater(r.api().publish(_draft()),
         throwsA(isA<ApiException>().having((ApiException e) => e.code, 'code', 'too_many_trades').having((ApiException e) => e.extra['field'], 'field', 'tradeIds')));
   });
+
+  test('I5 (H4h-1): PATCH /ads/:id/active with the switch; I6: DELETE /ads/:id with no body, 204 is the success; not mine is not_found', () async {
+    final _Server s = _Server((http.Request req) => req.method == 'DELETE'
+        ? http.Response('', 204)
+        : http.Response(jsonEncode(<String, dynamic>{'isActive': false}), 200, headers: _json));
+    await s.api().setActive(id: 'A9', isActive: false);
+    final http.Request patch = s.writes.single;
+    expect(<Object?>[patch.method, patch.url.path, patch.headers['authorization']], <Object?>['PATCH', '/api/v1/ads/A9/active', 'Bearer acc']);
+    expect(jsonDecode(patch.body), <String, dynamic>{'isActive': false});
+    await s.api().delete('A9');
+    final http.Request del = s.writes.last;
+    expect(<Object?>[del.method, del.url.path, del.body], <Object?>['DELETE', '/api/v1/ads/A9', '']);
+    final _Server r = _Server((http.Request req) =>
+        http.Response(jsonEncode(<String, dynamic>{'error': <String, dynamic>{'code': 'not_found'}}), 404, headers: _json));
+    await expectLater(r.api().delete('A9'), _code('not_found'));
+  });
 }

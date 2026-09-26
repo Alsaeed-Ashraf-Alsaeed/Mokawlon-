@@ -117,4 +117,33 @@ void main() {
     await expectLater(s.api().publish(_draft()),
         throwsA(isA<ApiException>().having((ApiException e) => e.code, 'code', 'licence_expired').having((ApiException e) => e.extra['field'], 'field', 'adLicenseExpiry')));
   });
+
+  test('G9 (H4h-1): PATCH /properties/:id/flags with only what changed; nothing to say sends nothing; switching on under a lapsed licence is refused by the server, by name', () async {
+    final _Server s = _Server((http.Request req) =>
+        http.Response(jsonEncode(<String, dynamic>{'isActive': true, 'dealStatus': 'closed'}), 200, headers: _json));
+    await s.api().setOwnerFlags(id: 'P9', dealStatus: PropertyDealStatus.closed);
+    final http.Request patch = s.writes.single;
+    expect(<Object?>[patch.method, patch.url.path, patch.headers['authorization']],
+        <Object?>['PATCH', '/api/v1/properties/P9/flags', 'Bearer acc']);
+    expect(jsonDecode(patch.body), <String, dynamic>{'dealStatus': 'closed'});
+    await s.api().setOwnerFlags(id: 'P9', isActive: false);
+    expect(jsonDecode(s.writes.last.body), <String, dynamic>{'isActive': false});
+    await s.api().setOwnerFlags(id: 'P9');
+    expect(s.writes.length, 2, reason: 'an empty change was sent — the route refuses an empty body');
+    final _Server lapsed = _Server((http.Request req) => http.Response(
+        jsonEncode(<String, dynamic>{'error': <String, dynamic>{'code': 'licence_expired', 'field': 'adLicenseExpiry'}}), 422, headers: _json));
+    await expectLater(lapsed.api().setOwnerFlags(id: 'P9', isActive: true),
+        throwsA(isA<ApiException>().having((ApiException e) => e.code, 'code', 'licence_expired')));
+  });
+
+  test('G10 (H4h-1): DELETE /properties/:id with no body, 204 is the success; not mine is not_found', () async {
+    final _Server s = _Server((http.Request req) => http.Response('', 204));
+    await s.api().delete('P9');
+    final http.Request del = s.writes.single;
+    expect(<Object?>[del.method, del.url.path, del.body, del.headers['authorization']],
+        <Object?>['DELETE', '/api/v1/properties/P9', '', 'Bearer acc']);
+    final _Server r = _Server((http.Request req) =>
+        http.Response(jsonEncode(<String, dynamic>{'error': <String, dynamic>{'code': 'not_found'}}), 404, headers: _json));
+    await expectLater(r.api().delete('P9'), throwsA(isA<ApiException>().having((ApiException e) => e.code, 'code', 'not_found')));
+  });
 }

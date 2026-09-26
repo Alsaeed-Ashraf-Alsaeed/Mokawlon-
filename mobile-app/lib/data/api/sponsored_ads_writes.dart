@@ -18,6 +18,13 @@ abstract class SponsoredAdsWrites {
   /// The publisher's own edit — always back into review.
   Future<void> updateContent(SponsoredAd ad);
 
+  /// The publisher switching the announcement off or on (I5, H4h-1) — NOT an
+  /// edit: an approved announcement keeps its approval.
+  Future<void> setActive({required String id, required bool isActive});
+
+  /// Off the strip, for good (I6): the photographs go with it.
+  Future<void> delete(String id);
+
   /// Whether this store tells the moderators itself (0298 does, on the API).
   bool get moderatorsAreTold;
 }
@@ -50,6 +57,15 @@ class SponsoredAdsWritesApi implements SponsoredAdsWrites {
     final Map<String, dynamic> body = adDraftToApi(ad, await _places.catalogue(), await _trades.catalogue());
     await _client.sendJson('PUT', '/ads/${ad.id}', body, auth: true);
   }
+
+  /// I5: `PATCH /ads/:id/active`.
+  @override
+  Future<void> setActive({required String id, required bool isActive}) =>
+      _client.sendJson('PATCH', '/ads/$id/active', <String, dynamic>{'isActive': isActive}, auth: true);
+
+  /// I6: `DELETE /ads/:id`, answered 204.
+  @override
+  Future<void> delete(String id) => _client.delete('/ads/$id', auth: true);
 }
 
 /// The draft → the API's `DRAFT_BODY` (ad-routes.ts), one table —

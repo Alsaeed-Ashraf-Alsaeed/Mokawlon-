@@ -318,6 +318,7 @@ class PropertiesFirestore implements PropertiesReads, PropertiesWrites, Properti
   /// The author's own pause switch and deal marker — the one write the rules
   /// let an owner make without re-entering review, because neither changes
   /// the content that was approved.
+  @override
   Future<void> setOwnerFlags({
     required String id,
     bool? isActive,
@@ -349,6 +350,7 @@ class PropertiesFirestore implements PropertiesReads, PropertiesWrites, Properti
 
   /// Removes a listing outright — the author's delete and the admin's
   /// takedown are the same operation.
+  @override
   Future<void> delete(String id) async {
     await _properties.doc(id).delete();
   }

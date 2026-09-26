@@ -2,6 +2,7 @@
 // there, so the cubit does not; the server's refusal lands on the page's own token.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:real_state/data/api/api_client.dart';
+import 'package:real_state/data/api/listings_owner.dart';
 import 'package:real_state/data/api/listings_writes.dart';
 import 'package:real_state/data/marketplace/listing_schema.dart';
 import 'package:real_state/data/models/listing_model.dart';
@@ -39,17 +40,43 @@ class _ApiWrites implements ListingsWrites {
     if (refuse != null) throw refuse!;
     updated.add(listing);
   }
+  final List<String> availability = <String>[];
+  final List<String> removed = <String>[];
+  @override
+  Future<void> setAvailability(String id, {bool? isActive, ListingDealStatus? dealStatus}) async {
+    if (refuse != null) throw refuse!;
+    availability.add('$id|$isActive|${dealStatus?.name}');
+  }
+  @override
+  Future<void> remove(String id) async {
+    if (refuse != null) throw refuse!;
+    removed.add(id);
+  }
+}
+
+/// «عروضي» after an action: the API's owner reads, so the reload after a pause
+/// or a sale has somewhere to go that is not Firestore.
+class _Owner implements ListingsOwnerReads {
+  @override
+  Future<ListingsPage> fetchMine(String phone, {PageCursor? startAfter, int? limit}) async =>
+      const ListingsPage(listings: <Listing>[], cursor: null, exhausted: true);
+  @override
+  Future<Listing?> fetchMineDetail(String id) async => null;
 }
 
 /// Firestore's writes, as today: the cubit rings the bell after them.
 class _FirestoreWrites implements ListingsFirestore {
   final List<Listing> published = <Listing>[];
+  /// The moderator's takedown, which stays here on every build (H4h-1).
+  final List<String> removed = <String>[];
   @override
   bool get moderatorsAreTold => false;
   @override
   Future<String> publish(Listing listing) async { published.add(listing); return 'F${published.length}'; }
   @override
   Future<void> updateContent(Listing listing) async {}
+  @override
+  Future<void> remove(String id) async { removed.add(id); }
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
@@ -106,5 +133,28 @@ void main() {
     expect(await refusedWith(const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'unknown_unit'})), 'unknown_unit');
     expect(await refusedWith(const ApiException(400, 'validation_failed')), 'validation_failed');
     expect(await refusedWith(const ApiException(0, 'photo_not_uploaded')), 'photo_not_uploaded');
+  });
+
+  test('H4h-1: the seller\'s own actions go through the writes — mark sold, pause, delete — and Firestore is not asked; a refusal lands by its code', () async {
+    final _ApiWrites api = _ApiWrites();
+    final _FirestoreWrites fs = _FirestoreWrites();
+    final ListingsCubit cubit = ListingsCubit(
+        listingsFirestore: fs, listingsWrites: api, listingsOwner: _Owner(), notificationsFirestore: _Bell());
+    cubit.bind(_seller);
+    expect(await cubit.setAvailability(_draft(id: 'L1'), dealStatus: ListingDealStatus.sold), isTrue);
+    expect(await cubit.setAvailability(_draft(id: 'L1'), isActive: false), isTrue);
+    expect(api.availability, <String>['L1|null|sold', 'L1|false|null']);
+    expect(await cubit.deleteListing(_draft(id: 'L1')), isTrue);
+    expect(<List<String>>[api.removed, fs.removed], <List<String>>[<String>['L1'], <String>[]]);
+    // THE MODERATOR'S TAKEDOWN stays where the queue is read — Firestore, on every build — and
+    // never reaches H7, which is the seller's alone and takes only the API's ids.
+    expect(await cubit.deleteListing(_draft(id: 'fsQueueId20charsxxxx'), asModerator: true), isTrue);
+    expect(<List<String>>[api.removed, fs.removed], <List<String>>[<String>['L1'], <String>['fsQueueId20charsxxxx']]);
+    final ListingsCubit refused = ListingsCubit(
+        listingsFirestore: _FirestoreWrites(), listingsWrites: _ApiWrites(refuse: const ApiException(404, 'not_found')),
+        listingsOwner: _Owner(), notificationsFirestore: _Bell());
+    refused.bind(_seller);
+    expect(await refused.deleteListing(_draft(id: 'L1')), isFalse);
+    expect((refused.state as ListingsActionFailureState).error, 'not_found');
   });
 }

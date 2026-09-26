@@ -652,7 +652,7 @@ class SponsoredCubit extends Cubit<SponsoredStates> {
     required bool isActive,
   }) async {
     try {
-      await _ads.setActive(id: ad.id, isActive: isActive);
+      await _writes.setActive(id: ad.id, isActive: isActive);
       ad.isActive = isActive;
       _stripLoadedAt = null;
       if (!isClosed) {
@@ -676,10 +676,17 @@ class SponsoredCubit extends Cubit<SponsoredStates> {
   }
 
   /// Removes an announcement. The author's own delete and an admin's takedown
-  /// are the same operation, and both land here.
-  Future<bool> deleteAd(SponsoredAd ad) async {
+  /// both land here, and since H4h-1 they part: the publisher's goes through
+  /// the writes — I6 on the API — and [asModerator] stays on Firestore, where
+  /// the moderator's queue is read and decided on every build. I6 is the
+  /// publisher's alone, and it takes the API's ids, which the queue's rows are not.
+  Future<bool> deleteAd(SponsoredAd ad, {bool asModerator = false}) async {
     try {
-      await _ads.delete(ad.id);
+      if (asModerator) {
+        await _ads.delete(ad.id);
+      } else {
+        await _writes.delete(ad.id);
+      }
       mine.removeWhere((SponsoredAd other) => other.id == ad.id);
       adminAds.removeWhere((SponsoredAd other) => other.id == ad.id);
       _stripRaw.removeWhere((SponsoredAd other) => other.id == ad.id);

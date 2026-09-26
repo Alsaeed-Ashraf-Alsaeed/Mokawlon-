@@ -792,7 +792,7 @@ class PropertiesCubit extends Cubit<PropertiesStates> {
     PropertyDealStatus? dealStatus,
   }) async {
     try {
-      await _properties.setOwnerFlags(
+      await _writes.setOwnerFlags(
         id: property.id,
         isActive: isActive,
         dealStatus: dealStatus,
@@ -826,9 +826,18 @@ class PropertiesCubit extends Cubit<PropertiesStates> {
   }
 
   /// Removes a listing — the author's delete and the admin's takedown.
-  Future<bool> deleteProperty(Property property) async {
+  ///
+  /// The advertiser's own goes through the writes — G10 on the API (H4h-1).
+  /// [asModerator] is the queue's takedown, and it stays on Firestore, where
+  /// the moderator's queue is read and decided on every build: G10 is the
+  /// advertiser's alone, and it takes the API's ids, which the queue's rows are not.
+  Future<bool> deleteProperty(Property property, {bool asModerator = false}) async {
     try {
-      await _properties.delete(property.id);
+      if (asModerator) {
+        await _properties.delete(property.id);
+      } else {
+        await _writes.delete(property.id);
+      }
       mine.removeWhere((Property other) => other.id == property.id);
       adminProperties.removeWhere((Property other) => other.id == property.id);
       _stripRaw.removeWhere((Property other) => other.id == property.id);
