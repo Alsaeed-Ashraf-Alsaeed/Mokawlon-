@@ -11,12 +11,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:real_state/data/api/contractor_quotes.dart';
 import 'package:real_state/data/models/asked_service_model.dart';
 import 'package:real_state/data/models/company_model.dart';
+import 'package:real_state/data/models/service_application_model.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/main.dart' show isGuestUser;
 import 'package:real_state/ui/pages/full_asked_service_page.dart';
-import 'package:real_state/ui/widgets/applications_section.dart';
 import 'package:real_state/ui/widgets/moderation/moderation_menu.dart';
 import 'package:real_state/ui/widgets/project_card.dart';
 import 'package:real_state/ui/widgets/request/save_request_button.dart';
@@ -63,6 +64,41 @@ class _Cubit extends UsersCubit {
   }
 }
 
+/// A contractor signed in on an API build: their own quote asked of a seam that has none yet, and
+/// `phone` named here, since it reads Firebase Auth's session in the app (declared in
+/// backend/etl/fixtures/known-numbers.txt).
+class _Quotes implements ContractorQuotes {
+  final List<String> asked = <String>[];
+  @override
+  bool get tellsTheCustomer => true;
+  @override
+  bool get timesTheResponse => true;
+  @override
+  bool get negotiates => false;
+  @override
+  Future<ServiceApplication?> fetchMyQuote(AskedService project, {required String contractorPhone}) async {
+    asked.add(project.apiId);
+    return null;
+  }
+
+  @override
+  Future<bool> fileQuote(AskedService project, ServiceApplication application) async => true;
+}
+
+class _ContractorCubit extends _Cubit {
+  _ContractorCubit(this.quotes) : super(whole: _row()) {
+    contractorQuotes = quotes;
+    currentUserModel = UserModel(
+      name: 'مقاول', location: 'الرياض', date: '2026-08-20 10:00:00.000', serial: '', services: <dynamic>[],
+      comments: <dynamic>[], phone: '+966552160052', stars: '0', wasCustomer: false, jobsDone: <dynamic>[],
+      assessments: <dynamic>[], imageUrl: '', hourlyRate: '', goods: <dynamic>[], projects: <dynamic>[],
+    );
+  }
+  final _Quotes quotes;
+  @override
+  String get phone => '+966552160052';
+}
+
 Future<void> _pump(WidgetTester tester, Widget child, {UsersCubit? cubit}) async {
   await tester.pumpWidget(ScreenUtilInit(
     designSize: const Size(400, 800),
@@ -100,7 +136,7 @@ void main() {
   });
 
   group('the project page', () {
-    testWidgets('A GUEST on an API row: the page reads the whole project once, says to sign in as a contractor, shows no person, and hides save, report and the quotes', (WidgetTester tester) async {
+    testWidgets('A GUEST on an API row: the page reads the whole project once, says to sign in as a contractor, shows no person, hides save and report, and is offered no quote', (WidgetTester tester) async {
       isGuestUser = true;
       final _Cubit cubit = _Cubit(whole: _row());
       await _pump(tester, FullAskedServcePoge(askedService: _row()), cubit: cubit);
@@ -111,7 +147,19 @@ void main() {
       expect(find.text('سباكة · كهرباء'), findsWidgets, reason: 'the poster card names the job, not a person');
       expect(find.byType(SaveRequestButton), findsNothing);
       expect(find.byType(ModerationMenu), findsNothing);
-      expect(find.byType(ApplicationsSection), findsNothing);
+      // The quote section is on an API row since H5-1b-3 (a contractor's own quote, through the
+      // seam) — and draws nothing for a guest.
+      expect(find.text('تقديم عرض سعر'), findsNothing);
+    });
+
+    testWidgets('A CONTRACTOR on an API row is offered «تقديم عرض سعر» on the page itself — the quote section is there, asking the seam by the project\'s address (H5-1b-3)', (WidgetTester tester) async {
+      isGuestUser = false;
+      final _ContractorCubit cubit = _ContractorCubit(_Quotes());
+      await _pump(tester, FullAskedServcePoge(askedService: _row()), cubit: cubit);
+      await tester.pump();
+      await tester.scrollUntilVisible(find.text('تقديم عرض سعر'), 200);
+      expect(find.text('تقديم عرض سعر'), findsOneWidget);
+      expect(cubit.quotes.asked, <String>[_id]);
     });
 
     testWidgets('A SIGNED-IN CUSTOMER browsing: told the description is for contractors, not to sign in', (WidgetTester tester) async {

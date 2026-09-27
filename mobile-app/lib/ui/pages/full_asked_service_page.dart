@@ -247,11 +247,12 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> {
               _scopeCard(),
               _briefCard(),
               _readinessCard(),
-              // The quotes read and write Firestore by the customer's phone and the
-              // project's date; an API row has neither, and the API's quote doors come
-              // to the app in H5-1b.
-              if (!_isPublicApiRow)
-                ApplicationsSection(
+              // On an API row the section is a contractor's own quote, through the seam
+              // (H5-1b-3: D12 read, D13 filed), with the negotiation left out where the store
+              // does not negotiate. The customer's side never draws on a public row: no row the
+              // board answered is the viewer's own project, and a guest or a browsing customer
+              // gets nothing from the section at all.
+              ApplicationsSection(
                   askedService: widget.askedService,
                   // An approval or a completion down in the section moves the
                   // status pill drawn up in `_posterCard`.

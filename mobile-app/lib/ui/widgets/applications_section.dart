@@ -131,6 +131,17 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
     return !isGuestUser && me != null && !me.wasCustomer;
   }
 
+  /// Whether rounds and site visits reach a store in this build (`ContractorQuotes.negotiates`) —
+  /// asked of the store, never of the build. On an API build they are not wired yet (D15, D17), so
+  /// the section shows the quote and leaves the negotiation out rather than aim it at Firestore.
+  bool get _negotiates => _usersCubit.quotesNegotiate;
+
+  /// A row the API's public board answered (H5-0b): an address and no customer. The plan beside an
+  /// accepted quote still reads and writes Firestore by the customer's phone (E1–E6 come to the app
+  /// later), so it is not drawn on one.
+  bool get _publicApiRow =>
+      widget.askedService.apiId.isNotEmpty && widget.askedService.customerPhone.isEmpty;
+
   /// The application the customer has approved, or `null` while nobody is
   /// hired yet.
   ///
@@ -1302,7 +1313,7 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
                     ],
                     // The other half of the same arrangement the customer sees
                     // on their copy of this offer.
-                    if (_mine!.isActionableAt(DateTime.now()))
+                    if (_negotiates && _mine!.isActionableAt(DateTime.now()))
                       SiteVisitCard(
                         application: _mine!,
                         myPhone: userPhone ?? '',
@@ -1311,15 +1322,17 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
                         onRespond: (bool accepted) =>
                             _respondToVisit(_mine!, accepted),
                       ),
-                    NegotiationThread(
-                      application: _mine!,
-                      viewerIsCustomer: false,
-                    ),
+                    if (_negotiates)
+                      NegotiationThread(
+                        application: _mine!,
+                        viewerIsCustomer: false,
+                      ),
                     // The contractor's half of the exchange. Accepting is them
                     // re-filing their own offer at the customer's number — it
                     // does NOT approve anything, because approval is the
                     // customer's alone and the rules say so.
-                    if (_mine!.awaitingRoundFrom == RoundBy.contractor &&
+                    if (_negotiates &&
+                        _mine!.awaitingRoundFrom == RoundBy.contractor &&
                         _mine!.canCounter) ...<Widget>[
                       SizedBox(height: 8.h),
                       Row(
@@ -1433,7 +1446,7 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
               ),
             ),
           // Only once hired: before approval there is no agreement to track.
-          if (_mine != null && _mine!.isApproved)
+          if (_mine != null && _mine!.isApproved && !_publicApiRow)
             PlanEntryCard(
               askedService: widget.askedService,
               contractorPhone: _mine!.contractorPhone,
