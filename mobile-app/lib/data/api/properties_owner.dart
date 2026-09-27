@@ -5,6 +5,7 @@ import '../models/property_model.dart';
 import '../web_services/users_firestore/properties_firestore.dart' show PropertiesPage;
 import 'api_client.dart';
 import 'page.dart';
+import 'photo_uploads.dart';
 import 'places_api.dart';
 import 'properties_api.dart' show propertyJsonFromApi;
 import 'secure_token_store.dart';
@@ -60,15 +61,14 @@ class PropertiesOwnerApi implements PropertiesOwnerReads {
     final PlaceNames names = await _places.catalogue();
     try {
       final Map<String, dynamic> json = await _client.getJson('/me/properties/${Uri.encodeComponent(id)}', auth: true);
-      final List<Map<String, dynamic>> photos = (json['photos'] is List ? json['photos'] as List : const <dynamic>[])
-          .whereType<Map>()
-          .map((Map p) => Map<String, dynamic>.from(p))
-          .toList();
+      // The edit form is built from this: one entry per photograph the save will
+      // keep, so a migrated address the row holds twice is shown once (H4i).
+      final List<PickedPhoto> photos = dropRepeatedAddresses(PickedPhoto.fromView(json['photos']),
+          url: (PickedPhoto p) => p.url, uploadId: (PickedPhoto p) => p.uploadId);
       return Property.fromJson(
-        propertyJsonFromMine(<String, dynamic>{...json, 'images': <String>[for (final Map<String, dynamic> p in photos) '${p['url']}']}, names,
-            detail: true, phone: phone),
+        propertyJsonFromMine(<String, dynamic>{...json, 'images': photos.urls}, names, detail: true, phone: phone),
         id: '${json['id']}',
-        uploadIds: <String?>[for (final Map<String, dynamic> p in photos) p['uploadId'] is String ? p['uploadId'] as String : null],
+        uploadIds: photos.uploadIds,
       );
     } on ApiException catch (e) {
       if (e.status == 404) return null;

@@ -4,6 +4,7 @@
 import '../models/asked_service_model.dart' show AskedService;
 import '../models/property_model.dart';
 import 'api_client.dart';
+import 'photo_uploads.dart' show createUploadsToApi, editPhotosToApi;
 import 'listings_writes.dart' show contactPhoneE164;
 import 'places_api.dart';
 import 'secure_token_store.dart';
@@ -54,7 +55,7 @@ class PropertiesWritesApi implements PropertiesWrites {
 
   @override
   Future<void> updateContent(Property property) async {
-    final Map<String, dynamic> body = propertyDraftToApi(property, await _places.catalogue());
+    final Map<String, dynamic> body = propertyDraftToApi(property, await _places.catalogue(), edit: true);
     await _client.sendJson('PUT', '/properties/${property.id}', body, auth: true);
   }
 
@@ -82,18 +83,17 @@ class PropertiesWritesApi implements PropertiesWrites {
 ///   null · price 0 → null (unpriced) · adLicenseExpiry: the form keeps a
 ///   `DateTime.toString()`, the column is a DATE, so the day alone goes and ''
 ///   goes as null · locationUrl through the same maps-only filter the
-///   Firestore write uses · images → the uploads behind them.
+///   Firestore write uses · images → on a create the uploads behind them; on
+///   an [edit], each photograph as its upload or kept by its address (H4i), in
+///   the form's order — the floor of three counts both.
 ///
-/// Refused HERE, before a byte is sent: a photograph with no upload behind it
-/// (`photo_not_uploaded`), and a contact number no shape of a phone
-/// (`invalid_phone`).
-Map<String, dynamic> propertyDraftToApi(Property p, PlaceNames names) {
-  if (p.uploadIds.length != p.images.length) throw const ApiException(0, 'photo_not_uploaded');
-  final List<String> ids = <String>[];
-  for (final String? id in p.uploadIds) {
-    if (id == null || id.isEmpty) throw const ApiException(0, 'photo_not_uploaded');
-    ids.add(id);
-  }
+/// Refused HERE, before a byte is sent: on a create, a photograph with no
+/// upload behind it (`photo_not_uploaded` — a new advertisement holds nothing
+/// to keep), and a contact number no shape of a phone (`invalid_phone`).
+Map<String, dynamic> propertyDraftToApi(Property p, PlaceNames names, {bool edit = false}) {
+  final Map<String, dynamic> gallery = edit
+      ? <String, dynamic>{'photos': editPhotosToApi(p.images, p.uploadIds)}
+      : <String, dynamic>{'uploadIds': createUploadsToApi(p.images, p.uploadIds)};
   final String? contact = contactPhoneE164(p.contactPhone);
   if (p.contactPhone.trim().isNotEmpty && contact == null) throw const ApiException(0, 'invalid_phone');
 
@@ -124,7 +124,7 @@ Map<String, dynamic> propertyDraftToApi(Property p, PlaceNames names) {
     'hasDisputes': p.hasDisputes,
     'rightsNotes': p.rightsNotes.trim(),
     'specs': Map<String, dynamic>.from(p.specs),
-    'uploadIds': ids,
+    ...gallery,
   };
 }
 

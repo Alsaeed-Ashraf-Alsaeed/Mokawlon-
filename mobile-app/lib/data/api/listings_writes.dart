@@ -3,6 +3,7 @@
 // المؤلف: السيد بدير
 import '../models/listing_model.dart';
 import 'api_client.dart';
+import 'photo_uploads.dart' show createUploadsToApi, editPhotosToApi;
 import 'places_api.dart';
 import 'secure_token_store.dart';
 
@@ -58,7 +59,7 @@ class ListingsWritesApi implements ListingsWrites {
 
   @override
   Future<void> updateContent(Listing listing) async {
-    final Map<String, dynamic> body = listingDraftToApi(listing, await _places.catalogue());
+    final Map<String, dynamic> body = listingDraftToApi(listing, await _places.catalogue(), edit: true);
     await _client.sendJson('PUT', '/listings/${listing.id}', body, auth: true);
   }
 
@@ -86,21 +87,21 @@ class ListingsWritesApi implements ListingsWrites {
 ///   unit → unitKey (the server's keys ARE the app's labels — listing_units
 ///   is seeded from the same catalogue) · price 0 → null (0216: null is
 ///   unpriced, 0 is not a price) · city/district → ids from the catalogue ·
-///   contactPhone → E.164 or null · images → the uploads behind them.
+///   contactPhone → E.164 or null · images → on a create the uploads behind
+///   them; on an [edit], each photograph as its upload or kept by its address
+///   (H4i), in the form's order — the first is the cover.
 ///
 /// Refused HERE, before a byte is sent, by the code the route would answer:
-/// a photograph with no upload behind it (`photo_not_uploaded` — an address
-/// the migration carried over, which an edit has to upload again), and a
-/// contact number no shape of a phone (`invalid_phone`).
-Map<String, dynamic> listingDraftToApi(Listing l, PlaceNames names) {
-  // Every photograph, or none: a wanted listing has no pictures, and a listing
-  // with pictures the API has no upload for cannot be written at all.
-  if (l.uploadIds.length != l.images.length) throw const ApiException(0, 'photo_not_uploaded');
-  final List<String> ids = <String>[];
-  for (final String? id in l.uploadIds) {
-    if (id == null || id.isEmpty) throw const ApiException(0, 'photo_not_uploaded');
-    ids.add(id);
-  }
+/// on a create, a photograph with no upload behind it (`photo_not_uploaded` —
+/// a new listing holds nothing to keep), and a contact number no shape of a
+/// phone (`invalid_phone`).
+Map<String, dynamic> listingDraftToApi(Listing l, PlaceNames names, {bool edit = false}) {
+  // A create: every photograph's upload, or none (a wanted listing has no
+  // pictures). An edit: every photograph, kept by its address where the
+  // migration left no upload behind it.
+  final Map<String, dynamic> gallery = edit
+      ? <String, dynamic>{'photos': editPhotosToApi(l.images, l.uploadIds)}
+      : <String, dynamic>{'uploadIds': createUploadsToApi(l.images, l.uploadIds)};
   final String? contact = contactPhoneE164(l.contactPhone);
   if (l.contactPhone.trim().isNotEmpty && contact == null) throw const ApiException(0, 'invalid_phone');
 
@@ -131,7 +132,7 @@ Map<String, dynamic> listingDraftToApi(Listing l, PlaceNames names) {
     'locationUrl': l.locationUrl.trim(),
     'deliveryScope': l.deliveryScope == ListingDeliveryScope.unstated ? null : l.deliveryScope.name,
     'specs': Map<String, dynamic>.from(l.specs),
-    'uploadIds': ids,
+    ...gallery,
   };
 }
 

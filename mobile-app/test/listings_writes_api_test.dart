@@ -183,4 +183,24 @@ void main() {
         http.Response(jsonEncode(<String, dynamic>{'error': <String, dynamic>{'code': 'not_found'}}), 404, headers: _json));
     await expectLater(r.api().remove('L9'), _code('not_found'));
   });
+
+  test('AN EDIT KEEPS WHAT THE MIGRATION CARRIED OVER (H4i): PUT sends `photos` in the form\'s order — each its upload, or kept by its address — and never `uploadIds`; a create with the same photographs is refused before a byte', () async {
+    const String old = 'https://firebasestorage.googleapis.com/v0/b/mokawlon/o/images%2Fold-1';
+    const String b = 'https://files.mokawlon.com/public/images/t2_b.webp';
+    final _Server s = _Server((http.Request req) => http.Response(jsonEncode(<String, dynamic>{'id': 'L9', 'status': 'pending'}), 200, headers: _json));
+    await s.api().updateContent(_draft(id: 'L9', images: const <String>[old, b], uploadIds: const <String?>[null, _u2]));
+    final Map<String, dynamic> body = jsonDecode(s.writes.single.body) as Map<String, dynamic>;
+    expect(body['photos'], <Object>[<String, String>{'keep': old}, <String, String>{'uploadId': _u2}]);
+    expect(body.containsKey('uploadIds'), isFalse, reason: 'the route takes a gallery exactly one way');
+    // Every photograph with an upload goes by its upload, in order, through the same field.
+    await s.api().updateContent(_draft(id: 'L9'));
+    expect((jsonDecode(s.writes.last.body) as Map<String, dynamic>)['photos'], <Object>[<String, String>{'uploadId': _u1}, <String, String>{'uploadId': _u2}]);
+    // A listing read with no uploads at all (Firestore's) keeps every photograph by its address.
+    await s.api().updateContent(_draft(id: 'L9', images: const <String>[old, b], uploadIds: const <String?>[]));
+    expect((jsonDecode(s.writes.last.body) as Map<String, dynamic>)['photos'], <Object>[<String, String>{'keep': old}, <String, String>{'keep': b}]);
+    // A create holds nothing to keep: refused before anything is sent.
+    final _Server c = _Server((http.Request req) => http.Response('{}', 500, headers: _json));
+    await expectLater(c.api().publish(_draft(images: const <String>[old, b], uploadIds: const <String?>[null, _u2])), _code('photo_not_uploaded'));
+    expect(c.writes, isEmpty);
+  });
 }

@@ -134,4 +134,17 @@ void main() {
     });
     expect(adDraftToApi(_draft(services: <String>[moving]), _names(), withMoving)['tradeIds'], <int>[21]);
   });
+
+  test('AN EDIT KEEPS WHAT THE MIGRATION CARRIED OVER (H4i): PUT sends `photos` in the form\'s order — each its upload, or kept by its address — and never `uploadIds`; a create with the same photographs is refused before a byte', () async {
+    const String old = 'https://firebasestorage.googleapis.com/v0/b/mokawlon/o/images%2Fold-1';
+    const String b = 'https://files.mokawlon.com/public/images/t2_b.webp';
+    final _Server s = _Server((http.Request req) => http.Response(jsonEncode(<String, dynamic>{'id': 'A9', 'status': 'pending'}), 200, headers: _json));
+    await s.api().updateContent(_draft(id: 'A9', images: const <String>[old, b], uploadIds: const <String?>[null, _u2]));
+    final Map<String, dynamic> body = jsonDecode(s.writes.single.body) as Map<String, dynamic>;
+    expect(body['photos'], <Object>[<String, String>{'keep': old}, <String, String>{'uploadId': _u2}]);
+    expect(body.containsKey('uploadIds'), isFalse, reason: 'the route takes a gallery exactly one way');
+    final _Server c = _Server((http.Request req) => http.Response('{}', 500, headers: _json));
+    await expectLater(c.api().publish(_draft(images: const <String>[old, b], uploadIds: const <String?>[null, _u2])), _code('photo_not_uploaded'));
+    expect(c.writes, isEmpty);
+  });
 }

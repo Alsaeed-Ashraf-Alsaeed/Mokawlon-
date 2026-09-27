@@ -25,7 +25,7 @@ class PickedPhoto {
   final String url;
 
   /// Null in a Firebase build, and for a photo the migration carried over as an
-  /// address — which an API edit has to send again.
+  /// address — which an API edit keeps by that address, as `{keep: url}` (H4i).
   final String? uploadId;
 
   /// A model's addresses, as photos with no upload behind them.
@@ -87,6 +87,49 @@ class PickedPhoto {
       ? raw.map(fromDraft).whereType<PickedPhoto>().take(max).toList()
       : <PickedPhoto>[];
 }
+
+/// Later repeats of one migrated address, dropped — the gallery an edit form is
+/// built from (H4i; rev's (i)). A row the migration left holding the same
+/// address twice shows it ONCE, because the server keeps an address once: a list
+/// naming one keep twice is refused. So the form shows exactly what a save keeps,
+/// rather than two photographs of which the save silently loses one. An entry
+/// WITH an upload is never dropped — two uploads are two photographs. [seen] is
+/// shared across a project's two galleries, where one address in both is a
+/// repeat too (the site's copy is the one kept).
+List<T> dropRepeatedAddresses<T>(Iterable<T> photos,
+    {required String Function(T) url, required String? Function(T) uploadId, Set<String>? seen}) {
+  final Set<String> addresses = seen ?? <String>{};
+  return <T>[for (final T p in photos) if (uploadId(p) != null || addresses.add(url(p))) p];
+}
+
+/// What an API CREATE sends for a gallery: the upload behind each photograph,
+/// by position — or `photo_not_uploaded` before a byte is sent, when one has
+/// none: an address alone (a Firestore photo, or a draft written before uploads
+/// were kept), which a create cannot keep, because a new row holds nothing yet.
+/// One definition for the four boards, where there were four copies.
+List<String> createUploadsToApi(List<String> urls, List<String?> uploadIds) {
+  if (uploadIds.length != urls.length) throw const ApiException(0, 'photo_not_uploaded');
+  final List<String> ids = <String>[];
+  for (final String? id in uploadIds) {
+    if (id == null || id.isEmpty) throw const ApiException(0, 'photo_not_uploaded');
+    ids.add(id);
+  }
+  return ids;
+}
+
+/// What an API EDIT sends for a gallery (H4i): each photograph in order, as its
+/// upload — or, with none behind it, kept by its address. Only an edit may keep:
+/// the server accepts a kept address only when the row being edited already
+/// holds it with no upload, so a create keeps nothing and still refuses a photo
+/// without an upload before sending (`photo_not_uploaded`). [uploadIds] runs
+/// beside [urls] by position; a shorter list means no upload for the rest.
+List<Map<String, String>> editPhotosToApi(List<String> urls, List<String?> uploadIds) => <Map<String, String>>[
+      for (int i = 0; i < urls.length; i++)
+        if (i < uploadIds.length && uploadIds[i] != null && uploadIds[i]!.isNotEmpty)
+          <String, String>{'uploadId': uploadIds[i]!}
+        else
+          <String, String>{'keep': urls[i]},
+    ];
 
 /// What the Firestore writes and the drafts take from a list of photos.
 extension PickedPhotos on List<PickedPhoto> {

@@ -114,8 +114,14 @@ Map<String, dynamic> requestJsonFromMine(
     final String? label = id is num ? trades.labels[id.toInt()] : null;
     if (label != null && !services.contains(label)) services.add(label);
   }
-  final List<PickedPhoto> site = PickedPhoto.fromView(a['sitePhotos']);
-  final List<PickedPhoto> inspiration = PickedPhoto.fromView(a['inspirationPhotos']);
+  // One entry per photograph a save will keep (H4i): a migrated address held
+  // twice is shown once — across BOTH galleries, where the server counts one
+  // address in each as a repeat too; the site's copy is the one kept.
+  final Set<String> seen = <String>{};
+  final List<PickedPhoto> site = dropRepeatedAddresses(PickedPhoto.fromView(a['sitePhotos']),
+      url: (PickedPhoto p) => p.url, uploadId: (PickedPhoto p) => p.uploadId, seen: seen);
+  final List<PickedPhoto> inspiration = dropRepeatedAddresses(PickedPhoto.fromView(a['inspirationPhotos']),
+      url: (PickedPhoto p) => p.url, uploadId: (PickedPhoto p) => p.uploadId, seen: seen);
   final String status = a['status'] is String ? a['status'] as String : 'pending';
   return <String, dynamic>{
     'apiId': a['id'] ?? '',

@@ -5,6 +5,7 @@ import '../models/sponsored_ad_model.dart';
 import '../web_services/users_firestore/sponsored_ads_firestore.dart' show SponsoredAdsPage;
 import 'api_client.dart';
 import 'page.dart';
+import 'photo_uploads.dart' show dropRepeatedAddresses;
 import 'places_api.dart';
 import 'secure_token_store.dart';
 import 'trades_api.dart';
@@ -70,7 +71,10 @@ class SponsoredAdsOwnerApi implements SponsoredAdsOwnerReads {
   }
 
   static SponsoredAd _fromView(Map<String, dynamic> a, PlaceNames names, TradeNames trades, String phone) {
-    final List<AdPhoto> photos = adPhotosFromView(a['photos']);
+    // One entry per photograph a save will keep: a migrated address the row
+    // holds twice is shown once (H4i).
+    final List<AdPhoto> photos = dropRepeatedAddresses(adPhotosFromView(a['photos']),
+        url: (AdPhoto p) => p.url, uploadId: (AdPhoto p) => p.uploadId);
     return SponsoredAd.fromJson(adJsonFromMine(a, names, trades, photos, phone: phone), id: '${a['id']}',
         uploadIds: <String?>[for (final AdPhoto p in photos) p.uploadId]);
   }

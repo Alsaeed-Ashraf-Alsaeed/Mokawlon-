@@ -146,4 +146,17 @@ void main() {
         http.Response(jsonEncode(<String, dynamic>{'error': <String, dynamic>{'code': 'not_found'}}), 404, headers: _json));
     await expectLater(r.api().delete('P9'), throwsA(isA<ApiException>().having((ApiException e) => e.code, 'code', 'not_found')));
   });
+
+  test('AN EDIT KEEPS WHAT THE MIGRATION CARRIED OVER (H4i): PUT sends `photos` in the form\'s order — each its upload, or kept by its address — and never `uploadIds`; a create with the same photographs is refused before a byte', () async {
+    const String old = 'https://firebasestorage.googleapis.com/v0/b/mokawlon/o/images%2Fold-1';
+    const String b = 'https://files.mokawlon.com/public/images/t2_b.webp', c3 = 'https://files.mokawlon.com/public/images/t2_c.webp';
+    final _Server s = _Server((http.Request req) => http.Response(jsonEncode(<String, dynamic>{'id': 'P9', 'status': 'pending'}), 200, headers: _json));
+    await s.api().updateContent(_draft(id: 'P9', images: const <String>[b, old, c3], uploadIds: const <String?>[_u2, null, _u3]));
+    final Map<String, dynamic> body = jsonDecode(s.writes.single.body) as Map<String, dynamic>;
+    expect(body['photos'], <Object>[<String, String>{'uploadId': _u2}, <String, String>{'keep': old}, <String, String>{'uploadId': _u3}]);
+    expect(body.containsKey('uploadIds'), isFalse, reason: 'the route takes a gallery exactly one way');
+    final _Server c = _Server((http.Request req) => http.Response('{}', 500, headers: _json));
+    await expectLater(c.api().publish(_draft(images: const <String>[b, old, c3], uploadIds: const <String?>[_u2, null, _u3])), _code('photo_not_uploaded'));
+    expect(c.writes, isEmpty);
+  });
 }

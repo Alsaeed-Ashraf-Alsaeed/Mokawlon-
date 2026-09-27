@@ -3,6 +3,7 @@
 // المؤلف: السيد بدير
 import '../models/asked_service_model.dart';
 import 'api_client.dart';
+import 'photo_uploads.dart' show createUploadsToApi, editPhotosToApi;
 import 'places_api.dart';
 import 'secure_token_store.dart';
 import 'trades_api.dart';
@@ -72,7 +73,7 @@ class RequestsWritesApi implements RequestsWrites {
     // fault. Said as what it is: this build does not know the project.
     if (request.apiId.isEmpty) throw const ApiException(0, 'not_found');
     final Map<String, dynamic> body =
-        requestDraftToApi(request, await _places.catalogue(), await _trades.catalogue());
+        requestDraftToApi(request, await _places.catalogue(), await _trades.catalogue(), edit: true);
     await _client.sendJson('PATCH', '/requests/${Uri.encodeComponent(request.apiId)}', body, auth: true);
   }
 
@@ -114,13 +115,16 @@ class RequestsWritesApi implements RequestsWrites {
 ///   locationUrl → through [AskedService.mapsUrlOrEmpty], as every reader ·
 ///   projectType / contractScope → the keys, '' → null · budget, isUrgent,
 ///   specs → as they are · services (trade labels, at most five) → tradeIds
-///   from the catalogue · images / inspirationImages → the uploads behind them.
+///   from the catalogue · images / inspirationImages → on a create the uploads
+///   behind them; on an [edit], each gallery as its photographs in order, each
+///   as its upload or kept by its address (H4i) — a kept address must be one the
+///   project holds in THAT gallery.
 ///
 /// Refused HERE, before a byte is sent: a trade label the catalogue does not
 /// know (`unknown_trade`) and a city name it does not know (`unknown_city`) —
 /// the form offers only catalogue values, so either is a catalogue drift, not
-/// a typo — and a photograph with no upload behind it (`photo_not_uploaded`),
-/// in either gallery.
+/// a typo — and on a create a photograph with no upload behind it
+/// (`photo_not_uploaded`), in either gallery: a new project holds nothing to keep.
 ///
 /// WHY THE CITY IS REFUSED RATHER THAN SENT AS NULL, as a listing sends it: a
 /// project with no city is announced to EVERY matching contractor in the
@@ -134,9 +138,16 @@ class RequestsWritesApi implements RequestsWrites {
 /// Trade labels are TRIMMED before the lookup, and that is load-bearing: the
 /// app's own list spells «نقل عفش» with a leading space (`jobs` in data.dart),
 /// the catalogue without. A test holds it.
-Map<String, dynamic> requestDraftToApi(AskedService r, PlaceNames names, TradeNames trades) {
-  final List<String> site = _uploadsBehind(r.images, r.siteUploadIds);
-  final List<String> inspiration = _uploadsBehind(r.inspirationImages, r.inspirationUploadIds);
+Map<String, dynamic> requestDraftToApi(AskedService r, PlaceNames names, TradeNames trades, {bool edit = false}) {
+  final Map<String, dynamic> galleries = edit
+      ? <String, dynamic>{
+          'sitePhotos': editPhotosToApi(r.images, r.siteUploadIds),
+          'inspirationPhotos': editPhotosToApi(r.inspirationImages, r.inspirationUploadIds),
+        }
+      : <String, dynamic>{
+          'siteUploadIds': createUploadsToApi(r.images, r.siteUploadIds),
+          'inspirationUploadIds': createUploadsToApi(r.inspirationImages, r.inspirationUploadIds),
+        };
   final List<int> tradeIds = <int>[];
   for (final String label in r.services) {
     final int? id = trades.idOf(label.trim());
@@ -162,20 +173,6 @@ Map<String, dynamic> requestDraftToApi(AskedService r, PlaceNames names, TradeNa
     'isUrgent': r.isUrgent,
     'specs': Map<String, dynamic>.from(r.specs),
     'tradeIds': tradeIds,
-    'siteUploadIds': site,
-    'inspirationUploadIds': inspiration,
+    ...galleries,
   };
-}
-
-/// The upload behind each photograph, by position — or `photo_not_uploaded`
-/// when one has none: an address alone (a Firestore photo, or one the
-/// migration carried over), which the API does not take.
-List<String> _uploadsBehind(List<String> urls, List<String?> uploadIds) {
-  if (uploadIds.length != urls.length) throw const ApiException(0, 'photo_not_uploaded');
-  final List<String> ids = <String>[];
-  for (final String? id in uploadIds) {
-    if (id == null || id.isEmpty) throw const ApiException(0, 'photo_not_uploaded');
-    ids.add(id);
-  }
-  return ids;
 }

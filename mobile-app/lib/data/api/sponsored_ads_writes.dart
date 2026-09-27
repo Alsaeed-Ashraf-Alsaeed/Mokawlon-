@@ -3,6 +3,7 @@
 // المؤلف: السيد بدير
 import '../models/sponsored_ad_model.dart';
 import 'api_client.dart';
+import 'photo_uploads.dart' show createUploadsToApi, editPhotosToApi;
 import 'listings_writes.dart' show contactPhoneE164;
 import 'places_api.dart';
 import 'secure_token_store.dart';
@@ -54,7 +55,7 @@ class SponsoredAdsWritesApi implements SponsoredAdsWrites {
 
   @override
   Future<void> updateContent(SponsoredAd ad) async {
-    final Map<String, dynamic> body = adDraftToApi(ad, await _places.catalogue(), await _trades.catalogue());
+    final Map<String, dynamic> body = adDraftToApi(ad, await _places.catalogue(), await _trades.catalogue(), edit: true);
     await _client.sendJson('PUT', '/ads/${ad.id}', body, auth: true);
   }
 
@@ -72,20 +73,19 @@ class SponsoredAdsWritesApi implements SponsoredAdsWrites {
 ///   kind → the enum's NAME · location (a city's name) → cityId, no district ·
 ///   services (trade labels, at most three) → tradeIds from the catalogue ·
 ///   price (free text; the server derives the number) → priceText ·
-///   contactPhone → E.164 or null · images → the uploads behind them.
+///   contactPhone → E.164 or null · images → on a create the uploads behind
+///   them; on an [edit], each photograph as its upload or kept by its address
+///   (H4i), in the form's order.
 ///
 /// Refused HERE, before a byte is sent: a trade label the catalogue does not
 /// know (`unknown_trade` — the form offers only catalogue trades, so this is
-/// a catalogue drift, not a typo), a photograph with no upload behind it
-/// (`photo_not_uploaded`), and a contact number no shape of a phone
-/// (`invalid_phone`).
-Map<String, dynamic> adDraftToApi(SponsoredAd ad, PlaceNames names, TradeNames trades) {
-  if (ad.uploadIds.length != ad.images.length) throw const ApiException(0, 'photo_not_uploaded');
-  final List<String> ids = <String>[];
-  for (final String? id in ad.uploadIds) {
-    if (id == null || id.isEmpty) throw const ApiException(0, 'photo_not_uploaded');
-    ids.add(id);
-  }
+/// a catalogue drift, not a typo), on a create a photograph with no upload
+/// behind it (`photo_not_uploaded` — a new announcement holds nothing to
+/// keep), and a contact number no shape of a phone (`invalid_phone`).
+Map<String, dynamic> adDraftToApi(SponsoredAd ad, PlaceNames names, TradeNames trades, {bool edit = false}) {
+  final Map<String, dynamic> gallery = edit
+      ? <String, dynamic>{'photos': editPhotosToApi(ad.images, ad.uploadIds)}
+      : <String, dynamic>{'uploadIds': createUploadsToApi(ad.images, ad.uploadIds)};
   final String? contact = contactPhoneE164(ad.contactPhone);
   if (ad.contactPhone.trim().isNotEmpty && contact == null) throw const ApiException(0, 'invalid_phone');
   final List<int> tradeIds = <int>[];
@@ -105,6 +105,6 @@ Map<String, dynamic> adDraftToApi(SponsoredAd ad, PlaceNames names, TradeNames t
     'locationUrl': '',
     'priceText': ad.price.trim(),
     'tradeIds': tradeIds,
-    'uploadIds': ids,
+    ...gallery,
   };
 }

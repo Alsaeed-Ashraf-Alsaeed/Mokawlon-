@@ -259,7 +259,7 @@ class SponsoredAd {
   /// I3/I4 take, never an address. TRANSIENT — a Firestore document carries
   /// addresses, so `toJson` leaves this out and `fromJson` reads none; the form
   /// fills it from its `PickedPhoto`s. Null for a photograph the migration carried
-  /// over as an address, which an API edit has to send again.
+  /// over as an address, which an API edit keeps by that address (H4i).
   List<String?> uploadIds;
 
   /// Creation timestamp in the app-wide `DateTime.now().toString()` format,

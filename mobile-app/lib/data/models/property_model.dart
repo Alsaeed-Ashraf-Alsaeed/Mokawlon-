@@ -268,7 +268,7 @@ class Property {
   /// G7/G8 take, never an address. TRANSIENT — a Firestore document carries
   /// addresses, so `toJson` leaves this out and `fromJson` reads none; the form
   /// fills it from its `PickedPhoto`s. Null for a photograph the migration
-  /// carried over as an address, which an API edit has to send again.
+  /// carried over as an address, which an API edit keeps by that address (H4i).
   List<String?> uploadIds;
 
   /// The per-type answers, keyed by `SpecField.key`. Validated client-side by

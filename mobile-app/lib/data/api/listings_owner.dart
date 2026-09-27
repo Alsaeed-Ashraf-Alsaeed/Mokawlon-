@@ -6,6 +6,7 @@ import '../web_services/users_firestore/listings_firestore.dart' show ListingsPa
 import 'api_client.dart';
 import 'listings_api.dart' show listingJsonFromApi;
 import 'page.dart';
+import 'photo_uploads.dart';
 import 'places_api.dart';
 import 'secure_token_store.dart';
 
@@ -63,15 +64,14 @@ class ListingsOwnerApi implements ListingsOwnerReads {
     final PlaceNames names = await _places.catalogue();
     try {
       final Map<String, dynamic> json = await _client.getJson('/me/listings/${Uri.encodeComponent(id)}', auth: true);
-      final List<Map<String, dynamic>> photos = (json['photos'] is List ? json['photos'] as List : const <dynamic>[])
-          .whereType<Map>()
-          .map((Map p) => Map<String, dynamic>.from(p))
-          .toList();
+      // The edit form is built from this: one entry per photograph the save will
+      // keep, so a migrated address the row holds twice is shown once (H4i).
+      final List<PickedPhoto> photos = dropRepeatedAddresses(PickedPhoto.fromView(json['photos']),
+          url: (PickedPhoto p) => p.url, uploadId: (PickedPhoto p) => p.uploadId);
       return Listing.fromJson(
-        listingJsonFromMine(<String, dynamic>{...json, 'images': <String>[for (final Map<String, dynamic> p in photos) '${p['url']}']}, names,
-            phone: phone),
+        listingJsonFromMine(<String, dynamic>{...json, 'images': photos.urls}, names, phone: phone),
         id: '${json['id']}',
-        uploadIds: <String?>[for (final Map<String, dynamic> p in photos) p['uploadId'] is String ? p['uploadId'] as String : null],
+        uploadIds: photos.uploadIds,
       );
     } on ApiException catch (e) {
       if (e.status == 404) return null;

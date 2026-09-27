@@ -2,6 +2,7 @@
 // there, so the cubit does not; the server's refusal lands on the page's own token.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:real_state/data/api/api_client.dart';
+import 'package:real_state/data/api/api_messages.dart';
 import 'package:real_state/data/api/listings_owner.dart';
 import 'package:real_state/data/api/listings_writes.dart';
 import 'package:real_state/data/marketplace/listing_schema.dart';
@@ -156,5 +157,16 @@ void main() {
     refused.bind(_seller);
     expect(await refused.deleteListing(_draft(id: 'L1')), isFalse);
     expect((refused.state as ListingsActionFailureState).error, 'not_found');
+  });
+
+  test('H4i: an edit refused because the gallery changed since the form opened lands as photo_gone, which the form words as «open it again»', () async {
+    final ListingsCubit cubit = ListingsCubit(listingsFirestore: _FirestoreWrites(),
+        listingsWrites: _ApiWrites(refuse: const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'photo_gone'})),
+        notificationsFirestore: _Bell());
+    cubit.bind(_seller);
+    expect(await cubit.resubmit(_draft(id: 'L1')), isFalse);
+    final String token = (cubit.state as ListingsActionFailureState).error;
+    expect(token, 'photo_gone');
+    expect(kApiMessages[token], contains('افتحه من جديد'), reason: 'the form shows kApiMessages[token]; a missing sentence is the generic line');
   });
 }

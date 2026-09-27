@@ -185,4 +185,21 @@ void main() {
     expect(draft.services.first, moving, reason: 'the fixture lost its leading space before the translation saw it');
     expect(requestDraftToApi(draft, _names(), withMoving)['tradeIds'], <int>[21, 3]);
   });
+
+  test('AN EDIT KEEPS WHAT THE MIGRATION CARRIED OVER (H4i): PATCH sends each gallery as its own ordered list — each photograph its upload, or kept by its address — and never the upload lists; a create with the same photographs is refused before a byte', () async {
+    const String old = 'https://firebasestorage.googleapis.com/v0/b/mokawlon/o/images%2Fold-1';
+    const String idea = 'https://firebasestorage.googleapis.com/v0/b/mokawlon/o/images%2Fidea-1';
+    const String b = 'https://files.mokawlon.com/public/images/s_b.webp';
+    final _Server s = _Server((http.Request req) => http.Response(jsonEncode(<String, dynamic>{'id': 'R9', 'status': 'open'}), 200, headers: _json));
+    final AskedService migrated = _draft(apiId: 'R9', images: const <String>[old, b], siteUploadIds: const <String?>[null, _u2],
+        inspirationImages: const <String>[idea], inspirationUploadIds: const <String?>[null]);
+    await s.api().updateContent(migrated);
+    final Map<String, dynamic> body = jsonDecode(s.writes.single.body) as Map<String, dynamic>;
+    expect(body['sitePhotos'], <Object>[<String, String>{'keep': old}, <String, String>{'uploadId': _u2}]);
+    expect(body['inspirationPhotos'], <Object>[<String, String>{'keep': idea}]);
+    expect(body.keys.where((String k) => k.endsWith('UploadIds')), isEmpty, reason: 'each gallery exactly one way');
+    final _Server c = _Server((http.Request req) => http.Response('{}', 500, headers: _json));
+    await expectLater(c.api().publish(_draft(images: const <String>[old, b], siteUploadIds: const <String?>[null, _u2])), _code('photo_not_uploaded'));
+    expect(c.writes, isEmpty);
+  });
 }
