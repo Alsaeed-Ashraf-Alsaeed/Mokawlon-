@@ -440,6 +440,11 @@ class AskedService {
   /// Whether there is anything to show in the gallery.
   bool get hasImages => images.isNotEmpty;
 
+  /// The heading a project is shown under where its customer is not (H5-0b): the API sends no
+  /// customer, so its board and its page name the job, not the person — the trades it was filed
+  /// under, else «طلب مشروع», the website's rule for the same page.
+  String get publicHeading => services.isNotEmpty ? services.join(' · ') : 'طلب مشروع';
+
   /// The photographs this project has, whichever way the row says it: the photos themselves, or —
   /// on the API's board card, which carries a count — that count.
   int get photoTotal => images.isNotEmpty ? images.length : photoCount;

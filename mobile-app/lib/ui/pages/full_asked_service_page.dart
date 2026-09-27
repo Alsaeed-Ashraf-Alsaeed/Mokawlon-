@@ -17,6 +17,7 @@ import 'package:real_state/ui/widgets/request/reputation_badge.dart';
 import 'package:real_state/ui/widgets/request/save_request_button.dart';
 import 'package:real_state/ui/widgets/request/site_photos.dart';
 import 'package:real_state/ui/widgets/request/trade_picker.dart';
+import 'package:real_state/ui/widgets/request/withheld_details.dart';
 
 import '../../shared.dart';
 import '../../styles/app_theme.dart';
@@ -71,13 +72,49 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> {
       if (mounted) setState(() {});
     });
     _loadPoster();
+    if (_isPublicApiRow) _loadWhole();
+  }
+
+  /// A row the API's public board answered (H5-0b): an address and no customer. The owner's own
+  /// rows from «طلباتي» carry the phone the API stamps on them (`requestJsonFromMine`), so they are
+  /// not this. On such a row the page shows no person, and hides what has no API door yet — the
+  /// shortlist, the report menu and the quotes (H5-1b) — rather than aim them at Firestore by a
+  /// phone the row does not have.
+  bool get _isPublicApiRow =>
+      widget.askedService.apiId.isNotEmpty && widget.askedService.customerPhone.isEmpty;
+
+  /// The whole project (H5-0b): the board's card carries no galleries, answers or district, so the
+  /// page reads D2 once on open and folds it into the row it was given. If the read fails the card's
+  /// own fields stay — a thinner page, never an error in place of one.
+  Future<void> _loadWhole() async {
+    try {
+      final AskedService? whole = await usersCubit.loadBoardProject(widget.askedService.apiId);
+      if (!mounted || whole == null) return;
+      final AskedService r = widget.askedService;
+      setState(() {
+        r
+          ..serviceDetails = whole.serviceDetails
+          ..detailsWithheld = whole.detailsWithheld
+          ..images = whole.images
+          ..inspirationImages = whole.inspirationImages
+          ..specs = whole.specs
+          ..districtId = whole.districtId
+          ..services = whole.services
+          ..projectType = whole.projectType
+          ..contractScope = whole.contractScope;
+      });
+    } catch (_) {
+      // Left as the card had it.
+    }
   }
 
   /// Never blocks the page: the project is readable without it, and a failure
   /// simply leaves the badge off rather than replacing the screen with an
   /// error.
   Future<void> _loadPoster() async {
-    if (_isOwner) return;
+    // No customer on an API row (H5-0b): there is nobody to read, and a read by '' would ask
+    // Firestore for a user document at the collection's root.
+    if (_isOwner || widget.askedService.customerPhone.isEmpty) return;
     try {
       final UserModel poster = await usersCubit
           .getEachWorkerDataFromCubit(widget.askedService.customerPhone);
@@ -131,7 +168,7 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> {
           // Bookmarking your own request is nonsense — you already have
           // "طلباتي"; for everyone else this is how the job gets kept for
           // tomorrow's quoting session.
-          if (!_isOwner)
+          if (!_isOwner && !_isPublicApiRow)
             SaveRequestButton(askedService: widget.askedService, size: 21.r),
           if (_isOwner)
             IconButton(
@@ -147,15 +184,17 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> {
                   size: 22.r, color: AppTheme.textPrimary),
             ),
           // Hides itself on your own request, so it never sits beside the
-          // owner's edit/delete pair.
-          ModerationMenu(
-            authorPhone: widget.askedService.customerPhone,
-            authorName: widget.askedService.customerName,
-            kind: ReportedContentKind.askedService,
-            contentId: widget.askedService.date,
-            contentSummary: widget.askedService.serviceDetails,
-            onBlocked: () => Navigator.of(context).maybePop(),
-          ),
+          // owner's edit/delete pair. Not on an API row until reports have an
+          // API door: it would file one against a phone the row does not have.
+          if (!_isPublicApiRow)
+            ModerationMenu(
+              authorPhone: widget.askedService.customerPhone,
+              authorName: widget.askedService.customerName,
+              kind: ReportedContentKind.askedService,
+              contentId: widget.askedService.date,
+              contentSummary: widget.askedService.serviceDetails,
+              onBlocked: () => Navigator.of(context).maybePop(),
+            ),
         ],
       ),
       body: SafeArea(
@@ -206,14 +245,18 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> {
               _scopeCard(),
               _briefCard(),
               _readinessCard(),
-              ApplicationsSection(
-                askedService: widget.askedService,
-                // An approval or a completion down in the section moves the
-                // status pill drawn up in `_posterCard`.
-                onLifecycleChanged: () {
-                  if (mounted) setState(() {});
-                },
-              ),
+              // The quotes read and write Firestore by the customer's phone and the
+              // project's date; an API row has neither, and the API's quote doors come
+              // to the app in H5-1b.
+              if (!_isPublicApiRow)
+                ApplicationsSection(
+                  askedService: widget.askedService,
+                  // An approval or a completion down in the section moves the
+                  // status pill drawn up in `_posterCard`.
+                  onLifecycleChanged: () {
+                    if (mounted) setState(() {});
+                  },
+                ),
             ],
           ),
         ),
@@ -262,7 +305,11 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> {
                   mainAxisSize: MainAxisSize.min,
                   children: <Widget>[
                     Text(
-                      widget.askedService.customerName,
+                      // The API sends no customer (YOUR-STEPS, 27 Sep): the job is named
+                      // instead of the person.
+                      widget.askedService.customerName.isNotEmpty
+                          ? widget.askedService.customerName
+                          : widget.askedService.publicHeading,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
@@ -503,16 +550,21 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> {
         children: [
           _cardHeading(Icons.description_outlined, 'تفاصيل المشروع'),
           SizedBox(height: 12.h),
-          Text(
-            widget.askedService.serviceDetails,
-            textDirection: TextDirection.rtl,
-            textAlign: TextAlign.right,
-            style: TextStyle(
-              fontSize: 14.r,
-              color: Colors.black87,
-              height: 1.6,
+          // WITHHELD, NOT EMPTY (H5-0b; 0305): the server gave this reader no description,
+          // and the page says who can read it rather than showing a blank card.
+          if (widget.askedService.detailsWithheld)
+            WithheldDetails(guest: isGuestUser)
+          else
+            Text(
+              widget.askedService.serviceDetails,
+              textDirection: TextDirection.rtl,
+              textAlign: TextAlign.right,
+              style: TextStyle(
+                fontSize: 14.r,
+                color: Colors.black87,
+                height: 1.6,
+              ),
             ),
-          ),
         ],
       ),
     );

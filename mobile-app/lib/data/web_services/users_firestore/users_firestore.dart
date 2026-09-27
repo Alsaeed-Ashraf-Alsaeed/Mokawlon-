@@ -836,6 +836,13 @@ class UsersFirestore implements ContractorsReads, RequestsWrites, RequestsOwnerR
   @override
   Future<AskedService?> fetchOne(String idOrSlug) async => null;
 
+  /// The document's own counter, by its customer's phone and its date.
+  @override
+  Future<bool> recordView(AskedService project) async {
+    await incrementAskedServiceViews(customerPhone: project.customerPhone, serviceDate: project.date);
+    return true;
+  }
+
   Future<QueryPage> paginateAskedServices({
     bool reset = false,
     AskedServiceFilter filter = AskedServiceFilter.all,

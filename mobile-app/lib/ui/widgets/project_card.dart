@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
 import '../../data/models/asked_service_model.dart';
+import '../../main.dart' show isGuestUser;
 import '../../styles/app_theme.dart';
 import 'asked_service_status.dart';
 import 'home/remote_image.dart';
@@ -13,6 +14,7 @@ import 'request/budget_chip.dart';
 import 'request/save_request_button.dart';
 import 'request/site_photos.dart';
 import 'request/trade_picker.dart';
+import 'request/withheld_details.dart';
 
 /// One published project (service request).
 ///
@@ -87,7 +89,7 @@ class ProjectCard extends StatelessWidget {
             // always had.
             if (askedService.services.isNotEmpty ||
                 askedService.hasBudget ||
-                (compact && askedService.hasImages)) ...[
+                _countsPhotos) ...[
               SizedBox(height: 10.h),
               Wrap(
                 spacing: 5.w,
@@ -97,9 +99,9 @@ class ProjectCard extends StatelessWidget {
                   // The carousel card has no room for a thumbnail, but "there
                   // are photos on this one" is still the thing that decides
                   // whether it is worth opening.
-                  if (compact && askedService.hasImages)
+                  if (_countsPhotos)
                     AppChip(
-                      label: '${askedService.images.length} صور',
+                      label: '${askedService.photoTotal} صور',
                       icon: Icons.photo_camera_outlined,
                     ),
                   BudgetChip(askedService: askedService, compact: compact),
@@ -131,7 +133,18 @@ class ProjectCard extends StatelessWidget {
   /// The compact carousel card is left as text only. It is already showing
   /// three lines in a 200-wide box, and taking half that width for a 64px
   /// square would leave room for about four words.
+  /// The photo COUNT goes on the chip row where no thumbnail can show it: always on the compact
+  /// carousel card, and on the board card when the row carries a count but not the photos — the
+  /// API's board, whose card has no photo to show (H5-0b).
+  bool get _countsPhotos =>
+      askedService.photoTotal > 0 && (compact || !askedService.hasImages);
+
   Widget _description() {
+    // WITHHELD, NOT EMPTY (H5-0b; 0305): the line says so, where a blank card would read as a
+    // customer who wrote nothing.
+    if (askedService.detailsWithheld) {
+      return WithheldDetails(guest: isGuestUser, compact: true);
+    }
     final Widget text = Text(
       askedService.serviceDetails,
       textAlign: TextAlign.right,
@@ -183,7 +196,8 @@ class ProjectCard extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(
-                askedService.customerName,
+                // The API sends no customer (H5-0b): the job is named instead of the person.
+                askedService.customerName.isNotEmpty ? askedService.customerName : askedService.publicHeading,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 textAlign: TextAlign.start,

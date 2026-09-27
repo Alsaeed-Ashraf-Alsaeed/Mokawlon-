@@ -24,6 +24,16 @@ import 'page.dart';
 ///   4. THE DESCRIPTION reaches a contractor and the project's own customer only there (0305):
 ///      anyone else's rows arrive with `detailsWithheld` and no text.
 ///   5. THE CUSTOMER is not sent at all there — no name, no photo, no phone (YOUR-STEPS, 27 Sep).
+///   6. "IS THIS MINE" is decided by comparing the row's customer phone with the signed-in one, in
+///      five places (the board, «طلباتي», the page twice, the quote section) — and an API row has no
+///      customer, so it is never "mine" there: a customer who opens their own project from the board
+///      gets the public page (rev, H5-0b-2b). Their own projects are managed from «طلباتي», whose
+///      rows carry the phone the API stamps on them; keying "mine" on the owner's own ids comes with
+///      the owner's actions on board rows.
+///   7. A CONTRACTOR WITH NO KNOWN TRADE — every service label the catalogue did not hold, kept as
+///      free text by the load — has no trade ids there, so «تناسب خدماتي» has nothing to send and
+///      the board comes back whole; on Firebase their own labels narrowed it (rev, H5-0b-2b). The
+///      load report's `unknown_trade` count says how many, at cutover.
 abstract class RequestsReads {
   /// The board, newest first, a page at a time: [reset] starts from the top, and otherwise the page
   /// after the last one this reader answered for the same question. [postedAfter] is a `YYYY-MM-DD`
@@ -39,4 +49,10 @@ abstract class RequestsReads {
   /// open, withdrawn, or never there). Firestore answers null: its rows arrive whole from the
   /// board, and a public read by address does not exist there.
   Future<AskedService?> fetchOne(String idOrSlug);
+
+  /// The one write the public page makes: a view, counted once per viewer per day. Firestore
+  /// bumps the document by its customer's phone and date; the API counts it by the project's
+  /// address (D8) — so a row the API's board answered, which carries no phone, is never written
+  /// to Firestore by the wrong key. True when this view was counted.
+  Future<bool> recordView(AskedService project);
 }

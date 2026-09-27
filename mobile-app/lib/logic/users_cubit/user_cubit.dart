@@ -1512,16 +1512,18 @@ class UsersCubit extends Cubit<UserStates> {
     if (isGuestUser || phone.isEmpty) return;
     if (askedService.customerPhone == phone) return;
 
-    final String key =
-        'viewed|$phone|${askedService.customerPhone}|${askedService.date}';
+    // A row the API's board answered carries no customer phone (H5-0b): it is counted by its
+    // address (D8), under a key of its own — the phone-and-date key would be '|<date>' for every
+    // such row, and the Firestore write would land on no document at all.
+    final bool api = askedService.apiId.isNotEmpty;
+    final String key = api
+        ? 'viewed|$phone|api:${askedService.apiId}'
+        : 'viewed|$phone|${askedService.customerPhone}|${askedService.date}';
     try {
       final SharedPreferences prefs = await SharedPreferences.getInstance();
       if (prefs.getBool(key) == true) return;
 
-      await usersFirestore.incrementAskedServiceViews(
-        customerPhone: askedService.customerPhone,
-        serviceDate: askedService.date,
-      );
+      await _board.recordView(askedService);
 
       // Only after the write lands, so a failed write is retried next time.
       await prefs.setBool(key, true);
@@ -1530,6 +1532,11 @@ class UsersCubit extends Cubit<UserStates> {
       _logError('registerAskedServiceView', e, s);
     }
   }
+
+  /// One project whole from the public board (H5-0b): the API's D2 — its galleries, answers and
+  /// district, which the board's card does not carry — as whoever is signed in. Null when it is not
+  /// on the board, and always on Firestore, whose rows arrive whole.
+  Future<AskedService?> loadBoardProject(String apiId) => _board.fetchOne(apiId);
 
   Future<List<ServiceApplication>> loadAskedServiceApplications(
       AskedService askedService) async {

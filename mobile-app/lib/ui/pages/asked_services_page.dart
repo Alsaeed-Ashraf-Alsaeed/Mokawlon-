@@ -1,6 +1,7 @@
 // منصة مقاولون
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
+import 'package:real_state/data/api/api_config.dart';
 import 'package:real_state/data/api/api_messages.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -245,8 +246,13 @@ class _AskedServicesPageState extends State<AskedServicesPage> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 SizedBox(height: 10.h),
-                _buildFilterSelector(),
-                SizedBox(height: 8.h),
+                // No الكل / المغلقة on an API build: its board holds open projects alone
+                // (YOUR-STEPS, 27 Sep — `RequestsReads`, divergence 1), so the chips would offer
+                // a closed list that is always empty.
+                if (!ApiConfig.enabled) ...<Widget>[
+                  _buildFilterSelector(),
+                  SizedBox(height: 8.h),
+                ],
                 _buildSinceSelector(),
                 SizedBox(height: 8.h),
                 Expanded(

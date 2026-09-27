@@ -69,6 +69,9 @@ class _Server {
           final int n = boardCalls.length - 1;
           return http.Response(jsonEncode(n < pages.length ? pages[n] : <String, dynamic>{'items': <dynamic>[], 'nextCursor': null}), 200, headers: _json);
         }
+        if (p.endsWith('/requests/$_p1/views') && req.method == 'POST') {
+          return http.Response(jsonEncode(<String, dynamic>{'counted': true}), 200, headers: _json);
+        }
         if (p.endsWith('/requests/$_p1')) return http.Response(jsonEncode(detail), 200, headers: _json);
         return http.Response(jsonEncode(<String, dynamic>{'error': <String, dynamic>{'code': 'not_found'}}), 404, headers: _json);
       }),
@@ -184,5 +187,17 @@ void main() {
     // And a Firestore document reads as it always did.
     final AskedService fs = AskedService.fromJson(<String, dynamic>{'serviceDetails': _brief, 'date': 'x', 'images': <String>['https://x/a.webp']});
     expect(<Object>[fs.detailsWithheld, fs.photoCount, fs.photoTotal], <Object>[false, 0, 1]);
+  });
+
+  test('A VIEW (D8): POST /requests/:id/views, signed, by the address — and a row with no address is not counted and sends nothing', () async {
+    final _Server s = _Server(signedIn: true);
+    final RequestsApi api = s.api();
+    final AskedService row = AskedService.fromJson(<String, dynamic>{'apiId': _p1, 'date': 'x', 'serviceDetails': ''});
+    expect(await api.recordView(row), isTrue);
+    final http.Request post = s.requests.singleWhere((http.Request r) => r.url.path.endsWith('/requests/$_p1/views'));
+    expect(<Object?>[post.method, post.headers['authorization']], <Object?>['POST', 'Bearer acc']);
+    final int before = s.requests.length;
+    expect(await api.recordView(AskedService.fromJson(<String, dynamic>{'date': 'x', 'serviceDetails': ''})), isFalse);
+    expect(s.requests.length, before, reason: 'no address, no request');
   });
 }

@@ -93,6 +93,17 @@ class RequestsApi implements RequestsReads {
       rethrow;
     }
   }
+
+  /// D8, by the project's address, signed: the app counts only a signed-in viewer's views
+  /// (`UsersCubit.registerAskedServiceView`), so the account is the dedup key and no guest key is
+  /// sent. A row with no address — a Firestore row reaching an API build — is not counted.
+  @override
+  Future<bool> recordView(AskedService project) async {
+    if (project.apiId.isEmpty) return false;
+    final Map<String, dynamic> json = await _client.postJson(
+        '/requests/${Uri.encodeComponent(project.apiId)}/views', const <String, dynamic>{}, auth: true);
+    return json['counted'] == true;
+  }
 }
 
 /// A board card (D1) or a project's page (D2) → the document shape `AskedService.fromJson` reads,
