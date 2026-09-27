@@ -279,11 +279,11 @@ describe('filters reach SQL as parameters', () => {
     assert.deepEqual(s.params, [16]);
   });
 
-  test('THE CONTRACTOR\'S TRADES: any of them as ONE array parameter, OR no trade at all (H5-0b-1)', async () => {
+  test('THE CONTRACTOR\'S TRADES: any of them as ONE array parameter, OR no services at all — not a project whose every label was unknown (H5-0b-1, 0310)', async () => {
     const s = await paramsFor({ trades: [3, 17] });
     assert.deepEqual(s.params[0], [3, 17]);
-    assert.match(s.sql, /t\.trade_id = ANY\(\$1::smallint\[\]\)\)\s+OR NOT EXISTS \(SELECT 1 FROM request_trades t WHERE t\.request_id = b\.id\)/,
-      'the trades filter is not "any of these, or none"');
+    assert.match(s.sql, /t\.trade_id = ANY\(\$1::smallint\[\]\)\)\s+OR \(NOT EXISTS \(SELECT 1 FROM request_trades t WHERE t\.request_id = b\.id\)\s+AND NOT b\.services_unmapped\)\)/,
+      'the trades filter is not "any of these, or none named"');
     // `trade` stays exact: no untraded arm beside it.
     const one = await paramsFor({ trade: 7 });
     assert.ok(!/OR NOT EXISTS \(SELECT 1 FROM request_trades/.test(one.sql), 'the exact trade lets the uncategorised in');

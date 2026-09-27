@@ -130,6 +130,7 @@ export interface RequestQuery {
   /**
    * «تناسب خدماتي» (H5-0b-1): any of these trades — OR NONE AT ALL, since a project nobody
    * gave a trade matches every contractor's services (the Firebase board's `matchesServices`).
+   * "None" is a project that named no services, not one whose every label was unknown (0310).
    * Where `trade` is exact: a project with no trade is not a plumbing job.
    */
   trades?: number[];
@@ -334,13 +335,12 @@ export async function listRequests(
     // stored trade list would not help under this policy set — `&&` on arrays is not leakproof
     // (`arrayoverlap` proleakproof = f), so row security keeps it off any index.
     //
-    // AND ONE SET DIFFERS FROM FIREBASE (rev, H5-0b-1 F2): "no trade rows" is wider than "no
-    // services". The ETL flags an unknown label `unknown_trade` and skips it, so a project whose
-    // EVERY label was unknown loads with no trade rows — and this clause's second arm then puts it
-    // on every contractor's «تناسب خدماتي», where `matchesServices` matched it only for a
-    // contractor offering that label. The load report counts those flags, so the operator sees how
-    // many at cutover; the fix is a stored "had services, none mapped" mark that keeps such a
-    // project off every trades filter, built with B, since both change `request_board`.
+    // AND "NONE AT ALL" MEANS NO SERVICES, NOT NO TRADE ROWS (rev, H5-0b-1 F2; 0310). The ETL flags
+    // an unknown label `unknown_trade` and skips it, so a project whose EVERY label was unknown
+    // loads with no trade rows — and the second arm alone put it on every contractor's «تناسب
+    // خدماتي», where `matchesServices` matched it only for a contractor offering that label. The
+    // loader marks such a project `services_unmapped`, and the arm leaves a marked one out; the
+    // customer's edit clears the mark (D4 restates the trades). The unfiltered board still shows it.
     //
     // AND THE CONTRACTOR'S SIDE OF THE SAME FLAG (rev, H5-0b-2b): `load/contractors.mjs` keeps an
     // unknown label as free text, so a contractor whose EVERY label was unknown has no trades, the
@@ -349,7 +349,8 @@ export async function listRequests(
     where.push(`(EXISTS (SELECT 1 FROM request_trades t
                           WHERE t.request_id = b.id
                             AND t.trade_id = ANY(${push(q.trades)}::smallint[]))
-                 OR NOT EXISTS (SELECT 1 FROM request_trades t WHERE t.request_id = b.id))`);
+                 OR (NOT EXISTS (SELECT 1 FROM request_trades t WHERE t.request_id = b.id)
+                     AND NOT b.services_unmapped))`);
   }
   if (q.city !== undefined) where.push(`b.city_id = ${push(q.city)}`);
   if (q.region !== undefined) where.push(`b.region_id = ${push(q.region)}`);

@@ -83,6 +83,9 @@ before(async () => {
       await make('a', who.c1.id, [A]);
       await make('b', who.c1.id, [B, C]);
       await make('none', who.c1.id, []);
+      // Services named on Firebase, none of them a trade: the loader marks it (0310).
+      await make('unknown', who.c1.id, []);
+      await owner!.query('UPDATE requests SET services_unmapped = true WHERE id = $1', [P.unknown]);
       await make('c', who.c1.id, [C]);
       await make('blocked', who.c2.id, [A]);
       // The contractor blocks the second customer; the second customer blocks the OTHER contractor.
@@ -115,6 +118,26 @@ describe('H5-0b-1: the projects board filters the app needs', () => {
       // One trade in the list is still a list: the uncategorised come with it.
       assert.deepEqual(await seen(app, `trades=${C}`, who.k2.headers), ['b', 'c', 'none']);
     } finally { await app.close(); }
+  });
+
+  test('A PROJECT WHOSE EVERY SERVICE WAS UNKNOWN is not an uncategorised one: off every «تناسب خدماتي», on the unfiltered board — and back to "none at all" once its customer edits it', async (t) => {
+    if (needDb(t)) return; const app = serve();
+    try {
+      // The control beside it: `none`, which named no services, still matches every list.
+      assert.deepEqual(await seen(app, `trades=${A}`, who.k2.headers), ['a', 'blocked', 'none']);
+      assert.deepEqual(await seen(app, `trades=${C}`, who.k2.headers), ['b', 'c', 'none']);
+      assert.ok((await seen(app, '', who.k2.headers)).includes('unknown'), 'the unfiltered board lost it');
+      // D4 replaces the trades wholesale: after an edit the project names exactly what its customer
+      // chose here — none — and follows this platform's rule.
+      const saved = await app.inject({ method: 'PATCH', url: `/api/v1/requests/${P.unknown}`, headers: who.c1.headers,
+        payload: { details: 'مشروع لاختبار عوامل التصفية بعد التعديل', cityId: city, tradeIds: [], siteUploadIds: [], inspirationUploadIds: [] } });
+      assert.equal(saved.statusCode, 200, saved.body);
+      assert.equal((await owner!.query('SELECT services_unmapped AS v FROM requests WHERE id = $1', [P.unknown])).rows[0].v, false);
+      assert.deepEqual(await seen(app, `trades=${A}`, who.k2.headers), ['a', 'blocked', 'none', 'unknown']);
+    } finally {
+      await owner!.query('UPDATE requests SET services_unmapped = true WHERE id = $1', [P.unknown]);
+      await app.close();
+    }
   });
 
   test('`trade` stays EXACT: a project with no trade is not a plumbing job', async (t) => {

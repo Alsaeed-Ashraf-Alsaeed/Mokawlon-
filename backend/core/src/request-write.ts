@@ -297,8 +297,11 @@ export async function editRequest(tx: Queryer, id: string, draft: RequestDraft):
   await tx.query('SAVEPOINT request_edit');
   // The customer clause beside the policy, disclosed as redundant today on all four surfaces:
   // `requests_own` refuses another account's row, and the ALL policy is the layer that grows.
+  // `services_unmapped = false` (0310): the edit replaces the trades wholesale, so the project
+  // now names exactly what the customer chose here — a loaded project's "had services, none
+  // mapped" mark describes a state this edit has just restated.
   const { rows: [row] } = await tx.query(
-    `UPDATE requests SET ${WRITTEN}
+    `UPDATE requests SET ${WRITTEN}, services_unmapped = false
       WHERE id = $1 AND customer_id = app_account_id() AND deleted_at IS NULL
       RETURNING status::text AS status`,
     [id, ...values(draft, c)]);

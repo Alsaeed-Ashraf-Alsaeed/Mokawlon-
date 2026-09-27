@@ -18,9 +18,11 @@ import 'page.dart';
 ///      and «المغلقة»: the home feed's «see more» (`AskedServicesPage`) and the contractor's own
 ///      «الطلبات» tab (`MyRequestsPage`, not `onlyMine`), which reads the same board (rev, H5-0b-2c).
 ///      The customer's «طلباتي» keeps both: its rows are `RequestsOwnerReads`, which hold closed ones.
-///   2. [trades] narrows ON THE SERVER there — any of them, or a project with none (D1 `trades`) —
-///      where Firestore returns the page and the cubit narrows it by label. The rule is the same
-///      (`AskedService.matchesServices`); a label the catalogue does not hold cannot be sent, and
+///   2. [trades] narrows ON THE SERVER there — any of them, or a project that named no services
+///      (D1 `trades`) — where Firestore returns the page and the cubit narrows it by label. The rule
+///      is `AskedService.matchesServices`' but for one set: a loaded project whose every label was
+///      unknown to the catalogue matches no list there (0310), where Firebase matched it for a
+///      contractor offering that label. A label the catalogue does not hold cannot be sent, and
 ///      when none can, the API board comes back unnarrowed and the cubit narrows it as on Firestore.
 ///   3. BLOCKED CUSTOMERS are left out on the server there (the viewer's own blocks, D1); a Firestore
 ///      row carries the customer's phone and the cubit drops it by `BlockedUsers`.

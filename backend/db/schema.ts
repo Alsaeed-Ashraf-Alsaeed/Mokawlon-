@@ -1681,6 +1681,7 @@ export interface RequestBoard {
   publishedAt: Timestamp | null;
   regionId: number | null;
   search: string | null;
+  servicesUnmapped: boolean | null;
   slug: string | null;
   specs: Json | null;
   views: Int8 | null;
@@ -1723,6 +1724,7 @@ export interface Requests {
   reviewNote: Generated<string>;
   rowCreatedAt: Generated<Timestamp>;
   search: Generated<string | null>;
+  servicesUnmapped: Generated<boolean>;
   slug: string;
   specs: Generated<Json>;
   status: Generated<RequestStatus>;

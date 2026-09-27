@@ -24,6 +24,7 @@ import pg from 'pg';
 import * as properties from '../src/load/properties.mjs';
 import * as listings from '../src/load/listings.mjs';
 import * as notifications from '../src/load/notifications.mjs';
+import * as requests from '../src/load/requests.mjs';
 import { propertiesMatchSource, listingsMatchSource } from '../src/verifiers.mjs';
 
 const CONN = process.env.DATABASE_URL ?? '';
@@ -359,5 +360,51 @@ test('a Firestore device token loads as legacy, with no sign-in behind it (0294)
     assert.deepEqual((await db.query(
       'SELECT legacy, family_id, platform::text AS platform FROM push_tokens WHERE token = $1', [token])).rows[0],
       { legacy: true, family_id: null, platform: 'ios' });
+  });
+});
+
+// ## A project whose every service was unknown loads marked (0310)
+//
+// «تناسب خدماتي» matches a project with none of a contractor's trades only when it named none —
+// the Firebase board's `matchesServices`. The loader skips an unknown label (`unknown_trade`), so
+// such a project loads with no trade rows; the mark is the one place the difference survives,
+// because the labels are not stored. Named, mapped, none named, and a blank label, side by side.
+test('requests: services named and none a trade load MARKED, one label or two; one mapped, none named or only blank load unmarked (0310)', async (t) => {
+  if (needDb(t)) return;
+  await asPipeline(async () => {
+    const who = await owner(++tag);
+    const account = (await db.query('SELECT id FROM accounts WHERE phone = $1', [who])).rows[0].id;
+    await db.query(
+      `INSERT INTO migration_id_map (source_path, entity, entity_id, run_id) VALUES ($1, 'accounts', $2, $3)`,
+      [`users/${who}`, account, await newRun('users')]);
+    const known = (await db.query('SELECT label FROM trades ORDER BY id LIMIT 1')).rows[0].label;
+    const SERVICES = {
+      unknown: ['خدمة ليست في الكتالوج', 'وأخرى ليست فيه'],
+      single: ['خدمة ليست في الكتالوج'],
+      mixed: ['خدمة ليست في الكتالوج', known],
+      none: [],
+      blank: ['   '],
+    };
+    write('*/askedServices', Object.entries(SERVICES).map(([id, services], i) => ({
+      path: `users/${who}/askedServices/${id}`, id,
+      data: { serviceDetails: `مشروع ${id} لاختبار الخدمات`, status: 'open', isOpen: true,
+              date: `2026-09-0${i + 1} 10:00:00.000`, location: 'الرياض', services },
+    })));
+    write('users', []);
+    write('*/applications', []);
+    const out = await requests.run({ sql: db, dir, runId: await newRun('*/askedServices'), log: () => {} });
+    assert.equal(out.loaded, 5, 'CONTROL: every fabricated project loaded: ' + JSON.stringify(out));
+    const { rows } = await db.query(
+      `SELECT split_part(m.source_path, '/', 4) AS id, r.services_unmapped AS marked,
+              (SELECT count(*) FROM request_trades t WHERE t.request_id = r.id)::int AS trades
+         FROM migration_id_map m JOIN requests r ON r.id = m.entity_id
+        WHERE m.entity = 'requests' ORDER BY 1`);
+    assert.deepEqual(rows, [
+      { id: 'blank', marked: false, trades: 0 },
+      { id: 'mixed', marked: false, trades: 1 },
+      { id: 'none', marked: false, trades: 0 },
+      { id: 'single', marked: true, trades: 0 },
+      { id: 'unknown', marked: true, trades: 0 },
+    ]);
   });
 });

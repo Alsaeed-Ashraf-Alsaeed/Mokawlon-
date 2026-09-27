@@ -142,11 +142,12 @@ export async function run({ sql, dir, runId, log }) {
     counts.requests++;
 
     // --- the services array becomes rows -----------------------------------
-    let ordinal = 0;
+    let ordinal = 0, named = 0;
     const used = new Set();
     for (const raw of (Array.isArray(data.services) ? data.services : [])) {
       const name = String(raw ?? '').trim();
       if (!name) continue;
+      named++;
       if (ordinal >= MAX_TRADES) {
         await q.addPart(source, `${d.path}#services[${MAX_TRADES + 1}..]`, 'services_overflow',
                         `more than ${MAX_TRADES} services on one request`,
@@ -165,6 +166,12 @@ export async function run({ sql, dir, runId, log }) {
         'INSERT INTO request_trades (request_id, trade_id, ordinal) VALUES ($1,$2,$3)',
         [row.id, tradeId, ordinal]);
       counts.trades++;
+    }
+    // Services named, none of them a trade (0310): not a project that named none, so «تناسب
+    // خدماتي»'s "none at all" arm must not put it on every contractor's board. Only the labels
+    // say so, and they are not stored — this load is the one chance to write it down.
+    if (named > 0 && ordinal === 0) {
+      await sql.query('UPDATE requests SET services_unmapped = true WHERE id = $1', [row.id]);
     }
 
     // --- and so do the two photo arrays ------------------------------------
