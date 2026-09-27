@@ -1474,8 +1474,11 @@ class UsersCubit extends Cubit<UserStates> {
           for (final PageRow row in page.wellFormed) {
             final MyOffer? offer = offerFrom(row);
             if (offer == null) continue;
-            // An offer on a project posted by somebody this contractor has
-            // blocked stays hidden here too, matching every other listing.
+            // An offer on a project posted by somebody this contractor has blocked stays hidden
+            // — ON FIRESTORE, where the offer carries the customer's phone. On the API it carries
+            // none (and `block` refuses '', so this never matches there), and D19 lists the
+            // caller's own offers whoever posted the project: `ContractorQuotes`' declared
+            // divergence — the contractor's own record, nothing disclosed (rev, H5-1b-3b).
             if (BlockedUsers.instance.contains(offer.customerPhone)) continue;
             if (!wanted.matches(offer.application)) continue;
             visible.add(offer);

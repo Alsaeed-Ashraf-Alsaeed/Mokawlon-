@@ -13,6 +13,12 @@ import 'page.dart';
 ///
 /// WHAT A STORE DOES BESIDES THE WRITE is asked of the store, never of the build (rev, H5-0b-2c):
 /// what a filing sets off belongs to whoever keeps the quote.
+///
+/// WHERE THE TWO DIFFER, ON PURPOSE: «عروضي» on Firestore leaves out the offers on projects of a
+/// customer the contractor has blocked (by the customer's phone, which a Firestore offer carries);
+/// D19 lists the caller's own offers whoever posted the project, and an API offer carries no phone
+/// to filter by. The list is the contractor's own record, so nothing is disclosed; the block clause
+/// the board has (D1) can join D19 when it is wanted (rev, H5-1b-3b).
 abstract class ContractorQuotes {
   /// Whether the store tells the project's customer of a NEW quote itself. The API does, in the
   /// save's own transaction (0307, 0308); on Firestore the phone writes the notice. The cubit
