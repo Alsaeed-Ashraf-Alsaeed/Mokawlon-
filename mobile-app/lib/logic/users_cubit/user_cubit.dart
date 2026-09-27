@@ -9,6 +9,9 @@ import 'package:real_state/data/api/me_api.dart';
 import 'package:real_state/data/api/secure_token_store.dart';
 import 'package:real_state/data/api/contractors_api.dart';
 import 'package:real_state/data/api/contractors_reads.dart';
+import 'package:real_state/data/api/contractor_quotes.dart';
+import 'package:real_state/data/api/api_messages.dart';
+import 'package:real_state/data/api/quotes_api.dart';
 import 'package:real_state/data/api/photo_uploads.dart';
 import 'package:real_state/data/api/requests_api.dart';
 import 'package:real_state/data/api/requests_owner.dart';
@@ -91,6 +94,18 @@ class UsersCubit extends Cubit<UserStates> {
       requestsWrites ?? (ApiConfig.enabled ? RequestsWritesApi.fromEnvironment() : usersFirestore);
   RequestsOwnerReads get _mine => _requestsOwnerChosen ??=
       requestsOwner ?? (ApiConfig.enabled ? RequestsOwnerApi.fromEnvironment() : usersFirestore);
+
+  /// A contractor's own quote (H5-1b-3): the API's D12/D13 when the build names one, else the same
+  /// `usersFirestore` — chosen once, on first use, like [contractorsReads]. What a filing sets off
+  /// besides the write is asked of the store (`ContractorQuotes`), never of the build.
+  ContractorQuotes? contractorQuotes;
+  ContractorQuotes? _quotesChosen;
+  ContractorQuotes get _quotes => _quotesChosen ??=
+      contractorQuotes ?? (ApiConfig.enabled ? QuotesApi.fromEnvironment() : usersFirestore);
+
+  /// Whether this build's quote store negotiates — rounds and site visits — so a page offers them
+  /// only where they reach a store (`ContractorQuotes.negotiates`).
+  bool get quotesNegotiate => _quotes.negotiates;
 
   /// The public projects board (H5-0b): the API's D1/D2 when the build names one, else the same
   /// `usersFirestore` — chosen once, on first use, like [contractorsReads]. Where the two answer
@@ -1167,23 +1182,29 @@ class UsersCubit extends Cubit<UserStates> {
     // customer who has already decided) from being filed at all. A read
     // failure falls through: the write's own failure handling covers it, and
     // refusing to bid because a pre-check timed out would be worse.
-    try {
-      final AskedService? live = await usersFirestore.fetchAskedService(
-        customerPhone: askedService.customerPhone,
-        serviceDate: askedService.date,
-      );
-      if (live == null) {
-        throw StateError('لم يعد هذا المشروع متاحًا');
+    //
+    // A FIRESTORE ROW'S (H5-1b-3). A row the API answered has no document to read here — its
+    // customer's phone is not sent — and D13 asks the live question itself, in the save, refusing
+    // a project that is no longer open by name (409 `not_open`).
+    if (askedService.apiId.isEmpty) {
+      try {
+        final AskedService? live = await usersFirestore.fetchAskedService(
+          customerPhone: askedService.customerPhone,
+          serviceDate: askedService.date,
+        );
+        if (live == null) {
+          throw StateError('لم يعد هذا المشروع متاحًا');
+        }
+        if (!live.isOpen) {
+          // Sync the stale card while we know the truth.
+          askedService.status = live.status;
+          throw StateError('لم يعد هذا الطلب يستقبل عروضًا');
+        }
+      } on StateError {
+        rethrow;
+      } catch (_) {
+        // Pre-check unavailable (offline blip): proceed on the cached state.
       }
-      if (!live.isOpen) {
-        // Sync the stale card while we know the truth.
-        askedService.status = live.status;
-        throw StateError('لم يعد هذا الطلب يستقبل عروضًا');
-      }
-    } on StateError {
-      rethrow;
-    } catch (_) {
-      // Pre-check unavailable (offline blip): proceed on the cached state.
     }
 
     // Clamped here as well as in the form and in `firestore.rules`. This is the
@@ -1230,18 +1251,25 @@ class UsersCubit extends Cubit<UserStates> {
       proposedStages: proposedStages,
     );
 
-    final bool isNew = await usersFirestore.applyToAskedService(
-      customerPhone: askedService.customerPhone,
-      serviceDate: askedService.date,
-      application: application,
-    );
+    final bool isNew;
+    try {
+      isNew = await _quotes.fileQuote(askedService, application);
+    } on ApiException catch (e) {
+      // The API's refusal by name, said as the cubit's own refusals are said: a StateError whose
+      // message the sheet shows as it is («لم يعد هذا الطلب يستقبل عروضًا», «هذه الخدمة للمقاولين
+      // فقط») — never dressed up as a retryable failure.
+      throw StateError(apiMessage(e));
+    }
 
     if (isNew) {
       askedService.applicationsCount++;
+      // The same project elsewhere in the feed — by its address on the API, where no row carries
+      // a customer's phone, and by phone and date on Firestore.
+      bool same(AskedService loaded) => askedService.apiId.isNotEmpty
+          ? loaded.apiId == askedService.apiId
+          : loaded.customerPhone == askedService.customerPhone && loaded.date == askedService.date;
       for (final AskedService loaded in askedServices) {
-        if (loaded.customerPhone == askedService.customerPhone &&
-            loaded.date == askedService.date &&
-            !identical(loaded, askedService)) {
+        if (same(loaded) && !identical(loaded, askedService)) {
           loaded.applicationsCount = askedService.applicationsCount;
         }
       }
@@ -1254,10 +1282,13 @@ class UsersCubit extends Cubit<UserStates> {
     // document (the id is the contractor's phone), and pushing "عرض جديد" every
     // time a contractor fixes a typo in their message would train the customer
     // to ignore the notification that matters.
-    if (isNew) {
+    // Each only where the store does not do it itself (`ContractorQuotes`): the API times the
+    // response and tells the customer in the save's own transaction (0307, 0308), and doing it
+    // here too would tell the customer twice.
+    if (isNew && !_quotes.timesTheResponse) {
       unawaited(_recordResponseTime(askedService: askedService, me: me));
     }
-    if (isNew) {
+    if (isNew && !_quotes.tellsTheCustomer) {
       await _notify(
         recipient: askedService.customerPhone,
         event: NotificationEvents.applicationFiled(
@@ -1556,11 +1587,7 @@ class UsersCubit extends Cubit<UserStates> {
   Future<ServiceApplication?> loadMyApplication(
       AskedService askedService) async {
     if (phone.isEmpty) return null;
-    return usersFirestore.fetchMyApplication(
-      customerPhone: askedService.customerPhone,
-      serviceDate: askedService.date,
-      contractorPhone: phone,
-    );
+    return _quotes.fetchMyQuote(askedService, contractorPhone: phone);
   }
 
   /// Proposes, confirms or declines the site visit on one offer, and tells the

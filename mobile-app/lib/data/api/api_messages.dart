@@ -102,6 +102,11 @@ const Map<String, String> kApiMessages = <String, String>{
 const Map<String, String> kApiConflictMessages = <String, String>{
   'already_registered': 'هذا الرقم مستخدم مسبقاً',
   'not_a_contractor': 'هذه الخدمة للمقاولين فقط',
+  // D13's other refusals (H5-1b-3): a project that no longer takes quotes, one's own project, and
+  // a quote the customer has already hired on — its terms are the agreement now.
+  'not_open': 'لم يعد هذا الطلب يستقبل عروضًا',
+  'own_project': 'لا يمكنك تقديم عرض على مشروعك',
+  'already_approved': 'قبل العميل عرضك، ولا يُعدَّل العرض بعد قبوله',
   'self': 'لا يمكنك التعامل مع حسابك',
   'unknown_category': 'الفئة غير معروفة، اختر فئة من القائمة',
   'unknown_offer': 'نوع العرض غير معروف',

@@ -3,6 +3,7 @@
 // المؤلف: السيد بدير
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:real_state/data.dart';
+import 'package:real_state/data/api/contractor_quotes.dart';
 import 'package:real_state/data/api/contractors_reads.dart';
 import 'package:real_state/data/api/requests_owner.dart';
 import 'package:real_state/data/api/requests_reads.dart';
@@ -85,7 +86,7 @@ Query _whereLocation(Query query, String? location) {
   return query.where('location', whereIn: values);
 }
 
-class UsersFirestore implements ContractorsReads, RequestsWrites, RequestsOwnerReads, RequestsReads {
+class UsersFirestore implements ContractorsReads, RequestsWrites, RequestsOwnerReads, RequestsReads, ContractorQuotes {
   UsersFirestore({FirebaseFirestore? firestore}) : _injectedDb = firestore;
 
   final FirebaseFirestore? _injectedDb;
@@ -1174,6 +1175,30 @@ class UsersFirestore implements ContractorsReads, RequestsWrites, RequestsOwnerR
         .map((doc) => ServiceApplication.fromJson(doc.data()))
         .toList();
   }
+
+  // ---- ContractorQuotes (H5-1b-3): the contractor's own quote, through the seam. What a filing
+  // sets off stays the phone's here: the customer's notice, the response time, the negotiation.
+
+  /// The phone writes «عرض جديد» itself on Firestore (`UsersCubit._notify`).
+  @override
+  bool get tellsTheCustomer => false;
+
+  /// The phone folds a first quote's answer time into the contractor's document.
+  @override
+  bool get timesTheResponse => false;
+
+  /// Rounds and site visits are this store's, and wired.
+  @override
+  bool get negotiates => true;
+
+  /// By the project's customer and date, and the contractor's phone — the document's own address.
+  @override
+  Future<ServiceApplication?> fetchMyQuote(AskedService project, {required String contractorPhone}) =>
+      fetchMyApplication(customerPhone: project.customerPhone, serviceDate: project.date, contractorPhone: contractorPhone);
+
+  @override
+  Future<bool> fileQuote(AskedService project, ServiceApplication application) =>
+      applyToAskedService(customerPhone: project.customerPhone, serviceDate: project.date, application: application);
 
   /// The signed-in contractor's own application, or `null` if they have not
   /// applied. One document read, not a whole listing.
