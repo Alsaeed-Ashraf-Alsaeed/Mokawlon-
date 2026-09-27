@@ -19,7 +19,9 @@ abstract class PropertiesOwnerReads {
 
   /// One of mine, whole — every field the draft takes, and on the API each
   /// photograph's upload (`Property.uploadIds`). Null when it is not mine.
-  Future<Property?> fetchMineDetail(String id);
+  /// [phone] is the signed-in advertiser's, stamped on the row as its owner —
+  /// the API withholds the owner, and the pages decide "is this mine" by it (H4h-1b).
+  Future<Property?> fetchMineDetail(String id, {required String phone});
 }
 
 /// G12 and H4e-1 over the wire, as the signed-in advertiser.
@@ -47,13 +49,13 @@ class PropertiesOwnerApi implements PropertiesOwnerReads {
     final List<Property> items = (json['items'] is List ? json['items'] as List : const <dynamic>[])
         .whereType<Map>()
         .map((Map m) => Map<String, dynamic>.from(m))
-        .map((Map<String, dynamic> m) => Property.fromJson(propertyJsonFromMine(m, names), id: '${m['id']}'))
+        .map((Map<String, dynamic> m) => Property.fromJson(propertyJsonFromMine(m, names, phone: phone), id: '${m['id']}'))
         .toList();
     return PropertiesPage(properties: items, cursor: null, exhausted: true);
   }
 
   @override
-  Future<Property?> fetchMineDetail(String id) async {
+  Future<Property?> fetchMineDetail(String id, {required String phone}) async {
     if (id.isEmpty) return null;
     final PlaceNames names = await _places.catalogue();
     try {
@@ -63,7 +65,8 @@ class PropertiesOwnerApi implements PropertiesOwnerReads {
           .map((Map p) => Map<String, dynamic>.from(p))
           .toList();
       return Property.fromJson(
-        propertyJsonFromMine(<String, dynamic>{...json, 'images': <String>[for (final Map<String, dynamic> p in photos) '${p['url']}']}, names, detail: true),
+        propertyJsonFromMine(<String, dynamic>{...json, 'images': <String>[for (final Map<String, dynamic> p in photos) '${p['url']}']}, names,
+            detail: true, phone: phone),
         id: '${json['id']}',
         uploadIds: <String?>[for (final Map<String, dynamic> p in photos) p['uploadId'] is String ? p['uploadId'] as String : null],
       );
@@ -81,8 +84,11 @@ class PropertiesOwnerApi implements PropertiesOwnerReads {
 /// the wire — status · isActive · reviewNote · dealStatus · expiresAt — the
 /// row is NOT marked served-live (liveness is the model's own check again),
 /// and the detail's coordinates come through, which the public reader drops.
-Map<String, dynamic> propertyJsonFromMine(Map<String, dynamic> a, PlaceNames names, {bool detail = false}) {
+Map<String, dynamic> propertyJsonFromMine(Map<String, dynamic> a, PlaceNames names, {bool detail = false, required String phone}) {
   final Map<String, dynamic> doc = propertyJsonFromApi(a, names, detail: detail);
+  // THE OWNER IS THE BEARER (rev, H4h-1 H1): the public reader leaves it empty because the API
+  // withholds it, and the pages decide "is this mine" by it. See `listingJsonFromMine`.
+  doc['ownerPhone'] = phone;
   doc['status'] = a['status'] ?? doc['status'];
   doc['isActive'] = a['isActive'] == true;
   doc['reviewNote'] = a['reviewNote'] ?? '';

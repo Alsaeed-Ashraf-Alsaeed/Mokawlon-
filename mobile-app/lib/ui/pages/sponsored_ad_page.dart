@@ -60,6 +60,18 @@ class _SponsoredAdPageState extends State<SponsoredAdPage> {
   bool get _canDelete =>
       _isMine || (!isGuestUser && Moderators.canModerate(userPhone));
 
+  /// Whether a delete here is a moderator's TAKEDOWN — a moderator, on an ad
+  /// KNOWN to be somebody else's — rather than the publisher's own delete.
+  ///
+  /// Not `!_isMine`: on an API build the public reads withhold the publisher,
+  /// so "not mine" there is "not known", and treating the unknown as a
+  /// takedown sent a moderator's delete of their OWN announcement to Firestore
+  /// with the API's id — nothing deleted, "done" on screen (rev, H4h-1 H1). An
+  /// unknown owner takes the publisher's path, and the server refuses it if the
+  /// announcement is not theirs.
+  bool get _isTakedown =>
+      !isGuestUser && Moderators.canModerate(userPhone) && ad.publisherPhone.isNotEmpty && !_isMine;
+
   @override
   void initState() {
     super.initState();
@@ -164,9 +176,9 @@ class _SponsoredAdPageState extends State<SponsoredAdPage> {
     if (!confirmed || !mounted) return;
 
     // The publisher's own delete goes to the API on an API build; a moderator's
-    // stays where the moderator's queue is (H4h-1).
+    // takedown stays where the moderator's queue is (H4h-1, H4h-1b).
     final NavigatorState navigator = Navigator.of(context);
-    final bool ok = await context.read<SponsoredCubit>().deleteAd(ad, asModerator: !_isMine);
+    final bool ok = await context.read<SponsoredCubit>().deleteAd(ad, asModerator: _isTakedown);
     if (!mounted) return;
     if (!ok) {
       showAlertToast('تعذر حذف الإعلان', context);

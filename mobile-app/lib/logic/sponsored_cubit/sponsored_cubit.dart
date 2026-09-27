@@ -769,7 +769,7 @@ class SponsoredCubit extends Cubit<SponsoredStates> {
   /// could not be read — the caller opens what it has.
   Future<SponsoredAd?> mineDetail(String id) async {
     try {
-      return await _owner.fetchMineDetail(id);
+      return await _owner.fetchMineDetail(id, phone: phone);
     } catch (e, s) {
       _logError('mineDetail', e, s);
       return null;

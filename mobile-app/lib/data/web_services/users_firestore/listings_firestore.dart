@@ -234,7 +234,7 @@ class ListingsFirestore implements ListingsReads, ListingsWrites, ListingsOwnerR
   /// One of mine, whole: the document itself — Firestore carries every field and the
   /// addresses, and the owner may read their own row in any state (H4d-2).
   @override
-  Future<Listing?> fetchMineDetail(String id) => fetchOne(id);
+  Future<Listing?> fetchMineDetail(String id, {required String phone}) => fetchOne(id);
 
   @override
   Future<Listing?> fetchOne(String id) async {

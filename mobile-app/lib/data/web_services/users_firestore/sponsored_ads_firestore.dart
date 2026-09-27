@@ -78,7 +78,7 @@ class SponsoredAdsFirestore implements SponsoredAdsWrites, SponsoredAdsOwnerRead
 
   /// One of mine, whole: the document itself (H4f-2).
   @override
-  Future<SponsoredAd?> fetchMineDetail(String id) => fetchById(id);
+  Future<SponsoredAd?> fetchMineDetail(String id, {required String phone}) => fetchById(id);
 
   SponsoredAdsFirestore({FirebaseFirestore? firestore})
       : _injectedDb = firestore;

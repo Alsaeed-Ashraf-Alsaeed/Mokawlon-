@@ -31,7 +31,7 @@ class _Owner implements ListingsOwnerReads {
   Future<ListingsPage> fetchMine(String phone, {PageCursor? startAfter, int? limit}) async =>
       ListingsPage(listings: mine, cursor: null, exhausted: true);
   @override
-  Future<Listing?> fetchMineDetail(String id) async {
+  Future<Listing?> fetchMineDetail(String id, {required String phone}) async {
     asked.add(id);
     if (failDetail) throw StateError('unavailable');
     return detail;
@@ -42,7 +42,7 @@ class _NeverAsked implements ListingsFirestore {
   @override
   Future<ListingsPage> fetchMine(String phone, {PageCursor? startAfter, int? limit}) => throw StateError('Firestore was asked for «عروضي» on the API path');
   @override
-  Future<Listing?> fetchMineDetail(String id) => throw StateError('Firestore was asked for the detail on the API path');
+  Future<Listing?> fetchMineDetail(String id, {required String phone}) => throw StateError('Firestore was asked for the detail on the API path');
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

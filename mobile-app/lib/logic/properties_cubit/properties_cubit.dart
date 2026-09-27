@@ -926,7 +926,7 @@ class PropertiesCubit extends Cubit<PropertiesStates> {
   /// document. Null when it could not be read — the caller opens what it has.
   Future<Property?> mineDetail(String id) async {
     try {
-      return await _owner.fetchMineDetail(id);
+      return await _owner.fetchMineDetail(id, phone: phone);
     } catch (e, s) {
       debugPrint('PropertiesCubit.mineDetail failed: $e');
       debugPrintStack(stackTrace: s);

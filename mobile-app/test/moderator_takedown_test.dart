@@ -13,7 +13,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:real_state/data.dart';
 import 'package:real_state/data/api/listings_writes.dart';
 import 'package:real_state/data/api/properties_writes.dart';
+import 'package:real_state/data/api/places_api.dart';
+import 'package:real_state/data/api/sponsored_ads_owner.dart';
 import 'package:real_state/data/api/sponsored_ads_writes.dart';
+import 'package:real_state/data/api/trades_api.dart';
 import 'package:real_state/data/models/listing_model.dart';
 import 'package:real_state/data/models/property_model.dart';
 import 'package:real_state/data/models/sponsored_ad_model.dart';
@@ -183,9 +186,9 @@ Property _property() => Property.fromJson(<String, dynamic>{
       'date': '2026-09-01 10:00:00.000000', 'expiresAt': '', 'status': 'pending', 'isActive': true,
     }, id: _queueId);
 
-SponsoredAd _ad({String id = _queueId}) => SponsoredAd(
+SponsoredAd _ad({String id = _queueId, String publisher = _author}) => SponsoredAd(
       id: id, title: 'مقاول تشطيبات', details: 'تنفيذ تشطيبات فلل وشقق بالرياض بخبرة عشر سنوات.',
-      publisherPhone: _author, publisherName: 'السعيد', location: 'الرياض', price: '5000',
+      publisherPhone: publisher, publisherName: 'السعيد', location: 'الرياض', price: '5000',
       status: SponsoredAdStatus.approved, isActive: true, expiresAt: '2999-01-01 00:00:00.000000',
       date: '2026-08-31 10:00:00.000000');
 
@@ -258,7 +261,32 @@ void main() {
   });
 
   group('the public announcement page', () {
-    Future<(_AdsFs, _AdsApi)> pressDelete(WidgetTester tester, {required String viewer}) async {
+    /// An announcement as «إعلاناتي» hands it to the page on an API build: the owner view mapped
+    /// through the REAL owner reader (my_sponsored_ads_page opens `SponsoredAdPage(ad: ad)` on
+    /// exactly this) — not a hand-built ad with the publisher filled in, which the API path never
+    /// produces and which let the first version of this test pass over rev's H4h-1 H1.
+    SponsoredAd fromMine({required String bearer}) {
+      final Map<String, dynamic> view = <String, dynamic>{
+        'id': 'ad-on-the-page', 'title': 'مقاول تشطيبات', 'details': 'تنفيذ تشطيبات فلل وشقق بالرياض بخبرة عشر سنوات.',
+        'kind': 'offering', 'contactPhone': '', 'cityId': 7, 'tradeIds': <int>[], 'priceText': '5000',
+        'photos': <Map<String, dynamic>>[], 'status': 'approved', 'reviewNote': '', 'isActive': true,
+        'postedAt': '2026-08-31T10:00:00.000Z', 'expiresAt': '2999-01-01T00:00:00.000Z',
+      };
+      final PlaceNames names = PlaceNames.fromJson(<String, dynamic>{
+        'regions': <Map<String, dynamic>>[<String, dynamic>{'id': 1, 'name': 'منطقة الرياض'}],
+        'cities': <Map<String, dynamic>>[<String, dynamic>{'id': 7, 'name': 'الرياض', 'regionId': 1, 'isRegion': false}],
+        'districts': <Map<String, dynamic>>[],
+      });
+      return SponsoredAd.fromJson(
+          adJsonFromMine(view, names, TradeNames.fromJson(<String, dynamic>{'items': <Map<String, dynamic>>[]}),
+              adPhotosFromView(view['photos']), phone: bearer),
+          id: 'ad-on-the-page');
+    }
+
+    /// The same announcement as a PUBLIC read gives it on an API build: the publisher withheld.
+    SponsoredAd withheld() => _ad(id: 'ad-on-the-page', publisher: '');
+
+    Future<(_AdsFs, _AdsApi)> pressDelete(WidgetTester tester, SponsoredAd ad, {required String viewer}) async {
       userPhone = viewer;
       isGuestUser = false;
       final _AdsFs fs = _AdsFs();
@@ -271,19 +299,30 @@ void main() {
       await _pump(tester, <BlocProvider<dynamic>>[
         BlocProvider<SponsoredCubit>.value(value: cubit),
         BlocProvider<UsersCubit>.value(value: users),
-      ], SponsoredAdPage(ad: _ad(id: 'ad-on-the-page')), pushed: true);
+      ], SponsoredAdPage(ad: ad), pushed: true);
+      expect(find.byIcon(Icons.delete_outline), findsOneWidget, reason: 'the viewer was not offered delete on this page');
       await tester.tap(find.byIcon(Icons.delete_outline));
       await _confirm(tester, 'حذف');
       return (fs, api);
     }
 
-    testWidgets('the author\'s delete goes through the writes — I6 on the API', (WidgetTester tester) async {
-      final (_AdsFs fs, _AdsApi api) = await pressDelete(tester, viewer: _author);
+    testWidgets('the author, on their own announcement as «إعلاناتي» opens it, is offered delete and it goes through the writes — I6', (WidgetTester tester) async {
+      final (_AdsFs fs, _AdsApi api) = await pressDelete(tester, fromMine(bearer: _author), viewer: _author);
       expect(<List<String>>[fs.deleted, api.deleted], <List<String>>[<String>[], <String>['ad-on-the-page']]);
     });
 
-    testWidgets('a moderator\'s takedown on somebody else\'s announcement stays with the moderator\'s store', (WidgetTester tester) async {
-      final (_AdsFs fs, _AdsApi api) = await pressDelete(tester, viewer: _admin);
+    testWidgets('a MODERATOR on their OWN announcement is its author: the delete goes through the writes, never to Firestore (rev, H4h-1 H1)', (WidgetTester tester) async {
+      final (_AdsFs fs, _AdsApi api) = await pressDelete(tester, fromMine(bearer: _admin), viewer: _admin);
+      expect(<List<String>>[fs.deleted, api.deleted], <List<String>>[<String>[], <String>['ad-on-the-page']]);
+    });
+
+    testWidgets('a moderator on an announcement whose publisher is WITHHELD takes the author\'s path — the server refuses it if it is not theirs', (WidgetTester tester) async {
+      final (_AdsFs fs, _AdsApi api) = await pressDelete(tester, withheld(), viewer: _admin);
+      expect(<List<String>>[fs.deleted, api.deleted], <List<String>>[<String>[], <String>['ad-on-the-page']]);
+    });
+
+    testWidgets('a moderator\'s takedown of an announcement KNOWN to be somebody else\'s stays with the moderator\'s store', (WidgetTester tester) async {
+      final (_AdsFs fs, _AdsApi api) = await pressDelete(tester, _ad(id: 'ad-on-the-page'), viewer: _admin);
       expect(<List<String>>[fs.deleted, api.deleted], <List<String>>[<String>['ad-on-the-page'], <String>[]]);
     });
   });

@@ -78,6 +78,8 @@ void main() {
     final http.Request get = s.requests.firstWhere((http.Request r) => r.url.path.endsWith('/me/ads'));
     expect(<Object?>[get.headers['authorization'], get.url.queryParameters['limit']], <Object?>['Bearer acc', '50']);
     expect(page.ads.map((SponsoredAd a) => a.id), <String>['p1', 'r1', 'a1']);
+    // The publisher IS the bearer (rev, H4h-1 H1): the page decides "is this mine" by this phone.
+    expect(page.ads.map((SponsoredAd a) => a.publisherPhone).toSet(), <String>{'+966552170078'});
     expect(page.ads.map((SponsoredAd a) => a.status.name), <String>['pending', 'rejected', 'approved']);
     expect(page.ads.map((SponsoredAd a) => a.isActive), <bool>[true, false, false]);
     expect(page.ads[1].reviewNote, 'الصور غير واضحة');
@@ -95,11 +97,12 @@ void main() {
 
   test('one of mine, whole, with each photograph\'s upload; not mine is null', () async {
     final _Server s = _Server();
-    final SponsoredAd whole = (await s.api().fetchMineDetail(_id))!;
+    final SponsoredAd whole = (await s.api().fetchMineDetail(_id, phone: '+966552170078'))!;
+    expect(whole.publisherPhone, '+966552170078', reason: 'an owner row left the publisher empty — they are a stranger on their own page');
     expect(s.requests.last.url.path, '/api/v1/me/ads/$_id');
     expect(<Object?>[whole.kind.name, whole.status.name, whole.isActive], <Object?>['seeking', 'rejected', false]);
     expect(whole.uploadIds, <String?>[_u1, _u2]);
-    expect(await _Server().api().fetchMineDetail('01a0c1d2-0000-7000-8000-0000000000ff'), isNull);
+    expect(await _Server().api().fetchMineDetail('01a0c1d2-0000-7000-8000-0000000000ff', phone: '+966552170078'), isNull);
   });
 
   test('THE ROUND TRIP: every draft field non-default, through the detail and back through the translation, with nothing lost', () {
@@ -107,7 +110,7 @@ void main() {
     final PlaceNames names = PlaceNames.fromJson(_places);
     final TradeNames trades = TradeNames.fromJson(_trades);
     final List<AdPhoto> photos = adPhotosFromView(sent['photos']);
-    final SponsoredAd whole = SponsoredAd.fromJson(adJsonFromMine(sent, names, trades, photos), id: _id,
+    final SponsoredAd whole = SponsoredAd.fromJson(adJsonFromMine(sent, names, trades, photos, phone: '+966552170078'), id: _id,
         uploadIds: <String?>[for (final AdPhoto p in photos) p.uploadId]);
     final Map<String, dynamic> body = adDraftToApi(whole, names, trades);
     final Map<String, Object?> lost = <String, Object?>{};

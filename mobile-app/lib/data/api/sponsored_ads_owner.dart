@@ -18,8 +18,10 @@ abstract class SponsoredAdsOwnerReads {
   Future<SponsoredAdsPage> fetchByPublisher(String phone, {PageCursor? startAfter, int? limit});
 
   /// One of mine, whole, with each photograph's upload
-  /// (`SponsoredAd.uploadIds`). Null when it is not mine.
-  Future<SponsoredAd?> fetchMineDetail(String id);
+  /// (`SponsoredAd.uploadIds`). Null when it is not mine. [phone] is the
+  /// signed-in publisher's, stamped on the row as its publisher — the API
+  /// withholds it, and the pages decide "is this mine" by it (H4h-1b).
+  Future<SponsoredAd?> fetchMineDetail(String id, {required String phone});
 }
 
 /// I8 and I9 over the wire, as the signed-in publisher.
@@ -49,27 +51,27 @@ class SponsoredAdsOwnerApi implements SponsoredAdsOwnerReads {
     final List<SponsoredAd> items = (json['items'] is List ? json['items'] as List : const <dynamic>[])
         .whereType<Map>()
         .map((Map m) => Map<String, dynamic>.from(m))
-        .map((Map<String, dynamic> m) => _fromView(m, names, trades))
+        .map((Map<String, dynamic> m) => _fromView(m, names, trades, phone))
         .toList();
     return SponsoredAdsPage(ads: items, cursor: null, exhausted: true);
   }
 
   @override
-  Future<SponsoredAd?> fetchMineDetail(String id) async {
+  Future<SponsoredAd?> fetchMineDetail(String id, {required String phone}) async {
     if (id.isEmpty) return null;
     final PlaceNames names = await _places.catalogue();
     final TradeNames trades = await _trades.catalogue();
     try {
-      return _fromView(await _client.getJson('/me/ads/${Uri.encodeComponent(id)}', auth: true), names, trades);
+      return _fromView(await _client.getJson('/me/ads/${Uri.encodeComponent(id)}', auth: true), names, trades, phone);
     } on ApiException catch (e) {
       if (e.status == 404) return null;
       rethrow;
     }
   }
 
-  static SponsoredAd _fromView(Map<String, dynamic> a, PlaceNames names, TradeNames trades) {
+  static SponsoredAd _fromView(Map<String, dynamic> a, PlaceNames names, TradeNames trades, String phone) {
     final List<AdPhoto> photos = adPhotosFromView(a['photos']);
-    return SponsoredAd.fromJson(adJsonFromMine(a, names, trades, photos), id: '${a['id']}',
+    return SponsoredAd.fromJson(adJsonFromMine(a, names, trades, photos, phone: phone), id: '${a['id']}',
         uploadIds: <String?>[for (final AdPhoto p in photos) p.uploadId]);
   }
 }
@@ -94,9 +96,11 @@ List<AdPhoto> adPhotosFromView(Object? raw) => raw is List
 ///   kind as is · cityId → location (the city's name) · tradeIds → services
 ///   (the catalogue's labels; an id it does not know is dropped) · priceText →
 ///   price (the model's free text) · photos → images · postedAt → date ·
-///   status, reviewNote, isActive, expiresAt from the wire · publisher*: the
-///   bearer's own, withheld by the API, '' here.
-Map<String, dynamic> adJsonFromMine(Map<String, dynamic> a, PlaceNames names, TradeNames trades, List<AdPhoto> photos) {
+///   status, reviewNote, isActive, expiresAt from the wire · publisherPhone:
+///   the bearer's own, stamped from [phone] · publisherName, publisherImageUrl:
+///   withheld by the API, '' here.
+Map<String, dynamic> adJsonFromMine(Map<String, dynamic> a, PlaceNames names, TradeNames trades, List<AdPhoto> photos,
+    {required String phone}) {
   final List<String> services = <String>[];
   for (final Object? id in (a['tradeIds'] is List ? a['tradeIds'] as List : const <dynamic>[])) {
     final String? label = id is num ? trades.labels[id.toInt()] : null;
@@ -116,7 +120,10 @@ Map<String, dynamic> adJsonFromMine(Map<String, dynamic> a, PlaceNames names, Tr
     'status': a['status'] ?? 'pending',
     'reviewNote': a['reviewNote'] ?? '',
     'isActive': a['isActive'] == true,
-    'publisherPhone': '',
+    // THE PUBLISHER IS THE BEARER (rev, H4h-1 H1): `/me/ads` answers only theirs, and every
+    // page decides "is this mine" by this phone — left empty, the publisher was a stranger on their
+    // own announcement. See `listingJsonFromMine`.
+    'publisherPhone': phone,
     'publisherName': '',
     'publisherImageUrl': '',
     'views': 0,

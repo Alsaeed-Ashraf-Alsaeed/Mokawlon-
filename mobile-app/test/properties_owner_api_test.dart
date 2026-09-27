@@ -81,6 +81,8 @@ void main() {
     final http.Request get = s.requests.firstWhere((http.Request r) => r.url.path.endsWith('/me/properties'));
     expect(<Object?>[get.headers['authorization'], get.url.queryParameters['limit']], <Object?>['Bearer acc', '50']);
     expect(page.properties.map((Property p) => p.id), <String>['p1', 'r1', 'a1']);
+    // The owner IS the bearer (rev, H4h-1 H1): the page decides "is this mine" by this phone.
+    expect(page.properties.map((Property p) => p.ownerPhone).toSet(), <String>{'+966552170078'});
     expect(page.properties.map((Property p) => p.status.name), <String>['pending', 'rejected', 'approved'],
         reason: 'the public reader says approved of every row; the owner\'s reader must not');
     expect(page.properties.map((Property p) => p.isActive), <bool>[true, false, false]);
@@ -91,12 +93,13 @@ void main() {
 
   test('one of mine, whole: each photograph\'s upload beside its address, null where the migration left an address alone; not mine is null', () async {
     final _Server s = _Server();
-    final Property whole = (await s.api().fetchMineDetail(_id))!;
+    final Property whole = (await s.api().fetchMineDetail(_id, phone: '+966552170078'))!;
+    expect(whole.ownerPhone, '+966552170078', reason: 'an owner row left the owner empty — the advertiser is a stranger on their own page');
     expect(s.requests.last.url.path, '/api/v1/me/properties/$_id');
     expect(<Object?>[whole.status.name, whole.isActive, whole.lat, whole.lng], <Object?>['rejected', false, 24.7136, 46.6753]);
     expect(whole.images.length, 3);
     expect(whole.uploadIds, <String?>[_u1, _u2, null]);
-    expect(await _Server().api().fetchMineDetail('01a0c1d2-0000-7000-8000-0000000000ff'), isNull);
+    expect(await _Server().api().fetchMineDetail('01a0c1d2-0000-7000-8000-0000000000ff', phone: '+966552170078'), isNull);
   });
 
   test('THE ROUND TRIP: every draft field non-default, through the detail and back through the translation, with nothing lost', () async {
@@ -104,7 +107,7 @@ void main() {
     final _Server s = _Server();
     // The detail as served, minus the migrated photo (an edit has to upload that one again).
     final Property whole = Property.fromJson(
-      propertyJsonFromMine(<String, dynamic>{...sent, 'images': <String>['https://files.mokawlon.com/public/images/t2_a.webp', 'https://files.mokawlon.com/public/images/t2_b.webp']}, PlaceNames.fromJson(_places), detail: true),
+      propertyJsonFromMine(<String, dynamic>{...sent, 'images': <String>['https://files.mokawlon.com/public/images/t2_a.webp', 'https://files.mokawlon.com/public/images/t2_b.webp']}, PlaceNames.fromJson(_places), detail: true, phone: '+966552170078'),
       id: _id, uploadIds: const <String?>[_u1, _u2]);
     final Map<String, dynamic> body = propertyDraftToApi(whole, PlaceNames.fromJson(_places));
     final Map<String, Object?> lost = <String, Object?>{};

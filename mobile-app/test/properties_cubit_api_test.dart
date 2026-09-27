@@ -55,7 +55,7 @@ class _Owner implements PropertiesOwnerReads {
   Future<PropertiesPage> fetchByOwner(String phone, {startAfter, int? limit}) async =>
       PropertiesPage(properties: mine, cursor: null, exhausted: true);
   @override
-  Future<Property?> fetchMineDetail(String id) async => detail;
+  Future<Property?> fetchMineDetail(String id, {required String phone}) async => detail;
 }
 
 class _Firestore implements PropertiesFirestore {

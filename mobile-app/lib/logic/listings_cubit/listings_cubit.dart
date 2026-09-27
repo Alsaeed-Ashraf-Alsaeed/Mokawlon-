@@ -627,7 +627,7 @@ class ListingsCubit extends Cubit<ListingsStates> {
   /// document. Null when it could not be read — the caller opens what it has.
   Future<Listing?> mineDetail(String id) async {
     try {
-      return await _owner.fetchMineDetail(id);
+      return await _owner.fetchMineDetail(id, phone: phone);
     } catch (e, s) {
       _logError('mineDetail', e, s);
       return null;

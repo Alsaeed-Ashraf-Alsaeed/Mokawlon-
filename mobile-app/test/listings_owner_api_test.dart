@@ -72,6 +72,8 @@ void main() {
     expect(get.headers['authorization'], 'Bearer acc');
     expect(get.url.queryParameters['limit'], '50');
     expect(page.listings.map((Listing l) => l.id), <String>['p1', 'r1', 'a1']);
+    // The owner IS the bearer (rev, H4h-1 H1): the page decides "is this mine" by this phone.
+    expect(page.listings.map((Listing l) => l.ownerPhone).toSet(), <String>{'+966552170078'});
     expect(page.listings.map((Listing l) => l.status.name), <String>['pending', 'rejected', 'approved'],
         reason: 'the public reader says approved for every row; the owner\'s reader must not');
     expect(page.listings.map((Listing l) => l.isActive), <bool>[true, false, false]);
@@ -86,7 +88,8 @@ void main() {
 
   test('one of mine, whole: every field, and each photograph\'s upload beside its address — null where the migration left an address alone', () async {
     final _Server s = _Server();
-    final Listing whole = (await s.api().fetchMineDetail(_id))!;
+    final Listing whole = (await s.api().fetchMineDetail(_id, phone: '+966552170078'))!;
+    expect(whole.ownerPhone, '+966552170078', reason: 'an owner row left the owner empty — the seller is a stranger on their own page');
     expect(s.requests.last.url.path, '/api/v1/me/listings/$_id');
     expect(s.requests.last.headers['authorization'], 'Bearer acc');
     expect(<Object?>[whole.id, whole.status.name, whole.isActive, whole.reviewNote], <Object?>[_id, 'rejected', false, 'الصور غير واضحة']);
@@ -97,7 +100,7 @@ void main() {
   });
 
   test('a listing that is not mine, or none, is null — the same answer', () async {
-    expect(await _Server().api().fetchMineDetail('01a0c1d2-0000-7000-8000-0000000000ff'), isNull);
-    expect(await _Server().api().fetchMineDetail(''), isNull);
+    expect(await _Server().api().fetchMineDetail('01a0c1d2-0000-7000-8000-0000000000ff', phone: '+966552170078'), isNull);
+    expect(await _Server().api().fetchMineDetail('', phone: '+966552170078'), isNull);
   });
 }

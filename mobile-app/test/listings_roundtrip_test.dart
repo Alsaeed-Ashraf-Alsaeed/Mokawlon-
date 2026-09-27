@@ -37,7 +37,7 @@ const Map<String, dynamic> _detail = <String, dynamic>{
 void main() {
   test('every draft field survives the owner read and the edit translation — the disagreement set is empty', () {
     final Listing whole = Listing.fromJson(
-      listingJsonFromMine(<String, dynamic>{..._detail, 'images': <String>['https://files.mokawlon.com/public/images/t2_a.webp', 'https://files.mokawlon.com/public/images/t2_b.webp']}, _names),
+      listingJsonFromMine(<String, dynamic>{..._detail, 'images': <String>['https://files.mokawlon.com/public/images/t2_a.webp', 'https://files.mokawlon.com/public/images/t2_b.webp']}, _names, phone: '+966552170078'),
       id: _detail['id'] as String, uploadIds: const <String?>[_u1, _u2]);
     final Map<String, dynamic> body = listingDraftToApi(whole, _names);
     final Map<String, Object?> lost = <String, Object?>{};

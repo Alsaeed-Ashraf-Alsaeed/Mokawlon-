@@ -61,7 +61,7 @@ class _Owner implements ListingsOwnerReads {
   Future<ListingsPage> fetchMine(String phone, {PageCursor? startAfter, int? limit}) async =>
       const ListingsPage(listings: <Listing>[], cursor: null, exhausted: true);
   @override
-  Future<Listing?> fetchMineDetail(String id) async => null;
+  Future<Listing?> fetchMineDetail(String id, {required String phone}) async => null;
 }
 
 /// Firestore's writes, as today: the cubit rings the bell after them.

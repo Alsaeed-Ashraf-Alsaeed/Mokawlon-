@@ -20,8 +20,10 @@ abstract class ListingsOwnerReads {
 
   /// One of mine, whole — every field the draft takes, and on the API each
   /// photograph's upload (`Listing.uploadIds`). Null when it is not mine, the
-  /// same as none.
-  Future<Listing?> fetchMineDetail(String id);
+  /// same as none. [phone] is the signed-in seller's: the API withholds the
+  /// owner, and an owner row IS the bearer's, so the reader stamps it — the
+  /// pages decide "is this mine" by that phone (H4h-1b).
+  Future<Listing?> fetchMineDetail(String id, {required String phone});
 }
 
 /// H9 and H4a over the wire, as the signed-in seller.
@@ -50,13 +52,13 @@ class ListingsOwnerApi implements ListingsOwnerReads {
     final List<Listing> items = (json['items'] is List ? json['items'] as List : const <dynamic>[])
         .whereType<Map>()
         .map((Map m) => Map<String, dynamic>.from(m))
-        .map((Map<String, dynamic> m) => Listing.fromJson(listingJsonFromMine(m, names), id: '${m['id']}'))
+        .map((Map<String, dynamic> m) => Listing.fromJson(listingJsonFromMine(m, names, phone: phone), id: '${m['id']}'))
         .toList();
     return ListingsPage(listings: items, cursor: null, exhausted: true);
   }
 
   @override
-  Future<Listing?> fetchMineDetail(String id) async {
+  Future<Listing?> fetchMineDetail(String id, {required String phone}) async {
     if (id.isEmpty) return null;
     final PlaceNames names = await _places.catalogue();
     try {
@@ -66,7 +68,8 @@ class ListingsOwnerApi implements ListingsOwnerReads {
           .map((Map p) => Map<String, dynamic>.from(p))
           .toList();
       return Listing.fromJson(
-        listingJsonFromMine(<String, dynamic>{...json, 'images': <String>[for (final Map<String, dynamic> p in photos) '${p['url']}']}, names),
+        listingJsonFromMine(<String, dynamic>{...json, 'images': <String>[for (final Map<String, dynamic> p in photos) '${p['url']}']}, names,
+            phone: phone),
         id: '${json['id']}',
         uploadIds: <String?>[for (final Map<String, dynamic> p in photos) p['uploadId'] is String ? p['uploadId'] as String : null],
       );
@@ -82,8 +85,17 @@ class ListingsOwnerApi implements ListingsOwnerReads {
 /// approved and active because a public row is; the owner's rows are in every
 /// state, so the four the seller's page decides by are taken from the wire:
 /// status · isActive · reviewNote · dealStatus · expiresAt.
-Map<String, dynamic> listingJsonFromMine(Map<String, dynamic> a, PlaceNames names) {
+///
+/// AND THE OWNER IS THE BEARER (rev, H4h-1 H1): the public reader leaves
+/// `ownerPhone` empty because the API withholds it, and every page decides "is
+/// this mine" by that phone — so an owner row read through the public shape
+/// made the seller a stranger on their own listing: no owner controls, a call
+/// bar to ring themselves, report and block on their own content. An owner row
+/// is the signed-in seller's by construction (`/me/…` answers only theirs), so
+/// [phone] — theirs — is stamped here, the way `requestJsonFromMine` does.
+Map<String, dynamic> listingJsonFromMine(Map<String, dynamic> a, PlaceNames names, {required String phone}) {
   final Map<String, dynamic> doc = listingJsonFromApi(a, names);
+  doc['ownerPhone'] = phone;
   doc['status'] = a['status'] ?? doc['status'];
   doc['isActive'] = a['isActive'] == true;
   doc['reviewNote'] = a['reviewNote'] ?? '';

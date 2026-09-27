@@ -81,7 +81,7 @@ class PropertiesFirestore implements PropertiesReads, PropertiesWrites, Properti
 
   /// One of mine, whole: the document itself (H4e-3).
   @override
-  Future<Property?> fetchMineDetail(String id) => fetchById(id);
+  Future<Property?> fetchMineDetail(String id, {required String phone}) => fetchById(id);
 
   PropertiesFirestore({FirebaseFirestore? firestore}) : _injectedDb = firestore;
 

@@ -53,7 +53,7 @@ class _Owner implements SponsoredAdsOwnerReads {
   Future<SponsoredAdsPage> fetchByPublisher(String phone, {startAfter, int? limit}) async =>
       SponsoredAdsPage(ads: mine, cursor: null, exhausted: true);
   @override
-  Future<SponsoredAd?> fetchMineDetail(String id) async => detail;
+  Future<SponsoredAd?> fetchMineDetail(String id, {required String phone}) async => detail;
 }
 
 class _Firestore implements SponsoredAdsFirestore {
