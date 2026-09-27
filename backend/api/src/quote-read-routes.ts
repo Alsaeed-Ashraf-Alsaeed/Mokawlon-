@@ -18,6 +18,7 @@ import { APPLICATION_STATUSES, NEGOTIATION_STATUSES, VISIT_STATUSES } from '../.
 import { BadCursorError } from '../../core/src/cursor.ts';
 import { errorResponses, fail, guards, type AuthRouteDeps } from './auth-routes.ts';
 import { UUID_PATTERN } from '../../core/src/ids.ts';
+import { PROPOSED_STAGES_OUT } from './quote-schema.ts';
 
 const ERROR_WITH_FIELD = {
   type: 'object',
@@ -61,10 +62,12 @@ export function registerQuoteReadRoutes(app: FastifyInstance, deps: AuthRouteDep
                       proposedBy: { type: ['string', 'null'] } },
         required: ['at', 'status', 'proposedBy'] },
       filedAt: { type: 'string' }, decidedAt: { type: ['string', 'null'] },
+      // The staged bid (H5-1a): what the customer compares besides the price, on every reader.
+      proposedStages: PROPOSED_STAGES_OUT,
     },
     required: ['id', 'requestId', 'contractor', 'message', 'price', 'durationDays', 'validDays',
                'materials', 'vat', 'vatRate', 'status', 'negotiation', 'rounds', 'visit',
-               'filedAt', 'decidedAt'],
+               'filedAt', 'decidedAt', 'proposedStages'],
   } as const;
   const ROUND = {
     type: 'object',

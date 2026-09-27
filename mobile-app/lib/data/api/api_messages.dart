@@ -62,6 +62,9 @@ const Map<String, String> kApiMessages = <String, String>{
   'not_in_progress': 'لا يمكن تأكيد إنجاز مشروع لم يبدأ تنفيذه بعد',
   'plan_unpaid': 'ما زالت في خطة الدفع دفعات غير مسددة — يكتمل المشروع عند سداد آخر دفعة',
   'plan_unaccepted': 'لم يوافق المقاول بعد على خطة الدفع بصيغتها الحالية',
+  // A staged bid's milestones (H5-1a, 0303): one milestone twice, or more than twelve.
+  'duplicate_stage': 'تكررت إحدى مراحل العرض — راجع المراحل ثم أرسل مرة أخرى',
+  'too_many_stages': 'يمكن تقسيم العرض إلى 12 مرحلة كحد أقصى',
   // The flip budget (0301, H4j): four closes-or-reopens an hour and twelve a day per project.
   'toggle_limit': 'فتحت هذا المشروع وأغلقته مرات كثيرة خلال وقت قصير — حاول لاحقاً',
   'licence_required': 'أدخل رقم رخصة الإعلان العقاري (فال) قبل النشر',

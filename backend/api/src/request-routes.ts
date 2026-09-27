@@ -29,6 +29,7 @@ import { decideRequest, requestQueue, type RequestDecision } from '../../core/sr
 import { recordRequestView, setRequestOpen } from '../../core/src/request-write.ts';
 import { decideApplication, fileRound, setVisit, type RoundDraft, type VisitMove } from '../../core/src/application-write.ts';
 import { UUID_PATTERN } from '../../core/src/ids.ts';
+import { PROPOSED_STAGES_IN, PROPOSED_STAGES_OUT } from './quote-schema.ts';
 
 const ERROR_WITH_FIELD = {
   type: 'object',
@@ -297,9 +298,10 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
       status: { type: 'string' }, negotiation: { type: 'string' },
       visitAt: { type: ['string', 'null'] }, visitStatus: { type: 'string' },
       filedAt: { type: 'string' }, decidedAt: { type: ['string', 'null'] },
+      proposedStages: PROPOSED_STAGES_OUT,
     },
     required: ['id', 'requestId', 'message', 'price', 'status', 'negotiation',
-               'visitStatus', 'filedAt'],
+               'visitStatus', 'filedAt', 'proposedStages'],
   } as const;
 
   const quoteRefusal = (reply: Parameters<typeof fail>[0], outcome: string) => {
@@ -312,6 +314,11 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
       // The customer has hired on these terms and an engagement exists. Changing the price
       // now would rewrite what was agreed.
       case 'already_approved': return fail(reply, 409, 'conflict', { reason: 'already_approved' });
+      // The milestones (H5-1a, 0303). One key twice is reachable over HTTP — `uniqueItems` compares
+      // whole objects; more than twelve is not (`maxItems` refuses first), and is the in-process
+      // contract for the website's server code, which calls core with no route in front of it.
+      case 'duplicate_stage': return fail(reply, 422, 'duplicate_stage', { field: 'proposedStages' });
+      case 'too_many_stages': return fail(reply, 422, 'too_many_stages', { field: 'proposedStages' });
       default: return fail(reply, 409, 'conflict', { reason: 'not_undecided' });
     }
   };
@@ -355,6 +362,8 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
           costMaterials: { type: 'number', minimum: 0, maximum: 100000000 },
           costEquipment: { type: 'number', minimum: 0, maximum: 100000000 },
           costOther: { type: 'number', minimum: 0, maximum: 100000000 },
+          // The staged bid, as it now stands (H5-1a) — replaced whole; absent is a lump-sum bid.
+          proposedStages: PROPOSED_STAGES_IN,
         },
       },
       response: {

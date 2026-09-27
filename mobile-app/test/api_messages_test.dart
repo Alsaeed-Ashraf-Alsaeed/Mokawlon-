@@ -36,6 +36,8 @@ const List<String> _wireCodes = <String>[
   'unsupported_type', 'upload_too_large', 'store_unavailable',
   // H4i (0302): an edit keeping a migrated photograph. Conflict reasons, and in BOTH tables.
   'photo_gone', 'photo_has_upload',
+  // H5-1a (0303): a staged bid's milestones — a repeated one, and past the ceiling (the in-process contract).
+  'duplicate_stage', 'too_many_stages',
   // NOT HERE, by design: `not_a_contractor`, `nothing_uploaded` and `not_what_was_signed` are CONFLICT
   // reasons, and their sentences live in kApiConflictMessages, which apiMessage() reads for a 409.
 ];

@@ -140,6 +140,9 @@ const APP_DEFINERS = [
   { sig: 'property_photos_put(uuid,jsonb)', call: "property_photos_put($1, '[]'::jsonb)", open: null },
   { sig: 'ad_photos_put(uuid,jsonb)', call: "ad_photos_put($1, '[]'::jsonb)", open: null },
   { sig: 'request_photos_put(uuid,jsonb,jsonb)', call: "request_photos_put($1, '[]'::jsonb, '[]'::jsonb)", open: null },
+  // H5-1a (0303): a quote's milestones, replaced whole. Derives the caller and finds THEIR quote on the
+  // project; no quote of theirs there is `unknown`, one answer for not theirs and not there.
+  { sig: 'quote_stages_set(uuid,jsonb)', call: "quote_stages_set($1, '[]'::jsonb)", open: null },
   // 38 (0268): a milestone's evidence — the contractor's own `stage_evidence` uploads, the
   // whole set replaced. Keyed by the milestone; the caller is a ROLE on the plan.
   { sig: 'plan_stage_photos_set(uuid,uuid[])', call: 'plan_stage_photos_set($1, ARRAY[$1]::uuid[])', open: null },
@@ -2812,6 +2815,7 @@ describe('nothing is declared and then forgotten', () => {
       'request_photos_set',                                // 28: a project's two galleries (0254)
       'listing_photos_put', 'property_photos_put',        // H4i: an edit keeps the migrated photographs (0302)
       'ad_photos_put', 'request_photos_put',
+      'quote_stages_set',                                // H5-1a: a quote's milestones, through a door (0303)
       'plan_stage_photos_set',                             // 38: a milestone's evidence (0268)
       'review_write', 'review_reply',                      // 39: a review and its reply (0271)
       'message_send', 'push_message_job',                  // 40: a message, and its push for the worker (0273)
@@ -3482,6 +3486,9 @@ describe('a grant cannot be talked into anything', () => {
         // H4i: the four galleries again, as ordered lists that may keep a migrated photograph —
         // their own rows, an outcome and a count the caller acts on once (0302).
         'listing_photos_put', 'property_photos_put', 'ad_photos_put', 'request_photos_put',
+        // H5-1a: a quote's milestones, on the same terms — its own rows, an outcome and a count the
+        // caller acts on once (0303).
+        'quote_stages_set',
         // 38: a milestone's evidence, on the same terms — its own rows, an outcome and a count
         // the caller acts on once (0268).
         'plan_stage_photos_set',

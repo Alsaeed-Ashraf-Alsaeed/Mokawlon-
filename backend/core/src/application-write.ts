@@ -52,6 +52,30 @@ export type VisitStatus = typeof VISIT_STATUSES[number];
 export type QuoteMaterials = 'unspecified' | 'included' | 'excluded';
 export type QuoteVat = 'unspecified' | 'included' | 'excluded';
 
+/**
+ * One milestone of a staged bid (H5-1a, 0303) — «كم، ومتى، وعلى ماذا» — as D13 takes it and every
+ * quote reader answers it. The key is the client's, stable across revisions; the rest defaults.
+ */
+export interface ProposedStage { stageKey: string; title: string; amount: number; durationDays: number; note: string }
+export type DraftStage = Pick<ProposedStage, 'stageKey' | 'title'> & Partial<Omit<ProposedStage, 'stageKey' | 'title'>>;
+
+/**
+ * A quote's milestones in order as one JSON array — the ONE fragment every reader selects, with `a`
+ * the application: D11, D18 and D19 through `QUOTE_COLUMNS`, D12 through `myQuote`. The policy on
+ * `proposed_stages` admits exactly the audience `applications_read` does (the contractor, the
+ * project's customer, a moderator), so a reader that can see the quote sees its milestones and no
+ * one else does. Index-served: `UNIQUE (application_id, ordinal)` leads with the quote.
+ */
+export const PROPOSED_STAGES_SQL = `(SELECT coalesce(json_agg(json_build_object('stageKey', s.stage_key,
+        'title', s.title, 'amount', s.amount, 'durationDays', s.duration_days, 'note', s.note) ORDER BY s.ordinal),
+        '[]'::json) FROM proposed_stages s WHERE s.application_id = a.id)`;
+
+/** The fragment's value as the shape the routes publish — numbers through Number, as everywhere here. */
+export const stagesOf = (v: unknown): ProposedStage[] => (Array.isArray(v) ? v : []).map((s: Record<string, unknown>) => ({
+  stageKey: String(s.stageKey ?? ''), title: String(s.title ?? ''), amount: Number(s.amount ?? 0),
+  durationDays: Number(s.durationDays ?? 0), note: String(s.note ?? ''),
+}));
+
 /** What a contractor may send. Anything about the quote's STANDING is the door's. */
 export interface QuoteDraft {
   message?: string;
@@ -65,10 +89,13 @@ export interface QuoteDraft {
   costMaterials?: number;
   costEquipment?: number;
   costOther?: number;
+  /** The milestones as they now stand, in order — replaced whole; absent is none, a lump-sum bid. */
+  proposedStages?: DraftStage[];
 }
 
 export type Refusal =
-  | 'unknown_request' | 'not_open' | 'own_project' | 'already_approved' | 'not_a_contractor';
+  | 'unknown_request' | 'not_open' | 'own_project' | 'already_approved' | 'not_a_contractor'
+  | 'duplicate_stage' | 'too_many_stages';
 
 export type FileOutcome =
   | { outcome: 'filed'; id: string; isNew: boolean; status: string }
@@ -137,6 +164,10 @@ export async function fileQuote(
   if (existing?.status === 'approved') return { outcome: 'already_approved' };
   if (String(r.status) !== 'open') return { outcome: 'not_open' };
 
+  // ONE SAVE: the quote and its milestones (H5-1a). A milestone list the door refuses rolls the
+  // quote back with it, so a contractor told «refused» has not filed a quote without its schedule.
+  await tx.query('SAVEPOINT quote_file');
+  let filed: { id: string; isNew: boolean; status: string };
   if (!existing) {
     const { rows: [made] } = await tx.query(
       `INSERT INTO applications (request_id, contractor_id, message, price, duration_days,
@@ -145,18 +176,35 @@ export async function fileQuote(
        VALUES ($1, app_account_id(), $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
        RETURNING id, status::text AS status`,
       [requestId, ...values(draft)]);
-    return { outcome: 'filed', id: String(made.id), isNew: true, status: String(made.status) };
+    filed = { id: String(made.id), isNew: true, status: String(made.status) };
+  } else {
+    if (existing.status === 'rejected' || existing.status === 'withdrawn') {
+      // Back to undecided FIRST, then the new terms — `application_requote` refuses anything
+      // that is not rejected or withdrawn, so it is also the check that the row is refilable.
+      await tx.query('SELECT application_requote($1)', [existing.id]);
+    }
+    const { rows: [saved] } = await tx.query(
+      `UPDATE applications SET ${WRITTEN} WHERE id = $1 RETURNING status::text AS status`,
+      [existing.id, ...values(draft)]);
+    filed = { id: String(existing.id), isNew: false, status: String(saved.status) };
   }
 
-  if (existing.status === 'rejected' || existing.status === 'withdrawn') {
-    // Back to undecided FIRST, then the new terms — `application_requote` refuses anything
-    // that is not rejected or withdrawn, so it is also the check that the row is refilable.
-    await tx.query('SELECT application_requote($1)', [existing.id]);
+  // THE MILESTONES, through the one writer that reaches them (0303) — replaced whole, so a re-file
+  // sending none leaves a lump-sum bid, as every other omitted term lands on its default.
+  const { rows: [st] } = await tx.query(
+    'SELECT outcome FROM quote_stages_set($1, $2::jsonb)', [requestId, JSON.stringify(draft.proposedStages ?? [])]);
+  switch (st?.outcome) {
+    case 'set': break;
+    case 'duplicate_stage': case 'too_many_stages':
+      await tx.query('ROLLBACK TO SAVEPOINT quote_file');
+      return { outcome: st.outcome };
+    // `unknown`, `already_approved` and `not_undecided` cannot answer here: the quote was made or
+    // made undecided a moment ago in this transaction. A door that says otherwise is a defect to
+    // surface, not a refusal to dress up.
+    default: throw new Error(`quote_stages_set answered '${String(st?.outcome)}' for a quote just filed`);
   }
-  const { rows: [saved] } = await tx.query(
-    `UPDATE applications SET ${WRITTEN} WHERE id = $1 RETURNING status::text AS status`,
-    [existing.id, ...values(draft)]);
-  return { outcome: 'filed', id: String(existing.id), isNew: false, status: String(saved.status) };
+  await tx.query('RELEASE SAVEPOINT quote_file');
+  return { outcome: 'filed', ...filed };
 }
 
 /** The caller, once, so the comparison above reads as one question rather than two queries. */
@@ -216,6 +264,7 @@ export interface MyQuote {
   visitStatus: string;
   filedAt: string;
   decidedAt: string | null;
+  proposedStages: ProposedStage[];
 }
 
 /** D12. The caller's own quote on one project, or `null` — one answer for "no quote" and
@@ -225,7 +274,8 @@ export async function myQuote(tx: Queryer, requestId: string): Promise<MyQuote |
     `SELECT a.id, a.request_id, a.message, a.price, a.duration_days, a.valid_days, a.materials,
             a.vat, a.vat_rate, a.cost_labour, a.cost_materials, a.cost_equipment, a.cost_other,
             a.status::text AS status, a.negotiation::text AS negotiation, a.visit_at,
-            a.visit_status::text AS visit_status, a.filed_at, a.decided_at
+            a.visit_status::text AS visit_status, a.filed_at, a.decided_at,
+            ${PROPOSED_STAGES_SQL} AS proposed_stages
        FROM applications a
       WHERE a.request_id = $1 AND a.contractor_id = app_account_id()`, [requestId]);
   if (!a) return null;
@@ -255,6 +305,7 @@ export async function myQuote(tx: Queryer, requestId: string): Promise<MyQuote |
     filedAt: new Date(a.filed_at as string).toISOString(),
     decidedAt: a.decided_at === null || a.decided_at === undefined
       ? null : new Date(a.decided_at as string).toISOString(),
+    proposedStages: stagesOf(a.proposed_stages),
   };
 }
 

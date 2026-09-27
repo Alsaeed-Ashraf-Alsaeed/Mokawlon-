@@ -489,6 +489,17 @@ twice: before H4i a capitalised repeat through `uploadIds` saved one photograph 
 fields answer it alike. The read side's `{uploadId, url}` entries are refused as a write on
 purpose — an echoed entry does not say which of its halves it means.
 
+**A quote carries its milestones** (H5-1a, 0303). A contractor may bid in milestones — «كم، ومتى،
+وعلى ماذا», the plan's `proposedStages`, at most twelve — and `proposed_stages` (0040) had no writer
+the app role could reach: its column grants lock `application_id`, and D13 took no milestones. So
+`PUT /api/v1/requests/:id/applications/me` now takes `proposedStages` in order, each
+`{stageKey, title, amount?, durationDays?, note?}` under the table's own limits, and
+`quote_stages_set` replaces the list whole in the same save. A re-file that sends none is a
+lump-sum bid, as every omitted term lands on its default. A list the door refuses — one key twice
+is 422 `duplicate_stage` — rolls the quote back with it: a first filing leaves no quote, a re-file
+the old terms. Every quote reader (D11, D12, D18, D19) answers `proposedStages`, and the policy on
+`proposed_stages` admits exactly the audience that can see the quote.
+
 **A moderator's second factor (A7) needs `TOTP_KEK`**: 32 bytes of base64, kept with
 the other secrets. Unset, `POST /api/v1/auth/elevate` alone answers 503
 `not_configured`. Moderators enrol from a machine holding the owner URL and that key,

@@ -13,7 +13,8 @@
 
 import type { Queryer } from './properties.ts';
 import { decodeCursor, cursorFor, BadCursorError } from './cursor.ts';
-import type { QuoteMaterials, QuoteVat, ApplicationStatus, NegotiationStatus, VisitStatus } from './application-write.ts';
+import type { QuoteMaterials, QuoteVat, ApplicationStatus, NegotiationStatus, VisitStatus, ProposedStage } from './application-write.ts';
+import { PROPOSED_STAGES_SQL, stagesOf } from './application-write.ts';
 
 /** What the customer's comparison card and the contractor's «عروضي» tile both need. */
 export interface QuoteRow {
@@ -34,6 +35,8 @@ export interface QuoteRow {
   visit: { at: string | null; status: VisitStatus; proposedBy: string | null };
   filedAt: string;
   decidedAt: string | null;
+  /** The staged bid, in order (H5-1a) — what the customer compares besides the price. */
+  proposedStages: ProposedStage[];
 }
 
 export interface QuoteRound {
@@ -60,7 +63,8 @@ const QUOTE_COLUMNS = `a.id, a.request_id, a.contractor_id, c.name AS contractor
         a.message, a.price, a.duration_days, a.valid_days, a.materials::text AS materials,
         a.vat::text AS vat, a.vat_rate, a.status::text AS status, a.negotiation::text AS negotiation,
         (SELECT count(*)::int FROM negotiation_rounds nr WHERE nr.application_id = a.id) AS rounds,
-        a.visit_at, a.visit_status::text AS visit_status, a.visit_proposed_by, a.filed_at, a.decided_at`;
+        a.visit_at, a.visit_status::text AS visit_status, a.visit_proposed_by, a.filed_at, a.decided_at,
+        ${PROPOSED_STAGES_SQL} AS proposed_stages`;
 const QUOTE_FROM = `FROM applications a
         JOIN accounts c ON c.id = a.contractor_id
         LEFT JOIN contractor_profiles p ON p.account_id = a.contractor_id`;
@@ -91,6 +95,7 @@ const quoteRow = (r: Record<string, unknown>): QuoteRow => ({
            proposedBy: r.visit_proposed_by === null || r.visit_proposed_by === undefined ? null : String(r.visit_proposed_by) },
   filedAt: new Date(r.filed_at as string).toISOString(),
   decidedAt: iso(r.decided_at),
+  proposedStages: stagesOf(r.proposed_stages),
 });
 
 /**
