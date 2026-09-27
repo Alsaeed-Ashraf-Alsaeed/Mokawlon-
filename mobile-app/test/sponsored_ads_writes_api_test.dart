@@ -6,6 +6,7 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:real_state/data.dart' show jobs;
 import 'package:real_state/data/api/api_client.dart';
 import 'package:real_state/data/api/places_api.dart';
 import 'package:real_state/data/api/sponsored_ads_writes.dart';
@@ -123,5 +124,14 @@ void main() {
     final _Server r = _Server((http.Request req) =>
         http.Response(jsonEncode(<String, dynamic>{'error': <String, dynamic>{'code': 'not_found'}}), 404, headers: _json));
     await expectLater(r.api().delete('A9'), _code('not_found'));
+  });
+
+  test('THE TRIM IS LOAD-BEARING (rev, H4f A2\'): the app\'s own trade list spells «نقل عفش» with a leading space, the catalogue without — the real entry still finds its id', () {
+    final String moving = jobs.singleWhere((String j) => j.contains('نقل عفش'));
+    expect(moving, isNot(moving.trim()), reason: 'the list no longer carries the spacing this test pins — re-read the reason before changing it');
+    final TradeNames withMoving = TradeNames.fromJson(<String, dynamic>{
+      'items': <Map<String, dynamic>>[<String, dynamic>{'id': 3, 'label': 'سباكة'}, <String, dynamic>{'id': 21, 'label': 'نقل عفش'}],
+    });
+    expect(adDraftToApi(_draft(services: <String>[moving]), _names(), withMoving)['tradeIds'], <int>[21]);
   });
 }

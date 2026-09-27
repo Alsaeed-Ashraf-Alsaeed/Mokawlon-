@@ -20,9 +20,24 @@ abstract class RequestsWrites {
   /// Firestore one awaiting review goes back to pending.
   Future<void> updateContent(AskedService request);
 
-  /// Whether this store tells the applicants of an edit itself (0299 does, on
-  /// the API). When it does not, the cubit writes `requestEdited` to each of
-  /// them — never both, or every applicant is told twice.
+  /// Closes an open project or reopens a closed one (D5, H4h-3) — nothing
+  /// else: the API refuses any other state as `not_toggleable`.
+  Future<void> setOpen(AskedService request, {required bool isOpen});
+
+  /// Takes the project down, for good (D7, H4h-3): the row stays for the
+  /// contractors who priced it, and both galleries are let go.
+  Future<void> withdraw(AskedService request);
+
+  /// «تم إنجاز المشروع» (D6, H4h-3). [completedAt] is the stamp Firestore
+  /// stores; the API keeps its own clock. [title] is the name the finished job
+  /// carries on the contractor's record.
+  Future<void> complete(AskedService request, {required String completedAt, String? title});
+
+  /// Whether this store tells the people a project's doors concern itself —
+  /// the applicants of an edit (0299), of a close or reopen (0264) and of a
+  /// withdrawal (0300), and the hire of a completion (0300). When it does not,
+  /// the cubit writes those notices from the phone — never both, or everyone
+  /// is told twice.
   bool get applicantsAreTold;
 }
 
@@ -60,6 +75,36 @@ class RequestsWritesApi implements RequestsWrites {
         requestDraftToApi(request, await _places.catalogue(), await _trades.catalogue());
     await _client.sendJson('PATCH', '/requests/${Uri.encodeComponent(request.apiId)}', body, auth: true);
   }
+
+  /// D5: `POST /requests/:id/status`, open or closed.
+  @override
+  Future<void> setOpen(AskedService request, {required bool isOpen}) async {
+    await _client.postJson('/requests/${_address(request)}/status',
+        <String, dynamic>{'status': isOpen ? 'open' : 'closed'}, auth: true);
+  }
+
+  /// D7: `DELETE /requests/:id`, answered 204. `async`, so a project with no
+  /// API address is a FAILED future like every other refusal here, not a throw
+  /// before the future exists.
+  @override
+  Future<void> withdraw(AskedService request) async {
+    await _client.delete('/requests/${_address(request)}', auth: true);
+  }
+
+  /// D6: `POST /requests/:id/complete`. The server credits the job and tells
+  /// the hire itself (0256, 0300); [completedAt] is Firestore's alone.
+  @override
+  Future<void> complete(AskedService request, {required String completedAt, String? title}) async {
+    await _client.postJson('/requests/${_address(request)}/complete',
+        <String, dynamic>{if (title != null && title.trim().isNotEmpty) 'title': title.trim()}, auth: true);
+  }
+
+  /// The project's API address — or `not_found` before a byte is sent, for a
+  /// project this build read from Firestore, which has none (as [updateContent]).
+  static String _address(AskedService request) {
+    if (request.apiId.isEmpty) throw const ApiException(0, 'not_found');
+    return Uri.encodeComponent(request.apiId);
+  }
 }
 
 /// The draft → the API's `DRAFT_BODY` (request-routes.ts), one table —
@@ -74,9 +119,21 @@ class RequestsWritesApi implements RequestsWrites {
 /// Refused HERE, before a byte is sent: a trade label the catalogue does not
 /// know (`unknown_trade`) and a city name it does not know (`unknown_city`) —
 /// the form offers only catalogue values, so either is a catalogue drift, not
-/// a typo, and a project filed under no city would be announced to nobody —
-/// and a photograph with no upload behind it (`photo_not_uploaded`), in either
-/// gallery.
+/// a typo — and a photograph with no upload behind it (`photo_not_uploaded`),
+/// in either gallery.
+///
+/// WHY THE CITY IS REFUSED RATHER THAN SENT AS NULL, as a listing sends it: a
+/// project with no city is announced to EVERY matching contractor in the
+/// Kingdom — the approval's announcement reads "no place on the project:
+/// everyone" (0264, and its test "no place reaches everyone"). So a null here
+/// would take a project its customer placed in one city, one the catalogue has
+/// drifted from, and announce it kingdom-wide. Do not "simplify" this to null.
+/// (An earlier version of this comment said the opposite — "announced to
+/// nobody" — and was wrong; rev, H4g B3.)
+///
+/// Trade labels are TRIMMED before the lookup, and that is load-bearing: the
+/// app's own list spells «نقل عفش» with a leading space (`jobs` in data.dart),
+/// the catalogue without. A test holds it.
 Map<String, dynamic> requestDraftToApi(AskedService r, PlaceNames names, TradeNames trades) {
   final List<String> site = _uploadsBehind(r.images, r.siteUploadIds);
   final List<String> inspiration = _uploadsBehind(r.inspirationImages, r.inspirationUploadIds);

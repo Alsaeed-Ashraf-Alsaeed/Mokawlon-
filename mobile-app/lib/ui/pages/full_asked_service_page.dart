@@ -1,6 +1,7 @@
 // منصة مقاولون
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
+import 'package:real_state/data/api/api_messages.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
@@ -839,7 +840,7 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> {
     if (ok) {
       Navigator.of(context).pop();
     } else {
-      showAlertToast('تعذر حذف الطلب، حاول مرة أخرى', context);
+      showAlertToast(kApiMessages[usersCubit.lastRequestFailure] ?? 'تعذر حذف الطلب، حاول مرة أخرى', context);
     }
   }
 }

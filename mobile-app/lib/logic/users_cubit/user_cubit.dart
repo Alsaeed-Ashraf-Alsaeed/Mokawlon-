@@ -96,6 +96,12 @@ class UsersCubit extends Cubit<UserStates> {
   /// it answers false, so the form can say why rather than only that.
   String? lastRequestFailure;
 
+  /// A project's `date` as an instant, whichever shape it arrived in — the
+  /// phone's local `DateTime.toString()` or the server's ISO `postedAt` — and
+  /// the epoch for anything unparseable, so it sorts last rather than throwing.
+  @visibleForTesting
+  static DateTime postedInstant(String raw) => DateTime.tryParse(raw.trim()) ?? DateTime.fromMillisecondsSinceEpoch(0);
+
   /// One of my projects, whole, for the edit form (H4g-2): on the API with the
   /// uploads behind both galleries and the fields the form does not show; on
   /// Firestore the document, which is whole by construction. Null when it is
@@ -993,12 +999,10 @@ class UsersCubit extends Cubit<UserStates> {
     _safeEmit(CustomersAskedServices(askedServices, _completedFor(key),
         filter: askedServicesFilter, statusUpdatingDate: askedService.date));
 
+    lastRequestFailure = null;
     try {
-      await usersFirestore.setAskedServiceOpen(
-        phone: askedService.customerPhone,
-        date: askedService.date,
-        isOpen: isOpen,
-      );
+      // Through the seam (H4h-3): D5 on the API, the document on Firestore.
+      await _requests.setOpen(askedService, isOpen: isOpen);
 
       askedService.isOpen = isOpen;
       // The lists may hold a different instance deserialized from the same
@@ -1021,20 +1025,25 @@ class UsersCubit extends Cubit<UserStates> {
       // Closing is the one that matters — a contractor whose offer is still
       // outstanding is otherwise left waiting on a request that has already
       // been filled — but reopening is announced too, because it is the moment
-      // an offer they wrote off becomes live again.
-      await _notifyApplicants(
-        customerPhone: askedService.customerPhone,
-        serviceDate: askedService.date,
-        event: NotificationEvents.requestOpenChanged(
-          customerName: askedService.customerName,
-          isOpen: isOpen,
+      // an offer they wrote off becomes live again. On the API the door tells
+      // them (0264), in the flip's own transaction; the phone tells them only
+      // on Firestore — never both.
+      if (!_requests.applicantsAreTold) {
+        await _notifyApplicants(
           customerPhone: askedService.customerPhone,
           serviceDate: askedService.date,
-        ),
-      );
+          event: NotificationEvents.requestOpenChanged(
+            customerName: askedService.customerName,
+            isOpen: isOpen,
+            customerPhone: askedService.customerPhone,
+            serviceDate: askedService.date,
+          ),
+        );
+      }
       return true;
     } catch (e, s) {
       _logError('setAskedServiceOpenFromCubit', e, s);
+      lastRequestFailure = _describeError(e);
       _safeEmit(CustomersAskedServices(askedServices, _completedFor(key),
           filter: askedServicesFilter, statusError: _describeError(e)));
       return false;
@@ -1762,21 +1771,27 @@ class UsersCubit extends Cubit<UserStates> {
     required ServiceApplication approved,
   }) async {
     final String completedAt = DateTime.now().toString();
+    lastRequestFailure = null;
     try {
-      await usersFirestore.setAskedServiceStatus(
-        phone: askedService.customerPhone,
-        date: askedService.date,
-        status: AskedServiceStatus.completed,
-        completedAt: completedAt,
-      );
+      // Through the seam (H4h-3): D6 on the API, the document on Firestore.
+      // The API's refusals name themselves — a plan still unpaid, a schedule
+      // the contractor has not accepted — and the page says which.
+      await _requests.complete(askedService,
+          completedAt: completedAt, title: _excerpt(askedService.serviceDetails, max: 60));
     } catch (e, s) {
       _logError('completeAskedServiceFromCubit', e, s);
+      lastRequestFailure = _describeError(e);
       return false;
     }
 
     askedService.status = AskedServiceStatus.completed;
     askedService.completedAt = completedAt;
     _mirrorAskedServiceStatus(askedService);
+
+    // On the API the completion's door credited the job (0256) and told the
+    // hire (0300) in its own transaction; the phone does both only on
+    // Firestore. Doing them here as well would credit twice and tell twice.
+    if (_requests.applicantsAreTold) return true;
 
     try {
       // The same stable id the payment plan's completion path writes, so a
@@ -2268,7 +2283,12 @@ class UsersCubit extends Cubit<UserStates> {
     // customer submits and sees nothing at all.
     askedService.status = AskedServiceStatus.pending;
     myAskedServices.add(askedService);
-    myAskedServices.sort((b, a) => a.date.compareTo(b.date));
+    // Newest first by the INSTANT, not the string (rev, H4g): a project
+    // published this session carries the phone's `DateTime.now().toString()`,
+    // one read back from the API the server's ISO `postedAt`, and ' ' sorts
+    // before 'T' — a string compare puts same-day projects out of order, and
+    // a local stamp beside a UTC one out of step.
+    myAskedServices.sort((AskedService b, AskedService a) => postedInstant(a.date).compareTo(postedInstant(b.date)));
     if (context.mounted) {
       showDoneToast('تم إرسال المشروع للمراجعة، وينشر خلال 24 ساعة', context);
     }
@@ -2294,13 +2314,41 @@ class UsersCubit extends Cubit<UserStates> {
   }) async {
     final UserModel? me = currentUserModel;
     if (me == null) return false;
+    lastRequestFailure = null;
     try {
-      await usersFirestore.editAskedServiceDetails(
-        me.phone,
-        askedServiceDate,
-        newDeatils,
-        images: images,
-      );
+      if (_requests.applicantsAreTold) {
+        // THE API HAS ONE EDIT DOOR, and this dialog is its second front (rev,
+        // H4g B1). D4 replaces the whole project, so the details cannot go
+        // alone: read the project whole — its uploads and the fields no form
+        // shows — change the details and nothing else, and save it through the
+        // same seam the edit form uses. The door tells the applicants (0299).
+        // A feed row this build read from Firestore has no API address and is
+        // refused, never written to Firestore behind the API's back.
+        //
+        // The photographs change through the form, which carries their uploads;
+        // an address list cannot become uploads here.
+        if (images != null) throw const ApiException(0, 'photo_not_uploaded');
+        AskedService? loaded;
+        for (final AskedService s in <AskedService>[...myAskedServices, ...askedServices]) {
+          if (s.date == askedServiceDate && s.customerPhone == me.phone) {
+            loaded = s;
+            break;
+          }
+        }
+        final AskedService? whole = loaded == null || loaded.apiId.isEmpty
+            ? null
+            : await _mine.fetchMineDetail(phone: me.phone, id: loaded.apiId);
+        if (whole == null) throw const ApiException(0, 'not_found');
+        whole.serviceDetails = newDeatils;
+        await _requests.updateContent(whole);
+      } else {
+        await usersFirestore.editAskedServiceDetails(
+          me.phone,
+          askedServiceDate,
+          newDeatils,
+          images: images,
+        );
+      }
       for (final AskedService s in <AskedService>[
         ...askedServices,
         ...myAskedServices,
@@ -2324,19 +2372,23 @@ class UsersCubit extends Cubit<UserStates> {
 
       // Addressed from the edit itself, not from the loaded list: a request
       // being edited from a screen that never paged it in is still a request
-      // its applicants priced an offer against.
-      await _notifyApplicants(
-        customerPhone: me.phone,
-        serviceDate: askedServiceDate,
-        event: NotificationEvents.requestEdited(
-          customerName: me.name,
+      // its applicants priced an offer against. On the API the edit's door
+      // told them (0299); the phone tells them only on Firestore.
+      if (!_requests.applicantsAreTold) {
+        await _notifyApplicants(
           customerPhone: me.phone,
           serviceDate: askedServiceDate,
-        ),
-      );
+          event: NotificationEvents.requestEdited(
+            customerName: me.name,
+            customerPhone: me.phone,
+            serviceDate: askedServiceDate,
+          ),
+        );
+      }
       return true;
     } catch (e, s) {
       _logError('editAskedSeriveDetails', e, s);
+      lastRequestFailure = _describeError(e);
       return false;
     }
   }
@@ -2696,14 +2748,20 @@ class UsersCubit extends Cubit<UserStates> {
 
   /// Returns `true` only when the delete landed. See [deleteGood].
   Future<bool> deleteAskedService(AskedService askedService) async {
-    // Read the applicants *before* the request is removed — afterwards there is
-    // nothing left to read them from, and these are precisely the people who
-    // need to hear that the job they bid on is gone.
+    lastRequestFailure = null;
+    // On the API the withdrawal's door tells the applicants itself, in its own
+    // transaction and BEFORE it withdraws (0300), so the phone reads nobody —
+    // a Firestore read of the applicants here would read Firestore with the
+    // API's address. On Firestore: read the applicants *before* the request is
+    // removed — afterwards there is nothing left to read them from, and these
+    // are precisely the people who need to hear that the job they bid on is gone.
+    final bool doorTells = _requests.applicantsAreTold;
     final List<ServiceApplication> applicants =
-        await _applicantsOrEmpty(askedService);
+        doorTells ? const <ServiceApplication>[] : await _applicantsOrEmpty(askedService);
 
     try {
-      await usersFirestore.removeAskedService(askedService);
+      // Through the seam (H4h-3): D7 on the API, the document on Firestore.
+      await _requests.withdraw(askedService);
       askedServices.removeWhere((s) =>
           s.customerPhone == askedService.customerPhone &&
           s.date == askedService.date);
@@ -2714,18 +2772,21 @@ class UsersCubit extends Cubit<UserStates> {
           filter: askedServicesFilter));
       _emitMyAskedServices();
 
-      await _notifyApplicants(
-        customerPhone: askedService.customerPhone,
-        serviceDate: askedService.date,
-        applications: applicants,
-        event: NotificationEvents.requestWithdrawn(
-          customerName: askedService.customerName,
+      if (!doorTells) {
+        await _notifyApplicants(
           customerPhone: askedService.customerPhone,
-        ),
-      );
+          serviceDate: askedService.date,
+          applications: applicants,
+          event: NotificationEvents.requestWithdrawn(
+            customerName: askedService.customerName,
+            customerPhone: askedService.customerPhone,
+          ),
+        );
+      }
       return true;
     } catch (e, s) {
       _logError('deleteAskedService', e, s);
+      lastRequestFailure = _describeError(e);
       return false;
     }
   }

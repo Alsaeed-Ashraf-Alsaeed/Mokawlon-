@@ -48,6 +48,23 @@ class _ApiWrites implements RequestsWrites {
     if (refuse != null) throw refuse!;
     updated.add(request);
   }
+  /// The lifecycle actions (H4h-3), as `apiId|what`.
+  final List<String> actions = <String>[];
+  @override
+  Future<void> setOpen(AskedService request, {required bool isOpen}) async {
+    if (refuse != null) throw refuse!;
+    actions.add('${request.apiId}|${isOpen ? 'open' : 'closed'}');
+  }
+  @override
+  Future<void> withdraw(AskedService request) async {
+    if (refuse != null) throw refuse!;
+    actions.add('${request.apiId}|withdrawn');
+  }
+  @override
+  Future<void> complete(AskedService request, {required String completedAt, String? title}) async {
+    if (refuse != null) throw refuse!;
+    actions.add('${request.apiId}|completed|$title');
+  }
 }
 
 class _Owner implements RequestsOwnerReads {
@@ -74,10 +91,23 @@ class _Firestore extends UsersFirestore {
   /// Firebase app can see — the notice itself names `Session.phone`, which
   /// asks Firebase Auth.
   int applicantsAsked = 0;
+  /// Every project write this Firestore took, as `date|what` — on the API path it stays empty.
+  final List<String> writes = <String>[];
   @override
   Future addAskedService(AskedService askedService) async { added.add(askedService); }
   @override
   Future<void> updateAskedService(AskedService askedService) async {}
+  @override
+  Future<void> setAskedServiceStatus({required String phone, required String date, required AskedServiceStatus status, String completedAt = ''}) async =>
+      writes.add('$date|${status.name}');
+  @override
+  Future removeAskedService(AskedService askedService) async => writes.add('${askedService.date}|removed');
+  @override
+  Future editAskedServiceDetails(String currentUserPhone, String askedServiceDate, String newDeatils, {List<String>? images}) async =>
+      writes.add('$askedServiceDate|details');
+  @override
+  Future<void> recordCompletedJob({required String contractorPhone, required String jobId, required String title}) async =>
+      writes.add('$jobId|credited');
   @override
   Future<QueryPage> paginateMyAskedServices({required String phone, bool reset = false, AskedServiceFilter filter = AskedServiceFilter.all}) =>
       throw StateError('Firestore was asked for «طلباتي» on the API path');
@@ -167,5 +197,97 @@ void main() {
     final AskedService whole = (await c.mineDetail(_one(apiId: 'a1')))!;
     expect(whole.siteUploadIds, <String?>[_u1, null]);
     expect(await c.mineDetail(_one(apiId: 'zz')), isNull);
+  });
+
+  // ---------------------------------------------------------------- H4h-3
+
+  ServiceApplication approved() =>
+      ServiceApplication.fromJson(<String, dynamic>{'contractorPhone': _applicant, 'contractorName': 'مقاول', 'message': 'عرض'});
+
+  test('H4h-3: close, reopen, complete and withdraw go through the seam on the API — Firestore takes no write, and the phone neither reads nor tells anybody', () async {
+    final _ApiWrites api = _ApiWrites();
+    final _Firestore fs = _Firestore();
+    final _Bell bell = _Bell();
+    final UsersCubit c = _cubit(writes: api, owner: _Owner(), bell: bell, firestore: fs);
+    final AskedService r = _one(apiId: _id);
+    expect(await c.setAskedServiceOpenFromCubit(askedService: r, isOpen: false), isTrue);
+    expect(await c.setAskedServiceOpenFromCubit(askedService: r, isOpen: true), isTrue);
+    // No throw here is itself evidence: the phone's notice to the hire needs the Firebase session,
+    // and the API path returns before it (the Firestore arm below shows where it would stop).
+    expect(await c.completeAskedServiceFromCubit(askedService: r, approved: approved()), isTrue);
+    expect(await c.deleteAskedService(r), isTrue);
+    expect(api.actions, <String>[
+      '$_id|closed', '$_id|open', '$_id|completed|تجديد دورتي مياه بالكامل مع تغيير السباكة', '$_id|withdrawn',
+    ]);
+    expect(<Object>[fs.writes, fs.applicantsAsked, bell.rang], <Object>[<String>[], 0, 0],
+        reason: 'on the API the doors tell the applicants and the hire (0264, 0300) and credit the job (0256)');
+    expect(c.lastRequestFailure, isNull);
+  });
+
+  test('H4h-3: on Firestore the four keep their writes, the job is credited, and the phone still sets out to tell', () async {
+    final _Firestore fs = _Firestore();
+    final UsersCubit c = _cubit(firestore: fs);
+    final AskedService r = _one(date: 'D1');
+    expect(await c.setAskedServiceOpenFromCubit(askedService: r, isOpen: false), isTrue);
+    // THE NOTICE TO THE HIRE: `_notify` reads the Firebase session first, which a unit test has
+    // no app for, so on this path the completion stops THERE — after the status and the credit,
+    // the proof the phone set out to tell. The API arm above never reaches it.
+    await expectLater(c.completeAskedServiceFromCubit(askedService: r, approved: approved()),
+        throwsA(predicate((Object e) => '$e'.contains('no-app'))));
+    expect(await c.deleteAskedService(r), isTrue);
+    expect(fs.writes, <String>['D1|closed', 'D1|completed', '$_customer|D1|credited', 'D1|removed']);
+    expect(fs.applicantsAsked, 2, reason: 'the close and the withdrawal each read the applicants to tell them');
+  });
+
+  test('H4h-3: a refusal lands by its reason for the page, and nothing moves — a completion with a milestone unpaid', () async {
+    final _Firestore fs = _Firestore();
+    final UsersCubit c = _cubit(
+        writes: _ApiWrites(refuse: const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'plan_unpaid'})),
+        owner: _Owner(), firestore: fs);
+    final AskedService r = _one(apiId: _id);
+    expect(await c.completeAskedServiceFromCubit(askedService: r, approved: approved()), isFalse);
+    expect(<Object?>[c.lastRequestFailure, r.status.name, fs.writes], <Object?>['plan_unpaid', 'pending', <String>[]]);
+    expect(await c.setAskedServiceOpenFromCubit(askedService: r, isOpen: false), isFalse);
+    expect(c.lastRequestFailure, 'plan_unpaid');
+    expect(await c.deleteAskedService(r), isFalse);
+    expect(c.lastRequestFailure, 'plan_unpaid');
+  });
+
+  test('THE SECOND EDIT DOOR (rev, H4g B1): on the API the feed\'s «تعديل التفاصيل» saves the WHOLE project through the seam — details changed, uploads kept — never Firestore', () async {
+    final _ApiWrites api = _ApiWrites();
+    final _Firestore fs = _Firestore();
+    final _Bell bell = _Bell();
+    final AskedService whole = _one(apiId: _id, date: 'D2', siteUploadIds: const <String?>[_u1]);
+    final UsersCubit c = _cubit(writes: api, owner: _Owner(detail: whole), bell: bell, firestore: fs);
+    c.myAskedServices.add(_one(apiId: _id, date: 'D2'));
+    expect(await c.editAskedSeriveDetails('D2', 'تجديد ثلاث دورات مياه مع تغيير السباكة والسيراميك'), isTrue);
+    final AskedService saved = api.updated.single;
+    expect(<Object?>[saved.apiId, saved.serviceDetails, saved.siteUploadIds],
+        <Object?>[_id, 'تجديد ثلاث دورات مياه مع تغيير السباكة والسيراميك', <String?>[_u1]]);
+    expect(<Object>[fs.writes, fs.applicantsAsked, bell.rang], <Object>[<String>[], 0, 0]);
+    expect(c.myAskedServices.single.serviceDetails, 'تجديد ثلاث دورات مياه مع تغيير السباكة والسيراميك');
+
+    // A feed row this build read from Firestore has no API address: refused, and nothing written anywhere.
+    final UsersCubit c2 = _cubit(writes: _ApiWrites(), owner: _Owner(detail: whole), firestore: fs);
+    c2.askedServices.add(_one(date: 'D3'));
+    expect(await c2.editAskedSeriveDetails('D3', 'تفاصيل جديدة كافية للتعديل'), isFalse);
+    expect(<Object?>[c2.lastRequestFailure, fs.writes], <Object?>['not_found', <String>[]]);
+  });
+
+  test('on Firestore the dialog\'s edit is the document write it always was, and the applicants are read to be told', () async {
+    final _Firestore fs = _Firestore();
+    final UsersCubit c = _cubit(firestore: fs);
+    expect(await c.editAskedSeriveDetails('D4', 'تفاصيل جديدة كافية للتعديل'), isTrue);
+    expect(<Object>[fs.writes, fs.applicantsAsked], <Object>[<String>['D4|details'], 1]);
+  });
+
+  test('«طلباتي» sorts by the instant, not the string: a project published now, stamped locally, lands above an older one stamped by the server in UTC', () async {
+    final UsersCubit c = _cubit(writes: _ApiWrites(), owner: _Owner());
+    // 23:00 local on the 24th is after 01:00Z on the 24th in every zone from UTC-12 to UTC+14 — yet as
+    // strings it sorts BELOW it, because ' ' (0x20) comes before 'T' (0x54).
+    c.myAskedServices.add(_one(apiId: 'older', date: '2026-09-24T01:00:00.000Z'));
+    await c.uploadAskedService(_one(date: '2026-09-24 23:00:00.000000'), _Ctx());
+    expect(c.myAskedServices.map((AskedService r) => r.date), <String>['2026-09-24 23:00:00.000000', '2026-09-24T01:00:00.000Z']);
+    expect(UsersCubit.postedInstant('not a date'), DateTime.fromMillisecondsSinceEpoch(0));
   });
 }

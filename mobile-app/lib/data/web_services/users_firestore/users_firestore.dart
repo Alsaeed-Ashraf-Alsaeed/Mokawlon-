@@ -737,6 +737,23 @@ class UsersFirestore implements ContractorsReads, RequestsWrites, RequestsOwnerR
   @override
   Future<void> updateContent(AskedService request) => updateAskedService(request);
 
+  /// The project's own lifecycle actions (H4h-3), by the methods they always
+  /// were — the document's address is the phone and the date.
+  @override
+  Future<void> setOpen(AskedService request, {required bool isOpen}) =>
+      setAskedServiceOpen(phone: request.customerPhone, date: request.date, isOpen: isOpen);
+
+  @override
+  Future<void> withdraw(AskedService request) async => removeAskedService(request);
+
+  @override
+  Future<void> complete(AskedService request, {required String completedAt, String? title}) => setAskedServiceStatus(
+        phone: request.customerPhone,
+        date: request.date,
+        status: AskedServiceStatus.completed,
+        completedAt: completedAt,
+      );
+
   @override
   Future<QueryPage> fetchMine({
     required String phone,

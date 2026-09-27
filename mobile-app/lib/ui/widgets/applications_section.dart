@@ -1,6 +1,7 @@
 // منصة مقاولون
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
+import '../../data/api/api_messages.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -1040,8 +1041,10 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
     setState(() => _completing = false);
 
     if (!ok) {
+      // The server says WHICH refusal (H4h-3): a plan still unpaid, a schedule
+      // the contractor has not accepted — each its own sentence.
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('تعذر تأكيد الإنجاز، حاول مرة أخرى')),
+        SnackBar(content: Text(kApiMessages[_usersCubit.lastRequestFailure] ?? 'تعذر تأكيد الإنجاز، حاول مرة أخرى')),
       );
       return;
     }

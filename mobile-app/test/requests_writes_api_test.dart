@@ -6,6 +6,7 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:real_state/data.dart' show jobs;
 import 'package:real_state/data/api/api_client.dart';
 import 'package:real_state/data/api/places_api.dart';
 import 'package:real_state/data/api/requests_writes.dart';
@@ -108,7 +109,7 @@ void main() {
   test('refused before anything is sent: a trade or a city the catalogue does not know, a photograph with no upload in either gallery', () {
     expect(() => requestDraftToApi(_draft(services: const <String>['حرفة غير موجودة']), _names(), _tradeNames()), _code('unknown_trade'));
     expect(() => requestDraftToApi(_draft(location: 'مدينة لا يعرفها الفهرس'), _names(), _tradeNames()), _code('unknown_city'),
-        reason: 'a project filed under no city is announced to nobody — a catalogue drift is said, not swallowed');
+        reason: 'a project filed under no city is announced to EVERY matching contractor (0264) — a catalogue drift is said, not swallowed');
     expect(() => requestDraftToApi(_draft(siteUploadIds: const <String?>[_u1, null]), _names(), _tradeNames()), _code('photo_not_uploaded'));
     expect(() => requestDraftToApi(_draft(inspirationUploadIds: const <String?>[]), _names(), _tradeNames()), _code('photo_not_uploaded'),
         reason: 'a gallery with more addresses than uploads has a photograph nothing uploaded');
@@ -136,5 +137,52 @@ void main() {
         jsonEncode(<String, dynamic>{'error': <String, dynamic>{'code': 'budget_backwards', 'field': 'budgetMax'}}), 422, headers: _json));
     await expectLater(f.api().publish(_draft()),
         throwsA(isA<ApiException>().having((ApiException e) => e.code, 'code', 'budget_backwards').having((ApiException e) => e.extra['field'], 'field', 'budgetMax')));
+  });
+
+  test('D5, D7 and D6 (H4h-3): close is POST /requests/:id/status, withdrawal is DELETE /requests/:id (204), completion is POST /requests/:id/complete with the title — and each refuses a project with no API address before a byte', () async {
+    final _Server s = _Server((http.Request req) {
+      if (req.method == 'DELETE') return http.Response('', 204);
+      if (req.url.path.endsWith('/status')) return http.Response(jsonEncode(<String, dynamic>{'status': 'closed'}), 200, headers: _json);
+      return http.Response(jsonEncode(<String, dynamic>{'status': 'completed'}), 200, headers: _json);
+    });
+    final RequestsWritesApi api = s.api();
+    await api.setOpen(_draft(apiId: _id), isOpen: false);
+    await api.setOpen(_draft(apiId: _id), isOpen: true);
+    await api.withdraw(_draft(apiId: _id));
+    await api.complete(_draft(apiId: _id), completedAt: '2026-09-27 10:00:00.000000', title: 'تجديد دورتي مياه');
+    await api.complete(_draft(apiId: _id), completedAt: '2026-09-27 10:00:00.000000');
+    expect(s.writes.map((http.Request r) => '${r.method} ${r.url.path} ${r.body}'), <String>[
+      'POST /api/v1/requests/$_id/status {"status":"closed"}',
+      'POST /api/v1/requests/$_id/status {"status":"open"}',
+      'DELETE /api/v1/requests/$_id ',
+      'POST /api/v1/requests/$_id/complete {"title":"تجديد دورتي مياه"}',
+      'POST /api/v1/requests/$_id/complete {}',
+    ], reason: 'the stamp is Firestore\'s alone — the API keeps its own clock');
+    expect(s.writes.every((http.Request r) => r.headers['authorization'] == 'Bearer acc'), isTrue);
+    final int before = s.writes.length;
+    await expectLater(api.setOpen(_draft(), isOpen: true), _code('not_found'));
+    await expectLater(api.withdraw(_draft()), _code('not_found'));
+    await expectLater(api.complete(_draft(), completedAt: 'x'), _code('not_found'));
+    expect(s.writes.length, before, reason: 'a project with no API address sent a byte');
+
+    final _Server r = _Server((http.Request req) => http.Response(
+        jsonEncode(<String, dynamic>{'error': <String, dynamic>{'code': 'conflict', 'reason': 'plan_unpaid'}}), 409, headers: _json));
+    await expectLater(r.api().complete(_draft(apiId: _id), completedAt: 'x'),
+        throwsA(isA<ApiException>().having((ApiException e) => e.reason, 'reason', 'plan_unpaid')));
+  });
+
+  test('THE TRIM IS LOAD-BEARING (rev, H4g B4): the app\'s own trade list spells «نقل عفش» with a leading space, the catalogue without — the real entry still finds its id', () {
+    final String moving = jobs.singleWhere((String j) => j.contains('نقل عفش'));
+    expect(moving, isNot(moving.trim()), reason: 'the list no longer carries the spacing this test pins — re-read the reason before changing it');
+    final TradeNames withMoving = TradeNames.fromJson(<String, dynamic>{
+      'items': <Map<String, dynamic>>[<String, dynamic>{'id': 3, 'label': 'سباكة'}, <String, dynamic>{'id': 21, 'label': 'نقل عفش'}],
+    });
+    // ON THE MODEL DIRECTLY, not through `_draft`: `AskedService.fromJson` trims every service as it
+    // parses, so a fixture built from JSON never reaches the translation with the space — and this
+    // test passed with the translation's own trim deleted (the mutant that proved it). The form
+    // builds its draft through the constructor, which does not trim.
+    final AskedService draft = _draft()..services = <String>[moving, 'سباكة'];
+    expect(draft.services.first, moving, reason: 'the fixture lost its leading space before the translation saw it');
+    expect(requestDraftToApi(draft, _names(), withMoving)['tradeIds'], <int>[21, 3]);
   });
 }

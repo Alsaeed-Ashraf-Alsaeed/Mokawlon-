@@ -51,6 +51,11 @@ const Map<String, String> kApiMessages = <String, String>{
   'budget_backwards': 'الحد الأعلى للميزانية أقل من الحد الأدنى',
   'duplicate_request': 'لديك مشروع بنفس التفاصيل والخدمات نُشر خلال الأربع والعشرين ساعة الماضية',
   'duplicate_photo': 'الصورة نفسها أُضيفت مرتين — أزل إحداهما',
+  // A project's lifecycle (D5, D6; H4h-3), by the reason the conflict carries.
+  'not_toggleable': 'لا يمكن فتح المشروع أو إغلاقه إلا وهو منشور أو مغلق',
+  'not_in_progress': 'لا يمكن تأكيد إنجاز مشروع لم يبدأ تنفيذه بعد',
+  'plan_unpaid': 'ما زالت في خطة الدفع دفعات غير مسددة — يكتمل المشروع عند سداد آخر دفعة',
+  'plan_unaccepted': 'لم يوافق المقاول بعد على خطة الدفع بصيغتها الحالية',
   'licence_required': 'أدخل رقم رخصة الإعلان العقاري (فال) قبل النشر',
   'fal_licence_required': 'الوسيط يحتاج إلى رخصة فال إلى جانب رخصة الإعلان',
   'needs_photos': 'يحتاج الإعلان العقاري إلى ثلاث صور على الأقل',

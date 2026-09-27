@@ -1,6 +1,7 @@
 // منصة مقاولون
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
+import 'package:real_state/data/api/api_messages.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
@@ -811,7 +812,7 @@ class _RequestCard extends StatelessWidget {
     if (ok) {
       showDoneToast('تم حذف المشروع', context);
     } else {
-      showAlertToast('تعذر حذف المشروع، حاول مرة أخرى', context);
+      showAlertToast(kApiMessages[usersCubit.lastRequestFailure] ?? 'تعذر حذف المشروع، حاول مرة أخرى', context);
     }
   }
 }
