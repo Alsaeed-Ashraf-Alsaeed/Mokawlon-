@@ -12,6 +12,8 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:real_state/data/api/contractor_quotes.dart';
+import 'package:real_state/data/models/my_offer.dart';
+import 'package:real_state/data/api/page.dart';
 import 'package:real_state/data/models/asked_service_model.dart';
 import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/data/models/service_application_model.dart';
@@ -83,6 +85,12 @@ class _Quotes implements ContractorQuotes {
 
   @override
   Future<bool> fileQuote(AskedService project, ServiceApplication application) async => true;
+  @override
+  Future<QueryPage> fetchMyOffers({required String contractorPhone, bool reset = false, OfferFilter filter = OfferFilter.all}) async =>
+      QueryPage.end;
+
+  @override
+  Future<void> withdrawOffer(MyOffer offer) async {}
 }
 
 class _ContractorCubit extends _Cubit {

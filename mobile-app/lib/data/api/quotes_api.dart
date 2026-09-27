@@ -2,21 +2,36 @@
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 import '../models/asked_service_model.dart';
+import '../models/my_offer.dart';
 import '../models/service_application_model.dart';
 import 'api_client.dart';
 import 'contractor_quotes.dart';
+import 'page.dart';
+import 'places_api.dart';
 import 'secure_token_store.dart';
 
-/// A contractor's own quote against the API (H5-1b-3): D12 reads it and D13 files it, both by the
-/// project's address and both SIGNED — a quote is the caller's, and the API knows the caller from
-/// the bearer, never from a phone in a path. Every quote passes through [quoteJsonFromApi], and
-/// every draft through [quoteDraftToApi]; the two tables there are the whole contract.
+/// A contractor's own quotes against the API (H5-1b-3): D12 reads one and D13 files it, D19 lists
+/// them all and D14 takes one back — every call by the project's address and SIGNED: a quote is the
+/// caller's, and the API knows the caller from the bearer, never from a phone in a path. Every quote
+/// passes through [quoteJsonFromApi], every offer through [offerJsonFromApi] and every draft
+/// through [quoteDraftToApi]; the three tables there are the whole contract.
 class QuotesApi implements ContractorQuotes {
-  QuotesApi(this._client);
+  QuotesApi(this._client, this._places);
 
-  factory QuotesApi.fromEnvironment() => QuotesApi(ApiClient.fromEnvironment(tokens: SecureTokenStore()));
+  factory QuotesApi.fromEnvironment() {
+    final ApiClient client = ApiClient.fromEnvironment(tokens: SecureTokenStore());
+    return QuotesApi(client, PlacesApi(client));
+  }
 
   final ApiClient _client;
+  final PlacesApi _places;
+
+  static const int pageSize = 15;
+
+  /// Where each question's list of offers continues from — keyed by the status asked for, so a
+  /// walk of «المقبولة» never continues one begun for «الكل». No entry is "from the top"; an entry
+  /// mapped to null is spent (as `RequestsApi` keys its board).
+  final Map<String, String?> _next = <String, String?>{};
 
   /// The API tells the customer of a new quote in the save's own transaction (0307, 0308).
   @override
@@ -53,6 +68,68 @@ class QuotesApi implements ContractorQuotes {
         await _client.sendJson('PUT', _path(project), quoteDraftToApi(application), auth: true);
     return json['isNew'] == true;
   }
+
+  @override
+  Future<QueryPage> fetchMyOffers({required String contractorPhone, bool reset = false, OfferFilter filter = OfferFilter.all}) async {
+    // The filter is the server's question (D19 `status`): «قيد المراجعة» is `pending`,
+    // «مقبولة» is `approved`, and «الكل» asks nothing.
+    final String? status = switch (filter) {
+      OfferFilter.all => null,
+      OfferFilter.pending => 'pending',
+      OfferFilter.approved => 'approved',
+    };
+    final String key = status ?? 'all';
+    if (reset) _next.remove(key);
+    if (_next.containsKey(key) && _next[key] == null) return QueryPage.end;
+    final PlaceNames names = await _places.catalogue();
+    final Map<String, dynamic> json = await _client.getJson('/me/offers', auth: true, query: <String, Object?>{
+      'status': status,
+      'cursor': _next[key],
+      'limit': '$pageSize',
+    });
+    final List<PageRow> rows = <PageRow>[
+      for (final Map<dynamic, dynamic> m in (json['items'] is List ? json['items'] as List : const <dynamic>[]).whereType<Map>())
+        PageRow(id: '${m['id']}', data: offerJsonFromApi(Map<String, dynamic>.from(m), names, contractorPhone: contractorPhone)),
+    ];
+    final dynamic next = json['nextCursor'];
+    final String? more = next is String && next.isNotEmpty ? next : null;
+    _next[key] = more;
+    return QueryPage(rows, exhausted: more == null);
+  }
+
+  @override
+  Future<void> withdrawOffer(MyOffer offer) async {
+    // Only an offer the API answered has its project's address to withdraw by.
+    if (offer.projectApiId.isEmpty) throw StateError('لم يعد هذا المشروع متاحًا');
+    await _client.delete('/requests/${Uri.encodeComponent(offer.projectApiId)}/applications/me', auth: true);
+  }
+}
+
+/// D19's offer → the document shape `ServiceApplication.fromJson` reads, plus the project's address
+/// (`projectApiId`, which `UsersCubit.offerFrom` builds the offer by). One table:
+///   the quote's terms and standing as [quoteJsonFromApi] maps them — the cost lines D19 does not
+///   carry read as unstated · requestId → projectApiId · visit.at / visit.status → visitAt /
+///   visitStatus, and visit.proposedBy NOT mapped: an account id on the API where the app's field
+///   holds a phone, and the visit is D17's, not wired · contractor.name / .imageUrl as the
+///   contractor · request.details → projectSummary (null, withheld or a project gone, → '') ·
+///   request.cityId → projectLocation (the city's name) · customerName: '' — the API sends no
+///   customer.
+Map<String, dynamic> offerJsonFromApi(Map<String, dynamic> o, PlaceNames names, {String contractorPhone = ''}) {
+  final Map<dynamic, dynamic>? request = o['request'] is Map ? o['request'] as Map : null;
+  final Map<dynamic, dynamic>? contractor = o['contractor'] is Map ? o['contractor'] as Map : null;
+  final Map<dynamic, dynamic>? visit = o['visit'] is Map ? o['visit'] as Map : null;
+  final Object? details = request?['details'];
+  return <String, dynamic>{
+    ...quoteJsonFromApi(o, contractorPhone: contractorPhone),
+    'projectApiId': o['requestId'] ?? '',
+    'contractorName': contractor?['name'] ?? '',
+    'contractorImageUrl': contractor?['imageUrl'] ?? '',
+    'visitAt': visit?['at'] ?? '',
+    'visitStatus': visit?['status'] ?? 'none',
+    'projectSummary': details is String ? details : '',
+    'projectLocation': names.cityName(request?['cityId']),
+    'customerName': '',
+  };
 }
 
 /// D12's quote → the document shape `ServiceApplication.fromJson` reads. One table:

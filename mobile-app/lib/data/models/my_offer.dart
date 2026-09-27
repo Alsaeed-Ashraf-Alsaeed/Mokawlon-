@@ -19,15 +19,26 @@ class MyOffer {
     required this.application,
     required this.customerPhone,
     required this.serviceDate,
+    this.projectApiId = '',
   });
 
   final ServiceApplication application;
 
-  /// Owner of the project this offer was made on.
+  /// Owner of the project this offer was made on. Empty on an offer the API answered (D19): the
+  /// API sends no customer, and the project is reached by [projectApiId] instead.
   final String customerPhone;
 
-  /// The project's document id, which is also its timestamp.
+  /// The project's document id, which is also its timestamp. On an API offer, the quote's own
+  /// filing date — for the fallback title only.
   final String serviceDate;
+
+  /// The project's address on the API (H5-1b-3): what D2 opens it by and D14 withdraws by. Empty
+  /// on Firestore, whose offers carry the project's path instead.
+  final String projectApiId;
+
+  /// One offer's identity on a screen — its project's address on the API, where every offer
+  /// carries the same empty phone and date, else the Firestore path.
+  String get key => projectApiId.isNotEmpty ? 'api:$projectApiId' : '$customerPhone|$serviceDate';
 
   /// What to title the row.
   ///

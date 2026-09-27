@@ -67,6 +67,9 @@ const Map<String, String> kApiMessages = <String, String>{
   'too_many_stages': 'يمكن تقسيم العرض إلى 12 مرحلة كحد أقصى',
   // The flip budget (0301, H4j): four closes-or-reopens an hour and twelve a day per project.
   'toggle_limit': 'فتحت هذا المشروع وأغلقته مرات كثيرة خلال وقت قصير — حاول لاحقاً',
+  // The withdrawal budget (0307, H5-1b): four withdrawals an hour and twelve a day per quote — every
+  // one is told to the customer, so taking a quote back and filing it again is what is bounded.
+  'withdraw_limit': 'سحبت هذا العرض وأعدته مرات كثيرة خلال وقت قصير — حاول لاحقاً',
   'licence_required': 'أدخل رقم رخصة الإعلان العقاري (فال) قبل النشر',
   'fal_licence_required': 'الوسيط يحتاج إلى رخصة فال إلى جانب رخصة الإعلان',
   'needs_photos': 'يحتاج الإعلان العقاري إلى ثلاث صور على الأقل',
@@ -107,6 +110,9 @@ const Map<String, String> kApiConflictMessages = <String, String>{
   'not_open': 'لم يعد هذا الطلب يستقبل عروضًا',
   'own_project': 'لا يمكنك تقديم عرض على مشروعك',
   'already_approved': 'قبل العميل عرضك، ولا يُعدَّل العرض بعد قبوله',
+  // D14's (H5-1b-3): only an undecided quote is taken back — the customer has accepted it, or
+  // turned it down.
+  'not_undecided': 'لا يُسحب عرض بعد أن قرّر العميل فيه',
   'self': 'لا يمكنك التعامل مع حسابك',
   'unknown_category': 'الفئة غير معروفة، اختر فئة من القائمة',
   'unknown_offer': 'نوع العرض غير معروف',

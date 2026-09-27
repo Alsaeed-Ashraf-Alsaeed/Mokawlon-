@@ -141,6 +141,12 @@ class _MyOffersPageState extends State<MyOffersPage> {
 
     try {
       await _usersCubit.withdrawOfferFromCubit(offer);
+    } on StateError catch (e) {
+      // The cubit's refusals are user-facing Arabic already — on the API a named one: a quote the
+      // customer has decided on, or withdrawn too often inside the hour (0307).
+      if (!mounted) return;
+      showAlertToast(e.message, context);
+      return;
     } catch (_) {
       if (!mounted) return;
       showAlertToast('تعذر سحب العرض، حاول مرة أخرى', context);
@@ -153,7 +159,7 @@ class _MyOffersPageState extends State<MyOffersPage> {
 
   /// Opens the project an offer was filed on. The one read this screen makes.
   Future<void> _open(MyOffer offer) async {
-    final String key = '${offer.customerPhone}|${offer.serviceDate}';
+    final String key = offer.key;
     if (_openingKey != null) return;
     setState(() => _openingKey = key);
 
@@ -245,8 +251,7 @@ class _MyOffersPageState extends State<MyOffersPage> {
                             horizontal: false,
                             child: _OfferCard(
                               offer: offer,
-                              busy: _openingKey ==
-                                  '${offer.customerPhone}|${offer.serviceDate}',
+                              busy: _openingKey == offer.key,
                               onTap: () => _open(offer),
                               onWithdraw: offer.application.canWithdraw
                                   ? () => _withdraw(offer)

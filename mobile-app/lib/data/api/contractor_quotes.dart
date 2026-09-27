@@ -2,12 +2,14 @@
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 import '../models/asked_service_model.dart';
+import '../models/my_offer.dart';
 import '../models/service_application_model.dart';
+import 'page.dart';
 
-/// A contractor's OWN quote on one project, whichever store keeps it (H5-1b-3): read it, and file
-/// it or file it again. `UsersFirestore` implements it today; `QuotesApi` against the API (D12,
-/// D13); a build chooses by `ApiConfig.enabled`. The customer's side of the quotes, the list of a
-/// contractor's offers and the withdrawal are not here yet.
+/// A contractor's OWN quotes, whichever store keeps them (H5-1b-3): read one, file it or file it
+/// again, list them all («عروضي»), and take one back. `UsersFirestore` implements it today;
+/// `QuotesApi` against the API (D12, D13, D19, D14); a build chooses by `ApiConfig.enabled`. The
+/// customer's side of the quotes is not here.
 ///
 /// WHAT A STORE DOES BESIDES THE WRITE is asked of the store, never of the build (rev, H5-0b-2c):
 /// what a filing sets off belongs to whoever keeps the quote.
@@ -33,4 +35,14 @@ abstract class ContractorQuotes {
   /// Files [application] on [project], or files it again: true when it is new. A refusal is the
   /// store's to raise — the API's by name (`ApiException`), Firestore's as it always has.
   Future<bool> fileQuote(AskedService project, ServiceApplication application);
+
+  /// One page of the caller's own offers across every project, newest first; [reset] starts from
+  /// the top. The API narrows to [filter] itself (D19 `status`) and its rows carry the project's
+  /// address (`projectApiId`); Firestore answers every offer, with its path, and the cubit narrows.
+  Future<QueryPage> fetchMyOffers({required String contractorPhone, bool reset = false, OfferFilter filter = OfferFilter.all});
+
+  /// Takes the caller's undecided quote back. The API's refusal is by name — a quote the customer
+  /// has decided on, or one withdrawn too often inside the hour (0307) — and the API tells the
+  /// customer itself ([tellsTheCustomer]).
+  Future<void> withdrawOffer(MyOffer offer);
 }

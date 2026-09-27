@@ -11,12 +11,20 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:real_state/data/api/api_client.dart';
+import 'package:real_state/data/api/places_api.dart';
+import 'package:real_state/data/models/my_offer.dart';
+import 'package:real_state/data/api/page.dart';
 import 'package:real_state/data/api/quotes_api.dart';
 import 'package:real_state/data/api/tokens.dart';
 import 'package:real_state/data/models/asked_service_model.dart';
 import 'package:real_state/data/models/service_application_model.dart';
 
 const Map<String, String> _json = <String, String>{'content-type': 'application/json; charset=utf-8'};
+const Map<String, dynamic> _places = <String, dynamic>{
+  'regions': <Map<String, dynamic>>[<String, dynamic>{'id': 1, 'name': 'منطقة الرياض'}],
+  'cities': <Map<String, dynamic>>[<String, dynamic>{'id': 7, 'name': 'الرياض', 'regionId': 1, 'isRegion': false}],
+  'districts': <Map<String, dynamic>>[],
+};
 const String _p1 = '01a0c1d2-0000-7000-8000-00000000ee01';
 // Declared in backend/etl/fixtures/known-numbers.txt.
 const String _me = '+966552160052';
@@ -44,14 +52,18 @@ class _Server {
   final http.Response Function(http.Request req)? answer;
   final List<http.Request> requests = <http.Request>[];
 
-  QuotesApi api() => QuotesApi(ApiClient(
-        baseUrl: 'https://mokawlon.test/api/v1', build: '34', platform: 'android',
-        tokens: MemoryTokenStore(_live()),
-        client: MockClient((http.Request req) async {
-          requests.add(req);
-          return answer?.call(req) ?? http.Response(jsonEncode(<String, dynamic>{'error': <String, dynamic>{'code': 'not_found'}}), 404, headers: _json);
-        }),
-      ));
+  QuotesApi api() {
+    final ApiClient client = ApiClient(
+      baseUrl: 'https://mokawlon.test/api/v1', build: '34', platform: 'android',
+      tokens: MemoryTokenStore(_live()),
+      client: MockClient((http.Request req) async {
+        requests.add(req);
+        if (req.url.path.endsWith('/places')) return http.Response(jsonEncode(_places), 200, headers: _json);
+        return answer?.call(req) ?? http.Response(jsonEncode(<String, dynamic>{'error': <String, dynamic>{'code': 'not_found'}}), 404, headers: _json);
+      }),
+    );
+    return QuotesApi(client, PlacesApi(client));
+  }
 }
 
 void main() {
@@ -109,6 +121,64 @@ void main() {
         throwsA(isA<ApiException>().having((ApiException e) => e.reason, 'reason', 'not_open')));
     await expectLater(s.api().fileQuote(_project(apiId: ''), draft), throwsA(isA<StateError>()));
     expect(s.requests.length, 1);
+  });
+
+  // ---- «عروضي» (D19) and taking a quote back (D14).
+  Map<String, dynamic> offer(String id, {Object? details = 'ترميم مطبخ كامل', String status = 'pending', bool gone = false}) => <String, dynamic>{
+        'id': 'q-$id', 'requestId': id,
+        'contractor': <String, dynamic>{'id': 'c', 'name': 'مقاول', 'slug': 's', 'imageUrl': 'https://x/c.webp', 'ratingScore': null, 'ratingCount': 0},
+        'message': 'عرض', 'price': 42000, 'durationDays': 30, 'validDays': 14, 'materials': 'included', 'vat': 'excluded', 'vatRate': 15,
+        'status': status, 'negotiation': 'none', 'rounds': 0, 'visit': <String, dynamic>{'at': null, 'status': 'none', 'proposedBy': 'someone'},
+        'filedAt': '2026-09-27T08:00:00.000Z', 'decidedAt': null, 'proposedStages': <dynamic>[],
+        'request': gone ? null : <String, dynamic>{'id': id, 'slug': 'x', 'details': details, 'status': 'open', 'cityId': 7},
+      };
+  const String p2 = '01a0c1d2-0000-7000-8000-00000000ee09';
+
+  test('D19, SIGNED: each offer carries its project\'s address, the project\'s description as its summary and its city by name — no customer, and no visit proposer (an account id where the app holds a phone)', () async {
+    final _Server s = _Server(answer: (_) => http.Response(jsonEncode(<String, dynamic>{
+          'items': <dynamic>[offer(_p1), offer(p2, gone: true)], 'nextCursor': null}), 200, headers: _json));
+    final QueryPage page = await s.api().fetchMyOffers(contractorPhone: _me, reset: true);
+    final http.Request req = s.requests.lastWhere((http.Request r) => r.url.path.endsWith('/me/offers'));
+    expect(<Object?>[req.headers['authorization'], req.url.queryParameters['limit'], req.url.queryParameters.containsKey('status')], <Object?>['Bearer acc', '15', false]);
+    expect(page.exhausted, isTrue);
+    final List<PageRow> rows = page.wellFormed.toList();
+    final Map<String, dynamic> a = rows[0].data, b = rows[1].data;
+    expect(<Object?>[a['projectApiId'], a['projectSummary'], a['projectLocation'], a['contractorName'], a['customerName'], a['date'], a['status']],
+        <Object?>[_p1, 'ترميم مطبخ كامل', 'الرياض', 'مقاول', '', '2026-09-27T08:00:00.000Z', 'pending']);
+    expect(a.containsKey('visitProposedBy'), isFalse, reason: 'an account id would land in a field the app reads as a phone');
+    expect(<Object?>[b['projectApiId'], b['projectSummary'], b['projectLocation']], <Object?>[p2, '', ''], reason: 'a project gone: its address still, no summary, no city');
+  });
+
+  test('D19\'s filter is the server\'s question — «قيد المراجعة» asks `pending`, «مقبولة» `approved`, «الكل» nothing — and each question walks its own cursor', () async {
+    int calls = 0;
+    final _Server s = _Server(answer: (http.Request req) {
+      calls++;
+      return http.Response(jsonEncode(<String, dynamic>{'items': <dynamic>[offer(_p1)], 'nextCursor': 'c$calls'}), 200, headers: _json);
+    });
+    final QuotesApi api = s.api();
+    List<http.Request> offersCalls() => s.requests.where((http.Request r) => r.url.path.endsWith('/me/offers')).toList();
+    await api.fetchMyOffers(contractorPhone: _me, reset: true, filter: OfferFilter.pending);
+    await api.fetchMyOffers(contractorPhone: _me, filter: OfferFilter.pending);
+    // NOT reset: «مقبولة» asked mid-walk of «قيد المراجعة» starts from its own top — a reset here
+    // would hide one cursor shared by every question (the first mutation round showed it).
+    await api.fetchMyOffers(contractorPhone: _me, filter: OfferFilter.approved);
+    expect(offersCalls().map((http.Request r) => '${r.url.queryParameters['status']}|${r.url.queryParameters['cursor']}'),
+        <String>['pending|null', 'pending|c1', 'approved|null'], reason: 'a walk of one status continued another\'s');
+  });
+
+  test('D14, SIGNED, by the project\'s address: 204 is done; a refusal is the server\'s, by name; an offer with no address sends nothing', () async {
+    final MyOffer apiOffer = MyOffer(application: ServiceApplication.fromJson(<String, dynamic>{'status': 'pending'}),
+        customerPhone: '', serviceDate: '', projectApiId: _p1);
+    final _Server ok = _Server(answer: (_) => http.Response('', 204));
+    await ok.api().withdrawOffer(apiOffer);
+    expect(<Object?>[ok.requests.single.method, ok.requests.single.url.path, ok.requests.single.headers['authorization']],
+        <Object?>['DELETE', '/api/v1/requests/$_p1/applications/me', 'Bearer acc']);
+    final _Server busy = _Server(answer: (_) => http.Response(jsonEncode(<String, dynamic>{'error': <String, dynamic>{'code': 'withdraw_limit'}}), 429, headers: _json));
+    await expectLater(busy.api().withdrawOffer(apiOffer), throwsA(isA<ApiException>().having((ApiException e) => e.code, 'code', 'withdraw_limit')));
+    final _Server none = _Server();
+    await expectLater(none.api().withdrawOffer(MyOffer(application: apiOffer.application, customerPhone: '+966552160053', serviceDate: 'd')),
+        throwsA(isA<StateError>()));
+    expect(none.requests, isEmpty);
   });
 
   test('WHAT THE API DOES BESIDES THE WRITE: it tells the customer and times the response itself, and this build does not negotiate through it yet', () {

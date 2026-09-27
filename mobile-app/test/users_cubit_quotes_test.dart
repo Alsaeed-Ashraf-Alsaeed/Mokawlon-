@@ -13,9 +13,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:real_state/data/api/api_client.dart';
+import 'package:real_state/data/api/places_api.dart';
 import 'package:real_state/data/api/quotes_api.dart';
 import 'package:real_state/data/api/tokens.dart';
 import 'package:real_state/data/api/contractor_quotes.dart';
+import 'package:real_state/data/models/my_offer.dart';
 import 'package:real_state/data/models/asked_service_model.dart';
 import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/data/models/notification_model.dart';
@@ -55,6 +57,12 @@ class _Quotes implements ContractorQuotes {
     asked.add('${project.apiId}|$contractorPhone');
     return null;
   }
+  @override
+  Future<QueryPage> fetchMyOffers({required String contractorPhone, bool reset = false, OfferFilter filter = OfferFilter.all}) async =>
+      QueryPage.end;
+
+  @override
+  Future<void> withdrawOffer(MyOffer offer) async {}
 }
 
 /// Firestore, for the two reads and writes around a filing — the live pre-check and the response
@@ -172,7 +180,7 @@ void main() {
   // lost the whole save to a 400 naming no field.
   test('MILESTONES TYPED PAST D13\'S BOUNDS leave the phone clamped — the body the API receives says 100,000,000 riyals and 3,650 days, not what was typed', () async {
     Map<String, dynamic>? sent;
-    final QuotesApi api = QuotesApi(ApiClient(
+    final ApiClient client = ApiClient(
       baseUrl: 'https://mokawlon.test/api/v1', build: '34', platform: 'android',
       tokens: MemoryTokenStore(Tokens(accountId: 'a', accessToken: 'acc', accessExpiresAt: DateTime.utc(2027),
           refreshToken: 'ref', refreshValidUntil: DateTime.utc(2027))),
@@ -181,7 +189,8 @@ void main() {
         return http.Response(jsonEncode(<String, dynamic>{'id': 'q', 'isNew': true, 'status': 'pending'}), 200,
             headers: <String, String>{'content-type': 'application/json; charset=utf-8'});
       }),
-    ));
+    );
+    final QuotesApi api = QuotesApi(client, PlacesApi(client));
     final _Firestore fs = _Firestore();
     final _Contractor cubit = _Contractor(_Bell())
       ..usersFirestore = fs

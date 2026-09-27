@@ -1389,6 +1389,20 @@ class UsersCubit extends Cubit<UserStates> {
   static MyOffer? offerFrom(PageRow row) {
     if (row.data.isEmpty) return null;
 
+    // An offer the API answered (D19, H5-1b-3) has no path at all: it carries its project's
+    // address instead, which is what D2 opens it by and D14 withdraws by. Only such a row, with no
+    // ancestors — the depth rule below still decides every Firestore row.
+    final Object? apiId = row.data['projectApiId'];
+    if (row.ancestors.isEmpty && apiId is String && apiId.isNotEmpty) {
+      final Object? filed = row.data['date'];
+      return MyOffer(
+        application: ServiceApplication.fromJson(row.data),
+        customerPhone: '',
+        serviceDate: filed is String ? filed : '',
+        projectApiId: apiId,
+      );
+    }
+
     // .../users/{customerPhone}/askedServices/{serviceDate}/applications/{id}
     // → ancestors [customerPhone, serviceDate], outermost first. EXACTLY two:
     // a collection-group query matches `applications` at any depth, and an
@@ -1447,9 +1461,12 @@ class UsersCubit extends Cubit<UserStates> {
         for (int round = 0;
             round < _askedServicesMaxRoundsPerCall && added < minRowsPerFetch;
             round++) {
-          final QueryPage page = await usersFirestore.paginateMyOffers(
+          // Through the seam (H5-1b-3): the API narrows to [wanted] itself and the filter below
+          // is then a no-op; Firestore answers every offer and the filter below narrows.
+          final QueryPage page = await _quotes.fetchMyOffers(
             contractorPhone: me,
             reset: isFirstRound,
+            filter: wanted,
           );
           isFirstRound = false;
 
@@ -1489,6 +1506,10 @@ class UsersCubit extends Cubit<UserStates> {
   /// `null` when the customer has since deleted it, which the caller reports as
   /// "لم يعد هذا المشروع متاحا" rather than as a failure.
   Future<AskedService?> loadOfferProject(MyOffer offer) {
+    // An offer the API answered opens its project by the address, through the board's reads — D2,
+    // which answers a project's parties after it leaves the open board (H5-1b-2). A Firestore offer
+    // by its path, as before.
+    if (offer.projectApiId.isNotEmpty) return _board.fetchOne(offer.projectApiId);
     return usersFirestore.fetchAskedService(
       customerPhone: offer.customerPhone,
       serviceDate: offer.serviceDate,
@@ -1514,12 +1535,13 @@ class UsersCubit extends Cubit<UserStates> {
       throw StateError('Only a pending offer can be withdrawn.');
     }
 
-    await usersFirestore.setApplicationStatus(
-      customerPhone: offer.customerPhone,
-      serviceDate: offer.serviceDate,
-      contractorPhone: application.contractorPhone,
-      status: ServiceApplicationStatus.withdrawn,
-    );
+    try {
+      await _quotes.withdrawOffer(offer);
+    } on ApiException catch (e) {
+      // The API's refusal by name — a quote the customer has decided on, or one withdrawn too often
+      // inside the hour (0307) — as the page shows the cubit's own refusals: a StateError's message.
+      throw StateError(apiMessage(e));
+    }
 
     // Mutated only after the server write landed.
     application.status = ServiceApplicationStatus.withdrawn;
@@ -1527,16 +1549,19 @@ class UsersCubit extends Cubit<UserStates> {
         filter: myOffersFilter));
 
     // The customer may have been about to accept this price. Best-effort, and
-    // never allowed to report the withdrawal itself as failed.
-    await _notify(
-      recipient: offer.customerPhone,
-      event: NotificationEvents.offerWithdrawn(
-        contractorName: application.contractorName,
-        contractorPhone: application.contractorPhone,
-        customerPhone: offer.customerPhone,
-        serviceDate: offer.serviceDate,
-      ),
-    );
+    // never allowed to report the withdrawal itself as failed. Only where the store does not tell
+    // them itself — the API writes the notice inside the withdrawal (0307).
+    if (!_quotes.tellsTheCustomer) {
+      await _notify(
+        recipient: offer.customerPhone,
+        event: NotificationEvents.offerWithdrawn(
+          contractorName: application.contractorName,
+          contractorPhone: application.contractorPhone,
+          customerPhone: offer.customerPhone,
+          serviceDate: offer.serviceDate,
+        ),
+      );
+    }
   }
 
   /// Counts this user's first view of [askedService].

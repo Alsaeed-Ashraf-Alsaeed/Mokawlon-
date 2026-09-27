@@ -62,6 +62,26 @@ void main() {
       );
     });
 
+    // An offer the API answered (D19, H5-1b-3) has no path: its project's address is in the row.
+    test('an offer the API answered is identified by its project\'s address — no path, no phone, and a key of its own', () {
+      const String address = '01a0c1d2-0000-7000-8000-00000000ee10';
+      final MyOffer? offer = UsersCubit.offerFrom(PageRow(
+        id: 'q-1',
+        data: <String, dynamic>{..._application(), 'projectApiId': address, 'date': '2026-09-27T08:00:00.000Z'},
+      ));
+      expect(offer, isNotNull);
+      expect(<String>[offer!.projectApiId, offer.customerPhone, offer.serviceDate, offer.key],
+          <String>[address, '', '2026-09-27T08:00:00.000Z', 'api:$address']);
+    });
+
+    test('a row WITH a path is judged by the path — an address in its payload is not honoured, and the depth rule still stands', () {
+      final Map<String, dynamic> data = <String, dynamic>{..._application(), 'projectApiId': 'from-the-payload'};
+      expect(UsersCubit.offerFrom(PageRow(id: 'app-1', data: data, ancestors: const <String>[_customer])), isNull,
+          reason: 'too shallow for a Firestore offer, and it has a path, so it is not an API offer either');
+      final MyOffer? byPath = UsersCubit.offerFrom(PageRow(id: 'app-1', data: data, ancestors: const <String>[_customer, 'd']));
+      expect(<String>[byPath!.projectApiId, byPath.customerPhone], <String>['', _customer]);
+    });
+
     test('a row with no payload is not an offer', () {
       expect(
         UsersCubit.offerFrom(const PageRow(

@@ -12,6 +12,7 @@ import 'package:real_state/data/web_services/users_firestore/reviews_firestore.d
 import 'package:real_state/data/api/page.dart';
 export 'package:real_state/data/api/page.dart' show PageRow, QueryPage, PageCursor;
 import 'package:real_state/data/models/asked_service_model.dart';
+import 'package:real_state/data/models/my_offer.dart';
 import 'package:real_state/data/models/verification.dart';
 import 'package:real_state/data/models/json_parsing.dart';
 import 'package:real_state/data/models/project.dart';
@@ -1199,6 +1200,20 @@ class UsersFirestore implements ContractorsReads, RequestsWrites, RequestsOwnerR
   @override
   Future<bool> fileQuote(AskedService project, ServiceApplication application) =>
       applyToAskedService(customerPhone: project.customerPhone, serviceDate: project.date, application: application);
+
+  /// Every offer, with its path — the cubit narrows by [filter], as it always has.
+  @override
+  Future<QueryPage> fetchMyOffers({required String contractorPhone, bool reset = false, OfferFilter filter = OfferFilter.all}) =>
+      paginateMyOffers(contractorPhone: contractorPhone, reset: reset);
+
+  /// A status change, never a delete (see `UsersCubit.withdrawOfferFromCubit`).
+  @override
+  Future<void> withdrawOffer(MyOffer offer) => setApplicationStatus(
+        customerPhone: offer.customerPhone,
+        serviceDate: offer.serviceDate,
+        contractorPhone: offer.application.contractorPhone,
+        status: ServiceApplicationStatus.withdrawn,
+      );
 
   /// The signed-in contractor's own application, or `null` if they have not
   /// applied. One document read, not a whole listing.
