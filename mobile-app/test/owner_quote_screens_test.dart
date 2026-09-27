@@ -1,0 +1,317 @@
+// منصة مقاولون
+// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+//
+// The customer's side of the quote section on their own project the API answered (H5-1b-3). The
+// quotes come through the seam with no contractor's phone, so what keys on that phone — the report
+// menu, «مراسلة», the thread after a hire, a review — is not drawn; the negotiation is left out where
+// the store does not negotiate; the plan, which reads Firestore by the project's path, is not drawn
+// on a project the API answered. Every absence has its control: the same screen over Firestore's
+// quotes, so the instrument is seen to find what it reports missing.
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:real_state/data/api/api_client.dart';
+import 'package:real_state/data/api/contractor_quotes.dart';
+import 'package:real_state/data/api/customer_quotes.dart';
+import 'package:real_state/data/models/asked_service_model.dart';
+import 'package:real_state/data/models/company_model.dart';
+import 'package:real_state/data/models/my_offer.dart';
+import 'package:real_state/data/models/service_application_model.dart';
+import 'package:real_state/data/web_services/users_firestore/notifications_firestore.dart';
+import 'package:real_state/data/web_services/users_firestore/users_firestore.dart';
+import 'package:real_state/logic/notifications_cubit/notifications_cubit.dart';
+import 'package:real_state/logic/users_cubit/user_cubit.dart';
+import 'package:real_state/main.dart' show isGuestUser, userPhone;
+import 'package:real_state/ui/pages/each_worker_page.dart' show profileNeedsFetch;
+import 'package:real_state/ui/widgets/applications_section.dart';
+import 'package:real_state/ui/widgets/moderation/moderation_menu.dart';
+import 'package:real_state/ui/widgets/project_plan/plan_entry_card.dart';
+import 'package:real_state/ui/widgets/quotes/negotiation_thread.dart';
+import 'package:real_state/ui/widgets/quotes/site_visit_card.dart';
+
+// Declared in backend/etl/fixtures/known-numbers.txt.
+const String _c1 = '+966552160050', _c2 = '+966552160051', _customer = '+966552160053';
+const String _p1 = '01a0c1d2-0000-7000-8000-00000000ee31';
+
+/// One quote store, both sides of it, as each build has one: the API (does not negotiate, tells the
+/// applicants itself) or Firestore (negotiates, leaves the telling to the phone).
+class _Quotes implements ContractorQuotes, CustomerQuotes {
+  _Quotes({required this.negotiates, this.rows = const <ServiceApplication>[], this.refusal});
+  @override
+  final bool negotiates;
+  final List<ServiceApplication> rows;
+  final ApiException? refusal;
+  int asked = 0;
+  final List<String> approved = <String>[];
+
+  @override
+  bool get tellsTheApplicants => !negotiates;
+  @override
+  bool get tellsTheCustomer => !negotiates;
+  @override
+  bool get timesTheResponse => !negotiates;
+
+  @override
+  Future<List<ServiceApplication>> fetchQuotesOn(AskedService project) async {
+    asked++;
+    return rows;
+  }
+
+  @override
+  Future<void> approve(AskedService project, ServiceApplication quote, {required List<ServiceApplication> losers}) async {
+    if (refusal != null) throw refusal!;
+    approved.add('${quote.apiId} over ${losers.map((ServiceApplication q) => q.apiId).join(',')}');
+  }
+
+  @override
+  Future<ServiceApplication?> fetchMyQuote(AskedService project, {required String contractorPhone}) async => null;
+  @override
+  Future<bool> fileQuote(AskedService project, ServiceApplication application) async => true;
+  @override
+  Future<QueryPage> fetchMyOffers({required String contractorPhone, bool reset = false, OfferFilter filter = OfferFilter.all}) async =>
+      QueryPage.end;
+  @override
+  Future<void> withdrawOffer(MyOffer offer) async {}
+}
+
+class _Bell implements NotificationsFirestore {
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// The customer signed in, with the reads the section's taps make watched rather than run.
+class _Owner extends UsersCubit {
+  _Owner(_Quotes quotes) : super(notificationsFirestore: _Bell()) {
+    contractorQuotes = quotes;
+    customerQuotes = quotes;
+    currentUserModel = UserModel(
+      name: 'عميل', location: 'الرياض', date: '2026-08-20 10:00:00.000', serial: '', services: <dynamic>[],
+      comments: <dynamic>[], phone: _customer, stars: '0', wasCustomer: true, jobsDone: <dynamic>[], assessments: <dynamic>[],
+      imageUrl: '', hourlyRate: '', goods: <dynamic>[], projects: <dynamic>[],
+    );
+  }
+  final List<String> byPhone = <String>[];
+  final List<String> byAddress = <String>[];
+  final List<String> reviewedAsked = <String>[];
+  @override
+  String get phone => _customer;
+
+  /// The profile page's own read (C2 on the API), recorded; nothing there, so the page keeps its card.
+  @override
+  Future<UserModel?> loadProfile(String address) async {
+    byAddress.add(address);
+    return null;
+  }
+
+  /// A profile read by phone, recorded and left pending: the page it would open is not this test's.
+  @override
+  Future<UserModel> getEachWorkerDataFromCubit(String phone) {
+    byPhone.add(phone);
+    return Completer<UserModel>().future;
+  }
+
+  @override
+  Future<bool> hasReviewed({required String subjectPhone, required String projectDate}) async {
+    reviewedAsked.add(subjectPhone);
+    return false;
+  }
+}
+
+/// Counts pushes.
+class _PushSpy extends NavigatorObserver {
+  final List<Route<dynamic>> pushed = <Route<dynamic>>[];
+  @override
+  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) => pushed.add(route);
+}
+
+/// The customer's own project as «طلباتي» holds it on an API build: its address and their phone.
+AskedService _ownApiRow({String status = 'open'}) => AskedService.fromJson(<String, dynamic>{
+      'apiId': _p1, 'customerPhone': _customer, 'date': '2026-09-24T10:00:00.000Z', 'serviceDetails': 'ترميم مطبخ',
+      'status': status, 'isOpen': status == 'open', 'services': <String>['سباكة'],
+    });
+AskedService _ownFirestoreRow({String status = 'open'}) => AskedService.fromJson(<String, dynamic>{
+      'customerPhone': _customer, 'date': '2026-09-24 10:00:00', 'serviceDetails': 'ترميم مطبخ',
+      'status': status, 'isOpen': status == 'open', 'services': <String>['سباكة'],
+    });
+
+String _hoursAgo(int h) => DateTime.now().subtract(Duration(hours: h)).toIso8601String();
+
+/// As D11 answers it: an address, the contractor by account, and no phone.
+ServiceApplication _apiQuote(String id, {String status = 'pending', int hoursAgo = 1}) => ServiceApplication.fromJson(<String, dynamic>{
+      'apiId': id, 'contractorId': 'c-$id', 'contractorName': 'مقاول $id', 'contractorPhone': '', 'status': status,
+      'message': 'عرض $id', 'price': 40000, 'date': _hoursAgo(hoursAgo),
+    });
+
+/// As Firestore holds it: addressed by the contractor's phone.
+ServiceApplication _phoneQuote(String phone, {String status = 'pending', int hoursAgo = 1}) => ServiceApplication.fromJson(<String, dynamic>{
+      'contractorPhone': phone, 'contractorName': 'مقاول $phone', 'status': status, 'message': 'عرض', 'price': 40000,
+      'date': _hoursAgo(hoursAgo),
+    });
+
+Future<_PushSpy> _pump(WidgetTester tester, AskedService row, UsersCubit cubit) async {
+  final _PushSpy spy = _PushSpy();
+  // Unmounted first: the same widget types pumped again would keep the section's State — its
+  // cubit and its load — from the pump before.
+  await tester.pumpWidget(const SizedBox.shrink());
+  await tester.pumpWidget(BlocProvider<NotificationsCubit>(
+    // What the profile page reads from above the app; built from fakes, so it reads nothing.
+    create: (_) => NotificationsCubit(notificationsFirestore: _Bell(), usersFirestore: UsersFirestore()),
+    child: ScreenUtilInit(
+      designSize: const Size(400, 800),
+      builder: (BuildContext context, Widget? _) => MaterialApp(
+        navigatorObservers: <NavigatorObserver>[spy],
+        home: Directionality(
+          textDirection: TextDirection.rtl,
+          child: BlocProvider<UsersCubit>.value(
+            value: cubit,
+            child: Scaffold(body: SingleChildScrollView(child: ApplicationsSection(askedService: row))),
+          ),
+        ),
+      ),
+    ),
+  ));
+  for (int i = 0; i < 4; i++) {
+    await tester.pump(const Duration(milliseconds: 20));
+  }
+  return spy;
+}
+
+Future<void> _settle(WidgetTester tester) async {
+  for (int i = 0; i < 6; i++) {
+    await tester.pump(const Duration(milliseconds: 100));
+  }
+}
+
+Finder _menuButton() => find.descendant(of: find.byType(ModerationMenu), matching: find.byIcon(Icons.more_vert));
+Finder _inDialog(String text) => find.descendant(of: find.byType(AlertDialog), matching: find.text(text));
+
+void main() {
+  late bool wasGuest;
+  late String? wasPhone;
+  setUp(() {
+    wasGuest = isGuestUser;
+    wasPhone = userPhone;
+    isGuestUser = false;
+    userPhone = _customer;
+  });
+  tearDown(() {
+    isGuestUser = wasGuest;
+    userPhone = wasPhone;
+  });
+
+  testWidgets('THE CUSTOMER\'S OWN API PROJECT: the quotes the seam answered, each with «عرض الملف» and «قبول» — and none of what keys a phone or writes Firestore', (WidgetTester tester) async {
+    final _Quotes quotes = _Quotes(negotiates: false, rows: <ServiceApplication>[_apiQuote('b'), _apiQuote('a', hoursAgo: 2)]);
+    await _pump(tester, _ownApiRow(), _Owner(quotes));
+    expect(quotes.asked, 1);
+    expect(find.text('العروض المقدمة (2)'), findsOneWidget);
+    expect(find.text('عرض الملف'), findsNWidgets(2));
+    expect(find.text('قبول'), findsNWidgets(2));
+    expect(_menuButton(), findsNothing, reason: 'a report filed against an empty phone');
+    expect(find.text('مراسلة'), findsNothing, reason: 'a thread opened with an empty phone');
+    expect(find.byType(SiteVisitCard), findsNothing, reason: 'a visit proposal would be written to Firestore');
+    expect(find.byType(NegotiationThread), findsNothing);
+    expect(find.text('قدّم سعراً مقابلاً'), findsNothing, reason: 'a counter would be written to Firestore');
+  });
+
+  testWidgets('THE CONTROL — quotes with phones on a store that negotiates: the instrument sees the report menu, «مراسلة», the site visit, the thread and the counter', (WidgetTester tester) async {
+    final _Quotes quotes = _Quotes(negotiates: true, rows: <ServiceApplication>[_phoneQuote(_c1), _phoneQuote(_c2, hoursAgo: 2)]);
+    await _pump(tester, _ownFirestoreRow(), _Owner(quotes));
+    expect(_menuButton(), findsNWidgets(2));
+    expect(find.text('مراسلة'), findsNWidgets(2));
+    expect(find.byType(SiteVisitCard), findsNWidgets(2));
+    expect(find.byType(NegotiationThread), findsNWidgets(2));
+    expect(find.text('قدّم سعراً مقابلاً'), findsNWidgets(2));
+  });
+
+  testWidgets('ACCEPTING AN API QUOTE: the dialog names the rival it turns down and promises no thread; the decision goes through the seam; «تم قبول العرض», no thread opened, and no plan card', (WidgetTester tester) async {
+    final _Quotes quotes = _Quotes(negotiates: false, rows: <ServiceApplication>[_apiQuote('b'), _apiQuote('a', hoursAgo: 2)]);
+    await _pump(tester, _ownApiRow(), _Owner(quotes));
+    await tester.tap(find.text('قبول').first);
+    await _settle(tester);
+    expect(find.textContaining('سيتم الاعتذار عن بقية العروض'), findsOneWidget,
+        reason: 'rivals counted by phone: two API quotes share an empty one, so the rival vanished from the warning');
+    expect(find.textContaining('محادثة'), findsNothing, reason: 'the app opens no thread for a quote with no phone');
+    await tester.tap(_inDialog('قبول'));
+    await _settle(tester);
+    expect(quotes.approved, <String>['b over a']);
+    expect(find.text('تم قبول العرض'), findsOneWidget);
+    expect(find.textContaining('تعذر فتح المحادثة'), findsNothing, reason: 'a thread was attempted for a phone the quote does not carry');
+    expect(find.text('فتح المحادثة'), findsNothing);
+    expect(find.text('تم إنجاز المشروع'), findsOneWidget, reason: 'the hire is made: its completion card is up');
+    expect(find.textContaining('ويمكنك تقييمه'), findsNothing, reason: 'no review can be written for a quote with no phone');
+    expect(find.byType(PlanEntryCard), findsNothing, reason: 'the plan reads Firestore by a path this project does not have');
+  });
+
+  testWidgets('THE CONTROL — a quote with a phone: the dialog promises the thread and names the rival; a hire in progress offers the review and the plan', (WidgetTester tester) async {
+    final _Quotes open = _Quotes(negotiates: true, rows: <ServiceApplication>[_phoneQuote(_c1), _phoneQuote(_c2, hoursAgo: 2)]);
+    await _pump(tester, _ownFirestoreRow(), _Owner(open));
+    await tester.tap(find.text('قبول').first);
+    await _settle(tester);
+    expect(find.textContaining('وفتح محادثة بينكما'), findsOneWidget);
+    expect(find.textContaining('سيتم الاعتذار عن بقية العروض'), findsOneWidget);
+    await tester.tap(_inDialog('إلغاء'));
+    await _settle(tester);
+    expect(open.approved, isEmpty);
+
+    final _Quotes hired = _Quotes(negotiates: true, rows: <ServiceApplication>[_phoneQuote(_c1, status: 'approved')]);
+    await _pump(tester, _ownFirestoreRow(status: 'inProgress'), _Owner(hired));
+    expect(find.textContaining('ويمكنك تقييمه'), findsOneWidget);
+    expect(find.text('فتح المحادثة'), findsOneWidget);
+    expect(find.byType(PlanEntryCard), findsOneWidget);
+  });
+
+  testWidgets('A DECISION REFUSED BY NAME is said on the page as its sentence, and the quotes are read again', (WidgetTester tester) async {
+    final _Quotes quotes = _Quotes(negotiates: false, rows: <ServiceApplication>[_apiQuote('b'), _apiQuote('a', hoursAgo: 2)],
+        refusal: const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'already_hired'}));
+    await _pump(tester, _ownApiRow(), _Owner(quotes));
+    await tester.tap(find.text('قبول').first);
+    await _settle(tester);
+    await tester.tap(_inDialog('قبول'));
+    await _settle(tester);
+    expect(find.text('سبق أن قبلت عرضًا على هذا الطلب'), findsOneWidget);
+    expect(find.text('تعذر قبول الطلب، حاول مرة أخرى'), findsNothing);
+    expect(quotes.asked, 2, reason: 'what the server refused has changed; the list must say how');
+  });
+
+  testWidgets('THE PROFILE of an API quote opens by the contractor\'s account — the page fetches it by that address, and nothing is read by a phone it does not carry; a quote with a phone reads by it (the control)', (WidgetTester tester) async {
+    final _Owner api = _Owner(_Quotes(negotiates: false, rows: <ServiceApplication>[_apiQuote('b')]));
+    final _PushSpy spy = await _pump(tester, _ownApiRow(), api);
+    final int before = spy.pushed.length;
+    await tester.tap(find.text('عرض الملف'));
+    await _settle(tester);
+    expect(spy.pushed.length, before + 1, reason: 'the profile opened');
+    expect(api.byAddress, <String>['c-b'], reason: 'the profile page fetched by the contractor\'s account');
+    expect(api.byPhone, isEmpty);
+
+    final _Owner firestore = _Owner(_Quotes(negotiates: true, rows: <ServiceApplication>[_phoneQuote(_c1)]));
+    await _pump(tester, _ownFirestoreRow(), firestore);
+    await tester.tap(find.text('عرض الملف'));
+    await tester.pump();
+    expect(firestore.byPhone, <String>[_c1]);
+  });
+
+  test('THE CARD an API quote opens is the contractor\'s account — the address the profile page fetches by — with their name and picture', () {
+    final UserModel card = contractorCardOf(ServiceApplication.fromJson(<String, dynamic>{
+      'apiId': 'q-1', 'contractorId': 'c-1', 'contractorName': 'مقاول', 'contractorImageUrl': 'https://x/c.webp',
+    }));
+    expect(<String>[card.apiId, card.name, card.imageUrl, card.phone], <String>['c-1', 'مقاول', 'https://x/c.webp', '']);
+    expect(profileNeedsFetch(card), isTrue, reason: 'a card with no phone is fetched whole by the page');
+  });
+
+  testWidgets('A COMPLETED API PROJECT asks no review question and offers no review — the review store keys a phone the quote does not carry; with a phone it does both (the control)', (WidgetTester tester) async {
+    final _Owner api = _Owner(_Quotes(negotiates: false, rows: <ServiceApplication>[_apiQuote('a', status: 'approved')]));
+    await _pump(tester, _ownApiRow(status: 'completed'), api);
+    expect(find.text('تم تسجيل إنجاز المشروع مع مقاول a.'), findsOneWidget);
+    expect(find.text('قيّم المقاول'), findsNothing);
+    expect(api.reviewedAsked, isEmpty);
+
+    final _Owner firestore = _Owner(_Quotes(negotiates: true, rows: <ServiceApplication>[_phoneQuote(_c1, status: 'approved')]));
+    await _pump(tester, _ownFirestoreRow(status: 'completed'), firestore);
+    expect(find.text('قيّم المقاول'), findsOneWidget);
+    expect(firestore.reviewedAsked, <String>[_c1]);
+  });
+}

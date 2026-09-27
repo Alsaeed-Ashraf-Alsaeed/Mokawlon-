@@ -42,12 +42,23 @@ import 'quotes/quote_widgets.dart';
 import 'quotes/site_visit_card.dart';
 import 'request/budget_chip.dart';
 
+/// The profile a quote from the API opens (H5-1b-3): a card by the contractor's ACCOUNT — the
+/// quote carries no phone — which the profile page resolves itself (C2), as it does a card from the
+/// API's directory. A quote with a phone opens by it instead, the whole document read first.
+UserModel contractorCardOf(ServiceApplication application) => UserModel.fromJson(<String, dynamic>{
+      'apiId': application.contractorId,
+      'name': application.contractorName,
+      'imageUrl': application.contractorImageUrl,
+    });
+
 /// The apply / review / approve loop on a service request.
 ///
 /// Contractor side: one offer per request — a message, and a quote (price,
 /// duration, who supplies the materials).
 /// Customer side: the offers on their project, comparable against each other,
-/// and an approve action that opens a chat between the two.
+/// and an approve action that opens a chat between the two — where the offer
+/// carries the contractor's phone. On the API the decision's own door opens the
+/// thread (0259), which the app does not show yet (H5-1b-3).
 ///
 /// The customer's phone is deliberately never surfaced here — contact happens
 /// through the chat that approval creates, so posting a request does not mean
@@ -133,14 +144,22 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
 
   /// Whether rounds and site visits reach a store in this build (`ContractorQuotes.negotiates`) —
   /// asked of the store, never of the build. On an API build they are not wired yet (D15, D17), so
-  /// the section shows the quote and leaves the negotiation out rather than aim it at Firestore.
+  /// the section — the contractor's side and the customer's — shows the quotes and leaves the
+  /// negotiation out rather than aim it at Firestore.
   bool get _negotiates => _usersCubit.quotesNegotiate;
 
-  /// A row the API's public board answered (H5-0b): an address and no customer. The plan beside an
-  /// accepted quote still reads and writes Firestore by the customer's phone (E1–E6 come to the app
-  /// later), so it is not drawn on one.
-  bool get _publicApiRow =>
-      widget.askedService.apiId.isNotEmpty && widget.askedService.customerPhone.isEmpty;
+  /// A project the API answered (H5-0b, H5-1b-3) — off the public board, through «عروضي», or the
+  /// customer's own from «طلباتي», which carries their phone. The plan beside an accepted quote
+  /// still reads and writes Firestore by the project's path (E1–E6 come to the app later), and a
+  /// project the API answered has no path there — so no plan card is drawn on one, on either side.
+  bool get _apiProject => widget.askedService.apiId.isNotEmpty;
+
+  /// Whether [application] carries the address the phone's own doors key on: the contractor's
+  /// phone. A quote from the API carries none (`CustomerQuotes`, divergence 1), so reporting its
+  /// contractor, messaging them, the thread after a hire and a review of them — each keyed by that
+  /// phone — are not offered on one. Its profile opens by account instead.
+  static bool _phoneKeyed(ServiceApplication application) =>
+      application.contractorPhone.isNotEmpty;
 
   /// The application the customer has approved, or `null` while nobody is
   /// hired yet.
@@ -210,7 +229,7 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
         for (final ServiceApplication application in list) {
           if (application.isApproved) hired = application;
         }
-        if (widget.askedService.isCompleted && hired != null) {
+        if (widget.askedService.isCompleted && hired != null && _phoneKeyed(hired)) {
           reviewed = await _usersCubit.hasReviewed(
             subjectPhone: hired.contractorPhone,
             projectDate: widget.askedService.date,
@@ -742,10 +761,12 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
 
     final int rivals = <ServiceApplication>[
       for (final ServiceApplication other in _applications)
-        if (other.contractorPhone != application.contractorPhone &&
-            other.isPending)
-          other,
+        if (!other.isSameQuoteAs(application) && other.isPending) other,
     ].length;
+    // The thread is the phone's to open only for a quote that carries the contractor's phone. On
+    // the API the decision's door opens one itself (0259), which the app does not show yet — so
+    // the dialog does not promise it.
+    final bool opensChat = _phoneKeyed(application);
 
     final confirmed = await showDialog<bool>(
       context: context,
@@ -763,8 +784,8 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
             <String>[
               application.hasPrice
                   ? 'سيتم قبول عرض ${application.contractorName} '
-                      'بمبلغ ${formatRiyals(application.price)}، وفتح محادثة بينكما.'
-                  : 'سيتم قبول عرض ${application.contractorName} وفتح محادثة بينكما.',
+                      'بمبلغ ${formatRiyals(application.price)}${opensChat ? '، وفتح محادثة بينكما' : ''}.'
+                  : 'سيتم قبول عرض ${application.contractorName}${opensChat ? ' وفتح محادثة بينكما' : ''}.',
               if (rivals > 0)
                 'سيتم الاعتذار عن بقية العروض، وسيتوقف الطلب عن استقبال عروض جديدة.',
               'هل تريد المتابعة؟',
@@ -784,16 +805,21 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
     );
     if (confirmed != true || !mounted) return;
 
-    final navigator = Navigator.of(context);
-    final chatCubit = BlocProvider.of<ChatCubit>(context);
-    final me = _usersCubit.currentUserModel;
-
     try {
       await _usersCubit.approveApplicationFromCubit(
         askedService: widget.askedService,
         application: application,
         allApplications: _applications,
       );
+    } on StateError catch (e) {
+      // The API's refusal by name (H5-1b-3) — a hire already made, the quote withdrawn, the project
+      // closed — said as it is, and the list read again, since what it refused has changed.
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.message)),
+      );
+      await _load();
+      return;
     } catch (_) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -806,6 +832,18 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
     setState(() {});
     // The badge above this section just changed from مفتوح to قيد التنفيذ.
     widget.onLifecycleChanged?.call();
+
+    if (!_phoneKeyed(application)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('تم قبول العرض')),
+      );
+      return;
+    }
+
+    // Looked up only on the path that opens a thread: a quote from the API has none to open here.
+    final navigator = Navigator.of(context);
+    final chatCubit = BlocProvider.of<ChatCubit>(context);
+    final me = _usersCubit.currentUserModel;
 
     try {
       // Approval is what unlocks contact. Deterministic id, so calling this
@@ -894,8 +932,9 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
   }
 
   Future<void> _openContractorProfile(ServiceApplication application) async {
-    final UserModel worker = await _usersCubit
-        .getEachWorkerDataFromCubit(application.contractorPhone);
+    final UserModel worker = _phoneKeyed(application)
+        ? await _usersCubit.getEachWorkerDataFromCubit(application.contractorPhone)
+        : contractorCardOf(application);
     if (!mounted) return;
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
@@ -947,10 +986,13 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
             completed
                 ? (_reviewedThisProject
                     ? 'شكرًا، تم تسجيل تقييمك لـ ${approved.contractorName}.'
-                    : 'كيف كان أداء ${approved.contractorName}؟ '
-                        'تقييمك يساعد غيرك على الاختيار.')
+                    : !_phoneKeyed(approved)
+                        ? 'تم تسجيل إنجاز المشروع مع ${approved.contractorName}.'
+                        : 'كيف كان أداء ${approved.contractorName}؟ '
+                            'تقييمك يساعد غيرك على الاختيار.')
                 : 'عندما ينتهي ${approved.contractorName} من العمل، '
-                    'أكد الإنجاز هنا ليُضاف إلى أعماله المنجزة ويمكنك تقييمه.',
+                    'أكد الإنجاز هنا ليُضاف إلى أعماله المنجزة'
+                    '${_phoneKeyed(approved) ? ' ويمكنك تقييمه' : ''}.',
             textAlign: TextAlign.right,
             style: AppTheme.caption.copyWith(height: 1.6),
           ),
@@ -985,7 +1027,7 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
                 ),
               ),
             ),
-          ] else if (!_reviewedThisProject) ...<Widget>[
+          ] else if (!_reviewedThisProject && _phoneKeyed(approved)) ...<Widget>[
             SizedBox(height: 12.h),
             SizedBox(
               height: 42.h,
@@ -1071,7 +1113,7 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
   /// or double up.
   Future<void> _openReviewComposer(ServiceApplication approved) async {
     final UserModel? me = _usersCubit.currentUserModel;
-    if (me == null || _reviewedThisProject || !mounted) return;
+    if (me == null || _reviewedThisProject || !_phoneKeyed(approved) || !mounted) return;
 
     final RateModel? review = await showModalBottomSheet<RateModel>(
       context: context,
@@ -1445,7 +1487,7 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
               ),
             ),
           // Only once hired: before approval there is no agreement to track.
-          if (_mine != null && _mine!.isApproved && !_publicApiRow)
+          if (_mine != null && _mine!.isApproved && !_apiProject)
             PlanEntryCard(
               askedService: widget.askedService,
               contractorPhone: _mine!.contractorPhone,
@@ -1524,18 +1566,19 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
           // two parties with something to agree on.
           if (_approvedApplication != null) ...[
             _completionCard(_approvedApplication!),
-            PlanEntryCard(
-              askedService: widget.askedService,
-              contractorPhone: _approvedApplication!.contractorPhone,
-              contractorName: _approvedApplication!.contractorName,
-              // Seeds the payment schedule with the price the customer just
-              // accepted, instead of five empty fields.
-              quotedTotal: _approvedApplication!.price,
-              proposedStages: _approvedApplication!.proposedStages,
-              trade: widget.askedService.services.isEmpty
-                  ? ''
-                  : widget.askedService.services.first,
-            ),
+            if (!_apiProject)
+              PlanEntryCard(
+                askedService: widget.askedService,
+                contractorPhone: _approvedApplication!.contractorPhone,
+                contractorName: _approvedApplication!.contractorName,
+                // Seeds the payment schedule with the price the customer just
+                // accepted, instead of five empty fields.
+                quotedTotal: _approvedApplication!.price,
+                proposedStages: _approvedApplication!.proposedStages,
+                trade: widget.askedService.services.isEmpty
+                    ? ''
+                    : widget.askedService.services.first,
+              ),
           ],
         ],
       ),
@@ -1626,8 +1669,11 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
                   .copyWith(color: Colors.black87, fontSize: 12.r)),
           // Only on offers still worth arranging a visit for. A withdrawn or
           // rejected offer is a record, and asking somebody to a site over one
-          // is a wasted morning for both of them.
-          if (application.isActionableAt(DateTime.now()))
+          // is a wasted morning for both of them. And only where the store
+          // negotiates (H5-1b-3): on an API build a visit or a counter would be
+          // written to Firestore, so the customer's side leaves them out as the
+          // contractor's does.
+          if (_negotiates && application.isActionableAt(DateTime.now()))
             SiteVisitCard(
               application: application,
               myPhone: userPhone ?? '',
@@ -1636,11 +1682,12 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
               onRespond: (bool accepted) =>
                   _respondToVisit(application, accepted),
             ),
-          NegotiationThread(
-            application: application,
-            viewerIsCustomer: _isOwner,
-          ),
-          if (_isOwner && application.canCounter) ...<Widget>[
+          if (_negotiates)
+            NegotiationThread(
+              application: application,
+              viewerIsCustomer: _isOwner,
+            ),
+          if (_negotiates && _isOwner && application.canCounter) ...<Widget>[
             SizedBox(height: 8.h),
             Align(
               alignment: Alignment.centerRight,
@@ -1674,8 +1721,10 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
               SizedBox(width: 8.w),
               // Asking a question must not require hiring first. Hidden once
               // the offer is accepted — from then on the accept button itself
-              // says "فتح المحادثة" and two doors to one thread is clutter.
-              if (!application.isApproved)
+              // says "فتح المحادثة" and two doors to one thread is clutter —
+              // and on a quote without the contractor's phone, which is the
+              // chat's only address for them (H5-1b-3).
+              if (!application.isApproved && _phoneKeyed(application))
                 Expanded(
                   child: OutlinedButton(
                     onPressed: () => _message(application),
@@ -1684,7 +1733,8 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
                             .copyWith(color: MyStyles.c2, fontSize: 12.r)),
                   ),
                 ),
-              if (!application.isApproved) SizedBox(width: 8.w),
+              if (!application.isApproved && _phoneKeyed(application))
+                SizedBox(width: 8.w),
               // A withdrawn or lapsed offer keeps its profile link — the
               // customer may still want the contractor — but loses the accept
               // button. There is nothing left to accept at that price, and a
@@ -1697,7 +1747,7 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
               // opens the chat. Tapping it used to route back through the
               // whole approval (a fresh hire write and a duplicate "تم قبول
               // عرضك" push, every tap).
-              if (application.isApproved)
+              if (application.isApproved && _phoneKeyed(application))
                 Expanded(
                   child: ElevatedButton(
                     style:
