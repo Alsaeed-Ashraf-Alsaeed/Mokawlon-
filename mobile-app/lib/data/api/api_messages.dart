@@ -56,6 +56,8 @@ const Map<String, String> kApiMessages = <String, String>{
   'not_in_progress': 'لا يمكن تأكيد إنجاز مشروع لم يبدأ تنفيذه بعد',
   'plan_unpaid': 'ما زالت في خطة الدفع دفعات غير مسددة — يكتمل المشروع عند سداد آخر دفعة',
   'plan_unaccepted': 'لم يوافق المقاول بعد على خطة الدفع بصيغتها الحالية',
+  // The flip budget (0301, H4j): four closes-or-reopens an hour and twelve a day per project.
+  'toggle_limit': 'فتحت هذا المشروع وأغلقته مرات كثيرة خلال وقت قصير — حاول لاحقاً',
   'licence_required': 'أدخل رقم رخصة الإعلان العقاري (فال) قبل النشر',
   'fal_licence_required': 'الوسيط يحتاج إلى رخصة فال إلى جانب رخصة الإعلان',
   'needs_photos': 'يحتاج الإعلان العقاري إلى ثلاث صور على الأقل',

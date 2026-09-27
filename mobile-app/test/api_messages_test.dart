@@ -11,6 +11,16 @@ import 'package:real_state/data/models/verification.dart';
 
 /// The codes the API's routes answer today (auth-routes, me-routes, the listing
 /// door, the shared handler). A new one on the wire joins this list AND the table.
+///
+/// It had fallen behind by the time of H4j: a scan of the literal codes and conflict
+/// reasons in the route files the app calls (listing, property, ad, request, me, auth)
+/// found 24 the app already had sentences for and this list did not name — every board
+/// and project refusal added since H4d. The 21 whose sentence is in this table are the
+/// second block below, with the flip budget's `toggle_limit`; the other three are conflict
+/// reasons, read from kApiConflictMessages. The same scan found 18 codes with NO sentence, each from a
+/// route the app does not call yet (quotes and rounds, the decision, moderator
+/// elevation, the profile photo, the portfolio, the website's cross-site check): they get
+/// their sentence with the batch that first calls their route.
 const List<String> _wireCodes = <String>[
   'invalid_phone', 'cooldown', 'daily_limit', 'rate_limited', 'send_failed', 'channel_unavailable',
   'wrong_code', 'expired', 'no_pending_code', 'invalid_code', 'too_many_attempts', 'signup_token_invalid', 'account_unavailable',
@@ -18,6 +28,14 @@ const List<String> _wireCodes = <String>[
   'invalid', 'unknown_category', 'unknown_offer', 'offer_not_for_category', 'unknown_unit', 'unknown_city', 'unknown_photo',
   'needs_a_photo', 'too_many_photos', 'licence_expired', 'nafath_required', 'not_hired', 'already_reviewed', 'blocked',
   'validation_failed', 'bad_cursor', 'not_found', 'forbidden', 'unavailable', 'not_configured', 'internal', 'network',
+  // The boards' and the projects' refusals (H4d–H4j) and the uploads' (U1/U2).
+  'too_many_pending', 'unknown_trade', 'too_many_trades', 'duplicate_trade',
+  'licence_required', 'fal_licence_required', 'needs_photos', 'unknown_type', 'offer_not_for_type',
+  'unknown_project_type', 'unknown_scope', 'budget_backwards', 'duplicate_request', 'duplicate_photo',
+  'not_toggleable', 'not_in_progress', 'plan_unpaid', 'plan_unaccepted', 'toggle_limit',
+  'unsupported_type', 'upload_too_large', 'store_unavailable',
+  // NOT HERE, by design: `not_a_contractor`, `nothing_uploaded` and `not_what_was_signed` are CONFLICT
+  // reasons, and their sentences live in kApiConflictMessages, which apiMessage() reads for a 409.
 ];
 
 void main() {
