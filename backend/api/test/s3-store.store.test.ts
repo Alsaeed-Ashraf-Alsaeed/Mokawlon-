@@ -63,13 +63,15 @@ async function put(url: string, body: Uint8Array, headers: Record<string, string
   await r.arrayBuffer();
   return r.status;
 }
-/** A PUT with NO length at all — chunked, the shape of an upload that streams until it stops. */
+/** A PUT with NO length at all — chunked, the shape of an upload that streams until it stops. Its
+ *  own connection, closed after (`agent: false`): Node's global agent keeps sockets alive, and this
+ *  suite reuses none (rev, H4i-1d). */
 function putChunked(url: string, body: Uint8Array, headers: Record<string, string>): Promise<number> {
   const { 'content-length': _ignored, ...rest } = headers;
   const u = new URL(url);
   const send = u.protocol === 'https:' ? httpsRequest : httpRequest;
   return new Promise((resolve, reject) => {
-    const req = send({ method: 'PUT', hostname: u.hostname, port: u.port, path: u.pathname + u.search,
+    const req = send({ method: 'PUT', hostname: u.hostname, port: u.port, path: u.pathname + u.search, agent: false,
       headers: { ...rest, 'transfer-encoding': 'chunked' } }, (res) => { res.resume(); res.on('end', () => resolve(res.statusCode ?? 0)); });
     req.on('error', reject);
     req.write(body.subarray(0, 3)); req.write(body.subarray(3)); req.end();
