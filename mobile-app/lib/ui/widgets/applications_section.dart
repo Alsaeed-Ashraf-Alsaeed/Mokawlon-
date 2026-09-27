@@ -147,9 +147,9 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
   }
 
   /// Whether rounds and site visits reach a store in this build (`ContractorQuotes.negotiates`) —
-  /// asked of the store, never of the build. On an API build they are not wired yet (D15, D17), so
-  /// the section — the contractor's side and the customer's — shows the quotes and leaves the
-  /// negotiation out rather than aim it at Firestore.
+  /// asked of the store, never of the build. Both stores negotiate now (the API through D15 and
+  /// D17, H5-1d); a store that did not would have the section — the contractor's side and the
+  /// customer's — show the quotes and leave the negotiation out rather than aim it elsewhere.
   bool get _negotiates => _usersCubit.quotesNegotiate;
 
   /// A project the API answered (H5-0b, H5-1b-3) — off the public board, through «عروضي», or the

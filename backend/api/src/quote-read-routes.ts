@@ -57,13 +57,14 @@ export function registerQuoteReadRoutes(app: FastifyInstance, deps: AuthRouteDep
       vatRate: { type: 'number' }, status: { type: 'string', enum: [...APPLICATION_STATUSES] },
       negotiation: { type: 'string', enum: [...NEGOTIATION_STATUSES] },
       rounds: { type: 'integer' },
+      // WHO PROPOSED IT is said relative to the caller, never as an account id (rev, H5-1d): a
+      // contractor reading a customer's proposal would otherwise hold the customer's account id —
+      // the stable per-customer handle D1 and D2 withhold by decision — and no client needs it once
+      // `proposedByMe` exists. Core keeps `proposedBy` for its own logic; the serialiser drops it.
       visit: { type: 'object',
         properties: { at: { type: ['string', 'null'] }, status: { type: 'string', enum: [...VISIT_STATUSES] },
-                      proposedBy: { type: ['string', 'null'] },
-                      // Whether the CALLER proposed it (H5-1d): the visit card asks "is this mine to
-                      // answer", and a client should not have to know its own account id to ask.
                       proposedByMe: { type: 'boolean' } },
-        required: ['at', 'status', 'proposedBy', 'proposedByMe'] },
+        required: ['at', 'status', 'proposedByMe'] },
       filedAt: { type: 'string' }, decidedAt: { type: ['string', 'null'] },
       // The staged bid (H5-1a): what the customer compares besides the price, on every reader.
       proposedStages: PROPOSED_STAGES_OUT,

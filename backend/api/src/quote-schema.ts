@@ -39,12 +39,16 @@ export const PROPOSED_STAGES_OUT = {
 
 /**
  * One round of a quote's negotiation as a reader answers it (D18's `rounds`, and inline as `thread`
- * on D11 and D12 — H5-1d): who moved, and what. ONE definition for the three readers.
+ * on D11 and D12 — H5-1d): who moved BY ROLE, and what. ONE definition for the three readers.
+ *
+ * NO `byId` (rev, H5-1d): the mover's account id would hand a contractor the customer's — the
+ * stable per-customer handle D1 and D2 withhold by decision — and every client reads the role.
+ * Core keeps the id for its own logic; the serialiser drops what this does not list.
  */
 export const ROUND_OUT = {
   type: 'object',
-  properties: { ordinal: { type: 'integer' }, byId: { type: 'string' }, byRole: { type: 'string' },
+  properties: { ordinal: { type: 'integer' }, byRole: { type: 'string' },
                 kind: { type: 'string' }, price: { type: 'number' }, durationDays: { type: 'integer' },
                 note: { type: 'string' }, at: { type: 'string' } },
-  required: ['ordinal', 'byId', 'byRole', 'kind', 'price', 'durationDays', 'note', 'at'],
+  required: ['ordinal', 'byRole', 'kind', 'price', 'durationDays', 'note', 'at'],
 } as const;

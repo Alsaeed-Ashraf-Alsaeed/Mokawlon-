@@ -29,8 +29,9 @@ abstract class ContractorQuotes {
   /// trigger, 0040); on Firestore the cubit folds a first quote's answer time in.
   bool get timesTheResponse;
 
-  /// Whether this store's rounds and site visits are wired in this build. The API's are not yet
-  /// (D15, D17), so a page offers neither on an API build rather than aim them at Firestore.
+  /// Whether this store's rounds and site visits are wired in this build — both stores' are now
+  /// (the API's through D15 and D17, H5-1d; `QuoteNegotiation`). A page asks rather than assumes,
+  /// so a store that cannot negotiate is offered no round or visit to aim elsewhere.
   bool get negotiates;
 
   /// The caller's own quote on [project], or null when they have none — or the project is not there

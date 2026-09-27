@@ -143,6 +143,40 @@ describe('what the customer is NOT shown', () => {
   });
 });
 
+describe('what the contractor is NOT shown', () => {
+  test('THE CUSTOMER\'S ACCOUNT ID reaches no contractor-facing quote read — D12, D18, D19 — after the customer counters and proposes a visit; asserted on the RAW BODY (rev, H5-1d)', async (t) => {
+    // The stable per-customer handle D1 and D2 withhold by decision. It rode to the contractor as a
+    // round's `byId` and as `visit.proposedBy`; the readers say both relative to the caller instead.
+    if (needDb(t)) return; const app = serve();
+    try {
+      const req = await openProject(app);
+      const a = await quote(app, contractor, req, 50000);
+      const counter = await app.inject({ method: 'POST', url: `/api/v1/requests/${req}/applications/${a}/rounds`,
+        headers: customer.headers, payload: { kind: 'counter', price: 45000 } });
+      assert.equal(counter.statusCode, 200, counter.body);
+      const visit = await app.inject({ method: 'PUT', url: `/api/v1/requests/${req}/applications/${a}/visit`,
+        headers: customer.headers, payload: { status: 'proposed', visitAt: new Date(Date.now() + 86_400_000).toISOString() } });
+      assert.equal(visit.statusCode, 200, visit.body);
+      // CONTROL: the customer's id really is on the rows, so its absence below is not vacuous.
+      const { rows: [on] } = await owner!.query(
+        `SELECT (SELECT count(*)::int FROM negotiation_rounds WHERE application_id = $1 AND by_id = $2) AS rounds,
+                (SELECT visit_proposed_by = $2 FROM applications WHERE id = $1) AS visit`, [a, customer.id]);
+      assert.deepEqual(on, { rounds: 1, visit: true });
+      for (const [what, res] of [
+        ['D12 the contractor\'s own quote', await get(app, contractor, `/api/v1/requests/${req}/applications/me`)],
+        ['D18 the contractor\'s view of one', await get(app, contractor, `/api/v1/requests/${req}/applications/${a}`)],
+        ['D19 the contractor\'s offers', await get(app, contractor, '/api/v1/me/offers?limit=50')],
+      ] as const) {
+        assert.equal(res.statusCode, 200, what);
+        assert.ok(!res.body.includes(customer.id), `${what} carries the customer's account id on the wire`);
+      }
+      // And what replaces it arrives: the round by role, the visit relative to the reader.
+      const own = (await get(app, contractor, `/api/v1/requests/${req}/applications/me`)).json();
+      assert.deepEqual([own.thread.map((r: any) => r.byRole), own.visitProposedByMe], [['customer'], false]);
+    } finally { await app.close(); }
+  });
+});
+
 describe('the customer compares the quotes on their project (D11)', () => {
   test('every quote, newest first, with the contractor card and the visit — and only the owner', async (t) => {
     if (needDb(t)) return; const app = serve();
@@ -159,7 +193,8 @@ describe('the customer compares the quotes on their project (D11)', () => {
     assert.equal(mine.price, 20000); assert.equal(typeof mine.price, 'number');
     // `proposedByMe` is the CALLER's (H5-1d): the customer reads the contractor's proposal as theirs
     // to answer.
-    assert.deepEqual(mine.visit, { at: '2026-12-01T09:00:00.000Z', status: 'proposed', proposedBy: contractor.id, proposedByMe: false });
+    assert.deepEqual(mine.visit, { at: '2026-12-01T09:00:00.000Z', status: 'proposed', proposedByMe: false },
+      'the visit says whose it is relative to the reader, and carries no account id');
     assert.equal(mine.rounds, 0);
     assert.deepEqual(mine.thread, [], 'a quote with no rounds carries an empty thread, not none');
     // OWNER ONLY. Firebase let anyone read every application; the rival — a party to their
