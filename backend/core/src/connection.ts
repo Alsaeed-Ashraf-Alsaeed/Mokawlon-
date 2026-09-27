@@ -93,11 +93,19 @@ export const BOUNDED_SETTINGS = ['statement_timeout', 'idle_in_transaction_sessi
  * 15s and 30s are tuning, so they are not pinned here — only that a limit
  * exists. `0` is Postgres for "no limit"; a value that does not parse is not a
  * limit either.
+ *
+ * AND JIT OFF (rev, batch B), set on the role beside them for the same reason
+ * and checked here for the same reason: a role created any other way arrives
+ * without it, and nothing fails — the directory's trade page just takes 835 ms
+ * instead of 9, compiling code for a plan whose estimate crossed
+ * `jit_above_cost`. Not the client's connection options: production's
+ * pgbouncer ignores `options` (backend/infra/pgbouncer).
  */
 export async function assertSessionBounds(db: Queryer): Promise<void> {
   const { rows } = await db.query(
     `SELECT current_setting('statement_timeout') AS statement_timeout,
-            current_setting('idle_in_transaction_session_timeout') AS idle_in_transaction_session_timeout`);
+            current_setting('idle_in_transaction_session_timeout') AS idle_in_transaction_session_timeout,
+            current_setting('jit') AS jit`);
   const row = rows[0] ?? {};
   const unbounded = BOUNDED_SETTINGS.filter((name) => {
     const v = row[name];
@@ -108,6 +116,13 @@ export async function assertSessionBounds(db: Queryer): Promise<void> {
       `${unbounded.map((n) => `${n} is '${String(row[n])}'`).join(' and ')} — refusing to serve `
       + `with no limit. Both are set on the role in backend/db/sql/bootstrap.sql, which a role `
       + `created any other way does not carry.`, 'limits');
+  }
+  if (row.jit !== 'off') {
+    throw new StartupRefused(
+      `jit is '${String(row.jit)}' — refusing to serve with JIT on, which compiles code on every request `
+      + `whose plan crosses jit_above_cost. It is set on the role in backend/db/sql/bootstrap.sql, `
+      + `which a role created any other way — or a box built before that line — does not carry. `
+      + `The remedy, as a role that may alter it: ALTER ROLE mokawlon_app SET jit = off; then reconnect.`, 'limits');
   }
 }
 

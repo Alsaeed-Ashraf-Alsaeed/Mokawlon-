@@ -23,11 +23,12 @@ vi.mock("pg", () => {
       if (event === "error") this.errorListeners.push(listener);
       return this;
     }
-    // What the app role answers: the two startup assertions pass, so the reader opens.
+    // What the app role answers: the two startup assertions pass, so the reader opens — limits set
+    // and JIT off, as bootstrap.sql leaves the role (rev, batch B).
     async query(sql: string) {
       if (sql.includes("current_user")) return { rows: [{ who: "mokawlon_app" }] };
       if (sql.includes("current_setting")) {
-        return { rows: [{ statement_timeout: "15s", idle_in_transaction_session_timeout: "30s" }] };
+        return { rows: [{ statement_timeout: "15s", idle_in_transaction_session_timeout: "30s", jit: "off" }] };
       }
       throw new Error(`this fake pool was not told how to answer: ${sql}`);
     }

@@ -22,7 +22,7 @@ interface FakePool {
 }
 
 /** A pool that answers the two startup checks with what it is told, and records `end()`. */
-function fakePool(answers: { who?: unknown; statement_timeout?: string; idle?: string; raw?: Error }): FakePool {
+function fakePool(answers: { who?: unknown; statement_timeout?: string; idle?: string; jit?: string; raw?: Error }): FakePool {
   const pool: FakePool = {
     ended: false,
     async query(sql) {
@@ -31,6 +31,7 @@ function fakePool(answers: { who?: unknown; statement_timeout?: string; idle?: s
       return { rows: [{
         statement_timeout: answers.statement_timeout ?? '15s',
         idle_in_transaction_session_timeout: answers.idle ?? '30s',
+        jit: answers.jit ?? 'off',
       }] };
     },
     async end() { pool.ended = true; },
@@ -46,6 +47,7 @@ describe('openConnection ends the pool whenever it refuses', () => {
   for (const [name, answers] of [
     ['the wrong role', { who: 'mokawlon_owner' }],
     ['a session with no statement limit', { statement_timeout: '0' }],
+    ['a session with JIT on (rev, batch B)', { jit: 'on' }],
     ['a raw failure from the database', { raw: new Error('connection reset') }],
   ] as const) {
     test(`${name}: refused, and the pool is ended`, async () => {
@@ -405,6 +407,20 @@ describe('a refusal says what KIND it is, and its reason class comes from the re
     assert.ok(role instanceof StartupRefused && role.kind === 'role');
     const limits = await refusedWith(openConnection(url, () => fakePool({ statement_timeout: '0' })));
     assert.ok(limits instanceof StartupRefused && limits.kind === 'limits');
+  });
+
+  test('JIT ON IS REFUSED like a missing limit, naming where it is set — and anything but "off" counts as on (rev, batch B)', async () => {
+    for (const jit of ['on', '']) {
+      const err = await refusedWith(openConnection(url, () => fakePool({ jit })));
+      assert.ok(err instanceof StartupRefused && err.kind === 'limits', `jit ${String(jit)} was not refused as a limit`);
+      assert.match(err.message, /bootstrap\.sql/);
+      // The remedy, verbatim: the statement the mutation round ran as superuser to restore the role,
+      // after which every test that had refused went green again (rev, batch J).
+      assert.ok(err.message.includes('ALTER ROLE mokawlon_app SET jit = off;'), 'the refusal does not name its remedy');
+    }
+    // The control: the same pool with JIT off opens.
+    const { close } = await openConnection(url, () => fakePool({ jit: 'off' }));
+    await close();
   });
 
   test('an unreachable database carries its reason class, read from the rejection', async () => {

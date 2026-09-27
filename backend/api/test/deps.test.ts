@@ -47,8 +47,8 @@ describe('the environment is not guessed at', () => {
 });
 
 describe('the session must carry its limits', () => {
-  const session = (statement_timeout: unknown, idle_in_transaction_session_timeout: unknown) => ({
-    query: async () => ({ rows: [{ statement_timeout, idle_in_transaction_session_timeout }] }),
+  const session = (statement_timeout: unknown, idle_in_transaction_session_timeout: unknown, jit: unknown = 'off') => ({
+    query: async () => ({ rows: [{ statement_timeout, idle_in_transaction_session_timeout, jit }] }),
   });
 
   test('both limits set passes — whatever their values, which are tuning', async () => {
@@ -64,6 +64,11 @@ describe('the session must carry its limits', () => {
           name === 'statement_timeout' ? 'idle_in_transaction_session_timeout' : 'statement_timeout is'));
     });
   }
+
+  test('JIT on is refused by name, with both limits set — the role carries it off (rev, batch B)', async () => {
+    await assert.rejects(assertSessionBounds(session('15s', '30s', 'on')), (err: unknown) =>
+      err instanceof StartupRefused && err.message.startsWith("jit is 'on'") && err.kind === 'limits');
+  });
 
   test('no answer, or one that is not a duration, is not a limit', async () => {
     await assert.rejects(assertSessionBounds({ query: async () => ({ rows: [] }) }), StartupRefused);

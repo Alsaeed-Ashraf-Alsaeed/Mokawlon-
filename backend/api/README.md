@@ -140,7 +140,10 @@ and the health probe now reads the same handle the routes do.
 owner url it prints first: the process refuses to start as any other role. It
 also refuses a session with no `statement_timeout` or no
 `idle_in_transaction_session_timeout` — both live on the role in `bootstrap.sql`,
-have no fallback, and no test would ever notice them missing.
+have no fallback, and no test would ever notice them missing — and a session with
+JIT on, which lives beside them (rev, batch B: the directory's trade page took
+835 ms with it and 9 without). A container built before that line refuses until
+`dev-up.sh` rebuilds it.
 
 **A startup refusal may name the database's host, port or name — never its
 password**, which `backend/core/src/connection.ts` scrubs from every reason. Keeping

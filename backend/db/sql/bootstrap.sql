@@ -279,3 +279,14 @@ ALTER ROLE mokawlon_app SET idle_in_transaction_session_timeout = '30s';
 ALTER ROLE mokawlon_worker SET statement_timeout = '60s';
 ALTER ROLE mokawlon_worker SET idle_in_transaction_session_timeout = '60s';
 ALTER ROLE mokawlon_ro  SET statement_timeout = '60s';
+
+-- NO JIT FOR THE APP (rev, batch B). The app's queries are milliseconds of work, but the planner's
+-- estimates for some of them run far past `jit_above_cost` — the contractor directory's reached
+-- 530,772 against 100,000 — so every such request compiled code it then ran for a few ms. Measured
+-- on PG 18.6, the directory's trade page: 835.8 ms, of which JIT 825.5; with JIT off, 8.8 ms, the
+-- page identical. ON THE ROLE, not on the client's connection: production reaches Postgres through
+-- pgbouncer in transaction mode, which ignores a client's `options` startup parameter
+-- (backend/infra/pgbouncer), so a per-connection `-c jit=off` would never arrive. The API's
+-- startup refuses a session with JIT on, as it refuses one without its timeouts
+-- (core/src/connection.ts). The reporting and worker logins keep the server's default.
+ALTER ROLE mokawlon_app SET jit = off;

@@ -106,6 +106,29 @@ describe('the entrypoint serves its data routes, as the app role, or does not st
     });
   }
 
+  // JIT, the same way (rev, batch B): switched ON for one session by the connection string, since
+  // the role carries it off — and refused by name, not for the role or a limit.
+  test('A SESSION WITH JIT ON IS REFUSED — and not for the role or a limit', async (t) => {
+    if (needDb(t)) return;
+    const url = `${appUrl}${appUrl.includes('?') ? '&' : '?'}options=${encodeURIComponent('-c jit=on')}`;
+    const raw = new pg.Pool({ connectionString: url });
+    try {
+      const r = (await raw.query(`SELECT current_user AS who, current_setting('jit') AS v, current_setting('statement_timeout') AS st`)).rows[0];
+      assert.equal(r?.who, 'mokawlon_app', 'control: the session is not the app role, so this proves nothing');
+      assert.equal(r?.v, 'on', 'control: JIT did not turn on, so this proves nothing');
+      assert.notEqual(r?.st, '0', 'control: the limits are still set, so a refusal can only be for JIT');
+    } finally { await raw.end(); }
+    // Not assert.rejects: a startup that WRONGLY succeeds holds a pool and a LISTEN connection, and
+    // left open they keep this file alive forever — the mutation round hung here, 796 s, with the
+    // check removed. What opened is closed before the failure is reported.
+    const outcome = await depsFromEnv({ DATABASE_URL: url }).then((built) => built, (err: unknown) => err);
+    if (!(outcome instanceof StartupRefused)) {
+      await (outcome as { close?: () => Promise<void> })?.close?.();
+      assert.fail(`expected a refusal for JIT, got ${outcome instanceof Error ? outcome.message : 'a started API'}`);
+    }
+    assert.ok(outcome.message.startsWith("jit is 'on'"), `refused, but not for JIT: ${outcome.message}`);
+  });
+
   test('THE HEALTH PROBE WATCHES THE HANDLE THE ROUTES USE', async (t) => {
     if (needDb(t)) return;
     const built = await depsFromEnv({ DATABASE_URL: appUrl });
