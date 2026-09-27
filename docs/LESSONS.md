@@ -1644,3 +1644,7 @@ The migration that gave quotes their milestones explained the gap it closed: the
 ## Grow each set a cost could follow, one at a time (rev, H5-0b-1)
 
 "The trades clause costs the board's size" was read off a fixture where the open board and the requests table were the same 20,000 rows. Holding the board fixed and adding 20,000 closed rows doubled the cost: it followed the table, history included, because a child policy that re-enters its parent's row security scans the whole parent when the planner hashes it. And four measured points read as a curve hid a cliff that one statistics change later removed. Vary the returned set, the scanned set and the history independently, and print the plan beside every measured point — a number without its plan is a point on an unknown cliff.
+
+## Ask the store what it holds, not the build what it is (rev, H5-0b-2c)
+
+The API board holds open projects only, and the chips that offer closed ones were hidden behind the build's API flag on the one page the batch touched — while the contractor's own «الطلبات» tab, the same board on a second page, kept them. A capability of the data belongs to the store that serves it: asked of the store, it is true or false with the store on every page at once, where a build flag has to be remembered page by page and is forgotten on the page nobody opened. Before gating a divergence, list every screen the data reaches by the read's callers, not by the page in hand.
