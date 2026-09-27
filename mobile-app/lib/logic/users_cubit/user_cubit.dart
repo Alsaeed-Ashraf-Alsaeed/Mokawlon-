@@ -14,8 +14,10 @@ import 'package:real_state/data/api/customer_quotes.dart';
 import 'package:real_state/data/api/quote_negotiation.dart';
 import 'package:real_state/data/api/api_messages.dart';
 import 'package:real_state/data/api/quotes_api.dart';
+import 'package:real_state/data/api/contractor_reviews.dart';
 import 'package:real_state/data/api/project_reviews.dart';
 import 'package:real_state/data/api/reviews_api.dart';
+import 'package:real_state/data/web_services/users_firestore/contractor_reviews_firestore.dart';
 import 'package:real_state/data/api/photo_uploads.dart';
 import 'package:real_state/data/api/requests_api.dart';
 import 'package:real_state/data/api/requests_owner.dart';
@@ -53,7 +55,6 @@ import '../../data.dart';
 
 import '../../data/models/asked_service_model.dart';
 import '../../data/models/company_model.dart';
-import '../../data/models/hire_record.dart';
 import '../../data/models/rate__model.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -214,10 +215,49 @@ class UsersCubit extends Cubit<UserStates> {
   ProjectReviews? _projectReviewsChosen;
   ProjectReviews get _projectReviews => _projectReviewsChosen ??= projectReviews ?? _projectReviewStore();
 
+  /// One `ReviewsApi` for both review seams on an API build, made on first use.
+  ReviewsApi? _reviewsApiMade;
+  ReviewsApi get _reviewsApi => _reviewsApiMade ??= ReviewsApi.fromEnvironment();
+
   ProjectReviews _projectReviewStore() {
-    if (ApiConfig.enabled) return ReviewsApi.fromEnvironment();
+    if (ApiConfig.enabled) return _reviewsApi;
     return reviewsFirestore;
   }
+
+  /// The profile page's review of a contractor (H6-2): B7 and F1 by the contractor's account when
+  /// the build names an API, else the hire index, the review and the project read from Firestore
+  /// by phone — the reads the page used to make itself. Chosen once, on first use, like the rest.
+  ContractorReviews? contractorReviews;
+  ContractorReviews? _contractorReviewsChosen;
+  ContractorReviews get _contractorReviews =>
+      _contractorReviewsChosen ??= contractorReviews ?? _contractorReviewStore();
+
+  ContractorReviews _contractorReviewStore() {
+    if (ApiConfig.enabled) return _reviewsApi;
+    return FirestoreContractorReviews(users: usersFirestore, reviews: reviewsFirestore, customerPhone: () => phone);
+  }
+
+  /// Whether this build's review store can ask about [contractor] yet — by phone on Firestore, by
+  /// account on the API. The profile page asks for the standing only once it can.
+  bool canAskHire(UserModel contractor) => _contractorReviews.canAsk(contractor);
+
+  /// Where the signed-in customer stands with [contractor] — hired for which project, reviewed it,
+  /// the work still under way — or `null` when they never hired them, or on any failure: an
+  /// unanswered question offers nothing, never a review the store would refuse.
+  Future<HireStanding?> loadHireStanding(UserModel contractor) async {
+    try {
+      return await _contractorReviews.standingWith(contractor);
+    } catch (e, s) {
+      _logError('loadHireStanding', e, s);
+      return null;
+    }
+  }
+
+  /// Writes the customer's review of [contractor] for [standing]'s project and returns it as the
+  /// store serves it back. Throws `AlreadyReviewedException` as both stores name it; the API's
+  /// other refusals arrive as the `ApiException` itself, for the page to word (as [reviewQuote]).
+  Future<RateModel> reviewContractor(UserModel contractor, HireStanding standing, RateModel review) =>
+      _contractorReviews.reviewContractor(contractor, standing, review);
 
   /// Whether this build's review store can address [quote]'s contractor — by phone on Firestore,
   /// by account on the API — so the page offers the review only where it can be written.
@@ -1810,24 +1850,6 @@ class UsersCubit extends Cubit<UserStates> {
   // never do the repair its own comment promised — it just cost one refused
   // round-trip per approved offer every time a customer opened their project.
 
-  /// Whether the signed-in customer has hired [contractorPhone], and for which
-  /// project. `null` when they have not.
-  Future<HireRecord?> loadHire(String contractorPhone) async {
-    final String me = phone;
-    if (me.isEmpty || contractorPhone.isEmpty || contractorPhone == me) {
-      return null;
-    }
-    try {
-      return await usersFirestore.fetchHire(
-        customerPhone: me,
-        contractorPhone: contractorPhone,
-      );
-    } catch (e, s) {
-      _logError('loadHire', e, s);
-      return null;
-    }
-  }
-
   /// Copies [askedService]'s status onto every loaded instance of the same
   /// document and repaints both request lists.
   ///
@@ -1982,22 +2004,6 @@ class UsersCubit extends Cubit<UserStates> {
       ),
     );
     return true;
-  }
-
-  /// The request behind [hire], read from the signed-in customer's own
-  /// subtree. `null` when it was deleted, or on any failure — the caller
-  /// treats "cannot check" as "do not block", never the other way around.
-  Future<AskedService?> loadHireProject(HireRecord hire) async {
-    if (phone.isEmpty || hire.latestProject.isEmpty) return null;
-    try {
-      return await usersFirestore.fetchAskedService(
-        customerPhone: phone,
-        serviceDate: hire.latestProject,
-      );
-    } catch (e, s) {
-      _logError('loadHireProject', e, s);
-      return null;
-    }
   }
 
   // `setApplicationStatusFromCubit` used to sit here: set one application to
@@ -2160,22 +2166,6 @@ class UsersCubit extends Cubit<UserStates> {
   // review it was a half of now carries the text itself. Deleted rather than
   // left as a cross-user write nothing needs.
 
-  /// Files a review of [workerToBeRated].
-  ///
-  /// A document, not an array element, and written under an id built from the
-  /// Firebase uid — so the database can tell that the person writing it is the
-  /// person who hired them, which is the whole point. Throws
-  /// [AlreadyReviewedException] if this project has already been reviewed.
-  Future<RateModel> addRatingsFromCubit({
-    required String workerPhone,
-    required RateModel rateModel,
-  }) async {
-    return reviewsFirestore.createReview(
-      subjectPhone: workerPhone,
-      review: rateModel,
-    );
-  }
-
   /// The contractor's public reply to one review on their own profile.
   ///
   /// Addressed by the review's document id, which must be the one it was READ
@@ -2186,21 +2176,6 @@ class UsersCubit extends Cubit<UserStates> {
     required String reply,
   }) async {
     await reviewsFirestore.replyToReview(reviewId: reviewId, reply: reply);
-  }
-
-  /// Whether this user has already reviewed [subjectPhone] for [projectDate].
-  ///
-  /// One document read. Deliberately not answered from the reviews already on
-  /// screen: that list paginates, so a customer's own earlier review can be
-  /// off-page — the button would offer a review the database then refuses.
-  Future<bool> hasReviewed({
-    required String subjectPhone,
-    required String projectDate,
-  }) {
-    return reviewsFirestore.hasReviewed(
-      subjectPhone: subjectPhone,
-      projectDate: projectDate,
-    );
   }
 
   /// One page of a contractor's reviews, newest first.

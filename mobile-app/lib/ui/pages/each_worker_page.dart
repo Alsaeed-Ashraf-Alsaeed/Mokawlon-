@@ -5,10 +5,11 @@ import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
-import 'package:real_state/data/models/asked_service_model.dart';
+import 'package:real_state/data/api/api_client.dart';
+import 'package:real_state/data/api/api_messages.dart';
+import 'package:real_state/data/api/contractor_reviews.dart';
 import 'package:real_state/data/models/comment_model.dart';
 import 'package:real_state/data/models/company_model.dart';
-import 'package:real_state/data/models/hire_record.dart';
 import 'package:real_state/data/web_services/users_firestore/chat_firestore.dart';
 import 'package:real_state/data/web_services/users_firestore/reviews_firestore.dart';
 import 'package:real_state/data/models/json_parsing.dart';
@@ -86,9 +87,13 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
   /// spent for nothing.
   List<RateModel> reviews = <RateModel>[];
 
-  /// This customer's hire of this contractor, or `null` if they never hired
-  /// them. The whole right to review turns on it — see [canReview].
-  HireRecord? hire;
+  /// Where this customer stands with this contractor, or `null` if they never
+  /// hired them. The whole right to review turns on it — see [canReview].
+  ///
+  /// Asked of the build's review store (H6-2): Firestore reads the hire index
+  /// by phone, then the review and the project; the API asks B7 once, by the
+  /// contractor's account. Either way the page reads one answer.
+  HireStanding? standing;
 
   /// Whether the hire lookup has come back. The review action stays hidden
   /// until it has, so it cannot flash into view and then vanish.
@@ -124,46 +129,29 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
   /// rate anybody in the directory, having never hired them, which is the one
   /// thing that makes a five-star average worth nothing. A review now requires
   /// that this customer **accepted this contractor's offer on one of their own
-  /// projects** — see [HireRecord] — and that they have not already reviewed
-  /// that project.
+  /// projects**, that the work is done, and that they have not already
+  /// reviewed that project — the store's answer, [HireStanding.reviewDue].
   ///
-  /// Under `firestore.rules.next` this stops being only a product rule and
-  /// becomes a database invariant: a review's document id is built from the
-  /// Firebase uid, and `allow create` only fires when that document is absent,
-  /// so the "once per project" half enforces itself. What the button does is
-  /// avoid offering an action the database is going to refuse.
-  bool get canReview =>
-      canAssess &&
-      hire != null &&
-      hire!.latestProject.isNotEmpty &&
-      !hasReviewedThisProject &&
-      !hireAwaitingCompletion;
+  /// The database holds the entitlement either way — Firestore's rules by the
+  /// hire (`hiredTogether`) and a document id built from the rater's uid and
+  /// the project, Postgres by 0070's foreign key and the review door — so what
+  /// the button does is avoid offering an action the database will refuse.
+  bool get canReview => canAssess && (standing?.reviewDue ?? false);
 
-  /// The project behind the hire, when it could be read. What ties the review
-  /// to the *work* rather than to the acceptance: a lifecycle-era hire is
-  /// reviewable once its project is مكتمل, not the moment an offer is
-  /// accepted — before the work exists there is nothing to have an opinion
-  /// about.
-  AskedService? hireProject;
-
-  /// Whether the hire's project is still being built.
-  ///
-  /// Only an explicit قيد التنفيذ blocks. A completed project passes; so does
-  /// a legacy hire whose project predates the lifecycle (it reads open or
-  /// closed and can never say "in progress"), and so does a project that
-  /// could not be read at all — "cannot check" must never take away a right
-  /// the customer already holds.
-  bool get hireAwaitingCompletion =>
-      hireProject != null && hireProject!.isInProgress;
+  /// Whether the hire's project is still being built: what ties the review to
+  /// the *work* rather than to the acceptance. Only an explicit قيد التنفيذ
+  /// blocks; a project that could not be read does not — "cannot check" must
+  /// never take away a right the customer already holds.
+  bool get hireAwaitingCompletion => standing?.awaitingCompletion ?? false;
 
   /// Whether this customer has already had their say on the project they hired
   /// this contractor for — the difference between showing them nothing and
   /// showing them "قيّمت هذا المقاول".
   ///
-  /// Answered by [loadHire]'s single document read, NOT by scanning [reviews].
-  /// That list paginates: a customer's own earlier review can be off-page, and
+  /// Answered by the store's own question, NOT by scanning [reviews]. That
+  /// list paginates: a customer's own earlier review can be off-page, and
   /// scanning it would offer a review the database then refuses.
-  bool hasReviewedThisProject = false;
+  bool get hasReviewedThisProject => standing?.reviewed ?? false;
 
   void setProjects() {
     projects =
@@ -179,12 +167,6 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
     setState(() {});
   }
 
-  /// One document read, by known path, answering "did I hire this contractor?".
-  ///
-  /// Runs for any signed-in viewer rather than only for customers: whether this
-  /// account is a customer is decided by `currentUserModel`, which arrives
-  /// asynchronously and is routinely still null here. Reading it for a
-  /// contractor costs one miss and keeps the gate from depending on a race.
   /// The address the store answers to: the phone when the model has one
   /// (Firestore, and every pre-fetching caller), else the API's uuid, else
   /// the slug — a card from the API carries the last two and no phone.
@@ -199,6 +181,7 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
   /// longer resolves keeps drawing the card: the page never goes blank.
   Future<void> _fetchProfile() async {
     final bool hadPhone = eachWorker!.phone.trim().isNotEmpty;
+    final bool couldAskHire = usersCubit.canAskHire(eachWorker!);
     UserModel? fetched;
     try {
       fetched = await usersCubit.loadProfile(_address);
@@ -212,42 +195,30 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
       setComments();
       setProjects();
     });
-    if (!hadPhone && fetched.phone.trim().isNotEmpty) {
-      loadReviews();
-      loadHire();
-    }
+    if (!hadPhone && fetched.phone.trim().isNotEmpty) loadReviews();
+    // Asked once: here only when the card could not be asked about (a slug alone, say).
+    if (!couldAskHire && usersCubit.canAskHire(fetched)) loadHire();
   }
 
+  /// Where this customer stands with this contractor, from the build's review
+  /// store (H6-2). The store pays only what it must: Firestore follows its
+  /// hire index with the review and project reads only for somebody who
+  /// actually hired them, so the common visitor pays for one document; the API
+  /// answers all of it in one B7.
+  ///
+  /// Runs for any signed-in viewer rather than only for customers: whether this
+  /// account is a customer is decided by `currentUserModel`, which arrives
+  /// asynchronously and is routinely still null here. Asking it for a
+  /// contractor costs one miss and keeps the gate from depending on a race.
   Future<void> loadHire() async {
     if (isGuestUser) {
       if (mounted) setState(() => hireChecked = true);
       return;
     }
-    final HireRecord? found = await usersCubit.loadHire(eachWorker!.phone);
-
-    // The follow-up reads only happen for somebody who actually hired them,
-    // so the common visitor pays for one document and the composer never
-    // offers a review the rules are about to refuse.
-    bool already = false;
-    AskedService? project;
-    if (found != null && found.latestProject.isNotEmpty) {
-      already = await usersCubit.hasReviewed(
-        subjectPhone: eachWorker!.phone,
-        projectDate: found.latestProject,
-      );
-      // Whether that project is finished decides whether the review button
-      // appears yet. Skipped once they have reviewed — the answer would
-      // change nothing on screen.
-      if (!already) {
-        project = await usersCubit.loadHireProject(found);
-      }
-    }
-
+    final HireStanding? found = await usersCubit.loadHireStanding(eachWorker!);
     if (!mounted) return;
     setState(() {
-      hire = found;
-      hireProject = project;
-      hasReviewedThisProject = already;
+      standing = found;
       hireChecked = true;
     });
   }
@@ -369,11 +340,11 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
     // page then fetches its own (54c) — a directory card from the API carries
     // a popup's worth and no phone. Everything keyed by the phone waits for
     // one to be known: now, when the model has it (every Firestore caller,
-    // and every caller that pre-fetched); else after the fetch.
-    if (eachWorker!.phone.trim().isNotEmpty) {
-      loadReviews();
-      loadHire();
-    }
+    // and every caller that pre-fetched); else after the fetch. The hire is
+    // asked by whatever the review store keys on (H6-2) — the phone on
+    // Firestore, the account on the API, which a card already carries.
+    if (eachWorker!.phone.trim().isNotEmpty) loadReviews();
+    if (usersCubit.canAskHire(eachWorker!)) loadHire();
     // Only a model that is NOT the document fetches (54c fix, c8): a Firestore
     // model IS the document — every caller on that build already paid its
     // read, five of them a moment before pushing this page — and a second
@@ -830,7 +801,7 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
     // Hired, work still under way: say when the button arrives instead of
     // showing nothing — nothing reads as "reviews are broken" to the one
     // customer who has actually earned one.
-    if (hire != null && hireAwaitingCompletion) {
+    if (hireAwaitingCompletion) {
       return Row(
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
@@ -890,19 +861,25 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
       showAlertToast('التقييم متاح للعملاء فقط', context);
       return;
     }
-    final HireRecord? hired = hire;
-    if (hired == null || hired.latestProject.isEmpty) {
+    final HireStanding? hired = standing;
+    if (hired == null || hired.project.isEmpty) {
       showAlertToast(
           'التقييم متاح بعد قبولك عرض هذا المقاول على أحد مشاريعك', context);
       return;
     }
-    if (hasReviewedThisProject) {
+    if (hired.reviewed) {
       showAlertToast('سبق أن قيّمت هذا المقاول على هذا المشروع', context);
       return;
     }
-    if (hireAwaitingCompletion) {
+    if (hired.awaitingCompletion) {
       showAlertToast(
           'التقييم متاح بعد تأكيد إنجاز المشروع من صفحة الطلب', context);
+      return;
+    }
+    // Neither due, written, nor under way — a cancelled hire — entitles nothing.
+    if (!hired.reviewDue) {
+      showAlertToast(
+          'التقييم متاح بعد قبولك عرض هذا المقاول على أحد مشاريعك', context);
       return;
     }
 
@@ -915,7 +892,9 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
         raterPhone: me.phone,
         raterName: me.name,
         raterImageUrl: me.imageUrl,
-        projectDate: hired.latestProject,
+        // The project as the store addresses it: on Firestore the review's
+        // document id is built from this date; the API files by the project.
+        projectDate: hired.project,
         projectSummary: hired.projectSummary,
       ),
     );
@@ -923,15 +902,21 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
 
     RateModel stored;
     try {
-      stored = await usersCubit.addRatingsFromCubit(
-          workerPhone: eachWorker!.phone, rateModel: review);
+      // Through the review store (H6-2): by phone on Firestore, by the
+      // contractor's account and the project on the API.
+      stored = await usersCubit.reviewContractor(eachWorker!, hired, review);
     } on AlreadyReviewedException {
       if (!mounted) return;
       // The database refused because a review for this project already exists —
       // which is a different sentence from "you may not review this person",
       // and the only one of the two that is the customer's to fix.
-      setState(() => hasReviewedThisProject = true);
+      setState(() => standing = hired.reviewedNow);
       showAlertToast('سبق أن قيّمت هذا المقاول على هذا المشروع', context);
+      return;
+    } on ApiException catch (e) {
+      // The API's refusal by name (H6-2): no hire with this contractor there.
+      if (!mounted) return;
+      showAlertToast(apiMessage(e), context);
       return;
     } catch (_) {
       if (!mounted) return;
@@ -941,21 +926,21 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
 
     if (!mounted) return;
     // Mirrored locally only once the write landed. The *average* is not touched
-    // here: `onReviewWritten` recomputes it server-side a second later, and a
-    // client that computed its own would be guessing at a number it is no
-    // longer allowed to write.
+    // here: the server recomputes it — `onReviewWritten` on Firestore, the
+    // review trigger on Postgres — and a client that computed its own would be
+    // guessing at a number it is no longer allowed to write.
     setState(() {
       reviews = <RateModel>[stored, ...reviews];
-      hasReviewedThisProject = true;
+      standing = hired.reviewedNow;
       eachWorker!.ratingCount = (eachWorker!.ratingCount ?? 0) + 1;
     });
     showDoneToast('شكرًا على تقييمك', context);
 
-    // No notification from here. `onReviewWritten` writes the contractor's
-    // inbox row now, at a deterministic id so a replayed event cannot double
-    // up — and a client that also wrote one would defeat that, because its
-    // auto-id can never collide with the trigger's. Two rows, two pushes, one
-    // review.
+    // No notification from here. The contractor is told by the server:
+    // `onReviewWritten` writes their inbox row on Firestore, at a deterministic
+    // id so a replayed event cannot double up, and the review door tells them
+    // on the API (0271). A client that also wrote one would defeat that — two
+    // rows, two pushes, one review.
   }
 
   /// The contractor's one public answer to a review of them.

@@ -1152,9 +1152,11 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
 
   /// The same composer as the profile page's, through the build's review store
   /// (`ProjectReviews`): by the contractor's phone and the project's date on
-  /// Firestore, by the contractor's account and the project (F1) on the API —
-  /// the store the profile page reviews through too, from H6-2 — so both pages
-  /// file one review per job.
+  /// Firestore, by the contractor's account and the project (F1) on the API.
+  /// The profile page files through the same door by its own seam
+  /// (`ContractorReviews`): the same `ReviewsApi` on the API, and on Firestore a
+  /// `FirestoreContractorReviews` writing through this same `reviewsFirestore` —
+  /// so both pages file one review per job.
   Future<void> _openReviewComposer(ServiceApplication approved) async {
     final UserModel? me = _usersCubit.currentUserModel;
     if (me == null || !_mayReview(approved) || !mounted) return;
