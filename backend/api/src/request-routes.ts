@@ -495,6 +495,8 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
       case 'set': return reply.code(200).send({ status: out.status });
       // "not yours" and "no such project" are ONE answer (0256).
       case 'unknown': return fail(reply, 404, 'not_found');
+      // The flip budget (0301): a 429 by its own name, so the app can say why and when.
+      case 'too_many_flips': return fail(reply, 429, 'toggle_limit');
       default: return fail(reply, 409, 'conflict', { reason: 'not_toggleable' });
     }
   });

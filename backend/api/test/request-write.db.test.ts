@@ -596,4 +596,27 @@ describe('finishing and withdrawing a project (D6, D7)', () => {
       assert.equal(await told('تم إنجاز المشروع', done), 1, 'the hire was not told the project was finished');
     } finally { await app.close(); }
   });
+  test('a project\'s flips have a budget (0301): four in the hour answer 200, the fifth is a 429 by its own name and changes nothing', async (t) => {
+    if (needDb(t)) return;
+    const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
+    try {
+      const posted = await post(app, draft({ details: 'تبليط مدخل الفيلا والممر الجانبي بالكامل' }));
+      assert.equal(posted.statusCode, 200, posted.body);
+      const id = posted.json().id as string;
+      await owner!.query("UPDATE requests SET status = 'open', published_at = now() WHERE id = $1", [id]);
+      const flip = (status: 'open' | 'closed') =>
+        app.inject({ method: 'POST', url: `/api/v1/requests/${id}/status`, payload: { status }, headers: me.headers });
+      for (const s of ['closed', 'open', 'closed', 'open'] as const) {
+        const r = await flip(s);
+        assert.deepEqual([r.statusCode, r.json().status], [200, s], r.body);
+      }
+      const fifth = await flip('closed');
+      assert.deepEqual([fifth.statusCode, fifth.json().error.code], [429, 'toggle_limit'], fifth.body);
+      assert.equal((await owner!.query('SELECT status::text AS s FROM requests WHERE id = $1', [id])).rows[0].s, 'open',
+        'a refused flip changed the project');
+    } finally {
+      await owner!.query("DELETE FROM rate_limits WHERE scope = 'request_flip'");
+      await app.close();
+    }
+  });
 });

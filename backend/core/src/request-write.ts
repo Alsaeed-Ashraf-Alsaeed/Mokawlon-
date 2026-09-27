@@ -463,7 +463,7 @@ export async function withdrawRequest(tx: Queryer, id: string): Promise<'withdra
   throw new Error(`request_withdraw answered '${String(r?.outcome)}'`);
 }
 
-export type OpenOutcome = { outcome: 'set'; status: string } | { outcome: 'unknown' | 'not_toggleable' };
+export type OpenOutcome = { outcome: 'set'; status: string } | { outcome: 'unknown' | 'not_toggleable' | 'too_many_flips' };
 
 /**
  * D5. The customer closes their open project, or reopens a closed one — nothing else:
@@ -483,6 +483,9 @@ export async function setRequestOpen(tx: Queryer, id: string, open: boolean): Pr
     switch (e?.constraint) {
       case 'request_is_yours': return { outcome: 'unknown' };
       case 'request_toggleable': return { outcome: 'not_toggleable' };
+      // The flip budget (0301): four an hour, twelve a day per project — a flip that happens is
+      // always told, so the flips are what is bounded.
+      case 'toggle_limit': return { outcome: 'too_many_flips' };
       default: throw err;
     }
   }

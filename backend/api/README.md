@@ -458,6 +458,15 @@ once per contractor per project, for ever). The completion's teller is called ou
 closed-set switch on purpose: its refusals are unreachable there, and one that fired would roll
 the completion back with it rather than finish a job nobody was told about.
 
+**Closing and reopening a project** (`POST /api/v1/requests/:id/status`, D5; 0264, 0301) moves an
+open project to closed or back, and nothing else — `inProgress` is the decision's, `completed` D6's,
+`pending`/`rejected` the moderator's (409 `not_toggleable` otherwise). The door tells the applicants
+with a stake on every flip, and **the flips have a budget**: four an hour and twelve a day per
+project, charged only for a flip that happens and before anything is written, refused as 429
+`toggle_limit`. The bound is on the flips rather than on the notices because coalescing the
+notices of a STATE FLIP is lossy — close, then reopen inside a window, and the applicant's latest
+notice would say «closed» about an open project. Closing by mistake and reopening always fits.
+
 **A moderator's second factor (A7) needs `TOTP_KEK`**: 32 bytes of base64, kept with
 the other secrets. Unset, `POST /api/v1/auth/elevate` alone answers 503
 `not_configured`. Moderators enrol from a machine holding the owner URL and that key,
