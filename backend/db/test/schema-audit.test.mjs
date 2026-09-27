@@ -133,6 +133,13 @@ const APP_DEFINERS = [
   // and writes a discriminator the others do not have.
   { sig: 'request_photos_set(uuid,uuid[],uuid[])',
     call: 'request_photos_set($1, ARRAY[$1]::uuid[], ARRAY[]::uuid[])', open: null },
+  // H4i (0302): the same four galleries as ordered jsonb lists that may KEEP a migrated photograph's
+  // address. Each derives the caller; a row that is not theirs answers `unknown`, the same as one
+  // that does not exist, and a kept address is accepted only from THIS row's address-only photos.
+  { sig: 'listing_photos_put(uuid,jsonb)', call: "listing_photos_put($1, '[]'::jsonb)", open: null },
+  { sig: 'property_photos_put(uuid,jsonb)', call: "property_photos_put($1, '[]'::jsonb)", open: null },
+  { sig: 'ad_photos_put(uuid,jsonb)', call: "ad_photos_put($1, '[]'::jsonb)", open: null },
+  { sig: 'request_photos_put(uuid,jsonb,jsonb)', call: "request_photos_put($1, '[]'::jsonb, '[]'::jsonb)", open: null },
   // 38 (0268): a milestone's evidence — the contractor's own `stage_evidence` uploads, the
   // whole set replaced. Keyed by the milestone; the caller is a ROLE on the plan.
   { sig: 'plan_stage_photos_set(uuid,uuid[])', call: 'plan_stage_photos_set($1, ARRAY[$1]::uuid[])', open: null },
@@ -2803,6 +2810,8 @@ describe('nothing is declared and then forgotten', () => {
       'property_photos_set',                               // and the pictures are checked uploads (0246)
       'ad_photos_set',                                     // 26: and the announcement's, too (0251)
       'request_photos_set',                                // 28: a project's two galleries (0254)
+      'listing_photos_put', 'property_photos_put',        // H4i: an edit keeps the migrated photographs (0302)
+      'ad_photos_put', 'request_photos_put',
       'plan_stage_photos_set',                             // 38: a milestone's evidence (0268)
       'review_write', 'review_reply',                      // 39: a review and its reply (0271)
       'message_send', 'push_message_job',                  // 40: a message, and its push for the worker (0273)
@@ -3470,6 +3479,9 @@ describe('a grant cannot be talked into anything', () => {
         // 28: a project's site and inspiration galleries, set together (0254). Writes its
         // own rows and answers an outcome and a count the caller acts on once.
         'request_photos_set',
+        // H4i: the four galleries again, as ordered lists that may keep a migrated photograph —
+        // their own rows, an outcome and a count the caller acts on once (0302).
+        'listing_photos_put', 'property_photos_put', 'ad_photos_put', 'request_photos_put',
         // 38: a milestone's evidence, on the same terms — its own rows, an outcome and a count
         // the caller acts on once (0268).
         'plan_stage_photos_set',
