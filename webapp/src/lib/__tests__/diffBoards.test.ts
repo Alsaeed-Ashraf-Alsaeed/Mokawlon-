@@ -372,6 +372,56 @@ describe("the requests board's URLs", () => {
     }
     expect(urls.find((u) => u.path.includes("status=all"))?.query.closedBadges)
       .toEqual(["مغلق", "قيد التنفيذ", "مكتمل"]);
+    // BRIEF_WITHHELD's vocabulary is on every requests URL, and on no other board's.
+    for (const u of urls) expect(u.query.briefWithheld, u.path).toBe(true);
+    for (const u of [...marketplaceUrls(), ...contractorUrls()]) expect(u.query.briefWithheld, u.path).toBeUndefined();
+  });
+});
+
+describe("BRIEF_WITHHELD: a Postgres request card prints no brief (0305), declared only from the two cards", () => {
+  const board = { sort: "newest", postedSince: false, briefWithheld: true };
+  const BRIEF = "ترميم مطبخ كامل\nمع تغيير البلاط";
+  const req = (segment: string, title: string, meta: string): BoardCard => ({ ...card(segment, "", title, meta) });
+
+  it("DECLARED: the Postgres brief empty where Firestore's is not — and nothing else differs", () => {
+    const d = diffBoard(board, { cards: [req("fs1", "سباك", BRIEF)], exhausted: true },
+      { cards: [req("s1", "سباك", "")], exhausted: true }, slugOf);
+    expect(d.map((x) => [x.kind, x.detail?.split(":")[0], x.declared])).toEqual([["content", "meta", "BRIEF_WITHHELD"]]);
+  });
+
+  it("DECLARED: a card with no trades, whose Firestore heading IS its brief's first line, cut or not", () => {
+    for (const [title, meta] of [["ترميم مطبخ كامل", BRIEF], [`${"ط".repeat(70)}…`, `${"ط".repeat(90)}\nثانٍ`]]) {
+      const d = diffBoard(board, { cards: [req("fs1", title, meta)], exhausted: true },
+        { cards: [req("s1", "طلب مشروع", "")], exhausted: true }, slugOf);
+      expect(d.map((x) => [x.detail?.split(":")[0], x.declared]), title).toEqual([["title", "BRIEF_WITHHELD"], ["meta", "BRIEF_WITHHELD"]]);
+    }
+  });
+
+  it("…REPORTED when the proof is not on the cards: a Postgres brief that differs, a heading from elsewhere, another field", () => {
+    // Postgres printed a DIFFERENT brief: not withheld, a content defect.
+    const other = diffBoard(board, { cards: [req("fs1", "سباك", BRIEF)], exhausted: true },
+      { cards: [req("s1", "سباك", "نص آخر")], exhausted: true }, slugOf);
+    expect(other.map((x) => x.declared)).toEqual([null]);
+    // Postgres's generic heading where Firestore's came from its TRADES: Postgres lost the trades.
+    const lost = diffBoard(board, { cards: [req("fs1", "سباك", BRIEF)], exhausted: true },
+      { cards: [req("s1", "طلب مشروع", "")], exhausted: true }, slugOf);
+    expect(lost.map((x) => [x.detail?.split(":")[0], x.declared])).toEqual([["title", null], ["meta", "BRIEF_WITHHELD"]]);
+    // A non-generic Postgres heading that differs is never covered.
+    const heading = diffBoard(board, { cards: [req("fs1", "ترميم مطبخ كامل", BRIEF)], exhausted: true },
+      { cards: [req("s1", "كهربائي", "")], exhausted: true }, slugOf);
+    expect(heading.find((x) => x.detail?.startsWith("title"))?.declared).toBeNull();
+    // Nor is any other field on the same card — even on a card whose heading and brief ARE both
+    // declared, so the proof that covers them is present and still covers nothing else.
+    const place = diffBoard(board, { cards: [{ ...req("fs1", "ترميم مطبخ كامل", BRIEF), place: "جدة" }], exhausted: true },
+      { cards: [req("s1", "طلب مشروع", "")], exhausted: true }, slugOf);
+    expect(place.map((x) => [x.detail?.split(":")[0], x.declared]))
+      .toEqual([["title", "BRIEF_WITHHELD"], ["meta", "BRIEF_WITHHELD"], ["place", null]]);
+  });
+
+  it("…and NOWHERE ELSE: the same two cards on a URL without the vocabulary are reported", () => {
+    const d = diffBoard(newest, { cards: [req("fs1", "ترميم مطبخ كامل", BRIEF)], exhausted: true },
+      { cards: [req("s1", "طلب مشروع", "")], exhausted: true }, slugOf);
+    expect(d.map((x) => x.declared)).toEqual([null, null]);
   });
 });
 
