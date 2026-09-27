@@ -328,10 +328,11 @@ export async function listRequests(
     //   A  `request_trades_read USING (true)`                                 684   (120x) — NOT free:
     //      the trade rows of pending, rejected and deleted projects become readable, a disclosure
     //
-    // B is the one to build, and it is a batch of its own: a child policy that re-enters the
-    // parent's RLS pays the parent's policy for the whole parent table whenever the planner hashes
-    // it. An index on a stored trade list would not help under this policy set — `&&` on arrays is
-    // not leakproof (`arrayoverlap` proleakproof = f), so row security keeps it off any index.
+    // B IS BUILT (0309): `requests_board` reads `requests.owner_visible`. A child policy that
+    // re-enters the parent's RLS still pays the parent's policy for the whole parent table whenever
+    // the planner hashes it — now a column test per row rather than a function call. An index on a
+    // stored trade list would not help under this policy set — `&&` on arrays is not leakproof
+    // (`arrayoverlap` proleakproof = f), so row security keeps it off any index.
     //
     // AND ONE SET DIFFERS FROM FIREBASE (rev, H5-0b-1 F2): "no trade rows" is wider than "no
     // services". The ETL flags an unknown label `unknown_trade` and skips it, so a project whose

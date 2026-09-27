@@ -1712,6 +1712,7 @@ export interface Requests {
   location: Point | null;
   locationRaw: string | null;
   locationUrl: Generated<string>;
+  ownerVisible: Generated<boolean>;
   postedAt: Generated<Timestamp>;
   projectTypeKey: string | null;
   publishedAt: Timestamp | null;
