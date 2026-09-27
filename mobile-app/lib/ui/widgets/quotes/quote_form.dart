@@ -11,6 +11,23 @@ import '../project_plan/plan_widgets.dart';
 import '../../../styles/app_theme.dart';
 import '../../../styles/my_style.dart';
 
+/// A new milestone's id: one no milestone on the list carries.
+///
+/// Minted from the largest `p<n>` in use, never from the list's length — after «p2» is removed
+/// from p1, p2, p3 the length says «p3», which is still there. Two milestones with one id are one
+/// key twice, and the API refuses the whole save for it (0303 `duplicate_stage`) with a sentence
+/// the contractor could not act on: the ids are never shown. An id of another shape (one a quote
+/// was filed with elsewhere) never matches `p<n>`, so it cannot collide with the next one.
+String nextStageId(List<ProposedStage> stages) {
+  int top = 0;
+  for (final ProposedStage s in stages) {
+    final Match? m = RegExp(r'^p(\d+)$').firstMatch(s.id);
+    final int n = m == null ? 0 : int.parse(m.group(1)!);
+    if (n > top) top = n;
+  }
+  return 'p${top + 1}';
+}
+
 /// The form a contractor fills in to bid on a project.
 ///
 /// Presentational on purpose: it owns no controllers, does no validation and
@@ -374,7 +391,7 @@ class QuoteFormSheet extends StatelessWidget {
               onTap: sending
                   ? null
                   : () => onStagesChanged(option
-                      ? <ProposedStage>[_blankStage(0)]
+                      ? <ProposedStage>[_blankStage(const <ProposedStage>[])]
                       : <ProposedStage>[]),
               child: Container(
                 padding: EdgeInsets.symmetric(vertical: 9.h),
@@ -400,8 +417,8 @@ class QuoteFormSheet extends StatelessWidget {
     );
   }
 
-  static ProposedStage _blankStage(int index) => ProposedStage(
-        id: 'p${index + 1}',
+  static ProposedStage _blankStage(List<ProposedStage> stages) => ProposedStage(
+        id: nextStageId(stages),
         title: '',
       );
 
@@ -462,6 +479,9 @@ class QuoteFormSheet extends StatelessWidget {
                 TextFormField(
                   initialValue: stages[i].title,
                   enabled: !sending,
+                  // The API's and the column's limit (0040: 1–120), so a long name is stopped
+                  // here rather than refused as a whole save.
+                  maxLength: ProposedStage.maxTitleLength,
                   textAlign: TextAlign.right,
                   decoration: _stageField('اسم المرحلة'),
                   onChanged: (String v) => replace(
@@ -549,7 +569,7 @@ class QuoteFormSheet extends StatelessWidget {
                     ? null
                     : () => onStagesChanged(<ProposedStage>[
                           ...stages,
-                          _blankStage(stages.length),
+                          _blankStage(stages),
                         ]),
                 icon: Icon(Icons.add, size: 16.r),
                 label: Text('أضف مرحلة', style: TextStyle(fontSize: 12.r)),

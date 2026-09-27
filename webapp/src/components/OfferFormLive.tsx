@@ -41,6 +41,7 @@ import { SiteVisitCard } from "@/components/offers/SiteVisitCard";
 import { ContractorRoundActions } from "@/components/offers/ContractorRoundActions";
 import { useSession } from "@/lib/auth/useSession";
 import { keepDigits } from "@/lib/digits";
+import { nextStageId, withStageIds } from "@/lib/stageIds";
 import { readBidDefaults, saveBidDefaults } from "@/lib/prefs";
 import { applicationFiled, offerWithdrawn } from "@/lib/notifications/events";
 import { notify } from "@/lib/notifications/send";
@@ -255,8 +256,9 @@ export function OfferFormLive({
           costOther: line(costOther),
           vat,
           vatRate: 0,
-          proposedStages: stages.map((st, i) => ({
-            id: st.id || `p${i + 1}`,
+          // Ids made unique here, not counted from position (see `withStageIds`).
+          proposedStages: withStageIds(stages).map((st) => ({
+            id: st.id,
             title: st.title.trim(),
             amount: st.amount,
             durationDays: st.durationDays,
@@ -595,6 +597,7 @@ export function OfferFormLive({
               <input
                 className={`${field} mt-2`}
                 value={st.title}
+                maxLength={120}
                 placeholder="اسم المرحلة"
                 onChange={(e) =>
                   setStages(stages.map((x, j) => (j === i ? { ...x, title: e.target.value } : x)))
@@ -643,7 +646,7 @@ export function OfferFormLive({
                   type="button"
                   onClick={() =>
                     setStages([...stages, {
-                      id: `p${stages.length + 1}`, title: "", amount: 0, durationDays: 0, note: "",
+                      id: nextStageId(stages), title: "", amount: 0, durationDays: 0, note: "",
                     }])
                   }
                   className="underline"

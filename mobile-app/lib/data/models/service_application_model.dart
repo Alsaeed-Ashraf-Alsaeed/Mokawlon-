@@ -201,6 +201,9 @@ class ProposedStage {
 
   static const int maxNoteLength = 280;
 
+  /// A milestone's name, at most: the API's and the column's limit (0040, `title` 1–120).
+  static const int maxTitleLength = 120;
+
   Map<String, dynamic> toJson() => <String, dynamic>{
         'id': id,
         'title': title,
