@@ -87,6 +87,38 @@ describe('every row in the source reached the database', () => {
     assert.equal(await count('trades', 'WHERE is_top'), src.services.TOP_TRADES.length);
   });
 
+  test('the app offers exactly the trades the API knows: `jobs` in data.dart, trimmed, IS the trades table (rev, H4f A2\')', async () => {
+    // WHY THIS CROSSES STACKS. The seed comes from the webapp's generated services (built from
+    // service_icons.dart); the app's pickers offer `jobs` from mobile-app/lib/data.dart; and every
+    // app write translates the label it picked into a `trades.id` by exact lookup (TradeNames.idOf),
+    // refusing an unknown one before sending (`unknown_trade`). A label in `jobs` that the table
+    // lacks is a trade nobody on an API build can pick without being refused — and nothing but
+    // this test would say so. Both directions are asserted: set equality.
+    const REPO = join(PKG, '..', '..');
+    const dart = readFileSync(join(REPO, 'mobile-app', 'lib', 'data.dart'), 'utf8');
+    const block = dart.match(/List<String> jobs = \[([\s\S]*?)\n\];/);
+    assert.ok(block, 'the `jobs` list was not found in data.dart — the extractor is stale');
+    // Line comments out first: the list carries its own rules in comments, and one of them QUOTES
+    // an entry ("Keep 'أخرى' last"), which a literal scan reads as an eighty-first trade.
+    const body = block[1].split('\n').map((line) => line.replace(/\/\/.*$/, '')).join('\n');
+    const jobs = [...body.matchAll(/'((?:[^'\\]|\\.)*)'/g)].map((m) => m[1]);
+    // A FLOOR ON THE EXTRACTOR, before any comparison: a regex that stops matching reads as
+    // "zero mismatches" otherwise. Eighty today (rev counted both sides whole).
+    assert.ok(jobs.length >= 80, `the extractor found ${jobs.length} entries in \`jobs\`; expected at least 80`);
+    // TRIMMED, NEVER RAW — and do not remove the leading space in data.dart to make a raw
+    // comparison pass: the Firebase build's filters compare stored strings with arrayContains
+    // (users_firestore.dart), and which spelling legacy documents carry has not been measured.
+    // The app trims before every lookup; that trim is pinned in its own tests.
+    const trimmed = jobs.map((j) => j.trim());
+    assert.equal(new Set(trimmed).size, trimmed.length, 'two `jobs` entries are the same trade once trimmed');
+    const labels = (await db.query('SELECT label FROM trades')).rows.map((r) => String(r.label));
+    const onlyInApp = trimmed.filter((j) => !labels.includes(j)).sort();
+    const onlyInTable = labels.filter((l) => !trimmed.includes(l)).sort();
+    assert.deepEqual({ onlyInApp, onlyInTable }, { onlyInApp: [], onlyInTable: [] },
+      'the app\'s trade list and the trades table disagree: a label only in the app is refused '
+      + 'unknown_trade on every API write; one only in the table cannot be picked in the app');
+  });
+
   test('property catalogue', async () => {
     assert.equal(await count('property_groups'), src.prop.PROPERTY_GROUPS.length);
     assert.equal(await count('property_offer_types'), src.prop.OFFER_TYPES.length);

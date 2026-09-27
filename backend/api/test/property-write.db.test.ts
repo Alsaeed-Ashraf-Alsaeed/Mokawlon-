@@ -679,3 +679,51 @@ describe('the moderator\'s queue and decision (G13, G14)', () => {
     await app.close();
   });
 });
+
+describe('the lapsed-licence rule is ONE rule on three surfaces (rev, H4e-1 A1)', () => {
+  test('a licence expiring TODAY in Riyadh is lapsed on the owner list, the owner detail and the moderator queue alike; tomorrow it is live on all three', async (t) => {
+    if (needDb(t)) return;
+    // LICENCE_LAPSED_SQL is spliced into three reads (property-write.ts). Pinned on one of them,
+    // and never at its edge, three mutants survived: either unpinned splice replaced by `false`,
+    // and `<=` turned into `<` — a licence expiring today reading live. So the fixture sits ON
+    // the boundary and is read through all three, then moved one day and read again.
+    const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
+    const made = await post(app, await draft(await three(app), { title: 'فيلا على حد الترخيص' }));
+    assert.equal(made.statusCode, 200, made.body);
+    const id = made.json().id as string;
+    await owner!.query('INSERT INTO moderators (account_id) VALUES ($1) ON CONFLICT DO NOTHING', [me.id]);
+    const session = (await owner!.query(
+      'SELECT id FROM sessions WHERE account_id = $1 AND revoked_at IS NULL ORDER BY created_at DESC LIMIT 1',
+      [me.id])).rows[0].id;
+    await owner!.query(
+      `INSERT INTO moderator_elevations (account_id, session_id, expires_at)
+       VALUES ($1, $2, now() + interval '12 hours')`, [me.id, session]);
+    try {
+      const lapsedOnEach = async () => {
+        const list = (await app.inject({ method: 'GET', url: '/api/v1/me/properties', headers: me.headers })).json();
+        const detail = await app.inject({ method: 'GET', url: `/api/v1/me/properties/${id}`, headers: me.headers });
+        const queue = (await app.inject({ method: 'GET', url: '/api/v1/admin/properties', headers: me.headers })).json();
+        assert.equal(detail.statusCode, 200, detail.body);
+        return {
+          ownerList: list.items.find((i: { id: string }) => i.id === id)?.licenceLapsed,
+          ownerDetail: detail.json().licenceLapsed,
+          moderatorQueue: queue.items.find((i: { id: string }) => i.id === id)?.licenceLapsed,
+        };
+      };
+      // TODAY, computed in SQL in the rule's own zone, so the runner's clock and zone cannot move
+      // the boundary under the test.
+      await owner!.query(
+        "UPDATE properties SET ad_license_expiry = (now() AT TIME ZONE 'Asia/Riyadh')::date WHERE id = $1", [id]);
+      assert.deepEqual(await lapsedOnEach(), { ownerList: true, ownerDetail: true, moderatorQueue: true },
+        'a licence expiring today reads live somewhere — the three surfaces disagree, or the edge moved');
+      await owner!.query(
+        "UPDATE properties SET ad_license_expiry = (now() AT TIME ZONE 'Asia/Riyadh')::date + 1 WHERE id = $1", [id]);
+      assert.deepEqual(await lapsedOnEach(), { ownerList: false, ownerDetail: false, moderatorQueue: false },
+        'a licence expiring tomorrow reads lapsed somewhere');
+    } finally {
+      await owner!.query('DELETE FROM moderator_elevations WHERE account_id = $1', [me.id]);
+      await owner!.query('DELETE FROM moderators WHERE account_id = $1', [me.id]);
+      await app.close();
+    }
+  });
+});
