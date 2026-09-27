@@ -529,7 +529,8 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
   // D8 — one view of a public project, from anyone. Signed in, the account is the dedup key;
   // not signed in, the client's own `viewer` key is (8–64 characters, the column's CHECK), and
   // without one nothing is counted. A token that is present but bad is a 401, not an
-  // anonymous view: a client that thinks it is signed in should learn it is not.
+  // anonymous view: a client that thinks it is signed in should learn it is not. The project's
+  // own customer is `counted: false` — they are not its audience (recordRequestView).
   app.post('/api/v1/requests/:id/views', {
     schema: {
       params: { type: 'object', required: ['id'], properties: { id: UUID } },

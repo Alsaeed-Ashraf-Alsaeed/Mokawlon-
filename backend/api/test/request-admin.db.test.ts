@@ -231,6 +231,9 @@ describe('a view (D8)', () => {
     if (needDb(t)) return; const app = serve();
     try {
       const id = await opened(app);
+      // The project's own customer first, so nothing but the owner rule can answer `false`: no
+      // view of theirs has been counted today for a dedup to find (rev, H5-0b-2c).
+      assert.deepEqual((await view(app, id, customer.headers)).json(), { counted: false }, 'the project\'s own customer was counted as its audience');
       assert.deepEqual((await view(app, id, contractor.headers)).json(), { counted: true });
       assert.deepEqual((await view(app, id, contractor.headers)).json(), { counted: false });
       assert.deepEqual((await view(app, id, APP, { viewer: 'browser-abcdef123' })).json(), { counted: true });
@@ -240,7 +243,7 @@ describe('a view (D8)', () => {
       assert.equal((await view(app, id, APP, { viewer: 'short' })).statusCode, 400);
       assert.equal((await view(app, id, { ...APP, authorization: 'Bearer not.a.token' })).statusCode, 401);
       const views = Number((await owner!.query("SELECT views FROM content_view_counts WHERE target = 'request' AND content_id = $1", [id])).rows[0]?.views ?? 0);
-      assert.equal(views, 3, 'the counter disagrees with the three views that counted');
+      assert.equal(views, 3, 'the counter disagrees with the three views that counted — the owner\'s is not one');
       assert.deepEqual(refusal(await view(app, await posted(app), contractor.headers)), { status: 404, code: 'not_found' }, 'a pending project took a view');
       assert.deepEqual(refusal(await view(app, NOWHERE, APP, { viewer: 'browser-abcdef125' })), { status: 404, code: 'not_found' });
     } finally { await app.close(); }

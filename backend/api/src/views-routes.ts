@@ -18,7 +18,8 @@ export function registerViewRoutes(app: FastifyInstance, deps: AuthRouteDeps): v
   const REFUSALS = { ...errorResponses, 403: ERROR_ONLY, 404: ERROR_ONLY };
   const UUID = { type: 'string', pattern: UUID_PATTERN } as const;
 
-  // G11, H8, I7 — a view, counted once per viewer per day; signed in or not (D8's shape).
+  // G11, H8, I7 — a view, counted once per viewer per day; signed in or not (D8's shape). The
+  // owner's own view is `counted: false` (core/src/views.ts).
   for (const [path, target] of [['properties', 'property'], ['listings', 'listing'], ['ads', 'sponsoredAd']] as [string, ViewTarget][]) {
     app.post(`/api/v1/${path}/:id/views`, {
       schema: {

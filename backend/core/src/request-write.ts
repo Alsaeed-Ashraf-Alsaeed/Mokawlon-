@@ -537,12 +537,20 @@ export async function setRequestOpen(tx: Queryer, id: string, open: boolean): Pr
  * project on the board" — the counter table has no foreign key to what it counts, so the
  * existence check is here, and a key cannot be spent on ids that are not published.
  * Returns whether this view counted.
+ *
+ * The project's OWN customer is not its audience, and their view is answered `false` — not
+ * counted, never "not there". The app has always skipped the owner, by comparing phones; a row
+ * the API's board answered carries no phone (YOUR-STEPS, 27 Sep), so only the server can tell
+ * (rev, H5-0b-2c). The website's Firestore counter counted the owner; this settles the two
+ * clients on the app's rule. Anonymous is never the owner: `app_account_id()` is NULL there.
  */
 export async function recordRequestView(
   tx: Queryer, id: string, viewerKey?: string | null,
 ): Promise<boolean | null> {
-  const { rows: [on] } = await tx.query('SELECT 1 FROM request_board WHERE id = $1', [id]);
+  const { rows: [on] } = await tx.query(
+    'SELECT customer_id = app_account_id() AS own FROM request_board WHERE id = $1', [id]);
   if (!on) return null;
+  if (on.own === true) return false;
   const { rows: [r] } = await tx.query(
     "SELECT content_view('request', $1, $2) AS counted", [id, viewerKey ?? null]);
   return r.counted === true;

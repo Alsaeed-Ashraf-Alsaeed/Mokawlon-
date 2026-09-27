@@ -95,12 +95,15 @@ describe('a view is counted (G11, H8, I7)', () => {
       await owner!.query(`UPDATE listings SET status = 'approved', reviewed_at = now() WHERE id = $1`, [listing]);
       const view = (path: string, id: string, headers: Record<string, string>, viewer?: string) => app.inject({ method: 'POST', url: `/api/v1/${path}/${id}/views`, headers, payload: viewer ? { viewer } : {} });
       for (const [path, id, target] of [['ads', ad, 'sponsoredAd'], ['properties', property, 'property'], ['listings', listing, 'listing']] as [string, string, string][]) {
+        // The contractor put all three on the board: their own view is not an audience (rev,
+        // H5-0b-2c), and it comes first, so no earlier view of theirs can explain the `false`.
+        assert.deepEqual((await view(path, id, contractor.headers)).json(), { counted: false }, `${path}: the owner's own view was counted`);
         assert.deepEqual((await view(path, id, WEB, `guest-${stamp}-${path}`)).json(), { counted: true }, `${path}: a guest's first view`);
         assert.deepEqual((await view(path, id, WEB, `guest-${stamp}-${path}`)).json(), { counted: false }, `${path}: the same guest again today`);
         assert.deepEqual((await view(path, id, plain.headers)).json(), { counted: true }, `${path}: a signed-in viewer`);
         assert.deepEqual((await view(path, id, plain.headers)).json(), { counted: false });
         assert.equal((await view(path, id, { ...APP, authorization: 'Bearer nope' })).statusCode, 401);
-        assert.equal(Number((await owner!.query('SELECT views FROM content_view_counts WHERE target = $1::notification_target AND content_id = $2', [target, id])).rows[0]?.views ?? 0), 2, `${path}: the count`);
+        assert.equal(Number((await owner!.query('SELECT views FROM content_view_counts WHERE target = $1::notification_target AND content_id = $2', [target, id])).rows[0]?.views ?? 0), 2, `${path}: the count — the owner's view is not one`);
       }
       assert.deepEqual(refusal(await view('ads', pendingAd, WEB, `guest-${stamp}`)), { status: 404, code: 'not_found' }, 'a pending announcement was counted');
       assert.deepEqual(refusal(await view('properties', NOWHERE, WEB, `guest-${stamp}`)), { status: 404, code: 'not_found' });
