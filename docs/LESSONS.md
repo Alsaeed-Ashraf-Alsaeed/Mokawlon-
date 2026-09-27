@@ -1632,3 +1632,15 @@ Every photo door let go of each upload dropped from its own row, without asking 
 ## A stated reason names a mechanism: measure the mechanism, not the sentence (H5-1a)
 
 The migration that gave quotes their milestones explained the gap it closed: the app role could not write the milestones table because its column grants locked the column naming the quote, so no insert could name it. The grant graph said otherwise — the app role held insert on every column. A direct insert as the contractor succeeded. And a test already in the repository had done exactly that for months. What was missing was a route, not a privilege. The change was right; the sentence explaining it credited a protection that did not exist, while the real one — a trigger refusing any write by someone other than the quote's contractor — went unnamed. That is how a real defence gets weakened later, by a reader who trusts that something else already does its job. When a change explains itself by a privilege, print the privilege; by a policy, print the policy; by a trigger, show it refusing.
+
+## A gate on a field is a gate on every value derived from it (rev, H5-0a)
+
+0305 gated a project's description where the view holds it — `details`, its folded `search`, the free-text answers — and three copies outside the view stayed public: the address, minted from the brief's opening five words, on every card link, canonical and sitemap entry; «عروضي», reading `details` off the base table; and a completed job's default title, `left(details, 200)` into a table anyone may read. An address cannot be gated per caller, so a value derived into one must come from something ungated. When you gate a field, grep it as a SOURCE — in SQL bodies and in core calls — not only as a column the gated surfaces select; each hit either asks the gate or stops reading the field.
+
+## A premise about who can reach a list is a claim about the door (rev, H5-0a)
+
+«عروضي» read the description off the base table on the premise that only contractors have offers. That was the clients' convention: the door that files a quote, its policy and its trigger all admitted any signed-in account, as Firebase had. When a gate's correctness rests on membership of another set, find the line in the database that enforces the membership. If there is none, the gate is as wide as the widest door into that set — and a check on INSERT does not see the UPDATE that re-files.
+
+## Grow each set a cost could follow, one at a time (rev, H5-0b-1)
+
+"The trades clause costs the board's size" was read off a fixture where the open board and the requests table were the same 20,000 rows. Holding the board fixed and adding 20,000 closed rows doubled the cost: it followed the table, history included, because a child policy that re-enters its parent's row security scans the whole parent when the planner hashes it. And four measured points read as a curve hid a cliff that one statistics change later removed. Vary the returned set, the scanned set and the history independently, and print the plan beside every measured point — a number without its plan is a point on an unknown cliff.
