@@ -200,6 +200,19 @@ guest's answer, not the data; and a query that SEARCHES `request_board.search`
 searches only what its caller may read. The view calls both functions as the
 caller, so `mokawlon_ro`, which reads it, holds EXECUTE on them by name.
 
+**The gate binds readers of the view, and nothing else (0306, rev's H5-0a round).**
+0305's header says the description is in the view "three times" and that "not to
+search engines" follows from the gate "and needs no second mechanism". Both were
+false: the ADDRESS was a fourth copy — D3 minted `slug` from the brief's opening
+words, so the sitemap handed a crawler the text the page withholds — and it needed
+a second mechanism, which is that `createRequest` now mints it from the first
+trade's label and the city, as the ETL does. An address cannot be gated per caller,
+so it must carry nothing gated. The other doors 0306 closed are the same lesson:
+anything that reads `requests` itself instead of the view — D19 (`myOffers`), a
+completed job's default title — has to ask `request_details_visible` itself, or
+not read `details` at all. The header stays as applied (its sha is recorded); this
+paragraph is the correction.
+
 ## Layout
 
 ```

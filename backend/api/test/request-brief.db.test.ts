@@ -14,6 +14,7 @@ import { makeSigner, makeVerifier } from '../src/tokens.ts';
 import { jwkSet } from '../src/jwks.ts';
 import type { AuthDeps } from '../src/auth-config.ts';
 import { describeRejection } from '../../core/src/errors.ts';
+import { requestSitemap } from '../../core/src/requests.ts';
 
 const CONN = process.env.DATABASE_URL ?? '';
 const REQUIRED = process.env.MK_DB_OPTIONAL !== '1';
@@ -208,3 +209,62 @@ describe('H5-0a: a project\'s description is for contractors, on D1 and D2', () 
     } finally { await app.close(); }
   });
 });
+
+describe('rev\'s H5-0a doors: the description reaches nobody by another way', () => {
+  test('F1: THE ADDRESS IS THE TRADE AND THE PLACE, never the brief\'s words — on the card, the page and the sitemap a crawler reads', async (t) => {
+    if (needDb(t)) return; const app = serve();
+    try {
+      // Minted at D3 in `before`: the brief begins «صب سقف الملحق …».
+      for (const word of ['صب', 'سقف', 'الملحق']) assert.ok(!projectSlug.split('-').includes(word), `the address carries «${word}»: ${projectSlug}`);
+      const { rows: [n] } = await owner!.query(
+        `SELECT (SELECT label FROM trades WHERE id = $1) AS trade, (SELECT name_ar FROM cities WHERE id = $2) AS city`, [trade, city]);
+      const first = (w: string) => w.replace(/[\u064B-\u0652\u0640]/g, '').split(/[^\u0621-\u064AA-Za-z0-9]+/).filter(Boolean)[0];
+      assert.ok(projectSlug.startsWith(`${first(n.trade)}-`), `the address does not lead with the trade: ${projectSlug}`);
+      assert.ok(projectSlug.includes(first(n.city)), `the address does not carry the city: ${projectSlug}`);
+      // The same address everywhere a visitor or a crawler meets it.
+      assert.equal((await cardOf(app, APP)).card.details, null);
+      const card = (await app.inject({ method: 'GET', url: `/api/v1/requests?trade=${trade}&limit=50`, headers: APP })).json()
+        .items.find((c: { id: string }) => c.id === projectId);
+      assert.equal(card.slug, projectSlug);
+      const map = await requestSitemap({ query: async (sql: string, params?: readonly unknown[]) => ({ rows: (await pool!.query(sql, params as unknown[])).rows }) });
+      const entry = map.find((e) => e.slug === projectSlug);
+      assert.ok(entry, 'the project is not in the sitemap — the check below would prove nothing');
+      assert.ok(!entry.slug.includes('سقف'));
+    } finally { await app.close(); }
+  });
+
+  test('F2: A QUOTE IS A CONTRACTOR\'S — D13 refuses a signed-in customer by name, and files nothing', async (t) => {
+    if (needDb(t)) return; const app = serve();
+    try {
+      const res = await app.inject({ method: 'PUT', url: `/api/v1/requests/${projectId}/applications/me`,
+        headers: browser.headers, payload: { message: 'عرض من عميل', price: 1000 } });
+      assert.equal(res.statusCode, 409, res.body);
+      assert.deepEqual(res.json(), { error: { code: 'conflict', reason: 'not_a_contractor' } });
+      const offers = await app.inject({ method: 'GET', url: '/api/v1/me/offers', headers: browser.headers });
+      assert.equal(offers.statusCode, 200, offers.body);
+      assert.equal(offers.json().items.length, 0, 'a refused quote was filed anyway');
+    } finally { await app.close(); }
+  });
+
+  test('F2: «عروضي» ASKS THE GATE — the quote\'s author reads the description while a contractor, and not once the profile is gone', async (t) => {
+    if (needDb(t)) return; const app = serve();
+    try {
+      const filed = await app.inject({ method: 'PUT', url: `/api/v1/requests/${projectId}/applications/me`,
+        headers: contractor.headers, payload: { message: 'عرضي', price: 25000 } });
+      assert.equal(filed.statusCode, 200, filed.body);
+      const offerOf = async () => (await app.inject({ method: 'GET', url: '/api/v1/me/offers', headers: contractor.headers }))
+        .json().items.find((o: { requestId: string }) => o.requestId === projectId);
+      assert.equal((await offerOf()).request.details, DETAILS.slice(0, 200), 'the control: a contractor reads it');
+      await owner!.query('DELETE FROM contractor_profiles WHERE account_id = $1', [contractor.id]);
+      try {
+        const o = await offerOf();
+        assert.ok(o, 'the offer is not listed at all — the check below would prove nothing');
+        assert.ok(Object.hasOwn(o.request, 'details'));
+        assert.equal(o.request.details, null, 'an account with no contractor profile read the description through D19');
+      } finally {
+        await owner!.query('INSERT INTO contractor_profiles (account_id) VALUES ($1)', [contractor.id]);
+      }
+    } finally { await app.close(); }
+  });
+});
+

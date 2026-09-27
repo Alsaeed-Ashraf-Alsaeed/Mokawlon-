@@ -1,17 +1,9 @@
 // منصة مقاولون
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-
-vi.mock("@/components/nav/AppLink", async () => {
-  const react = await import("react");
-  return {
-    AppLink: ({ href, className, children }: { href: string; className?: string; children?: React.ReactNode }) =>
-      react.createElement("a", { href, className }, children),
-  };
-});
 
 import { RequestDescription } from "@/components/RequestDescription";
 
@@ -23,11 +15,13 @@ import { RequestDescription } from "@/components/RequestDescription";
 const render = (details: string | null) => renderToStaticMarkup(createElement(RequestDescription, { details }));
 
 describe("a project's description on its page", () => {
-  it("WITHHELD: the section stays, says who reads the description, and offers the sign-in", () => {
+  it("WITHHELD: the section stays and says who reads the description, and where — IN THE APP, with no sign-in link", () => {
     const html = render(null);
     expect(html).toContain("تفاصيل المشروع");
-    expect(html).toContain("وصف المشروع يظهر للمقاولين بعد تسجيل الدخول.");
-    expect(html).toContain('href="/login"');
+    expect(html).toContain("وصف المشروع يظهر للمقاولين المسجّلين في تطبيق مقاولون.");
+    // The website reads Postgres as nobody: a contractor who signed in HERE would still see this
+    // line, so a link to /login would promise what the site cannot yet do (rev, H5-0a).
+    expect(html).not.toContain("href=");
     expect(html).not.toMatch(/null|undefined/);
   });
 

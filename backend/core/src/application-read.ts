@@ -143,7 +143,12 @@ export async function quoteWithRounds(
  *  is the CONTRACTOR's row and stays listed either way; Firebase showed an orphaned offer
  *  the same way, since a collection-group query does not know its parent is gone. */
 export interface MyOffer extends QuoteRow {
-  request: { id: string; slug: string; details: string; status: string; cityId: number | null } | null;
+  /**
+   * `details` is `null` when the caller may not read the description (0305): D19 reads the base
+   * table, so it asks `request_details_visible` itself — a quote's author whose contractor profile
+   * is gone reads it as a customer would (rev, H5-0a F2).
+   */
+  request: { id: string; slug: string; details: string | null; status: string; cityId: number | null } | null;
 }
 
 /**
@@ -170,7 +175,9 @@ export async function myOffers(
   if (after) { params.push(after.key, after.id); keyset = 'AND (a.filed_at, a.id) < ($3::timestamptz, $4::uuid)'; }
   const { rows } = await tx.query(
     `SELECT ${QUOTE_COLUMNS}, a.filed_at::text AS sort_key,
-            r.id AS request_id_seen, r.slug AS request_slug, r.details AS request_details,
+            r.id AS request_id_seen, r.slug AS request_slug,
+            -- THE BASE TABLE, so the gate is asked here (rev, H5-0a F2): 0305 decides by the caller.
+            CASE WHEN request_details_visible(r.customer_id) THEN r.details END AS request_details,
             r.status::text AS request_status, r.city_id AS request_city
        ${QUOTE_FROM}
        LEFT JOIN requests r ON r.id = a.request_id AND r.deleted_at IS NULL
@@ -183,7 +190,9 @@ export async function myOffers(
     ...quoteRow(r),
     request: r.request_id_seen === null || r.request_id_seen === undefined ? null : {
       id: String(r.request_id_seen), slug: String(r.request_slug),
-      details: String(r.request_details ?? '').slice(0, 200), status: String(r.request_status),
+      details: r.request_details === null || r.request_details === undefined
+        ? null : String(r.request_details).slice(0, 200),
+      status: String(r.request_status),
       cityId: r.request_city === null || r.request_city === undefined ? null : Number(r.request_city),
     },
   }));

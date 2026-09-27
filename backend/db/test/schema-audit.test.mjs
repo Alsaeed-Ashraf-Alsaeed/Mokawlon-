@@ -3421,6 +3421,10 @@ describe('a grant cannot be talked into anything', () => {
         // 36: `account_is_live` decides WHETHER a contractor is announced a project (0264): a
         // predicate over the account, kept nowhere.
         'account_is_live',
+        // H5-0a fix: `request_details_visible` decides whether a READER may see a project's
+        // description (0305) — D19 asks it in its SELECT — and its answer is shown or withheld,
+        // never stored.
+        'request_details_visible',
         // 39: `can_review` is the button's question — whether a review may be written now — read
         // by core for F2 and kept nowhere (0271).
         'can_review']],

@@ -144,6 +144,10 @@ const JOBS = [
   'تركيب مصعد منزلي لثلاثة أدوار مع أعمال الباطون',
   'سباكة كاملة لدورتي مياه وتغيير المواسير القديمة',
   'واجهة حجر طبيعي للمنزل مع إضاءة خارجية',
+  // Three more for 0306's cases: a contractor's own project, and a customer refused on two.
+  'بناء غرفة حارس عند مدخل الاستراحة مع دورة مياه صغيرة',
+  'تركيب ألواح عزل حراري لسقف المستودع الخلفي',
+  'صبغ الأسوار الخارجية وإصلاح تشققات اللياسة',
 ];
 let n = 0;
 /** A project the moderator has opened, which is the only state a quote may be filed against. */
@@ -288,14 +292,28 @@ describe('filing a quote (D13)', () => {
     await app.close();
   });
 
-  test('the customer cannot quote on their own project', async (t) => {
+  test('a contractor cannot quote on a project they posted', async (t) => {
     if (needDb(t)) return;
     const app = serve();
-    const id = await openProject(app);
-    assert.deepEqual(refusal(await quote(app, customer, id)),
+    // A contractor may post a project too; quoting on it is the own-project refusal. (Before 0306
+    // this was the customer's case; a customer is now refused first, as not a contractor — below.)
+    const id = await openProject(app, contractor);
+    assert.deepEqual(refusal(await quote(app, contractor, id)),
       { status: 409, code: 'conflict', reason: 'own_project' });
     assert.equal(Number((await owner!.query(
       'SELECT count(*) AS c FROM applications WHERE request_id = $1', [id])).rows[0].c), 0);
+    await app.close();
+  });
+
+  test('a customer — no contractor profile — cannot quote at all, on their own project or anyone\'s (rev, H5-0a F2)', async (t) => {
+    if (needDb(t)) return;
+    const app = serve();
+    for (const id of [await openProject(app), await openProject(app, rival)]) {
+      assert.deepEqual(refusal(await quote(app, customer, id)),
+        { status: 409, code: 'conflict', reason: 'not_a_contractor' });
+      assert.equal(Number((await owner!.query(
+        'SELECT count(*) AS c FROM applications WHERE request_id = $1 AND contractor_id = $2', [id, customer.id])).rows[0].c), 0);
+    }
     await app.close();
   });
 

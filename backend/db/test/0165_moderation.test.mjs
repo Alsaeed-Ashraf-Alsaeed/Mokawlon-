@@ -112,9 +112,13 @@ const requestOf = async (customer) => (await db.query(
   `INSERT INTO requests (customer_id, slug, status, published_at)
    VALUES ($1, $2, 'open', now()) RETURNING id`,
   [customer, `req-${++seq}-${Math.floor(seq * 104729) % 100000}`])).rows[0].id;
-const applies = async (contractor, customer) => db.query(
-  `INSERT INTO applications (request_id, contractor_id) VALUES ($1, $2)`,
-  [await requestOf(customer), contractor]);
+// A bid is a contractor's (0306: `trg_applications_gate` refuses an account with no contractor
+// profile), so the bidder is made one first — the moderator who bid on a job was a contractor.
+const applies = async (contractor, customer) => {
+  await db.query('INSERT INTO contractor_profiles (account_id) VALUES ($1) ON CONFLICT (account_id) DO NOTHING', [contractor]);
+  return db.query(`INSERT INTO applications (request_id, contractor_id) VALUES ($1, $2)`,
+    [await requestOf(customer), contractor]);
+};
 const reports = (reporter, reported) => db.query(
   `INSERT INTO reports (reporter_id, reported_id, kind, reason) VALUES ($1, $2, $3, $4)`,
   [reporter, reported, KIND, WHY]);

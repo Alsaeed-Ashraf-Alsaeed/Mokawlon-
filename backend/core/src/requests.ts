@@ -76,6 +76,11 @@
 // the caller its transaction names, so this module has no flag to pass and none
 // to forget: called on the pool it answers as a guest, called inside `withActor`
 // it answers as that account. `search`, the same words folded, is withheld with it.
+//
+// AND THE ADDRESS CARRIES NONE OF IT (rev, H5-0a F1). `slug` was minted from the brief's opening
+// words, which put the withheld text in every card's link and in the sitemap below; `createRequest`
+// now mints it from the first trade and the city. An address is the same for every caller, so it
+// can hold nothing a caller may be refused.
 import { type Queryer } from './contractors.ts';
 import {
   encodeCursor as encode, decodeCursor as decode, cursorFor, BadCursorError,

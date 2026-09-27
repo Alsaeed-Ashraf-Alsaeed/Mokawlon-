@@ -311,6 +311,9 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
       case 'unknown': case 'unknown_request': return fail(reply, 404, 'not_found');
       case 'not_open': return fail(reply, 409, 'conflict', { reason: 'not_open' });
       case 'own_project': return fail(reply, 409, 'conflict', { reason: 'own_project' });
+      // A quote is a contractor's (rev, H5-0a F2): 409 with the reason, as every other door that
+      // asks for a contractor profile answers (me-routes).
+      case 'not_a_contractor': return fail(reply, 409, 'conflict', { reason: 'not_a_contractor' });
       // The customer has hired on these terms and an engagement exists. Changing the price
       // now would rewrite what was agreed.
       case 'already_approved': return fail(reply, 409, 'conflict', { reason: 'already_approved' });

@@ -1,7 +1,6 @@
 // منصة مقاولون
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
-import { AppLink as Link } from "@/components/nav/AppLink";
 
 /** One block of a request's page: a heading, a rule, and the content. */
 export function DetailSection({
@@ -23,8 +22,11 @@ export function DetailSection({
  * A project's description on its page, in the one of three states it is in:
  *
  *  - WITHHELD (`null`): the database gives the description to a contractor and the project's
- *    own customer only (0305, the owner's answer AM), so the section stays and says who reads
- *    it, with the way to sign in;
+ *    own customer only (0305, the owner's answer AM), so the section stays and says who reads it
+ *    and where. IN THE APP, and with no sign-in link (rev, H5-0a): the website reads Postgres as
+ *    nobody, so a contractor who signed in here would still see this line — a link to /login
+ *    promised what the site cannot yet do. The link comes with the website's own sign-in on the
+ *    new platform;
  *  - EMPTY (`''`): a customer who wrote no brief gets no section at all;
  *  - the text, as written.
  *
@@ -37,10 +39,7 @@ export function RequestDescription({ details }: { details: string | null }) {
     <DetailSection title="تفاصيل المشروع">
       {details === null ? (
         <p className="leading-relaxed text-ink-muted">
-          وصف المشروع يظهر للمقاولين بعد تسجيل الدخول.{" "}
-          <Link href="/login" className="font-semibold text-accent">
-            سجّل دخولك
-          </Link>
+          وصف المشروع يظهر للمقاولين المسجّلين في تطبيق مقاولون.
         </p>
       ) : (
         <p className="whitespace-pre-line text-lede leading-relaxed text-ink-muted">

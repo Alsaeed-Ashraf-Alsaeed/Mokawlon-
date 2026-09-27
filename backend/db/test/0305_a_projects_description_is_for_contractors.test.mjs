@@ -166,7 +166,15 @@ describe('0305 a project\'s description is for contractors', () => {
     const TEXT = ['accessNotes', 'buildingType', 'fromCity', 'hardDeadline', 'poolSize', 'toCity'];
     const keys = (await db.query(
       "SELECT DISTINCT key FROM spec_fields WHERE catalogue = 'project' ORDER BY key")).rows.map((r) => r.key);
-    assert.equal(keys.length, 93, 'the project catalogue changed size — re-read the six text keys below');
+    assert.equal(keys.length, 93,
+      'the project catalogue changed size. For each new key ask whether its values are BOUNDED: its kind '
+      + 'must be one request_specs_without_text keeps (0306: integer, decimal, boolean, choice, multiChoice) '
+      + 'or it is withheld — a new free-text key joins the six named below, and a new KIND is withheld until '
+      + 'somebody decides it is bounded and adds it there');
+    const kinds = (await db.query(
+      "SELECT DISTINCT kind FROM spec_fields WHERE catalogue = 'project' ORDER BY kind")).rows.map((r) => r.kind);
+    assert.deepEqual(kinds, ['boolean', 'choice', 'decimal', 'integer', 'multiChoice', 'text'],
+      'the project catalogue has a kind nobody has judged: it is withheld (0306) until it is named in the narrowing');
     const textKeys = (await db.query(
       "SELECT DISTINCT key FROM spec_fields WHERE catalogue = 'project' AND kind = 'text' ORDER BY key")).rows.map((r) => r.key);
     assert.deepEqual(textKeys, TEXT);

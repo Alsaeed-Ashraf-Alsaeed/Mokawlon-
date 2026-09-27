@@ -455,13 +455,16 @@ export function diffBoard(
   }
 
   // BRIEF_WITHHELD, from the two cards alone: the Postgres brief empty where Firestore's is not;
-  // for the heading, Postgres's generic one beside that empty brief and a Firestore heading
-  // that is the start of the Firestore brief — the brief's first line, cut with «…».
+  // for the heading, Postgres's generic one beside that empty brief and a Firestore heading that
+  // IS the Firestore brief's first line, cut at 70 with «…» — `requestTitle`'s rule, exactly.
+  // Not "starts the brief" (rev, H5-0a F4): a TRADE heading the brief happens to begin with —
+  // «سباك» over «سباك لإصلاح تسريب…» — passed that, and declared a card that had lost its trades.
   const withheld = (field: "title" | "meta", f: BoardCard, p: BoardCard): DeclaredClass | null => {
     if (!query.briefWithheld || p.meta !== "" || f.meta === "") return null;
     if (field === "meta") return "BRIEF_WITHHELD";
-    const head = f.title.replace(/…$/, "");
-    return p.title === GENERIC_REQUEST_TITLE && head !== "" && f.meta.startsWith(head) ? "BRIEF_WITHHELD" : null;
+    const first = f.meta.split("\n")[0]?.trim() ?? "";
+    const heading = first.length > 70 ? `${first.slice(0, 70)}…` : first;
+    return p.title === GENERIC_REQUEST_TITLE && first !== "" && f.title === heading ? "BRIEF_WITHHELD" : null;
   };
 
   // What each card SAYS, for the adverts both show.

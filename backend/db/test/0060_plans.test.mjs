@@ -971,6 +971,14 @@ describe('the totals and the finish line are derived', () => {
     assert.ok(await one('SELECT completed_at AS v FROM engagements WHERE id=$1', [p.eng]));
     assert.equal(await one(
       'SELECT count(*)::int AS v FROM contractor_jobs_done WHERE engagement_id=$1', [p.eng]), 1);
+    // THE TITLE IS THE PROJECT'S FIRST TRADE, NEVER ITS DESCRIPTION (0306, rev's latent finding):
+    // `contractor_jobs_done` is world-readable, and the description is a contractor's and the
+    // customer's alone (0305). This project has no trade, so the title is the generic word.
+    const { rows: [job] } = await db.query(
+      `SELECT j.title, r.details FROM contractor_jobs_done j JOIN engagements e ON e.id = j.engagement_id
+         JOIN requests r ON r.id = e.request_id WHERE j.engagement_id = $1`, [p.eng]);
+    assert.notEqual(job.title, job.details.slice(0, 200), 'the job record carries the description');
+    assert.equal(job.title, 'مشروع');
   });
 
   test('a wrong contractor is corrected by cancelling, and the right one is credited', async () => {

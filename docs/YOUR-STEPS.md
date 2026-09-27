@@ -51,7 +51,25 @@ taken; each is cheap to reverse while nothing is live, and none widens what the 
 | a migrated photograph on an edit | **kept by its address** — a seller editing an old listing, property, announcement or project keeps the photographs Firebase had, without picking them again | On Firebase a seller edits without re-picking; without this, an old advert could not carry its photographs through its first edit on the new platform, and the seller would have had to pick every one again. Built (0302, H4i). Reversing it means sellers re-pick every old photograph on their first edit |
 | the projects board in the new app | **open projects only**, as the new website's board already is. The Firebase app's «الكل» and «المغلقة» chips do not come to the new app's board. The customer still sees every project of theirs in «طلباتي», and a contractor still reaches the projects they quoted on from «عروضي» | A closed or finished project cannot take a quote, and the new platform's board was built open-only on purpose (its view holds open rows alone). Reversing it is a change to that view and its sort, then the two chips come back — about a day |
 | who posted a project | **not shown** on the public board or the public project page in the new app — no name, no photo — as on the new website's project pages. The Firebase app shows both on the card and the page | The new platform withholds who posted a project from people who have not dealt with them; the customer's identity reaches a contractor with the hire. Reversing it is one join and two fields, but it is a disclosure: say so if you want the names back |
-| a project's description | **only for a signed-in contractor** — your answer AM (12 September), built in H5-0a (migration 0305) now that sign-in exists on the new platform. The free-text answers to the form's questions («ملاحظات على الوصول», «النقل من», …) go with it, since a number typed there is a number typed into the description. A visitor, a search engine and a signed-in customer see the project's trades, city, budget and date, and a line inviting a contractor to sign in | The page stays indexed, as the AM note below says; only the description is gated. What it costs: a customer browsing other people's projects does not read their descriptions either — AM said contractors. A customer always reads their own |
+| a project's description | **only for a signed-in contractor** — your answer AM (12 September), built in H5-0a (migration 0305) now that sign-in exists on the new platform. The free-text answers to the form's questions («ملاحظات على الوصول», «النقل من», …) go with it, since a number typed there is a number typed into the description. A visitor, a search engine and a signed-in customer see the project's trades, city, budget and date, and a line saying the description is for signed-in contractors. A project's page address is made from its trade and city, never from its description (a first version used the description's opening words and so put them in the sitemap; fixed before anything went live) | The page stays indexed, as the AM note below says; only the description is gated. What it costs: a customer browsing other people's projects does not read their descriptions either — AM said contractors. A customer always reads their own. **Worth knowing:** "contractor" is chosen by the person at sign-up, so the gate keeps the description from search engines and signed-out visitors, not from somebody willing to register as a contractor |
+
+## Open, 27 September 2026 — yours to decide
+
+**The site photographs on a project's public page.** A project's page on the new platform shows the
+customer's photographs of the site — often the inside of their home — to everyone, as the Firebase
+app and website do today, with the city and the district beside them. Your answer AM covered the
+description, not the photographs, so nothing was changed. Four options:
+
+| option | what a visitor sees | what it costs |
+|---|---|---|
+| **a · leave them public** (what happens if you say nothing) | the photographs, as today | nothing to build; a photograph of a home stays on an indexed page |
+| **b · site photos for contractors only** | the «الشكل المطلوب» inspiration pictures, not the site photos | a day's work. The files stay at public addresses, so the gate hides them from visitors and search engines, not from anyone who already has a picture's address |
+| **c · both kinds for contractors only** | no photographs | the same day, and the page looks bare to a visitor |
+| **d · private files with signed addresses** | as b or c, and a picture's address stops working for anyone not allowed | the most work: the files move to a private store and every view asks for a short-lived address |
+
+My recommendation is **b**: a picture of somebody's kitchen tied to their district is a person's,
+like the map pin the platform already withholds, while the inspiration pictures are other people's
+finished work. Say a letter.
 
 ## Open, 19 September 2026
 

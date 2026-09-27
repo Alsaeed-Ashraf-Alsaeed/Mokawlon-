@@ -406,6 +406,11 @@ describe("BRIEF_WITHHELD: a Postgres request card prints no brief (0305), declar
     const lost = diffBoard(board, { cards: [req("fs1", "سباك", BRIEF)], exhausted: true },
       { cards: [req("s1", "طلب مشروع", "")], exhausted: true }, slugOf);
     expect(lost.map((x) => [x.detail?.split(":")[0], x.declared])).toEqual([["title", null], ["meta", "BRIEF_WITHHELD"]]);
+    // Rev's probe (H5-0a F4): a TRADE heading the brief happens to begin with is not the brief's
+    // first line — Postgres lost the trades, and that is reported.
+    const tradeLed = diffBoard(board, { cards: [req("fs1", "سباك", "سباك لإصلاح تسريب في الحمام")], exhausted: true },
+      { cards: [req("s1", "طلب مشروع", "")], exhausted: true }, slugOf);
+    expect(tradeLed.find((x) => x.detail?.startsWith("title"))?.declared).toBeNull();
     // A non-generic Postgres heading that differs is never covered.
     const heading = diffBoard(board, { cards: [req("fs1", "ترميم مطبخ كامل", BRIEF)], exhausted: true },
       { cards: [req("s1", "كهربائي", "")], exhausted: true }, slugOf);

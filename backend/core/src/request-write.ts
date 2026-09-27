@@ -226,15 +226,27 @@ export async function createRequest(
     [draft.details, DUPLICATE_SIMILARITY, [...c.tradeIds].sort((a, b) => a - b)]);
   if (dupe) return { outcome: 'duplicate_request' };
 
+  // THE ADDRESS IS MINTED FROM THE FIRST TRADE AND THE PLACE, NEVER FROM THE WORDS (rev, H5-0a
+  // F1). It was `slugFor(draft.details, …)` — the brief's opening five words — so the one field
+  // AM withholds from a visitor and a search engine (0305) was in every address: on the card's
+  // link, the page's canonical, and the sitemap a crawler reads. An address cannot be gated per
+  // caller, so it must carry nothing gated. The ETL mints the same way (`[firstTrade, place]`,
+  // load/requests.mjs), and the edit door never re-mints, so what an address says is what the
+  // project was filed under — «سباك الرياض», never «اتصل على …».
+  const { rows: [named] } = await tx.query(
+    `SELECT (SELECT label FROM trades WHERE id = $1) AS trade,
+            (SELECT name_ar FROM cities WHERE id = $2) AS city`,
+    [c.tradeIds[0] ?? null, c.cityId]);
+  const addressWords = [named?.trade, named?.city]
+    .filter((w): w is string => typeof w === 'string' && w !== '').join(' ') || 'مشروع';
+
   // EVERYTHING FROM HERE IS ONE UNIT.
   await tx.query('SAVEPOINT request_write');
   let made: { id: string; slug: string } | null = null;
   for (let attempt = 1; made === null; attempt++) {
     await tx.query('SAVEPOINT request_address');
     try {
-      // The address is minted from the project's own words. `details` is up to 4,000
-      // characters, so only the opening is a name — `slugFor` takes what it needs.
-      const slug = slugFor(draft.details, mint());
+      const slug = slugFor(addressWords, mint());
       const { rows: [row] } = await tx.query(
         `INSERT INTO requests (customer_id, slug, details, city_id, region_id, district_id,
                                location, location_url, project_type_key, contract_scope,

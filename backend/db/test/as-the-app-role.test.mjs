@@ -1032,10 +1032,18 @@ describe('a quote is decided by the customer who asked, through one door', () =>
     mine = (await owner.query(
       `INSERT INTO applications (request_id, contractor_id, price) VALUES ($1,$2,50000) RETURNING id`,
       [req, fixture.contractor])).rows[0].id;
-    // A rival whose quote the platform already rejected: the self-hire case.
-    rivalApp = (await owner.query(
-      `INSERT INTO applications (request_id, contractor_id, price) VALUES ($1,$2,40000) RETURNING id`,
-      [req, fixture.stranger])).rows[0].id;
+    // A rival whose quote the platform already rejected: the self-hire case. Loaded the way the
+    // ETL loads an old quote: `fixture.stranger` has no contractor profile, and since 0306 the gate
+    // refuses a NEW quote from such an account — which is not what this block is about, and making
+    // the shared stranger a contractor would change what every other block measures.
+    await owner.query('BEGIN');
+    try {
+      await owner.query("SELECT set_config('app.role', 'etl', true)");
+      rivalApp = (await owner.query(
+        `INSERT INTO applications (request_id, contractor_id, price) VALUES ($1,$2,40000) RETURNING id`,
+        [req, fixture.stranger])).rows[0].id;
+      await owner.query('COMMIT');
+    } catch (e) { await owner.query('ROLLBACK'); throw e; }
     await owner.query(
       `UPDATE applications SET status='rejected', decided_at=now() WHERE id=$1`, [rivalApp]);
   });

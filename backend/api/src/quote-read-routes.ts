@@ -123,7 +123,7 @@ export function registerQuoteReadRoutes(app: FastifyInstance, deps: AuthRouteDep
           properties: {
             items: { type: 'array', items: { ...QUOTE_ROW, properties: { ...QUOTE_ROW.properties,
               request: { type: ['object', 'null'],
-                properties: { id: { type: 'string' }, slug: { type: 'string' }, details: { type: 'string' },
+                properties: { id: { type: 'string' }, slug: { type: 'string' }, details: { type: ['string', 'null'] },
                               status: { type: 'string' }, cityId: { type: ['integer', 'null'] } },
                 required: ['id', 'slug', 'details', 'status', 'cityId'] } },
               required: [...QUOTE_ROW.required, 'request'] } },

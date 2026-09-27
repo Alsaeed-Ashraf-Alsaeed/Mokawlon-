@@ -220,6 +220,9 @@ export function requestDetailFromCore(
  * The page's meta description — what a search result prints under the title. The brief's first
  * 155 characters; and when there is no brief, or it was withheld (0305), a sentence that says only
  * what the page shows a visitor, so a search engine never reads text the page would not show it.
+ * The canonical beside it is the page's address, which since rev's H5-0a round is minted from the
+ * trade and the city, never from the brief — before that, the address carried the brief's opening
+ * words and this sentence was false.
  */
 export function metaDescription(v: RequestDetailView): string {
   return (v.details ?? "").slice(0, 155) ||

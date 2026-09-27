@@ -138,6 +138,15 @@ const values = (d: QuoteDraft): unknown[] => [
 export async function fileQuote(
   tx: Queryer, requestId: string, draft: QuoteDraft,
 ): Promise<FileOutcome> {
+  // A QUOTE IS A CONTRACTOR'S (rev, H5-0a F2). Nothing asked it: D13 needed only a sign-in, so a
+  // customer could file one — and «عروضي» then read them the project's description, the text 0305
+  // gives a contractor and the project's own customer only. The refusal was named in `Refusal` and
+  // never returned. Asked first, about the caller alone, so it says nothing about the project.
+  // `trg_applications_gate` refuses the same insert in the database, after its ETL bypass.
+  const { rows: [pro] } = await tx.query(
+    'SELECT 1 AS ok FROM contractor_profiles WHERE account_id = app_account_id()');
+  if (!pro) return { outcome: 'not_a_contractor' };
+
   // The project, and the three questions the gate would raise on — asked first so each has a
   // name. `deleted_at` is checked here because the gate tests it too and a withdrawn project
   // is not a missing one to anybody but this answer.
