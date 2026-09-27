@@ -1724,7 +1724,7 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
               // says "فتح المحادثة" and two doors to one thread is clutter —
               // and on a quote without the contractor's phone, which is the
               // chat's only address for them (H5-1b-3).
-              if (!application.isApproved && _phoneKeyed(application))
+              if (!application.isApproved && _phoneKeyed(application)) ...<Widget>[
                 Expanded(
                   child: OutlinedButton(
                     onPressed: () => _message(application),
@@ -1733,8 +1733,8 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
                             .copyWith(color: MyStyles.c2, fontSize: 12.r)),
                   ),
                 ),
-              if (!application.isApproved && _phoneKeyed(application))
                 SizedBox(width: 8.w),
+              ],
               // A withdrawn or lapsed offer keeps its profile link — the
               // customer may still want the contractor — but loses the accept
               // button. There is nothing left to accept at that price, and a

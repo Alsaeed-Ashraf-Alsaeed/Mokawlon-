@@ -32,6 +32,7 @@ import 'package:real_state/ui/widgets/moderation/moderation_menu.dart';
 import 'package:real_state/ui/widgets/project_plan/plan_entry_card.dart';
 import 'package:real_state/ui/widgets/quotes/negotiation_thread.dart';
 import 'package:real_state/ui/widgets/quotes/site_visit_card.dart';
+import 'package:real_state/ui/widgets/reviews/review_widgets.dart';
 
 // Declared in backend/etl/fixtures/known-numbers.txt.
 const String _c1 = '+966552160050', _c2 = '+966552160051', _customer = '+966552160053';
@@ -118,6 +119,13 @@ class _Owner extends UsersCubit {
   Future<bool> hasReviewed({required String subjectPhone, required String projectDate}) async {
     reviewedAsked.add(subjectPhone);
     return false;
+  }
+
+  /// The completion landed, as the real one marks it (its store is not this test's).
+  @override
+  Future<bool> completeAskedServiceFromCubit({required AskedService askedService, required ServiceApplication approved}) async {
+    askedService.status = AskedServiceStatus.completed;
+    return true;
   }
 }
 
@@ -300,6 +308,27 @@ void main() {
     }));
     expect(<String>[card.apiId, card.name, card.imageUrl, card.phone], <String>['c-1', 'مقاول', 'https://x/c.webp', '']);
     expect(profileNeedsFetch(card), isTrue, reason: 'a card with no phone is fetched whole by the page');
+  });
+
+  testWidgets('COMPLETING A HIRE ON AN API PROJECT opens no review composer after it — the review store keys a phone the quote does not carry; with a phone it opens (the control)', (WidgetTester tester) async {
+    Future<void> complete() async {
+      await tester.ensureVisible(find.text('تم إنجاز المشروع'));
+      await tester.tap(find.text('تم إنجاز المشروع'));
+      await _settle(tester);
+      await tester.tap(_inDialog('نعم، اكتمل'));
+      await _settle(tester);
+    }
+
+    await _pump(tester, _ownApiRow(status: 'inProgress'),
+        _Owner(_Quotes(negotiates: false, rows: <ServiceApplication>[_apiQuote('a', status: 'approved')])));
+    await complete();
+    expect(find.text('تم تسجيل إنجاز المشروع مع مقاول a.'), findsOneWidget, reason: 'the completion landed');
+    expect(find.byType(ReviewComposerSheet), findsNothing);
+
+    await _pump(tester, _ownFirestoreRow(status: 'inProgress'),
+        _Owner(_Quotes(negotiates: true, rows: <ServiceApplication>[_phoneQuote(_c1, status: 'approved')])));
+    await complete();
+    expect(find.byType(ReviewComposerSheet), findsOneWidget);
   });
 
   testWidgets('A COMPLETED API PROJECT asks no review question and offers no review — the review store keys a phone the quote does not carry; with a phone it does both (the control)', (WidgetTester tester) async {

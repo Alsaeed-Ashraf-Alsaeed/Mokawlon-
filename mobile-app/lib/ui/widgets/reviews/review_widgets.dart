@@ -727,21 +727,29 @@ class _ReviewComposerSheetState extends State<ReviewComposerSheet> {
                   // Kept from the screen this replaces. A review is published
                   // under somebody else's name on a page they sell work from,
                   // and the app's own terms make the reviewer answerable for it.
-                  CheckboxListTile(
-                    value: _sworn,
-                    onChanged: (bool? value) =>
-                        setState(() => _sworn = value ?? false),
-                    contentPadding: EdgeInsets.zero,
-                    controlAffinity: ListTileControlAffinity.leading,
-                    activeColor: AppTheme.accent,
-                    title: Text(
-                      'أقر بأن هذا التقييم يعبّر عن تجربة حقيقية، وأتحمل '
-                      'مسؤوليته كاملة.',
-                      textAlign: TextAlign.right,
-                      style: TextStyle(
-                        fontSize: 11.r,
-                        height: 1.6,
-                        color: AppTheme.textSecondary,
+                  //
+                  // On its own Material: a tile paints its ink on the nearest
+                  // one, and the sheet's white box sat between them — the tap
+                  // left no ripple, and every open tripped Flutter's ListTile
+                  // assertion in a debug build.
+                  Material(
+                    type: MaterialType.transparency,
+                    child: CheckboxListTile(
+                      value: _sworn,
+                      onChanged: (bool? value) =>
+                          setState(() => _sworn = value ?? false),
+                      contentPadding: EdgeInsets.zero,
+                      controlAffinity: ListTileControlAffinity.leading,
+                      activeColor: AppTheme.accent,
+                      title: Text(
+                        'أقر بأن هذا التقييم يعبّر عن تجربة حقيقية، وأتحمل '
+                        'مسؤوليته كاملة.',
+                        textAlign: TextAlign.right,
+                        style: TextStyle(
+                          fontSize: 11.r,
+                          height: 1.6,
+                          color: AppTheme.textSecondary,
+                        ),
                       ),
                     ),
                   ),
