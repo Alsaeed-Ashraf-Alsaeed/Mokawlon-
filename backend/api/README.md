@@ -231,7 +231,7 @@ born pending or sent back to pending by an edit — as they hear of a report (02
 the draft takes in the draft's own names and each photograph as `{uploadId, url}` — what `PUT`
 needs to put the listing back as it stands; sent back unchanged it saves unchanged, and the test
 does exactly that. A photograph the migration carried over as an address has `uploadId: null`,
-so an edit sends it again. A stranger's listing is 404, approved ones included: the app role
+and an edit keeps it as `{keep: url}` in `photos` (H4i). A stranger's listing is 404, approved ones included: the app role
 CAN read every approved row, so the query's own `owner_id` is the only layer, and the test builds
 that. `POST /api/v1/listings` refuses the eleventh listing waiting for review, `409 {reason:
 'too_many_pending'}` — the app's own number (`ListingsCubit.maxPendingPerUser`), now held for
@@ -317,8 +317,8 @@ rule sitting in a client's timezone.
 
 `GET /api/v1/me/properties/:id` is one of them whole, for the edit form (H4e-1): every field the draft
 takes, and each photograph as `{uploadId, url}` — what `PUT` needs to put the advertisement back as it
-stands, since G8 replaces it and takes its photographs as uploads. A photograph the migration carried
-over as an address has `uploadId: null`, so an edit sends it again. A stranger's is 404, approved ones
+stands, since G8 replaces it. A photograph the migration carried over as an address has `uploadId: null`,
+and an edit keeps it as `{keep: url}` in `photos` (H4i). A stranger's is 404, approved ones
 included: the app role CAN read every approved row, so the query's own `owner_id` is the only layer,
 and the test builds that.
 
@@ -365,9 +365,9 @@ it is; `0251_ad_photos.test.mjs` holds them identical and permits exactly that o
 and `sponsored_ads` has no `deal_status` at all — and it can never be refused, because there
 is no licence here to have lapsed. `DELETE /api/v1/ads/:id` withdraws it: soft, final, and it
 detaches the pictures. `GET /api/v1/me/ads` and `/me/ads/:id` are the publisher's own, in
-whatever state each is in, each photograph as `{uploadId, url}` (H4f-1): I4 replaces the announcement
-and takes its photographs as uploads, so the edit form needs both, and a photograph the migration
-carried over as an address has `uploadId: null`, so an edit sends it again. `GET /api/v1/admin/ads?status` is the queue, oldest first and
+whatever state each is in, each photograph as `{uploadId, url}` (H4f-1): I4 replaces the announcement,
+so the edit form needs both, and a photograph the migration carried over as an address has
+`uploadId: null`, which an edit keeps as `{keep: url}` in `photos` (H4i). `GET /api/v1/admin/ads?status` is the queue, oldest first and
 withdrawn rows excluded, and `POST /api/v1/admin/ads/:id/decision` decides one.
 
 **THE PUBLISHER'S NOTICE IS THE ONLY COPY IN THIS BACKEND WITH NO FIREBASE ORIGINAL.**
@@ -391,8 +391,8 @@ silently extend a run window a publisher was already sold.
 **A project is the fourth write surface and the least like the others** (batch 28, 0254).
 `POST /api/v1/requests` and `PATCH /api/v1/requests/:id`, with `GET /api/v1/me/requests` and
 `/me/requests/:id` — the latter with each photograph of both galleries as `{uploadId, url}` (H4g-1), since
-D4 replaces the galleries and takes their photographs as uploads, and a photograph the migration
-carried over as an address has `uploadId: null`, so an edit sends it again; and with EVERY field D4
+D4 replaces the galleries, and a photograph the migration carried over as an address has
+`uploadId: null`, which an edit keeps as `{keep: url}` in its gallery's list (H4i); and with EVERY field D4
 takes — `locationUrl`, `lat`/`lng`, `specs` as stored — because D4 replaces the row wholesale, so a
 form built from anything less would save a wipe of what it was not shown (H4g-1b; the test sends
 the detail straight back and reads it unchanged). Four differences a reader coming from the three
@@ -466,6 +466,28 @@ project, charged only for a flip that happens and before anything is written, re
 `toggle_limit`. The bound is on the flips rather than on the notices because coalescing the
 notices of a STATE FLIP is lossy — close, then reopen inside a window, and the applicant's latest
 notice would say «closed» about an open project. Closing by mistake and reopening always fits.
+
+**An edit keeps the photographs the migration carried over** (H4i, 0302). The ETL mints no upload
+for a migrated photograph — every loader writes the address with `upload_id` NULL — and each photo
+door rewrote a gallery from uploads alone, so from the write flip on every pre-cutover listing,
+advertisement, announcement and project refused its first API edit until the seller re-picked every
+photograph. So a draft may name a gallery as ONE ORDERED LIST instead of its uploads — `photos` on
+the three boards, `sitePhotos` and `inspirationPhotos` on a project — whose entries are
+`{uploadId}` or `{keep: url}`, and each gallery is named exactly one way (both, or neither, is a
+400). The order is the point: ordinal 1 is the cover every card shows. Core sends a list that keeps
+something to a `*_photos_put` door and every other list to the unchanged `*_photos_set` door, and
+a keep is accepted only for an address THIS row holds with no upload behind it:
+
+    photo_gone         409 conflict — not this row's address-only photograph: another row's, or one an edit elsewhere dropped
+    photo_has_upload   409 conflict — an uploaded photograph's address sent as a keep; it travels as its upload
+    duplicate_photo    422 — one photograph twice, an id in capitals included, which `uniqueItems` cannot see
+
+The first two read «close the form and open it again» in the app's table. A create holds nothing to
+keep, so a keep there is `photo_gone`. Floors and ceilings count kept and new together. The repeat
+is refused in core, before either door, because the three boards' `_set` doors would store it
+twice: before H4i a capitalised repeat through `uploadIds` saved one photograph twice, and now both
+fields answer it alike. The read side's `{uploadId, url}` entries are refused as a write on
+purpose — an echoed entry does not say which of its halves it means.
 
 **A moderator's second factor (A7) needs `TOTP_KEK`**: 32 bytes of base64, kept with
 the other secrets. Unset, `POST /api/v1/auth/elevate` alone answers 503

@@ -25,6 +25,9 @@
 import type { Queryer } from './listings.ts';
 import { filterListingSpecs, loadFamilies, loadListingCatalogue } from './listing-detail.ts';
 import { slugFor } from './auth.ts';
+import {
+  photoList, keeps, uploadIdsOf, putJson, isKeepRefusal, repeatsAPhoto, type DraftPhoto, type KeepRefusal,
+} from './photo-list.ts';
 
 /** What a client may send. Anything else is the database's or the trigger's to decide. */
 export interface ListingDraft {
@@ -50,13 +53,16 @@ export interface ListingDraft {
   locationUrl?: string;
   deliveryScope?: string | null;
   specs?: Record<string, unknown>;
-  uploadIds: string[];
+  /** Uploads only — every create, and an edit that keeps nothing. Exactly one of this and `photos`. */
+  uploadIds?: string[];
+  /** One ordered list of uploads and kept addresses (H4i, 0302): an edit keeping a migrated photograph. */
+  photos?: DraftPhoto[];
 }
 
 export type CreateOutcome =
   | { outcome: 'created'; id: string; slug: string }
   | { outcome: 'unknown_category' | 'unknown_offer' | 'offer_not_for_category' | 'unknown_unit' | 'unknown_city'
-      | 'unknown_photo' | 'too_many_photos' | 'needs_a_photo' | 'too_many_pending' };
+      | 'unknown_photo' | 'too_many_photos' | 'needs_a_photo' | 'too_many_pending' | KeepRefusal };
 
 const SLUG_ATTEMPTS = 3;
 
@@ -143,7 +149,8 @@ export async function createListing(
 
   // A listing that is not `wanted` needs a photograph, and the deferred floor would raise at
   // COMMIT — after the route has answered on its way out. Said here, by name, first.
-  if (offerGroup !== 'wanted' && draft.uploadIds.length === 0) return { outcome: 'needs_a_photo' };
+  if (offerGroup !== 'wanted' && photoList(draft).length === 0) return { outcome: 'needs_a_photo' };
+  if (repeatsAPhoto(photoList(draft))) return { outcome: 'duplicate_photo' };
 
   // A QUEUE ONE SELLER CANNOT PAPER (H4a). The old marketplace has an account that posted one
   // advert 43 times; the app stopped the eleventh waiting listing on its own side, and a client
@@ -196,11 +203,14 @@ export async function createListing(
     }
   }
 
-  if (draft.uploadIds.length > 0) {
-    const { rows: [set] } = await tx.query(
-      'SELECT outcome, photos FROM listing_photos_set($1, $2::uuid[])', [made.id, draft.uploadIds]);
+  if (photoList(draft).length > 0) {
+    const set = await setPhotos(tx, made.id, photoList(draft));
     switch (set?.outcome) {
       case 'set': break;
+      // A new listing holds no photograph to keep, so a keep here is refused by the door by name.
+      case 'photo_gone': case 'photo_has_upload': case 'duplicate_photo':
+        await tx.query('ROLLBACK TO SAVEPOINT listing_write');
+        return { outcome: set.outcome };
       // The listing was made a moment ago by this same transaction, so `unknown` here is not
       // reachable through the route — it is kept because the door may answer it, and turning
       // an outcome into a thrown error is how a future caller learns about it the hard way.
@@ -217,7 +227,7 @@ export async function createListing(
 export type EditOutcome =
   | { outcome: 'saved'; status: string }
   | { outcome: 'unknown' | 'unknown_category' | 'unknown_offer' | 'offer_not_for_category'
-      | 'unknown_unit' | 'unknown_city' | 'unknown_photo' | 'needs_a_photo' };
+      | 'unknown_unit' | 'unknown_city' | 'unknown_photo' | 'needs_a_photo' | KeepRefusal };
 
 /**
  * H5. An edit sends the listing as it now stands — every field, and the photographs as a
@@ -270,7 +280,8 @@ export async function editListing(
       'SELECT 1 AS ok FROM districts WHERE id = $1 AND city_id = $2', [draft.districtId, cityId]);
     if (!d) return { outcome: 'unknown_city' };
   }
-  if (offerGroup !== 'wanted' && draft.uploadIds.length === 0) return { outcome: 'needs_a_photo' };
+  if (offerGroup !== 'wanted' && photoList(draft).length === 0) return { outcome: 'needs_a_photo' };
+  if (repeatsAPhoto(photoList(draft))) return { outcome: 'duplicate_photo' };
 
   const specs = filterListingSpecs(
     await loadListingCatalogue(tx), await loadFamilies(tx),
@@ -308,13 +319,13 @@ export async function editListing(
     return { outcome: 'unknown' };
   }
 
-  const { rows: [set] } = await tx.query(
-    'SELECT outcome, photos FROM listing_photos_set($1, $2::uuid[])', [id, draft.uploadIds]);
+  const set = await setPhotos(tx, id, photoList(draft));
   if (set?.outcome !== 'set') {
     // Same rule as a create: a refused save leaves nothing changed, rather than a listing
-    // carrying new words and the old pictures.
+    // carrying new words and the old pictures. A keep's refusal keeps its name (H4i): the
+    // seller is told to reopen the form, which the generic photograph line would not say.
     await tx.query('ROLLBACK TO SAVEPOINT listing_edit');
-    return { outcome: 'unknown_photo' };
+    return { outcome: isKeepRefusal(set?.outcome) ? set.outcome : 'unknown_photo' };
   }
   await tx.query('RELEASE SAVEPOINT listing_edit');
   return { outcome: 'saved', status: String(row.status) };
@@ -417,7 +428,7 @@ export async function myListings(tx: Queryer, limit = 50): Promise<MyListing[]> 
 }
 
 /** One photograph of the seller's own listing, and the upload it came from — null for one the
- *  migration carried over as an address, which an edit has to send again. */
+ *  migration carried over as an address, which an edit keeps as `{keep: url}` (H4i, 0302). */
 export interface MyListingPhoto { uploadId: string | null; url: string }
 
 /** H9's one row, whole (H4a): every field the draft takes, in the draft's own names. */
@@ -568,4 +579,16 @@ export async function decideListing(
     throw new Error(`listing_review answered '${String(r?.outcome)}'`);
   }
   return r.outcome;
+}
+
+/**
+ * The gallery through the right door (H4i): `listing_photos_set` for a list of uploads — every
+ * path that existed before 0302 — and `listing_photos_put` when the list keeps a migrated
+ * photograph's address.
+ */
+async function setPhotos(tx: Queryer, id: string, list: DraftPhoto[]): Promise<{ outcome: string } | undefined> {
+  const { rows: [set] } = keeps(list)
+    ? await tx.query('SELECT outcome, photos FROM listing_photos_put($1, $2::jsonb)', [id, putJson(list)])
+    : await tx.query('SELECT outcome, photos FROM listing_photos_set($1, $2::uuid[])', [id, uploadIdsOf(list)]);
+  return set as { outcome: string } | undefined;
 }

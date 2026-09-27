@@ -19,6 +19,7 @@ import {
   withdrawListing, type ListingDraft,
 } from '../../core/src/listing-write.ts';
 import { errorResponses, fail, guards, type AuthRouteDeps } from './auth-routes.ts';
+import { oneGallery, photosSchema } from './photo-schema.ts';
 import { DEAL_STATUSES, DELIVERY_SCOPES, LISTING_CONDITIONS, MODERATION_DECISIONS, MODERATION_STATUSES, PRICE_UNITS } from '../../core/src/listings.ts';
 
 // The vocabularies are the enums' own words, spelled once in core (53a) and pinned against
@@ -71,8 +72,8 @@ const MY_LISTING_DETAIL = {
     cityId: { type: ['integer', 'null'] }, districtId: { type: ['integer', 'null'] },
     locationUrl: { type: 'string' }, deliveryScope: { type: ['string', 'null'] },
     specs: { type: 'object', additionalProperties: true },
-    // `uploadId` null: a photograph the migration carried over as an address. H5 takes uploads,
-    // so an edit sends that one again.
+    // `uploadId` null: a photograph the migration carried over as an address, which an edit
+    // keeps as `{keep: url}` in `photos` (H4i, 0302).
     photos: {
       type: 'array',
       items: { type: 'object', properties: { uploadId: { type: ['string', 'null'] }, url: { type: 'string' } }, required: ['uploadId', 'url'] },
@@ -184,7 +185,7 @@ export function registerListingRoutes(app: FastifyInstance, deps: AuthRouteDeps)
   });
 
   // H4a — one of them, whole, for the edit form: H5 replaces the listing and takes its photographs
-  // as uploads, and nothing else answers either. A stranger's is 404, the same as none.
+  // as uploads or kept addresses (H4i), and nothing else answers either. A stranger's is 404, the same as none.
   app.get('/api/v1/me/listings/:id', {
     schema: {
       params: { type: 'object', required: ['id'],
@@ -205,7 +206,9 @@ export function registerListingRoutes(app: FastifyInstance, deps: AuthRouteDeps)
   // `ownerId`, `migrated`, `reviewNote` are all locked against the app role in the schema.
   const DRAFT_BODY = {
     type: 'object', additionalProperties: false,
-    required: ['title', 'categoryKey', 'offerType', 'uploadIds'],
+    required: ['title', 'categoryKey', 'offerType'],
+    // The gallery, named exactly one way (H4i): `uploadIds`, or the ordered `photos` list.
+    ...oneGallery('uploadIds', 'photos'),
     properties: {
       // Five characters is the table's own floor for a row that is not migrated.
       title: { type: 'string', minLength: 5, maxLength: 80 },
@@ -243,11 +246,18 @@ export function registerListingRoutes(app: FastifyInstance, deps: AuthRouteDeps)
         type: 'array', maxItems: 10, uniqueItems: true,
         items: { type: 'string', pattern: '^[0-9a-fA-F-]{36}$' },
       },
+      // The same ten, as one ordered list that may KEEP a migrated photograph (H4i, 0302).
+      photos: photosSchema(10),
     },
   } as const;
 
+  /** Which way the draft named its gallery, so a refusal names the field the client sent. */
+  const galleryOf = (body: unknown): string =>
+    (body !== null && typeof body === 'object' && 'photos' in body ? 'photos' : 'uploadIds');
+
   /** The answers a draft can earn, shared by the create and the edit. */
-  const draftRefusal = (reply: Parameters<typeof fail>[0], outcome: string) => {
+  const draftRefusal = (reply: Parameters<typeof fail>[0], outcome: string, body: unknown) => {
+    const gallery = galleryOf(body);
     switch (outcome) {
       case 'unknown': return fail(reply, 404, 'not_found');
       case 'unknown_category': return fail(reply, 409, 'conflict', { reason: 'unknown_category', field: 'categoryKey' });
@@ -255,10 +265,18 @@ export function registerListingRoutes(app: FastifyInstance, deps: AuthRouteDeps)
       case 'offer_not_for_category': return fail(reply, 409, 'conflict', { reason: 'offer_not_for_category', field: 'offerType' });
       case 'unknown_unit': return fail(reply, 409, 'conflict', { reason: 'unknown_unit', field: 'unitKey' });
       case 'unknown_city': return fail(reply, 409, 'conflict', { reason: 'unknown_city', field: 'cityId' });
-      case 'needs_a_photo': return fail(reply, 422, 'needs_a_photo', { field: 'uploadIds' });
+      case 'needs_a_photo': return fail(reply, 422, 'needs_a_photo', { field: gallery });
+      // Only a `photos` list can earn these two, and the customer's answer to both is the same:
+      // close the form and open it again (H4i, 0302). A keep the row no longer holds that way —
+      // an edit elsewhere dropped it, or it is another row's — and an uploaded photograph's
+      // address sent as a keep, which must travel as its upload.
+      case 'photo_gone': return fail(reply, 409, 'conflict', { reason: 'photo_gone', field: 'photos' });
+      case 'photo_has_upload': return fail(reply, 409, 'conflict', { reason: 'photo_has_upload', field: 'photos' });
+      // One photograph twice — by a capitalised id `uniqueItems` cannot see, in either field.
+      case 'duplicate_photo': return fail(reply, 422, 'duplicate_photo', { field: gallery });
       // Named, not left to the default below — which would call a full queue a bad photograph.
       case 'too_many_pending': return fail(reply, 409, 'conflict', { reason: 'too_many_pending' });
-      default: return fail(reply, 409, 'conflict', { reason: 'unknown_photo', field: 'uploadIds' });
+      default: return fail(reply, 409, 'conflict', { reason: 'unknown_photo', field: gallery });
     }
   };
 
@@ -283,7 +301,7 @@ export function registerListingRoutes(app: FastifyInstance, deps: AuthRouteDeps)
     const r = await signedIn(req, reply); if (!r) return reply;
     const { id } = req.params as { id: string };
     const out = await withActor(r.tx, r.actor, (tx) => editListing(tx, id, req.body as ListingDraft));
-    if (out.outcome !== 'saved') return draftRefusal(reply, out.outcome);
+    if (out.outcome !== 'saved') return draftRefusal(reply, out.outcome, req.body);
     // THE NEW STATUS, said out loud. An edit to an approved listing sends it back for review
     // (`trg_listings_publish`), and a seller who is not told will think it is still on the
     // board and wonder why nobody is calling.
@@ -362,6 +380,6 @@ export function registerListingRoutes(app: FastifyInstance, deps: AuthRouteDeps)
     if (out.outcome === 'created') return reply.code(200).send({ id: out.id, slug: out.slug, status: 'pending' });
     // A create cannot answer `unknown` — there is no row to miss — and `draftRefusal` maps it
     // to a 404, which would be a lie here. Everything else is the same set of answers.
-    return draftRefusal(reply, out.outcome);
+    return draftRefusal(reply, out.outcome, req.body);
   });
 }

@@ -28,6 +28,9 @@
 
 import type { Queryer } from './properties.ts';
 import { slugFor } from './auth.ts';
+import {
+  photoList, keeps, uploadIdsOf, putJson, repeatsAPhoto, type DraftPhoto, type KeepRefusal,
+} from './photo-list.ts';
 
 /** What a client may send. Anything else is the database's or a trigger's to decide. */
 export interface AdDraft {
@@ -42,13 +45,15 @@ export interface AdDraft {
   priceText?: string;
   /** Trade ids from the catalogue, at most three — `ordinal BETWEEN 1 AND 3` (0100). */
   tradeIds?: number[];
-  /** At most four — `ordinal BETWEEN 1 AND 4` (0100). None is allowed. */
-  uploadIds: string[];
+  /** At most four — `ordinal BETWEEN 1 AND 4` (0100). None is allowed. Exactly one of this and `photos`. */
+  uploadIds?: string[];
+  /** One ordered list of uploads and kept addresses (H4i, 0302): an edit keeping a migrated photograph. */
+  photos?: DraftPhoto[];
 }
 
 export type Refusal =
   | 'unknown_city' | 'unknown_trade' | 'too_many_trades' | 'duplicate_trade'
-  | 'unknown_photo' | 'too_many_photos';
+  | 'unknown_photo' | 'too_many_photos' | KeepRefusal;
 
 export type CreateOutcome = { outcome: 'created'; id: string; slug: string } | { outcome: Refusal };
 export type EditOutcome = { outcome: 'saved'; status: string } | { outcome: Refusal | 'unknown' };
@@ -98,7 +103,11 @@ async function check(tx: Queryer, draft: AdDraft): Promise<Checked | { refusal: 
     // The foreign key would refuse an unknown id with a 23503; asking first gives it a name.
     if (rows.length !== tradeIds.length) return { refusal: 'unknown_trade' };
   }
-  if (draft.uploadIds.length > MAX_PHOTOS) return { refusal: 'too_many_photos' };
+  // KEPT AND NEW TOGETHER (H4i). Unreachable over HTTP — `maxItems` refuses a fifth first — and both
+  // doors refuse a fifth by themselves, so a version counting uploads alone gives the same answer
+  // everywhere: an equivalent mutant, measured. It is here to refuse before the row is written.
+  if (photoList(draft).length > MAX_PHOTOS) return { refusal: 'too_many_photos' };
+  if (repeatsAPhoto(photoList(draft))) return { refusal: 'duplicate_photo' };
   return { cityId, regionId, tradeIds };
 }
 
@@ -122,18 +131,27 @@ async function setTrades(tx: Queryer, id: string, tradeIds: number[]): Promise<v
     [id, tradeIds]);
 }
 
-/** The pictures, through the door (0251). Returns the refusal, or null when they are set. */
-async function setPhotos(tx: Queryer, id: string, uploadIds: string[]): Promise<Refusal | null> {
-  const { rows: [set] } = await tx.query(
-    'SELECT outcome, photos FROM ad_photos_set($1, $2::uuid[])', [id, uploadIds]);
+/**
+ * The pictures, through the door: `ad_photos_set` (0251) for uploads alone, and `ad_photos_put`
+ * (0302) when the list keeps a migrated photograph's address. Returns the refusal, or null when
+ * they are set.
+ */
+async function setPhotos(tx: Queryer, id: string, list: DraftPhoto[]): Promise<Refusal | null> {
+  const { rows: [set] } = keeps(list)
+    ? await tx.query('SELECT outcome, photos FROM ad_photos_put($1, $2::jsonb)', [id, putJson(list)])
+    : await tx.query('SELECT outcome, photos FROM ad_photos_set($1, $2::uuid[])', [id, uploadIdsOf(list)]);
   switch (set?.outcome) {
     case 'set': return null;
     case 'unknown_photo': return 'unknown_photo';
     case 'too_many_photos': return 'too_many_photos';
+    // Only `ad_photos_put` answers these (see `property-write.ts`).
+    case 'photo_gone': return 'photo_gone';
+    case 'photo_has_upload': return 'photo_has_upload';
+    case 'duplicate_photo': return 'duplicate_photo';
     // The announcement was read or made by this same transaction, so `unknown` is not
     // reachable through either route — handled because the door may answer it.
     case 'unknown': return 'unknown_photo';
-    default: throw new Error(`ad_photos_set answered '${String(set?.outcome)}'`);
+    default: throw new Error(`the ad photo door answered '${String(set?.outcome)}'`);
   }
 }
 
@@ -176,8 +194,8 @@ export async function createAd(
   }
 
   await setTrades(tx, made.id, c.tradeIds);
-  if (draft.uploadIds.length > 0) {
-    const refusal = await setPhotos(tx, made.id, draft.uploadIds);
+  if (photoList(draft).length > 0) {
+    const refusal = await setPhotos(tx, made.id, photoList(draft));
     if (refusal) {
       await tx.query('ROLLBACK TO SAVEPOINT ad_write');
       return { outcome: refusal };
@@ -215,7 +233,7 @@ export async function editAd(tx: Queryer, id: string, draft: AdDraft): Promise<E
   }
 
   await setTrades(tx, id, c.tradeIds);
-  const refusal = await setPhotos(tx, id, draft.uploadIds);
+  const refusal = await setPhotos(tx, id, photoList(draft));
   if (refusal) {
     await tx.query('ROLLBACK TO SAVEPOINT ad_edit');
     return { outcome: refusal };
@@ -264,9 +282,9 @@ export async function withdrawAd(tx: Queryer, id: string): Promise<'withdrawn' |
 }
 
 /** One of the caller's own announcements, in whatever state it is in. */
-/// A photograph beside the upload behind it (H4f-1): I4 replaces the announcement and takes its
-/// photographs as uploads, so the edit form needs both. `uploadId` null is one the migration
-/// carried over as an address, which an edit has to upload again — the shape H4a and H4e-1 set.
+/// A photograph beside the upload behind it (H4f-1): I4 replaces the announcement, so the edit form
+/// needs both. `uploadId` null is one the migration carried over as an address, which an edit keeps
+/// as `{keep: url}` in its ordered `photos` (H4i, 0302) — the shape H4a and H4e-1 set.
 export interface MyAdPhoto { uploadId: string | null; url: string }
 export interface MyAd {
   id: string;

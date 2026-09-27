@@ -29,6 +29,9 @@
 import type { Queryer } from './properties.ts';
 import { filterSpecs, loadSpecCatalogue } from './property-detail.ts';
 import { slugFor } from './auth.ts';
+import {
+  photoList, keeps, uploadIdsOf, putJson, repeatsAPhoto, type DraftPhoto, type KeepRefusal,
+} from './photo-list.ts';
 
 /** What a client may send. Anything else is the database's or the trigger's to decide. */
 export interface PropertyDraft {
@@ -56,14 +59,17 @@ export interface PropertyDraft {
   hasDisputes?: boolean;
   rightsNotes?: string;
   specs?: Record<string, unknown>;
-  uploadIds: string[];
+  /** Uploads only — every create, and an edit that keeps nothing. Exactly one of this and `photos`. */
+  uploadIds?: string[];
+  /** One ordered list of uploads and kept addresses (H4i, 0302): an edit keeping a migrated photograph. */
+  photos?: DraftPhoto[];
 }
 
 /** Every way a draft can be refused with a name the form can put next to a field. */
 export type Refusal =
   | 'unknown_type' | 'unknown_offer' | 'offer_not_for_type' | 'unknown_city'
   | 'licence_required' | 'licence_expired' | 'fal_licence_required' | 'nafath_required'
-  | 'needs_photos' | 'unknown_photo' | 'too_many_photos';
+  | 'needs_photos' | 'unknown_photo' | 'too_many_photos' | KeepRefusal;
 
 export type CreateOutcome = { outcome: 'created'; id: string; slug: string } | { outcome: Refusal };
 export type EditOutcome = { outcome: 'saved'; status: string } | { outcome: Refusal | 'unknown' };
@@ -152,10 +158,14 @@ async function check(tx: Queryer, draft: PropertyDraft): Promise<Checked | { ref
 
   // An advertisement that is not `wanted` needs three photographs, and the deferred floor would
   // raise at COMMIT — after the route has answered on its way out. Said here, by name, first.
-  if (offerGroup !== 'wanted' && draft.uploadIds.length < PHOTO_FLOOR) {
+  // KEPT AND NEW TOGETHER (H4i): a migrated advertisement's three address-only photographs are
+  // three photographs, and the deferred floor counts the rows the save leaves, whichever door.
+  const photos = photoList(draft);
+  if (offerGroup !== 'wanted' && photos.length < PHOTO_FLOOR) {
     return { refusal: 'needs_photos' };
   }
-  if (draft.uploadIds.length > 10) return { refusal: 'too_many_photos' };
+  if (photos.length > 10) return { refusal: 'too_many_photos' };
+  if (repeatsAPhoto(photos)) return { refusal: 'duplicate_photo' };
 
   // THE SPECS GO THROUGH THE READ SIDE'S OWN FILTER, the one the detail page uses to decide
   // which keys a property type and offer group may carry. If the write side had its own idea,
@@ -237,8 +247,8 @@ export async function createProperty(
     }
   }
 
-  if (draft.uploadIds.length > 0) {
-    const refusal = await setPhotos(tx, made.id, draft.uploadIds);
+  if (photoList(draft).length > 0) {
+    const refusal = await setPhotos(tx, made.id, photoList(draft));
     if (refusal) {
       await tx.query('ROLLBACK TO SAVEPOINT property_write');
       return { outcome: refusal };
@@ -295,7 +305,7 @@ export async function editProperty(
     return { outcome: 'unknown' };
   }
 
-  const refusal = await setPhotos(tx, id, draft.uploadIds);
+  const refusal = await setPhotos(tx, id, photoList(draft));
   if (refusal) {
     // Same rule as a create: a refused save leaves nothing changed, rather than an
     // advertisement carrying new words and the old pictures.
@@ -306,20 +316,30 @@ export async function editProperty(
   return { outcome: 'saved', status: String(row.status) };
 }
 
-/** The pictures, through the door (0246). Returns the refusal, or null when they are set. */
-async function setPhotos(tx: Queryer, id: string, uploadIds: string[]): Promise<Refusal | null> {
-  const { rows: [set] } = await tx.query(
-    'SELECT outcome, photos FROM property_photos_set($1, $2::uuid[])', [id, uploadIds]);
+/**
+ * The pictures, through the door: `property_photos_set` (0246) for uploads alone, and
+ * `property_photos_put` (0302) when the list keeps a migrated photograph's address. Returns the
+ * refusal, or null when they are set.
+ */
+async function setPhotos(tx: Queryer, id: string, list: DraftPhoto[]): Promise<Refusal | null> {
+  const { rows: [set] } = keeps(list)
+    ? await tx.query('SELECT outcome, photos FROM property_photos_put($1, $2::jsonb)', [id, putJson(list)])
+    : await tx.query('SELECT outcome, photos FROM property_photos_set($1, $2::uuid[])', [id, uploadIdsOf(list)]);
   switch (set?.outcome) {
     case 'set': return null;
     case 'unknown_photo': return 'unknown_photo';
     case 'too_many_photos': return 'too_many_photos';
+    // Only `property_photos_put` answers these: a keep this advertisement does not hold as an
+    // address-only photograph, an uploaded photograph's address sent as a keep, a repeat.
+    case 'photo_gone': return 'photo_gone';
+    case 'photo_has_upload': return 'photo_has_upload';
+    case 'duplicate_photo': return 'duplicate_photo';
     // The advertisement was read or made by this same transaction, so `unknown` is not
     // reachable through either route — it is handled because the door may answer it, and
     // turning an outcome into a thrown error is how a future caller learns about it the hard
     // way.
     case 'unknown': return 'unknown_photo';
-    default: throw new Error(`property_photos_set answered '${String(set?.outcome)}'`);
+    default: throw new Error(`the property photo door answered '${String(set?.outcome)}'`);
   }
 }
 
@@ -577,12 +597,13 @@ export async function decideProperty(
 // ---------------------------------------------------------------------------------------
 // H4e-1 — the owner's own advertisement, whole, for the edit form.
 //
-// G8 REPLACES the advertisement and takes its photographs as `uploadIds`; the card in
+// G8 REPLACES the advertisement and takes its photographs as `uploadIds`, or as the ordered
+// `photos` when it keeps a migrated one (H4i); the card in
 // `myProperties` has none of the draft's fields and only a count of pictures, and the public
 // detail reads `properties_live` — approved only, addresses only. So an edit needs this, the
 // same as a listing's (H4a): every field the draft takes, and each photograph's upload beside
 // its address. `uploadId` null is a photograph the migration carried over as an address, which
-// an edit has to upload again.
+// an edit keeps as `{keep: url}` (H4i, 0302).
 //
 // The owner's own row in whatever state; anybody else's is null, the same as none. For an
 // APPROVED advertisement the WHERE is the only layer saying so — `properties_board` lets the

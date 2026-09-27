@@ -22,6 +22,7 @@ import {
   setPropertyFlags, withdrawProperty, type PropertyDraft,
 } from '../../core/src/property-write.ts';
 import { errorResponses, fail, guards, type AuthRouteDeps } from './auth-routes.ts';
+import { oneGallery, photosSchema } from './photo-schema.ts';
 
 const ADVERTISER_ROLES = ['owner', 'broker', 'agent'] as const;
 
@@ -46,7 +47,9 @@ export function registerPropertyRoutes(app: FastifyInstance, deps: AuthRouteDeps
   // a field becomes settable on one route and not the other.
   const DRAFT_BODY = {
     type: 'object', additionalProperties: false,
-    required: ['title', 'propertyType', 'offerType', 'uploadIds'],
+    required: ['title', 'propertyType', 'offerType'],
+    // The gallery, named exactly one way (H4i): `uploadIds`, or the ordered `photos` list.
+    ...oneGallery('uploadIds', 'photos'),
     properties: {
       // Five to eighty is the table's own rule, and it has no `migrated` exemption.
       title: { type: 'string', minLength: 5, maxLength: 80 },
@@ -85,8 +88,15 @@ export function registerPropertyRoutes(app: FastifyInstance, deps: AuthRouteDeps
         type: 'array', maxItems: 10, uniqueItems: true,
         items: { type: 'string', pattern: '^[0-9a-fA-F-]{36}$' },
       },
+      // The same ten, as one ordered list that may KEEP a migrated photograph (H4i, 0302). The
+      // floor of three counts kept and new together.
+      photos: photosSchema(10),
     },
   } as const;
+
+  /** Which way the draft named its gallery, so a refusal names the field the client sent. */
+  const galleryOf = (body: unknown): string =>
+    (body !== null && typeof body === 'object' && 'photos' in body ? 'photos' : 'uploadIds');
 
   /**
    * The answers a draft can earn, shared by the create and the edit.
@@ -97,7 +107,8 @@ export function registerPropertyRoutes(app: FastifyInstance, deps: AuthRouteDeps
    * needs a فال licence too», and one says «verify your identity through نفاذ first». Folded
    * into a single `conflict` they would all read as «something is wrong».
    */
-  const draftRefusal = (reply: Parameters<typeof fail>[0], outcome: string) => {
+  const draftRefusal = (reply: Parameters<typeof fail>[0], outcome: string, body: unknown) => {
+    const gallery = galleryOf(body);
     switch (outcome) {
       case 'unknown': return fail(reply, 404, 'not_found');
       case 'unknown_type': return fail(reply, 409, 'conflict', { reason: 'unknown_type', field: 'propertyType' });
@@ -110,9 +121,17 @@ export function registerPropertyRoutes(app: FastifyInstance, deps: AuthRouteDeps
       // 403 rather than 422, because this is about WHO is asking and not about what they
       // sent — no correction to the form makes it go through.
       case 'nafath_required': return fail(reply, 403, 'forbidden', { reason: 'nafath_required' });
-      case 'needs_photos': return fail(reply, 422, 'needs_photos', { field: 'uploadIds' });
-      case 'too_many_photos': return fail(reply, 422, 'too_many_photos', { field: 'uploadIds' });
-      default: return fail(reply, 409, 'conflict', { reason: 'unknown_photo', field: 'uploadIds' });
+      case 'needs_photos': return fail(reply, 422, 'needs_photos', { field: gallery });
+      case 'too_many_photos': return fail(reply, 422, 'too_many_photos', { field: gallery });
+      // Only a `photos` list can earn these two, and the customer's answer to both is the same:
+      // close the form and open it again (H4i, 0302). A keep the row no longer holds that way —
+      // an edit elsewhere dropped it, or it is another row's — and an uploaded photograph's
+      // address sent as a keep, which must travel as its upload.
+      case 'photo_gone': return fail(reply, 409, 'conflict', { reason: 'photo_gone', field: 'photos' });
+      case 'photo_has_upload': return fail(reply, 409, 'conflict', { reason: 'photo_has_upload', field: 'photos' });
+      // One photograph twice — by a capitalised id `uniqueItems` cannot see, in either field.
+      case 'duplicate_photo': return fail(reply, 422, 'duplicate_photo', { field: gallery });
+      default: return fail(reply, 409, 'conflict', { reason: 'unknown_photo', field: gallery });
     }
   };
 
@@ -143,7 +162,7 @@ export function registerPropertyRoutes(app: FastifyInstance, deps: AuthRouteDeps
     }
     // A create cannot answer `unknown` — there is no row to miss — and `draftRefusal` maps it
     // to a 404, which would be a lie here. Everything else is the same set of answers.
-    return draftRefusal(reply, out.outcome);
+    return draftRefusal(reply, out.outcome, req.body);
   });
 
   // G8 — edit. The whole advertisement as it now stands, and it goes back for review.
@@ -167,7 +186,7 @@ export function registerPropertyRoutes(app: FastifyInstance, deps: AuthRouteDeps
     const r = await signedIn(req, reply); if (!r) return reply;
     const { id } = req.params as { id: string };
     const out = await withActor(r.tx, r.actor, (tx) => editProperty(tx, id, req.body as PropertyDraft));
-    if (out.outcome !== 'saved') return draftRefusal(reply, out.outcome);
+    if (out.outcome !== 'saved') return draftRefusal(reply, out.outcome, req.body);
     // THE NEW STATUS, said out loud. An edit to an approved advertisement sends it back for
     // review (`trg_properties_publish`), and an owner who is not told will think it is still on
     // the board and wonder why nobody is calling.
@@ -279,7 +298,7 @@ export function registerPropertyRoutes(app: FastifyInstance, deps: AuthRouteDeps
   });
 
   // H4e-1 — one of them, whole, for the edit form: G8 replaces the advertisement and takes its
-  // photographs as uploads, and nothing else answers either. A stranger's is 404, the same as none.
+  // photographs as uploads or kept addresses (H4i), and nothing else answers either. A stranger's is 404, the same as none.
   const MY_PROPERTY_DETAIL = {
     type: 'object',
     properties: {
@@ -297,8 +316,8 @@ export function registerPropertyRoutes(app: FastifyInstance, deps: AuthRouteDeps
       falLicenseNumber: { type: 'string' }, extraLicenseNumber: { type: 'string' },
       hasDisputes: { type: 'boolean' }, rightsNotes: { type: 'string' },
       specs: { type: 'object', additionalProperties: true },
-      // `uploadId` null: a photograph the migration carried over as an address. G8 takes uploads,
-      // so an edit sends that one again.
+      // `uploadId` null: a photograph the migration carried over as an address, which an edit
+      // keeps as `{keep: url}` in `photos` (H4i, 0302).
       photos: {
         type: 'array',
         items: { type: 'object', properties: { uploadId: { type: ['string', 'null'] }, url: { type: 'string' } }, required: ['uploadId', 'url'] },

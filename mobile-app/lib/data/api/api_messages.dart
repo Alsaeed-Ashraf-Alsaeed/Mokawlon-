@@ -51,6 +51,12 @@ const Map<String, String> kApiMessages = <String, String>{
   'budget_backwards': 'الحد الأعلى للميزانية أقل من الحد الأدنى',
   'duplicate_request': 'لديك مشروع بنفس التفاصيل والخدمات نُشر خلال الأربع والعشرين ساعة الماضية',
   'duplicate_photo': 'الصورة نفسها أُضيفت مرتين — أزل إحداهما',
+  // An edit that KEEPS a photograph the migration carried over, by its address (H4i, 0302). Both
+  // are conflict reasons, so each is in kApiConflictMessages too, word for word: the pages read
+  // this table by reason, apiMessage() reads that one for a 409. Both mean the form was built from
+  // a gallery that has changed since — and the remedy is the same: open it again.
+  'photo_gone': 'إحدى الصور لم تعد محفوظة كما كانت — أغلق النموذج وافتحه من جديد ثم احفظ',
+  'photo_has_upload': 'تغيّرت الصور منذ فتحت النموذج — أغلقه وافتحه من جديد ثم احفظ',
   // A project's lifecycle (D5, D6; H4h-3), by the reason the conflict carries.
   'not_toggleable': 'لا يمكن فتح المشروع أو إغلاقه إلا وهو منشور أو مغلق',
   'not_in_progress': 'لا يمكن تأكيد إنجاز مشروع لم يبدأ تنفيذه بعد',
@@ -103,6 +109,9 @@ const Map<String, String> kApiConflictMessages = <String, String>{
   // U2's refusals (0233, 0295): the bytes are not there, or are not what was signed.
   'nothing_uploaded': 'تعذر رفع الصورة، برجاء المحاولة مرة أخرى',
   'not_what_was_signed': 'تعذر رفع الصورة، برجاء المحاولة مرة أخرى',
+  // H4i (0302): the same two sentences as kApiMessages, which a test holds them to.
+  'photo_gone': 'إحدى الصور لم تعد محفوظة كما كانت — أغلق النموذج وافتحه من جديد ثم احفظ',
+  'photo_has_upload': 'تغيّرت الصور منذ فتحت النموذج — أغلقه وافتحه من جديد ثم احفظ',
 };
 
 const String kApiGenericMessage = 'حدث خطأ غير متوقع، برجاء المحاولة مرة أخرى';

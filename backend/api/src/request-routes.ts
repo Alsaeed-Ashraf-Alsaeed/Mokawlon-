@@ -24,6 +24,7 @@ import {
   fileQuote, myQuote, withdrawQuote, type QuoteDraft,
 } from '../../core/src/application-write.ts';
 import { accessToken, errorResponses, fail, guards, type AuthRouteDeps } from './auth-routes.ts';
+import { oneGallery, photosSchema } from './photo-schema.ts';
 import { decideRequest, requestQueue, type RequestDecision } from '../../core/src/request-admin.ts';
 import { recordRequestView, setRequestOpen } from '../../core/src/request-write.ts';
 import { decideApplication, fileRound, setVisit, type RoundDraft, type VisitMove } from '../../core/src/application-write.ts';
@@ -48,7 +49,9 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
 
   const DRAFT_BODY = {
     type: 'object', additionalProperties: false,
-    required: ['details', 'siteUploadIds', 'inspirationUploadIds'],
+    required: ['details'],
+    // Each gallery named exactly one way (H4i): its uploads, or its ordered list.
+    allOf: [oneGallery('siteUploadIds', 'sitePhotos'), oneGallery('inspirationUploadIds', 'inspirationPhotos')],
     properties: {
       // Four thousand is the column's cap. There is no floor in the schema, but a project
       // nobody can act on helps nobody, so twenty characters is asked for here — the same
@@ -79,6 +82,10 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
         type: 'array', maxItems: 6, uniqueItems: true,
         items: { type: 'string', pattern: '^[0-9a-fA-F-]{36}$' },
       },
+      // The same six each, as ordered lists that may KEEP a migrated photograph of their own kind
+      // (H4i, 0302). The names are the read side's; the entries are not (`photo-schema.ts`).
+      sitePhotos: photosSchema(6),
+      inspirationPhotos: photosSchema(6),
     },
   } as const;
 
@@ -101,6 +108,11 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
       // A picture in BOTH galleries, or twice in one — reachable over HTTP, because
       // `uniqueItems` guards each list separately and cannot see across them.
       case 'duplicate_photo': return fail(reply, 422, 'duplicate_photo', { field: 'siteUploadIds' });
+      // Only a `sitePhotos`/`inspirationPhotos` list can earn these two, and the answer to both is
+      // «close the form and open it again» (H4i, 0302). NO FIELD: the door does not say which
+      // gallery, and naming one would be a guess.
+      case 'photo_gone': return fail(reply, 409, 'conflict', { reason: 'photo_gone' });
+      case 'photo_has_upload': return fail(reply, 409, 'conflict', { reason: 'photo_has_upload' });
       default: return fail(reply, 409, 'conflict', { reason: 'unknown_photo', field: 'siteUploadIds' });
     }
   };
@@ -118,8 +130,8 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
       budgetMin: { type: 'number' }, budgetMax: { type: 'number' },
       isUrgent: { type: 'boolean' }, applicationsCount: { type: 'integer' },
       tradeIds: { type: 'array', items: { type: 'integer' } },
-      // Each photograph beside its upload (H4g-1): D4 takes uploads, so the edit form needs them;
-      // `uploadId` null is one the migration carried over as an address. The moderator's queue
+      // Each photograph beside its upload (H4g-1): the edit form sends each back as its upload,
+      // or — `uploadId` null, one the migration carried over as an address — as `{keep: url}` (H4i). The moderator's queue
       // keeps bare addresses — it never edits.
       sitePhotos: { type: 'array', items: { type: 'object', properties: { uploadId: { type: ['string', 'null'] }, url: { type: 'string' } }, required: ['uploadId', 'url'] } },
       inspirationPhotos: { type: 'array', items: { type: 'object', properties: { uploadId: { type: ['string', 'null'] }, url: { type: 'string' } }, required: ['uploadId', 'url'] } },

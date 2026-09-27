@@ -21,6 +21,7 @@ import {
   type AdDraft,
 } from '../../core/src/ad-write.ts';
 import { errorResponses, fail, guards, type AuthRouteDeps } from './auth-routes.ts';
+import { oneGallery, photosSchema } from './photo-schema.ts';
 
 const ERROR_WITH_FIELD = {
   type: 'object',
@@ -42,7 +43,9 @@ export function registerAdRoutes(app: FastifyInstance, deps: AuthRouteDeps): voi
   // ONE DEFINITION of what a publisher may say, used by the create and the edit.
   const DRAFT_BODY = {
     type: 'object', additionalProperties: false,
-    required: ['title', 'kind', 'uploadIds'],
+    required: ['title', 'kind'],
+    // The gallery, named exactly one way (H4i): `uploadIds`, or the ordered `photos` list.
+    ...oneGallery('uploadIds', 'photos'),
     properties: {
       // One to eighty is the table's own rule (0100) — no floor of five here, unlike a
       // listing or a property advertisement.
@@ -69,11 +72,18 @@ export function registerAdRoutes(app: FastifyInstance, deps: AuthRouteDeps): voi
         type: 'array', maxItems: 4, uniqueItems: true,
         items: { type: 'string', pattern: '^[0-9a-fA-F-]{36}$' },
       },
+      // The same four, as one ordered list that may KEEP a migrated photograph (H4i, 0302).
+      photos: photosSchema(4),
     },
   } as const;
 
+  /** Which way the draft named its gallery, so a refusal names the field the client sent. */
+  const galleryOf = (body: unknown): string =>
+    (body !== null && typeof body === 'object' && 'photos' in body ? 'photos' : 'uploadIds');
+
   /** The answers a draft can earn, shared by the create and the edit. */
-  const draftRefusal = (reply: Parameters<typeof fail>[0], outcome: string) => {
+  const draftRefusal = (reply: Parameters<typeof fail>[0], outcome: string, body: unknown) => {
+    const gallery = galleryOf(body);
     switch (outcome) {
       case 'unknown': return fail(reply, 404, 'not_found');
       case 'unknown_city': return fail(reply, 409, 'conflict', { reason: 'unknown_city', field: 'cityId' });
@@ -89,8 +99,16 @@ export function registerAdRoutes(app: FastifyInstance, deps: AuthRouteDeps): voi
       // code, and do not widen the schema to reach them: the caps fail closed and are cheap.
       case 'duplicate_trade': return fail(reply, 422, 'duplicate_trade', { field: 'tradeIds' });
       case 'too_many_trades': return fail(reply, 422, 'too_many_trades', { field: 'tradeIds' });
-      case 'too_many_photos': return fail(reply, 422, 'too_many_photos', { field: 'uploadIds' });
-      default: return fail(reply, 409, 'conflict', { reason: 'unknown_photo', field: 'uploadIds' });
+      case 'too_many_photos': return fail(reply, 422, 'too_many_photos', { field: gallery });
+      // Only a `photos` list can earn these two, and the customer's answer to both is the same:
+      // close the form and open it again (H4i, 0302). A keep the row no longer holds that way —
+      // an edit elsewhere dropped it, or it is another row's — and an uploaded photograph's
+      // address sent as a keep, which must travel as its upload.
+      case 'photo_gone': return fail(reply, 409, 'conflict', { reason: 'photo_gone', field: 'photos' });
+      case 'photo_has_upload': return fail(reply, 409, 'conflict', { reason: 'photo_has_upload', field: 'photos' });
+      // One photograph twice — by a capitalised id `uniqueItems` cannot see, in either field.
+      case 'duplicate_photo': return fail(reply, 422, 'duplicate_photo', { field: gallery });
+      default: return fail(reply, 409, 'conflict', { reason: 'unknown_photo', field: gallery });
     }
   };
 
@@ -119,7 +137,7 @@ export function registerAdRoutes(app: FastifyInstance, deps: AuthRouteDeps): voi
       return reply.code(200).send({ id: out.id, slug: out.slug, status: 'pending' });
     }
     // A create cannot answer `unknown` — there is no row to miss.
-    return draftRefusal(reply, out.outcome);
+    return draftRefusal(reply, out.outcome, req.body);
   });
 
   // I4 — edit. The whole announcement as it now stands, and it goes back for review.
@@ -143,7 +161,7 @@ export function registerAdRoutes(app: FastifyInstance, deps: AuthRouteDeps): voi
     const r = await signedIn(req, reply); if (!r) return reply;
     const { id } = req.params as { id: string };
     const out = await withActor(r.tx, r.actor, (tx) => editAd(tx, id, req.body as AdDraft));
-    if (out.outcome !== 'saved') return draftRefusal(reply, out.outcome);
+    if (out.outcome !== 'saved') return draftRefusal(reply, out.outcome, req.body);
     // THE NEW STATUS, said out loud. An edit sends an approved announcement back for review.
     return reply.code(200).send({ id, status: out.status });
   });
@@ -157,8 +175,8 @@ export function registerAdRoutes(app: FastifyInstance, deps: AuthRouteDeps): voi
       reviewNote: { type: 'string' }, isActive: { type: 'boolean' },
       ownerVisible: { type: 'boolean' }, cityId: { type: ['integer', 'null'] },
       tradeIds: { type: 'array', items: { type: 'integer' } },
-      // Each photograph beside its upload (H4f-1): I4 takes uploads, so the edit form needs them;
-      // `uploadId` null is one the migration carried over as an address.
+      // Each photograph beside its upload (H4f-1): the edit form sends each back as its upload,
+      // or — `uploadId` null, one the migration carried over as an address — as `{keep: url}` (H4i).
       photos: {
         type: 'array',
         items: { type: 'object', properties: { uploadId: { type: ['string', 'null'] }, url: { type: 'string' } }, required: ['uploadId', 'url'] },

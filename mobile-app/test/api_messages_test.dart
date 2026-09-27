@@ -34,6 +34,8 @@ const List<String> _wireCodes = <String>[
   'unknown_project_type', 'unknown_scope', 'budget_backwards', 'duplicate_request', 'duplicate_photo',
   'not_toggleable', 'not_in_progress', 'plan_unpaid', 'plan_unaccepted', 'toggle_limit',
   'unsupported_type', 'upload_too_large', 'store_unavailable',
+  // H4i (0302): an edit keeping a migrated photograph. Conflict reasons, and in BOTH tables.
+  'photo_gone', 'photo_has_upload',
   // NOT HERE, by design: `not_a_contractor`, `nothing_uploaded` and `not_what_was_signed` are CONFLICT
   // reasons, and their sentences live in kApiConflictMessages, which apiMessage() reads for a 409.
 ];
@@ -45,6 +47,18 @@ void main() {
       expect(kApiMessages[code]!.trim(), isNotEmpty);
       expect(RegExp(r'[؀-ۿ]').hasMatch(kApiMessages[code]!), isTrue, reason: '$code is not Arabic');
     }
+  });
+
+  test('a reason in both tables reads the same in both — a page reading one and apiMessage() the other never disagree', () {
+    final Set<String> both = kApiConflictMessages.keys.toSet().intersection(kApiMessages.keys.toSet());
+    // A floor, so the check cannot pass by the two tables sharing nothing (H4i added two of these).
+    expect(both.length, greaterThanOrEqualTo(8));
+    expect(both, containsAll(<String>['photo_gone', 'photo_has_upload', 'unknown_photo']));
+    for (final String reason in both) {
+      expect(kApiConflictMessages[reason], kApiMessages[reason], reason: '$reason reads differently in the two tables');
+    }
+    expect(apiMessage(const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'photo_gone'})), kApiMessages['photo_gone']);
+    expect(kApiMessages['photo_gone'], isNot(kApiMessages['photo_has_upload']), reason: 'two refusals, two sentences');
   });
 
   test('the sentence is by code, never by status: two 409s and two 401s read differently', () {

@@ -25,6 +25,9 @@ import {
   filterRequestSpecs, loadProjectCatalogue, loadScopeGroups,
 } from './request-detail.ts';
 import { slugFor } from './auth.ts';
+import {
+  photoList, keeps, uploadIdsOf, putJson, repeatsAPhoto, type DraftPhoto, type KeepRefusal,
+} from './photo-list.ts';
 
 /** What a client may send. Anything else is the database's or a trigger's to decide. */
 export interface RequestDraft {
@@ -42,15 +45,24 @@ export interface RequestDraft {
   specs?: Record<string, unknown>;
   /** At most five — `ordinal BETWEEN 1 AND 5` (0040). */
   tradeIds?: number[];
-  /** Six each, and the two galleries are one save (0254). */
-  siteUploadIds: string[];
-  inspirationUploadIds: string[];
+  /** Six each, and the two galleries are one save (0254). Each gallery is named exactly one way:
+   *  its uploads, or (H4i, 0302) one ordered list of uploads and kept addresses. */
+  siteUploadIds?: string[];
+  inspirationUploadIds?: string[];
+  sitePhotos?: DraftPhoto[];
+  inspirationPhotos?: DraftPhoto[];
 }
+
+/** Both galleries as ordered lists, whichever way each was named. */
+const galleries = (draft: RequestDraft): { site: DraftPhoto[]; inspiration: DraftPhoto[] } => ({
+  site: photoList({ uploadIds: draft.siteUploadIds, photos: draft.sitePhotos }),
+  inspiration: photoList({ uploadIds: draft.inspirationUploadIds, photos: draft.inspirationPhotos }),
+});
 
 export type Refusal =
   | 'unknown_city' | 'unknown_trade' | 'too_many_trades' | 'duplicate_trade'
   | 'unknown_project_type' | 'unknown_scope' | 'budget_backwards'
-  | 'unknown_photo' | 'too_many_photos' | 'duplicate_photo' | 'duplicate_request';
+  | 'unknown_photo' | 'too_many_photos' | 'duplicate_photo' | 'duplicate_request' | KeepRefusal;
 
 export type CreateOutcome = { outcome: 'created'; id: string; slug: string } | { outcome: Refusal };
 export type EditOutcome = { outcome: 'saved'; status: string } | { outcome: Refusal | 'unknown' };
@@ -111,9 +123,15 @@ async function check(tx: Queryer, draft: RequestDraft): Promise<Checked | { refu
   const lo = draft.budgetMin ?? 0, hi = draft.budgetMax ?? 0;
   if (lo > 0 && hi > 0 && hi < lo) return { refusal: 'budget_backwards' };
 
-  if (draft.siteUploadIds.length > 6 || draft.inspirationUploadIds.length > 6) {
+  const { site, inspiration } = galleries(draft);
+  if (site.length > 6 || inspiration.length > 6) {
     return { refusal: 'too_many_photos' };
   }
+  // One photograph in both galleries is a repeat too — the rule both project doors keep (0254, 0302).
+  // BOTH DOORS REFUSE IT THEMSELVES, so this line changes no answer, over HTTP or in process — removing
+  // it is an equivalent mutant, measured (H4i). It is here so the four boards ask the one question in
+  // the one place, before anything is written; do not count it as tested by the answer it gives.
+  if (repeatsAPhoto([...site, ...inspiration])) return { refusal: 'duplicate_photo' };
 
   // THE SPECS GO THROUGH THE READ SIDE'S OWN FILTER, the one the project page uses to decide
   // which keys this project type and contract scope may carry.
@@ -146,20 +164,30 @@ async function setTrades(tx: Queryer, id: string, tradeIds: number[]): Promise<v
     [id, tradeIds]);
 }
 
-/** Both galleries, through the door (0254). Returns the refusal, or null when they are set. */
+/**
+ * Both galleries, through the door: `request_photos_set` (0254) for uploads alone, and
+ * `request_photos_put` (0302) when EITHER gallery keeps a migrated photograph's address — one
+ * door for both, because they are one save. Returns the refusal, or null when they are set.
+ */
 async function setPhotos(tx: Queryer, id: string, draft: RequestDraft): Promise<Refusal | null> {
-  const { rows: [set] } = await tx.query(
-    'SELECT outcome, photos FROM request_photos_set($1, $2::uuid[], $3::uuid[])',
-    [id, draft.siteUploadIds, draft.inspirationUploadIds]);
+  const { site, inspiration } = galleries(draft);
+  const { rows: [set] } = keeps(site) || keeps(inspiration)
+    ? await tx.query('SELECT outcome, photos FROM request_photos_put($1, $2::jsonb, $3::jsonb)',
+      [id, putJson(site), putJson(inspiration)])
+    : await tx.query('SELECT outcome, photos FROM request_photos_set($1, $2::uuid[], $3::uuid[])',
+      [id, uploadIdsOf(site), uploadIdsOf(inspiration)]);
   switch (set?.outcome) {
     case 'set': return null;
     case 'unknown_photo': return 'unknown_photo';
     case 'too_many_photos': return 'too_many_photos';
     case 'duplicate_photo': return 'duplicate_photo';
+    // Only `request_photos_put` answers these (see `property-write.ts`).
+    case 'photo_gone': return 'photo_gone';
+    case 'photo_has_upload': return 'photo_has_upload';
     // Not reachable through either route — the project was made or read by this same
     // transaction — but handled, because the door may answer it.
     case 'unknown': return 'unknown_photo';
-    default: throw new Error(`request_photos_set answered '${String(set?.outcome)}'`);
+    default: throw new Error(`the project photo door answered '${String(set?.outcome)}'`);
   }
 }
 
@@ -228,7 +256,7 @@ export async function createRequest(
   }
 
   await setTrades(tx, made.id, c.tradeIds);
-  if (draft.siteUploadIds.length > 0 || draft.inspirationUploadIds.length > 0) {
+  if (galleries(draft).site.length > 0 || galleries(draft).inspiration.length > 0) {
     const refusal = await setPhotos(tx, made.id, draft);
     if (refusal) {
       await tx.query('ROLLBACK TO SAVEPOINT request_write');
@@ -281,9 +309,9 @@ export async function editRequest(tx: Queryer, id: string, draft: RequestDraft):
   return { outcome: 'saved', status: String(row.status) };
 }
 
-/// A photograph beside the upload behind it (H4g-1): D4 replaces both galleries and takes their
-/// photographs as uploads, so the edit form needs both. `uploadId` null is one the migration carried
-/// over as an address, which an edit has to upload again — the shape H4a, H4e-1 and H4f-1 set.
+/// A photograph beside the upload behind it (H4g-1): D4 replaces both galleries, so the edit form
+/// needs both. `uploadId` null is one the migration carried over as an address, which an edit keeps
+/// as `{keep: url}` in its gallery's ordered list (H4i, 0302) — the shape H4a, H4e-1 and H4f-1 set.
 export interface MyRequestPhoto { uploadId: string | null; url: string }
 export interface MyRequest {
   id: string;

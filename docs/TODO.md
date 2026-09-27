@@ -319,6 +319,15 @@ order; wrong order breaks the live app.
 - [ ] **51.** 🤖 Verify all 24 collections arrived, by document count
 - [ ] **52.** 🤖 Copy Storage files: `images/`, `verificationDocs/`,
       `complaintEvidence/`
+- [ ] **52a.** 🤖 **Copy only the photographs something still shows.** Since H4i
+      an edit can keep a migrated photograph by its address, and one the seller
+      drops simply stops being referenced: it has no upload record, so the sweep
+      that deletes let-go uploads never sees it. So when `images/` is copied into
+      the Kingdom (task 52) and at the day-90 archive, copy only the addresses a
+      row still points at — every photo column, the same list `uploads_hold`
+      walks (0296) — or mint upload records for exactly those and let the sweep
+      retire the rest. A bulk copy of the folder carries every dropped
+      photograph with it, owned by nobody, for ever.
 - [ ] **53.** 🤖 Deploy rules + indexes to the new database, wait for indexes
 
 ### Move the compute
