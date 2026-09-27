@@ -1,0 +1,304 @@
+// منصة مقاولون
+// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+//
+// The payment schedule over the API (E-1): E1 read by the project's address, E2 drafted by each
+// milestone's KEY, E3 accepted at the VERSION shown, E4 a milestone moved by its OWN id — each
+// signed, each refusal in the plan's own words (a `too_many_stages` here is the plan's thirty, not
+// an offer's twelve). Firestore's store carries the cubit's old calls on the project's path. And
+// the cubit asks each store what it does itself: over the API it sends no notice and records no
+// job — the doors tell the other party and the database completes the project — while over
+// Firestore both still happen (the control).
+import 'dart:convert';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:real_state/data/api/api_client.dart';
+import 'package:real_state/data/api/api_messages.dart';
+import 'package:real_state/data/api/plan_store.dart';
+import 'package:real_state/data/api/plans_api.dart';
+import 'package:real_state/data/api/tokens.dart';
+import 'package:real_state/data/models/notification_model.dart';
+import 'package:real_state/data/models/project_plan_model.dart';
+import 'package:real_state/data/models/rate__model.dart';
+import 'package:real_state/data/notifications/notification_events.dart';
+import 'package:real_state/data/web_services/users_firestore/notifications_firestore.dart';
+import 'package:real_state/data/web_services/users_firestore/project_plan_firestore.dart';
+import 'package:real_state/logic/project_plan_cubit/project_plan_cubit.dart';
+import 'package:real_state/logic/project_plan_cubit/project_plan_states.dart';
+
+const Map<String, String> _json = <String, String>{'content-type': 'application/json; charset=utf-8'};
+const String _p1 = '01a0c1d2-0000-7000-8000-00000000ee81';
+const String _c1 = '01a0c1d2-0000-7000-8000-00000000cc81';
+const String _st1 = '01a0c1d2-0000-7000-8000-00000000aa81', _st2 = '01a0c1d2-0000-7000-8000-00000000aa82';
+// Declared in backend/etl/fixtures/known-numbers.txt.
+const String _contractor = '+966552160050', _customer = '+966552160053';
+const String _date = '2026-09-01 10:00:00.000';
+
+/// E1's schedule: two milestones, the second with a date, the first paid when [paidFirst].
+Map<String, dynamic> _wirePlan({bool accepted = false, bool completed = false, String version = '7', List<String> statuses = const <String>['pending', 'pending']}) =>
+    <String, dynamic>{
+      'requestId': _p1, 'contractorId': _c1, 'contractorName': 'مقاول', 'structureVersion': version,
+      'acceptedAt': accepted ? '2026-09-02T10:00:00.000Z' : null, 'acceptedTotal': accepted ? 300000 : null,
+      'totalAmount': 300000, 'paidAmount': 0, 'completedAt': completed ? '2026-09-20T10:00:00.000Z' : null,
+      'createdAt': '2026-09-01T10:00:00.000Z', 'updatedAt': '2026-09-01T10:00:00.000Z', 'myRole': 'customer',
+      'stages': <dynamic>[
+        <String, dynamic>{'id': _st1, 'key': 's1', 'ordinal': 1, 'title': 'الأساسات', 'amount': 100000, 'status': statuses[0],
+          'note': '', 'dueAt': null, 'updatedAt': '2026-09-01T10:00:00.000Z', 'photos': <String>[]},
+        <String, dynamic>{'id': _st2, 'key': 's2', 'ordinal': 2, 'title': 'العظم', 'amount': 200000, 'status': statuses[1],
+          'note': 'تم الصب', 'dueAt': '2027-03-01', 'updatedAt': '2026-09-01T10:00:00.000Z', 'photos': <String>[]},
+      ],
+    };
+
+class _Server {
+  _Server({this.answer});
+  final http.Response Function(http.Request req)? answer;
+  final List<http.Request> requests = <http.Request>[];
+  ApiPlanStore store() => ApiPlanStore(
+      ApiClient(
+        baseUrl: 'https://mokawlon.test/api/v1', build: '34', platform: 'android',
+        tokens: MemoryTokenStore(Tokens(accountId: 'a', accessToken: 'acc', accessExpiresAt: DateTime.utc(2027),
+            refreshToken: 'ref', refreshValidUntil: DateTime.utc(2027))),
+        client: MockClient((http.Request req) async {
+          requests.add(req);
+          return answer?.call(req) ?? http.Response(jsonEncode(_wirePlan()), 200, headers: _json);
+        }),
+      ),
+      requestId: _p1);
+}
+
+http.Response _refusal(int status, String code, {String? reason}) => http.Response(
+    jsonEncode(<String, dynamic>{'error': <String, dynamic>{'code': code, if (reason != null) 'reason': reason}}), status, headers: _json);
+
+Future<String> _sentence(Future<Object?> call) async {
+  try {
+    await call;
+  } on StateError catch (e) {
+    return e.message;
+  }
+  return 'no refusal';
+}
+
+/// The schedule as the cubit holds it: its milestones' keys and ids, statuses, and the rest.
+String _shape(ProjectPlan p) =>
+    '${p.apiRequestId} v${p.structureVersion} ${p.myRole} ${p.contractorId} phone="${p.contractorPhone}" accepted=${p.acceptedByContractor} '
+    'recorded=${p.jobRecorded} | ${p.stages.map((ProjectStage s) => '${s.id}/${s.apiId}/${s.status.name}/${s.amount}/${s.dueAt}/${s.note}').join(' ')}';
+
+/// Firestore's calls, recorded with the path they were bound to.
+class _Firestore extends ProjectPlanFirestore {
+  _Firestore(this.plan);
+  ProjectPlan? plan;
+  final List<String> calls = <String>[];
+  @override
+  Future<ProjectPlan?> fetchPlan({required String customerPhone, required String serviceDate}) async {
+    calls.add('fetch $customerPhone/$serviceDate');
+    return plan;
+  }
+
+  @override
+  Future<void> savePlan({required String customerPhone, required String serviceDate, required ProjectPlan plan, required bool resetAcceptance}) async =>
+      calls.add('save $customerPhone/$serviceDate reset=$resetAcceptance ${plan.stages.length}');
+  @override
+  Future<String> acceptPlan({required String customerPhone, required String serviceDate}) async {
+    calls.add('accept $customerPhone/$serviceDate');
+    return 'now';
+  }
+
+  @override
+  Future<String> updateStageStatus({required String customerPhone, required String serviceDate, required String stageId, required StageStatus next, String note = '', List<String> photos = const <String>[]}) async {
+    calls.add('move $customerPhone/$serviceDate $stageId ${next.name} "$note" ${photos.length}');
+    return 'now';
+  }
+
+  @override
+  Future<void> markRated({required String customerPhone, required String serviceDate, required bool byCustomer}) async =>
+      calls.add('rated $customerPhone/$serviceDate $byCustomer');
+  @override
+  Future<void> markJobRecorded({required String customerPhone, required String serviceDate}) async =>
+      calls.add('recorded $customerPhone/$serviceDate');
+}
+
+class _Bell extends NotificationsFirestore {
+  final List<String> sent = <String>[];
+  @override
+  Future<NotificationModel> createEvent({required String recipientPhone, required NotificationEvent event}) async {
+    sent.add('${event.title} → $recipientPhone');
+    return NotificationModel(id: 'n', type: event.type, title: event.title, body: event.body, read: false, createdAt: DateTime.now());
+  }
+}
+
+void main() {
+  group('E1 — the schedule, read by the project\'s address', () {
+    test('SIGNED; each milestone keeps its KEY as its id and its own id beside it; no phone; an acceptance and a completion on record read as the model\'s flags', () async {
+      final _Server s = _Server(answer: (_) => http.Response(jsonEncode(_wirePlan(accepted: true, completed: true, statuses: <String>['paid', 'paid'])), 200, headers: _json));
+      final ProjectPlan plan = (await s.store().fetch())!;
+      final http.Request req = s.requests.single;
+      expect(<Object?>[req.method, req.url.path, req.headers['authorization']], <Object?>['GET', '/api/v1/requests/$_p1/plan', 'Bearer acc']);
+      expect(_shape(plan), '$_p1 v7 customer $_c1 phone="" accepted=true recorded=true | s1/$_st1/paid/100000// s2/$_st2/paid/200000/2027-03-01/تم الصب');
+      expect(plan.isComplete, isTrue);
+    });
+
+    test('NONE DRAFTED — the one 404 a party gets — is no schedule; any other refusal is its sentence', () async {
+      expect(await _Server(answer: (_) => _refusal(404, 'not_found')).store().fetch(), isNull);
+      expect(await _sentence(_Server(answer: (_) => _refusal(400, 'validation_failed')).store().fetch()), 'أحد الحقول غير صحيح');
+      expect(apiMessage(const ApiException(400, 'validation_failed')), isNot(kApiGenericMessage), reason: 'CONTROL: the sentence is the code\'s own');
+    });
+  });
+
+  group('E2 — the customer\'s draft', () {
+    test('by each milestone\'s KEY, its trimmed title, its amount and its day; the answer is the SERVER\'s schedule, with the ids a move needs', () async {
+      final _Server s = _Server(answer: (_) => http.Response(jsonEncode(_wirePlan(version: '8')), 200, headers: _json));
+      final ProjectPlan draft = ProjectPlan(contractorPhone: '', contractorName: 'مقاول', stages: <ProjectStage>[
+        ProjectStage(id: 's1', title: ' الأساسات ', amount: 100000),
+        ProjectStage(id: 's2', title: 'العظم', amount: 200000, dueAt: '2027-03-01 00:00:00.000'),
+      ]);
+      final ProjectPlan saved = await s.store().save(draft, resetAcceptance: true);
+      final http.Request req = s.requests.single;
+      expect(<Object?>[req.method, req.url.path, req.headers['authorization']], <Object?>['PUT', '/api/v1/requests/$_p1/plan', 'Bearer acc']);
+      expect(jsonDecode(req.body), <String, dynamic>{'stages': <dynamic>[
+        <String, dynamic>{'id': 's1', 'title': 'الأساسات', 'amount': 100000},
+        <String, dynamic>{'id': 's2', 'title': 'العظم', 'amount': 200000, 'dueAt': '2027-03-01'},
+      ]});
+      expect(<String>[saved.structureVersion, saved.stages.map((ProjectStage x) => x.apiId).join(',')], <String>['8', '$_st1,$_st2']);
+    });
+
+    test('REFUSED in the plan\'s words — a started milestone kept, frozen; no hire; finished — and THIRTY milestones is the plan\'s cap, not an offer\'s twelve', () async {
+      Future<String> saying(http.Response r) => _sentence(_Server(answer: (_) => r).store()
+          .save(ProjectPlan(contractorPhone: '', contractorName: 'م', stages: <ProjectStage>[ProjectStage(id: 's1', title: 't', amount: 1)]), resetAcceptance: false));
+      expect(await saying(_refusal(409, 'conflict', reason: 'stage_started_kept')), 'لا يمكن حذف مرحلة بدأ تنفيذها');
+      expect(await saying(_refusal(409, 'conflict', reason: 'stage_started_frozen')), 'لا يمكن تغيير مبلغ أو اسم أو موعد مرحلة بدأ تنفيذها');
+      expect(await saying(_refusal(409, 'conflict', reason: 'no_hire')), 'خطة المراحل متاحة لمشروع قيد التنفيذ مع مقاول');
+      expect(await saying(_refusal(409, 'conflict', reason: 'finished')), 'اكتملت خطة هذا المشروع ولم يعد تعديلها ممكنًا');
+      final String thirty = await saying(_refusal(422, 'too_many_stages', reason: 'max 30'));
+      expect(thirty, 'يمكن تقسيم الخطة إلى 30 مرحلة كحد أقصى');
+      expect(thirty, isNot(kApiMessages['too_many_stages']), reason: 'the offer\'s sentence names twelve');
+      expect(await saying(_refusal(403, 'forbidden', reason: 'not_the_customer')), 'لا تملك صلاحية هذا الإجراء');
+    });
+  });
+
+  group('E3 and E4 — acceptance at a version, a move by a milestone\'s own id', () {
+    test('E3 names the version the contractor was SHOWN; a redraft in between is its own sentence', () async {
+      final _Server s = _Server(answer: (_) => http.Response(jsonEncode(<String, dynamic>{'acceptedAt': '2026-09-03T10:00:00.000Z'}), 200, headers: _json));
+      final ProjectPlan shown = planFromApi(_wirePlan(version: '12'));
+      expect(await s.store().accept(shown), '2026-09-03T10:00:00.000Z');
+      final http.Request req = s.requests.single;
+      expect(<Object?>[req.method, req.url.path, jsonDecode(req.body)], <Object?>['POST', '/api/v1/requests/$_p1/plan/accept', <String, dynamic>{'structureVersion': '12'}]);
+      expect(await _sentence(_Server(answer: (_) => _refusal(409, 'conflict', reason: 'changed')).store().accept(shown)), 'تغيّرت الخطة منذ فتحتها، راجعها ثم وافق عليها');
+      expect(await _sentence(_Server(answer: (_) => _refusal(409, 'conflict', reason: 'empty')).store().accept(shown)), 'لا توجد مراحل في الخطة للموافقة عليها');
+    });
+
+    test('E4 is addressed to the milestone\'s OWN id, with the move and the note; a move with photographs, or a milestone with no id, sends nothing', () async {
+      final _Server s = _Server(answer: (_) => http.Response(jsonEncode(<String, dynamic>{'status': 'submitted'}), 200, headers: _json));
+      final ProjectStage second = planFromApi(_wirePlan()).stages[1];
+      await s.store().move(second, StageStatus.submitted, note: '  أنجزت الصب  ');
+      final http.Request req = s.requests.single;
+      expect(<Object?>[req.method, req.url.path, jsonDecode(req.body)],
+          <Object?>['POST', '/api/v1/requests/$_p1/plan/stages/$_st2/move', <String, dynamic>{'next': 'submitted', 'note': 'أنجزت الصب'}]);
+      await s.store().move(second, StageStatus.inProgress);
+      expect(jsonDecode(s.requests.last.body), <String, dynamic>{'next': 'inProgress'}, reason: 'no note, no field');
+
+      final _Server none = _Server();
+      expect(await _sentence(none.store().move(second, StageStatus.submitted, photos: <String>['https://x/1.webp'])), 'إرفاق الصور بالمرحلة غير متاح بعد');
+      expect(await _sentence(none.store().move(ProjectStage(id: 's9', title: 't', amount: 1), StageStatus.inProgress)), 'لم تعد هذه المرحلة موجودة');
+      expect(none.requests, isEmpty);
+    });
+
+    test('E4 REFUSED in the plan\'s words: a move the role may not make; a schedule not yet accepted', () async {
+      final ProjectStage first = planFromApi(_wirePlan()).stages.first;
+      expect(await _sentence(_Server(answer: (_) => _refusal(403, 'move_not_allowed', reason: 'paid')).store().move(first, StageStatus.paid)),
+          'لا يمكنك نقل هذه المرحلة إلى هذه الحالة');
+      expect(await _sentence(_Server(answer: (_) => _refusal(409, 'conflict', reason: 'unaccepted')).store().move(first, StageStatus.inProgress)),
+          'لم يوافق المقاول على الخطة بعد');
+    });
+
+    test('THE RECORD is the API\'s own: marking rated or counted sends nothing; the API tells and completes, Firestore does neither', () async {
+      final _Server s = _Server();
+      await s.store().markRated(byCustomer: true);
+      await s.store().markJobRecorded();
+      expect(s.requests, isEmpty);
+      final PlanStore fs = FirestorePlanStore(_Firestore(null), customerPhone: _customer, serviceDate: _date);
+      expect(<bool>[s.store().tellsTheOtherParty, s.store().completesTheProject, fs.tellsTheOtherParty, fs.completesTheProject],
+          <bool>[true, true, false, false]);
+    });
+  });
+
+  test('FIRESTORE\'S STORE is the old calls on the project\'s path, bound once — and a save answers the draft it wrote', () async {
+    final _Firestore fs = _Firestore(null);
+    final PlanStore store = FirestorePlanStore(fs, customerPhone: _customer, serviceDate: _date);
+    final ProjectStage st = ProjectStage(id: 's1', title: 't', amount: 1);
+    final ProjectPlan draft = ProjectPlan(contractorPhone: _contractor, contractorName: 'م', stages: <ProjectStage>[st]);
+    await store.fetch();
+    expect(identical(await store.save(draft, resetAcceptance: true), draft), isTrue);
+    await store.accept(draft);
+    await store.move(st, StageStatus.submitted, note: 'ن', photos: <String>['https://x/1.webp']);
+    await store.markRated(byCustomer: false);
+    await store.markJobRecorded();
+    const String at = '$_customer/$_date';
+    expect(fs.calls, <String>['fetch $at', 'save $at reset=true 1', 'accept $at', 'move $at s1 submitted "ن" 1', 'rated $at false', 'recorded $at']);
+  });
+
+  group('the cubit asks the store what it does itself', () {
+    late List<String> followUps;
+    late _Bell bell;
+    ProjectPlanCubit cubit(PlanStore store, {String viewer = _customer}) {
+      followUps = <String>[];
+      bell = _Bell();
+      return ProjectPlanCubit(
+        customerPhone: _customer, serviceDate: _date, contractorPhone: _contractor, contractorName: 'مقاول', viewerPhone: viewer,
+        store: store, notifications: bell,
+        rate: (String phone, RateModel rating) async => followUps.add('rate'),
+        recordJob: (String phone, String jobId, String title) async => followUps.add('recordJob'),
+        markRequestCompleted: (String customerPhone, String serviceDate) async => followUps.add('markRequestCompleted'),
+      );
+    }
+
+    test('OVER THE API: a saved draft is the SERVER\'s schedule on screen, and nobody is told from the phone', () async {
+      final _Server s = _Server(answer: (http.Request req) =>
+          http.Response(jsonEncode(req.method == 'PUT' ? _wirePlan(version: '9') : _wirePlan()), 200, headers: _json));
+      final ProjectPlanCubit c = cubit(s.store());
+      await c.load();
+      expect(await c.savePlan(<ProjectStage>[ProjectStage(id: 's1', title: 'الأساسات', amount: 100000), ProjectStage(id: 's2', title: 'العظم', amount: 200000)]), isTrue);
+      final ProjectPlan shown = (c.state as ProjectPlanReady).plan!;
+      expect(<String>[shown.structureVersion, shown.stages.first.apiId], <String>['9', _st1]);
+      expect(bell.sent, isEmpty);
+    });
+
+    test('OVER THE API: paying the last milestone records the completion the database made — no count, no request write, no notice from the phone', () async {
+      final _Server s = _Server(answer: (http.Request req) => req.method == 'GET'
+          ? http.Response(jsonEncode(_wirePlan(accepted: true, statuses: <String>['paid', 'approved'])), 200, headers: _json)
+          : http.Response(jsonEncode(<String, dynamic>{'status': 'paid'}), 200, headers: _json));
+      final ProjectPlanCubit c = cubit(s.store());
+      await c.load();
+      final ProjectPlan plan = (c.state as ProjectPlanReady).plan!;
+      expect(await c.advanceStage(plan.stages[1], StageStatus.paid), isTrue);
+      expect(<Object>[plan.isComplete, plan.jobRecorded, followUps, bell.sent], <Object>[true, true, <String>[], <String>[]]);
+      expect(s.requests.last.url.path, '/api/v1/requests/$_p1/plan/stages/$_st2/move');
+    });
+
+    test('THE CONTROL — over Firestore the same payment counts the job, completes the request and tells the contractor', () async {
+      final _Firestore fs = _Firestore(ProjectPlan(contractorPhone: _contractor, contractorName: 'مقاول', acceptedByContractor: true, stages: <ProjectStage>[
+        ProjectStage(id: 's1', title: 'الأساسات', amount: 1000, status: StageStatus.paid),
+        ProjectStage(id: 's2', title: 'العظم', amount: 2000, status: StageStatus.approved),
+      ]));
+      final ProjectPlanCubit c = cubit(FirestorePlanStore(fs, customerPhone: _customer, serviceDate: _date));
+      await c.load();
+      final ProjectPlan plan = (c.state as ProjectPlanReady).plan!;
+      expect(await c.advanceStage(plan.stages[1], StageStatus.paid), isTrue);
+      expect(followUps, <String>['recordJob', 'markRequestCompleted']);
+      expect(fs.calls.last, 'recorded $_customer/$_date');
+      expect(bell.sent, <String>['تم تأكيد السداد → $_contractor']);
+    });
+
+    test('OVER THE API the contractor\'s acceptance names the version on screen and tells nobody from the phone', () async {
+      final _Server s = _Server(answer: (http.Request req) => req.method == 'GET'
+          ? http.Response(jsonEncode(_wirePlan(version: '21')), 200, headers: _json)
+          : http.Response(jsonEncode(<String, dynamic>{'acceptedAt': '2026-09-03T10:00:00.000Z'}), 200, headers: _json));
+      final ProjectPlanCubit c = cubit(s.store(), viewer: _contractor);
+      await c.load();
+      expect(await c.acceptPlan(), isTrue);
+      expect(jsonDecode(s.requests.last.body), <String, dynamic>{'structureVersion': '21'});
+      expect(<Object>[(c.state as ProjectPlanReady).plan!.acceptedByContractor, bell.sent], <Object>[true, <String>[]]);
+    });
+  });
+}

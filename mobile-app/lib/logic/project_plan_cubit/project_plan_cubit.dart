@@ -5,6 +5,7 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import '../../data/api/plan_store.dart';
 import '../../data/models/asked_service_model.dart';
 import '../../data/models/project_plan_model.dart';
 import '../../data/models/rate__model.dart';
@@ -29,13 +30,16 @@ class ProjectPlanCubit extends Cubit<ProjectPlanStates> {
     required this.viewerPhone,
     this.viewerName = '',
     ProjectPlanFirestore? firestore,
+    PlanStore? store,
     NotificationsFirestore? notifications,
     Future<void> Function(String contractorPhone, RateModel rating)? rate,
     Future<void> Function(String contractorPhone, String jobId, String title)?
         recordJob,
     Future<void> Function(String customerPhone, String serviceDate)?
         markRequestCompleted,
-  })  : _firestore = firestore ?? ProjectPlanFirestore(),
+  })  : _store = store ??
+            FirestorePlanStore(firestore ?? ProjectPlanFirestore(),
+                customerPhone: customerPhone, serviceDate: serviceDate),
         _notifications = notifications ?? NotificationsFirestore(),
         _rate = rate ?? _defaultRate,
         _recordJob = recordJob ?? _defaultRecordJob,
@@ -102,7 +106,11 @@ class ProjectPlanCubit extends Cubit<ProjectPlanStates> {
     );
   }
 
-  final ProjectPlanFirestore _firestore;
+  /// Where this project's schedule is kept (E): the API's when the page names one, else
+  /// Firestore's at this project's path. What the store does itself — telling the other party,
+  /// completing the project on the last payment — the cubit then does not
+  /// (`PlanStore.tellsTheOtherParty`, `PlanStore.completesTheProject`).
+  final PlanStore _store;
   final NotificationsFirestore _notifications;
 
   final String customerPhone;
@@ -157,14 +165,11 @@ class ProjectPlanCubit extends Cubit<ProjectPlanStates> {
     debugPrintStack(stackTrace: stackTrace);
   }
 
-  /// One document read.
+  /// One read: a document on Firestore, E1 on the API.
   Future<void> load() async {
     emit(ProjectPlanLoading());
     try {
-      final ProjectPlan? plan = await _firestore.fetchPlan(
-        customerPhone: customerPhone,
-        serviceDate: serviceDate,
-      );
+      final ProjectPlan? plan = await _store.fetch();
       // The page can be gone by the time the read returns.
       if (isClosed) return;
       emit(ProjectPlanReady(plan: plan));
@@ -215,15 +220,14 @@ class ProjectPlanCubit extends Cubit<ProjectPlanStates> {
 
     emit(current.copyWith(saving: true, clearActionError: true));
     try {
-      await _firestore.savePlan(
-        customerPhone: customerPhone,
-        serviceDate: serviceDate,
-        plan: updated,
-        resetAcceptance: structureChanged,
-      );
+      // What the store now holds: the draft on Firestore; on the API the server's schedule, with
+      // each milestone's own id and the version a later acceptance names.
+      final ProjectPlan saved =
+          await _store.save(updated, resetAcceptance: structureChanged);
       if (isClosed) return true;
-      emit(ProjectPlanReady(plan: updated));
+      emit(ProjectPlanReady(plan: saved));
 
+      if (_store.tellsTheOtherParty) return true;
       await _notify(
         recipient: contractorPhone,
         event: NotificationEvents.planProposed(
@@ -255,10 +259,7 @@ class ProjectPlanCubit extends Cubit<ProjectPlanStates> {
 
     emit(current.copyWith(saving: true, clearActionError: true));
     try {
-      final String at = await _firestore.acceptPlan(
-        customerPhone: customerPhone,
-        serviceDate: serviceDate,
-      );
+      final String at = await _store.accept(plan);
       if (isClosed) return true;
 
       // Mutated only after the write landed.
@@ -266,6 +267,7 @@ class ProjectPlanCubit extends Cubit<ProjectPlanStates> {
       plan.acceptedAt = at;
       emit(ProjectPlanReady(plan: plan));
 
+      if (_store.tellsTheOtherParty) return true;
       await _notify(
         recipient: customerPhone,
         event: NotificationEvents.planAccepted(
@@ -307,14 +309,8 @@ class ProjectPlanCubit extends Cubit<ProjectPlanStates> {
 
     emit(current.copyWith(busyStageId: stage.id, clearActionError: true));
     try {
-      final String at = await _firestore.updateStageStatus(
-        customerPhone: customerPhone,
-        serviceDate: serviceDate,
-        stageId: stage.id,
-        next: next,
-        note: note,
-        photos: photos,
-      );
+      final String at =
+          await _store.move(stage, next, note: note, photos: photos);
       if (isClosed) return true;
 
       stage.status = next;
@@ -324,14 +320,19 @@ class ProjectPlanCubit extends Cubit<ProjectPlanStates> {
       if (photos.isNotEmpty) {
         stage.photos = <String>[...photos.take(ProjectStage.maxStagePhotos)];
       }
+      // A store that completes the project itself did it inside this move — the
+      // request, the hire and the contractor's count (0060) — so the schedule on
+      // screen says so in the same state.
+      if (_store.completesTheProject && plan.isComplete) plan.jobRecorded = true;
       emit(ProjectPlanReady(plan: plan));
 
       // The last stage going paid is the moment the job is actually finished,
       // and the only completion signal this app has. Best-effort and never
       // awaited into the caller's success: the stage move has committed, and a
       // failed count must not be reported as a failed approval.
-      await _maybeRecordCompletedJob(plan);
+      if (!_store.completesTheProject) await _maybeRecordCompletedJob(plan);
 
+      if (_store.tellsTheOtherParty) return true;
       await _notifyStageMove(stage, next);
       return true;
     } catch (e, s) {
@@ -409,11 +410,7 @@ class ProjectPlanCubit extends Cubit<ProjectPlanStates> {
         // exactly the dedupe working. Their say is on record; fall through and
         // set the plan's flag so the prompt stops asking.
       }
-      await _firestore.markRated(
-        customerPhone: customerPhone,
-        serviceDate: serviceDate,
-        byCustomer: asCustomer,
-      );
+      await _store.markRated(byCustomer: asCustomer);
       if (isClosed) return true;
 
       if (asCustomer) {
@@ -479,10 +476,7 @@ class ProjectPlanCubit extends Cubit<ProjectPlanStates> {
       // a failure here is retried the next time a stage moves, exactly like
       // the count itself.
       await _markRequestCompleted(customerPhone, serviceDate);
-      await _firestore.markJobRecorded(
-        customerPhone: customerPhone,
-        serviceDate: serviceDate,
-      );
+      await _store.markJobRecorded();
       if (isClosed) return;
       plan.jobRecorded = true;
       emit(ProjectPlanReady(plan: plan));

@@ -78,11 +78,18 @@ class ProjectStage {
     this.note = '',
     this.dueAt = '',
     List<String>? photos,
+    this.apiId = '',
   }) : photos = <String>[...(photos ?? const <String>[]).take(maxStagePhotos)];
 
   /// Stable identifier, so reordering or renaming a stage never moves the
-  /// status of another one onto it.
+  /// status of another one onto it. On the API it is the milestone's KEY —
+  /// what a redraft matches a milestone by (E2); its address is [apiId].
   final String id;
+
+  /// The milestone's own id on the API, which a move and its photographs are
+  /// addressed by (E4, E5); `''` on Firestore, where [id] is the address. Never
+  /// written into a Firestore document: [toJson] leaves it out.
+  final String apiId;
 
   final String title;
 
@@ -215,6 +222,7 @@ class ProjectStage {
       note: note,
       dueAt: dueAt ?? this.dueAt,
       photos: photos,
+      apiId: apiId,
     );
   }
 }
@@ -245,7 +253,27 @@ class ProjectPlan {
     this.acceptedAt = '',
     this.createdAt = '',
     this.updatedAt = '',
+    this.apiRequestId = '',
+    this.structureVersion = '',
+    this.myRole = '',
+    this.contractorId = '',
   });
+
+  /// The project's address on the API (E1–E6); `''` on Firestore. The four API
+  /// fields below are never written into a Firestore document: [toJson] leaves
+  /// them out.
+  final String apiRequestId;
+
+  /// The version of the milestones the contractor is shown, which E3 accepts
+  /// AT — a redraft in between makes the acceptance refuse (`changed`).
+  final String structureVersion;
+
+  /// The caller's side of this schedule as the API says it: `customer`,
+  /// `contractor`, or `''` when the store does not say (Firestore).
+  final String myRole;
+
+  /// The contractor's account on the API; `''` on Firestore.
+  final String contractorId;
 
   /// The approved contractor this plan belongs to. Kept on the document so a
   /// plan cannot be silently inherited by whoever is approved next.

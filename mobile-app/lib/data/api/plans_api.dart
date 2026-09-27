@@ -1,0 +1,167 @@
+// منصة مقاولون
+// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+import '../models/json_parsing.dart';
+import '../models/project_plan_model.dart';
+import 'api_client.dart';
+import 'api_messages.dart';
+import 'plan_store.dart';
+import 'secure_token_store.dart';
+
+/// `PlanStore` over the API (E): E1 reads the schedule, E2 drafts it, E3 accepts it at the version
+/// the contractor was shown, E4 moves one milestone — every rule the door's (0060, named in
+/// 0267). "Not a party" and "no schedule" are ONE answer on every route, 404; on E1 a
+/// party asking of its own project reads that as "none drafted yet".
+///
+/// A refusal reaches the cubit as a `StateError` carrying its sentence, which the cubit prints:
+/// the plan's own names are worded here ([planRefusal]), because several are words other routes
+/// could use for other things (`finished`, `changed`, `empty`), and one route's `too_many_stages`
+/// is the plan's thirty where another's is an offer's twelve.
+class ApiPlanStore implements PlanStore {
+  ApiPlanStore(this._client, {required this.requestId});
+
+  factory ApiPlanStore.fromEnvironment({required String requestId}) =>
+      ApiPlanStore(ApiClient.fromEnvironment(tokens: SecureTokenStore()), requestId: requestId);
+
+  final ApiClient _client;
+
+  /// The project's address.
+  final String requestId;
+
+  String get _plan => '/requests/${Uri.encodeComponent(requestId)}/plan';
+
+  @override
+  bool get tellsTheOtherParty => true;
+
+  @override
+  bool get completesTheProject => true;
+
+  @override
+  Future<ProjectPlan?> fetch() async {
+    try {
+      return planFromApi(await _client.getJson(_plan, auth: true));
+    } on ApiException catch (e) {
+      if (e.status == 404) return null;
+      throw StateError(planRefusal(e));
+    }
+  }
+
+  @override
+  Future<ProjectPlan> save(ProjectPlan draft, {required bool resetAcceptance}) => _refused(() async =>
+      planFromApi(await _client.sendJson('PUT', _plan, <String, dynamic>{'stages': stagesToApi(draft.stages)}, auth: true)));
+
+  @override
+  Future<String> accept(ProjectPlan plan) => _refused(() async {
+        final Map<String, dynamic> json =
+            await _client.postJson('$_plan/accept', <String, dynamic>{'structureVersion': plan.structureVersion}, auth: true);
+        return asString(json['acceptedAt']);
+      });
+
+  @override
+  Future<String> move(ProjectStage stage, StageStatus next, {String note = '', List<String> photos = const <String>[]}) {
+    // Photographs go up as checked uploads and are attached through E5, a batch of their own: a
+    // move that carries any is refused here rather than filed without its evidence.
+    if (photos.isNotEmpty) return Future<String>.error(StateError('إرفاق الصور بالمرحلة غير متاح بعد'));
+    if (stage.apiId.isEmpty) return Future<String>.error(StateError('لم تعد هذه المرحلة موجودة'));
+    return _refused(() async {
+      await _client.postJson('$_plan/stages/${Uri.encodeComponent(stage.apiId)}/move',
+          <String, dynamic>{'next': next.name, if (note.trim().isNotEmpty) 'note': note.trim()}, auth: true);
+      return DateTime.now().toString();
+    });
+  }
+
+  /// The review is the record on the API (F2 answers whether one is written).
+  @override
+  Future<void> markRated({required bool byCustomer}) async {}
+
+  /// Never asked: the database counts the job when the last milestone is paid (0060).
+  @override
+  Future<void> markJobRecorded() async {}
+
+  Future<T> _refused<T>(Future<T> Function() call) async {
+    try {
+      return await call();
+    } on ApiException catch (e) {
+      throw StateError(planRefusal(e));
+    }
+  }
+}
+
+/// The plan's refusals by name, in the words the customer and the contractor act on. Conflict
+/// reasons first, then the codes the plan routes give their own meaning; anything else is
+/// `apiMessage`'s.
+const Map<String, String> kPlanRefusals = <String, String>{
+  // E2
+  'no_hire': 'خطة المراحل متاحة لمشروع قيد التنفيذ مع مقاول',
+  'finished': 'اكتملت خطة هذا المشروع ولم يعد تعديلها ممكنًا',
+  'stage_started_kept': 'لا يمكن حذف مرحلة بدأ تنفيذها',
+  'stage_started_frozen': 'لا يمكن تغيير مبلغ أو اسم أو موعد مرحلة بدأ تنفيذها',
+  // E3
+  'empty': 'لا توجد مراحل في الخطة للموافقة عليها',
+  'changed': 'تغيّرت الخطة منذ فتحتها، راجعها ثم وافق عليها',
+  // E4
+  'unaccepted': 'لم يوافق المقاول على الخطة بعد',
+};
+
+/// The sentence for a plan refusal: a `conflict` by its reason, the plan's own codes by theirs,
+/// else `apiMessage`.
+String planRefusal(ApiException e) {
+  if (e.code == 'conflict' && e.reason != null && kPlanRefusals.containsKey(e.reason)) return kPlanRefusals[e.reason]!;
+  if (e.code == 'too_many_stages') return 'يمكن تقسيم الخطة إلى 30 مرحلة كحد أقصى';
+  if (e.code == 'move_not_allowed') return 'لا يمكنك نقل هذه المرحلة إلى هذه الحالة';
+  if (e.code == 'forbidden') return 'لا تملك صلاحية هذا الإجراء';
+  return apiMessage(e);
+}
+
+/// The milestones as E2 takes them: each by its key (`id`), with its title, amount and — when it
+/// has one — its date as a day.
+List<Map<String, dynamic>> stagesToApi(List<ProjectStage> stages) => <Map<String, dynamic>>[
+      for (final ProjectStage s in stages)
+        <String, dynamic>{
+          'id': s.id,
+          'title': s.title.trim(),
+          'amount': s.amount,
+          if (s.dueAt.trim().isNotEmpty) 'dueAt': _day(s.dueAt.trim()),
+        },
+    ];
+
+/// The date part of a stored due date — E1 serves `YYYY-MM-DD` already. Anything else is sent as
+/// it is, for the server to refuse by name: dropping a date would CHANGE the milestone, and on a
+/// started one that is a refusal of its own.
+String _day(String raw) {
+  final String head = raw.length >= 10 ? raw.substring(0, 10) : raw;
+  return RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(head) ? head : raw;
+}
+
+/// E1's schedule → the app's model. Each milestone keeps its key as `id` (what a redraft matches
+/// it by) and its own id as `apiId` (what a move is addressed to); a photograph is whatever
+/// address the API gave. `acceptedByContractor` is an acceptance on record; `jobRecorded` is the
+/// database's completion. The rated flags are not E1's: the reviews say whether one is written.
+ProjectPlan planFromApi(Map<String, dynamic> json) => ProjectPlan(
+      apiRequestId: asString(json['requestId']),
+      structureVersion: asString(json['structureVersion']),
+      myRole: asString(json['myRole']),
+      contractorId: asString(json['contractorId']),
+      contractorPhone: '',
+      contractorName: asNonEmptyString(json['contractorName'], fallback: 'المقاول'),
+      acceptedByContractor: json['acceptedAt'] != null,
+      acceptedAt: asString(json['acceptedAt']),
+      jobRecorded: json['completedAt'] != null,
+      createdAt: asString(json['createdAt']),
+      updatedAt: asString(json['updatedAt']),
+      stages: <ProjectStage>[
+        for (final dynamic raw in asList(json['stages']))
+          if (raw is Map)
+            ProjectStage(
+              id: asNonEmptyString(raw['key'], fallback: asString(raw['id'])),
+              apiId: asString(raw['id']),
+              title: asNonEmptyString(raw['title'], fallback: 'مرحلة'),
+              amount: asNum(raw['amount']),
+              status: StageStatus.values.firstWhere((StageStatus s) => s.name == raw['status'], orElse: () => StageStatus.pending),
+              note: asString(raw['note']),
+              dueAt: asString(raw['dueAt']),
+              updatedAt: asString(raw['updatedAt']),
+              photos: <String>[for (final dynamic p in asList(raw['photos'])) if (p is String && p.isNotEmpty) p],
+            ),
+      ],
+    );

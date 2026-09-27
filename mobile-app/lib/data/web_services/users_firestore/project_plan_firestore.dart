@@ -3,6 +3,7 @@
 // المؤلف: السيد بدير
 import 'package:cloud_firestore/cloud_firestore.dart';
 
+import '../../api/plan_store.dart';
 import '../../models/project_plan_model.dart';
 import '../functions_api.dart';
 
@@ -263,4 +264,47 @@ class ProjectPlanFirestore {
     await _planRef(customerPhone: customerPhone, serviceDate: serviceDate)
         .delete();
   }
+}
+
+/// `PlanStore` over Firestore (E): [ProjectPlanFirestore]'s calls, bound to one project's path —
+/// the same reads and writes the cubit made before the seam, in the same order. The phone tells
+/// the other party and records the finished job, so both capabilities are false.
+class FirestorePlanStore implements PlanStore {
+  FirestorePlanStore(this._firestore, {required this.customerPhone, required this.serviceDate});
+
+  final ProjectPlanFirestore _firestore;
+  final String customerPhone;
+  final String serviceDate;
+
+  @override
+  bool get tellsTheOtherParty => false;
+
+  @override
+  bool get completesTheProject => false;
+
+  @override
+  Future<ProjectPlan?> fetch() => _firestore.fetchPlan(customerPhone: customerPhone, serviceDate: serviceDate);
+
+  /// The draft is what the store now holds: the write is a merge of it, and nothing comes back.
+  @override
+  Future<ProjectPlan> save(ProjectPlan draft, {required bool resetAcceptance}) async {
+    await _firestore.savePlan(
+        customerPhone: customerPhone, serviceDate: serviceDate, plan: draft, resetAcceptance: resetAcceptance);
+    return draft;
+  }
+
+  @override
+  Future<String> accept(ProjectPlan plan) => _firestore.acceptPlan(customerPhone: customerPhone, serviceDate: serviceDate);
+
+  @override
+  Future<String> move(ProjectStage stage, StageStatus next, {String note = '', List<String> photos = const <String>[]}) =>
+      _firestore.updateStageStatus(
+          customerPhone: customerPhone, serviceDate: serviceDate, stageId: stage.id, next: next, note: note, photos: photos);
+
+  @override
+  Future<void> markRated({required bool byCustomer}) =>
+      _firestore.markRated(customerPhone: customerPhone, serviceDate: serviceDate, byCustomer: byCustomer);
+
+  @override
+  Future<void> markJobRecorded() => _firestore.markJobRecorded(customerPhone: customerPhone, serviceDate: serviceDate);
 }
