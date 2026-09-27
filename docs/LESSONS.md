@@ -1660,3 +1660,7 @@ The cubit clamped every term of a quote "here as well as in the form" — price,
 ## Provenance is a claim: trace who decided before telling the owner (rev, H5-1c)
 
 An owner question said a reviewer had decided that a contractor's cost split is their own, and credited the reviewer with the risk behind it. The record said otherwise: the customer's list of quotes was built without the cost lines and no reason was written down; a later review found the exclusion was held only by the query's column list, and the fix recorded the reason and pinned it with a test; the risk was recorded nowhere. Misattribution lends a silent build choice the authority of a decision, and puts a name on an argument that should stand on its own. Before writing who decided, find it — the commit that introduced the behaviour, `git log -S` on the sentence — and give an argument no author the record does not.
+
+## A column added to a column-granted table is granted to nobody (rev, batch B)
+
+`requests` is granted to the reporting login column by column, so the flag B1 added was readable by the app and the owner and by nobody else — a hide nobody chose. B2 granted its own new column to the reporting login explicitly, because a view needed it; B1's column was in no view, so nothing failed and nothing flagged it. On a table granted column by column every new column is a decision per login: state the set — every column the reporting login reads, except a list hidden on purpose — and pin the set rather than the column, so the next column is decided rather than dropped.
