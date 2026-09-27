@@ -42,11 +42,24 @@ before(async () => {
 after(async () => { if (store) for (const k of made) await store.delete(k); });
 const needStore = (t: { skip: (m: string) => void }): boolean => { if (store) return false; t.skip(`no store: ${why}`); return true; };
 
+/**
+ * EVERY REQUEST HERE CLOSES ITS CONNECTION. The suite tests the store's ANSWERS, not connection
+ * reuse, and reuse failed the hook once: "other side closed" on a pooled socket that had already
+ * carried ~9 KB of earlier answers (H4i-1's first push). Measured by rev: the store closes an idle
+ * socket at 30 s and undici drops its own at 4 s, so the idle-timeout race is ruled out, and 540
+ * replayed requests gave no error — the cause is unknown, so the CLASS is removed rather than
+ * retried: a request that asks to close leaves nothing in the pool for a later one to meet dead.
+ * The header must be on EVERY request — measured: a request carrying it still reuses an idle pooled
+ * socket if one is there. The retry this replaces only masked the failure it met.
+ */
+const fetchClosing = (url: string, init: RequestInit = {}): Promise<Response> =>
+  fetch(url, { ...init, headers: { ...(init.headers as Record<string, string> | undefined), connection: 'close' } });
+
 /** A PUT as a client makes it. fetch computes Content-Length from the body and refuses one set by
  *  hand, so the length sent is the body's — what an honest client with the wrong bytes sends. */
 async function put(url: string, body: Uint8Array, headers: Record<string, string>): Promise<number> {
   const { 'content-length': _ignored, ...rest } = headers;
-  const r = await fetch(url, { method: 'PUT', body, headers: rest });
+  const r = await fetchClosing(url, { method: 'PUT', body, headers: rest });
   await r.arrayBuffer();
   return r.status;
 }
@@ -63,24 +76,11 @@ function putChunked(url: string, body: Uint8Array, headers: Record<string, strin
   });
 }
 const refused = (status: number): boolean => status >= 400 && status < 500;
-/**
- * An ANONYMOUS probe's status, its body read so the connection is released. One retry when the
- * store closed a kept-alive socket as it was reused — measured once in the hook, never in 59
- * runs here (isolated, six in parallel, a store rebuilt before each). A transport failure is
- * neither a refusal nor a success, so it is asked again once and then thrown. Never used for a
- * signed PUT: one that landed and was retried would meet write-once.
- */
+/** An ANONYMOUS probe's status and body — no retry: a transport failure is neither a refusal nor a
+ *  success, and with no connection reused (`fetchClosing`) there is no dead socket for one to meet. */
 async function probe(url: string, init?: RequestInit): Promise<{ status: number; body: string; headers: Headers }> {
-  for (let attempt = 1; ; attempt++) {
-    try {
-      const r = await fetch(url, init);
-      return { status: r.status, body: await r.text(), headers: r.headers };
-    } catch (e) {
-      const code = (e as { cause?: { code?: string } }).cause?.code;
-      if (attempt < 2 && (code === 'UND_ERR_SOCKET' || code === 'ECONNRESET')) continue;
-      throw e;
-    }
-  }
+  const r = await fetchClosing(url, init);
+  return { status: r.status, body: await r.text(), headers: r.headers };
 }
 
 describe('the store checks what was signed (59c)', () => {
@@ -119,7 +119,7 @@ describe('the store checks what was signed (59c)', () => {
     const s = await store!.signPut(k, 'image/webp', 10);
     assert.equal(await put(s.url, bytes(10, 1), s.headers), 200);
     assert.equal(await put(s.url, bytes(10, 2), s.headers), 412, 'the same size and type, other bytes: replaced');
-    const got = await fetch((await store!.signGet!(k, 60)).url);
+    const got = await fetchClosing((await store!.signGet!(k, 60)).url);
     assert.deepEqual(new Uint8Array(await got.arrayBuffer()), bytes(10, 1));
   });
 });
@@ -142,7 +142,7 @@ describe('what anonymous reaches (59c)', () => {
 
     const pub = key('public/images', 'checked.webp');
     await store!.move(priv, pub, 'image/webp');
-    const got = await fetch(store!.publicUrl(pub));
+    const got = await fetchClosing(store!.publicUrl(pub));
     assert.equal(got.status, 200);
     assert.equal(got.headers.get('content-type'), 'image/webp');
     assert.equal(got.headers.get('x-content-type-options'), 'nosniff');
@@ -188,11 +188,11 @@ describe('move, delete and the signed GET (59c)', () => {
     };
     assert.equal(await put(s.url, bytes(16), { ...s.headers, ...chosen }), 200);
     // THE PREMISE, shown rather than assumed: the store kept them, and serves them where they landed.
-    const before = await fetch((await store!.signGet!(from, 60)).url);
+    const before = await fetchClosing((await store!.signGet!(from, 60)).url);
     await before.body?.cancel();
     assert.equal(before.headers.get('cache-control'), chosen['cache-control'], 'the store dropped an unsigned header — the premise of this test is gone');
     await store!.move(from, to, 'image/webp');
-    const got = await fetch(store!.publicUrl(to));
+    const got = await fetchClosing(store!.publicUrl(to));
     assert.equal(got.status, 200);
     assert.equal(got.headers.get('cache-control'), PUBLIC_CACHE_CONTROL);
     assert.equal(got.headers.get('content-type'), 'image/webp');
@@ -212,12 +212,12 @@ describe('move, delete and the signed GET (59c)', () => {
     };
     assert.equal(await put(s.url, bytes(14, 4), { ...s.headers, ...chosen }), 200);
     // THE PREMISE: what a moderator's signed GET would have been served.
-    const before = await fetch((await store!.signGet!(k, 60)).url);
+    const before = await fetchClosing((await store!.signGet!(k, 60)).url);
     await before.body?.cancel();
     assert.equal(before.headers.get('content-disposition'), chosen['content-disposition'], 'the store dropped an unsigned header — the premise of this test is gone');
     await store!.settle(k, 'application/pdf');
     await store!.settle(k, 'application/pdf');
-    const got = await fetch((await store!.signGet!(k, 60)).url);
+    const got = await fetchClosing((await store!.signGet!(k, 60)).url);
     assert.equal(got.status, 200);
     assert.equal(got.headers.get('content-type'), 'application/pdf');
     for (const h of Object.keys(chosen)) assert.equal(got.headers.get(h), null, `${h} survived the settle`);
@@ -242,7 +242,7 @@ describe('move, delete and the signed GET (59c)', () => {
     const s = await store!.signPut(k, 'image/webp', 6);
     assert.equal(await put(s.url, bytes(6, 9), s.headers), 200);
     const { url } = await store!.signGet!(k, 60);
-    const ok = await fetch(url);
+    const ok = await fetchClosing(url);
     assert.equal(ok.status, 200);
     assert.deepEqual(new Uint8Array(await ok.arrayBuffer()), bytes(6, 9));
     const bad = new URL(url);
