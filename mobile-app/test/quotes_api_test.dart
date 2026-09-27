@@ -181,9 +181,9 @@ void main() {
     expect(none.requests, isEmpty);
   });
 
-  test('WHAT THE API DOES BESIDES THE WRITE: it tells the customer and times the response itself, and this build does not negotiate through it yet', () {
+  test('WHAT THE API DOES BESIDES THE WRITE: it tells the customer and times the response itself, and it negotiates — rounds and visits reach D15 and D17 (H5-1d)', () {
     final QuotesApi api = _Server().api();
-    expect(<bool>[api.tellsTheCustomer, api.timesTheResponse, api.negotiates], <bool>[true, true, false]);
+    expect(<bool>[api.tellsTheCustomer, api.timesTheResponse, api.negotiates], <bool>[true, true, true]);
   });
 
   // ---- The customer's side (CustomerQuotes): D11 and D16.
@@ -253,5 +253,89 @@ void main() {
 
   test('THE DECISION\'S DOOR TELLS THE APPLICANTS on the API; the phone tells them on Firestore', () {
     expect(<bool>[_Server().api().tellsTheApplicants, UsersFirestore().tellsTheApplicants], <bool>[true, false]);
+  });
+
+  // ---- The negotiation (QuoteNegotiation, H5-1d): D11's and D12's thread and visit, D15, D17.
+  test('THE THREAD AND WHOSE VISIT IT IS arrive with the quote: D11 and D12 rounds in the app\'s own shape — who moved by ROLE, not account id — and `proposedByMe` as the viewer\'s answer', () async {
+    final Map<String, dynamic> listed = <String, dynamic>{
+      ...row(q1), 'negotiation': 'countered', 'rounds': 1,
+      'visit': <String, dynamic>{'at': '2026-10-01T09:00:00.000Z', 'status': 'proposed', 'proposedBy': 'acct-c', 'proposedByMe': false},
+      'thread': <Map<String, dynamic>>[
+        <String, dynamic>{'ordinal': 1, 'byId': 'acct-k', 'byRole': 'customer', 'kind': 'counter', 'price': 38000, 'durationDays': 25, 'note': 'أقل قليلًا', 'at': '2026-09-27T09:00:00.000Z'},
+      ],
+    };
+    final _Server d11 = _Server(answer: (_) => http.Response(jsonEncode(<String, dynamic>{'items': <dynamic>[listed]}), 200, headers: _json));
+    final ServiceApplication q = (await d11.api().fetchQuotesOn(_project())).single;
+    expect(q.rounds.map((QuoteRound r) => '${r.by.name}|${r.kind.name}|${r.price}|${r.durationDays}|${r.note}|${r.at}'),
+        <String>['customer|counter|38000|25|أقل قليلًا|2026-09-27T09:00:00.000Z']);
+    expect(q.negotiation, NegotiationStatus.countered);
+    expect(<Object?>[q.visitProposedByMe, q.visitProposedBy, q.visitIsMine('')], <Object?>[false, '', false],
+        reason: 'the viewer did not propose it, and no account id is read into the phone field');
+    expect(q.awaitingReplyFrom(''), isTrue, reason: 'the other side proposed, so the reply is the viewer\'s');
+
+    final _Server d12 = _Server(answer: (_) => http.Response(jsonEncode(<String, dynamic>{
+          ..._mine, 'visitProposedByMe': true,
+          'thread': <Map<String, dynamic>>[<String, dynamic>{'ordinal': 1, 'byId': 'acct-c', 'byRole': 'contractor', 'kind': 'declined', 'price': 0, 'durationDays': 0, 'note': '', 'at': '2026-09-27T10:00:00.000Z'}],
+        }), 200, headers: _json));
+    final ServiceApplication mine = (await d12.api().fetchMyQuote(_project(), contractorPhone: _me))!;
+    expect(<Object?>[mine.apiId, mine.visitProposedByMe, mine.visitIsMine(_me), mine.rounds.single.by.name],
+        <Object?>['01a0c1d2-0000-7000-8000-00000000ef01', true, true, 'contractor'], reason: 'D12\'s id is the address a round is filed by');
+  });
+
+  test('D15, SIGNED, by the quote\'s address: a counter sends its numbers and note; an acceptance sends its KIND ALONE — a number of its own is refused (0263) — and a refusal sends no number', () async {
+    final List<Map<String, dynamic>> bodies = <Map<String, dynamic>>[];
+    final _Server s = _Server(answer: (http.Request req) {
+      bodies.add(jsonDecode(req.body) as Map<String, dynamic>);
+      return http.Response(jsonEncode(<String, dynamic>{'negotiation': 'countered'}), 200, headers: _json);
+    });
+    final QuotesApi api = s.api();
+    final ServiceApplication q = quote(q1);
+    QuoteRound round(RoundKind kind, {num price = 0, int days = 0, String note = ''}) =>
+        QuoteRound(by: RoundBy.customer, kind: kind, price: price, durationDays: days, note: note, at: 'x');
+    await api.fileRound(_project(), q, round(RoundKind.counter, price: 38000, days: 25, note: 'أقل قليلًا'), NegotiationStatus.countered);
+    await api.fileRound(_project(), q, round(RoundKind.accepted, price: 38000, days: 25), NegotiationStatus.agreed);
+    await api.fileRound(_project(), q, round(RoundKind.declined, note: 'لا يناسبني'), NegotiationStatus.declined);
+    final http.Request req = s.requests.first;
+    expect(<Object?>[req.method, req.url.path, req.headers['authorization']],
+        <Object?>['POST', '/api/v1/requests/$_p1/applications/$q1/rounds', 'Bearer acc']);
+    expect(bodies, <Map<String, dynamic>>[
+      <String, dynamic>{'kind': 'counter', 'price': 38000, 'durationDays': 25, 'note': 'أقل قليلًا'},
+      <String, dynamic>{'kind': 'accepted'},
+      <String, dynamic>{'kind': 'declined', 'note': 'لا يناسبني'},
+    ]);
+  });
+
+  test('D17, SIGNED: a proposal sends its moment as UTC; an answer sends the move alone — the moment is the proposal\'s', () async {
+    final List<http.Request> seen = <http.Request>[];
+    final _Server s = _Server(answer: (http.Request req) {
+      seen.add(req);
+      return http.Response(jsonEncode(<String, dynamic>{'status': 'proposed'}), 200, headers: _json);
+    });
+    final DateTime local = DateTime(2026, 10, 1, 9);
+    await s.api().setVisit(_project(), quote(q1), status: SiteVisitStatus.proposed, visitAt: local.toIso8601String(), proposedBy: '');
+    await s.api().setVisit(_project(), quote(q1), status: SiteVisitStatus.confirmed, visitAt: local.toIso8601String(), proposedBy: '');
+    expect(<Object?>[seen.first.method, seen.first.url.path], <Object?>['PUT', '/api/v1/requests/$_p1/applications/$q1/visit']);
+    expect(jsonDecode(seen.first.body), <String, dynamic>{'status': 'proposed', 'visitAt': local.toUtc().toIso8601String()});
+    // Whatever zone this machine is in: a local moment's ISO text has no zone, and the API would
+    // read it as the server's. Sent, it is UTC.
+    expect((jsonDecode(seen.first.body) as Map<String, dynamic>)['visitAt'], endsWith('Z'));
+    expect(jsonDecode(seen.last.body), <String, dynamic>{'status': 'confirmed'});
+  });
+
+  test('A ROUND OR A VISIT REFUSED is the server\'s, left as it named it; a quote with no address is refused before anything is sent', () async {
+    final _Server s = _Server(answer: (_) => http.Response(
+        jsonEncode(<String, dynamic>{'error': <String, dynamic>{'code': 'conflict', 'reason': 'rounds_full'}}), 409, headers: _json));
+    final QuoteRound counter = QuoteRound(by: RoundBy.customer, kind: RoundKind.counter, price: 1, at: 'x');
+    await expectLater(s.api().fileRound(_project(), quote(q1), counter, NegotiationStatus.countered),
+        throwsA(isA<ApiException>().having((ApiException e) => e.reason, 'reason', 'rounds_full')));
+    await expectLater(s.api().fileRound(_project(), quote(''), counter, NegotiationStatus.countered), throwsA(isA<StateError>()));
+    await expectLater(s.api().setVisit(_project(apiId: ''), quote(q1), status: SiteVisitStatus.confirmed, visitAt: '', proposedBy: ''),
+        throwsA(isA<StateError>()));
+    expect(s.requests.length, 1);
+  });
+
+  test('THE DOORS TELL THE OTHER PARTY on the API; the phone tells them on Firestore — and both stores negotiate', () {
+    final UsersFirestore fs = UsersFirestore();
+    expect(<bool>[_Server().api().tellsTheOtherParty, fs.tellsTheOtherParty, fs.negotiates], <bool>[true, false, true]);
   });
 }

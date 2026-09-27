@@ -5,6 +5,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:real_state/data.dart';
 import 'package:real_state/data/api/contractor_quotes.dart';
 import 'package:real_state/data/api/customer_quotes.dart';
+import 'package:real_state/data/api/quote_negotiation.dart';
 import 'package:real_state/data/api/contractors_reads.dart';
 import 'package:real_state/data/api/requests_owner.dart';
 import 'package:real_state/data/api/requests_reads.dart';
@@ -88,7 +89,7 @@ Query _whereLocation(Query query, String? location) {
   return query.where('location', whereIn: values);
 }
 
-class UsersFirestore implements ContractorsReads, RequestsWrites, RequestsOwnerReads, RequestsReads, ContractorQuotes, CustomerQuotes {
+class UsersFirestore implements ContractorsReads, RequestsWrites, RequestsOwnerReads, RequestsReads, ContractorQuotes, CustomerQuotes, QuoteNegotiation {
   UsersFirestore({FirebaseFirestore? firestore}) : _injectedDb = firestore;
 
   final FirebaseFirestore? _injectedDb;
@@ -1206,6 +1207,34 @@ class UsersFirestore implements ContractorsReads, RequestsWrites, RequestsOwnerR
   @override
   Future<QueryPage> fetchMyOffers({required String contractorPhone, bool reset = false, OfferFilter filter = OfferFilter.all}) =>
       paginateMyOffers(contractorPhone: contractorPhone, reset: reset);
+
+  // ---- QuoteNegotiation (H5-1d): rounds and visits, through the seam. The phone writes the other
+  // party's notice itself here.
+
+  @override
+  bool get tellsTheOtherParty => false;
+
+  @override
+  Future<void> fileRound(AskedService project, ServiceApplication quote, QuoteRound round, NegotiationStatus next) =>
+      appendQuoteRound(
+        customerPhone: project.customerPhone,
+        serviceDate: project.date,
+        contractorPhone: quote.contractorPhone,
+        round: round,
+        negotiation: next,
+      );
+
+  @override
+  Future<void> setVisit(AskedService project, ServiceApplication quote,
+          {required SiteVisitStatus status, required String visitAt, required String proposedBy}) =>
+      setSiteVisit(
+        customerPhone: project.customerPhone,
+        serviceDate: project.date,
+        contractorPhone: quote.contractorPhone,
+        visitAt: visitAt,
+        status: status,
+        proposedBy: proposedBy,
+      );
 
   // ---- CustomerQuotes (H5-1b-3): the customer's side, through the seam. The phone writes the
   // winner's and the losers' notices itself here.

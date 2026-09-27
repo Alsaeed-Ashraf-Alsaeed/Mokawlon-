@@ -11,6 +11,7 @@ import 'package:real_state/data/api/contractors_api.dart';
 import 'package:real_state/data/api/contractors_reads.dart';
 import 'package:real_state/data/api/contractor_quotes.dart';
 import 'package:real_state/data/api/customer_quotes.dart';
+import 'package:real_state/data/api/quote_negotiation.dart';
 import 'package:real_state/data/api/api_messages.dart';
 import 'package:real_state/data/api/quotes_api.dart';
 import 'package:real_state/data/api/photo_uploads.dart';
@@ -131,6 +132,23 @@ class UsersCubit extends Cubit<UserStates> {
     if (ApiConfig.enabled) return _quotesApi;
     return usersFirestore;
   }
+
+  /// A quote's negotiation (H5-1d): the API's D15/D17 when the build names one, else the same
+  /// `usersFirestore` — the same one store as both sides of the quote. Whether the other party is
+  /// told besides is asked of the store (`QuoteNegotiation.tellsTheOtherParty`).
+  QuoteNegotiation? quoteNegotiation;
+  QuoteNegotiation? _negotiationChosen;
+  QuoteNegotiation get _negotiation => _negotiationChosen ??= quoteNegotiation ?? _negotiationStore();
+
+  QuoteNegotiation _negotiationStore() {
+    if (ApiConfig.enabled) return _quotesApi;
+    return usersFirestore;
+  }
+
+  /// Why the last round was refused, as its sentence — set by [fileQuoteRound] when it answers
+  /// null for a refusal the store named (the API's: a full negotiation, nothing to accept, a quote
+  /// no longer undecided). Null when the refusal named nothing.
+  String? lastQuoteFailure;
 
   /// The public projects board (H5-0b): the API's D1/D2 when the build names one, else the same
   /// `usersFirestore` — chosen once, on first use, like [contractorsReads]. Where the two answer
@@ -1661,7 +1679,8 @@ class UsersCubit extends Cubit<UserStates> {
   }) async {
     final String me = phone;
     if (me.isEmpty) {
-      throw StateError('Arranging a site visit requires a signed-in user.');
+      // In the page's words: the section shows a StateError's message as it is (H5-1d).
+      throw StateError('سجّل الدخول لترتيب موعد المعاينة');
     }
 
     // A proposal is owned by whoever made it; confirming and declining answer
@@ -1671,19 +1690,28 @@ class UsersCubit extends Cubit<UserStates> {
         ? me
         : application.visitProposedBy;
 
-    await usersFirestore.setSiteVisit(
-      customerPhone: askedService.customerPhone,
-      serviceDate: askedService.date,
-      contractorPhone: application.contractorPhone,
-      visitAt: visitAt,
-      status: status,
-      proposedBy: proposedBy,
-    );
+    try {
+      // Through the seam (H5-1d): D17 on the API, the document on Firestore.
+      await _negotiation.setVisit(askedService, application,
+          status: status, visitAt: visitAt, proposedBy: proposedBy);
+    } on ApiException catch (e) {
+      // The API's refusal by name — the moment not ahead, nothing proposed to answer, one's own
+      // proposal, a quote no longer live — reaches the page as its sentence.
+      throw StateError(apiMessage(e));
+    }
 
     // Only after the write lands.
     application.visitAt = visitAt;
     application.visitStatus = status;
     application.visitProposedBy = proposedBy;
+    // A quote the API answered says whose proposal it is relative to the reader: a proposal just
+    // made is the viewer's own. A Firestore quote leaves it null and keeps the phone above.
+    if (application.visitProposedByMe != null && status == SiteVisitStatus.proposed) {
+      application.visitProposedByMe = true;
+    }
+
+    // On the API the visit's door told the other party in its own transaction (0262).
+    if (_negotiation.tellsTheOtherParty) return;
 
     // The other party to this offer, whichever side we are.
     final String recipient = me == askedService.customerPhone
@@ -2554,18 +2582,21 @@ class UsersCubit extends Cubit<UserStates> {
         break;
     }
 
+    lastQuoteFailure = null;
     try {
-      await usersFirestore.appendQuoteRound(
-        customerPhone: askedService.customerPhone,
-        serviceDate: askedService.date,
-        contractorPhone: application.contractorPhone,
-        round: round,
-        negotiation: next,
-      );
+      // Through the seam (H5-1d): D15 on the API, the document on Firestore.
+      await _negotiation.fileRound(askedService, application, round, next);
+    } on ApiException catch (e, s) {
+      _logError('fileQuoteRound', e, s);
+      lastQuoteFailure = apiMessage(e);
+      return null;
     } catch (e, s) {
       _logError('fileQuoteRound', e, s);
       return null;
     }
+
+    // On the API the round's door told the other party in its own transaction (0262).
+    if (_negotiation.tellsTheOtherParty) return round;
 
     // Best-effort, like every other notification on this path: a failed inbox
     // row is not a reason to report a filed round as failed.

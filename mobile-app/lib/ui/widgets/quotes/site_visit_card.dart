@@ -98,9 +98,9 @@ class SiteVisitCard extends StatelessWidget {
 
   final bool busy;
 
-  bool get _iProposed =>
-      application.visitProposedBy.isNotEmpty &&
-      application.visitProposedBy == myPhone;
+  /// The model's one answer (H5-1d): the API's `proposedByMe` where the quote came from it, else
+  /// the proposer's phone against [myPhone], as Firestore stores it.
+  bool get _iProposed => application.visitIsMine(myPhone);
 
   Future<void> _propose(BuildContext context) async {
     final DateTime? picked = await pickSiteVisit(

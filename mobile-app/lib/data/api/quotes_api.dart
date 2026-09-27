@@ -7,6 +7,7 @@ import '../models/service_application_model.dart';
 import 'api_client.dart';
 import 'contractor_quotes.dart';
 import 'customer_quotes.dart';
+import 'quote_negotiation.dart';
 import 'page.dart';
 import 'places_api.dart';
 import 'secure_token_store.dart';
@@ -16,7 +17,7 @@ import 'secure_token_store.dart';
 /// caller's, and the API knows the caller from the bearer, never from a phone in a path. Every quote
 /// passes through [quoteJsonFromApi], every offer through [offerJsonFromApi] and every draft
 /// through [quoteDraftToApi]; the three tables there are the whole contract.
-class QuotesApi implements ContractorQuotes, CustomerQuotes {
+class QuotesApi implements ContractorQuotes, CustomerQuotes, QuoteNegotiation {
   QuotesApi(this._client, this._places);
 
   factory QuotesApi.fromEnvironment() {
@@ -42,9 +43,9 @@ class QuotesApi implements ContractorQuotes, CustomerQuotes {
   @override
   bool get timesTheResponse => true;
 
-  /// D15 and D17 exist on the server; this build does not call them yet.
+  /// Rounds and site visits reach the API's doors (D15, D17 — H5-1d).
   @override
-  bool get negotiates => false;
+  bool get negotiates => true;
 
   String _path(AskedService project) => '/requests/${Uri.encodeComponent(project.apiId)}/applications/me';
 
@@ -105,6 +106,29 @@ class QuotesApi implements ContractorQuotes, CustomerQuotes {
     await _client.delete('/requests/${Uri.encodeComponent(offer.projectApiId)}/applications/me', auth: true);
   }
 
+  // ---- The negotiation (QuoteNegotiation): D15 and D17, by either party.
+
+  /// The round's and the visit's doors tell the other party in their own transaction (0262).
+  @override
+  bool get tellsTheOtherParty => true;
+
+  String _quotePath(AskedService project, ServiceApplication quote) {
+    // Only a quote the API answered has an address to negotiate by.
+    if (project.apiId.isEmpty || quote.apiId.isEmpty) throw StateError('لم يعد هذا العرض متاحًا');
+    return '/requests/${Uri.encodeComponent(project.apiId)}/applications/${Uri.encodeComponent(quote.apiId)}';
+  }
+
+  @override
+  Future<void> fileRound(AskedService project, ServiceApplication quote, QuoteRound round, NegotiationStatus next) async {
+    await _client.postJson('${_quotePath(project, quote)}/rounds', roundToApi(round), auth: true);
+  }
+
+  @override
+  Future<void> setVisit(AskedService project, ServiceApplication quote,
+      {required SiteVisitStatus status, required String visitAt, required String proposedBy}) async {
+    await _client.sendJson('PUT', '${_quotePath(project, quote)}/visit', visitToApi(status, visitAt), auth: true);
+  }
+
   // ---- The customer's side (CustomerQuotes): D11 and D16.
 
   /// The decision tells the winner and every other applicant, and opens the winner's thread (0259).
@@ -156,8 +180,37 @@ Map<String, dynamic> quoteRowJsonFromApi(Map<String, dynamic> q, {String contrac
     'contractorImageUrl': contractor?['imageUrl'] ?? '',
     'visitAt': visit?['at'] ?? '',
     'visitStatus': visit?['status'] ?? 'none',
+    if (visit?['proposedByMe'] is bool) 'visitProposedByMe': visit!['proposedByMe'],
   };
 }
+
+/// The API's rounds (`thread`, H5-1d) as `QuoteRound.fromJson` reads them: who moved by their ROLE
+/// — the app's `by` — and not the account id beside it; the kind, the numbers, the note, the moment.
+List<Map<String, dynamic>> threadFromApi(Object? thread) => <Map<String, dynamic>>[
+      for (final Object? r in (thread is List ? thread : const <dynamic>[]))
+        if (r is Map)
+          <String, dynamic>{
+            'by': r['byRole'] ?? '', 'kind': r['kind'] ?? '', 'price': r['price'] ?? 0,
+            'durationDays': r['durationDays'] ?? 0, 'note': r['note'] ?? '', 'at': r['at'] ?? '',
+          },
+    ];
+
+/// A round as D15 takes it. A counter carries its numbers when it states them; an acceptance
+/// carries NONE — it accepts the counter it answers, and a number of its own is refused (0263) —
+/// and neither does a refusal. The note rides with any of them.
+Map<String, dynamic> roundToApi(QuoteRound r) => <String, dynamic>{
+      'kind': r.kind.name,
+      if (r.kind == RoundKind.counter && r.price > 0) 'price': r.price,
+      if (r.kind == RoundKind.counter && r.durationDays > 0) 'durationDays': r.durationDays,
+      if (r.note.isNotEmpty) 'note': r.note,
+    };
+
+/// A visit as D17 takes it: the move, and the moment only when it is a proposal — as UTC, since the
+/// page hands a local moment with no zone. Confirming or declining answers the proposal's moment.
+Map<String, dynamic> visitToApi(SiteVisitStatus status, String visitAt) => <String, dynamic>{
+      'status': status.name,
+      if (status == SiteVisitStatus.proposed) 'visitAt': DateTime.parse(visitAt).toUtc().toIso8601String(),
+    };
 
 /// D19's offer → the document shape `ServiceApplication.fromJson` reads, plus the project's address
 /// (`projectApiId`, which `UsersCubit.offerFrom` builds the offer by). One table:
@@ -186,6 +239,9 @@ Map<String, dynamic> offerJsonFromApi(Map<String, dynamic> o, PlaceNames names, 
 ///   each `stageKey` → id · contractorPhone: the caller's own, which the API does not send —
 ///   the quote IS the caller's · rounds: none, which D12 does not carry (the negotiation is D18's).
 Map<String, dynamic> quoteJsonFromApi(Map<String, dynamic> q, {String contractorPhone = ''}) => <String, dynamic>{
+      // The quote's own address (D12's `id`; D11 and D19 set it again from theirs): what a round
+      // and a visit are filed by (H5-1d).
+      'apiId': q['id'] ?? '',
       'contractorPhone': contractorPhone,
       'message': q['message'] ?? '',
       'date': q['filedAt'] ?? '',
@@ -203,6 +259,10 @@ Map<String, dynamic> quoteJsonFromApi(Map<String, dynamic> q, {String contractor
       'negotiation': q['negotiation'] ?? 'none',
       'visitAt': q['visitAt'] ?? '',
       'visitStatus': q['visitStatus'] ?? 'none',
+      // D12's, relative to the caller (H5-1d); D11 and D19 carry it inside `visit`.
+      if (q['visitProposedByMe'] is bool) 'visitProposedByMe': q['visitProposedByMe'],
+      // The negotiation inline (D11's and D12's `thread`, H5-1d), in the app's own round shape.
+      'rounds': threadFromApi(q['thread']),
       'proposedStages': <Map<String, dynamic>>[
         for (final Object? s in (q['proposedStages'] is List ? q['proposedStages'] as List : const <dynamic>[]))
           if (s is Map)

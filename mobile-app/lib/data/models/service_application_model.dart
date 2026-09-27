@@ -450,6 +450,7 @@ class ServiceApplication {
     List<ProposedStage>? proposedStages,
     this.apiId = '',
     this.contractorId = '',
+    this.visitProposedByMe,
   })  : proposedStages = <ProposedStage>[
           ...(proposedStages ?? const <ProposedStage>[])
               .take(kMaxProposedStages),
@@ -470,6 +471,11 @@ class ServiceApplication {
   /// The contractor's account on the API, where a quote carries no phone. Empty on Firestore. Read
   /// by `fromJson`, never written by [toJson].
   final String contractorId;
+
+  /// This quote's key in a list — the API's address when it has one, else the contractor's phone,
+  /// Firestore's address. What a page marks "busy" by (H5-1d): every quote from the API carries
+  /// the same empty phone, so a mark by phone would mark them all.
+  String get quoteKey => apiId.isNotEmpty ? 'api:$apiId' : contractorPhone;
 
   /// Whether [other] is this same quote: by the API's address when either carries one, else by the
   /// contractor's phone, Firestore's address. A quote from the API carries no phone, so comparing
@@ -607,6 +613,18 @@ class ServiceApplication {
   /// asked to confirm their own proposal.
   String visitProposedBy;
 
+  /// Whether the VIEWER proposed the current visit, as the API answers it (`proposedByMe`,
+  /// H5-1d) — relative to whoever read it, so no account id is needed to ask. `null` on Firestore,
+  /// whose documents carry the proposer's phone in [visitProposedBy] instead. Mutable with the
+  /// other visit fields: the cubit mirrors a proposal it just made.
+  bool? visitProposedByMe;
+
+  /// Whether the visit on the table is [myPhone]'s own proposal: the server's answer where it gave
+  /// one, else the phone comparison Firestore allows. The one question both the card and
+  /// [awaitingReplyFrom] ask, so they cannot disagree.
+  bool visitIsMine(String myPhone) =>
+      visitProposedByMe ?? (visitProposedBy.isNotEmpty && visitProposedBy == myPhone);
+
   /// The proposed or agreed moment, or `null` when there is no visit or the
   /// stored value will not parse.
   DateTime? get visitDateTime =>
@@ -621,11 +639,11 @@ class ServiceApplication {
     return at != null && at.isAfter(DateTime.now());
   }
 
-  /// Whether [phone] is the side waiting on the *other* one to answer.
+  /// Whether a reply to the proposed visit is owed by [phone] — the other side proposed it.
   bool awaitingReplyFrom(String phone) =>
       visitStatus == SiteVisitStatus.proposed &&
-      visitProposedBy.isNotEmpty &&
-      visitProposedBy != phone;
+      (visitProposedByMe != null || visitProposedBy.isNotEmpty) &&
+      !visitIsMine(phone);
 
   bool get isPending => status == ServiceApplicationStatus.pending;
   bool get isApproved => status == ServiceApplicationStatus.approved;
@@ -873,6 +891,7 @@ class ServiceApplication {
       ],
       apiId: asString(json['apiId']),
       contractorId: asString(json['contractorId']),
+      visitProposedByMe: json['visitProposedByMe'] is bool ? json['visitProposedByMe'] as bool : null,
     );
   }
 }

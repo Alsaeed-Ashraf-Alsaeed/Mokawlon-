@@ -110,10 +110,9 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
 
   /// Which offer is mid-round, so two taps cannot file two.
   ///
-  /// Keyed by the contractor's phone, as is [_visitBusyFor] — and every quote from the API carries
-  /// none, so one busy quote would mark them all. Unreachable while the store does not negotiate
-  /// (`_negotiates`); the batch that wires D15/D17 keys both by the quote's own address, as
-  /// `MyOffer.key` does (rev, H5-1c).
+  /// Keyed by the quote (`ServiceApplication.quoteKey`), as is [_visitBusyFor] — its address on
+  /// the API, its contractor's phone on Firestore. Every quote from the API carries the same empty
+  /// phone, so a mark by phone would mark them all (rev, H5-1c; wired with D15/D17, H5-1d).
   String? _roundBusyFor;
 
   List<ServiceApplication> _applications = <ServiceApplication>[];
@@ -294,7 +293,7 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
   Future<void> _settleRound(RoundKind kind) async {
     final ServiceApplication? mine = _mine;
     if (mine == null) return;
-    setState(() => _roundBusyFor = mine.contractorPhone);
+    setState(() => _roundBusyFor = mine.quoteKey);
 
     final QuoteRound? filed = await _usersCubit.fileQuoteRound(
       askedService: widget.askedService,
@@ -305,7 +304,9 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
     if (!mounted) return;
     setState(() => _roundBusyFor = null);
     if (filed == null) {
-      showAlertToast('تعذر إرسال ردك، حاول مرة أخرى', context);
+      // The API's refusal by name when it gave one (H5-1d): the negotiation is full, there is no
+      // counter to accept, the quote is no longer undecided.
+      showAlertToast(_usersCubit.lastQuoteFailure ?? 'تعذر إرسال ردك، حاول مرة أخرى', context);
       return;
     }
     await _load();
@@ -463,7 +464,8 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
                       if (filed == null) {
                         setSheet(() {
                           sending = false;
-                          sheetError = 'تعذر إرسال السعر، حاول مرة أخرى';
+                          sheetError = _usersCubit.lastQuoteFailure ??
+                              'تعذر إرسال السعر، حاول مرة أخرى';
                         });
                         return;
                       }
@@ -727,7 +729,7 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
     final UserModel? me = _usersCubit.currentUserModel;
     if (me == null) return;
 
-    setState(() => _visitBusyFor = application.contractorPhone);
+    setState(() => _visitBusyFor = application.quoteKey);
     try {
       await _usersCubit.setSiteVisitFromCubit(
         askedService: widget.askedService,
@@ -737,6 +739,14 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
         actorName: me.name,
         whenLabel: whenLabel,
       );
+    } on StateError catch (e) {
+      // The API's refusal by name (H5-1d) — the moment not ahead, nothing proposed to answer, one's
+      // own proposal, a quote no longer live — said as it is, and the quote read again.
+      if (!mounted) return;
+      setState(() => _visitBusyFor = null);
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+      await _load();
+      return;
     } catch (_) {
       if (!mounted) return;
       setState(() => _visitBusyFor = null);
@@ -1363,7 +1373,7 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
                       SiteVisitCard(
                         application: _mine!,
                         myPhone: userPhone ?? '',
-                        busy: _visitBusyFor == _mine!.contractorPhone,
+                        busy: _visitBusyFor == _mine!.quoteKey,
                         onPropose: (DateTime at) => _proposeVisit(_mine!, at),
                         onRespond: (bool accepted) =>
                             _respondToVisit(_mine!, accepted),
@@ -1385,7 +1395,7 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
                         children: <Widget>[
                           Expanded(
                             child: OutlinedButton(
-                              onPressed: _roundBusyFor == _mine!.contractorPhone
+                              onPressed: _roundBusyFor == _mine!.quoteKey
                                   ? null
                                   : () => _settleRound(RoundKind.declined),
                               child: Text('لا أستطيع',
@@ -1399,7 +1409,7 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
                               text: 'أوافق على '
                                   '${_mine!.standingPrice.round()} ريال',
                               icon: Icons.check,
-                              busy: _roundBusyFor == _mine!.contractorPhone,
+                              busy: _roundBusyFor == _mine!.quoteKey,
                               onTap: () => _settleRound(RoundKind.accepted),
                             ),
                           ),
@@ -1413,7 +1423,7 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
                       Align(
                         alignment: Alignment.centerRight,
                         child: TextButton.icon(
-                          onPressed: _roundBusyFor == _mine!.contractorPhone
+                          onPressed: _roundBusyFor == _mine!.quoteKey
                               ? null
                               : () => _openCounterSheet(_mine!),
                           icon: Icon(Icons.swap_horiz, size: 16.r),
@@ -1686,7 +1696,7 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
             SiteVisitCard(
               application: application,
               myPhone: userPhone ?? '',
-              busy: _visitBusyFor == application.contractorPhone,
+              busy: _visitBusyFor == application.quoteKey,
               onPropose: (DateTime at) => _proposeVisit(application, at),
               onRespond: (bool accepted) =>
                   _respondToVisit(application, accepted),
@@ -1701,7 +1711,7 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
             Align(
               alignment: Alignment.centerRight,
               child: TextButton.icon(
-                onPressed: _roundBusyFor == application.contractorPhone
+                onPressed: _roundBusyFor == application.quoteKey
                     ? null
                     : () => _openCounterSheet(application),
                 icon: Icon(Icons.swap_horiz, size: 16.r),

@@ -120,6 +120,15 @@ const Map<String, String> kApiConflictMessages = <String, String>{
   'already_hired': 'سبق أن قبلت عرضًا على هذا الطلب',
   'blocked': 'لا يمكن التواصل مع هذا الحساب',
   'not_pending': 'لم يعد هذا العرض قيد المراجعة',
+  // D15's (H5-1d, 0262/0263): eight rounds is the negotiation's limit, and an acceptance answers
+  // the other side's counter — with none on the table there is nothing to accept.
+  'rounds_full': 'بلغ التفاوض على هذا العرض حدّه من الجولات',
+  'nothing_to_accept': 'لا يوجد سعر مقابل لقبوله',
+  // D17's (H5-1d, 0262): a visit is arranged on a quote still in play, answered by the other
+  // side, and only when one is proposed.
+  'quote_not_live': 'لم يعد هذا العرض قائمًا لترتيب معاينة',
+  'nothing_proposed': 'لا يوجد موعد معاينة مقترح للرد عليه',
+  'own_proposal': 'لا يمكنك الرد على موعد اقترحته بنفسك',
   'self': 'لا يمكنك التعامل مع حسابك',
   'unknown_category': 'الفئة غير معروفة، اختر فئة من القائمة',
   'unknown_offer': 'نوع العرض غير معروف',
