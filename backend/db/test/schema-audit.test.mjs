@@ -3370,7 +3370,9 @@ describe('a grant cannot be talked into anything', () => {
       // that it is right: an IMMUTABLE function may be folded at plan time when its
       // arguments are constants, freezing "now". Every call measured passes row
       // columns, which do not fold. (`mokawlon-3e` noticed; 0020's to settle.)
-      ['account_is_suspended(timestamp with time zone,timestamp with time zone)', 'boolean', '5c669e6d966e5e77157dc36a09d13c93', 'i', 'sql', false, false, ''],
+      // 0312: STABLE, not IMMUTABLE — the body reads now(). The body is unchanged, so nothing it
+      // wrote needs recomputing; only the label, and with it the planner's freedom to inline it.
+      ['account_is_suspended(timestamp with time zone,timestamp with time zone)', 'boolean', '5c669e6d966e5e77157dc36a09d13c93', 's', 'sql', false, false, ''],
       ['ar_digits(text)', 'text', '87526b04509e418fd6beac5bd40f80ab', 'i', 'sql', true, false, ''],
       ['ar_fold(text)', 'text', '946b8ade68d1b69f3c91a00061e95d42', 'i', 'sql', true, false, ''],
       ['complaint_digest(text,text,text,complaint_category,text,text,text,text)', 'bytea', '7788d984c44bb3f93576b43c83f354f2', 'i', 'sql', false, false, ''],
@@ -3394,8 +3396,9 @@ describe('a grant cannot be talked into anything', () => {
     // writing statement at the top level of a migration.
     // Per function, not per call site: a function that is a cache anywhere is pinned.
     const CACHES = new Map([
-      ['account_is_suspended', 'owner_visible on properties, listings and sponsored_ads, which the boards '
-        + 'filter on; it has to equal the owner\'s suspension today'],
+      ['account_is_suspended', 'owner_visible on the five tables that keep it — properties, listings, '
+        + 'sponsored_ads, contractor_profiles (0214) and requests (0309) — which the boards and their '
+        + 'policies filter on; it has to equal the owner\'s suspension today'],
       ['rating_score', 'contractor_profiles.rating_score, which the directory sorts on'],
       ['message_preview', 'conversations.last_message_text, a copy of the newest message'],
       ['job_key', 'the key a completed job is recorded and deduplicated under; a new body records every job twice'],
@@ -4391,6 +4394,9 @@ describe('a partial index a route cannot prove it stays inside is not an index',
     ['listings_hidden_owner', "owner_visibility_sweep's candidate query writes `NOT owner_visible` verbatim"],
     ['properties_hidden_owner', "owner_visibility_sweep's candidate query writes `NOT owner_visible` verbatim"],
     ['sponsored_ads_hidden_owner', "owner_visibility_sweep's candidate query writes `NOT owner_visible` verbatim"],
+    // 0312: the same sweep, taught the two tables 0214 and 0309 gave the flag.
+    ['contractor_profiles_hidden_owner', "owner_visibility_sweep's candidate query writes `NOT owner_visible` verbatim"],
+    ['requests_hidden_owner', "owner_visibility_sweep's candidate query writes `NOT owner_visible` verbatim"],
     // 0213: suspension_end_sweep writes `suspended_until IS NOT NULL` and orders by
     // (suspended_until, id), so LIMIT reaches LockRows without sorting every due row.
     ['accounts_suspension_due', "suspension_end_sweep writes `suspended_until IS NOT NULL` verbatim"],
