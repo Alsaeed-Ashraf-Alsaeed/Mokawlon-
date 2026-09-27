@@ -14,6 +14,8 @@ import 'package:real_state/data/api/customer_quotes.dart';
 import 'package:real_state/data/api/quote_negotiation.dart';
 import 'package:real_state/data/api/api_messages.dart';
 import 'package:real_state/data/api/quotes_api.dart';
+import 'package:real_state/data/api/project_reviews.dart';
+import 'package:real_state/data/api/reviews_api.dart';
 import 'package:real_state/data/api/photo_uploads.dart';
 import 'package:real_state/data/api/requests_api.dart';
 import 'package:real_state/data/api/requests_owner.dart';
@@ -204,6 +206,33 @@ class UsersCubit extends Cubit<UserStates> {
   /// Reviews live in their own subcollection with their own rules; see
   /// [ReviewsFirestore] for why they are not part of [UsersFirestore].
   final ReviewsFirestore reviewsFirestore = ReviewsFirestore();
+
+  /// The project page's review of the hired contractor (H6): the API's F1/F2 when the build names
+  /// one, else [reviewsFirestore] — chosen once, on first use, like the quote stores. Which quotes
+  /// it can address is the store's answer (`ProjectReviews.canAddress`).
+  ProjectReviews? projectReviews;
+  ProjectReviews? _projectReviewsChosen;
+  ProjectReviews get _projectReviews => _projectReviewsChosen ??= projectReviews ?? _projectReviewStore();
+
+  ProjectReviews _projectReviewStore() {
+    if (ApiConfig.enabled) return ReviewsApi.fromEnvironment();
+    return reviewsFirestore;
+  }
+
+  /// Whether this build's review store can address [quote]'s contractor — by phone on Firestore,
+  /// by account on the API — so the page offers the review only where it can be written.
+  bool canReviewQuote(ServiceApplication quote) => _projectReviews.canAddress(quote);
+
+  /// Whether the signed-in customer has reviewed [quote]'s contractor for [project] (F2 on the API).
+  Future<bool> hasReviewedQuote(AskedService project, ServiceApplication quote) =>
+      _projectReviews.alreadyReviewed(project, quote);
+
+  /// Writes the customer's review of [quote]'s contractor for [project] (F1 on the API). Throws
+  /// `AlreadyReviewedException` as both stores name it. The API's other refusals — no hire on this
+  /// project — arrive as the `ApiException` itself, which the page words through `apiMessage`: a
+  /// StateError would be read as a sentence, and Firestore's own StateErrors here are English.
+  Future<void> reviewQuote(AskedService project, ServiceApplication quote, RateModel review) =>
+      _projectReviews.review(project, quote, review);
 
   /// Phone number of the signed-in user, or `''` for a guest.
   ///

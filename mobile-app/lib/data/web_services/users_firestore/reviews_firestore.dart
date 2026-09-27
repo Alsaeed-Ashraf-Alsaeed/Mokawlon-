@@ -3,7 +3,10 @@
 // المؤلف: السيد بدير
 import 'package:cloud_firestore/cloud_firestore.dart';
 
+import '../../api/project_reviews.dart';
+import '../../models/asked_service_model.dart';
 import '../../models/rate__model.dart';
+import '../../models/service_application_model.dart';
 import 'session.dart';
 
 /// Raised when the rules refuse a review because one already exists for that
@@ -41,7 +44,7 @@ class AlreadyReviewedException implements Exception {
 /// whenever a session is stale, and every rule here compares against
 /// `request.auth.uid`, so the wrong one is a silent `permission-denied` on the
 /// single action this whole feature exists for.
-class ReviewsFirestore {
+class ReviewsFirestore implements ProjectReviews {
   ReviewsFirestore({FirebaseFirestore? firestore}) : _injectedDb = firestore;
 
   final FirebaseFirestore? _injectedDb;
@@ -124,6 +127,21 @@ class ReviewsFirestore {
       'reply': reply.trim(),
       'replyDate': DateTime.now().toString(),
     });
+  }
+
+  // ---- ProjectReviews (H6): the project page's review, through the seam — by the contractor's
+  // phone and the project's date, as this store keys every review.
+
+  @override
+  bool canAddress(ServiceApplication quote) => quote.contractorPhone.isNotEmpty;
+
+  @override
+  Future<bool> alreadyReviewed(AskedService project, ServiceApplication quote) =>
+      hasReviewed(subjectPhone: quote.contractorPhone, projectDate: project.date);
+
+  @override
+  Future<void> review(AskedService project, ServiceApplication quote, RateModel review) async {
+    await createReview(subjectPhone: quote.contractorPhone, review: review);
   }
 
   /// Whether the signed-in user has already reviewed [subjectPhone] for

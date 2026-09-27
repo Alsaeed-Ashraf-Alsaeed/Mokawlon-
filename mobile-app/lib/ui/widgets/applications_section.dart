@@ -1,6 +1,7 @@
 // منصة مقاولون
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
+import '../../data/api/api_client.dart';
 import '../../data/api/api_messages.dart';
 import 'dart:async';
 
@@ -160,10 +161,15 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
 
   /// Whether [application] carries the address the phone's own doors key on: the contractor's
   /// phone. A quote from the API carries none (`CustomerQuotes`, divergence 1), so reporting its
-  /// contractor, messaging them, the thread after a hire and a review of them — each keyed by that
-  /// phone — are not offered on one. Its profile opens by account instead.
+  /// contractor, messaging them and the thread after a hire — each keyed by that phone — are not
+  /// offered on one. Its profile opens by account instead, and its review goes through the review
+  /// store's own address ([_canReview], H6).
   static bool _phoneKeyed(ServiceApplication application) =>
       application.contractorPhone.isNotEmpty;
+
+  /// Whether this build's review store can review [application]'s contractor (H6) — by phone on
+  /// Firestore, by account on the API (`ProjectReviews.canAddress`).
+  bool _canReview(ServiceApplication application) => _usersCubit.canReviewQuote(application);
 
   /// The application the customer has approved, or `null` while nobody is
   /// hired yet.
@@ -233,11 +239,8 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
         for (final ServiceApplication application in list) {
           if (application.isApproved) hired = application;
         }
-        if (widget.askedService.isCompleted && hired != null && _phoneKeyed(hired)) {
-          reviewed = await _usersCubit.hasReviewed(
-            subjectPhone: hired.contractorPhone,
-            projectDate: widget.askedService.date,
-          );
+        if (widget.askedService.isCompleted && hired != null && _canReview(hired)) {
+          reviewed = await _usersCubit.hasReviewedQuote(widget.askedService, hired);
         }
 
         if (!mounted) return;
@@ -1001,13 +1004,13 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
             completed
                 ? (_reviewedThisProject
                     ? 'شكرًا، تم تسجيل تقييمك لـ ${approved.contractorName}.'
-                    : !_phoneKeyed(approved)
+                    : !_canReview(approved)
                         ? 'تم تسجيل إنجاز المشروع مع ${approved.contractorName}.'
                         : 'كيف كان أداء ${approved.contractorName}؟ '
                             'تقييمك يساعد غيرك على الاختيار.')
                 : 'عندما ينتهي ${approved.contractorName} من العمل، '
                     'أكد الإنجاز هنا ليُضاف إلى أعماله المنجزة'
-                    '${_phoneKeyed(approved) ? ' ويمكنك تقييمه' : ''}.',
+                    '${_canReview(approved) ? ' ويمكنك تقييمه' : ''}.',
             textAlign: TextAlign.right,
             style: AppTheme.caption.copyWith(height: 1.6),
           ),
@@ -1042,7 +1045,7 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
                 ),
               ),
             ),
-          ] else if (!_reviewedThisProject && _phoneKeyed(approved)) ...<Widget>[
+          ] else if (!_reviewedThisProject && _canReview(approved)) ...<Widget>[
             SizedBox(height: 12.h),
             SizedBox(
               height: 42.h,
@@ -1128,7 +1131,7 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
   /// or double up.
   Future<void> _openReviewComposer(ServiceApplication approved) async {
     final UserModel? me = _usersCubit.currentUserModel;
-    if (me == null || _reviewedThisProject || !_phoneKeyed(approved) || !mounted) return;
+    if (me == null || _reviewedThisProject || !_canReview(approved) || !mounted) return;
 
     final RateModel? review = await showModalBottomSheet<RateModel>(
       context: context,
@@ -1146,10 +1149,8 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
     if (review == null || !mounted) return;
 
     try {
-      await _usersCubit.addRatingsFromCubit(
-        workerPhone: approved.contractorPhone,
-        rateModel: review,
-      );
+      // Through the review store (H6): by phone on Firestore, by account and project on the API.
+      await _usersCubit.reviewQuote(widget.askedService, approved, review);
     } on AlreadyReviewedException {
       if (!mounted) return;
       setState(() => _reviewedThisProject = true);
@@ -1157,6 +1158,11 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
         const SnackBar(
             content: Text('سبق أن قيّمت هذا المقاول على هذا المشروع')),
       );
+      return;
+    } on ApiException catch (e) {
+      // The API's refusal by name (H6): no hire with this contractor on this project.
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(apiMessage(e))));
       return;
     } catch (_) {
       if (!mounted) return;

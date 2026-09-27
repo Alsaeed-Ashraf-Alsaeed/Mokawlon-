@@ -4,10 +4,12 @@
 //
 // The customer's side of the quote section on their own project the API answered (H5-1b-3). The
 // quotes come through the seam with no contractor's phone, so what keys on that phone — the report
-// menu, «مراسلة», the thread after a hire, a review — is not drawn; the negotiation is left out where
-// the store does not negotiate; the plan, which reads Firestore by the project's path, is not drawn
-// on a project the API answered. Every absence has its control: the same screen over Firestore's
-// quotes, so the instrument is seen to find what it reports missing.
+// menu, «مراسلة», the thread after a hire — is not drawn. A review is offered where the REVIEW STORE
+// can address the contractor (H6-1): the cubit here carries a store keyed by phone, so on an API
+// quote it cannot; project_review_screens_test drives the store that keys by account. The
+// negotiation is left out where the store does not negotiate; the plan, which reads Firestore by the
+// project's path, is not drawn on a project the API answered. Every absence has its control: the
+// same screen over Firestore's quotes, so the instrument is seen to find what it reports missing.
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -17,9 +19,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:real_state/data/api/api_client.dart';
 import 'package:real_state/data/api/contractor_quotes.dart';
 import 'package:real_state/data/api/customer_quotes.dart';
+import 'package:real_state/data/api/project_reviews.dart';
 import 'package:real_state/data/models/asked_service_model.dart';
 import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/data/models/my_offer.dart';
+import 'package:real_state/data/models/rate__model.dart';
 import 'package:real_state/data/models/service_application_model.dart';
 import 'package:real_state/data/web_services/users_firestore/notifications_firestore.dart';
 import 'package:real_state/data/web_services/users_firestore/users_firestore.dart';
@@ -79,6 +83,22 @@ class _Quotes implements ContractorQuotes, CustomerQuotes {
   Future<void> withdrawOffer(MyOffer offer) async {}
 }
 
+/// A review store with Firestore's address rule — the contractor's phone (H6) — recording what the
+/// section asks of it, so no real store is reached.
+class _PhoneReviews implements ProjectReviews {
+  final List<String> asked = <String>[];
+  @override
+  bool canAddress(ServiceApplication quote) => quote.contractorPhone.isNotEmpty;
+  @override
+  Future<bool> alreadyReviewed(AskedService project, ServiceApplication quote) async {
+    asked.add(quote.contractorPhone);
+    return false;
+  }
+
+  @override
+  Future<void> review(AskedService project, ServiceApplication quote, RateModel review) async {}
+}
+
 class _Bell implements NotificationsFirestore {
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -89,6 +109,7 @@ class _Owner extends UsersCubit {
   _Owner(_Quotes quotes) : super(notificationsFirestore: _Bell()) {
     contractorQuotes = quotes;
     customerQuotes = quotes;
+    projectReviews = reviews;
     currentUserModel = UserModel(
       name: 'عميل', location: 'الرياض', date: '2026-08-20 10:00:00.000', serial: '', services: <dynamic>[],
       comments: <dynamic>[], phone: _customer, stars: '0', wasCustomer: true, jobsDone: <dynamic>[], assessments: <dynamic>[],
@@ -97,7 +118,9 @@ class _Owner extends UsersCubit {
   }
   final List<String> byPhone = <String>[];
   final List<String> byAddress = <String>[];
-  final List<String> reviewedAsked = <String>[];
+  /// Firestore's review store, as the test sees it: it addresses a quote by the contractor's phone.
+  final _PhoneReviews reviews = _PhoneReviews();
+  List<String> get reviewedAsked => reviews.asked;
   @override
   String get phone => _customer;
 
@@ -113,12 +136,6 @@ class _Owner extends UsersCubit {
   Future<UserModel> getEachWorkerDataFromCubit(String phone) {
     byPhone.add(phone);
     return Completer<UserModel>().future;
-  }
-
-  @override
-  Future<bool> hasReviewed({required String subjectPhone, required String projectDate}) async {
-    reviewedAsked.add(subjectPhone);
-    return false;
   }
 
   /// The completion landed, as the real one marks it (its store is not this test's).
@@ -253,7 +270,7 @@ void main() {
     expect(find.textContaining('تعذر فتح المحادثة'), findsNothing, reason: 'a thread was attempted for a phone the quote does not carry');
     expect(find.text('فتح المحادثة'), findsNothing);
     expect(find.text('تم إنجاز المشروع'), findsOneWidget, reason: 'the hire is made: its completion card is up');
-    expect(find.textContaining('ويمكنك تقييمه'), findsNothing, reason: 'no review can be written for a quote with no phone');
+    expect(find.textContaining('ويمكنك تقييمه'), findsNothing, reason: 'this cubit\'s review store keys by phone, Firestore\'s rule, and the quote carries none');
     expect(find.byType(PlanEntryCard), findsNothing, reason: 'the plan reads Firestore by a path this project does not have');
   });
 
@@ -313,7 +330,7 @@ void main() {
     expect(profileNeedsFetch(card), isTrue, reason: 'a card with no phone is fetched whole by the page');
   });
 
-  testWidgets('COMPLETING A HIRE ON AN API PROJECT opens no review composer after it — the review store keys a phone the quote does not carry; with a phone it opens (the control)', (WidgetTester tester) async {
+  testWidgets('COMPLETING A HIRE ON AN API PROJECT opens no review composer after it through a review store keyed by phone — the quote carries none; with a phone it opens (the control)', (WidgetTester tester) async {
     Future<void> complete() async {
       await tester.ensureVisible(find.text('تم إنجاز المشروع'));
       await tester.tap(find.text('تم إنجاز المشروع'));
@@ -334,7 +351,7 @@ void main() {
     expect(find.byType(ReviewComposerSheet), findsOneWidget);
   });
 
-  testWidgets('A COMPLETED API PROJECT asks no review question and offers no review — the review store keys a phone the quote does not carry; with a phone it does both (the control)', (WidgetTester tester) async {
+  testWidgets('A COMPLETED API PROJECT asks no review question and offers no review through a review store keyed by phone — the quote carries none; with a phone it does both (the control)', (WidgetTester tester) async {
     final _Owner api = _Owner(_Quotes(negotiates: false, rows: <ServiceApplication>[_apiQuote('a', status: 'approved')]));
     await _pump(tester, _ownApiRow(status: 'completed'), api);
     expect(find.text('تم تسجيل إنجاز المشروع مع مقاول a.'), findsOneWidget);
