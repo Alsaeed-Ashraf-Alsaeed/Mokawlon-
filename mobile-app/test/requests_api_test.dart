@@ -1,0 +1,188 @@
+// منصة مقاولون
+// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+//
+// The projects board's public reads over the API (H5-0b): D1 as pages of rows the cubit builds
+// models from, D2 as one project whole — asked as whoever is signed in and as a guest when nobody
+// is; the description withheld told apart from a description left empty; the trades as ids, with
+// the labels the catalogue does not hold never widening the question; the cursor per question;
+// the customer never on a row.
+import 'dart:convert';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:real_state/data/api/api_client.dart';
+import 'package:real_state/data/api/page.dart';
+import 'package:real_state/data/api/places_api.dart';
+import 'package:real_state/data/api/requests_api.dart';
+import 'package:real_state/data/api/tokens.dart';
+import 'package:real_state/data/api/trades_api.dart';
+import 'package:real_state/data/models/asked_service_model.dart';
+
+const Map<String, String> _json = <String, String>{'content-type': 'application/json; charset=utf-8'};
+const String _p1 = '01a0c1d2-0000-7000-8000-00000000bb01', _p2 = '01a0c1d2-0000-7000-8000-00000000bb02';
+const String _brief = 'بناء ملحق خارجي من غرفتين ودورة مياه';
+Tokens _live() => Tokens(
+    accountId: 'a', accessToken: 'acc', accessExpiresAt: DateTime.utc(2027), refreshToken: 'ref', refreshValidUntil: DateTime.utc(2027));
+
+const Map<String, dynamic> _places = <String, dynamic>{
+  'regions': <Map<String, dynamic>>[<String, dynamic>{'id': 1, 'name': 'منطقة الرياض'}],
+  'cities': <Map<String, dynamic>>[<String, dynamic>{'id': 7, 'name': 'الرياض', 'regionId': 1, 'isRegion': false}],
+  'districts': <Map<String, dynamic>>[],
+};
+const Map<String, dynamic> _trades = <String, dynamic>{
+  'items': <Map<String, dynamic>>[
+    <String, dynamic>{'id': 3, 'label': 'سباكة'}, <String, dynamic>{'id': 9, 'label': 'كهرباء'}, <String, dynamic>{'id': 12, 'label': 'دهانات'},
+  ],
+};
+
+/// A board card as D1 answers it — for a reader of the description when [details] is a string, and
+/// for anyone else when it is null.
+Map<String, dynamic> _card(String id, {Object? details, List<int> trades = const <int>[3], int photoCount = 2}) => <String, dynamic>{
+      'id': id, 'slug': 'سباكة-الرياض-7h3k9q', 'details': details, 'trades': trades, 'photoCount': photoCount,
+      'cityId': 7, 'regionId': 1, 'districtId': null, 'projectTypeKey': null, 'contractScope': null,
+      'budgetMin': 5000, 'budgetMax': 15000, 'isUrgent': true, 'applicationsCount': 2,
+      'publishedAt': '2026-09-24T10:00:00.000Z', 'views': 11,
+    };
+
+class _Server {
+  _Server({this.signedIn = false, List<Map<String, dynamic>>? pages}) : pages = pages ?? <Map<String, dynamic>>[];
+  final bool signedIn;
+  /// The D1 answers, in the order they are asked for.
+  final List<Map<String, dynamic>> pages;
+  final List<http.Request> requests = <http.Request>[];
+  Map<String, dynamic> detail = <String, dynamic>{};
+
+  List<http.Request> get boardCalls => requests.where((http.Request r) => r.url.path.endsWith('/requests')).toList();
+
+  RequestsApi api() {
+    final ApiClient client = ApiClient(
+      baseUrl: 'https://mokawlon.test/api/v1', build: '34', platform: 'android',
+      tokens: MemoryTokenStore(signedIn ? _live() : null),
+      client: MockClient((http.Request req) async {
+        requests.add(req);
+        final String p = req.url.path;
+        if (p.endsWith('/places')) return http.Response(jsonEncode(_places), 200, headers: _json);
+        if (p.endsWith('/trades')) return http.Response(jsonEncode(_trades), 200, headers: _json);
+        if (p.endsWith('/requests')) {
+          final int n = boardCalls.length - 1;
+          return http.Response(jsonEncode(n < pages.length ? pages[n] : <String, dynamic>{'items': <dynamic>[], 'nextCursor': null}), 200, headers: _json);
+        }
+        if (p.endsWith('/requests/$_p1')) return http.Response(jsonEncode(detail), 200, headers: _json);
+        return http.Response(jsonEncode(<String, dynamic>{'error': <String, dynamic>{'code': 'not_found'}}), 404, headers: _json);
+      }),
+    );
+    return RequestsApi(client, PlacesApi(client), TradesApi(client));
+  }
+}
+
+List<AskedService> _models(QueryPage page) => page.wellFormed.map((PageRow r) => AskedService.fromJson(r.data)).toList();
+
+void main() {
+  test('A GUEST: GET /requests with no bearer; the description WITHHELD, told apart from empty; the trades as labels, the city as its name; no customer on the row', () async {
+    final _Server s = _Server(pages: <Map<String, dynamic>>[
+      <String, dynamic>{'items': <dynamic>[_card(_p1), _card(_p2, details: '')], 'nextCursor': null},
+    ]);
+    final QueryPage page = await s.api().fetchBoard(reset: true);
+    final http.Request get = s.boardCalls.single;
+    expect(get.headers['authorization'], isNull, reason: 'a guest sends no bearer');
+    expect(get.url.queryParameters['limit'], '15');
+    expect(page.exhausted, isTrue);
+    final List<AskedService> rows = _models(page);
+    expect(rows.map((AskedService r) => r.apiId), <String>[_p1, _p2]);
+    // Withheld (null on the wire) and empty ('') are two different facts, and the model keeps both.
+    expect(<Object>[rows[0].detailsWithheld, rows[0].serviceDetails], <Object>[true, '']);
+    expect(<Object>[rows[1].detailsWithheld, rows[1].serviceDetails], <Object>[false, '']);
+    expect(rows[0].services, <String>['سباكة']);
+    expect(rows[0].location, 'الرياض');
+    expect(<String>[rows[0].customerName, rows[0].customerImageUrl, rows[0].customerPhone], <String>['', '', '']);
+    expect(rows[0].status, AskedServiceStatus.open);
+    expect(<int>[rows[0].photoTotal, rows[0].images.length], <int>[2, 0], reason: 'the card carries a count, never the photos');
+    expect(<Object>[rows[0].budgetMax, rows[0].isUrgent, rows[0].applicationsCount, rows[0].views], <Object>[15000, true, 2, 11]);
+  });
+
+  test('A CONTRACTOR: the bearer goes, and the description the server gave is the description', () async {
+    final _Server s = _Server(signedIn: true, pages: <Map<String, dynamic>>[
+      <String, dynamic>{'items': <dynamic>[_card(_p1, details: _brief)], 'nextCursor': null},
+    ]);
+    final List<AskedService> rows = _models(await s.api().fetchBoard(reset: true));
+    expect(s.boardCalls.single.headers['authorization'], 'Bearer acc');
+    expect(<Object>[rows.single.detailsWithheld, rows.single.serviceDetails], <Object>[false, _brief]);
+  });
+
+  test('«تناسب خدماتي»: the labels go as ids, repeated; a label the catalogue does not hold is dropped, and when NONE is held no `trades` is sent at all', () async {
+    final _Server s = _Server();
+    final RequestsApi api = s.api();
+    await api.fetchBoard(reset: true, trades: <String>['سباكة', 'كهرباء']);
+    expect(s.boardCalls.last.url.queryParametersAll['trades'], <String>['3', '9']);
+    await api.fetchBoard(reset: true, trades: <String>['كهرباء', 'نجارة فاخرة', 'سباكة', 'سباكة']);
+    expect(s.boardCalls.last.url.queryParametersAll['trades'], <String>['9', '3'], reason: 'the unknown label dropped, the repeat sent once, the order kept');
+    await api.fetchBoard(reset: true, trades: <String>['نجارة فاخرة']);
+    expect(s.boardCalls.last.url.queryParametersAll.containsKey('trades'), isFalse,
+        reason: 'no label could be sent: the page comes back un-narrowed and the cubit narrows it by label');
+  });
+
+  test('«منذ»: the Riyadh date goes as that day\'s midnight in Riyadh', () async {
+    final _Server s = _Server();
+    await s.api().fetchBoard(reset: true, postedAfter: '2026-09-01');
+    expect(s.boardCalls.single.url.queryParameters['postedAfter'], '2026-09-01T00:00:00+03:00');
+  });
+
+  test('THE CURSOR: carried back opaquely; a page with none is the end (no request made after it); a reset and another question each start from the top', () async {
+    final _Server s = _Server(pages: <Map<String, dynamic>>[
+      <String, dynamic>{'items': <dynamic>[_card(_p1)], 'nextCursor': 'c-one'},
+      <String, dynamic>{'items': <dynamic>[_card(_p2)], 'nextCursor': null},
+    ]);
+    final RequestsApi api = s.api();
+    final QueryPage first = await api.fetchBoard(reset: true);
+    expect(first.exhausted, isFalse);
+    expect(s.boardCalls[0].url.queryParameters.containsKey('cursor'), isFalse);
+    final QueryPage second = await api.fetchBoard();
+    expect(s.boardCalls[1].url.queryParameters['cursor'], 'c-one');
+    expect(second.exhausted, isTrue);
+    expect(await api.fetchBoard(), same(QueryPage.end));
+    expect(s.boardCalls.length, 2, reason: 'a spent board is not asked again');
+    await api.fetchBoard(reset: true);
+    expect(s.boardCalls[2].url.queryParameters.containsKey('cursor'), isFalse, reason: 'a reset starts from the top');
+    await api.fetchBoard(trades: <String>['سباكة']);
+    expect(s.boardCalls[3].url.queryParameters.containsKey('cursor'), isFalse, reason: 'another question walks its own board');
+  });
+
+  test('«المغلقة» has nothing on the API\'s board — answered without asking; «الكل» is the open board', () async {
+    final _Server s = _Server();
+    expect(await s.api().fetchBoard(reset: true, filter: AskedServiceFilter.closed), same(QueryPage.end));
+    expect(s.boardCalls, isEmpty);
+    await s.api().fetchBoard(reset: true, filter: AskedServiceFilter.all);
+    expect(s.boardCalls.single.url.queryParameters.containsKey('status'), isFalse, reason: 'D1 takes no status: its board is open alone');
+  });
+
+  test('ONE PROJECT (D2): the photographs, the answers and the district, as whoever asks — and a project not on the board is null', () async {
+    final _Server s = _Server(signedIn: true)
+      ..detail = <String, dynamic>{
+        ..._card(_p1, details: null, trades: <int>[9, 3]), 'districtId': 591,
+        'sitePhotos': <String>['https://files.mokawlon.com/public/images/s.webp'],
+        'inspirationPhotos': <String>['https://files.mokawlon.com/public/images/i.webp'],
+        'specs': <String, dynamic>{'floors': 2}, 'projectTypeKey': 'bathroom', 'contractScope': 'supplyAndInstall',
+      };
+    final AskedService? one = await s.api().fetchOne(_p1);
+    expect(one, isNotNull);
+    expect(s.requests.lastWhere((http.Request r) => r.url.path.endsWith('/requests/$_p1')).headers['authorization'], 'Bearer acc');
+    expect(<Object?>[one!.apiId, one.detailsWithheld, one.districtId, one.projectType, one.contractScope],
+        <Object?>[_p1, true, 591, 'bathroom', 'supplyAndInstall']);
+    expect(one.services, <String>['كهرباء', 'سباكة'], reason: 'the customer\'s order');
+    expect(<int>[one.images.length, one.inspirationImages.length, one.photoTotal], <int>[1, 1, 1]);
+    expect(one.specs, <String, dynamic>{'floors': 2});
+    expect(await s.api().fetchOne(_p2), isNull);
+    expect(await s.api().fetchOne(''), isNull);
+  });
+
+  test('THE MODEL never writes what only the API sends: detailsWithheld and photoCount stay off `toJson`, the Firestore write', () {
+    final AskedService r = AskedService.fromJson(<String, dynamic>{'serviceDetails': '', 'detailsWithheld': true, 'photoCount': 3, 'date': 'x'});
+    expect(<Object>[r.detailsWithheld, r.photoCount], <Object>[true, 3]);
+    expect(r.toJson().keys.where((String k) => k == 'detailsWithheld' || k == 'photoCount'), isEmpty);
+    // And a Firestore document reads as it always did.
+    final AskedService fs = AskedService.fromJson(<String, dynamic>{'serviceDetails': _brief, 'date': 'x', 'images': <String>['https://x/a.webp']});
+    expect(<Object>[fs.detailsWithheld, fs.photoCount, fs.photoTotal], <Object>[false, 0, 1]);
+  });
+}

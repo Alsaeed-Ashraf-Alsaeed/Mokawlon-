@@ -10,7 +10,9 @@ import 'package:real_state/data/api/secure_token_store.dart';
 import 'package:real_state/data/api/contractors_api.dart';
 import 'package:real_state/data/api/contractors_reads.dart';
 import 'package:real_state/data/api/photo_uploads.dart';
+import 'package:real_state/data/api/requests_api.dart';
 import 'package:real_state/data/api/requests_owner.dart';
+import 'package:real_state/data/api/requests_reads.dart';
 import 'package:real_state/data/api/requests_writes.dart';
 import 'package:real_state/data/api/uploads_api.dart';
 import 'package:real_state/data/arabic_text.dart';
@@ -89,6 +91,14 @@ class UsersCubit extends Cubit<UserStates> {
       requestsWrites ?? (ApiConfig.enabled ? RequestsWritesApi.fromEnvironment() : usersFirestore);
   RequestsOwnerReads get _mine => _requestsOwnerChosen ??=
       requestsOwner ?? (ApiConfig.enabled ? RequestsOwnerApi.fromEnvironment() : usersFirestore);
+
+  /// The public projects board (H5-0b): the API's D1/D2 when the build names one, else the same
+  /// `usersFirestore` — chosen once, on first use, like [contractorsReads]. Where the two answer
+  /// differently, and why, is listed on `RequestsReads`.
+  RequestsReads? requestsReads;
+  RequestsReads? _requestsReadsChosen;
+  RequestsReads get _board => _requestsReadsChosen ??=
+      requestsReads ?? (ApiConfig.enabled ? RequestsApi.fromEnvironment() : usersFirestore);
 
   /// Why the last project write was refused, as the code the form's message
   /// table keys on — the server's `reason` or `code` on the API, the
@@ -832,11 +842,13 @@ class UsersCubit extends Cubit<UserStates> {
         for (int round = 0;
             round < _askedServicesMaxRoundsPerCall && added < minRowsPerFetch;
             round++) {
-          final QueryPage page = await usersFirestore
-              .paginateAskedServices(
-                  reset: isFirstRound,
-                  filter: wanted,
-                  postedAfter: wantedSince.cutoff);
+          // The trades go to the store: the API narrows on the server, Firestore
+          // ignores them and the filter below narrows by label (`RequestsReads`).
+          final QueryPage page = await _board.fetchBoard(
+              reset: isFirstRound,
+              filter: wanted,
+              postedAfter: wantedSince.cutoff,
+              trades: wantedTrades);
           isFirstRound = false;
 
           // Counted after filtering, not before: the loop keeps fetching until

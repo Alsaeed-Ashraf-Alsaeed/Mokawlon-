@@ -346,6 +346,18 @@ class AskedService {
   List<String?> siteUploadIds;
   List<String?> inspirationUploadIds;
 
+  /// The API withheld [serviceDetails] from this reader (H5-0b, 0305): a project's description is a
+  /// contractor's and its own customer's to read, and anyone else is sent `null` — which lands here
+  /// as `true` with [serviceDetails] empty, so a screen can tell WITHHELD from a customer who wrote
+  /// nothing. `false` on Firestore, whose rows carry the text. Read by `fromJson`, never written by
+  /// [toJson].
+  bool detailsWithheld;
+
+  /// How many photographs the project carries, where the row carries a count and not the photos —
+  /// the API's board card (D1). 0 on Firestore and on a project's page, where [images] IS the
+  /// photos; read [photoTotal]. Never written by [toJson].
+  int photoCount;
+
   AskedService({
     required this.customerName,
     required this.customerImageUrl,
@@ -376,6 +388,8 @@ class AskedService {
     this.lng,
     List<String?>? siteUploadIds,
     List<String?>? inspirationUploadIds,
+    this.detailsWithheld = false,
+    this.photoCount = 0,
   })  : status = status ??
             (isOpen ? AskedServiceStatus.open : AskedServiceStatus.closed),
         // Cut where the photo lists are cut, so the two stay paired by position.
@@ -425,6 +439,10 @@ class AskedService {
 
   /// Whether there is anything to show in the gallery.
   bool get hasImages => images.isNotEmpty;
+
+  /// The photographs this project has, whichever way the row says it: the photos themselves, or —
+  /// on the API's board card, which carries a count — that count.
+  int get photoTotal => images.isNotEmpty ? images.length : photoCount;
 
   /// Whether the customer attached reference photos of the look they want.
   bool get hasInspiration => inspirationImages.isNotEmpty;
@@ -623,6 +641,9 @@ class AskedService {
       lng: e['lng'] is num ? (e['lng'] as num).toDouble() : null,
       siteUploadIds: _uploadIdsFrom(e['siteUploadIds']),
       inspirationUploadIds: _uploadIdsFrom(e['inspirationUploadIds']),
+      // The public reads' (H5-0b): absent on every Firestore document — `false` and 0 there.
+      detailsWithheld: e['detailsWithheld'] == true,
+      photoCount: e['photoCount'] is num ? (e['photoCount'] as num).toInt().clamp(0, 2 * kMaxRequestImages) : 0,
     );
   }
 }

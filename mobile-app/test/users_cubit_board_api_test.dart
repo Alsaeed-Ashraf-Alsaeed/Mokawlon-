@@ -1,0 +1,77 @@
+// منصة مقاولون
+// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+//
+// The users cubit's projects board through the public read seam (H5-0b): the board is asked of the
+// seam — with the contractor's trades, which the API narrows on the server — and Firestore's board
+// query is never reached on that path; the rows keep the API's address and a withheld description;
+// the filter that narrows by label stays harmless on rows the server already narrowed.
+import 'package:flutter_test/flutter_test.dart';
+import 'package:real_state/data/posted_since.dart';
+import 'package:real_state/data/api/requests_reads.dart';
+import 'package:real_state/data/models/asked_service_model.dart';
+import 'package:real_state/data/web_services/users_firestore/notifications_firestore.dart';
+import 'package:real_state/data/web_services/users_firestore/users_firestore.dart';
+import 'package:real_state/logic/users_cubit/user_cubit.dart';
+
+const String _p1 = '01a0c1d2-0000-7000-8000-00000000cc01', _p2 = '01a0c1d2-0000-7000-8000-00000000cc02';
+
+/// A row as `RequestsApi` builds one: no customer, the API's address, and — for [p1] — the description withheld.
+Map<String, dynamic> _row(String id, {List<String> services = const <String>['سباكة'], bool withheld = true}) => <String, dynamic>{
+      'apiId': id, 'customerName': '', 'customerImageUrl': '', 'customerPhone': '',
+      'serviceDetails': withheld ? '' : 'ترميم مطبخ', 'detailsWithheld': withheld,
+      'date': '2026-09-24T10:00:00.000Z', 'location': 'الرياض', 'isOpen': true, 'status': 'open',
+      'services': services, 'photoCount': 2,
+    };
+
+class _Board implements RequestsReads {
+  _Board(this.rows);
+  final List<Map<String, dynamic>> rows;
+  final List<String> asked = <String>[];
+  @override
+  Future<QueryPage> fetchBoard({bool reset = false, AskedServiceFilter filter = AskedServiceFilter.open, String? postedAfter, List<String> trades = const <String>[]}) async {
+    asked.add('reset=$reset filter=${filter.name} since=${postedAfter ?? '-'} trades=${trades.join(',')}');
+    return QueryPage(<PageRow>[for (final Map<String, dynamic> r in rows) PageRow(id: '${r['apiId']}', data: r)], exhausted: true);
+  }
+  @override
+  Future<AskedService?> fetchOne(String idOrSlug) async => null;
+}
+
+/// Firestore, whose board query the API path must never reach.
+class _Firestore extends UsersFirestore {
+  @override
+  Future<QueryPage> paginateAskedServices({bool reset = false, AskedServiceFilter filter = AskedServiceFilter.all, String? postedAfter}) =>
+      throw StateError('Firestore was asked for the board on the API path');
+}
+
+class _Bell implements NotificationsFirestore {
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+UsersCubit _cubit(RequestsReads board) =>
+    UsersCubit(notificationsFirestore: _Bell())
+      ..usersFirestore = _Firestore()
+      ..requestsReads = board;
+
+void main() {
+  test('THE BOARD IS ASKED OF THE SEAM, with the contractor\'s trades — Firestore\'s board query is never reached — and the rows keep the address and the withheld description', () async {
+    final _Board board = _Board(<Map<String, dynamic>>[_row(_p1), _row(_p2, services: const <String>[], withheld: false)]);
+    final UsersCubit cubit = _cubit(board);
+    await cubit.paginateAllAskedServices(filter: AskedServiceFilter.open, trades: <String>['سباكة', 'كهرباء'], reset: true);
+    expect(board.asked.first, 'reset=true filter=open since=- trades=سباكة,كهرباء');
+    expect(cubit.askedServices.map((AskedService r) => r.apiId), <String>[_p1, _p2],
+        reason: 'the uncategorised row passes the label filter, as `matchesServices` has always let it');
+    expect(<Object>[cubit.askedServices[0].detailsWithheld, cubit.askedServices[0].serviceDetails], <Object>[true, '']);
+    expect(<Object>[cubit.askedServices[1].detailsWithheld, cubit.askedServices[1].serviceDetails], <Object>[false, 'ترميم مطبخ']);
+    expect(cubit.askedServices[0].photoTotal, 2);
+  });
+
+  test('«منذ» reaches the seam as the Riyadh date the store takes', () async {
+    final _Board board = _Board(const <Map<String, dynamic>>[]);
+    final UsersCubit cubit = _cubit(board);
+    await cubit.paginateAllAskedServices(filter: AskedServiceFilter.open, since: kPostedSinceOptions[1], reset: true);
+    expect(board.asked.first, contains('since=${kPostedSinceOptions[1].cutoff}'));
+    expect(kPostedSinceOptions[1].cutoff, isNotNull, reason: 'the second option is a real window, or this proves nothing');
+  });
+}

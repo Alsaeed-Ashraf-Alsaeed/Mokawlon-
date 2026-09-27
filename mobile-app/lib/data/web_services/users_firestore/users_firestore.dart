@@ -5,6 +5,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:real_state/data.dart';
 import 'package:real_state/data/api/contractors_reads.dart';
 import 'package:real_state/data/api/requests_owner.dart';
+import 'package:real_state/data/api/requests_reads.dart';
 import 'package:real_state/data/api/requests_writes.dart';
 import 'package:real_state/data/web_services/users_firestore/reviews_firestore.dart';
 import 'package:real_state/data/api/page.dart';
@@ -84,7 +85,7 @@ Query _whereLocation(Query query, String? location) {
   return query.where('location', whereIn: values);
 }
 
-class UsersFirestore implements ContractorsReads, RequestsWrites, RequestsOwnerReads {
+class UsersFirestore implements ContractorsReads, RequestsWrites, RequestsOwnerReads, RequestsReads {
   UsersFirestore({FirebaseFirestore? firestore}) : _injectedDb = firestore;
 
   final FirebaseFirestore? _injectedDb;
@@ -819,6 +820,22 @@ class UsersFirestore implements ContractorsReads, RequestsWrites, RequestsOwnerR
   /// on `date`, the field this already orders by. See `data/posted_since.dart`.
   /// Combined with the open filter it is served by the composite
   /// `isOpen ASC, date DESC` collection-group index.
+  /// The board through the public read seam (H5-0b): this store's page, un-narrowed by [trades] —
+  /// the cubit narrows by label, as it always has (`RequestsReads`, divergence 2).
+  @override
+  Future<QueryPage> fetchBoard({
+    bool reset = false,
+    AskedServiceFilter filter = AskedServiceFilter.open,
+    String? postedAfter,
+    List<String> trades = const <String>[],
+  }) =>
+      paginateAskedServices(reset: reset, filter: filter, postedAfter: postedAfter);
+
+  /// No public read by address here: a Firestore row arrives whole from the board, and a project's
+  /// address is its customer's phone and its date (`fetchAskedService`), not an id.
+  @override
+  Future<AskedService?> fetchOne(String idOrSlug) async => null;
+
   Future<QueryPage> paginateAskedServices({
     bool reset = false,
     AskedServiceFilter filter = AskedServiceFilter.all,
