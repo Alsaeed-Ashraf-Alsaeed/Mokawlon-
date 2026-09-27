@@ -102,7 +102,7 @@ export type FileOutcome =
   | { outcome: Refusal };
 
 export type WithdrawOutcome = { outcome: 'withdrawn' }
-  | { outcome: 'unknown' | 'not_undecided' };
+  | { outcome: 'unknown' | 'not_undecided' | 'too_many_withdrawals' };
 
 const WRITTEN = `message = $2, price = $3, duration_days = $4, valid_days = $5,
                  materials = $6, vat = $7, vat_rate = $8, cost_labour = $9,
@@ -214,6 +214,10 @@ export async function fileQuote(
     // surface, not a refusal to dress up.
     default: throw new Error(`quote_stages_set answered '${String(st?.outcome)}' for a quote just filed`);
   }
+  // THE CUSTOMER IS TOLD OF A NEW QUOTE (0307), with its price — inside the savepoint, so a save
+  // refused above has told nobody. Never of a re-file: the phone announced a new quote only, and
+  // the door's once-per-contractor-per-project check holds that for any other caller too.
+  if (filed.isNew) await tx.query('SELECT quote_filed_tells_customer($1) AS told', [filed.id]);
   await tx.query('RELEASE SAVEPOINT quote_file');
   return { outcome: 'filed', ...filed };
 }
@@ -230,6 +234,10 @@ async function me(tx: Queryer): Promise<string> {
  * `application_withdraw` refuses anything that is not `pending`, which is the rule worth
  * having: an APPROVED quote cannot be withdrawn, because the customer has hired on it and an
  * engagement exists. A rejected one cannot either — there is nothing to take back.
+ *
+ * The door also tells the project's customer, every time (0307), and so bounds the withdrawals:
+ * four an hour and twelve a day per quote (`withdraw_limit`), or withdraw and re-file would fill
+ * the customer's inbox one notice per turn.
  */
 export async function withdrawQuote(tx: Queryer, requestId: string): Promise<WithdrawOutcome> {
   const { rows: [existing] } = await tx.query(
@@ -250,6 +258,7 @@ export async function withdrawQuote(tx: Queryer, requestId: string): Promise<Wit
     switch (e?.constraint) {
       case 'quote_is_yours': return { outcome: 'unknown' };
       case 'quote_undecided': return { outcome: 'not_undecided' };
+      case 'withdraw_limit': return { outcome: 'too_many_withdrawals' };
       default: throw err;
     }
   }

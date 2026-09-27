@@ -500,6 +500,19 @@ is 422 `duplicate_stage` — rolls the quote back with it: a first filing leaves
 the old terms. Every quote reader (D11, D12, D18, D19) answers `proposedStages`, and the policy on
 `proposed_stages` admits exactly the audience that can see the quote.
 
+**A quote tells its customer** (H5-1b-1, 0307). Firebase's phone wrote `applicationFiled` into the
+customer's inbox after a NEW quote — never a re-file — and `offerWithdrawn` after every withdrawal;
+through D13 and D14 neither had anywhere to live. A new quote is core's own INSERT, so core calls
+`quote_filed_tells_customer` right after it, inside the save's savepoint — a save the milestones
+refuse tells nobody: «عرض جديد على طلبك», with the price rounded and grouped as the phone printed it
+(«… قدّم عرضًا بـ 42,000 ريال على طلبك»), once per contractor per project for ever. A quote withdrawn
+and filed again is not new, as on the phone. A withdrawal is a door already, so
+`application_withdraw` writes «تم سحب أحد العروض» itself, every time, and **the withdrawals have a
+budget**: four an hour and twelve a day per quote, charged only for a withdrawal that happens, refused
+as 429 `withdraw_limit`. That is the flip budget's reasoning (D5, 0301): every withdrawal is told, so
+the cycle of withdraw and re-file is what is bounded. None from the ETL; a customer who blocked the
+contractor still gets the inbox row, and the worker drops the push, as for every door's notice.
+
 **THE WRITE DEFENCE IS THE TRIGGER, not a grant** (rev, H5-1a). 0303's header says the app role's
 column grants lock `application_id`, so it could not insert a milestone; that is false — the app role
 holds INSERT on every column, and the contractor can insert one directly. `proposed_stages_party` is an

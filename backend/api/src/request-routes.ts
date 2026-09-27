@@ -322,6 +322,9 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
       // contract for the website's server code, which calls core with no route in front of it.
       case 'duplicate_stage': return fail(reply, 422, 'duplicate_stage', { field: 'proposedStages' });
       case 'too_many_stages': return fail(reply, 422, 'too_many_stages', { field: 'proposedStages' });
+      // The withdrawal budget (0307): every withdrawal tells the customer, so withdraw and re-file
+      // are bounded — a 429 by its own name, like D5's `toggle_limit`.
+      case 'too_many_withdrawals': return fail(reply, 429, 'withdraw_limit');
       default: return fail(reply, 409, 'conflict', { reason: 'not_undecided' });
     }
   };
@@ -389,7 +392,8 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
     return reply.code(200).send({ id: out.id, isNew: out.isNew, status: out.status });
   });
 
-  // D14 — take it back. Only an undecided quote can be withdrawn.
+  // D14 — take it back. Only an undecided quote can be withdrawn; the customer is told, and a
+  // quote withdrawn more than four times in an hour (twelve in a day) is a 429 (0307).
   app.delete('/api/v1/requests/:id/applications/me', {
     schema: {
       params: { type: 'object', required: ['id'],

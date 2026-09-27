@@ -341,6 +341,9 @@ const APP_DEFINERS = [
   // caller; "not yours" and "not there" are one answer, so the probe's account id names no project.
   { sig: 'request_withdraw_tells_applicants(uuid)', call: 'request_withdraw_tells_applicants($1)', open: null },
   { sig: 'request_complete_tells_contractor(uuid)', call: 'request_complete_tells_contractor($1)', open: null },
+  // H5-1b-1 (0307): a new quote tells its customer. Derives the caller; "not yours" and "not there"
+  // are one answer, so the probe's account id names no quote and is refused by name.
+  { sig: 'quote_filed_tells_customer(uuid)', call: 'quote_filed_tells_customer($1)', open: null },
   { sig: 'ad_review(uuid,moderation_status,text,integer)', call: "ad_review($1,'approved'::moderation_status)", open: null },
   { sig: 'property_review(uuid,moderation_status,text,integer)', call: "property_review($1,'approved'::moderation_status)", open: null },
   { sig: 'listing_review(uuid,moderation_status,text,integer)', call: "listing_review($1,'approved'::moderation_status)", open: null },
@@ -2787,6 +2790,7 @@ describe('nothing is declared and then forgotten', () => {
       'request_edit_tells_applicants',                    // H4g-1c: an edit tells the applicants, a quarter hour at a time (0299)
       'request_withdraw_tells_applicants',                // H4h-2: a withdrawal tells the applicants (0300)
       'request_complete_tells_contractor',                // H4h-2: a completion tells the hire, once (0300)
+      'quote_filed_tells_customer',                       // H5-1b-1: a new quote tells its customer, once (0307)
       // H5-0a: who reads a project's description, and its answers without the free text —
       // called by `request_board`'s columns, as the reader (0305).
       'request_details_visible', 'request_specs_without_text',
@@ -3555,6 +3559,9 @@ describe('a grant cannot be talked into anything', () => {
         // H4h-2: the withdrawal's and the completion's doors write the notices in the caller's
         // transaction and answer how many were told — a count nothing keeps (0300).
         'request_withdraw_tells_applicants', 'request_complete_tells_contractor',
+        // H5-1b-1: a new quote's door writes the customer's notice in the save's transaction and
+        // answers how many were told — a count nothing keeps (0307).
+        'quote_filed_tells_customer',
         // 23: the decision writes the listing and the seller's notice in one transaction, and
         // answers `decided` or `unknown` — nothing keeps either (0243).
         'listing_review',

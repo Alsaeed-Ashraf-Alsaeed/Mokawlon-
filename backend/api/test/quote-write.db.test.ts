@@ -68,6 +68,10 @@ async function clean(): Promise<void> {
   await owner!.query(
     "DELETE FROM rate_limits WHERE key IN (SELECT id::text FROM accounts WHERE phone = ANY($1)) OR key = ANY($1) OR key = '127.0.0.1'",
     [PHONES]);
+  // The withdrawal budget (0307) is keyed by the QUOTE, which leaves with its contractor below.
+  await owner!.query(
+    `DELETE FROM rate_limits WHERE scope = 'quote_withdraw' AND key IN (SELECT a.id::text FROM applications a
+       JOIN accounts c ON c.id = a.contractor_id WHERE c.phone = ANY($1))`, [PHONES]);
   await owner!.query('DELETE FROM otp_requests WHERE phone = ANY($1)', [PHONES]);
   await owner!.query('DELETE FROM accounts WHERE phone = ANY($1)', [PHONES]);
 }
@@ -148,6 +152,10 @@ const JOBS = [
   'بناء غرفة حارس عند مدخل الاستراحة مع دورة مياه صغيرة',
   'تركيب ألواح عزل حراري لسقف المستودع الخلفي',
   'صبغ الأسوار الخارجية وإصلاح تشققات اللياسة',
+  // Three more for 0307's: the customer told of a new quote, of a refused save, and of withdrawals.
+  'تبليط ممرات الحديقة ببلاط متداخل وتركيب بردورات',
+  'تركيب نظام كاميرات مراقبة وإنذار للفيلا',
+  'إنشاء مسبح خارجي صغير مع غرفة مضخات',
 ];
 let n = 0;
 /** A project the moderator has opened, which is the only state a quote may be filed against. */
@@ -207,6 +215,39 @@ describe('filing a quote (D13)', () => {
     // `trg_applications_count` maintains this. Core must not compute it — two writers of one
     // maintained counter is how they come to disagree.
     assert.equal(Number(row.applications_count), 1);
+    await app.close();
+  });
+
+  test('THE CUSTOMER IS TOLD of a new quote, with its price — and not of a re-file (0307)', async (t) => {
+    if (needDb(t)) return;
+    const app = serve();
+    const id = await openProject(app);
+    const told = async () => (await owner!.query(
+      `SELECT title, body, actor_id FROM notifications
+        WHERE account_id = $1 AND target_id = $2 AND type = 'serviceRequested'`, [customer.id, id])).rows;
+    assert.equal((await quote(app, contractor, id, { price: 42000 })).json().isNew, true);
+    assert.deepEqual(await told(), [{ title: 'عرض جديد على طلبك', body: 'مقاول قدّم عرضًا بـ 42,000 ريال على طلبك', actor_id: contractor.id }]);
+    // A re-file — a typo fixed, a price changed — is the same quote: no second «عرض جديد».
+    assert.equal((await quote(app, contractor, id, { price: 39000 })).json().isNew, false);
+    assert.equal((await told()).length, 1, 'a re-file was announced as a new quote');
+    await app.close();
+  });
+
+  test('a save the milestones refuse tells nobody — the notice is inside the save (0307)', async (t) => {
+    if (needDb(t)) return;
+    const app = serve();
+    const id = await openProject(app);
+    // One key twice passes `uniqueItems` (the objects differ) and is refused by the door (0303).
+    const res = await quote(app, contractor, id, { proposedStages: [
+      { stageKey: 'demo', title: 'الهدم' }, { stageKey: 'demo', title: 'الهدم والترحيل' }] });
+    assert.deepEqual(refusal(res), { status: 422, code: 'duplicate_stage', field: 'proposedStages' });
+    assert.equal(Number((await owner!.query(
+      'SELECT count(*) FROM notifications WHERE account_id = $1 AND target_id = $2', [customer.id, id])).rows[0].count), 0,
+      'a refused save told the customer of a quote that does not exist');
+    // The control: the same contractor's save that stands IS told.
+    assert.equal((await quote(app, contractor, id)).statusCode, 200);
+    assert.equal(Number((await owner!.query(
+      'SELECT count(*) FROM notifications WHERE account_id = $1 AND target_id = $2', [customer.id, id])).rows[0].count), 1);
     await app.close();
   });
 
@@ -365,6 +406,26 @@ describe('reading and taking back your own quote (D12, D14)', () => {
     // Twice is refused by name rather than silently answering 204 again.
     assert.deepEqual(refusal(await withdraw(app, contractor, id)),
       { status: 409, code: 'conflict', reason: 'not_undecided' });
+    await app.close();
+  });
+
+  test('THE CUSTOMER IS TOLD of every withdrawal — and a fifth inside the hour is 429 withdraw_limit (0307)', async (t) => {
+    if (needDb(t)) return;
+    const app = serve();
+    const id = await openProject(app);
+    const taken = async () => (await owner!.query(
+      `SELECT body FROM notifications WHERE account_id = $1 AND target_id = $2 AND title = 'تم سحب أحد العروض'`,
+      [customer.id, id])).rows;
+    await quote(app, contractor, id);
+    for (let i = 1; i <= 4; i++) {
+      assert.equal((await withdraw(app, contractor, id)).statusCode, 204, `withdrawal ${i}`);
+      assert.equal((await quote(app, contractor, id)).statusCode, 200, `re-file ${i}`);
+    }
+    assert.deepEqual((await taken()).map((r) => r.body), Array(4).fill('سحب مقاول عرضه على طلبك'));
+    assert.deepEqual(refusal(await withdraw(app, contractor, id)), { status: 429, code: 'withdraw_limit' });
+    assert.equal((await taken()).length, 4, 'a refused withdrawal told the customer');
+    assert.equal((await owner!.query('SELECT status::text AS s FROM applications WHERE request_id = $1', [id])).rows[0].s,
+      'pending', 'a refused withdrawal took the quote back anyway');
     await app.close();
   });
 
