@@ -266,5 +266,26 @@ describe('rev\'s H5-0a doors: the description reaches nobody by another way', ()
       }
     } finally { await app.close(); }
   });
-});
 
+  test('F2: A RE-FILE by a quote\'s author whose contractor profile is gone is refused too — by core, the trigger never sees an UPDATE (rev, H5-0a)', async (t) => {
+    if (needDb(t)) return; const app = serve();
+    try {
+      // The contractor's quote from the test above stands; its terms as filed.
+      const before = (await owner!.query('SELECT message FROM applications WHERE request_id = $1 AND contractor_id = $2',
+        [projectId, contractor.id])).rows[0];
+      assert.ok(before, 'no quote of the contractor\'s stands — the re-file below would be a first filing');
+      await owner!.query('DELETE FROM contractor_profiles WHERE account_id = $1', [contractor.id]);
+      try {
+        const res = await app.inject({ method: 'PUT', url: `/api/v1/requests/${projectId}/applications/me`,
+          headers: contractor.headers, payload: { message: 'عرض معدل بعد حذف الملف', price: 1 } });
+        assert.equal(res.statusCode, 409, res.body);
+        assert.deepEqual(res.json(), { error: { code: 'conflict', reason: 'not_a_contractor' } });
+        const after = (await owner!.query('SELECT message FROM applications WHERE request_id = $1 AND contractor_id = $2',
+          [projectId, contractor.id])).rows[0];
+        assert.equal(after.message, before.message, 'the refused re-file rewrote the quote');
+      } finally {
+        await owner!.query('INSERT INTO contractor_profiles (account_id) VALUES ($1)', [contractor.id]);
+      }
+    } finally { await app.close(); }
+  });
+});
