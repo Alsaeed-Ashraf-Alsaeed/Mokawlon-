@@ -5,7 +5,7 @@ import { buildServer } from '../src/server.ts';
 import { type Queryer } from '../../core/src/properties.ts';
 import { readCatalogue } from '../../core/src/spec-filter.ts';
 import {
-  filterRequestSpecs, resolveRequest, requestById, resetProjectCatalogue,
+  filterRequestSpecs, resolveRequest, requestById, partyRequestById, resetProjectCatalogue,
   resetScopeGroups, REQUEST_DETAIL_SCHEMA,
 } from '../../core/src/request-detail.ts';
 
@@ -260,10 +260,27 @@ describe('the D2 route answers', () => {
   test('and the response schema names no handle on the customer', () => {
     const declared = Object.keys(REQUEST_DETAIL_SCHEMA.properties as Record<string, unknown>);
     for (const gone of ['location', 'locationUrl', 'locationRaw', 'customerId',
-                        'contactPhone', 'legacyKey', 'reviewNote', 'status']) {
+                        'contactPhone', 'legacyKey', 'reviewNote']) {
       assert.ok(!declared.includes(gone), `the schema names ${gone}`);
     }
     assert.ok(declared.includes('cityId') && declared.includes('details'),
       `the schema was not read: ${declared}`);
+  });
+
+  // `status` WAS on the list above: a page echoing a status column would report whatever a widened
+  // view let through — a pending or rejected project's state. H5-1b-2 publishes it, for a party's
+  // project off the board, and keeps that property by construction instead: the board's read
+  // answers the literal `open` (request_board has no status column to widen), and the party read
+  // admits three states by name, never `pending` or `rejected`. Pinned in the SQL each one issues.
+  test('`status`: the literal `open` on the board, and three named states off it — never pending, never rejected', async () => {
+    const seen: string[] = [];
+    const db: Queryer = { query: async (sql: string) => { seen.push(sql); return { rows: [] }; } };
+    await requestById(db, ID);
+    await partyRequestById(db, ID);
+    const [board, party] = seen;
+    assert.match(board, /'open' AS status/, 'the board read reports a status it reads rather than the one it holds');
+    assert.doesNotMatch(board, /\.status\b/, 'the board read reads a status column');
+    assert.match(party, /r\.status IN \('closed', 'inProgress', 'completed'\)/, 'the party read admits other states');
+    assert.doesNotMatch(party, /pending|rejected/, 'the party read names a state a party never reads');
   });
 });

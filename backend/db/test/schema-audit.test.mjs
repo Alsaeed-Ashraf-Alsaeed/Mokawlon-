@@ -3429,6 +3429,10 @@ describe('a grant cannot be talked into anything', () => {
         // description (0305) — D19 asks it in its SELECT — and its answer is shown or withheld,
         // never stored.
         'request_details_visible',
+        // H5-1b-2: `request_specs_without_text` narrows a project's answers for a reader who may
+        // not see the description (0306) — D2's party read asks it in its SELECT, as the board's
+        // view does — and its answer is shown, never stored.
+        'request_specs_without_text',
         // 39: `can_review` is the button's question — whether a review may be written now — read
         // by core for F2 and kept nowhere (0271).
         'can_review']],

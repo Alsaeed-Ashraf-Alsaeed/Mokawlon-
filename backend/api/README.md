@@ -549,6 +549,18 @@ posted; its fix, a stored visibility flag on requests, is written down with rev'
 `core/src/requests.ts`, as is the one set that differs from Firebase (a project whose every trade
 label was unknown matches every contractor's trades filter).
 
+**A project off the board is still its parties' page** (H5-1b-2). D2 reads `request_board`, so a
+project that closed, was hired or finished was a 404 to everybody — including the contractor opening
+it from «عروضي» and the customer tapping a notice. Now, when the board misses and the caller is
+signed in, D2 asks `resolvePartyRequest` / `partyRequestById`: the project's customer, and every
+contractor who filed a quote on it, whatever became of the quote, read it as the board's page reads
+— the description through `request_details_visible` (a party whose contractor profile is gone reads
+what a stranger does), no location, no customer — with its `status`, which the page now carries
+(`open` on the board). Nobody else does: a contractor who never quoted, another customer and a guest
+get the board's one answer, 404; `pending` and `rejected` are never a party read (the customer's own
+are D10's), nor is a withdrawn project. Core's public `resolveRequest` / `requestById` are untouched,
+so the website's public page — which calls them — never answers a party's row.
+
 **A moderator's second factor (A7) needs `TOTP_KEK`**: 32 bytes of base64, kept with
 the other secrets. Unset, `POST /api/v1/auth/elevate` alone answers 503
 `not_configured`. Moderators enrol from a machine holding the owner URL and that key,

@@ -116,7 +116,9 @@ class RequestsApi implements RequestsReads {
 ///   id → apiId · details → serviceDetails, and `null` → '' with detailsWithheld · publishedAt →
 ///   date · cityId → location (the city's name) · districtId as is · trades → services (the
 ///   catalogue's labels, in the customer's order; an id it does not hold is dropped) · status:
-///   open, the only state the board holds · photoCount (D1) as is · sitePhotos / inspirationPhotos
+///   D2's — `open` on the board, and `closed`, `inProgress` or `completed` when one of a project's
+///   parties opens it after it left the board (H5-1b-2); D1 sends none, and its rows are open ·
+///   photoCount (D1) as is · sitePhotos / inspirationPhotos
 ///   (D2) → images / inspirationImages · projectTypeKey → projectType · contractScope, specs,
 ///   budgets, isUrgent, applicationsCount, views by name · customer*: '' — the API sends none.
 Map<String, dynamic> requestJsonFromBoard(Map<String, dynamic> a, PlaceNames names, TradeNames trades) {
@@ -126,6 +128,7 @@ Map<String, dynamic> requestJsonFromBoard(Map<String, dynamic> a, PlaceNames nam
     if (label.isNotEmpty && !services.contains(label)) services.add(label);
   }
   final Object? details = a['details'];
+  final String status = a['status'] is String ? a['status'] as String : 'open';
   return <String, dynamic>{
     'apiId': a['id'] ?? '',
     'customerName': '',
@@ -137,8 +140,8 @@ Map<String, dynamic> requestJsonFromBoard(Map<String, dynamic> a, PlaceNames nam
     'date': a['publishedAt'] ?? '',
     'location': names.cityName(a['cityId']),
     'districtId': a['districtId'],
-    'isOpen': true,
-    'status': 'open',
+    'isOpen': status == 'open',
+    'status': status,
     'applicationsCount': a['applicationsCount'] ?? 0,
     'views': a['views'] ?? 0,
     'services': services,

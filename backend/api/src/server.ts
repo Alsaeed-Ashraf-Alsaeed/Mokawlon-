@@ -49,7 +49,7 @@ import {
   MAX_LIMIT as C_MAX_LIMIT,
 } from '../../core/src/contractor-reviews.ts';
 import {
-  resolveRequest, requestById, REQUEST_DETAIL_SCHEMA,
+  resolveRequest, requestById, resolvePartyRequest, partyRequestById, REQUEST_DETAIL_SCHEMA,
 } from '../../core/src/request-detail.ts';
 import {
   resolveListing, listingById, LISTING_DETAIL_SCHEMA,
@@ -1088,7 +1088,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
     return body;
   });
 
-  // D2. One request's page — the click-through from D1.
+  // D2. One request's page — the click-through from D1, and, off the board, a party's (H5-1b-2).
   app.get('/api/v1/requests/:slugOrId', {
     schema: {
       params: {
@@ -1115,7 +1115,15 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
     // page they are answered with is the one their address resolved to, read as them.
     const out = await asCaller(who, deps.db, async (db) => {
       const hit = await resolveRequest(db, slugOrId);
-      if (hit === null) return { kind: 'missing' as const };
+      if (hit === null) {
+        // OFF THE BOARD, a project is still its parties' to open (H5-1b-2) — its customer's, and
+        // every contractor's who quoted on it — so «عروضي» and a notice's tap still reach it after
+        // it is closed, hired or finished. Asked of a signed-in caller only: a guest is nobody's
+        // party. Anyone else gets the board's one answer, 404.
+        const party = who.guest ? null : await resolvePartyRequest(db, slugOrId);
+        const body = party === null ? null : await partyRequestById(db, party.id);
+        return body === null ? { kind: 'missing' as const } : { kind: 'page' as const, body };
+      }
       if (hit.matchedBy === 'legacy' && hit.slug !== null) return { kind: 'moved' as const, slug: hit.slug };
       const body = await requestById(db, hit.id);
       return body === null ? { kind: 'missing' as const } : { kind: 'page' as const, body };

@@ -209,6 +209,8 @@ export interface RequestDetail {
   budgetMin: number | null;
   budgetMax: number | null;
   isUrgent: boolean;
+  /** `open` on the board; `closed`, `inProgress` or `completed` when a party reads it after (H5-1b-2). */
+  status: string;
   applicationsCount: number;
   views: number;
   publishedAt: string;
@@ -224,6 +226,19 @@ function iso(v: unknown): string {
   if (v instanceof Date) return v.toISOString();
   return v === null || v === undefined ? '' : String(v);
 }
+
+/** A project's trades and both galleries — the children D2 answers, in one statement with its row. */
+const CHILDREN = `COALESCE((SELECT array_agg(t.trade_id ORDER BY t.ordinal)
+                        FROM request_trades t WHERE t.request_id = r.id),
+                     '{}') AS trades,
+            COALESCE((SELECT array_agg(p.url ORDER BY p.ordinal)
+                        FROM request_photos p
+                       WHERE p.request_id = r.id AND p.kind = 'site'),
+                     '{}') AS site_photos,
+            COALESCE((SELECT array_agg(p.url ORDER BY p.ordinal)
+                        FROM request_photos p
+                       WHERE p.request_id = r.id AND p.kind = 'inspiration'),
+                     '{}') AS inspiration_photos`;
 
 /**
  * D2's body.
@@ -241,23 +256,66 @@ export async function requestById(
   const { rows } = await db.query(
     `SELECT r.id, r.slug, r.details, r.city_id, r.region_id, r.district_id,
             r.project_type_key, r.contract_scope, r.budget_min, r.budget_max,
-            r.is_urgent, r.applications_count, r.views, r.published_at, r.specs,
-            COALESCE((SELECT array_agg(t.trade_id ORDER BY t.ordinal)
-                        FROM request_trades t WHERE t.request_id = r.id),
-                     '{}') AS trades,
-            COALESCE((SELECT array_agg(p.url ORDER BY p.ordinal)
-                        FROM request_photos p
-                       WHERE p.request_id = r.id AND p.kind = 'site'),
-                     '{}') AS site_photos,
-            COALESCE((SELECT array_agg(p.url ORDER BY p.ordinal)
-                        FROM request_photos p
-                       WHERE p.request_id = r.id AND p.kind = 'inspiration'),
-                     '{}') AS inspiration_photos
+            r.is_urgent, 'open' AS status, r.applications_count, r.views, r.published_at, r.specs,
+            ${CHILDREN}
        FROM request_board r
       WHERE r.id = $1::uuid`, [id]);
-  if (rows.length === 0) return null;
-  const r = rows[0];
+  return rows.length === 0 ? null : detailFrom(db, rows[0]);
+}
 
+/**
+ * A PROJECT OFF THE BOARD, FOR ITS PARTIES (H5-1b-2): its customer, and every contractor who filed
+ * a quote on it, whatever became of the quote — the people «عروضي», «طلباتي» and a notice's tap
+ * bring back to a project after it is closed, hired or finished. Nobody else: a project leaves the
+ * page for everyone else when it leaves the board, and `pending` or `rejected` is never a party
+ * read (the customer's own are D10's). The row policy agrees (`requests_board` admits these
+ * statuses); the party is THIS predicate's to decide.
+ *
+ * THE DESCRIPTION IS GATED AS THE BOARD GATES IT (0305): a party is a contractor or the customer,
+ * so `request_details_visible` answers yes for every party today — and it is still the function's
+ * to answer, not this comment's: a party whose contractor profile is gone reads what the board
+ * gives a stranger. No location, as on the board: a person's pin is not a product's.
+ */
+const PARTY = `r.deleted_at IS NULL AND r.status IN ('closed', 'inProgress', 'completed')
+        AND (r.customer_id = app_account_id()
+             OR EXISTS (SELECT 1 FROM applications a
+                         WHERE a.request_id = r.id AND a.contractor_id = app_account_id()))`;
+
+/** A party's address — the id, or the slug it carries now — for a project off the board. Never a legacy key. */
+export async function resolvePartyRequest(
+  db: Queryer, address: string,
+): Promise<{ id: string; slug: string | null; matchedBy: MatchedBy } | null> {
+  const byId = UUID.test(address);
+  const { rows } = await db.query(
+    `SELECT r.id, r.slug FROM requests r WHERE ${byId ? 'r.id = $1::uuid' : 'r.slug = $1'} AND ${PARTY}`, [address]);
+  if (rows.length === 0) return null;
+  const slug = rows[0].slug;
+  return { id: String(rows[0].id), slug: slug === null || slug === undefined ? null : String(slug), matchedBy: byId ? 'id' : 'slug' };
+}
+
+/** D2's body for a party, off the board: the same fields as the board's page, and its state. */
+export async function partyRequestById(
+  db: Queryer, id: string,
+): Promise<RequestDetail | null> {
+  const { rows } = await db.query(
+    `SELECT r.id, r.slug,
+            CASE WHEN request_details_visible(r.customer_id) THEN r.details END AS details,
+            r.city_id, r.region_id, r.district_id,
+            r.project_type_key, r.contract_scope, r.budget_min, r.budget_max,
+            r.is_urgent, r.status::text AS status, r.applications_count,
+            COALESCE((SELECT v.views FROM content_view_counts v
+                       WHERE v.target = 'request' AND v.content_id = r.id), 0) AS views,
+            r.published_at,
+            CASE WHEN request_details_visible(r.customer_id) THEN r.specs
+                 ELSE request_specs_without_text(r.specs) END AS specs,
+            ${CHILDREN}
+       FROM requests r
+      WHERE r.id = $1::uuid AND ${PARTY}`, [id]);
+  return rows.length === 0 ? null : detailFrom(db, rows[0]);
+}
+
+/** One row of either read, as the page's shape — the specs narrowed to the project's catalogue. */
+async function detailFrom(db: Queryer, r: Record<string, unknown>): Promise<RequestDetail> {
   const cat = await loadProjectCatalogue(db);
   const groups = await loadScopeGroups(db);
   const num = (v: unknown): number | null =>
@@ -279,6 +337,7 @@ export async function requestById(
     budgetMin: num(r.budget_min),
     budgetMax: num(r.budget_max),
     isUrgent: r.is_urgent === true,
+    status: String(r.status),
     applicationsCount: Number(r.applications_count ?? 0),
     views: Number(r.views ?? 0),
     publishedAt: iso(r.published_at),
@@ -314,6 +373,7 @@ export const REQUEST_DETAIL_SCHEMA = {
     budgetMin: { type: ['number', 'null'] },
     budgetMax: { type: ['number', 'null'] },
     isUrgent: { type: 'boolean' },
+    status: { type: 'string' },
     applicationsCount: { type: 'integer' },
     views: { type: 'integer' },
     publishedAt: { type: 'string' },
@@ -322,5 +382,5 @@ export const REQUEST_DETAIL_SCHEMA = {
     sitePhotos: { type: 'array', items: { type: 'string' } },
     inspirationPhotos: { type: 'array', items: { type: 'string' } },
   },
-  required: ['id', 'details', 'publishedAt', 'specs', 'trades'],
+  required: ['id', 'details', 'status', 'publishedAt', 'specs', 'trades'],
 } as const;

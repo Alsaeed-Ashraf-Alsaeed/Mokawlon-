@@ -122,6 +122,15 @@ void main() {
       expect(find.text(_guestLine), findsNothing);
     });
 
+    testWidgets('A PARTY opening a project that has since been finished: D2 says so, and the page shows its state, not the card\'s «open» (H5-1b-2)', (WidgetTester tester) async {
+      isGuestUser = false;
+      final AskedService finished = _row(withheld: false)..status = AskedServiceStatus.completed;
+      await _pump(tester, FullAskedServcePoge(askedService: _row()), cubit: _Cubit(whole: finished));
+      await tester.pump();
+      expect(find.text('مكتمل'), findsOneWidget, reason: 'the badge still reads the card\'s state');
+      expect(find.text('مفتوح'), findsNothing);
+    });
+
     testWidgets('A CONTRACTOR opening the same card row: D2 answers the description, and the page takes it in place of the withheld line', (WidgetTester tester) async {
       isGuestUser = false;
       await _pump(tester, FullAskedServcePoge(askedService: _row()), cubit: _Cubit(whole: _row(withheld: false)));

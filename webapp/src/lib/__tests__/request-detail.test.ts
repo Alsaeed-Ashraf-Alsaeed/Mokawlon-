@@ -37,7 +37,7 @@ const request = (over: Record<string, unknown> = {}): AskedServiceModel => asked
 const core = (over: Partial<CoreDetail> = {}): CoreDetail => ({
   id: "01890a5d-ac96-774b-bcce-b302099c0001", slug: "sabaka-riyadh-7h3k9q", details: "ترميم دورة مياه",
   cityId: 1, regionId: 1, districtId: null, projectTypeKey: null, contractScope: null,
-  budgetMin: 5000, budgetMax: 9000, isUrgent: false, applicationsCount: 2, views: 11,
+  budgetMin: 5000, budgetMax: 9000, isUrgent: false, status: "open", applicationsCount: 2, views: 11,
   publishedAt: "2026-03-04T09:00:00.000Z", specs: {}, trades: [7],
   sitePhotos: ["https://x/a.webp"], inspirationPhotos: ["https://x/b.webp"], ...over,
 });

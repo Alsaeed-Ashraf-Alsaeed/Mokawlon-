@@ -181,6 +181,25 @@ void main() {
     expect(await s.api().fetchOne(''), isNull);
   });
 
+  test('A PARTY\'S PROJECT OFF THE BOARD (D2, H5-1b-2): its state arrives as D2 says it — closed, hired, finished — and a board card, which carries none, is open', () async {
+    for (final (String wire, AskedServiceStatus status) in <(String, AskedServiceStatus)>[
+      ('closed', AskedServiceStatus.closed), ('inProgress', AskedServiceStatus.inProgress),
+      ('completed', AskedServiceStatus.completed), ('open', AskedServiceStatus.open),
+      // A state this build does not know yet reads as CLOSED — never as open, which would offer
+      // quote actions on a project whose state nobody here can name.
+      ('archived', AskedServiceStatus.closed),
+    ]) {
+      final _Server s = _Server(signedIn: true)..detail = <String, dynamic>{..._card(_p1), 'status': wire};
+      final AskedService one = (await s.api().fetchOne(_p1))!;
+      expect(<Object>[one.status, one.isOpen], <Object>[status, wire == 'open'], reason: wire);
+    }
+    final _Server s = _Server(pages: <Map<String, dynamic>>[
+      <String, dynamic>{'items': <dynamic>[_card(_p1)], 'nextCursor': null},
+    ]);
+    final AskedService card = AskedService.fromJson((await s.api().fetchBoard(reset: true)).wellFormed.single.data);
+    expect(<Object>[card.status, card.isOpen], <Object>[AskedServiceStatus.open, true], reason: 'D1 sends no status, and its rows are open');
+  });
+
   test('THE MODEL never writes what only the API sends: detailsWithheld and photoCount stay off `toJson`, the Firestore write', () {
     final AskedService r = AskedService.fromJson(<String, dynamic>{'serviceDetails': '', 'detailsWithheld': true, 'photoCount': 3, 'date': 'x'});
     expect(<Object>[r.detailsWithheld, r.photoCount], <Object>[true, 3]);
