@@ -8,6 +8,7 @@ import { test, before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import pg from 'pg';
 import { databaseUrl } from './database-url.mjs';
+import { letGoWhileHeld } from './held-upload.mjs';
 
 const OWNER_URL = databaseUrl();
 const APP_URL = OWNER_URL.replace('mokawlon_owner', 'mokawlon_app');
@@ -198,17 +199,23 @@ describe('0239 writing a listing', () => {
     // listing that is not `wanted` may not be left without one (the photo floor, 0090).
     const mine = await listing(me, { offer: 'wantedBuy', group: 'wanted' });
     const pic = await picture(me);
-    // The same picture is also this account's profile photo, then the photo is changed: the
-    // upload is detached while the LISTING still shows it.
+    // The same picture is also this account's profile photo, then the photo is cleared: since 0304
+    // the upload STAYS, because the listing still shows it (rev's multi-holder finding, H4i-1).
     await asApp(me, 'SELECT * FROM account_photo_set($1)', [pic.id]);
     await photosSet(me, mine, [pic.id]);
     await asApp(me, 'SELECT account_photo_clear()');
-    await db.query("UPDATE uploads SET detached_at = now() - interval '2 hours' WHERE id = $1", [pic.id]);
+    assert.deepEqual((await db.query('SELECT held_by, detached_at FROM uploads WHERE id = $1', [pic.id])).rows[0], { held_by: 1, detached_at: null },
+      'clearing the profile picture let go of an upload a listing still shows');
+    // The GUARD, behind that invariant: let go anyway (past the trigger), the sweep still keeps it.
+    await letGoWhileHeld(db, pic.id);
     const list = async () => (await worker.query('SELECT id FROM uploads_detached(200)')).rows.map((r) => r.id);
     assert.ok(!(await list()).includes(pic.id),
       'the object would be deleted while a published listing still names its address');
-    // Take it off the listing and nothing points at it any more.
+    // Take it off the listing and nothing points at it any more — and the SAVE lets it go (taken back
+    // first, so the release measured here is the door's own).
+    await db.query('UPDATE uploads SET detached_at = NULL WHERE id = $1', [pic.id]);
     await photosSet(me, mine, []);
+    assert.notEqual((await db.query('SELECT held_by, detached_at FROM uploads WHERE id = $1', [pic.id])).rows[0].detached_at, null, 'the save that dropped the last holder did not let the upload go');
     await db.query("UPDATE uploads SET detached_at = now() - interval '2 hours' WHERE id = $1", [pic.id]);
     assert.ok((await list()).includes(pic.id), 'nothing references it and it is still not swept');
   });

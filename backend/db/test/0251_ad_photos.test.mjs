@@ -3,6 +3,7 @@ import { test, before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import pg from 'pg';
 import { databaseUrl } from './database-url.mjs';
+import { letGoWhileHeld } from './held-upload.mjs';
 
 const OWNER_URL = databaseUrl();
 const APP_URL = OWNER_URL.replace('mokawlon_owner', 'mokawlon_app');
@@ -122,7 +123,8 @@ describe('0251 the pictures on a sponsored announcement', () => {
     const id = await ad(me);
     const pic = await picture(me);
     await setPhotos(me, id, [pic.id]);
-    await db.query("UPDATE uploads SET detached_at = now() - interval '2 hours' WHERE id = $1", [pic.id]);
+    // Built past 0304's invariant (`letGoWhileHeld`): the guard is the defence behind the counter.
+    await letGoWhileHeld(db, pic.id);
     const sweep = async () => (await worker.query('SELECT id FROM uploads_detached(200)')).rows.map((r) => r.id);
     assert.ok(!(await sweep()).includes(pic.id),
       'the sweep would delete an object a published announcement still shows');

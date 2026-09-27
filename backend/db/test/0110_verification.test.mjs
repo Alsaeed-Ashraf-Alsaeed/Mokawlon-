@@ -17,6 +17,7 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import pg from 'pg';
 import { databaseUrl } from './database-url.mjs';
+import { letGoWhileHeld } from './held-upload.mjs';
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 const read = (p) => readFileSync(join(REPO, p), 'utf8');
@@ -296,8 +297,12 @@ describe('the ask is a door with a checked upload (0283)', () => {
       await db.query('INSERT INTO contractor_profiles (account_id) VALUES ($1)', [id]);
       const u = await upload(id);
       assert.equal((await submitDoor(id, '1010101010', u)).outcome, 'submitted');
-      await db.query(`UPDATE uploads SET detached_at = now() - interval '2 hours' WHERE id = $1`, [u]);
+      // The GUARD, behind 0304's invariant: the document let go while the request still holds it — a
+      // state no door can build any more — is still not swept. Then taken back, so the withdrawal's own
+      // release is what the assertions below measure.
+      await letGoWhileHeld(db, u);
       assert.ok(!(await worker.query('SELECT id FROM uploads_detached(200)')).rows.some((r) => r.id === u), 'the sweep listed a document a request holds');
+      await db.query('UPDATE uploads SET detached_at = NULL WHERE id = $1', [u]);
       assert.equal((await asMe(id, 'SELECT * FROM verification_withdraw()')).outcome, 'withdrawn');
       assert.equal(await badge(id), 'unverified');
       // The withdrawn ask let its documents go (0284): the rows are gone, the upload is detached for the sweep, the slots are free.

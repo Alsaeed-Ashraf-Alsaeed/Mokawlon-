@@ -482,6 +482,19 @@ foreign key: one kept in jsonb or in a text column is invisible to the count and
 alike. `0296_an_upload_nothing_holds.test.mjs` fails on a foreign key to `uploads` without the
 trigger for its column.
 
+**And a door that lets an upload go asks the count, AFTER its rows change (0304).** Since H4i-3 no
+door writes `detached_at` itself: it records what its row held, changes its rows, and offers those
+uploads to `uploads_release`, which lets go only of what nothing holds (`held_by = 0`). The order is
+the point — until the rows change, `held_by` still counts the door's own claim, and a release there
+releases nothing, silently, because the sweep would take the upload a day later. One upload shown by
+two rows is therefore harmless: changing one row keeps it for the other. And the data refuses a
+careless writer outright — `uploads_held_stays` raises when `detached_at` is set on an upload
+something still holds, whoever writes it and however the write is spelled. A new door that lets
+uploads go takes the same shape; `0304_a_held_upload_is_never_let_go.test.mjs` names who may write a
+let-go (the release door and the sweep, and `uploads_hold` only as its take-back) and asserts each
+site lets go in its own call. The guard above stays, as the defence behind the count; its tests build
+the state the count forbids through `test/held-upload.mjs`, with the trigger off for one statement.
+
 Batch 20 added `listing_images.upload_id` (0239) and batch 24 `property_images.upload_id`
 (0246), so the guard names four columns today. Do not trust that number — count it, because
 a list written into prose is exactly the thing this section exists to warn about:

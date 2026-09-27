@@ -5,6 +5,7 @@ import { test, before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import pg from 'pg';
 import { databaseUrl } from './database-url.mjs';
+import { letGoWhileHeld } from './held-upload.mjs';
 
 const OWNER_URL = databaseUrl();
 const APP_URL = OWNER_URL.replace('mokawlon_owner', 'mokawlon_app');
@@ -102,9 +103,11 @@ describe('0268 the door: every answer, and the rows it writes', () => {
     assert.deepEqual(await attach(ids.contractor, s1, [b, c]), { outcome: 'set', photos: 2 });
     const gone = (await db.query('SELECT id FROM uploads WHERE id = ANY($1) AND detached_at IS NOT NULL', [[a, b, c]])).rows.map((x) => x.id);
     assert.deepEqual(gone, [a], 'the kept picture was let go, or the dropped one was not');
-    // Backdate both a dropped and a kept picture: the sweep lists the dropped one only.
+    // Backdate both a dropped and a kept picture: the sweep lists the dropped one only. The kept one
+    // is still held, so since 0304 it can be let go only past the invariant (`letGoWhileHeld`) — which
+    // is the point: the guard behind the counter keeps it anyway.
     await db.query("UPDATE uploads SET detached_at = now() - interval '2 hours' WHERE id = $1", [a]);
-    await db.query("UPDATE uploads SET detached_at = now() - interval '2 hours' WHERE id = $1", [b]);
+    await letGoWhileHeld(db, b);
     await worker.query('BEGIN'); await worker.query("SELECT set_config('app.role','system',true)");
     const swept = (await worker.query('SELECT id FROM uploads_detached(200)')).rows.map((x) => x.id);
     await worker.query('ROLLBACK');

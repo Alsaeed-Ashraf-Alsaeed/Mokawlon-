@@ -2832,6 +2832,7 @@ describe('nothing is declared and then forgotten', () => {
       'account_photo_set', 'account_photo_clear',         // 19c: the picture, from an upload (0235)
       'uploads_detached',                                 // and the sweep of the one it replaced
       'uploads_hold', 'uploads_let_go',                   // 59d-1: what holds an upload, and letting go what nothing does (0296)
+      'uploads_release', 'trg_uploads_held_stays',         // H4i-3: the one release door, and a held upload never let go (0304)
       'trg_submission_tells_moderators',                  // H4b: a submission tells the moderators, a quarter hour at a time (0298)
       'portfolio_add', 'portfolio_remove',                // 19d: past work, from checked uploads (0237)
       'parse_loose_price',                                // the free-text price, at last
@@ -3470,6 +3471,9 @@ describe('a grant cannot be talked into anything', () => {
         // the upload was let go, a record a new rule must not move — and answers a count the
         // worker logs and keeps nowhere.
         'uploads_let_go',
+        // H4i-3: the one release door the seventeen sites call after their rows change (0304). It
+        // writes `detached_at` for what nothing holds and answers a count every caller discards.
+        'uploads_release',
         // 19d: the portfolio writes. Each writes its own rows and answers an outcome and a
         // count the caller acts on once; nothing keeps either answer (0237).
         'portfolio_add', 'portfolio_remove',

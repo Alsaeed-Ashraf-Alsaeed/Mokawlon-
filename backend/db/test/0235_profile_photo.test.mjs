@@ -3,6 +3,7 @@ import { test, before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import pg from 'pg';
 import { databaseUrl } from './database-url.mjs';
+import { letGoWhileHeld } from './held-upload.mjs';
 
 const OWNER_URL = databaseUrl();
 const APP_URL = OWNER_URL.replace('mokawlon_owner', 'mokawlon_app');
@@ -159,11 +160,11 @@ describe('0235 the profile picture', () => {
     assert.match(row.object_key, /^public\/images\//);
     assert.ok(!(await list()).includes(live.id), 'the picture in use was swept');
     // 0236: and a row something still POINTS AT is off the list even when it is detached.
-    // Through the doors that cannot happen — both writers move `image_url` before they
-    // detach — so this is the state a future writer would have to create by forgetting the
-    // order, and the sweep refuses it rather than deleting an object an account names.
-    await db.query('UPDATE uploads SET detached_at = now() - $1::interval WHERE id = $2',
-      ['2 hours', live.id]);
+    // Through the doors that cannot happen — both writers move the account's column and only then
+    // offer the old picture for release — and since 0304 the data refuses it outright
+    // (`uploads_held_stays`). So this is built past the invariant (`letGoWhileHeld`), to prove the
+    // guard behind it: the sweep refuses it rather than deleting an object an account names.
+    await letGoWhileHeld(db, live.id);
     assert.ok(!(await list()).includes(live.id),
       'a detached row an account still points at was swept: its image_url now names a deleted object');
     await db.query('UPDATE uploads SET detached_at = NULL WHERE id = $1', [live.id]);

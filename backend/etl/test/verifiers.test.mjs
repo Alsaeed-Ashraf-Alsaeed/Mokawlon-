@@ -321,7 +321,8 @@ describe('T — the live trigger list is held to the plan the loaders declare', 
       })),
     }),
   });
-  const PLANNED = ['applications', 'messages', 'plan_stages', 'reviews', 'sessions'];
+  // `uploads` since 0304 (`uploads_held_stays`), named in transitions.mjs as never loaded.
+  const PLANNED = ['applications', 'messages', 'plan_stages', 'reviews', 'sessions', 'uploads'];
 
   test('the tables the plan names pass', async () => {
     const r = await triggersAsExpected.run({ sql: triggers(PLANNED) });

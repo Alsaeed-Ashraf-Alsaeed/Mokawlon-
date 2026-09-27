@@ -549,11 +549,11 @@ describe('where a trigger fires only on UPDATE, the loader must present the tran
 
   const updateOnlyTriggers = () => scanMigrations(MIGRATIONS);
 
-  test('the migrations declare exactly the five this package knows about', () => {
-    // Pinned so a fifth arrives as a failure rather than as a surprise in a
-    // loader six weeks from now.
+  test('the migrations declare exactly the six this package knows about', () => {
+    // Pinned so a seventh arrives as a failure rather than as a surprise in a
+    // loader six weeks from now. The sixth, `uploads`, arrived that way (0304).
     const found = [...updateOnlyTriggers().keys()].sort();
-    assert.deepEqual(found, ['applications', 'messages', 'plan_stages', 'reviews', 'sessions'],
+    assert.deepEqual(found, ['applications', 'messages', 'plan_stages', 'reviews', 'sessions', 'uploads'],
       'the set of UPDATE-only triggers changed; src/transitions.mjs needs to say what to do '
       + 'about the new one before a loader touches that table');
   });

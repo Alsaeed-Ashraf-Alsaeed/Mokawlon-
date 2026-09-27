@@ -3,6 +3,7 @@ import { test, before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import pg from 'pg';
 import { databaseUrl } from './database-url.mjs';
+import { letGoWhileHeld } from './held-upload.mjs';
 
 const OWNER_URL = databaseUrl();
 const APP_URL = OWNER_URL.replace('mokawlon_owner', 'mokawlon_app');
@@ -168,9 +169,9 @@ describe('0246 the sweep\'s guard gains its fourth member', () => {
     const pics = await threePictures(me);
     const id = await property(me, pics);
     // Detached by hand and aged past the hour of grace: everything the sweep asks for EXCEPT
-    // the one thing the guard adds — the advertisement still names it.
-    await db.query("UPDATE uploads SET detached_at = now() - interval '2 hours' WHERE id = $1",
-      [pics[0].id]);
+    // the one thing the guard adds — the advertisement still names it. Since 0304 the data refuses
+    // that state, so it is built past the invariant (`letGoWhileHeld`) to prove the guard behind it.
+    await letGoWhileHeld(db, pics[0].id);
     const sweep = async () => (await worker.query('SELECT id FROM uploads_detached(200)')).rows
       .map((r) => r.id);
     assert.ok(!(await sweep()).includes(pics[0].id),

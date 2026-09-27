@@ -1,6 +1,6 @@
 // منصة مقاولون — where the ETL must present a transition, not an end state.
 //
-// Five triggers in this schema fire on `UPDATE OF <column>` and never on
+// Six triggers in this schema fire on `UPDATE OF <column>` and never on
 // INSERT. A loader that inserts a row at its final state does not fire them,
 // gets no error, and produces a table that looks right:
 //
@@ -9,6 +9,7 @@
 //   reviews      . reviews_reply          BEFORE UPDATE OF reply
 //   messages     . messages_withdrawn     AFTER  UPDATE OF deleted_at
 //   sessions     . sessions_revoke_elevations  AFTER UPDATE OF revoked_at
+//   uploads      . uploads_held_stays     BEFORE UPDATE OF detached_at  (0304)
 //
 // The first one already bit: `requests.mjs` inserted applications at their
 // source status, and an approved one produced no engagement, no rejected
@@ -52,6 +53,12 @@ export const NOT_YET_LOADED = {
     + 'starts empty and `sessions_revoke_elevations` has nothing to replay. If sessions are ever '
     + 'imported, a revoked one must be inserted live and then revoked — inserted already revoked, '
     + 'its family\'s moderator elevations would stay live.',
+  uploads: 'never loaded today: the migration carries every photograph as an address with no upload '
+    + 'behind it (0302), so no loader writes `uploads`. If one ever mints uploads for migrated '
+    + 'photographs (docs/TODO.md 52a), it must insert each LIVE — `detached_at` NULL — and let the '
+    + 'release decide: `uploads_held_stays` refuses letting go of a held upload only on UPDATE, so a '
+    + 'row inserted already let go while a gallery holds it would slip past the one invariant that '
+    + 'keeps a shown photograph from being deleted.',
 };
 
 // ---------------------------------------------------------------------------

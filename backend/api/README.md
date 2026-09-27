@@ -251,8 +251,8 @@ field clears it — send the listing as it stands, not the fields that changed. 
 /api/v1/listings/:id/availability` sets `isActive` and `dealStatus`, which are exempt from
 that trigger: marking something sold must not cost the approval. `DELETE
 /api/v1/listings/:id` withdraws it — SOFT (the row is a record, and `listings_live` already
-filters `deleted_at`), FINAL (the photographs are let go the moment it happens, so there is
-nothing to restore), and it does NOT retire the address, because a withdrawn listing has
+filters `deleted_at`), FINAL (the photographs are let go the moment it happens — each one no other
+row still shows, 0304 — so there is nothing to restore), and it does NOT retire the address, because a withdrawn listing has
 nowhere to redirect to.
 
 **The first `/admin` routes, and the guard every later one will copy** (batch 23, 0243).
