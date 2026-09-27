@@ -263,14 +263,30 @@ describe('filters reach SQL as parameters', () => {
     }
   });
 
-  test('no filters means no WHERE at all', async () => {
+  test('no filters means only the VIEWER\'S OWN BLOCKS, which names no parameter (H5-0b-1)', async () => {
     const s = await paramsFor({});
     // THE BOARD'S OWN WHERE, between the view and the ORDER BY. The card's trade and photo
     // aggregates are subqueries with WHERE clauses of their own (7a), and a bare /WHERE/
     // over the whole statement reads those as a filter — the same trap the properties and
     // listings suites hit with their cover-image subquery.
     const board = s.sql.slice(s.sql.indexOf('FROM request_board b'), s.sql.lastIndexOf('ORDER BY'));
-    assert.ok(!/\bWHERE\b/.test(board), `an unfiltered board still built a WHERE: ${board}`);
+    // The one clause every board carries: the caller's own blocks, keyed on the caller the
+    // transaction names — NULL for a guest, whose board it leaves untouched.
+    const where = board.slice(board.search(/\bWHERE\b/));
+    assert.match(where, /^WHERE NOT EXISTS \(SELECT 1 FROM blocks bl\s+WHERE bl\.blocker_id = app_account_id\(\) AND bl\.blocked_id = b\.customer_id\)\s*$/,
+      `an unfiltered board built more than the block clause: ${where}`);
+    // No parameter: the only value is the limit, one more than the page.
+    assert.deepEqual(s.params, [16]);
+  });
+
+  test('THE CONTRACTOR\'S TRADES: any of them as ONE array parameter, OR no trade at all (H5-0b-1)', async () => {
+    const s = await paramsFor({ trades: [3, 17] });
+    assert.deepEqual(s.params[0], [3, 17]);
+    assert.match(s.sql, /t\.trade_id = ANY\(\$1::smallint\[\]\)\)\s+OR NOT EXISTS \(SELECT 1 FROM request_trades t WHERE t\.request_id = b\.id\)/,
+      'the trades filter is not "any of these, or none"');
+    // `trade` stays exact: no untraded arm beside it.
+    const one = await paramsFor({ trade: 7 });
+    assert.ok(!/OR NOT EXISTS \(SELECT 1 FROM request_trades/.test(one.sql), 'the exact trade lets the uncategorised in');
   });
 });
 
@@ -308,6 +324,26 @@ describe('the requests route', () => {
       assert.equal(res.statusCode, 400, `${qs} was accepted or ignored`);
     }
     await app.close();
+  });
+
+  test('`trades` arrives as an array — one value or several — and is bounded; with `trade` it is refused', async () => {
+    const { db, seen } = fakeDb([]);
+    const app = buildServer({ probes: [], keys: [], db });
+    try {
+      const one = await app.inject({ method: 'GET', url: '/api/v1/requests?trades=3' });
+      assert.equal(one.statusCode, 200, one.body);
+      assert.deepEqual(seen.at(-1)!.params[0], [3], 'a single value did not become a one-trade list');
+      const two = await app.inject({ method: 'GET', url: '/api/v1/requests?trades=3&trades=17' });
+      assert.equal(two.statusCode, 200, two.body);
+      assert.deepEqual(seen.at(-1)!.params[0], [3, 17]);
+      const many = Array.from({ length: 21 }, (_, i) => `trades=${i + 1}`).join('&');
+      for (const [qs, why] of [['trades=0', 'a trade id below one'], ['trades=3&trades=3', 'the same trade twice'],
+        [many, 'twenty-one trades'], ['trade=3&trades=17', '`trade` and `trades` together'], ['trades=x', 'not a number']]) {
+        const res = await app.inject({ method: 'GET', url: `/api/v1/requests?${qs}` });
+        assert.equal(res.statusCode, 400, `${why} was accepted`);
+        assert.equal(res.json().error.code, 'validation_failed');
+      }
+    } finally { await app.close(); }
   });
 
   test('limit is bounded by the schema, not by the handler alone', async () => {

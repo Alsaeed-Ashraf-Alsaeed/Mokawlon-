@@ -803,6 +803,10 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
         additionalProperties: false,
         properties: {
           trade: { type: 'integer', minimum: 1 },
+          // «تناسب خدماتي» (H5-0b-1): any of these, or none — `?trades=3&trades=17`. Twenty at
+          // most, the contractor's own ceiling (`contractor_trades.ordinal BETWEEN 1 AND 20`).
+          trades: { type: 'array', minItems: 1, maxItems: 20, uniqueItems: true,
+                    items: { type: 'integer', minimum: 1, maximum: 32767 } },
           city: { type: 'integer', minimum: 1 },
           region: { type: 'integer', minimum: 1 },
           postedAfter: { type: 'string', format: 'date-time' },
@@ -810,6 +814,9 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
                    default: REQ_DEFAULT_LIMIT },
           cursor: { type: 'string', maxLength: 200 },
         },
+        // ONE OR THE OTHER: `trade` is exact and `trades` lets the uncategorised in, so the two
+        // together ask two different questions — answered with a 400, not with a guess at which.
+        not: { required: ['trade', 'trades'] },
       },
       response: {
         200: REQUEST_PAGE_SCHEMA,
@@ -835,7 +842,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
     perCaller(reply);
     const who = await viewer(req, reply); if (!who) return reply;
     const q = req.query as {
-      trade?: number; city?: number; region?: number;
+      trade?: number; trades?: number[]; city?: number; region?: number;
       postedAfter?: string; limit?: number; cursor?: string;
     };
     try {

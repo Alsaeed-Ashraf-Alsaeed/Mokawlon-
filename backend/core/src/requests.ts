@@ -117,6 +117,12 @@ export interface RequestCard {
 
 export interface RequestQuery {
   trade?: number;
+  /**
+   * «تناسب خدماتي» (H5-0b-1): any of these trades — OR NONE AT ALL, since a project nobody
+   * gave a trade matches every contractor's services (the Firebase board's `matchesServices`).
+   * Where `trade` is exact: a project with no trade is not a plumbing job.
+   */
+  trades?: number[];
   city?: number;
   region?: number;
   postedAfter?: string;
@@ -287,9 +293,52 @@ export async function listRequests(
     where.push(`EXISTS (SELECT 1 FROM request_trades t
                          WHERE t.request_id = b.id AND t.trade_id = ${push(q.trade)})`);
   }
+  if (q.trades !== undefined) {
+    // ANY OF THESE, OR NONE (H5-0b-1) — the contractor's own services, up to twenty, on the
+    // app's «تناسب خدماتي». Uncategorised projects match everyone: the back catalogue carries
+    // them and the Firebase board kept them visible (`AskedService.matchesServices`).
+    //
+    // MEASURED, AND ITS COST IS THE BOARD'S SIZE, NOT THE PAGE'S. `mokawlon_app`, as a
+    // contractor, at 20,000 open projects (2,000 with no trade, three trades asked):
+    //
+    //   this clause, 26 a page                         42,522 buffers   178 ms
+    //   the same test walked row by row (a LATERAL)     2,149 dense, 244,248 when nothing matches
+    //   one trade, the EXISTS above                     3,847  (a trade nobody uses: 5)
+    //
+    // The planner hashes the ANY arm, and `request_trades`' row policy — visible when its
+    // project is — becomes a sequential scan of every request with the policy's disjunction
+    // per row (`account_is_live` among it). So it is flat in the board's size: predictable,
+    // and at today's handful of open projects invisible. The row-by-row walk is cheaper only
+    // while matches are dense and walks the whole board when they are not, which is why it
+    // is not the one here.
+    //
+    // THE FIX, WHEN IT IS NEEDED, IS NOT AN INDEX ON A STORED TRADE LIST: `&&` on arrays is
+    // not leakproof, so under row security no index can serve it for this login (measured:
+    // `arrayoverlap` proleakproof = f). What makes a walk cheap is a board whose visibility
+    // check is a stored value, not a function per row — `owner_visible`, as the property,
+    // listing and ad boards already keep — and then a stored trade list filters each row it
+    // passes for almost nothing. That is a batch of its own; this is written down rather
+    // than taken.
+    where.push(`(EXISTS (SELECT 1 FROM request_trades t
+                          WHERE t.request_id = b.id
+                            AND t.trade_id = ANY(${push(q.trades)}::smallint[]))
+                 OR NOT EXISTS (SELECT 1 FROM request_trades t WHERE t.request_id = b.id))`);
+  }
   if (q.city !== undefined) where.push(`b.city_id = ${push(q.city)}`);
   if (q.region !== undefined) where.push(`b.region_id = ${push(q.region)}`);
   if (q.postedAfter !== undefined) where.push(`b.published_at > ${push(q.postedAfter)}`);
+
+  // THE VIEWER'S OWN BLOCKS (H5-0b-1): a customer the caller blocked is off their board. The
+  // Firebase board filtered them on the phone (`BlockedUsers`, by the customer's number); the
+  // API sends no customer, so the phone cannot — the filter moved here or it was lost.
+  //
+  // ONE DIRECTION, on purpose. Hiding a customer who blocked the CALLER would let a contractor
+  // learn they were blocked by comparing their board with a visitor's; their own list tells
+  // them nothing they did not do. `app_account_id()` is the caller the transaction names, and
+  // NULL for a guest, so a guest's board is untouched; `blocks_own` shows each caller their
+  // own rows only. Measured with it at 20,000: 364 buffers a page, the clause's cost unseen.
+  where.push(`NOT EXISTS (SELECT 1 FROM blocks bl
+                           WHERE bl.blocker_id = app_account_id() AND bl.blocked_id = b.customer_id)`);
 
   const cursor = q.cursor === undefined ? null : decodeCursor(q.cursor);
   if (q.cursor !== undefined && cursor === null) {

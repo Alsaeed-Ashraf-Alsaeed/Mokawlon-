@@ -521,6 +521,16 @@ code, never a guest answer; an ended sign-in is 401 `session_revoked`. Both rout
 the description to one caller and `null` to the next. The website reads core as nobody, so its
 Postgres pages show the withheld line until it signs people in on the new platform.
 
+**The board filters the app used to do on the phone** (H5-0b-1). `GET /api/v1/requests?trades=3&trades=17`
+is «تناسب خدماتي»: any of up to twenty trades, OR a project with no trade at all, since the
+uncategorised back catalogue matches every contractor — where `trade` stays exact, and the two
+together are a 400. And the board leaves out the projects of any customer the signed-in caller
+BLOCKED: the Firebase board did that on the phone by the customer's number, and the API sends no
+customer, so it is done here. One direction only — hiding the projects of a customer who blocked
+the caller would let a contractor learn it by comparing their board with a visitor's. The trades
+clause costs the board's size (42,522 buffers at 20,000 open projects), written down with its fix
+in `core/src/requests.ts`.
+
 **A moderator's second factor (A7) needs `TOTP_KEK`**: 32 bytes of base64, kept with
 the other secrets. Unset, `POST /api/v1/auth/elevate` alone answers 503
 `not_configured`. Moderators enrol from a machine holding the owner URL and that key,

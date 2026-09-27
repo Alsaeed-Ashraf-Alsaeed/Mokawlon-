@@ -53,7 +53,11 @@ describe("the board's filters reach core translated", () => {
     await requestCardsFromPostgres(db, places, trades, {
       service: null, location: null, status: "open", postedAfter: null, cursor: null,
     });
-    expect(whereOf(seen[0].sql)).not.toMatch(/\bWHERE\b/);
+    // No filter: the one clause every board carries is the caller's own blocks (H5-0b-1), keyed on
+    // `app_account_id()` — which the website, reading as nobody, leaves NULL, so it filters nothing.
+    const where = whereOf(seen[0].sql);
+    expect(where.slice(where.search(/\bWHERE\b/)).replace(/\s+/g, " ").trim())
+      .toBe("WHERE NOT EXISTS (SELECT 1 FROM blocks bl WHERE bl.blocker_id = app_account_id() AND bl.blocked_id = b.customer_id)");
     expect(seen[0].params).toEqual([16]);   // DEFAULT_LIMIT + 1
   });
 
