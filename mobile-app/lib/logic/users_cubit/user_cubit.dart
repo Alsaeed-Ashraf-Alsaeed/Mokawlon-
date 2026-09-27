@@ -10,6 +10,7 @@ import 'package:real_state/data/api/secure_token_store.dart';
 import 'package:real_state/data/api/contractors_api.dart';
 import 'package:real_state/data/api/contractors_reads.dart';
 import 'package:real_state/data/api/contractor_quotes.dart';
+import 'package:real_state/data/api/customer_quotes.dart';
 import 'package:real_state/data/api/api_messages.dart';
 import 'package:real_state/data/api/quotes_api.dart';
 import 'package:real_state/data/api/photo_uploads.dart';
@@ -100,12 +101,36 @@ class UsersCubit extends Cubit<UserStates> {
   /// besides the write is asked of the store (`ContractorQuotes`), never of the build.
   ContractorQuotes? contractorQuotes;
   ContractorQuotes? _quotesChosen;
-  ContractorQuotes get _quotes => _quotesChosen ??=
-      contractorQuotes ?? (ApiConfig.enabled ? QuotesApi.fromEnvironment() : usersFirestore);
+  ContractorQuotes get _quotes => _quotesChosen ??= contractorQuotes ?? _contractorQuoteStore();
 
   /// Whether this build's quote store negotiates — rounds and site visits — so a page offers them
-  /// only where they reach a store (`ContractorQuotes.negotiates`).
+  /// only where they reach a store (`ContractorQuotes.negotiates`). One store answers both sides of
+  /// the quotes on each build, so this is the customer's side's answer too.
   bool get quotesNegotiate => _quotes.negotiates;
+
+  /// The customer's side of the quotes on their own project (H5-1b-3): the API's D11/D16 when the
+  /// build names one, else the same `usersFirestore` — chosen once, on first use, like
+  /// [contractorQuotes]. Whether a hire is told to the applicants besides is asked of the store
+  /// (`CustomerQuotes.tellsTheApplicants`), never of the build.
+  CustomerQuotes? customerQuotes;
+  CustomerQuotes? _customerQuotesChosen;
+  CustomerQuotes get _customerQuotes => _customerQuotesChosen ??= customerQuotes ?? _customerQuoteStore();
+
+  /// One `QuotesApi` for both sides of the quotes on an API build, made on first use.
+  QuotesApi? _quotesApiMade;
+  QuotesApi get _quotesApi => _quotesApiMade ??= QuotesApi.fromEnvironment();
+
+  // Written as `if`s, not conditionals: each store implements both quote seams, so a conditional
+  // between the two types as neither.
+  ContractorQuotes _contractorQuoteStore() {
+    if (ApiConfig.enabled) return _quotesApi;
+    return usersFirestore;
+  }
+
+  CustomerQuotes _customerQuoteStore() {
+    if (ApiConfig.enabled) return _quotesApi;
+    return usersFirestore;
+  }
 
   /// The public projects board (H5-0b): the API's D1/D2 when the build names one, else the same
   /// `usersFirestore` — chosen once, on first use, like [contractorsReads]. Where the two answer
@@ -1607,15 +1632,11 @@ class UsersCubit extends Cubit<UserStates> {
   /// on the board, and always on Firestore, whose rows arrive whole.
   Future<AskedService?> loadBoardProject(String apiId) => _board.fetchOne(apiId);
 
+  /// Every quote on the customer's own [askedService], through the seam (H5-1b-3): D11 on the API,
+  /// the project's subcollection on Firestore.
   Future<List<ServiceApplication>> loadAskedServiceApplications(
-      AskedService askedService) async {
-    final List<ServiceApplication> applications =
-        await usersFirestore.fetchAskedServiceApplications(
-      customerPhone: askedService.customerPhone,
-      serviceDate: askedService.date,
-    );
-    return applications;
-  }
+          AskedService askedService) =>
+      _customerQuotes.fetchQuotesOn(askedService);
 
   /// The signed-in contractor's own application on [askedService], or `null`.
   Future<ServiceApplication?> loadMyApplication(
@@ -1785,7 +1806,13 @@ class UsersCubit extends Cubit<UserStates> {
   /// "عرضك قيد المراجعة" forever on a project somebody else is already
   /// building.
   ///
-  /// Throws when the batch fails; everything after it is best-effort.
+  /// Through the seam (H5-1b-3): D16 on the API, whose door makes the whole decision in one
+  /// transaction and tells the winner and every loser itself (0259); the batch on Firestore, where
+  /// the phone tells them. The rivals are found by [ServiceApplication.isSameQuoteAs] — a quote from
+  /// the API carries no phone, so a comparison of phones would call every quote the winner.
+  ///
+  /// Throws when the decision fails — the API's refusal by name as a StateError carrying its
+  /// sentence; everything after it is best-effort.
   Future<void> approveApplicationFromCubit({
     required AskedService askedService,
     required ServiceApplication application,
@@ -1793,27 +1820,26 @@ class UsersCubit extends Cubit<UserStates> {
   }) async {
     final List<ServiceApplication> losers = <ServiceApplication>[
       for (final ServiceApplication other in allApplications)
-        if (other.contractorPhone != application.contractorPhone &&
-            other.isPending)
-          other,
+        if (!other.isSameQuoteAs(application) && other.isPending) other,
     ];
 
-    await usersFirestore.approveApplication(
-      customerPhone: askedService.customerPhone,
-      serviceDate: askedService.date,
-      contractorPhone: application.contractorPhone,
-      rejectedContractorPhones: <String>[
-        for (final ServiceApplication other in losers) other.contractorPhone,
-      ],
-    );
+    try {
+      await _customerQuotes.approve(askedService, application, losers: losers);
+    } on ApiException catch (e) {
+      throw StateError(apiMessage(e));
+    }
 
-    // Mutated only after the batch landed, exactly as the batch wrote it.
+    // Mutated only after the decision landed, exactly as it was made.
     application.status = ServiceApplicationStatus.approved;
     for (final ServiceApplication other in losers) {
       other.status = ServiceApplicationStatus.rejected;
     }
     askedService.status = AskedServiceStatus.inProgress;
     _mirrorAskedServiceStatus(askedService);
+
+    // On the API the door has told the winner and every loser already, in the decision's own
+    // transaction; telling them here as well would tell each of them twice.
+    if (_customerQuotes.tellsTheApplicants) return;
 
     await _notify(
       recipient: application.contractorPhone,

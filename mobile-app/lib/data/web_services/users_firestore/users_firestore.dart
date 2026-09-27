@@ -4,6 +4,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:real_state/data.dart';
 import 'package:real_state/data/api/contractor_quotes.dart';
+import 'package:real_state/data/api/customer_quotes.dart';
 import 'package:real_state/data/api/contractors_reads.dart';
 import 'package:real_state/data/api/requests_owner.dart';
 import 'package:real_state/data/api/requests_reads.dart';
@@ -87,7 +88,7 @@ Query _whereLocation(Query query, String? location) {
   return query.where('location', whereIn: values);
 }
 
-class UsersFirestore implements ContractorsReads, RequestsWrites, RequestsOwnerReads, RequestsReads, ContractorQuotes {
+class UsersFirestore implements ContractorsReads, RequestsWrites, RequestsOwnerReads, RequestsReads, ContractorQuotes, CustomerQuotes {
   UsersFirestore({FirebaseFirestore? firestore}) : _injectedDb = firestore;
 
   final FirebaseFirestore? _injectedDb;
@@ -1205,6 +1206,26 @@ class UsersFirestore implements ContractorsReads, RequestsWrites, RequestsOwnerR
   @override
   Future<QueryPage> fetchMyOffers({required String contractorPhone, bool reset = false, OfferFilter filter = OfferFilter.all}) =>
       paginateMyOffers(contractorPhone: contractorPhone, reset: reset);
+
+  // ---- CustomerQuotes (H5-1b-3): the customer's side, through the seam. The phone writes the
+  // winner's and the losers' notices itself here.
+
+  @override
+  bool get tellsTheApplicants => false;
+
+  @override
+  Future<List<ServiceApplication>> fetchQuotesOn(AskedService project) =>
+      fetchAskedServiceApplications(customerPhone: project.customerPhone, serviceDate: project.date);
+
+  /// The one batch: the winner approved, every loser rejected, the project in progress.
+  @override
+  Future<void> approve(AskedService project, ServiceApplication quote, {required List<ServiceApplication> losers}) =>
+      approveApplication(
+        customerPhone: project.customerPhone,
+        serviceDate: project.date,
+        contractorPhone: quote.contractorPhone,
+        rejectedContractorPhones: <String>[for (final ServiceApplication other in losers) other.contractorPhone],
+      );
 
   /// A status change, never a delete (see `UsersCubit.withdrawOfferFromCubit`).
   @override

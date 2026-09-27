@@ -113,6 +113,13 @@ const Map<String, String> kApiConflictMessages = <String, String>{
   // D14's (H5-1b-3): only an undecided quote is taken back — the customer has accepted it, or
   // turned it down.
   'not_undecided': 'لا يُسحب عرض بعد أن قرّر العميل فيه',
+  // D16's (H5-1b-3): a hire already made on the project, a block between the two (the plain
+  // `blocked` sentence, which a test holds the two tables to — and which does not say which side
+  // blocked), and a quote no longer undecided — the contractor withdrew it, or it was decided
+  // already. `not_pending` is also D15's and D17's.
+  'already_hired': 'سبق أن قبلت عرضًا على هذا الطلب',
+  'blocked': 'لا يمكن التواصل مع هذا الحساب',
+  'not_pending': 'لم يعد هذا العرض قيد المراجعة',
   'self': 'لا يمكنك التعامل مع حسابك',
   'unknown_category': 'الفئة غير معروفة، اختر فئة من القائمة',
   'unknown_offer': 'نوع العرض غير معروف',

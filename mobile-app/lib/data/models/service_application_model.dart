@@ -448,6 +448,8 @@ class ServiceApplication {
     List<QuoteRound>? rounds,
     this.negotiation = NegotiationStatus.none,
     List<ProposedStage>? proposedStages,
+    this.apiId = '',
+    this.contractorId = '',
   })  : proposedStages = <ProposedStage>[
           ...(proposedStages ?? const <ProposedStage>[])
               .take(kMaxProposedStages),
@@ -459,6 +461,22 @@ class ServiceApplication {
   final String contractorPhone;
   final String contractorName;
   final String contractorImageUrl;
+
+  /// The quote's own address on the API (H5-1b-3) — what D16 decides it by. Empty on Firestore,
+  /// whose quotes are addressed by the contractor's phone. Read by `fromJson`, never written by
+  /// [toJson]: it is not a field of the Firestore document.
+  final String apiId;
+
+  /// The contractor's account on the API, where a quote carries no phone. Empty on Firestore. Read
+  /// by `fromJson`, never written by [toJson].
+  final String contractorId;
+
+  /// Whether [other] is this same quote: by the API's address when either carries one, else by the
+  /// contractor's phone, Firestore's address. A quote from the API carries no phone, so comparing
+  /// phones would call every API quote the same one.
+  bool isSameQuoteAs(ServiceApplication other) => apiId.isNotEmpty || other.apiId.isNotEmpty
+      ? apiId == other.apiId
+      : contractorPhone == other.contractorPhone;
 
   /// The contractor's pitch to the customer.
   final String message;
@@ -853,6 +871,8 @@ class ServiceApplication {
         for (final dynamic raw in asList(json['proposedStages']))
           if (raw is Map) ProposedStage.fromJson(raw),
       ],
+      apiId: asString(json['apiId']),
+      contractorId: asString(json['contractorId']),
     );
   }
 }

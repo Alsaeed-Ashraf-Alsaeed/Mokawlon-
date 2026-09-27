@@ -9,7 +9,7 @@ import 'page.dart';
 /// A contractor's OWN quotes, whichever store keeps them (H5-1b-3): read one, file it or file it
 /// again, list them all («عروضي»), and take one back. `UsersFirestore` implements it today;
 /// `QuotesApi` against the API (D12, D13, D19, D14); a build chooses by `ApiConfig.enabled`. The
-/// customer's side of the quotes is not here.
+/// customer's side is `CustomerQuotes`; on each build one store answers both.
 ///
 /// WHAT A STORE DOES BESIDES THE WRITE is asked of the store, never of the build (rev, H5-0b-2c):
 /// what a filing sets off belongs to whoever keeps the quote.

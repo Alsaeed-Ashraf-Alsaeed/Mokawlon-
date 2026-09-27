@@ -13,11 +13,11 @@ import 'package:http/testing.dart';
 import 'package:real_state/data/api/api_client.dart';
 import 'package:real_state/data/api/places_api.dart';
 import 'package:real_state/data/models/my_offer.dart';
-import 'package:real_state/data/api/page.dart';
 import 'package:real_state/data/api/quotes_api.dart';
 import 'package:real_state/data/api/tokens.dart';
 import 'package:real_state/data/models/asked_service_model.dart';
 import 'package:real_state/data/models/service_application_model.dart';
+import 'package:real_state/data/web_services/users_firestore/users_firestore.dart';
 
 const Map<String, String> _json = <String, String>{'content-type': 'application/json; charset=utf-8'};
 const Map<String, dynamic> _places = <String, dynamic>{
@@ -184,5 +184,74 @@ void main() {
   test('WHAT THE API DOES BESIDES THE WRITE: it tells the customer and times the response itself, and this build does not negotiate through it yet', () {
     final QuotesApi api = _Server().api();
     expect(<bool>[api.tellsTheCustomer, api.timesTheResponse, api.negotiates], <bool>[true, true, false]);
+  });
+
+  // ---- The customer's side (CustomerQuotes): D11 and D16.
+  Map<String, dynamic> row(String id, {String status = 'pending', Map<String, dynamic>? visit}) => <String, dynamic>{
+        'id': id, 'requestId': _p1,
+        'contractor': <String, dynamic>{'id': 'c-$id', 'name': 'مقاول $id', 'slug': 's-$id', 'imageUrl': 'https://x/$id.webp', 'ratingScore': 4.5, 'ratingCount': 3},
+        'message': 'عرض $id', 'price': 42000, 'durationDays': 30, 'validDays': 14, 'materials': 'included', 'vat': 'excluded', 'vatRate': 15,
+        'status': status, 'negotiation': 'none', 'rounds': 0,
+        'visit': visit ?? <String, dynamic>{'at': null, 'status': 'none', 'proposedBy': null},
+        'filedAt': '2026-09-27T08:00:00.000Z', 'decidedAt': null,
+        'proposedStages': <Map<String, dynamic>>[<String, dynamic>{'stageKey': 'p1', 'title': 'الأساسات', 'amount': 20000, 'durationDays': 10, 'note': ''}],
+      };
+  const String q1 = '01a0c1d2-0000-7000-8000-00000000ef11', q2 = '01a0c1d2-0000-7000-8000-00000000ef12';
+
+  test('D11, SIGNED, by the project\'s address: every quote in the app\'s own shape — its own address, its contractor by account, the visit — with NO PHONE, no cost lines, and no visit proposer', () async {
+    final _Server s = _Server(answer: (_) => http.Response(jsonEncode(<String, dynamic>{'items': <dynamic>[
+          row(q1),
+          row(q2, status: 'withdrawn', visit: <String, dynamic>{'at': '2026-10-01T09:00:00.000Z', 'status': 'proposed', 'proposedBy': 'c-$q2'}),
+        ]}), 200, headers: _json));
+    final List<ServiceApplication> quotes = await s.api().fetchQuotesOn(_project());
+    final http.Request req = s.requests.single;
+    expect(<Object?>[req.method, req.url.path, req.headers['authorization']], <Object?>['GET', '/api/v1/requests/$_p1/applications', 'Bearer acc']);
+    expect(quotes.map((ServiceApplication q) => '${q.apiId}|${q.contractorId}|${q.contractorName}|${q.contractorImageUrl}|${q.status.name}'), <String>[
+      '$q1|c-$q1|مقاول $q1|https://x/$q1.webp|pending',
+      '$q2|c-$q2|مقاول $q2|https://x/$q2.webp|withdrawn',
+    ]);
+    final ServiceApplication a = quotes[0], b = quotes[1];
+    expect(<Object>[a.message, a.price, a.durationDays, a.validDays, a.date], <Object>['عرض $q1', 42000, 30, 14, '2026-09-27T08:00:00.000Z']);
+    expect(a.proposedStages.map((ProposedStage st) => '${st.id}|${st.title}|${st.amount}'), <String>['p1|الأساسات|20000']);
+    expect(quotes.map((ServiceApplication q) => q.contractorPhone), <String>['', ''], reason: 'the API sends a customer no contractor\'s phone (CustomerQuotes, divergence 1)');
+    expect(<num>[a.costLabour, a.costMaterials, a.costEquipment, a.costOther], <num>[0, 0, 0, 0], reason: 'D11 withholds the breakdown (divergence 2)');
+    expect(<Object>[b.visitAt, b.visitStatus, b.visitProposedBy], <Object>['2026-10-01T09:00:00.000Z', SiteVisitStatus.proposed, ''],
+        reason: 'an account id would land in a field the app reads as a phone');
+  });
+
+  test('NOT THE CALLER\'S PROJECT, or none — D11\'s one answer, 404 — is no quotes; a row with no address asks nothing; any other failure is raised', () async {
+    final _Server none = _Server();
+    expect(await none.api().fetchQuotesOn(_project()), isEmpty);
+    expect(await none.api().fetchQuotesOn(_project(apiId: '')), isEmpty);
+    expect(none.requests.length, 1, reason: 'a row the API did not answer has no address to ask by');
+    final _Server down = _Server(answer: (_) => http.Response(jsonEncode(<String, dynamic>{'error': <String, dynamic>{'code': 'unavailable'}}), 503, headers: _json));
+    await expectLater(down.api().fetchQuotesOn(_project()), throwsA(isA<ApiException>().having((ApiException e) => e.status, 'status', 503)),
+        reason: 'a failure read as «لا توجد عروض بعد» tells the customer nobody applied');
+  });
+
+  ServiceApplication quote(String apiId, {String phone = ''}) =>
+      ServiceApplication.fromJson(<String, dynamic>{'apiId': apiId, 'contractorPhone': phone, 'status': 'pending'});
+
+  test('D16, SIGNED, by the project\'s and the quote\'s addresses: the body is exactly {decision: approved} — the rivals are the server\'s to decide, never sent', () async {
+    final _Server s = _Server(answer: (_) => http.Response(jsonEncode(<String, dynamic>{'status': 'approved'}), 200, headers: _json));
+    await s.api().approve(_project(), quote(q1), losers: <ServiceApplication>[quote(q2)]);
+    final http.Request req = s.requests.single;
+    expect(<Object?>[req.method, req.url.path, req.headers['authorization']],
+        <Object?>['POST', '/api/v1/requests/$_p1/applications/$q1/decision', 'Bearer acc']);
+    expect(jsonDecode(req.body), <String, dynamic>{'decision': 'approved'});
+  });
+
+  test('A DECISION REFUSED is the server\'s, left as it named it; a quote or a project with no address is refused before anything is sent', () async {
+    final _Server s = _Server(answer: (_) => http.Response(
+        jsonEncode(<String, dynamic>{'error': <String, dynamic>{'code': 'conflict', 'reason': 'already_hired'}}), 409, headers: _json));
+    await expectLater(s.api().approve(_project(), quote(q1), losers: const <ServiceApplication>[]),
+        throwsA(isA<ApiException>().having((ApiException e) => e.reason, 'reason', 'already_hired')));
+    await expectLater(s.api().approve(_project(), quote('', phone: _me), losers: const <ServiceApplication>[]), throwsA(isA<StateError>()));
+    await expectLater(s.api().approve(_project(apiId: ''), quote(q1), losers: const <ServiceApplication>[]), throwsA(isA<StateError>()));
+    expect(s.requests.length, 1);
+  });
+
+  test('THE DECISION\'S DOOR TELLS THE APPLICANTS on the API; the phone tells them on Firestore', () {
+    expect(<bool>[_Server().api().tellsTheApplicants, UsersFirestore().tellsTheApplicants], <bool>[true, false]);
   });
 }

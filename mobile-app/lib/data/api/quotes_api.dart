@@ -6,6 +6,7 @@ import '../models/my_offer.dart';
 import '../models/service_application_model.dart';
 import 'api_client.dart';
 import 'contractor_quotes.dart';
+import 'customer_quotes.dart';
 import 'page.dart';
 import 'places_api.dart';
 import 'secure_token_store.dart';
@@ -15,7 +16,7 @@ import 'secure_token_store.dart';
 /// caller's, and the API knows the caller from the bearer, never from a phone in a path. Every quote
 /// passes through [quoteJsonFromApi], every offer through [offerJsonFromApi] and every draft
 /// through [quoteDraftToApi]; the three tables there are the whole contract.
-class QuotesApi implements ContractorQuotes {
+class QuotesApi implements ContractorQuotes, CustomerQuotes {
   QuotesApi(this._client, this._places);
 
   factory QuotesApi.fromEnvironment() {
@@ -103,6 +104,59 @@ class QuotesApi implements ContractorQuotes {
     if (offer.projectApiId.isEmpty) throw StateError('لم يعد هذا المشروع متاحًا');
     await _client.delete('/requests/${Uri.encodeComponent(offer.projectApiId)}/applications/me', auth: true);
   }
+
+  // ---- The customer's side (CustomerQuotes): D11 and D16.
+
+  /// The decision tells the winner and every other applicant, and opens the winner's thread (0259).
+  @override
+  bool get tellsTheApplicants => true;
+
+  @override
+  Future<List<ServiceApplication>> fetchQuotesOn(AskedService project) async {
+    if (project.apiId.isEmpty) return <ServiceApplication>[];
+    try {
+      final Map<String, dynamic> json =
+          await _client.getJson('/requests/${Uri.encodeComponent(project.apiId)}/applications', auth: true);
+      return <ServiceApplication>[
+        for (final Map<dynamic, dynamic> m in (json['items'] is List ? json['items'] as List : const <dynamic>[]).whereType<Map>())
+          ServiceApplication.fromJson(quoteRowJsonFromApi(Map<String, dynamic>.from(m))),
+      ];
+    } on ApiException catch (e) {
+      // Not the caller's project, or no such project: ONE answer on the server (D11), one here.
+      if (e.status == 404) return <ServiceApplication>[];
+      rethrow;
+    }
+  }
+
+  @override
+  Future<void> approve(AskedService project, ServiceApplication quote, {required List<ServiceApplication> losers}) async {
+    // Only a quote the API answered has an address to decide by; the rivals are the server's.
+    if (project.apiId.isEmpty || quote.apiId.isEmpty) throw StateError('لم يعد هذا العرض متاحًا');
+    await _client.postJson(
+        '/requests/${Uri.encodeComponent(project.apiId)}/applications/${Uri.encodeComponent(quote.apiId)}/decision',
+        const <String, dynamic>{'decision': 'approved'}, auth: true);
+  }
+}
+
+/// A quote row the API answered (D11, and D19 under [offerJsonFromApi]) → the document shape
+/// `ServiceApplication.fromJson` reads. One table: the terms and standing as [quoteJsonFromApi] maps
+/// them — the cost lines these routes withhold read as unstated (`CustomerQuotes`, divergence 2) ·
+/// id → apiId · contractor.id → contractorId · contractor.name / .imageUrl as the contractor ·
+/// visit.at / visit.status → visitAt / visitStatus, and NOT visit.proposedBy (an account id where
+/// the app's field holds a phone) · contractorPhone: [contractorPhone], '' unless the caller is the
+/// contractor — the API sends no phone (`CustomerQuotes`, divergence 1).
+Map<String, dynamic> quoteRowJsonFromApi(Map<String, dynamic> q, {String contractorPhone = ''}) {
+  final Map<dynamic, dynamic>? contractor = q['contractor'] is Map ? q['contractor'] as Map : null;
+  final Map<dynamic, dynamic>? visit = q['visit'] is Map ? q['visit'] as Map : null;
+  return <String, dynamic>{
+    ...quoteJsonFromApi(q, contractorPhone: contractorPhone),
+    'apiId': q['id'] ?? '',
+    'contractorId': contractor?['id'] ?? '',
+    'contractorName': contractor?['name'] ?? '',
+    'contractorImageUrl': contractor?['imageUrl'] ?? '',
+    'visitAt': visit?['at'] ?? '',
+    'visitStatus': visit?['status'] ?? 'none',
+  };
 }
 
 /// D19's offer → the document shape `ServiceApplication.fromJson` reads, plus the project's address
@@ -116,16 +170,10 @@ class QuotesApi implements ContractorQuotes {
 ///   customer.
 Map<String, dynamic> offerJsonFromApi(Map<String, dynamic> o, PlaceNames names, {String contractorPhone = ''}) {
   final Map<dynamic, dynamic>? request = o['request'] is Map ? o['request'] as Map : null;
-  final Map<dynamic, dynamic>? contractor = o['contractor'] is Map ? o['contractor'] as Map : null;
-  final Map<dynamic, dynamic>? visit = o['visit'] is Map ? o['visit'] as Map : null;
   final Object? details = request?['details'];
   return <String, dynamic>{
-    ...quoteJsonFromApi(o, contractorPhone: contractorPhone),
+    ...quoteRowJsonFromApi(o, contractorPhone: contractorPhone),
     'projectApiId': o['requestId'] ?? '',
-    'contractorName': contractor?['name'] ?? '',
-    'contractorImageUrl': contractor?['imageUrl'] ?? '',
-    'visitAt': visit?['at'] ?? '',
-    'visitStatus': visit?['status'] ?? 'none',
     'projectSummary': details is String ? details : '',
     'projectLocation': names.cityName(request?['cityId']),
     'customerName': '',

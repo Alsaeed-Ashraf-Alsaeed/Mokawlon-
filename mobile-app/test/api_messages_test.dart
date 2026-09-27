@@ -91,6 +91,14 @@ void main() {
     expect(kApiMessages['photo_gone'], isNot(kApiMessages['photo_has_upload']), reason: 'two refusals, two sentences');
   });
 
+  test('D16\'s refusals each read as their own sentence — a hire already made, a block, a quote no longer undecided, a project no longer open — and none as the generic one', () {
+    String conflict(String reason) => apiMessage(ApiException(409, 'conflict', extra: <String, dynamic>{'reason': reason}));
+    final List<String> said = <String>['already_hired', 'blocked', 'not_pending', 'not_open'].map(conflict).toList();
+    expect(said, <String>['سبق أن قبلت عرضًا على هذا الطلب', 'لا يمكن التواصل مع هذا الحساب', 'لم يعد هذا العرض قيد المراجعة', 'لم يعد هذا الطلب يستقبل عروضًا']);
+    expect(said.toSet().length, 4);
+    expect(said, isNot(contains(kApiGenericMessage)));
+  });
+
   test('the sentence is by code, never by status: two 409s and two 401s read differently', () {
     final String a = apiMessage(const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'already_registered'}));
     final String b = apiMessage(const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'not_a_contractor'}));
