@@ -505,8 +505,10 @@ customer's inbox after a NEW quote — never a re-file — and `offerWithdrawn` 
 through D13 and D14 neither had anywhere to live. A new quote is core's own INSERT, so core calls
 `quote_filed_tells_customer` right after it, inside the save's savepoint — a save the milestones
 refuse tells nobody: «عرض جديد على طلبك», with the price rounded and grouped as the phone printed it
-(«… قدّم عرضًا بـ 42,000 ريال على طلبك»), once per contractor per project for ever. A quote withdrawn
-and filed again is not new, as on the phone. A withdrawal is a door already, so
+(«… قدّم عرضًا بـ 42,000 ريال على طلبك»), once per quote for ever — the quote keeps the answer
+(`customer_told_at`, 0308), written by that door alone, because asking the inbox asked about a notice
+TYPE that the plan's doors and the ETL also write. A quote withdrawn and filed again is not new, as on
+the phone. A withdrawal is a door already, so
 `application_withdraw` writes «تم سحب أحد العروض» itself, every time, and **the withdrawals have a
 budget**: four an hour and twelve a day per quote, charged only for a withdrawal that happens, refused
 as 429 `withdraw_limit`. That is the flip budget's reasoning (D5, 0301): every withdrawal is told, so

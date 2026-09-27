@@ -216,7 +216,7 @@ export async function fileQuote(
   }
   // THE CUSTOMER IS TOLD OF A NEW QUOTE (0307), with its price — inside the savepoint, so a save
   // refused above has told nobody. Never of a re-file: the phone announced a new quote only, and
-  // the door's once-per-contractor-per-project check holds that for any other caller too.
+  // the answer the quote keeps (`customer_told_at`, 0308) holds that for any other caller too.
   if (filed.isNew) await tx.query('SELECT quote_filed_tells_customer($1) AS told', [filed.id]);
   await tx.query('RELEASE SAVEPOINT quote_file');
   return { outcome: 'filed', ...filed };

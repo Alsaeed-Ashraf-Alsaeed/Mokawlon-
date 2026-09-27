@@ -413,6 +413,10 @@ export interface Applications {
   costLabour: Generated<Numeric>;
   costMaterials: Generated<Numeric>;
   costOther: Generated<Numeric>;
+  /**
+   * When the project's customer was told of this quote (0308) — written by quote_filed_tells_customer alone. NULL: this backend never announced it (the ETL's quotes, announced on Firebase when filed).
+   */
+  customerToldAt: Timestamp | null;
   decidedAt: Timestamp | null;
   durationDays: Generated<number>;
   filedAt: Generated<Timestamp>;

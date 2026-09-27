@@ -1,8 +1,9 @@
 // منصة مقاولون — 0307: a quote tells its customer — when it is filed, and when it is taken back
 // (H5-1b-1). Who is told and who is not; the body with a price, without one, and for a nameless
-// contractor; the once-for-ever of a filing notice and the index it reads; every withdrawal told,
-// within a budget whose refusal changes nothing; the ETL's silence; the refusals; the withdrawal's
-// body as 0257's plus exactly two blocks; and the doors' grants.
+// contractor; the once-for-ever of a filing notice (kept on the quote since 0308, whose own file
+// holds how); every withdrawal told, within a budget whose refusal changes nothing; the ETL's
+// silence; the refusals; the withdrawal's body as 0257's plus exactly two blocks; and the doors'
+// grants.
 import { test, before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -152,50 +153,6 @@ describe('a new quote tells the customer (quote_filed_tells_customer)', () => {
     quotes.push(String(a));
     assert.equal((await asEtl('SELECT quote_filed_tells_customer($1) AS n', [a])).rows[0].n, 0);
     assert.deepEqual(await inbox('customer', p), []);
-  });
-
-  test('the "told already" check is one probe of notifications_quote_told — on an inbox and an actor with hundreds of rivals', async () => {
-    // A PLAN OVER A HANDFUL OF ROWS PROVES NOTHING (the first draft of this test read one, and the
-    // full suite's statistics picked notifications_actor). So each index that could compete is
-    // given rows to lose on: the customer's inbox 3,000 other notices (notifications_inbox), the
-    // contractor 300 filing notices to somebody else (notifications_actor), and 300 of the
-    // contractor's filing notices to THIS customer about other projects (anything short of all
-    // three columns). Then the plan is read, as the definer — the owner — runs the check.
-    const p = await project();
-    const rivals = async () => (await db.query(
-      `SELECT count(*)::int AS n FROM notifications WHERE account_id = $1 AND actor_id = $2 AND type = 'serviceRequested' AND NOT by_system`,
-      [id.customer, id.first])).rows[0].n;
-    const earlier = await rivals();
-    await db.query(`INSERT INTO notifications (account_id, type, title, body, created_at)
-      SELECT $1, 'newMessage', 'رسالة', 'نص', now() - (g || ' minutes')::interval FROM generate_series(1, 3000) g`, [id.customer]);
-    await db.query(`INSERT INTO notifications (account_id, type, title, body, target_type, target_id, actor_id)
-      SELECT $1, 'serviceRequested', $2, 'نص', 'request', gen_random_uuid(), $3 FROM generate_series(1, 300)`, [id.stranger, FILED, id.first]);
-    await db.query(`INSERT INTO notifications (account_id, type, title, body, target_type, target_id, actor_id)
-      SELECT $1, 'serviceRequested', $2, 'نص', 'request', gen_random_uuid(), $3 FROM generate_series(1, 300)`, [id.customer, FILED, id.first]);
-    try {
-      await db.query('ANALYZE notifications');
-      // POSITIVE CONTROL: the rivals are there before the plan is read — 300 more than this file's
-      // earlier tests left.
-      assert.equal(await rivals(), earlier + 300);
-      // THE INDEX'S SHAPE, not its name.
-      const { rows: [{ indexdef }] } = await db.query("SELECT indexdef FROM pg_indexes WHERE indexname = 'notifications_quote_told'");
-      assert.match(indexdef, /\(account_id, target_id, actor_id\) WHERE \(\(type = 'serviceRequested'::notification_type\) AND \(NOT by_system\)\)/,
-        `notifications_quote_told is not the shape the check reads: ${indexdef}`);
-      const plan = (await db.query(
-        `EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)
-         SELECT 1 FROM notifications n
-          WHERE n.account_id = $1 AND n.target_id = $2 AND n.actor_id = $3
-            AND n.type = 'serviceRequested' AND NOT n.by_system`, [id.customer, p, id.first])).rows[0]['QUERY PLAN'][0].Plan;
-      const nodes = []; (function walk(x) { nodes.push(x); (x.Plans ?? []).forEach(walk); })(plan);
-      const probe = nodes.find((x) => x['Index Name'] !== undefined);
-      assert.equal(probe?.['Index Name'], 'notifications_quote_told', `the check read notifications by ${JSON.stringify(nodes.map((x) => [x['Node Type'], x['Index Name']]))}`);
-      for (const x of nodes) assert.equal(x['Rows Removed by Filter'] ?? 0, 0, 'the check examined notices the index should have kept it from');
-      assert.equal(nodes.find((x) => x['Relation Name'] === 'notifications')?.['Actual Rows'], 0);
-      // And on that inbox the door still tells: other projects' notices are not "already".
-      assert.equal((await file('first', p, 800)).told, 1);
-    } finally {
-      await db.query("DELETE FROM notifications WHERE account_id = ANY($1) AND (type = 'newMessage' OR body = 'نص')", [[id.customer, id.stranger]]);
-    }
   });
 });
 
