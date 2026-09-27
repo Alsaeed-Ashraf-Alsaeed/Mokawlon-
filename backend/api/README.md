@@ -537,17 +537,18 @@ the description to one caller and `null` to the next. The website reads core as 
 Postgres pages show the withheld line until it signs people in on the new platform.
 
 **The board filters the app used to do on the phone** (H5-0b-1). `GET /api/v1/requests?trades=3&trades=17`
-is «تناسب خدماتي»: any of up to twenty trades, OR a project with no trade at all, since the
-uncategorised back catalogue matches every contractor — where `trade` stays exact, and the two
-together are a 400. And the board leaves out the projects of any customer the signed-in caller
+is «تناسب خدماتي»: any of up to twenty trades, OR a project that named no services at all, since
+the uncategorised back catalogue matches every contractor — but not a loaded project whose every
+label was unknown, which the loader marks `services_unmapped` (0310) and which its customer's edit
+unmarks. `trade` stays exact, and the two together are a 400. And the board leaves out the projects of any customer the signed-in caller
 BLOCKED: the Firebase board did that on the phone by the customer's number, and the API sends no
 customer, so it is done here. One direction only — hiding the projects of a customer who blocked
 the caller would let a contractor learn it by comparing their board with a visitor's. The trades
-clause costs the whole requests table, history included — 42,132 buffers at 20,000 open projects,
-82,711 with 20,000 closed ones beside them (rev, H5-0b-1) — so it grows with every project ever
-posted; its fix, a stored visibility flag on requests, is written down with rev's measurements in
-`core/src/requests.ts`, as is the one set that differs from Firebase (a project whose every trade
-label was unknown matches every contractor's trades filter).
+clause cost the whole requests table, history included — 42,132 buffers at 20,000 open projects,
+82,711 with 20,000 closed ones beside them (rev, H5-0b-1) — because `request_trades`' policy
+re-enters the projects' and called `account_is_live` per row. 0309 stores the flag instead
+(`requests.owner_visible`): rev, as built, 83,707 → 2,919 buffers on the same fixture with identical
+pages. `core/src/requests.ts` keeps the measurements.
 
 **A project off the board is still its parties' page** (H5-1b-2). D2 reads `request_board`, so a
 project that closed, was hired or finished was a 404 to everybody — including the contractor opening

@@ -285,7 +285,8 @@ export async function listRequests(
     // open requests (7a audit) — 2,331 buffers at 250 in the trade, 4,335 at 500, a flip at 5,250 —
     // and read them as a curve. They are points on a plan-dependent cliff: when the planner hashes
     // `request_trades`' row policy it seq-scans EVERY request ever stored, closed and withdrawn
-    // included, with `account_is_live` per row. Rev, as `mokawlon_app`:
+    // included — with `account_is_live` per row until 0309, a stored flag since. Rev, as
+    // `mokawlon_app`, before 0309:
     //
     //   a trade holding 1,001 of 20,001 open            42,216 buffers   159 ms
     //   a trade holding   896 of 20k open               42,766 — and after the history changed
@@ -312,8 +313,8 @@ export async function listRequests(
     //
     // Doubling the history with the board unchanged doubled the cost: the planner hashes the ANY
     // arm, and `request_trades`' row policy — visible when its project is — re-enters the parent's
-    // policy for the whole parent table, `account_is_live` per row, closed and withdrawn projects
-    // among it. At today's handful of projects it is invisible; it grows with every project ever
+    // policy for the whole parent table — `account_is_live` per row until 0309 — closed and withdrawn
+    // projects among it. At today's handful of projects it is invisible; it grows with every project ever
     // posted, whether the open board grows or not. (My own first reading, 42,522 at 20,000 open,
     // was the first row of that table taken for the whole of it.) The row-by-row walk (a LATERAL)
     // was 2,149 while matches are dense and 244,248 when none are, so it is not the one here.
@@ -324,6 +325,8 @@ export async function listRequests(
     //   as shipped                                                        83,334 buffers
     //   B  a stored visibility flag on requests (`owner_visible`, as the
     //      property, listing and ad boards keep), in the policy            5,501   (15x)
+    //      — and AS BUILT (0309), rev on the same fixture, pages identical:
+    //      83,707 → 2,919 buffers (about 29x), 40,394 account_is_live calls → 0
     //   A2 no schema change: `request_trades_read` as a definer pkey probe
     //      with the identical predicate                                    17,064   (5x)
     //   A  `request_trades_read USING (true)`                                 684   (120x) — NOT free:
