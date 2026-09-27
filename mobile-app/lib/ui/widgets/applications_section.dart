@@ -109,6 +109,11 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
   List<ProposedStage> _stages = <ProposedStage>[];
 
   /// Which offer is mid-round, so two taps cannot file two.
+  ///
+  /// Keyed by the contractor's phone, as is [_visitBusyFor] — and every quote from the API carries
+  /// none, so one busy quote would mark them all. Unreachable while the store does not negotiate
+  /// (`_negotiates`); the batch that wires D15/D17 keys both by the quote's own address, as
+  /// `MyOffer.key` does (rev, H5-1c).
   String? _roundBusyFor;
 
   List<ServiceApplication> _applications = <ServiceApplication>[];
@@ -1620,15 +1625,19 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
                         color: Colors.black87, fontWeight: FontWeight.bold)),
               ),
               // Hides itself on your own content, so a contractor viewing
-              // their own offer elsewhere never sees it.
-              ModerationMenu(
-                authorPhone: application.contractorPhone,
-                authorName: application.contractorName,
-                kind: ReportedContentKind.offer,
-                contentId: application.contractorPhone,
-                contentSummary: application.message,
-                onBlocked: _load,
-              ),
+              // their own offer elsewhere never sees it. Not drawn at all for a
+              // quote with no phone (H5-1b-3): the report is filed against the
+              // phone, and this gate — not only the widget's own empty-phone
+              // guard — is what keeps that door shut (rev, H5-1c).
+              if (_phoneKeyed(application))
+                ModerationMenu(
+                  authorPhone: application.contractorPhone,
+                  authorName: application.contractorName,
+                  kind: ReportedContentKind.offer,
+                  contentId: application.contractorPhone,
+                  contentSummary: application.message,
+                  onBlocked: _load,
+                ),
               if (application.isApproved ||
                   application.isWithdrawn ||
                   application.isRejected)

@@ -13,8 +13,10 @@ import '../models/service_application_model.dart';
 ///   1. A quote from the API carries NO PHONE — its address is `apiId`, its contractor
 ///      `contractorId` — so what the page keys on a phone (reporting the contractor, messaging
 ///      them, their profile by phone, the thread after a hire) is not drawn for it.
-///   2. THE COST BREAKDOWN — labour, materials, equipment, other — is not on the API's list (D11):
-///      a reviewer decided in batch 30 that a contractor's cost split is their own. Firestore's
+///   2. THE COST BREAKDOWN — labour, materials, equipment, other — is not on the API's list (D11).
+///      Batch 34 built the list without the four lines and recorded no reason; a later review
+///      found the exclusion was held only by the query's column list, and it was then written down
+///      as "a contractor's cost split is their own" and pinned by a raw-body test. Firestore's
 ///      quotes carry it and the customer sees it; the contractor's form says the customer does.
 ///      Put to the owner (YOUR-STEPS, open 27 Sep); until then the API's quotes show no breakdown.
 abstract class CustomerQuotes {

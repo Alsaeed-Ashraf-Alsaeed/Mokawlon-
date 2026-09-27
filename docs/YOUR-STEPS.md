@@ -74,10 +74,11 @@ finished work. Say a letter.
 **Does the customer see a contractor's cost breakdown?** When a contractor sends a quote, the form
 lets them split the price into labour, materials, equipment and other, and tells them why:
 «العميل يقارن رقمك برقم غيرك. التفصيل يشرح الفرق بدل أن يخمّنه». On the Firebase app the customer
-does see it, under each quote. The new platform does not show it to the customer at all: a reviewer
-decided in September that a contractor's cost split is their own, and the customer compares prices,
-not how each contractor arrived at one. You were never asked. So on the new platform a contractor
-fills in a breakdown for a customer who never sees it. Three options:
+does see it, under each quote. The new platform was built without it — the customer's list of
+quotes leaves the four lines out (batch 34, no reason recorded); a later review found that exclusion
+was held only by the query's column list, and it was then written down as "a contractor's cost split
+is their own" and pinned by a test. You were never asked. So on the new platform a contractor fills
+in a breakdown for a customer who never sees it. Three options:
 
 | option | who sees a contractor's breakdown | what it costs |
 |---|---|---|
@@ -86,10 +87,10 @@ fills in a breakdown for a customer who never sees it. Three options:
 | **c · the contractor chooses** | the customer, when the contractor ticks «أظهر التفصيل للعميل» | a tick box on both forms, and the list honours it |
 
 My recommendation is **a**: the contractor fills it in, optionally, precisely so the customer can see
-why their price differs, and it is shown only on the customer's own project. The risk the reviewer
-saw — a competitor posting a fake project to collect cost splits — exists, but that competitor
-already sees every price, and a contractor who does not want to show a split can leave it empty. Say
-a letter.
+why their price differs, and it is shown only on the customer's own project. The argument for **b**
+is that a competitor could post a fake project to collect cost splits; but that competitor already
+sees every price the fake project draws, and a contractor who does not want to show a split can leave
+it empty. Say a letter.
 
 ## Open, 19 September 2026
 

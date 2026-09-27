@@ -219,6 +219,8 @@ void main() {
     expect(find.text('عرض الملف'), findsNWidgets(2));
     expect(find.text('قبول'), findsNWidgets(2));
     expect(_menuButton(), findsNothing, reason: 'a report filed against an empty phone');
+    expect(find.byType(ModerationMenu), findsNothing,
+        reason: 'the section\'s own gate, not only the widget\'s empty-phone guard, keeps the report door shut');
     expect(find.text('مراسلة'), findsNothing, reason: 'a thread opened with an empty phone');
     expect(find.byType(SiteVisitCard), findsNothing, reason: 'a visit proposal would be written to Firestore');
     expect(find.byType(NegotiationThread), findsNothing);
@@ -229,6 +231,7 @@ void main() {
     final _Quotes quotes = _Quotes(negotiates: true, rows: <ServiceApplication>[_phoneQuote(_c1), _phoneQuote(_c2, hoursAgo: 2)]);
     await _pump(tester, _ownFirestoreRow(), _Owner(quotes));
     expect(_menuButton(), findsNWidgets(2));
+    expect(find.byType(ModerationMenu), findsNWidgets(2));
     expect(find.text('مراسلة'), findsNWidgets(2));
     expect(find.byType(SiteVisitCard), findsNWidgets(2));
     expect(find.byType(NegotiationThread), findsNWidgets(2));
