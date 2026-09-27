@@ -171,7 +171,7 @@ void main() {
     await tester.tap(find.text('عرض على مراحل'));
     await tester.pump();
     await type(field('اسم المرحلة'), 'الأساسات');
-    await type(field('السعر').last, '150000000');
+    await type(find.descendant(of: find.byKey(const ValueKey<String>('stage-amount-0')), matching: find.byType(TextField)), '150000000');
     await tester.ensureVisible(find.text('إرسال العرض'));
     await tester.tap(find.text('إرسال العرض'));
     await tester.pump();

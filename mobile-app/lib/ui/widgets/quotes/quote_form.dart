@@ -516,6 +516,9 @@ class QuoteFormSheet extends StatelessWidget {
                   children: <Widget>[
                     Expanded(
                       child: TextFormField(
+                        // By position in the list, so a test names this field rather than
+                        // counting the fields that share its hint (rev, H5-1b-3a).
+                        key: ValueKey<String>('stage-amount-$i'),
                         initialValue:
                             stages[i].amount > 0 ? '${stages[i].amount.round()}' : '',
                         enabled: !sending,

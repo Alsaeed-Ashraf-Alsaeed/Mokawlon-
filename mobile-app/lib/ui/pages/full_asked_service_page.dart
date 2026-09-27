@@ -78,8 +78,9 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> {
   /// A row the API's public board answered (H5-0b): an address and no customer. The owner's own
   /// rows from «طلباتي» carry the phone the API stamps on them (`requestJsonFromMine`), so they are
   /// not this. On such a row the page shows no person, and hides what has no API door yet — the
-  /// shortlist, the report menu and the quotes (H5-1b) — rather than aim them at Firestore by a
-  /// phone the row does not have.
+  /// shortlist and the report menu — rather than aim them at Firestore by a phone the row does not
+  /// have. The quotes draw there through the seam (H5-1b-3), the negotiation behind the store's
+  /// `negotiates` and the plan behind the row's shape (`ApplicationsSection`).
   bool get _isPublicApiRow =>
       widget.askedService.apiId.isNotEmpty && widget.askedService.customerPhone.isEmpty;
 
