@@ -528,8 +528,11 @@ together are a 400. And the board leaves out the projects of any customer the si
 BLOCKED: the Firebase board did that on the phone by the customer's number, and the API sends no
 customer, so it is done here. One direction only — hiding the projects of a customer who blocked
 the caller would let a contractor learn it by comparing their board with a visitor's. The trades
-clause costs the board's size (42,522 buffers at 20,000 open projects), written down with its fix
-in `core/src/requests.ts`.
+clause costs the whole requests table, history included — 42,132 buffers at 20,000 open projects,
+82,711 with 20,000 closed ones beside them (rev, H5-0b-1) — so it grows with every project ever
+posted; its fix, a stored visibility flag on requests, is written down with rev's measurements in
+`core/src/requests.ts`, as is the one set that differs from Firebase (a project whose every trade
+label was unknown matches every contractor's trades filter).
 
 **A moderator's second factor (A7) needs `TOTP_KEK`**: 32 bytes of base64, kept with
 the other secrets. Unset, `POST /api/v1/auth/elevate` alone answers 503

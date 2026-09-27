@@ -275,26 +275,20 @@ export async function listRequests(
     // join would return the row once per match, so the page would carry
     // duplicates and the keyset would step over rows it had already shown.
     //
-    // ITS COST GROWS WITH THE TRADE, NOT WITH THE PAGE, and that is measured rather than
-    // feared. `mokawlon-47` as `mokawlon_app` at 20,000 open requests (7a audit):
+    // ITS COST IS A CLIFF, NOT A CURVE (rev, H5-0b-1). `mokawlon-47` measured four points at 20,000
+    // open requests (7a audit) — 2,331 buffers at 250 in the trade, 4,335 at 500, a flip at 5,250 —
+    // and read them as a curve. They are points on a plan-dependent cliff: when the planner hashes
+    // `request_trades`' row policy it seq-scans EVERY request ever stored, closed and withdrawn
+    // included, with `account_is_live` per row. Rev, as `mokawlon_app`:
     //
-    //   unfiltered, 24 a page                        404 buffers
-    //   postedAfter                                  404
-    //   city + trade                                 675
-    //   trade holding   250 open requests          2,331
-    //   trade holding   500 open requests          4,335
-    //   trade holding 5,250 open requests          1,058   <- the planner flips
+    //   a trade holding 1,001 of 20,001 open            42,216 buffers   159 ms
+    //   a trade holding   896 of 20k open               42,766 — and after the history changed
+    //                                                     the statistics, the plan flipped: 3,405
+    //   500 in the trade / 250 in the trade              5,395 / 2,893
     //
-    // Up to the flip the plan walks `request_trades_by_trade` for every request in that
-    // trade, joins `requests` and the view counts per row, and only then sorts and takes
-    // 24; past it the planner walks `requests_board` newest-first and probes the trade per
-    // row instead. So the expensive case is a trade big enough to matter and not common
-    // enough for the flip. At today's 900 requests none of it is visible.
-    //
-    // The fix, when it is needed, is an ordering the filter can walk: `published_at`
-    // denormalised onto `request_trades` with `(trade_id, published_at DESC, id)`,
-    // trigger-maintained. That is a schema change and a decision for the owner, so it is
-    // written down here rather than taken.
+    // So it grows with every project ever posted, not with the board, and which side of the
+    // cliff a query lands on is the planner's choice on the day. The fix is the trades clause's
+    // below — one fix for both.
     where.push(`EXISTS (SELECT 1 FROM request_trades t
                          WHERE t.request_id = b.id AND t.trade_id = ${push(q.trade)})`);
   }
@@ -303,27 +297,44 @@ export async function listRequests(
     // app's «تناسب خدماتي». Uncategorised projects match everyone: the back catalogue carries
     // them and the Firebase board kept them visible (`AskedService.matchesServices`).
     //
-    // MEASURED, AND ITS COST IS THE BOARD'S SIZE, NOT THE PAGE'S. `mokawlon_app`, as a
-    // contractor, at 20,000 open projects (2,000 with no trade, three trades asked):
+    // ITS COST IS THE WHOLE REQUESTS TABLE, HISTORY INCLUDED — not the board, and not the page. The
+    // first version of this comment said "the board's size"; rev measured otherwise (H5-0b-1), as
+    // `mokawlon_app`, a contractor, three trades asked, 26 a page:
     //
-    //   this clause, 26 a page                         42,522 buffers   178 ms
-    //   the same test walked row by row (a LATERAL)     2,149 dense, 244,248 when nothing matches
-    //   one trade, the EXISTS above                     3,847  (a trade nobody uses: 5)
+    //   20,001 open (2,000 untraded)                     42,132 buffers   120 ms   20,275 account_is_live calls
+    //   the SAME open board + 20,000 closed rows         82,711 buffers   264 ms   40,275 calls
     //
-    // The planner hashes the ANY arm, and `request_trades`' row policy — visible when its
-    // project is — becomes a sequential scan of every request with the policy's disjunction
-    // per row (`account_is_live` among it). So it is flat in the board's size: predictable,
-    // and at today's handful of open projects invisible. The row-by-row walk is cheaper only
-    // while matches are dense and walks the whole board when they are not, which is why it
-    // is not the one here.
+    // Doubling the history with the board unchanged doubled the cost: the planner hashes the ANY
+    // arm, and `request_trades`' row policy — visible when its project is — re-enters the parent's
+    // policy for the whole parent table, `account_is_live` per row, closed and withdrawn projects
+    // among it. At today's handful of projects it is invisible; it grows with every project ever
+    // posted, whether the open board grows or not. (My own first reading, 42,522 at 20,000 open,
+    // was the first row of that table taken for the whole of it.) The row-by-row walk (a LATERAL)
+    // was 2,149 while matches are dense and 244,248 when none are, so it is not the one here.
     //
-    // THE FIX, WHEN IT IS NEEDED, IS NOT AN INDEX ON A STORED TRADE LIST: `&&` on arrays is
-    // not leakproof, so under row security no index can serve it for this login (measured:
-    // `arrayoverlap` proleakproof = f). What makes a walk cheap is a board whose visibility
-    // check is a stored value, not a function per row — `owner_visible`, as the property,
-    // listing and ad boards already keep — and then a stored trade list filters each row it
-    // passes for almost nothing. That is a batch of its own; this is written down rather
-    // than taken.
+    // THE FIX, measured by rev in rolled-back transactions at 20k open + 20k closed, the page
+    // asserted identical to this one in every shape:
+    //
+    //   as shipped                                                        83,334 buffers
+    //   B  a stored visibility flag on requests (`owner_visible`, as the
+    //      property, listing and ad boards keep), in the policy            5,501   (15x)
+    //   A2 no schema change: `request_trades_read` as a definer pkey probe
+    //      with the identical predicate                                    17,064   (5x)
+    //   A  `request_trades_read USING (true)`                                 684   (120x) — NOT free:
+    //      the trade rows of pending, rejected and deleted projects become readable, a disclosure
+    //
+    // B is the one to build, and it is a batch of its own: a child policy that re-enters the
+    // parent's RLS pays the parent's policy for the whole parent table whenever the planner hashes
+    // it. An index on a stored trade list would not help under this policy set — `&&` on arrays is
+    // not leakproof (`arrayoverlap` proleakproof = f), so row security keeps it off any index.
+    //
+    // AND ONE SET DIFFERS FROM FIREBASE (rev, H5-0b-1 F2): "no trade rows" is wider than "no
+    // services". The ETL flags an unknown label `unknown_trade` and skips it, so a project whose
+    // EVERY label was unknown loads with no trade rows — and this clause's second arm then puts it
+    // on every contractor's «تناسب خدماتي», where `matchesServices` matched it only for a
+    // contractor offering that label. The load report counts those flags, so the operator sees how
+    // many at cutover; the fix is a stored "had services, none mapped" mark that keeps such a
+    // project off every trades filter, built with B, since both change `request_board`.
     where.push(`(EXISTS (SELECT 1 FROM request_trades t
                           WHERE t.request_id = b.id
                             AND t.trade_id = ANY(${push(q.trades)}::smallint[]))
