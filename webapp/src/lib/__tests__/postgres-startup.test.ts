@@ -1,7 +1,7 @@
 // منصة مقاولون — which database public pages read, and what a refusal prints.
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { StartupRefused } from "../../../../backend/core/src/connection.ts";
-import { publicReadsFrom } from "../postgres/mode";
+import { publicReadsFrom, requestBoardHoldsClosed } from "../postgres/mode";
 import { printableRefusal, printableIdleFailure } from "../postgres/startup";
 
 describe("MOKAWLON_PUBLIC_READS", () => {
@@ -24,6 +24,15 @@ describe("MOKAWLON_PUBLIC_READS", () => {
       expect((thrown as StartupRefused).kind).toBe("config");
       expect((thrown as StartupRefused).message).not.toContain(value);
     }
+  });
+
+  // The requests board page asks this before offering «المفتوحة» / «الكل» and the hint to show
+  // closed requests (rev, H5-0b-2c): Postgres's board is open requests alone.
+  it("the requests board holds closed requests on Firestore, and none on Postgres", () => {
+    expect(requestBoardHoldsClosed({})).toBe(true);
+    expect(requestBoardHoldsClosed({ MOKAWLON_PUBLIC_READS: "firestore" })).toBe(true);
+    expect(requestBoardHoldsClosed({ MOKAWLON_PUBLIC_READS: "postgres" })).toBe(false);
+    expect(() => requestBoardHoldsClosed({ MOKAWLON_PUBLIC_READS: "pg" })).toThrow(StartupRefused);
   });
 });
 

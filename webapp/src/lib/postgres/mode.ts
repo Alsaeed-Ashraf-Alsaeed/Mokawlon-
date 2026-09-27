@@ -55,6 +55,17 @@ export function publicReadsFrom(env: Record<string, string | undefined>): Public
 }
 
 /**
+ * Whether the requests board holds anything but open requests in this mode — asked by the board
+ * page before it offers «المفتوحة» / «الكل» and the hint to show closed requests too. Firestore's
+ * board does; Postgres's `request_board` is open requests alone (YOUR-STEPS, 27 Sep), where «الكل»
+ * would repeat «المفتوحة» and the hint would promise requests there are none of. The app asks its
+ * store the same question (`RequestsReads.holdsClosed`, rev H5-0b-2c).
+ */
+export function requestBoardHoldsClosed(env: Record<string, string | undefined>): boolean {
+  return publicReadsFrom(env) !== 'postgres';
+}
+
+/**
  * Refuses to start an image in a different public-reads mode from the one it was BUILT
  * for (5g). Pages with `revalidate` are prerendered at build time from whichever database
  * the build read, and served as built until they revalidate — up to an hour of the home

@@ -152,8 +152,9 @@ void main() {
     expect(s.boardCalls[3].url.queryParameters.containsKey('cursor'), isFalse, reason: 'another question walks its own board');
   });
 
-  test('«المغلقة» has nothing on the API\'s board — answered without asking; «الكل» is the open board', () async {
+  test('«المغلقة» has nothing on the API\'s board — it says so to the pages, answers without asking; «الكل» is the open board', () async {
     final _Server s = _Server();
+    expect(s.api().holdsClosed, isFalse, reason: 'the pages ask this before offering «الكل» and «المغلقة»');
     expect(await s.api().fetchBoard(reset: true, filter: AskedServiceFilter.closed), same(QueryPage.end));
     expect(s.boardCalls, isEmpty);
     await s.api().fetchBoard(reset: true, filter: AskedServiceFilter.all);
@@ -187,6 +188,10 @@ void main() {
     // And a Firestore document reads as it always did.
     final AskedService fs = AskedService.fromJson(<String, dynamic>{'serviceDetails': _brief, 'date': 'x', 'images': <String>['https://x/a.webp']});
     expect(<Object>[fs.detailsWithheld, fs.photoCount, fs.photoTotal], <Object>[false, 0, 1]);
+    // The count is of SITE photographs (D1, `kind = 'site'`), so it is bounded like the gallery it
+    // counts — six, not twelve — and a nonsense count reads as none.
+    int count(Object n) => AskedService.fromJson(<String, dynamic>{'photoCount': n, 'date': 'x'}).photoCount;
+    expect(<int>[count(6), count(7), count(12), count(-1), count('3')], <int>[kMaxRequestImages, kMaxRequestImages, kMaxRequestImages, 0, 0]);
   });
 
   test('A VIEW (D8): POST /requests/:id/views, signed, by the address — and a row with no address is not counted and sends nothing', () async {

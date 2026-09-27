@@ -13,8 +13,11 @@ import 'page.dart';
 /// as a first, and so the day the Firestore half is deleted this is the list of behaviours that stop
 /// being divergences and become the behaviour:
 ///   1. THE BOARD IS OPEN PROJECTS on the API (YOUR-STEPS, 27 Sep: its view holds open rows alone).
-///      [AskedServiceFilter.all] answers the open board there, and `closed` answers nothing; the
-///      board hides both chips on an API build.
+///      [AskedServiceFilter.all] answers the open board there, and `closed` answers nothing — so
+///      [holdsClosed] is false, and every page that shows the board asks it before offering «الكل»
+///      and «المغلقة»: the home feed's «see more» (`AskedServicesPage`) and the contractor's own
+///      «الطلبات» tab (`MyRequestsPage`, not `onlyMine`), which reads the same board (rev, H5-0b-2c).
+///      The customer's «طلباتي» keeps both: its rows are `RequestsOwnerReads`, which hold closed ones.
 ///   2. [trades] narrows ON THE SERVER there — any of them, or a project with none (D1 `trades`) —
 ///      where Firestore returns the page and the cubit narrows it by label. The rule is the same
 ///      (`AskedService.matchesServices`); a label the catalogue does not hold cannot be sent, and
@@ -35,6 +38,11 @@ import 'page.dart';
 ///      the board comes back whole; on Firebase their own labels narrowed it (rev, H5-0b-2b). The
 ///      load report's `unknown_trade` count says how many, at cutover.
 abstract class RequestsReads {
+  /// Whether this board holds closed projects at all — asked by the pages, never by `ApiConfig`,
+  /// so a page cannot offer a chip its store answers nothing for (divergence 1), and a test can
+  /// hand the page a store rather than a build define. Firestore: yes; the API: no.
+  bool get holdsClosed;
+
   /// The board, newest first, a page at a time: [reset] starts from the top, and otherwise the page
   /// after the last one this reader answered for the same question. [postedAfter] is a `YYYY-MM-DD`
   /// Riyadh date (`PostedSince.cutoff`).

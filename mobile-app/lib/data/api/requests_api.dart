@@ -31,6 +31,10 @@ class RequestsApi implements RequestsReads {
 
   static const int pageSize = 15;
 
+  /// The API's board is open projects alone (YOUR-STEPS, 27 Sep; `RequestsReads`, divergence 1).
+  @override
+  bool get holdsClosed => false;
+
   /// Where each question's board continues from — keyed by the question, because a board read for
   /// one set of trades must not continue a walk begun for another (the Firestore twin keys its
   /// cursor the same way). A key with no entry is "from the top"; a key mapped to null is spent.

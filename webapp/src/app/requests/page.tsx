@@ -5,6 +5,7 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import { AppLink as Link } from "@/components/nav/AppLink";
 import { listRequestCards } from "@/lib/data/requestCards";
+import { requestBoardHoldsClosed } from "@/lib/postgres/mode";
 import { RequestCard } from "@/components/RequestCard";
 import { TOP_TRADES, TRADES } from "@/lib/generated/services";
 import { PlaceFilter } from "@/components/PlaceFilter";
@@ -59,7 +60,11 @@ export default async function RequestsPage({
 }) {
   const { service, city, status, since, after } = await searchParams;
   const postedAfter = sinceDate(since);
-  const showAll = status === "all";
+  // «الكل» only where the board holds more than open requests (`requestBoardHoldsClosed`): on
+  // Postgres the two chips would be one list, so neither is offered, and a `status=all` link
+  // answers the open board it always would have.
+  const holdsClosed = requestBoardHoldsClosed(process.env);
+  const showAll = holdsClosed && status === "all";
 
   const { cards, nextCursor } = await listRequestCards({
     service: service ?? null,
@@ -126,14 +131,16 @@ export default async function RequestsPage({
         <Suspense>
           <Toolbar
             count={
-              <div className="flex items-center gap-1.5">
-                <Chip href={qs({ status: undefined, after: undefined })} active={!showAll}>
-                  المفتوحة
-                </Chip>
-                <Chip href={qs({ status: "all", after: undefined })} active={showAll}>
-                  الكل
-                </Chip>
-              </div>
+              holdsClosed ? (
+                <div className="flex items-center gap-1.5">
+                  <Chip href={qs({ status: undefined, after: undefined })} active={!showAll}>
+                    المفتوحة
+                  </Chip>
+                  <Chip href={qs({ status: "all", after: undefined })} active={showAll}>
+                    الكل
+                  </Chip>
+                </div>
+              ) : undefined
             }
           >
             <span className="hidden text-sm font-semibold text-ink-faint sm:inline">تصفية:</span>
@@ -188,7 +195,9 @@ export default async function RequestsPage({
                 title="لا توجد طلبات مطابقة"
                 hint={
                   filtered
-                    ? "جرّب تخصصاً آخر أو مدينة أوسع، أو اعرض الطلبات المغلقة أيضاً."
+                    ? holdsClosed
+                      ? "جرّب تخصصاً آخر أو مدينة أوسع، أو اعرض الطلبات المغلقة أيضاً."
+                      : "جرّب تخصصاً آخر أو مدينة أوسع."
                     : "لا توجد طلبات مفتوحة الآن. انشر طلبك ويصلك عروض من مقاولين في مدينتك."
                 }
                 action={

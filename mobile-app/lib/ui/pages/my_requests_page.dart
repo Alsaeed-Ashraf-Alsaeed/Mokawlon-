@@ -370,12 +370,18 @@ class _MyRequestsPageState extends State<MyRequestsPage> {
   }
 
   /// الكل / المفتوحة / المغلقة.
+  ///
+  /// Not on the work feed when its board holds open projects alone — the API's (YOUR-STEPS,
+  /// 27 Sep; `RequestsReads.holdsClosed`, divergence 1): «المغلقة» would always come back empty and
+  /// «الكل» would repeat «المفتوحة» (rev, H5-0b-2c). The customer's «طلباتي» keeps all three — its
+  /// rows are their own, closed ones included. العاجلة stays either way: it narrows the open feed.
   Widget _filterChips() {
     const Map<AskedServiceFilter, String> labels = <AskedServiceFilter, String>{
       AskedServiceFilter.open: 'المفتوحة',
       AskedServiceFilter.closed: 'المغلقة',
       AskedServiceFilter.all: 'الكل',
     };
+    final bool statusChips = widget.onlyMine || _usersCubit.boardHoldsClosed;
 
     const Color urgentRed = Color(0xFFC62828);
 
@@ -384,7 +390,7 @@ class _MyRequestsPageState extends State<MyRequestsPage> {
       child: Row(
         mainAxisAlignment: MainAxisAlignment.center,
         children: <Widget>[
-          ...labels.entries.map((entry) {
+          if (statusChips) ...labels.entries.map((entry) {
             final bool selected = entry.key == _filter;
             return Padding(
               padding: EdgeInsets.symmetric(horizontal: 5.w),

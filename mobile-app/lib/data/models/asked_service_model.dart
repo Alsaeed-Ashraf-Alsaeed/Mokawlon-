@@ -353,9 +353,11 @@ class AskedService {
   /// [toJson].
   bool detailsWithheld;
 
-  /// How many photographs the project carries, where the row carries a count and not the photos —
-  /// the API's board card (D1). 0 on Firestore and on a project's page, where [images] IS the
-  /// photos; read [photoTotal]. Never written by [toJson].
+  /// How many SITE photographs the project carries — its [images], not its inspiration pictures —
+  /// where the row carries a count and not the photos: the API's board card (D1, which counts
+  /// `kind = 'site'`, the number a Firestore card and a project's page count). 0 on Firestore and
+  /// on a project's page, where [images] IS the photos; read [photoTotal]. At most
+  /// [kMaxRequestImages], like [images]. Never written by [toJson].
   int photoCount;
 
   AskedService({
@@ -648,7 +650,7 @@ class AskedService {
       inspirationUploadIds: _uploadIdsFrom(e['inspirationUploadIds']),
       // The public reads' (H5-0b): absent on every Firestore document — `false` and 0 there.
       detailsWithheld: e['detailsWithheld'] == true,
-      photoCount: e['photoCount'] is num ? (e['photoCount'] as num).toInt().clamp(0, 2 * kMaxRequestImages) : 0,
+      photoCount: e['photoCount'] is num ? (e['photoCount'] as num).toInt().clamp(0, kMaxRequestImages) : 0,
     );
   }
 }

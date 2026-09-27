@@ -19,8 +19,9 @@
  *  - «كل الحالات» SHOWS OPEN REQUESTS ONLY. `request_board` is `WHERE status = 'open'`, so
  *    Postgres has no closed, in-progress or completed request to show. The Firestore board
  *    shows them on that tab with their status chip. A board of open jobs is what a
- *    contractor is there for; the difference is declared rather than hidden, and the tab
- *    still answers rather than erroring.
+ *    contractor is there for (YOUR-STEPS, 27 Sep), so on Postgres the board page offers no
+ *    «الكل» chip and no hint to show closed requests (`requestBoardHoldsClosed`, rev H5-0b-2c); a
+ *    `status=all` link still answers — the open board — rather than erroring.
  *  - No «جاهز للتسعير» chip: it is computed from the spec answers, which D1 does not
  *    publish (`requestCard.ts`).
  *  - Posted-after is `>` Riyadh midnight where Firestore's was `>=` the date string.

@@ -782,6 +782,33 @@ class UsersFirestore implements ContractorsReads, RequestsWrites, RequestsOwnerR
         .set(data);
   }
 
+  /// Firestore keeps every project on its board, closed ones too (`RequestsReads`, divergence 1).
+  @override
+  bool get holdsClosed => true;
+
+  /// The board through the public read seam (H5-0b): this store's page, un-narrowed by [trades] —
+  /// the cubit narrows by label, as it always has (`RequestsReads`, divergence 2).
+  @override
+  Future<QueryPage> fetchBoard({
+    bool reset = false,
+    AskedServiceFilter filter = AskedServiceFilter.open,
+    String? postedAfter,
+    List<String> trades = const <String>[],
+  }) =>
+      paginateAskedServices(reset: reset, filter: filter, postedAfter: postedAfter);
+
+  /// No public read by address here: a Firestore row arrives whole from the board, and a project's
+  /// address is its customer's phone and its date (`fetchAskedService`), not an id.
+  @override
+  Future<AskedService?> fetchOne(String idOrSlug) async => null;
+
+  /// The document's own counter, by its customer's phone and its date.
+  @override
+  Future<bool> recordView(AskedService project) async {
+    await incrementAskedServiceViews(customerPhone: project.customerPhone, serviceDate: project.date);
+    return true;
+  }
+
   /// One page of the newest asked services, optionally narrowed to open or
   /// closed requests.
   ///
@@ -820,29 +847,6 @@ class UsersFirestore implements ContractorsReads, RequestsWrites, RequestsOwnerR
   /// on `date`, the field this already orders by. See `data/posted_since.dart`.
   /// Combined with the open filter it is served by the composite
   /// `isOpen ASC, date DESC` collection-group index.
-  /// The board through the public read seam (H5-0b): this store's page, un-narrowed by [trades] —
-  /// the cubit narrows by label, as it always has (`RequestsReads`, divergence 2).
-  @override
-  Future<QueryPage> fetchBoard({
-    bool reset = false,
-    AskedServiceFilter filter = AskedServiceFilter.open,
-    String? postedAfter,
-    List<String> trades = const <String>[],
-  }) =>
-      paginateAskedServices(reset: reset, filter: filter, postedAfter: postedAfter);
-
-  /// No public read by address here: a Firestore row arrives whole from the board, and a project's
-  /// address is its customer's phone and its date (`fetchAskedService`), not an id.
-  @override
-  Future<AskedService?> fetchOne(String idOrSlug) async => null;
-
-  /// The document's own counter, by its customer's phone and its date.
-  @override
-  Future<bool> recordView(AskedService project) async {
-    await incrementAskedServiceViews(customerPhone: project.customerPhone, serviceDate: project.date);
-    return true;
-  }
-
   Future<QueryPage> paginateAskedServices({
     bool reset = false,
     AskedServiceFilter filter = AskedServiceFilter.all,
