@@ -12,6 +12,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:real_state/data/models/asked_service_model.dart';
+import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/main.dart' show isGuestUser;
 import 'package:real_state/ui/pages/full_asked_service_page.dart';
@@ -23,6 +24,10 @@ import 'package:real_state/ui/widgets/request/withheld_details.dart';
 
 const String _id = '01a0c1d2-0000-7000-8000-00000000dd01';
 const String _brief = 'ترميم مطبخ كامل مع تغيير البلاط';
+// The two lines, written out — not read back from `WithheldDetails.textFor`, which is the code under
+// test: a test that asked it for the expected text could not see the two swapped.
+const String _guestLine = 'سجّل دخولك كمقاول لقراءة وصف المشروع';
+const String _customerLine = 'وصف المشروع يظهر للمقاولين فقط';
 
 /// A row as `RequestsApi` builds one from D1: no customer, the API's address.
 AskedService _row({bool withheld = true, List<String> services = const <String>['سباكة', 'كهرباء']}) =>
@@ -47,6 +52,15 @@ class _Cubit extends UsersCubit {
 
   @override
   Future<void> registerAskedServiceView(AskedService askedService) async => viewsRegistered++;
+
+  /// Every poster the page asked for — an API row has none, and a read by '' would ask Firestore
+  /// for a user document at the collection's root.
+  final List<String> posterReads = <String>[];
+  @override
+  Future<UserModel> getEachWorkerDataFromCubit(String phone) async {
+    posterReads.add(phone);
+    throw StateError('no poster in this test');
+  }
 }
 
 Future<void> _pump(WidgetTester tester, Widget child, {UsersCubit? cubit}) async {
@@ -73,7 +87,7 @@ void main() {
       await _pump(tester, Scaffold(body: ProjectCard(askedService: _row(), onTap: () {})));
       expect(find.text('سباكة · كهرباء'), findsOneWidget, reason: 'the heading names the job — the API sends no person');
       expect(find.byType(WithheldDetails), findsOneWidget);
-      expect(find.text(WithheldDetails.textFor(guest: true)), findsOneWidget);
+      expect(find.text(_guestLine), findsOneWidget);
       expect(find.text('3 صور'), findsOneWidget, reason: 'D1 carries a count and no photo; the chip shows it');
     });
 
@@ -92,7 +106,8 @@ void main() {
       await _pump(tester, FullAskedServcePoge(askedService: _row()), cubit: cubit);
       await tester.pump();
       expect(cubit.loaded, <String>[_id], reason: 'D2 is read once, by the address');
-      expect(find.text(WithheldDetails.textFor(guest: true)), findsOneWidget);
+      expect(cubit.posterReads, isEmpty, reason: 'an API row has no poster to read');
+      expect(find.text(_guestLine), findsOneWidget);
       expect(find.text('سباكة · كهرباء'), findsWidgets, reason: 'the poster card names the job, not a person');
       expect(find.byType(SaveRequestButton), findsNothing);
       expect(find.byType(ModerationMenu), findsNothing);
@@ -103,8 +118,8 @@ void main() {
       isGuestUser = false;
       await _pump(tester, FullAskedServcePoge(askedService: _row()), cubit: _Cubit(whole: _row()));
       await tester.pump();
-      expect(find.text(WithheldDetails.textFor(guest: false)), findsOneWidget);
-      expect(find.text(WithheldDetails.textFor(guest: true)), findsNothing);
+      expect(find.text(_customerLine), findsOneWidget);
+      expect(find.text(_guestLine), findsNothing);
     });
 
     testWidgets('A CONTRACTOR opening the same card row: D2 answers the description, and the page takes it in place of the withheld line', (WidgetTester tester) async {
