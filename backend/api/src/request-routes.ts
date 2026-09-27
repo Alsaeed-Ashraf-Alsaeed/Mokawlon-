@@ -29,7 +29,7 @@ import { decideRequest, requestQueue, type RequestDecision } from '../../core/sr
 import { recordRequestView, setRequestOpen } from '../../core/src/request-write.ts';
 import { decideApplication, fileRound, setVisit, type RoundDraft, type VisitMove } from '../../core/src/application-write.ts';
 import { UUID_PATTERN } from '../../core/src/ids.ts';
-import { PROPOSED_STAGES_IN, PROPOSED_STAGES_OUT } from './quote-schema.ts';
+import { PROPOSED_STAGES_IN, PROPOSED_STAGES_OUT, ROUND_OUT } from './quote-schema.ts';
 
 const ERROR_WITH_FIELD = {
   type: 'object',
@@ -297,11 +297,14 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
       costEquipment: { type: 'number' }, costOther: { type: 'number' },
       status: { type: 'string' }, negotiation: { type: 'string' },
       visitAt: { type: ['string', 'null'] }, visitStatus: { type: 'string' },
+      // H5-1d: whether the caller proposed the visit, and the negotiation in order — what the
+      // contractor's own quote needs to answer a round or a visit without a second request.
+      visitProposedByMe: { type: 'boolean' }, thread: { type: 'array', items: ROUND_OUT },
       filedAt: { type: 'string' }, decidedAt: { type: ['string', 'null'] },
       proposedStages: PROPOSED_STAGES_OUT,
     },
     required: ['id', 'requestId', 'message', 'price', 'status', 'negotiation',
-               'visitStatus', 'filedAt', 'proposedStages'],
+               'visitStatus', 'visitProposedByMe', 'thread', 'filedAt', 'proposedStages'],
   } as const;
 
   const quoteRefusal = (reply: Parameters<typeof fail>[0], outcome: string) => {

@@ -22,6 +22,7 @@
 // here — a second writer of a maintained counter is how two of them disagree.
 
 import type { Queryer } from './properties.ts';
+import { threadsOf, type QuoteRound } from './quote-rounds.ts';
 
 // THE COLUMN TYPES ARE THE SCHEMA'S, NOT THIS FILE'S GUESS, and the first draft of this file
 // got seven of them wrong: `materials` and `vat` are ENUMS, not free text, and the five
@@ -282,6 +283,10 @@ export interface MyQuote {
   negotiation: string;
   visitAt: string | null;
   visitStatus: string;
+  /** Whether the caller proposed the visit (H5-1d) — theirs to wait on, not to answer. */
+  visitProposedByMe: boolean;
+  /** The negotiation in order (H5-1d), so the contractor answers a round without a second request. */
+  thread: QuoteRound[];
   filedAt: string;
   decidedAt: string | null;
   proposedStages: ProposedStage[];
@@ -294,7 +299,9 @@ export async function myQuote(tx: Queryer, requestId: string): Promise<MyQuote |
     `SELECT a.id, a.request_id, a.message, a.price, a.duration_days, a.valid_days, a.materials,
             a.vat, a.vat_rate, a.cost_labour, a.cost_materials, a.cost_equipment, a.cost_other,
             a.status::text AS status, a.negotiation::text AS negotiation, a.visit_at,
-            a.visit_status::text AS visit_status, a.filed_at, a.decided_at,
+            a.visit_status::text AS visit_status,
+            coalesce(a.visit_proposed_by = app_account_id(), false) AS visit_mine,
+            a.filed_at, a.decided_at,
             ${PROPOSED_STAGES_SQL} AS proposed_stages
        FROM applications a
       WHERE a.request_id = $1 AND a.contractor_id = app_account_id()`, [requestId]);
@@ -322,6 +329,8 @@ export async function myQuote(tx: Queryer, requestId: string): Promise<MyQuote |
     visitAt: a.visit_at === null || a.visit_at === undefined
       ? null : new Date(a.visit_at as string).toISOString(),
     visitStatus: String(a.visit_status),
+    visitProposedByMe: a.visit_mine === true,
+    thread: (await threadsOf(tx, [String(a.id)])).get(String(a.id)) ?? [],
     filedAt: new Date(a.filed_at as string).toISOString(),
     decidedAt: a.decided_at === null || a.decided_at === undefined
       ? null : new Date(a.decided_at as string).toISOString(),

@@ -18,7 +18,7 @@ import { APPLICATION_STATUSES, NEGOTIATION_STATUSES, VISIT_STATUSES } from '../.
 import { BadCursorError } from '../../core/src/cursor.ts';
 import { errorResponses, fail, guards, type AuthRouteDeps } from './auth-routes.ts';
 import { UUID_PATTERN } from '../../core/src/ids.ts';
-import { PROPOSED_STAGES_OUT } from './quote-schema.ts';
+import { PROPOSED_STAGES_OUT, ROUND_OUT } from './quote-schema.ts';
 
 const ERROR_WITH_FIELD = {
   type: 'object',
@@ -59,8 +59,11 @@ export function registerQuoteReadRoutes(app: FastifyInstance, deps: AuthRouteDep
       rounds: { type: 'integer' },
       visit: { type: 'object',
         properties: { at: { type: ['string', 'null'] }, status: { type: 'string', enum: [...VISIT_STATUSES] },
-                      proposedBy: { type: ['string', 'null'] } },
-        required: ['at', 'status', 'proposedBy'] },
+                      proposedBy: { type: ['string', 'null'] },
+                      // Whether the CALLER proposed it (H5-1d): the visit card asks "is this mine to
+                      // answer", and a client should not have to know its own account id to ask.
+                      proposedByMe: { type: 'boolean' } },
+        required: ['at', 'status', 'proposedBy', 'proposedByMe'] },
       filedAt: { type: 'string' }, decidedAt: { type: ['string', 'null'] },
       // The staged bid (H5-1a): what the customer compares besides the price, on every reader.
       proposedStages: PROPOSED_STAGES_OUT,
@@ -69,12 +72,12 @@ export function registerQuoteReadRoutes(app: FastifyInstance, deps: AuthRouteDep
                'materials', 'vat', 'vatRate', 'status', 'negotiation', 'rounds', 'visit',
                'filedAt', 'decidedAt', 'proposedStages'],
   } as const;
-  const ROUND = {
-    type: 'object',
-    properties: { ordinal: { type: 'integer' }, byId: { type: 'string' }, byRole: { type: 'string' },
-                  kind: { type: 'string' }, price: { type: 'number' }, durationDays: { type: 'integer' },
-                  note: { type: 'string' }, at: { type: 'string' } },
-    required: ['ordinal', 'byId', 'byRole', 'kind', 'price', 'durationDays', 'note', 'at'],
+  // D11's rows carry their negotiation inline (H5-1d): the customer compares quotes with their
+  // rounds on one screen, and a D18 per quote would be a request per row.
+  const LISTED_QUOTE = {
+    ...QUOTE_ROW,
+    properties: { ...QUOTE_ROW.properties, thread: { type: 'array', items: ROUND_OUT } },
+    required: [...QUOTE_ROW.required, 'thread'],
   } as const;
   const UUID = { type: 'string', pattern: UUID_PATTERN } as const;
 
@@ -84,7 +87,7 @@ export function registerQuoteReadRoutes(app: FastifyInstance, deps: AuthRouteDep
   app.get('/api/v1/requests/:id/applications', {
     schema: {
       params: { type: 'object', required: ['id'], properties: { id: UUID } },
-      response: { 200: { type: 'object', properties: { items: { type: 'array', items: QUOTE_ROW } }, required: ['items'] }, ...REFUSALS },
+      response: { 200: { type: 'object', properties: { items: { type: 'array', items: LISTED_QUOTE } }, required: ['items'] }, ...REFUSALS },
     },
   }, async (req, reply) => {
     const r = await signedIn(req, reply); if (!r) return reply;
@@ -98,7 +101,7 @@ export function registerQuoteReadRoutes(app: FastifyInstance, deps: AuthRouteDep
   app.get('/api/v1/requests/:id/applications/:appId', {
     schema: {
       params: { type: 'object', required: ['id', 'appId'], properties: { id: UUID, appId: UUID } },
-      response: { 200: { type: 'object', properties: { quote: QUOTE_ROW, rounds: { type: 'array', items: ROUND } }, required: ['quote', 'rounds'] }, ...REFUSALS },
+      response: { 200: { type: 'object', properties: { quote: QUOTE_ROW, rounds: { type: 'array', items: ROUND_OUT } }, required: ['quote', 'rounds'] }, ...REFUSALS },
     },
   }, async (req, reply) => {
     const r = await signedIn(req, reply); if (!r) return reply;

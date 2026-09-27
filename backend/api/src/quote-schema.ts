@@ -36,3 +36,15 @@ export const PROPOSED_STAGES_OUT = {
     required: ['stageKey', 'title', 'amount', 'durationDays', 'note'],
   },
 } as const;
+
+/**
+ * One round of a quote's negotiation as a reader answers it (D18's `rounds`, and inline as `thread`
+ * on D11 and D12 — H5-1d): who moved, and what. ONE definition for the three readers.
+ */
+export const ROUND_OUT = {
+  type: 'object',
+  properties: { ordinal: { type: 'integer' }, byId: { type: 'string' }, byRole: { type: 'string' },
+                kind: { type: 'string' }, price: { type: 'number' }, durationDays: { type: 'integer' },
+                note: { type: 'string' }, at: { type: 'string' } },
+  required: ['ordinal', 'byId', 'byRole', 'kind', 'price', 'durationDays', 'note', 'at'],
+} as const;

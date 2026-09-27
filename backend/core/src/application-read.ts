@@ -15,6 +15,7 @@ import type { Queryer } from './properties.ts';
 import { decodeCursor, cursorFor, BadCursorError } from './cursor.ts';
 import type { QuoteMaterials, QuoteVat, ApplicationStatus, NegotiationStatus, VisitStatus, ProposedStage } from './application-write.ts';
 import { PROPOSED_STAGES_SQL, stagesOf } from './application-write.ts';
+import { threadsOf, type QuoteRound } from './quote-rounds.ts';
 
 /** What the customer's comparison card and the contractor's «عروضي» tile both need. */
 export interface QuoteRow {
@@ -32,23 +33,16 @@ export interface QuoteRow {
   status: ApplicationStatus;
   negotiation: NegotiationStatus;
   rounds: number;
-  visit: { at: string | null; status: VisitStatus; proposedBy: string | null };
+  /** `proposedByMe` is relative to the CALLER (H5-1d), so a client asks "is this mine to answer"
+   *  without knowing its own account id. */
+  visit: { at: string | null; status: VisitStatus; proposedBy: string | null; proposedByMe: boolean };
   filedAt: string;
   decidedAt: string | null;
   /** The staged bid, in order (H5-1a) — what the customer compares besides the price. */
   proposedStages: ProposedStage[];
 }
 
-export interface QuoteRound {
-  ordinal: number;
-  byId: string;
-  byRole: 'customer' | 'contractor';
-  kind: 'counter' | 'accepted' | 'declined';
-  price: number;
-  durationDays: number;
-  note: string;
-  at: string;
-}
+export type { QuoteRound } from './quote-rounds.ts';
 
 // THE FOUR `cost_*` COLUMNS ARE NOT HERE, AND THAT ABSENCE IS THE WHOLE DEFENCE (`mokawlon-c8`,
 // who read them straight off the row as the customer: the policy admits the project's
@@ -63,7 +57,8 @@ const QUOTE_COLUMNS = `a.id, a.request_id, a.contractor_id, c.name AS contractor
         a.message, a.price, a.duration_days, a.valid_days, a.materials::text AS materials,
         a.vat::text AS vat, a.vat_rate, a.status::text AS status, a.negotiation::text AS negotiation,
         (SELECT count(*)::int FROM negotiation_rounds nr WHERE nr.application_id = a.id) AS rounds,
-        a.visit_at, a.visit_status::text AS visit_status, a.visit_proposed_by, a.filed_at, a.decided_at,
+        a.visit_at, a.visit_status::text AS visit_status, a.visit_proposed_by,
+        coalesce(a.visit_proposed_by = app_account_id(), false) AS visit_mine, a.filed_at, a.decided_at,
         ${PROPOSED_STAGES_SQL} AS proposed_stages`;
 const QUOTE_FROM = `FROM applications a
         JOIN accounts c ON c.id = a.contractor_id
@@ -92,26 +87,35 @@ const quoteRow = (r: Record<string, unknown>): QuoteRow => ({
   negotiation: String(r.negotiation) as NegotiationStatus,
   rounds: Number(r.rounds ?? 0),
   visit: { at: iso(r.visit_at), status: String(r.visit_status) as VisitStatus,
-           proposedBy: r.visit_proposed_by === null || r.visit_proposed_by === undefined ? null : String(r.visit_proposed_by) },
+           proposedBy: r.visit_proposed_by === null || r.visit_proposed_by === undefined ? null : String(r.visit_proposed_by),
+           proposedByMe: r.visit_mine === true },
   filedAt: new Date(r.filed_at as string).toISOString(),
   decidedAt: iso(r.decided_at),
   proposedStages: stagesOf(r.proposed_stages),
 });
+
+/** A quote on D11: the row, and its negotiation inline (H5-1d). */
+export interface ListedQuote extends QuoteRow { thread: QuoteRound[] }
 
 /**
  * D11. Every quote on one of the caller's projects, newest first. `null` when the project is
  * not the caller's or does not exist — one answer, so this cannot be walked for project ids.
  * A withdrawn quote is still listed: the customer saw it and may have been about to accept
  * it, and the card says «سحب عرضه» rather than the quote vanishing (Firebase's offerWithdrawn).
+ *
+ * THE NEGOTIATION COMES WITH IT (H5-1d): the customer answers a counter, or proposes a visit, on
+ * the card in the list, so each row carries its rounds — fetched for the whole page in one
+ * query, never one per row.
  */
-export async function listQuotes(tx: Queryer, requestId: string): Promise<QuoteRow[] | null> {
+export async function listQuotes(tx: Queryer, requestId: string): Promise<ListedQuote[] | null> {
   const { rows: [own] } = await tx.query(
     'SELECT 1 FROM requests WHERE id = $1 AND customer_id = app_account_id() AND deleted_at IS NULL', [requestId]);
   if (!own) return null;
   const { rows } = await tx.query(
     `SELECT ${QUOTE_COLUMNS} ${QUOTE_FROM} WHERE a.request_id = $1 ORDER BY a.filed_at DESC, a.id DESC LIMIT 50`,
     [requestId]);
-  return rows.map(quoteRow);
+  const threads = await threadsOf(tx, rows.map((r) => String(r.id)));
+  return rows.map((r) => ({ ...quoteRow(r), thread: threads.get(String(r.id)) ?? [] }));
 }
 
 /**
@@ -124,18 +128,7 @@ export async function quoteWithRounds(
   const { rows: [r] } = await tx.query(
     `SELECT ${QUOTE_COLUMNS} ${QUOTE_FROM} WHERE a.id = $1 AND a.request_id = $2`, [applicationId, requestId]);
   if (!r) return null;
-  const { rows } = await tx.query(
-    `SELECT ordinal, by_id, by_role::text AS by_role, kind::text AS kind, price, duration_days, note, at
-       FROM negotiation_rounds WHERE application_id = $1 ORDER BY ordinal`, [applicationId]);
-  return {
-    quote: quoteRow(r),
-    rounds: rows.map((x) => ({
-      ordinal: Number(x.ordinal), byId: String(x.by_id),
-      byRole: String(x.by_role) as QuoteRound['byRole'], kind: String(x.kind) as QuoteRound['kind'],
-      price: Number(x.price ?? 0), durationDays: Number(x.duration_days ?? 0),
-      note: String(x.note ?? ''), at: new Date(x.at as string).toISOString(),
-    })),
-  };
+  return { quote: quoteRow(r), rounds: (await threadsOf(tx, [applicationId])).get(applicationId) ?? [] };
 }
 
 /** The project a contractor's offer sits on, as «عروضي» shows it — or `null` when the

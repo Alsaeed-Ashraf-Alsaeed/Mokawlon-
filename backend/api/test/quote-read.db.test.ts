@@ -20,6 +20,7 @@ import type { ObjectStore, StoredObject } from '../src/object-store.ts';
 import { describeRejection } from '../../core/src/errors.ts';
 import { withActor } from '../../core/src/actor.ts';
 import { listQuotes, quoteWithRounds, myOffers } from '../../core/src/application-read.ts';
+import { threadsOf } from '../../core/src/quote-rounds.ts';
 
 const CONN = process.env.DATABASE_URL ?? '';
 const REQUIRED = process.env.MK_DB_OPTIONAL !== '1';
@@ -156,8 +157,11 @@ describe('the customer compares the quotes on their project (D11)', () => {
     const mine = items.find((i) => i.id === a)!;
     assert.equal(mine.contractor.name, 'مقاول'); assert.equal(typeof mine.contractor.slug, 'string');
     assert.equal(mine.price, 20000); assert.equal(typeof mine.price, 'number');
-    assert.deepEqual(mine.visit, { at: '2026-12-01T09:00:00.000Z', status: 'proposed', proposedBy: contractor.id });
+    // `proposedByMe` is the CALLER's (H5-1d): the customer reads the contractor's proposal as theirs
+    // to answer.
+    assert.deepEqual(mine.visit, { at: '2026-12-01T09:00:00.000Z', status: 'proposed', proposedBy: contractor.id, proposedByMe: false });
     assert.equal(mine.rounds, 0);
+    assert.deepEqual(mine.thread, [], 'a quote with no rounds carries an empty thread, not none');
     // OWNER ONLY. Firebase let anyone read every application; the rival — a party to their
     // own quote, not to the project — gets the same 404 as a project that does not exist.
     for (const [what, r] of [['the rival', await get(app, rival, `/api/v1/requests/${req}/applications`)],
@@ -196,11 +200,50 @@ describe('one quote with its negotiation (D18)', () => {
       assert.equal(q.id, a); assert.equal(q.rounds, 2);
       assert.deepEqual(rounds.map((r: any) => [r.ordinal, r.byRole, r.kind, r.price]), [[1, 'customer', 'counter', 25000], [2, 'contractor', 'accepted', 25000]]);
     }
+    // THE SAME ROUNDS INLINE (H5-1d), to the customer on D11 and the contractor on D12 — one
+    // definition read three ways, so a card and the one-quote read cannot disagree.
+    const d18 = (await get(app, customer, `/api/v1/requests/${req}/applications/${a}`)).json().rounds;
+    const listed = ((await get(app, customer, `/api/v1/requests/${req}/applications`)).json().items as any[]).find((i) => i.id === a);
+    assert.deepEqual(listed.thread, d18, 'D11 carries a different thread from D18');
+    const own = (await get(app, contractor, `/api/v1/requests/${req}/applications/me`)).json();
+    assert.deepEqual(own.thread, d18, 'D12 carries a different thread from D18');
+    // One quote's rounds never ride on another's card: the other quote on another project is empty.
+    const otherOwn = (await get(app, contractor, `/api/v1/requests/${other}/applications/me`)).json();
+    assert.deepEqual(otherOwn.thread, []);
+    // The one query behind all three, directly: every id asked is answered — its rounds in order,
+    // or empty — and an id that is not a quote is empty rather than missing.
+    const threads = await threadsOf(owner!, [a, elsewhere, NOWHERE]);
+    assert.deepEqual([...threads.keys()], [a, elsewhere, NOWHERE]);
+    assert.deepEqual(threads.get(a)!.map((r) => r.ordinal), [1, 2]);
+    assert.deepEqual([threads.get(elsewhere), threads.get(NOWHERE)], [[], []]);
+    assert.equal((await threadsOf(owner!, [])).size, 0);
     for (const [what, r] of [['the rival', await get(app, rival, `/api/v1/requests/${req}/applications/${a}`)],
                               ['a real quote under the wrong project', await get(app, customer, `/api/v1/requests/${req}/applications/${elsewhere}`)],
                               ['a quote that does not exist', await get(app, customer, `/api/v1/requests/${req}/applications/${NOWHERE}`)]] as const) {
       assert.equal(r.statusCode, 404, `${what} got ${r.statusCode}`);
     }
+    } finally { await app.close(); }
+  });
+});
+
+describe('whose visit proposal it is, told to each party as its own (H5-1d)', () => {
+  test('the proposer reads `proposedByMe` true, the other party false — on D11, D12, D18 and D19 — and a quote with no proposal reads false to both', async (t) => {
+    if (needDb(t)) return; const app = serve();
+    try {
+    const req = await openProject(app);
+    const a = await quote(app, contractor, req, 22000);
+    const read = async () => ({
+      d11: ((await get(app, customer, `/api/v1/requests/${req}/applications`)).json().items as any[]).find((i) => i.id === a).visit.proposedByMe,
+      d12: (await get(app, contractor, `/api/v1/requests/${req}/applications/me`)).json().visitProposedByMe,
+      d18customer: (await get(app, customer, `/api/v1/requests/${req}/applications/${a}`)).json().quote.visit.proposedByMe,
+      d18contractor: (await get(app, contractor, `/api/v1/requests/${req}/applications/${a}`)).json().quote.visit.proposedByMe,
+      d19: ((await get(app, contractor, '/api/v1/me/offers?limit=50')).json().items as any[]).find((i) => i.id === a).visit.proposedByMe,
+    });
+    assert.deepEqual(await read(), { d11: false, d12: false, d18customer: false, d18contractor: false, d19: false }, 'no proposal yet');
+    await owner!.query(`UPDATE applications SET visit_at = '2026-12-02T09:00:00Z', visit_status = 'proposed', visit_proposed_by = $2 WHERE id = $1`, [a, customer.id]);
+    assert.deepEqual(await read(), { d11: true, d12: false, d18customer: true, d18contractor: false, d19: false }, 'the customer proposed');
+    await owner!.query(`UPDATE applications SET visit_proposed_by = $2 WHERE id = $1`, [a, contractor.id]);
+    assert.deepEqual(await read(), { d11: false, d12: true, d18customer: false, d18contractor: true, d19: true }, 'the contractor proposed');
     } finally { await app.close(); }
   });
 });
