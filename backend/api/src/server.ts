@@ -72,9 +72,9 @@ import {
   resolveTarget, RESOLVE_SCHEMA, RESOLVE_BODY_SCHEMA, type TargetType,
 } from '../../core/src/resolve.ts';
 import { BadCursorError } from '../../core/src/cursor.ts';
-import type { TxPool } from '../../core/src/actor.ts';
+import type { Actor, TxPool } from '../../core/src/actor.ts';
 import type { AuthDeps } from './auth-config.ts';
-import { registerAuthRoutes } from './auth-routes.ts';
+import { guards, registerAuthRoutes } from './auth-routes.ts';
 import { registerMeRoutes } from './me-routes.ts';
 import { registerListingRoutes } from './listing-routes.ts';
 import { registerPropertyRoutes } from './property-routes.ts';
@@ -97,7 +97,7 @@ import { registerNafathRoutes } from './nafath-routes.ts';
 import type { NafathProvider } from './nafath-provider.ts';
 import type { Realtime } from './realtime.ts';
 import type { ObjectStore } from './object-store.ts';
-import { isSessionEnded } from '../../core/src/actor.ts';
+import { isSessionEnded, withActor } from '../../core/src/actor.ts';
 
 export interface ServerDeps {
   probes: readonly Probe[];
@@ -441,6 +441,28 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
     if (body === null) return reply.code(404).send({ error: { code: 'not_found' } });
     return body;
   });
+
+  // ---------------------------------------------------------------- D1, D2: who is asking
+  //
+  // Both answer AS WHOEVER ASKS (0305): a project's description, its search words and its
+  // free-text answers are a contractor's and the project's own customer's to read — the owner's
+  // answer AM — and `request_board` decides it from the account the transaction names. So a
+  // guest reads on the pool, as nobody, and a signed-in caller reads inside `withActor`, as
+  // themselves; neither route has a flag to pass, and the one that forgot `viewer` would answer
+  // everybody as a guest — less, never more.
+  //
+  // AND NEITHER ANSWER MAY BE KEPT FOR SOMEBODY ELSE. The same URL returns the description to a
+  // contractor and `null` to a visitor, so a shared cache keyed on the URL alone would serve one
+  // to the other: `private` keeps it out of any shared cache, `no-cache` makes the caller's own
+  // cache ask again, and `Vary` names the two headers the answer turns on.
+  const { viewer } = guards({ auth: deps.auth, tx: deps.tx });
+  type Caller = { guest: true } | { guest: false; tx: TxPool; actor: Actor };
+  const asCaller = <T>(who: Caller, db: Queryer, work: (q: Queryer) => Promise<T>): Promise<T> =>
+    who.guest ? work(db) : withActor(who.tx, who.actor, work);
+  const perCaller = (reply: { header(k: string, v: string): unknown }) => {
+    reply.header('cache-control', 'private, no-cache');
+    reply.header('vary', 'Authorization, Cookie');
+  };
 
   // ---------------------------------------------------------------- D1
   //
@@ -803,17 +825,21 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
           }, required: ['code'] } },
           required: ['error'],
         },
+        // A token that does not verify: the app refreshes and asks again.
+        401: ERROR_ONLY,
         503: ERROR_ONLY,
       },
     },
   }, async (req, reply) => {
     if (!deps.db) return reply.code(503).send({ error: { code: 'not_configured' } });
+    perCaller(reply);
+    const who = await viewer(req, reply); if (!who) return reply;
     const q = req.query as {
       trade?: number; city?: number; region?: number;
       postedAfter?: string; limit?: number; cursor?: string;
     };
     try {
-      return await listRequests(deps.db, q);
+      return await asCaller(who, deps.db, (db) => listRequests(db, q));
     } catch (err) {
       // A cursor this route did not mint is the caller's error and gets a 400.
       // Answering the first page instead would silently restart their paging,
@@ -1067,28 +1093,35 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
       response: {
         200: REQUEST_DETAIL_SCHEMA,
         301: ERROR_ONLY,
+        401: ERROR_ONLY,
         404: ERROR_ONLY,
         503: ERROR_ONLY,
       },
     },
   }, async (req, reply) => {
     if (!deps.db) return reply.code(503).send({ error: { code: 'not_configured' } });
+    perCaller(reply);
+    const who = await viewer(req, reply); if (!who) return reply;
     const { slugOrId } = req.params as { slugOrId: string };
 
-    const hit = await resolveRequest(deps.db, slugOrId);
-    if (hit === null) return reply.code(404).send({ error: { code: 'not_found' } });
-
-    if (hit.matchedBy === 'legacy' && hit.slug !== null) {
+    // The address resolved and the page read in ONE transaction for a signed-in caller, so the
+    // page they are answered with is the one their address resolved to, read as them.
+    const out = await asCaller(who, deps.db, async (db) => {
+      const hit = await resolveRequest(db, slugOrId);
+      if (hit === null) return { kind: 'missing' as const };
+      if (hit.matchedBy === 'legacy' && hit.slug !== null) return { kind: 'moved' as const, slug: hit.slug };
+      const body = await requestById(db, hit.id);
+      return body === null ? { kind: 'missing' as const } : { kind: 'page' as const, body };
+    });
+    if (out.kind === 'missing') return reply.code(404).send({ error: { code: 'not_found' } });
+    if (out.kind === 'moved') {
       // 301, not 302: the address moved at cutover and will not move back.
       return reply
         .code(301)
-        .header('location', `/api/v1/requests/${encodeURIComponent(hit.slug)}`)
+        .header('location', `/api/v1/requests/${encodeURIComponent(out.slug)}`)
         .send({ error: { code: 'moved' } });
     }
-
-    const body = await requestById(deps.db, hit.id);
-    if (body === null) return reply.code(404).send({ error: { code: 'not_found' } });
-    return body;
+    return out.body;
   });
 
   // G3. The map's viewport query.

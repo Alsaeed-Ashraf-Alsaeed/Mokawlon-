@@ -9,7 +9,7 @@ import { notFound, permanentRedirect } from "next/navigation";
 import { loadRequestPage } from "@/lib/data/requestPage";
 import { STATUS_LABEL } from "@/lib/models/askedService";
 import { agoLabel } from "@/lib/models/time";
-import { pageActions, type RequestDetailView } from "@/lib/models/requestDetail";
+import { metaDescription, pageActions, type RequestDetailView } from "@/lib/models/requestDetail";
 import { safeImageUrl } from "@/lib/safe";
 import { BumpRequestViews } from "@/components/BumpRequestViews";
 import { PageHero } from "@/components/layout/PageHero";
@@ -20,6 +20,7 @@ import { OfferForm } from "@/components/OfferForm";
 import { SaveToggle } from "@/components/SaveToggle";
 import { ownedItemId } from "@/lib/models/saved";
 import { ModerationMenu } from "@/components/ModerationMenu";
+import { DetailSection, RequestDescription } from "@/components/RequestDescription";
 
 export const revalidate = 900;
 
@@ -51,11 +52,9 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
   const city = request.city;
   return {
     title: city ? `${request.title} — ${city}` : request.title,
-    description:
-      request.details.slice(0, 155) ||
-      (city
-        ? `مشروع في ${city} يبحث صاحبه عن مقاول لتنفيذه.`
-        : "مشروع يبحث صاحبه عن مقاول لتنفيذه."),
+    // A withheld brief (0305) is no description: `metaDescription` falls to the generic
+    // sentence, so a search result never carries text the page would not show a visitor.
+    description: metaDescription(request),
     // The view's own path, exactly as `sitemap.ts` builds it. Taken from the raw route
     // param instead, the two spellings of the same URL drift — the sitemap escaped the
     // colons and this did not — and a canonical that does not match the sitemap's URL is a
@@ -145,13 +144,12 @@ export default async function RequestPage({ params }: Params) {
 
       <Container className="grid gap-10 pb-[var(--section-y)] pt-11 lg:grid-cols-[minmax(0,1fr)_20rem]">
         <div className="min-w-0 space-y-9">
-          {request.details && (
-            <DetailSection title="تفاصيل المشروع">
-              <p className="whitespace-pre-line text-lede leading-relaxed text-ink-muted">
-                {request.details}
-              </p>
-            </DetailSection>
-          )}
+          {/* WITHHELD IS NOT EMPTY (0305, the owner's answer AM): the description is a
+              contractor's and the project's own customer's to read, and this page — shared
+              across visitors by `revalidate` — is rendered as nobody. Showing it to a signed-in
+              contractor here comes with the website's sign-in on the new platform, and needs a
+              per-visitor read then; until that, every Postgres page shows the withheld line. */}
+          <RequestDescription details={request.details} />
 
           {brief && (
             <DetailSection title="مواصفات المشروع">
@@ -290,7 +288,7 @@ export default async function RequestPage({ params }: Params) {
                     customerPhone={request.writeKey.customerPhone}
                     serviceDate={request.writeKey.date}
                     customerName={request.customerName ?? ""}
-                    projectSummary={request.details.slice(0, 140)}
+                    projectSummary={(request.details ?? "").slice(0, 140)}
                     projectLocation={request.city ?? ""}
                     slug={request.canonicalPath.split("/").pop() ?? ""}
                   />
@@ -320,7 +318,7 @@ export default async function RequestPage({ params }: Params) {
               reportedPhone={request.writeKey.customerPhone}
               kind="askedService"
               contentId={request.writeKey.date}
-              contentSummary={request.details.slice(0, 200)}
+              contentSummary={(request.details ?? "").slice(0, 200)}
             />
           )}
 
@@ -335,22 +333,6 @@ export default async function RequestPage({ params }: Params) {
         secondary={{ href: "/requests", label: "تصفح الطلبات" }}
       />
     </main>
-  );
-}
-
-/** One block of the request body: a heading, a rule, and the content. */
-function DetailSection({
-  title,
-  children,
-}: {
-  title: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <section className="in-view">
-      <h2 className="text-h3 font-bold">{title}</h2>
-      <div className="mt-4 border-t border-line/60 pt-5">{children}</div>
-    </section>
   );
 }
 

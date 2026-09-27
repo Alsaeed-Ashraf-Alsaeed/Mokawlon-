@@ -23,6 +23,14 @@
  *    support — a decision a test can reach, as `pageWidgets` is for properties.
  *  - `customerName`, which only the offer form uses, and which goes with the key.
  *
+ * ## What a Postgres page carries only for some callers
+ *
+ *  - `details`: the description reaches a contractor and the project's own customer, and is
+ *    `null` for everybody else (0305, the owner's answer AM) — the free-text answers go with
+ *    it, so the brief shows the numbers, choices and yes-or-no alone. The website reads
+ *    Postgres as nobody, and its pages are shared across visitors (`revalidate`), so every
+ *    Postgres page is `null` here until the website signs people in on the new platform.
+ *
  * ## What NEITHER carries
  *
  * The maps link and the coordinate. The page dropped them deliberately (a request's
@@ -43,7 +51,8 @@ export interface RequestDetailView {
   /** The page's own path, which is also its canonical URL. */
   canonicalPath: string;
   title: string;
-  details: string;
+  /** The description; `null` when the database withheld it from this caller (Postgres, 0305). */
+  details: string | null;
   /** The city as a person reads it, «مدينة غير محددة» when none is known. */
   place: string;
   /** The city alone when there is one, for a metadata title that omits it rather than saying so. */
@@ -207,9 +216,24 @@ export function requestDetailFromCore(
   };
 }
 
-/** `requestTitle`'s fallback: the first line of the brief, then the generic heading. */
-function titleFromDetails(details: string): string {
-  const first = details.split("\n")[0]?.trim() ?? "";
+/**
+ * The page's meta description — what a search result prints under the title. The brief's first
+ * 155 characters; and when there is no brief, or it was withheld (0305), a sentence that says only
+ * what the page shows a visitor, so a search engine never reads text the page would not show it.
+ */
+export function metaDescription(v: RequestDetailView): string {
+  return (v.details ?? "").slice(0, 155) ||
+    (v.city
+      ? `مشروع في ${v.city} يبحث صاحبه عن مقاول لتنفيذه.`
+      : "مشروع يبحث صاحبه عن مقاول لتنفيذه.");
+}
+
+/**
+ * `requestTitle`'s fallback: the first line of the brief, then the generic heading — which is
+ * also the title of a page whose brief was withheld, so a title never carries it.
+ */
+function titleFromDetails(details: string | null): string {
+  const first = (details ?? "").split("\n")[0]?.trim() ?? "";
   if (!first) return "طلب مشروع";
   return first.length > 70 ? `${first.slice(0, 70)}…` : first;
 }

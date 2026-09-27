@@ -25,6 +25,12 @@
 //
 // `customer_id` is out for D1's reason: a stable per-customer handle lets anyone
 // group every request by the same household, and nothing on this page needs one.
+//
+// THE DESCRIPTION AND THE FREE-TEXT ANSWERS ARE THE VIEW'S TO GIVE (0305, the owner's
+// answer AM): a contractor and the project's own customer read them; everybody else
+// reads `details: null` and only the answers the catalogue declares as something other
+// than text. `request_board` decides from the caller its transaction names, so this
+// function reads the same columns for everyone and answers as whoever is asking.
 // The phone is out because there is no phone here to publish — reaching the
 // customer is D-phase's problem and is gated on an approved application.
 //
@@ -193,7 +199,8 @@ export async function resolveRequest(
 export interface RequestDetail {
   id: string;
   slug: string | null;
-  details: string;
+  /** The description, or `null` when the caller may not read it (0305) — never `''` for withheld. */
+  details: string | null;
   cityId: number | null;
   regionId: number | null;
   districtId: number | null;
@@ -263,7 +270,7 @@ export async function requestById(
   return {
     id: String(r.id),
     slug: str(r.slug),
-    details: String(r.details ?? ''),
+    details: str(r.details),
     cityId: num(r.city_id),
     regionId: num(r.region_id),
     districtId: num(r.district_id),
@@ -290,14 +297,15 @@ export async function requestById(
  * `property-detail.ts`: the serialiser cannot vary its shape per project type,
  * so a static declaration would either admit all 93 keys to every request or
  * drop legitimate answers. `filterRequestSpecs` is strictly narrower than any
- * fixed list could be, and it is the only thing standing between a `jsonb`
- * column and this page.
+ * fixed list could be, and it stands between a `jsonb` column and this page — with,
+ * for a caller who may not read the description, the view's own narrowing to the
+ * declared non-text answers in front of it (0305).
  */
 export const REQUEST_DETAIL_SCHEMA = {
   type: 'object',
   properties: {
     id: { type: 'string' }, slug: { type: ['string', 'null'] },
-    details: { type: 'string' },
+    details: { type: ['string', 'null'] },
     cityId: { type: ['integer', 'null'] },
     regionId: { type: ['integer', 'null'] },
     districtId: { type: ['integer', 'null'] },

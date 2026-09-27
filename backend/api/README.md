@@ -508,6 +508,19 @@ milestones is `trg_proposed_stages_offer` (0040), pinned in `as-the-app-role.tes
 it on the strength of a lock that does not exist. The header stays as it was applied (its sha is
 recorded); this paragraph is the correction.
 
+**The board and a project's page answer as whoever asks** (H5-0a, 0305). The owner's answer AM:
+a project's description is a signed-in contractor's to read, not a search engine's. So `GET
+/api/v1/requests` (D1) and `GET /api/v1/requests/:slugOrId` (D2) take an OPTIONAL sign-in — the
+guard is `guards().viewer` — and read inside `withActor` when there is one. `request_board`
+decides from the account the transaction names: a contractor and the project's own customer read
+`details`, its search words and every answer; anybody else reads `details: null` and only the
+answers the catalogue declares as something other than text. No credentials, and a browser's cookie
+sent from another site, read as a guest; a token that does not verify is 401 with the verifier's
+code, never a guest answer; an ended sign-in is 401 `session_revoked`. Both routes answer
+`Cache-Control: private, no-cache` and `Vary: Authorization, Cookie`, because the same URL gives
+the description to one caller and `null` to the next. The website reads core as nobody, so its
+Postgres pages show the withheld line until it signs people in on the new platform.
+
 **A moderator's second factor (A7) needs `TOTP_KEK`**: 32 bytes of base64, kept with
 the other secrets. Unset, `POST /api/v1/auth/elevate` alone answers 503
 `not_configured`. Moderators enrol from a machine holding the owner URL and that key,

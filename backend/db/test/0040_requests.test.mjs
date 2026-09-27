@@ -283,16 +283,24 @@ describe('a request moves through its states or not at all', () => {
       [id]), (e) => e.code === '23505');
   });
 
-  test('the board is searchable in Arabic through the fold', async () => {
+  test('the board is searchable in Arabic through the fold — by a reader of the description', async () => {
     const id = await mkRequest({ details: 'مطلوب تشطيب شقة بحي الملقا' });
     await db.query("UPDATE requests SET status='open', published_at=now() WHERE id=$1", [id]);
-    assert.equal(await one(
-      `SELECT count(*)::int AS v FROM request_board
-        WHERE id = $1 AND search @@ plainto_tsquery('simple', ar_fold('تشطيب'))`, [id]), 1);
+    // `search` is the description folded, so it goes where the description goes (0305): read AS
+    // the project's customer, one of the two who may read it. As nobody, it is not there to hit.
+    const hits = async (as, word) => {
+      await db.query('BEGIN');
+      try {
+        await db.query("SELECT set_config('app.account_id', $1, true)", [as ?? '']);
+        return (await db.query(
+          `SELECT count(*)::int AS v FROM request_board
+            WHERE id = $1 AND search @@ plainto_tsquery('simple', ar_fold($2))`, [id, word])).rows[0].v;
+      } finally { await db.query('ROLLBACK'); }
+    };
+    assert.equal(await hits(customer, 'تشطيب'), 1);
     // And the fold is doing the work: a differently-spelled query still hits.
-    assert.equal(await one(
-      `SELECT count(*)::int AS v FROM request_board
-        WHERE id = $1 AND search @@ plainto_tsquery('simple', ar_fold('الملقا'))`, [id]), 1);
+    assert.equal(await hits(customer, 'الملقا'), 1);
+    assert.equal(await hits(null, 'تشطيب'), 0, 'a guest searched a description it may not read');
   });
 });
 

@@ -189,6 +189,17 @@ predicate written that way true for every caller.
 The app role defaults to `app.role = 'anon'`, so a connection that forgets to
 set a request context is treated as a stranger rather than as a trusted caller.
 
+**A view column can depend on the caller, and `request_board` has three (0305).** A
+project's description, its search words and its free-text answers are for a
+contractor and the project's own customer (the owner's answer AM):
+`request_details_visible(customer_id)` asks `app_account_id()`, so the same row
+reads `details` for them and `NULL` for everyone else — the reporting login and
+any connection that names nobody included. Two consequences for whoever touches
+it: a test that reads the board as the owner with no account set reads the
+guest's answer, not the data; and a query that SEARCHES `request_board.search`
+searches only what its caller may read. The view calls both functions as the
+caller, so `mokawlon_ro`, which reads it, holds EXECUTE on them by name.
+
 ## Layout
 
 ```

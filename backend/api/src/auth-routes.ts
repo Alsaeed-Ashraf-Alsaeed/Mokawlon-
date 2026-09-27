@@ -38,7 +38,7 @@
 // which a cross-site HTML form cannot send without a preflight.
 
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { withActor, withSignIn, type TxPool } from '../../core/src/actor.ts';
+import { withActor, withSignIn, type Actor, type TxPool } from '../../core/src/actor.ts';
 import {
   elevate, logout, logoutAll, refresh, register, requestCode, verifyCode, type Device, type Platform, type SignedIn,
 } from '../../core/src/auth.ts';
@@ -213,6 +213,8 @@ function refusal(err: unknown): { status: number; code: string; reason?: string 
  *   `ready`    — configured, and not a cross-site cookie request.
  *   `signedIn` — `ready`, then the access token, verified; the account and SESSION it
  *                names become the actor, whose sign-in `withActor` checks is live (0221).
+ *   `viewer`   — `signedIn` made optional, for a public read whose answer depends on who
+ *                asks: no credentials is a guest, not a 401.
  * Each answers null having already replied.
  */
 export function guards(deps: AuthRouteDeps) {
@@ -267,6 +269,35 @@ export function guards(deps: AuthRouteDeps) {
     return r;
   };
 
+  /**
+   * A sign-in that is OPTIONAL: for a public read whose answer depends on who asks — D1 and
+   * D2, where a project's description is a contractor's and its customer's to read (0305, the
+   * owner's answer AM). The DATABASE decides what the caller may read, from the account the
+   * transaction names; this only decides which account that is, and it never widens a guest.
+   *
+   *   no credentials                 a guest — the route reads on its pool, as nobody
+   *   a browser's cookie, cross-site a guest too: the credentials are ignored, never honoured
+   *                                  from another site — and the page still answers
+   *   sign-in not configured         a guest: a token nobody can check reads as no token
+   *   credentials that do not verify 401 with the verifier's code, so the app refreshes and
+   *                                  asks again rather than being shown less, silently
+   *   credentials that verify        the actor, whose sign-in `withActor` then checks is live
+   *                                  (0221): an ended one is 401 `session_revoked` from the
+   *                                  server's error handler, as on every signed-in route
+   *
+   * Returns null having already replied.
+   */
+  const viewer = async (req: FastifyRequest, reply: FastifyReply):
+    Promise<{ guest: true } | { guest: false; tx: TxPool; actor: Actor } | null> => {
+    if (!deps.auth || !deps.tx) return { guest: true };
+    if (crossSite(req, deps.auth.siteOrigin)) return { guest: true };
+    const token = accessToken(req);
+    if (token === null) return { guest: true };
+    const v = await deps.auth.verifier.verify(token);
+    if (!v.ok) { fail(reply, 401, v.code); return null; }
+    return { guest: false, tx: deps.tx, actor: { role: 'user', accountId: v.accountId, sessionId: v.sessionId } };
+  };
+
   /** A browser's sign-in cookies, expired: sent by every route that ends a sign-in, whatever the outcome. */
   const clearCookies = (req: FastifyRequest, reply: FastifyReply, auth: AuthDeps) => {
     if (isApp(req)) return;
@@ -275,7 +306,7 @@ export function guards(deps: AuthRouteDeps) {
       cookie(REFRESH_COOKIE, '', { path: REFRESH_PATH, maxAge: 0, secure: auth.secureCookies }),
     ]);
   };
-  return { ready, signedIn, elevated, clearCookies };
+  return { ready, signedIn, elevated, viewer, clearCookies };
 }
 
 export function registerAuthRoutes(app: FastifyInstance, deps: AuthRouteDeps): void {

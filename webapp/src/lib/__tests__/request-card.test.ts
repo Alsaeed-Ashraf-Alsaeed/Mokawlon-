@@ -117,6 +117,16 @@ describe("the card carries its pinned keys and nothing about the customer", () =
     expect(requestCardFromCore(core({ trades: [], details: "" }), { trades: [], city: null }).title).toBe("طلب مشروع");
   });
 
+  it("A WITHHELD BRIEF (0305) is `null` on the card and never becomes its heading", () => {
+    // The database gives the description to a contractor and the project's own customer only,
+    // and the website reads as nobody. The heading must not fall back to text the card may not
+    // print: without trades it is the generic one, and with trades the trades, as ever.
+    const withheld = requestCardFromCore(core({ trades: [], details: null }), { trades: [], city: null });
+    expect(withheld.details).toBeNull();
+    expect(withheld.title).toBe("طلب مشروع");
+    expect(requestCardFromCore(core({ details: null }), names).title).toBe("سباك · كهربائي");
+  });
+
   it("a Postgres card has NO readiness chip and says open, which is all its board holds", () => {
     const pg = requestCardFromCore(core(), names);
     expect(pg.readiness).toBeNull();
@@ -157,6 +167,10 @@ describe("the card as it renders", () => {
     // No brief, no paragraph — not an empty one.
     expect(html).not.toContain("line-clamp-2");
     expect(render({ ...empty, details: "نص" })).toContain("line-clamp-2");
+    // Withheld prints nothing either — no paragraph, and not the word null.
+    const withheld = render({ ...empty, details: null });
+    expect(withheld).not.toContain("line-clamp-2");
+    expect(withheld).not.toMatch(/null|NaN|undefined/);
   });
 
   it("a full card renders its link, heading, brief, place, budget and counts; the chip only when quotable", () => {

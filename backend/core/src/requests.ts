@@ -65,15 +65,17 @@
 //                 `specs` declared. Three spellings that look equivalent give
 //                 pass-everything, drop-everything and drop-the-undeclared.
 //
-// AND `details` IS PUBLISHED, WHICH IS PARITY AND STILL WORTH KNOWING. It is up
-// to 4,000 free characters and customers type phone numbers into it — the schema
-// already records, as measured fact at `0040_requests.sql`, that the sibling
-// free-text location field in production carries phone numbers and national-ID
-// shapes, and hides it from the reporting role for that reason. That mitigation
-// is analytics-scoped and does nothing for a response. Nothing in the import
-// scans `details` at all. It is filed for the owner rather than fixed here,
-// because scrubbing the semantics of free text is not something an API layer can
-// do — deciding who sees it is.
+// AND `details` IS THE VIEW'S TO GIVE, AND IT GIVES IT TO CONTRACTORS (0305). It is
+// up to 4,000 free characters and customers type phone numbers into it — the schema
+// records, as measured fact at `0040_requests.sql`, that the sibling free-text
+// location field in production carries phone numbers and national-ID shapes.
+// Scrubbing the meaning of free text is not something an API layer can do; deciding
+// who sees it is, and the owner decided (AM, 12 September): a signed-in contractor
+// and the project's own customer read it, and everybody else — a visitor, a search
+// engine, a customer browsing — reads `null`. `request_board` computes that from
+// the caller its transaction names, so this module has no flag to pass and none
+// to forget: called on the pool it answers as a guest, called inside `withActor`
+// it answers as that account. `search`, the same words folded, is withheld with it.
 import { type Queryer } from './contractors.ts';
 import {
   encodeCursor as encode, decodeCursor as decode, cursorFor, BadCursorError,
@@ -82,7 +84,12 @@ import {
 export interface RequestCard {
   id: string;
   slug: string | null;
-  details: string;
+  /**
+   * The customer's description — or `null` when the caller may not read it: only a contractor
+   * and the project's own customer may (0305). `null` is "withheld", never "empty": a
+   * description the customer left blank is `''`.
+   */
+  details: string | null;
   /**
    * The trade ids the customer chose, in their order — the card's HEADING (7a).
    *
@@ -207,7 +214,7 @@ function card(r: Record<string, unknown>): RequestCard {
   return {
     id: String(r.id),
     slug: str(r.slug),
-    details: String(r.details ?? ''),
+    details: str(r.details),
     trades: Array.isArray(r.trades) ? r.trades.map((t) => Number(t)) : [],
     photoCount: Number(r.photo_count ?? 0),
     cityId: num(r.city_id),
@@ -368,7 +375,9 @@ export const REQUEST_PAGE_SCHEMA = {
         type: 'object',
         properties: {
           id: { type: 'string' }, slug: { type: ['string', 'null'] },
-          details: { type: 'string' },
+          // `null` for a caller who may not read it (0305) — a nullable type, not an optional
+          // property: the card always SAYS whether the description was withheld.
+          details: { type: ['string', 'null'] },
           trades: { type: 'array', items: { type: 'integer' } },
           photoCount: { type: 'integer' },
           cityId: { type: ['integer', 'null'] },

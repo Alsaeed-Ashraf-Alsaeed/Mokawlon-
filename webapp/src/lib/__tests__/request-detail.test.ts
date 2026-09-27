@@ -3,7 +3,7 @@
 // المؤلف: السيد بدير
 import { describe, expect, it } from "vitest";
 import {
-  briefOf, detailFromRequest, pageActions, requestDetailFromCore, type RequestDetailView,
+  briefOf, detailFromRequest, metaDescription, pageActions, requestDetailFromCore, type RequestDetailView,
 } from "@/lib/models/requestDetail";
 import { askedServiceFromJson, requestTitle, type AskedServiceModel } from "@/lib/models/askedService";
 import { requestPageFromPostgres } from "@/lib/data/requestPagePostgres";
@@ -105,6 +105,27 @@ describe("the page's shape, from either database", () => {
       const widened = { ...core(), status } as Parameters<typeof requestDetailFromCore>[0];
       expect(requestDetailFromCore(widened, names).status, status).toBe("open");
     }
+  });
+
+  it("A WITHHELD BRIEF (0305) is `null` on the page and never its title", () => {
+    // The database gives the description to a contractor and the project's own customer only,
+    // and the website reads as nobody: `null`, which the page renders as the sign-in line, and a
+    // title that falls to the generic heading rather than to the text it may not print.
+    const withheld = requestDetailFromCore(core({ details: null }), { trades: [], city: null });
+    expect(withheld.details).toBeNull();
+    expect(withheld.title).toBe("طلب مشروع");
+    expect(requestDetailFromCore(core({ details: null }), names).title).toBe("سباك");
+    // An empty brief is not a withheld one: '' stays '', so the page tells them apart.
+    expect(requestDetailFromCore(core({ details: "" }), names).details).toBe("");
+  });
+
+  it("THE META DESCRIPTION — what a search engine prints — never carries a withheld brief", () => {
+    const withheld = requestDetailFromCore(core({ details: null }), names);
+    expect(metaDescription(withheld)).toBe("مشروع في الرياض يبحث صاحبه عن مقاول لتنفيذه.");
+    expect(metaDescription({ ...withheld, city: null })).toBe("مشروع يبحث صاحبه عن مقاول لتنفيذه.");
+    // The control: a brief the page shows is what the search result shows, cut at 155.
+    const long = "ب".repeat(200);
+    expect(metaDescription(requestDetailFromCore(core({ details: long }), names))).toBe("ب".repeat(155));
   });
 
   it("absence is null: no budget, no date, no city, no slug", () => {

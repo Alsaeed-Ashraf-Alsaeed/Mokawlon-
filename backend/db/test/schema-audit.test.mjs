@@ -2787,6 +2787,9 @@ describe('nothing is declared and then forgotten', () => {
       'request_edit_tells_applicants',                    // H4g-1c: an edit tells the applicants, a quarter hour at a time (0299)
       'request_withdraw_tells_applicants',                // H4h-2: a withdrawal tells the applicants (0300)
       'request_complete_tells_contractor',                // H4h-2: a completion tells the hire, once (0300)
+      // H5-0a: who reads a project's description, and its answers without the free text —
+      // called by `request_board`'s columns, as the reader (0305).
+      'request_details_visible', 'request_specs_without_text',
       'deny_change', 'touch_updated_at',                  // trigger functions
       'row_arrival',                                      // and the one that must not exempt the ETL
       'otp_issue', 'otp_verify', 'otp_bind_account',      // A1/A2, called by the API

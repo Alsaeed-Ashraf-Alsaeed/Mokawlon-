@@ -19,7 +19,12 @@
  * the maps link, the photos themselves, the moderation state and the spec answers. A card
  * links to the page, which is where a contractor decides.
  *
- * ## Two fields differ by database, and both are declared
+ * ## Three fields differ by database, and all three are declared
+ *
+ *  - `details`: a Postgres card carries the description only when the caller may read it —
+ *    a contractor or the project's own customer (0305, the owner's answer AM) — and `null`
+ *    otherwise. The website reads Postgres as nobody, so its Postgres board is `null`
+ *    throughout; the card prints no line then, and the page is where it is explained.
  *
  *  - `readiness`: the board's «جاهز للتسعير» chip is computed from the whole document —
  *    the spec answers above all — which D1 does not publish. A Postgres card says `null`
@@ -41,8 +46,11 @@ export interface RequestCardView {
   href: string;
   /** The chosen trades joined, or the first line of the details — `requestTitle`'s rule. */
   title: string;
-  /** The customer's brief. Free text, and the one field of theirs a card prints. */
-  details: string;
+  /**
+   * The customer's brief. Free text, and the one field of theirs a card prints — `null` when
+   * the database withheld it (Postgres: a guest, or a customer browsing; 0305).
+   */
+  details: string | null;
   /** The city as a person reads it, «مدينة غير محددة» when none is known. */
   place: string;
   /** The budget line, or `null` when the customer stated none. */
@@ -87,7 +95,9 @@ export function cardFromRequest(r: AskedServiceModel): RequestCardView {
 export function requestCardFromCore(
   c: CoreCard, names: { trades: string[]; city: string | null },
 ): RequestCardView {
-  const firstLine = c.details.split("\n")[0]?.trim() ?? "";
+  // Withheld is no first line: the title falls to the generic heading rather than to a
+  // brief the caller may not read.
+  const firstLine = (c.details ?? "").split("\n")[0]?.trim() ?? "";
   return {
     href: `/requests/${encodeURIComponent(c.slug ?? c.id)}`,
     // `requestTitle`'s rule, over the labels the catalogue gave: the trades, else the
