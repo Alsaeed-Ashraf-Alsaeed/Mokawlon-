@@ -1652,3 +1652,7 @@ The API board holds open projects only, and the chips that offer closed ones wer
 ## A check that asks "was this said?" must ask about this, not about its kind (rev, H5-1b-1)
 
 The quote's "told already" check looked in the customer's inbox for any non-system notice of type `serviceRequested` from the contractor about the project — a type the payment-plan doors also write, and every Firebase notice the ETL loads. It answered "somebody said something of this kind", not "this quote was announced", and a plan-shaped notice silenced a real first quote. Keep the answer on the thing it is about — the quote now records when its customer was told, written by its door alone — or key the probe on something only this event writes; and check a probe's key against every writer of what it reads, the loader included.
+
+## A clamp written field by field misses the fields inside a list (rev, H5-1b-3a)
+
+The cubit clamped every term of a quote "here as well as in the form" — price, duration, validity, each cost line, the VAT rate — and passed the milestones through as the form typed them, because they were a list rather than a field. The door's schema bounds every milestone's amount and duration too, so a stage typed with an extra zero lost the whole quote to a 400 that named no field, where Firestore had clamped it silently on read. Clamp a nested record through the one function that already bounds all of its fields — its model's fromJson — and take the list of bounds from the door's schema, nested ones included, not from the form's list of inputs.
