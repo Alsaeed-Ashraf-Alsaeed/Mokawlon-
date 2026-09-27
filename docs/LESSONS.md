@@ -1648,3 +1648,7 @@ The migration that gave quotes their milestones explained the gap it closed: the
 ## Ask the store what it holds, not the build what it is (rev, H5-0b-2c)
 
 The API board holds open projects only, and the chips that offer closed ones were hidden behind the build's API flag on the one page the batch touched — while the contractor's own «الطلبات» tab, the same board on a second page, kept them. A capability of the data belongs to the store that serves it: asked of the store, it is true or false with the store on every page at once, where a build flag has to be remembered page by page and is forgotten on the page nobody opened. Before gating a divergence, list every screen the data reaches by the read's callers, not by the page in hand.
+
+## A check that asks "was this said?" must ask about this, not about its kind (rev, H5-1b-1)
+
+The quote's "told already" check looked in the customer's inbox for any non-system notice of type `serviceRequested` from the contractor about the project — a type the payment-plan doors also write, and every Firebase notice the ETL loads. It answered "somebody said something of this kind", not "this quote was announced", and a plan-shaped notice silenced a real first quote. Keep the answer on the thing it is about — the quote now records when its customer was told, written by its door alone — or key the probe on something only this event writes; and check a probe's key against every writer of what it reads, the loader included.
