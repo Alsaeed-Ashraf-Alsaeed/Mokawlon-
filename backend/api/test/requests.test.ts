@@ -389,7 +389,8 @@ describe("the card carries the heading's trades and the photo COUNT (7a)", () =>
     await listRequests(db, {});
     const sql = seen[0].sql;
     assert.ok(/array_agg\(t\.trade_id ORDER BY t\.ordinal\)[\s\S]*FROM request_trades t WHERE t\.request_id = b\.id/.test(sql), sql);
-    assert.ok(/count\(\*\) FROM request_photos p WHERE p\.request_id = b\.id/.test(sql), sql);
+    // The SITE's photos, not the inspiration pictures too: the card's number on every path (rev, H5-0b-2b).
+    assert.ok(/count\(\*\) FROM request_photos p\s+WHERE p\.request_id = b\.id AND p\.kind = 'site'/.test(sql), sql);
     assert.ok(!/JOIN request_trades/.test(sql), 'the trades are joined, so a page can carry duplicates');
     assert.ok(!/p\.url/.test(sql), 'the statement selects a photo URL');
   });

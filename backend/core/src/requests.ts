@@ -105,7 +105,12 @@ export interface RequestCard {
    * the catalogue's to give.
    */
   trades: number[];
-  /** How many photos the request carries. The card prints the count, never the photos. */
+  /**
+   * How many SITE photographs the request carries — the card prints the count, never the photos.
+   * The site's, not the inspiration pictures too (rev, H5-0b-2b): a Firestore card counts `images`,
+   * which is the site's, and a project's page shows `sitePhotos`; counting both kinds here made one
+   * project read "5" on its board card and "2" on its page and on Firestore.
+   */
   photoCount: number;
   cityId: number | null;
   regionId: number | null;
@@ -335,6 +340,11 @@ export async function listRequests(
     // contractor offering that label. The load report counts those flags, so the operator sees how
     // many at cutover; the fix is a stored "had services, none mapped" mark that keeps such a
     // project off every trades filter, built with B, since both change `request_board`.
+    //
+    // AND THE CONTRACTOR'S SIDE OF THE SAME FLAG (rev, H5-0b-2b): `load/contractors.mjs` keeps an
+    // unknown label as free text, so a contractor whose EVERY label was unknown has no trades, the
+    // app has nothing to send as `trades`, and their «تناسب خدماتي» shows the whole board — where on
+    // Firebase their own labels narrowed it. Declared in the app's `RequestsReads` too.
     where.push(`(EXISTS (SELECT 1 FROM request_trades t
                           WHERE t.request_id = b.id
                             AND t.trade_id = ANY(${push(q.trades)}::smallint[]))
@@ -385,7 +395,8 @@ export async function listRequests(
             -- the same two tables the same way.
             , COALESCE((SELECT array_agg(t.trade_id ORDER BY t.ordinal)
                           FROM request_trades t WHERE t.request_id = b.id), '{}') AS trades
-            , (SELECT count(*) FROM request_photos p WHERE p.request_id = b.id) AS photo_count
+            , (SELECT count(*) FROM request_photos p
+                WHERE p.request_id = b.id AND p.kind = 'site') AS photo_count
        -- ::text, AND THIS IS THE WHOLE OF THE PAGING FIX. (No backticks in this
        -- comment: it lives inside a template literal, and my first draft ended
        -- the string with one.)

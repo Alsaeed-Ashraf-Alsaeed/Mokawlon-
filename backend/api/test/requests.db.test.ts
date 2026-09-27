@@ -308,7 +308,9 @@ describe('the board serves what it is given, newest first', () => {
           WHERE r.slug = 'd1-fixture-0' ORDER BY t.ordinal`)).rows.map((r) => Number(r.trade_id));
       assert.equal(wantTrades.length, 2, `CONTROL: the fixture has ${wantTrades.length} trades`);
       assert.deepEqual(withBoth.trades, wantTrades, 'the card lost the order the customer chose');
-      assert.equal(withBoth.photoCount, 2);
+      // ONE: the fixture holds a site photo and an inspiration picture, and the card counts the
+      // SITE's — what a Firestore card and the project's page count (rev, H5-0b-2b).
+      assert.equal(withBoth.photoCount, 1);
       const noPhotos = all.items.find((r) => r.slug === 'd1-fixture-1');
       assert.equal(noPhotos?.photoCount, 0, 'a request with no photos counted some');
       assert.equal(noPhotos?.trades.length, 1);
