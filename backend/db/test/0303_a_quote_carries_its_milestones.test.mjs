@@ -2,6 +2,11 @@
 // found by the project; the whole list replaced in order; nothing for anybody else, one answer;
 // a hired quote frozen by name; the ceiling, a repeated key and a malformed list refused before a
 // row moves; and the door the app's alone.
+//
+// A CORRECTION TO THE MIGRATION'S HEADER, which stays as applied because its sha is recorded: it says
+// the app role's column grants lock `application_id`, so no INSERT could name a quote. They do not —
+// the app role can insert a milestone directly (rev, H5-1a, measured) — and the write defence is
+// `trg_proposed_stages_offer`, pinned in `as-the-app-role.test.mjs`. What was missing was a route.
 import { test, before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import pg from 'pg';

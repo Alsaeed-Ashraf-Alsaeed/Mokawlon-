@@ -491,7 +491,7 @@ purpose — an echoed entry does not say which of its halves it means.
 
 **A quote carries its milestones** (H5-1a, 0303). A contractor may bid in milestones — «كم، ومتى،
 وعلى ماذا», the plan's `proposedStages`, at most twelve — and `proposed_stages` (0040) had no writer
-the app role could reach: its column grants lock `application_id`, and D13 took no milestones. So
+a route could reach: D13 took no milestones and no reader returned them. So
 `PUT /api/v1/requests/:id/applications/me` now takes `proposedStages` in order, each
 `{stageKey, title, amount?, durationDays?, note?}` under the table's own limits, and
 `quote_stages_set` replaces the list whole in the same save. A re-file that sends none is a
@@ -499,6 +499,14 @@ lump-sum bid, as every omitted term lands on its default. A list the door refuse
 is 422 `duplicate_stage` — rolls the quote back with it: a first filing leaves no quote, a re-file
 the old terms. Every quote reader (D11, D12, D18, D19) answers `proposedStages`, and the policy on
 `proposed_stages` admits exactly the audience that can see the quote.
+
+**THE WRITE DEFENCE IS THE TRIGGER, not a grant** (rev, H5-1a). 0303's header says the app role's
+column grants lock `application_id`, so it could not insert a milestone; that is false — the app role
+holds INSERT on every column, and the contractor can insert one directly. `proposed_stages_party` is an
+ALL policy that admits the CUSTOMER too, so the one thing keeping a customer out of a contractor's
+milestones is `trg_proposed_stages_offer` (0040), pinned in `as-the-app-role.test.mjs`. Do not weaken
+it on the strength of a lock that does not exist. The header stays as it was applied (its sha is
+recorded); this paragraph is the correction.
 
 **A moderator's second factor (A7) needs `TOTP_KEK`**: 32 bytes of base64, kept with
 the other secrets. Unset, `POST /api/v1/auth/elevate` alone answers 503

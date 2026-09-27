@@ -189,7 +189,9 @@ export async function fileQuote(
     filed = { id: String(existing.id), isNew: false, status: String(saved.status) };
   }
 
-  // THE MILESTONES, through the one writer that reaches them (0303) — replaced whole, so a re-file
+  // THE MILESTONES, through the door (0303). Not the only path to the table — the app role can write
+  // it directly, and `trg_proposed_stages_offer` is what keeps a customer out — but the one that gives
+  // the save its named refusals and its one-save rule. Replaced whole, so a re-file
   // sending none leaves a lump-sum bid, as every other omitted term lands on its default.
   const { rows: [st] } = await tx.query(
     'SELECT outcome FROM quote_stages_set($1, $2::jsonb)', [requestId, JSON.stringify(draft.proposedStages ?? [])]);
