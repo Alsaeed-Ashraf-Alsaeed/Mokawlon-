@@ -355,7 +355,9 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
           message: { type: 'string', maxLength: 1000 },
           price: { type: 'number', minimum: 0, maximum: 100000000 },
           durationDays: { type: 'integer', minimum: 0, maximum: 3650 },
-          validDays: { type: 'integer', minimum: 0, maximum: 365 },
+          // 3650, as the column (0040), Firebase's rule and both forms allow — 365 here refused a
+          // migrated quote's validity on its first re-file (H5-1b-3).
+          validDays: { type: 'integer', minimum: 0, maximum: 3650 },
           // ENUMS, not free text, and the values are `quote_materials` and `quote_vat`.
           // Declared here so a wrong one is a 400 naming the field rather than a 22P02 the
           // API maps to nothing, which is a 500.

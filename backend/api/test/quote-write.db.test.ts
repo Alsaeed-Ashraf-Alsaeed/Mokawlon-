@@ -156,6 +156,8 @@ const JOBS = [
   'تبليط ممرات الحديقة ببلاط متداخل وتركيب بردورات',
   'تركيب نظام كاميرات مراقبة وإنذار للفيلا',
   'إنشاء مسبح خارجي صغير مع غرفة مضخات',
+  // One more for H5-1b-3a's validity bound.
+  'تركيب واجهات زجاجية للمحل التجاري مع باب أوتوماتيكي',
 ];
 let n = 0;
 /** A project the moderator has opened, which is the only state a quote may be filed against. */
@@ -230,6 +232,17 @@ describe('filing a quote (D13)', () => {
     // A re-file — a typo fixed, a price changed — is the same quote: no second «عرض جديد».
     assert.equal((await quote(app, contractor, id, { price: 39000 })).json().isNew, false);
     assert.equal((await told()).length, 1, 'a re-file was announced as a new quote');
+    await app.close();
+  });
+
+  test('A QUOTE VALID FOR UP TO TEN YEARS FILES — the column\'s, Firebase\'s and both forms\' bound — and a day more is refused by the schema (H5-1b-3a)', async (t) => {
+    if (needDb(t)) return;
+    const app = serve();
+    const id = await openProject(app);
+    assert.deepEqual(refusal(await quote(app, contractor, id, { validDays: 3651 })).status, 400, 'a validity past the column\'s bound reached the database');
+    const res = await quote(app, contractor, id, { validDays: 3650 });
+    assert.equal(res.statusCode, 200, res.body);
+    assert.equal((await mine(app, contractor, id)).json().validDays, 3650, 'a migrated quote\'s validity was refused on its re-file');
     await app.close();
   });
 
