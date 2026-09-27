@@ -120,10 +120,19 @@ class ApiClient {
   /// sent as a repeated key (`categories=a&categories=b`), which is how the
   /// API takes a plural. With [auth] the bearer is attached and a
   /// `token_expired` is refreshed once.
+  ///
+  /// [authIfSignedIn] is the OPTIONAL sign-in (H5-0b-2a), for a public read whose
+  /// answer depends on who asks — the projects board and a project's page, whose
+  /// description is a contractor's to read (0305). The bearer goes when there is a
+  /// session and nothing goes when there is not; the refresh rules are [auth]'s.
+  /// What differs is the end: a session the refresh or the database ends is ended
+  /// here as ever — cleared, reported — and the request is then asked again AS A
+  /// GUEST, so a board never fails because a sign-in lapsed.
   Future<Map<String, dynamic>> getJson(
     String path, {
     Map<String, Object?> query = const <String, Object?>{},
     bool auth = false,
+    bool authIfSignedIn = false,
   }) async {
     // Widening the map to carry a repeated key spent the refusal the old
     // `Map<String, String?>` gave for free: a wrong-typed value (an int, a
@@ -142,7 +151,8 @@ class ApiClient {
     }
     final Uri base = Uri.parse('$baseUrl$path');
     final Uri url = params.isEmpty ? base : base.replace(queryParameters: params);
-    return _send((Map<String, String> headers) => _client.get(url, headers: headers), auth: auth);
+    return _send((Map<String, String> headers) => _client.get(url, headers: headers),
+        auth: auth, optional: authIfSignedIn);
   }
 
   /// `POST path` with a JSON body, decoded. [auth] attaches the bearer; a
@@ -191,14 +201,24 @@ class ApiClient {
   Future<Map<String, dynamic>> _send(
     Future<http.Response> Function(Map<String, String> headers) issue, {
     required bool auth,
+    bool optional = false,
     bool noContent = false,
   }) async {
+    // Whether the LAST attempt carried a bearer. For [auth] it always did — an
+    // attempt without one throws — but for an [optional] sign-in it can change
+    // between attempts: a session ended mid-request is asked again unsigned.
+    bool signed = false;
     Future<http.Response> attempt() async {
       final Map<String, String> headers = <String, String>{..._headers};
-      if (auth) {
+      signed = false;
+      if (auth || optional) {
         final Tokens? t = await _currentTokens();
-        if (t == null) throw const ApiException(401, 'unauthenticated');
-        headers['Authorization'] = 'Bearer ${t.accessToken}';
+        if (t != null) {
+          headers['Authorization'] = 'Bearer ${t.accessToken}';
+          signed = true;
+        } else if (auth) {
+          throw const ApiException(401, 'unauthenticated');
+        }
       }
       try {
         return await issue(headers).timeout(timeout);
@@ -208,20 +228,25 @@ class ApiClient {
     }
 
     http.Response response = await attempt();
-    if (auth && response.statusCode == 401 && _tryRefresh.contains(_codeOf(response))) {
+    if (signed && response.statusCode == 401 && _tryRefresh.contains(_codeOf(response))) {
       // Refused → the session is over; unreachable → this request failed. The
       // same rule as `_currentTokens`, in ONE place (55a fix 2, c8: the collapse
-      // happened twice because the decision lived in two).
-      if (await _refreshOrThrow() == null) throw const ApiException(401, 'session_revoked');
+      // happened twice because the decision lived in two). An OPTIONAL sign-in's
+      // refused refresh has cleared the store, so its retry goes as a guest.
+      if (await _refreshOrThrow() == null && !optional) throw const ApiException(401, 'session_revoked');
       response = await attempt();
     }
     // A signed-in request the DATABASE refused because the session is over. Until
     // 58a only a refused REFRESH ended a session: a request answered
     // `session_revoked` left the tokens in place, and every call failed the same
-    // way until the access token went stale.
-    if (auth && response.statusCode == 401) {
+    // way until the access token went stale. An optional sign-in is then asked
+    // once more, unsigned — the store is empty now, so it cannot loop.
+    if (signed && response.statusCode == 401) {
       final String? code = _codeOf(response);
-      if (code != null && _sessionOver.contains(code)) await _endSession(code);
+      if (code != null && _sessionOver.contains(code)) {
+        await _endSession(code);
+        if (optional) response = await attempt();
+      }
     }
     if (noContent && response.statusCode >= 200 && response.statusCode < 300 && response.bodyBytes.isEmpty) {
       return const <String, dynamic>{};
