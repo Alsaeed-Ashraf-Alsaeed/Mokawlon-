@@ -11,6 +11,24 @@ import '../project_plan/plan_widgets.dart';
 import '../../../styles/app_theme.dart';
 import '../../../styles/my_style.dart';
 
+/// What is wrong with a staged bid's milestones, as the sentence the sheet shows — or null.
+///
+/// A milestone with no name is a row the contractor started and did not finish, and it would reach
+/// the customer as «مرحلة». Its amount and its duration are held where the whole quote's own are
+/// (`kMaxQuotePrice`, `kMaxQuoteDurationDays`): past them the API refuses the WHOLE save with a
+/// sentence that names no field, and one extra zero typed on one stage loses the quote (rev,
+/// H5-1b-3a). Said here, by name, before anything is sent.
+String? stageProblem(List<ProposedStage> stages) {
+  for (final ProposedStage stage in stages) {
+    if (stage.title.trim().isEmpty) return 'اكتب اسمًا لكل مرحلة في عرضك';
+    if (stage.amount < 0 || stage.amount > kMaxQuotePrice) return 'اكتب مبلغًا صحيحًا لكل مرحلة';
+    if (stage.durationDays < 0 || stage.durationDays > kMaxQuoteDurationDays) {
+      return 'اكتب مدة صحيحة بالأيام لكل مرحلة';
+    }
+  }
+  return null;
+}
+
 /// A new milestone's id: one no milestone on the list carries.
 ///
 /// Minted from the largest `p<n>` in use, never from the list's length — after «p2» is removed

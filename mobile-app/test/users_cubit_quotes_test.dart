@@ -7,8 +7,14 @@
 // API — the cubit does neither, so the customer is told once; on one that does not — Firestore —
 // it does both, as it always has. A row the API answered is filed with no Firestore read in front
 // of it, and the API's refusal reaches the sheet as its sentence.
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:real_state/data/api/api_client.dart';
+import 'package:real_state/data/api/quotes_api.dart';
+import 'package:real_state/data/api/tokens.dart';
 import 'package:real_state/data/api/contractor_quotes.dart';
 import 'package:real_state/data/models/asked_service_model.dart';
 import 'package:real_state/data/models/company_model.dart';
@@ -159,6 +165,36 @@ void main() {
     await expectLater(s.cubit.applyToAskedServiceFromCubit(askedService: _apiRow(), message: 'عرض'),
         throwsA(isA<StateError>().having((StateError e) => e.message, 'message', 'لم يعد هذا الطلب يستقبل عروضًا')));
     expect(s.cubit.bell.told, isEmpty);
+  });
+
+  // Rev's instrument (H5-1b-3a F1): the REAL QuotesApi over a client that records the body. The
+  // milestones are the one part of a quote the cubit sent as given, and one typed past D13's bounds
+  // lost the whole save to a 400 naming no field.
+  test('MILESTONES TYPED PAST D13\'S BOUNDS leave the phone clamped — the body the API receives says 100,000,000 riyals and 3,650 days, not what was typed', () async {
+    Map<String, dynamic>? sent;
+    final QuotesApi api = QuotesApi(ApiClient(
+      baseUrl: 'https://mokawlon.test/api/v1', build: '34', platform: 'android',
+      tokens: MemoryTokenStore(Tokens(accountId: 'a', accessToken: 'acc', accessExpiresAt: DateTime.utc(2027),
+          refreshToken: 'ref', refreshValidUntil: DateTime.utc(2027))),
+      client: MockClient((http.Request req) async {
+        sent = jsonDecode(req.body) as Map<String, dynamic>;
+        return http.Response(jsonEncode(<String, dynamic>{'id': 'q', 'isNew': true, 'status': 'pending'}), 200,
+            headers: <String, String>{'content-type': 'application/json; charset=utf-8'});
+      }),
+    ));
+    final _Firestore fs = _Firestore();
+    final _Contractor cubit = _Contractor(_Bell())
+      ..usersFirestore = fs
+      ..contractorQuotes = api
+      ..currentUserModel = _contractorModel();
+    await cubit.applyToAskedServiceFromCubit(askedService: _apiRow(), message: 'عرض', price: 42000, proposedStages: <ProposedStage>[
+      ProposedStage(id: 'p1', title: 'الأساسات', amount: 150000000, durationDays: 4000),
+      ProposedStage(id: 'p2', title: 'التشطيب', amount: 22000, durationDays: 20),
+    ]);
+    expect(sent!['proposedStages'], <Map<String, dynamic>>[
+      <String, dynamic>{'stageKey': 'p1', 'title': 'الأساسات', 'amount': 100000000, 'durationDays': 3650, 'note': ''},
+      <String, dynamic>{'stageKey': 'p2', 'title': 'التشطيب', 'amount': 22000, 'durationDays': 20, 'note': ''},
+    ]);
   });
 
   test('FIRESTORE KEEPS THE PHONE\'S DUTIES: it neither tells nor times, and its rounds and visits are wired', () {

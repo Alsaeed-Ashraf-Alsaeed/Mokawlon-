@@ -43,8 +43,12 @@ class _Quotes implements ContractorQuotes {
     return mine;
   }
 
+  int filed = 0;
   @override
-  Future<bool> fileQuote(AskedService project, ServiceApplication application) async => true;
+  Future<bool> fileQuote(AskedService project, ServiceApplication application) async {
+    filed++;
+    return true;
+  }
 }
 
 class _Bell implements NotificationsFirestore {
@@ -143,6 +147,36 @@ void main() {
     expect(find.byType(PlanEntryCard), findsNothing);
     await _pump(tester, _firestoreRow(), _Contractor(_Quotes(negotiates: true, mine: _approved())));
     expect(find.byType(PlanEntryCard), findsOneWidget);
+  });
+
+  // The call the sheet makes, driven — not the helper alone (rev, H5-1b-3a F1): a milestone typed
+  // past the quote's own bounds is named on the sheet, and nothing is filed.
+  testWidgets('THE SHEET names a milestone typed past the quote\'s bounds — an extra zero on one stage\'s price — and files nothing', (WidgetTester tester) async {
+    isGuestUser = false;
+    final _Quotes quotes = _Quotes(negotiates: false);
+    await _pump(tester, _apiRow(), _Contractor(quotes));
+    await tester.tap(find.text('تقديم عرض سعر'));
+    for (int i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    Finder field(String hint) => find.byWidgetPredicate((Widget w) => w is TextField && w.decoration?.hintText == hint);
+    Future<void> type(Finder f, String text) async {
+      await tester.ensureVisible(f);
+      await tester.enterText(f, text);
+      await tester.pump();
+    }
+
+    await type(field('خبرتك، وكيف ستنفذ المشروع، وما يشمله السعر'), 'أنفذ العمل خلال شهر بجودة عالية');
+    await tester.ensureVisible(find.text('عرض على مراحل'));
+    await tester.tap(find.text('عرض على مراحل'));
+    await tester.pump();
+    await type(field('اسم المرحلة'), 'الأساسات');
+    await type(field('السعر').last, '150000000');
+    await tester.ensureVisible(find.text('إرسال العرض'));
+    await tester.tap(find.text('إرسال العرض'));
+    await tester.pump();
+    expect(find.text('اكتب مبلغًا صحيحًا لكل مرحلة'), findsOneWidget);
+    expect(quotes.filed, 0, reason: 'a quote the API would refuse whole was sent');
   });
 
   testWidgets('A GUEST on an API row is drawn nothing by the section, and nothing is asked', (WidgetTester tester) async {

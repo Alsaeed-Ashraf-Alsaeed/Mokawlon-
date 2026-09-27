@@ -1248,7 +1248,13 @@ class UsersCubit extends Cubit<UserStates> {
       costOther: _safeMoney(costOther),
       vat: vat,
       vatRate: vatRate <= 0 ? 0 : (vatRate > kMaxVatRate ? kMaxVatRate : vatRate),
-      proposedStages: proposedStages,
+      // The milestones too, where every other term is clamped (rev, H5-1b-3a): each through
+      // `ProposedStage.fromJson`, the one clamp for every field of a stage, and no more than the
+      // twelve the API takes. Unclamped, one typed past D13's bounds lost the whole save to a 400.
+      proposedStages: <ProposedStage>[
+        for (final ProposedStage stage in proposedStages.take(kMaxProposedStages))
+          ProposedStage.fromJson(stage.toJson()),
+      ],
     );
 
     final bool isNew;

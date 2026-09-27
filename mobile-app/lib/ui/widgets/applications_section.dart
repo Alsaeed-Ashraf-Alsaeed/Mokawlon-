@@ -588,14 +588,13 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
                 return;
               }
 
-              // A milestone with no name is a row the contractor started and
-              // did not finish, and it would reach the customer as «مرحلة».
-              for (final ProposedStage stage in _stages) {
-                if (stage.title.trim().isEmpty) {
-                  setSheetState(
-                      () => formError = 'اكتب اسمًا لكل مرحلة في عرضك');
-                  return;
-                }
+              // Every milestone named, and priced and timed within the quote's
+              // own bounds (`stageProblem`) — said here, by name, rather than
+              // refused by the API as a whole save.
+              final String? stageError = stageProblem(_stages);
+              if (stageError != null) {
+                setSheetState(() => formError = stageError);
+                return;
               }
 
               setSheetState(() {
