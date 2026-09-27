@@ -134,6 +134,10 @@ class ApiClient {
     bool auth = false,
     bool authIfSignedIn = false,
   }) async {
+    // ONE OR THE OTHER (rev, H5-0b-2a): with both, a refused refresh reaches the second attempt
+    // with no token and the signed path's `unauthenticated` answers where its contract is
+    // `session_revoked`. Nothing asks for both; this keeps it that way.
+    assert(!(auth && authIfSignedIn), 'getJson: a request is signed or optionally signed, not both');
     // Widening the map to carry a repeated key spent the refusal the old
     // `Map<String, String?>` gave for free: a wrong-typed value (an int, a
     // `List<dynamic>`) was a compile error and would now vanish from the URL —
@@ -236,6 +240,14 @@ class ApiClient {
       if (await _refreshOrThrow() == null && !optional) throw const ApiException(401, 'session_revoked');
       response = await attempt();
     }
+    // WHICH 401s DOWNGRADE AN OPTIONAL SIGN-IN TO A GUEST, and which are thrown (rev, H5-0b-2a).
+    // The server's 401 codes on a public read that was presented a token are `token_expired` and
+    // `token_invalid` (the verifier's only two, backend/api/src/tokens.ts) and `session_revoked`
+    // (`isSessionEnded`: one message for revoked, expired, deleted and suspended sessions alike) —
+    // [_tryRefresh] and [_sessionOver] hold all three. A code in NEITHER is thrown, not downgraded:
+    // the server's own rule is "never shown less, silently", so a new server 401 fails the board
+    // loudly until it is placed in one of the two sets here, deliberately.
+    //
     // A signed-in request the DATABASE refused because the session is over. Until
     // 58a only a refused REFRESH ended a session: a request answered
     // `session_revoked` left the tokens in place, and every call failed the same

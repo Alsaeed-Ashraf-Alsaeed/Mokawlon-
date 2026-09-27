@@ -51,6 +51,8 @@ class _Rig {
 bool _isRefresh(http.Request req) => req.url.path.endsWith('/auth/refresh');
 
 void main() {
+  _followUps();
+
   test('NO SESSION: nothing is attached, and the board answers — not a 401 unauthenticated', () async {
     final _Rig r = _Rig((_) => _ok(<String, dynamic>{'items': <dynamic>[]}));
     expect((await r.client.getJson('/requests', authIfSignedIn: true))['items'], isEmpty);
@@ -138,6 +140,25 @@ void main() {
     expect(await r.store.read(), isNotNull, reason: 'an unreachable refresh must not sign the phone out');
     expect(r.ended, isEmpty);
     expect(r.bearers, <String?>['Bearer acc']);
+  });
+}
+
+void _followUps() {
+  test('A 401 IN NEITHER SET is thrown on the signed attempt, and the session is NOT ended — a new server code fails loudly rather than showing a guest less (rev, H5-0b-2a)', () async {
+    final _Rig r = _Rig((http.Request req) => req.headers['Authorization'] == null
+        ? _ok(<String, dynamic>{'who': 'guest'})
+        : _refuse(401, 'account_suspended'), signedIn: _tokens());
+    await expectLater(r.client.getJson('/requests', authIfSignedIn: true),
+        throwsA(isA<ApiException>().having((ApiException e) => e.code, 'code', 'account_suspended')));
+    expect(r.bearers, <String?>['Bearer acc'], reason: 'no guest retry for a code nobody placed');
+    expect(await r.store.read(), isNotNull);
+    expect(r.ended, isEmpty);
+  });
+
+  test('BOTH FLAGS AT ONCE is refused at the call, not answered with the signed path\'s wrong code (rev, H5-0b-2a)', () async {
+    final _Rig r = _Rig((_) => _ok(<String, dynamic>{}), signedIn: _tokens());
+    await expectLater(r.client.getJson('/requests', auth: true, authIfSignedIn: true), throwsA(isA<AssertionError>()));
+    expect(r.seen, isEmpty, reason: 'refused before anything was sent');
   });
 }
 
