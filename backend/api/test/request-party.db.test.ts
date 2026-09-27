@@ -205,6 +205,22 @@ describe('H5-1b-2: a project off the board is its parties\' to open (D2)', () =>
     } finally { await app.close(); }
   });
 
+  test('THE CUSTOMER MUST BE LIVE: a deleted customer\'s project is no party\'s page — the hired contractor\'s included — and it is theirs again when the account is (rev, H5-1b-2)', async (t) => {
+    if (needDb(t)) return; const app = serve();
+    const live = async (deleted: boolean) => {
+      await owner!.query('BEGIN');
+      await owner!.query("SELECT set_config('app.role', 'etl', true)");
+      await owner!.query(`UPDATE accounts SET deleted_at = ${deleted ? 'now()' : 'NULL'} WHERE id = $1`, [customer.id]);
+      await owner!.query('COMMIT');
+    };
+    try {
+      await live(true);
+      assert.equal((await page(app, hiredId, quoter.headers)).statusCode, 404, 'a gone customer\'s project reached a party');
+      await live(false);
+      assert.equal((await page(app, hiredId, quoter.headers)).statusCode, 200, 'the control: the same party, the customer live');
+    } finally { await live(false); await app.close(); }
+  });
+
   test('CORE\'S PUBLIC READ — THE WEBSITE\'S — IS UNTOUCHED: it answers null for the finished project even as its party, and the party read answers', async (t) => {
     if (needDb(t)) return;
     const actor = { role: 'user' as const, accountId: quoter.id, sessionId: await session(quoter) };

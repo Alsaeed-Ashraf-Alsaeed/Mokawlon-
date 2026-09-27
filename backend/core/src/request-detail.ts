@@ -268,8 +268,11 @@ export async function requestById(
  * a quote on it, whatever became of the quote — the people «عروضي», «طلباتي» and a notice's tap
  * bring back to a project after it is closed, hired or finished. Nobody else: a project leaves the
  * page for everyone else when it leaves the board, and `pending` or `rejected` is never a party
- * read (the customer's own are D10's). The row policy agrees (`requests_board` admits these
- * statuses); the party is THIS predicate's to decide.
+ * read (the customer's own are D10's). The party is THIS predicate's to decide; the row policy
+ * (`requests_board`) admits these statuses — AND, for anyone but the customer, only while the
+ * customer's account is live: a deleted or suspended customer's project is no party's page, the
+ * hired contractor's included, until a suspension ends (rev, H5-1b-2). That is how every read here
+ * hides a gone or suspended account's content; the plan and the chat stay the working channels.
  *
  * THE DESCRIPTION IS GATED AS THE BOARD GATES IT (0305): a party is a contractor or the customer,
  * so `request_details_visible` answers yes for every party today — and it is still the function's

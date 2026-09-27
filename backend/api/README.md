@@ -558,7 +558,9 @@ contractor who filed a quote on it, whatever became of the quote, read it as the
 what a stranger does), no location, no customer — with its `status`, which the page now carries
 (`open` on the board). Nobody else does: a contractor who never quoted, another customer and a guest
 get the board's one answer, 404; `pending` and `rejected` are never a party read (the customer's own
-are D10's), nor is a withdrawn project. Core's public `resolveRequest` / `requestById` are untouched,
+are D10's), nor is a withdrawn project — nor, for anyone but the customer, the project of a customer
+whose account is deleted or suspended: the row policy's liveness arm hides it from the hired
+contractor too, until a suspension ends, as it hides that account's content everywhere. Core's public `resolveRequest` / `requestById` are untouched,
 so the website's public page — which calls them — never answers a party's row.
 
 **A moderator's second factor (A7) needs `TOTP_KEK`**: 32 bytes of base64, kept with
