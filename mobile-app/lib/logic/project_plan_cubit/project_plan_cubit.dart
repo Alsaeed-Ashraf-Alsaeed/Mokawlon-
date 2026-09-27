@@ -29,6 +29,7 @@ class ProjectPlanCubit extends Cubit<ProjectPlanStates> {
     required this.contractorName,
     required this.viewerPhone,
     this.viewerName = '',
+    this.viewerSide = '',
     ProjectPlanFirestore? firestore,
     PlanStore? store,
     NotificationsFirestore? notifications,
@@ -129,20 +130,50 @@ class ProjectPlanCubit extends Cubit<ProjectPlanStates> {
   /// cannot be stored.
   final String viewerName;
 
-  /// The two roles are decided by comparing phone numbers held on the client.
+  /// The two roles: the side the store names once a schedule is read (the API's
+  /// `myRole`), else the side the page was opened as ([viewerSide]), else — on
+  /// Firestore — a comparison of phone numbers held on the client.
   ///
-  /// That is not authentication and is not treated as such — it only decides
-  /// which buttons to draw. The security model for this feature is mutual
-  /// visibility: every move either side makes shows up on the other side's
-  /// screen, so a party who moves a stage they had no business moving is
-  /// immediately visible to the person it affects. On Firestore, with no
-  /// Firebase Auth, there is nothing stronger available, and pretending
-  /// otherwise would be worse than saying it plainly. On the API every door
-  /// checks which party is calling; these still only decide what is drawn.
-  bool get isCustomer => viewerPhone.isNotEmpty && viewerPhone == customerPhone;
+  /// None of it is authentication, and none is treated as such — it only
+  /// decides which buttons to draw. On the API every door checks the party
+  /// itself (0267: the other party is refused by name, a stranger is told there
+  /// is no schedule). On Firestore the security model is mutual visibility:
+  /// every move either side makes shows up on the other side's screen, so a
+  /// party who moves a stage they had no business moving is immediately
+  /// visible to the person it affects.
+  bool get isCustomer => _side.isNotEmpty
+      ? _side == 'customer'
+      : viewerPhone.isNotEmpty && viewerPhone == customerPhone;
 
-  bool get isContractor =>
-      viewerPhone.isNotEmpty && viewerPhone == contractorPhone;
+  bool get isContractor => _side.isNotEmpty
+      ? _side == 'contractor'
+      : viewerPhone.isNotEmpty && viewerPhone == contractorPhone;
+
+  /// The viewer's side as the page knows it (E-2): `customer` or `contractor`
+  /// when the project page drew the plan card for its owner or for the hired
+  /// contractor on a project the API answered — where neither party's phone is
+  /// on the quote to compare. `''` everywhere else, and then the phones decide,
+  /// as they always have on Firestore.
+  final String viewerSide;
+
+  /// The side the store itself named ([ProjectPlan.myRole], E1), which wins over
+  /// [viewerSide] once a schedule has been read. `''` until then, and always on
+  /// Firestore, whose schedule names no side.
+  String _storeSide = '';
+
+  String get _side => _storeSide.isNotEmpty ? _storeSide : viewerSide;
+
+  /// Remembers the side a schedule from the store names, if it names one.
+  void _learnSide(ProjectPlan? plan) {
+    final String role = plan?.myRole ?? '';
+    if (role == 'customer' || role == 'contractor') _storeSide = role;
+  }
+
+  /// Whether a submitted milestone can carry photographs here (`PlanStore.takesPhotos`).
+  bool get takesPhotos => _store.takesPhotos;
+
+  /// Whether the completion ratings are filed here (`PlanStore.ratesAtCompletion`).
+  bool get ratesAtCompletion => _store.ratesAtCompletion;
 
   /// Guests, and anyone who is neither participant, get a read-only view.
   bool get isParticipant => isCustomer || isContractor;
@@ -177,6 +208,7 @@ class ProjectPlanCubit extends Cubit<ProjectPlanStates> {
       final ProjectPlan? plan = await _store.fetch();
       // The page can be gone by the time the read returns.
       if (isClosed) return;
+      _learnSide(plan);
       emit(ProjectPlanReady(plan: plan));
     } catch (e, s) {
       _logError('load', e, s);
@@ -369,6 +401,7 @@ class ProjectPlanCubit extends Cubit<ProjectPlanStates> {
     try {
       final ProjectPlan? fresh = await _store.fetch();
       if (isClosed || fresh == null) return;
+      _learnSide(fresh);
       emit(ProjectPlanReady(plan: fresh));
     } catch (e, s) {
       _logError('_readBack', e, s);
@@ -412,6 +445,9 @@ class ProjectPlanCubit extends Cubit<ProjectPlanStates> {
     // The role is re-derived here rather than trusted from the caller, so a UI
     // bug cannot let one party file a rating in the other's name.
     if (asCustomer ? !isCustomer : !isContractor) return false;
+    // A store that files no completion ratings (the API's, until E-4) is never
+    // handed one: the default [_rate] would write it to Firestore.
+    if (!_store.ratesAtCompletion) return false;
     if (!plan.shouldRequestRatingFrom(asCustomer: asCustomer)) return false;
     if (!rate.isFinite || rate <= 0 || rate > 5) return false;
 

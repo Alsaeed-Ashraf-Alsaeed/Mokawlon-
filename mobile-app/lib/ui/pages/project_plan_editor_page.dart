@@ -112,6 +112,10 @@ class _ProjectPlanEditorPageState extends State<ProjectPlanEditorPage> {
   }
 
   void _addStage() {
+    if (_drafts.length >= ProjectPlan.maxStages) {
+      setState(() => _error = 'يمكن تقسيم الخطة إلى ${ProjectPlan.maxStages} مرحلة كحد أقصى');
+      return;
+    }
     setState(() {
       _nextId++;
       _drafts.add(_StageDraft(

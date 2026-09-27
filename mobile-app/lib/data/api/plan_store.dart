@@ -28,6 +28,16 @@ abstract class PlanStore {
   /// E-1 NEW-2).
   num? get maxStageAmount;
 
+  /// Whether a submitted milestone can carry photographs through this store. The page offers
+  /// the picker only where they can be attached (E-2); on the API they are checked uploads
+  /// attached through E5, which is a batch of its own.
+  bool get takesPhotos;
+
+  /// Whether the completion ratings — the customer's of the contractor, the contractor's of the
+  /// customer — are filed through this store's project. The page offers the stars only where
+  /// they can be filed (E-2); on the API they are E-4's.
+  bool get ratesAtCompletion;
+
   /// The schedule, or `null` when none is drafted yet.
   Future<ProjectPlan?> fetch();
 

@@ -156,13 +156,6 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
   /// customer's — show the quotes and leave the negotiation out rather than aim it elsewhere.
   bool get _negotiates => _usersCubit.quotesNegotiate;
 
-  /// A project the API answered (H5-0b, H5-1b-3) — off the public board, through «عروضي», or the
-  /// customer's own from «طلباتي», which carries their phone. The plan card beside an accepted
-  /// quote is drawn only from Firestore's store, by the project's path — this page does not open
-  /// the API's (`ApiPlanStore`, E1–E4) yet — and a project the API answered has no path there, so
-  /// no plan card is drawn on one, on either side.
-  bool get _apiProject => widget.askedService.apiId.isNotEmpty;
-
   /// Whether [application] carries the address the phone's own doors key on: the contractor's
   /// phone. A quote from the API carries none (`CustomerQuotes`, divergence 1), so reporting its
   /// contractor, messaging them and the thread after a hire — each keyed by that phone — are not
@@ -1544,9 +1537,11 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
               ),
             ),
           // Only once hired: before approval there is no agreement to track.
-          if (_mine != null && _mine!.isApproved && !_apiProject)
+          // On a project the API answered it is the API's schedule (E-2).
+          if (_mine != null && _mine!.isApproved)
             PlanEntryCard(
               askedService: widget.askedService,
+              viewerSide: 'contractor',
               contractorPhone: _mine!.contractorPhone,
               contractorName: _mine!.contractorName,
               quotedTotal: _mine!.price,
@@ -1623,19 +1618,20 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
           // two parties with something to agree on.
           if (_approvedApplication != null) ...[
             _completionCard(_approvedApplication!),
-            if (!_apiProject)
-              PlanEntryCard(
-                askedService: widget.askedService,
-                contractorPhone: _approvedApplication!.contractorPhone,
-                contractorName: _approvedApplication!.contractorName,
-                // Seeds the payment schedule with the price the customer just
-                // accepted, instead of five empty fields.
-                quotedTotal: _approvedApplication!.price,
-                proposedStages: _approvedApplication!.proposedStages,
-                trade: widget.askedService.services.isEmpty
-                    ? ''
-                    : widget.askedService.services.first,
-              ),
+            // On a project the API answered it is the API's schedule (E-2).
+            PlanEntryCard(
+              askedService: widget.askedService,
+              viewerSide: 'customer',
+              contractorPhone: _approvedApplication!.contractorPhone,
+              contractorName: _approvedApplication!.contractorName,
+              // Seeds the payment schedule with the price the customer just
+              // accepted, instead of five empty fields.
+              quotedTotal: _approvedApplication!.price,
+              proposedStages: _approvedApplication!.proposedStages,
+              trade: widget.askedService.services.isEmpty
+                  ? ''
+                  : widget.askedService.services.first,
+            ),
           ],
         ],
       ),

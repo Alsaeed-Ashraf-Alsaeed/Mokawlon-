@@ -600,6 +600,7 @@ class PlanCompletionCard extends StatelessWidget {
     required this.isContractor,
     required this.busy,
     required this.onRate,
+    this.canRate = true,
   }) : super(key: key);
 
   final ProjectPlan plan;
@@ -607,18 +608,32 @@ class PlanCompletionCard extends StatelessWidget {
   final bool isContractor;
   final bool busy;
 
+  /// Whether this schedule's store files the completion ratings. `false` on the
+  /// API until they are wired (E-4): the card says the project is complete and
+  /// asks for nothing, as it does for an onlooker.
+  final bool canRate;
+
   /// Called with 1..5. Wired for whichever participant still owes a rating; a
   /// guest or an onlooker gets the card with no stars.
   final ValueChanged<double> onRate;
 
   /// Whether this viewer still owes the other side a rating.
   bool get _owesRating =>
+      canRate &&
       (isCustomer || isContractor) &&
       plan.shouldRequestRatingFrom(asCustomer: isCustomer);
 
   @override
   Widget build(BuildContext context) {
-    if (!plan.isComplete) return const SizedBox.shrink();
+    if (!plan.isComplete) {
+      // Every milestone paid and still not complete happens on the API alone —
+      // on Firestore all paid IS complete: the database completes a schedule
+      // redrafted below what the contractor agreed only once they accept it
+      // (0306's `plan_recount`, which `plan_accept` runs). Said, so neither
+      // side reads a paid-up schedule as a finished job (finder, E-1 M1).
+      if (plan.allPaid) return _awaitingAcceptance();
+      return const SizedBox.shrink();
+    }
 
     return Container(
       margin: EdgeInsets.fromLTRB(16.w, 16.h, 16.w, 0),
@@ -686,7 +701,25 @@ class PlanCompletionCard extends StatelessWidget {
     );
   }
 
+  /// Every milestone paid on a schedule the server has not completed: what
+  /// completes it, and no stars.
+  Widget _awaitingAcceptance() => Container(
+        margin: EdgeInsets.fromLTRB(16.w, 16.h, 16.w, 0),
+        padding: EdgeInsets.all(14.r),
+        decoration: BoxDecoration(
+          color: AppTheme.tint,
+          borderRadius: BorderRadius.circular(14.r),
+        ),
+        child: Text(
+          kPlanPaidAwaitingAcceptance,
+          textAlign: TextAlign.right,
+          style: AppTheme.caption.copyWith(height: 1.6),
+        ),
+      );
+
   String _subtitle() {
+    // No stars to offer: state the fact, ask for nothing.
+    if (!canRate) return 'تم اعتماد كل المراحل وسدادها.';
     if (isCustomer) {
       return plan.ratedByCustomer
           ? 'شكرًا، تم تسجيل تقييمك لهذا المقاول.'

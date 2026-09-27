@@ -36,6 +36,15 @@ class ApiPlanStore implements PlanStore {
   @override
   bool get completesTheProject => true;
 
+  /// Not yet: a photograph is a checked upload attached through E5 (E-3); [move] refuses any.
+  @override
+  bool get takesPhotos => false;
+
+  /// Not yet: the completion reviews go through F1 by the project (E-4). Until then the page
+  /// offers no stars on an API schedule — the project page and the profile still review.
+  @override
+  bool get ratesAtCompletion => false;
+
   @override
   num? get maxStageAmount => ProjectStage.maxAmount;
 

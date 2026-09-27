@@ -38,13 +38,13 @@ const String _st1 = '01a0c1d2-0000-7000-8000-00000000aa81', _st2 = '01a0c1d2-000
 const String _contractor = '+966552160050', _customer = '+966552160053';
 const String _date = '2026-09-01 10:00:00.000';
 
-/// E1's schedule: two milestones, the second with a date, the first paid when [paidFirst].
-Map<String, dynamic> _wirePlan({bool accepted = false, bool completed = false, String version = '7', List<String> statuses = const <String>['pending', 'pending']}) =>
+/// E1's schedule: two milestones, the second with a date; [role] is the caller's side as E1 names it.
+Map<String, dynamic> _wirePlan({bool accepted = false, bool completed = false, String version = '7', String role = 'customer', List<String> statuses = const <String>['pending', 'pending']}) =>
     <String, dynamic>{
       'requestId': _p1, 'contractorId': _c1, 'contractorName': 'مقاول', 'structureVersion': version,
       'acceptedAt': accepted ? '2026-09-02T10:00:00.000Z' : null, 'acceptedTotal': accepted ? 300000 : null,
       'totalAmount': 300000, 'paidAmount': 0, 'completedAt': completed ? '2026-09-20T10:00:00.000Z' : null,
-      'createdAt': '2026-09-01T10:00:00.000Z', 'updatedAt': '2026-09-01T10:00:00.000Z', 'myRole': 'customer',
+      'createdAt': '2026-09-01T10:00:00.000Z', 'updatedAt': '2026-09-01T10:00:00.000Z', 'myRole': role,
       'stages': <dynamic>[
         <String, dynamic>{'id': _st1, 'key': 's1', 'ordinal': 1, 'title': 'الأساسات', 'amount': 100000, 'status': statuses[0],
           'note': '', 'dueAt': null, 'updatedAt': '2026-09-01T10:00:00.000Z', 'photos': <String>[]},
@@ -239,15 +239,19 @@ void main() {
           'لم يوافق المقاول على الخطة بعد');
     });
 
-    test('THE RECORD is the API\'s own: marking rated or counted sends nothing; the API tells and completes, Firestore does neither', () async {
+    test('THE RECORD is the API\'s own: marking rated or counted sends nothing; the API tells and completes but takes no photographs and files no completion ratings yet — Firestore the reverse of each', () async {
       final _Server s = _Server();
       await s.store().markRated(byCustomer: true);
       await s.store().markJobRecorded();
       expect(s.requests, isEmpty);
+      final PlanStore api = s.store();
       final PlanStore fs = FirestorePlanStore(_Firestore(null), customerPhone: _customer, serviceDate: _date);
-      expect(<bool>[s.store().tellsTheOtherParty, s.store().completesTheProject, fs.tellsTheOtherParty, fs.completesTheProject],
-          <bool>[true, true, false, false]);
-      expect(<num?>[s.store().maxStageAmount, fs.maxStageAmount], <num?>[ProjectStage.maxAmount, null],
+      String caps(PlanStore p) => 'tells=${p.tellsTheOtherParty} completes=${p.completesTheProject} photos=${p.takesPhotos} rates=${p.ratesAtCompletion}';
+      expect(<String>[caps(api), caps(fs)], <String>[
+        'tells=true completes=true photos=false rates=false',
+        'tells=false completes=false photos=true rates=true',
+      ]);
+      expect(<num?>[api.maxStageAmount, fs.maxStageAmount], <num?>[ProjectStage.maxAmount, null],
           reason: 'E2 caps a milestone\'s amount; nothing on Firestore does (finder, E-1 NEW-2)');
     });
 
@@ -378,7 +382,7 @@ void main() {
     }
 
     test('OVER THE API the contractor\'s acceptance names the version on screen and tells nobody from the phone', () async {
-      final _Server s = accepting(before: _wirePlan(version: '21'), after: _wirePlan(version: '21', accepted: true));
+      final _Server s = accepting(before: _wirePlan(version: '21', role: 'contractor'), after: _wirePlan(version: '21', accepted: true, role: 'contractor'));
       final ProjectPlanCubit c = cubit(s.store(), viewer: _contractor);
       await c.load();
       expect(await c.acceptPlan(), isTrue);
@@ -388,8 +392,8 @@ void main() {
 
     test('OVER THE API an ACCEPTANCE is READ BACK — the database recounts on acceptance too, so accepting a paid-up schedule redrafted below what was agreed completes the project, and the screen says so (finder, E-1 NEW-1)', () async {
       final _Server s = accepting(
-          before: _wirePlan(statuses: <String>['paid', 'paid']),
-          after: _wirePlan(accepted: true, completed: true, statuses: <String>['paid', 'paid']));
+          before: _wirePlan(role: 'contractor', statuses: <String>['paid', 'paid']),
+          after: _wirePlan(role: 'contractor', accepted: true, completed: true, statuses: <String>['paid', 'paid']));
       final ProjectPlanCubit c = cubit(s.store(), viewer: _contractor);
       await c.load();
       expect((c.state as ProjectPlanReady).plan!.isComplete, isFalse, reason: 'CONTROL: paid up, and held open before the acceptance');

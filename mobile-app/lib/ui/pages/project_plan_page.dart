@@ -6,6 +6,8 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
 import '../../data/api/photo_uploads.dart';
+import '../../data/api/plan_store.dart';
+import '../../data/api/plans_api.dart';
 import '../../data/models/project_plan_model.dart';
 import '../../data/models/service_application_model.dart';
 import '../../logic/project_plan_cubit/project_plan_cubit.dart';
@@ -18,6 +20,13 @@ import '../../logic/users_cubit/user_cubit.dart';
 import '../widgets/project_plan/plan_widgets.dart';
 import '../widgets/request/site_photos.dart';
 import 'project_plan_editor_page.dart';
+
+/// The store behind a project's schedule: the API's for a project it answered
+/// (E1–E4, by [requestId]); `null` for one Firestore holds, and the cubit then
+/// makes Firestore's store at the project's path. Pure, so which store a page
+/// opens is held by a test and not by a reading.
+PlanStore? planStoreFor(String requestId) =>
+    requestId.isEmpty ? null : ApiPlanStore.fromEnvironment(requestId: requestId);
 
 /// The shared payment schedule for one project.
 ///
@@ -39,7 +48,23 @@ class ProjectPlanPage extends StatelessWidget {
     this.quotedTotal = 0,
     this.proposedStages = const <ProposedStage>[],
     this.trade = '',
+    this.requestId = '',
+    this.viewerSide = '',
+    this.store,
   }) : super(key: key);
+
+  /// The project's address on the API (E-2), or `''` for a project Firestore
+  /// holds. With one, the schedule is the API's (E1–E4, `ApiPlanStore`).
+  final String requestId;
+
+  /// `customer` or `contractor`: which side the project page opened this as.
+  /// Used only on a project the API answered, where no phone on the quote says
+  /// who is who; on Firestore the phones decide, as they always have.
+  final String viewerSide;
+
+  /// A store a test hands in; else the API's for a project with an address, and
+  /// Firestore's at the project's path otherwise.
+  final PlanStore? store;
 
   final String customerPhone;
   final String serviceDate;
@@ -82,6 +107,8 @@ class ProjectPlanPage extends StatelessWidget {
         contractorName: contractorName,
         viewerPhone: viewerPhone,
         viewerName: viewerName,
+        viewerSide: requestId.isEmpty ? '' : viewerSide,
+        store: store ?? planStoreFor(requestId),
       )..load(),
       child: _ProjectPlanView(
           quotedTotal: quotedTotal,
@@ -269,11 +296,17 @@ class _ProjectPlanViewState extends State<_ProjectPlanView> {
     // arrangement this plan exists to replace. Optional, because plenty of
     // stages are a delivery note rather than a photograph, and because a
     // contractor with no signal on site still has to be able to submit.
+    // Only where the store can attach them (`PlanStore.takesPhotos`): the API
+    // takes photographs as checked uploads, which is E-3.
     List<String> photos = const <String>[];
-    if (next == StageStatus.submitted) {
+    if (next == StageStatus.submitted && cubit.takesPhotos) {
       final List<String>? picked = await _askForEvidence();
-      if (!mounted) return;
-      photos = picked ?? const <String>[];
+      // Backing out cancels the submission, as backing out of the note does.
+      // It read `picked ?? const []`, which filed the stage as submitted —
+      // a claim the work is finished — with no photographs, the moment the
+      // contractor tapped «إلغاء». An empty list is still a real answer.
+      if (picked == null || !mounted) return;
+      photos = picked;
     }
 
     final bool ok =
@@ -498,6 +531,7 @@ class _ProjectPlanViewState extends State<_ProjectPlanView> {
             plan: plan,
             isCustomer: cubit.isCustomer,
             isContractor: cubit.isContractor,
+            canRate: cubit.ratesAtCompletion,
             busy: state.saving,
             onRate: (double rate) => _rate(cubit, rate),
           ),

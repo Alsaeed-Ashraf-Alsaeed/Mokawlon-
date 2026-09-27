@@ -7,9 +7,10 @@
 // menu, «مراسلة», the thread after a hire — is not drawn. A review is offered where the REVIEW STORE
 // can address the contractor (H6-1): the cubit here carries a store keyed by phone, so on an API
 // quote it cannot; project_review_screens_test drives the store that keys by account. The
-// negotiation is left out where the store does not negotiate; the plan, which reads Firestore by the
-// project's path, is not drawn on a project the API answered. Every absence has its control: the
-// same screen over Firestore's quotes, so the instrument is seen to find what it reports missing.
+// negotiation is left out where the store does not negotiate. The plan card is drawn once someone is
+// hired, on both — on a project the API answered it opens the API's schedule as the customer's side
+// (E-2). Every absence has its control: the same screen over Firestore's quotes, so the instrument
+// is seen to find what it reports missing.
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -255,7 +256,7 @@ void main() {
     expect(find.text('قدّم سعراً مقابلاً'), findsNWidgets(2));
   });
 
-  testWidgets('ACCEPTING AN API QUOTE: the dialog names the rival it turns down and promises no thread; the decision goes through the seam; «تم قبول العرض», no thread opened, and no plan card', (WidgetTester tester) async {
+  testWidgets('ACCEPTING AN API QUOTE: the dialog names the rival it turns down and promises no thread; the decision goes through the seam; «تم قبول العرض», no thread opened, and the plan card opens the API\'s schedule as the CUSTOMER', (WidgetTester tester) async {
     final _Quotes quotes = _Quotes(negotiates: false, rows: <ServiceApplication>[_apiQuote('b'), _apiQuote('a', hoursAgo: 2)]);
     await _pump(tester, _ownApiRow(), _Owner(quotes));
     await tester.tap(find.text('قبول').first);
@@ -271,7 +272,9 @@ void main() {
     expect(find.text('فتح المحادثة'), findsNothing);
     expect(find.text('تم إنجاز المشروع'), findsOneWidget, reason: 'the hire is made: its completion card is up');
     expect(find.textContaining('ويمكنك تقييمه'), findsNothing, reason: 'this cubit\'s review store keys by phone, Firestore\'s rule, and the quote carries none');
-    expect(find.byType(PlanEntryCard), findsNothing, reason: 'the plan reads Firestore by a path this project does not have');
+    final PlanEntryCard card = tester.widget(find.byType(PlanEntryCard));
+    expect(<String>[card.askedService.apiId, card.viewerSide], <String>[_p1, 'customer'],
+        reason: 'the schedule is the API\'s, by the project\'s address, and the owner opens it as the customer');
   });
 
   testWidgets('THE CONTROL — a quote with a phone: the dialog promises the thread and names the rival; a hire in progress offers the review and the plan', (WidgetTester tester) async {

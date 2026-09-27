@@ -56,6 +56,10 @@ enum StageStatus {
 const String kPlanTooManyStages = 'يمكن تقسيم الخطة إلى ${ProjectPlan.maxStages} مرحلة كحد أقصى';
 const String kPlanStageAmountTooLarge = 'لا يمكن أن يتجاوز مبلغ المرحلة الواحدة مئة مليون ريال';
 
+/// What the plan card says when every milestone is paid on an API schedule the
+/// server has not completed ([ProjectPlan.allPaid] without [ProjectPlan.isComplete]).
+const String kPlanPaidAwaitingAcceptance = 'كل الدفعات مسددة، ويكتمل المشروع حين يوافق المقاول على الخطة المعدّلة.';
+
 /// Bounds a note to [ProjectStage.maxNoteLength], collapsing whitespace.
 String _clampNote(String raw) {
   final String trimmed = raw.trim().replaceAll(RegExp(r'\s+'), ' ');
@@ -277,10 +281,6 @@ class ProjectPlan {
     this.contractorId = '',
   });
 
-  /// At most this many milestones: E2's `maxItems`, and the database's own
-  /// ordinal (0060, `too_many_stages`).
-  static const int maxStages = 30;
-
   /// The project's address on the API (E1–E6); `''` on Firestore. The four API
   /// fields below are never written into a Firestore document: [toJson] leaves
   /// them out.
@@ -305,6 +305,12 @@ class ProjectPlan {
   final String contractorName;
 
   final List<ProjectStage> stages;
+
+  /// The most milestones one schedule holds — matched where it is enforced:
+  /// `firestore.rules` (`stages.size() <= 30`), the `savePlanStages` callable,
+  /// and the API's E2 (`maxItems: 30`, `too_many_stages`). The editor stops at
+  /// it, so none of the three is ever the one to say so.
+  static const int maxStages = 30;
 
   /// Whether the contractor has confirmed they agree to these stages and
   /// amounts. The customer drafts the plan (they own the request); this is the

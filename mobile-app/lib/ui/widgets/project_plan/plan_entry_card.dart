@@ -15,9 +15,10 @@ import '../../../data/models/service_application_model.dart';
 /// The door into the payment schedule, shown on a project once the customer has
 /// approved a contractor.
 ///
-/// Costs **zero** extra Firestore reads: it is drawn from the application list
-/// the project page has already fetched and paid for, and the plan document
-/// itself is not touched until somebody taps through.
+/// Costs **zero** extra reads: it is drawn from the application list the
+/// project page has already fetched, and the schedule itself — Firestore's
+/// document, or E1 on a project the API answered — is not read until somebody
+/// taps through.
 ///
 /// Deliberately not shown before approval — until then there is no second party
 /// to agree with, and offering the customer a payment schedule against nobody
@@ -31,9 +32,15 @@ class PlanEntryCard extends StatelessWidget {
     this.quotedTotal = 0,
     this.proposedStages = const <ProposedStage>[],
     this.trade = '',
+    required this.viewerSide,
   }) : super(key: key);
 
   final AskedService askedService;
+
+  /// `customer` when drawn on the owner's view of their project, `contractor`
+  /// on the hired contractor's. On a project the API answered this is how the
+  /// schedule knows who is looking — no phone on the quote says (E-2).
+  final String viewerSide;
   final String contractorPhone;
   final String contractorName;
 
@@ -84,6 +91,10 @@ class PlanEntryCard extends StatelessWidget {
                   quotedTotal: quotedTotal,
                   proposedStages: proposedStages,
                   trade: trade,
+                  // The API's schedule for a project it answered (E1–E4);
+                  // Firestore's document for one it does not.
+                  requestId: askedService.apiId,
+                  viewerSide: viewerSide,
                 ),
               ),
             );

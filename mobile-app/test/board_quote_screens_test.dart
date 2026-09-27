@@ -5,8 +5,9 @@
 // The quote section on a row the API answered (H5-1b-3): a contractor reads their own quote and
 // files or re-files it through the seam — and the negotiation is left out where the STORE does not
 // negotiate (rounds and site visits are not wired on an API build yet), with a store that does as
-// the control, so the instrument is seen to find them. The plan beside an accepted quote reads
-// Firestore by the customer's phone, so a public API row draws none; a guest is drawn nothing.
+// the control, so the instrument is seen to find them. The plan card beside an accepted quote is
+// drawn on both rows — on an API row it opens the API's schedule by the project's address, as the
+// contractor's side (E-2); a guest is drawn nothing.
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
@@ -148,13 +149,15 @@ void main() {
     expect(find.text('اقترح سعراً آخر'), findsOneWidget);
   });
 
-  testWidgets('AN ACCEPTED QUOTE on a public API row draws no plan card — the plan still reads Firestore by the customer\'s phone; on a Firestore row it does (the control)', (WidgetTester tester) async {
+  testWidgets('AN ACCEPTED QUOTE draws the plan card on an API row too — the API\'s schedule, by the project\'s address, opened as the CONTRACTOR; a Firestore row\'s card has no address (the control)', (WidgetTester tester) async {
     isGuestUser = false;
     await _pump(tester, _apiRow(), _Contractor(_Quotes(negotiates: false, mine: _approved())));
     expect(find.text('تم قبول عرضك'), findsOneWidget, reason: 'the accepted quote itself is still shown');
-    expect(find.byType(PlanEntryCard), findsNothing);
+    final PlanEntryCard api = tester.widget(find.byType(PlanEntryCard));
+    expect(<String>[api.askedService.apiId, api.viewerSide], <String>[_p1, 'contractor']);
     await _pump(tester, _firestoreRow(), _Contractor(_Quotes(negotiates: true, mine: _approved())));
-    expect(find.byType(PlanEntryCard), findsOneWidget);
+    final PlanEntryCard fs = tester.widget(find.byType(PlanEntryCard));
+    expect(<String>[fs.askedService.apiId, fs.viewerSide], <String>['', 'contractor']);
   });
 
   // The call the sheet makes, driven — not the helper alone (rev, H5-1b-3a F1): a milestone typed
