@@ -7,6 +7,7 @@ import {
 } from '../../core/src/verification-admin.ts';
 import { errorResponses, fail, guards, type AuthRouteDeps } from './auth-routes.ts';
 import type { ObjectStore } from './object-store.ts';
+import { UUID_PATTERN } from '../../core/src/ids.ts';
 
 const ERROR_ONLY = {
   type: 'object',
@@ -17,7 +18,7 @@ const ERROR_ONLY = {
 export function registerVerificationAdminRoutes(app: FastifyInstance, deps: AuthRouteDeps & { store?: ObjectStore }): void {
   const { elevated } = guards(deps);
   const REFUSALS = { ...errorResponses, 400: ERROR_ONLY, 403: ERROR_ONLY, 404: ERROR_ONLY, 409: ERROR_ONLY };
-  const UUID = { type: 'string', pattern: '^[0-9a-fA-F-]{36}$' } as const;
+  const UUID = { type: 'string', pattern: UUID_PATTERN } as const;
   const ROW = {
     type: 'object',
     properties: {

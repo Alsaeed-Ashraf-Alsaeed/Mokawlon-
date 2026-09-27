@@ -28,6 +28,7 @@ import { oneGallery, photosSchema } from './photo-schema.ts';
 import { decideRequest, requestQueue, type RequestDecision } from '../../core/src/request-admin.ts';
 import { recordRequestView, setRequestOpen } from '../../core/src/request-write.ts';
 import { decideApplication, fileRound, setVisit, type RoundDraft, type VisitMove } from '../../core/src/application-write.ts';
+import { UUID_PATTERN } from '../../core/src/ids.ts';
 
 const ERROR_WITH_FIELD = {
   type: 'object',
@@ -76,11 +77,11 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
       },
       siteUploadIds: {
         type: 'array', maxItems: 6, uniqueItems: true,
-        items: { type: 'string', pattern: '^[0-9a-fA-F-]{36}$' },
+        items: { type: 'string', pattern: UUID_PATTERN },
       },
       inspirationUploadIds: {
         type: 'array', maxItems: 6, uniqueItems: true,
-        items: { type: 'string', pattern: '^[0-9a-fA-F-]{36}$' },
+        items: { type: 'string', pattern: UUID_PATTERN },
       },
       // The same six each, as ordered lists that may KEEP a migrated photograph of their own kind
       // (H4i, 0302). The names are the read side's; the entries are not (`photo-schema.ts`).
@@ -171,7 +172,7 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
   app.patch('/api/v1/requests/:id', {
     schema: {
       params: { type: 'object', required: ['id'],
-        properties: { id: { type: 'string', pattern: '^[0-9a-fA-F-]{36}$' } } },
+        properties: { id: { type: 'string', pattern: UUID_PATTERN } } },
       body: DRAFT_BODY,
       response: {
         200: { type: 'object',
@@ -215,7 +216,7 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
   app.get('/api/v1/me/requests/:id', {
     schema: {
       params: { type: 'object', required: ['id'],
-        properties: { id: { type: 'string', pattern: '^[0-9a-fA-F-]{36}$' } } },
+        properties: { id: { type: 'string', pattern: UUID_PATTERN } } },
       response: { 200: MY_REQUEST, ...REFUSALS },
     },
   }, async (req, reply) => {
@@ -234,7 +235,7 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
   app.post('/api/v1/requests/:id/complete', {
     schema: {
       params: { type: 'object', required: ['id'],
-        properties: { id: { type: 'string', pattern: '^[0-9a-fA-F-]{36}$' } } },
+        properties: { id: { type: 'string', pattern: UUID_PATTERN } } },
       body: {
         type: 'object', additionalProperties: false,
         // What the job is called on the contractor's public record. 200 is the column's cap;
@@ -266,7 +267,7 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
   app.delete('/api/v1/requests/:id', {
     schema: {
       params: { type: 'object', required: ['id'],
-        properties: { id: { type: 'string', pattern: '^[0-9a-fA-F-]{36}$' } } },
+        properties: { id: { type: 'string', pattern: UUID_PATTERN } } },
       response: { 204: { type: 'null' }, ...REFUSALS },
     },
   }, async (req, reply) => {
@@ -319,7 +320,7 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
   app.get('/api/v1/requests/:id/applications/me', {
     schema: {
       params: { type: 'object', required: ['id'],
-        properties: { id: { type: 'string', pattern: '^[0-9a-fA-F-]{36}$' } } },
+        properties: { id: { type: 'string', pattern: UUID_PATTERN } } },
       response: { 200: MY_QUOTE, ...REFUSALS },
     },
   }, async (req, reply) => {
@@ -334,7 +335,7 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
   app.put('/api/v1/requests/:id/applications/me', {
     schema: {
       params: { type: 'object', required: ['id'],
-        properties: { id: { type: 'string', pattern: '^[0-9a-fA-F-]{36}$' } } },
+        properties: { id: { type: 'string', pattern: UUID_PATTERN } } },
       body: {
         type: 'object', additionalProperties: false,
         properties: {
@@ -380,7 +381,7 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
   app.delete('/api/v1/requests/:id/applications/me', {
     schema: {
       params: { type: 'object', required: ['id'],
-        properties: { id: { type: 'string', pattern: '^[0-9a-fA-F-]{36}$' } } },
+        properties: { id: { type: 'string', pattern: UUID_PATTERN } } },
       response: { 204: { type: 'null' }, ...REFUSALS },
     },
   }, async (req, reply) => {
@@ -399,8 +400,8 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
   app.post('/api/v1/requests/:id/applications/:appId/decision', {
     schema: {
       params: { type: 'object', required: ['id', 'appId'],
-        properties: { id: { type: 'string', pattern: '^[0-9a-fA-F-]{36}$' },
-                      appId: { type: 'string', pattern: '^[0-9a-fA-F-]{36}$' } } },
+        properties: { id: { type: 'string', pattern: UUID_PATTERN },
+                      appId: { type: 'string', pattern: UUID_PATTERN } } },
       body: {
         type: 'object', additionalProperties: false, required: ['decision'],
         // Un-deciding (back to `pending`) is deliberately not on the wire: it is the un-hire,
@@ -429,7 +430,7 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
     }
   });
 
-  const UUID = { type: 'string', pattern: '^[0-9a-fA-F-]{36}$' } as const;
+  const UUID = { type: 'string', pattern: UUID_PATTERN } as const;
 
   // D15 — a round in the negotiation, by either party. The door keeps the quote's summary
   // (`negotiation`, and the contractor's number) in step and tells the other side (0262).

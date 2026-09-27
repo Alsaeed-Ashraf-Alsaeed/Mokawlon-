@@ -24,6 +24,7 @@ import { messageById, messagesAfter, threadIsOpen, threadWithMessages, type Mess
 import { notificationById, unreadBadge } from '../../core/src/notifications.ts';
 import type { Realtime, Wake } from './realtime.ts';
 import { fail, guards, type AuthRouteDeps } from './auth-routes.ts';
+import { UUID_PATTERN } from '../../core/src/ids.ts';
 
 export interface StreamDeps extends AuthRouteDeps {
   realtime?: Realtime;
@@ -67,7 +68,7 @@ function openStream(req: FastifyRequest, reply: FastifyReply, expiresAt: number,
 
 export function registerStreamRoutes(app: FastifyInstance, deps: StreamDeps): void {
   const { signedIn } = guards(deps);
-  const UUID_SCHEMA = { type: 'string', pattern: '^[0-9a-fA-F-]{36}$' } as const;
+  const UUID_SCHEMA = { type: 'string', pattern: UUID_PATTERN } as const;
 
   /** A guard that does the work under the actor, and ENDS the stream on a dead session or a refusal. */
   const guarded = (tx: TxPool, actor: Actor, stream: { end(): void }) =>

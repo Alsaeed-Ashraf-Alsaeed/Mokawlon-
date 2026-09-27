@@ -12,6 +12,7 @@ import {
 } from '../../core/src/plan.ts';
 import { errorResponses, fail, guards, type AuthRouteDeps } from './auth-routes.ts';
 import type { ObjectStore } from './object-store.ts';
+import { UUID_PATTERN } from '../../core/src/ids.ts';
 
 const ERROR_WITH_FIELD = {
   type: 'object',
@@ -30,7 +31,7 @@ const ERROR_WITH_FIELD = {
 
 export function registerPlanRoutes(app: FastifyInstance, deps: AuthRouteDeps & { store?: ObjectStore }): void {
   const { signedIn } = guards(deps);
-  const UUID = { type: 'string', pattern: '^[0-9a-fA-F-]{36}$' } as const;
+  const UUID = { type: 'string', pattern: UUID_PATTERN } as const;
   const REFUSALS = { ...errorResponses, 404: ERROR_WITH_FIELD, 409: ERROR_WITH_FIELD, 422: ERROR_WITH_FIELD };
 
   const STAGE = {

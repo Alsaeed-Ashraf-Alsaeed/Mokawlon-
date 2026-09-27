@@ -4,7 +4,7 @@
 // hand it a probe list and a key set without a database, a network or an
 // environment variable. `main.ts` is the only place that reads the world.
 import { createHash } from 'node:crypto';
-import Fastify, { type FastifyError, type FastifyInstance } from 'fastify';
+import Fastify, { type FastifyError, type FastifyInstance, type RouteOptions } from 'fastify';
 import { healthReport, reportFailure, type HealthSink, type Probe } from './health.ts';
 import { describeRejection } from '../../core/src/errors.ts';
 import { jwkSet, KeyInvalidError, type SigningKey } from './jwks.ts';
@@ -110,6 +110,11 @@ export interface ServerDeps {
   tx?: TxPool;
   /** Sign-in's configuration; absent, the sign-in routes answer 503 (`auth-config.ts`). */
   auth?: AuthDeps;
+  /**
+   * Told of every route as it is registered, schema included — for a test that walks the WHOLE set
+   * (`uuid-patterns.test.ts`). `main.ts` never sets it; absent, nothing is hooked.
+   */
+  onRoute?: (route: RouteOptions) => void;
   /** Where uploaded bytes go (U1, U2). Absent until a store box exists: those routes 503. */
   store?: ObjectStore;
   /** The LISTEN hub the streams fan out from (J7, K3). Absent: those routes 503. */
@@ -194,6 +199,8 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
     ajv: { customOptions: { removeAdditional: false } },
     trustProxy: deps.trustProxy ?? false,
   });
+  // Before the first route, so the collector sees every one.
+  if (deps.onRoute) app.addHook('onRoute', deps.onRoute);
 
   // Unauthenticated by design — a load balancer holds no token — so everything
   // it returns is public, and it returns no identifiers.

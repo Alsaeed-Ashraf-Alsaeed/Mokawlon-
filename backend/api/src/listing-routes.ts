@@ -21,6 +21,7 @@ import {
 import { errorResponses, fail, guards, type AuthRouteDeps } from './auth-routes.ts';
 import { oneGallery, photosSchema } from './photo-schema.ts';
 import { DEAL_STATUSES, DELIVERY_SCOPES, LISTING_CONDITIONS, MODERATION_DECISIONS, MODERATION_STATUSES, PRICE_UNITS } from '../../core/src/listings.ts';
+import { UUID_PATTERN } from '../../core/src/ids.ts';
 
 // The vocabularies are the enums' own words, spelled once in core (53a) and pinned against
 // pg_enum — this file used to declare its own (`new`, `good`, `fair`, `perSquareMetre`),
@@ -133,7 +134,7 @@ export function registerListingRoutes(app: FastifyInstance, deps: AuthRouteDeps)
     schema: {
       params: {
         type: 'object', required: ['id'],
-        properties: { id: { type: 'string', pattern: '^[0-9a-fA-F-]{36}$' } },
+        properties: { id: { type: 'string', pattern: UUID_PATTERN } },
       },
       body: {
         type: 'object', additionalProperties: false, required: ['status'],
@@ -189,7 +190,7 @@ export function registerListingRoutes(app: FastifyInstance, deps: AuthRouteDeps)
   app.get('/api/v1/me/listings/:id', {
     schema: {
       params: { type: 'object', required: ['id'],
-        properties: { id: { type: 'string', pattern: '^[0-9a-fA-F-]{36}$' } } },
+        properties: { id: { type: 'string', pattern: UUID_PATTERN } } },
       response: { 200: MY_LISTING_DETAIL, ...errorResponses, 404: ERROR_WITH_FIELD },
     },
   }, async (req, reply) => {
@@ -244,7 +245,7 @@ export function registerListingRoutes(app: FastifyInstance, deps: AuthRouteDeps)
       // name for everything but `wanted`, which needs no photograph.
       uploadIds: {
         type: 'array', maxItems: 10, uniqueItems: true,
-        items: { type: 'string', pattern: '^[0-9a-fA-F-]{36}$' },
+        items: { type: 'string', pattern: UUID_PATTERN },
       },
       // The same ten, as one ordered list that may KEEP a migrated photograph (H4i, 0302).
       photos: photosSchema(10),
@@ -285,7 +286,7 @@ export function registerListingRoutes(app: FastifyInstance, deps: AuthRouteDeps)
     schema: {
       params: {
         type: 'object', required: ['id'],
-        properties: { id: { type: 'string', pattern: '^[0-9a-fA-F-]{36}$' } },
+        properties: { id: { type: 'string', pattern: UUID_PATTERN } },
       },
       body: DRAFT_BODY,
       response: {
@@ -314,7 +315,7 @@ export function registerListingRoutes(app: FastifyInstance, deps: AuthRouteDeps)
     schema: {
       params: {
         type: 'object', required: ['id'],
-        properties: { id: { type: 'string', pattern: '^[0-9a-fA-F-]{36}$' } },
+        properties: { id: { type: 'string', pattern: UUID_PATTERN } },
       },
       body: {
         type: 'object', additionalProperties: false, minProperties: 1,
@@ -346,7 +347,7 @@ export function registerListingRoutes(app: FastifyInstance, deps: AuthRouteDeps)
     schema: {
       params: {
         type: 'object', required: ['id'],
-        properties: { id: { type: 'string', pattern: '^[0-9a-fA-F-]{36}$' } },
+        properties: { id: { type: 'string', pattern: UUID_PATTERN } },
       },
       response: { 204: { type: 'null' }, ...errorResponses, 404: ERROR_WITH_FIELD },
     },

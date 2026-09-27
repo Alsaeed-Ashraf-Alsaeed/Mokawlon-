@@ -34,6 +34,7 @@ import {
 import type { ObjectStore } from './object-store.ts';
 import { newCode } from '../../core/src/auth.ts';
 import { errorResponses, fail, guards, type AuthRouteDeps } from './auth-routes.ts';
+import { UUID_PATTERN } from '../../core/src/ids.ts';
 
 const str = (max: number) => ({ type: 'string', maxLength: max }) as const;
 const nstr = (max: number) => ({ type: ['string', 'null'], maxLength: max }) as const;
@@ -205,7 +206,7 @@ export function registerMeRoutes(app: FastifyInstance, deps: MeRouteDeps): void 
     schema: {
       body: {
         type: 'object', additionalProperties: false, required: ['uploadId'],
-        properties: { uploadId: { type: 'string', pattern: '^[0-9a-fA-F-]{36}$' } },
+        properties: { uploadId: { type: 'string', pattern: UUID_PATTERN } },
       },
       response: responses,
     },
@@ -267,7 +268,7 @@ export function registerMeRoutes(app: FastifyInstance, deps: MeRouteDeps): void 
           // sends eleven is told which field is wrong rather than getting an outcome code.
           uploadIds: {
             type: 'array', minItems: 1, maxItems: 10, uniqueItems: true,
-            items: { type: 'string', pattern: '^[0-9a-fA-F-]{36}$' },
+            items: { type: 'string', pattern: UUID_PATTERN },
           },
           title: str(200),
           note: str(2000),
@@ -306,7 +307,7 @@ export function registerMeRoutes(app: FastifyInstance, deps: MeRouteDeps): void 
     schema: {
       params: {
         type: 'object', required: ['id'],
-        properties: { id: { type: 'string', pattern: '^[0-9a-fA-F-]{36}$' } },
+        properties: { id: { type: 'string', pattern: UUID_PATTERN } },
       },
       response: { 204: { type: 'null' }, ...errorResponses, 404: ERROR_WITH_FIELD },
     },
@@ -525,7 +526,7 @@ export function registerMeRoutes(app: FastifyInstance, deps: MeRouteDeps): void 
     schema: {
       params: {
         type: 'object', required: ['id'],
-        properties: { id: { type: 'string', pattern: '^[0-9a-fA-F-]{36}$' } },
+        properties: { id: { type: 'string', pattern: UUID_PATTERN } },
       },
       response: {
         200: {

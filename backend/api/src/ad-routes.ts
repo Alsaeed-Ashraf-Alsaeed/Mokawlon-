@@ -22,6 +22,7 @@ import {
 } from '../../core/src/ad-write.ts';
 import { errorResponses, fail, guards, type AuthRouteDeps } from './auth-routes.ts';
 import { oneGallery, photosSchema } from './photo-schema.ts';
+import { UUID_PATTERN } from '../../core/src/ids.ts';
 
 const ERROR_WITH_FIELD = {
   type: 'object',
@@ -70,7 +71,7 @@ export function registerAdRoutes(app: FastifyInstance, deps: AuthRouteDeps): voi
       // has no photo floor.
       uploadIds: {
         type: 'array', maxItems: 4, uniqueItems: true,
-        items: { type: 'string', pattern: '^[0-9a-fA-F-]{36}$' },
+        items: { type: 'string', pattern: UUID_PATTERN },
       },
       // The same four, as one ordered list that may KEEP a migrated photograph (H4i, 0302).
       photos: photosSchema(4),
@@ -145,7 +146,7 @@ export function registerAdRoutes(app: FastifyInstance, deps: AuthRouteDeps): voi
     schema: {
       params: {
         type: 'object', required: ['id'],
-        properties: { id: { type: 'string', pattern: '^[0-9a-fA-F-]{36}$' } },
+        properties: { id: { type: 'string', pattern: UUID_PATTERN } },
       },
       body: DRAFT_BODY,
       response: {
@@ -195,7 +196,7 @@ export function registerAdRoutes(app: FastifyInstance, deps: AuthRouteDeps): voi
   app.patch('/api/v1/ads/:id/active', {
     schema: {
       params: { type: 'object', required: ['id'],
-        properties: { id: { type: 'string', pattern: '^[0-9a-fA-F-]{36}$' } } },
+        properties: { id: { type: 'string', pattern: UUID_PATTERN } } },
       body: { type: 'object', additionalProperties: false, required: ['isActive'],
         properties: { isActive: { type: 'boolean' } } },
       response: {
@@ -216,7 +217,7 @@ export function registerAdRoutes(app: FastifyInstance, deps: AuthRouteDeps): voi
   app.delete('/api/v1/ads/:id', {
     schema: {
       params: { type: 'object', required: ['id'],
-        properties: { id: { type: 'string', pattern: '^[0-9a-fA-F-]{36}$' } } },
+        properties: { id: { type: 'string', pattern: UUID_PATTERN } } },
       response: { 204: { type: 'null' }, ...REFUSALS },
     },
   }, async (req, reply) => {
@@ -249,7 +250,7 @@ export function registerAdRoutes(app: FastifyInstance, deps: AuthRouteDeps): voi
   app.get('/api/v1/me/ads/:id', {
     schema: {
       params: { type: 'object', required: ['id'],
-        properties: { id: { type: 'string', pattern: '^[0-9a-fA-F-]{36}$' } } },
+        properties: { id: { type: 'string', pattern: UUID_PATTERN } } },
       response: { 200: AD_VIEW, ...REFUSALS },
     },
   }, async (req, reply) => {
@@ -295,7 +296,7 @@ export function registerAdRoutes(app: FastifyInstance, deps: AuthRouteDeps): voi
   app.post('/api/v1/admin/ads/:id/decision', {
     schema: {
       params: { type: 'object', required: ['id'],
-        properties: { id: { type: 'string', pattern: '^[0-9a-fA-F-]{36}$' } } },
+        properties: { id: { type: 'string', pattern: UUID_PATTERN } } },
       body: {
         type: 'object', additionalProperties: false, required: ['status'],
         properties: {

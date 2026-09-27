@@ -4,6 +4,7 @@ import type { FastifyInstance } from 'fastify';
 import { withActor } from '../../core/src/actor.ts';
 import { myVerification, submitVerification, withdrawVerification, type VerificationDocument } from '../../core/src/verification.ts';
 import { errorResponses, fail, guards, type AuthRouteDeps } from './auth-routes.ts';
+import { UUID_PATTERN } from '../../core/src/ids.ts';
 
 const ERROR_ONLY = {
   type: 'object',
@@ -36,7 +37,7 @@ export function registerVerificationRoutes(app: FastifyInstance, deps: AuthRoute
     schema: {
       body: { type: 'object', additionalProperties: false, required: ['document', 'documentNumber', 'uploadId'],
         properties: { document: { type: 'string', enum: ['commercialRegistration', 'freelanceCertificate'] },
-          documentNumber: { type: 'string', minLength: 1, maxLength: 40 }, uploadId: { type: 'string', pattern: '^[0-9a-fA-F-]{36}$' } } },
+          documentNumber: { type: 'string', minLength: 1, maxLength: 40 }, uploadId: { type: 'string', pattern: UUID_PATTERN } } },
       response: { 200: VIEW, ...REFUSALS },
     },
   }, async (req, reply) => {

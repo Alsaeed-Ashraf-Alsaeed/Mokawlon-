@@ -419,3 +419,21 @@ describe('H4i: an edit keeps the photographs the migration carried over, over HT
     } finally { await app.close(); }
   });
 });
+
+describe('H4i-1c: a malformed id is refused by the schema for a signed-in caller — never a 500', () => {
+  test('on a path, in a body list, in a project gallery: 400 validation_failed, where the loose pattern let the uuid cast answer 500', async (t) => {
+    if (needDb(t)) return;
+    const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
+    try {
+      const hyphens = '-'.repeat(36), hex = 'a'.repeat(36);
+      const answers = [
+        await app.inject({ method: 'GET', url: `/api/v1/me/listings/${hex}`, headers: me.headers }),
+        await app.inject({ method: 'POST', url: BOARD.listing.route, headers: me.headers,
+          payload: { ...(await BOARD.listing.draft()), uploadIds: [hyphens] } }),
+        await app.inject({ method: 'POST', url: '/api/v1/requests', headers: me.headers,
+          payload: { details: 'تركيب مكيفات سبليت لثلاث غرف مع التمديدات', cityId: city, siteUploadIds: [hex], inspirationUploadIds: [] } }),
+      ];
+      for (const r of answers) assert.deepEqual([r.statusCode, r.json().error?.code], [400, 'validation_failed'], r.body);
+    } finally { await app.close(); }
+  });
+});

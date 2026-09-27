@@ -12,8 +12,8 @@
 //                    one the migration carried over. Only an edit can keep, and the door accepts a
 //                    kept address only when this row holds it that way (0302).
 //
-// THE SCHEMA SAYS FIRST WHAT THE DOOR SAYS AGAIN. The id pattern is the door's own strict one, not
-// the looser `uploadIds` pattern beside it, and `keep` carries the image tables' own length rule
+// THE SCHEMA SAYS FIRST WHAT THE DOOR SAYS AGAIN. The id pattern is the door's own strict one (every
+// route's since H4i-1c, `ids.ts`), and `keep` carries the image tables' own length rule
 // (`length(url) BETWEEN 1 AND 800` on all four). So every entry the door would refuse as malformed
 // (22023, a 500 over HTTP) is a 400 naming the field here.
 //
@@ -21,8 +21,7 @@
 // is REFUSED here (each branch forbids other keys), on purpose: an echoed read entry is ambiguous
 // about which of its two halves it means, and an ambiguous write should fail rather than guess.
 
-/** The door's own id pattern (0302): a uuid, hyphens where a uuid has them. */
-export const STRICT_UUID = '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$';
+import { UUID_PATTERN } from '../../core/src/ids.ts';
 
 /** A gallery of at most `maxItems` photographs, in order, each an upload or a kept address. */
 export const photosSchema = (maxItems: number) => ({
@@ -31,7 +30,7 @@ export const photosSchema = (maxItems: number) => ({
     oneOf: [
       {
         type: 'object', additionalProperties: false, required: ['uploadId'],
-        properties: { uploadId: { type: 'string', pattern: STRICT_UUID } },
+        properties: { uploadId: { type: 'string', pattern: UUID_PATTERN } },
       },
       {
         type: 'object', additionalProperties: false, required: ['keep'],

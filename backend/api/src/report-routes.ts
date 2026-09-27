@@ -5,6 +5,7 @@ import { withActor } from '../../core/src/actor.ts';
 import { REPORT_KINDS, REPORT_REASONS, fileReport, type ReportDraft } from '../../core/src/reports.ts';
 import { BadCursorError, reportOf, reportQueue, resolveReport, restoreReport } from '../../core/src/reports-admin.ts';
 import { accessToken, errorResponses, fail, guards, type AuthRouteDeps } from './auth-routes.ts';
+import { UUID_PATTERN } from '../../core/src/ids.ts';
 
 const ERROR_ONLY = {
   type: 'object',
@@ -15,7 +16,7 @@ const ERROR_ONLY = {
 export function registerReportRoutes(app: FastifyInstance, deps: AuthRouteDeps): void {
   const { ready, elevated } = guards(deps);
   const REFUSALS = { ...errorResponses, 400: ERROR_ONLY, 403: ERROR_ONLY, 404: ERROR_ONLY, 409: ERROR_ONLY, 429: ERROR_ONLY };
-  const UUID = { type: 'string', pattern: '^[0-9a-fA-F-]{36}$' } as const;
+  const UUID = { type: 'string', pattern: UUID_PATTERN } as const;
   const ROW = {
     type: 'object',
     properties: {

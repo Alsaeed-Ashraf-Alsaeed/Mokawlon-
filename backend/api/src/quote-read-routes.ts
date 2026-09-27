@@ -17,6 +17,7 @@ import { listQuotes, quoteWithRounds, myOffers } from '../../core/src/applicatio
 import { APPLICATION_STATUSES, NEGOTIATION_STATUSES, VISIT_STATUSES } from '../../core/src/application-write.ts';
 import { BadCursorError } from '../../core/src/cursor.ts';
 import { errorResponses, fail, guards, type AuthRouteDeps } from './auth-routes.ts';
+import { UUID_PATTERN } from '../../core/src/ids.ts';
 
 const ERROR_WITH_FIELD = {
   type: 'object',
@@ -72,7 +73,7 @@ export function registerQuoteReadRoutes(app: FastifyInstance, deps: AuthRouteDep
                   note: { type: 'string' }, at: { type: 'string' } },
     required: ['ordinal', 'byId', 'byRole', 'kind', 'price', 'durationDays', 'note', 'at'],
   } as const;
-  const UUID = { type: 'string', pattern: '^[0-9a-fA-F-]{36}$' } as const;
+  const UUID = { type: 'string', pattern: UUID_PATTERN } as const;
 
   // D11 — the customer compares every quote on their project. OWNER ONLY: Firebase let anyone
   // read every application (`read: if true`); the plan tightens it, and the policy enforces it

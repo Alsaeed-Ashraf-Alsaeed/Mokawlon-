@@ -5,6 +5,7 @@ import { withActor } from '../../core/src/actor.ts';
 import { recordView, type ViewTarget } from '../../core/src/views.ts';
 import { myHires } from '../../core/src/hires.ts';
 import { accessToken, errorResponses, fail, guards, type AuthRouteDeps } from './auth-routes.ts';
+import { UUID_PATTERN } from '../../core/src/ids.ts';
 
 const ERROR_ONLY = {
   type: 'object',
@@ -15,7 +16,7 @@ const ERROR_ONLY = {
 export function registerViewRoutes(app: FastifyInstance, deps: AuthRouteDeps): void {
   const { ready, signedIn } = guards(deps);
   const REFUSALS = { ...errorResponses, 403: ERROR_ONLY, 404: ERROR_ONLY };
-  const UUID = { type: 'string', pattern: '^[0-9a-fA-F-]{36}$' } as const;
+  const UUID = { type: 'string', pattern: UUID_PATTERN } as const;
 
   // G11, H8, I7 — a view, counted once per viewer per day; signed in or not (D8's shape).
   for (const [path, target] of [['properties', 'property'], ['listings', 'listing'], ['ads', 'sponsoredAd']] as [string, ViewTarget][]) {

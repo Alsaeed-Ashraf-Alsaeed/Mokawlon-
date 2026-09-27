@@ -9,6 +9,7 @@ import { withActor } from '../../core/src/actor.ts';
 import { CRITERIA } from '../../core/src/contractor-reviews.ts';
 import { myReview, replyToReview, writeReview, type ReviewDraft } from '../../core/src/reviews-write.ts';
 import { errorResponses, fail, guards, type AuthRouteDeps } from './auth-routes.ts';
+import { UUID_PATTERN } from '../../core/src/ids.ts';
 
 const ERROR_WITH_FIELD = {
   type: 'object',
@@ -27,7 +28,7 @@ const ERROR_WITH_FIELD = {
 
 export function registerReviewRoutes(app: FastifyInstance, deps: AuthRouteDeps): void {
   const { signedIn } = guards(deps);
-  const UUID = { type: 'string', pattern: '^[0-9a-fA-F-]{36}$' } as const;
+  const UUID = { type: 'string', pattern: UUID_PATTERN } as const;
   const REFUSALS = { ...errorResponses, 403: ERROR_WITH_FIELD, 404: ERROR_WITH_FIELD, 409: ERROR_WITH_FIELD };
   // One review on the wire: C3's item shape, so the author reads back what the public sees.
   const REVIEW = {

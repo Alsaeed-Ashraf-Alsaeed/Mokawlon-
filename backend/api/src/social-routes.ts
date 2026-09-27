@@ -8,6 +8,7 @@ import {
 } from '../../core/src/social.ts';
 import { deleteIdeabook, ideabook, myIdeabooks, putIdeabook, type IdeabookPhotoDraft } from '../../core/src/ideabooks.ts';
 import { errorResponses, fail, guards, type AuthRouteDeps } from './auth-routes.ts';
+import { UUID_PATTERN } from '../../core/src/ids.ts';
 
 const ERROR_ONLY = {
   type: 'object',
@@ -18,7 +19,7 @@ const ERROR_ONLY = {
 export function registerSocialRoutes(app: FastifyInstance, deps: AuthRouteDeps): void {
   const { signedIn } = guards(deps);
   const REFUSALS = { ...errorResponses, 404: ERROR_ONLY, 409: ERROR_ONLY };
-  const UUID = { type: 'string', pattern: '^[0-9a-fA-F-]{36}$' } as const;
+  const UUID = { type: 'string', pattern: UUID_PATTERN } as const;
   const KIND = { type: 'string', enum: [...SAVED_KINDS] } as const;
 
   // V1, V2 — this device's push token, in the BODY and never in the path (56a, c8's note on
