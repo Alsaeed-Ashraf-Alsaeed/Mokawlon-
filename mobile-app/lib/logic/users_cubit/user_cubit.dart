@@ -2145,20 +2145,18 @@ class UsersCubit extends Cubit<UserStates> {
   /// on the API the upload id the write routes take.
   Future<PickedPhoto> uploadPublicPhoto(File file) => _uploads.uploadPublicImage(file);
 
-  /// A milestone's photograph goes where the plan goes. The plan's writes are
-  /// Firestore in every build until the plans batch moves them, so this is
-  /// Firebase Storage in every build — one named seam for that batch to move,
-  /// rather than the public uploader reached by accident for evidence only the
-  /// two parties may see.
+  /// A milestone's photograph goes where the plan goes (E-3b): on an API build a
+  /// PRIVATE upload (`stage_evidence`), served only to the schedule's two
+  /// parties through a signed read — an upload id and no address, the picker
+  /// drawing the local file; on a Firebase build what it has always been.
   ///
-  /// TODAY THAT EVIDENCE IS WORLD-READABLE, and was before this seam existed:
-  /// `Storage.uploadImage` writes `images/{objectId}`, and `storage.rules`
-  /// allows every read of `images/`. "Only the two parties" is the Postgres
-  /// design (`stage_evidence`, a private kind), not the live Firebase path. So
-  /// the plans batch has to move this to a non-public PATH — moving the name
-  /// alone would keep the exposure and lose the sentence that names it
-  /// (mokawlon-c8, H4c-2, from code).
-  Future<PickedPhoto> uploadStagePhoto(File file) => FirebasePhotoUploads(storage).uploadPublicImage(file);
+  /// ON FIREBASE THAT EVIDENCE IS STILL WORLD-READABLE, as it was before this
+  /// seam existed: `Storage.uploadImage` writes `images/{objectId}`, and
+  /// `storage.rules` allows every read of `images/`. "Only the two parties" is
+  /// the Postgres design, which the API build now uses; the live Firebase path
+  /// is left as it is (no live-app changes) — so the sentence that names its
+  /// exposure stays (mokawlon-c8, H4c-2, from code).
+  Future<PickedPhoto> uploadStagePhoto(File file) => _uploads.uploadEvidence(file);
 
   Future updateHourRateFormCubit(
       {required String rate, required BuildContext context}) async {

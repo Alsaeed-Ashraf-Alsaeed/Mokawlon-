@@ -197,12 +197,17 @@ class _SitePhotoPickerState extends State<SitePhotoPicker> {
             for (int i = 0; i < widget.photos.length; i++)
               _Thumb(
                 url: widget.photos[i].url,
+                preview: widget.photos[i].preview,
                 onRemove: widget.enabled && !_busy ? () => _remove(i) : null,
-                onTap: () => SitePhotoViewer.open(
-                  context,
-                  urls: widget.photos.urls,
-                  initialIndex: i,
-                ),
+                // A private upload has no address the full-screen viewer can
+                // fetch; its thumbnail is the local file, and that is all.
+                onTap: widget.photos[i].url.isEmpty
+                    ? null
+                    : () => SitePhotoViewer.open(
+                          context,
+                          urls: widget.photos.urls,
+                          initialIndex: i,
+                        ),
               ),
             for (int i = 0; i < _uploading; i++) const _UploadingThumb(),
             if (slots < widget.maxImages) _addTile(),
@@ -257,11 +262,15 @@ double get _kThumb => 78.r;
 
 /// One uploaded photo in the picker, with its remove affordance.
 class _Thumb extends StatelessWidget {
-  const _Thumb({required this.url, required this.onRemove, required this.onTap});
+  const _Thumb({required this.url, this.preview, required this.onRemove, required this.onTap});
 
   final String url;
+
+  /// The picked file, drawn when the photo has no [url] anyone can fetch — a
+  /// private upload (`PickedPhoto.preview`).
+  final String? preview;
   final VoidCallback? onRemove;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -275,12 +284,20 @@ class _Thumb extends StatelessWidget {
               onTap: onTap,
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(12.r),
-                child: RemoteImage(
-                  url: url,
-                  width: _kThumb,
-                  height: _kThumb,
-                  backgroundColor: AppTheme.tint,
-                ),
+                child: url.isEmpty && preview != null
+                    ? Image.file(
+                        File(preview!),
+                        width: _kThumb,
+                        height: _kThumb,
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, __, ___) => Container(color: AppTheme.tint),
+                      )
+                    : RemoteImage(
+                        url: url,
+                        width: _kThumb,
+                        height: _kThumb,
+                        backgroundColor: AppTheme.tint,
+                      ),
               ),
             ),
           ),

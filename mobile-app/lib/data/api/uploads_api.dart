@@ -66,6 +66,24 @@ class UploadsApi {
     return UploadedPhoto(id: id, url: url);
   }
 
+  /// A milestone's evidence photograph (E-3b): the private `stage_evidence` kind,
+  /// one size — a private object is served only where it was signed, and fetched
+  /// whole. U2 answers no address for it; the upload id is what E5 attaches.
+  Future<String> uploadEvidence({required String contentType, required Uint8List bytes}) async {
+    final Map<String, dynamic> signed = await _labelled(() => _client.postJson('/uploads/sign', <String, dynamic>{
+          'kind': 'stage_evidence',
+          'contentType': contentType,
+          'bytes': bytes.length,
+        }, auth: true));
+    final String id = signed['id'] is String ? signed['id'] as String : '';
+    if (id.isEmpty) throw const ApiException(0, 'upload_failed');
+    await _put(signed['upload'], contentType, bytes);
+    final Map<String, dynamic> done =
+        await _labelled(() => _client.postJson('/uploads/$id/complete', const <String, dynamic>{}, auth: true));
+    if (done['done'] != true) throw const ApiException(0, 'upload_failed');
+    return id;
+  }
+
   /// One signed PUT, straight to the store. The signature fixed the type and
   /// the size; the store's answer is not the API's envelope, so any refusal is
   /// `upload_failed` and anything unreachable is `network`.

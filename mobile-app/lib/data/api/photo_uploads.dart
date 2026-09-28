@@ -16,7 +16,7 @@ import 'uploads_api.dart';
 /// store the address; the API's rows store the upload, and a URL from a client
 /// is never accepted as a picture (0235).
 class PickedPhoto {
-  const PickedPhoto({required this.url, this.uploadId});
+  const PickedPhoto({required this.url, this.uploadId, this.preview});
 
   /// A photo the store already holds by address alone: a model's list, or a
   /// draft written before the upload was kept (H4c-2).
@@ -27,6 +27,12 @@ class PickedPhoto {
   /// Null in a Firebase build, and for a photo the migration carried over as an
   /// address — which an API edit keeps by that address, as `{keep: url}` (H4i).
   final String? uploadId;
+
+  /// The picked file on this phone, for a photo that has NO address anyone can
+  /// fetch: a private upload (a milestone's evidence, E-3b) is served only where
+  /// it was signed, so the picker draws the local file instead. Null for every
+  /// photo with a [url].
+  final String? preview;
 
   /// A model's addresses, as photos with no upload behind them.
   static List<PickedPhoto> fromUrls(Iterable<String>? urls) =>
@@ -143,6 +149,11 @@ extension PickedPhotos on List<PickedPhoto> {
 /// U1 → the PUTs → U2 in an API build — down the same ladder either way.
 abstract class PhotoUploads {
   Future<PickedPhoto> uploadPublicImage(File file);
+
+  /// A milestone's evidence photograph (E-3b): on the API a PRIVATE upload
+  /// (`stage_evidence`), served only to the schedule's two parties, so it comes
+  /// back with an upload id and no address — [PickedPhoto.preview] draws it.
+  Future<PickedPhoto> uploadEvidence(File file);
 }
 
 /// Today's build: `Storage.uploadImage`, unchanged, answering the address alone.
@@ -154,6 +165,13 @@ class FirebasePhotoUploads implements PhotoUploads {
   @override
   Future<PickedPhoto> uploadPublicImage(File file) async =>
       PickedPhoto(url: await _storage.uploadImage(file, ''));
+
+  /// Firebase's evidence is what it has always been: a public image. The
+  /// schedule reads its photographs by address, and `storage.rules` lets every
+  /// read of `images/` through — the exposure `UsersCubit.uploadStagePhoto`
+  /// names, left to the Firebase build as it was (mokawlon-c8, H4c-2).
+  @override
+  Future<PickedPhoto> uploadEvidence(File file) => uploadPublicImage(file);
 }
 
 /// The types U1 signs for a public image (0295). Anything else is refused here,
@@ -208,5 +226,22 @@ class ApiPhotoUploads implements PhotoUploads {
     final UploadedPhoto up = await _uploads.uploadPhoto(
         contentType: photo.full.contentType, full: full, medium: medium, small: small);
     return PickedPhoto(url: up.url, uploadId: up.id);
+  }
+
+  /// The full size alone — a private object has no smaller rungs, and a signed
+  /// address is fetched whole — under the same refusals as a public image: the
+  /// original never goes (an original the platform could not re-encode still
+  /// carries what the camera wrote into it, the coordinates included), nor a
+  /// type U1 does not sign, nor a file past its ceiling.
+  @override
+  Future<PickedPhoto> uploadEvidence(File file) async {
+    final String tag = '${DateTime.now().microsecondsSinceEpoch}_${_random.nextInt(1 << 32).toRadixString(16)}';
+    final CompressedImage full = await _compressor.fullOnly(file, workTag: tag);
+    // `fullOnly` hands back the pick itself when it could not re-encode it.
+    final bool reencoded = full.file.absolute.path != file.absolute.path;
+    if (!reencoded || !kApiPhotoTypes.contains(full.contentType)) throw const ApiException(0, 'unsupported_type');
+    if (await full.file.length() > kApiPhotoMaxBytes) throw const ApiException(0, 'upload_too_large');
+    final String id = await _uploads.uploadEvidence(contentType: full.contentType, bytes: await full.file.readAsBytes());
+    return PickedPhoto(url: '', uploadId: id, preview: file.path);
   }
 }
