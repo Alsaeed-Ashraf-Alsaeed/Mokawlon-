@@ -66,7 +66,7 @@ over:
 | proposes, confirms or turns down a site visit | «[اسم العميل] يقترح معاينة الموقع …», «أكد [اسم العميل] معاينة الموقع …», «اعتذر [اسم العميل] عن موعد المعاينة المقترح …» | the contractor whose quote it is |
 | edits the project | «عدّل [اسم العميل] تفاصيل الطلب الذي قدّمت عليه …» | every contractor with a quote waiting, and the hired one |
 | deletes the project | «حذف [اسم العميل] الطلب الذي قدّمت عليه» | the same |
-| closes or reopens it | «أغلق [اسم العميل] الطلب الذي قدّمت عليه», «أعاد [اسم العميل] فتح الطلب الذي قدّمت عليه» | the same |
+| closes or reopens it | «أغلق [اسم العميل] الطلب الذي قدّمت عليه», «أعاد [اسم العميل] فتح الطلب الذي قدّمت عليه» | every contractor with a quote waiting — once someone is hired, the project can no longer be closed or reopened |
 | turns a quote down, or hires someone else | «اعتذر [اسم العميل] عن عرضك على هذا الطلب» | contractors who were never hired |
 
 Until today the customer's account number went with every notice too; that is fixed in this
@@ -76,8 +76,8 @@ moment of the hire, as every page does from then on, and stays as it is either w
 
 | option | what a contractor who is not hired reads | what it costs |
 |---|---|---|
-| **a · «العميل» until the hire** | «العميل يقترح 45000 ريال»; the name arrives with the hire, as on every page | the twelve wordings in one migration, with a test for each — about a day |
-| **b · the name, as today** (what happens if you say nothing) | the customer's name from the first counter | nothing to build; the one place a customer's identity reaches a contractor before the hire |
+| **a · «العميل» until the hire** | «العميل يقترح 45000 ريال»; the name arrives with the hire, as on every page | the twelve wordings in one migration, with a test for each; the edit and delete notices also reach the hired contractor, who keeps the name — about a day |
+| **b · the name, as today** (what happens if you say nothing) | the customer's name from the first counter | nothing to build; these notices stay the only way a customer's identity reaches a contractor before the hire |
 
 My recommendation is **a**: it is the same rule the project page already follows, and the
 contractor loses nothing they need — they are negotiating the project, not the person, until
