@@ -371,14 +371,16 @@ migration may add a column, a table or an index; a migration that drops or
 renames one ships only after the code that stopped using the old shape has been
 live for a deploy. The planned deploy (`deploy.yml`, not built yet —
 `backend/tools/deploy-ksa.sh`, the one deploy script today, has no migrate step
-and no gate) runs `npm run migrate` *before* the swap and smoke-tests the new
-containers before traffic moves to them. `npm run migrate` also records each
-applied migration's checksum — deliberately part of `migrate` rather than of
-`dev-up.sh`, so the protection follows the act of migrating rather than the
-environment. The db box is the one database that cannot be rebuilt to settle a
-disagreement, and it was the one a dev-only recorder would never have covered.
-That deploy's rollback is `docker compose up -d` on the previous tag — which is
-only safe because the new schema still serves the old code.
+and no gate) runs `npm run migrate` *before* the swap, then smoke-tests the API
+and rolls back on failure — so a failure there is a short outage followed by a
+rollback, and the website is not in that smoke test as planned.
+`npm run migrate` also records each applied migration's checksum — deliberately
+part of `migrate` rather than of `dev-up.sh`, so the protection follows the act
+of migrating rather than the environment. The db box is the one database that
+cannot be rebuilt to settle a disagreement, and it was the one a dev-only
+recorder would never have covered. That deploy's rollback is
+`docker compose up -d` on the previous tag — which is only safe because the new
+schema still serves the old code.
 
 ## The closed vocabularies
 

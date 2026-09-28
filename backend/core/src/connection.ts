@@ -106,14 +106,15 @@ export const BOUNDED_SETTINGS = ['statement_timeout', 'idle_in_transaction_sessi
  * the process serves with JIT on. And `statement_timeout` does not bound a JIT
  * compile — the timeout is checked between steps, so the cancel lands when the
  * compile ends (measured 28 Sep: a 150 ms limit cancelled a cold compile of C1's
- * plan, inlining and optimisation on, after 674–740 ms). What would turn a refusal
- * into a rollback rather than an outage is a deploy that smoke-tests the new
- * process before traffic moves to it — the planned `deploy.yml` (see
- * backend/db/README.md, "Forward-only, expand/contract"), which is NOT built:
- * `backend/tools/deploy-ksa.sh`, the one deploy script today, removes the running
- * container before starting the new one and has no gate. Until that exists a
- * refusal is an outage of its box, and still the better failure: loud at start,
- * instead of every request paying a compile.
+ * plan, inlining and optimisation on, after 674–740 ms). The planned deploy
+ * (`deploy.yml`, see backend/db/README.md, "Forward-only, expand/contract")
+ * smoke-tests the API after the new containers start and rolls back on failure, so
+ * there a refusal is a short outage and then a rollback — and the website, which
+ * refuses the same way at start, is not in that smoke test as planned. It is NOT
+ * built: `backend/tools/deploy-ksa.sh`, the one deploy script today, removes the
+ * running container before starting the new one and has no gate, so today a
+ * refusal is an outage of its box. Either way it is the better failure: loud at
+ * start, instead of every request paying a compile.
  *
  * THE APP LOGIN CAN REWRITE ITS OWN ROLE DEFAULTS (F8, measured): Postgres lets
  * any role `ALTER ROLE <itself> SET` a setting it may SET, and no grant removes
