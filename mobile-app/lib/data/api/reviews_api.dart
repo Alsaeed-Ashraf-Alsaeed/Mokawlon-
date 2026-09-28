@@ -124,6 +124,9 @@ Map<String, dynamic> reviewToApi(String projectId, RateModel review) => <String,
 /// rule does: reviewed, or nothing — a cancelled hire, or a review a moderator took down, is not
 /// an entitlement. Unlike Firestore's index, B7 names every hire, so an older job is still offered
 /// while a newer one has been reviewed.
+///
+/// The standing names the project it is about by that hire's `projectSummary` (H6-2b) — what the
+/// composer shows under the contractor's name; '' when B7 has none (a project since deleted).
 HireStanding? standingFromApi(Map<String, dynamic> json) {
   final List<Map<String, dynamic>> mine = <Map<String, dynamic>>[
     for (final dynamic h in asList(json['hires']))
@@ -132,9 +135,13 @@ HireStanding? standingFromApi(Map<String, dynamic> json) {
   if (mine.isEmpty) return null;
   for (final Map<String, dynamic> h in mine) {
     if (h['canReview'] == true) {
-      return HireStanding(project: asString(h['requestId']), reviewDue: true);
+      return HireStanding(project: asString(h['requestId']), projectSummary: asString(h['projectSummary']), reviewDue: true);
     }
   }
   final Map<String, dynamic> latest = mine.first;
-  return HireStanding(project: asString(latest['requestId']), reviewed: latest['reviewId'] != null);
+  return HireStanding(
+    project: asString(latest['requestId']),
+    projectSummary: asString(latest['projectSummary']),
+    reviewed: latest['reviewId'] != null,
+  );
 }

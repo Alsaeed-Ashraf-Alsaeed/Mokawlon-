@@ -54,7 +54,7 @@ Map<String, dynamic> _hire(String requestId, {String role = 'customer', bool com
     <String, dynamic>{
       'engagementId': 'e-$requestId', 'requestId': requestId, 'hiredAt': '2026-09-01T10:00:00.000Z',
       'completedAt': completed ? '2026-09-20T10:00:00.000Z' : null, 'cancelledAt': cancelled ? '2026-09-05T10:00:00.000Z' : null,
-      'role': role, 'canReview': canReview, 'reviewId': reviewId,
+      'role': role, 'canReview': canReview, 'reviewId': reviewId, 'projectSummary': 'مشروع $requestId',
     };
 
 HireStanding? _read(List<Map<String, dynamic>> hires) =>
@@ -179,6 +179,14 @@ void main() {
 
     test('A REVIEW A MODERATOR TOOK DOWN (0313, H6-1 note J): B7 names no review and says none may be written — so nothing is due or written, and the page neither offers a review nor thanks for one', () {
       expect(_facts(_read(<Map<String, dynamic>>[_hire(_r1, completed: true, canReview: false)])), '$_r1 due=false reviewed=false');
+    });
+
+    test('THE PROJECT IS NAMED from B7 (H6-2b): the due hire\'s summary when one is due, the NEWEST hire\'s otherwise, and nothing when B7 sends none', () {
+      expect(_read(<Map<String, dynamic>>[_hire(_r2, canReview: false, reviewId: 'v-2'), _hire(_r1, completed: true)])!.projectSummary, 'مشروع $_r1',
+          reason: 'the older job is the one due, so it is the one named — not the newest');
+      expect(_read(<Map<String, dynamic>>[_hire(_r2, cancelled: true, canReview: false), _hire(_r1, completed: true, canReview: false, reviewId: 'v-1')])!.projectSummary,
+          'مشروع $_r2', reason: 'nothing due: the newest hire decides, and names its own project');
+      expect(_read(<Map<String, dynamic>>[_hire(_r1, completed: true)..remove('projectSummary')])!.projectSummary, '');
     });
 
     test('WITH NOTHING DUE the newest hire decides: reviewed; a cancelled hire is not an entitlement — nothing due or written', () {
