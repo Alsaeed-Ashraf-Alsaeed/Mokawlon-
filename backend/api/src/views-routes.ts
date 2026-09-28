@@ -53,7 +53,8 @@ export function registerViewRoutes(app: FastifyInstance, deps: AuthRouteDeps): v
       response: { 200: { type: 'object', properties: { hired: { type: 'boolean' }, hires: { type: 'array', items: { type: 'object', properties: {
         engagementId: { type: 'string' }, requestId: { type: 'string' }, hiredAt: { type: 'string' }, completedAt: { type: ['string', 'null'] }, cancelledAt: { type: ['string', 'null'] },
         role: { type: 'string', enum: ['customer', 'contractor'] },
-        canReview: { type: 'boolean' }, reviewId: { type: ['string', 'null'] } }, required: ['engagementId', 'requestId', 'hiredAt', 'completedAt', 'cancelledAt', 'role', 'canReview', 'reviewId'] } } },
+        canReview: { type: 'boolean' }, reviewId: { type: ['string', 'null'] }, projectSummary: { type: 'string' } },
+        required: ['engagementId', 'requestId', 'hiredAt', 'completedAt', 'cancelledAt', 'role', 'canReview', 'reviewId', 'projectSummary'] } } },
         required: ['hired', 'hires'] }, ...REFUSALS },
     },
   }, async (req, reply) => {

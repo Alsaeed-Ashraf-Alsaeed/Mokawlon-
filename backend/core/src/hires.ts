@@ -19,6 +19,10 @@ export interface HireRecord {
   canReview: boolean;
   /** The review I already wrote for it, if any. */
   reviewId: string | null;
+  /** The first 200 characters of the project's description — what the review composer names
+   *  the project by. '' once the customer has deleted the project: its text is withdrawn, the
+   *  engagement is not. Both parties could read it on the project itself (D2, D10, D18). */
+  projectSummary: string;
 }
 
 const iso = (v: unknown): string => new Date(v as string).toISOString();
@@ -29,7 +33,10 @@ export async function myHires(tx: Queryer, otherId: string): Promise<{ hired: bo
   const { rows } = await tx.query(
     `SELECT e.id, e.request_id, e.hired_at, e.completed_at, e.cancelled_at, p.role,
             can_review(app_account_id(), p.counterparty_id, e.request_id) AS can_review,
-            (SELECT r.id FROM reviews r WHERE r.rater_id = app_account_id() AND r.engagement_id = e.id AND r.deleted_at IS NULL LIMIT 1) AS review_id
+            (SELECT r.id FROM reviews r WHERE r.rater_id = app_account_id() AND r.engagement_id = e.id AND r.deleted_at IS NULL LIMIT 1) AS review_id,
+            -- A scalar read, not a join: a project the caller cannot read (or one deleted) must
+            -- blank its summary, never drop the engagement from the answer.
+            (SELECT left(q.details, 200) FROM requests q WHERE q.id = e.request_id AND q.deleted_at IS NULL) AS project_summary
        FROM engagement_parties p
        JOIN engagements e ON e.id = p.engagement_id
       WHERE p.account_id = app_account_id() AND p.counterparty_id = $1
@@ -40,6 +47,7 @@ export async function myHires(tx: Queryer, otherId: string): Promise<{ hired: bo
       engagementId: String(r.id), requestId: String(r.request_id), hiredAt: iso(r.hired_at), completedAt: isoOrNull(r.completed_at), cancelledAt: isoOrNull(r.cancelled_at),
       role: String(r.role) === 'contractor' ? 'contractor' : 'customer',
       canReview: r.can_review === true, reviewId: r.review_id === null || r.review_id === undefined ? null : String(r.review_id),
+      projectSummary: r.project_summary === null || r.project_summary === undefined ? '' : String(r.project_summary),
     })),
   };
 }

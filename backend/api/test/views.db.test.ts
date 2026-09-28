@@ -141,6 +141,22 @@ describe('have we worked together (B7)', () => {
       assert.equal((await withActor(pool!, { role: 'user', accountId: plain.id, sessionId: await session(plain) }, (tx) => myHires(tx, contractor.id))).hired, false);
     } finally { await app.close(); }
   });
+
+  test('each hire names its PROJECT — the first 200 characters of its description, to both parties — and a project the customer deleted keeps its engagement but not its text', async (t) => {
+    if (needDb(t)) return; const app = serve();
+    try {
+      const long = 'ترميم شامل للواجهة الأمامية مع عزل حراري للأسطح '.repeat(8);
+      assert.ok(long.length > 200, 'CONTROL: the description is longer than the cut');
+      const req = (await owner!.query(`INSERT INTO requests (customer_id, slug, details, status, published_at, reviewed_at) VALUES ($1, 'hire-' || gen_random_uuid()::text, $2, 'inProgress', now(), now()) RETURNING id`, [customer.id, long])).rows[0].id as string;
+      await owner!.query('INSERT INTO engagements (request_id, customer_id, contractor_id) VALUES ($1, $2, $3)', [req, customer.id, contractor.id]);
+      const hireOn = async (who: typeof customer, other: string) => ((await app.inject({ method: 'GET', url: `/api/v1/me/hires/${other}`, headers: who.headers })).json().hires as Array<Record<string, unknown>>).find((h) => h.requestId === req)!;
+      const cut = [...long].slice(0, 200).join('');
+      assert.deepEqual([(await hireOn(customer, contractor.id)).projectSummary, (await hireOn(contractor, customer.id)).projectSummary], [cut, cut]);
+      await owner!.query('UPDATE requests SET deleted_at = now() WHERE id = $1', [req]);
+      const after = await hireOn(customer, contractor.id);
+      assert.deepEqual([after?.requestId, after?.projectSummary], [req, ''], 'the engagement stays; the deleted project\'s text does not');
+    } finally { await app.close(); }
+  });
 });
 
 describe('the canary', () => {
