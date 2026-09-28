@@ -28,9 +28,9 @@
 //    mattered, and would have stayed blind after this fix had it kept its own
 //    path. (`mokawlon-e6`.)
 // 4. THE SESSION MUST CARRY ITS LIMITS. The statement and idle-transaction
-//    timeouts live on the role, have no fallback, and are invisible to every
-//    suite when missing. Rules 1 and 4 are enforced by `backend/core/src/connection.ts`,
-//    which the website shares. (`mokawlon-2f`.)
+//    timeouts — and JIT off (batch J) — live on the role, have no fallback, and
+//    are invisible to every suite when missing. Rules 1 and 4 are enforced by
+//    `backend/core/src/connection.ts`, which the website shares. (`mokawlon-2f`.)
 // 5. NOTHING RAW LEAVES THIS FUNCTION. Everything that runs before the return is
 //    inside a converter — `openConnection`'s in core, then the one below — so any failure leaves as a `StartupRefused` —
 //    whose message is safe to print — and the pool is ended. The first version

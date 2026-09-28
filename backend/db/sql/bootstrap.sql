@@ -289,4 +289,8 @@ ALTER ROLE mokawlon_ro  SET statement_timeout = '60s';
 -- (backend/infra/pgbouncer), so a per-connection `-c jit=off` would never arrive. The API's
 -- startup refuses a session with JIT on, as it refuses one without its timeouts
 -- (core/src/connection.ts). The reporting and worker logins keep the server's default.
+--
+-- NONE OF THESE IS OUT OF THE APP'S OWN REACH: Postgres lets any role `ALTER ROLE <itself> SET` a
+-- setting it may SET, so the app login's own credentials could put a timeout or JIT back for every
+-- future session, and no grant removes that. The startup check sees such a change at the next start.
 ALTER ROLE mokawlon_app SET jit = off;

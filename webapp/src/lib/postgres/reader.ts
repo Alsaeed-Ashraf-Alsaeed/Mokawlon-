@@ -2,7 +2,8 @@
 //
 // The same discipline as the API's, from the same code: `openConnection` in
 // `backend/core` refuses any role but the app role, a session with no statement or
-// idle-transaction limit, and an absent URL — and lets nothing raw out. One
+// idle-transaction limit or with JIT on (batch J), and an absent URL — and lets
+// nothing raw out. One
 // definition for both callers, because two copies of a safety check drift.
 //
 // Opened and checked ONCE per server process, at startup, by

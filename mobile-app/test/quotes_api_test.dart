@@ -128,7 +128,7 @@ void main() {
         'id': 'q-$id', 'requestId': id,
         'contractor': <String, dynamic>{'id': 'c', 'name': 'مقاول', 'slug': 's', 'imageUrl': 'https://x/c.webp', 'ratingScore': null, 'ratingCount': 0},
         'message': 'عرض', 'price': 42000, 'durationDays': 30, 'validDays': 14, 'materials': 'included', 'vat': 'excluded', 'vatRate': 15,
-        'status': status, 'negotiation': 'none', 'rounds': 0, 'visit': <String, dynamic>{'at': null, 'status': 'none', 'proposedBy': 'someone'},
+        'status': status, 'negotiation': 'none', 'rounds': 0, 'visit': <String, dynamic>{'at': null, 'status': 'none'},
         'filedAt': '2026-09-27T08:00:00.000Z', 'decidedAt': null, 'proposedStages': <dynamic>[],
         'request': gone ? null : <String, dynamic>{'id': id, 'slug': 'x', 'details': details, 'status': 'open', 'cityId': 7},
       };
@@ -192,7 +192,7 @@ void main() {
         'contractor': <String, dynamic>{'id': 'c-$id', 'name': 'مقاول $id', 'slug': 's-$id', 'imageUrl': 'https://x/$id.webp', 'ratingScore': 4.5, 'ratingCount': 3},
         'message': 'عرض $id', 'price': 42000, 'durationDays': 30, 'validDays': 14, 'materials': 'included', 'vat': 'excluded', 'vatRate': 15,
         'status': status, 'negotiation': 'none', 'rounds': 0,
-        'visit': visit ?? <String, dynamic>{'at': null, 'status': 'none', 'proposedBy': null},
+        'visit': visit ?? <String, dynamic>{'at': null, 'status': 'none'},
         'filedAt': '2026-09-27T08:00:00.000Z', 'decidedAt': null,
         'proposedStages': <Map<String, dynamic>>[<String, dynamic>{'stageKey': 'p1', 'title': 'الأساسات', 'amount': 20000, 'durationDays': 10, 'note': ''}],
       };
@@ -201,7 +201,7 @@ void main() {
   test('D11, SIGNED, by the project\'s address: every quote in the app\'s own shape — its own address, its contractor by account, the visit — with NO PHONE, no cost lines, and no visit proposer', () async {
     final _Server s = _Server(answer: (_) => http.Response(jsonEncode(<String, dynamic>{'items': <dynamic>[
           row(q1),
-          row(q2, status: 'withdrawn', visit: <String, dynamic>{'at': '2026-10-01T09:00:00.000Z', 'status': 'proposed', 'proposedBy': 'c-$q2'}),
+          row(q2, status: 'withdrawn', visit: <String, dynamic>{'at': '2026-10-01T09:00:00.000Z', 'status': 'proposed'}),
         ]}), 200, headers: _json));
     final List<ServiceApplication> quotes = await s.api().fetchQuotesOn(_project());
     final http.Request req = s.requests.single;
@@ -259,9 +259,9 @@ void main() {
   test('THE THREAD AND WHOSE VISIT IT IS arrive with the quote: D11 and D12 rounds in the app\'s own shape — who moved by ROLE, not account id — and `proposedByMe` as the viewer\'s answer', () async {
     final Map<String, dynamic> listed = <String, dynamic>{
       ...row(q1), 'negotiation': 'countered', 'rounds': 1,
-      'visit': <String, dynamic>{'at': '2026-10-01T09:00:00.000Z', 'status': 'proposed', 'proposedBy': 'acct-c', 'proposedByMe': false},
+      'visit': <String, dynamic>{'at': '2026-10-01T09:00:00.000Z', 'status': 'proposed', 'proposedByMe': false},
       'thread': <Map<String, dynamic>>[
-        <String, dynamic>{'ordinal': 1, 'byId': 'acct-k', 'byRole': 'customer', 'kind': 'counter', 'price': 38000, 'durationDays': 25, 'note': 'أقل قليلًا', 'at': '2026-09-27T09:00:00.000Z'},
+        <String, dynamic>{'ordinal': 1, 'byRole': 'customer', 'kind': 'counter', 'price': 38000, 'durationDays': 25, 'note': 'أقل قليلًا', 'at': '2026-09-27T09:00:00.000Z'},
       ],
     };
     final _Server d11 = _Server(answer: (_) => http.Response(jsonEncode(<String, dynamic>{'items': <dynamic>[listed]}), 200, headers: _json));
@@ -275,7 +275,7 @@ void main() {
 
     final _Server d12 = _Server(answer: (_) => http.Response(jsonEncode(<String, dynamic>{
           ..._mine, 'visitProposedByMe': true,
-          'thread': <Map<String, dynamic>>[<String, dynamic>{'ordinal': 1, 'byId': 'acct-c', 'byRole': 'contractor', 'kind': 'declined', 'price': 0, 'durationDays': 0, 'note': '', 'at': '2026-09-27T10:00:00.000Z'}],
+          'thread': <Map<String, dynamic>>[<String, dynamic>{'ordinal': 1, 'byRole': 'contractor', 'kind': 'declined', 'price': 0, 'durationDays': 0, 'note': '', 'at': '2026-09-27T10:00:00.000Z'}],
         }), 200, headers: _json));
     final ServiceApplication mine = (await d12.api().fetchMyQuote(_project(), contractorPhone: _me))!;
     expect(<Object?>[mine.apiId, mine.visitProposedByMe, mine.visitIsMine(_me), mine.rounds.single.by.name],

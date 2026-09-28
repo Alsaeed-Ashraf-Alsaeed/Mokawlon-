@@ -18,14 +18,17 @@ max_client_conn = 200
 default_pool_size = 20
 reserve_pool_size = 5
 reserve_pool_timeout = 3
-server_reset_query =                     # not needed in transaction mode
+# not needed in transaction mode — and pgbouncer has NO inline comments: text after a value is the
+# value, so a comment on this line would BE the reset query
+server_reset_query =
 server_reset_query_always = 0
 # `options` is IGNORED here: a client's `-c name=value` never reaches Postgres
 # through this pooler. Session settings the app depends on therefore live on the
 # ROLE (backend/db/sql/bootstrap.sql — its timeouts, and jit = off), and the API
 # refuses to start without them (backend/core/src/connection.ts).
 ignore_startup_parameters = extra_float_digits,options
-log_connections = 0                      # one line per request otherwise
+# one line per request otherwise (an inline comment here stops the file loading: "invalid value")
+log_connections = 0
 log_disconnections = 0
 stats_period = 60
 admin_users = mokawlon_owner

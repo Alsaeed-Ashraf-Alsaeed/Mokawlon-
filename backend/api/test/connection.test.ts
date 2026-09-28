@@ -417,6 +417,12 @@ describe('a refusal says what KIND it is, and its reason class comes from the re
       // The remedy, verbatim: the statement the mutation round ran as superuser to restore the role,
       // after which every test that had refused went green again (rev, batch J).
       assert.ok(err.message.includes('ALTER ROLE mokawlon_app SET jit = off;'), 'the refusal does not name its remedy');
+      // Run in the topology that motivated it (a stand-in reviewer's F2, batch J): the statement
+      // reaches a session when it starts, and pgbouncer hands back the server connection it holds —
+      // so the remedy names who can run it and what makes new server connections.
+      assert.match(err.message, /sudo -u postgres psql -d mokawlon/);
+      assert.match(err.message, /RECONNECT mokawlon/);
+      assert.ok(!/may alter it/.test(err.message), 'the old wording named nobody who could');
     }
     // The control: the same pool with JIT off opens.
     const { close } = await openConnection(url, () => fakePool({ jit: 'off' }));

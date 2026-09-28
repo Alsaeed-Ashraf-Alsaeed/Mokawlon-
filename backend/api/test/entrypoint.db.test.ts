@@ -59,6 +59,21 @@ describe('the entrypoint serves its data routes, as the app role, or does not st
     }
   });
 
+  /**
+   * A startup that must be refused. Not `assert.rejects`: a startup that WRONGLY succeeds holds a
+   * pool and a LISTEN connection, and left open they keep this file alive forever — the mutation
+   * round hung 796 s with the JIT check removed, and every other refusal here would hang the same
+   * way (a stand-in reviewer's F5, batch J). What opened is closed before the failure is reported.
+   */
+  async function refusedStartup(env: Record<string, string>): Promise<StartupRefused> {
+    const outcome = await depsFromEnv(env).then((built) => built, (err: unknown) => err);
+    if (!(outcome instanceof StartupRefused)) {
+      await (outcome as { close?: () => Promise<void> })?.close?.();
+      assert.fail(`expected a refusal, got ${outcome instanceof Error ? outcome.message : 'a started API'}`);
+    }
+    return outcome;
+  }
+
   test('POINTED AT THE OWNER, IT REFUSES TO START — and names the role, not the URL', async (t) => {
     if (needDb(t)) return;
     // CONTROL FIRST. A wrong password or an unreachable host is ALSO a refusal, so
@@ -72,13 +87,10 @@ describe('the entrypoint serves its data routes, as the app role, or does not st
 
     const u = new URL(ownerUrl);
     const userinfo = `${u.username}:${u.password}@`;
-    await assert.rejects(depsFromEnv({ DATABASE_URL: ownerUrl }), (err: unknown) => {
-      assert.ok(err instanceof StartupRefused, `expected a refusal, got ${String(err)}`);
-      assert.match(err.message, /'mokawlon_owner'/, 'it refused, but not because of the role');
-      assert.ok(!err.message.includes(ownerUrl) && !err.message.includes(userinfo),
-        'the refusal printed the connection string');
-      return true;
-    });
+    const err = await refusedStartup({ DATABASE_URL: ownerUrl });
+    assert.match(err.message, /'mokawlon_owner'/, 'it refused, but not because of the role');
+    assert.ok(!err.message.includes(ownerUrl) && !err.message.includes(userinfo),
+      'the refusal printed the connection string');
   });
 
   // THE LIMITS, against a real session. Each is switched off for ONE session by
@@ -98,11 +110,8 @@ describe('the entrypoint serves its data routes, as the app role, or does not st
         assert.equal(r?.v, '0', `control: ${setting} did not turn off, so this proves nothing`);
       } finally { await raw.end(); }
 
-      await assert.rejects(depsFromEnv({ DATABASE_URL: url }), (err: unknown) => {
-        assert.ok(err instanceof StartupRefused, `expected a refusal, got ${String(err)}`);
-        assert.ok(err.message.includes(setting), `refused, but not for ${setting}: ${err.message}`);
-        return true;
-      });
+      const err = await refusedStartup({ DATABASE_URL: url });
+      assert.ok(err.message.includes(setting), `refused, but not for ${setting}: ${err.message}`);
     });
   }
 
@@ -118,14 +127,7 @@ describe('the entrypoint serves its data routes, as the app role, or does not st
       assert.equal(r?.v, 'on', 'control: JIT did not turn on, so this proves nothing');
       assert.notEqual(r?.st, '0', 'control: the limits are still set, so a refusal can only be for JIT');
     } finally { await raw.end(); }
-    // Not assert.rejects: a startup that WRONGLY succeeds holds a pool and a LISTEN connection, and
-    // left open they keep this file alive forever — the mutation round hung here, 796 s, with the
-    // check removed. What opened is closed before the failure is reported.
-    const outcome = await depsFromEnv({ DATABASE_URL: url }).then((built) => built, (err: unknown) => err);
-    if (!(outcome instanceof StartupRefused)) {
-      await (outcome as { close?: () => Promise<void> })?.close?.();
-      assert.fail(`expected a refusal for JIT, got ${outcome instanceof Error ? outcome.message : 'a started API'}`);
-    }
+    const outcome = await refusedStartup({ DATABASE_URL: url });
     assert.ok(outcome.message.startsWith("jit is 'on'"), `refused, but not for JIT: ${outcome.message}`);
   });
 

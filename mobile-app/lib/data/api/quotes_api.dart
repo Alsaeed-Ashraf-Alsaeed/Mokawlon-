@@ -185,7 +185,8 @@ Map<String, dynamic> quoteRowJsonFromApi(Map<String, dynamic> q, {String contrac
 }
 
 /// The API's rounds (`thread`, H5-1d) as `QuoteRound.fromJson` reads them: who moved by their ROLE
-/// — the app's `by` — and not the account id beside it; the kind, the numbers, the note, the moment.
+/// — the app's `by`, and all the wire says of who (no account id reaches a contractor since the
+/// H5-1d fix) — the kind, the numbers, the note, the moment.
 List<Map<String, dynamic>> threadFromApi(Object? thread) => <Map<String, dynamic>>[
       for (final Object? r in (thread is List ? thread : const <dynamic>[]))
         if (r is Map)

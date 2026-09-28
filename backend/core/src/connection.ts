@@ -100,6 +100,18 @@ export const BOUNDED_SETTINGS = ['statement_timeout', 'idle_in_transaction_sessi
  * instead of 9, compiling code for a plan whose estimate crossed
  * `jit_above_cost`. Not the client's connection options: production's
  * pgbouncer ignores `options` (backend/infra/pgbouncer).
+ *
+ * REFUSED, NOT WARNED, on purpose (a stand-in reviewer's F9, batch J): a process
+ * that refuses fails the deploy's smoke test before traffic is swapped to it, and
+ * the deploy rolls back — where a warning would put a misconfigured box into
+ * service quietly. `statement_timeout` bounds a compiled plan's worst case
+ * either way.
+ *
+ * THE APP LOGIN CAN REWRITE ITS OWN ROLE DEFAULTS (F8, measured): Postgres lets
+ * any role `ALTER ROLE <itself> SET` a setting it may SET, and no grant removes
+ * that — so `DATABASE_URL`'s own credentials could turn a timeout or JIT back for
+ * every future session. This check sees such a change at the next start, not
+ * before; "only a superuser can change these" is not true of this role.
  */
 export async function assertSessionBounds(db: Queryer): Promise<void> {
   const { rows } = await db.query(
@@ -122,7 +134,11 @@ export async function assertSessionBounds(db: Queryer): Promise<void> {
       `jit is '${String(row.jit)}' — refusing to serve with JIT on, which compiles code on every request `
       + `whose plan crosses jit_above_cost. It is set on the role in backend/db/sql/bootstrap.sql, `
       + `which a role created any other way — or a box built before that line — does not carry. `
-      + `The remedy, as a role that may alter it: ALTER ROLE mokawlon_app SET jit = off; then reconnect.`, 'limits');
+      + `The remedy, run as the database superuser (sudo -u postgres psql -d mokawlon):\n`
+      + `  ALTER ROLE mokawlon_app SET jit = off;\n`
+      + `A role setting reaches a session when it STARTS: behind pgbouncer, then run RECONNECT mokawlon `
+      + `on its admin console (as mokawlon_owner) or restart pgbouncer — its server connections keep the `
+      + `settings they logged in with, so restarting this process alone is refused again.`, 'limits');
   }
 }
 
