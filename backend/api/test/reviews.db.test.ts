@@ -23,13 +23,15 @@ const REQUIRED = process.env.MK_DB_OPTIONAL !== '1';
 let pool: pg.Pool | null = null, owner: pg.Client | null = null, why = '';
 // Declared in backend/etl/fixtures/known-numbers.txt.
 const CUSTOMER = '+966552180087', CONTRACTOR = '+966552180088', RIVAL = '+966552180089';
-const PHONES = [CUSTOMER, CONTRACTOR, RIVAL];
+// Shared with reports.db.test.ts: the suite runs one file at a time, and each removes its accounts by phone.
+const MODERATOR = '+966552180115';
+const PHONES = [CUSTOMER, CONTRACTOR, RIVAL, MODERATOR];
 const keys = generateKeyPairSync('rsa', { modulusLength: 2048,
   publicKeyEncoding: { type: 'spki', format: 'pem' }, privateKeyEncoding: { type: 'pkcs8', format: 'pem' } });
 const sent = new Map<string, string>();
 let auth: AuthDeps;
 type Who = { id: string; headers: Record<string, string> };
-let customer: Who, contractor: Who, rival: Who;
+let customer: Who, contractor: Who, rival: Who, moderator: Who;
 let city = 0, trade = 0;
 const objects = new Map<string, StoredObject>();
 const store: ObjectStore = {
@@ -70,6 +72,11 @@ before(async () => {
       return { id, headers: { ...APP, authorization: `Bearer ${d.accessToken}` } };
     };
     customer = await signIn(CUSTOMER, 'عميل', false); contractor = await signIn(CONTRACTOR, 'مقاول'); rival = await signIn(RIVAL, 'منافس');
+    // A moderator with a live elevation, for O3's takedown.
+    moderator = await signIn(MODERATOR, 'مشرف', false);
+    await owner!.query('INSERT INTO moderators (account_id) VALUES ($1) ON CONFLICT DO NOTHING', [moderator.id]);
+    const modSession = (await owner!.query('SELECT id FROM sessions WHERE account_id = $1 AND revoked_at IS NULL ORDER BY created_at DESC LIMIT 1', [moderator.id])).rows[0].id;
+    await owner!.query("INSERT INTO moderator_elevations (account_id, session_id, expires_at) VALUES ($1, $2, now() + interval '12 hours')", [moderator.id, modSession]);
     await first.close();
   } catch (err) { pool = null; why = describeRejection(err); if (REQUIRED) throw new Error(`no database was reached (${why})`); }
 });
@@ -78,7 +85,8 @@ function needDb(t: { skip(r: string): void }): boolean { if (pool) return false;
 type Server = ReturnType<typeof buildServer>;
 const serve = () => buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
 const JOBS = ['بناء ملحق خارجي من غرفتين ودورة مياه', 'تمديد شبكة كهرباء كاملة وتركيب لوحة توزيع', 'ترميم المطبخ مع تغيير السيراميك والدواليب',
-  'تركيب مظلة سيارات من الحديد المجلفن', 'عزل مائي لسطح الفيلا ومعالجة تسريبات', 'تشطيب شقة كاملة دهان وأرضيات وأبواب'];
+  'تركيب مظلة سيارات من الحديد المجلفن', 'عزل مائي لسطح الفيلا ومعالجة تسريبات', 'تشطيب شقة كاملة دهان وأرضيات وأبواب',
+  'تركيب نظام طاقة شمسية على سطح المنزل مع البطاريات'];
 let n = 0;
 /** A hired project, through the doors (D3, D13, D16). */
 async function hired(app: Server): Promise<string> {
@@ -142,6 +150,35 @@ describe('a review is written and read back (F1, F2)', () => {
       assert.deepEqual([half.statusCode, half.json().error.code, half.json().error.issues.length], [400, 'validation_failed', 1]);
       assert.deepEqual(refusal(await write(app, customer, customer.id, { projectId: req, rate: 5 })), { status: 409, code: 'conflict', reason: 'self' });
       assert.deepEqual((await mine(app, customer, contractor.id, req)).json(), { review: null, canReview: true }, 'a refused write left a review');
+    } finally { await app.close(); }
+  });
+});
+
+describe('a review a moderator took down (0313, rev H6-1)', () => {
+  test('is still the job\'s one review: F2, B7 and F1 agree after O3\'s takedown — nothing offered that the door refuses — and the other party\'s own review is untouched', async (t) => {
+    if (needDb(t)) return; const app = serve();
+    try {
+      const req = await hired(app);
+      const w = await write(app, customer, contractor.id, { projectId: req, rate: 4 });
+      assert.equal(w.statusCode, 200, JSON.stringify(w.json()));
+      const reviewId = w.json().id as string;
+      const b7 = async () => ((await app.inject({ method: 'GET', url: `/api/v1/me/hires/${contractor.id}`, headers: customer.headers })).json().hires as Array<{ requestId: string; canReview: boolean; reviewId: string | null }>).find((h) => h.requestId === req)!;
+      // The takedown, through the doors: the reviewed contractor reports it, a moderator resolves it with takedown.
+      const filed = await app.inject({ method: 'POST', url: '/api/v1/reports', headers: contractor.headers,
+        payload: { reportedUserId: customer.id, kind: 'review', reason: 'offensive', contentId: reviewId, contentSummary: 'تقييم' } });
+      assert.equal(filed.statusCode, 200, JSON.stringify(filed.json()));
+      const resolved = await app.inject({ method: 'POST', url: `/api/v1/admin/reports/${filed.json().id}/resolve`, headers: moderator.headers,
+        payload: { status: 'resolved', note: 'مخالف', takedown: true } });
+      assert.equal(resolved.statusCode, 200, JSON.stringify(resolved.json()));
+      assert.equal((await owner!.query('SELECT deleted_at IS NOT NULL AS gone FROM reviews WHERE id = $1', [reviewId])).rows[0].gone, true, 'CONTROL: the takedown happened');
+      // The question, asked two ways, and the door: all "no".
+      assert.deepEqual((await mine(app, customer, contractor.id, req)).json(), { review: null, canReview: false }, 'F2: nothing to show, and nothing to write');
+      const hire = await b7();
+      assert.deepEqual([hire.canReview, hire.reviewId], [false, null], 'B7: the same answer');
+      assert.deepEqual(refusal(await write(app, customer, contractor.id, { projectId: req, rate: 5 })), { status: 409, code: 'already_reviewed' }, 'F1: the door refuses by the same rule');
+      // The other party is untouched: the contractor has not reviewed the customer, so B7 says they may.
+      const theirs = ((await app.inject({ method: 'GET', url: `/api/v1/me/hires/${customer.id}`, headers: contractor.headers })).json().hires as Array<{ requestId: string; canReview: boolean }>).find((h) => h.requestId === req)!;
+      assert.equal(theirs.canReview, true);
     } finally { await app.close(); }
   });
 });

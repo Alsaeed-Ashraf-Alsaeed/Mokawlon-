@@ -41,6 +41,12 @@ Four questions, asked 18 and 19 September and answered in conversation on 19 Sep
 | BE · which number a contractor's page shows | **"do the best"** — decided as: a number the contractor types is shown **only after it is proved** by a code sent to it; until then the page keeps the login number | built in batch 15 (migration 0222): the contractor asks for a code, it goes by WhatsApp to the typed number, and once entered back that number replaces the login number on the page — the call button for the contact number, the WhatsApp button for the WhatsApp number (else the contact number). A changed number is unproved again at once. Three codes a day at most to any one number, whoever asks, so nobody can use it to flood a stranger. The website field stays stored and unshown until the same question is asked of it |
 | BG · a second check before deleting an account | **require a code**: a fresh code goes by WhatsApp to the login number and must be entered to delete | to build next (batch 17). Stops a stolen or unlocked phone, or a mis-tap, from ending the account. Note for whoever revisits the 11 September rule: because a deleted account keeps its number, a number the carrier later gives to someone else can never register (`mokawlon-a0`) |
 
+## Decided by the implementing session, 28 September 2026 — yours to overturn
+
+| item | decision | why, and what reversing it costs |
+|---|---|---|
+| a review a moderator took down | **it stays the job's one review**: the customer cannot write another for the same job, and the project page then offers no review and no thanks — it says only that the job is done | A takedown that writing the same review again could undo would not be moderation. The new platform's review door already refused a second review of one job, taken down or not, and a moderator's restore brings the first back; what was wrong was the page offering a review the door then refused (fixed, 0313). The Firebase app deleted a review outright, which freed the job for a new one. Reversing it: a migration so a taken-down review does not count, plus a rule for which review a restore brings back once a newer one exists — about half a day |
+
 ## Decided by the implementing session, 27 September 2026 — yours to overturn
 
 You asked for the smaller decisions to be taken for you and the big ones brought to you. These were

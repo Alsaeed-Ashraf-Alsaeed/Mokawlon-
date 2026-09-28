@@ -150,6 +150,10 @@ const APP_DEFINERS = [
   // no such project / not hired there / a cancelled hire.
   { sig: 'review_write(uuid,uuid,numeric,text,jsonb)', call: "review_write($1, $1, 5, '')", open: null },
   { sig: 'review_reply(uuid,text)', call: "review_reply($1, 'x')", open: null },
+  // 0313 (rev, H6-1): the one rule the review door and the button's question share — whether the
+  // CALLER has a review for the engagement named, taken down or not. It names no rater, so a
+  // caller with no session is told false.
+  { sig: 'review_written_by_me(uuid)', call: 'review_written_by_me($1)', open: null },
   // 40 (0273): a message is sent through a door. Not a party and no such thread are one answer.
   { sig: 'message_send(uuid,text,text)', call: "message_send($1, 'x', NULL)", open: null },
   // 22 (0241): withdrawing a listing. Derives the caller; a listing that is not theirs — or is
@@ -2825,6 +2829,7 @@ describe('nothing is declared and then forgotten', () => {
       'quote_stages_set',                                // H5-1a: a quote's milestones, through a door (0303)
       'plan_stage_photos_set',                             // 38: a milestone's evidence (0268)
       'review_write', 'review_reply',                      // 39: a review and its reply (0271)
+      'review_written_by_me',                              // and the rule the door and the button's question share (0313)
       'message_send', 'push_message_job',                  // 40: a message, and its push for the worker (0273)
       'property_review',                                  // 25: and it tells the owner (0249)
       'property_withdraw',                                // 25: off the board, pictures let go (0248)
@@ -3425,6 +3430,9 @@ describe('a grant cannot be talked into anything', () => {
         'slug_resolve', 'complaint_has_decider',
         // 11b: sign-in asks which account a verified number signs in to, then acts on the answer.
         'otp_account',
+        // 0313: `review_written_by_me` decides WHETHER review_write refuses — the caller's review of
+        // that job, taken down or not — and its answer is the refusal, never stored.
+        'review_written_by_me',
         // 36: `account_is_live` decides WHETHER a contractor is announced a project (0264): a
         // predicate over the account, kept nowhere.
         'account_is_live',
