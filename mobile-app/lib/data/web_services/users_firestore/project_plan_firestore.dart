@@ -4,6 +4,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 import '../../api/photo_uploads.dart';
+import '../../models/rate__model.dart';
 import '../../api/plan_store.dart';
 import '../../models/project_plan_model.dart';
 import '../functions_api.dart';
@@ -294,6 +295,13 @@ class FirestorePlanStore implements PlanStore {
 
   @override
   bool get ratesAtCompletion => true;
+
+  /// The cubit files Firestore's ratings itself, by the other party's phone.
+  @override
+  bool get filesRatings => false;
+
+  @override
+  Future<void> rate(RateModel review) => throw UnsupportedError('Firestore\'s ratings are filed by phone, by the cubit');
 
   @override
   Future<ProjectPlan?> fetch() => _firestore.fetchPlan(customerPhone: customerPhone, serviceDate: serviceDate);

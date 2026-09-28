@@ -2,6 +2,7 @@
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 import '../models/project_plan_model.dart';
+import '../models/rate__model.dart';
 import 'photo_uploads.dart';
 
 /// The payment schedule of ONE project, whichever store keeps it (E): `FirestorePlanStore` at
@@ -43,9 +44,17 @@ abstract class PlanStore {
   bool get takesPhotos;
 
   /// Whether the completion ratings — the customer's of the contractor, the contractor's of the
-  /// customer — are filed through this store's project. The page offers the stars only where
-  /// they can be filed (E-2); on the API they are E-4's.
+  /// customer — can be filed for this schedule. The page offers the stars only where they can.
   bool get ratesAtCompletion;
+
+  /// Whether the store files a completion rating ITSELF, of the other party it knows ([rate]) —
+  /// the API's F4, which names nobody. Where it does not (Firestore), the cubit files it by the
+  /// other party's phone, as it always has.
+  bool get filesRatings;
+
+  /// Files [review] of the OTHER party on this project. Asked only of a store that [filesRatings];
+  /// throws `AlreadyReviewedException` when one is written already.
+  Future<void> rate(RateModel review);
 
   /// The schedule, or `null` when none is drafted yet.
   Future<ProjectPlan?> fetch();

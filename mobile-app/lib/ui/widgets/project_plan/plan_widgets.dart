@@ -610,9 +610,10 @@ class PlanCompletionCard extends StatelessWidget {
   final bool isContractor;
   final bool busy;
 
-  /// Whether this schedule's store files the completion ratings. `false` on the
-  /// API until they are wired (E-4): the card says the project is complete and
-  /// asks for nothing, as it does for an onlooker.
+  /// Whether this schedule's store can file the completion ratings
+  /// (`PlanStore.ratesAtCompletion`) — every store can today. Where one cannot,
+  /// the card says the project is complete and asks for nothing, as it does for
+  /// an onlooker.
   final bool canRate;
 
   /// Called with 1..5. Wired for whichever participant still owes a rating; a

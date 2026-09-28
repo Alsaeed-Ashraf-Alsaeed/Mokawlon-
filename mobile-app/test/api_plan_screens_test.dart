@@ -31,13 +31,14 @@ const String _st1 = '01a0c1d2-0000-7000-8000-00000000aa91';
 const String _contractor = '+966552160050', _customer = '+966552160053';
 
 /// A store whose answers and capabilities the test picks — the API's shape (`api: true`: it
-/// tells, completes, files no ratings and caps a milestone's amount) or Firestore's; both take
-/// photographs unless [photos] says otherwise.
+/// tells, completes, files its own ratings and caps a milestone's amount) or Firestore's; both take
+/// photographs and offer the completion stars unless [photos] or [rates] says otherwise.
 class _Store implements PlanStore {
-  _Store({this.plan, required this.api, this.photos = true});
+  _Store({this.plan, required this.api, this.photos = true, this.rates = true});
   ProjectPlan? plan;
   final bool api;
   final bool photos;
+  final bool rates;
   final List<String> calls = <String>[];
   @override
   bool get tellsTheOtherParty => api;
@@ -46,7 +47,11 @@ class _Store implements PlanStore {
   @override
   bool get takesPhotos => photos;
   @override
-  bool get ratesAtCompletion => !api;
+  bool get ratesAtCompletion => rates;
+  @override
+  bool get filesRatings => api;
+  @override
+  Future<void> rate(RateModel review) async => calls.add('rate ${review.rate}');
   @override
   num? get maxStageAmount => api ? ProjectStage.maxAmount : null;
   @override
@@ -219,9 +224,9 @@ void main() {
     expect(find.text(kPlanPaidAwaitingAcceptance), findsNothing);
   });
 
-  testWidgets('A FINISHED API SCHEDULE says so and asks for no stars; over Firestore the same schedule offers them (the control)', (WidgetTester tester) async {
+  testWidgets('A FINISHED SCHEDULE ON A STORE THAT FILES NO RATINGS says so and asks for no stars; over Firestore the same schedule offers them (the control)', (WidgetTester tester) async {
     const List<StageStatus> paid = <StageStatus>[StageStatus.paid, StageStatus.paid];
-    await _pump(tester, _apiPage(_Store(api: true, plan: _plan(role: 'customer', statuses: paid, completed: true)), side: 'customer'));
+    await _pump(tester, _apiPage(_Store(api: true, rates: false, plan: _plan(role: 'customer', statuses: paid, completed: true)), side: 'customer'));
     expect(find.text('اكتمل المشروع'), findsOneWidget);
     expect(find.text('تم اعتماد كل المراحل وسدادها.'), findsOneWidget);
     expect(find.byTooltip('1'), findsNothing);
@@ -263,6 +268,19 @@ void main() {
     await tester.tap(find.text('تأكيد الإنجاز'));
     await _settle(tester);
     expect(fs.calls, <String>['fetch', 'move s1 submitted photos=0']);
+    await tester.pump(const Duration(seconds: 6));
+  });
+
+  testWidgets('A FINISHED API SCHEDULE offers its stars, and a star is filed THROUGH THE STORE (F4, the other party unnamed) — then the thanks, and nothing asked again', (WidgetTester tester) async {
+    const List<StageStatus> paid = <StageStatus>[StageStatus.paid, StageStatus.paid];
+    final _Store store = _Store(api: true, plan: _plan(role: 'contractor', statuses: paid, completed: true));
+    // The hired contractor, holding no phone of the customer's: the store knows who is rated.
+    await _pump(tester, _apiPage(store, side: 'contractor', viewer: _contractor));
+    await tester.tap(find.byTooltip('5'));
+    await _settle(tester);
+    expect(store.calls, <String>['fetch', 'rate 5.0', 'rated']);
+    expect(find.text('شكرا على تقييمك'), findsOneWidget);
+    expect(find.byTooltip('5'), findsNothing, reason: 'the prompt stops asking once the say is on record');
     await tester.pump(const Duration(seconds: 6));
   });
 
@@ -355,7 +373,7 @@ void main() {
     test('A STORE THAT FILES NO COMPLETION RATINGS is never handed one — even by the contractor who can see the customer\'s phone; a store that does is (the control)', () async {
       const List<StageStatus> paid = <StageStatus>[StageStatus.paid, StageStatus.paid];
       final List<String> rated = <String>[];
-      final _Store api = _Store(api: true, plan: _plan(role: 'contractor', statuses: paid, completed: true));
+      final _Store api = _Store(api: true, rates: false, plan: _plan(role: 'contractor', statuses: paid, completed: true));
       // The hired contractor on a project whose customer's phone they were given, on a schedule the
       // server completed: every other check in the rating passes, so the store's answer is the only
       // thing that stops it.
@@ -373,6 +391,23 @@ void main() {
       await f.load();
       expect(<Object>[f.ratesAtCompletion, await f.submitRating(5)], <Object>[true, true]);
       expect(<Object>[rated, fs.calls.last], <Object>[<String>[_contractor], 'rated']);
+    });
+
+    test('OVER FIRESTORE a rating is filed by the other party\'s PHONE — so none is filed without one, or against the rater\'s own; with a real other party it is (the control)', () async {
+      const List<StageStatus> paid = <StageStatus>[StageStatus.paid, StageStatus.paid];
+      final List<String> rated = <String>[];
+      // The customer rates the contractor on a Firestore schedule; only the contractor's phone varies.
+      Future<String> rateWith(String contractorPhone) async {
+        final _Store fs = _Store(api: false, plan: _plan(statuses: paid));
+        final ProjectPlanCubit c = ProjectPlanCubit(customerPhone: _customer, serviceDate: 'd', contractorPhone: contractorPhone,
+            contractorName: 'مقاول', viewerPhone: _customer, store: fs, notifications: _Bell(),
+            rate: (String phone, RateModel rating) async => rated.add(phone));
+        await c.load();
+        return '${await c.submitRating(5)} flagged=${fs.calls.contains('rated')}';
+      }
+      expect(<String>[await rateWith(''), await rateWith(_customer), await rateWith(_contractor)],
+          <String>['false flagged=false', 'false flagged=false', 'true flagged=true']);
+      expect(rated, <String>[_contractor], reason: 'the phone\'s rater is reached only with a real other party');
     });
   });
 }

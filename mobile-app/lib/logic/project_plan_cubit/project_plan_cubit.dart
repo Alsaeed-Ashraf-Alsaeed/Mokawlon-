@@ -457,34 +457,38 @@ class ProjectPlanCubit extends Cubit<ProjectPlanStates> {
     // The role is re-derived here rather than trusted from the caller, so a UI
     // bug cannot let one party file a rating in the other's name.
     if (asCustomer ? !isCustomer : !isContractor) return false;
-    // A store that files no completion ratings (the API's, until E-4) is never
-    // handed one: the default [_rate] would write it to Firestore.
+    // A store that files no completion ratings is never handed one.
     if (!_store.ratesAtCompletion) return false;
     if (!plan.shouldRequestRatingFrom(asCustomer: asCustomer)) return false;
     if (!rate.isFinite || rate <= 0 || rate > 5) return false;
 
+    // Who is rated: the store knows, where it files the rating itself (the API's
+    // F4 reads the other party off the caller's own hire); else the other
+    // party's phone, as Firestore's ratings have always been filed.
     final String subject = asCustomer ? contractorPhone : customerPhone;
-    if (subject.isEmpty || subject == viewerPhone) return false;
+    if (!_store.filesRatings && (subject.isEmpty || subject == viewerPhone)) return false;
 
     emit(current.copyWith(saving: true, clearActionError: true));
     try {
       try {
-        await _rate(
-          subject,
-          RateModel(
-            // Whoever is looking at this plan is the rater, by definition.
-            rateAdderPhone: viewerPhone,
-            date: DateTime.now().toString(),
-            rate: rate,
-            raterName: viewerName,
-            // The project this plan belongs to. It is what marks the review
-            // verified on the profile, and this path has always been the
-            // strictly gated one — a plan only exists once an offer was
-            // accepted, and `shouldRequestRatingFrom` already allows one
-            // rating per side per project.
-            projectDate: serviceDate,
-          ),
+        final RateModel review = RateModel(
+          // Whoever is looking at this plan is the rater, by definition.
+          rateAdderPhone: viewerPhone,
+          date: DateTime.now().toString(),
+          rate: rate,
+          raterName: viewerName,
+          // The project this plan belongs to. It is what marks the review
+          // verified on the profile, and this path has always been the
+          // strictly gated one — a plan only exists once an offer was
+          // accepted, and `shouldRequestRatingFrom` already allows one
+          // rating per side per project.
+          projectDate: serviceDate,
         );
+        if (_store.filesRatings) {
+          await _store.rate(review);
+        } else {
+          await _rate(subject, review);
+        }
       } on AlreadyReviewedException {
         // The same person already reviewed this project through the profile
         // composer — the two doors now write the same document id, which is
@@ -501,6 +505,8 @@ class ProjectPlanCubit extends Cubit<ProjectPlanStates> {
       }
       emit(ProjectPlanReady(plan: plan));
 
+      // The review door tells the other party itself on the API (0271).
+      if (_store.tellsTheOtherParty) return true;
       await _notify(
         recipient: subject,
         // The rater is whoever is looking at this plan, so the name has to

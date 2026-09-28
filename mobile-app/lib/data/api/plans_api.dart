@@ -5,6 +5,8 @@ import '../models/json_parsing.dart';
 import '../models/project_plan_model.dart';
 import 'api_client.dart';
 import 'api_messages.dart';
+import '../models/rate__model.dart';
+import '../web_services/users_firestore/reviews_firestore.dart' show AlreadyReviewedException;
 import 'photo_uploads.dart';
 import 'plan_store.dart';
 import 'secure_token_store.dart';
@@ -42,10 +44,30 @@ class ApiPlanStore implements PlanStore {
   @override
   bool get takesPhotos => true;
 
-  /// Not yet: the completion reviews go through F1 by the project (E-4). Until then the page
-  /// offers no stars on an API schedule — the project page and the profile still review.
+  /// Through F4 (E-4b): the other party on this project, read by the server from the caller's own
+  /// hire — so a contractor rates the customer they worked for without the customer's account id.
   @override
-  bool get ratesAtCompletion => false;
+  bool get ratesAtCompletion => true;
+
+  @override
+  bool get filesRatings => true;
+
+  /// F4 — the stars, and the text and criteria when there are any; nobody named. The door tells the
+  /// other party (0271), so the cubit sends no notice of its own ([tellsTheOtherParty]).
+  @override
+  Future<void> rate(RateModel review) async {
+    try {
+      await _client.postJson('/requests/${Uri.encodeComponent(requestId)}/reviews', <String, dynamic>{
+        'rate': review.rate,
+        if (review.body.trim().isNotEmpty) 'body': review.body.trim(),
+        if (review.criteria.isNotEmpty)
+          'criteria': <String, dynamic>{for (final MapEntry<ReviewCriterion, double> e in review.criteria.entries) e.key.name: e.value},
+      }, auth: true);
+    } on ApiException catch (e) {
+      if (e.code == 'already_reviewed') throw const AlreadyReviewedException();
+      throw StateError(planRefusal(e));
+    }
+  }
 
   @override
   num? get maxStageAmount => ProjectStage.maxAmount;
@@ -193,6 +215,11 @@ ProjectPlan planFromApi(Map<String, dynamic> json) => ProjectPlan(
       contractorName: asNonEmptyString(json['contractorName'], fallback: 'المقاول'),
       acceptedByContractor: json['acceptedAt'] != null,
       acceptedAt: asString(json['acceptedAt']),
+      // The caller's own side of the completion ratings, from E1's `canReview` (0070's
+      // `can_review`): once they cannot review, their say is on record — a finished schedule's
+      // hire cannot have been cancelled. The other side's is not the caller's to know.
+      ratedByCustomer: json['myRole'] == 'customer' && json['canReview'] == false,
+      ratedByContractor: json['myRole'] == 'contractor' && json['canReview'] == false,
       jobRecorded: json['completedAt'] != null,
       createdAt: asString(json['createdAt']),
       updatedAt: asString(json['updatedAt']),

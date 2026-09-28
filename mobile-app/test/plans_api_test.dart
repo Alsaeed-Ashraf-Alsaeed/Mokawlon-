@@ -28,6 +28,7 @@ import 'package:real_state/data/models/rate__model.dart';
 import 'package:real_state/data/notifications/notification_events.dart';
 import 'package:real_state/data/web_services/users_firestore/notifications_firestore.dart';
 import 'package:real_state/data/web_services/users_firestore/project_plan_firestore.dart';
+import 'package:real_state/data/web_services/users_firestore/reviews_firestore.dart' show AlreadyReviewedException;
 import 'package:real_state/logic/project_plan_cubit/project_plan_cubit.dart';
 import 'package:real_state/logic/project_plan_cubit/project_plan_states.dart';
 
@@ -287,7 +288,7 @@ void main() {
           'لم يوافق المقاول على الخطة بعد');
     });
 
-    test('THE RECORD is the API\'s own: marking rated or counted sends nothing; the API tells, completes and takes photographs but files no completion ratings yet — Firestore tells and completes nothing, takes photographs and files ratings', () async {
+    test('THE RECORD is the API\'s own: marking rated or counted sends nothing; the API tells, completes, takes photographs and files its own ratings — Firestore tells and completes nothing, and its ratings are the cubit\'s to file by phone', () async {
       final _Server s = _Server();
       await s.store().markRated(byCustomer: true);
       await s.store().markJobRecorded();
@@ -295,10 +296,10 @@ void main() {
       final PlanStore api = s.store();
       final PlanStore fs = FirestorePlanStore(_Firestore(null), customerPhone: _customer, serviceDate: _date);
       String caps(PlanStore p) =>
-          'tells=${p.tellsTheOtherParty} completes=${p.completesTheProject} photos=${p.takesPhotos} rates=${p.ratesAtCompletion} editsFinished=${p.editsFinished}';
+          'tells=${p.tellsTheOtherParty} completes=${p.completesTheProject} photos=${p.takesPhotos} rates=${p.ratesAtCompletion} files=${p.filesRatings} editsFinished=${p.editsFinished}';
       expect(<String>[caps(api), caps(fs)], <String>[
-        'tells=true completes=true photos=true rates=false editsFinished=false',
-        'tells=false completes=false photos=true rates=true editsFinished=true',
+        'tells=true completes=true photos=true rates=true files=true editsFinished=false',
+        'tells=false completes=false photos=true rates=true files=false editsFinished=true',
       ]);
       expect(<num?>[api.maxStageAmount, fs.maxStageAmount], <num?>[ProjectStage.maxAmount, null],
           reason: 'E2 caps a milestone\'s amount; nothing on Firestore does (finder, E-1 NEW-2)');
@@ -307,6 +308,30 @@ void main() {
     test('THE CAPS\' SENTENCES say the constants: thirty from `maxStages` itself; «مئة مليون» in words, so `maxAmount` is held to it here', () {
       expect(kPlanTooManyStages, contains('${ProjectPlan.maxStages}'));
       expect(ProjectStage.maxAmount, 100000000, reason: 'kPlanStageAmountTooLarge says «مئة مليون»: change both or neither');
+    });
+  });
+
+  group('F4 from the schedule, and whose say is on record', () {
+    test('the other party is RATED THROUGH THE PROJECT — signed, the stars and the text and each criterion by the API\'s name, and nobody named; "already" is the exception the cubit knows', () async {
+      final _Server s = _Server(answer: (_) => http.Response(jsonEncode(<String, dynamic>{'id': 'v-1'}), 200, headers: _json));
+      await s.store().rate(RateModel(rateAdderPhone: _contractor, date: 'x', rate: 4.5, body: '  متعاون  ',
+          criteria: <ReviewCriterion, double>{ReviewCriterion.punctuality: 5}));
+      final http.Request req = s.requests.single;
+      expect(<Object?>[req.method, req.url.path, req.headers['authorization'], jsonDecode(req.body)], <Object?>[
+        'POST', '/api/v1/requests/$_p1/reviews', 'Bearer acc',
+        <String, dynamic>{'rate': 4.5, 'body': 'متعاون', 'criteria': <String, dynamic>{'punctuality': 5.0}},
+      ]);
+      await expectLater(_Server(answer: (_) => _refusal(409, 'already_reviewed')).store().rate(RateModel(rateAdderPhone: '', date: 'x', rate: 5)),
+          throwsA(isA<AlreadyReviewedException>()));
+      expect(await _sentence(_Server(answer: (_) => _refusal(403, 'not_hired')).store().rate(RateModel(rateAdderPhone: '', date: 'x', rate: 5))),
+          apiMessage(const ApiException(403, 'not_hired')));
+    });
+
+    test('E1\'s canReview is the caller\'s OWN say: once they cannot review, theirs is on record; the other side\'s is not the caller\'s to know', () {
+      Map<String, dynamic> wire(String role, bool canReview) => _wirePlan(role: role)..['canReview'] = canReview;
+      String flags(ProjectPlan p) => 'customer=${p.ratedByCustomer} contractor=${p.ratedByContractor}';
+      expect(<String>[flags(planFromApi(wire('customer', false))), flags(planFromApi(wire('contractor', false))), flags(planFromApi(wire('customer', true)))],
+          <String>['customer=true contractor=false', 'customer=false contractor=true', 'customer=false contractor=false']);
     });
   });
 
@@ -482,6 +507,36 @@ void main() {
       expect(await c.advanceStage(first, StageStatus.submitted, photos: const <PickedPhoto>[PickedPhoto(url: 'https://x/1.webp')]), isTrue);
       expect(first.photos, <String>['https://x/1.webp']);
       expect(fs.calls.where((String call) => call.startsWith('fetch')).length, 1, reason: 'read once, at the open');
+    });
+
+    test('OVER THE API the contractor rates the customer THROUGH THE PROJECT, holding no phone of theirs — the phone\'s own rater is never called, and nobody is told from the phone', () async {
+      final _Server s = _Server(answer: (http.Request req) => req.method == 'GET'
+          ? http.Response(jsonEncode(_wirePlan(accepted: true, completed: true, role: 'contractor', statuses: <String>['paid', 'paid'])..['canReview'] = true), 200, headers: _json)
+          : http.Response(jsonEncode(<String, dynamic>{'id': 'v-1'}), 200, headers: _json));
+      followUps = <String>[];
+      bell = _Bell();
+      final ProjectPlanCubit c = ProjectPlanCubit(
+        customerPhone: '', serviceDate: _date, contractorPhone: '', contractorName: 'مقاول', viewerPhone: _contractor,
+        store: s.store(), notifications: bell, rate: (String phone, RateModel rating) async => followUps.add('rate $phone'),
+      );
+      await c.load();
+      expect(await c.submitRating(5), isTrue);
+      expect(s.requests.last.url.path, '/api/v1/requests/$_p1/reviews');
+      expect(jsonDecode(s.requests.last.body), <String, dynamic>{'rate': 5.0});
+      expect(<Object>[followUps, bell.sent, (c.state as ProjectPlanReady).plan!.ratedByContractor], <Object>[<String>[], <String>[], true]);
+    });
+
+    test('OVER THE API the review\'s door tells the rated party itself — so even a contractor who HOLDS the customer\'s phone sends no notice from it, and the stars still go through the project', () async {
+      final _Server s = _Server(answer: (http.Request req) => req.method == 'GET'
+          ? http.Response(jsonEncode(_wirePlan(accepted: true, completed: true, role: 'contractor', statuses: <String>['paid', 'paid'])..['canReview'] = true), 200, headers: _json)
+          : http.Response(jsonEncode(<String, dynamic>{'id': 'v-1'}), 200, headers: _json));
+      // Both phones known to the page: every phone-keyed path COULD run, so only the store's
+      // answers — it tells the other party, it files the rating — keep them from running.
+      final ProjectPlanCubit c = cubit(s.store(), viewer: _contractor);
+      await c.load();
+      expect(await c.submitRating(5), isTrue);
+      expect(s.requests.last.url.path, '/api/v1/requests/$_p1/reviews');
+      expect(<Object>[followUps, bell.sent], <Object>[<String>[], <String>[]]);
     });
 
     test('OVER THE API the contractor\'s acceptance names the version on screen and tells nobody from the phone', () async {
