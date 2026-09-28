@@ -9,15 +9,15 @@ import 'package:real_state/styles/my_style.dart';
 import 'package:real_state/ui/widgets/home/home_style.dart';
 import 'package:real_state/ui/widgets/home/remote_image.dart';
 
-/// Presentation primitives for "حسابي".
-///
-/// The profile screen is a *profile*, not a settings form: this file holds the
-/// header, the grouped cards and the bottom-sheet frame that every editing
-/// flow is pushed into, so the main scroll stays scannable.
-///
-/// The app runs with the default (LTR) directionality and simulates RTL by
-/// hand, so rows put the icon on the trailing (right) edge and text is
-/// end-aligned; paddings are always `EdgeInsetsDirectional`.
+// Presentation primitives for "حسابي".
+//
+// The profile screen is a *profile*, not a settings form: this file holds the
+// header, the grouped cards and the bottom-sheet frame that every editing
+// flow is pushed into, so the main scroll stays scannable.
+//
+// The app runs with the default (LTR) directionality and simulates RTL by
+// hand, so rows put the icon on the trailing (right) edge and text is
+// end-aligned; paddings are always `EdgeInsetsDirectional`.
 
 /// A titled group of [ProfileTile]s - "الملف الشخصي", "خدماتي", ...
 class ProfileGroup extends StatelessWidget {

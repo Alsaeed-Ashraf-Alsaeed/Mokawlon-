@@ -713,18 +713,6 @@ class UsersFirestore implements ContractorsReads, RequestsWrites, RequestsOwnerR
     });
   }
 
-  /// Files a new project — **pending**, and off every board until an admin
-  /// passes it.
-  ///
-  /// The status is forced here rather than trusted from the model, exactly as
-  /// `PropertiesFirestore.add` forces it: the composer builds an
-  /// [AskedService] from form fields and there is no reason for a form to be
-  /// the thing that decides whether its own project is published.
-  /// `firestore.rules` refuses anything else on create, so this is the client
-  /// agreeing with the rule rather than the rule catching the client.
-  ///
-  /// `isOpen` goes with it, false, because that is the field the board's
-  /// `where` actually reads — see [paginateAskedServices].
   // ---- The project seams (H4g-2): the same writes and reads, by the names
   // the cubit chooses between this and the API.
 
@@ -772,6 +760,18 @@ class UsersFirestore implements ContractorsReads, RequestsWrites, RequestsOwnerR
   Future<AskedService?> fetchMineDetail({required String phone, required String id}) =>
       fetchAskedService(customerPhone: phone, serviceDate: id);
 
+  /// Files a new project — **pending**, and off every board until an admin
+  /// passes it.
+  ///
+  /// The status is forced here rather than trusted from the model, exactly as
+  /// `PropertiesFirestore.add` forces it: the composer builds an
+  /// [AskedService] from form fields and there is no reason for a form to be
+  /// the thing that decides whether its own project is published.
+  /// `firestore.rules` refuses anything else on create, so this is the client
+  /// agreeing with the rule rather than the rule catching the client.
+  ///
+  /// `isOpen` goes with it, false, because that is the field the board's
+  /// `where` actually reads — see [paginateAskedServices].
   Future addAskedService(AskedService askedService) async {
     final Map<String, dynamic> data = askedService.toJson();
     data['status'] = AskedServiceStatus.pending.name;

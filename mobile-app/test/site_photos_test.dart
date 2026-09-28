@@ -4,13 +4,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:real_state/data/models/asked_service_model.dart';
 import 'package:real_state/ui/widgets/request/site_photos.dart';
 
-/// Site photos on a service request: the model's bounds, and the two read-only
-/// widgets that render them.
-///
-/// The picker is not covered here — it drives `ImagePicker`, which needs a
-/// platform channel — so what is tested is everything a photo does *after* it
-/// has been uploaded, plus every way a bad `images` array can arrive from
-/// Firestore.
+// Site photos on a service request: the model's bounds, and the two read-only
+// widgets that render them.
+//
+// The picker is not covered here — it drives `ImagePicker`, which needs a
+// platform channel — so what is tested is everything a photo does *after* it
+// has been uploaded, plus every way a bad `images` array can arrive from
+// Firestore.
 
 AskedService _request({List<String>? images, List<String>? inspiration}) {
   return AskedService(

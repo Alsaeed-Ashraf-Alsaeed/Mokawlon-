@@ -12,9 +12,9 @@ import '../../../logic/users_cubit/users_states.dart';
 import '../../../styles/app_theme.dart';
 import '../../pages/nafath_page.dart';
 
-/// Three surfaces for one fact, and the differences between them are the point.
-/// The web half is `webapp/src/components/me/NafathNotice.tsx` and the Arabic
-/// in both must stay identical.
+// Three surfaces for one fact, and the differences between them are the point.
+// The web half is `webapp/src/components/me/NafathNotice.tsx` and the Arabic
+// in both must stay identical.
 
 /// The standing reminder, on the profile.
 ///

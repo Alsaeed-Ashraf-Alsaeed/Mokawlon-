@@ -359,11 +359,6 @@ class NotificationEvents {
     );
   }
 
-  /// Somebody proposed a site visit on an offer. → the other side.
-  ///
-  /// Worth a push on its own. A proposed visit is a question with a date on it,
-  /// and one that goes unanswered until the other party happens to reopen the
-  /// project is a visit that does not happen.
   // ------------------------------------------------ التفاوض على العرض
 
   /// One side put a number back to the other. → the side that now owes a reply.
@@ -416,6 +411,11 @@ class NotificationEvents {
     );
   }
 
+  /// Somebody proposed a site visit on an offer. → the other side.
+  ///
+  /// Worth a push on its own. A proposed visit is a question with a date on it,
+  /// and one that goes unanswered until the other party happens to reopen the
+  /// project is a visit that does not happen.
   static NotificationEvent siteVisitProposed({
     required String proposerName,
     required String proposerPhone,

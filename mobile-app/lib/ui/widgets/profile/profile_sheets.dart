@@ -22,14 +22,14 @@ import 'package:real_state/ui/widgets/custom_textformfield.dart';
 import 'package:real_state/ui/widgets/home/profile_section.dart';
 import 'package:real_state/ui/widgets/profile/profile_shell.dart';
 
-/// Every substantial editing flow of "حسابي", each in its own bottom sheet so
-/// the profile itself stays a profile instead of a stack of accordions.
-///
-/// Shared contract of the sheets below:
-///  * controllers are disposed,
-///  * the write is awaited before anything is called a success,
-///  * a failure keeps the sheet open and shows [ProfileErrorBanner],
-///  * every `setState` / `context` use after an `await` is `mounted`-guarded.
+// Every substantial editing flow of "حسابي", each in its own bottom sheet so
+// the profile itself stays a profile instead of a stack of accordions.
+//
+// Shared contract of the sheets below:
+//  * controllers are disposed,
+//  * the write is awaited before anything is called a success,
+//  * a failure keeps the sheet open and shows [ProfileErrorBanner],
+//  * every `setState` / `context` use after an `await` is `mounted`-guarded.
 
 const String _genericFailure = 'تعذر إتمام العملية, برجاء المحاولة مرة أخرى';
 const String _imageFailure = 'تعذر رفع الصورة, برجاء المحاولة مرة أخرى';

@@ -6,12 +6,12 @@ import 'package:real_state/data/models/service_application_model.dart';
 import 'package:real_state/ui/widgets/quotes/quote_summary_bar.dart';
 import 'package:real_state/ui/widgets/quotes/quote_widgets.dart';
 
-/// What the customer and the contractor actually read off the screen.
-///
-/// The sorting and the arithmetic are covered in `service_quote_test.dart`;
-/// these check the part that no pure test can, which is that an offer without a
-/// price never renders as a free one, and that a comparison bar only appears
-/// when there is something to compare.
+// What the customer and the contractor actually read off the screen.
+//
+// The sorting and the arithmetic are covered in `service_quote_test.dart`;
+// these check the part that no pure test can, which is that an offer without a
+// price never renders as a free one, and that a comparison bar only appears
+// when there is something to compare.
 
 /// Mirrors `main.dart`'s design size, so `.r` / `.h` resolve the same way they
 /// do in the app.

@@ -7,20 +7,20 @@ import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/ui/widgets/profile/profile_sheets.dart';
 import 'package:real_state/ui/widgets/request/site_photos.dart';
 
-/// The hand-off from a دفتر أفكار to a project request.
-///
-/// This is the join the whole feature exists for: a customer who has collected
-/// pictures has already said what "good" looks like, and the request they
-/// publish has to carry that over instead of asking them to describe it again
-/// from scratch.
-///
-/// The publish itself is not exercised here — it goes through the same
-/// `addAskedService` every request in the app already uses, and needs a live
-/// Firestore. What is exercised is everything up to it: that the form opens
-/// carrying the book's photos and the name of where they came from, and still
-/// has them six steps later. The rest of the chain is covered elsewhere — `Ideabook.referenceImages`
-/// and `Ideabook.trades` in `ideabooks_test.dart`, the field's round trip in
-/// `site_photos_test.dart`, and the rules that accept it in `rules.test.js`.
+// The hand-off from a دفتر أفكار to a project request.
+//
+// This is the join the whole feature exists for: a customer who has collected
+// pictures has already said what "good" looks like, and the request they
+// publish has to carry that over instead of asking them to describe it again
+// from scratch.
+//
+// The publish itself is not exercised here — it goes through the same
+// `addAskedService` every request in the app already uses, and needs a live
+// Firestore. What is exercised is everything up to it: that the form opens
+// carrying the book's photos and the name of where they came from, and still
+// has them six steps later. The rest of the chain is covered elsewhere — `Ideabook.referenceImages`
+// and `Ideabook.trades` in `ideabooks_test.dart`, the field's round trip in
+// `site_photos_test.dart`, and the rules that accept it in `rules.test.js`.
 
 UserModel _customer() => UserModel(
       name: 'عميل',

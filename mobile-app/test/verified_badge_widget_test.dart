@@ -4,10 +4,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/ui/widgets/request/verified_badge.dart';
 
-/// The badge is the user-visible end of the whole verification feature. These
-/// assert the one property that matters: it appears for exactly one status and
-/// nothing else. The app previously drew this mark in two places for anyone who
-/// typed a non-empty string into a signup field.
+// The badge is the user-visible end of the whole verification feature. These
+// assert the one property that matters: it appears for exactly one status and
+// nothing else. The app previously drew this mark in two places for anyone who
+// typed a non-empty string into a signup field.
 
 UserModel _user(String? status, {bool wasCustomer = false}) {
   return UserModel.fromJson(<String, dynamic>{

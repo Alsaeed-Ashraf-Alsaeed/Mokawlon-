@@ -13,19 +13,19 @@ import 'package:real_state/ui/pages/sponsored_ad_page.dart';
 import 'package:real_state/ui/pages/sponsored_admin_page.dart';
 import 'package:real_state/data/models/company_model.dart';
 
-/// The three screens that only exist once there is data, rendered with data.
-///
-/// These are the surfaces a screenshot run cannot reach: the admin queue needs
-/// an account in `Moderators.phones` (a real WhatsApp code), and the author's
-/// screens sit behind the modal commission pledge. Everything here is the same
-/// widget tree the app builds, driven from a seeded cubit state rather than
-/// from Firestore.
-///
-/// What they are actually checking is that the *distinctions* survive to the
-/// screen. An ad can fail to be showing for four different reasons — refused,
-/// paused, expired, still in review — and every one of them looks identical
-/// from the home feed. If this app tells an author "منشور" for an ad nobody can
-/// see, the feature has failed at the only job its status field has.
+// The three screens that only exist once there is data, rendered with data.
+//
+// These are the surfaces a screenshot run cannot reach: the admin queue needs
+// an account in `Moderators.phones` (a real WhatsApp code), and the author's
+// screens sit behind the modal commission pledge. Everything here is the same
+// widget tree the app builds, driven from a seeded cubit state rather than
+// from Firestore.
+//
+// What they are actually checking is that the *distinctions* survive to the
+// screen. An ad can fail to be showing for four different reasons — refused,
+// paused, expired, still in review — and every one of them looks identical
+// from the home feed. If this app tells an author "منشور" for an ad nobody can
+// see, the feature has failed at the only job its status field has.
 
 const String _admin = '+966559020008';
 const String _author = '+966500000001';

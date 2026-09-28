@@ -11,21 +11,21 @@ import 'package:real_state/ui/pages/sponsored_ad_form_page.dart';
 import 'package:real_state/ui/widgets/sponsored/sponsored_card.dart';
 import 'package:real_state/ui/widgets/sponsored/sponsored_strip.dart';
 
-/// What a reader actually sees of الإعلانات الممولة.
-///
-/// The arithmetic and the degradation rules are covered in
-/// `sponsored_ads_test.dart`; these cover the parts no pure test can:
-///
-///  * that the disclosure is really drawn — an advertisement that does not say
-///    it is one is the single thing this feature must never ship;
-///  * that the publish form lays out at the app's design size without
-///    overflowing, which is the failure mode a form of nine fields actually
-///    has;
-///  * that the strip renders nothing at all when there is nothing to show,
-///    rather than reserving space at the top of every home screen forever.
-///
-/// The two on-device surfaces these stand in for are the ones a screenshot run
-/// cannot reach without swearing the commission pledge on somebody's account.
+// What a reader actually sees of الإعلانات الممولة.
+//
+// The arithmetic and the degradation rules are covered in
+// `sponsored_ads_test.dart`; these cover the parts no pure test can:
+//
+//  * that the disclosure is really drawn — an advertisement that does not say
+//    it is one is the single thing this feature must never ship;
+//  * that the publish form lays out at the app's design size without
+//    overflowing, which is the failure mode a form of nine fields actually
+//    has;
+//  * that the strip renders nothing at all when there is nothing to show,
+//    rather than reserving space at the top of every home screen forever.
+//
+// The two on-device surfaces these stand in for are the ones a screenshot run
+// cannot reach without swearing the commission pledge on somebody's account.
 
 /// Mirrors `main.dart`'s design size, so `.r` / `.h` resolve as they do in the
 /// app — and mirrors its `Directionality`, because these widgets are laid out

@@ -6,21 +6,21 @@ import '../places.dart';
 import '../marketplace/listing_schema.dart';
 import 'json_parsing.dart';
 
-/// One thing offered in سوق المواد والمعدات.
-///
-/// Replaces [GoodModel], which stored ten fields, one image, and a single
-/// boolean called `wasLargeEquipment` for its entire taxonomy — so a ton of
-/// rebar and a tower crane were the same kind of document. Nothing recorded
-/// how much of a thing there is, what unit it is sold in, whether it is new,
-/// whether it is delivered, or whether it is for sale at all.
-///
-/// Shaped on [Property] rather than on what it replaces, because the
-/// marketplace has the property board's problem: strangers publishing to a
-/// public surface. Same governance — born pending, edits return to review, the
-/// moderator confined to the review fields — and the same liveness gate.
-///
-/// The web mirror is `webapp/src/lib/models/listing.ts`, and the two must
-/// agree: they read and write the same documents.
+// One thing offered in سوق المواد والمعدات.
+//
+// Replaces [GoodModel], which stored ten fields, one image, and a single
+// boolean called `wasLargeEquipment` for its entire taxonomy — so a ton of
+// rebar and a tower crane were the same kind of document. Nothing recorded
+// how much of a thing there is, what unit it is sold in, whether it is new,
+// whether it is delivered, or whether it is for sale at all.
+//
+// Shaped on [Property] rather than on what it replaces, because the
+// marketplace has the property board's problem: strangers publishing to a
+// public surface. Same governance — born pending, edits return to review, the
+// moderator confined to the review fields — and the same liveness gate.
+//
+// The web mirror is `webapp/src/lib/models/listing.ts`, and the two must
+// agree: they read and write the same documents.
 
 /// Where a listing stands with the admin who has to let it through.
 ///

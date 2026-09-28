@@ -480,13 +480,6 @@ class _OtpPageState extends State<OtpPage> {
   }
 }
 
-/// The code input, drawn as one box per digit.
-///
-/// A single wide field with letter-spacing does not tell the user how long the
-/// code is or how far through it they are. The real `TextField` is still here
-/// — invisible, on top — so the platform keyboard, paste and SMS autofill all
-/// keep working; the boxes are just a readout of its value.
-
 /// "لم يصلك الرمز؟" plus a resend that is live only once the cooldown expires.
 class _ResendRow extends StatelessWidget {
   const _ResendRow({

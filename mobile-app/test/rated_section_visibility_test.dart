@@ -7,17 +7,17 @@ import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/logic/users_cubit/users_states.dart';
 import 'package:real_state/ui/widgets/home/rated_workers_carousel.dart';
 
-/// The home feed must not advertise a ranking it cannot fill.
-///
-/// Every review written before the `canReview` hire gate existed has been
-/// cleared — the build that produced them let any customer rate any contractor
-/// without hiring them, so the scores ranked nobody on nothing. That leaves the
-/// ranking legitimately empty until the first real review lands, and an empty
-/// ranking must be *absent*, not a heading over a placeholder apologising for
-/// itself.
-///
-/// These pin both halves: gone while there is nothing to rank, back on its own
-/// the moment there is.
+// The home feed must not advertise a ranking it cannot fill.
+//
+// Every review written before the `canReview` hire gate existed has been
+// cleared — the build that produced them let any customer rate any contractor
+// without hiring them, so the scores ranked nobody on nothing. That leaves the
+// ranking legitimately empty until the first real review lands, and an empty
+// ranking must be *absent*, not a heading over a placeholder apologising for
+// itself.
+//
+// These pin both halves: gone while there is nothing to rank, back on its own
+// the moment there is.
 
 /// Emits a fixed state without touching Firestore.
 ///

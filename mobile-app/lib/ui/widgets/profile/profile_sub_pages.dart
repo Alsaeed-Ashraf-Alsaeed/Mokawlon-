@@ -17,9 +17,9 @@ import 'package:real_state/ui/widgets/profile/profile_shell.dart';
 import 'package:real_state/ui/widgets/profile/profile_sheets.dart';
 import 'package:real_state/ui/widgets/request/trade_picker.dart';
 
-/// Pushed sub-pages for the two list-shaped capabilities of a contractor
-/// profile: the services he offers and his past projects. Both used to be
-/// accordions on the main profile scroll.
+// Pushed sub-pages for the two list-shaped capabilities of a contractor
+// profile: the services he offers and his past projects. Both used to be
+// accordions on the main profile scroll.
 
 /// Shared page chrome: the app's white bar and white body, matching the
 /// profile tab these pages are pushed from.

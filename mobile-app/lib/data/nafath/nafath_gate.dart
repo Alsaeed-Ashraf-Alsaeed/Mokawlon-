@@ -5,17 +5,17 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// النفاذ الوطني الموحد, on the phone.
-///
-/// The web half is `webapp/src/lib/nafath.ts` and the two must stay word for
-/// word identical — `AGENTS.md` requires the same screens, the same validation
-/// and the same Arabic in both front ends, and a verification that reads
-/// differently depending on which one somebody opened is exactly the failure
-/// that rule exists to prevent.
-///
-/// Nothing here decides anything. The badge is server-owned, the gate is a
-/// server document, and `firestore.rules` enforces both. This file only decides
-/// what to *say* and whether to show the introduction.
+// النفاذ الوطني الموحد, on the phone.
+//
+// The web half is `webapp/src/lib/nafath.ts` and the two must stay word for
+// word identical — `AGENTS.md` requires the same screens, the same validation
+// and the same Arabic in both front ends, and a verification that reads
+// differently depending on which one somebody opened is exactly the failure
+// that rule exists to prevent.
+//
+// Nothing here decides anything. The badge is server-owned, the gate is a
+// server document, and `firestore.rules` enforces both. This file only decides
+// what to *say* and whether to show the introduction.
 
 /// Whether publishing a property currently requires the badge.
 @immutable

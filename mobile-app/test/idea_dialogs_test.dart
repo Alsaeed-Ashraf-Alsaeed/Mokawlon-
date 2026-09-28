@@ -4,19 +4,19 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:real_state/data/models/idea_model.dart';
 import 'package:real_state/ui/pages/ideabooks_page.dart';
 
-/// The dialogs behind دفاتر الأفكار — the book's name and the note on a saved
-/// photo.
-///
-/// These exist because of a crash, not a hypothetical. The first version built
-/// its `TextEditingController` at the call site and disposed it with
-/// `showDialog(...).whenComplete(controller.dispose)`. That future completes
-/// the instant `Navigator.pop` runs, while the route is still playing its exit
-/// transition and the `TextField` is still mounted and still listening — so the
-/// disposal tripped `'_dependents.isEmpty': is not true` and took the screen
-/// down the moment anyone saved a note.
-///
-/// `pumpAndSettle` after the pop is the whole test: it runs the exit animation
-/// to completion, which is where the disposal used to land.
+// The dialogs behind دفاتر الأفكار — the book's name and the note on a saved
+// photo.
+//
+// These exist because of a crash, not a hypothetical. The first version built
+// its `TextEditingController` at the call site and disposed it with
+// `showDialog(...).whenComplete(controller.dispose)`. That future completes
+// the instant `Navigator.pop` runs, while the route is still playing its exit
+// transition and the `TextField` is still mounted and still listening — so the
+// disposal tripped `'_dependents.isEmpty': is not true` and took the screen
+// down the moment anyone saved a note.
+//
+// `pumpAndSettle` after the pop is the whole test: it runs the exit animation
+// to completion, which is where the disposal used to land.
 
 Widget _host(void Function(BuildContext) onReady) {
   return ScreenUtilInit(

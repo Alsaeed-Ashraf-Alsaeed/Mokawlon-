@@ -13,12 +13,12 @@ import '../../../data/countries.dart';
 import '../../../styles/my_style.dart';
 import '../country_code_picker.dart';
 
-/// Shared form furniture for the sign-in and registration screens.
-///
-/// These exist so all three auth screens read as one flow. The app-wide
-/// [CustomField] is deliberately not used here: its 3px corners and permanent
-/// outline belong to the older look, and restyling it would change every screen
-/// in the app at once.
+// Shared form furniture for the sign-in and registration screens.
+//
+// These exist so all three auth screens read as one flow. The app-wide
+// [CustomField] is deliberately not used here: its 3px corners and permanent
+// outline belong to the older look, and restyling it would change every screen
+// in the app at once.
 
 /// White page with a plain back-and-title bar — the standard registration
 /// chrome, replacing the tall green logo panel each page used to carry.
@@ -466,6 +466,11 @@ class AuthTermsRow extends StatelessWidget {
 }
 
 /// The six-digit code entry: painted boxes over one hidden `TextField`.
+///
+/// A single wide field with letter-spacing does not tell the user how long the
+/// code is or how far through it they are. The real `TextField` is still here
+/// — invisible, on top — so the platform keyboard, paste and SMS autofill all
+/// keep working; the boxes are just a readout of its value.
 ///
 /// Lifted out of `otp_page.dart` so it can be tested. That is not incidental —
 /// the phone field beside it carries a direction fix and a test for it, this

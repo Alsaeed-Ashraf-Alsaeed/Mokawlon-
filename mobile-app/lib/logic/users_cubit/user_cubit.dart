@@ -2648,20 +2648,6 @@ class UsersCubit extends Cubit<UserStates> {
     return round;
   }
 
-  /// Saves an edited request in full, brief and all.
-  ///
-  /// [editAskedSeriveDetails] stays for the two callers that only ever move the
-  /// paragraph and the photos; this is the whole-document path the six-step
-  /// form uses, and the reason a customer who chose the wrong city no longer
-  /// has to delete the request and lose its offers.
-  ///
-  /// The in-memory copies are replaced only after the write lands, exactly as
-  /// every sibling in this file does it: a card that shows the new text whether
-  /// or not the write succeeded is a card that lies about what the server holds.
-  ///
-  /// Applicants are told, because they priced against what this just changed.
-  /// That notification is best-effort — a failed inbox row is not a reason to
-  /// report a saved edit as failed.
   // ------------------------------------------------------- project review
 
   /// The admin queue's own list and cursor — see [ProjectsForReview].
@@ -2763,6 +2749,21 @@ class UsersCubit extends Cubit<UserStates> {
     }
   }
 
+  /// Saves an edited request in full, brief and all.
+  ///
+  /// [editAskedSeriveDetails] stays for the two callers that only ever move the
+  /// paragraph and the photos; this is the whole-document path the six-step
+  /// form uses, and the reason a customer who chose the wrong city no longer
+  /// has to delete the request and lose its offers.
+  ///
+  /// The in-memory copies are replaced only after the write lands, exactly as
+  /// every sibling in this file does it: a card that shows the new text whether
+  /// or not the write succeeded is a card that lies about what the server holds.
+  ///
+  /// Applicants are told, because they priced against what this just changed:
+  /// by the door on the API (0299), and by the phone on Firestore, where the
+  /// notice is best-effort — a failed inbox row is not a reason to report a saved
+  /// edit as failed.
   Future<bool> updateAskedServiceFromCubit(
     AskedService edited,
     BuildContext context,

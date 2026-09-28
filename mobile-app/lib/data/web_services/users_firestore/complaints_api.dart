@@ -7,22 +7,22 @@ import 'package:http/http.dart' as http;
 
 import '../../models/complaint.dart';
 
-/// The complaints register's client.
-///
-/// Modelled on `OtpApi` in `otp_api.dart`, for the reason it exists there:
-/// these are Cloud Functions `onRequest` handlers rather than Firestore writes,
-/// so the app talks to them over HTTP and the error strings are the server's.
-///
-/// Why not Firestore writes like the rest of this app: intake has to work for a
-/// **guest** — someone harmed by a listing here may have no account and no
-/// reason to want one — and it has to return a case number the client did not
-/// choose. `firestore.rules` can express neither, which is why `complaints`
-/// carries `allow create: if false` and these endpoints are the only door.
-///
-/// Every case action authenticates the same way: the case number **and** the
-/// phone the case was filed under. Case numbers are sequential and the document
-/// id is the case number, so the pairing is what stops the register being
-/// walkable.
+// The complaints register's client.
+//
+// Modelled on `OtpApi` in `otp_api.dart`, for the reason it exists there:
+// these are Cloud Functions `onRequest` handlers rather than Firestore writes,
+// so the app talks to them over HTTP and the error strings are the server's.
+//
+// Why not Firestore writes like the rest of this app: intake has to work for a
+// **guest** — someone harmed by a listing here may have no account and no
+// reason to want one — and it has to return a case number the client did not
+// choose. `firestore.rules` can express neither, which is why `complaints`
+// carries `allow create: if false` and these endpoints are the only door.
+//
+// Every case action authenticates the same way: the case number **and** the
+// phone the case was filed under. Case numbers are sequential and the document
+// id is the case number, so the pairing is what stops the register being
+// walkable.
 
 /// What came back from a complaints call.
 class ComplaintApiResult {
