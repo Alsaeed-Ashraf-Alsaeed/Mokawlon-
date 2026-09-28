@@ -135,9 +135,10 @@ class ReviewsFirestore implements ProjectReviews {
   @override
   bool canAddress(ServiceApplication quote) => quote.contractorPhone.isNotEmpty;
 
+  /// One document per project and rater (`ReviewStanding.oneDocument`).
   @override
-  Future<bool> alreadyReviewed(AskedService project, ServiceApplication quote) =>
-      hasReviewed(subjectPhone: quote.contractorPhone, projectDate: project.date);
+  Future<ReviewStanding> standingOn(AskedService project, ServiceApplication quote) async =>
+      ReviewStanding.oneDocument(written: await hasReviewed(subjectPhone: quote.contractorPhone, projectDate: project.date));
 
   @override
   Future<void> review(AskedService project, ServiceApplication quote, RateModel review) async {

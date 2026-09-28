@@ -22,6 +22,7 @@ import 'package:real_state/data/models/rate__model.dart';
 import 'package:real_state/data/models/service_application_model.dart';
 import 'package:real_state/data/web_services/users_firestore/notifications_firestore.dart';
 import 'package:real_state/data/web_services/users_firestore/users_firestore.dart';
+import 'package:real_state/data/web_services/users_firestore/reviews_firestore.dart' show AlreadyReviewedException;
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/main.dart' show isGuestUser, userPhone;
 import 'package:real_state/ui/widgets/applications_section.dart';
@@ -57,25 +58,38 @@ class _Quotes implements ContractorQuotes, CustomerQuotes {
   Future<void> withdrawOffer(MyOffer offer) async {}
 }
 
-/// A review store whose address rule the test picks: the API's (by account) or Firestore's (by phone).
+/// A review store whose answers the test picks: its address rule — the API's (by account) or
+/// Firestore's (by phone) — and what it says of the review: written, may write (by default, may
+/// write exactly when nothing is written), or that it cannot be asked; a refusal for `review` to
+/// throw, and what the store says after it.
 class _Reviews implements ProjectReviews {
-  _Reviews({required this.byAccount, this.written = false, this.refusal});
+  _Reviews({required this.byAccount, this.written = false, bool? mayWrite, this.refusal, this.fails = false, this.afterRefusal})
+      : mayWrite = mayWrite ?? !written;
   final bool byAccount;
   final bool written;
+  final bool mayWrite;
   final Object? refusal;
+  final bool fails;
+  final ReviewStanding? afterRefusal;
+  bool _refused = false;
   final List<String> asked = <String>[];
   final List<String> reviews = <String>[];
   @override
   bool canAddress(ServiceApplication quote) => byAccount ? quote.contractorId.isNotEmpty : quote.contractorPhone.isNotEmpty;
   @override
-  Future<bool> alreadyReviewed(AskedService project, ServiceApplication quote) async {
+  Future<ReviewStanding> standingOn(AskedService project, ServiceApplication quote) async {
     asked.add('${project.apiId}|${quote.contractorId}');
-    return written;
+    if (fails) throw const ApiException(0, 'network');
+    if (_refused && afterRefusal != null) return afterRefusal!;
+    return ReviewStanding(written: written, mayWrite: mayWrite);
   }
 
   @override
   Future<void> review(AskedService project, ServiceApplication quote, RateModel review) async {
-    if (refusal != null) throw refusal!;
+    if (refusal != null) {
+      _refused = true;
+      throw refusal!;
+    }
     reviews.add('${project.apiId}|${quote.contractorId}|${review.rate}');
   }
 }
@@ -105,13 +119,19 @@ AskedService _completed() => AskedService.fromJson(<String, dynamic>{
       'apiId': _p1, 'customerPhone': _customer, 'date': '2026-09-24T10:00:00.000Z', 'serviceDetails': 'ترميم مطبخ',
       'status': 'completed', 'isOpen': false, 'services': <String>['سباكة'],
     });
+/// The same project while the work is under way.
+AskedService _inProgress() => AskedService.fromJson(<String, dynamic>{
+      'apiId': _p1, 'customerPhone': _customer, 'date': '2026-09-24T10:00:00.000Z', 'serviceDetails': 'ترميم مطبخ',
+      'status': 'inProgress', 'isOpen': false, 'services': <String>['سباكة'],
+    });
+
 /// The hire, as D11 answers it: the contractor by account, no phone.
 ServiceApplication _hired() => ServiceApplication.fromJson(<String, dynamic>{
       'apiId': 'q-1', 'contractorId': 'c-1', 'contractorName': 'مقاول', 'contractorPhone': '', 'status': 'approved',
       'message': 'عرض', 'price': 40000, 'date': DateTime.now().subtract(const Duration(days: 3)).toIso8601String(),
     });
 
-Future<void> _pump(WidgetTester tester, UsersCubit cubit) async {
+Future<void> _pump(WidgetTester tester, UsersCubit cubit, {AskedService? project}) async {
   await tester.pumpWidget(const SizedBox.shrink());
   await tester.pumpWidget(ScreenUtilInit(
     designSize: const Size(400, 800),
@@ -120,7 +140,7 @@ Future<void> _pump(WidgetTester tester, UsersCubit cubit) async {
         textDirection: TextDirection.rtl,
         child: BlocProvider<UsersCubit>.value(
           value: cubit,
-          child: Scaffold(body: SingleChildScrollView(child: ApplicationsSection(askedService: _completed()))),
+          child: Scaffold(body: SingleChildScrollView(child: ApplicationsSection(askedService: project ?? _completed()))),
         ),
       ),
     ),
@@ -174,7 +194,8 @@ void main() {
   testWidgets('A COMPLETED API PROJECT offers the review through a store that addresses the contractor by ACCOUNT — asked once, and filed by the account and the project from the composer\'s own button', (WidgetTester tester) async {
     final _Reviews reviews = _Reviews(byAccount: true);
     await _pump(tester, _Owner(_Quotes(<ServiceApplication>[_hired()]), reviews));
-    expect(reviews.asked, <String>['$_p1|c-1'], reason: 'whether it is written was asked of the store, by the account');
+    expect(reviews.asked, <String>['$_p1|c-1'], reason: 'where the customer stands was asked of the store, by the account');
+    expect(find.text('كيف كان أداء مقاول؟ تقييمك يساعد غيرك على الاختيار.'), findsOneWidget, reason: 'the caption that goes with the offer');
     expect(find.text('قيّم المقاول'), findsOneWidget);
     await _reviewOneStar(tester);
     expect(reviews.reviews, <String>['$_p1|c-1|1.0']);
@@ -201,6 +222,41 @@ void main() {
     expect(find.text('التقييم متاح فقط لمن تعامل مع المقاول عبر المنصة'), findsOneWidget);
     expect(find.text('تعذر إضافة التقييم، حاول مرة أخرى'), findsNothing);
     expect(find.text('قيّم المقاول'), findsOneWidget, reason: 'the review was not written, so it is still offered');
+  });
+
+  testWidgets('A REVIEW A MODERATOR TOOK DOWN (rev, H6-1): the store says nothing is shown and none may be written — so no thanks, no offer, only that the project is done', (WidgetTester tester) async {
+    await _pump(tester, _Owner(_Quotes(<ServiceApplication>[_hired()]), _Reviews(byAccount: true, written: false, mayWrite: false)));
+    expect(find.text('تم تسجيل إنجاز المشروع مع مقاول.'), findsOneWidget);
+    expect(find.text('قيّم المقاول'), findsNothing);
+    expect(find.text('شكرًا، تم تسجيل تقييمك لـ مقاول.'), findsNothing);
+  });
+
+  testWidgets('A STORE THAT CANNOT BE ASKED hides the review and nothing else (rev, H6-1): the quotes and the completion card are drawn, no error, no offer', (WidgetTester tester) async {
+    await _pump(tester, _Owner(_Quotes(<ServiceApplication>[_hired()]), _Reviews(byAccount: true, fails: true)));
+    expect(find.text('تم تسجيل إنجاز المشروع مع مقاول.'), findsOneWidget);
+    expect(find.text('تعذر تحميل الطلبات، حاول مرة أخرى'), findsNothing);
+    expect(find.text('قيّم المقاول'), findsNothing);
+  });
+
+  testWidgets('A SEND REFUSED AS "ALREADY REVIEWED" is said, and then the card says what the STORE says — taken down: neither thanks nor offer; shown: the thanks (the control)', (WidgetTester tester) async {
+    await _pump(tester, _Owner(_Quotes(<ServiceApplication>[_hired()]),
+        _Reviews(byAccount: true, refusal: const AlreadyReviewedException(), afterRefusal: ReviewStanding.none)));
+    await _reviewOneStar(tester);
+    expect(find.text('سبق أن قيّمت هذا المقاول على هذا المشروع'), findsOneWidget);
+    expect(<Finder>[find.text('شكرًا، تم تسجيل تقييمك لـ مقاول.'), find.text('قيّم المقاول')].map((Finder f) => f.evaluate().length), <int>[0, 0]);
+    expect(find.text('تم تسجيل إنجاز المشروع مع مقاول.'), findsOneWidget);
+
+    await _pump(tester, _Owner(_Quotes(<ServiceApplication>[_hired()]),
+        _Reviews(byAccount: true, refusal: const AlreadyReviewedException(), afterRefusal: const ReviewStanding(written: true, mayWrite: false))));
+    await _reviewOneStar(tester);
+    expect(find.text('شكرًا، تم تسجيل تقييمك لـ مقاول.'), findsOneWidget);
+  });
+
+  testWidgets('WHILE THE WORK IS UNDER WAY, a store that addresses the contractor by account promises the review in the card\'s caption; one keyed by phone does not (the control)', (WidgetTester tester) async {
+    await _pump(tester, _Owner(_Quotes(<ServiceApplication>[_hired()]), _Reviews(byAccount: true)), project: _inProgress());
+    expect(find.textContaining('ويمكنك تقييمه'), findsOneWidget);
+    await _pump(tester, _Owner(_Quotes(<ServiceApplication>[_hired()]), _Reviews(byAccount: false)), project: _inProgress());
+    expect(find.textContaining('ويمكنك تقييمه'), findsNothing);
   });
 
   test('A FIRESTORE BUILD\'S CUBIT reviews through Firestore\'s own store — the real one, chosen by the build: a quote with the contractor\'s phone can be reviewed, an API quote with none cannot', () {

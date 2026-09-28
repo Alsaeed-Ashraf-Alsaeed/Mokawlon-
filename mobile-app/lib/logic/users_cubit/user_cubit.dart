@@ -223,9 +223,10 @@ class UsersCubit extends Cubit<UserStates> {
   /// by account on the API — so the page offers the review only where it can be written.
   bool canReviewQuote(ServiceApplication quote) => _projectReviews.canAddress(quote);
 
-  /// Whether the signed-in customer has reviewed [quote]'s contractor for [project] (F2 on the API).
-  Future<bool> hasReviewedQuote(AskedService project, ServiceApplication quote) =>
-      _projectReviews.alreadyReviewed(project, quote);
+  /// Where the signed-in customer stands on reviewing [quote]'s contractor for [project] — written,
+  /// and may write (F2's two answers on the API).
+  Future<ReviewStanding> reviewStandingOn(AskedService project, ServiceApplication quote) =>
+      _projectReviews.standingOn(project, quote);
 
   /// Writes the customer's review of [quote]'s contractor for [project] (F1 on the API). Throws
   /// `AlreadyReviewedException` as both stores name it. The API's other refusals — no hire on this

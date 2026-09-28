@@ -12,6 +12,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:real_state/data/api/api_client.dart';
+import 'package:real_state/data/api/project_reviews.dart';
 import 'package:real_state/data/api/reviews_api.dart';
 import 'package:real_state/data/api/tokens.dart';
 import 'package:real_state/data/models/asked_service_model.dart';
@@ -43,26 +44,32 @@ AskedService _project({String apiId = _p1}) =>
     AskedService.fromJson(<String, dynamic>{'apiId': apiId, 'customerPhone': '', 'date': '2026-09-24T10:00:00.000Z'});
 ServiceApplication _quote({String contractorId = _c1, String phone = ''}) =>
     ServiceApplication.fromJson(<String, dynamic>{'apiId': 'q-1', 'contractorId': contractorId, 'contractorPhone': phone, 'status': 'approved'});
+String _facts(ReviewStanding s) => 'written=${s.written} mayWrite=${s.mayWrite}';
 RateModel _review() => RateModel(
       rateAdderPhone: '', date: 'x', rate: 4.5, body: '  أنجز العمل في وقته  ',
       criteria: <ReviewCriterion, double>{ReviewCriterion.workmanship: 5, ReviewCriterion.priceAccuracy: 4},
     );
 
 void main() {
-  test('F2, SIGNED, by the contractor\'s account and the project: a review there is "already", none is not; a project or quote with no address asks nothing', () async {
+  test('F2, SIGNED, by the contractor\'s account and the project: a review there is written and none may be added; none there may be written; a project or quote with no address asks nothing', () async {
     final _Server written = _Server(answer: (_) => http.Response(jsonEncode(<String, dynamic>{
           'review': <String, dynamic>{'id': 'r', 'rate': 5, 'body': '', 'reply': null, 'repliedAt': null, 'writtenAt': 'x', 'raterName': 'عميل', 'legacy': false, 'criteria': <String, dynamic>{}},
           'canReview': false}), 200, headers: _json));
-    expect(await written.api().alreadyReviewed(_project(), _quote()), isTrue);
+    expect(_facts(await written.api().standingOn(_project(), _quote())), 'written=true mayWrite=false');
     final http.Request req = written.requests.single;
     expect(<Object?>[req.method, req.url.path, req.url.queryParameters['projectId'], req.headers['authorization']],
         <Object?>['GET', '/api/v1/contractors/$_c1/reviews/mine', _p1, 'Bearer acc']);
 
     final _Server none = _Server();
-    expect(await none.api().alreadyReviewed(_project(), _quote()), isFalse);
-    expect(await none.api().alreadyReviewed(_project(apiId: ''), _quote()), isFalse);
-    expect(await none.api().alreadyReviewed(_project(), _quote(contractorId: '')), isFalse);
+    expect(_facts(await none.api().standingOn(_project(), _quote())), 'written=false mayWrite=true');
+    expect(_facts(await none.api().standingOn(_project(apiId: ''), _quote())), 'written=false mayWrite=false');
+    expect(_facts(await none.api().standingOn(_project(), _quote(contractorId: ''))), 'written=false mayWrite=false');
     expect(none.requests.length, 1);
+  });
+
+  test('A REVIEW A MODERATOR TOOK DOWN (rev, H6-1): F2 shows nothing and says none may be written — the two facts are read each for itself, never one as the other\'s negation', () async {
+    final _Server takenDown = _Server(answer: (_) => http.Response(jsonEncode(<String, dynamic>{'review': null, 'canReview': false}), 200, headers: _json));
+    expect(_facts(await takenDown.api().standingOn(_project(), _quote())), 'written=false mayWrite=false');
   });
 
   test('F1, SIGNED: the project\'s address, the stars, the trimmed text and each criterion by the API\'s own name', () async {
@@ -86,6 +93,11 @@ void main() {
     await expectLater(nowhere.api().review(_project(), _quote(contractorId: ''), _review()), throwsA(isA<StateError>()));
     await expectLater(nowhere.api().review(_project(apiId: ''), _quote(), _review()), throwsA(isA<StateError>()));
     expect(nowhere.requests, isEmpty);
+  });
+
+  test('FIRESTORE\'S RULE, one document per project and rater: written means shown and none more; none written means one may be — a moderator\'s delete frees it there', () {
+    expect(<String>[_facts(ReviewStanding.oneDocument(written: true)), _facts(ReviewStanding.oneDocument(written: false))],
+        <String>['written=true mayWrite=false', 'written=false mayWrite=true']);
   });
 
   test('WHICH QUOTES EACH STORE CAN ADDRESS: the API by the contractor\'s account, Firestore by their phone', () {

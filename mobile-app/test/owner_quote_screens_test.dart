@@ -90,9 +90,9 @@ class _PhoneReviews implements ProjectReviews {
   @override
   bool canAddress(ServiceApplication quote) => quote.contractorPhone.isNotEmpty;
   @override
-  Future<bool> alreadyReviewed(AskedService project, ServiceApplication quote) async {
+  Future<ReviewStanding> standingOn(AskedService project, ServiceApplication quote) async {
     asked.add(quote.contractorPhone);
-    return false;
+    return const ReviewStanding(written: false, mayWrite: true);
   }
 
   @override

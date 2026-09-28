@@ -25,12 +25,15 @@ class ReviewsApi implements ProjectReviews {
   @override
   bool canAddress(ServiceApplication quote) => quote.contractorId.isNotEmpty;
 
+  /// F2's two answers, each read for itself: the caller's review, if there is one to show, and
+  /// `canReview` — 0070's `can_review`, which since 0313 counts a review a moderator took down, as
+  /// F1's door does. After a takedown the first is absent and the second false.
   @override
-  Future<bool> alreadyReviewed(AskedService project, ServiceApplication quote) async {
-    if (project.apiId.isEmpty || !canAddress(quote)) return false;
+  Future<ReviewStanding> standingOn(AskedService project, ServiceApplication quote) async {
+    if (project.apiId.isEmpty || !canAddress(quote)) return ReviewStanding.none;
     final Map<String, dynamic> json =
         await _client.getJson('${_reviews(quote)}/mine', query: <String, Object?>{'projectId': project.apiId}, auth: true);
-    return json['review'] is Map;
+    return ReviewStanding(written: json['review'] is Map, mayWrite: json['canReview'] == true);
   }
 
   @override

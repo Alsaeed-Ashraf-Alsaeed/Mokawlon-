@@ -3,6 +3,7 @@
 // المؤلف: السيد بدير
 import '../../data/api/api_client.dart';
 import '../../data/api/api_messages.dart';
+import '../../data/api/project_reviews.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -129,10 +130,11 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
   /// double-tapped into two notifications.
   bool _completing = false;
 
-  /// Whether the owner has already reviewed the hired contractor for THIS
-  /// project. Loaded with the applications, so the completed card knows
-  /// whether to offer the composer or say "قيّمت هذا المقاول".
-  bool _reviewedThisProject = false;
+  /// Where the owner stands on reviewing the hired contractor for THIS project:
+  /// written (thank them), may write (offer the composer), or neither — a review
+  /// a moderator took down, or a store that could not be asked — when the card
+  /// says only that the project is done (rev, H6-1). `null` until asked.
+  ReviewStanding? _review;
 
   /// How the customer is ordering the offers. Newest-first by default: a
   /// customer opening their project wants to see what has just arrived, not to
@@ -230,26 +232,25 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
       if (_isOwner) {
         final list =
             await _usersCubit.loadAskedServiceApplications(widget.askedService);
+        if (!mounted) return;
+        setState(() {
+          _applications = list;
+          _loading = false;
+          _error = null;
+        });
 
         // One extra read, only for the owner of a completed project with a
         // hire on it — the single case where the card below has to choose
-        // between "قيّم المقاول" and "قيّمت هذا المقاول".
-        bool reviewed = false;
+        // between thanking them, offering the composer, or neither. Asked after
+        // the quotes are drawn, on its own path: its failure hides the review
+        // and nothing else (rev, H6-1).
         ServiceApplication? hired;
         for (final ServiceApplication application in list) {
           if (application.isApproved) hired = application;
         }
         if (widget.askedService.isCompleted && hired != null && _canReview(hired)) {
-          reviewed = await _usersCubit.hasReviewedQuote(widget.askedService, hired);
+          await _askReviewStanding(hired);
         }
-
-        if (!mounted) return;
-        setState(() {
-          _applications = list;
-          _reviewedThisProject = reviewed;
-          _loading = false;
-          _error = null;
-        });
       } else if (_isContractor) {
         final mine = await _usersCubit.loadMyApplication(widget.askedService);
         if (!mounted) return;
@@ -1002,12 +1003,12 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
           SizedBox(height: 6.h),
           Text(
             completed
-                ? (_reviewedThisProject
+                ? (_review?.written ?? false)
                     ? 'شكرًا، تم تسجيل تقييمك لـ ${approved.contractorName}.'
-                    : !_canReview(approved)
-                        ? 'تم تسجيل إنجاز المشروع مع ${approved.contractorName}.'
-                        : 'كيف كان أداء ${approved.contractorName}؟ '
-                            'تقييمك يساعد غيرك على الاختيار.')
+                    : _mayReview(approved)
+                        ? 'كيف كان أداء ${approved.contractorName}؟ '
+                            'تقييمك يساعد غيرك على الاختيار.'
+                        : 'تم تسجيل إنجاز المشروع مع ${approved.contractorName}.'
                 : 'عندما ينتهي ${approved.contractorName} من العمل، '
                     'أكد الإنجاز هنا ليُضاف إلى أعماله المنجزة'
                     '${_canReview(approved) ? ' ويمكنك تقييمه' : ''}.',
@@ -1045,7 +1046,7 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
                 ),
               ),
             ),
-          ] else if (!_reviewedThisProject && _canReview(approved)) ...<Widget>[
+          ] else if (_mayReview(approved)) ...<Widget>[
             SizedBox(height: 12.h),
             SizedBox(
               height: 42.h,
@@ -1122,16 +1123,39 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
     setState(() {});
     widget.onLifecycleChanged?.call();
     // The one moment a rating is most likely to actually get written: the
-    // customer has just said, themselves, that the job is done.
+    // customer has just said, themselves, that the job is done. The store says
+    // first whether one may be (rev, H6-1).
+    if (_canReview(approved)) await _askReviewStanding(approved);
     await _openReviewComposer(approved);
   }
 
-  /// The same composer, the same store and the same document id the profile
-  /// page uses — so a review left here and one left there can never disagree
-  /// or double up.
+  /// Asks the review store where the owner stands on reviewing [approved]'s
+  /// contractor for this project. A store that cannot be asked offers nothing:
+  /// the card then says the project is done, which is true either way.
+  Future<void> _askReviewStanding(ServiceApplication approved) async {
+    ReviewStanding standing;
+    try {
+      standing = await _usersCubit.reviewStandingOn(widget.askedService, approved);
+    } catch (_) {
+      standing = ReviewStanding.none;
+    }
+    if (!mounted) return;
+    setState(() => _review = standing);
+  }
+
+  /// Whether the composer is offered: the store can address the contractor,
+  /// nothing is written, and the store says one may be.
+  bool _mayReview(ServiceApplication approved) =>
+      _canReview(approved) && !(_review?.written ?? false) && (_review?.mayWrite ?? false);
+
+  /// The same composer as the profile page's, through the build's review store
+  /// (`ProjectReviews`): by the contractor's phone and the project's date on
+  /// Firestore, by the contractor's account and the project (F1) on the API —
+  /// the store the profile page reviews through too, from H6-2 — so both pages
+  /// file one review per job.
   Future<void> _openReviewComposer(ServiceApplication approved) async {
     final UserModel? me = _usersCubit.currentUserModel;
-    if (me == null || _reviewedThisProject || !_canReview(approved) || !mounted) return;
+    if (me == null || !_mayReview(approved) || !mounted) return;
 
     final RateModel? review = await showModalBottomSheet<RateModel>(
       context: context,
@@ -1153,11 +1177,13 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
       await _usersCubit.reviewQuote(widget.askedService, approved, review);
     } on AlreadyReviewedException {
       if (!mounted) return;
-      setState(() => _reviewedThisProject = true);
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
             content: Text('سبق أن قيّمت هذا المقاول على هذا المشروع')),
       );
+      // The store says what that review is now: shown (thank them), or taken
+      // down (neither) — never "recorded" on the refusal's word alone.
+      await _askReviewStanding(approved);
       return;
     } on ApiException catch (e) {
       // The API's refusal by name (H6): no hire with this contractor on this project.
@@ -1173,7 +1199,7 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
     }
 
     if (!mounted) return;
-    setState(() => _reviewedThisProject = true);
+    setState(() => _review = const ReviewStanding(written: true, mayWrite: false));
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(content: Text('شكرًا على تقييمك')),
     );

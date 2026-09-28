@@ -20,10 +20,32 @@ abstract class ProjectReviews {
   /// Whether [quote] carries the address this store keys a review by.
   bool canAddress(ServiceApplication quote);
 
-  /// Whether the caller has already reviewed [quote]'s contractor for [project].
-  Future<bool> alreadyReviewed(AskedService project, ServiceApplication quote);
+  /// Where the caller stands on reviewing [quote]'s contractor for [project]: whether their review
+  /// is written (and shown), and whether one may be written now.
+  Future<ReviewStanding> standingOn(AskedService project, ServiceApplication quote);
 
   /// Writes [review] of [quote]'s contractor for [project]. Throws `AlreadyReviewedException` when
   /// the store says it is written already; any other refusal is the store's to raise.
   Future<void> review(AskedService project, ServiceApplication quote, RateModel review);
+}
+
+/// Two facts about one customer's review of one hire, each the store's own (rev, H6-1): whether
+/// their review is WRITTEN — there to thank them for — and whether one MAY be written now. They are
+/// not each other's negation: after a moderator took a review down, it is not shown and another may
+/// not be written (0313 — a review taken down is still the job's one review), and the page then
+/// says neither "thank you" nor "rate them".
+class ReviewStanding {
+  const ReviewStanding({required this.written, required this.mayWrite});
+
+  /// A store that keeps ONE review document per project and rater (Firestore's): written means
+  /// shown, and none written means one may be — a moderator's delete removes the document there,
+  /// so the same review may be written again, as the live app has always allowed.
+  factory ReviewStanding.oneDocument({required bool written}) => ReviewStanding(written: written, mayWrite: !written);
+
+  final bool written;
+  final bool mayWrite;
+
+  /// Nothing to show and nothing to offer — a quote the store cannot address, or a store that
+  /// could not be asked.
+  static const ReviewStanding none = ReviewStanding(written: false, mayWrite: false);
 }
