@@ -56,18 +56,28 @@ taken; each is cheap to reverse while nothing is live, and none widens what the 
 ## Open, 28 September 2026 — yours to decide
 
 **A customer's name in the notices a contractor gets before the hire.** The new platform withholds
-who posted a project until the hire (the decided table above). Five notices still name the customer
-before it, in the Firebase app's wording, carried over. The contractor gets «<the customer's name>
-يقترح ٤٥٬٠٠٠ ريال» when the customer counters a quote, «… يقترح معاينة الموقع …» when they propose a
-visit, and «عدّل / حذف / أعاد <name> …» when they edit, withdraw or reopen a project the contractor
-quoted on. Until today the customer's account number went with every such notice too; that is
-fixed in this round (no notice says who caused it any more). The name in the text is a disclosure,
-so it is yours. Two options:
+who posted a project until the hire (the decided table above). Six places still name the customer
+to a contractor who is not hired — twelve wordings in all, in the Firebase app's words, carried
+over:
 
-| option | what the contractor reads before the hire | what it costs |
+| when the customer… | the contractor reads | who gets it |
 |---|---|---|
-| **a · «العميل» until the hire** | «العميل يقترح ٤٥٬٠٠٠ ريال»; the name arrives with the hire, as on every page | rewording five notices in one migration — about half a day |
-| **b · the name, as today** (what happens if you say nothing) | the customer's name on the first counter | nothing to build; the one place a customer's identity reaches a contractor before the hire |
+| counters, accepts or turns down a price | «[اسم العميل] يقترح 45000 ريال», «[اسم العميل] ردّ على العرض», «[اسم العميل] وافق على السعر المقترح», «[اسم العميل] لم يوافق على السعر المقترح» | the contractor whose quote it is |
+| proposes, confirms or turns down a site visit | «[اسم العميل] يقترح معاينة الموقع …», «أكد [اسم العميل] معاينة الموقع …», «اعتذر [اسم العميل] عن موعد المعاينة المقترح …» | the contractor whose quote it is |
+| edits the project | «عدّل [اسم العميل] تفاصيل الطلب الذي قدّمت عليه …» | every contractor with a quote waiting, and the hired one |
+| deletes the project | «حذف [اسم العميل] الطلب الذي قدّمت عليه» | the same |
+| closes or reopens it | «أغلق [اسم العميل] الطلب الذي قدّمت عليه», «أعاد [اسم العميل] فتح الطلب الذي قدّمت عليه» | the same |
+| turns a quote down, or hires someone else | «اعتذر [اسم العميل] عن عرضك على هذا الطلب» | contractors who were never hired |
+
+Until today the customer's account number went with every notice too; that is fixed in this
+round — no notice carries the customer's account number any more. The name in the text is a
+disclosure, so it is yours. The hire notice itself («[اسم العميل] قبل عرضك …») names them at the
+moment of the hire, as every page does from then on, and stays as it is either way. Two options:
+
+| option | what a contractor who is not hired reads | what it costs |
+|---|---|---|
+| **a · «العميل» until the hire** | «العميل يقترح 45000 ريال»; the name arrives with the hire, as on every page | the twelve wordings in one migration, with a test for each — about a day |
+| **b · the name, as today** (what happens if you say nothing) | the customer's name from the first counter | nothing to build; the one place a customer's identity reaches a contractor before the hire |
 
 My recommendation is **a**: it is the same rule the project page already follows, and the
 contractor loses nothing they need — they are negotiating the project, not the person, until

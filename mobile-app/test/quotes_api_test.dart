@@ -128,7 +128,9 @@ void main() {
         'id': 'q-$id', 'requestId': id,
         'contractor': <String, dynamic>{'id': 'c', 'name': 'مقاول', 'slug': 's', 'imageUrl': 'https://x/c.webp', 'ratingScore': null, 'ratingCount': 0},
         'message': 'عرض', 'price': 42000, 'durationDays': 30, 'validDays': 14, 'materials': 'included', 'vat': 'excluded', 'vatRate': 15,
-        'status': status, 'negotiation': 'none', 'rounds': 0, 'visit': <String, dynamic>{'at': null, 'status': 'none'},
+        // ADVERSARIAL: the API no longer sends `visit.proposedBy` (H5-1d). Kept, so the assertion
+        // that the client never reads it into the phone field can fail.
+        'status': status, 'negotiation': 'none', 'rounds': 0, 'visit': <String, dynamic>{'at': null, 'status': 'none', 'proposedBy': 'acct-c'},
         'filedAt': '2026-09-27T08:00:00.000Z', 'decidedAt': null, 'proposedStages': <dynamic>[],
         'request': gone ? null : <String, dynamic>{'id': id, 'slug': 'x', 'details': details, 'status': 'open', 'cityId': 7},
       };
@@ -201,7 +203,9 @@ void main() {
   test('D11, SIGNED, by the project\'s address: every quote in the app\'s own shape — its own address, its contractor by account, the visit — with NO PHONE, no cost lines, and no visit proposer', () async {
     final _Server s = _Server(answer: (_) => http.Response(jsonEncode(<String, dynamic>{'items': <dynamic>[
           row(q1),
-          row(q2, status: 'withdrawn', visit: <String, dynamic>{'at': '2026-10-01T09:00:00.000Z', 'status': 'proposed'}),
+          // ADVERSARIAL: `proposedBy` is no longer on the wire (H5-1d); this row proves the client
+          // would not read an account id into the field it holds a phone in.
+          row(q2, status: 'withdrawn', visit: <String, dynamic>{'at': '2026-10-01T09:00:00.000Z', 'status': 'proposed', 'proposedBy': 'c-$q2'}),
         ]}), 200, headers: _json));
     final List<ServiceApplication> quotes = await s.api().fetchQuotesOn(_project());
     final http.Request req = s.requests.single;
@@ -259,9 +263,11 @@ void main() {
   test('THE THREAD AND WHOSE VISIT IT IS arrive with the quote: D11 and D12 rounds in the app\'s own shape — who moved by ROLE, not account id — and `proposedByMe` as the viewer\'s answer', () async {
     final Map<String, dynamic> listed = <String, dynamic>{
       ...row(q1), 'negotiation': 'countered', 'rounds': 1,
-      'visit': <String, dynamic>{'at': '2026-10-01T09:00:00.000Z', 'status': 'proposed', 'proposedByMe': false},
+      // ADVERSARIAL: `visit.proposedBy` and a round's `byId` are account ids the API no longer sends
+      // (H5-1d). Kept, so "by ROLE, not account id" and the empty proposer below can fail.
+      'visit': <String, dynamic>{'at': '2026-10-01T09:00:00.000Z', 'status': 'proposed', 'proposedBy': 'acct-c', 'proposedByMe': false},
       'thread': <Map<String, dynamic>>[
-        <String, dynamic>{'ordinal': 1, 'byRole': 'customer', 'kind': 'counter', 'price': 38000, 'durationDays': 25, 'note': 'أقل قليلًا', 'at': '2026-09-27T09:00:00.000Z'},
+        <String, dynamic>{'ordinal': 1, 'byId': 'acct-k', 'byRole': 'customer', 'kind': 'counter', 'price': 38000, 'durationDays': 25, 'note': 'أقل قليلًا', 'at': '2026-09-27T09:00:00.000Z'},
       ],
     };
     final _Server d11 = _Server(answer: (_) => http.Response(jsonEncode(<String, dynamic>{'items': <dynamic>[listed]}), 200, headers: _json));
@@ -275,7 +281,8 @@ void main() {
 
     final _Server d12 = _Server(answer: (_) => http.Response(jsonEncode(<String, dynamic>{
           ..._mine, 'visitProposedByMe': true,
-          'thread': <Map<String, dynamic>>[<String, dynamic>{'ordinal': 1, 'byRole': 'contractor', 'kind': 'declined', 'price': 0, 'durationDays': 0, 'note': '', 'at': '2026-09-27T10:00:00.000Z'}],
+          // ADVERSARIAL, as above: an account id beside the role.
+          'thread': <Map<String, dynamic>>[<String, dynamic>{'ordinal': 1, 'byId': 'acct-c', 'byRole': 'contractor', 'kind': 'declined', 'price': 0, 'durationDays': 0, 'note': '', 'at': '2026-09-27T10:00:00.000Z'}],
         }), 200, headers: _json));
     final ServiceApplication mine = (await d12.api().fetchMyQuote(_project(), contractorPhone: _me))!;
     expect(<Object?>[mine.apiId, mine.visitProposedByMe, mine.visitIsMine(_me), mine.rounds.single.by.name],

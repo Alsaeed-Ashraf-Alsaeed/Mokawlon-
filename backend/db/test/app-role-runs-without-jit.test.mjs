@@ -5,7 +5,7 @@
 // The app's login runs with JIT off (rev, batch B): set on the role in sql/bootstrap.sql, beside its
 // timeouts, because production's pgbouncer ignores a client's `options` and a per-connection setting
 // would never arrive. Held two ways: the setting as the app's own session reads it and as the role
-// carries it; and its effect — a plan forced past every JIT threshold compiles nothing as the app,
+// carries it; and its effect — a plan forced past the JIT compile threshold compiles nothing as the app,
 // while the SAME session with JIT turned back on does, so the instrument is seen to find JIT when it
 // is there. The reporting login keeps the server's default.
 //
@@ -56,7 +56,7 @@ test('the app\'s own session reads JIT off, and the role is what carries it', as
   assert.ok(role.rolconfig.includes('jit=off'), `the role carries ${JSON.stringify(role.rolconfig)}`);
 });
 
-test('A PLAN PAST EVERY THRESHOLD compiles nothing as the app — and the same session with JIT turned on does, so the instrument sees JIT when it is there', async () => {
+test('A PLAN PAST THE COMPILE THRESHOLD compiles nothing as the app — and the same session with JIT turned on does, so the instrument sees JIT when it is there', async () => {
   await owner.query('BEGIN');
   let avail;
   try {
