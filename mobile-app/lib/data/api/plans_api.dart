@@ -166,7 +166,7 @@ String _day(String raw) {
 
 /// E1's schedule → the app's model. Each milestone keeps its key as `id` (what a redraft matches
 /// it by) and its own id as `apiId` (what a move is addressed to); a photograph is whatever
-/// address the API gave. `acceptedByContractor` is an acceptance on record; `jobRecorded` is the
+/// address the API gave (a private one is resolved when drawn, `SignedReads`), all of them. `acceptedByContractor` is an acceptance on record; `jobRecorded` is the
 /// database's completion. The rated flags are not E1's: the reviews say whether one is written.
 ProjectPlan planFromApi(Map<String, dynamic> json) => ProjectPlan(
       apiRequestId: asString(json['requestId']),
@@ -192,7 +192,9 @@ ProjectPlan planFromApi(Map<String, dynamic> json) => ProjectPlan(
               note: asString(raw['note']),
               dueAt: asString(raw['dueAt']),
               updatedAt: asString(raw['updatedAt']),
-              photos: <String>[for (final dynamic p in asList(raw['photos'])) if (p is String && p.isNotEmpty) p],
-            ),
+            )
+              // Every photograph the API holds — E5 takes six — not the constructor's three, which
+              // is what the app itself attaches: evidence another client attached is still shown.
+              ..photos = <String>[for (final dynamic p in asList(raw['photos'])) if (p is String && p.isNotEmpty) p],
       ],
     );

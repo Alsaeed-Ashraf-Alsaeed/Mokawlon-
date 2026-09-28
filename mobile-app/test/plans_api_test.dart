@@ -149,6 +149,17 @@ void main() {
       expect(onFirestore.isComplete, isTrue, reason: 'CONTROL: on Firestore all paid is complete, as it always was');
     });
 
+    test('EVERY PHOTOGRAPH E1 names is kept — five here, past the three the app itself attaches — private and legacy alike', () {
+      final Map<String, dynamic> wire = _wirePlan();
+      final List<String> five = <String>[
+        for (int n = 1; n <= 4; n++) '/api/v1/requests/$_p1/plan/stages/$_st1/photos/$n',
+        'https://files.mokawlon.test/public/images/t2_a.webp',
+      ];
+      ((wire['stages'] as List<dynamic>).first as Map<String, dynamic>)['photos'] = five;
+      expect(planFromApi(wire).stages.first.photos, five);
+      expect(ProjectStage.maxStagePhotos, 3, reason: 'CONTROL: the constructor would have cut this to three');
+    });
+
     test('NONE DRAFTED — the one 404 a party gets — is no schedule; any other refusal is its sentence', () async {
       expect(await _Server(answer: (_) => _refusal(404, 'not_found')).store().fetch(), isNull);
       expect(await _sentence(_Server(answer: (_) => _refusal(400, 'validation_failed')).store().fetch()), 'أحد الحقول غير صحيح');

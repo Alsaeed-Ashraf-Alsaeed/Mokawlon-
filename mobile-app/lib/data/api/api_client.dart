@@ -207,6 +207,24 @@ class ApiClient {
     required bool auth,
     bool optional = false,
     bool noContent = false,
+  }) =>
+      _exchange(issue, auth: auth, optional: optional, read: (http.Response response) {
+        if (noContent && response.statusCode >= 200 && response.statusCode < 300 && response.bodyBytes.isEmpty) {
+          return const <String, dynamic>{};
+        }
+        return decode(response);
+      });
+
+  /// [_send]'s whole exchange — the bearer, the one retry after a refresh, a
+  /// session the server ends ended here — with what to make of the final
+  /// response left to [read]. One path for every request, so the rules above
+  /// live once: a JSON answer is [_send]'s reader, a redirect's target is
+  /// [location]'s.
+  Future<T> _exchange<T>(
+    Future<http.Response> Function(Map<String, String> headers) issue, {
+    required bool auth,
+    bool optional = false,
+    required T Function(http.Response response) read,
   }) async {
     // Whether the LAST attempt carried a bearer. For [auth] it always did — an
     // attempt without one throws — but for an [optional] sign-in it can change
@@ -260,10 +278,39 @@ class ApiClient {
         if (optional) response = await attempt();
       }
     }
-    if (noContent && response.statusCode >= 200 && response.statusCode < 300 && response.bodyBytes.isEmpty) {
-      return const <String, dynamic>{};
+    return read(response);
+  }
+
+  /// Where a signed-in read of [path] REDIRECTS, without following it — E5's
+  /// photograph read answers a party with a 302 to a short-lived signed address
+  /// on the store. The store's address carries its own authority, so it is
+  /// fetched WITHOUT the bearer (a store refuses a second auth scheme), and
+  /// never by this client.
+  ///
+  /// [path] is an absolute path on the API's own origin (`/api/v1/...`, as E1
+  /// gives it) and nothing else: the bearer is only ever sent to this API, never
+  /// to an address a response named. A refusal is the API's, by name; a 2xx
+  /// that redirects nowhere is not an address.
+  Future<String> location(String path) {
+    if (!path.startsWith('/api/v1/')) {
+      return Future<String>.error(ArgumentError('location: not an address on this API: $path'));
     }
-    return decode(response);
+    final Uri url = Uri.parse(baseUrl).replace(path: path, query: null);
+    return _exchange(
+      (Map<String, String> headers) {
+        final http.Request req = http.Request('GET', url)
+          ..followRedirects = false
+          ..headers.addAll(headers);
+        return _client.send(req).then(http.Response.fromStream);
+      },
+      auth: true,
+      read: (http.Response response) {
+        final String to = response.headers['location'] ?? '';
+        if (response.statusCode >= 300 && response.statusCode < 400 && to.isNotEmpty) return to;
+        decode(response); // a refusal throws by name
+        throw const ApiException(0, 'network');
+      },
+    );
   }
 
   /// The stored tokens, refreshed first when the access token is stale — so

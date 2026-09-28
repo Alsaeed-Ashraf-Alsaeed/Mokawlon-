@@ -4,6 +4,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
+import '../../../data/api/signed_reads.dart';
 import '../../../data/models/project_plan_model.dart';
 import '../../../styles/app_theme.dart';
 import '../request/site_photos.dart';
@@ -286,6 +287,7 @@ class StageTile extends StatelessWidget {
     required this.isContractor,
     required this.busy,
     required this.onAdvance,
+    this.reads,
   }) : super(key: key);
 
   final int index;
@@ -294,6 +296,11 @@ class StageTile extends StatelessWidget {
   final bool isContractor;
   final bool busy;
   final void Function(StageStatus next) onAdvance;
+
+  /// How a private photograph's address becomes one an image can fetch (E-3a); the app's own
+  /// when none is handed in. Only ever asked about an API address: Firestore's photographs are
+  /// ordinary https addresses and go straight to the strip.
+  final SignedReads? reads;
 
   /// The photographs attached when the stage was submitted.
   ///
@@ -304,12 +311,9 @@ class StageTile extends StatelessWidget {
     if (!stage.hasPhotos) return const SizedBox.shrink();
     return Padding(
       padding: EdgeInsets.only(top: 8.h),
-      child: SitePhotoStrip(
-        urls: stage.photos,
-        singleLabel: 'صورة إنجاز',
-        pluralLabel: 'صور الإنجاز',
-        icon: Icons.photo_camera_outlined,
-      ),
+      child: stage.photos.any(SignedReads.isPrivate)
+          ? _ResolvedEvidence(photos: stage.photos, reads: reads ?? SignedReads.shared)
+          : _evidence(stage.photos),
     );
   }
 
@@ -735,4 +739,50 @@ class PlanCompletionCard extends StatelessWidget {
     // A guest or an onlooker: state the fact, ask for nothing.
     return 'تم اعتماد كل المراحل وسدادها.';
   }
+}
+
+/// The evidence strip, as the stage tile draws it once every address is fetchable.
+Widget _evidence(List<String> urls) => SitePhotoStrip(
+      urls: urls,
+      singleLabel: 'صورة إنجاز',
+      pluralLabel: 'صور الإنجاز',
+      icon: Icons.photo_camera_outlined,
+    );
+
+/// A milestone's evidence with private addresses among it (E5's photographs on an API schedule):
+/// each resolved to a short-lived signed address ([SignedReads]) before the strip — and the
+/// full-screen viewer it opens — are handed them. Resolved once per list of addresses, not on
+/// every rebuild; while resolving, nothing is drawn rather than broken images. One that cannot be
+/// resolved stays in the strip as the image's placeholder, so the count is the record's.
+class _ResolvedEvidence extends StatefulWidget {
+  const _ResolvedEvidence({required this.photos, required this.reads});
+
+  final List<String> photos;
+  final SignedReads reads;
+
+  @override
+  State<_ResolvedEvidence> createState() => _ResolvedEvidenceState();
+}
+
+class _ResolvedEvidenceState extends State<_ResolvedEvidence> {
+  late Future<List<String>> _urls;
+
+  @override
+  void initState() {
+    super.initState();
+    _urls = widget.reads.resolveAll(widget.photos);
+  }
+
+  @override
+  void didUpdateWidget(_ResolvedEvidence old) {
+    super.didUpdateWidget(old);
+    if (old.photos.join('\n') != widget.photos.join('\n')) _urls = widget.reads.resolveAll(widget.photos);
+  }
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<List<String>>(
+        future: _urls,
+        builder: (BuildContext context, AsyncSnapshot<List<String>> snap) =>
+            snap.hasData ? _evidence(snap.data!) : const SizedBox.shrink(),
+      );
 }
