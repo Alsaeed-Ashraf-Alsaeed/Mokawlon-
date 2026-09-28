@@ -46,6 +46,12 @@ export interface PlanView {
   updatedAt: string;
   /** Which party the caller is. A non-party never reaches this object. */
   myRole: PlanRole;
+  /**
+   * Whether the caller may review the OTHER party for this project now — 0070's `can_review`,
+   * the door F1 and F4 answer to (a hire that stands, nothing written yet). The caller's own
+   * fact; it names nobody. The app asks for stars only when the schedule is complete (E-4).
+   */
+  canReview: boolean;
   stages: PlanStage[];
 }
 
@@ -54,7 +60,10 @@ export async function planFor(tx: Queryer, requestId: string): Promise<PlanView 
   const { rows: [p] } = await tx.query(
     `SELECT p.request_id, p.contractor_id, a.name AS contractor_name, p.structure_version,
             p.accepted_by_contractor_at, p.accepted_total, p.total_amount, p.paid_amount,
-            p.completed_at, p.created_at, p.updated_at, plan_role_of(p.request_id)::text AS my_role
+            p.completed_at, p.created_at, p.updated_at, plan_role_of(p.request_id)::text AS my_role,
+            (SELECT can_review(app_account_id(), ep.counterparty_id, p.request_id)
+               FROM engagement_parties ep
+              WHERE ep.engagement_id = p.engagement_id AND ep.account_id = app_account_id()) AS can_review
        FROM project_plans p JOIN accounts a ON a.id = p.contractor_id
       WHERE p.request_id = $1`, [requestId]);
   if (!p || (p.my_role !== 'customer' && p.my_role !== 'contractor')) return null;
@@ -78,6 +87,7 @@ export async function planFor(tx: Queryer, requestId: string): Promise<PlanView 
     createdAt: new Date(p.created_at as string).toISOString(),
     updatedAt: new Date(p.updated_at as string).toISOString(),
     myRole: p.my_role as PlanRole,
+    canReview: p.can_review === true,
     stages: rows.map((s) => ({
       id: String(s.id),
       key: String(s.stage_key),

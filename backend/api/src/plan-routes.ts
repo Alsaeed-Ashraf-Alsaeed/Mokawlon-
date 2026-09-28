@@ -52,10 +52,11 @@ export function registerPlanRoutes(app: FastifyInstance, deps: AuthRouteDeps & {
       acceptedTotal: { type: ['number', 'null'] }, totalAmount: { type: 'number' }, paidAmount: { type: 'number' },
       completedAt: { type: ['string', 'null'] }, createdAt: { type: 'string' }, updatedAt: { type: 'string' },
       myRole: { type: 'string', enum: ['customer', 'contractor'] },
+      canReview: { type: 'boolean' },
       stages: { type: 'array', items: STAGE },
     },
     required: ['requestId', 'contractorId', 'contractorName', 'structureVersion', 'acceptedAt', 'acceptedTotal',
-      'totalAmount', 'paidAmount', 'completedAt', 'createdAt', 'updatedAt', 'myRole', 'stages'],
+      'totalAmount', 'paidAmount', 'completedAt', 'createdAt', 'updatedAt', 'myRole', 'canReview', 'stages'],
   } as const;
 
   // A photograph attached through E5 is a private object: the wire carries the API's own

@@ -77,7 +77,8 @@ type Server = ReturnType<typeof buildServer>;
 const serve = () => buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
 const JOBS = ['بناء ملحق خارجي من غرفتين ودورة مياه', 'تمديد شبكة كهرباء كاملة وتركيب لوحة توزيع', 'ترميم المطبخ مع تغيير السيراميك والدواليب',
   'تركيب مظلة سيارات من الحديد المجلفن', 'عزل مائي لسطح الفيلا ومعالجة تسريبات', 'تشطيب شقة كاملة دهان وأرضيات وأبواب', 'تنسيق حديقة منزلية وزراعة نجيل طبيعي',
-  'صيانة مكيفات مركزية وتنظيف مجاري الهواء', 'بناء سور خارجي للمنزل مع بوابة حديد'];
+  'صيانة مكيفات مركزية وتنظيف مجاري الهواء', 'بناء سور خارجي للمنزل مع بوابة حديد',
+  'استبدال سباكة الحمامات بالكامل وتركيب سخانات'];
 let n = 0;
 /** A hired project, through the doors: posted, opened by the owner, quoted, and the quote approved (D16). */
 async function hired(app: Server): Promise<string> {
@@ -184,6 +185,34 @@ describe('a milestone\'s note belongs to the move that carried it (finder, E-1 L
       assert.deepEqual((await move(app, customer, req, s1, 'inProgress', 'الصب غير مطابق')).json(), { status: 'inProgress' });
       assert.deepEqual((await move(app, contractor, req, s1, 'submitted')).json(), { status: 'submitted' });
       assert.equal(await noteOf(), 'الصب غير مطابق', 'a move carrying no note keeps the one before: the customer\'s words on the contractor\'s resubmission — what the app sent until this fix');
+    } finally { await app.close(); }
+  });
+});
+
+describe('whether the caller may review the other party (E1\'s canReview, E-4)', () => {
+  test('both parties may once hired; the one who has reviewed may not, the other still may — and the answer names nobody', async (t) => {
+    if (needDb(t)) return; const app = serve();
+    try {
+      const req = await hired(app);
+      assert.equal((await put(app, customer, req, THREE)).statusCode, 200);
+      const before = await Promise.all([get(app, customer, req), get(app, contractor, req)]);
+      assert.deepEqual(before.map((r) => r.json().canReview), [true, true]);
+      const w = await app.inject({ method: 'POST', url: `/api/v1/requests/${req}/reviews`, headers: customer.headers, payload: { rate: 5 } });
+      assert.equal(w.statusCode, 200, w.body);
+      const after = await Promise.all([get(app, customer, req), get(app, contractor, req)]);
+      assert.deepEqual(after.map((r) => r.json().canReview), [false, true], 'only the customer has written theirs');
+      assert.ok(!after[1].body.includes(customer.id), 'the contractor\'s schedule names the customer');
+      // A moderator takes the customer's review down (the state O3 leaves: deleted_at set). E1 still
+      // says they may not: a taken-down review is still the job's one review, as F1's door holds (0313).
+      await owner!.query('BEGIN');
+      try {
+        await owner!.query("SELECT set_config('app.role','etl',true)");
+        // `deleted_by` beside `deleted_at`, as review_delete sets them (reviews_check3 keeps them together).
+        await owner!.query('UPDATE reviews SET deleted_at = now(), deleted_by = $2 WHERE id = $1', [w.json().id, rival.id]);
+        await owner!.query('COMMIT');
+      } catch (e) { await owner!.query('ROLLBACK'); throw e; }
+      const takenDown = await Promise.all([get(app, customer, req), get(app, contractor, req)]);
+      assert.deepEqual(takenDown.map((r) => r.json().canReview), [false, true], 'the question and the door agree after a takedown');
     } finally { await app.close(); }
   });
 });

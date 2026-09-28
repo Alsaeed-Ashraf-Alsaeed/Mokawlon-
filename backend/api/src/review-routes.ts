@@ -1,13 +1,14 @@
-// منصة مقاولون — reviews over HTTP: F1 write, F2 read back, F3 reply. Batch 39, migration 0271.
+// منصة مقاولون — reviews over HTTP: F1 write, F2 read back, F3 reply (batch 39, migration 0271),
+// and F4, the other party on a project reviewed without being named (E-4).
 //
 // The entitlement is the database's (0070's foreign key, 0271's doors); a route here says who
 // is asking and maps the door's names to answers. "Not hired with them for that job" is ONE
 // answer whatever the reason — no such project, no hire, a cancelled one — so a review route
 // cannot be walked to learn who hired whom.
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyReply } from 'fastify';
 import { withActor } from '../../core/src/actor.ts';
 import { CRITERIA } from '../../core/src/contractor-reviews.ts';
-import { myReview, replyToReview, writeReview, type ReviewDraft } from '../../core/src/reviews-write.ts';
+import { myReview, replyToReview, writeCounterpartyReview, writeReview, type ReviewDraft, type WriteOutcome } from '../../core/src/reviews-write.ts';
 import { errorResponses, fail, guards, type AuthRouteDeps } from './auth-routes.ts';
 import { UUID_PATTERN } from '../../core/src/ids.ts';
 
@@ -48,27 +49,14 @@ export function registerReviewRoutes(app: FastifyInstance, deps: AuthRouteDeps):
     properties: Object.fromEntries(CRITERIA.map((c) => [c, { type: 'number', minimum: 1, maximum: 5 }])),
   } as const;
 
-  // F1 — the caller reviews a contractor (or a customer: either party, the other) for a job.
-  app.post('/api/v1/contractors/:id/reviews', {
-    schema: {
-      params: { type: 'object', required: ['id'], properties: { id: UUID } },
-      body: {
-        type: 'object', additionalProperties: false, required: ['projectId', 'rate'],
-        properties: {
-          projectId: UUID,
-          // One to five in halves: the door refuses anything else by name; the wire keeps the range.
-          rate: { type: 'number', minimum: 1, maximum: 5 },
-          body: { type: ['string', 'null'], maxLength: 400 },
-          criteria: { ...CRITERIA_BODY, type: ['object', 'null'] },
-        },
-      },
-      response: { 200: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] }, ...REFUSALS },
-    },
-  }, async (req, reply) => {
-    const r = await signedIn(req, reply); if (!r) return reply;
-    const { id } = req.params as { id: string };
-    const { projectId, ...draft } = req.body as { projectId: string } & ReviewDraft;
-    const out = await withActor(r.tx, r.actor, (tx) => writeReview(tx, id, projectId, draft));
+  const DRAFT_PROPERTIES = {
+    // One to five in halves: the door refuses anything else by name; the wire keeps the range.
+    rate: { type: 'number', minimum: 1, maximum: 5 },
+    body: { type: ['string', 'null'], maxLength: 400 },
+    criteria: { ...CRITERIA_BODY, type: ['object', 'null'] },
+  } as const;
+  // F1's and F4's one answer for each of the door's names.
+  const written = (reply: FastifyReply, out: WriteOutcome) => {
     switch (out.outcome) {
       case 'written': return reply.code(200).send({ id: out.id });
       case 'not_hired': return fail(reply, 403, 'not_hired');
@@ -77,6 +65,39 @@ export function registerReviewRoutes(app: FastifyInstance, deps: AuthRouteDeps):
       case 'bad_rate': return fail(reply, 400, 'validation_failed', { issues: ['rate is one to five, in halves'] });
       case 'bad_criteria': return fail(reply, 400, 'validation_failed', { issues: ['criteria: an unknown name, or a score outside one to five'] });
     }
+  };
+
+  // F1 — the caller reviews a contractor (or a customer: either party, the other) for a job.
+  app.post('/api/v1/contractors/:id/reviews', {
+    schema: {
+      params: { type: 'object', required: ['id'], properties: { id: UUID } },
+      body: {
+        type: 'object', additionalProperties: false, required: ['projectId', 'rate'],
+        properties: { projectId: UUID, ...DRAFT_PROPERTIES },
+      },
+      response: { 200: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] }, ...REFUSALS },
+    },
+  }, async (req, reply) => {
+    const r = await signedIn(req, reply); if (!r) return reply;
+    const { id } = req.params as { id: string };
+    const { projectId, ...draft } = req.body as { projectId: string } & ReviewDraft;
+    return written(reply, await withActor(r.tx, r.actor, (tx) => writeReview(tx, id, projectId, draft)));
+  });
+
+  // F4 — the caller reviews the OTHER PARTY of their hire on this project, unnamed: the subject
+  // is read from the caller's own party row, so a contractor rates the customer they worked for
+  // without that customer's account id ever reaching them (E-4, the payment schedule's close).
+  // Nothing on the wire names anybody: the answer is the review's id, and every refusal is F1's.
+  app.post('/api/v1/requests/:id/reviews', {
+    schema: {
+      params: { type: 'object', required: ['id'], properties: { id: UUID } },
+      body: { type: 'object', additionalProperties: false, required: ['rate'], properties: DRAFT_PROPERTIES },
+      response: { 200: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] }, ...REFUSALS },
+    },
+  }, async (req, reply) => {
+    const r = await signedIn(req, reply); if (!r) return reply;
+    const { id } = req.params as { id: string };
+    return written(reply, await withActor(r.tx, r.actor, (tx) => writeCounterpartyReview(tx, id, req.body as ReviewDraft)));
   });
 
   // F2 — the caller's own review of this subject for a job, and whether one may be written.

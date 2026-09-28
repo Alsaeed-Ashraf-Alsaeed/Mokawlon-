@@ -53,6 +53,24 @@ export async function writeReview(
   }
 }
 
+/**
+ * F4. The caller reviews THE OTHER PARTY of their hire on `requestId` — the contractor they
+ * hired, or the customer who hired them — without naming them: the subject is read from the
+ * caller's own party row (0050), so a contractor rates the customer they worked for without the
+ * customer's account id ever reaching them (the H5-1d fix keeps it off every contractor-facing
+ * read). Only a hire that stands counts (a cancelled one is no entitlement, 0070); no such hire
+ * is F1's one answer, `not_hired`, and the door decides everything else, by name, as for F1.
+ */
+export async function writeCounterpartyReview(tx: Queryer, requestId: string, draft: ReviewDraft): Promise<WriteOutcome> {
+  const { rows: [p] } = await tx.query(
+    `SELECT ep.counterparty_id
+       FROM engagement_parties ep JOIN engagements e ON e.id = ep.engagement_id
+      WHERE ep.account_id = app_account_id() AND e.request_id = $1 AND e.cancelled_at IS NULL
+      ORDER BY e.hired_at DESC, e.id DESC LIMIT 1`, [requestId]);
+  if (!p) return { outcome: 'not_hired' };
+  return writeReview(tx, String(p.counterparty_id), requestId, draft);
+}
+
 export interface MyReviewAnswer {
   /** The caller's own review of this subject for this job, or null. */
   review: Review | null;

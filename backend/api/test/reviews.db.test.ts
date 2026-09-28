@@ -1,4 +1,5 @@
-// منصة مقاولون — F1, F2 and F3 over HTTP, against the database (batch 39, migration 0271).
+// منصة مقاولون — F1, F2 and F3 over HTTP, against the database (batch 39, migration 0271), and
+// F4, the other party on a project reviewed without being named (E-4).
 //
 // What the doors DO is proved in `backend/db/test/0271_a_review_is_written.test.mjs`. This file
 // proves the ROUTES: the one-answer 403 for every way of not being hired, `already_reviewed` as
@@ -16,7 +17,7 @@ import type { AuthDeps } from '../src/auth-config.ts';
 import type { ObjectStore, StoredObject } from '../src/object-store.ts';
 import { describeRejection } from '../../core/src/errors.ts';
 import { withActor } from '../../core/src/actor.ts';
-import { myReview, writeReview } from '../../core/src/reviews-write.ts';
+import { myReview, writeCounterpartyReview, writeReview } from '../../core/src/reviews-write.ts';
 
 const CONN = process.env.DATABASE_URL ?? '';
 const REQUIRED = process.env.MK_DB_OPTIONAL !== '1';
@@ -91,7 +92,9 @@ type Server = ReturnType<typeof buildServer>;
 const serve = () => buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
 const JOBS = ['بناء ملحق خارجي من غرفتين ودورة مياه', 'تمديد شبكة كهرباء كاملة وتركيب لوحة توزيع', 'ترميم المطبخ مع تغيير السيراميك والدواليب',
   'تركيب مظلة سيارات من الحديد المجلفن', 'عزل مائي لسطح الفيلا ومعالجة تسريبات', 'تشطيب شقة كاملة دهان وأرضيات وأبواب',
-  'تركيب نظام طاقة شمسية على سطح المنزل مع البطاريات'];
+  'تركيب نظام طاقة شمسية على سطح المنزل مع البطاريات',
+  'صيانة مكيفات مركزية وتنظيف مجاري الهواء', 'تركيب عشب صناعي وإنارة للحديقة الخلفية', 'تبليط ممرات خارجية بحجر طبيعي',
+  'استبدال نوافذ الألمنيوم بعزل حراري مزدوج'];
 let n = 0;
 /** A hired project, through the doors (D3, D13, D16). */
 async function hired(app: Server): Promise<string> {
@@ -192,6 +195,83 @@ describe('a review a moderator took down (0313, rev H6-1)', () => {
       assert.deepEqual((await owner!.query('SELECT deleted_at, deleted_by FROM reviews WHERE id = $1', [reviewId])).rows[0], { deleted_at: null, deleted_by: null });
       const back = (await mine(app, customer, contractor.id, req)).json();
       assert.deepEqual([back.review?.id, back.canReview], [reviewId, false], 'F2: the restored review is the job\'s one review again');
+    } finally { await app.close(); }
+  });
+});
+
+const other = (app: Server, who: Who, req: string, body: object) =>
+  app.inject({ method: 'POST', url: `/api/v1/requests/${req}/reviews`, headers: who.headers, payload: body });
+
+describe('the other party on a project, reviewed without being named (F4)', () => {
+  test('each party reviews the OTHER — the subject read from their own party row — and the answer names nobody; a stranger and no such project are F1\'s one 403; once per job is 409, shared with F1', async (t) => {
+    if (needDb(t)) return; const app = serve();
+    try {
+      const req = await hired(app);
+      const byCustomer = await other(app, customer, req, { rate: 4, body: 'التزم بالمواعيد' });
+      assert.equal(byCustomer.statusCode, 200, byCustomer.body);
+      const byContractor = await other(app, contractor, req, { rate: 5 });
+      assert.equal(byContractor.statusCode, 200, byContractor.body);
+      const rows = (await owner!.query('SELECT id, rater_id, subject_id FROM reviews WHERE id = ANY($1) ORDER BY written_at, id',
+        [[byCustomer.json().id, byContractor.json().id]])).rows;
+      assert.deepEqual(rows.map((r: { rater_id: string; subject_id: string }) => [r.rater_id, r.subject_id]),
+        [[customer.id, contractor.id], [contractor.id, customer.id]], 'each rated the other, and only the other');
+      // The contractor's answer carries nothing of the customer: not their account, not their phone.
+      for (const leak of [customer.id, CUSTOMER]) assert.ok(!byContractor.body.includes(leak), `the contractor's answer names ${leak}`);
+      assert.deepEqual(Object.keys(byContractor.json()), ['id']);
+      for (const [label, who, project] of [['a stranger', rival, req], ['no such project', customer, NOWHERE]] as const)
+        assert.deepEqual(refusal(await other(app, who, project, { rate: 5 })), { status: 403, code: 'not_hired' }, label);
+      assert.deepEqual(refusal(await other(app, customer, req, { rate: 3 })), { status: 409, code: 'already_reviewed' });
+      assert.deepEqual(refusal(await write(app, contractor, customer.id, { projectId: req, rate: 3 })), { status: 409, code: 'already_reviewed' },
+        'F1 and F4 are one door: the review written through F4 is the one F1 finds');
+    } finally { await app.close(); }
+  });
+  test('a hire that no longer stands is no entitlement — a cancelled one is not_hired; the wire refuses what F1\'s refuses, and a name it does not take', async (t) => {
+    if (needDb(t)) return; const app = serve();
+    try {
+      const req = await hired(app);
+      assert.equal((await other(app, customer, req, { rate: 6 })).statusCode, 400);
+      assert.equal((await other(app, customer, req, { rate: 5, subjectId: contractor.id })).statusCode, 400, 'the subject is never the caller\'s to name');
+      await owner!.query('BEGIN');
+      try { await owner!.query("SELECT set_config('app.role', 'etl', true)"); await owner!.query('UPDATE engagements SET cancelled_at = now(), cancelled_by = customer_id WHERE request_id = $1', [req]); await owner!.query('COMMIT'); }
+      catch (e) { await owner!.query('ROLLBACK'); throw e; }
+      assert.deepEqual(refusal(await other(app, customer, req, { rate: 5 })), { status: 403, code: 'not_hired' });
+      assert.deepEqual(refusal(await other(app, contractor, req, { rate: 5 })), { status: 403, code: 'not_hired' });
+    } finally { await app.close(); }
+  });
+  test('AFTER A RE-HIRE the other party is the hire that STANDS — the customer rates the contractor hired second, and the one un-hired can no longer rate the customer', async (t) => {
+    if (needDb(t)) return; const app = serve();
+    try {
+      const req = await hired(app);
+      // Un-hired as 0259's un-approval leaves it: the hire cancelled, the quote decided against, the
+      // project open again — then a second contractor quotes and is hired.
+      await owner!.query('BEGIN');
+      try {
+        await owner!.query("SELECT set_config('app.role', 'etl', true)");
+        await owner!.query('UPDATE engagements SET cancelled_at = now(), cancelled_by = customer_id WHERE request_id = $1', [req]);
+        await owner!.query("UPDATE applications SET status = 'rejected', decided_at = now() WHERE request_id = $1", [req]);
+        await owner!.query("UPDATE requests SET status = 'open' WHERE id = $1", [req]);
+        await owner!.query('COMMIT');
+      } catch (e) { await owner!.query('ROLLBACK'); throw e; }
+      const q = await app.inject({ method: 'PUT', url: `/api/v1/requests/${req}/applications/me`, headers: rival.headers, payload: { message: 'عرض ثانٍ', price: 900 } });
+      assert.equal(q.statusCode, 200, q.body);
+      const d = await app.inject({ method: 'POST', url: `/api/v1/requests/${req}/applications/${q.json().id}/decision`, headers: customer.headers, payload: { decision: 'approved' } });
+      assert.equal(d.statusCode, 200, d.body);
+      assert.equal(Number((await owner!.query('SELECT count(*) FROM engagements WHERE request_id = $1', [req])).rows[0].count), 2, 'CONTROL: two hires on the project, one cancelled');
+      const w = await other(app, customer, req, { rate: 4 });
+      assert.equal(w.statusCode, 200, w.body);
+      assert.equal((await owner!.query('SELECT subject_id FROM reviews WHERE id = $1', [w.json().id])).rows[0].subject_id, rival.id, 'the un-hired contractor was rated');
+      assert.deepEqual(refusal(await other(app, contractor, req, { rate: 5 })), { status: 403, code: 'not_hired' });
+    } finally { await app.close(); }
+  });
+
+  test('core: a stranger\'s review of the other party is not_hired, and writes nothing', async (t) => {
+    if (needDb(t)) return; const app = serve();
+    try {
+      const req = await hired(app);
+      const session = (await owner!.query('SELECT id FROM sessions WHERE account_id = $1 AND revoked_at IS NULL ORDER BY created_at DESC LIMIT 1', [rival.id])).rows[0].id as string;
+      const out = await withActor(pool!, { role: 'user', accountId: rival.id, sessionId: session }, (tx) => writeCounterpartyReview(tx, req, { rate: 5 }));
+      assert.deepEqual(out, { outcome: 'not_hired' });
+      assert.equal(Number((await owner!.query('SELECT count(*) FROM reviews r JOIN engagements e ON e.id = r.engagement_id WHERE e.request_id = $1', [req])).rows[0].count), 0);
     } finally { await app.close(); }
   });
 });
