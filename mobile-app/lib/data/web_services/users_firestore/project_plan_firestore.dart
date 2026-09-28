@@ -3,6 +3,7 @@
 // المؤلف: السيد بدير
 import 'package:cloud_firestore/cloud_firestore.dart';
 
+import '../../api/photo_uploads.dart';
 import '../../api/plan_store.dart';
 import '../../models/project_plan_model.dart';
 import '../functions_api.dart';
@@ -309,9 +310,9 @@ class FirestorePlanStore implements PlanStore {
   Future<String> accept(ProjectPlan plan) => _firestore.acceptPlan(customerPhone: customerPhone, serviceDate: serviceDate);
 
   @override
-  Future<String> move(ProjectStage stage, StageStatus next, {String note = '', List<String> photos = const <String>[]}) =>
+  Future<String> move(ProjectStage stage, StageStatus next, {String note = '', List<PickedPhoto> photos = const <PickedPhoto>[]}) =>
       _firestore.updateStageStatus(
-          customerPhone: customerPhone, serviceDate: serviceDate, stageId: stage.id, next: next, note: note, photos: photos);
+          customerPhone: customerPhone, serviceDate: serviceDate, stageId: stage.id, next: next, note: note, photos: photos.urls);
 
   @override
   Future<void> markRated({required bool byCustomer}) =>

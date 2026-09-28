@@ -18,6 +18,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:real_state/data/api/api_client.dart';
 import 'package:real_state/data/api/api_messages.dart';
+import 'package:real_state/data/api/photo_uploads.dart';
 import 'package:real_state/data/api/plan_store.dart';
 import 'package:real_state/data/api/plans_api.dart';
 import 'package:real_state/data/api/tokens.dart';
@@ -225,7 +226,7 @@ void main() {
       expect(await _sentence(_Server(answer: (_) => _refusal(409, 'conflict', reason: 'empty')).store().accept(shown)), 'لا توجد مراحل في الخطة للموافقة عليها');
     });
 
-    test('E4 is addressed to the milestone\'s OWN id, with the move and the note; a move with photographs, or a milestone with no id, sends nothing', () async {
+    test('E4 is addressed to the milestone\'s OWN id, with the move and the note; a milestone with no id sends nothing', () async {
       final _Server s = _Server(answer: (_) => http.Response(jsonEncode(<String, dynamic>{'status': 'submitted'}), 200, headers: _json));
       final ProjectStage second = planFromApi(_wirePlan()).stages[1];
       await s.store().move(second, StageStatus.submitted, note: '  أنجزت الصب  ');
@@ -237,9 +238,43 @@ void main() {
           reason: 'a move with no note CLEARS the one before, as Firestore\'s store does — E4 keeps it only when sent none (finder, E-1 L2)');
 
       final _Server none = _Server();
-      expect(await _sentence(none.store().move(second, StageStatus.submitted, photos: <String>['https://x/1.webp'])), 'إرفاق الصور بالمرحلة غير متاح بعد');
       expect(await _sentence(none.store().move(ProjectStage(id: 's9', title: 't', amount: 1), StageStatus.inProgress)), 'لم تعد هذه المرحلة موجودة');
       expect(none.requests, isEmpty);
+    });
+
+    test('E5 THEN E4: a submission\'s photographs go first, by their UPLOAD IDS to the milestone\'s own id, and the move after — a photograph with no upload behind it sends nothing', () async {
+      final _Server s = _Server(answer: (http.Request req) => http.Response(
+          jsonEncode(req.url.path.endsWith('/photos') ? <String, dynamic>{'photos': 2} : <String, dynamic>{'status': 'submitted'}), 200, headers: _json));
+      final ProjectStage second = planFromApi(_wirePlan()).stages[1];
+      await s.store().move(second, StageStatus.submitted, note: 'تم', photos: const <PickedPhoto>[
+        PickedPhoto(url: '', uploadId: 'u-1', preview: '/p/1.jpg'),
+        PickedPhoto(url: '', uploadId: 'u-2', preview: '/p/2.jpg'),
+      ]);
+      expect(s.requests.map((http.Request r) => '${r.method} ${r.url.path} ${r.body}').toList(), <String>[
+        'PUT /api/v1/requests/$_p1/plan/stages/$_st2/photos {"uploadIds":["u-1","u-2"]}',
+        'POST /api/v1/requests/$_p1/plan/stages/$_st2/move {"next":"submitted","note":"تم"}',
+      ]);
+      expect(s.requests.first.headers['authorization'], 'Bearer acc');
+
+      final _Server none = _Server();
+      expect(await _sentence(none.store().move(second, StageStatus.submitted, photos: const <PickedPhoto>[
+        PickedPhoto(url: '', uploadId: 'u-1'), PickedPhoto(url: 'https://x/old.webp'),
+      ])), 'تعذر إرفاق إحدى الصور، أعد رفعها');
+      expect(none.requests, isEmpty);
+    });
+
+    test('E5 REFUSED in the plan\'s words, and the move is not made', () async {
+      final ProjectStage first = planFromApi(_wirePlan()).stages.first;
+      const List<PickedPhoto> one = <PickedPhoto>[PickedPhoto(url: '', uploadId: 'u-1')];
+      for (final MapEntry<String, String> e in <String, String>{
+        'unknown_photo': 'تعذر إرفاق إحدى الصور، أعد رفعها',
+        'duplicate_photo': 'أُرفقت الصورة نفسها مرتين',
+        'too_many_photos': 'يمكن إرفاق ست صور بالمرحلة كحد أقصى',
+      }.entries) {
+        final _Server s = _Server(answer: (_) => _refusal(409, 'conflict', reason: e.key));
+        expect(await _sentence(s.store().move(first, StageStatus.submitted, photos: one)), e.value);
+        expect(s.requests.map((http.Request r) => r.url.path.split('/').last).toList(), <String>['photos'], reason: 'no move after a refused attachment');
+      }
     });
 
     test('E4 REFUSED in the plan\'s words: a move the role may not make; a schedule not yet accepted', () async {
@@ -250,7 +285,7 @@ void main() {
           'لم يوافق المقاول على الخطة بعد');
     });
 
-    test('THE RECORD is the API\'s own: marking rated or counted sends nothing; the API tells and completes but takes no photographs and files no completion ratings yet — Firestore the reverse of each', () async {
+    test('THE RECORD is the API\'s own: marking rated or counted sends nothing; the API tells, completes and takes photographs but files no completion ratings yet — Firestore tells and completes nothing, takes photographs and files ratings', () async {
       final _Server s = _Server();
       await s.store().markRated(byCustomer: true);
       await s.store().markJobRecorded();
@@ -260,7 +295,7 @@ void main() {
       String caps(PlanStore p) =>
           'tells=${p.tellsTheOtherParty} completes=${p.completesTheProject} photos=${p.takesPhotos} rates=${p.ratesAtCompletion} editsFinished=${p.editsFinished}';
       expect(<String>[caps(api), caps(fs)], <String>[
-        'tells=true completes=true photos=false rates=false editsFinished=false',
+        'tells=true completes=true photos=true rates=false editsFinished=false',
         'tells=false completes=false photos=true rates=true editsFinished=true',
       ]);
       expect(<num?>[api.maxStageAmount, fs.maxStageAmount], <num?>[ProjectStage.maxAmount, null],
@@ -281,7 +316,7 @@ void main() {
     await store.fetch();
     expect(identical(await store.save(draft, resetAcceptance: true), draft), isTrue);
     await store.accept(draft);
-    await store.move(st, StageStatus.submitted, note: 'ن', photos: <String>['https://x/1.webp']);
+    await store.move(st, StageStatus.submitted, note: 'ن', photos: const <PickedPhoto>[PickedPhoto(url: 'https://x/1.webp')]);
     await store.markRated(byCustomer: false);
     await store.markJobRecorded();
     const String at = '$_customer/$_date';
@@ -392,6 +427,60 @@ void main() {
         return http.Response(jsonEncode(accepted ? after : before), 200, headers: _json);
       });
     }
+    test('OVER THE API a submission\'s private photographs are READ BACK: evidence, move, then the schedule again — the milestone shows them by the API\'s own addresses', () async {
+      final List<String> named = <String>['/api/v1/requests/$_p1/plan/stages/$_st2/photos/1', '/api/v1/requests/$_p1/plan/stages/$_st2/photos/2'];
+      int reads = 0;
+      final _Server s = _Server(answer: (http.Request req) {
+        if (req.method == 'GET') {
+          final Map<String, dynamic> wire = _wirePlan(accepted: true, role: 'contractor', statuses: <String>['approved', ++reads == 1 ? 'inProgress' : 'submitted']);
+          if (reads > 1) ((wire['stages'] as List<dynamic>)[1] as Map<String, dynamic>)['photos'] = named;
+          return http.Response(jsonEncode(wire), 200, headers: _json);
+        }
+        return http.Response(jsonEncode(req.url.path.endsWith('/photos') ? <String, dynamic>{'photos': 2} : <String, dynamic>{'status': 'submitted'}), 200, headers: _json);
+      });
+      final ProjectPlanCubit c = cubit(s.store(), viewer: _contractor);
+      await c.load();
+      final ProjectStage second = (c.state as ProjectPlanReady).plan!.stages[1];
+      expect(await c.advanceStage(second, StageStatus.submitted, photos: const <PickedPhoto>[
+        PickedPhoto(url: '', uploadId: 'u-1', preview: '/p/1.jpg'), PickedPhoto(url: '', uploadId: 'u-2', preview: '/p/2.jpg'),
+      ]), isTrue);
+      expect(s.requests.map((http.Request r) => '${r.method} ${r.url.path.split('/plan').last}').toList(),
+          <String>['GET ', 'PUT /stages/$_st2/photos', 'POST /stages/$_st2/move', 'GET ']);
+      expect((c.state as ProjectPlanReady).plan!.stages[1].photos, named);
+    });
+
+    test('OVER THE API private photographs whose read-back FAILS are not drawn from blank addresses — the milestone keeps what it had, and they appear on the next open', () async {
+      bool moved = false;
+      final _Server s = _Server(answer: (http.Request req) {
+        if (req.method == 'GET') {
+          if (moved) return _refusal(500, 'internal');
+          return http.Response(jsonEncode(_wirePlan(accepted: true, role: 'contractor', statuses: <String>['approved', 'inProgress'])), 200, headers: _json);
+        }
+        if (req.url.path.endsWith('/move')) moved = true;
+        return http.Response(jsonEncode(req.url.path.endsWith('/photos') ? <String, dynamic>{'photos': 1} : <String, dynamic>{'status': 'submitted'}), 200, headers: _json);
+      });
+      final ProjectPlanCubit c = cubit(s.store(), viewer: _contractor);
+      await c.load();
+      final ProjectStage second = (c.state as ProjectPlanReady).plan!.stages[1];
+      expect(await c.advanceStage(second, StageStatus.submitted,
+          photos: const <PickedPhoto>[PickedPhoto(url: '', uploadId: 'u-1', preview: '/p/1.jpg')]), isTrue);
+      final ProjectStage shown = (c.state as ProjectPlanReady).plan!.stages[1];
+      expect(<Object>[shown.status, shown.photos], <Object>[StageStatus.submitted, <String>[]],
+          reason: 'an upload the store has not named has no address to draw');
+      expect(s.requests.last.method, 'GET', reason: 'CONTROL: the read-back was asked, and failed');
+    });
+
+    test('THE CONTROL — over Firestore the photographs\' own addresses are the record: mirrored on screen, nothing read back', () async {
+      final _Firestore fs = _Firestore(ProjectPlan(contractorPhone: _contractor, contractorName: 'مقاول', acceptedByContractor: true, stages: <ProjectStage>[
+        ProjectStage(id: 's1', title: 'الأساسات', amount: 1000, status: StageStatus.inProgress),
+      ]));
+      final ProjectPlanCubit c = cubit(FirestorePlanStore(fs, customerPhone: _customer, serviceDate: _date), viewer: _contractor);
+      await c.load();
+      final ProjectStage first = (c.state as ProjectPlanReady).plan!.stages.first;
+      expect(await c.advanceStage(first, StageStatus.submitted, photos: const <PickedPhoto>[PickedPhoto(url: 'https://x/1.webp')]), isTrue);
+      expect(first.photos, <String>['https://x/1.webp']);
+      expect(fs.calls.where((String call) => call.startsWith('fetch')).length, 1, reason: 'read once, at the open');
+    });
 
     test('OVER THE API the contractor\'s acceptance names the version on screen and tells nobody from the phone', () async {
       final _Server s = accepting(before: _wirePlan(version: '21', role: 'contractor'), after: _wirePlan(version: '21', accepted: true, role: 'contractor'));

@@ -5,6 +5,7 @@ import '../models/json_parsing.dart';
 import '../models/project_plan_model.dart';
 import 'api_client.dart';
 import 'api_messages.dart';
+import 'photo_uploads.dart';
 import 'plan_store.dart';
 import 'secure_token_store.dart';
 
@@ -36,9 +37,10 @@ class ApiPlanStore implements PlanStore {
   @override
   bool get completesTheProject => true;
 
-  /// Not yet: a photograph is a checked upload attached through E5 (E-3); [move] refuses any.
+  /// As checked uploads: [move] attaches the picked photographs' upload ids through E5, and the
+  /// API names them (E-3b-2).
   @override
-  bool get takesPhotos => false;
+  bool get takesPhotos => true;
 
   /// Not yet: the completion reviews go through F1 by the project (E-4). Until then the page
   /// offers no stars on an API schedule — the project page and the profile still review.
@@ -82,18 +84,24 @@ class ApiPlanStore implements PlanStore {
       });
 
   @override
-  Future<String> move(ProjectStage stage, StageStatus next, {String note = '', List<String> photos = const <String>[]}) {
-    // Photographs go up as checked uploads and are attached through E5, a batch of their own: a
-    // move that carries any is refused here rather than filed without its evidence.
-    if (photos.isNotEmpty) return Future<String>.error(StateError('إرفاق الصور بالمرحلة غير متاح بعد'));
+  Future<String> move(ProjectStage stage, StageStatus next, {String note = '', List<PickedPhoto> photos = const <PickedPhoto>[]}) {
     if (stage.apiId.isEmpty) return Future<String>.error(StateError('لم تعد هذه المرحلة موجودة'));
+    final List<String> uploads = <String>[for (final PickedPhoto p in photos) p.uploadId ?? ''];
+    // Only an upload this build made can be attached: E5 takes upload ids, and an address alone
+    // has none. Refused before anything is sent, rather than filed without its evidence.
+    if (uploads.contains('')) return Future<String>.error(StateError('تعذر إرفاق إحدى الصور، أعد رفعها'));
+    final String milestone = '$_plan/stages/${Uri.encodeComponent(stage.apiId)}';
     return _refused(() async {
+      // The evidence first, then the move: a submission is a claim, and its photographs go with
+      // it. E5 sets the whole set; a move with none leaves the set the milestone already has.
+      if (uploads.isNotEmpty) {
+        await _client.sendJson('PUT', '$milestone/photos', <String, dynamic>{'uploadIds': uploads}, auth: true);
+      }
       // The note always goes, '' included: E4 keeps the milestone's previous note only when it
       // gets none (`coalesce`), so a move sent without one carried the last party's words into
       // this move — a customer's «الصب غير مطابق» on the contractor's resubmission. Firestore's
       // store writes the note given, empty or not, and so does this one now (finder, E-1 L2).
-      await _client.postJson('$_plan/stages/${Uri.encodeComponent(stage.apiId)}/move',
-          <String, dynamic>{'next': next.name, 'note': note.trim()}, auth: true);
+      await _client.postJson('$milestone/move', <String, dynamic>{'next': next.name, 'note': note.trim()}, auth: true);
       return DateTime.now().toString();
     });
   }
@@ -129,6 +137,10 @@ const Map<String, String> kPlanRefusals = <String, String>{
   'changed': 'تغيّرت الخطة منذ فتحتها، راجعها ثم وافق عليها',
   // E4
   'unaccepted': 'لم يوافق المقاول على الخطة بعد',
+  // E5
+  'too_many_photos': 'يمكن إرفاق ست صور بالمرحلة كحد أقصى',
+  'duplicate_photo': 'أُرفقت الصورة نفسها مرتين',
+  'unknown_photo': 'تعذر إرفاق إحدى الصور، أعد رفعها',
 };
 
 /// The sentence for a plan refusal: a `conflict` by its reason, the plan's own codes by theirs,

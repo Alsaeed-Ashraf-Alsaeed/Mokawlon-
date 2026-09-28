@@ -2,6 +2,7 @@
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 import '../models/project_plan_model.dart';
+import 'photo_uploads.dart';
 
 /// The payment schedule of ONE project, whichever store keeps it (E): `FirestorePlanStore` at
 /// `users/{customer}/askedServices/{date}/plan/agreement`, `ApiPlanStore` at the project's
@@ -36,9 +37,9 @@ abstract class PlanStore {
   /// and its fix's LOW).
   bool get editsFinished;
 
-  /// Whether a submitted milestone can carry photographs through this store. The page offers
-  /// the picker only where they can be attached (E-2); on the API they are checked uploads
-  /// attached through E5, which is a batch of its own.
+  /// Whether a submitted milestone can carry photographs through this store — the page offers
+  /// the picker only where they can be attached. Firestore attaches their addresses; the API
+  /// attaches the uploads behind them through E5 (E-3b-2) and names them itself.
   bool get takesPhotos;
 
   /// Whether the completion ratings — the customer's of the contractor, the contractor's of the
@@ -57,8 +58,10 @@ abstract class PlanStore {
   /// The contractor accepts [plan] as they were shown it; returns when.
   Future<String> accept(ProjectPlan plan);
 
-  /// One move of [stage] on the matrix, with what the acting party said; returns when.
-  Future<String> move(ProjectStage stage, StageStatus next, {String note = '', List<String> photos = const <String>[]});
+  /// One move of [stage] on the matrix, with what the acting party said and — on a submission —
+  /// the photographs picked for it (each store takes what it needs of them: Firestore their
+  /// addresses, the API their upload ids); returns when.
+  Future<String> move(ProjectStage stage, StageStatus next, {String note = '', List<PickedPhoto> photos = const <PickedPhoto>[]});
 
   /// Records that one side has rated the other for this project. On the API the review IS the
   /// record (F2 answers it), so this writes nothing there.

@@ -5,6 +5,7 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import '../../data/api/photo_uploads.dart';
 import '../../data/api/plan_store.dart';
 import '../../data/models/asked_service_model.dart';
 import '../../data/models/project_plan_model.dart';
@@ -347,7 +348,7 @@ class ProjectPlanCubit extends Cubit<ProjectPlanStates> {
     ProjectStage stage,
     StageStatus next, {
     String note = '',
-    List<String> photos = const <String>[],
+    List<PickedPhoto> photos = const <PickedPhoto>[],
   }) async {
     final ProjectPlanStates current = state;
     if (current is! ProjectPlanReady) return false;
@@ -368,13 +369,17 @@ class ProjectPlanCubit extends Cubit<ProjectPlanStates> {
       stage.status = next;
       stage.updatedAt = at;
       stage.note = note;
-      // Mirrors the transaction: attached on submission, carried forward after.
-      if (photos.isNotEmpty) {
-        stage.photos = <String>[...photos.take(ProjectStage.maxStagePhotos)];
+      // Mirrors the transaction: attached on submission, carried forward after —
+      // by the photographs' own addresses, when they have them. A private upload
+      // has none until the store names it (E5), and is shown once read back.
+      final bool named = photos.every((PickedPhoto p) => p.url.isNotEmpty);
+      if (photos.isNotEmpty && named) {
+        stage.photos = <String>[...photos.urls.take(ProjectStage.maxStagePhotos)];
       }
       emit(ProjectPlanReady(plan: plan));
       // Never predicted: a store that completes the project itself says whether
-      // this move did, and what else it kept.
+      // this move did, and what else it kept — and it is the store that names
+      // its photographs itself (E5), which show by those names once read back.
       if (_store.completesTheProject) await _readBack();
 
       // The last stage going paid is the moment the job is actually finished,
@@ -397,11 +402,13 @@ class ProjectPlanCubit extends Cubit<ProjectPlanStates> {
   /// The schedule read again after a move or an acceptance on a store that
   /// completes the project itself, and shown as the server holds it: both
   /// doors run the database's recount, so either can complete the project. (The
-  /// third, a save, answers with the server's schedule already.) Best-effort:
-  /// the write has committed, and a failed read must not report it as failed.
-  /// The screen then keeps the write's own mirror, which on the API never
-  /// claims a completion — [ProjectPlan.isComplete] is the server's word there —
-  /// and the next open reads the rest.
+  /// third, a save, answers with the server's schedule already.) That store is
+  /// also the one that names its photographs itself (E5's private uploads), so
+  /// a milestone shows them by those names once read back. Best-effort: the
+  /// write has committed, and a failed read must not report it as failed. The
+  /// screen then keeps the write's own mirror, which on the API never claims a
+  /// completion — [ProjectPlan.isComplete] is the server's word there — and the
+  /// next open reads the rest.
   Future<void> _readBack() async {
     try {
       final ProjectPlan? fresh = await _store.fetch();

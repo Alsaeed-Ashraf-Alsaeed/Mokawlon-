@@ -12,6 +12,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:real_state/data/api/photo_uploads.dart';
 import 'package:real_state/data/api/plan_store.dart';
 import 'package:real_state/data/api/plans_api.dart';
 import 'package:real_state/data/models/asked_service_model.dart';
@@ -30,19 +31,20 @@ const String _st1 = '01a0c1d2-0000-7000-8000-00000000aa91';
 const String _contractor = '+966552160050', _customer = '+966552160053';
 
 /// A store whose answers and capabilities the test picks — the API's shape (`api: true`: it
-/// tells, completes, takes no photographs, files no ratings and caps a milestone's amount) or
-/// Firestore's.
+/// tells, completes, files no ratings and caps a milestone's amount) or Firestore's; both take
+/// photographs unless [photos] says otherwise.
 class _Store implements PlanStore {
-  _Store({this.plan, required this.api});
+  _Store({this.plan, required this.api, this.photos = true});
   ProjectPlan? plan;
   final bool api;
+  final bool photos;
   final List<String> calls = <String>[];
   @override
   bool get tellsTheOtherParty => api;
   @override
   bool get completesTheProject => api;
   @override
-  bool get takesPhotos => !api;
+  bool get takesPhotos => photos;
   @override
   bool get ratesAtCompletion => !api;
   @override
@@ -68,7 +70,7 @@ class _Store implements PlanStore {
   }
 
   @override
-  Future<String> move(ProjectStage s, StageStatus next, {String note = '', List<String> photos = const <String>[]}) async {
+  Future<String> move(ProjectStage s, StageStatus next, {String note = '', List<PickedPhoto> photos = const <PickedPhoto>[]}) async {
     calls.add('move ${s.apiId.isNotEmpty ? s.apiId : s.id} ${next.name} photos=${photos.length}');
     return 'now';
   }
@@ -229,8 +231,8 @@ void main() {
     expect(find.byTooltip('1'), findsOneWidget);
   });
 
-  testWidgets('A MILESTONE SUBMITTED ON AN API SCHEDULE asks for a note and NO photographs, and goes to the store by the milestone\'s own id; over Firestore the evidence dialog opens (the control) — backing out of it cancels, confirming with none submits', (WidgetTester tester) async {
-    final _Store api = _Store(api: true, plan: _plan(role: 'contractor'));
+  testWidgets('A STORE THAT TAKES NO PHOTOGRAPHS is asked for a note and none, and the move goes by the milestone\'s own id; where the store takes them the evidence dialog opens (the control) — backing out of it cancels, confirming with none submits', (WidgetTester tester) async {
+    final _Store api = _Store(api: true, photos: false, plan: _plan(role: 'contractor'));
     await _pump(tester, _apiPage(api, side: 'contractor', viewer: _contractor));
     await tester.tap(find.text('تم إنجاز المرحلة'));
     await _settle(tester);
@@ -361,7 +363,7 @@ void main() {
           contractorName: 'مقاول', viewerPhone: _contractor, viewerSide: 'contractor', store: api, notifications: _Bell(),
           rate: (String phone, RateModel rating) async => rated.add(phone));
       await c.load();
-      expect(<Object>[c.ratesAtCompletion, c.takesPhotos, await c.submitRating(5)], <Object>[false, false, false]);
+      expect(<Object>[c.ratesAtCompletion, await c.submitRating(5)], <Object>[false, false]);
       expect(<Object>[rated, api.calls], <Object>[<String>[], <String>['fetch']]);
 
       final _Store fs = _Store(api: false, plan: _plan(statuses: paid));
@@ -369,7 +371,7 @@ void main() {
           contractorName: 'مقاول', viewerPhone: _customer, store: fs, notifications: _Bell(),
           rate: (String phone, RateModel rating) async => rated.add(phone));
       await f.load();
-      expect(<Object>[f.ratesAtCompletion, f.takesPhotos, await f.submitRating(5)], <Object>[true, true, true]);
+      expect(<Object>[f.ratesAtCompletion, await f.submitRating(5)], <Object>[true, true]);
       expect(<Object>[rated, fs.calls.last], <Object>[<String>[_contractor], 'rated']);
     });
   });

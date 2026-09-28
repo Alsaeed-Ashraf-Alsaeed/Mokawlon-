@@ -246,8 +246,8 @@ class _ProjectPlanViewState extends State<_ProjectPlanView> {
   /// An empty list is a legitimate answer and is NOT a cancellation — the two
   /// are different, and conflating them would make a submission impossible on a
   /// site with no signal.
-  Future<List<String>?> _askForEvidence() {
-    return showDialog<List<String>>(
+  Future<List<PickedPhoto>?> _askForEvidence() {
+    return showDialog<List<PickedPhoto>>(
       context: context,
       builder: (BuildContext ctx) => _StageEvidencePrompt(
         cubit: context.read<UsersCubit>(),
@@ -313,11 +313,10 @@ class _ProjectPlanViewState extends State<_ProjectPlanView> {
     // arrangement this plan exists to replace. Optional, because plenty of
     // stages are a delivery note rather than a photograph, and because a
     // contractor with no signal on site still has to be able to submit.
-    // Only where the store can attach them (`PlanStore.takesPhotos`): the API
-    // takes photographs as checked uploads, which is E-3.
-    List<String> photos = const <String>[];
+    // Only where the store can attach them (`PlanStore.takesPhotos`).
+    List<PickedPhoto> photos = const <PickedPhoto>[];
     if (next == StageStatus.submitted && cubit.takesPhotos) {
-      final List<String>? picked = await _askForEvidence();
+      final List<PickedPhoto>? picked = await _askForEvidence();
       // Backing out cancels the submission, as backing out of the note does.
       // It read `picked ?? const []`, which filed the stage as submitted —
       // a claim the work is finished — with no photographs, the moment the
@@ -735,7 +734,9 @@ class _StageEvidencePromptState extends State<_StageEvidencePrompt> {
           ),
           TextButton(
             // An empty list is a real answer, not a cancellation.
-            onPressed: () => Navigator.of(context).pop(_photos.urls),
+            // The photos themselves — each store takes what it needs of them:
+            // Firestore their addresses, the API their upload ids.
+            onPressed: () => Navigator.of(context).pop(_photos),
             child: Text('تأكيد الإنجاز',
                 style: TextStyle(color: AppTheme.accent)),
           ),
