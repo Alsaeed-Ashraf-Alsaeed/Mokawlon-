@@ -53,6 +53,26 @@ taken; each is cheap to reverse while nothing is live, and none widens what the 
 | who posted a project | **not shown** on the public board or the public project page in the new app — no name, no photo — as on the new website's project pages. The Firebase app shows both on the card and the page | The new platform withholds who posted a project from people who have not dealt with them; the customer's identity reaches a contractor with the hire. Reversing it is one join and two fields, but it is a disclosure: say so if you want the names back |
 | a project's description | **only for a signed-in contractor** — your answer AM (12 September), built in H5-0a (migration 0305) now that sign-in exists on the new platform. The free-text answers to the form's questions («ملاحظات على الوصول», «النقل من», …) go with it, since a number typed there is a number typed into the description. A visitor, a search engine and a signed-in customer see the project's trades, city, budget and date, and a line saying the description is for signed-in contractors. A project's page address is made from its trade and city, never from its description (a first version used the description's opening words and so put them in the sitemap; fixed before anything went live) | The page stays indexed, as the AM note below says; only the description is gated. What it costs: a customer browsing other people's projects does not read their descriptions either — AM said contractors. A customer always reads their own. **Worth knowing:** "contractor" is chosen by the person at sign-up, so the gate keeps the description from search engines and signed-out visitors, not from somebody willing to register as a contractor |
 
+## Open, 28 September 2026 — yours to decide
+
+**A customer's name in the notices a contractor gets before the hire.** The new platform withholds
+who posted a project until the hire (the decided table above). Five notices still name the customer
+before it, in the Firebase app's wording, carried over. The contractor gets «<the customer's name>
+يقترح ٤٥٬٠٠٠ ريال» when the customer counters a quote, «… يقترح معاينة الموقع …» when they propose a
+visit, and «عدّل / حذف / أعاد <name> …» when they edit, withdraw or reopen a project the contractor
+quoted on. Until today the customer's account number went with every such notice too; that is
+fixed in this round (no notice says who caused it any more). The name in the text is a disclosure,
+so it is yours. Two options:
+
+| option | what the contractor reads before the hire | what it costs |
+|---|---|---|
+| **a · «العميل» until the hire** | «العميل يقترح ٤٥٬٠٠٠ ريال»; the name arrives with the hire, as on every page | rewording five notices in one migration — about half a day |
+| **b · the name, as today** (what happens if you say nothing) | the customer's name on the first counter | nothing to build; the one place a customer's identity reaches a contractor before the hire |
+
+My recommendation is **a**: it is the same rule the project page already follows, and the
+contractor loses nothing they need — they are negotiating the project, not the person, until
+someone is hired. Say a letter.
+
 ## Open, 27 September 2026 — yours to decide
 
 **The site photographs on a project's public page.** A project's page on the new platform shows the

@@ -95,11 +95,18 @@ describe('the inbox is the caller\'s own (K1)', () => {
       assert.equal(p1.items[0].title, 'إشعار 23', 'the newest is first');
       const p2 = (await list(app, a, `?cursor=${p1.nextCursor}`)).json();
       assert.equal(p2.items.length, 5); assert.equal(p2.nextCursor, null);
-      const all = [...p1.items, ...p2.items] as { id: string; title: string; targetType: string | null; targetId: string | null; actorId: string | null; read: boolean; type: string }[];
+      const all = [...p1.items, ...p2.items] as { id: string; title: string; targetType: string | null; targetId: string | null; read: boolean; type: string }[];
       assert.deepEqual(all.map((n) => n.id), [...ids].reverse(), 'the two pages are not the inbox in id order');
       assert.ok(!all.some((n) => n.title === 'لبدر'), 'somebody else\'s row is in my inbox');
       const r = all.find((n) => n.id === resolved)!;
-      assert.deepEqual([r.type, r.targetType, r.targetId, r.actorId, r.read], ['requestUpdate', 'request', NOWHERE, b.id, false]);
+      assert.deepEqual([r.type, r.targetType, r.targetId, r.read], ['requestUpdate', 'request', NOWHERE, false]);
+      // WHO CAUSED IT stays in the row and off the wire (a stand-in reviewer's F1, batch J): the
+      // raw pages carry neither the field nor the actor's account id — which, for a customer's
+      // counter or 0264's announcement, was the customer's id reaching a contractor.
+      assert.equal((await owner!.query('SELECT actor_id FROM notifications WHERE id = $1', [resolved])).rows[0].actor_id, b.id,
+        'CONTROL: the row has an actor, so its absence below is the wire\'s');
+      assert.ok(!('actorId' in r), 'the actor\'s field reached the wire');
+      assert.ok(!JSON.stringify(p1).includes(b.id) && !JSON.stringify(p2).includes(b.id), 'the actor\'s account id reached the wire');
       const l = all.find((n) => n.id === legacy)!;
       assert.deepEqual([l.targetType, l.targetId], [null, null], 'an unresolved legacy target is published');
       assert.ok(!JSON.stringify(p1).includes('unresolved-legacy-address') && !JSON.stringify(p2).includes('unresolved-legacy-address'), 'legacy_target reached the wire');

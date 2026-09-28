@@ -24,19 +24,14 @@ export interface Notification {
    */
   targetType: string | null;
   targetId: string | null;
-  /**
-   * Who caused it — an account id, never a phone — or null for the system's.
-   *
-   * FOR A MODERATOR'S DECISION THIS IS THE MODERATOR (c8, batch 41, built end to end): the
-   * four review doors write `actor_id = me` with an impersonal body. Not a new disclosure —
-   * the same person reads the same id off `reviewed_by` on their own row, by column grant —
-   * and the id becomes a name only for a moderator who is also a visible contractor. So
-   * moderator identity reaches the moderated party by TWO paths, and if it is ever to be
-   * withheld BOTH close, plus the directory route from id to name; closing one is not a
-   * fix. The discriminator would be "the actor is a moderator", not `by_system`, which
-   * 0264's announcement sets true with the customer as actor.
-   */
-  actorId: string | null;
+  // WHO CAUSED IT IS NOT PUBLISHED (a stand-in reviewer's F1, batch J). The row keeps `actor_id`
+  // for the database's own rules, but no reader of the inbox or the stream is given it: it carried
+  // the CUSTOMER's account id to a contractor on every pre-hire notice (a counter, a proposed visit)
+  // and, through 0264's announcement, to contractors who had never dealt with that customer —
+  // pairing a customer with a project, which D1 withholds. Nothing read the field (no client did);
+  // a reader that needs an actor names that need, and the disclosure is decided then. It also
+  // closes one of the two paths by which a moderator's id reached the party they decided on; the
+  // other is `reviewed_by` on the person's own row, by column grant.
 }
 
 export interface Page<T> { items: T[]; nextCursor: string | null }
@@ -55,7 +50,6 @@ const row = (r: Record<string, unknown>): Notification => {
     createdAt: new Date(r.created_at as string).toISOString(),
     targetType: resolved ? String(r.target_type) : null,
     targetId: resolved ? String(r.target_id) : null,
-    actorId: r.actor_id === null || r.actor_id === undefined ? null : String(r.actor_id),
   };
 };
 
@@ -78,7 +72,7 @@ export async function myNotifications(tx: Queryer, opts: { cursor?: string | nul
   const limit = Math.min(Math.max(opts.limit ?? 20, 1), 50);
   if (opts.cursor && !UUID.test(opts.cursor)) throw new BadCursorError();
   const { rows } = await tx.query(
-    `SELECT id, type, title, body, read, created_at, target_type, target_id, actor_id
+    `SELECT id, type, title, body, read, created_at, target_type, target_id
        FROM notifications
       WHERE $1::uuid IS NULL OR id < $1::uuid
       ORDER BY id DESC LIMIT $2`, [opts.cursor ?? null, limit + 1]);
@@ -111,6 +105,6 @@ export async function deleteNotification(tx: Queryer, id: string): Promise<void>
 /** K3. One of the caller's notifications by id (the policy's), or null: what the stream writes. */
 export async function notificationById(tx: Queryer, id: string): Promise<Notification | null> {
   const { rows: [r] } = await tx.query(
-    'SELECT id, type, title, body, read, created_at, target_type, target_id, actor_id FROM notifications WHERE id = $1', [id]);
+    'SELECT id, type, title, body, read, created_at, target_type, target_id FROM notifications WHERE id = $1', [id]);
   return r ? row(r) : null;
 }

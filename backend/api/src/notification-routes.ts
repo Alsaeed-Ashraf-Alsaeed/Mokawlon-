@@ -33,9 +33,10 @@ export function registerNotificationRoutes(app: FastifyInstance, deps: AuthRoute
     properties: {
       id: { type: 'string' }, type: { type: 'string' }, title: { type: 'string' }, body: { type: 'string' },
       read: { type: 'boolean' }, createdAt: { type: 'string' },
-      targetType: { type: ['string', 'null'] }, targetId: { type: ['string', 'null'] }, actorId: { type: ['string', 'null'] },
+      targetType: { type: ['string', 'null'] }, targetId: { type: ['string', 'null'] },
     },
-    required: ['id', 'type', 'title', 'body', 'read', 'createdAt', 'targetType', 'targetId', 'actorId'],
+    // No `actorId`: who caused a notice is not published (core/src/notifications.ts, batch J F1).
+    required: ['id', 'type', 'title', 'body', 'read', 'createdAt', 'targetType', 'targetId'],
   } as const;
 
   // K1 — my inbox, newest first.

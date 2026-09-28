@@ -226,8 +226,11 @@ describe('K3 — the inbox, live', () => {
       const res = await stream(s.base, a, '/api/v1/notifications/stream'); const f = frames(res);
       assert.deepEqual(await f.next(), { event: 'unread', data: { count: 0, capped: false } });
       await owner!.query("INSERT INTO notifications (account_id, type, title, body) VALUES ($1, 'system', 'لبدر', 'نص')", [b.id]);
-      await owner!.query("INSERT INTO notifications (account_id, type, title, body) VALUES ($1, 'system', 'لأحمد', 'نص')", [a.id]);
+      await owner!.query("INSERT INTO notifications (account_id, type, title, body, actor_id) VALUES ($1, 'system', 'لأحمد', 'نص', $2)", [a.id, b.id]);
       const n = await f.next(); assert.equal(n!.event, 'notification'); assert.equal((n!.data as { title: string }).title, 'لأحمد');
+      // The stream writes core's row with no schema in the way, so the actor is kept off it in core
+      // (a stand-in reviewer's F1, batch J): neither the field nor the actor's id reaches it.
+      assert.ok(!('actorId' in (n!.data as object)) && !JSON.stringify(n!.data).includes(b.id), 'the actor reached the stream');
       assert.deepEqual(await f.next(), { event: 'unread', data: { count: 1, capped: false } });
       f.cancel();
     } finally { await s.close(); }
