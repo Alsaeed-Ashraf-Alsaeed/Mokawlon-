@@ -133,7 +133,8 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
   /// Where the owner stands on reviewing the hired contractor for THIS project:
   /// written (thank them), may write (offer the composer), or neither — a review
   /// a moderator took down, or a store that could not be asked — when the card
-  /// says only that the project is done (rev, H6-1). `null` until asked.
+  /// says only where the project stands: done, or its completion step while the
+  /// work is under way (rev, H6-1; H6-2 F1). `null` until asked.
   ReviewStanding? _review;
 
   /// How the customer is ordering the offers. Newest-first by default: a
@@ -1134,8 +1135,9 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
 
   /// Asks the review store where the owner stands on reviewing [approved]'s
   /// contractor for this project. A store that cannot be asked offers nothing:
-  /// the card then says the project is done, which is true either way — and the
-  /// failure is logged, so a review hidden by it leaves a trace (rev, H6-1 G).
+  /// the card then says only where the project stands, which is true either way
+  /// — and the failure is logged, so a review hidden by it leaves a trace (rev,
+  /// H6-1 G).
   Future<void> _askReviewStanding(ServiceApplication approved) async {
     ReviewStanding standing;
     try {

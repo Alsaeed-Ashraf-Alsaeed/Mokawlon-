@@ -6,8 +6,8 @@ import '../models/rate__model.dart';
 import '../models/service_application_model.dart';
 
 /// A customer's review of the contractor they hired, for ONE project, whichever store keeps it
-/// (H6): whether it is written, and writing it — from the project's own page, after the hire is
-/// done. `ReviewsFirestore` keys it by the contractor's phone and the project's date; `ReviewsApi`
+/// (H6): whether it is written, and writing it — from the project's own page, from the hire,
+/// finished or not (the owner's decision AI; rev, H6-2 F1). `ReviewsFirestore` keys it by the contractor's phone and the project's date; `ReviewsApi`
 /// by the contractor's ACCOUNT and the project's address (F1, F2); a build chooses by
 /// `ApiConfig.enabled`, once, in the cubit.
 ///
