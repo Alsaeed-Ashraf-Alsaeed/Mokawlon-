@@ -1,5 +1,22 @@
 # YOUR-STEPS — what only you can do
 
+## Answered on 29 September 2026
+
+Nine items, put to you on the decisions page the same day and answered there. The answers were read
+back from the page; your notes are quoted as you typed them.
+
+| item | your answer | what happens |
+|---|---|---|
+| a customer's name in the notices a contractor gets before the hire | **b · the name, as today** | nothing to build: the twelve wordings keep the customer's name. The hire notice and every page are unchanged |
+| the site photographs on a project's public page | **a · leave them public** | nothing to build: the photographs stay on the public page, as today |
+| does the customer see a contractor's cost breakdown | **a · the project's customer** | to build: the customer's list of quotes on their own project carries the four lines (labour, materials, equipment, other), and nobody else sees them. The rule written down as "a contractor's cost split is their own", and the test that pins it, change to this one |
+| BF · the wording of the two WhatsApp codes | **1 · a message that says what it is** | when the WhatsApp sender is built: two utility templates of our own, submitted to Meta for approval — one for proving a contact number, one for confirming a deletion. Nothing is sent until then |
+| a review a moderator took down (decided 28 September) | **keep** | as built (0313) |
+| a migrated photograph on an edit (decided 27 September) | **keep** | as built (0302) |
+| the projects board: open projects only (decided 27 September) | **change** — "add cloded tab" | to build: the board gains a tab of closed projects («المغلقة») beside the open ones, in the app and on the website. A closed project still takes no quote |
+| who posted a project (decided 27 September) | **change** — "people should see at least some data in public" | which details are shown is a disclosure, so it is asked as a follow-up on the decisions page. Until you answer, nothing about the poster is shown, as now |
+| a project's description (decided 27 September, from your answer AM) | **change** — "it should be in the search engin" — this reverses AM (12 September) | to build: the description, and the form's free-text answers with it, are shown to everyone and reach search engines. One detail is asked as a follow-up on the decisions page: a description can carry a phone number (the 12 September count found one in the six projects then posted) |
+
 ## Decided on 17 September 2026
 
 Thirteen open items were put to you in one list and answered in conversation the
@@ -43,11 +60,16 @@ Four questions, asked 18 and 19 September and answered in conversation on 19 Sep
 
 ## Decided by the implementing session, 28 September 2026 — yours to overturn
 
+**Reviewed 29 September 2026 — kept.**
+
 | item | decision | why, and what reversing it costs |
 |---|---|---|
 | a review a moderator took down | **it stays the job's one review**: the customer cannot write another for the same job, and the project page then offers no review and no thanks — it says only that the job is done | A takedown that writing the same review again could undo would not be moderation. The new platform's review door already refused a second review of one job, taken down or not, and a moderator's restore brings the first back; what was wrong was the page offering a review the door then refused (fixed, 0313). The Firebase app deleted a review outright, which freed the job for a new one. Reversing it: a migration so a taken-down review does not count, plus a rule for which review a restore brings back once a newer one exists — about half a day |
 
 ## Decided by the implementing session, 27 September 2026 — yours to overturn
+
+**Reviewed 29 September 2026:** the photograph row **kept**; the board, the poster and the description
+rows **changed** — see "Answered on 29 September 2026" at the top.
 
 You asked for the smaller decisions to be taken for you and the big ones brought to you. These were
 taken; each is cheap to reverse while nothing is live, and none widens what the platform shows.
@@ -55,11 +77,13 @@ taken; each is cheap to reverse while nothing is live, and none widens what the 
 | item | decision | why, and what reversing it costs |
 |---|---|---|
 | a migrated photograph on an edit | **kept by its address** — a seller editing an old listing, property, announcement or project keeps the photographs Firebase had, without picking them again | On Firebase a seller edits without re-picking; without this, an old advert could not carry its photographs through its first edit on the new platform, and the seller would have had to pick every one again. Built (0302, H4i). Reversing it means sellers re-pick every old photograph on their first edit |
-| the projects board in the new app | **open projects only**, as the new website's board already is. The Firebase app's «الكل» and «المغلقة» chips do not come to the new app's board. The customer still sees every project of theirs in «طلباتي», and a contractor still reaches the projects they quoted on from «عروضي» | A closed or finished project cannot take a quote, and the new platform's board was built open-only on purpose (its view holds open rows alone). Reversing it is a change to that view and its sort, then the two chips come back — about a day |
-| who posted a project | **not shown** on the public board or the public project page in the new app — no name, no photo — as on the new website's project pages. The Firebase app shows both on the card and the page | The new platform withholds who posted a project from people who have not dealt with them; the customer's identity reaches a contractor with the hire. Reversing it is one join and two fields, but it is a disclosure: say so if you want the names back |
-| a project's description | **only for a signed-in contractor** — your answer AM (12 September), built in H5-0a (migration 0305) now that sign-in exists on the new platform. The free-text answers to the form's questions («ملاحظات على الوصول», «النقل من», …) go with it, since a number typed there is a number typed into the description. A visitor, a search engine and a signed-in customer see the project's trades, city, budget and date, and a line saying the description is for signed-in contractors. A project's page address is made from its trade and city, never from its description (a first version used the description's opening words and so put them in the sitemap; fixed before anything went live) | The page stays indexed, as the AM note below says; only the description is gated. What it costs: a customer browsing other people's projects does not read their descriptions either — AM said contractors. A customer always reads their own. **Worth knowing:** "contractor" is chosen by the person at sign-up, so the gate keeps the description from search engines and signed-out visitors, not from somebody willing to register as a contractor |
+| the projects board in the new app | **open projects only** (**changed by you 29 September 2026**: a closed tab, see the top), as the new website's board already is. The Firebase app's «الكل» and «المغلقة» chips do not come to the new app's board. The customer still sees every project of theirs in «طلباتي», and a contractor still reaches the projects they quoted on from «عروضي» | A closed or finished project cannot take a quote, and the new platform's board was built open-only on purpose (its view holds open rows alone). Reversing it is a change to that view and its sort, then the two chips come back — about a day |
+| who posted a project | **not shown** (**changed by you 29 September 2026**: some details public, which ones asked as a follow-up — see the top) on the public board or the public project page in the new app — no name, no photo — as on the new website's project pages. The Firebase app shows both on the card and the page | The new platform withholds who posted a project from people who have not dealt with them; the customer's identity reaches a contractor with the hire. Reversing it is one join and two fields, but it is a disclosure: say so if you want the names back |
+| a project's description | **only for a signed-in contractor** (**changed by you 29 September 2026**, see the top) — your answer AM (12 September), built in H5-0a (migration 0305) now that sign-in exists on the new platform. The free-text answers to the form's questions («ملاحظات على الوصول», «النقل من», …) go with it, since a number typed there is a number typed into the description. A visitor, a search engine and a signed-in customer see the project's trades, city, budget and date, and a line saying the description is for signed-in contractors. A project's page address is made from its trade and city, never from its description (a first version used the description's opening words and so put them in the sitemap; fixed before anything went live) | The page stays indexed, as the AM note below says; only the description is gated. What it costs: a customer browsing other people's projects does not read their descriptions either — AM said contractors. A customer always reads their own. **Worth knowing:** "contractor" is chosen by the person at sign-up, so the gate keeps the description from search engines and signed-out visitors, not from somebody willing to register as a contractor |
 
-## Open, 28 September 2026 — yours to decide
+## Asked 28 September 2026 — answered 29 September
+
+**ANSWERED 29 September 2026 — b, the name as today.** What follows is the question as it was asked.
 
 **A customer's name in the notices a contractor gets before the hire.** The new platform withholds
 who posted a project until the hire (the decided table above). Six places still name the customer
@@ -89,7 +113,9 @@ My recommendation is **a**: it is the same rule the project page already follows
 contractor loses nothing they need — they are negotiating the project, not the person, until
 someone is hired. Say a letter.
 
-## Open, 27 September 2026 — yours to decide
+## Asked 27 September 2026 — answered 29 September
+
+**ANSWERED 29 September 2026 — a, leave them public.** What follows is the question as it was asked.
 
 **The site photographs on a project's public page.** A project's page on the new platform shows the
 customer's photographs of the site — often the inside of their home — to everyone, as the Firebase
@@ -106,6 +132,8 @@ description, not the photographs, so nothing was changed. Four options:
 My recommendation is **b**: a picture of somebody's kitchen tied to their district is a person's,
 like the map pin the platform already withholds, while the inspiration pictures are other people's
 finished work. Say a letter.
+
+**ANSWERED 29 September 2026 — a, the project's customer.** What follows is the question as it was asked.
 
 **Does the customer see a contractor's cost breakdown?** When a contractor sends a quote, the form
 lets them split the price into labour, materials, equipment and other, and tells them why:
@@ -131,6 +159,9 @@ it empty. Say a letter.
 ## Open, 19 September 2026
 
 ### BF · What a stranger reads when a contractor claims their number (for when WhatsApp sending is built)
+
+**ANSWERED 29 September 2026 — 1, a message that says what it is,** for both codes. What follows is
+the question as it was asked.
 
 **Nothing to decide today; this is for when the real WhatsApp sender is built.** Under BE, a
 contractor proves a contact number by getting a code sent to it. The person who receives it may
@@ -1026,10 +1057,12 @@ the build, and where an answer disagrees with what is already written.
 | AJ | Add the emulator CI job, red builds and all | Work, and the first run is expected to be red. |
 | AK | Show «غير موثق» after a withdrawal | **Free.** The new system already does exactly this; the answer confirms it rather than changing it. |
 | AL | Save both untracked files into the project | **Done** — committed. |
-| **AM** | Job descriptions visible to signed-in contractors, not to search engines | A Phase D build and **no search traffic lost** — see below. |
+| **AM** | Job descriptions visible to signed-in contractors, not to search engines (**reversed 29 September 2026**: "it should be in the search engin" — see the top) | A Phase D build and **no search traffic lost** — see below. |
 | **AN** | The national address is part of the advert — show it | **Nothing to remove.** Good thing it was filed rather than stripped; the column stays and reaches the property pages when they exist. |
 
 ### AM costs no search traffic, once it is read precisely
+
+**Reversed 29 September 2026** — descriptions are to reach search engines; see the top. What follows is the reasoning as it stood.
 
 Worth saying because the obvious implementation would cost some. Open request
 pages are indexed today and are listed in the sitemap; only closed ones carry
@@ -1121,7 +1154,7 @@ account does. Where another item touches what is being built, it says what the b
 
     **What is heavier is running it.** It acts on the Firebase system serving every customer right now, not on the new one, and it takes effect immediately with no deploy. While the code requirement is off there is no second factor at all and the setting does not expire on its own, which the file's own notes say plainly. So the question worth your attention is not whether to save the file but whether that switch should exist in reachable form at all, and who may use it. Nothing is blocked either way, both files are untouched, and none of us has run it. (`mokawlon-52`; corrected by `mokawlon-2f`, who read the file after I described it from its first page; confirmed not theirs by `mokawlon-2f`, `mokawlon-3a` and `mokawlon-e6`.)
 
-11. **Answered as AM on 12 September, and built on the new platform in H5-0a (migration 0305): a project's description reaches signed-in contractors and the project's own customer only.** What follows is the question as it was put.
+11. **Answered as AM on 12 September, and built on the new platform in H5-0a (migration 0305): a project's description reaches signed-in contractors and the project's own customer only. Reversed 29 September 2026: descriptions are to be public and reach search engines (see the top).** What follows is the question as it was put.
 
     **A job request's description is public, and searchable, and people put phone numbers in it.** When somebody posts a job, the description they write is shown on the public board and indexed by search engines. That is true today and the new system keeps it — nothing changes unless you want it to. Two things make it worth a moment.
 
