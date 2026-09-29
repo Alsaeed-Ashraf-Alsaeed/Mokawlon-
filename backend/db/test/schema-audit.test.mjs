@@ -2795,9 +2795,6 @@ describe('nothing is declared and then forgotten', () => {
       'request_withdraw_tells_applicants',                // H4h-2: a withdrawal tells the applicants (0300)
       'request_complete_tells_contractor',                // H4h-2: a completion tells the hire, once (0300)
       'quote_filed_tells_customer',                       // H5-1b-1: a new quote tells its customer, once (0307)
-      // H5-0a: who reads a project's description, and its answers without the free text —
-      // called by `request_board`'s columns, as the reader (0305).
-      'request_details_visible', 'request_specs_without_text',
       'deny_change', 'touch_updated_at',                  // trigger functions
       'row_arrival',                                      // and the one that must not exempt the ETL
       'otp_issue', 'otp_verify', 'otp_bind_account',      // A1/A2, called by the API
@@ -3437,14 +3434,6 @@ describe('a grant cannot be talked into anything', () => {
         // 36: `account_is_live` decides WHETHER a contractor is announced a project (0264): a
         // predicate over the account, kept nowhere.
         'account_is_live',
-        // H5-0a fix: `request_details_visible` decides whether a READER may see a project's
-        // description (0305) — D19 asks it in its SELECT — and its answer is shown or withheld,
-        // never stored.
-        'request_details_visible',
-        // H5-1b-2: `request_specs_without_text` narrows a project's answers for a reader who may
-        // not see the description (0306) — D2's party read asks it in its SELECT, as the board's
-        // view does — and its answer is shown, never stored.
-        'request_specs_without_text',
         // 39: `can_review` is the button's question — whether a review may be written now — read
         // by core for F2 and kept nowhere (0271).
         'can_review']],

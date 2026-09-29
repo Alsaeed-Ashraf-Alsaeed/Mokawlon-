@@ -283,11 +283,11 @@ describe('a request moves through its states or not at all', () => {
       [id]), (e) => e.code === '23505');
   });
 
-  test('the board is searchable in Arabic through the fold — by a reader of the description', async () => {
+  test('the board is searchable in Arabic through the fold — by anyone, the description being public (0316)', async () => {
     const id = await mkRequest({ details: 'مطلوب تشطيب شقة بحي الملقا' });
     await db.query("UPDATE requests SET status='open', published_at=now() WHERE id=$1", [id]);
-    // `search` is the description folded, so it goes where the description goes (0305): read AS
-    // the project's customer, one of the two who may read it. As nobody, it is not there to hit.
+    // `search` is the description folded, and it goes where the description goes: to every reader
+    // since 0316. (0305 gave both only to contractors and the project's own customer.)
     const hits = async (as, word) => {
       await db.query('BEGIN');
       try {
@@ -300,7 +300,7 @@ describe('a request moves through its states or not at all', () => {
     assert.equal(await hits(customer, 'تشطيب'), 1);
     // And the fold is doing the work: a differently-spelled query still hits.
     assert.equal(await hits(customer, 'الملقا'), 1);
-    assert.equal(await hits(null, 'تشطيب'), 0, 'a guest searched a description it may not read');
+    assert.equal(await hits(null, 'تشطيب'), 1, 'a guest could not search a description that is public');
   });
 });
 

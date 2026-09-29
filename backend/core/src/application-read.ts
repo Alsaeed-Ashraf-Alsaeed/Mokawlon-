@@ -149,9 +149,8 @@ export async function quoteWithRounds(
  *  the same way, since a collection-group query does not know its parent is gone. */
 export interface MyOffer extends QuoteRow {
   /**
-   * `details` is `null` when the caller may not read the description (0305): D19 reads the base
-   * table, so it asks `request_details_visible` itself — a quote's author whose contractor profile
-   * is gone reads it as a customer would (rev, H5-0a F2).
+   * `details` is the project's description, public since 0316, cut to 200 characters for the tile.
+   * The type keeps `null` only until the app stops reading it as "withheld".
    */
   request: { id: string; slug: string; details: string | null; status: string; cityId: number | null } | null;
 }
@@ -181,8 +180,7 @@ export async function myOffers(
   const { rows } = await tx.query(
     `SELECT ${QUOTE_COLUMNS}, a.filed_at::text AS sort_key,
             r.id AS request_id_seen, r.slug AS request_slug,
-            -- THE BASE TABLE, so the gate is asked here (rev, H5-0a F2): 0305 decides by the caller.
-            CASE WHEN request_details_visible(r.customer_id) THEN r.details END AS request_details,
+            r.details AS request_details,
             r.status::text AS request_status, r.city_id AS request_city
        ${QUOTE_FROM}
        LEFT JOIN requests r ON r.id = a.request_id AND r.deleted_at IS NULL

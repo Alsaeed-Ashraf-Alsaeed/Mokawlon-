@@ -26,11 +26,9 @@
 // `customer_id` is out for D1's reason: a stable per-customer handle lets anyone
 // group every request by the same household, and nothing on this page needs one.
 //
-// THE DESCRIPTION AND THE FREE-TEXT ANSWERS ARE THE VIEW'S TO GIVE (0305, the owner's
-// answer AM): a contractor and the project's own customer read them; everybody else
-// reads `details: null` and only the answers the catalogue declares as something other
-// than text. `request_board` decides from the caller its transaction names, so this
-// function reads the same columns for everyone and answers as whoever is asking.
+// THE DESCRIPTION AND THE FREE-TEXT ANSWERS ARE PUBLIC (0316; the owner, 29 September 2026,
+// reversing AM). Every reader gets the text and every answer the catalogue declares for the
+// project's type; `filterRequestSpecs` still drops what the catalogue does not declare.
 // The phone is out because there is no phone here to publish — reaching the
 // customer is D-phase's problem and is gated on an approved application.
 //
@@ -199,7 +197,8 @@ export async function resolveRequest(
 export interface RequestDetail {
   id: string;
   slug: string | null;
-  /** The description, or `null` when the caller may not read it (0305) — never `''` for withheld. */
+  /** The description, as typed; `''` when left blank. Public since 0316 — the type keeps `null`
+   *  only until the clients stop reading it as "withheld". */
   details: string | null;
   cityId: number | null;
   regionId: number | null;
@@ -276,10 +275,8 @@ export async function requestById(
  * stored `owner_visible` (0309) (rev, H5-1b-2). That is how every read here hides a gone or
  * suspended account's content; the plan and the chat stay the working channels.
  *
- * THE DESCRIPTION IS GATED AS THE BOARD GATES IT (0305): a party is a contractor or the customer,
- * so `request_details_visible` answers yes for every party today — and it is still the function's
- * to answer, not this comment's: a party whose contractor profile is gone reads what the board
- * gives a stranger. No location, as on the board: a person's pin is not a product's.
+ * The description and the answers are the board's: public (0316). No location, as on the board:
+ * a person's pin is not a product's.
  */
 const PARTY = `r.deleted_at IS NULL AND r.status IN ('closed', 'inProgress', 'completed')
         AND (r.customer_id = app_account_id()
@@ -304,15 +301,14 @@ export async function partyRequestById(
 ): Promise<RequestDetail | null> {
   const { rows } = await db.query(
     `SELECT r.id, r.slug,
-            CASE WHEN request_details_visible(r.customer_id) THEN r.details END AS details,
+            r.details,
             r.city_id, r.region_id, r.district_id,
             r.project_type_key, r.contract_scope, r.budget_min, r.budget_max,
             r.is_urgent, r.status::text AS status, r.applications_count,
             COALESCE((SELECT v.views FROM content_view_counts v
                        WHERE v.target = 'request' AND v.content_id = r.id), 0) AS views,
             r.published_at,
-            CASE WHEN request_details_visible(r.customer_id) THEN r.specs
-                 ELSE request_specs_without_text(r.specs) END AS specs,
+            r.specs,
             ${CHILDREN}
        FROM requests r
       WHERE r.id = $1::uuid AND ${PARTY}`, [id]);
@@ -361,9 +357,7 @@ async function detailFrom(db: Queryer, r: Record<string, unknown>): Promise<Requ
  * `property-detail.ts`: the serialiser cannot vary its shape per project type,
  * so a static declaration would either admit all 93 keys to every request or
  * drop legitimate answers. `filterRequestSpecs` is strictly narrower than any
- * fixed list could be, and it stands between a `jsonb` column and this page — with,
- * for a caller who may not read the description, the view's own narrowing to the
- * declared non-text answers in front of it (0305).
+ * fixed list could be, and it stands between a `jsonb` column and this page.
  */
 export const REQUEST_DETAIL_SCHEMA = {
   type: 'object',

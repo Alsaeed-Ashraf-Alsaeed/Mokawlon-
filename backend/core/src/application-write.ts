@@ -140,9 +140,10 @@ export async function fileQuote(
   tx: Queryer, requestId: string, draft: QuoteDraft,
 ): Promise<FileOutcome> {
   // A QUOTE IS A CONTRACTOR'S (rev, H5-0a F2). Nothing asked it: D13 needed only a sign-in, so a
-  // customer could file one — and «عروضي» then read them the project's description, the text 0305
-  // gives a contractor and the project's own customer only. The refusal was named in `Refusal` and
-  // never returned. Asked first, about the caller alone, so it says nothing about the project.
+  // customer could file one — and «عروضي» then read them the project's description, which 0305 gave
+  // only to contractors and the project's own customer. The description is public since 0316; the
+  // rule stays, because a quote is a contractor's. The refusal was named in `Refusal` and never
+  // returned. Asked first, about the caller alone, so it says nothing about the project.
   // `trg_applications_gate` refuses the same insert in the database, after its ETL bypass.
   const { rows: [pro] } = await tx.query(
     'SELECT 1 AS ok FROM contractor_profiles WHERE account_id = app_account_id()');

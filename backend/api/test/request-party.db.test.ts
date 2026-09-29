@@ -4,8 +4,8 @@
 // a project that is closed, hired or finished: its state, the description and every answer, and no
 // location. Nobody else does — a contractor who never quoted, another customer, a guest get the
 // board's one answer, 404. Pending, rejected and withdrawn projects are never a party read. The
-// description is still the function's to give. And core's public read — the website's — is
-// untouched: it never answers a party's row.
+// description is public (0316), for a party as for everyone. And core's public read — the
+// website's — is untouched: it never answers a party's row.
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync } from 'node:crypto';
@@ -154,15 +154,15 @@ describe('H5-1b-2: a project off the board is its parties\' to open (D2)', () =>
     } finally { await app.close(); }
   });
 
-  test('THE DESCRIPTION IS STILL THE FUNCTION\'S TO GIVE: a party whose contractor profile is gone reads what a stranger reads on the board', async (t) => {
+  test('THE DESCRIPTION IS PUBLIC (0316): a party whose contractor profile is gone reads the description and every answer, as everyone does', async (t) => {
     if (needDb(t)) return; const app = serve();
     try {
       await owner!.query('DELETE FROM contractor_profiles WHERE account_id = $1', [leaver.id]);
       const res = await page(app, closedId, leaver.headers);
       assert.equal(res.statusCode, 200, 'a party with a quote on the project is still a party');
       const body = res.json();
-      assert.equal(body.details, null, 'the description reached somebody `request_details_visible` refuses');
-      assert.deepEqual(body.specs, { floors: 2, truckAccess: true }, 'the text answer reached them');
+      assert.equal(body.details, CLOSED_DETAILS, 'the party read still asks who is reading');
+      assert.deepEqual(body.specs, SPECS, 'the free-text answer was narrowed away');
       assert.equal(body.status, 'closed');
     } finally { await app.close(); }
   });

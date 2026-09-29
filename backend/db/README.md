@@ -189,29 +189,26 @@ predicate written that way true for every caller.
 The app role defaults to `app.role = 'anon'`, so a connection that forgets to
 set a request context is treated as a stranger rather than as a trusted caller.
 
-**A view column can depend on the caller, and `request_board` has three (0305).** A
-project's description, its search words and its free-text answers are for a
-contractor and the project's own customer (the owner's answer AM):
-`request_details_visible(customer_id)` asks `app_account_id()`, so the same row
-reads `details` for them and `NULL` for everyone else — the reporting login and
-any connection that names nobody included. Two consequences for whoever touches
-it: a test that reads the board as the owner with no account set reads the
-guest's answer, not the data; and a query that SEARCHES `request_board.search`
-searches only what its caller may read. The view calls both functions as the
-caller, so `mokawlon_ro`, which reads it, holds EXECUTE on them by name.
+**`request_board` no longer answers by caller (0316).** 0305 gave a project's
+description, its search words and its free-text answers only to a contractor and the
+project's own customer (the owner's answer AM), through
+`request_details_visible(customer_id)`. On 29 September 2026 the owner reversed it:
+the description is public, reaches search engines, and is published as typed. 0316
+gives the three columns to every reader and drops both functions. What stays true of
+any view column that asks `app_account_id()`: a test that reads it as the owner with
+no account set reads a stranger's answer, not the data.
 
-**The gate binds readers of the view, and nothing else (0306, rev's H5-0a round).**
-0305's header says the description is in the view "three times" and that "not to
-search engines" follows from the gate "and needs no second mechanism". Both were
-false: the ADDRESS was a fourth copy — D3 minted `slug` from the brief's opening
-words, so the sitemap handed a crawler the text the page withholds — and it needed
-a second mechanism, which is that `createRequest` now mints it from the first
-trade's label and the city, as the ETL does. An address cannot be gated per caller,
-so it must carry nothing gated. The other doors 0306 closed are the same lesson:
-anything that reads `requests` itself instead of the view — D19 (`myOffers`), a
-completed job's default title — has to ask `request_details_visible` itself, or
-not read `details` at all. The header stays as applied (its sha is recorded); this
-paragraph is the correction.
+**What a gate on a view did not reach (0306, rev's H5-0a round).** 0305's header said
+the description was in the view "three times", and that "not to search engines"
+followed from the gate "and needs no second mechanism". Both were false. The ADDRESS
+was a fourth copy: D3 minted `slug` from the brief's opening words, so the sitemap
+handed a crawler the withheld text. It needed a second mechanism: `createRequest` mints
+the slug from the first trade's label and the city, as the ETL does. Readers of
+`requests` itself — D19 and a completed job's default title — had to ask the gate
+themselves. The gate is gone since 0316, and the address rule stays for its own reason:
+an address made of whatever was typed changes with the text and can spell out a phone
+number. The header stays as applied (its sha is recorded); this paragraph is the
+correction.
 
 ## Layout
 

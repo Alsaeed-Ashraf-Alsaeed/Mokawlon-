@@ -65,22 +65,17 @@
 //                 `specs` declared. Three spellings that look equivalent give
 //                 pass-everything, drop-everything and drop-the-undeclared.
 //
-// AND `details` IS THE VIEW'S TO GIVE, AND IT GIVES IT TO CONTRACTORS (0305). It is
-// up to 4,000 free characters and customers type phone numbers into it — the schema
-// records, as measured fact at `0040_requests.sql`, that the sibling free-text
-// location field in production carries phone numbers and national-ID shapes.
-// Scrubbing the meaning of free text is not something an API layer can do; deciding
-// who sees it is, and the owner decided (AM, 12 September): a signed-in contractor
-// and the project's own customer read it, and everybody else — a visitor, a search
-// engine, a customer browsing — reads `null`. `request_board` computes that from
-// the caller its transaction names, so this module has no flag to pass and none
-// to forget: called on the pool it answers as a guest, called inside `withActor`
-// it answers as that account. `search`, the same words folded, is withheld with it.
+// AND `details` IS PUBLIC (0316; the owner, 29 September 2026, reversing AM of 12 September). It
+// holds up to 4,000 free characters, and customers type phone numbers into it: the schema records at
+// `0040_requests.sql`, as measured fact, that the sibling free-text location field in production
+// carries phone numbers and national-ID shapes. Asked about exactly that, the owner chose to publish
+// every description as typed. So every reader gets it — a visitor, a search engine, a customer
+// browsing — and `search`, the same words folded, with it. 0305's gate, which gave it only to
+// contractors and the project's own customer, is gone with its two functions.
 //
-// AND THE ADDRESS CARRIES NONE OF IT (rev, H5-0a F1). `slug` was minted from the brief's opening
-// words, which put the withheld text in every card's link and in the sitemap below; `createRequest`
-// now mints it from the first trade and the city. An address is the same for every caller, so it
-// can hold nothing a caller may be refused.
+// AND THE ADDRESS IS NOT MADE FROM IT (rev, H5-0a F1). `createRequest` mints `slug` from the first
+// trade and the city, never the description's words, so a project's link does not change with its
+// text.
 import { type Queryer } from './contractors.ts';
 import {
   encodeCursor as encode, decodeCursor as decode, cursorFor, BadCursorError,
@@ -90,9 +85,9 @@ export interface RequestCard {
   id: string;
   slug: string | null;
   /**
-   * The customer's description — or `null` when the caller may not read it: only a contractor
-   * and the project's own customer may (0305). `null` is "withheld", never "empty": a
-   * description the customer left blank is `''`.
+   * The customer's description, as they typed it — `''` when they left it blank. Every reader
+   * gets it since 0316. The type keeps `null` only until the website and the app stop reading
+   * `null` as "withheld"; the view no longer produces it.
    */
   details: string | null;
   /**
@@ -456,8 +451,8 @@ export const REQUEST_PAGE_SCHEMA = {
         type: 'object',
         properties: {
           id: { type: 'string' }, slug: { type: ['string', 'null'] },
-          // `null` for a caller who may not read it (0305) — a nullable type, not an optional
-          // property: the card always SAYS whether the description was withheld.
+          // Never `null` since 0316 (the description is public). The type narrows once the clients
+          // drop their "withheld" branch.
           details: { type: ['string', 'null'] },
           trades: { type: 'array', items: { type: 'integer' } },
           photoCount: { type: 'integer' },

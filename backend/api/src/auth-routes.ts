@@ -270,10 +270,10 @@ export function guards(deps: AuthRouteDeps) {
   };
 
   /**
-   * A sign-in that is OPTIONAL: for a public read whose answer depends on who asks — D1 and
-   * D2, where a project's description is a contractor's and its customer's to read (0305, the
-   * owner's answer AM). The DATABASE decides what the caller may read, from the account the
-   * transaction names; this only decides which account that is, and it never widens a guest.
+   * A sign-in that is OPTIONAL: for a public read whose answer depends on who asks — D1, which
+   * leaves out the accounts the caller blocked, and D2, which shows a party its project off the
+   * board. The DATABASE decides what the caller may read, from the account the transaction names;
+   * this only decides which account that is, and it never widens a guest.
    *
    *   no credentials                 a guest — the route reads on its pool, as nobody
    *   a browser's cookie, cross-site a guest too: the credentials are ignored, never honoured

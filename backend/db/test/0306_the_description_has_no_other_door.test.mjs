@@ -1,8 +1,8 @@
 // منصة مقاولون — 0306: the description has no other door (rev's H5-0a findings).
-// A quote is a contractor's, in the database too (F2); the free-text narrowing keeps only the kinds
-// known to be bounded, so a new kind fails closed (F3); and a completed job's default title is the
-// project's first trade, never its description (latent). The address (F1) and D19 (F2) are core's,
-// held over HTTP in backend/api's request-brief suite.
+// A quote is a contractor's, in the database too (F2); and a completed job's default title is the
+// project's first trade, never its description (latent). F3, the narrowing of the free-text answers,
+// went with the description's gate in 0316 — the description is public — and its test with it. The
+// address (F1) is core's, held over HTTP in backend/api's request-brief suite.
 import { test, before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import pg from 'pg';
@@ -12,7 +12,7 @@ const OWNER_URL = databaseUrl();
 const APP_URL = OWNER_URL.replace('mokawlon_owner', 'mokawlon_app');
 // Declared in backend/etl/fixtures/known-numbers.txt, and used by no other test.
 const PH = { customer: '+966552160036', contractor: '+966552160037', customer2: '+966552160038' };
-const DETAILS = 'ترميم الحمام الرئيسي وتغيير الأدوات الصحية — الوصف الذي لا يظهر لغير المقاولين';
+const DETAILS = 'ترميم الحمام الرئيسي وتغيير الأدوات الصحية — وصف المشروع كما كتبه العميل';
 let db, app, cityId, tradeId, tradeLabel;
 const id = {};
 let seq = 0;
@@ -98,26 +98,6 @@ describe('0306 the description has no other door', () => {
     }
   });
 
-  test('F3: THE NARROWING IS AN ALLOWLIST OF KINDS — a kind nobody has judged is withheld, not published', async () => {
-    // Rev's mutant, run here as the property: a new kind added to spec_fields, a key of it declared
-    // under SITE, and the narrowing asked about it. Inside one transaction, rolled back.
-    await db.query('BEGIN');
-    try {
-      const { rows: [c] } = await db.query(
-        "SELECT pg_get_constraintdef(oid) AS def FROM pg_constraint WHERE conname = 'spec_fields_kind_check'");
-      assert.ok(c, 'spec_fields_kind_check is gone — this test would add a kind to nothing');
-      await db.query('ALTER TABLE spec_fields DROP CONSTRAINT spec_fields_kind_check');
-      await db.query(
-        `INSERT INTO spec_fields (catalogue, owner_key, key, label, kind, ordinal)
-         VALUES ('project', 'SITE', 'c8Note', 'ملاحظة', 'note', 900)`);
-      const { rows: [r] } = await db.query(
-        `SELECT request_specs_without_text('{"c8Note": "C8NOTEMARK", "hasElevator": true}'::jsonb) AS s`);
-      assert.deepEqual(r.s, { hasElevator: true }, 'a value of an unjudged kind reached a non-reader');
-    } finally { await db.query('ROLLBACK'); }
-    // And after the rollback the catalogue is as it was.
-    assert.equal((await db.query("SELECT count(*)::int AS n FROM spec_fields WHERE key = 'c8Note'")).rows[0].n, 0);
-  });
-
   test('LATENT: a completed job\'s DEFAULT title is the project\'s first trade — never its description — and «مشروع» without one', async () => {
     const titleOf = async (trades, title) => {
       const p = await project('inProgress', trades);
@@ -146,6 +126,5 @@ describe('0306 the description has no other door', () => {
     assert.deepEqual(await acl('trg_applications_gate()'), { pub: false, app: false, worker: false, ro: false });
     assert.deepEqual(await acl('plan_recount(uuid)'), { pub: false, app: false, worker: false, ro: false });
     assert.deepEqual(await acl('request_complete(uuid,text)'), { pub: false, app: true, worker: false, ro: false });
-    assert.deepEqual(await acl('request_specs_without_text(jsonb)'), { pub: false, app: true, worker: true, ro: true });
   });
 });

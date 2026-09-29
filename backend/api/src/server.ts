@@ -444,17 +444,18 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
 
   // ---------------------------------------------------------------- D1, D2: who is asking
   //
-  // Both answer AS WHOEVER ASKS (0305): a project's description, its search words and its
-  // free-text answers are a contractor's and the project's own customer's to read — the owner's
-  // answer AM — and `request_board` decides it from the account the transaction names. So a
+  // Both answer AS WHOEVER ASKS: D1 leaves out the projects of accounts the caller has blocked,
+  // and D2 shows a party its project after the project leaves the board. The description is no
+  // longer one of the reasons: 0305 gave it to contractors only, and it is public since 0316. So a
   // guest reads on the pool, as nobody, and a signed-in caller reads inside `withActor`, as
   // themselves; neither route has a flag to pass, and the one that forgot `viewer` would answer
   // everybody as a guest — less, never more.
   //
-  // AND NEITHER ANSWER MAY BE KEPT FOR SOMEBODY ELSE. The same URL returns the description to a
-  // contractor and `null` to a visitor, so a shared cache keyed on the URL alone would serve one
-  // to the other: `private` keeps it out of any shared cache, `no-cache` makes the caller's own
-  // cache ask again, and `Vary` names the two headers the answer turns on.
+  // AND NEITHER ANSWER MAY BE KEPT FOR SOMEBODY ELSE. The same URL returns a board without their
+  // blocked accounts to one caller, and a party's project to a party and a 404 to a stranger, so a
+  // shared cache keyed on the URL alone would serve one to the other: `private` keeps it out of
+  // any shared cache, `no-cache` makes the caller's own cache ask again, and `Vary` names the two
+  // headers the answer turns on.
   const { viewer } = guards({ auth: deps.auth, tx: deps.tx });
   type Caller = { guest: true } | { guest: false; tx: TxPool; actor: Actor };
   const asCaller = <T>(who: Caller, db: Queryer, work: (q: Queryer) => Promise<T>): Promise<T> =>

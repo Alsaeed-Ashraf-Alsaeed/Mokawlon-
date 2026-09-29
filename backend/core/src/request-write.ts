@@ -228,9 +228,10 @@ export async function createRequest(
 
   // THE ADDRESS IS MINTED FROM THE FIRST TRADE AND THE PLACE, NEVER FROM THE WORDS (rev, H5-0a
   // F1). It was `slugFor(draft.details, …)` — the brief's opening five words — so the one field
-  // AM withholds from a visitor and a search engine (0305) was in every address: on the card's
-  // link, the page's canonical, and the sitemap a crawler reads. An address cannot be gated per
-  // caller, so it must carry nothing gated. The ETL mints the same way (`[firstTrade, place]`,
+  // 0305 then withheld from visitors and search engines was in every address: on the card's link,
+  // the page's canonical, and the sitemap a crawler reads. The description is public since 0316,
+  // and the rule stays: an address made of whatever was typed changes when the text is edited and
+  // can spell out a phone number, where a trade and a place cannot. The ETL mints the same way (`[firstTrade, place]`,
   // load/requests.mjs), and the edit door never re-mints, so what an address says is what the
   // project was filed under — «سباك الرياض», never «اتصل على …».
   const { rows: [named] } = await tx.query(

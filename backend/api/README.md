@@ -526,18 +526,16 @@ milestones is `trg_proposed_stages_offer` (0040), pinned in `as-the-app-role.tes
 it on the strength of a lock that does not exist. The header stays as it was applied (its sha is
 recorded); this paragraph is the correction.
 
-**The board and a project's page answer as whoever asks** (H5-0a, 0305). The owner's answer AM:
-a project's description is a signed-in contractor's to read, not a search engine's. So `GET
-/api/v1/requests` (D1) and `GET /api/v1/requests/:slugOrId` (D2) take an OPTIONAL sign-in — the
-guard is `guards().viewer` — and read inside `withActor` when there is one. `request_board`
-decides from the account the transaction names: a contractor and the project's own customer read
-`details`, its search words and every answer; anybody else reads `details: null` and only the
-answers the catalogue declares as something other than text. No credentials, and a browser's cookie
-sent from another site, read as a guest; a token that does not verify is 401 with the verifier's
-code, never a guest answer; an ended sign-in is 401 `session_revoked`. Both routes answer
-`Cache-Control: private, no-cache` and `Vary: Authorization, Cookie`, because the same URL gives
-the description to one caller and `null` to the next. The website reads core as nobody, so its
-Postgres pages show the withheld line until it signs people in on the new platform.
+**The board and a project's page answer as whoever asks** (H5-0a). `GET /api/v1/requests` (D1)
+and `GET /api/v1/requests/:slugOrId` (D2) take an OPTIONAL sign-in — the guard is
+`guards().viewer` — and read inside `withActor` when there is one. The description was the first
+reason: 0305 gave it only to contractors and the project's own customer. It is public since 0316,
+the owner's answer of 29 September 2026, for every caller alike. What still turns on the caller:
+D1 leaves out the projects of customers the caller blocked, and D2 answers a party's project off the
+board. No credentials, and a browser's cookie sent from another site, read as a guest; a token that
+does not verify is 401 with the verifier's code, never a guest answer; an ended sign-in is 401
+`session_revoked`. Both routes answer `Cache-Control: private, no-cache` and
+`Vary: Authorization, Cookie`, because the same URL can answer two callers differently.
 
 **The board filters the app used to do on the phone** (H5-0b-1). `GET /api/v1/requests?trades=3&trades=17`
 is «تناسب خدماتي»: any of up to twenty trades, OR a project that named no services at all, since
@@ -558,8 +556,7 @@ project that closed, was hired or finished was a 404 to everybody — including 
 it from «عروضي» and the customer tapping a notice. Now, when the board misses and the caller is
 signed in, D2 asks `resolvePartyRequest` / `partyRequestById`: the project's customer, and every
 contractor who filed a quote on it, whatever became of the quote, read it as the board's page reads
-— the description through `request_details_visible` (a party whose contractor profile is gone reads
-what a stranger does), no location, no customer — with its `status`, which the page now carries
+— the description and every answer as everyone reads them (0316), no location, no customer — with its `status`, which the page now carries
 (`open` on the board). Nobody else does: a contractor who never quoted, another customer and a guest
 get the board's one answer, 404; `pending` and `rejected` are never a party read (the customer's own
 are D10's), nor is a withdrawn project — nor, for anyone but the customer, the project of a customer

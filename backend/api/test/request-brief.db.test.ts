@@ -1,10 +1,12 @@
-// منصة مقاولون — H5-0a over HTTP: a project's description is for contractors (0305, the owner's AM).
+// منصة مقاولون — D1 and D2 over HTTP: a project's description is public (0316, the owner's answer of
+// 29 September 2026, reversing H5-0a's gate), and the optional sign-in's doors still hold.
 //
-// D1 and D2 answer as whoever asks. These sign real people in through A1/A2 and read the real routes:
-// a guest, a customer browsing, the project's own customer and a contractor, on both the app's bearer
-// path and the browser's cookie path — and the doors that must not widen: a token that does not
-// verify is a 401 (never a guest answer, never a reader's), a cookie from another site is a guest,
-// and a sign-in that has ended is `session_revoked`.
+// These sign real people in through A1/A2 and read the real routes, on both the app's bearer path and
+// the browser's cookie path. Every caller reads the description. What still turns on who is asking is
+// the caller's own blocks — a customer the caller blocked is off their board — so that is what the
+// doors below observe: a token that does not verify is a 401 (never a guest's answer, never the
+// caller's), a cookie from another site reads as a guest, a sign-in that has ended is
+// `session_revoked`, and a server with no sign-in answers a token as a guest.
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync } from 'node:crypto';
@@ -105,38 +107,41 @@ async function pageOf(app: Server, headers: Record<string, string>) {
   return { res, page: res.json() as { details: string | null; specs: Record<string, unknown>; trades: number[] } };
 }
 
-describe('H5-0a: a project\'s description is for contractors, on D1 and D2', () => {
-  test('A GUEST: the card and the page say `details: null`, the free-text answer is gone, and the rest of the page is there', async (t) => {
-    if (needDb(t)) return; const app = serve();
+/** Whether the project is on the board as these headers see it — the observable of whose answer it
+ *  is, now that the description is everyone's: the caller's own blocks take it off their board. */
+async function onBoard(app: Server, headers: Record<string, string>): Promise<boolean> {
+  const res = await app.inject({ method: 'GET', url: `/api/v1/requests?trade=${trade}&limit=50`, headers });
+  assert.equal(res.statusCode, 200, res.body);
+  return (res.json().items as { id: string }[]).some((c) => c.id === projectId);
+}
+/** The contractor blocks the project's customer for the length of `work` — AS the contractor, since a
+ *  block belongs to the person who set it and the database refuses anyone else's, the owner's too. */
+async function whileBlocked<T>(work: () => Promise<T>): Promise<T> {
+  const asContractor = async (sql: string, params: unknown[]) => {
+    const c = await pool!.connect();
     try {
-      const { card } = await cardOf(app, APP);
-      assert.equal(card.details, null);
-      assert.ok(Object.hasOwn(card, 'details'), 'withheld is `null`, never an absent key');
-      const { page } = await pageOf(app, APP);
-      assert.equal(page.details, null);
-      assert.deepEqual(page.specs, { floors: 2, truckAccess: true }, 'the text answer reached a guest');
-      assert.deepEqual(page.trades, [trade], 'the gate took more than the description');
-    } finally { await app.close(); }
-  });
+      await c.query('BEGIN');
+      await c.query("SELECT set_config('app.role','user',true), set_config('app.account_id',$1,true)", [contractor.id]);
+      await c.query(sql, params); await c.query('COMMIT');
+    } catch (e) { await c.query('ROLLBACK'); throw e; } finally { c.release(); }
+  };
+  await asContractor('INSERT INTO blocks (blocker_id, blocked_id) VALUES ($1, $2)', [contractor.id, customer.id]);
+  try { return await work(); } finally {
+    await asContractor('DELETE FROM blocks WHERE blocker_id = $1 AND blocked_id = $2', [contractor.id, customer.id]);
+  }
+}
 
-  test('A CUSTOMER BROWSING somebody else\'s project reads what a guest reads', async (t) => {
+describe('OC-2: a project\'s description is public on D1 and D2 (0316)', () => {
+  test('EVERY CALLER reads the description and every answer, on the card and the page — a guest, a customer browsing, a contractor and the project\'s own customer', async (t) => {
     if (needDb(t)) return; const app = serve();
     try {
-      assert.equal((await cardOf(app, browser.headers)).card.details, null);
-      const { page } = await pageOf(app, browser.headers);
-      assert.equal(page.details, null);
-      assert.equal(page.specs.accessNotes, undefined);
-    } finally { await app.close(); }
-  });
-
-  test('A CONTRACTOR and THE PROJECT\'S OWN CUSTOMER read the description and every answer, on the card and the page', async (t) => {
-    if (needDb(t)) return; const app = serve();
-    try {
-      for (const [label, who] of [['the contractor', contractor], ['the customer', customer]] as const) {
-        assert.equal((await cardOf(app, who.headers)).card.details, DETAILS, label);
-        const { page } = await pageOf(app, who.headers);
+      for (const [label, headers] of [['a guest', APP], ['a customer browsing', browser.headers],
+                                      ['a contractor', contractor.headers], ['the customer', customer.headers]] as const) {
+        assert.equal((await cardOf(app, headers)).card.details, DETAILS, label);
+        const { page } = await pageOf(app, headers);
         assert.equal(page.details, DETAILS, label);
-        assert.deepEqual(page.specs, SPECS, label);
+        assert.deepEqual(page.specs, SPECS, `${label}: the answers, the free-text one included`);
+        assert.deepEqual(page.trades, [trade], label);
       }
     } finally { await app.close(); }
   });
@@ -175,11 +180,13 @@ describe('H5-0a: a project\'s description is for contractors, on D1 and D2', () 
     if (needDb(t)) return; const app = serve();
     try {
       const cookie = { cookie: `mk_at=${contractor.token}` };
-      const same = await pageOf(app, { ...cookie, 'sec-fetch-site': 'same-origin' });
-      assert.equal(same.page.details, DETAILS, 'the contractor\'s own cookie, from this site, was not honoured');
-      const cross = await pageOf(app, { ...cookie, 'sec-fetch-site': 'cross-site' });
-      assert.equal(cross.page.details, null, 'a cookie sent from another site was honoured');
-      assert.equal((await cardOf(app, { ...cookie, 'sec-fetch-site': 'cross-site' })).card.details, null);
+      await whileBlocked(async () => {
+        assert.equal(await onBoard(app, { ...cookie, 'sec-fetch-site': 'same-origin' }), false,
+          'the contractor\'s own cookie, from this site, was not honoured: their block did not apply');
+        assert.equal(await onBoard(app, { ...cookie, 'sec-fetch-site': 'cross-site' }), true,
+          'a cookie sent from another site was honoured: the contractor\'s block applied');
+        assert.equal(await onBoard(app, APP), true, 'the control: a guest\'s board holds the project');
+      });
     } finally { await app.close(); }
   });
 
@@ -189,7 +196,7 @@ describe('H5-0a: a project\'s description is for contractors, on D1 and D2', () 
       // A contractor's sign-in, ended with its own logout: its token still verifies (15 minutes),
       // and it is `withActor`'s liveness check (0221) that must refuse it.
       const headers = leaver.headers;
-      assert.equal((await pageOf(app, headers)).page.details, DETAILS, 'the control: the live sign-in reads it');
+      assert.equal((await pageOf(app, headers)).page.details, DETAILS, 'the control: the live sign-in is answered');
       const out = await app.inject({ method: 'POST', url: '/api/v1/auth/logout', headers, payload: {} });
       assert.equal(out.statusCode, 204, out.body);
       for (const url of [`/api/v1/requests?trade=${trade}`, `/api/v1/requests/${projectSlug}`]) {
@@ -204,13 +211,15 @@ describe('H5-0a: a project\'s description is for contractors, on D1 and D2', () 
     if (needDb(t)) return;
     const app = buildServer({ probes: [], keys: [], db: pool! });
     try {
-      const { page } = await pageOf(app, contractor.headers);
-      assert.equal(page.details, null);
+      await whileBlocked(async () => {
+        assert.equal(await onBoard(app, contractor.headers), true,
+          'a server that cannot check the token honoured it: the contractor\'s block applied');
+      });
     } finally { await app.close(); }
   });
 });
 
-describe('rev\'s H5-0a doors: the description reaches nobody by another way', () => {
+describe('rev\'s H5-0a doors, and what stands of them after 0316', () => {
   test('F1: THE ADDRESS IS THE TRADE AND THE PLACE, never the brief\'s words — on the card, the page and the sitemap a crawler reads', async (t) => {
     if (needDb(t)) return; const app = serve();
     try {
@@ -222,7 +231,6 @@ describe('rev\'s H5-0a doors: the description reaches nobody by another way', ()
       assert.ok(projectSlug.startsWith(`${first(n.trade)}-`), `the address does not lead with the trade: ${projectSlug}`);
       assert.ok(projectSlug.includes(first(n.city)), `the address does not carry the city: ${projectSlug}`);
       // The same address everywhere a visitor or a crawler meets it.
-      assert.equal((await cardOf(app, APP)).card.details, null);
       const card = (await app.inject({ method: 'GET', url: `/api/v1/requests?trade=${trade}&limit=50`, headers: APP })).json()
         .items.find((c: { id: string }) => c.id === projectId);
       assert.equal(card.slug, projectSlug);
@@ -246,7 +254,7 @@ describe('rev\'s H5-0a doors: the description reaches nobody by another way', ()
     } finally { await app.close(); }
   });
 
-  test('F2: «عروضي» ASKS THE GATE — the quote\'s author reads the description while a contractor, and not once the profile is gone', async (t) => {
+  test('«عروضي» carries the project\'s description to the quote\'s author, with or without a contractor profile — it no longer asks who is reading (0316)', async (t) => {
     if (needDb(t)) return; const app = serve();
     try {
       const filed = await app.inject({ method: 'PUT', url: `/api/v1/requests/${projectId}/applications/me`,
@@ -254,13 +262,12 @@ describe('rev\'s H5-0a doors: the description reaches nobody by another way', ()
       assert.equal(filed.statusCode, 200, filed.body);
       const offerOf = async () => (await app.inject({ method: 'GET', url: '/api/v1/me/offers', headers: contractor.headers }))
         .json().items.find((o: { requestId: string }) => o.requestId === projectId);
-      assert.equal((await offerOf()).request.details, DETAILS.slice(0, 200), 'the control: a contractor reads it');
+      assert.equal((await offerOf()).request.details, DETAILS.slice(0, 200));
       await owner!.query('DELETE FROM contractor_profiles WHERE account_id = $1', [contractor.id]);
       try {
         const o = await offerOf();
         assert.ok(o, 'the offer is not listed at all — the check below would prove nothing');
-        assert.ok(Object.hasOwn(o.request, 'details'));
-        assert.equal(o.request.details, null, 'an account with no contractor profile read the description through D19');
+        assert.equal(o.request.details, DETAILS.slice(0, 200), 'the description asked who was reading again');
       } finally {
         await owner!.query('INSERT INTO contractor_profiles (account_id) VALUES ($1)', [contractor.id]);
       }
