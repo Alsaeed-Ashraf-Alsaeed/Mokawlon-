@@ -118,9 +118,13 @@ rega-evidence/*.html
 # mobile-app/test/goldens, the web ones are recaptured from the live site.
 docs/saip/screens/
 
-# Postgres package dependencies
-backend/*/node_modules/
+# Postgres package dependencies. No trailing slash: `node_modules/` matches a
+# DIRECTORY only, and a worktree whose node_modules is a SYMLINK to the main
+# checkout's showed it untracked, so a broad `git add` committed it — and a
+# cherry-pick of that commit onto the main checkout replaced the real, ignored
+# node_modules directory with the symlink, deleting the install (29 Sep).
+backend/*/node_modules
 
 # `packages/*/node_modules/` above does not reach here, and a new deployable
 # under `apps/` would otherwise commit its dependencies.
-backend/*/*/node_modules/
+backend/*/*/node_modules
