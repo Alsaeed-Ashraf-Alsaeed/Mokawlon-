@@ -30,7 +30,14 @@ function keys(cursor: string): { at: string | null; id: string } {
 
 export interface Thread {
   id: string;
-  /** The OTHER party, from the caller's side. Their id, name and picture; '' when deleted. */
+  /** The OTHER party, from the caller's side. Their id, name and picture; '' when deleted.
+   *
+   *  The id is kept on purpose (rev's whole-set sweep, 29 Sep, found it the one place a
+   *  customer's account id reaches a contractor): it is what blocking (M2, `PUT /me/blocked/:userId`)
+   *  and reporting (O1, `reportedUserId`) take from inside a thread, and a thread's two parties
+   *  already know each other — the name and picture ride beside it. Only the thread's parties read
+   *  it (RLS), and a contractor cannot open a thread with a customer whose id the platform withholds:
+   *  J2 takes the id, so such a thread exists only because the customer opened it or hired them. */
   otherId: string;
   otherName: string;
   otherImageUrl: string;
