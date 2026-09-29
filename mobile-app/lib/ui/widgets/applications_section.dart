@@ -157,9 +157,10 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
   bool get _negotiates => _usersCubit.quotesNegotiate;
 
   /// A project the API answered (H5-0b, H5-1b-3) — off the public board, through «عروضي», or the
-  /// customer's own from «طلباتي», which carries their phone. The plan beside an accepted quote
-  /// still reads and writes Firestore by the project's path (E1–E6 come to the app later), and a
-  /// project the API answered has no path there — so no plan card is drawn on one, on either side.
+  /// customer's own from «طلباتي», which carries their phone. The plan card beside an accepted
+  /// quote is drawn only from Firestore's store, by the project's path — this page does not open
+  /// the API's (`ApiPlanStore`, E1–E4) yet — and a project the API answered has no path there, so
+  /// no plan card is drawn on one, on either side.
   bool get _apiProject => widget.askedService.apiId.isNotEmpty;
 
   /// Whether [application] carries the address the phone's own doors key on: the contractor's

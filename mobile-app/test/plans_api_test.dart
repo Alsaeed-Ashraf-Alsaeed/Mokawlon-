@@ -5,10 +5,12 @@
 // The payment schedule over the API (E-1): E1 read by the project's address, E2 drafted by each
 // milestone's KEY, E3 accepted at the VERSION shown, E4 a milestone moved by its OWN id — each
 // signed, each refusal in the plan's own words (a `too_many_stages` here is the plan's thirty, not
-// an offer's twelve). Firestore's store carries the cubit's old calls on the project's path. And
-// the cubit asks each store what it does itself: over the API it sends no notice and records no
-// job — the doors tell the other party and the database completes the project — while over
-// Firestore both still happen (the control).
+// an offer's twelve), and E2's caps said before anything is sent. Firestore's store carries the
+// cubit's old calls on the project's path. And the cubit asks each store what it does itself: over
+// the API it sends no notice, records no job and predicts no completion — the doors tell the other
+// party, the database completes the project, and the schedule is read back after a move to say
+// whether it did (finder, E-1 M1) — while over Firestore the phone still does all three (the
+// control).
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -136,7 +138,15 @@ void main() {
       final http.Request req = s.requests.single;
       expect(<Object?>[req.method, req.url.path, req.headers['authorization']], <Object?>['GET', '/api/v1/requests/$_p1/plan', 'Bearer acc']);
       expect(_shape(plan), '$_p1 v7 customer $_c1 phone="" accepted=true recorded=true | s1/$_st1/paid/100000// s2/$_st2/paid/200000/2027-03-01/تم الصب');
-      expect(plan.isComplete, isTrue);
+      expect(<bool>[plan.allPaid, plan.isComplete], <bool>[true, true]);
+    });
+
+    test('ALL PAID IS NOT COMPLETE on the API: the server\'s `completedAt` decides, and a schedule every milestone of which is paid can still be open (0306\'s agreed-or-floor clause)', () async {
+      final ProjectPlan open = planFromApi(_wirePlan(statuses: <String>['paid', 'paid']));
+      expect(<bool>[open.allPaid, open.isComplete, open.jobRecorded], <bool>[true, false, false]);
+      expect(open.shouldRequestRatingFrom(asCustomer: true), isFalse, reason: 'no stars on a job the database holds open');
+      final ProjectPlan onFirestore = ProjectPlan(contractorPhone: _contractor, contractorName: 'م', stages: open.stages);
+      expect(onFirestore.isComplete, isTrue, reason: 'CONTROL: on Firestore all paid is complete, as it always was');
     });
 
     test('NONE DRAFTED — the one 404 a party gets — is no schedule; any other refusal is its sentence', () async {
@@ -163,7 +173,7 @@ void main() {
       expect(<String>[saved.structureVersion, saved.stages.map((ProjectStage x) => x.apiId).join(',')], <String>['8', '$_st1,$_st2']);
     });
 
-    test('REFUSED in the plan\'s words — a started milestone kept, frozen; no hire; finished — and THIRTY milestones is the plan\'s cap, not an offer\'s twelve', () async {
+    test('REFUSED in the plan\'s words — a started milestone kept, frozen; no hire; finished — and IF the door\'s own 422 ever reaches the app (E2\'s validator answers thirty-one with a 400 today) it is the plan\'s thirty, not an offer\'s twelve', () async {
       Future<String> saying(http.Response r) => _sentence(_Server(answer: (_) => r).store()
           .save(ProjectPlan(contractorPhone: '', contractorName: 'م', stages: <ProjectStage>[ProjectStage(id: 's1', title: 't', amount: 1)]), resetAcceptance: false));
       expect(await saying(_refusal(409, 'conflict', reason: 'stage_started_kept')), 'لا يمكن حذف مرحلة بدأ تنفيذها');
@@ -174,6 +184,22 @@ void main() {
       expect(thirty, 'يمكن تقسيم الخطة إلى 30 مرحلة كحد أقصى');
       expect(thirty, isNot(kApiMessages['too_many_stages']), reason: 'the offer\'s sentence names twelve');
       expect(await saying(_refusal(403, 'forbidden', reason: 'not_the_customer')), 'لا تملك صلاحية هذا الإجراء');
+    });
+  });
+
+  group('E2\'s caps, said before anything is sent (finder, E-1 L3)', () {
+    List<ProjectStage> stages(int n, {num amount = 1000}) =>
+        <ProjectStage>[for (int i = 1; i <= n; i++) ProjectStage(id: 's$i', title: 'مرحلة $i', amount: amount)];
+
+    test('THIRTY-ONE milestones, or one over 100,000,000, are refused in the plan\'s words and NOTHING is sent — E2\'s validator would answer the generic «أحد الحقول غير صحيح»', () async {
+      final _Server s = _Server();
+      ProjectPlan draft(List<ProjectStage> st) => ProjectPlan(contractorPhone: '', contractorName: 'م', stages: st);
+      expect(await _sentence(s.store().save(draft(stages(31)), resetAcceptance: false)), kPlanTooManyStages);
+      expect(await _sentence(s.store().save(draft(stages(2, amount: 100000001)), resetAcceptance: false)), kPlanStageAmountTooLarge);
+      expect(s.requests, isEmpty);
+      await s.store().save(draft(stages(30, amount: 100000000)), resetAcceptance: false);
+      expect(s.requests.single.method, 'PUT', reason: 'CONTROL: thirty milestones at exactly 100,000,000 go');
+      expect(kPlanTooManyStages, isNot(kApiMessages['too_many_stages']), reason: 'the offer\'s sentence names twelve');
     });
   });
 
@@ -196,7 +222,8 @@ void main() {
       expect(<Object?>[req.method, req.url.path, jsonDecode(req.body)],
           <Object?>['POST', '/api/v1/requests/$_p1/plan/stages/$_st2/move', <String, dynamic>{'next': 'submitted', 'note': 'أنجزت الصب'}]);
       await s.store().move(second, StageStatus.inProgress);
-      expect(jsonDecode(s.requests.last.body), <String, dynamic>{'next': 'inProgress'}, reason: 'no note, no field');
+      expect(jsonDecode(s.requests.last.body), <String, dynamic>{'next': 'inProgress', 'note': ''},
+          reason: 'a move with no note CLEARS the one before, as Firestore\'s store does — E4 keeps it only when sent none (finder, E-1 L2)');
 
       final _Server none = _Server();
       expect(await _sentence(none.store().move(second, StageStatus.submitted, photos: <String>['https://x/1.webp'])), 'إرفاق الصور بالمرحلة غير متاح بعد');
@@ -264,16 +291,55 @@ void main() {
       expect(bell.sent, isEmpty);
     });
 
-    test('OVER THE API: paying the last milestone records the completion the database made — no count, no request write, no notice from the phone', () async {
-      final _Server s = _Server(answer: (http.Request req) => req.method == 'GET'
-          ? http.Response(jsonEncode(_wirePlan(accepted: true, statuses: <String>['paid', 'approved'])), 200, headers: _json)
-          : http.Response(jsonEncode(<String, dynamic>{'status': 'paid'}), 200, headers: _json));
+    /// A server whose E1 answers [before] until a move has been made, then [after] — or refuses with
+    /// [afterStatus] when that is set.
+    _Server moving({required Map<String, dynamic> before, required Map<String, dynamic> after, int? afterStatus}) {
+      bool moved = false;
+      return _Server(answer: (http.Request req) {
+        if (req.method == 'POST') {
+          moved = true;
+          return http.Response(jsonEncode(<String, dynamic>{'status': 'paid'}), 200, headers: _json);
+        }
+        if (moved && afterStatus != null) return _refusal(afterStatus, 'internal');
+        return http.Response(jsonEncode(moved ? after : before), 200, headers: _json);
+      });
+    }
+
+    List<String> calls(_Server s) => <String>[for (final http.Request r in s.requests) '${r.method} ${r.url.path.replaceFirst('/api/v1/requests/$_p1', '')}'];
+
+    test('OVER THE API: paying the last milestone is READ BACK, and the completion shown is the one the database made — no count, no request write, no notice from the phone', () async {
+      final _Server s = moving(
+          before: _wirePlan(accepted: true, statuses: <String>['paid', 'approved']),
+          after: _wirePlan(accepted: true, completed: true, statuses: <String>['paid', 'paid']));
       final ProjectPlanCubit c = cubit(s.store());
       await c.load();
-      final ProjectPlan plan = (c.state as ProjectPlanReady).plan!;
-      expect(await c.advanceStage(plan.stages[1], StageStatus.paid), isTrue);
-      expect(<Object>[plan.isComplete, plan.jobRecorded, followUps, bell.sent], <Object>[true, true, <String>[], <String>[]]);
-      expect(s.requests.last.url.path, '/api/v1/requests/$_p1/plan/stages/$_st2/move');
+      expect(await c.advanceStage((c.state as ProjectPlanReady).plan!.stages[1], StageStatus.paid), isTrue);
+      final ProjectPlan shown = (c.state as ProjectPlanReady).plan!;
+      expect(<Object>[shown.isComplete, shown.jobRecorded, followUps, bell.sent], <Object>[true, true, <String>[], <String>[]]);
+      expect(calls(s), <String>['GET /plan', 'POST /plan/stages/$_st2/move', 'GET /plan']);
+    });
+
+    test('OVER THE API a payment the database does NOT complete on — a redraft dropped the unstarted milestones, below what the contractor agreed — is shown open: every milestone paid, no «اكتمل», no stars (the finder\'s live run, E-1 M1)', () async {
+      final _Server s = moving(
+          before: _wirePlan(statuses: <String>['paid', 'approved']),
+          after: _wirePlan(statuses: <String>['paid', 'paid']));
+      final ProjectPlanCubit c = cubit(s.store());
+      await c.load();
+      expect(await c.advanceStage((c.state as ProjectPlanReady).plan!.stages[1], StageStatus.paid), isTrue);
+      final ProjectPlan shown = (c.state as ProjectPlanReady).plan!;
+      expect(<Object>[shown.allPaid, shown.isComplete, shown.jobRecorded, shown.shouldRequestRatingFrom(asCustomer: true)],
+          <Object>[true, false, false, false]);
+      expect(calls(s).last, 'GET /plan', reason: 'CONTROL: the answer shown is the one read back');
+    });
+
+    test('OVER THE API a read-back that FAILS leaves the move on screen and claims no completion — the move committed, so it is not reported as failed', () async {
+      final _Server s = moving(before: _wirePlan(accepted: true, statuses: <String>['paid', 'approved']), after: const <String, dynamic>{}, afterStatus: 500);
+      final ProjectPlanCubit c = cubit(s.store());
+      await c.load();
+      expect(await c.advanceStage((c.state as ProjectPlanReady).plan!.stages[1], StageStatus.paid), isTrue);
+      final ProjectPlan shown = (c.state as ProjectPlanReady).plan!;
+      expect(<Object>[shown.stages[1].status, shown.allPaid, shown.isComplete], <Object>[StageStatus.paid, true, false]);
+      expect(calls(s), <String>['GET /plan', 'POST /plan/stages/$_st2/move', 'GET /plan']);
     });
 
     test('THE CONTROL — over Firestore the same payment counts the job, completes the request and tells the contractor', () async {
@@ -288,6 +354,8 @@ void main() {
       expect(followUps, <String>['recordJob', 'markRequestCompleted']);
       expect(fs.calls.last, 'recorded $_customer/$_date');
       expect(bell.sent, <String>['تم تأكيد السداد → $_contractor']);
+      expect(fs.calls.where((String c) => c.startsWith('fetch')), hasLength(1),
+          reason: 'no read-back on Firestore: its move is a transaction the screen mirrors, and a read there is billed');
     });
 
     test('OVER THE API the contractor\'s acceptance names the version on screen and tells nobody from the phone', () async {

@@ -46,6 +46,14 @@ enum StageStatus {
   }
 }
 
+/// The plan's own words for E2's two caps ([ProjectPlan.maxStages],
+/// [ProjectStage.maxAmount]): said by the editor before anything is sent, and by
+/// the API's store if a draft ever reaches it past the editor. E2's request
+/// schema refuses both with a generic 400 before the door could name them
+/// (finder, E-1 L3), so the sentence has to be said on this side or not at all.
+const String kPlanTooManyStages = 'يمكن تقسيم الخطة إلى 30 مرحلة كحد أقصى';
+const String kPlanStageAmountTooLarge = 'لا يمكن أن يتجاوز مبلغ المرحلة الواحدة مئة مليون ريال';
+
 /// Bounds a note to [ProjectStage.maxNoteLength], collapsing whitespace.
 String _clampNote(String raw) {
   final String trimmed = raw.trim().replaceAll(RegExp(r'\s+'), ' ');
@@ -145,6 +153,10 @@ class ProjectStage {
   /// Cap on [note]. Matched in `firestore.rules`.
   static const int maxNoteLength = 280;
 
+  /// Cap on [amount]: E2's `maximum` (backend/api's plan routes). The editor's
+  /// nine digits reach 999,999,999, so the cap is checked, not typed.
+  static const num maxAmount = 100000000;
+
   /// The due date as a date, or null when unset or unparseable.
   DateTime? get dueDate => dueAt.trim().isEmpty ? null : DateTime.tryParse(dueAt);
 
@@ -230,17 +242,19 @@ class ProjectStage {
 /// The shared payment schedule for one project, agreed between the customer who
 /// posted it and the contractor whose application they approved.
 ///
-/// Stored at `users/{customerPhone}/askedServices/{serviceDate}/plan/agreement`
-/// — a single, fixed document id, so opening the plan is exactly one read and
-/// two people opening it at once converge on the same document instead of
-/// creating two.
+/// On Firestore it is stored at
+/// `users/{customerPhone}/askedServices/{serviceDate}/plan/agreement` — a
+/// single, fixed document id, so opening the plan is exactly one read and two
+/// people opening it at once converge on the same document instead of creating
+/// two. On the API it is the project's own schedule, read and moved at the
+/// project's address (E1–E4, [apiRequestId]).
 ///
-/// **This is a record, not an escrow.** No money moves through the app, and
-/// there is no Firebase Auth here, so the server cannot tell the customer from
-/// the contractor. What it *can* do is make every step visible to both sides at
-/// once: neither party can quietly change what was agreed without the other
-/// seeing it on their own screen. That is the honest limit of what this
-/// architecture supports, and it is still the thing both sides currently lack.
+/// **This is a record, not an escrow.** No money moves through the app. On
+/// Firestore there is no Firebase Auth, so the server cannot tell the customer
+/// from the contractor; what it *can* do is make every step visible to both
+/// sides at once, so neither party can quietly change what was agreed without
+/// the other seeing it on their own screen. On the API every door checks which
+/// party is calling, and moves only what that party may move (0060, 0267).
 class ProjectPlan {
   ProjectPlan({
     required this.contractorPhone,
@@ -258,6 +272,10 @@ class ProjectPlan {
     this.myRole = '',
     this.contractorId = '',
   });
+
+  /// At most this many milestones: E2's `maxItems`, and the database's own
+  /// ordinal (0060, `too_many_stages`).
+  static const int maxStages = 30;
 
   /// The project's address on the API (E1–E6); `''` on Firestore. The four API
   /// fields below are never written into a Firestore document: [toJson] leaves
@@ -526,22 +544,31 @@ class ProjectPlan {
 
   /// Whether every stage has been approved **and** paid for.
   ///
-  /// This is the app's only real completion signal. The project's own
-  /// open/closed flag says the customer stopped taking offers, which usually
-  /// happens the week they hire somebody — months before the work is done. A
-  /// fully paid plan is the moment the job is actually over, and it is
-  /// therefore the moment worth asking for a rating.
-  ///
-  /// An empty plan is not a finished one: `every` on an empty list is `true`,
-  /// which would declare a plan with no stages complete the instant it was
-  /// created.
-  bool get isComplete {
+  /// An empty plan is not a paid-up one: `every` on an empty list is `true`,
+  /// which would declare a plan with no stages paid the instant it was created.
+  bool get allPaid {
     if (stages.isEmpty) return false;
     for (final ProjectStage stage in stages) {
       if (!stage.isPaid) return false;
     }
     return true;
   }
+
+  /// Whether the project this schedule belongs to is finished — the moment the
+  /// job is actually over, and so the moment worth asking for a rating. (The
+  /// project's own open/closed flag says only that the customer stopped taking
+  /// offers, which usually happens the week they hire somebody.)
+  ///
+  /// On Firestore it is [allPaid], the app's only completion signal there. On
+  /// the API it is the SERVER's word — [jobRecorded], read from E1's
+  /// `completedAt` — and never predicted here. The database completes a
+  /// schedule only when every milestone is paid AND it is agreed, or pays at
+  /// least what the contractor last agreed to (0306's `plan_recount`): the
+  /// clause that stops a customer finishing a job by dropping the milestones
+  /// they would rather not pay. Reading "all paid" as "complete" said
+  /// «اكتمل المشروع» in exactly that state, while the database held the job
+  /// open (finder, E-1 M1).
+  bool get isComplete => apiRequestId.isNotEmpty ? jobRecorded : allPaid;
 
   /// Whether now is the moment to ask this viewer for a rating.
   ///

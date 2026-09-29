@@ -46,9 +46,18 @@ class ApiPlanStore implements PlanStore {
     }
   }
 
+  /// E2's two caps are refused here too, in the plan's words, before anything is sent: the editor
+  /// says them first, and a draft that reached this store past it would otherwise meet E2's
+  /// validator, whose 400 is the generic «أحد الحقول غير صحيح» (finder, E-1 L3).
   @override
-  Future<ProjectPlan> save(ProjectPlan draft, {required bool resetAcceptance}) => _refused(() async =>
-      planFromApi(await _client.sendJson('PUT', _plan, <String, dynamic>{'stages': stagesToApi(draft.stages)}, auth: true)));
+  Future<ProjectPlan> save(ProjectPlan draft, {required bool resetAcceptance}) {
+    if (draft.stages.length > ProjectPlan.maxStages) return Future<ProjectPlan>.error(StateError(kPlanTooManyStages));
+    if (draft.stages.any((ProjectStage s) => s.amount > ProjectStage.maxAmount)) {
+      return Future<ProjectPlan>.error(StateError(kPlanStageAmountTooLarge));
+    }
+    return _refused(() async =>
+        planFromApi(await _client.sendJson('PUT', _plan, <String, dynamic>{'stages': stagesToApi(draft.stages)}, auth: true)));
+  }
 
   @override
   Future<String> accept(ProjectPlan plan) => _refused(() async {
@@ -64,8 +73,12 @@ class ApiPlanStore implements PlanStore {
     if (photos.isNotEmpty) return Future<String>.error(StateError('إرفاق الصور بالمرحلة غير متاح بعد'));
     if (stage.apiId.isEmpty) return Future<String>.error(StateError('لم تعد هذه المرحلة موجودة'));
     return _refused(() async {
+      // The note always goes, '' included: E4 keeps the milestone's previous note only when it
+      // gets none (`coalesce`), so a move sent without one carried the last party's words into
+      // this move — a customer's «الصب غير مطابق» on the contractor's resubmission. Firestore's
+      // store writes the note given, empty or not, and so does this one now (finder, E-1 L2).
       await _client.postJson('$_plan/stages/${Uri.encodeComponent(stage.apiId)}/move',
-          <String, dynamic>{'next': next.name, if (note.trim().isNotEmpty) 'note': note.trim()}, auth: true);
+          <String, dynamic>{'next': next.name, 'note': note.trim()}, auth: true);
       return DateTime.now().toString();
     });
   }
@@ -107,7 +120,10 @@ const Map<String, String> kPlanRefusals = <String, String>{
 /// else `apiMessage`.
 String planRefusal(ApiException e) {
   if (e.code == 'conflict' && e.reason != null && kPlanRefusals.containsKey(e.reason)) return kPlanRefusals[e.reason]!;
-  if (e.code == 'too_many_stages') return 'يمكن تقسيم الخطة إلى 30 مرحلة كحد أقصى';
+  // The door's own 422. E2's validator answers thirty-one milestones first, with a 400, so this
+  // is reached only if that schema ever lets the list through — kept so the sentence is then the
+  // plan's thirty and never an offer's twelve. The editor and `save` say it before sending.
+  if (e.code == 'too_many_stages') return kPlanTooManyStages;
   if (e.code == 'move_not_allowed') return 'لا يمكنك نقل هذه المرحلة إلى هذه الحالة';
   if (e.code == 'forbidden') return 'لا تملك صلاحية هذا الإجراء';
   return apiMessage(e);

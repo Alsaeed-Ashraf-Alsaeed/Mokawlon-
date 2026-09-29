@@ -140,6 +140,10 @@ class _ProjectPlanEditorPageState extends State<ProjectPlanEditorPage> {
         setState(() => _error = 'اكتب مبلغًا صحيحًا لكل مرحلة');
         return;
       }
+      if (amount > ProjectStage.maxAmount) {
+        setState(() => _error = kPlanStageAmountTooLarge);
+        return;
+      }
       stages.add(ProjectStage(
         id: draft.id,
         title: title,
@@ -151,6 +155,10 @@ class _ProjectPlanEditorPageState extends State<ProjectPlanEditorPage> {
 
     if (stages.isEmpty) {
       setState(() => _error = 'أضف مرحلة واحدة على الأقل');
+      return;
+    }
+    if (stages.length > ProjectPlan.maxStages) {
+      setState(() => _error = kPlanTooManyStages);
       return;
     }
     if (_total <= 0) {

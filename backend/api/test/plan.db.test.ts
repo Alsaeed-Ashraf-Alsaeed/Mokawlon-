@@ -76,7 +76,8 @@ function needDb(t: { skip(r: string): void }): boolean { if (pool) return false;
 type Server = ReturnType<typeof buildServer>;
 const serve = () => buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
 const JOBS = ['بناء ملحق خارجي من غرفتين ودورة مياه', 'تمديد شبكة كهرباء كاملة وتركيب لوحة توزيع', 'ترميم المطبخ مع تغيير السيراميك والدواليب',
-  'تركيب مظلة سيارات من الحديد المجلفن', 'عزل مائي لسطح الفيلا ومعالجة تسريبات', 'تشطيب شقة كاملة دهان وأرضيات وأبواب', 'تنسيق حديقة منزلية وزراعة نجيل طبيعي'];
+  'تركيب مظلة سيارات من الحديد المجلفن', 'عزل مائي لسطح الفيلا ومعالجة تسريبات', 'تشطيب شقة كاملة دهان وأرضيات وأبواب', 'تنسيق حديقة منزلية وزراعة نجيل طبيعي',
+  'صيانة مكيفات مركزية وتنظيف مجاري الهواء'];
 let n = 0;
 /** A hired project, through the doors: posted, opened by the owner, quoted, and the quote approved (D16). */
 async function hired(app: Server): Promise<string> {
@@ -160,6 +161,29 @@ describe('the schedule is drafted, read, accepted and walked (E1–E4)', () => {
       // Started milestones are frozen in a redraft; removing one is refused by name.
       assert.deepEqual(refusal(await put(app, customer, req, [{ ...THREE[0], amount: 1 }, THREE[1], THREE[2]])), { status: 409, code: 'conflict', reason: 'stage_started_frozen' });
       assert.deepEqual(refusal(await put(app, customer, req, [THREE[1], THREE[2]])), { status: 409, code: 'conflict', reason: 'stage_started_kept' });
+    } finally { await app.close(); }
+  });
+});
+
+describe('a milestone\'s note belongs to the move that carried it (finder, E-1 L2)', () => {
+  test('a move carrying an EMPTY note clears the one before it; a move carrying none keeps it — which is why the app now always sends one', async (t) => {
+    if (needDb(t)) return; const app = serve();
+    try {
+      const req = await hired(app);
+      const v = (await put(app, customer, req, THREE)).json().structureVersion as string;
+      assert.equal((await accept(app, contractor, req, v)).statusCode, 200);
+      const s1 = (await get(app, contractor, req)).json().stages[0].id as string;
+      const noteOf = async () => (await get(app, customer, req)).json().stages[0].note as string;
+      assert.deepEqual((await move(app, contractor, req, s1, 'inProgress', 'بدأنا الحفر')).json(), { status: 'inProgress' });
+      assert.equal(await noteOf(), 'بدأنا الحفر', 'CONTROL: the note is read back');
+      const emptyNote = await app.inject({ method: 'POST', url: `/api/v1/requests/${req}/plan/stages/${s1}/move`,
+        headers: contractor.headers, payload: { next: 'submitted', note: '' } });
+      assert.deepEqual(emptyNote.json(), { status: 'submitted' });
+      assert.equal(await noteOf(), '', 'an empty note left the last one standing');
+      // The customer hands it back with a complaint; the contractor resubmits sending NO note.
+      assert.deepEqual((await move(app, customer, req, s1, 'inProgress', 'الصب غير مطابق')).json(), { status: 'inProgress' });
+      assert.deepEqual((await move(app, contractor, req, s1, 'submitted')).json(), { status: 'submitted' });
+      assert.equal(await noteOf(), 'الصب غير مطابق', 'a move carrying no note keeps the one before: the customer\'s words on the contractor\'s resubmission — what the app sent until this fix');
     } finally { await app.close(); }
   });
 });

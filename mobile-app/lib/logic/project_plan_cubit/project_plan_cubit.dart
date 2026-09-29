@@ -135,9 +135,10 @@ class ProjectPlanCubit extends Cubit<ProjectPlanStates> {
   /// which buttons to draw. The security model for this feature is mutual
   /// visibility: every move either side makes shows up on the other side's
   /// screen, so a party who moves a stage they had no business moving is
-  /// immediately visible to the person it affects. With no Firebase Auth there
-  /// is nothing stronger available, and pretending otherwise would be worse
-  /// than saying it plainly.
+  /// immediately visible to the person it affects. On Firestore, with no
+  /// Firebase Auth, there is nothing stronger available, and pretending
+  /// otherwise would be worse than saying it plainly. On the API every door
+  /// checks which party is calling; these still only decide what is drawn.
   bool get isCustomer => viewerPhone.isNotEmpty && viewerPhone == customerPhone;
 
   bool get isContractor =>
@@ -288,9 +289,14 @@ class ProjectPlanCubit extends Cubit<ProjectPlanStates> {
 
   /// Moves one stage forward (or hands a submitted stage back).
   ///
-  /// One read plus one write, in a transaction — see
+  /// On Firestore: one read plus one write, in a transaction — see
   /// [ProjectPlanFirestore.updateStageStatus] for why that read is worth
-  /// paying for here.
+  /// paying for here — and the screen mirrors what it wrote. On a store that
+  /// completes the project itself (the API): E4, then the schedule read back
+  /// ([_readBack]), because what the door did inside the move is the server's
+  /// to say — whether the project is now complete, by a rule with a clause a
+  /// mirror would miss; the stamp by the server's clock; the note as it kept
+  /// it (finder, E-1 M1).
   Future<bool> advanceStage(
     ProjectStage stage,
     StageStatus next, {
@@ -320,11 +326,10 @@ class ProjectPlanCubit extends Cubit<ProjectPlanStates> {
       if (photos.isNotEmpty) {
         stage.photos = <String>[...photos.take(ProjectStage.maxStagePhotos)];
       }
-      // A store that completes the project itself did it inside this move — the
-      // request, the hire and the contractor's count (0060) — so the schedule on
-      // screen says so in the same state.
-      if (_store.completesTheProject && plan.isComplete) plan.jobRecorded = true;
       emit(ProjectPlanReady(plan: plan));
+      // Never predicted: a store that completes the project itself says whether
+      // this move did, and what else it kept.
+      if (_store.completesTheProject) await _readBack();
 
       // The last stage going paid is the moment the job is actually finished,
       // and the only completion signal this app has. Best-effort and never
@@ -340,6 +345,22 @@ class ProjectPlanCubit extends Cubit<ProjectPlanStates> {
       if (isClosed) return false;
       emit(current.copyWith(clearBusy: true, actionError: _describeError(e)));
       return false;
+    }
+  }
+
+  /// The schedule read again after a move on a store that completes the
+  /// project itself, and shown as the server holds it. Best-effort: the move
+  /// has committed, and a failed read must not report it as failed. The screen
+  /// then keeps the move's own mirror, which on the API never claims a
+  /// completion — [ProjectPlan.isComplete] is the server's word there — and the
+  /// next open reads the rest.
+  Future<void> _readBack() async {
+    try {
+      final ProjectPlan? fresh = await _store.fetch();
+      if (isClosed || fresh == null) return;
+      emit(ProjectPlanReady(plan: fresh));
+    } catch (e, s) {
+      _logError('_readBack', e, s);
     }
   }
 
@@ -364,10 +385,11 @@ class ProjectPlanCubit extends Cubit<ProjectPlanStates> {
 
   /// Records one side's rating of the other for this project.
   ///
-  /// Two writes, in the order that matters: the rating lands on the other
-  /// party's user document first, and only then is the plan flagged. A flag
-  /// written first would suppress the prompt forever for a rating that never
-  /// got stored.
+  /// On Firestore, two writes, in the order that matters: the rating lands on
+  /// the other party's user document first, and only then is the plan flagged.
+  /// A flag written first would suppress the prompt forever for a rating that
+  /// never got stored. On the API the review is the record, and
+  /// [PlanStore.markRated] writes nothing.
   ///
   /// Returns `true` only once both have landed.
   Future<bool> _submitRating(double rate, {required bool asCustomer}) async {
