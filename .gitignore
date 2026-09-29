@@ -125,6 +125,6 @@ docs/saip/screens/
 # node_modules directory with the symlink, deleting the install (29 Sep).
 backend/*/node_modules
 
-# `packages/*/node_modules/` above does not reach here, and a new deployable
-# under `apps/` would otherwise commit its dependencies.
+# One level deeper, for a package nested inside a backend directory — there is
+# none today; the rule above stops at backend/<package>/node_modules.
 backend/*/*/node_modules

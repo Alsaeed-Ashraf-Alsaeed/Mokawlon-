@@ -41,6 +41,10 @@ export async function writeReview(
     switch (e?.constraint) {
       case 'not_hired': return { outcome: 'not_hired' };
       case 'already_reviewed': return { outcome: 'already_reviewed' };
+      // The race (rev, H6-1 B): two sends for one job pass the door's check before either commits,
+      // and the partial unique index that IS the once-per-job rule refuses the second when the
+      // first commits. The same answer as the door's own refusal.
+      case 'reviews_once_per_job': return { outcome: 'already_reviewed' };
       case 'review_self': return { outcome: 'self' };
       case 'review_rate': return { outcome: 'bad_rate' };
       case 'criteria_unknown': return { outcome: 'bad_criteria' };

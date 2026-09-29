@@ -2,7 +2,7 @@
 --
 -- `can_review` (0070) is SECURITY INVOKER: it reads `reviews` through `reviews_read`, which hides a
 -- taken-down row (deleted_at, set by O3's takedown) from its own rater. `review_write` (0271) is a
--- definer and counts every non-legacy row. So after a takedown F2, B7 and E1 all said "you may
+-- definer and counts every non-legacy row. So after a takedown F2 and B7 both said "you may
 -- review", and F1 then refused with `already_reviewed` — measured by the reviewer as mokawlon_app:
 -- F2 {review:null, canReview:true}, F1 409, can_review true as the app and false as the owner. The
 -- app offered a review it could never file, then said it was recorded, on every visit.
@@ -10,7 +10,7 @@
 -- ONE RULE, ONE IMPLEMENTATION. `review_written_by_me(engagement)` answers, for the CALLER only,
 -- whether a non-legacy review of theirs exists for that engagement — taken down or not. The door
 -- asks it; `can_review` asks it whenever the rater is the caller, which is every product caller
--- (F2, B7 and E1 all pass app_account_id()). A definer that took any rater would answer "has X
+-- (each passes app_account_id() as the rater). A definer that took any rater would answer "has X
 -- reviewed that job"; this one names no rater, so it tells the caller only about themselves.
 --
 -- DECIDED (small; recorded in docs/YOUR-STEPS.md): a review a moderator took down is still the
@@ -22,8 +22,10 @@
 -- granted to the app here, and `review_write` is granted to the app again after its replace.
 -- `can_review` stays an invoker: its replace keeps its grants (the trigger takes only PUBLIC and
 -- mokawlon_ro from an invoker). The WORKER is not granted the helper: no function, policy, view or
--- worker path calls `can_review` (measured 28 Sep), so it needs none — and a worker path that one
--- day asks `can_review` fails loudly on this missing grant rather than reading a wrong answer.
+-- worker path calls `can_review` (measured 28 Sep), so it needs none. A worker path that one day
+-- asks `can_review` fails loudly, and before it reaches the helper: `can_review` reads
+-- `engagement_parties`, on which the worker holds no SELECT (42501 — the reviewer's probe,
+-- 29 Sep). So the worker's EXECUTE on `can_review` itself, kept through this replace, is unusable.
 
 CREATE FUNCTION review_written_by_me(p_engagement uuid) RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$

@@ -1131,12 +1131,14 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
 
   /// Asks the review store where the owner stands on reviewing [approved]'s
   /// contractor for this project. A store that cannot be asked offers nothing:
-  /// the card then says the project is done, which is true either way.
+  /// the card then says the project is done, which is true either way — and the
+  /// failure is logged, so a review hidden by it leaves a trace (rev, H6-1 G).
   Future<void> _askReviewStanding(ServiceApplication approved) async {
     ReviewStanding standing;
     try {
       standing = await _usersCubit.reviewStandingOn(widget.askedService, approved);
-    } catch (_) {
+    } catch (e) {
+      debugPrint('applications_section: the review store could not be asked: $e');
       standing = ReviewStanding.none;
     }
     if (!mounted) return;

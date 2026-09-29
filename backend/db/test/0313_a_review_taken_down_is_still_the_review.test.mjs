@@ -65,6 +65,8 @@ test('THE CATALOGUE: the helper is a stable definer with its search path, runnab
   assert.equal(h.acl, '{mokawlon_owner=X/mokawlon_owner,mokawlon_app=X/mokawlon_owner}');
   const { rows: [c] } = await db.query(`SELECT prosecdef, proacl::text AS acl FROM pg_proc WHERE proname = 'can_review'`);
   assert.equal(c.prosecdef, false, 'a definer can_review would answer about any rater');
+  // The replace KEPT can_review's grants — that is what this pins. The worker's EXECUTE among them is
+  // unusable (can_review reads engagement_parties, which the worker cannot: 42501), not a need.
   assert.equal(c.acl, '{mokawlon_owner=X/mokawlon_owner,mokawlon_app=X/mokawlon_owner,mokawlon_worker=X/mokawlon_owner}');
   const { rows: [w] } = await db.query(`SELECT proacl::text AS acl FROM pg_proc WHERE proname = 'review_write'`);
   assert.equal(w.acl, '{mokawlon_owner=X/mokawlon_owner,mokawlon_app=X/mokawlon_owner}', 'the event trigger takes a replaced definer\'s grants; 0313 gives the door back');

@@ -252,9 +252,14 @@ void main() {
     expect(find.text('شكرًا، تم تسجيل تقييمك لـ مقاول.'), findsOneWidget);
   });
 
-  testWidgets('WHILE THE WORK IS UNDER WAY, a store that addresses the contractor by account promises the review in the card\'s caption; one keyed by phone does not (the control)', (WidgetTester tester) async {
-    await _pump(tester, _Owner(_Quotes(<ServiceApplication>[_hired()]), _Reviews(byAccount: true)), project: _inProgress());
+  testWidgets('WHILE THE WORK IS UNDER WAY, a store that addresses the contractor by account promises the review in the card\'s caption — and is not asked where the customer stands, which only a completed project reads; one keyed by phone does not promise it (the control)', (WidgetTester tester) async {
+    final _Reviews byAccount = _Reviews(byAccount: true);
+    await _pump(tester, _Owner(_Quotes(<ServiceApplication>[_hired()]), byAccount), project: _inProgress());
     expect(find.textContaining('ويمكنك تقييمه'), findsOneWidget);
+    // Asked only once the project is done (rev, H6-1 A). Nothing on this card reads the answer, so
+    // no assertion about the screen sees a question asked early — only the count does: one more F2
+    // per view on the API, one more billed read on Firestore.
+    expect(byAccount.asked, isEmpty);
     await _pump(tester, _Owner(_Quotes(<ServiceApplication>[_hired()]), _Reviews(byAccount: false)), project: _inProgress());
     expect(find.textContaining('ويمكنك تقييمه'), findsNothing);
   });
