@@ -1,7 +1,63 @@
 // منصة مقاولون — the worker's loop without a database (18a).
-import { test, describe } from 'node:test';
+import { test, describe, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { errorClass, runSweeps, startWorker, SWEEPS } from '../src/worker.ts';
+
+/** A few turns of the event loop: every fake here answers at once, so queued work runs in them. */
+async function turns(n: number): Promise<void> {
+  for (let i = 0; i < n; i++) await new Promise<void>((r) => setImmediate(r));
+}
+
+/** Until `done`, by turns of the event loop and never by the clock — or fails, saying what. */
+async function until(done: () => boolean, what: string): Promise<void> {
+  for (let i = 0; i < 10_000; i++) {
+    if (done()) return;
+    await new Promise<void>((r) => setImmediate(r));
+  }
+  assert.fail(`never: ${what}`);
+}
+
+/**
+ * A database for the schedule: every sweep answers 0 at once, so the first sweep is asked once a
+ * round — `started` counts ROUNDS, not batches — and a round's last step is the identity claim,
+ * which `ended` counts. `hold` keeps the first round open until it resolves; `adsOnce` has the
+ * second sweep handle one row a round, so the round has something to report.
+ */
+function countingDb(opts: { hold?: Promise<void>; adsOnce?: boolean } = {}) {
+  const c = { started: 0, ended: 0 };
+  let adsAsked = 0;
+  const db = {
+    async query(sql: string) {
+      if (sql === SWEEPS[0].sql) {
+        c.started++;
+        if (opts.hold && c.started === 1) await opts.hold;
+      }
+      if (sql.includes("'nafath.assert'")) c.ended++;
+      if (opts.adsOnce && sql === SWEEPS[1].sql) return { rows: [{ n: adsAsked++ % 2 === 0 ? 1 : 0 }] };
+      return { rows: [{ n: 0 }] };
+    },
+  };
+  return { db, c };
+}
+
+/**
+ * Runs `body` on node:test's mock clock, recording the delay of every setTimeout made while it
+ * runs and counting the clearTimeouts. The recorders wrap the MOCKED functions and are taken off
+ * before the test ends, so node's own restore puts the real timers back.
+ */
+async function heldClock(t: TestContext, body: (clock: { asked: number[]; cleared: number }) => Promise<void>): Promise<void> {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const set = globalThis.setTimeout, clear = globalThis.clearTimeout;
+  const clock = { asked: [] as number[], cleared: 0 };
+  globalThis.setTimeout = ((fn: () => void, ms?: number) => { clock.asked.push(ms ?? 0); return set(fn, ms); }) as typeof setTimeout;
+  globalThis.clearTimeout = ((id?: Parameters<typeof clearTimeout>[0]) => { clock.cleared++; clear(id); }) as typeof clearTimeout;
+  try {
+    await body(clock);
+  } finally {
+    globalThis.setTimeout = set;
+    globalThis.clearTimeout = clear;
+  }
+}
 
 describe('the worker loop', () => {
   test('each sweep runs until it answers 0, and one failing does not stop the rest', async () => {
@@ -31,31 +87,6 @@ describe('the worker loop', () => {
     assert.ok(!heard[0].includes('966500000000'));
   });
 
-  test('rounds repeat, never overlap, and stop', async () => {
-    let running = 0, overlapped = false, rounds = 0;
-    const db = {
-      async query() {
-        running++; if (running > 1) overlapped = true;
-        await new Promise((r) => setTimeout(r, 2));
-        running--;
-        return { rows: [{ n: 0 }] };
-      },
-    };
-    const wrapped = { async query(sql: string) { if (sql === SWEEPS[0].sql) rounds++; return db.query(); } };
-    const stop = startWorker(wrapped, 15, () => {});
-    // Until the second round STARTS, or 5 s — the property is that rounds repeat, not that they
-    // repeat within a window. A fixed 150 ms failed the pre-push hook at a load average of 127 on
-    // 29 September: one round, with nothing wrong but the machine's other work.
-    const deadline = Date.now() + 5000;
-    while (rounds < 2 && Date.now() < deadline) await new Promise((r) => setTimeout(r, 10));
-    stop();
-    const after = rounds;
-    await new Promise((r) => setTimeout(r, 60));
-    assert.ok(after >= 2, `only ${after} round(s) in 5 s at a 15 ms interval`);
-    assert.equal(rounds, after, 'a round ran after stop');
-    assert.equal(overlapped, false, 'two rounds ran at once');
-  });
-
   test('a failure is named by its kind, never its values: a code, a dropped connection, or a class', () => {
     assert.equal(errorClass(Object.assign(new Error('x +966500000000'), { code: '40P01' })), '40P01');
     assert.equal(errorClass(new Error('Connection terminated unexpectedly')), 'connection');
@@ -63,14 +94,82 @@ describe('the worker loop', () => {
     assert.equal(errorClass(null), 'unknown');
   });
 
-  test('a report that throws does not end the process or the schedule', async () => {
-    let rounds = 0;
-    const db = { async query(sql: string) { if (sql === SWEEPS[0].sql) rounds++; return { rows: [{ n: 1 }] }; } };
-    let answered = 0;
-    const db2 = { async query(sql: string) { const r = await db.query(sql); answered++; return answered % 2 ? r : { rows: [{ n: 0 }] }; } };
-    const stop = startWorker(db2, 10, () => { throw new Error('the log is gone'); });
-    await new Promise((r) => setTimeout(r, 100));
-    stop();
-    assert.ok(rounds >= 2, `the schedule stopped after a throwing report (${rounds} round)`);
+  // THE SCHEDULE, on the clock production runs: node:test's mock timers stand in for setTimeout
+  // and clearTimeout, and `heldClock` records the delay of every setTimeout the worker makes and
+  // counts its clearTimeouts. So each assertion below is about what a round ASKS for, not about
+  // how busy the machine is (rev, H6-2 HARNESS): a fixed 150 ms window failed the pre-push hook
+  // at a load average of 127, and a 5 s one let a round asked for 100 times too late pass.
+  test('the next round is asked for exactly one interval out, once the last one ENDS — never while it runs', async (t) => {
+    await heldClock(t, async (clock) => {
+      let release!: () => void;
+      const { db, c } = countingDb({ hold: new Promise<void>((r) => { release = r; }) });
+      const stop = startWorker(db, 15, () => {});
+      await until(() => c.started === 1, 'the first round started');
+      t.mock.timers.tick(1_000);
+      await turns(20);
+      assert.deepEqual(clock.asked, [], 'the next round was asked for while this one was still running');
+      assert.equal(c.started, 1, 'a second round started while the first was still running');
+      release();
+      await until(() => c.ended === 1, 'the first round ended');
+      await turns(5);
+      assert.deepEqual(clock.asked, [15], 'the next round, one interval out, asked for when the round ended');
+      t.mock.timers.tick(14);
+      await turns(20);
+      assert.equal(c.started, 1, 'the next round came before one interval had passed since the last one ended');
+      t.mock.timers.tick(1);
+      await until(() => c.ended === 2, 'the second round, at exactly the interval');
+      await turns(5);
+      t.mock.timers.tick(15);
+      await until(() => c.ended === 3, 'and a third: rounds repeat');
+      await turns(5);
+      assert.deepEqual(clock.asked, [15, 15, 15]);
+      assert.equal(c.started, 3, 'CONTROL: a round is one ask of the first sweep, which answers 0 — rounds, not batches');
+      stop();
+      assert.equal(clock.cleared, 1, 'stop clears the round asked for');
+    });
+  });
+
+  test('no round after stop: stopped mid-round, nothing is asked for when that round ends; stopped between rounds, the round asked for is cleared and never runs', async (t) => {
+    await heldClock(t, async (clock) => {
+      let release!: () => void;
+      const held = countingDb({ hold: new Promise<void>((r) => { release = r; }) });
+      const stopMidRound = startWorker(held.db, 15, () => {});
+      await until(() => held.c.started === 1, 'the round started');
+      stopMidRound();
+      release();
+      await until(() => held.c.ended === 1, 'the round in flight finished its work');
+      await turns(5);
+      assert.deepEqual(clock.asked, [], 'a round was asked for after a stop made mid-round');
+      t.mock.timers.tick(10_000);
+      await turns(20);
+      assert.equal(held.c.started, 1, 'a round ran after a stop made mid-round');
+
+      const idle = countingDb();
+      const stopBetween = startWorker(idle.db, 15, () => {});
+      await until(() => idle.c.ended === 1, 'the round ended');
+      await turns(5);
+      assert.deepEqual(clock.asked, [15], 'CONTROL: the idle worker asked for its next round');
+      stopBetween();
+      assert.equal(clock.cleared, 1, 'the round asked for was not cleared');
+      t.mock.timers.tick(10_000);
+      await turns(20);
+      assert.equal(idle.c.started, 1, 'a round ran after a stop made between rounds');
+    });
+  });
+
+  test('a report that throws does not end the process or the schedule — counted in rounds', async (t) => {
+    await heldClock(t, async (clock) => {
+      const { db, c } = countingDb({ adsOnce: true });
+      let reports = 0;
+      const stop = startWorker(db, 10, () => { reports++; throw new Error('the log is gone'); });
+      await until(() => reports === 1, "the first round's report threw");
+      await turns(5);
+      assert.deepEqual(clock.asked, [10], 'the next round was still asked for');
+      t.mock.timers.tick(10);
+      await until(() => c.started === 2, 'a second round, after a report that threw');
+      await until(() => reports === 2, "the second round's report threw too");
+      stop();
+      assert.equal(c.started, 2, 'CONTROL: two rounds, counted as rounds');
+    });
   });
 });
