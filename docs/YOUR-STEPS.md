@@ -2,8 +2,9 @@
 
 ## Answered on 29 September 2026
 
-Nine items, put to you on the decisions page the same day and answered there. The answers were read
-back from the page; your notes are quoted as you typed them.
+Nine items, put to you on the decisions page the same day and answered there, and the two follow-ups
+they raised, answered there the same afternoon. The answers were read back from the page; your notes
+are quoted as you typed them.
 
 | item | your answer | what happens |
 |---|---|---|
@@ -14,8 +15,8 @@ back from the page; your notes are quoted as you typed them.
 | a review a moderator took down (decided 28 September) | **keep** | as built (0313) |
 | a migrated photograph on an edit (decided 27 September) | **keep** | as built (0302) |
 | the projects board: open projects only (decided 27 September) | **change** — "add cloded tab" | to build: the board gains a tab of closed projects («المغلقة») beside the open ones, in the app and on the website. A closed project still takes no quote |
-| who posted a project (decided 27 September) | **change** — "people should see at least some data in public" | which details are shown is a disclosure, so it is asked as a follow-up on the decisions page. Until you answer, nothing about the poster is shown, as now |
-| a project's description (decided 27 September, from your answer AM) | **change** — "it should be in the search engin" — this reverses AM (12 September) | to build: the description, and the form's free-text answers with it, are shown to everyone and reach search engines. One detail is asked as a follow-up on the decisions page: a description can carry a phone number (the 12 September count found one in the six projects then posted) |
+| who posted a project (decided 27 September) | **change** — "people should see at least some data in public"; follow-up answered: **a · first name only** | to build: the board card and the project page show the poster's first name — the first word of their account name — and no photo. Nothing else about them: the city, district and site photographs already on the page are the project's |
+| a project's description (decided 27 September, from your answer AM) | **change** — "it should be in the search engin" — this reverses AM (12 September); follow-up answered: **a · publish every description as typed** | to build: the description, and the form's free-text answers with it, are shown to everyone and reach search engines — a phone number a customer typed into one included (the 12 September count found one in the six projects then posted). Recommended was b, holding back only those; your call, recorded |
 
 ## Decided on 17 September 2026
 
@@ -78,7 +79,7 @@ taken; each is cheap to reverse while nothing is live, and none widens what the 
 |---|---|---|
 | a migrated photograph on an edit | **kept by its address** — a seller editing an old listing, property, announcement or project keeps the photographs Firebase had, without picking them again | On Firebase a seller edits without re-picking; without this, an old advert could not carry its photographs through its first edit on the new platform, and the seller would have had to pick every one again. Built (0302, H4i). Reversing it means sellers re-pick every old photograph on their first edit |
 | the projects board in the new app | **open projects only** (**changed by you 29 September 2026**: a closed tab, see the top), as the new website's board already is. The Firebase app's «الكل» and «المغلقة» chips do not come to the new app's board. The customer still sees every project of theirs in «طلباتي», and a contractor still reaches the projects they quoted on from «عروضي» | A closed or finished project cannot take a quote, and the new platform's board was built open-only on purpose (its view holds open rows alone). Reversing it is a change to that view and its sort, then the two chips come back — about a day |
-| who posted a project | **not shown** (**changed by you 29 September 2026**: some details public, which ones asked as a follow-up — see the top) on the public board or the public project page in the new app — no name, no photo — as on the new website's project pages. The Firebase app shows both on the card and the page | The new platform withholds who posted a project from people who have not dealt with them; the customer's identity reaches a contractor with the hire. Reversing it is one join and two fields, but it is a disclosure: say so if you want the names back |
+| who posted a project | **not shown** (**changed by you 29 September 2026**: the poster's first name is shown — see the top) on the public board or the public project page in the new app — no name, no photo — as on the new website's project pages. The Firebase app shows both on the card and the page | The new platform withholds who posted a project from people who have not dealt with them; the customer's identity reaches a contractor with the hire. Reversing it is one join and two fields, but it is a disclosure: say so if you want the names back |
 | a project's description | **only for a signed-in contractor** (**changed by you 29 September 2026**, see the top) — your answer AM (12 September), built in H5-0a (migration 0305) now that sign-in exists on the new platform. The free-text answers to the form's questions («ملاحظات على الوصول», «النقل من», …) go with it, since a number typed there is a number typed into the description. A visitor, a search engine and a signed-in customer see the project's trades, city, budget and date, and a line saying the description is for signed-in contractors. A project's page address is made from its trade and city, never from its description (a first version used the description's opening words and so put them in the sitemap; fixed before anything went live) | The page stays indexed, as the AM note below says; only the description is gated. What it costs: a customer browsing other people's projects does not read their descriptions either — AM said contractors. A customer always reads their own. **Worth knowing:** "contractor" is chosen by the person at sign-up, so the gate keeps the description from search engines and signed-out visitors, not from somebody willing to register as a contractor |
 
 ## Asked 28 September 2026 — answered 29 September
