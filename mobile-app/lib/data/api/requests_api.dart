@@ -12,9 +12,10 @@ import 'trades_api.dart';
 /// The projects board's public reads against the API (H5-0b): D1, the board, and D2, one project —
 /// answering the SAME [QueryPage] rows and [AskedService] the cubit and the widgets already take.
 ///
-/// BOTH ASK AS WHOEVER IS SIGNED IN, and as a guest when nobody is (`authIfSignedIn`): the server
-/// gives a project's description to a contractor and the project's own customer only (0305), so the
-/// same call answers differently by caller, and a lapsed sign-in must still get the board. Every row
+/// BOTH ASK AS WHOEVER IS SIGNED IN, and as a guest when nobody is (`authIfSignedIn`): the board
+/// leaves out the customers the caller blocked, and D2 shows a party its project after the board, so
+/// the same call answers differently by caller — and a lapsed sign-in must still get the board. The
+/// description is everyone's (0316). Every row
 /// passes through [requestJsonFromBoard]; the table there is the whole contract. `exhausted` is the
 /// ABSENCE of `nextCursor` — the server's verdict — and the cursor is carried back opaquely.
 class RequestsApi implements RequestsReads {
@@ -111,9 +112,9 @@ class RequestsApi implements RequestsReads {
 }
 
 /// A board card (D1) or a project's page (D2) → the document shape `AskedService.fromJson` reads,
-/// plus the public reads' own fields (`apiId`, `detailsWithheld`, `photoCount`, `districtId`),
-/// which `fromJson` reads and `toJson` never writes. One table:
-///   id → apiId · details → serviceDetails, and `null` → '' with detailsWithheld · publishedAt →
+/// plus the public reads' own fields (`apiId`, `photoCount`, `districtId`), which `fromJson` reads
+/// and `toJson` never writes. One table:
+///   id → apiId · details → serviceDetails (a `null`, which no server sends since 0316, → '') · publishedAt →
 ///   date · cityId → location (the city's name) · districtId as is · trades → services (the
 ///   catalogue's labels, in the customer's order; an id it does not hold is dropped) · status:
 ///   D2's — `open` on the board, and `closed`, `inProgress` or `completed` when one of a project's
@@ -135,8 +136,6 @@ Map<String, dynamic> requestJsonFromBoard(Map<String, dynamic> a, PlaceNames nam
     'customerImageUrl': '',
     'customerPhone': '',
     'serviceDetails': details is String ? details : '',
-    // Withheld is `null` on the wire, never an absent key and never '' (0305).
-    'detailsWithheld': details == null,
     'date': a['publishedAt'] ?? '',
     'location': names.cityName(a['cityId']),
     'districtId': a['districtId'],

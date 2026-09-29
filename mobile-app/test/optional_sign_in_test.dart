@@ -3,7 +3,8 @@
 // المؤلف: السيد بدير
 //
 // The OPTIONAL sign-in (H5-0b-2a): a public read whose answer depends on who asks — the projects
-// board and a project's page, whose description is a contractor's to read (0305). The bearer goes
+// board, which leaves out the caller's blocked customers, and a project's page, which a party opens
+// after it leaves the board. (The description was the first reason; it is public since 0316.) The bearer goes
 // when there is a session and nothing goes when there is not; the refresh rules are the signed
 // path's. What differs is the end: a session the refresh or the database ends is ended as ever —
 // the store cleared, the end reported once — and the request is then asked again AS A GUEST, once,

@@ -83,9 +83,9 @@ class _Server {
 List<AskedService> _models(QueryPage page) => page.wellFormed.map((PageRow r) => AskedService.fromJson(r.data)).toList();
 
 void main() {
-  test('A GUEST: GET /requests with no bearer; the description WITHHELD, told apart from empty; the trades as labels, the city as its name; no customer on the row', () async {
+  test('A GUEST: GET /requests with no bearer; the description as the server gave it, blank as blank; the trades as labels, the city as its name; no customer on the row', () async {
     final _Server s = _Server(pages: <Map<String, dynamic>>[
-      <String, dynamic>{'items': <dynamic>[_card(_p1), _card(_p2, details: '')], 'nextCursor': null},
+      <String, dynamic>{'items': <dynamic>[_card(_p1, details: _brief), _card(_p2, details: '')], 'nextCursor': null},
     ]);
     final QueryPage page = await s.api().fetchBoard(reset: true);
     final http.Request get = s.boardCalls.single;
@@ -94,9 +94,8 @@ void main() {
     expect(page.exhausted, isTrue);
     final List<AskedService> rows = _models(page);
     expect(rows.map((AskedService r) => r.apiId), <String>[_p1, _p2]);
-    // Withheld (null on the wire) and empty ('') are two different facts, and the model keeps both.
-    expect(<Object>[rows[0].detailsWithheld, rows[0].serviceDetails], <Object>[true, '']);
-    expect(<Object>[rows[1].detailsWithheld, rows[1].serviceDetails], <Object>[false, '']);
+    // The description is everyone's since 0316; a customer who wrote nothing reads as nothing.
+    expect(rows.map((AskedService r) => r.serviceDetails), <String>[_brief, '']);
     expect(rows[0].services, <String>['سباكة']);
     expect(rows[0].location, 'الرياض');
     expect(<String>[rows[0].customerName, rows[0].customerImageUrl, rows[0].customerPhone], <String>['', '', '']);
@@ -105,13 +104,13 @@ void main() {
     expect(<Object>[rows[0].budgetMax, rows[0].isUrgent, rows[0].applicationsCount, rows[0].views], <Object>[15000, true, 2, 11]);
   });
 
-  test('A CONTRACTOR: the bearer goes, and the description the server gave is the description', () async {
+  test('SIGNED IN: the bearer goes, and the description the server gave is the description', () async {
     final _Server s = _Server(signedIn: true, pages: <Map<String, dynamic>>[
       <String, dynamic>{'items': <dynamic>[_card(_p1, details: _brief)], 'nextCursor': null},
     ]);
     final List<AskedService> rows = _models(await s.api().fetchBoard(reset: true));
     expect(s.boardCalls.single.headers['authorization'], 'Bearer acc');
-    expect(<Object>[rows.single.detailsWithheld, rows.single.serviceDetails], <Object>[false, _brief]);
+    expect(rows.single.serviceDetails, _brief);
   });
 
   test('«تناسب خدماتي»: the labels go as ids, repeated; a label the catalogue does not hold is dropped, and when NONE is held no `trades` is sent at all', () async {
@@ -164,7 +163,7 @@ void main() {
   test('ONE PROJECT (D2): the photographs, the answers and the district, as whoever asks — and a project not on the board is null', () async {
     final _Server s = _Server(signedIn: true)
       ..detail = <String, dynamic>{
-        ..._card(_p1, details: null, trades: <int>[9, 3]), 'districtId': 591,
+        ..._card(_p1, details: _brief, trades: <int>[9, 3]), 'districtId': 591,
         'sitePhotos': <String>['https://files.mokawlon.com/public/images/s.webp'],
         'inspirationPhotos': <String>['https://files.mokawlon.com/public/images/i.webp'],
         'specs': <String, dynamic>{'floors': 2}, 'projectTypeKey': 'bathroom', 'contractScope': 'supplyAndInstall',
@@ -172,8 +171,8 @@ void main() {
     final AskedService? one = await s.api().fetchOne(_p1);
     expect(one, isNotNull);
     expect(s.requests.lastWhere((http.Request r) => r.url.path.endsWith('/requests/$_p1')).headers['authorization'], 'Bearer acc');
-    expect(<Object?>[one!.apiId, one.detailsWithheld, one.districtId, one.projectType, one.contractScope],
-        <Object?>[_p1, true, 591, 'bathroom', 'supplyAndInstall']);
+    expect(<Object?>[one!.apiId, one.serviceDetails, one.districtId, one.projectType, one.contractScope],
+        <Object?>[_p1, _brief, 591, 'bathroom', 'supplyAndInstall']);
     expect(one.services, <String>['كهرباء', 'سباكة'], reason: 'the customer\'s order');
     expect(<int>[one.images.length, one.inspirationImages.length, one.photoTotal], <int>[1, 1, 1]);
     expect(one.specs, <String, dynamic>{'floors': 2});
@@ -200,13 +199,14 @@ void main() {
     expect(<Object>[card.status, card.isOpen], <Object>[AskedServiceStatus.open, true], reason: 'D1 sends no status, and its rows are open');
   });
 
-  test('THE MODEL never writes what only the API sends: detailsWithheld and photoCount stay off `toJson`, the Firestore write', () {
-    final AskedService r = AskedService.fromJson(<String, dynamic>{'serviceDetails': '', 'detailsWithheld': true, 'photoCount': 3, 'date': 'x'});
-    expect(<Object>[r.detailsWithheld, r.photoCount], <Object>[true, 3]);
-    expect(r.toJson().keys.where((String k) => k == 'detailsWithheld' || k == 'photoCount'), isEmpty);
+  test('THE MODEL never writes what only the API sends: photoCount stays off `toJson`, the Firestore write — and a `null` description, which no server sends since 0316, reads as none', () {
+    final AskedService r = AskedService.fromJson(<String, dynamic>{'serviceDetails': '', 'photoCount': 3, 'date': 'x'});
+    expect(r.photoCount, 3);
+    expect(r.toJson().keys.where((String k) => k == 'photoCount'), isEmpty);
+    expect(requestJsonFromBoard(_card(_p1), PlaceNames.fromJson(const <String, dynamic>{}), TradeNames(const <int, String>{}))['serviceDetails'], '');
     // And a Firestore document reads as it always did.
     final AskedService fs = AskedService.fromJson(<String, dynamic>{'serviceDetails': _brief, 'date': 'x', 'images': <String>['https://x/a.webp']});
-    expect(<Object>[fs.detailsWithheld, fs.photoCount, fs.photoTotal], <Object>[false, 0, 1]);
+    expect(<Object>[fs.photoCount, fs.photoTotal], <Object>[0, 1]);
     // The count is of SITE photographs (D1, `kind = 'site'`), so it is bounded like the gallery it
     // counts — six, not twelve — and a nonsense count reads as none.
     int count(Object n) => AskedService.fromJson(<String, dynamic>{'photoCount': n, 'date': 'x'}).photoCount;

@@ -122,8 +122,9 @@ class ApiClient {
   /// `token_expired` is refreshed once.
   ///
   /// [authIfSignedIn] is the OPTIONAL sign-in (H5-0b-2a), for a public read whose
-  /// answer depends on who asks — the projects board and a project's page, whose
-  /// description is a contractor's to read (0305). The bearer goes when there is a
+  /// answer depends on who asks — the projects board, which leaves out the caller's
+  /// blocked customers, and a project's page, which a party opens after the board.
+  /// The bearer goes when there is a
   /// session and nothing goes when there is not; the refresh rules are [auth]'s.
   /// What differs is the end: a session the refresh or the database ends is ended
   /// here as ever — cleared, reported — and the request is then asked again AS A

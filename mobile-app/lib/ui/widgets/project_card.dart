@@ -5,7 +5,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
 import '../../data/models/asked_service_model.dart';
-import '../../main.dart' show isGuestUser;
 import '../../styles/app_theme.dart';
 import 'asked_service_status.dart';
 import 'home/remote_image.dart';
@@ -14,7 +13,6 @@ import 'request/budget_chip.dart';
 import 'request/save_request_button.dart';
 import 'request/site_photos.dart';
 import 'request/trade_picker.dart';
-import 'request/withheld_details.dart';
 
 /// One published project (service request).
 ///
@@ -140,11 +138,6 @@ class ProjectCard extends StatelessWidget {
       askedService.photoTotal > 0 && (compact || !askedService.hasImages);
 
   Widget _description() {
-    // WITHHELD, NOT EMPTY (H5-0b; 0305): the line says so, where a blank card would read as a
-    // customer who wrote nothing.
-    if (askedService.detailsWithheld) {
-      return WithheldDetails(guest: isGuestUser, compact: true);
-    }
     final Widget text = Text(
       askedService.serviceDetails,
       textAlign: TextAlign.right,

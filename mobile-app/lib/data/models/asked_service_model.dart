@@ -346,13 +346,6 @@ class AskedService {
   List<String?> siteUploadIds;
   List<String?> inspirationUploadIds;
 
-  /// The API withheld [serviceDetails] from this reader (H5-0b, 0305): a project's description is a
-  /// contractor's and its own customer's to read, and anyone else is sent `null` — which lands here
-  /// as `true` with [serviceDetails] empty, so a screen can tell WITHHELD from a customer who wrote
-  /// nothing. `false` on Firestore, whose rows carry the text. Read by `fromJson`, never written by
-  /// [toJson].
-  bool detailsWithheld;
-
   /// How many SITE photographs the project carries — its [images], not its inspiration pictures —
   /// where the row carries a count and not the photos: the API's board card (D1, which counts
   /// `kind = 'site'`, the number a Firestore card and a project's page count). 0 on Firestore and
@@ -390,7 +383,6 @@ class AskedService {
     this.lng,
     List<String?>? siteUploadIds,
     List<String?>? inspirationUploadIds,
-    this.detailsWithheld = false,
     this.photoCount = 0,
   })  : status = status ??
             (isOpen ? AskedServiceStatus.open : AskedServiceStatus.closed),
@@ -648,8 +640,7 @@ class AskedService {
       lng: e['lng'] is num ? (e['lng'] as num).toDouble() : null,
       siteUploadIds: _uploadIdsFrom(e['siteUploadIds']),
       inspirationUploadIds: _uploadIdsFrom(e['inspirationUploadIds']),
-      // The public reads' (H5-0b): absent on every Firestore document — `false` and 0 there.
-      detailsWithheld: e['detailsWithheld'] == true,
+      // The public reads' (H5-0b): absent on every Firestore document — 0 there.
       photoCount: e['photoCount'] is num ? (e['photoCount'] as num).toInt().clamp(0, kMaxRequestImages) : 0,
     );
   }

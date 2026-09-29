@@ -2,11 +2,11 @@
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 //
-// The projects board's screens on a row the API answered (H5-0b-2c): no customer and, for anyone but
-// a contractor or the project's customer, no description (0305). The card names the job, says the
-// description is withheld and counts the photos it cannot show; the page reads the whole project
-// once, says who reads the description, shows no person, and shows none of the actions that would
-// aim a Firestore write at a phone the row does not have.
+// The projects board's screens on a row the API answered (H5-0b-2c): no customer, and the description
+// as everyone reads it (0316, the owner's answer of 29 September 2026). The card names the job, shows
+// the description and counts the photos it cannot show; the page reads the whole project once, takes
+// D2's description, shows no person, and shows none of the actions that would aim a Firestore write
+// at a phone the row does not have.
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
@@ -23,20 +23,19 @@ import 'package:real_state/ui/pages/full_asked_service_page.dart';
 import 'package:real_state/ui/widgets/moderation/moderation_menu.dart';
 import 'package:real_state/ui/widgets/project_card.dart';
 import 'package:real_state/ui/widgets/request/save_request_button.dart';
-import 'package:real_state/ui/widgets/request/withheld_details.dart';
 
 const String _id = '01a0c1d2-0000-7000-8000-00000000dd01';
 const String _brief = 'ترميم مطبخ كامل مع تغيير البلاط';
-// The two lines, written out — not read back from `WithheldDetails.textFor`, which is the code under
-// test: a test that asked it for the expected text could not see the two swapped.
+// The lines 0305 made the app say where the description was withheld. Written out, so a test can
+// say they are gone rather than trusting a widget that no longer exists to have taken them along.
 const String _guestLine = 'سجّل دخولك كمقاول لقراءة وصف المشروع';
 const String _customerLine = 'وصف المشروع يظهر للمقاولين فقط';
 
-/// A row as `RequestsApi` builds one from D1: no customer, the API's address.
-AskedService _row({bool withheld = true, List<String> services = const <String>['سباكة', 'كهرباء']}) =>
+/// A row as `RequestsApi` builds one from D1: no customer, the API's address, the description.
+AskedService _row({String details = _brief, List<String> services = const <String>['سباكة', 'كهرباء']}) =>
     AskedService.fromJson(<String, dynamic>{
       'apiId': _id, 'customerName': '', 'customerImageUrl': '', 'customerPhone': '',
-      'serviceDetails': withheld ? '' : _brief, 'detailsWithheld': withheld,
+      'serviceDetails': details,
       'date': '2026-09-24T10:00:00.000Z', 'location': 'الرياض', 'isOpen': true, 'status': 'open',
       'services': services, 'photoCount': 3, 'budgetMin': 5000, 'budgetMax': 15000,
     });
@@ -126,32 +125,27 @@ void main() {
   tearDown(() => isGuestUser = wasGuest);
 
   group('the board card', () {
-    testWidgets('A WITHHELD row: the job named where the customer was, the withheld line said, and the photos COUNTED though none can show', (WidgetTester tester) async {
+    testWidgets('A GUEST\'s card: the job named where the customer was, the description itself, no withheld line, and the photos COUNTED though none can show', (WidgetTester tester) async {
       isGuestUser = true;
       await _pump(tester, Scaffold(body: ProjectCard(askedService: _row(), onTap: () {})));
       expect(find.text('سباكة · كهرباء'), findsOneWidget, reason: 'the heading names the job — the API sends no person');
-      expect(find.byType(WithheldDetails), findsOneWidget);
-      expect(find.text(_guestLine), findsOneWidget);
+      expect(find.text(_brief), findsOneWidget, reason: 'the description is everyone\'s since 0316');
+      expect(find.text(_guestLine), findsNothing);
+      expect(find.text(_customerLine), findsNothing);
       expect(find.text('3 صور'), findsOneWidget, reason: 'D1 carries a count and no photo; the chip shows it');
-    });
-
-    testWidgets('A READER\'s row: the description itself, and no withheld line', (WidgetTester tester) async {
-      isGuestUser = false;
-      await _pump(tester, Scaffold(body: ProjectCard(askedService: _row(withheld: false), onTap: () {})));
-      expect(find.text(_brief), findsOneWidget);
-      expect(find.byType(WithheldDetails), findsNothing);
     });
   });
 
   group('the project page', () {
-    testWidgets('A GUEST on an API row: the page reads the whole project once, says to sign in as a contractor, shows no person, hides save and report, and is offered no quote', (WidgetTester tester) async {
+    testWidgets('A GUEST on an API row: the page reads the whole project once, shows the description, shows no person, hides save and report, and is offered no quote', (WidgetTester tester) async {
       isGuestUser = true;
       final _Cubit cubit = _Cubit(whole: _row());
       await _pump(tester, FullAskedServcePoge(askedService: _row()), cubit: cubit);
       await tester.pump();
       expect(cubit.loaded, <String>[_id], reason: 'D2 is read once, by the address');
       expect(cubit.posterReads, isEmpty, reason: 'an API row has no poster to read');
-      expect(find.text(_guestLine), findsOneWidget);
+      expect(find.text(_brief), findsOneWidget);
+      expect(find.text(_guestLine), findsNothing);
       expect(find.text('سباكة · كهرباء'), findsWidgets, reason: 'the poster card names the job, not a person');
       expect(find.byType(SaveRequestButton), findsNothing);
       expect(find.byType(ModerationMenu), findsNothing);
@@ -170,29 +164,30 @@ void main() {
       expect(cubit.quotes.asked, <String>[_id]);
     });
 
-    testWidgets('A SIGNED-IN CUSTOMER browsing: told the description is for contractors, not to sign in', (WidgetTester tester) async {
+    testWidgets('A SIGNED-IN CUSTOMER browsing reads the description, as a guest does — no line about who may', (WidgetTester tester) async {
       isGuestUser = false;
       await _pump(tester, FullAskedServcePoge(askedService: _row()), cubit: _Cubit(whole: _row()));
       await tester.pump();
-      expect(find.text(_customerLine), findsOneWidget);
-      expect(find.text(_guestLine), findsNothing);
+      expect(find.text(_brief), findsOneWidget);
+      expect(find.text(_customerLine), findsNothing);
     });
 
     testWidgets('A PARTY opening a project that has since been finished: D2 says so, and the page shows its state, not the card\'s «open» (H5-1b-2)', (WidgetTester tester) async {
       isGuestUser = false;
-      final AskedService finished = _row(withheld: false)..status = AskedServiceStatus.completed;
+      final AskedService finished = _row()..status = AskedServiceStatus.completed;
       await _pump(tester, FullAskedServcePoge(askedService: _row()), cubit: _Cubit(whole: finished));
       await tester.pump();
       expect(find.text('مكتمل'), findsOneWidget, reason: 'the badge still reads the card\'s state');
       expect(find.text('مفتوح'), findsNothing);
     });
 
-    testWidgets('A CONTRACTOR opening the same card row: D2 answers the description, and the page takes it in place of the withheld line', (WidgetTester tester) async {
+    testWidgets('THE PAGE TAKES D2\'s DESCRIPTION: a text the customer edited since the card was read replaces the card\'s', (WidgetTester tester) async {
       isGuestUser = false;
-      await _pump(tester, FullAskedServcePoge(askedService: _row()), cubit: _Cubit(whole: _row(withheld: false)));
+      const String edited = 'ترميم مطبخ كامل مع تغيير البلاط والخزائن العلوية';
+      await _pump(tester, FullAskedServcePoge(askedService: _row()), cubit: _Cubit(whole: _row(details: edited)));
       await tester.pump();
-      expect(find.text(_brief), findsOneWidget);
-      expect(find.byType(WithheldDetails), findsNothing);
+      expect(find.text(edited), findsOneWidget);
+      expect(find.text(_brief), findsNothing);
     });
   });
 }

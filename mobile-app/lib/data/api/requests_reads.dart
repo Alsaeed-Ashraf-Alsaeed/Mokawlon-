@@ -26,8 +26,8 @@ import 'page.dart';
 ///      when none can, the API board comes back unnarrowed and the cubit narrows it as on Firestore.
 ///   3. BLOCKED CUSTOMERS are left out on the server there (the viewer's own blocks, D1); a Firestore
 ///      row carries the customer's phone and the cubit drops it by `BlockedUsers`.
-///   4. THE DESCRIPTION reaches a contractor and the project's own customer only there (0305):
-///      anyone else's rows arrive with `detailsWithheld` and no text.
+///   4. (Closed by 0316: the description reaches every reader on both, as the owner decided on
+///      29 September 2026. The number is kept so the ones after it still point right.)
 ///   5. THE CUSTOMER is not sent at all there — no name, no photo, no phone (YOUR-STEPS, 27 Sep).
 ///   6. "IS THIS MINE" is decided by comparing the row's customer phone with the signed-in one, in
 ///      five places (the board, «طلباتي», the page twice, the quote section) — and an API row has no

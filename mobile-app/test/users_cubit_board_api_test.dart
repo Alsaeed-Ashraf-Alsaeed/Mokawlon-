@@ -18,10 +18,11 @@ import 'package:real_state/main.dart' show isGuestUser;
 
 const String _p1 = '01a0c1d2-0000-7000-8000-00000000cc01', _p2 = '01a0c1d2-0000-7000-8000-00000000cc02';
 
-/// A row as `RequestsApi` builds one: no customer, the API's address, and — for [p1] — the description withheld.
-Map<String, dynamic> _row(String id, {List<String> services = const <String>['سباكة'], bool withheld = true}) => <String, dynamic>{
+/// A row as `RequestsApi` builds one: no customer, the API's address, the description — '' where the
+/// customer left it blank.
+Map<String, dynamic> _row(String id, {List<String> services = const <String>['سباكة'], String details = 'ترميم مطبخ'}) => <String, dynamic>{
       'apiId': id, 'customerName': '', 'customerImageUrl': '', 'customerPhone': '',
-      'serviceDetails': withheld ? '' : 'ترميم مطبخ', 'detailsWithheld': withheld,
+      'serviceDetails': details,
       'date': '2026-09-24T10:00:00.000Z', 'location': 'الرياض', 'isOpen': true, 'status': 'open',
       'services': services, 'photoCount': 2,
     };
@@ -79,15 +80,14 @@ UsersCubit _cubit(RequestsReads board) =>
       ..requestsReads = board;
 
 void main() {
-  test('THE BOARD IS ASKED OF THE SEAM, with the contractor\'s trades — Firestore\'s board query is never reached — and the rows keep the address and the withheld description', () async {
-    final _Board board = _Board(<Map<String, dynamic>>[_row(_p1), _row(_p2, services: const <String>[], withheld: false)]);
+  test('THE BOARD IS ASKED OF THE SEAM, with the contractor\'s trades — Firestore\'s board query is never reached — and the rows keep the address and the description', () async {
+    final _Board board = _Board(<Map<String, dynamic>>[_row(_p1, details: ''), _row(_p2, services: const <String>[])]);
     final UsersCubit cubit = _cubit(board);
     await cubit.paginateAllAskedServices(filter: AskedServiceFilter.open, trades: <String>['سباكة', 'كهرباء'], reset: true);
     expect(board.asked.first, 'reset=true filter=open since=- trades=سباكة,كهرباء');
     expect(cubit.askedServices.map((AskedService r) => r.apiId), <String>[_p1, _p2],
         reason: 'the uncategorised row passes the label filter, as `matchesServices` has always let it');
-    expect(<Object>[cubit.askedServices[0].detailsWithheld, cubit.askedServices[0].serviceDetails], <Object>[true, '']);
-    expect(<Object>[cubit.askedServices[1].detailsWithheld, cubit.askedServices[1].serviceDetails], <Object>[false, 'ترميم مطبخ']);
+    expect(cubit.askedServices.map((AskedService r) => r.serviceDetails), <String>['', 'ترميم مطبخ']);
     expect(cubit.askedServices[0].photoTotal, 2);
   });
 

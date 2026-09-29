@@ -17,7 +17,6 @@ import 'package:real_state/ui/widgets/request/reputation_badge.dart';
 import 'package:real_state/ui/widgets/request/save_request_button.dart';
 import 'package:real_state/ui/widgets/request/site_photos.dart';
 import 'package:real_state/ui/widgets/request/trade_picker.dart';
-import 'package:real_state/ui/widgets/request/withheld_details.dart';
 
 import '../../shared.dart';
 import '../../styles/app_theme.dart';
@@ -96,7 +95,6 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> {
       setState(() {
         r
           ..serviceDetails = whole.serviceDetails
-          ..detailsWithheld = whole.detailsWithheld
           ..images = whole.images
           ..inspirationImages = whole.inspirationImages
           ..specs = whole.specs
@@ -554,12 +552,7 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> {
         children: [
           _cardHeading(Icons.description_outlined, 'تفاصيل المشروع'),
           SizedBox(height: 12.h),
-          // WITHHELD, NOT EMPTY (H5-0b; 0305): the server gave this reader no description,
-          // and the page says who can read it rather than showing a blank card.
-          if (widget.askedService.detailsWithheld)
-            WithheldDetails(guest: isGuestUser)
-          else
-            Text(
+          Text(
               widget.askedService.serviceDetails,
               textDirection: TextDirection.rtl,
               textAlign: TextAlign.right,
