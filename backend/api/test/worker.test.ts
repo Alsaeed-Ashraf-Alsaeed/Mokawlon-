@@ -43,11 +43,15 @@ describe('the worker loop', () => {
     };
     const wrapped = { async query(sql: string) { if (sql === SWEEPS[0].sql) rounds++; return db.query(); } };
     const stop = startWorker(wrapped, 15, () => {});
-    await new Promise((r) => setTimeout(r, 150));
+    // Until the second round STARTS, or 5 s — the property is that rounds repeat, not that they
+    // repeat within a window. A fixed 150 ms failed the pre-push hook at a load average of 127 on
+    // 29 September: one round, with nothing wrong but the machine's other work.
+    const deadline = Date.now() + 5000;
+    while (rounds < 2 && Date.now() < deadline) await new Promise((r) => setTimeout(r, 10));
     stop();
     const after = rounds;
     await new Promise((r) => setTimeout(r, 60));
-    assert.ok(after >= 2, `only ${after} round(s) in 150 ms at a 15 ms interval`);
+    assert.ok(after >= 2, `only ${after} round(s) in 5 s at a 15 ms interval`);
     assert.equal(rounds, after, 'a round ran after stop');
     assert.equal(overlapped, false, 'two rounds ran at once');
   });
