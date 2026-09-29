@@ -40,18 +40,25 @@ export interface QuoteRow {
   decidedAt: string | null;
   /** The staged bid, in order (H5-1a) — what the customer compares besides the price. */
   proposedStages: ProposedStage[];
+  /** The contractor's cost breakdown — labour, materials, equipment, other; 0 where nothing was
+   *  split. The quote's parties read it, as they read every field here (the owner, 29 Sep). */
+  costLabour: number;
+  costMaterials: number;
+  costEquipment: number;
+  costOther: number;
 }
 
 export type { QuoteRound } from './quote-rounds.ts';
 
-// THE FOUR `cost_*` COLUMNS ARE NOT HERE, AND THAT ABSENCE IS THE WHOLE DEFENCE (`mokawlon-c8`,
-// who read them straight off the row as the customer: the policy admits the project's
-// customer and every column is granted, so the database withholds nothing). A contractor's
-// cost breakdown — labour, materials, equipment, other — is their own; the customer compares
-// PRICES on D11, not how a rival arrived at one. The contractor sees their own breakdown on
-// D12 (`myQuote`), which is the reader for that audience. Do NOT add `a.cost_*` here to serve
-// D18's contractor arm: the same string serves D11's customer arm. The raw-body assertion in
-// `quote-read.db.test.ts` is what turns this comment into a rule.
+// THE COST BREAKDOWN IS THE QUOTE'S PARTIES' (the owner, 29 September 2026: the project's
+// customer sees it, and nobody else). The four `cost_*` columns go to every reader of this string
+// — D11's customer, D18's two parties, D19's contractor — and those readers answer no one else:
+// `applications_read` admits the contractor, the project's customer and a moderator, and D11 and
+// D18 answer only the project's customer and the quote's parties. The lines were once left out of
+// this list (batch 34), and that absence was later written up as "a contractor's cost split is
+// their own": a rule the owner was never asked, against the quote form's own promise to the
+// contractor («العميل يقارن رقمك برقم غيرك»). `quote-read.db.test.ts` asserts both halves on the
+// wire: the parties read the four figures, and a rival with a quote on the same project reads none.
 const QUOTE_COLUMNS = `a.id, a.request_id, a.contractor_id, c.name AS contractor_name, c.slug AS contractor_slug,
         c.image_url AS contractor_image, p.rating_score, p.rating_count,
         a.message, a.price, a.duration_days, a.valid_days, a.materials::text AS materials,
@@ -59,7 +66,8 @@ const QUOTE_COLUMNS = `a.id, a.request_id, a.contractor_id, c.name AS contractor
         (SELECT count(*)::int FROM negotiation_rounds nr WHERE nr.application_id = a.id) AS rounds,
         a.visit_at, a.visit_status::text AS visit_status, a.visit_proposed_by,
         coalesce(a.visit_proposed_by = app_account_id(), false) AS visit_mine, a.filed_at, a.decided_at,
-        ${PROPOSED_STAGES_SQL} AS proposed_stages`;
+        ${PROPOSED_STAGES_SQL} AS proposed_stages,
+        a.cost_labour, a.cost_materials, a.cost_equipment, a.cost_other`;
 const QUOTE_FROM = `FROM applications a
         JOIN accounts c ON c.id = a.contractor_id
         LEFT JOIN contractor_profiles p ON p.account_id = a.contractor_id`;
@@ -92,6 +100,10 @@ const quoteRow = (r: Record<string, unknown>): QuoteRow => ({
   filedAt: new Date(r.filed_at as string).toISOString(),
   decidedAt: iso(r.decided_at),
   proposedStages: stagesOf(r.proposed_stages),
+  costLabour: Number(r.cost_labour ?? 0),
+  costMaterials: Number(r.cost_materials ?? 0),
+  costEquipment: Number(r.cost_equipment ?? 0),
+  costOther: Number(r.cost_other ?? 0),
 });
 
 /** A quote on D11: the row, and its negotiation inline (H5-1d). */

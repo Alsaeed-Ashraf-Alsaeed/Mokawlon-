@@ -13,12 +13,9 @@ import '../models/service_application_model.dart';
 ///   1. A quote from the API carries NO PHONE — its address is `apiId`, its contractor
 ///      `contractorId` — so what the page keys on a phone (reporting the contractor, messaging
 ///      them, their profile by phone, the thread after a hire) is not drawn for it.
-///   2. THE COST BREAKDOWN — labour, materials, equipment, other — is not on the API's list (D11).
-///      Batch 34 built the list without the four lines and recorded no reason; a later review
-///      found the exclusion was held only by the query's column list, and it was then written down
-///      as "a contractor's cost split is their own" and pinned by a raw-body test. Firestore's
-///      quotes carry it and the customer sees it; the contractor's form says the customer does.
-///      Put to the owner (YOUR-STEPS, open 27 Sep); until then the API's quotes show no breakdown.
+///
+/// The contractor's cost breakdown is NOT a difference: both stores give it to the project's
+/// customer, as the contractor's form says they will (the owner, 29 September 2026).
 abstract class CustomerQuotes {
   /// Whether the store tells the winner and every other applicant of a hire itself. The API does,
   /// in the decision's own transaction, and opens the winner's thread (0259); on Firestore the phone

@@ -189,7 +189,7 @@ void main() {
   });
 
   // ---- The customer's side (CustomerQuotes): D11 and D16.
-  Map<String, dynamic> row(String id, {String status = 'pending', Map<String, dynamic>? visit}) => <String, dynamic>{
+  Map<String, dynamic> row(String id, {String status = 'pending', Map<String, dynamic>? visit, List<num> costs = const <num>[0, 0, 0, 0]}) => <String, dynamic>{
         'id': id, 'requestId': _p1,
         'contractor': <String, dynamic>{'id': 'c-$id', 'name': 'مقاول $id', 'slug': 's-$id', 'imageUrl': 'https://x/$id.webp', 'ratingScore': 4.5, 'ratingCount': 3},
         'message': 'عرض $id', 'price': 42000, 'durationDays': 30, 'validDays': 14, 'materials': 'included', 'vat': 'excluded', 'vatRate': 15,
@@ -197,12 +197,13 @@ void main() {
         'visit': visit ?? <String, dynamic>{'at': null, 'status': 'none'},
         'filedAt': '2026-09-27T08:00:00.000Z', 'decidedAt': null,
         'proposedStages': <Map<String, dynamic>>[<String, dynamic>{'stageKey': 'p1', 'title': 'الأساسات', 'amount': 20000, 'durationDays': 10, 'note': ''}],
+        'costLabour': costs[0], 'costMaterials': costs[1], 'costEquipment': costs[2], 'costOther': costs[3],
       };
   const String q1 = '01a0c1d2-0000-7000-8000-00000000ef11', q2 = '01a0c1d2-0000-7000-8000-00000000ef12';
 
-  test('D11, SIGNED, by the project\'s address: every quote in the app\'s own shape — its own address, its contractor by account, the visit — with NO PHONE, no cost lines, and no visit proposer', () async {
+  test('D11, SIGNED, by the project\'s address: every quote in the app\'s own shape — its own address, its contractor by account, the visit, the contractor\'s cost lines — with NO PHONE and no visit proposer', () async {
     final _Server s = _Server(answer: (_) => http.Response(jsonEncode(<String, dynamic>{'items': <dynamic>[
-          row(q1),
+          row(q1, costs: const <num>[12000, 9000, 3000, 1500]),
           // ADVERSARIAL: `proposedBy` is no longer on the wire (H5-1d); this row proves the client
           // would not read an account id into the field it holds a phone in.
           row(q2, status: 'withdrawn', visit: <String, dynamic>{'at': '2026-10-01T09:00:00.000Z', 'status': 'proposed', 'proposedBy': 'c-$q2'}),
@@ -218,7 +219,11 @@ void main() {
     expect(<Object>[a.message, a.price, a.durationDays, a.validDays, a.date], <Object>['عرض $q1', 42000, 30, 14, '2026-09-27T08:00:00.000Z']);
     expect(a.proposedStages.map((ProposedStage st) => '${st.id}|${st.title}|${st.amount}'), <String>['p1|الأساسات|20000']);
     expect(quotes.map((ServiceApplication q) => q.contractorPhone), <String>['', ''], reason: 'the API sends a customer no contractor\'s phone (CustomerQuotes, divergence 1)');
-    expect(<num>[a.costLabour, a.costMaterials, a.costEquipment, a.costOther], <num>[0, 0, 0, 0], reason: 'D11 withholds the breakdown (divergence 2)');
+    // The breakdown reaches the project's customer (the owner, 29 September 2026), and a quote
+    // that split nothing reads as zeros — the card then draws no breakdown (`hasBreakdown`).
+    expect(<num>[a.costLabour, a.costMaterials, a.costEquipment, a.costOther], <num>[12000, 9000, 3000, 1500]);
+    expect(<num>[b.costLabour, b.costMaterials, b.costEquipment, b.costOther], <num>[0, 0, 0, 0]);
+    expect(<bool>[a.hasBreakdown, b.hasBreakdown], <bool>[true, false]);
     expect(<Object>[b.visitAt, b.visitStatus, b.visitProposedBy], <Object>['2026-10-01T09:00:00.000Z', SiteVisitStatus.proposed, ''],
         reason: 'an account id would land in a field the app reads as a phone');
   });

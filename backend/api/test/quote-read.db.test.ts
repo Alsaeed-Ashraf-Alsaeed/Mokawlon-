@@ -113,31 +113,44 @@ const quote = async (app: Server, who: Who, req: string, price = 15000) => {
 const get = (app: Server, who: Who, url: string) => app.inject({ method: 'GET', url, headers: who.headers });
 const NOWHERE = '01890a5d-ac96-774b-bcce-b30209a00999';
 
-describe('what the customer is NOT shown', () => {
-  test('a contractor\'s cost breakdown reaches no reader of these routes — asserted on the RAW BODY', async (t) => {
-    // `mokawlon-c8` read `cost_labour … cost_other` straight off the row as the customer: the
-    // policy admits them and every column is granted, so the ONLY thing keeping a rival's cost
-    // structure off the comparison screen is a column list in core. This turns that list into
-    // a rule. The RAW body, not the parsed object, because a field can reach the wire as a prop
-    // and render null.
+describe('the cost breakdown is the quote\'s parties\' (the owner, 29 September 2026)', () => {
+  test('the project\'s customer reads a contractor\'s breakdown on D11 and D18, the contractor on D18 and D19 — and a rival with a quote on the same project reads none of it, asserted on the RAW BODY', async (t) => {
+    // The owner: the project's customer sees it, and nobody else — what the quote form promised the
+    // contractor all along. The lines ride every reader of core's quote row, so both halves are
+    // asserted: the parties read the four figures, and a rival contractor reads not one of them on
+    // any route it can call. The RAW body for that half, because a field can reach the wire as a
+    // prop and render null.
     if (needDb(t)) return; const app = serve();
     try {
       const req = await openProject(app);
       const a = await quote(app, contractor, req, 20000);
-      await owner!.query('UPDATE applications SET cost_labour = 12000, cost_materials = 9000, cost_equipment = 3000, cost_other = 1500 WHERE id = $1', [a]);
-      // CONTROL: the breakdown really is on the row, and D12 — the contractor's own reader —
-      // publishes it. Without this, "absent from D11" is also what an unset column produces.
-      const own = (await get(app, contractor, `/api/v1/requests/${req}/applications/me`)).json();
-      assert.equal(own.costLabour, 12000, 'the fixture never set the breakdown, so the absence below is vacuous');
+      const b = await quote(app, rival, req, 18000);
+      await owner!.query('UPDATE applications SET cost_labour = 12345.5, cost_materials = 6789.25, cost_equipment = 2468.75, cost_other = 1357.5 WHERE id = $1', [a]);
+      const lines = (q: Record<string, unknown>) => [q.costLabour, q.costMaterials, q.costEquipment, q.costOther];
+      // Each with a decimal point, so no id or timestamp on the wire can contain one by chance.
+      const SPLIT = [12345.5, 6789.25, 2468.75, 1357.5];
+
+      const listed = (await get(app, customer, `/api/v1/requests/${req}/applications`)).json().items as Array<Record<string, unknown>>;
+      assert.deepEqual(lines(listed.find((q) => q.id === a)!), SPLIT, "D11: the customer's list");
+      assert.deepEqual(lines(listed.find((q) => q.id === b)!), [0, 0, 0, 0], 'D11: a quote that split nothing reads as zeros, not as absent');
+      assert.deepEqual(lines((await get(app, customer, `/api/v1/requests/${req}/applications/${a}`)).json().quote), SPLIT, "D18: the customer's view of one");
+      assert.deepEqual(lines((await get(app, contractor, `/api/v1/requests/${req}/applications/${a}`)).json().quote), SPLIT, "D18: the contractor's view of their own");
+      const offers = (await get(app, contractor, '/api/v1/me/offers')).json().items as Array<Record<string, unknown>>;
+      assert.deepEqual(lines(offers.find((q) => q.id === a)!), SPLIT, "D19: the contractor's offers");
+
+      // THE RIVAL, a party to their own quote and not to the project: every route it can call
+      // about this project, and not one of the four figures on the wire. The control that the
+      // figures are distinctive enough to find is the customer's own D11 body, which holds them.
+      const customerBody = (await get(app, customer, `/api/v1/requests/${req}/applications`)).body;
+      assert.ok(SPLIT.every((n) => customerBody.includes(String(n))), 'CONTROL: the figures are findable in a body that carries them');
       for (const [what, res] of [
-        ['D11 the customer\'s list', await get(app, customer, `/api/v1/requests/${req}/applications`)],
-        ['D18 the customer\'s view of one', await get(app, customer, `/api/v1/requests/${req}/applications/${a}`)],
-        ['D18 the contractor\'s view of one', await get(app, contractor, `/api/v1/requests/${req}/applications/${a}`)],
-        ['D19 the contractor\'s offers', await get(app, contractor, '/api/v1/me/offers')],
+        ["D11 the project's list", await get(app, rival, `/api/v1/requests/${req}/applications`)],
+        ["D18 the other contractor's quote", await get(app, rival, `/api/v1/requests/${req}/applications/${a}`)],
+        ['D18 their own quote', await get(app, rival, `/api/v1/requests/${req}/applications/${b}`)],
+        ['D19 their own offers', await get(app, rival, '/api/v1/me/offers')],
+        ['D12 their own quote', await get(app, rival, `/api/v1/requests/${req}/applications/me`)],
       ] as const) {
-        assert.equal(res.statusCode, 200, what);
-        assert.ok(!/cost/i.test(res.body) && !res.body.includes('12000') && !res.body.includes('9000'),
-          `${what} carries a cost figure or a cost key on the wire`);
+        assert.ok(!SPLIT.some((n) => res.body.includes(String(n))), `${what} (${res.statusCode}) carries a figure of the other contractor's breakdown`);
       }
     } finally { await app.close(); }
   });

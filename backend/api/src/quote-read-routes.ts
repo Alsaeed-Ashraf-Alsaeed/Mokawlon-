@@ -68,10 +68,15 @@ export function registerQuoteReadRoutes(app: FastifyInstance, deps: AuthRouteDep
       filedAt: { type: 'string' }, decidedAt: { type: ['string', 'null'] },
       // The staged bid (H5-1a): what the customer compares besides the price, on every reader.
       proposedStages: PROPOSED_STAGES_OUT,
+      // The cost breakdown: the quote's parties read it (the owner, 29 September 2026; core's
+      // `QUOTE_COLUMNS` says who those are).
+      costLabour: { type: 'number' }, costMaterials: { type: 'number' },
+      costEquipment: { type: 'number' }, costOther: { type: 'number' },
     },
     required: ['id', 'requestId', 'contractor', 'message', 'price', 'durationDays', 'validDays',
                'materials', 'vat', 'vatRate', 'status', 'negotiation', 'rounds', 'visit',
-               'filedAt', 'decidedAt', 'proposedStages'],
+               'filedAt', 'decidedAt', 'proposedStages',
+               'costLabour', 'costMaterials', 'costEquipment', 'costOther'],
   } as const;
   // D11's rows carry their negotiation inline (H5-1d): the customer compares quotes with their
   // rounds on one screen, and a D18 per quote would be a request per row.

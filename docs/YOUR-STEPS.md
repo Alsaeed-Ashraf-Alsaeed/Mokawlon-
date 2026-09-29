@@ -10,7 +10,7 @@ are quoted as you typed them.
 |---|---|---|
 | a customer's name in the notices a contractor gets before the hire | **b · the name, as today** | nothing to build: the twelve wordings keep the customer's name. The hire notice and every page are unchanged |
 | the site photographs on a project's public page | **a · leave them public** | nothing to build: the photographs stay on the public page, as today |
-| does the customer see a contractor's cost breakdown | **a · the project's customer** | to build: the customer's list of quotes on their own project carries the four lines (labour, materials, equipment, other), and nobody else sees them. The rule written down as "a contractor's cost split is their own", and the test that pins it, change to this one |
+| does the customer see a contractor's cost breakdown | **a · the project's customer** | built in OC-1: on their own project the customer's list of quotes and each quote carry the four lines (labour, materials, equipment, other), and the contractor reads their own on the same quote and in «عروضي». A rival contractor with a quote on the same project reads none of them — a test checks the raw response. The app already draws a breakdown when a quote carries one; the website's customer pages still read Firestore, which carries it |
 | BF · the wording of the two WhatsApp codes | **1 · a message that says what it is** | when the WhatsApp sender is built: two utility templates of our own, submitted to Meta for approval — one for proving a contact number, one for confirming a deletion. Nothing is sent until then |
 | a review a moderator took down (decided 28 September) | **keep** | as built (0313) |
 | a migrated photograph on an edit (decided 27 September) | **keep** | as built (0302) |

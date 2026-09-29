@@ -164,7 +164,7 @@ class QuotesApi implements ContractorQuotes, CustomerQuotes, QuoteNegotiation {
 
 /// A quote row the API answered (D11, and D19 under [offerJsonFromApi]) → the document shape
 /// `ServiceApplication.fromJson` reads. One table: the terms and standing as [quoteJsonFromApi] maps
-/// them — the cost lines these routes withhold read as unstated (`CustomerQuotes`, divergence 2) ·
+/// them, the contractor's cost lines among them (the quote's parties read them) ·
 /// id → apiId · contractor.id → contractorId · contractor.name / .imageUrl as the contractor ·
 /// visit.at / visit.status → visitAt / visitStatus, and NOT visit.proposedBy (an account id where
 /// the app's field holds a phone) · contractorPhone: [contractorPhone], '' unless the caller is the
@@ -215,8 +215,8 @@ Map<String, dynamic> visitToApi(SiteVisitStatus status, String visitAt) => <Stri
 
 /// D19's offer → the document shape `ServiceApplication.fromJson` reads, plus the project's address
 /// (`projectApiId`, which `UsersCubit.offerFrom` builds the offer by). One table:
-///   the quote's terms and standing as [quoteJsonFromApi] maps them — the cost lines D19 does not
-///   carry read as unstated · requestId → projectApiId · visit.at / visit.status → visitAt /
+///   the quote's terms and standing as [quoteJsonFromApi] maps them — the cost lines among them,
+///   the contractor's own · requestId → projectApiId · visit.at / visit.status → visitAt /
 ///   visitStatus, and visit.proposedBy NOT mapped: an account id on the API where the app's field
 ///   holds a phone, and the visit is D17's, not wired · contractor.name / .imageUrl as the
 ///   contractor · request.details → projectSummary (null, withheld or a project gone, → '') ·
