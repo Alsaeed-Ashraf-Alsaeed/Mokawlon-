@@ -85,6 +85,12 @@ class ListingsCubit extends Cubit<ListingsStates> {
   /// writes — every state, and on the API the uploads an edit sends back.
   final ListingsOwnerReads _owner;
 
+  /// The three stores above, by the parameter a test hands one in through — for
+  /// the tests that pin each choice in each build (as `UsersCubit.chosenStores`).
+  @visibleForTesting
+  Map<String, Object> get chosenStores =>
+      <String, Object>{'listingsReads': _reads, 'listingsWrites': _writes, 'listingsOwner': _owner};
+
   /// The submit doorbell to the admins, and nothing else.
   ///
   /// The SELLER's decision notification is deliberately not written here:

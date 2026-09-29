@@ -295,6 +295,11 @@ jobs:
       # hidden — the same treatment as the emulator suites below.
       - run: flutter test --exclude-tags golden
         working-directory: mobile-app
+      # The API build's half of the store choices — `test/firestore_build_choices_test.dart` is the
+      # other. Only true of a build that names an API, so the run above does not load it; and red,
+      # not skipped, when the define does not arrive: its first test asserts the build.
+      - run: flutter test --dart-define=API_URL=http://api.invalid test/api_build/store_choices.dart
+        working-directory: mobile-app
 
   legacy:
     # The Firebase code this migration is porting away from. It stays green

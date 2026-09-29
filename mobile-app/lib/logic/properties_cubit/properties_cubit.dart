@@ -72,6 +72,12 @@ class PropertiesCubit extends Cubit<PropertiesStates> {
   final PropertiesWrites _writes;
   final PropertiesOwnerReads _owner;
 
+  /// The three stores above, by the parameter a test hands one in through — for
+  /// the tests that pin each choice in each build (as `UsersCubit.chosenStores`).
+  @visibleForTesting
+  Map<String, Object> get chosenStores =>
+      <String, Object>{'propertiesReads': _reads, 'propertiesWrites': _writes, 'propertiesOwner': _owner};
+
   /// The submit doorbell to the admins. The AUTHOR's decision notification
   /// is deliberately NOT sent from here: `onPropertyDecided` writes it
   /// server-side with a deterministic id — idempotent against redelivery,

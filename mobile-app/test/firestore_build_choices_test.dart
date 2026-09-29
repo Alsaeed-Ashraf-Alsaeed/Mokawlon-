@@ -1,0 +1,152 @@
+// منصة مقاولون — which store each cubit reads and writes through, in the build that names no API.
+//
+// Every seam since H4 is chosen once per build: the API when the build names one
+// (`--dart-define=API_URL=…`), else Firestore. A choice has two arms, and one run of the suite can
+// only ever take one of them — so a choice wired to one store for good passes every test in the
+// run whose arm it kept. This file is the Firestore half, in the ordinary `flutter test`, which
+// names no API. `test/api_build/store_choices.dart` is the API half, in the API build's own run,
+// and holds the list of every place `lib/` asks which build it is:
+//
+//     flutter test --dart-define=API_URL=http://api.invalid test/api_build/store_choices.dart
+//
+// Each half checks its own build first, so a run that got the wrong one is red rather than green
+// about the other build's stores.
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:real_state/data/api/api_config.dart';
+import 'package:real_state/data/api/photo_uploads.dart';
+import 'package:real_state/data/models/company_model.dart';
+import 'package:real_state/data/web_services/users_firestore/contractor_reviews_firestore.dart';
+import 'package:real_state/data/web_services/users_firestore/listings_firestore.dart';
+import 'package:real_state/data/web_services/users_firestore/notifications_firestore.dart';
+import 'package:real_state/data/web_services/users_firestore/properties_firestore.dart';
+import 'package:real_state/data/web_services/users_firestore/push_tokens_firestore.dart';
+import 'package:real_state/data/web_services/users_firestore/sponsored_ads_firestore.dart';
+import 'package:real_state/data/web_services/users_firestore/users_firestore.dart';
+import 'package:real_state/logic/auth_cubit/auth_cubit.dart';
+import 'package:real_state/logic/listings_cubit/listings_cubit.dart';
+import 'package:real_state/logic/properties_cubit/properties_cubit.dart';
+import 'package:real_state/logic/push/push_service.dart';
+import 'package:real_state/logic/sponsored_cubit/sponsored_cubit.dart';
+import 'package:real_state/logic/users_cubit/user_cubit.dart';
+import 'package:real_state/main.dart' show isGuestUser;
+
+const String _phone = '+966552160050';
+
+void main() {
+  test('THIS RUN NAMES NO API — or every expectation below would be about the other build', () {
+    expect(ApiConfig.enabled, isFalse,
+        reason: 'this file is the build without API_URL; the API build\'s choices are test/api_build/store_choices.dart');
+  });
+
+  test('USERS: every store is the Firestore one the writes use — the one UsersFirestore, the one ReviewsFirestore', () {
+    final UsersCubit cubit = UsersCubit(notificationsFirestore: _Bell());
+    _expectStores(cubit.chosenStores, <String, Matcher>{
+      'contractorsReads': same(cubit.usersFirestore),
+      'photoUploads': isA<FirebasePhotoUploads>(),
+      'requestsWrites': same(cubit.usersFirestore),
+      'requestsOwner': same(cubit.usersFirestore),
+      'requestsReads': same(cubit.usersFirestore),
+      'contractorQuotes': same(cubit.usersFirestore),
+      'customerQuotes': same(cubit.usersFirestore),
+      'quoteNegotiation': same(cubit.usersFirestore),
+      'projectReviews': same(cubit.reviewsFirestore),
+      'contractorReviews': isA<FirestoreContractorReviews>(),
+    });
+  });
+
+  test('LISTINGS, PROPERTIES AND ADS: every store is the one Firestore instance the cubit was built with', () {
+    final _Listings listings = _Listings();
+    final _Properties properties = _Properties();
+    final _Ads ads = _Ads();
+    _expectStores(ListingsCubit(listingsFirestore: listings, notificationsFirestore: _Bell()).chosenStores, <String, Matcher>{
+      'listingsReads': same(listings),
+      'listingsWrites': same(listings),
+      'listingsOwner': same(listings),
+    });
+    _expectStores(PropertiesCubit(propertiesFirestore: properties, notificationsFirestore: _Bell()).chosenStores, <String, Matcher>{
+      'propertiesReads': same(properties),
+      'propertiesWrites': same(properties),
+      'propertiesOwner': same(properties),
+    });
+    _expectStores(SponsoredCubit(adsFirestore: ads, notificationsFirestore: _Bell()).chosenStores, <String, Matcher>{
+      'adsWrites': same(ads),
+      'adsOwner': same(ads),
+    });
+  });
+
+  test('PUSH: the device token is filed in Firestore, under the phone', () {
+    _expectStores(PushService.instance.chosenStores, <String, Matcher>{'tokenSink': isA<PushTokensFirestore>()});
+  });
+
+  test('SIGN-IN: no API client is built, and whether a number has an account is Firestore\'s answer', () async {
+    final AuthCubit cubit = AuthCubit(notificationsFirestore: _Bell());
+    final _Users users = _Users();
+    cubit.usersFirestore = users;
+    expect(await cubit.checkUserExistanceFromCubit(_phone), isTrue);
+    expect(users.asked, <String>['checkUserExistance $_phone']);
+    expect(<Object?>[cubit.authApi, cubit.meApi, cubit.placesApi, cubit.tradesApi], <Object?>[null, null, null, null]);
+    await cubit.close();
+  });
+
+  test('PROFILE: the signed-in account is its users/{phone} document, and no B1 client is built', () async {
+    final UsersCubit cubit = UsersCubit(notificationsFirestore: _Bell());
+    final _Users users = _Users();
+    cubit.usersFirestore = users;
+    isGuestUser = false;
+    final UserModel? me = await cubit.getCurrentUserData(_phone);
+    expect(me?.phone, _phone);
+    expect(users.asked, <String>['gettUserDataByPhone $_phone']);
+    expect(cubit.meApi, isNull);
+    await cubit.close();
+  });
+}
+
+/// Each seam's store against its matcher, by name, so a red names the seam — and the seams
+/// themselves against the list written here, so a store the getter gains without a line here is
+/// red. A store the cubit gains without the getter gaining it is the API half's list to catch: it
+/// counts every place `lib/` asks which build it is.
+void _expectStores(Map<String, Object> chosen, Map<String, Matcher> want) {
+  expect(chosen.keys.toList()..sort(), want.keys.toList()..sort(), reason: 'the seams this store-holder chooses');
+  for (final MapEntry<String, Matcher> seam in want.entries) {
+    expect(chosen[seam.key], seam.value, reason: seam.key);
+  }
+}
+
+class _Bell implements NotificationsFirestore {
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _Listings implements ListingsFirestore {
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _Properties implements PropertiesFirestore {
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _Ads implements SponsoredAdsFirestore {
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// Answers the two questions a signed-in account asks of Firestore on this build, and records
+/// them — so each test can say Firestore WAS asked here, and the API half that it was not.
+class _Users extends UsersFirestore {
+  final List<String> asked = <String>[];
+
+  @override
+  Future<bool> checkUserExistance(String phone) async {
+    asked.add('checkUserExistance $phone');
+    return true;
+  }
+
+  @override
+  Future<UserModel> gettUserDataByPhone(String phone) async {
+    asked.add('gettUserDataByPhone $phone');
+    return UserModel.fromJson(<String, dynamic>{'phone': phone, 'name': 'مقاول'});
+  }
+}

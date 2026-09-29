@@ -79,6 +79,11 @@ class PushService {
   PushTokenSink get _tokens => _sinkChosen ??=
       tokenSink ?? (ApiConfig.enabled ? PushTokensApi(ApiClient.fromEnvironment(tokens: SecureTokenStore())) : PushTokensFirestore());
 
+  /// The store above, chosen, by the field a test hands one in through — for the
+  /// tests that pin each choice in each build (as `UsersCubit.chosenStores`).
+  @visibleForTesting
+  Map<String, Object> get chosenStores => <String, Object>{'tokenSink': _tokens};
+
   /// The token this device last filed, for a sign-out that forgets it in the
   /// same transaction as the session (A5). Null before the first file.
   String? get filedToken => _token;

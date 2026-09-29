@@ -326,10 +326,12 @@ Practical consequences, all of which follow from that:
 
 * pull before you start and before you push, so you are not committing on top of
   a tree that has moved under you;
-* keep the tree green. `flutter analyze lib test` and `flutter test` must pass
-  before you push — both run from `mobile-app/`, not the repo root — because
-  there is no branch and no review standing between your commit and everybody
-  else's next `git pull`;
+* keep the tree green. `flutter analyze lib test`, `flutter test`, and the API
+  build's own run — `flutter test --dart-define=API_URL=http://api.invalid
+  test/api_build/store_choices.dart`, which the plain run does not load because
+  it is only true of that build — must pass before you push, all three from
+  `mobile-app/`, not the repo root, because there is no branch and no review
+  standing between your commit and everybody else's next `git pull`;
 * if you find changes in the working tree that are not yours, they belong to
   another agent working right now. Do not revert them, do not "clean up" the
   tree, and do not stash them. Commit alongside them and say so in the message.

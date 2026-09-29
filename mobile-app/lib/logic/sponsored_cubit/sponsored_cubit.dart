@@ -63,6 +63,11 @@ class SponsoredCubit extends Cubit<SponsoredStates> {
   SponsoredAdsOwnerReads get _owner =>
       _ownerChosen ??= adsOwner ?? (ApiConfig.enabled ? SponsoredAdsOwnerApi.fromEnvironment() : _ads);
 
+  /// The two stores above, chosen, by the field a test hands one in through — for the
+  /// tests that pin each choice in each build (as `UsersCubit.chosenStores`).
+  @visibleForTesting
+  Map<String, Object> get chosenStores => <String, Object>{'adsWrites': _writes, 'adsOwner': _owner};
+
   /// How long a loaded strip is reused before it is re-read.
   ///
   /// The strip is fetched on every cold start of the home screen and is paid

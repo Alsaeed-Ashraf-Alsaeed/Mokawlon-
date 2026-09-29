@@ -25,6 +25,8 @@ cd mobile-app
 flutter pub get
 flutter analyze lib test
 flutter test
+# the API build's own run: only true of a build that names an API
+flutter test --dart-define=API_URL=http://api.invalid test/api_build/store_choices.dart
 ```
 
 `webapp/` is the browser deployment. Flutter compiles the same Dart to the web,

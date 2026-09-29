@@ -237,6 +237,24 @@ class UsersCubit extends Cubit<UserStates> {
     return FirestoreContractorReviews(users: usersFirestore, reviews: reviewsFirestore, customerPhone: () => phone);
   }
 
+  /// Every store above, chosen, by the field a test hands one in through — for the tests that pin
+  /// each choice in each build: `test/firestore_build_choices_test.dart` in the ordinary run, and
+  /// `test/api_build/store_choices.dart` in the API build's. Reading it makes every choice, as
+  /// first use would.
+  @visibleForTesting
+  Map<String, Object> get chosenStores => <String, Object>{
+        'contractorsReads': _reads,
+        'photoUploads': _uploads,
+        'requestsWrites': _requests,
+        'requestsOwner': _mine,
+        'requestsReads': _board,
+        'contractorQuotes': _quotes,
+        'customerQuotes': _customerQuotes,
+        'quoteNegotiation': _negotiation,
+        'projectReviews': _projectReviews,
+        'contractorReviews': _contractorReviews,
+      };
+
   /// Whether this build's review store can ask about [contractor] yet — by phone on Firestore, by
   /// account on the API. The profile page asks for the standing only once it can.
   bool canAskHire(UserModel contractor) => _contractorReviews.canAsk(contractor);
