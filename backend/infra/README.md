@@ -45,6 +45,24 @@ Nine things. Everything else is scripted.
 9. **Telegram**: create a bot, put the token and chat id in
    `/etc/mokawlon/alert.env` on each box.
 
+## Before deploying a newer version onto a box built earlier
+
+`backend/db/sql/bootstrap.sql` is not a migration: it runs once, when a box is built, and
+`npm run migrate` never runs it again. A setting it gives a role therefore reaches only the boxes
+built after that line was added, and each such setting is a step here for the boxes built before it.
+
+- **J (2a490657) — the app's login runs with JIT off.** The API and the website both REFUSE to start
+  on a database whose `mokawlon_app` role lacks it (the website's instrumentation exits), so on a box
+  built before J, run this as the database superuser before deploying J or anything after it, then
+  let pgbouncer's server connections pick it up — `RECONNECT mokawlon` on its admin console, as
+  `mokawlon_owner`, or restart pgbouncer:
+
+  ```bash
+  sudo -u postgres psql -d mokawlon -c "ALTER ROLE mokawlon_app SET jit = off;"
+  ```
+
+  No db box exists yet, so today only development containers built before J meet this (rev, J).
+
 ## What is verified, and how
 
 | | |
