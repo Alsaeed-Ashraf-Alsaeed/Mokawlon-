@@ -2,22 +2,19 @@
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 import '../../api/contractor_reviews.dart';
-import '../../models/asked_service_model.dart';
 import '../../models/company_model.dart';
 import '../../models/hire_record.dart';
 import '../../models/rate__model.dart';
 import 'reviews_firestore.dart';
 import 'users_firestore.dart';
 
-/// `ContractorReviews` over Firestore (H6-2): the three reads the profile page used to make
-/// itself, in the same order and with the same answers — the hire index by the contractor's phone
+/// `ContractorReviews` over Firestore (H6-2): the hire index by the contractor's phone
 /// (`users/{me}/hires/{them}`, one document), then whether the customer has reviewed its latest
-/// project, then — only when they have not — that project, because only an explicit قيد التنفيذ
-/// holds the review back.
+/// project. The review is due from the hire, finished or not — the owner's decision AI, as on the
+/// API — so the third read the page used to make, the project itself to see whether it was قيد
+/// التنفيذ, is gone (rev, H6-2 F1): one billed read fewer per profile a hired customer opens.
 ///
-/// A failed hire or review read is thrown, for the cubit to log; a failed PROJECT read is not a
-/// failure here: "cannot check" must never take away a right the customer already holds, so an
-/// unreadable project leaves the review due, as it always has.
+/// A failed hire or review read is thrown, for the cubit to log.
 class FirestoreContractorReviews implements ContractorReviews {
   FirestoreContractorReviews({required this.users, required this.reviews, required this.customerPhone});
 
@@ -42,19 +39,7 @@ class FirestoreContractorReviews implements ContractorReviews {
     if (await reviews.hasReviewed(subjectPhone: them, projectDate: project)) {
       return HireStanding(project: project, projectSummary: hire.projectSummary, reviewed: true);
     }
-    AskedService? built;
-    try {
-      built = await users.fetchAskedService(customerPhone: me, serviceDate: project);
-    } catch (_) {
-      built = null;
-    }
-    final bool underWay = built != null && built.isInProgress;
-    return HireStanding(
-      project: project,
-      projectSummary: hire.projectSummary,
-      reviewDue: !underWay,
-      awaitingCompletion: underWay,
-    );
+    return HireStanding(project: project, projectSummary: hire.projectSummary, reviewDue: true);
   }
 
   /// Filed by the contractor's phone; the review's document id comes from the project date the

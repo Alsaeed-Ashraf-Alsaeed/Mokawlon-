@@ -91,8 +91,8 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
   /// hired them. The whole right to review turns on it — see [canReview].
   ///
   /// Asked of the build's review store (H6-2): Firestore reads the hire index
-  /// by phone, then the review and the project; the API asks B7 once, by the
-  /// contractor's account. Either way the page reads one answer.
+  /// by phone, then the review; the API asks B7 once, by the contractor's
+  /// account. Either way the page reads one answer.
   HireStanding? standing;
 
   /// Whether the hire lookup has come back. The review action stays hidden
@@ -129,20 +129,16 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
   /// rate anybody in the directory, having never hired them, which is the one
   /// thing that makes a five-star average worth nothing. A review now requires
   /// that this customer **accepted this contractor's offer on one of their own
-  /// projects**, that the work is done, and that they have not already
-  /// reviewed that project — the store's answer, [HireStanding.reviewDue].
+  /// projects** and has not already reviewed that project — the store's answer,
+  /// [HireStanding.reviewDue]. From the hire, finished or not: the owner's
+  /// decision AI (12 September 2026), so a contractor who never finishes cannot
+  /// hold the review back.
   ///
   /// The database holds the entitlement either way — Firestore's rules by the
   /// hire (`hiredTogether`) and a document id built from the rater's uid and
   /// the project, Postgres by 0070's foreign key and the review door — so what
   /// the button does is avoid offering an action the database will refuse.
   bool get canReview => canAssess && (standing?.reviewDue ?? false);
-
-  /// Whether the hire's project is still being built: what ties the review to
-  /// the *work* rather than to the acceptance. Only an explicit قيد التنفيذ
-  /// blocks; a project that could not be read does not — "cannot check" must
-  /// never take away a right the customer already holds.
-  bool get hireAwaitingCompletion => standing?.awaitingCompletion ?? false;
 
   /// Whether this customer has already had their say on the project they hired
   /// this contractor for — the difference between showing them nothing and
@@ -202,9 +198,9 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
 
   /// Where this customer stands with this contractor, from the build's review
   /// store (H6-2). The store pays only what it must: Firestore follows its
-  /// hire index with the review and project reads only for somebody who
-  /// actually hired them, so the common visitor pays for one document; the API
-  /// answers all of it in one B7.
+  /// hire index with the review read only for somebody who actually hired
+  /// them, so the common visitor pays for one document; the API answers all of
+  /// it in one B7.
   ///
   /// Runs for any signed-in viewer rather than only for customers: whether this
   /// account is a customer is decided by `currentUserModel`, which arrives
@@ -798,23 +794,6 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
       );
     }
 
-    // Hired, work still under way: say when the button arrives instead of
-    // showing nothing — nothing reads as "reviews are broken" to the one
-    // customer who has actually earned one.
-    if (hireAwaitingCompletion) {
-      return Row(
-        mainAxisSize: MainAxisSize.min,
-        children: <Widget>[
-          Icon(Icons.hourglass_top, size: 14.r, color: AppTheme.textFaint),
-          SizedBox(width: 4.w),
-          Text(
-            'يمكنك التقييم بعد تأكيد إنجاز المشروع',
-            style: TextStyle(fontSize: 12.r, color: AppTheme.textFaint),
-          ),
-        ],
-      );
-    }
-
     // A customer who has not hired them gets no button, and the rule below
     // says why.
     return null;
@@ -836,8 +815,8 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
           SizedBox(width: 6.w),
           Expanded(
             child: Text(
-              'لا يمكن التقييم إلا لعميل قَبِل عرض هذا المقاول على مشروعه '
-              'واكتمل تنفيذه، ومرة واحدة لكل مشروع.',
+              'لا يمكن التقييم إلا لعميل قَبِل عرض هذا المقاول على مشروعه، '
+              'ومرة واحدة لكل مشروع.',
               textAlign: TextAlign.right,
               style: TextStyle(
                 fontSize: 10.5.r,
@@ -871,12 +850,7 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
       showAlertToast('سبق أن قيّمت هذا المقاول على هذا المشروع', context);
       return;
     }
-    if (hired.awaitingCompletion) {
-      showAlertToast(
-          'التقييم متاح بعد تأكيد إنجاز المشروع من صفحة الطلب', context);
-      return;
-    }
-    // Neither due, written, nor under way — a cancelled hire — entitles nothing.
+    // Neither due nor written — a cancelled hire, or a review taken down — entitles nothing.
     if (!hired.reviewDue) {
       showAlertToast(
           'التقييم متاح بعد قبولك عرض هذا المقاول على أحد مشاريعك', context);

@@ -2,9 +2,9 @@
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 //
-// The customer's review from their own completed project, on a project the API answered (H6): the
-// review is offered where the review STORE can address the hired contractor — by account on the API
-// — and filed through it, the composer driven to its button; "already reviewed" reads as the store
+// The customer's review from their own project, on a project the API answered (H6): from the hire,
+// finished or not (the owner's decision AI; rev, H6-2 F1), the review is offered where the review
+// STORE can address the hired contractor — by account on the API — and filed through it, the composer driven to its button; "already reviewed" reads as the store
 // answers it, and a refusal by name is said as its sentence. The control beside each: a store that
 // cannot address the quote (Firestore's, by phone) offers nothing, as H5-1c left it.
 import 'package:flutter/material.dart';
@@ -252,16 +252,33 @@ void main() {
     expect(find.text('شكرًا، تم تسجيل تقييمك لـ مقاول.'), findsOneWidget);
   });
 
-  testWidgets('WHILE THE WORK IS UNDER WAY, a store that addresses the contractor by account promises the review in the card\'s caption — and is not asked where the customer stands, which only a completed project reads; one keyed by phone does not promise it (the control)', (WidgetTester tester) async {
+  testWidgets('WHILE THE WORK IS UNDER WAY the review is offered — from the hire (the owner\'s decision AI; rev, H6-2 F1): asked once, the composer beside «تم إنجاز المشروع», and filed; a store keyed by phone asks nothing and offers nothing (the control)', (WidgetTester tester) async {
     final _Reviews byAccount = _Reviews(byAccount: true);
     await _pump(tester, _Owner(_Quotes(<ServiceApplication>[_hired()]), byAccount), project: _inProgress());
-    expect(find.textContaining('ويمكنك تقييمه'), findsOneWidget);
-    // Asked only once the project is done (rev, H6-1 A). Nothing on this card reads the answer, so
-    // no assertion about the screen sees a question asked early — only the count does: one more F2
-    // per view on the API, one more billed read on Firestore.
-    expect(byAccount.asked, isEmpty);
-    await _pump(tester, _Owner(_Quotes(<ServiceApplication>[_hired()]), _Reviews(byAccount: false)), project: _inProgress());
-    expect(find.textContaining('ويمكنك تقييمه'), findsNothing);
+    expect(byAccount.asked, <String>['$_p1|c-1'], reason: 'one question, as for a finished project');
+    expect(find.text('تم إنجاز المشروع'), findsOneWidget, reason: 'confirming the job done is still offered, and is not the price of the review');
+    expect(find.text('قيّم المقاول'), findsOneWidget);
+    expect(find.textContaining('ويمكنك تقييمه الآن.'), findsOneWidget);
+    await _reviewOneStar(tester);
+    expect(byAccount.reviews, <String>['$_p1|c-1|1.0']);
+    expect(find.textContaining('شكرًا، تم تسجيل تقييمك له.'), findsOneWidget);
+    expect(find.text('قيّم المقاول'), findsNothing);
+
+    final _Reviews byPhone = _Reviews(byAccount: false);
+    await _pump(tester, _Owner(_Quotes(<ServiceApplication>[_hired()]), byPhone), project: _inProgress());
+    expect(byPhone.asked, isEmpty);
+    expect(<Finder>[find.text('قيّم المقاول'), find.textContaining('ويمكنك تقييمه')].map((Finder f) => f.evaluate().length), <int>[0, 0]);
+  });
+
+  testWidgets('UNDER WAY, the card says what the STORE says: written — the thanks and no offer; taken down — neither, only the completion step', (WidgetTester tester) async {
+    await _pump(tester, _Owner(_Quotes(<ServiceApplication>[_hired()]), _Reviews(byAccount: true, written: true)), project: _inProgress());
+    expect(find.textContaining('شكرًا، تم تسجيل تقييمك له.'), findsOneWidget);
+    expect(find.text('قيّم المقاول'), findsNothing);
+
+    await _pump(tester, _Owner(_Quotes(<ServiceApplication>[_hired()]), _Reviews(byAccount: true, written: false, mayWrite: false)), project: _inProgress());
+    expect(<Finder>[find.textContaining('شكرًا، تم تسجيل تقييمك'), find.textContaining('ويمكنك تقييمه'), find.text('قيّم المقاول')]
+        .map((Finder f) => f.evaluate().length), <int>[0, 0, 0]);
+    expect(find.text('تم إنجاز المشروع'), findsOneWidget);
   });
 
   test('A FIRESTORE BUILD\'S CUBIT reviews through Firestore\'s own store — the real one, chosen by the build: a quote with the contractor\'s phone can be reviewed, an API quote with none cannot', () {

@@ -3,12 +3,12 @@
 // المؤلف: السيد بدير
 //
 // Where a customer stands with a contractor, from the contractor's profile (H6-2), as each store
-// answers it. The API asks B7 once by the contractor's ACCOUNT and reads every hire it names: a
-// review is due on a FINISHED one B7 says may be reviewed — `canReview` alone would offer a review
-// on work still under way — and with nothing due the newest hire decides. Firestore keeps the three
-// reads the page used to make, in their order: the hire index by phone, the review, and — only when
-// nothing is written — the project, whose failure never takes the review away. Both write the
-// review through their own address and hand back the row as they will serve it.
+// answers it. A review is due FROM THE HIRE, finished or not — the owner's decision AI, which the
+// database has held since 0070 (rev, H6-2 F1). The API asks B7 once by the contractor's ACCOUNT and
+// reads every hire it names: due on the newest one B7 says may be reviewed, and with nothing due
+// the newest hire decides. Firestore reads the hire index by phone and the review — and no longer
+// the project, which had only decided "still under way". Both write the review through their own
+// address and hand back the row as they will serve it.
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -60,8 +60,8 @@ Map<String, dynamic> _hire(String requestId, {String role = 'customer', bool com
 HireStanding? _read(List<Map<String, dynamic>> hires) =>
     standingFromApi(<String, dynamic>{'hired': hires.isNotEmpty, 'hires': hires});
 
-/// The four facts the page reads, in one line: the project, and due / reviewed / awaiting.
-String _facts(HireStanding? s) => s == null ? 'none' : '${s.project} due=${s.reviewDue} reviewed=${s.reviewed} awaiting=${s.awaitingCompletion}';
+/// The three facts the page reads, in one line: the project, and due / reviewed.
+String _facts(HireStanding? s) => s == null ? 'none' : '${s.project} due=${s.reviewDue} reviewed=${s.reviewed}';
 
 UserModel _apiContractor({String apiId = _c1, String phone = ''}) =>
     UserModel.fromJson(<String, dynamic>{'apiId': apiId, 'phone': phone, 'name': 'مقاول'});
@@ -140,7 +140,7 @@ void main() {
     test('SIGNED, by the contractor\'s ACCOUNT: one request, and a contractor with no account asks nothing', () async {
       final _Server s = _Server(answer: (_) =>
           http.Response(jsonEncode(<String, dynamic>{'hired': true, 'hires': <dynamic>[_hire(_r1, completed: true)]}), 200, headers: _json));
-      expect(_facts(await s.api().standingWith(_apiContractor())), '$_r1 due=true reviewed=false awaiting=false');
+      expect(_facts(await s.api().standingWith(_apiContractor())), '$_r1 due=true reviewed=false');
       final http.Request req = s.requests.single;
       expect(<Object?>[req.method, req.url.path, req.headers['authorization']], <Object?>['GET', '/api/v1/me/hires/$_c1', 'Bearer acc']);
 
@@ -149,33 +149,44 @@ void main() {
       expect(none.requests, isEmpty);
     });
 
+    test('THEIR OWN PROFILE (rev, H6-2 N2): the signed-in account IS the contractor — no standing, and nothing asked', () async {
+      final _Server s = _Server(answer: (_) =>
+          http.Response(jsonEncode(<String, dynamic>{'hired': true, 'hires': <dynamic>[_hire(_r1, completed: true)]}), 200, headers: _json));
+      expect(await s.api().standingWith(_apiContractor(apiId: 'a')), isNull, reason: "'a' is the account the tokens name");
+      expect(s.requests, isEmpty);
+      expect(_facts(await s.api().standingWith(_apiContractor())), '$_r1 due=true reviewed=false', reason: 'CONTROL: anyone else is asked');
+      expect(s.requests, hasLength(1));
+    });
+
     test('NEVER HIRED — or hired only the other way round (B7 is two-sided; this page reviews a contractor): no standing', () {
       expect(_read(<Map<String, dynamic>>[]), isNull);
       expect(_read(<Map<String, dynamic>>[_hire(_r1, role: 'contractor', completed: true)]), isNull);
     });
 
     test('DUE on a finished hire B7 says may be reviewed, filed against ITS project', () {
-      expect(_facts(_read(<Map<String, dynamic>>[_hire(_r1, completed: true)])), '$_r1 due=true reviewed=false awaiting=false');
+      expect(_facts(_read(<Map<String, dynamic>>[_hire(_r1, completed: true)])), '$_r1 due=true reviewed=false');
     });
 
-    test('THE COMPLETION GATE: B7 says `canReview` on work still under way (0070 asks no completion) — the page says "after completion", and offers nothing', () {
-      expect(_facts(_read(<Map<String, dynamic>>[_hire(_r1, canReview: true)])), '$_r1 due=false reviewed=false awaiting=true');
+    test('FROM THE HIRE (the owner\'s decision AI; rev, H6-2 F1): B7\'s `canReview` on work still under way is DUE — the page offers the review, and never waits for a completion the contractor could withhold', () {
+      expect(_facts(_read(<Map<String, dynamic>>[_hire(_r1, canReview: true)])), '$_r1 due=true reviewed=false');
     });
 
-    test('AN OLDER FINISHED JOB is still offered while a newer one is being built — B7 names every hire, where Firestore\'s index kept the latest', () {
-      expect(_facts(_read(<Map<String, dynamic>>[_hire(_r2), _hire(_r1, completed: true)])), '$_r1 due=true reviewed=false awaiting=false');
+    test('THE NEWEST HIRE THAT MAY BE REVIEWED is the one offered — an older job is still offered once the newer one is reviewed; B7 names every hire, where Firestore\'s index kept the latest', () {
+      expect(_facts(_read(<Map<String, dynamic>>[_hire(_r2), _hire(_r1, completed: true)])), '$_r2 due=true reviewed=false',
+          reason: 'the newer hire, under way, is due now');
+      expect(_facts(_read(<Map<String, dynamic>>[_hire(_r2, canReview: false, reviewId: 'v-2'), _hire(_r1, completed: true)])), '$_r1 due=true reviewed=false');
     });
 
-    test('A REVIEW A MODERATOR TOOK DOWN (0313, H6-1 note J): B7 names no review and says none may be written — so nothing is due, written or awaited, and the page neither offers a review nor thanks for one', () {
-      expect(_facts(_read(<Map<String, dynamic>>[_hire(_r1, completed: true, canReview: false)])), '$_r1 due=false reviewed=false awaiting=false');
+    test('A REVIEW A MODERATOR TOOK DOWN (0313, H6-1 note J): B7 names no review and says none may be written — so nothing is due or written, and the page neither offers a review nor thanks for one', () {
+      expect(_facts(_read(<Map<String, dynamic>>[_hire(_r1, completed: true, canReview: false)])), '$_r1 due=false reviewed=false');
     });
 
-    test('WITH NOTHING DUE the newest hire decides: reviewed; a cancelled hire is not an entitlement — nothing due, written or awaited', () {
+    test('WITH NOTHING DUE the newest hire decides: reviewed; a cancelled hire is not an entitlement — nothing due or written', () {
       expect(_facts(_read(<Map<String, dynamic>>[_hire(_r1, completed: true, canReview: false, reviewId: 'v-1')])),
-          '$_r1 due=false reviewed=true awaiting=false');
-      expect(_facts(_read(<Map<String, dynamic>>[_hire(_r1, cancelled: true, canReview: false)])), '$_r1 due=false reviewed=false awaiting=false');
+          '$_r1 due=false reviewed=true');
+      expect(_facts(_read(<Map<String, dynamic>>[_hire(_r1, cancelled: true, canReview: false)])), '$_r1 due=false reviewed=false');
       expect(_facts(_read(<Map<String, dynamic>>[_hire(_r2, cancelled: true, canReview: false), _hire(_r1, completed: true, canReview: false, reviewId: 'v-1')])),
-          '$_r2 due=false reviewed=false awaiting=false', reason: 'the newest decides, not the first reviewed one');
+          '$_r2 due=false reviewed=false', reason: 'the newest decides, not the first reviewed one');
     });
   });
 
@@ -207,7 +218,7 @@ void main() {
     });
   });
 
-  group('Firestore\'s standing — the page\'s three reads, in their order', () {
+  group('Firestore\'s standing — the page\'s two reads, in their order', () {
     FirestoreContractorReviews store(_Users users, _Reviews reviews) =>
         FirestoreContractorReviews(users: users, reviews: reviews, customerPhone: () => _customer);
     final UserModel phoned = UserModel.fromJson(<String, dynamic>{'phone': _contractor, 'name': 'مقاول'});
@@ -232,20 +243,18 @@ void main() {
     test('REVIEWED: said, and the project is not read — the answer would change nothing on screen', () async {
       final _Users users = _Users(hire: hire, project: _project('completed'));
       final _Reviews reviews = _Reviews(written: true);
-      expect(_facts(await store(users, reviews).standingWith(phoned)), '$_date due=false reviewed=true awaiting=false');
+      expect(_facts(await store(users, reviews).standingWith(phoned)), '$_date due=false reviewed=true');
       expect(<List<String>>[users.reads, reviews.reads], <List<String>>[
         <String>['hire $_customer>$_contractor'], <String>['reviewed $_contractor|$_date'],
       ]);
     });
 
-    test('ONLY AN EXPLICIT قيد التنفيذ holds the review back: under way → awaiting; completed, deleted or UNREADABLE → due', () async {
-      Future<String> with_(_Users users) async => _facts(await store(users, _Reviews()).standingWith(phoned));
-      expect(await with_(_Users(hire: hire, project: _project('inProgress'))), '$_date due=false reviewed=false awaiting=true');
-      expect(await with_(_Users(hire: hire, project: _project('completed'))), '$_date due=true reviewed=false awaiting=false');
-      expect(await with_(_Users(hire: hire)), '$_date due=true reviewed=false awaiting=false');
-      final _Users offline = _Users(hire: hire, projectThrows: true);
-      expect(await with_(offline), '$_date due=true reviewed=false awaiting=false');
-      expect(offline.reads, <String>['hire $_customer>$_contractor', 'project $_customer/$_date']);
+    test('DUE FROM THE HIRE, whatever the project\'s state — and the project is not read at all: one billed read fewer (rev, H6-2 F1)', () async {
+      for (final _Users users in <_Users>[_Users(hire: hire, project: _project('inProgress')), _Users(hire: hire, project: _project('completed')),
+                                         _Users(hire: hire), _Users(hire: hire, projectThrows: true)]) {
+        expect(_facts(await store(users, _Reviews()).standingWith(phoned)), '$_date due=true reviewed=false');
+        expect(users.reads, <String>['hire $_customer>$_contractor'], reason: 'the project was read, and nothing turns on it any more');
+      }
       expect((await store(_Users(hire: hire), _Reviews()).standingWith(phoned))!.projectSummary, 'ترميم مطبخ');
     });
 
@@ -264,8 +273,8 @@ void main() {
     expect(cubit.canAskHire(_apiContractor()), isTrue, reason: 'CONTROL: the injected store is the one asked');
   });
 
-  test('THE STANDING once written: reviewed, nothing due or awaited, the same project', () {
+  test('THE STANDING once written: reviewed, nothing due, the same project', () {
     const HireStanding due = HireStanding(project: _r1, projectSummary: 'ترميم', reviewDue: true);
-    expect(<Object>[_facts(due.reviewedNow), due.reviewedNow.projectSummary], <Object>['$_r1 due=false reviewed=true awaiting=false', 'ترميم']);
+    expect(<Object>[_facts(due.reviewedNow), due.reviewedNow.projectSummary], <Object>['$_r1 due=false reviewed=true', 'ترميم']);
   });
 }

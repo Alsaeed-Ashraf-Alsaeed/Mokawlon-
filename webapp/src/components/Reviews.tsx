@@ -36,7 +36,7 @@ export function Reviews({
   if (reviews.length === 0) {
     return (
       <p className="rounded-2xl border border-dashed border-line px-5 py-8 text-center text-ink-faint">
-        لا توجد تقييمات بعد — كن أول من يقيّم بعد إتمام مشروع.
+        لا توجد تقييمات بعد — كن أول من يقيّم بعد قبول عرضه على مشروعك.
       </p>
     );
   }

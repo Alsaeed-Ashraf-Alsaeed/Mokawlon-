@@ -5,9 +5,10 @@
 // The customer's review from a contractor's own profile (H6-2). The page asks the build's review
 // store where the customer stands — by the contractor's ACCOUNT on the API, which a directory card
 // already carries, so it asks once, at once — and draws the store's answer: the button when a
-// review is due, «قيّمت هذا المقاول» when written, the completion note while the work is under way.
-// The review is filed through the store with the store's own address of the project, and a refusal
-// by name is said as its sentence. Controls: a store that cannot address the card asks nothing, a
+// review is due — from the hire, finished or not (the owner's decision AI; rev, H6-2 F1) — and
+// «قيّمت هذا المقاول» when written. The review is filed through the store with the store's own
+// address of the project; a refusal by name is said as its sentence, and "already reviewed" at the
+// door turns the card to «قيّمت». Controls: a store that cannot address the card asks nothing, a
 // guest asks nothing, and a card with no address yet is asked about once the page has fetched one.
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -19,6 +20,7 @@ import 'package:real_state/data/api/contractors_reads.dart';
 import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/data/models/rate__model.dart';
 import 'package:real_state/data/web_services/users_firestore/notifications_firestore.dart';
+import 'package:real_state/data/web_services/users_firestore/reviews_firestore.dart' show AlreadyReviewedException;
 import 'package:real_state/data/web_services/users_firestore/users_firestore.dart';
 import 'package:real_state/logic/notifications_cubit/notifications_cubit.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
@@ -179,21 +181,32 @@ void main() {
     await _drainToasts(tester);
   });
 
-  testWidgets('WHILE THE WORK IS UNDER WAY the page says when the review comes, and offers none; WRITTEN, it says so', (WidgetTester tester) async {
-    await _pump(tester, _Customer(_Stand(answer: const HireStanding(project: _r1, awaitingCompletion: true))), _apiCard());
-    expect(find.text('يمكنك التقييم بعد تأكيد إنجاز المشروع'), findsOneWidget);
-    expect(find.text('اكتب تقييمًا'), findsNothing);
-
+  testWidgets('WRITTEN, the page says so and offers none', (WidgetTester tester) async {
     await _pump(tester, _Customer(_Stand(answer: const HireStanding(project: _r1, reviewed: true))), _apiCard());
     expect(find.text('قيّمت هذا المقاول'), findsOneWidget);
     expect(find.text('اكتب تقييمًا'), findsNothing);
   });
 
-  testWidgets('A HIRE THAT ENTITLES NOTHING — neither due, written nor under way (a cancelled one) — draws nothing', (WidgetTester tester) async {
+  testWidgets('A HIRE THAT ENTITLES NOTHING — neither due nor written (a cancelled one, or a review taken down) — draws nothing, and no longer sends the customer to confirm completion first (decision AI)', (WidgetTester tester) async {
     await _pump(tester, _Customer(_Stand(answer: const HireStanding(project: _r1))), _apiCard());
     expect(find.text('اكتب تقييمًا'), findsNothing);
     expect(find.text('قيّمت هذا المقاول'), findsNothing);
-    expect(find.text('يمكنك التقييم بعد تأكيد إنجاز المشروع'), findsNothing);
+    // Written out rather than trusted to have gone with the widget that drew it.
+    expect(find.textContaining('بعد تأكيد إنجاز المشروع'), findsNothing);
+  });
+
+  testWidgets('ALREADY REVIEWED AT THE DOOR (409: a review written since the page asked, on another device say — rev, H6-2 F3): said as its sentence, and the card turns to «قيّمت» with no button and no thanks', (WidgetTester tester) async {
+    final _Stand stand = _Stand(answer: const HireStanding(project: _r1, reviewDue: true), refusal: const AlreadyReviewedException());
+    await _pump(tester, _Customer(stand), _apiCard());
+    expect(find.text('اكتب تقييمًا'), findsOneWidget, reason: 'CONTROL: offered before the send');
+    await _reviewOneStar(tester);
+    expect(find.text('سبق أن قيّمت هذا المقاول على هذا المشروع'), findsOneWidget);
+    expect(find.text('قيّمت هذا المقاول'), findsOneWidget);
+    expect(find.text('اكتب تقييمًا'), findsNothing);
+    expect(<Finder>[find.text('شكرًا على تقييمك'), find.text('تعذر إضافة التقييم، حاول مرة أخرى')].map((Finder f) => f.evaluate().length),
+        <int>[0, 0]);
+    expect(stand.filed, isEmpty);
+    await _drainToasts(tester);
   });
 
   testWidgets('A REVIEW REFUSED BY NAME — no hire there — is said as its sentence, not as a generic failure, and is still offered', (WidgetTester tester) async {

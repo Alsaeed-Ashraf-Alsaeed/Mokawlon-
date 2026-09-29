@@ -11,6 +11,7 @@ import 'api_client.dart';
 import 'contractor_reviews.dart';
 import 'project_reviews.dart';
 import 'secure_token_store.dart';
+import 'tokens.dart';
 
 /// `ProjectReviews` and `ContractorReviews` over the API (H6): F2 to ask whether the caller has
 /// written it, B7 to ask where the caller stands with a contractor, F1 to write it — all by the
@@ -56,6 +57,11 @@ class ReviewsApi implements ProjectReviews, ContractorReviews {
   @override
   Future<HireStanding?> standingWith(UserModel contractor) async {
     if (!canAsk(contractor)) return null;
+    // Their own profile (rev, H6-2 N2): nobody hires themselves, so B7 could only answer "never" —
+    // a request spent on an answer known here. The account comes from the stored tokens, a local
+    // read that every signed request makes anyway; Firestore's store skips by phone the same way.
+    final Tokens? me = await _client.tokens?.read();
+    if (me != null && me.accountId == contractor.apiId) return null;
     final Map<String, dynamic> json =
         await _client.getJson('/me/hires/${Uri.encodeComponent(contractor.apiId)}', auth: true);
     return standingFromApi(json);
@@ -106,15 +112,18 @@ Map<String, dynamic> reviewToApi(String projectId, RateModel review) => <String,
 /// contractor. Only the hires where the caller was the CUSTOMER count — B7 is two-sided, and this
 /// page reviews a contractor.
 ///
-/// A review is DUE on the newest hire whose work is done (`completedAt`) and that B7 says may be
-/// reviewed (`canReview`: not cancelled, nothing written). `canReview` alone is not enough: the
-/// database lets a hire be reviewed before the work ends (0070's `can_review` asks no completion),
-/// and the app, on both backends, offers the review only once the project is مكتمل.
+/// A review is DUE on the newest hire B7 says may be reviewed (`canReview`: hired, not cancelled,
+/// nothing written) — from the hire, finished or not. That is the owner's decision AI
+/// (12 September 2026), which the database has held since 0070 (`can_review` asks no completion,
+/// on purpose): a contractor who never finishes cannot hold the review back, and a no-show can
+/// still be reviewed. (Until H6-2's fix the app kept the Firebase app's older "once the project is
+/// مكتمل" gate, so a customer's only road to reviewing a no-show was to mark a job done that was
+/// not — rev, H6-2 F1.)
 ///
 /// With nothing due, the NEWEST hire decides what the page says, as Firestore's latest-project
-/// rule does: reviewed, or still under way (neither completed nor cancelled), or nothing — a
-/// cancelled hire is not an entitlement. Unlike Firestore's index, B7 names every hire, so an
-/// older finished job is still offered while a newer one is being built.
+/// rule does: reviewed, or nothing — a cancelled hire, or a review a moderator took down, is not
+/// an entitlement. Unlike Firestore's index, B7 names every hire, so an older job is still offered
+/// while a newer one has been reviewed.
 HireStanding? standingFromApi(Map<String, dynamic> json) {
   final List<Map<String, dynamic>> mine = <Map<String, dynamic>>[
     for (final dynamic h in asList(json['hires']))
@@ -122,15 +131,10 @@ HireStanding? standingFromApi(Map<String, dynamic> json) {
   ];
   if (mine.isEmpty) return null;
   for (final Map<String, dynamic> h in mine) {
-    if (h['canReview'] == true && h['completedAt'] != null) {
+    if (h['canReview'] == true) {
       return HireStanding(project: asString(h['requestId']), reviewDue: true);
     }
   }
   final Map<String, dynamic> latest = mine.first;
-  final bool reviewed = latest['reviewId'] != null;
-  return HireStanding(
-    project: asString(latest['requestId']),
-    reviewed: reviewed,
-    awaitingCompletion: !reviewed && latest['completedAt'] == null && latest['cancelledAt'] == null,
-  );
+  return HireStanding(project: asString(latest['requestId']), reviewed: latest['reviewId'] != null);
 }

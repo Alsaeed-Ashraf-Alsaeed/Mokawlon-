@@ -4,7 +4,8 @@
 "use client";
 
 /**
- * Filing a review — the write behind "كن أول من يقيّم بعد إتمام مشروع".
+ * Filing a review — the write behind "كن أول من يقيّم بعد قبول عرضه على مشروعك" (from the hire,
+ * finished or not: the owner's decision AI; until H6-2's fix the line said «بعد إتمام مشروع»).
  *
  * The site rendered reviews and printed that invitation under an empty list,
  * while offering no way to accept it. This is the missing half.

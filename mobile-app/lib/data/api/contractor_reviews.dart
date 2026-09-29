@@ -36,7 +36,6 @@ class HireStanding {
     this.projectSummary = '',
     this.reviewDue = false,
     this.reviewed = false,
-    this.awaitingCompletion = false,
   });
 
   /// The project, as this store addresses it: the project's date on Firestore — which a review's
@@ -46,14 +45,13 @@ class HireStanding {
   /// A short excerpt of the project for the composer to name it by; '' when the store has none.
   final String projectSummary;
 
-  /// A review of [project] may be written now: the work is done and nothing is written yet.
+  /// A review of [project] may be written now: hired for it, not cancelled, and nothing written
+  /// yet. From the hire — the owner's decision AI (12 September 2026): the contractor cannot hold
+  /// a review back by never finishing, and a contractor who never shows up can still be reviewed.
   final bool reviewDue;
 
   /// The customer has had their say on [project].
   final bool reviewed;
-
-  /// Hired for [project], and the work is still under way.
-  final bool awaitingCompletion;
 
   /// The same standing once the review has landed.
   HireStanding get reviewedNow => HireStanding(project: project, projectSummary: projectSummary, reviewed: true);

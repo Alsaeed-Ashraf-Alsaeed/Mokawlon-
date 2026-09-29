@@ -239,16 +239,17 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
           _error = null;
         });
 
-        // One extra read, only for the owner of a completed project with a
-        // hire on it — the single case where the card below has to choose
-        // between thanking them, offering the composer, or neither. Asked after
-        // the quotes are drawn, on its own path: its failure hides the review
-        // and nothing else (rev, H6-1).
+        // One extra read, only for the owner of a project with a hire on it —
+        // the case where the card below has to choose between thanking them,
+        // offering the composer, or neither. Finished or not: the review opens
+        // with the hire (the owner's decision AI; rev, H6-2 F1). Asked after the
+        // quotes are drawn, on its own path: its failure hides the review and
+        // nothing else (rev, H6-1).
         ServiceApplication? hired;
         for (final ServiceApplication application in list) {
           if (application.isApproved) hired = application;
         }
-        if (widget.askedService.isCompleted && hired != null && _canReview(hired)) {
+        if (hired != null && _canReview(hired)) {
           await _askReviewStanding(hired);
         }
       } else if (_isContractor) {
@@ -970,9 +971,10 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
   /// While the hired contractor is working this is the "تم إنجاز المشروع"
   /// button — the completion step that used to exist only behind the optional
   /// payment plan, which meant a project with no plan (the default) could
-  /// never be finished at all. Once completed, the same card carries the
-  /// rating prompt, which is what ties a review to a job that actually ended
-  /// rather than to an offer that was merely accepted.
+  /// never be finished at all. The review is offered on the same card from the
+  /// hire, finished or not — the owner's decision AI (12 September 2026): a
+  /// contractor who never finishes cannot hold it back, and confirming a job
+  /// done is never the price of reviewing one (rev, H6-2 F1).
   Widget _completionCard(ServiceApplication approved) {
     final bool completed = widget.askedService.isCompleted;
 
@@ -1010,8 +1012,8 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
                             'تقييمك يساعد غيرك على الاختيار.'
                         : 'تم تسجيل إنجاز المشروع مع ${approved.contractorName}.'
                 : 'عندما ينتهي ${approved.contractorName} من العمل، '
-                    'أكد الإنجاز هنا ليُضاف إلى أعماله المنجزة'
-                    '${_canReview(approved) ? ' ويمكنك تقييمه' : ''}.',
+                    'أكد الإنجاز هنا ليُضاف إلى أعماله المنجزة.'
+                    '${(_review?.written ?? false) ? ' شكرًا، تم تسجيل تقييمك له.' : _mayReview(approved) ? ' ويمكنك تقييمه الآن.' : ''}',
             textAlign: TextAlign.right,
             style: AppTheme.caption.copyWith(height: 1.6),
           ),
@@ -1046,7 +1048,8 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
                 ),
               ),
             ),
-          ] else if (_mayReview(approved)) ...<Widget>[
+          ],
+          if (_mayReview(approved)) ...<Widget>[
             SizedBox(height: 12.h),
             SizedBox(
               height: 42.h,
