@@ -35,6 +35,61 @@ const ERROR_WITH_FIELD = {
   required: ['error'],
 } as const;
 
+/** A quote as D11, D18 and D19 serialise it. */
+const QUOTE_ROW = {
+  type: 'object',
+  properties: {
+    id: { type: 'string' }, requestId: { type: 'string' },
+    contractor: { type: 'object',
+      properties: { id: { type: 'string' }, name: { type: 'string' }, slug: { type: 'string' },
+                    imageUrl: { type: 'string' }, ratingScore: { type: ['number', 'null'] },
+                    ratingCount: { type: 'integer' } },
+      required: ['id', 'name', 'slug', 'imageUrl', 'ratingScore', 'ratingCount'] },
+    message: { type: 'string' }, price: { type: 'number' }, durationDays: { type: 'integer' },
+    validDays: { type: 'integer' }, materials: { type: 'string' }, vat: { type: 'string' },
+    vatRate: { type: 'number' }, status: { type: 'string', enum: [...APPLICATION_STATUSES] },
+    negotiation: { type: 'string', enum: [...NEGOTIATION_STATUSES] },
+    rounds: { type: 'integer' },
+    // WHO PROPOSED IT is said relative to the caller, never as an account id (rev, H5-1d): a
+    // contractor reading a customer's proposal would otherwise hold the customer's account id —
+    // the stable per-customer handle D1 and D2 withhold by decision — and no client needs it once
+    // `proposedByMe` exists. Core keeps `proposedBy` for its own logic; the serialiser drops it.
+    visit: { type: 'object',
+      properties: { at: { type: ['string', 'null'] }, status: { type: 'string', enum: [...VISIT_STATUSES] },
+                    proposedByMe: { type: 'boolean' } },
+      required: ['at', 'status', 'proposedByMe'] },
+    filedAt: { type: 'string' }, decidedAt: { type: ['string', 'null'] },
+    // The staged bid (H5-1a): what the customer compares besides the price, on every reader.
+    proposedStages: PROPOSED_STAGES_OUT,
+    // The cost breakdown: the quote's parties read it (the owner, 29 September 2026; core's
+    // `QUOTE_COLUMNS` says who those are).
+    costLabour: { type: 'number' }, costMaterials: { type: 'number' },
+    costEquipment: { type: 'number' }, costOther: { type: 'number' },
+  },
+  required: ['id', 'requestId', 'contractor', 'message', 'price', 'durationDays', 'validDays',
+             'materials', 'vat', 'vatRate', 'status', 'negotiation', 'rounds', 'visit',
+             'filedAt', 'decidedAt', 'proposedStages',
+             'costLabour', 'costMaterials', 'costEquipment', 'costOther'],
+} as const;
+
+/**
+ * D19's page — «عروضي». Exported for the test that holds the project's description to a string on
+ * the wire (0316), as the board's and the request page's schemas are held (`my-offers.test.ts`).
+ */
+export const MY_OFFERS_PAGE = {
+  type: 'object',
+  properties: {
+    items: { type: 'array', items: { ...QUOTE_ROW, properties: { ...QUOTE_ROW.properties,
+      request: { type: ['object', 'null'],
+        properties: { id: { type: 'string' }, slug: { type: 'string' }, details: { type: 'string' },
+                      status: { type: 'string' }, cityId: { type: ['integer', 'null'] } },
+        required: ['id', 'slug', 'details', 'status', 'cityId'] } },
+      required: [...QUOTE_ROW.required, 'request'] } },
+    nextCursor: { type: ['string', 'null'] },
+  },
+  required: ['items', 'nextCursor'],
+} as const;
+
 export function registerQuoteReadRoutes(app: FastifyInstance, deps: AuthRouteDeps): void {
   const { signedIn } = guards(deps);
   const REFUSALS = { ...errorResponses, 404: ERROR_WITH_FIELD, 409: ERROR_WITH_FIELD } as const;
@@ -43,41 +98,6 @@ export function registerQuoteReadRoutes(app: FastifyInstance, deps: AuthRouteDep
   // D11 / D18 / D19 — the quotes on a project, READ (batch 34). Writes are D13/D14 (the
   // contractor's own, above) and D16 (the decision, above); D15/D17 (rounds, visits) follow.
   // ---------------------------------------------------------------------------------------
-  const QUOTE_ROW = {
-    type: 'object',
-    properties: {
-      id: { type: 'string' }, requestId: { type: 'string' },
-      contractor: { type: 'object',
-        properties: { id: { type: 'string' }, name: { type: 'string' }, slug: { type: 'string' },
-                      imageUrl: { type: 'string' }, ratingScore: { type: ['number', 'null'] },
-                      ratingCount: { type: 'integer' } },
-        required: ['id', 'name', 'slug', 'imageUrl', 'ratingScore', 'ratingCount'] },
-      message: { type: 'string' }, price: { type: 'number' }, durationDays: { type: 'integer' },
-      validDays: { type: 'integer' }, materials: { type: 'string' }, vat: { type: 'string' },
-      vatRate: { type: 'number' }, status: { type: 'string', enum: [...APPLICATION_STATUSES] },
-      negotiation: { type: 'string', enum: [...NEGOTIATION_STATUSES] },
-      rounds: { type: 'integer' },
-      // WHO PROPOSED IT is said relative to the caller, never as an account id (rev, H5-1d): a
-      // contractor reading a customer's proposal would otherwise hold the customer's account id —
-      // the stable per-customer handle D1 and D2 withhold by decision — and no client needs it once
-      // `proposedByMe` exists. Core keeps `proposedBy` for its own logic; the serialiser drops it.
-      visit: { type: 'object',
-        properties: { at: { type: ['string', 'null'] }, status: { type: 'string', enum: [...VISIT_STATUSES] },
-                      proposedByMe: { type: 'boolean' } },
-        required: ['at', 'status', 'proposedByMe'] },
-      filedAt: { type: 'string' }, decidedAt: { type: ['string', 'null'] },
-      // The staged bid (H5-1a): what the customer compares besides the price, on every reader.
-      proposedStages: PROPOSED_STAGES_OUT,
-      // The cost breakdown: the quote's parties read it (the owner, 29 September 2026; core's
-      // `QUOTE_COLUMNS` says who those are).
-      costLabour: { type: 'number' }, costMaterials: { type: 'number' },
-      costEquipment: { type: 'number' }, costOther: { type: 'number' },
-    },
-    required: ['id', 'requestId', 'contractor', 'message', 'price', 'durationDays', 'validDays',
-               'materials', 'vat', 'vatRate', 'status', 'negotiation', 'rounds', 'visit',
-               'filedAt', 'decidedAt', 'proposedStages',
-               'costLabour', 'costMaterials', 'costEquipment', 'costOther'],
-  } as const;
   // D11's rows carry their negotiation inline (H5-1d): the customer compares quotes with their
   // rounds on one screen, and a D18 per quote would be a request per row.
   const LISTED_QUOTE = {
@@ -128,17 +148,7 @@ export function registerQuoteReadRoutes(app: FastifyInstance, deps: AuthRouteDep
           limit: { type: 'integer', minimum: 1, maximum: 50 },
         } },
       response: {
-        200: { type: 'object',
-          properties: {
-            items: { type: 'array', items: { ...QUOTE_ROW, properties: { ...QUOTE_ROW.properties,
-              request: { type: ['object', 'null'],
-                properties: { id: { type: 'string' }, slug: { type: 'string' }, details: { type: ['string', 'null'] },
-                              status: { type: 'string' }, cityId: { type: ['integer', 'null'] } },
-                required: ['id', 'slug', 'details', 'status', 'cityId'] } },
-              required: [...QUOTE_ROW.required, 'request'] } },
-            nextCursor: { type: ['string', 'null'] },
-          },
-          required: ['items', 'nextCursor'] },
+        200: MY_OFFERS_PAGE,
         ...errorResponses,
       },
     },

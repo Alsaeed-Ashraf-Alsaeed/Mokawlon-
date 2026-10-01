@@ -52,8 +52,8 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
   const city = request.city;
   return {
     title: city ? `${request.title} — ${city}` : request.title,
-    // A withheld brief (0305) is no description: `metaDescription` falls to the generic
-    // sentence, so a search result never carries text the page would not show a visitor.
+    // The brief itself, public since 0316 — the owner wants it in search results — and the
+    // generic sentence for a project that has none.
     description: metaDescription(request),
     // The view's own path, exactly as `sitemap.ts` builds it. Taken from the raw route
     // param instead, the two spellings of the same URL drift — the sitemap escaped the
@@ -144,11 +144,8 @@ export default async function RequestPage({ params }: Params) {
 
       <Container className="grid gap-10 pb-[var(--section-y)] pt-11 lg:grid-cols-[minmax(0,1fr)_20rem]">
         <div className="min-w-0 space-y-9">
-          {/* WITHHELD IS NOT EMPTY (0305, the owner's answer AM): the description is a
-              contractor's and the project's own customer's to read, and this page — shared
-              across visitors by `revalidate` — is rendered as nobody. Showing it to a signed-in
-              contractor here comes with the website's sign-in on the new platform, and needs a
-              per-visitor read then; until that, every Postgres page shows the withheld line. */}
+          {/* The description, to every visitor (0316): the same text on the shared page that
+              `revalidate` serves to all of them. */}
           <RequestDescription details={request.details} />
 
           {brief && (
@@ -288,7 +285,7 @@ export default async function RequestPage({ params }: Params) {
                     customerPhone={request.writeKey.customerPhone}
                     serviceDate={request.writeKey.date}
                     customerName={request.customerName ?? ""}
-                    projectSummary={(request.details ?? "").slice(0, 140)}
+                    projectSummary={request.details.slice(0, 140)}
                     projectLocation={request.city ?? ""}
                     slug={request.canonicalPath.split("/").pop() ?? ""}
                   />
@@ -318,7 +315,7 @@ export default async function RequestPage({ params }: Params) {
               reportedPhone={request.writeKey.customerPhone}
               kind="askedService"
               contentId={request.writeKey.date}
-              contentSummary={(request.details ?? "").slice(0, 200)}
+              contentSummary={request.details.slice(0, 200)}
             />
           )}
 

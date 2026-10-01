@@ -107,25 +107,22 @@ describe("the page's shape, from either database", () => {
     }
   });
 
-  it("A WITHHELD BRIEF (0305) is `null` on the page and never its title", () => {
-    // The database gives the description to a contractor and the project's own customer only,
-    // and the website reads as nobody: `null`, which the page renders as the sign-in line, and a
-    // title that falls to the generic heading rather than to the text it may not print.
-    const withheld = requestDetailFromCore(core({ details: null }), { trades: [], city: null });
-    expect(withheld.details).toBeNull();
-    expect(withheld.title).toBe("طلب مشروع");
-    expect(requestDetailFromCore(core({ details: null }), names).title).toBe("سباك");
-    // An empty brief is not a withheld one: '' stays '', so the page tells them apart.
+  it("THE BRIEF IS PUBLIC (0316): the page carries it as the database gave it, and with no trades it is the title", () => {
+    // Until 0316 a Postgres page read as nobody carried `null` here (0305's gate) and fell to the
+    // generic heading.
+    const noTrades = requestDetailFromCore(core({ details: "ترميم دورة مياه\nمع تغيير البلاط" }), { trades: [], city: null });
+    expect(noTrades.details).toBe("ترميم دورة مياه\nمع تغيير البلاط");
+    expect(noTrades.title).toBe("ترميم دورة مياه");
+    expect(requestDetailFromCore(core({ details: "" }), { trades: [], city: null }).title).toBe("طلب مشروع");
     expect(requestDetailFromCore(core({ details: "" }), names).details).toBe("");
   });
 
-  it("THE META DESCRIPTION — what a search engine prints — never carries a withheld brief", () => {
-    const withheld = requestDetailFromCore(core({ details: null }), names);
-    expect(metaDescription(withheld)).toBe("مشروع في الرياض يبحث صاحبه عن مقاول لتنفيذه.");
-    expect(metaDescription({ ...withheld, city: null })).toBe("مشروع يبحث صاحبه عن مقاول لتنفيذه.");
-    // The control: a brief the page shows is what the search result shows, cut at 155.
+  it("THE META DESCRIPTION — what a search engine prints — is the brief the page shows, and a sentence of what it shows when there is none", () => {
     const long = "ب".repeat(200);
     expect(metaDescription(requestDetailFromCore(core({ details: long }), names))).toBe("ب".repeat(155));
+    const blank = requestDetailFromCore(core({ details: "" }), names);
+    expect(metaDescription(blank)).toBe("مشروع في الرياض يبحث صاحبه عن مقاول لتنفيذه.");
+    expect(metaDescription({ ...blank, city: null })).toBe("مشروع يبحث صاحبه عن مقاول لتنفيذه.");
   });
 
   it("absence is null: no budget, no date, no city, no slug", () => {

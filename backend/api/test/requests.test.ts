@@ -81,6 +81,19 @@ describe('a request card carries what a contractor needs to decide, and no more'
       await app.close();
     });
 
+  test('THE DESCRIPTION IS A STRING on every card since 0316: a null — which the view cannot send, its column is NOT NULL — reads as a blank description, in the shaping and on the wire', async () => {
+    // 0305's gate made `null` mean "withheld", and no client reads that any more (OC-2b, OC-2c):
+    // a null that ever came back must not look like the gate returning.
+    const { db } = fakeDb([row({ details: null })]);
+    assert.equal((await listRequests(db)).items[0].details, '');
+    const app = Fastify({ logger: false });
+    app.get('/x', { schema: { response: { 200: REQUEST_PAGE_SCHEMA } } },
+      async () => ({ items: [{ id: 'a', details: null, publishedAt: 'p' }], nextCursor: null }));
+    const res = await app.inject({ method: 'GET', url: '/x' });
+    assert.equal(res.json().items[0].details, '', 'the schema let a null through');
+    await app.close();
+  });
+
   test('a timestamp is ISO, not the server\'s locale', async () => {
     const { db } = fakeDb([row()]);
     const page = await listRequests(db);

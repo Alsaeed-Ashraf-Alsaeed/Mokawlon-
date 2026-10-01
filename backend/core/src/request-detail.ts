@@ -197,9 +197,8 @@ export async function resolveRequest(
 export interface RequestDetail {
   id: string;
   slug: string | null;
-  /** The description, as typed; `''` when left blank. Public since 0316 — the type keeps `null`
-   *  only until the clients stop reading it as "withheld". */
-  details: string | null;
+  /** The description, as typed; `''` when left blank. Public (0316). */
+  details: string;
   cityId: number | null;
   regionId: number | null;
   districtId: number | null;
@@ -329,7 +328,7 @@ async function detailFrom(db: Queryer, r: Record<string, unknown>): Promise<Requ
   return {
     id: String(r.id),
     slug: str(r.slug),
-    details: str(r.details),
+    details: String(r.details ?? ''),
     cityId: num(r.city_id),
     regionId: num(r.region_id),
     districtId: num(r.district_id),
@@ -363,7 +362,7 @@ export const REQUEST_DETAIL_SCHEMA = {
   type: 'object',
   properties: {
     id: { type: 'string' }, slug: { type: ['string', 'null'] },
-    details: { type: ['string', 'null'] },
+    details: { type: 'string' },
     cityId: { type: ['integer', 'null'] },
     regionId: { type: ['integer', 'null'] },
     districtId: { type: ['integer', 'null'] },

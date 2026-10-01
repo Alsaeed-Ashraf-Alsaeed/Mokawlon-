@@ -1,6 +1,7 @@
 // منصة مقاولون — D2, without a database.
 import { test, describe, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
+import Fastify from 'fastify';
 import { buildServer } from '../src/server.ts';
 import { type Queryer } from '../../core/src/properties.ts';
 import { readCatalogue } from '../../core/src/spec-filter.ts';
@@ -175,6 +176,20 @@ describe('the request page carries no handle on the household', () => {
     }
     assert.equal(body.details, 'تسريب في المطبخ', 'the body is empty; this proves nothing');
     assert.equal(body.cityId, 3, 'the city is what a contractor needs and it is gone');
+  });
+
+  test('THE DESCRIPTION IS A STRING on the page since 0316: a null reads as a blank description, in the shaping and on the wire', async () => {
+    resetProjectCatalogue(); resetScopeGroups();
+    const db = answering({
+      request_board: [row({ details: null })], spec_fields: CATALOGUE, project_types: TYPES, project_scopes: SCOPES,
+    });
+    assert.equal((await requestById(db, ID))!.details, '');
+    const app = Fastify({ logger: false });
+    app.get('/x', { schema: { response: { 200: REQUEST_DETAIL_SCHEMA } } },
+      async () => ({ id: ID, details: null, status: 'open', publishedAt: 'p', specs: {}, trades: [] }));
+    const res = await app.inject({ method: 'GET', url: '/x' });
+    assert.equal(res.json().details, '', 'the schema let a null through');
+    await app.close();
   });
 
   test('the specs are filtered on the way through, and both photo kinds stay apart',

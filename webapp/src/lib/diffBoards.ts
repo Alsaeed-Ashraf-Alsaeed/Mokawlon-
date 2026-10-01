@@ -67,15 +67,6 @@
  *    `orderBy("ratingScore")` leaves them out (`contractorCardsPostgres.ts`, 8b) — declared
  *    only for an unrated card that sits after every rated card on the Postgres board AND
  *    that Firestore's newest directory shows. The UNPRICED shape, on the rating;
- *  - BRIEF_WITHHELD: on the requests board a Postgres card prints no brief, because the
- *    database gives a project's description to a contractor and its own customer only (0305,
- *    the owner's answer AM) and the website renders as nobody — and a card with no trades,
- *    whose heading Firestore takes from the brief's first line, reads the generic «طلب
- *    مشروع». Declared only on the requests board's URLs and only from the two cards: the
- *    Postgres brief EMPTY where Firestore's is not; for the heading, Postgres's generic one
- *    beside an empty brief, and a Firestore heading that is the start of the Firestore brief.
- *    Any other content difference on those cards — a place, a budget, a different heading —
- *    is still reported;
  *  - DATE_WINDOW_UNDER_PRICE_SORT: under a price order with «since» Firestore ignores the
  *    window and Postgres applies it — declared only for an advert that the Postgres board
  *    for the same sort WITHOUT «since» does show (live on Postgres) AND that Firestore's own
@@ -343,7 +334,7 @@ export function nextPageHref(html: string, board: Board = PROPERTY_BOARD): strin
 
 export type DeclaredClass =
   | "UNPRICED_UNDER_PRICE_SORT" | "DATE_WINDOW_UNDER_PRICE_SORT" | "CLOSED_ON_THE_STATUS_TAB"
-  | "UNRATED_UNDER_RATING_SORT" | "BRIEF_WITHHELD";
+  | "UNRATED_UNDER_RATING_SORT";
 
 export interface Difference {
   kind: "only-firestore" | "only-postgres" | "order" | "duplicate" | "content";
@@ -366,12 +357,6 @@ export interface BoardQuery {
    * on every other URL, so no difference anywhere else can be declared by this class.
    */
   closedBadges?: readonly string[];
-  /**
-   * The requests board's URLs only (H5-0a): its Postgres cards are rendered as nobody, and the
-   * database withholds a project's description from nobody (0305). Absent everywhere else, so
-   * no card on another board can be declared by BRIEF_WITHHELD.
-   */
-  briefWithheld?: boolean;
 }
 
 export interface Side {
@@ -391,8 +376,6 @@ export interface Proof {
 }
 
 export const UNPRICED = "على السوم";
-/** A request card's heading when it has no trades and no brief it may print (`requestCard.ts`). */
-export const GENERIC_REQUEST_TITLE = "طلب مشروع";
 /** What a contractor card says in its rating's place before the first review. */
 export const UNRATED = "لا توجد تقييمات بعد";
 
@@ -454,27 +437,15 @@ export function diffBoard(
     out.push({ kind: "only-firestore", key: c.key, title: c.title, declared });
   }
 
-  // BRIEF_WITHHELD, from the two cards alone: the Postgres brief empty where Firestore's is not;
-  // for the heading, Postgres's generic one beside that empty brief and a Firestore heading that
-  // IS the Firestore brief's first line, cut at 70 with «…» — `requestTitle`'s rule, exactly.
-  // Not "starts the brief" (rev, H5-0a F4): a TRADE heading the brief happens to begin with —
-  // «سباك» over «سباك لإصلاح تسريب…» — passed that, and declared a card that had lost its trades.
-  const withheld = (field: "title" | "meta", f: BoardCard, p: BoardCard): DeclaredClass | null => {
-    if (!query.briefWithheld || p.meta !== "" || f.meta === "") return null;
-    if (field === "meta") return "BRIEF_WITHHELD";
-    const first = f.meta.split("\n")[0]?.trim() ?? "";
-    const heading = first.length > 70 ? `${first.slice(0, 70)}…` : first;
-    return p.title === GENERIC_REQUEST_TITLE && first !== "" && f.title === heading ? "BRIEF_WITHHELD" : null;
-  };
-
   // What each card SAYS, for the adverts both show.
   for (const c of fs) {
     const other = pgByKey.get(c.key);
     if (!other) continue;
     for (const field of ["title", "price", "meta", "place", "offer", "type", "badge", "cover"] as const) {
       if (c[field] !== other[field]) {
-        const declared = field === "title" || field === "meta" ? withheld(field, c, other) : null;
-        out.push({ kind: "content", key: c.key, title: other.title, detail: `${field}: «${c[field]}» / «${other[field]}»`, declared });
+        // No class covers what a card SAYS since 0316: a brief the two boards print differently
+        // is a defect on either side.
+        out.push({ kind: "content", key: c.key, title: other.title, detail: `${field}: «${c[field]}» / «${other[field]}»`, declared: null });
       }
     }
   }
@@ -553,26 +524,20 @@ export function marketplaceUrls(cities: string[] = []): BoardUrl[] {
 /**
  * The requests board's URLs (7d).
  *
- * ONE ORDERING, so no sort or «since» axis on the two declared classes: `requestUrls`
+ * ONE ORDERING, so no sort or «since» axis on the declared class: `requestUrls`
  * passes `newest` everywhere and neither proof URL is built. What varies is the filters —
  * a trade («سباك»), a city, the «منذ» window and the «كل الحالات» tab, which on Postgres
  * shows open requests only (7a) and is read here precisely so that difference is seen.
  */
 export function requestUrls(cities: string[] = []): BoardUrl[] {
   const urls: BoardUrl[] = [];
-  // Every URL here carries BRIEF_WITHHELD's vocabulary: the Postgres board is rendered as
-  // nobody, and nobody reads a project's description (0305).
-  const board = (params: Record<string, string>): BoardUrl => {
-    const u = urlOf(REQUESTS_BOARD, params);
-    return { ...u, query: { ...u.query, briefWithheld: true } };
-  };
+  const board = (params: Record<string, string>): BoardUrl => urlOf(REQUESTS_BOARD, params);
   urls.push(board({}));
   urls.push(board({ service: "سباك" }));
   // «كل الحالات» is the one URL with a declared class of its own: the statuses a Firestore
   // card shows there and a Postgres board cannot hold.
   urls.push({ ...board({ status: "all" }),
-              query: { sort: "newest", postedSince: false, closedBadges: ["مغلق", "قيد التنفيذ", "مكتمل"],
-                       briefWithheld: true } });
+              query: { sort: "newest", postedSince: false, closedBadges: ["مغلق", "قيد التنفيذ", "مكتمل"] } });
   urls.push(board({ since: "30" }));
   for (const city of cities) urls.push(board({ city }));
   return urls;

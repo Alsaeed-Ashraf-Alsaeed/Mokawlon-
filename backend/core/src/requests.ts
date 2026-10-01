@@ -84,12 +84,8 @@ import {
 export interface RequestCard {
   id: string;
   slug: string | null;
-  /**
-   * The customer's description, as they typed it — `''` when they left it blank. Every reader
-   * gets it since 0316. The type keeps `null` only until the website and the app stop reading
-   * `null` as "withheld"; the view no longer produces it.
-   */
-  details: string | null;
+  /** The customer's description, as they typed it — `''` when they left it blank. Public (0316). */
+  details: string;
   /**
    * The trade ids the customer chose, in their order — the card's HEADING (7a).
    *
@@ -226,7 +222,7 @@ function card(r: Record<string, unknown>): RequestCard {
   return {
     id: String(r.id),
     slug: str(r.slug),
-    details: str(r.details),
+    details: String(r.details ?? ''),
     trades: Array.isArray(r.trades) ? r.trades.map((t) => Number(t)) : [],
     photoCount: Number(r.photo_count ?? 0),
     cityId: num(r.city_id),
@@ -451,9 +447,8 @@ export const REQUEST_PAGE_SCHEMA = {
         type: 'object',
         properties: {
           id: { type: 'string' }, slug: { type: ['string', 'null'] },
-          // Never `null` since 0316 (the description is public). The type narrows once the clients
-          // drop their "withheld" branch.
-          details: { type: ['string', 'null'] },
+          // Public (0316): every caller gets the text, '' for a blank description, never `null`.
+          details: { type: 'string' },
           trades: { type: 'array', items: { type: 'integer' } },
           photoCount: { type: 'integer' },
           cityId: { type: ['integer', 'null'] },
