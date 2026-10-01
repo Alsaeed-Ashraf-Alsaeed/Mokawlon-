@@ -3,10 +3,11 @@
 // المؤلف: السيد بدير
 //
 // The plan editor says E2's two caps before it hands anything back (finder, E-1 L3): at most thirty
-// milestones, each at most 100,000,000. E2's validator refuses both with a generic 400 before the
-// door could name them, and the editor's nine digits reach 999,999,999, so a cap the editor does not
-// check is a sentence nobody sees. The controls: thirty milestones, and exactly 100,000,000, are
-// handed back.
+// milestones, and — where the schedule's store has the cap, the API (E-1 fix 2) — each at most
+// 100,000,000. E2's validator refuses both with a generic 400 before the door could name them, and
+// the editor's nine digits reach 999,999,999, so a cap the editor does not check is a sentence nobody
+// sees. The controls: thirty milestones, and exactly 100,000,000, are handed back; and with no cap
+// (Firestore's) a larger milestone is handed back as it always was.
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_test/flutter_test.dart';
