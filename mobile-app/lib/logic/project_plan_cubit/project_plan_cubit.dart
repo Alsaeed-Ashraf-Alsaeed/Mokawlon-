@@ -147,6 +147,10 @@ class ProjectPlanCubit extends Cubit<ProjectPlanStates> {
   /// Guests, and anyone who is neither participant, get a read-only view.
   bool get isParticipant => isCustomer || isContractor;
 
+  /// The largest amount one milestone may carry on this schedule's store, or
+  /// `null` for none (`PlanStore.maxStageAmount`): what the editor checks.
+  num? get maxStageAmount => _store.maxStageAmount;
+
   /// Turns an exception into copy the user can act on.
   static String _describeError(Object error) {
     if (error is StateError) return error.message;
@@ -267,6 +271,11 @@ class ProjectPlanCubit extends Cubit<ProjectPlanStates> {
       plan.acceptedByContractor = true;
       plan.acceptedAt = at;
       emit(ProjectPlanReady(plan: plan));
+      // An acceptance runs the same recount a payment does (0267's `plan_accept`
+      // → `plan_recount`): a paid-up schedule redrafted below what was agreed
+      // completes the moment its contractor accepts it. Read back, never
+      // predicted, as after a move (finder, E-1 NEW-1).
+      if (_store.completesTheProject) await _readBack();
 
       if (_store.tellsTheOtherParty) return true;
       await _notify(
@@ -348,12 +357,14 @@ class ProjectPlanCubit extends Cubit<ProjectPlanStates> {
     }
   }
 
-  /// The schedule read again after a move on a store that completes the
-  /// project itself, and shown as the server holds it. Best-effort: the move
-  /// has committed, and a failed read must not report it as failed. The screen
-  /// then keeps the move's own mirror, which on the API never claims a
-  /// completion — [ProjectPlan.isComplete] is the server's word there — and the
-  /// next open reads the rest.
+  /// The schedule read again after a move or an acceptance on a store that
+  /// completes the project itself, and shown as the server holds it: both
+  /// doors run the database's recount, so either can complete the project. (The
+  /// third, a save, answers with the server's schedule already.) Best-effort:
+  /// the write has committed, and a failed read must not report it as failed.
+  /// The screen then keeps the write's own mirror, which on the API never
+  /// claims a completion — [ProjectPlan.isComplete] is the server's word there —
+  /// and the next open reads the rest.
   Future<void> _readBack() async {
     try {
       final ProjectPlan? fresh = await _store.fetch();

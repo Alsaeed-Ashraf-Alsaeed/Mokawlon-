@@ -22,6 +22,12 @@ abstract class PlanStore {
   /// Whether the store completes the project itself when its last milestone is paid.
   bool get completesTheProject;
 
+  /// The largest amount one milestone may carry here, or `null` for none. The API's E2 caps it
+  /// ([ProjectStage.maxAmount]); nothing caps it on Firestore — not the rules, not the callable,
+  /// not the website's board — so the editor there keeps taking what it always took (finder,
+  /// E-1 NEW-2).
+  num? get maxStageAmount;
+
   /// The schedule, or `null` when none is drafted yet.
   Future<ProjectPlan?> fetch();
 

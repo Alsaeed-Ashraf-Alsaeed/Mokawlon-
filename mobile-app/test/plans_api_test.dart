@@ -247,6 +247,13 @@ void main() {
       final PlanStore fs = FirestorePlanStore(_Firestore(null), customerPhone: _customer, serviceDate: _date);
       expect(<bool>[s.store().tellsTheOtherParty, s.store().completesTheProject, fs.tellsTheOtherParty, fs.completesTheProject],
           <bool>[true, true, false, false]);
+      expect(<num?>[s.store().maxStageAmount, fs.maxStageAmount], <num?>[ProjectStage.maxAmount, null],
+          reason: 'E2 caps a milestone\'s amount; nothing on Firestore does (finder, E-1 NEW-2)');
+    });
+
+    test('THE CAPS\' SENTENCES say the constants: thirty from `maxStages` itself; «مئة مليون» in words, so `maxAmount` is held to it here', () {
+      expect(kPlanTooManyStages, contains('${ProjectPlan.maxStages}'));
+      expect(ProjectStage.maxAmount, 100000000, reason: 'kPlanStageAmountTooLarge says «مئة مليون»: change both or neither');
     });
   });
 
@@ -358,15 +365,49 @@ void main() {
           reason: 'no read-back on Firestore: its move is a transaction the screen mirrors, and a read there is billed');
     });
 
+    /// A server whose E3 accepts, and whose E1 answers [before] until then and [after] once accepted.
+    _Server accepting({required Map<String, dynamic> before, required Map<String, dynamic> after}) {
+      bool accepted = false;
+      return _Server(answer: (http.Request req) {
+        if (req.method == 'POST') {
+          accepted = true;
+          return http.Response(jsonEncode(<String, dynamic>{'acceptedAt': '2026-09-03T10:00:00.000Z'}), 200, headers: _json);
+        }
+        return http.Response(jsonEncode(accepted ? after : before), 200, headers: _json);
+      });
+    }
+
     test('OVER THE API the contractor\'s acceptance names the version on screen and tells nobody from the phone', () async {
-      final _Server s = _Server(answer: (http.Request req) => req.method == 'GET'
-          ? http.Response(jsonEncode(_wirePlan(version: '21')), 200, headers: _json)
-          : http.Response(jsonEncode(<String, dynamic>{'acceptedAt': '2026-09-03T10:00:00.000Z'}), 200, headers: _json));
+      final _Server s = accepting(before: _wirePlan(version: '21'), after: _wirePlan(version: '21', accepted: true));
       final ProjectPlanCubit c = cubit(s.store(), viewer: _contractor);
       await c.load();
       expect(await c.acceptPlan(), isTrue);
-      expect(jsonDecode(s.requests.last.body), <String, dynamic>{'structureVersion': '21'});
+      expect(jsonDecode(s.requests.firstWhere((http.Request r) => r.method == 'POST').body), <String, dynamic>{'structureVersion': '21'});
       expect(<Object>[(c.state as ProjectPlanReady).plan!.acceptedByContractor, bell.sent], <Object>[true, <String>[]]);
+    });
+
+    test('OVER THE API an ACCEPTANCE is READ BACK — the database recounts on acceptance too, so accepting a paid-up schedule redrafted below what was agreed completes the project, and the screen says so (finder, E-1 NEW-1)', () async {
+      final _Server s = accepting(
+          before: _wirePlan(statuses: <String>['paid', 'paid']),
+          after: _wirePlan(accepted: true, completed: true, statuses: <String>['paid', 'paid']));
+      final ProjectPlanCubit c = cubit(s.store(), viewer: _contractor);
+      await c.load();
+      expect((c.state as ProjectPlanReady).plan!.isComplete, isFalse, reason: 'CONTROL: paid up, and held open before the acceptance');
+      expect(await c.acceptPlan(), isTrue);
+      final ProjectPlan shown = (c.state as ProjectPlanReady).plan!;
+      expect(<bool>[shown.acceptedByContractor, shown.isComplete, shown.jobRecorded], <bool>[true, true, true]);
+      expect(calls(s), <String>['GET /plan', 'POST /plan/accept', 'GET /plan']);
+    });
+
+    test('THE CONTROL — over Firestore an acceptance is mirrored and nothing is read back (a billed read)', () async {
+      final _Firestore fs = _Firestore(ProjectPlan(contractorPhone: _contractor, contractorName: 'مقاول', stages: <ProjectStage>[
+        ProjectStage(id: 's1', title: 'الأساسات', amount: 1000),
+      ]));
+      final ProjectPlanCubit c = cubit(FirestorePlanStore(fs, customerPhone: _customer, serviceDate: _date), viewer: _contractor);
+      await c.load();
+      expect(await c.acceptPlan(), isTrue);
+      expect((c.state as ProjectPlanReady).plan!.acceptedByContractor, isTrue);
+      expect(fs.calls.where((String call) => call.startsWith('fetch')), hasLength(1));
     });
   });
 }

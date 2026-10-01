@@ -51,7 +51,9 @@ enum StageStatus {
 /// the API's store if a draft ever reaches it past the editor. E2's request
 /// schema refuses both with a generic 400 before the door could name them
 /// (finder, E-1 L3), so the sentence has to be said on this side or not at all.
-const String kPlanTooManyStages = 'يمكن تقسيم الخطة إلى 30 مرحلة كحد أقصى';
+/// The first takes its number from the constant; the second says «مئة مليون» in
+/// words, and a test holds [ProjectStage.maxAmount] to it.
+const String kPlanTooManyStages = 'يمكن تقسيم الخطة إلى ${ProjectPlan.maxStages} مرحلة كحد أقصى';
 const String kPlanStageAmountTooLarge = 'لا يمكن أن يتجاوز مبلغ المرحلة الواحدة مئة مليون ريال';
 
 /// Bounds a note to [ProjectStage.maxNoteLength], collapsing whitespace.
@@ -153,8 +155,10 @@ class ProjectStage {
   /// Cap on [note]. Matched in `firestore.rules`.
   static const int maxNoteLength = 280;
 
-  /// Cap on [amount]: E2's `maximum` (backend/api's plan routes). The editor's
-  /// nine digits reach 999,999,999, so the cap is checked, not typed.
+  /// Cap on [amount] on the API: E2's `maximum` (backend/api's plan routes). The
+  /// editor's nine digits reach 999,999,999, so the cap is checked, not typed —
+  /// and only where the store has it ([PlanStore.maxStageAmount]): nothing caps
+  /// an amount on Firestore, in the rules, the callable or the website's board.
   static const num maxAmount = 100000000;
 
   /// The due date as a date, or null when unset or unparseable.

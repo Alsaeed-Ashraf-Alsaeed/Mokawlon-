@@ -37,6 +37,9 @@ class ApiPlanStore implements PlanStore {
   bool get completesTheProject => true;
 
   @override
+  num? get maxStageAmount => ProjectStage.maxAmount;
+
+  @override
   Future<ProjectPlan?> fetch() async {
     try {
       return planFromApi(await _client.getJson(_plan, auth: true));

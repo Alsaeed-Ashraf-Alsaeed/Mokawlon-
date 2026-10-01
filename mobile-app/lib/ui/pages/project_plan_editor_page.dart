@@ -21,12 +21,17 @@ import '../widgets/project_plan/plan_widgets.dart';
 /// out. It writes nothing itself — the caller owns the Firestore write, so
 /// there is exactly one place that can report success.
 class ProjectPlanEditorPage extends StatefulWidget {
-  const ProjectPlanEditorPage({Key? key, required this.initialStages})
+  const ProjectPlanEditorPage({Key? key, required this.initialStages, this.maxStageAmount})
       : super(key: key);
 
   /// Existing stages when editing; [ProjectPlan.defaultStages] when starting
   /// from the template.
   final List<ProjectStage> initialStages;
+
+  /// The largest amount one milestone may carry on the schedule's store, or
+  /// `null` for none (`PlanStore.maxStageAmount`): the API's 100,000,000, and
+  /// nothing on Firestore, where neither the rules nor the website cap it.
+  final num? maxStageAmount;
 
   @override
   State<ProjectPlanEditorPage> createState() => _ProjectPlanEditorPageState();
@@ -140,7 +145,8 @@ class _ProjectPlanEditorPageState extends State<ProjectPlanEditorPage> {
         setState(() => _error = 'اكتب مبلغًا صحيحًا لكل مرحلة');
         return;
       }
-      if (amount > ProjectStage.maxAmount) {
+      final num? cap = widget.maxStageAmount;
+      if (cap != null && amount > cap) {
         setState(() => _error = kPlanStageAmountTooLarge);
         return;
       }

@@ -283,6 +283,9 @@ class FirestorePlanStore implements PlanStore {
   bool get completesTheProject => false;
 
   @override
+  num? get maxStageAmount => null;
+
+  @override
   Future<ProjectPlan?> fetch() => _firestore.fetchPlan(customerPhone: customerPhone, serviceDate: serviceDate);
 
   /// The draft is what the store now holds: the write is a merge of it, and nothing comes back.

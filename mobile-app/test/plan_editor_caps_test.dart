@@ -19,7 +19,7 @@ List<ProjectStage> _stages(int n, {num amount = 1000}) =>
 /// Opens the editor on [initial], taps «حفظ الخطة», and answers what it handed back — `null` while
 /// it is still open — beside whether it shows [sentence]. The sentence sits under the last row of a
 /// lazy list, so the list is scrolled to its end before it is looked for.
-Future<(List<ProjectStage>?, bool)> _save(WidgetTester tester, List<ProjectStage> initial, String sentence) async {
+Future<(List<ProjectStage>?, bool)> _save(WidgetTester tester, List<ProjectStage> initial, String sentence, {num? cap}) async {
   List<ProjectStage>? handedBack;
   // Unmounted first: pumped again, the same app would keep the route left open by the pump before.
   await tester.pumpWidget(const SizedBox.shrink());
@@ -30,7 +30,7 @@ Future<(List<ProjectStage>?, bool)> _save(WidgetTester tester, List<ProjectStage
         builder: (BuildContext context) => TextButton(
           onPressed: () async {
             handedBack = await Navigator.of(context).push<List<ProjectStage>>(
-                MaterialPageRoute<List<ProjectStage>>(builder: (_) => ProjectPlanEditorPage(initialStages: initial)));
+                MaterialPageRoute<List<ProjectStage>>(builder: (_) => ProjectPlanEditorPage(initialStages: initial, maxStageAmount: cap)));
           },
           child: const Text('open'),
         ),
@@ -67,10 +67,15 @@ void main() {
     expect(<Object?>[thirty?.length, saidAgain], <Object?>[30, false]);
   });
 
-  testWidgets('A MILESTONE OVER 100,000,000 — which the nine-digit field allows — is refused in the plan\'s words; exactly 100,000,000 is handed back (the control)', (WidgetTester tester) async {
-    final (List<ProjectStage>? over, bool said) = await _save(tester, _stages(2, amount: 100000001), kPlanStageAmountTooLarge);
+  testWidgets('ON THE API\'S CAP a milestone over 100,000,000 — which the nine-digit field allows — is refused in the plan\'s words; exactly 100,000,000 is handed back (the control)', (WidgetTester tester) async {
+    final (List<ProjectStage>? over, bool said) = await _save(tester, _stages(2, amount: 100000001), kPlanStageAmountTooLarge, cap: ProjectStage.maxAmount);
     expect(<Object?>[over, said], <Object?>[null, true]);
-    final (List<ProjectStage>? atCap, bool saidAgain) = await _save(tester, _stages(2, amount: 100000000), kPlanStageAmountTooLarge);
+    final (List<ProjectStage>? atCap, bool saidAgain) = await _save(tester, _stages(2, amount: 100000000), kPlanStageAmountTooLarge, cap: ProjectStage.maxAmount);
     expect(<Object?>[atCap?.map((ProjectStage s) => s.amount).toList(), saidAgain], <Object?>[<num>[100000000, 100000000], false]);
+  });
+
+  testWidgets('WITH NO CAP — Firestore\'s, where neither the rules nor the website cap an amount — the same milestone is handed back as it always was (finder, E-1 NEW-2)', (WidgetTester tester) async {
+    final (List<ProjectStage>? kept, bool said) = await _save(tester, _stages(2, amount: 100000001), kPlanStageAmountTooLarge);
+    expect(<Object?>[kept?.map((ProjectStage s) => s.amount).toList(), said], <Object?>[<num>[100000001, 100000001], false]);
   });
 }

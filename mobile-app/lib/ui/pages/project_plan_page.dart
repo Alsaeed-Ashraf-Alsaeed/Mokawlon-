@@ -142,7 +142,7 @@ class _ProjectPlanViewState extends State<_ProjectPlanView> {
     final List<ProjectStage>? edited =
         await Navigator.of(context).push<List<ProjectStage>>(
       MaterialPageRoute<List<ProjectStage>>(
-        builder: (_) => ProjectPlanEditorPage(initialStages: initial),
+        builder: (_) => ProjectPlanEditorPage(initialStages: initial, maxStageAmount: cubit.maxStageAmount),
       ),
     );
 
