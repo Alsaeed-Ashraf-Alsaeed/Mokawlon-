@@ -246,10 +246,11 @@ void main() {
       expect(s.requests, isEmpty);
       final PlanStore api = s.store();
       final PlanStore fs = FirestorePlanStore(_Firestore(null), customerPhone: _customer, serviceDate: _date);
-      String caps(PlanStore p) => 'tells=${p.tellsTheOtherParty} completes=${p.completesTheProject} photos=${p.takesPhotos} rates=${p.ratesAtCompletion}';
+      String caps(PlanStore p) =>
+          'tells=${p.tellsTheOtherParty} completes=${p.completesTheProject} photos=${p.takesPhotos} rates=${p.ratesAtCompletion} editsFinished=${p.editsFinished}';
       expect(<String>[caps(api), caps(fs)], <String>[
-        'tells=true completes=true photos=false rates=false',
-        'tells=false completes=false photos=true rates=true',
+        'tells=true completes=true photos=false rates=false editsFinished=false',
+        'tells=false completes=false photos=true rates=true editsFinished=true',
       ]);
       expect(<num?>[api.maxStageAmount, fs.maxStageAmount], <num?>[ProjectStage.maxAmount, null],
           reason: 'E2 caps a milestone\'s amount; nothing on Firestore does (finder, E-1 NEW-2)');

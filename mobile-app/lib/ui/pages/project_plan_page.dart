@@ -25,6 +25,12 @@ import 'project_plan_editor_page.dart';
 /// (E1–E4, by [requestId]); `null` for one Firestore holds, and the cubit then
 /// makes Firestore's store at the project's path. Pure, so which store a page
 /// opens is held by a test and not by a reading.
+///
+/// Chosen per PROJECT, by its address — not per build, and so not on NOTE5-1's
+/// list of build questions. It agrees with the build only because the card that
+/// opens this page needs an accepted quote, and the API's quote store yields
+/// none without a project address (rev, E-2 note e). An entry to this page that
+/// skipped the card would have to answer the question itself.
 PlanStore? planStoreFor(String requestId) =>
     requestId.isEmpty ? null : ApiPlanStore.fromEnvironment(requestId: requestId);
 
@@ -356,6 +362,12 @@ class _ProjectPlanViewState extends State<_ProjectPlanView> {
               builder: (BuildContext ctx, ProjectPlanStates state) {
                 if (!cubit.isCustomer) return const SizedBox.shrink();
                 if (state is! ProjectPlanReady || state.plan == null) {
+                  return const SizedBox.shrink();
+                }
+                // A finished schedule on a store that refuses to redraft one
+                // (the API's `finished`) offers no edit: every save would be
+                // refused (rev, E-2 LOW 2). Firestore still takes one.
+                if (state.plan!.isComplete && !cubit.editsFinished) {
                   return const SizedBox.shrink();
                 }
                 return IconButton(

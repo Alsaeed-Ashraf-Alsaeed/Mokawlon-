@@ -182,6 +182,10 @@ class ProjectPlanCubit extends Cubit<ProjectPlanStates> {
   /// `null` for none (`PlanStore.maxStageAmount`): what the editor checks.
   num? get maxStageAmount => _store.maxStageAmount;
 
+  /// Whether a finished schedule can still be redrafted on this store
+  /// (`PlanStore.editsFinished`): the page draws no edit where it cannot.
+  bool get editsFinished => _store.editsFinished;
+
   /// Turns an exception into copy the user can act on.
   static String _describeError(Object error) {
     if (error is StateError) return error.message;

@@ -286,6 +286,9 @@ class FirestorePlanStore implements PlanStore {
   num? get maxStageAmount => null;
 
   @override
+  bool get editsFinished => true;
+
+  @override
   bool get takesPhotos => true;
 
   @override

@@ -48,6 +48,8 @@ class _Store implements PlanStore {
   @override
   num? get maxStageAmount => api ? ProjectStage.maxAmount : null;
   @override
+  bool get editsFinished => !api;
+  @override
   Future<ProjectPlan?> fetch() async {
     calls.add('fetch');
     return plan;
@@ -149,6 +151,55 @@ void main() {
     expect(store.calls, <String>['fetch', 'accept v5', 'fetch'],
         reason: 'and read back: the database recounts on acceptance (E-1 fix 2)');
     expect(find.text('تم تسجيل موافقتك على الخطة'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 6));
+  });
+
+  testWidgets('THE CONTRACTOR SEES THE ALL-PAID LINE TOO, beside their own acceptance — the act it names (rev, E-2 LOW 1)', (WidgetTester tester) async {
+    const List<StageStatus> paid = <StageStatus>[StageStatus.paid, StageStatus.paid];
+    await _pump(tester, _apiPage(_Store(api: true, plan: _plan(role: 'contractor', accepted: false, statuses: paid)), side: 'contractor', viewer: _contractor));
+    expect(find.text(kPlanPaidAwaitingAcceptance), findsOneWidget);
+    expect(find.text('أوافق على الخطة'), findsOneWidget, reason: 'the acceptance the line names is offered beside it');
+    expect(find.byTooltip('1'), findsNothing);
+  });
+
+  testWidgets('A FINISHED API SCHEDULE OFFERS NO EDIT — its store refuses one (`finished`); an API schedule still open does; a finished Firestore schedule does, as its callable saves it (the control) (rev, E-2 LOW 2)', (WidgetTester tester) async {
+    const List<StageStatus> paid = <StageStatus>[StageStatus.paid, StageStatus.paid];
+    await _pump(tester, _apiPage(_Store(api: true, plan: _plan(role: 'customer', statuses: paid, completed: true)), side: 'customer'));
+    expect(find.text('اكتمل المشروع'), findsOneWidget, reason: 'CONTROL: the schedule is finished');
+    expect(find.byTooltip('تعديل الخطة'), findsNothing);
+
+    await _pump(tester, _apiPage(_Store(api: true, plan: _plan(role: 'customer')), side: 'customer'));
+    expect(find.byTooltip('تعديل الخطة'), findsOneWidget);
+
+    await _pump(tester, _firestorePage(_Store(api: false, plan: _plan(statuses: paid)), viewer: _customer));
+    expect(find.text('اكتمل المشروع'), findsOneWidget);
+    expect(find.byTooltip('تعديل الخطة'), findsOneWidget);
+  });
+
+  testWidgets('THE EDITOR OPENS WITH THE STORE\'S CAP: on the API a milestone over 100,000,000 is refused before anything is saved; on Firestore the same milestone is saved, as it always was (E-1 fix 2, N5 and N6)', (WidgetTester tester) async {
+    ProjectPlan big(String role) => ProjectPlan(
+          apiRequestId: role.isEmpty ? '' : _p1, structureVersion: role.isEmpty ? '' : '5', myRole: role,
+          contractorPhone: role.isEmpty ? _contractor : '', contractorName: 'مقاول', acceptedByContractor: true,
+          stages: <ProjectStage>[ProjectStage(id: 's1', apiId: role.isEmpty ? '' : _st1, title: 'الأساسات', amount: 100000001)],
+        );
+    Future<void> saveFromTheEditor() async {
+      await tester.tap(find.byTooltip('تعديل الخطة'));
+      await _settle(tester);
+      await tester.tap(find.text('حفظ الخطة'));
+      await _settle(tester);
+    }
+
+    final _Store api = _Store(api: true, plan: big('customer'));
+    await _pump(tester, _apiPage(api, side: 'customer'));
+    await saveFromTheEditor();
+    expect(find.text(kPlanStageAmountTooLarge), findsOneWidget);
+    expect(api.calls, <String>['fetch'], reason: 'refused in the editor: nothing reached the store');
+
+    final _Store fs = _Store(api: false, plan: big(''));
+    await _pump(tester, _firestorePage(fs, viewer: _customer));
+    await saveFromTheEditor();
+    expect(fs.calls, contains('save'));
+    expect(find.text(kPlanStageAmountTooLarge), findsNothing);
     await tester.pump(const Duration(seconds: 6));
   });
 
