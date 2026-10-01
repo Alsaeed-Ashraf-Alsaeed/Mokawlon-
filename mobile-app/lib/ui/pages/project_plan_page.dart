@@ -57,7 +57,14 @@ class ProjectPlanPage extends StatelessWidget {
     this.requestId = '',
     this.viewerSide = '',
     this.store,
+    this.projectInProgress = true,
   }) : super(key: key);
+
+  /// Whether the project is still in progress — the card's own reading of it.
+  /// A store that drafts only then (the API, `PlanStore.editsFinished`) gets no
+  /// create and no edit once it is not: E2 would refuse every draft (`no_hire`,
+  /// `finished`), schedule or none (rev, E-2 fix's LOW).
+  final bool projectInProgress;
 
   /// The project's address on the API (E-2), or `''` for a project Firestore
   /// holds. With one, the schedule is the API's (E1–E4, `ApiPlanStore`).
@@ -119,7 +126,8 @@ class ProjectPlanPage extends StatelessWidget {
       child: _ProjectPlanView(
           quotedTotal: quotedTotal,
           proposedStages: proposedStages,
-          trade: trade),
+          trade: trade,
+          projectInProgress: projectInProgress),
     );
   }
 }
@@ -129,8 +137,11 @@ class _ProjectPlanView extends StatefulWidget {
       {Key? key,
       required this.quotedTotal,
       required this.proposedStages,
-      required this.trade})
+      required this.trade,
+      required this.projectInProgress})
       : super(key: key);
+
+  final bool projectInProgress;
 
   final num quotedTotal;
   final List<ProposedStage> proposedStages;
@@ -364,10 +375,11 @@ class _ProjectPlanViewState extends State<_ProjectPlanView> {
                 if (state is! ProjectPlanReady || state.plan == null) {
                   return const SizedBox.shrink();
                 }
-                // A finished schedule on a store that refuses to redraft one
-                // (the API's `finished`) offers no edit: every save would be
+                // A finished schedule, or a project no longer in progress, on
+                // a store that drafts only while the work goes on (the API's
+                // `finished` and `no_hire`) offers no edit: every save would be
                 // refused (rev, E-2 LOW 2). Firestore still takes one.
-                if (state.plan!.isComplete && !cubit.editsFinished) {
+                if ((state.plan!.isComplete || !widget.projectInProgress) && !cubit.editsFinished) {
                   return const SizedBox.shrink();
                 }
                 return IconButton(
@@ -492,7 +504,9 @@ class _ProjectPlanViewState extends State<_ProjectPlanView> {
               textAlign: TextAlign.center,
               style: AppTheme.caption.copyWith(height: 1.7),
             ),
-            if (cubit.isCustomer) ...<Widget>[
+            // Not on a project whose work has ended, on a store that drafts
+            // only while it goes on: E2 answers `no_hire` (rev, E-2 fix's LOW).
+            if (cubit.isCustomer && (widget.projectInProgress || cubit.editsFinished)) ...<Widget>[
               SizedBox(height: 20.h),
               SizedBox(
                 height: 46.h,

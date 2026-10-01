@@ -118,16 +118,16 @@ Future<void> _settle(WidgetTester tester) async {
 
 /// A project the API answered, opened as [side]: the owner's own project carries their phone, the
 /// accepted quote carries none.
-ProjectPlanPage _apiPage(_Store store, {required String side, String viewer = _customer}) => ProjectPlanPage(
+ProjectPlanPage _apiPage(_Store store, {required String side, String viewer = _customer, bool inProgress = true}) => ProjectPlanPage(
       customerPhone: side == 'customer' ? _customer : '', serviceDate: '2026-09-24T10:00:00.000Z',
       contractorPhone: '', contractorName: 'مقاول', viewerPhone: viewer,
-      requestId: _p1, viewerSide: side, store: store,
+      requestId: _p1, viewerSide: side, store: store, projectInProgress: inProgress,
     );
 
 /// The same page over Firestore: no address, no side — the phones decide.
-ProjectPlanPage _firestorePage(_Store store, {required String viewer}) => ProjectPlanPage(
+ProjectPlanPage _firestorePage(_Store store, {required String viewer, bool inProgress = true}) => ProjectPlanPage(
       customerPhone: _customer, serviceDate: '2026-09-24 10:00:00', contractorPhone: _contractor, contractorName: 'مقاول',
-      viewerPhone: viewer, store: store,
+      viewerPhone: viewer, store: store, projectInProgress: inProgress,
     );
 
 void main() {
@@ -285,10 +285,30 @@ void main() {
       return tester.widget<ProjectPlanPage>(find.byType(ProjectPlanPage));
     }
 
-    final ProjectPlanPage api = await opened(AskedService.fromJson(<String, dynamic>{'apiId': _p1, 'customerPhone': '', 'date': 'd'}), 'contractor');
-    expect(<String>[api.requestId, api.viewerSide], <String>[_p1, 'contractor']);
+    final ProjectPlanPage api = await opened(AskedService.fromJson(<String, dynamic>{'apiId': _p1, 'customerPhone': '', 'date': 'd', 'status': 'inProgress'}), 'contractor');
+    expect(<Object>[api.requestId, api.viewerSide, api.projectInProgress], <Object>[_p1, 'contractor', true]);
+    final ProjectPlanPage ended = await opened(AskedService.fromJson(<String, dynamic>{'apiId': _p1, 'customerPhone': '', 'date': 'd', 'status': 'completed'}), 'customer');
+    expect(ended.projectInProgress, isFalse, reason: 'the card hands the page the project\'s own state');
     final ProjectPlanPage fs = await opened(AskedService.fromJson(<String, dynamic>{'customerPhone': _customer, 'date': 'd'}), 'customer');
     expect(<String>[fs.requestId, fs.viewerSide], <String>['', 'customer']);
+  });
+
+  testWidgets('A PROJECT WHOSE WORK HAS ENDED offers no create and no edit on the API — E2 drafts only while it is in progress (`no_hire`, `finished`); in progress the API offers both; ended, Firestore still offers both, as its callable checks no status (the control) (rev, E-2 fix\'s LOW)', (WidgetTester tester) async {
+    await _pump(tester, _apiPage(_Store(api: true), side: 'customer', inProgress: false));
+    expect(find.text('لا توجد خطة دفعات بعد'), findsOneWidget, reason: 'CONTROL: the empty view, as the customer');
+    expect(find.text('إنشاء خطة الدفعات'), findsNothing);
+    await _pump(tester, _apiPage(_Store(api: true, plan: _plan(role: 'customer')), side: 'customer', inProgress: false));
+    expect(find.byTooltip('تعديل الخطة'), findsNothing);
+
+    await _pump(tester, _apiPage(_Store(api: true), side: 'customer'));
+    expect(find.text('إنشاء خطة الدفعات'), findsOneWidget);
+    await _pump(tester, _apiPage(_Store(api: true, plan: _plan(role: 'customer')), side: 'customer'));
+    expect(find.byTooltip('تعديل الخطة'), findsOneWidget);
+
+    await _pump(tester, _firestorePage(_Store(api: false), viewer: _customer, inProgress: false));
+    expect(find.text('إنشاء خطة الدفعات'), findsOneWidget);
+    await _pump(tester, _firestorePage(_Store(api: false, plan: _plan()), viewer: _customer, inProgress: false));
+    expect(find.byTooltip('تعديل الخطة'), findsOneWidget);
   });
 
   testWidgets('ON FIRESTORE the phones decide even when a side is passed: the contractor by phone, opened as the customer, is offered the contractor\'s move', (WidgetTester tester) async {

@@ -28,9 +28,12 @@ abstract class PlanStore {
   /// E-1 NEW-2).
   num? get maxStageAmount;
 
-  /// Whether a schedule whose project is finished can still be redrafted here. Firestore's
-  /// `savePlanStages` keeps each milestone's status and saves; the API's E2 refuses a finished
-  /// schedule (`finished`), so the page offers no edit there (rev, E-2 LOW 2).
+  /// Whether a schedule can still be drafted or redrafted here once the project is no longer in
+  /// progress. Firestore's `savePlanStages` checks no status: it keeps each milestone's and saves.
+  /// The API's E2 drafts only on a project in progress (`no_hire`) and refuses a finished one
+  /// (`finished`), so the page offers neither create nor edit there once the work has ended — by
+  /// the PROJECT's status, which is what the door reads, not only the schedule's (rev, E-2 LOW 2
+  /// and its fix's LOW).
   bool get editsFinished;
 
   /// Whether a submitted milestone can carry photographs through this store. The page offers

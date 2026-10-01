@@ -95,6 +95,7 @@ class PlanEntryCard extends StatelessWidget {
                   // Firestore's document for one it does not.
                   requestId: askedService.apiId,
                   viewerSide: viewerSide,
+                  projectInProgress: askedService.isInProgress,
                 ),
               ),
             );
