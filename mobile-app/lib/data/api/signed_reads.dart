@@ -13,7 +13,12 @@ import 'secure_token_store.dart';
 ///
 /// The server signs for five minutes (plan-routes' `signGet(…, 300)`); an address is kept for
 /// [keep] — four — so a page redrawn inside that window fetches nothing again, and a signed
-/// address is never handed out after it has lapsed.
+/// address is never handed out after it has lapsed. Whoever else holds one inherits that clock:
+/// the evidence widget asks again when [keep] runs out, and the image cache never keeps a signed
+/// address on disk (finder, E-3a LOW 2 and LOW 3).
+///
+/// Kept per ACCOUNT, so a signed address another account obtained — or one obtained before a
+/// sign-out — is never handed out (finder, E-3a note 4).
 class SignedReads {
   SignedReads(this._client, {DateTime Function()? clock, this.keep = const Duration(minutes: 4)})
       : _clock = clock ?? DateTime.now;
@@ -30,18 +35,20 @@ class SignedReads {
   final Duration keep;
   final Map<String, _Kept> _kept = <String, _Kept>{};
 
-  /// Whether [address] is one this API serves privately, and so has to be resolved.
-  static bool isPrivate(String address) => address.startsWith('/api/v1/');
+  /// Whether [address] is one this API serves privately, and so has to be resolved: the same
+  /// test [ApiClient.location] applies before it sends the bearer anywhere.
+  static bool isPrivate(String address) => ApiClient.isApiPath(address);
 
   /// [address] as an image can fetch it: a private one resolved (or its kept resolution, while it
   /// is still good); anything else as it is. A refusal is thrown, by name.
   Future<String> resolve(String address) async {
     if (!isPrivate(address)) return address;
     final DateTime now = _clock();
-    final _Kept? kept = _kept[address];
+    final String key = '${(await _client.tokens?.read())?.accountId ?? ''}|$address';
+    final _Kept? kept = _kept[key];
     if (kept != null && now.isBefore(kept.until)) return kept.url;
     final String url = await _client.location(address);
-    _kept[address] = _Kept(url, now.add(keep));
+    _kept[key] = _Kept(url, now.add(keep));
     return url;
   }
 

@@ -11,6 +11,8 @@
 // used as it is.
 import 'dart:convert';
 
+import 'package:cached_network_image/cached_network_image.dart';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -65,6 +67,18 @@ void main() {
       expect(s.requests, isEmpty);
     });
 
+    test('THE BEARER STAYS UNDER /api/v1/ AS SENT: a path that normalises elsewhere — dot segments, plain or percent-encoded, a backslash, a `./` — is refused before anything is sent (finder, E-3a LOW 1)', () async {
+      final _Server s = _Server((_) => _redirect());
+      for (final String crafted in <String>[
+        '/api/v1/../../admin', '/api/v1/%2e%2e/%2e%2e/admin', '/api/v1/%2E%2E/x', '/api/v1/\\..\\..\\admin', '/api/v1/./x', '/api/v1/a/../b',
+      ]) {
+        await expectLater(s.client.location(crafted), throwsA(isA<ArgumentError>()), reason: crafted);
+        expect(SignedReads.isPrivate(crafted), isFalse, reason: '$crafted is not one of the API\'s private addresses');
+      }
+      expect(s.requests, isEmpty);
+      expect(await s.client.location(_photo), _signed, reason: 'CONTROL: the address E1 gives still goes');
+    });
+
     test('A REFUSAL is the API\'s, by name; a 200 that redirects nowhere is not an address', () async {
       await expectLater(_Server((_) => _refusal(404, 'not_found')).client.location(_photo),
           throwsA(isA<ApiException>().having((ApiException e) => e.code, 'code', 'not_found')));
@@ -115,6 +129,21 @@ void main() {
       expect(s.requests.length, 2);
     });
 
+    test('KEPT PER ACCOUNT: an address one account resolved is asked again under another, and none is handed out once signed out (finder, E-3a note 4)', () async {
+      int n = 0;
+      final _Server s = _Server((_) => _redirect('$_signed&n=${++n}'));
+      final SignedReads reads = SignedReads(s.client);
+      expect(await reads.resolve(_photo), '$_signed&n=1');
+      await s.store.write(Tokens(accountId: 'b', accessToken: 'acc-b', accessExpiresAt: DateTime.utc(2027), refreshToken: 'ref-b',
+          refreshValidUntil: DateTime.utc(2027)));
+      expect(await reads.resolve(_photo), '$_signed&n=2', reason: 'another account asks for its own');
+      expect(s.requests.last.headers['authorization'], 'Bearer acc-b');
+      await s.store.clear();
+      await expectLater(reads.resolve(_photo), throwsA(isA<ApiException>().having((ApiException e) => e.code, 'code', 'unauthenticated')),
+          reason: 'signed out: nothing kept is handed out, and nothing is sent');
+      expect(s.requests, hasLength(2));
+    });
+
     test('ALL OF A MILESTONE\'S PHOTOGRAPHS, in order; one the API refuses is a placeholder, never dropped', () async {
       const String refused = '/api/v1/requests/r/plan/stages/s/photos/2';
       const String legacy = 'https://files.mokawlon.test/public/images/b.webp';
@@ -129,6 +158,9 @@ void main() {
   });
 
   group('the stage tile — what the evidence strip is handed', () {
+    List<String> shown(WidgetTester tester) =>
+        <String>[for (final RemoteImage image in tester.widgetList<RemoteImage>(find.byType(RemoteImage))) image.url];
+
     Future<List<String>> strip(WidgetTester tester, List<String> photos, SignedReads reads) async {
       await tester.pumpWidget(ScreenUtilInit(
         designSize: const Size(400, 800),
@@ -149,7 +181,7 @@ void main() {
       for (int i = 0; i < 4; i++) {
         await tester.pump(const Duration(milliseconds: 50));
       }
-      return <String>[for (final RemoteImage image in tester.widgetList<RemoteImage>(find.byType(RemoteImage))) image.url];
+      return shown(tester);
     }
 
     testWidgets('AN API MILESTONE\'S EVIDENCE reaches the strip RESOLVED — the signed address, never the API\'s path; a Firebase picture beside it as it is', (WidgetTester tester) async {
@@ -174,10 +206,48 @@ void main() {
           reason: 'the first is still kept; the new one is asked');
     });
 
+    testWidgets('A PAGE LEFT OPEN past the resolver\'s keep asks again, and the strip is handed the new address — never a lapsed one (finder, E-3a LOW 2)', (WidgetTester tester) async {
+      DateTime now = DateTime.utc(2026, 10, 1, 12);
+      int n = 0;
+      final _Server s = _Server((_) => _redirect('$_signed&n=${++n}'));
+      final SignedReads reads = SignedReads(s.client, clock: () => now);
+      expect(await strip(tester, <String>[_photo], reads), <String>['$_signed&n=1']);
+      now = now.add(const Duration(minutes: 3, seconds: 59));
+      await tester.pump(const Duration(minutes: 3, seconds: 59));
+      expect(<Object>[shown(tester), s.requests.length], <Object>[<String>['$_signed&n=1'], 1], reason: 'inside the keep: nothing asked');
+      now = now.add(const Duration(seconds: 1));
+      await tester.pump(const Duration(seconds: 1));
+      for (int i = 0; i < 4; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      expect(<Object>[shown(tester), s.requests.length], <Object>[<String>['$_signed&n=2'], 2]);
+    });
+
     testWidgets('THE CONTROL — a Firestore milestone\'s photographs go straight to the strip, and nothing is asked', (WidgetTester tester) async {
       final _Server s = _Server((_) => _redirect());
       expect(await strip(tester, <String>['https://x/1.webp', 'https://x/2.webp'], SignedReads(s.client)), <String>['https://x/1.webp', 'https://x/2.webp']);
       expect(s.requests, isEmpty);
+    });
+  });
+
+  group('a signed store address is never kept on disk (finder, E-3a LOW 3)', () {
+    const String sigV4 = 'https://files.mokawlon.test/stages/a/e.webp?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Date=20261001T120000Z'
+        '&X-Amz-Expires=300&X-Amz-SignedHeaders=host&X-Amz-Signature=abc';
+    const String public = 'https://files.mokawlon.test/public/images/b.webp';
+
+    test('WHICH ADDRESSES ARE SIGNED: a SigV4 store address, as the API signs one; not a public picture, not the API\'s own path', () {
+      expect(<bool>[isSignedAddress(sigV4), isSignedAddress(public), isSignedAddress(_photo)], <bool>[true, false, false]);
+    });
+
+    testWidgets('A SIGNED ADDRESS IS FETCHED INTO MEMORY ONLY; a public picture goes through the disk cache (the control)', (WidgetTester tester) async {
+      Future<ImageProvider<Object>> provider(String url) async {
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpWidget(MaterialApp(home: Center(child: RemoteImage(url: url, width: 120, height: 90))));
+        final ImageProvider<Object> p = tester.widgetList<Image>(find.byType(Image)).first.image;
+        return p is ResizeImage ? p.imageProvider : p;
+      }
+      expect(await provider(sigV4), isA<NetworkImage>());
+      expect(await provider(public), isA<CachedNetworkImageProvider>());
     });
   });
 }

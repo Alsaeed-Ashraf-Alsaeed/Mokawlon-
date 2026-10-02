@@ -1,6 +1,8 @@
 // منصة مقاولون
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
@@ -766,17 +768,38 @@ class _ResolvedEvidence extends StatefulWidget {
 
 class _ResolvedEvidenceState extends State<_ResolvedEvidence> {
   late Future<List<String>> _urls;
+  Timer? _lapse;
+
+  /// Resolves the photographs, and asks again when the resolution lapses: the
+  /// resolver keeps a signed address for [SignedReads.keep], but a page can
+  /// stay open longer, and a picture not yet fetched under a lapsed address
+  /// would draw as the placeholder (finder, E-3a LOW 2).
+  void _resolve() {
+    _urls = widget.reads.resolveAll(widget.photos);
+    _lapse?.cancel();
+    _lapse = widget.photos.any(SignedReads.isPrivate)
+        ? Timer(widget.reads.keep, () {
+            if (mounted) setState(_resolve);
+          })
+        : null;
+  }
 
   @override
   void initState() {
     super.initState();
-    _urls = widget.reads.resolveAll(widget.photos);
+    _resolve();
   }
 
   @override
   void didUpdateWidget(_ResolvedEvidence old) {
     super.didUpdateWidget(old);
-    if (old.photos.join('\n') != widget.photos.join('\n')) _urls = widget.reads.resolveAll(widget.photos);
+    if (old.photos.join('\n') != widget.photos.join('\n')) _resolve();
+  }
+
+  @override
+  void dispose() {
+    _lapse?.cancel();
+    super.dispose();
   }
 
   @override

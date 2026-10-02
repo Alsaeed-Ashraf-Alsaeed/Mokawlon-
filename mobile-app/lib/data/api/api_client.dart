@@ -288,11 +288,11 @@ class ApiClient {
   /// never by this client.
   ///
   /// [path] is an absolute path on the API's own origin (`/api/v1/...`, as E1
-  /// gives it) and nothing else: the bearer is only ever sent to this API, never
-  /// to an address a response named. A refusal is the API's, by name; a 2xx
-  /// that redirects nowhere is not an address.
+  /// gives it) and nothing else ([isApiPath]): the bearer is only ever sent to
+  /// this API, never to an address a response named. A refusal is the API's, by
+  /// name; a 2xx that redirects nowhere is not an address.
   Future<String> location(String path) {
-    if (!path.startsWith('/api/v1/')) {
+    if (!isApiPath(path)) {
       return Future<String>.error(ArgumentError('location: not an address on this API: $path'));
     }
     final Uri url = Uri.parse(baseUrl).replace(path: path, query: null);
@@ -311,6 +311,19 @@ class ApiClient {
         throw const ApiException(0, 'network');
       },
     );
+  }
+
+  /// Whether [path] is an absolute path under `/api/v1/` AS IT WILL BE SENT. The
+  /// check runs on the normalised address, not the spelling: `Uri` resolves dot
+  /// segments (`..`, `%2e%2e`) and turns `\` into a separator, so a prefix test on
+  /// the raw string passed `/api/v1/../../admin`, and the bearer went to `/admin`
+  /// on the API's origin — which is the website's too (finder, E-3a LOW 1). A
+  /// path that normalising would change at all is refused — a backslash among
+  /// them, which `Uri` rewrites or encodes, so it needs no rule of its own.
+  static bool isApiPath(String path) {
+    if (!path.startsWith('/api/v1/')) return false;
+    final Uri normalised = Uri(scheme: 'https', host: 'api.invalid', path: path);
+    return normalised.path == path && normalised.path.startsWith('/api/v1/');
   }
 
   /// The stored tokens, refreshed first when the access token is stale — so

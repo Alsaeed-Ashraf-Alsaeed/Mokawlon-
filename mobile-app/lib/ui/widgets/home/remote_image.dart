@@ -17,6 +17,13 @@ import 'package:real_state/ui/widgets/home/animations.dart';
 ///  * opens a full-size photo over the thumbnail the list already cached, so a
 ///    detail page shows the picture immediately and sharpens into place,
 ///  * always has a graceful fallback instead of the broken image glyph.
+/// Whether [source] carries its own expiring signature — a store address signed
+/// with SigV4 (`X-Amz-Signature`, as the API's `getSignedUrl` makes for E5's
+/// private photographs): an address that works for minutes and is never the
+/// same twice, so nothing worth keeping on disk.
+bool isSignedAddress(String source) =>
+    Uri.tryParse(source)?.queryParameters.containsKey('X-Amz-Signature') ?? false;
+
 class RemoteImage extends StatelessWidget {
   const RemoteImage({
     super.key,
@@ -214,10 +221,18 @@ class RemoteImage extends StatelessWidget {
     required Widget Function(BuildContext) onError,
     bool showPlaceholder = true,
   }) {
-    final ImageProvider<Object> bytes = CachedNetworkImageProvider(
-      source,
-      cacheManager: ImageDiskCache.instance,
-    );
+    // A signed store address lapses in minutes and is new on every signing, so
+    // it is never kept on disk (finder, E-3a LOW 3). The disk cache keys by URL,
+    // so each signing of one object would be a fresh 90-day entry that nothing
+    // asks for again, pushing out the pictures that are reused. And a private
+    // picture would stay on the device after the session that could open it.
+    // Such an address is fetched into the memory cache only.
+    final ImageProvider<Object> bytes;
+    if (isSignedAddress(source)) {
+      bytes = NetworkImage(source);
+    } else {
+      bytes = CachedNetworkImageProvider(source, cacheManager: ImageDiskCache.instance);
+    }
 
     return Image(
       image: boxWidth == null || boxHeight == null
