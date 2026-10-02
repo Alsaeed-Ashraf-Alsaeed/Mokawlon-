@@ -4,10 +4,10 @@
   "type": "module",
   "description": "Fastify read/write API over Postgres. Replaces the Firestore client SDK as the only thing either front end talks to.",
   "scripts": {
-    "test": "MK_DB_OPTIONAL=1 MK_STORE_OPTIONAL=1 node --test \"test/**/*.test.ts\"",
+    "test": "MK_DB_OPTIONAL=1 MK_STORE_OPTIONAL=1 node --test --test-force-exit \"test/**/*.test.ts\"",
     "typecheck": "tsc --noEmit",
-    "test:db": "env -u MK_DB_OPTIONAL node --test --test-concurrency=1 \"test/**/*.db.test.ts\"",
-    "test:store": "env -u MK_STORE_OPTIONAL node --test \"test/**/*.store.test.ts\"",
+    "test:db": "env -u MK_DB_OPTIONAL node --test --test-concurrency=1 --test-force-exit \"test/**/*.db.test.ts\"",
+    "test:store": "env -u MK_STORE_OPTIONAL node --test --test-force-exit \"test/**/*.store.test.ts\"",
     "dev": "node --watch src/main.ts"
   },
   "dependencies": {

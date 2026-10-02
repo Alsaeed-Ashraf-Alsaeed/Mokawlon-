@@ -45,8 +45,17 @@ async function clean(): Promise<void> {
   await owner!.query("DELETE FROM rate_limits WHERE key IN (SELECT id::text FROM accounts WHERE phone = ANY($1)) OR key = ANY($1) OR key = '127.0.0.1'", [PHONES]);
   await owner!.query('DELETE FROM otp_requests WHERE phone = ANY($1)', [PHONES]);
   await owner!.query('BEGIN');
-  try { await owner!.query("SELECT set_config('app.role', 'etl', true)"); await owner!.query('DELETE FROM accounts WHERE phone = ANY($1)', [PHONES]); await owner!.query('COMMIT'); }
-  catch (e) { await owner!.query('ROLLBACK'); throw e; }
+  try {
+    await owner!.query("SELECT set_config('app.role', 'etl', true)");
+    // THE MODERATOR GOES LAST. `reviews.deleted_by` is ON DELETE SET NULL, and `reviews_check3`
+    // requires it on every review taken down, so deleting the moderator while the review they
+    // took down still exists can never succeed. In one statement the outcome turned on the order
+    // the rows were deleted in, which moved between runs and once refused a push. Deleting the
+    // review's parties first takes the review with them.
+    await owner!.query('DELETE FROM accounts WHERE phone = ANY($1) AND phone <> $2', [PHONES, MODERATOR]);
+    await owner!.query('DELETE FROM accounts WHERE phone = $1', [MODERATOR]);
+    await owner!.query('COMMIT');
+  } catch (e) { await owner!.query('ROLLBACK'); throw e; }
 }
 const APP = { 'x-mokawlon-build': '34', 'x-mokawlon-platform': 'android' };
 before(async () => {
