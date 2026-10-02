@@ -1722,3 +1722,11 @@ List the doors as well as the clauses. E-1's fix read the schedule back after ev
 ## 2026-09-29 — A mocked refusal proves a sentence only if the real route can send it
 
 plans_api_test pins the plan's "thirty milestones" sentence against a mocked 422 `too_many_stages`. The real route never sends it: its request schema caps the array at thirty, so the validator answers 400 `validation_failed` first and the app prints the generic line. A mock answers whatever the test tells it to. Before pinning a refusal's wording, produce that refusal from the real route once — a db test through inject, or the app's own client against a served API — and mock only what you saw.
+
+## 2026-10-02 — Hide an action by the door's own predicate, not a neighbour that usually agrees (rev, E-2 LOW 2)
+
+The plan page offered «تعديل الخطة» on a finished API schedule, and every save came back `finished`. The first fix hid the button when the schedule was complete and its store refused finished edits. Firestore's `savePlanStages` saves a finished plan, so the refusal is a capability of the store, not a property of the state. But the API refuses by the PROJECT: no draft unless it is in progress (`plan_needs_hire`), no edit once it is completed (`plan_finished`). The page hid by the SCHEDULE's completion. The two agree wherever a schedule exists, because each door that finishes one finishes the other. They part where none exists: a project finished with «تم إنجاز المشروع» before any schedule still offered «إنشاء خطة الدفعات», and E2 refused it (`no_hire`, built). When a page hides what a door refuses, read the door's own condition, then check the states where a neighbouring predicate stops agreeing with it, starting with those where the thing it reads does not exist.
+
+## 2026-10-02 — A rule for both sides is two rules: assert each side (rev, E-2 LOW 1)
+
+The all-paid line was drawn for the customer and for the contractor, and every assertion looked at the customer's screen. Drawing it for the customer alone left all 44 tests green, though the contractor is the one whose acceptance the line names. A behaviour promised to two parties needs a test per party, or one test that looks at both. A mutant that drops one side is the cheapest way to see which you have.
