@@ -51,7 +51,10 @@ fi
 echo "==> resetting $CONTAINER"
 docker rm -f -v "$CONTAINER" >/dev/null 2>&1 || true
 # `${a[@]+"${a[@]}"}`: an empty array under `set -u` is an error in the bash macOS ships.
+# The volume MinIO's image declares (/data) carries the label as well, so a stray one is found by
+# `docker volume ls -q -f label=mokawlon-devup-store=1 -f dangling=true` (see dev-up.sh).
 docker run -d --name "$CONTAINER" --label "$LABEL=1" ${net[@]+"${net[@]}"} ${mounts[@]+"${mounts[@]}"} \
+  --mount "type=volume,dst=/data,volume-label=$LABEL=1" \
   -e MINIO_ROOT_USER="$ROOT_USER" -e MINIO_ROOT_PASSWORD="$ROOT_PASSWORD" \
   -p "127.0.0.1:$PORT:9000" "$IMAGE" server /data >/dev/null
 

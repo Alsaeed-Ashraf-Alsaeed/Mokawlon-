@@ -45,13 +45,21 @@ fi
 echo "==> resetting $CONTAINER"
 # `-v`, OR EVERY REBUILD LEAKS A DATABASE. The image declares a VOLUME
 # (/var/lib/postgresql), so each container gets an anonymous one, and `rm`
-# without `-v` leaves it behind: about 180 MB of a dead database per rebuild, on
-# a disk every session shares. Measured on 3 October: 13 volumes no container
-# used, 1.6 GB, ten of them databases of 80 to 180 MB. `-v` takes only this
-# container's anonymous volumes, never a named one. store-dev-up.sh has done it
-# from the start.
+# without `-v` leaves it behind: a dead database per rebuild, 76 MB fresh and up
+# to 180 MB once the suites have run, on a disk every session shares. Measured on
+# 3 October: 13 volumes no container used, 1.6 GB, ten of them these databases.
+# `-v` takes only this container's anonymous volumes, never a named one.
+# store-dev-up.sh has done it from the start.
 docker rm -f -v "$CONTAINER" >/dev/null 2>&1 || true
+# AND THE VOLUME CARRIES THE LABEL TOO. The 13 could not be deleted on sight:
+# Docker made them for the image, so nothing marked whose they were, and telling
+# this project's from another's meant reading each one. `--mount` at the image's
+# own VOLUME path labels the very volume the image would have made (one volume,
+# not two), so a stray from any other path — a run killed outright — is found by
+#   docker volume ls -q -f label=mokawlon-devup=1 -f dangling=true
+# and removed by name without touching anyone else's (the finder, INFRA-1 NOTE I).
 docker run -d --name "$CONTAINER" --label "$LABEL=1" \
+  --mount "type=volume,dst=/var/lib/postgresql,volume-label=$LABEL=1" \
   -e POSTGRES_PASSWORD=dev -e POSTGRES_DB=mokawlon \
   -p "$PORT":5432 "$IMAGE" >/dev/null
 

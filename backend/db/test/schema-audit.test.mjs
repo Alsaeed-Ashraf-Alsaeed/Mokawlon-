@@ -4216,7 +4216,7 @@ describe('this database is the one these migrations describe', () => {
     ? 'this database is marked disposable (dev-up.sh stamped it), so rebuild it: '
       + 'CONTAINER=<its name> PORT=<its port> ./sql/dev-up.sh — the container this database '
       + 'is in, never one you did not build. If that answers "refusing to reset", the container predates '
-      + 'the ownership guard, so remove it once by hand (docker rm -f <name>) and run '
+      + 'the ownership guard, so remove it once by hand (docker rm -f -v <name>) and run '
       + 'dev-up again'
     : 'this database is NOT marked disposable, so treat it as the provisioned box: a '
       + 'rebuild would destroy the migrated data and is not the remedy. Write a NEW '
