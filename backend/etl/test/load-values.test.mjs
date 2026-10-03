@@ -134,6 +134,36 @@ for (const entity of Object.keys(LOADERS)) {
   });
 }
 
+// ## A property's reviewer is loaded with a review time (0315)
+//
+// Firestore can name who reviewed a property and not when. Loaded as written, that row kept a
+// reviewer whose erasure `properties_check3` would refuse on a rejected property; 0315 makes a
+// reviewer need a time, and the loader records the posting time in its place — the earliest the
+// review can have been. With no date at all the reviewer is not recorded.
+test('properties: a reviewer named with no review time is loaded with the posting time; with no date at all, without the reviewer', async (t) => {
+  if (needDb(t)) return;
+  await asPipeline(async () => {
+    const who = await owner(++tag);
+    const mod = await owner(++tag);
+    const base = LOADERS.properties.data(who, 'rv');
+    write('properties', [
+      { path: 'properties/dated', id: 'dated', data: { ...base, status: 'rejected', reviewedBy: mod, date: '2026-01-02T03:04:05Z' } },
+      { path: 'properties/undated', id: 'undated', data: { ...base, status: 'pending', reviewedBy: mod } },
+    ]);
+    write('*/goods', []);
+    const out = await properties.run({ sql: db, dir, runId: await newRun('properties'), log: () => {} });
+    assert.equal(out.loaded, 2, 'CONTROL: both rows loaded: ' + JSON.stringify(out));
+    const { rows } = await db.query(
+      `SELECT split_part(m.source_path, '/', 2) AS id, p.reviewed_at = p.posted_at AS at_posting, p.reviewed_at IS NULL AS no_time, a.phone
+         FROM migration_id_map m JOIN properties p ON p.id = m.entity_id LEFT JOIN accounts a ON a.id = p.reviewed_by
+        WHERE m.entity = 'properties' AND m.source_path IN ('properties/dated', 'properties/undated') ORDER BY 1`);
+    assert.deepEqual(rows, [
+      { id: 'dated', at_posting: true, no_time: false, phone: mod },
+      { id: 'undated', at_posting: null, no_time: true, phone: null },
+    ]);
+  });
+});
+
 // ## A listing's enum wire values load as their labels
 //
 // Firestore holds `condition: 'new'` for «جديد» — the wire name both clients write — and

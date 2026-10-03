@@ -155,8 +155,8 @@ describe('the entitlement is a foreign key, and it holds', () => {
     // Un-hiring through `applications` is refused once work has started — that
     // is the plan's own guard, and decision S (a moderator settles it) is
     // unbuilt. So the fixture cancels the engagement directly.
-    // `cancelled_at IS NULL OR cancelled_by IS NOT NULL` — a cancellation names
-    // who made it, as the schema's own path does.
+    // A new cancellation names who made it, as the schema's own path does
+    // (`cancellation_names_its_actor`, 0315).
     await db.query('UPDATE engagements SET cancelled_at = now(), cancelled_by = $2 WHERE id=$1',
                    [c.eng, c.cu]);
     // AND THE MESSAGE, NOT ONLY THE CODE. This gate raises 23514 from one arm
@@ -525,9 +525,10 @@ describe('decision AI — a review opens once the customer hires, and the contra
 
   test('a cancelled hire is still refused — that guard is not the one AI removed', async () => {
     const h = await hire(22);
-    // `engagements_check2`: a cancellation records who made it. There is no
-    // cancellation door in the schema — 0050's own tests write these columns
-    // too — so this is how the state is made, not a fixture shortcut past one.
+    // A cancellation records who made it: `cancellation_names_its_actor` since
+    // 0315, the CHECK `engagements_check2` before it. The door that cancels is
+    // un-approving the quote (0259); this writes the columns directly, as 0050's
+    // own tests do, because the guard under test is the review door's.
     await db.query(
       'UPDATE engagements SET cancelled_at = now(), cancelled_by = $2 WHERE id = $1',
       [h.eng, h.cu]);

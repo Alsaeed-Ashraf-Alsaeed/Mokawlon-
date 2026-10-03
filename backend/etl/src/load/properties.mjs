@@ -98,6 +98,12 @@ export async function run({ sql, dir, runId, log }) {
     if (data.district && district === null) q.flag('district_unmapped');
 
     const posted = parseDate(data.date);
+    // A reviewer is recorded with a review time (0315), so that erasing the reviewer later leaves
+    // the row saying when it was reviewed. Where the record names a reviewer and no time, the
+    // posting time stands in: the earliest the review can have been. With neither, the reviewer is
+    // not recorded.
+    const reviewer = byPhone.get(data.reviewedBy) ?? null;
+    const reviewedAt = parseDate(data.reviewedAt) ?? (reviewer ? posted : null);
     const row = await insertRow(sql, 'properties', {
       owner_id: owner,
       slug: `pending-${loaded}`,
@@ -131,8 +137,8 @@ export async function run({ sql, dir, runId, log }) {
       status: data.status || 'pending',
       deal_status: data.dealStatus || null,
       review_note: data.reviewNote || null,
-      reviewed_at: parseDate(data.reviewedAt),
-      reviewed_by: byPhone.get(data.reviewedBy) ?? null,
+      reviewed_at: reviewedAt,
+      reviewed_by: reviewedAt ? reviewer : null,
       is_active: data.isActive !== false,
       posted_at: posted, legacy_date_text: data.date ?? null,
       expires_at: parseDate(data.expiresAt),

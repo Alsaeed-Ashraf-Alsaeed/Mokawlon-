@@ -2830,6 +2830,7 @@ describe('nothing is declared and then forgotten', () => {
       'plan_stage_photos_set',                             // 38: a milestone's evidence (0268)
       'review_write', 'review_reply',                      // 39: a review and its reply (0271)
       'review_written_by_me',                              // and the rule the door and the button's question share (0313)
+      'a_takedown_names_its_actor', 'a_cancellation_names_its_actor', // S-2: a new takedown or cancellation names who made it (0315)
       'message_send', 'push_message_job',                  // 40: a message, and its push for the worker (0273)
       'property_review',                                  // 25: and it tells the owner (0249)
       'property_withdraw',                                // 25: off the board, pictures let go (0248)

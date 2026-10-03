@@ -47,13 +47,9 @@ async function clean(): Promise<void> {
   await owner!.query('BEGIN');
   try {
     await owner!.query("SELECT set_config('app.role', 'etl', true)");
-    // THE MODERATOR GOES LAST. `reviews.deleted_by` is ON DELETE SET NULL, and `reviews_check3`
-    // requires it on every review taken down, so deleting the moderator while the review they
-    // took down still exists can never succeed. In one statement the outcome turned on the order
-    // the rows were deleted in, which moved between runs and once refused a push. Deleting the
-    // review's parties first takes the review with them.
-    await owner!.query('DELETE FROM accounts WHERE phone = ANY($1) AND phone <> $2', [PHONES, MODERATOR]);
-    await owner!.query('DELETE FROM accounts WHERE phone = $1', [MODERATOR]);
+    // One statement, in whatever order the rows go: since 0315 a takedown outlives the moderator
+    // who made it (the actor goes NULL), so erasing the moderator first no longer fails.
+    await owner!.query('DELETE FROM accounts WHERE phone = ANY($1)', [PHONES]);
     await owner!.query('COMMIT');
   } catch (e) { await owner!.query('ROLLBACK'); throw e; }
 }
@@ -188,6 +184,14 @@ describe('a review a moderator took down (0313, rev H6-1)', () => {
       // The other party is untouched: the contractor has not reviewed the customer, so B7 says they may.
       const theirs = ((await app.inject({ method: 'GET', url: `/api/v1/me/hires/${customer.id}`, headers: contractor.headers })).json().hires as Array<{ requestId: string; canReview: boolean }>).find((h) => h.requestId === req)!;
       assert.equal(theirs.canReview, true);
+      // O3's RESTORE brings the review back, whole (0315). It answered 500 before: the restore cleared
+      // deleted_at and left deleted_by, which reviews_check3 refused, and the review stayed down.
+      const restored = await app.inject({ method: 'POST', url: `/api/v1/admin/reports/${filed.json().id}/restore`, headers: moderator.headers,
+        payload: { note: 'أعيد بعد المراجعة' } });
+      assert.equal(restored.statusCode, 200, JSON.stringify(restored.json()));
+      assert.deepEqual((await owner!.query('SELECT deleted_at, deleted_by FROM reviews WHERE id = $1', [reviewId])).rows[0], { deleted_at: null, deleted_by: null });
+      const back = (await mine(app, customer, contractor.id, req)).json();
+      assert.deepEqual([back.review?.id, back.canReview], [reviewId, false], 'F2: the restored review is the job\'s one review again');
     } finally { await app.close(); }
   });
 });
