@@ -1730,3 +1730,7 @@ The plan page offered «تعديل الخطة» on a finished API schedule, and 
 ## 2026-10-02 — A rule for both sides is two rules: assert each side (rev, E-2 LOW 1)
 
 The all-paid line was drawn for the customer and for the contractor, and every assertion looked at the customer's screen. Drawing it for the customer alone left all 44 tests green, though the contractor is the one whose acceptance the line names. A behaviour promised to two parties needs a test per party, or one test that looks at both. A mutant that drops one side is the cheapest way to see which you have.
+
+## 2026-10-03 — A blanket exit decides what a run can still see: close where the leak starts (rev, S-1)
+
+A db test's cleanup failed with its connections open, and the runner waited on them forever: the hook hung. Forcing the exit (`--test-force-exit`) ended the hang, but it also ended each run the moment its last test finished. A failure arriving after that point, from a timer the test left behind that rejects or asserts 200 ms later, went from exit 1 with its error printed to exit 0 with nothing printed (measured with each arm's own test:db flags, Node 26.5). The hang had one cause: a teardown that cleaned before closing. Closing in `finally` removes it without forcing anything. The same failing cleanup now exits 1 with its error, and late failures stay red. Before adopting a blanket that turns one symptom into an exit, measure what else it turns green. Then fix the leak where it starts, and keep the blanket out, or declared and justified.
