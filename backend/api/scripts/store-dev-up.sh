@@ -50,11 +50,17 @@ fi
 
 echo "==> resetting $CONTAINER"
 docker rm -f -v "$CONTAINER" >/dev/null 2>&1 || true
+# Every volume the image declares (MinIO's is /data) carries the label as well, so one left behind is
+# found by `docker volume ls -q -f label=mokawlon-devup-store=1 -f dangling=true`. The paths are read
+# from the image, as dev-up.sh explains: written here, another store's would go unlabelled.
+docker image inspect "$IMAGE" >/dev/null 2>&1 || docker pull -q "$IMAGE" >/dev/null
+labelled=()
+for path in $(docker image inspect -f '{{range $p, $v := .Config.Volumes}}{{$p}} {{end}}' "$IMAGE"); do
+  labelled+=(--mount "type=volume,dst=$path,volume-label=$LABEL=1")
+done
 # `${a[@]+"${a[@]}"}`: an empty array under `set -u` is an error in the bash macOS ships.
-# The volume MinIO's image declares (/data) carries the label as well, so a stray one is found by
-# `docker volume ls -q -f label=mokawlon-devup-store=1 -f dangling=true` (see dev-up.sh).
 docker run -d --name "$CONTAINER" --label "$LABEL=1" ${net[@]+"${net[@]}"} ${mounts[@]+"${mounts[@]}"} \
-  --mount "type=volume,dst=/data,volume-label=$LABEL=1" \
+  ${labelled[@]+"${labelled[@]}"} \
   -e MINIO_ROOT_USER="$ROOT_USER" -e MINIO_ROOT_PASSWORD="$ROOT_PASSWORD" \
   -p "127.0.0.1:$PORT:9000" "$IMAGE" server /data >/dev/null
 

@@ -51,15 +51,27 @@ echo "==> resetting $CONTAINER"
 # `-v` takes only this container's anonymous volumes, never a named one.
 # store-dev-up.sh has done it from the start.
 docker rm -f -v "$CONTAINER" >/dev/null 2>&1 || true
-# AND THE VOLUME CARRIES THE LABEL TOO. The 13 could not be deleted on sight:
+# AND EACH VOLUME CARRIES THE LABEL TOO. The 13 could not be deleted on sight:
 # Docker made them for the image, so nothing marked whose they were, and telling
-# this project's from another's meant reading each one. `--mount` at the image's
-# own VOLUME path labels the very volume the image would have made (one volume,
-# not two), so a stray from any other path — a run killed outright — is found by
+# this project's from another's meant reading each one. `--mount` at a path the
+# image declares labels the very volume the image would have made there (one
+# volume, not two), so one left behind — by a container removed without `-v`, by
+# hand or by a script that predates this — is found by
 #   docker volume ls -q -f label=mokawlon-devup=1 -f dangling=true
 # and removed by name without touching anyone else's (the finder, INFRA-1 NOTE I).
-docker run -d --name "$CONTAINER" --label "$LABEL=1" \
-  --mount "type=volume,dst=/var/lib/postgresql,volume-label=$LABEL=1" \
+#
+# THE PATHS ARE READ FROM THE IMAGE, not written here. Mounted anywhere else, the
+# label goes on a new, empty volume and the image still makes its own beside it,
+# unlabelled, with the data in it: `IMAGE=postgis/postgis:16-3.4`, whose VOLUME is
+# /var/lib/postgresql/data, did exactly that to a fixed /var/lib/postgresql
+# (the finder, NOTE K).
+docker image inspect "$IMAGE" >/dev/null 2>&1 || docker pull -q "$IMAGE" >/dev/null
+labelled=()
+for path in $(docker image inspect -f '{{range $p, $v := .Config.Volumes}}{{$p}} {{end}}' "$IMAGE"); do
+  labelled+=(--mount "type=volume,dst=$path,volume-label=$LABEL=1")
+done
+# `${a[@]+"${a[@]}"}`: an empty array under `set -u` is an error in the bash macOS ships.
+docker run -d --name "$CONTAINER" --label "$LABEL=1" ${labelled[@]+"${labelled[@]}"} \
   -e POSTGRES_PASSWORD=dev -e POSTGRES_DB=mokawlon \
   -p "$PORT":5432 "$IMAGE" >/dev/null
 
