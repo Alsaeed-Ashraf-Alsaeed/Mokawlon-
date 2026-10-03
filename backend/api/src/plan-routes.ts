@@ -176,7 +176,8 @@ export function registerPlanRoutes(app: FastifyInstance, deps: AuthRouteDeps & {
   });
 
   // E5 — the contractor's evidence on a milestone, the whole set: the caller's own completed
-  // `stage_evidence` uploads (U1/U2), six at most.
+  // `stage_evidence` uploads (U1/U2), six at most. Refused once the milestone is approved or paid:
+  // the photographs the customer accepted it on are the record (`evidence_frozen`, 0314).
   app.put('/api/v1/requests/:id/plan/stages/:stageId/photos', {
     schema: {
       params: { type: 'object', required: ['id', 'stageId'], properties: { id: UUID, stageId: UUID } },

@@ -93,7 +93,9 @@ class ApiPlanStore implements PlanStore {
     final String milestone = '$_plan/stages/${Uri.encodeComponent(stage.apiId)}';
     return _refused(() async {
       // The evidence first, then the move: a submission is a claim, and its photographs go with
-      // it. E5 sets the whole set; a move with none leaves the set the milestone already has.
+      // it. E5 sets the whole set; a move with none leaves the set the milestone already has. If
+      // the move is then refused, the photographs stay on the milestone, which is not submitted;
+      // that is harmless, since a retry sends the whole set again (rev, E-3b-2 note d).
       if (uploads.isNotEmpty) {
         await _client.sendJson('PUT', '$milestone/photos', <String, dynamic>{'uploadIds': uploads}, auth: true);
       }
@@ -141,6 +143,8 @@ const Map<String, String> kPlanRefusals = <String, String>{
   'too_many_photos': 'يمكن إرفاق ست صور بالمرحلة كحد أقصى',
   'duplicate_photo': 'أُرفقت الصورة نفسها مرتين',
   'unknown_photo': 'تعذر إرفاق إحدى الصور، أعد رفعها',
+  // A milestone the customer approved or paid on keeps the photographs it was accepted on (0314).
+  'evidence_frozen': 'لا يمكن تغيير صور مرحلة بعد اعتمادها',
 };
 
 /// The sentence for a plan refusal: a `conflict` by its reason, the plan's own codes by theirs,

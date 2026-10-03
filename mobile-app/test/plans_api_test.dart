@@ -270,6 +270,8 @@ void main() {
         'unknown_photo': 'تعذر إرفاق إحدى الصور، أعد رفعها',
         'duplicate_photo': 'أُرفقت الصورة نفسها مرتين',
         'too_many_photos': 'يمكن إرفاق ست صور بالمرحلة كحد أقصى',
+        // A milestone approved or paid keeps the photographs it was accepted on (0314).
+        'evidence_frozen': 'لا يمكن تغيير صور مرحلة بعد اعتمادها',
       }.entries) {
         final _Server s = _Server(answer: (_) => _refusal(409, 'conflict', reason: e.key));
         expect(await _sentence(s.store().move(first, StageStatus.submitted, photos: one)), e.value);

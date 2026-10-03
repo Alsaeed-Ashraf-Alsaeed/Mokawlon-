@@ -256,6 +256,14 @@ describe('0304 who writes a let-go — the catalogue pin, secondary to the trigg
         [` ${WAS}`, '']]],
     ];
     assert.equal(CASES.length, 17);
+    // A LATER migration may replace one of the seventeen. It declares here what it added, and the
+    // installed body must be its body — which, with that taken out again, must be 0304's: so a later
+    // replace cannot change anything it does not declare, and cannot go unnoticed either.
+    const LATER = {
+      // 0314: E5 refuses once the milestone is approved or paid (rev, E-3b-2 MEDIUM).
+      plan_stage_photos_set: ['0314_a_milestones_evidence_is_the_record_once_approved.sql',
+        "IF s.status IN ('approved', 'paid') THEN outcome := 'evidence_frozen'; RETURN; END IF; "],
+    };
     const now = readFileSync(join(MIGRATIONS, '0304_a_held_upload_is_never_let_go.sql'), 'utf8');
     for (const [name, file, undo] of CASES) {
       const m = new RegExp(`CREATE OR REPLACE FUNCTION ${name}\\(([\\s\\S]*?)\\$\\$([\\s\\S]*?)\\$\\$;`).exec(now);
@@ -266,8 +274,16 @@ describe('0304 who writes a let-go — the catalogue pin, secondary to the trigg
         s = s.split(a).join(b);
       }
       assert.equal(s, body(file, name), `${name}: undoing the reorder does not give back ${file} — something else changed`);
+      let latest = code(m[2]);
+      if (LATER[name]) {
+        const [later, added] = LATER[name];
+        const b = body(later, name);
+        assert.equal(b.split(added).length - 1, 1, `${name}: ${later} does not add what it declares, exactly once`);
+        assert.equal(b.split(added).join(''), latest, `${name}: ${later} changes more than it declares`);
+        latest = b;
+      }
       const installed = (await db.query(`SELECT prosrc FROM pg_proc WHERE proname = $1`, [name])).rows[0].prosrc;
-      assert.equal(code(installed), code(m[2]), `${name}: the installed body is not 0304's`);
+      assert.equal(code(installed), latest, `${name}: the installed body is not its latest migration's`);
     }
   });
 });

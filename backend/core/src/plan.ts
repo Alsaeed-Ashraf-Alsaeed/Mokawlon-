@@ -214,12 +214,13 @@ export async function closePlan(tx: Queryer, requestId: string): Promise<CloseOu
 
 export type PhotosOutcome =
   | { outcome: 'set'; photos: number }
-  | { outcome: 'unknown' | 'not_the_contractor' | 'finished' | 'too_many_photos' | 'duplicate_photo' | 'unknown_photo' };
+  | { outcome: 'unknown' | 'not_the_contractor' | 'finished' | 'too_many_photos' | 'duplicate_photo' | 'unknown_photo' | 'evidence_frozen' };
 
 /**
  * E5. The contractor's evidence on a milestone, the whole set replaced: the caller's own
  * completed `stage_evidence` uploads (0268). The stage must belong to the project named, or
- * it is `unknown` — one answer with "not a party" and "no such milestone".
+ * it is `unknown` — one answer with "not a party" and "no such milestone". Once the milestone is
+ * approved or paid its evidence is the record, and the door refuses (`evidence_frozen`, 0314).
  */
 export async function setStagePhotos(
   tx: Queryer, requestId: string, stageId: string, uploadIds: string[],
@@ -231,7 +232,7 @@ export async function setStagePhotos(
   switch (r?.outcome) {
     case 'set': return { outcome: 'set', photos: Number(r.photos ?? 0) };
     case 'unknown': case 'not_the_contractor': case 'finished':
-    case 'too_many_photos': case 'duplicate_photo': case 'unknown_photo':
+    case 'too_many_photos': case 'duplicate_photo': case 'unknown_photo': case 'evidence_frozen':
       return { outcome: r.outcome };
     default: throw new Error(`plan_stage_photos_set answered '${String(r?.outcome)}'`);
   }

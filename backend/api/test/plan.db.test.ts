@@ -77,7 +77,7 @@ type Server = ReturnType<typeof buildServer>;
 const serve = () => buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
 const JOBS = ['بناء ملحق خارجي من غرفتين ودورة مياه', 'تمديد شبكة كهرباء كاملة وتركيب لوحة توزيع', 'ترميم المطبخ مع تغيير السيراميك والدواليب',
   'تركيب مظلة سيارات من الحديد المجلفن', 'عزل مائي لسطح الفيلا ومعالجة تسريبات', 'تشطيب شقة كاملة دهان وأرضيات وأبواب', 'تنسيق حديقة منزلية وزراعة نجيل طبيعي',
-  'صيانة مكيفات مركزية وتنظيف مجاري الهواء'];
+  'صيانة مكيفات مركزية وتنظيف مجاري الهواء', 'بناء سور خارجي للمنزل مع بوابة حديد'];
 let n = 0;
 /** A hired project, through the doors: posted, opened by the owner, quoted, and the quote approved (D16). */
 async function hired(app: Server): Promise<string> {
@@ -245,6 +245,26 @@ describe('the evidence on a milestone (E5): checked uploads, private, served to 
       assert.deepEqual((await photos(app, contractor, req, s1, [b])).json(), { photos: 1 });
       const rows = (await owner!.query('SELECT id, detached_at IS NOT NULL AS gone FROM uploads WHERE id = ANY($1) ORDER BY id = $2 DESC', [[a, b], a])).rows;
       assert.deepEqual(rows.map((x) => [x.id === a ? 'a' : 'b', x.gone]), [['a', true], ['b', false]]);
+    } finally { await app.close(); }
+  });
+  test('ONCE THE CUSTOMER APPROVES, the evidence is the record: approved and paid alike, E5 answers 409 evidence_frozen to a new set and an empty one, and the set read back is the one approved (0314, rev E-3b-2)', async (t) => {
+    if (needDb(t)) return; const app = serve();
+    try {
+      const req = await hired(app);
+      const v = (await put(app, customer, req, THREE)).json().structureVersion as string;
+      assert.equal((await accept(app, contractor, req, v)).statusCode, 200);
+      const s1 = (await get(app, contractor, req)).json().stages[0].id as string;
+      const [a, b, c] = [await evidence(app, contractor), await evidence(app, contractor), await evidence(app, contractor)];
+      assert.equal((await move(app, contractor, req, s1, 'inProgress')).statusCode, 200);
+      assert.deepEqual((await photos(app, contractor, req, s1, [a, b])).json(), { photos: 2 });
+      assert.equal((await move(app, contractor, req, s1, 'submitted')).statusCode, 200);
+      const approvedOn = (await get(app, customer, req)).json().stages[0].photos as string[];
+      for (const next of ['approved', 'paid']) {
+        assert.equal((await move(app, customer, req, s1, next)).statusCode, 200, next);
+        assert.deepEqual(refusal(await photos(app, contractor, req, s1, [c])), { status: 409, code: 'conflict', reason: 'evidence_frozen' }, `${next}: a new set`);
+        assert.deepEqual(refusal(await photos(app, contractor, req, s1, [])), { status: 409, code: 'conflict', reason: 'evidence_frozen' }, `${next}: an empty set`);
+        assert.deepEqual((await get(app, customer, req)).json().stages[0].photos, approvedOn, `${next}: the customer sees other photographs`);
+      }
     } finally { await app.close(); }
   });
 });
