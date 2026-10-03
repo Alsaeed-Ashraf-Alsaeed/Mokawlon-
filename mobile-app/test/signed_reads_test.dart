@@ -11,6 +11,7 @@
 // used as it is. The strip draws a private photograph from the API's own address
 // (`PrivateImage`): signed only when the picture loads, fetched from the store with no bearer,
 // and cached under the account and that address — so a page left open fetches nothing again.
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -55,14 +56,15 @@ class _Server {
 
   /// What the store is asked for, and how it answers: a signed address's bytes.
   final List<http.Request> downloads = <http.Request>[];
-  http.Response Function(http.Request req) storeAnswer =
+  FutureOr<http.Response> Function(http.Request req) storeAnswer =
       (_) => http.Response.bytes(_png, 200, headers: <String, String>{'content-type': 'image/png'});
   late final MockClient storeClient = MockClient((http.Request req) async {
     downloads.add(req);
     return storeAnswer(req);
   });
 
-  SignedReads reads({DateTime Function()? clock}) => SignedReads(client, clock: clock, store: storeClient);
+  SignedReads reads({DateTime Function()? clock, Duration stall = const Duration(seconds: 20)}) =>
+      SignedReads(client, clock: clock, stall: stall, store: storeClient);
 
   /// The signed reads asked of the API — its photo route, not a refresh.
   int get signings => requests.where((http.Request r) => r.url.path.contains('/photos/')).length;
@@ -184,6 +186,19 @@ void main() {
       s.storeAnswer = (_) => http.Response('denied', 403);
       await expectLater(reads.fetch(_photoN(2)), throwsA(isA<StateError>().having((StateError e) => e.message, 'message',
           allOf(contains(_photoN(2)), contains('403'), isNot(contains('X-Amz-Signature'))))));
+    });
+
+    test('A STORE THAT GOES SILENT fails the fetch at the stall — before it answers, and partway through the picture — naming no address (finder, E-3a fix 2\'s LOW)', () async {
+      final _Server s = _Server((_) => _redirect());
+      const Duration stall = Duration(milliseconds: 50);
+      final SignedReads silent = SignedReads(s.client, stall: stall, store: MockClient((_) => Completer<http.Response>().future));
+      await expectLater(silent.fetch(_photo), throwsA(isA<TimeoutException>().having((TimeoutException e) => '$e', 'what it says', isNot(contains('X-Amz')))));
+      final StreamController<List<int>> trickle = StreamController<List<int>>()..add(_png.sublist(0, 10));
+      final SignedReads partway = SignedReads(s.client, stall: stall,
+          store: MockClient.streaming((_, __) async => http.StreamedResponse(trickle.stream, 200)));
+      await expectLater(partway.fetch(_photoN(2)), throwsA(isA<TimeoutException>()));
+      await trickle.close();
+      expect(await s.reads(stall: stall).fetch(_photo), _png, reason: 'CONTROL: a store that answers inside the stall is fetched');
     });
 
     test('THE ACCOUNT a picture is cached under: the one reads would carry now, and none once signed out', () async {
@@ -338,6 +353,24 @@ void main() {
       await draw(tester, tile(<String>[_photo], reads));
       expect(<int>[s.signings, s.downloads.length], <int>[2, 2], reason: 'signed out: nothing is sent');
       expect(find.byIcon(Icons.image_not_supported_outlined), findsOneWidget, reason: 'and nothing kept is drawn');
+    });
+
+    testWidgets('A STALLED FETCH IS NOT EVERY LATER DRAW\'S: the store goes silent, the picture fails at the stall and draws the placeholder, and the page drawn again asks the store again (finder, E-3a fix 2\'s LOW)', (WidgetTester tester) async {
+      final _Server s = _Server((_) => _redirect());
+      s.storeAnswer = (_) => Completer<http.Response>().future;
+      final SignedReads reads = s.reads();
+      await tester.pumpWidget(tile(<String>[_photo], reads));
+      for (int i = 0; i < 5; i++) {
+        await tester.pump();
+      }
+      expect(s.downloads, hasLength(1), reason: 'the store was asked, and is silent');
+      await tester.pump(const Duration(seconds: 21));
+      await tester.pump();
+      expect(find.byIcon(Icons.image_not_supported_outlined), findsOneWidget, reason: 'given up at the stall: the placeholder, not a skeleton for the session');
+      s.storeAnswer = (_) => http.Response.bytes(_png, 200, headers: <String, String>{'content-type': 'image/png'});
+      await tester.pumpWidget(const SizedBox.shrink());
+      await draw(tester, tile(<String>[_photo], reads));
+      expect(<int>[s.downloads.length, decoded(tester)], <int>[2, 1], reason: 'the failed load left the cache: the next draw asked again, and drew');
     });
 
     testWidgets('THE CONTROL — a Firestore milestone\'s photographs are drawn as they are, and nothing is asked', (WidgetTester tester) async {

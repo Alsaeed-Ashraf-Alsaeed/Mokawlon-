@@ -26,7 +26,8 @@ import 'secure_token_store.dart';
 /// Kept per ACCOUNT, so a signed address another account obtained — or one obtained before a
 /// sign-out — is never handed out (finder, E-3a note 4).
 class SignedReads {
-  SignedReads(this._client, {DateTime Function()? clock, this.keep = const Duration(minutes: 4), http.Client? store})
+  SignedReads(this._client,
+      {DateTime Function()? clock, this.keep = const Duration(minutes: 4), this.stall = const Duration(seconds: 20), http.Client? store})
       : _clock = clock ?? DateTime.now,
         _store = store ?? http.Client();
 
@@ -44,6 +45,11 @@ class SignedReads {
   final http.Client _store;
   final DateTime Function() _clock;
   final Duration keep;
+
+  /// How long the store may send nothing before a fetch is given up — the API client's own
+  /// twenty seconds. A deadline on silence, not on size: a full-size photograph on a slow line can
+  /// take longer than this in all, and a connection that sends nothing for this long has stalled.
+  final Duration stall;
   final Map<String, _Kept> _kept = <String, _Kept>{};
 
   /// Whether [address] is one this API serves privately, and so has to be resolved: the same
@@ -70,13 +76,19 @@ class SignedReads {
   /// The picture at [address], as bytes: resolved as [resolve] does, then fetched from where that
   /// points with the store's client. A store that does not answer 200 is an error naming the
   /// API's address — never the signed one, which is a capability for as long as it lasts.
+  ///
+  /// A store that goes silent for [stall] — before it answers, or between two pieces of the
+  /// picture — fails the fetch. The image cache shares one pending load per picture with every
+  /// later draw of it, so a fetch that never ended would be theirs too, for the session; a failed
+  /// one leaves the cache, and the next draw asks again (finder, E-3a fix 2's LOW).
   Future<Uint8List> fetch(String address) async {
     final String url = await resolve(address);
-    final http.Response response = await _store.get(Uri.parse(url));
-    if (response.statusCode != 200 || response.bodyBytes.isEmpty) {
+    final http.StreamedResponse response = await _store.send(http.Request('GET', Uri.parse(url))).timeout(stall);
+    final Uint8List bytes = await http.ByteStream(response.stream.timeout(stall)).toBytes();
+    if (response.statusCode != 200 || bytes.isEmpty) {
       throw StateError('the store answered ${response.statusCode} for $address');
     }
-    return response.bodyBytes;
+    return bytes;
   }
 }
 
