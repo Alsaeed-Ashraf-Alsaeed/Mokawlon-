@@ -397,6 +397,19 @@ void main() {
       expect(s.downloads, hasLength(2), reason: 'the failed load stayed in the cache: the next draw got the old error and never asked');
     });
 
+    testWidgets('…WHATEVER MADE IT FAIL: a store that answers 200 with something that is not a picture (a captive portal\'s page) fails the load, and the next draw asks again (finder, E-3a fix 4\'s LOW F)', (WidgetTester tester) async {
+      final _Server s = _Server((_) => _redirect());
+      s.storeAnswer = (_) => http.Response('<html>log in to the Wi-Fi</html>', 200, headers: <String, String>{'content-type': 'text/html'});
+      final SignedReads reads = s.reads();
+      Widget bare() => MaterialApp(home: Image(image: PrivateImage(_photo, reads: reads), errorBuilder: (_, __, ___) => const SizedBox.shrink()));
+      await draw(tester, bare());
+      expect(s.downloads, hasLength(1), reason: 'the store was asked, and answered a page that is not a picture');
+      s.storeAnswer = (_) => http.Response.bytes(_png, 200, headers: <String, String>{'content-type': 'image/png'});
+      await tester.pumpWidget(const SizedBox.shrink());
+      await draw(tester, bare());
+      expect(s.downloads, hasLength(2), reason: 'a load that failed for a reason other than the stall stayed in the cache');
+    });
+
     testWidgets('THE CONTROL — a Firestore milestone\'s photographs are drawn as they are, and nothing is asked', (WidgetTester tester) async {
       final _Server s = _Server((_) => _redirect());
       await tester.pumpWidget(tile(<String>['https://x/1.webp', 'https://x/2.webp'], s.reads()));
