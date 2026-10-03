@@ -168,7 +168,9 @@ if [ "${MK_PREPUSH_DB:-1}" != "0" ]; then
   U="postgres://mokawlon_owner:dev@localhost:$P/mokawlon"
   echo "  backend/db: building $C on $P; $U"
   SC=mk-store-prepush; SP=55498
-  trap 'docker rm -f '"$C"' '"$SC"' >/dev/null 2>&1 || true; rm -f "$log"' EXIT
+  # `-v`: both images declare a VOLUME, so without it every push left two
+  # anonymous volumes behind, the database's about 180 MB (dev-up.sh says more).
+  trap 'docker rm -f -v '"$C"' '"$SC"' >/dev/null 2>&1 || true; rm -f "$log"' EXIT
   run "backend/db build"  sh -c "cd backend/db && CONTAINER=$C PORT=$P ./sql/dev-up.sh"
   run "backend/db tests"  sh -c "cd backend/db && DATABASE_URL='$U' npm test --silent"
   # AND THE LOADER TESTS THAT NEED A SCHEMA, here rather than in the etl block

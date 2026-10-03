@@ -322,7 +322,7 @@ a pin that tried to judge which edits were harmless would be a pin somebody coul
 argue with.
 
 The second half is now slightly less true. Rebuilding is one command only for a
-container `dev-up.sh` created; anything older needs a `docker rm -f` first. That
+container `dev-up.sh` created; anything older needs a `docker rm -f -v` first. That
 is the ownership guard above, and it matters here because "one command away" was
 the ARGUMENT for allowing in-place edits at all — the rule is no less safe, but
 its cheapness is not quite what the sentence claimed.

@@ -38,12 +38,19 @@ if [ -n "$(docker ps -aq --filter "name=^${CONTAINER}$")" ] \
   echo "refusing to reset '$CONTAINER': it exists and this script did not create it." >&2
   echo "  Nothing has been changed. Either pick a name of your own, or — if it IS" >&2
   echo "  yours and predates this check — remove it once by hand:" >&2
-  echo "      docker rm -f $CONTAINER" >&2
+  echo "      docker rm -f -v $CONTAINER" >&2
   exit 1
 fi
 
 echo "==> resetting $CONTAINER"
-docker rm -f "$CONTAINER" >/dev/null 2>&1 || true
+# `-v`, OR EVERY REBUILD LEAKS A DATABASE. The image declares a VOLUME
+# (/var/lib/postgresql), so each container gets an anonymous one, and `rm`
+# without `-v` leaves it behind: about 180 MB of a dead database per rebuild, on
+# a disk every session shares. Measured on 3 October: 13 volumes no container
+# used, 1.6 GB, ten of them databases of 80 to 180 MB. `-v` takes only this
+# container's anonymous volumes, never a named one. store-dev-up.sh has done it
+# from the start.
+docker rm -f -v "$CONTAINER" >/dev/null 2>&1 || true
 docker run -d --name "$CONTAINER" --label "$LABEL=1" \
   -e POSTGRES_PASSWORD=dev -e POSTGRES_DB=mokawlon \
   -p "$PORT":5432 "$IMAGE" >/dev/null
