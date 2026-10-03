@@ -287,13 +287,13 @@ class ApiClient {
   /// fetched WITHOUT the bearer (a store refuses a second auth scheme), and
   /// never by this client.
   ///
-  /// [path] is an absolute path on the API's own origin (`/api/v1/...`, as E1
-  /// gives it) and nothing else ([isApiPath]): the bearer is only ever sent to
-  /// this API, never to an address a response named. A refusal is the API's, by
+  /// [path] is one of the signed reads this API offers, in the shape E1 writes
+  /// it, and nothing else ([isSignedRead]): the bearer is only ever sent to this
+  /// API, never to an address a response named. A refusal is the API's, by
   /// name; a 2xx that redirects nowhere is not an address.
   Future<String> location(String path) {
-    if (!isApiPath(path)) {
-      return Future<String>.error(ArgumentError('location: not an address on this API: $path'));
+    if (!isSignedRead(path)) {
+      return Future<String>.error(ArgumentError('location: not a signed read on this API: $path'));
     }
     final Uri url = Uri.parse(baseUrl).replace(path: path, query: null);
     return _exchange(
@@ -313,18 +313,26 @@ class ApiClient {
     );
   }
 
-  /// Whether [path] is an absolute path under `/api/v1/` AS IT WILL BE SENT. The
-  /// check runs on the normalised address, not the spelling: `Uri` resolves dot
-  /// segments (`..`, `%2e%2e`) and turns `\` into a separator, so a prefix test on
-  /// the raw string passed `/api/v1/../../admin`, and the bearer went to `/admin`
-  /// on the API's origin — which is the website's too (finder, E-3a LOW 1). A
-  /// path that normalising would change at all is refused — a backslash among
-  /// them, which `Uri` rewrites or encodes, so it needs no rule of its own.
-  static bool isApiPath(String path) {
-    if (!path.startsWith('/api/v1/')) return false;
-    final Uri normalised = Uri(scheme: 'https', host: 'api.invalid', path: path);
-    return normalised.path == path && normalised.path.startsWith('/api/v1/');
-  }
+  /// The signed reads this API offers, by the shape of their path — the only
+  /// paths [location] sends the bearer to. One today: a milestone's photograph,
+  /// exactly as E1 writes its address (plan-routes:
+  /// `/api/v1/requests/<id>/plan/stages/<id>/photos/<1–6>`). A new private kind
+  /// adds its own shape here.
+  ///
+  /// A shape, not a prefix: a prefix test on the raw string passed
+  /// `/api/v1/../../admin`, and the bearer went to `/admin` on the API's origin —
+  /// which is the website's too (finder, E-3a LOW 1); a check on the normalised
+  /// address then still passed a double-encoded `%252e%252e`, which a hop that
+  /// decodes twice would walk out on (the fix's NOTE B). Nothing here can carry a
+  /// dot, a percent sign or a backslash, so no question of how the address is
+  /// decoded on the way arises.
+  static final List<RegExp> signedReadShapes = <RegExp>[
+    RegExp('^/api/v1/requests/$_uuid/plan/stages/$_uuid/photos/[1-6]\$'),
+  ];
+  static const String _uuid = '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}';
+
+  /// Whether [path] is one of [signedReadShapes].
+  static bool isSignedRead(String path) => signedReadShapes.any((RegExp shape) => shape.hasMatch(path));
 
   /// The stored tokens, refreshed first when the access token is stale — so
   /// a request never carries one that lapses in flight.

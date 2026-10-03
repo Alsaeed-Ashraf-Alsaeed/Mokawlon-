@@ -34,6 +34,7 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../../../data/api/photo_uploads.dart';
+import '../../../data/api/signed_reads.dart';
 import '../../../data/models/asked_service_model.dart';
 import '../../../styles/app_theme.dart';
 import '../../../styles/motion.dart';
@@ -353,9 +354,14 @@ class SitePhotoStrip extends StatelessWidget {
     this.pluralLabel = 'صور الموقع',
     this.icon = Icons.photo_camera_outlined,
     this.hint = 'اضغط على الصورة لعرضها بالحجم الكامل',
+    this.reads,
   });
 
   final List<String> urls;
+
+  /// How a private photograph's API address becomes a picture (E-3a), here and in the viewer
+  /// this opens; the app's own when none is handed in.
+  final SignedReads? reads;
 
   /// Heading when there is exactly one photo, and when there is more than one —
   /// Arabic does not form a plural by appending anything, so both are given.
@@ -418,6 +424,7 @@ class SitePhotoStrip extends StatelessWidget {
                     context,
                     urls: urls,
                     initialIndex: index,
+                    reads: reads,
                   ),
                   child: ClipRRect(
                     borderRadius: BorderRadius.circular(12.r),
@@ -426,6 +433,7 @@ class SitePhotoStrip extends StatelessWidget {
                       width: width,
                       height: height,
                       backgroundColor: AppTheme.tint,
+                      reads: reads,
                     ),
                   ),
                 );
@@ -455,15 +463,20 @@ class SitePhotoViewer extends StatefulWidget {
     super.key,
     required this.urls,
     this.initialIndex = 0,
+    this.reads,
   });
 
   final List<String> urls;
   final int initialIndex;
 
+  /// As [SitePhotoStrip.reads]: carried here because a pushed route is not under the strip.
+  final SignedReads? reads;
+
   static Future<void> open(
     BuildContext context, {
     required List<String> urls,
     int initialIndex = 0,
+    SignedReads? reads,
   }) {
     if (urls.isEmpty) return Future<void>.value();
     return Navigator.of(context).push<void>(
@@ -475,6 +488,7 @@ class SitePhotoViewer extends StatefulWidget {
         pageBuilder: (_, __, ___) => SitePhotoViewer(
           urls: urls,
           initialIndex: initialIndex,
+          reads: reads,
         ),
         transitionsBuilder: (_, Animation<double> animation, __, Widget child) =>
             FadeTransition(opacity: animation, child: child),
@@ -528,6 +542,7 @@ class _SitePhotoViewerState extends State<SitePhotoViewer> {
                   // thing it is here to stop.
                   fit: BoxFit.contain,
                   backgroundColor: Colors.black,
+                  reads: widget.reads,
                 ),
               ),
             ),

@@ -1,8 +1,6 @@
 // منصة مقاولون
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
@@ -299,9 +297,9 @@ class StageTile extends StatelessWidget {
   final bool busy;
   final void Function(StageStatus next) onAdvance;
 
-  /// How a private photograph's address becomes one an image can fetch (E-3a); the app's own
-  /// when none is handed in. Only ever asked about an API address: Firestore's photographs are
-  /// ordinary https addresses and go straight to the strip.
+  /// How a private photograph's address becomes a picture (E-3a); the app's own when none is
+  /// handed in. Only ever asked about an API address, and only when that picture loads:
+  /// Firestore's photographs are ordinary https addresses and are drawn as they are.
   final SignedReads? reads;
 
   /// The photographs attached when the stage was submitted.
@@ -313,9 +311,7 @@ class StageTile extends StatelessWidget {
     if (!stage.hasPhotos) return const SizedBox.shrink();
     return Padding(
       padding: EdgeInsets.only(top: 8.h),
-      child: stage.photos.any(SignedReads.isPrivate)
-          ? _ResolvedEvidence(photos: stage.photos, reads: reads ?? SignedReads.shared)
-          : _evidence(stage.photos),
+      child: _evidence(stage.photos, reads: reads),
     );
   }
 
@@ -743,69 +739,16 @@ class PlanCompletionCard extends StatelessWidget {
   }
 }
 
-/// The evidence strip, as the stage tile draws it once every address is fetchable.
-Widget _evidence(List<String> urls) => SitePhotoStrip(
+/// The evidence strip. Every address goes to it as the record holds it: a private one (E5's
+/// photographs on an API schedule) is the API's own address, which the strip — and the
+/// full-screen viewer it opens — draw through `PrivateImage`, signed only when a picture loads
+/// and cached under the account and that address. So nothing here holds a signed address, and a
+/// page left open fetches nothing again (finder, E-3a LOW 2 and the fix's LOW A). One the API
+/// refuses draws the image's placeholder, so the count is the record's.
+Widget _evidence(List<String> urls, {SignedReads? reads}) => SitePhotoStrip(
       urls: urls,
       singleLabel: 'صورة إنجاز',
       pluralLabel: 'صور الإنجاز',
       icon: Icons.photo_camera_outlined,
+      reads: reads,
     );
-
-/// A milestone's evidence with private addresses among it (E5's photographs on an API schedule):
-/// each resolved to a short-lived signed address ([SignedReads]) before the strip — and the
-/// full-screen viewer it opens — are handed them. Resolved once per list of addresses, not on
-/// every rebuild; while resolving, nothing is drawn rather than broken images. One that cannot be
-/// resolved stays in the strip as the image's placeholder, so the count is the record's.
-class _ResolvedEvidence extends StatefulWidget {
-  const _ResolvedEvidence({required this.photos, required this.reads});
-
-  final List<String> photos;
-  final SignedReads reads;
-
-  @override
-  State<_ResolvedEvidence> createState() => _ResolvedEvidenceState();
-}
-
-class _ResolvedEvidenceState extends State<_ResolvedEvidence> {
-  late Future<List<String>> _urls;
-  Timer? _lapse;
-
-  /// Resolves the photographs, and asks again when the resolution lapses: the
-  /// resolver keeps a signed address for [SignedReads.keep], but a page can
-  /// stay open longer, and a picture not yet fetched under a lapsed address
-  /// would draw as the placeholder (finder, E-3a LOW 2).
-  void _resolve() {
-    _urls = widget.reads.resolveAll(widget.photos);
-    _lapse?.cancel();
-    _lapse = widget.photos.any(SignedReads.isPrivate)
-        ? Timer(widget.reads.keep, () {
-            if (mounted) setState(_resolve);
-          })
-        : null;
-  }
-
-  @override
-  void initState() {
-    super.initState();
-    _resolve();
-  }
-
-  @override
-  void didUpdateWidget(_ResolvedEvidence old) {
-    super.didUpdateWidget(old);
-    if (old.photos.join('\n') != widget.photos.join('\n')) _resolve();
-  }
-
-  @override
-  void dispose() {
-    _lapse?.cancel();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => FutureBuilder<List<String>>(
-        future: _urls,
-        builder: (BuildContext context, AsyncSnapshot<List<String>> snap) =>
-            snap.hasData ? _evidence(snap.data!) : const SizedBox.shrink(),
-      );
-}

@@ -3,7 +3,9 @@
 // المؤلف: السيد بدير
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:real_state/data/api/signed_reads.dart';
 import 'package:real_state/data/images/image_disk_cache.dart';
+import 'package:real_state/data/images/private_image.dart';
 import 'package:real_state/data/images/image_variants.dart';
 import 'package:real_state/styles/motion.dart';
 import 'package:real_state/styles/my_style.dart';
@@ -34,6 +36,7 @@ class RemoteImage extends StatelessWidget {
     this.fallbackAsset,
     this.fallbackIcon,
     this.backgroundColor,
+    this.reads,
   });
 
   final String url;
@@ -43,6 +46,10 @@ class RemoteImage extends StatelessWidget {
   final String? fallbackAsset;
   final IconData? fallbackIcon;
   final Color? backgroundColor;
+
+  /// How a private photograph's API address is turned into a picture (E-3a), the app's own when
+  /// none is handed in. Asked about nothing else.
+  final SignedReads? reads;
 
   Widget _fallback() {
     if (fallbackAsset != null) {
@@ -221,14 +228,17 @@ class RemoteImage extends StatelessWidget {
     required Widget Function(BuildContext) onError,
     bool showPlaceholder = true,
   }) {
-    // A signed store address lapses in minutes and is new on every signing, so
-    // it is never kept on disk (finder, E-3a LOW 3). The disk cache keys by URL,
-    // so each signing of one object would be a fresh 90-day entry that nothing
-    // asks for again, pushing out the pictures that are reused. And a private
-    // picture would stay on the device after the session that could open it.
-    // Such an address is fetched into the memory cache only.
+    // A private photograph is drawn from the API's own address and signed only
+    // when it loads, in memory, under the account and that address (finder,
+    // E-3a fix LOW A): `PrivateImage`. A signed store address that reaches here
+    // some other way lapses in minutes and is new on every signing, so it is
+    // never kept on disk (E-3a LOW 3). The disk cache keys by URL, so each
+    // signing of one object would be a fresh 90-day entry that nothing asks for
+    // again, and a private picture would outlive the session that could open it.
     final ImageProvider<Object> bytes;
-    if (isSignedAddress(source)) {
+    if (SignedReads.isPrivate(source)) {
+      bytes = PrivateImage(source, reads: reads ?? SignedReads.shared);
+    } else if (isSignedAddress(source)) {
       bytes = NetworkImage(source);
     } else {
       bytes = CachedNetworkImageProvider(source, cacheManager: ImageDiskCache.instance);
