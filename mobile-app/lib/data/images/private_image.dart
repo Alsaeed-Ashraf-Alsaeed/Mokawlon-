@@ -1,6 +1,7 @@
 // منصة مقاولون
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
+import 'dart:async';
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
@@ -34,10 +35,21 @@ class PrivateImage extends ImageProvider<PrivateImageKey> {
 
   @override
   ImageStreamCompleter loadImage(PrivateImageKey key, ImageDecoderCallback decode) =>
-      MultiFrameImageStreamCompleter(codec: _codec(decode), scale: 1.0, debugLabel: address);
+      MultiFrameImageStreamCompleter(codec: _codec(key, decode), scale: 1.0, debugLabel: address);
 
-  Future<ui.Codec> _codec(ImageDecoderCallback decode) async =>
-      decode(await ui.ImmutableBuffer.fromUint8List(await reads.fetch(address)));
+  /// A load that fails takes itself out of the image cache, so the next draw asks again. Flutter's
+  /// cache keeps a failed load under its key and hands the error to every later draw unless
+  /// something evicts it: NetworkImage and ResizeImage evict their own keys, and this did not — so
+  /// drawn without a ResizeImage around it, a stalled fetch failed for the rest of the session
+  /// (finder, E-3a fix 3's LOW E).
+  Future<ui.Codec> _codec(PrivateImageKey key, ImageDecoderCallback decode) async {
+    try {
+      return await decode(await ui.ImmutableBuffer.fromUint8List(await reads.fetch(address)));
+    } catch (_) {
+      scheduleMicrotask(() => PaintingBinding.instance.imageCache.evict(key));
+      rethrow;
+    }
+  }
 
   @override
   bool operator ==(Object other) => other is PrivateImage && other.address == address && identical(other.reads, reads);

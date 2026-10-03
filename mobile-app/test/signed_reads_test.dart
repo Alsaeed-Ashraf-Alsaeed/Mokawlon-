@@ -63,8 +63,11 @@ class _Server {
     return storeAnswer(req);
   });
 
-  SignedReads reads({DateTime Function()? clock, Duration stall = const Duration(seconds: 20)}) =>
-      SignedReads(client, clock: clock, stall: stall, store: storeClient);
+  /// The deadline is passed only when a test gives one, so every other test runs under the one
+  /// production uses — the constructor's own (finder, E-3a fix 3's LOW D).
+  SignedReads reads({DateTime Function()? clock, Duration? stall}) => stall == null
+      ? SignedReads(client, clock: clock, store: storeClient)
+      : SignedReads(client, clock: clock, stall: stall, store: storeClient);
 
   /// The signed reads asked of the API — its photo route, not a refresh.
   int get signings => requests.where((http.Request r) => r.url.path.contains('/photos/')).length;
@@ -371,6 +374,27 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
       await draw(tester, tile(<String>[_photo], reads));
       expect(<int>[s.downloads.length, decoded(tester)], <int>[2, 1], reason: 'the failed load left the cache: the next draw asked again, and drew');
+    });
+
+    testWidgets('…AND DRAWN WITHOUT A WRAPPER: a PrivateImage whose load failed takes itself out of the cache, so an Image drawn straight from it asks again (finder, E-3a fix 3\'s LOW E)', (WidgetTester tester) async {
+      // RemoteImage wraps a picture in a ResizeImage only for a finite box, and a ResizeImage evicts
+      // its own failed key. Drawn straight, the provider must do it itself.
+      final _Server s = _Server((_) => _redirect());
+      s.storeAnswer = (_) => Completer<http.Response>().future;
+      final SignedReads reads = s.reads();
+      // An errorBuilder, as RemoteImage has: without one the failure is reported as the test's own.
+      Widget bare() => MaterialApp(home: Image(image: PrivateImage(_photo, reads: reads), errorBuilder: (_, __, ___) => const SizedBox.shrink()));
+      await tester.pumpWidget(bare());
+      for (int i = 0; i < 5; i++) {
+        await tester.pump();
+      }
+      expect(s.downloads, hasLength(1), reason: 'the store was asked, and is silent');
+      await tester.pump(const Duration(seconds: 21));
+      await tester.pump();
+      s.storeAnswer = (_) => http.Response.bytes(_png, 200, headers: <String, String>{'content-type': 'image/png'});
+      await tester.pumpWidget(const SizedBox.shrink());
+      await draw(tester, bare());
+      expect(s.downloads, hasLength(2), reason: 'the failed load stayed in the cache: the next draw got the old error and never asked');
     });
 
     testWidgets('THE CONTROL — a Firestore milestone\'s photographs are drawn as they are, and nothing is asked', (WidgetTester tester) async {

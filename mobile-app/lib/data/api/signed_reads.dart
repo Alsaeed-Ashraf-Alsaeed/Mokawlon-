@@ -80,7 +80,8 @@ class SignedReads {
   /// A store that goes silent for [stall] — before it answers, or between two pieces of the
   /// picture — fails the fetch. The image cache shares one pending load per picture with every
   /// later draw of it, so a fetch that never ended would be theirs too, for the session; a failed
-  /// one leaves the cache, and the next draw asks again (finder, E-3a fix 2's LOW).
+  /// one is taken out of the cache by `PrivateImage`, and the next draw asks again (finder, E-3a
+  /// fix 2's LOW, and fix 3's LOW E).
   Future<Uint8List> fetch(String address) async {
     final String url = await resolve(address);
     final http.StreamedResponse response = await _store.send(http.Request('GET', Uri.parse(url))).timeout(stall);
