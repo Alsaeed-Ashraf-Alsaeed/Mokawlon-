@@ -80,7 +80,7 @@ before(async () => {
       WHERE id = $1`, [susp]);
   await client.query('UPDATE accounts SET deleted_at = now() WHERE id = $1', [gone]);
 });
-after(async () => { if (client) { await client.query('ROLLBACK'); await client.end(); } });
+after(async () => { if (client) { try { await client.query('ROLLBACK'); } finally { await client.end(); } } });
 
 function needDb(t: { skip(reason: string): void }): boolean {
   if (client) return false;

@@ -92,7 +92,7 @@ before(async () => {
   await client.query(
     `UPDATE sponsored_ads SET expires_at = now() - interval '1 day' WHERE id=$1`, [expired]);
 });
-after(async () => { if (client) { await client.query('ROLLBACK'); await client.end(); } });
+after(async () => { if (client) { try { await client.query('ROLLBACK'); } finally { await client.end(); } } });
 
 function needDb(t: { skip(reason: string): void }): boolean {
   if (client) return false;

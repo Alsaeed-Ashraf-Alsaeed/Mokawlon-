@@ -438,7 +438,7 @@ describe('the board pages over real rows without dropping or repeating one', () 
     }
   });
   after(async () => {
-    if (client) { await client.query('ROLLBACK'); await client.end(); }
+    if (client) { try { await client.query('ROLLBACK'); } finally { await client.end(); } }
   });
 
   /** The route's own function, at a limit that cannot page. */

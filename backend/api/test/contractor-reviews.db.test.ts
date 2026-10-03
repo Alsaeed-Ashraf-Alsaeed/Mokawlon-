@@ -180,7 +180,7 @@ describe('C3 and C4 page over real rows, newest first', () => {
       photoIds.push(p.id);
     }
   });
-  after(async () => { if (client) { await client.query('ROLLBACK'); await client.end(); } });
+  after(async () => { if (client) { try { await client.query('ROLLBACK'); } finally { await client.end(); } } });
 
   const walk = async (run: (q: unknown, id: string, o: unknown) => Promise<{
     items: { id: string }[]; nextCursor: string | null }>) => {

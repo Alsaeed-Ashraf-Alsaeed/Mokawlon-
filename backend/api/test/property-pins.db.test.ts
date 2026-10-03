@@ -141,7 +141,7 @@ describe('G3 over real coordinates', () => {
     outOfBox  = await make(JEDDAH, ['sale', 'sale'], 'حي النرجس');
     noPin     = await make(null);
   });
-  after(async () => { if (client) { await client.query('ROLLBACK'); await client.end(); } });
+  after(async () => { if (client) { try { await client.query('ROLLBACK'); } finally { await client.end(); } } });
 
   test('THE VIEWPORT EXCLUDES WHAT IS OUTSIDE IT, and includes what is in', async (t) => {
     if (needDb(t)) return;

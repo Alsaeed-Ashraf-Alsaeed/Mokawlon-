@@ -34,7 +34,7 @@ before(async () => {
     if (REQUIRED) throw new Error(`no database was reached (${why})`);
   }
 });
-after(async () => { if (owner) await clean(); await pool?.end(); await owner?.end(); });
+after(async () => { try { if (owner) await clean(); } finally { await pool?.end(); await owner?.end(); } });
 
 async function clean(): Promise<void> {
   await owner!.query('DELETE FROM accounts WHERE id = ANY($1)', [[ACCOUNT, OTHER]]);

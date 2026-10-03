@@ -73,7 +73,7 @@ before(async () => {
     await first.close();
   } catch (err) { pool = null; why = describeRejection(err); if (REQUIRED) throw new Error(`no database was reached (${why})`); }
 });
-after(async () => { if (owner && pool) await clean(); await pool?.end(); await owner?.end(); });
+after(async () => { try { if (owner && pool) await clean(); } finally { await pool?.end(); await owner?.end(); } });
 
 test('two sends of one review at once: the one that waited is refused as already_reviewed (409), and the job keeps one review', async (t) => {
   if (!pool) { t.skip(`no database: ${why}`); return; }

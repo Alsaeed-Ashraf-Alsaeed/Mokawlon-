@@ -312,7 +312,7 @@ describe('a legacy address is checked against the view, not just the redirect ta
       [liveId, deadId]);
   });
   after(async () => {
-    if (client) { await client.query('ROLLBACK'); await client.end(); }
+    if (client) { try { await client.query('ROLLBACK'); } finally { await client.end(); } }
   });
 
   test('the body names the advertiser and counts the views; the Firestore id answers only for live', async (t) => {

@@ -52,7 +52,7 @@ before(async () => {
     await owner.query("INSERT INTO moderator_elevations (account_id, session_id, expires_at) VALUES ($1, $2, now() + interval '1 hour')", [mod, modSession]);
   } catch (err) { pool = null; why = describeRejection(err); if (REQUIRED) throw new Error(`no database was reached (${why})`); }
 });
-after(async () => { if (owner && pool) await clean(); await pool?.end(); await owner?.end(); });
+after(async () => { try { if (owner && pool) await clean(); } finally { await pool?.end(); await owner?.end(); } });
 function needDb(t: { skip(r: string): void }): boolean { if (pool) return false; t.skip(`no database: ${why}`); return true; }
 /** Every test starts with a fresh share: the intake meter is per address, and the suite is one address. */
 const freshMeter = () => owner!.query("DELETE FROM rate_limits WHERE scope IN ('complaint_intake', 'complaint_track') AND key = '127.0.0.1'");

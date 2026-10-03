@@ -62,7 +62,7 @@ before(async () => {
     if (REQUIRED) throw new Error(`no database was reached (${why})`);
   }
 });
-after(async () => { if (owner && worker) await clean(); await worker?.end(); await owner?.end(); });
+after(async () => { try { if (owner && worker) await clean(); } finally { await worker?.end(); await owner?.end(); } });
 function needDb(t: { skip(r: string): void }): boolean {
   if (worker) return false;
   t.skip(`no database: ${why}`); return true;

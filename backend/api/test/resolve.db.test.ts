@@ -51,7 +51,7 @@ before(async () => {
     `INSERT INTO legacy_slugs (entity, old_slug, entity_id)
      VALUES ('worker'::notification_target, $1, $2)`, [SUBJECT, a.id]);
 });
-after(async () => { if (client) { await client.query('ROLLBACK'); await client.end(); } });
+after(async () => { if (client) { try { await client.query('ROLLBACK'); } finally { await client.end(); } } });
 
 function needDb(t: { skip(reason: string): void }): boolean {
   if (client) return false;

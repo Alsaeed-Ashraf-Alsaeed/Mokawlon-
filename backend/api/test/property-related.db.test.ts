@@ -124,7 +124,7 @@ describe('the rail matches on three keys over rows that exist', () => {
     nullCityA     = await make({ city: null });
     nullCityB     = await make({ city: null });
   });
-  after(async () => { if (client) { await client.query('ROLLBACK'); await client.end(); } });
+  after(async () => { if (client) { try { await client.query('ROLLBACK'); } finally { await client.end(); } } });
 
   test('IT RETURNS THE MATCH AND NOTHING ELSE, over real rows', async (t) => {
     if (needDb(t)) return;

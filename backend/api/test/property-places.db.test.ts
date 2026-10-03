@@ -129,7 +129,7 @@ describe('G4 counts real rows correctly', () => {
     await make(['sale', 'sale'], null);
     await make(['wantedBuy', 'wanted'], null);
   });
-  after(async () => { if (client) { await client.query('ROLLBACK'); await client.end(); } });
+  after(async () => { if (client) { try { await client.query('ROLLBACK'); } finally { await client.end(); } } });
 
   test('THE BREAKDOWN SUMS TO THE TOTAL, over rows that exist', async (t) => {
     if (needDb(t)) return;

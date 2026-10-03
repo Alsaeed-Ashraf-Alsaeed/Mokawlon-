@@ -1,19 +1,27 @@
-// منصة مقاولون — a test file whose teardown fails is a red, never a hang.
+// منصة مقاولون — a test file whose cleanup fails is a red, never a hang, and a late failure stays red.
 //
-// A db test closes its connections in `after()`, after its `clean()`. When `clean()` throws, the
-// connections stay open, and without `--test-force-exit` the runner waits on them forever: the
-// file prints ✖, the error itself is never printed, no later file runs, and the pre-push hook
-// never ends. That happened on 2 October 2026, in reviews.db.test.ts. backend/db's suite already
-// forced the exit; backend/api's and backend/etl's did not.
+// A db test closes its connections in `after()`, after its cleanup. When the cleanup threw first,
+// the connections stayed open and the runner waited on them forever: the file printed ✖, its error
+// was never printed, no later file ran, and the pre-push hook never ended (2 October 2026,
+// reviews.db.test.ts). So every teardown closes in `finally`, as nafath.db.test.ts already did.
+//
+// `--test-force-exit` would have ended that hang too, and S-1 first added it here. It also ends a
+// file the moment its last test finishes, so a failure that arrives later — work a test left
+// running — is never seen: exit 0 and nothing printed, where the same file without it exits 1 with
+// the error (rev, S-1 LOW, measured on Node 26.5). A green the runner manufactured is worse than a
+// hang, which at least stops the push. So the flag is out of these suites, and this file pins both.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { readFileSync, readdirSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const REPO = fileURLToPath(new URL('../../../', import.meta.url));
 const HERE = fileURLToPath(new URL('./', import.meta.url));
-const FIXTURES = ['fixtures/force-exit/hang.fixture.mjs', 'fixtures/force-exit/next.fixture.mjs'];
+const FIXTURE = (name: string) => `fixtures/teardown/${name}.fixture.mjs`;
 const scripts = (pkg: string): Record<string, string> =>
   JSON.parse(readFileSync(`${REPO}backend/${pkg}/package.json`, 'utf8')).scripts ?? {};
 /** Each `node … --test …` command in a script, split at `;`, `&&` and `||`. */
@@ -22,42 +30,123 @@ const testRuns = (script: string): string[] =>
 /** The runner's own flags in a command — `--test` and every `--test-*`. */
 const runnerFlags = (command: string): string[] => command.split(/\s+/).filter((w) => /^--test(-|$)/.test(w));
 
-describe('a test file whose teardown fails is a red, never a hang', () => {
-  test('EVERY node --test RUN in the backend packages forces the exit', () => {
-    const seen: string[] = [];
-    for (const pkg of ['api', 'etl', 'db']) {
-      for (const [name, script] of Object.entries(scripts(pkg))) {
-        for (const run of testRuns(script)) {
-          seen.push(`${pkg} ${name}`);
-          assert.ok(runnerFlags(run).includes('--test-force-exit'), `backend/${pkg} "${name}" runs node --test without --test-force-exit: ${run}`);
-        }
+/**
+ * The runs still allowed to force the exit, each with why. A list that may only shrink: an entry
+ * whose run no longer forces the exit is red until its line goes.
+ */
+const FORCES_EXIT: Record<string, string> = {
+  'db test': 'backend/db forced the exit before S-1; its teardowns have not been shown to close when a cleanup fails, and that is its own batch',
+};
+
+/** Every top-level and nested `after`/`afterEach` hook in a file, as its text. */
+function teardowns(source: string): string[] {
+  const hooks: string[] = [];
+  const lines = source.split('\n');
+  for (let i = 0; i < lines.length; i++) {
+    if (!/^\s*after(Each)?\(/.test(lines[i])) continue;
+    let text = lines[i];
+    // A hook on one line ends there; a longer one ends at the first line that closes it.
+    for (let j = i + 1; !/\}\);\s*$/.test(text) && j < lines.length; j++) text += `\n${lines[j]}`;
+    hooks.push(text);
+  }
+  return hooks;
+}
+/** Whether a hook can skip its closes: it awaits something before the first close, outside `finally`. */
+function canSkipItsCloses(hook: string): boolean {
+  const close = hook.search(/\.(end|close)\(\)/);
+  if (close < 0) return false;
+  const before = hook.slice(0, close).replace(/^\s*after(Each)?\(async \(\) => \{/, '');
+  const firstClose = before.lastIndexOf('await');
+  const ahead = firstClose < 0 ? before : before.slice(0, firstClose);
+  return /\bawait\b/.test(ahead) && !/finally\s*\{/.test(before);
+}
+
+describe('a test file whose cleanup fails is a red, never a hang; a late failure stays red', () => {
+  test('EVERY TEARDOWN that cleans before closing closes in `finally` — backend/api\'s db tests and backend/etl\'s', () => {
+    const files = [
+      ...readdirSync(`${REPO}backend/api/test`).filter((f) => f.endsWith('.db.test.ts')).map((f) => `backend/api/test/${f}`),
+      ...readdirSync(`${REPO}backend/etl/test`).filter((f) => f.endsWith('.test.mjs')).map((f) => `backend/etl/test/${f}`),
+    ];
+    let hooks = 0, guarded = 0, closesOnly = 0;
+    for (const file of files) {
+      for (const hook of teardowns(readFileSync(`${REPO}${file}`, 'utf8'))) {
+        if (!/\.(end|close)\(\)/.test(hook)) continue;
+        hooks++;
+        assert.ok(!canSkipItsCloses(hook), `${file}: this teardown awaits its cleanup before closing, outside \`finally\` — a cleanup that throws leaves the connection open and the run hung:\n${hook}`);
+        if (/finally\s*\{/.test(hook)) guarded++; else closesOnly++;
       }
     }
-    // The control: the parser found the runs it is meant to judge, not none.
-    for (const run of ['api test', 'api test:db', 'api test:store', 'etl test', 'etl test:db', 'db test']) {
-      assert.ok(seen.includes(run), `the script parser did not find ${run}; it found ${seen.join(', ')}`);
+    // The control: the reader found the hooks it judges, of both kinds — not none.
+    assert.ok(hooks >= 60 && guarded >= 40 && closesOnly >= 15, `found ${hooks} teardowns (${guarded} in finally, ${closesOnly} closing only)`);
+    assert.ok(canSkipItsCloses('after(async () => { if (owner && pool) await clean(); await pool?.end(); });'),
+      'CONTROL: the shape every db test had before S-1 is the one refused');
+  });
+
+  test('NO RUN FORCES THE EXIT outside the declared list, and every declared run still does', () => {
+    const forcing: string[] = [];
+    for (const pkg of ['api', 'etl', 'db']) {
+      for (const [name, script] of Object.entries(scripts(pkg))) {
+        for (const run of testRuns(script)) if (runnerFlags(run).includes('--test-force-exit')) forcing.push(`${pkg} ${name}`);
+      }
     }
+    assert.deepEqual(forcing.sort(), Object.keys(FORCES_EXIT).sort());
+    // The control: the parser finds the runs it judges.
+    assert.ok(testRuns(scripts('api')['test:db']).length === 1 && testRuns(scripts('db').test).length === 1);
   });
 
   // A runner started from inside a test inherits NODE_TEST_CONTEXT and reports to its parent as a
   // child instead of running the files itself (it exits 0 at once); it must start as a runner.
   const env = { ...process.env };
   delete env.NODE_TEST_CONTEXT;
-  const run = (flags: string[], timeout: number) =>
-    spawnSync(process.execPath, [...flags, ...FIXTURES], { cwd: HERE, env, encoding: 'utf8', timeout, killSignal: 'SIGKILL' });
+  const dbFlags = runnerFlags(testRuns(scripts('api')['test:db'])[0]);
+  type Ran = { status: number | null; killed: boolean; stdout: string; stderr: string };
+  /**
+   * Runs a runner over fixtures in a process group of its own, and on time kills the whole group:
+   * the runner AND the file process it started. Killing the runner alone leaves that one running,
+   * its socket open, for good — 24 of them were found on 3 October 2026, one 25 hours old.
+   */
+  const run = (flags: string[], files: string[], timeout: number, extra: Record<string, string> = {}) => new Promise<Ran>((resolve) => {
+    const child = spawn(process.execPath, [...flags, ...files.map(FIXTURE)], { cwd: HERE, env: { ...env, ...extra }, detached: true });
+    let stdout = '', stderr = '', killed = false;
+    child.stdout.on('data', (d) => { stdout += d; });
+    child.stderr.on('data', (d) => { stderr += d; });
+    const timer = setTimeout(() => { killed = true; process.kill(-child.pid!, 'SIGKILL'); }, timeout);
+    child.on('close', (status) => { clearTimeout(timer); resolve({ status, killed, stdout, stderr }); });
+  });
+  /** Whether process [pid] is still running, asked for up to two seconds. */
+  const stillRunning = async (pid: number): Promise<boolean> => {
+    for (let i = 0; i < 20; i++) {
+      try { process.kill(pid, 0); } catch { return false; }
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    return true;
+  };
 
-  test('WITH THE FLAGS test:db RUNS WITH: the failed teardown is reported, with its error, and the next file runs', () => {
-    const flags = runnerFlags(testRuns(scripts('api')['test:db'])[0]);
-    const r = run(flags, 30_000);
-    assert.equal(r.signal, null, `the run hung until it was killed (flags: ${flags.join(' ')})`);
+  test('WITH THE FLAGS test:db RUNS WITH: a cleanup that fails is reported with its error, the file is red, and the next file runs', async () => {
+    const r = await run(dbFlags, ['teardown-closes', 'next'], 30_000);
+    assert.equal(r.killed, false, `the run hung until it was killed (flags: ${dbFlags.join(' ')})`);
     assert.equal(r.status, 1, r.stdout + r.stderr);
-    assert.match(r.stdout, /the cleanup failed/, 'the teardown\'s error was not printed');
-    assert.match(r.stdout, /✔ the next file runs/, 'the file after the failed teardown never ran');
+    assert.match(r.stdout, /the cleanup failed/, 'the cleanup\'s error was not printed');
+    assert.match(r.stdout, /✔ the next file runs/, 'the file after the failed cleanup never ran');
   });
 
-  test('the control: without --test-force-exit the same files hang, so the fixture holds the handle it claims to', () => {
-    const r = run(['--test', '--test-concurrency=1'], 3_000);
-    assert.equal(r.signal, 'SIGKILL', `the fixture did not hang (exit ${r.status}): it no longer shows what the flag prevents`);
-    assert.doesNotMatch(r.stdout, /the next file runs/);
+  test('…AND A LATE FAILURE is red: a test that passes and fails 100 ms later exits 1, with its error', async () => {
+    const r = await run(dbFlags, ['late-failure'], 30_000);
+    assert.equal(r.status, 1, `a late failure read as green (flags: ${dbFlags.join(' ')}):\n${r.stdout}`);
+    assert.match(r.stdout + r.stderr, /a late failure/);
+  });
+
+  test('the controls: the old teardown hangs, which is what `finally` prevents — and its process is gone afterwards; and a forced exit turns the late failure green, which is why it is out', async () => {
+    const pidfile = join(tmpdir(), `mk-teardown-${randomUUID()}.pid`);
+    try {
+      const hangs = await run(['--test', '--test-concurrency=1'], ['teardown-hangs', 'next'], 3_000, { MK_FIXTURE_PIDFILE: pidfile });
+      assert.equal(hangs.killed, true, `the old teardown did not hang (exit ${hangs.status}): the fixture no longer shows what \`finally\` prevents`);
+      const pid = Number(readFileSync(pidfile, 'utf8'));
+      assert.ok(pid > 0, 'the fixture never said who it was');
+      assert.equal(await stillRunning(pid), false, `the hung file's process ${pid} outlived the kill: it would run on, its socket open`);
+    } finally { rmSync(pidfile, { force: true }); }
+    const forced = await run([...dbFlags, '--test-force-exit'], ['late-failure'], 30_000);
+    assert.deepEqual([forced.status, /a late failure/.test(forced.stdout + forced.stderr)], [0, false],
+      'a forced exit no longer hides a late failure: this file\'s reason for refusing the flag has changed');
   });
 });

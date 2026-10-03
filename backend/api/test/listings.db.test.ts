@@ -299,7 +299,7 @@ describe('the board pages over real rows, and an unpriced listing is not free', 
     }
   });
   after(async () => {
-    if (client) { await client.query('ROLLBACK'); await client.end(); }
+    if (client) { try { await client.query('ROLLBACK'); } finally { await client.end(); } }
   });
 
   const mine = (p: { items: { slug: string | null }[] }) =>
@@ -562,7 +562,7 @@ describe("H2's strip runs against the schema and returns the whole card", () => 
            expires_at = now() + interval '90 days' WHERE id=$1`, [l.id]);
     }
   });
-  after(async () => { if (client) { await client.query('ROLLBACK'); await client.end(); } });
+  after(async () => { if (client) { try { await client.query('ROLLBACK'); } finally { await client.end(); } } });
 
   test('THE SHARED COLUMN LIST IS VALID SQL against the live view', async (t) => {
     if (needDb(t)) return;
