@@ -17,6 +17,7 @@ import { insertRow, alreadyLoaded } from '../insert.mjs';
 import { placeResolver } from '../place.mjs';
 import { slugify } from '../slug.mjs';
 import { parseDate } from './accounts.mjs';
+import { UNDATED_PHOTO_AT } from './contractors.mjs';
 import { statedPrice } from '../price.mjs';
 
 export const id = 'properties';
@@ -36,6 +37,7 @@ export const REASONS_HERE = ['orphan_advert',
 export const FLAGS_HERE = [
   'city_unmapped',
   'district_unmapped',
+  'review_time_assumed',
   'sentinel_city',
   'under_photo_floor',
 ];
@@ -98,12 +100,25 @@ export async function run({ sql, dir, runId, log }) {
     if (data.district && district === null) q.flag('district_unmapped');
 
     const posted = parseDate(data.date);
-    // A reviewer is recorded with a review time (0315), so that erasing the reviewer later leaves
-    // the row saying when it was reviewed. Where the record names a reviewer and no time, the
-    // posting time stands in: the earliest the review can have been. With neither, the reviewer is
-    // not recorded.
+    // A REVIEWED ROW CARRIES A REVIEW TIME. `properties_check3` wants a reviewer or a time on
+    // every row that is not pending, and since 0315 a reviewer wants a time too
+    // (`properties_reviewer_needs_a_review_time`), so that erasing the reviewer still leaves the
+    // row saying when it was reviewed. So a time is written whenever either holds, and the
+    // reviewer is always kept. Where Firestore recorded none, the posting time stands in — the
+    // earliest the review can have been — and with no readable posting date, 1 January 2000,
+    // Riyadh (BD's stand-in for an undated photograph; such a row's `posted_at` is the load's own
+    // clock, so it is no better). Either way the row is flagged, so a stand-in is never read as the
+    // real time. A pending row with no reviewer needs no time and gets none.
+    //
+    // It once dropped the reviewer when there was no date, and a REJECTED row was then left with
+    // neither, which `properties_check3` refuses — and one such document threw out of this loop
+    // and stopped every property loading (rev, S-2 F1).
+    const status = data.status || 'pending';
     const reviewer = byPhone.get(data.reviewedBy) ?? null;
-    const reviewedAt = parseDate(data.reviewedAt) ?? (reviewer ? posted : null);
+    const recorded = parseDate(data.reviewedAt);
+    const needsTime = reviewer !== null || status !== 'pending';
+    const reviewedAt = recorded ?? (needsTime ? (posted ?? UNDATED_PHOTO_AT) : null);
+    if (recorded === null && needsTime) q.flag('review_time_assumed');
     const row = await insertRow(sql, 'properties', {
       owner_id: owner,
       slug: `pending-${loaded}`,
@@ -134,11 +149,11 @@ export async function run({ sql, dir, runId, log }) {
       extra_license_number: data.extraLicenseNumber || null,
       has_disputes: data.hasDisputes === true,
       rights_notes: data.rightsNotes || null,
-      status: data.status || 'pending',
+      status,
       deal_status: data.dealStatus || null,
       review_note: data.reviewNote || null,
       reviewed_at: reviewedAt,
-      reviewed_by: reviewedAt ? reviewer : null,
+      reviewed_by: reviewer,
       is_active: data.isActive !== false,
       posted_at: posted, legacy_date_text: data.date ?? null,
       expires_at: parseDate(data.expiresAt),

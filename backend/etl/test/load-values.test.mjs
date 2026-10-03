@@ -134,32 +134,52 @@ for (const entity of Object.keys(LOADERS)) {
   });
 }
 
-// ## A property's reviewer is loaded with a review time (0315)
+// ## A reviewed or decided property loads with a review time (0315; rev, S-2 F1)
 //
-// Firestore can name who reviewed a property and not when. Loaded as written, that row kept a
-// reviewer whose erasure `properties_check3` would refuse on a rejected property; 0315 makes a
-// reviewer need a time, and the loader records the posting time in its place — the earliest the
-// review can have been. With no date at all the reviewer is not recorded.
-test('properties: a reviewer named with no review time is loaded with the posting time; with no date at all, without the reviewer', async (t) => {
+// Firestore can name who reviewed a property and not when, and can hold a decided one with no date
+// at all. `properties_check3` wants a reviewer or a time on every row that is not pending, and 0315
+// makes a reviewer need a time; so the loader writes one wherever either holds — the posting time,
+// or with no readable date 1 January 2000, Riyadh — keeps the reviewer, and flags the row. The
+// first version dropped the reviewer when there was no date: a REJECTED row was then left with
+// neither, and that one document threw out of the loop and stopped every property loading.
+test('properties: a reviewed or decided row with no review time loads with a stand-in — the posting time, else 2000-01-01 — keeps its reviewer and is flagged, and no row stops the load', async (t) => {
   if (needDb(t)) return;
   await asPipeline(async () => {
     const who = await owner(++tag);
     const mod = await owner(++tag);
     const base = LOADERS.properties.data(who, 'rv');
-    write('properties', [
-      { path: 'properties/dated', id: 'dated', data: { ...base, status: 'rejected', reviewedBy: mod, date: '2026-01-02T03:04:05Z' } },
-      { path: 'properties/undated', id: 'undated', data: { ...base, status: 'pending', reviewedBy: mod } },
-    ]);
+    const ROWS = [
+      // The control: a recorded review time is the time, and is not flagged.
+      ['recorded', { status: 'rejected', reviewedBy: mod, reviewedAt: '2026-01-03T00:00:00Z', date: '2026-01-02T03:04:05Z' }],
+      ['dated', { status: 'rejected', reviewedBy: mod, date: '2026-01-02T03:04:05Z' }],
+      ['undated', { status: 'pending', reviewedBy: mod }],
+      // rev's: rejected, a reviewer, and no usable date — none at all, or words.
+      ['rejected-undated', { status: 'rejected', reviewedBy: mod }],
+      ['rejected-textdate', { status: 'rejected', reviewedBy: mod, date: 'قبل يومين' }],
+      // rev's sibling, older than 0315: rejected with no reviewer and no date either.
+      ['rejected-nobody', { status: 'rejected' }],
+      // Pending with nobody: no time is needed, and none is written.
+      ['pending-nobody', { status: 'pending' }],
+    ];
+    write('properties', ROWS.map(([id, d]) => ({ path: `properties/${id}`, id, data: { ...base, ...d } })));
     write('*/goods', []);
     const out = await properties.run({ sql: db, dir, runId: await newRun('properties'), log: () => {} });
-    assert.equal(out.loaded, 2, 'CONTROL: both rows loaded: ' + JSON.stringify(out));
+    assert.equal(out.loaded, ROWS.length, 'every row loaded, and none stopped the load: ' + JSON.stringify(out));
+    assert.equal(out.flags.get('review_time_assumed'), 5, 'the five stand-ins are flagged; the recorded time and the pending row are not');
     const { rows } = await db.query(
-      `SELECT split_part(m.source_path, '/', 2) AS id, p.reviewed_at = p.posted_at AS at_posting, p.reviewed_at IS NULL AS no_time, a.phone
+      `SELECT split_part(m.source_path, '/', 2) AS id,
+              to_char(p.reviewed_at AT TIME ZONE 'Asia/Riyadh', 'YYYY-MM-DD HH24:MI') AS at,
+              p.reviewed_at = p.posted_at AS at_posting, a.phone
          FROM migration_id_map m JOIN properties p ON p.id = m.entity_id LEFT JOIN accounts a ON a.id = p.reviewed_by
-        WHERE m.entity = 'properties' AND m.source_path IN ('properties/dated', 'properties/undated') ORDER BY 1`);
+        WHERE m.entity = 'properties' AND m.source_path = ANY($1) ORDER BY 1`, [ROWS.map(([id]) => `properties/${id}`)]);
     assert.deepEqual(rows, [
-      { id: 'dated', at_posting: true, no_time: false, phone: mod },
-      { id: 'undated', at_posting: null, no_time: true, phone: null },
+      { id: 'dated', at: '2026-01-02 06:04', at_posting: true, phone: mod },
+      { id: 'pending-nobody', at: null, at_posting: null, phone: null },
+      { id: 'recorded', at: '2026-01-03 03:00', at_posting: false, phone: mod },
+      { id: 'rejected-nobody', at: '2000-01-01 00:00', at_posting: false, phone: null },
+      { id: 'rejected-textdate', at: '2000-01-01 00:00', at_posting: false, phone: mod },
+      { id: 'rejected-undated', at: '2000-01-01 00:00', at_posting: false, phone: mod },
+      { id: 'undated', at: '2000-01-01 00:00', at_posting: false, phone: mod },
     ]);
   });
 });

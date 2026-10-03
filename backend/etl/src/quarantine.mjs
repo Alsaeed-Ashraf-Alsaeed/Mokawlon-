@@ -153,6 +153,7 @@ export const FLAGS = {
   report_content_unresolved: 'A report naming content that is not in the database. It loaded with the original string in `content_key`. Look only if the counts are high: a lot of these means a content loader dropped rows, and the report is the witness.',
   ios_update_url_missing: '`minBuildIos` is above zero and no App Store URL exists \u2014 Firestore held ONE `updateUrl` for both platforms and it points at Google Play. SECURITY.md:85-100 is about this exact row: raising the iOS floor with the Play URL walls every iPhone user behind a button that cannot help them. `0170_config` refuses a non-zero `min_build` with an empty `update_url`, so this cannot actually ship \u2014 the flag is here to name it before somebody meets the constraint and wonders.',
   bad_date: 'A date in none of the four shapes this data uses. Loaded; the raw text is in the legacy_*_text column beside it.',
+  review_time_assumed: 'A property reviewed, or decided, with no review time in the source. `properties_check3` and `properties_reviewer_needs_a_review_time` need one, so it LOADED with a stand-in: the posting time, the earliest the review can have been, or with no readable date 1 January 2000, Riyadh. The reviewer is kept. No screen shows `reviewed_at` today; one that comes to must not present these as real times.',
 };
 
 export class Quarantine {

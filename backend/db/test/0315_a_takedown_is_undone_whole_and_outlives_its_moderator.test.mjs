@@ -177,41 +177,95 @@ describe('0315 the whole set: every foreign key that writes NULL into a column a
   // test is red. The columns are the ones the action writes: `confdelsetcols` where the key names
   // them, else every column of the key.
   //
+  // EACH PAIR BY ITS DEFINITION AS WELL AS ITS NAME. Postgres gives a freed automatic name to the
+  // next unnamed CHECK on the table, so a pair keyed by name alone stays green when its CHECK is
+  // redefined under that name: dropping verification_requests_check1 and adding
+  // `decided_at IS NULL OR decided_by IS NOT NULL` brought back the very contradiction 0315 removes,
+  // with this test green (rev, S-2 F2). A changed definition is red here, and its reason gets read
+  // again.
+  //
   // CHECKS ONLY, and the claim is no wider. TRIGGERS can refuse the same erasure, and three do,
   // for anyone but the ETL: `deny_change` on plan_stage_events.actor_id and complaint_timeline.by_id
   // (append-only records), and complaints_guard on complaints.against_id (owner decision F,
   // deliberate). A test whose cleanup runs as the ETL cannot see them, so they are named here, not
   // covered (rev, S-2 pre-read).
   const DECLARED = {
-    'accounts.suspended_by accounts_check3': 'a NULL suspender passes either arm of the suspension check',
-    'complaint_timeline.by_id complaint_timeline_check': 'by_id IS NULL is the first arm',
-    'complaints.resolved_by complaints_check1': 'resolved_by IS NULL is the first arm',
-    'engagements.cancelled_by engagements_canceller_needs_a_cancellation': 'cancelled_by IS NULL is the first arm (0315)',
-    'notifications.actor_id notifications_check': 'actor_id IS NULL is the first arm',
-    'properties.reviewed_by properties_check3': 'passes by reviewed_at, which properties_reviewer_needs_a_review_time requires whenever reviewed_by is set (0315)',
-    'properties.reviewed_by properties_reviewer_needs_a_review_time': 'reviewed_by IS NULL is the first arm (0315)',
-    'reports.reported_id reports_check': 'reporter_id IS NULL OR reporter_id <> reported_id: a NULL makes the comparison NULL, which a CHECK lets through',
-    'reports.reporter_id reports_check': 'reporter_id IS NULL is the first arm',
-    'reports.resolved_by reports_check2': 'resolved_by IS NULL is the first arm',
-    'reviews.deleted_by reviews_takedown_actor_needs_a_takedown': 'deleted_by IS NULL is the first arm (0315)',
-    'verification_requests.decided_by verification_requests_check1': 'decided_by IS NULL is the first arm',
+    'accounts.suspended_by accounts_check3': ['CHECK (((suspended_at IS NOT NULL) OR ((suspended_until IS NULL) AND (suspended_by IS NULL) AND (suspension_reason IS NULL))))',
+      'a NULL suspender passes either arm of the suspension check'],
+    'complaint_timeline.by_id complaint_timeline_check': ["CHECK (((by_id IS NULL) OR (actor = 'platform'::complaint_actor)))",
+      'by_id IS NULL is the first arm'],
+    'complaints.resolved_by complaints_check1': ['CHECK (((resolved_by IS NULL) OR (resolved_at IS NOT NULL)))',
+      'resolved_by IS NULL is the first arm'],
+    'engagements.cancelled_by engagements_canceller_needs_a_cancellation': ['CHECK (((cancelled_by IS NULL) OR (cancelled_at IS NOT NULL)))',
+      'cancelled_by IS NULL is the first arm (0315)'],
+    'notifications.actor_id notifications_check': ['CHECK (((actor_id IS NULL) OR (actor_id <> account_id)))',
+      'actor_id IS NULL is the first arm'],
+    'properties.reviewed_by properties_check3': ["CHECK (((status = 'pending'::moderation_status) OR (reviewed_by IS NOT NULL) OR (reviewed_at IS NOT NULL)))",
+      'passes by reviewed_at, which properties_reviewer_needs_a_review_time requires whenever reviewed_by is set (0315)'],
+    'properties.reviewed_by properties_reviewer_needs_a_review_time': ['CHECK (((reviewed_by IS NULL) OR (reviewed_at IS NOT NULL)))',
+      'reviewed_by IS NULL is the first arm (0315)'],
+    'reports.reported_id reports_check': ['CHECK (((reporter_id IS NULL) OR (reporter_id <> reported_id)))',
+      'reporter_id IS NULL OR reporter_id <> reported_id: a NULL makes the comparison NULL, which a CHECK lets through'],
+    'reports.reporter_id reports_check': ['CHECK (((reporter_id IS NULL) OR (reporter_id <> reported_id)))',
+      'reporter_id IS NULL is the first arm'],
+    'reports.resolved_by reports_check2': ['CHECK (((resolved_by IS NULL) OR (resolved_at IS NOT NULL)))',
+      'resolved_by IS NULL is the first arm'],
+    'reviews.deleted_by reviews_takedown_actor_needs_a_takedown': ['CHECK (((deleted_by IS NULL) OR (deleted_at IS NOT NULL)))',
+      'deleted_by IS NULL is the first arm (0315)'],
+    'verification_requests.decided_by verification_requests_check1': ['CHECK (((decided_by IS NULL) OR (decided_at IS NOT NULL)))',
+      'decided_by IS NULL is the first arm'],
   };
-  test('THE SET is the declared one, and NOT NULL columns are never written NULL', async () => {
+  test('THE SET is the declared one, each CHECK as declared, and NOT NULL columns are never written NULL', async () => {
     const { rows } = await db.query(`
       WITH fk AS (
         SELECT c.conrelid, coalesce(c.confdelsetcols, c.conkey) AS setcols
           FROM pg_constraint c JOIN pg_namespace n ON n.oid = c.connamespace
          WHERE c.contype = 'f' AND n.nspname = 'public' AND (c.confdeltype IN ('n','d') OR c.confupdtype IN ('n','d')))
-      SELECT DISTINCT fk.conrelid::regclass::text AS tbl, a.attname AS col, a.attnotnull AS not_null, ck.conname AS chk
+      SELECT DISTINCT fk.conrelid::regclass::text AS tbl, a.attname AS col, a.attnotnull AS not_null, ck.conname AS chk,
+             pg_get_constraintdef(ck.oid) AS def
         FROM fk JOIN LATERAL unnest(fk.setcols) AS k(attnum) ON true
         JOIN pg_attribute a ON a.attrelid = fk.conrelid AND a.attnum = k.attnum
         LEFT JOIN pg_constraint ck ON ck.conrelid = fk.conrelid AND ck.contype = 'c' AND k.attnum = ANY(ck.conkey)
        WHERE ck.oid IS NOT NULL OR a.attnotnull`);
     assert.deepEqual(rows.filter((r) => r.not_null).map((r) => `${r.tbl}.${r.col}`), [], 'a SET NULL key writes NULL into a NOT NULL column: the action can never succeed');
     assert.deepEqual(rows.map((r) => `${r.tbl}.${r.col} ${r.chk}`).sort(), Object.keys(DECLARED).sort());
+    assert.deepEqual(Object.fromEntries(rows.map((r) => [`${r.tbl}.${r.col} ${r.chk}`, r.def])),
+      Object.fromEntries(Object.entries(DECLARED).map(([k, [def]]) => [k, def])),
+      'a declared CHECK has a new definition: read its reason again, and re-declare it only if the NULL still passes');
     // The control: the predicate sees the keys it is about.
     const { rows: [all] } = await db.query(`SELECT count(*)::int AS n FROM pg_constraint c JOIN pg_namespace s ON s.oid = c.connamespace
       WHERE c.contype = 'f' AND s.nspname = 'public' AND (c.confdeltype IN ('n','d') OR c.confupdtype IN ('n','d'))`);
     assert.ok(all.n >= 40, `only ${all.n} SET NULL keys seen`);
+  });
+});
+
+describe('0315 what makes "a new act names who" enough: nobody but the owner writes an act or its actor', () => {
+  // The triggers refuse a NEW takedown or cancellation without its actor; they do not stop an
+  // actor being blanked on an act already made (rev, S-2 R3 and R4). That is safe because no role
+  // but the owner can write those columns, and every door that does writes the act and its actor
+  // together. The second half is the doors' own tests; the first half is pinned here, by the
+  // catalogue (rev, S-2 F3): a later GRANT on any of the six would pass every behavioural test.
+  const SIX = [['reviews', 'deleted_at'], ['reviews', 'deleted_by'], ['engagements', 'cancelled_at'],
+    ['engagements', 'cancelled_by'], ['properties', 'reviewed_at'], ['properties', 'reviewed_by']];
+  test('NO ROLE BUT THE OWNER holds INSERT or UPDATE, at table or column level, on the six act and actor columns', async () => {
+    const roles = `(SELECT rolname FROM pg_roles WHERE rolname <> 'mokawlon_owner' AND NOT rolsuper AND rolname !~ '^pg_'
+                    UNION ALL SELECT 'public')`;
+    const { rows } = await db.query(`
+      SELECT r.rolname || ' ' || p.priv || ' ' || t.tbl || '.' || t.col AS held
+        FROM ${roles} r(rolname)
+        CROSS JOIN unnest($1::text[], $2::text[]) AS t(tbl, col)
+        CROSS JOIN (VALUES ('INSERT'), ('UPDATE')) p(priv)
+       WHERE has_column_privilege(r.rolname, t.tbl, t.col, p.priv)`, [SIX.map(([t]) => t), SIX.map(([, c]) => c)]);
+    assert.deepEqual(rows.map((r) => r.held), []);
+    // The control: the same roles, the same predicate, every column of the three tables. The app
+    // inserts and edits a property's other columns (an owner's advert), so it finds something, and
+    // the zero above is not a predicate that can find nothing.
+    const { rows: [ctl] } = await db.query(`
+      SELECT count(*)::int AS n
+        FROM ${roles} r(rolname)
+        JOIN information_schema.columns c ON c.table_schema = 'public' AND c.table_name IN ('reviews', 'engagements', 'properties')
+        CROSS JOIN (VALUES ('INSERT'), ('UPDATE')) p(priv)
+       WHERE has_column_privilege(r.rolname, c.table_name, c.column_name, p.priv)`);
+    assert.ok(ctl.n > 0, 'the predicate finds no write by any role on any column of the three tables');
   });
 });
