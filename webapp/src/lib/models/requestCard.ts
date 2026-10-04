@@ -17,7 +17,8 @@
  * Every way to reach or group the customer (`customerPhone`, `customerName`,
  * `customerImageUrl`, and on Postgres the `customerId` the view holds and D1 withholds),
  * the maps link, the photos themselves, the moderation state and the spec answers. A card
- * links to the page, which is where a contractor decides.
+ * links to the page, which is where a contractor decides. One thing of the customer's it does
+ * carry, on Postgres alone: their first name (0318), as `poster`.
  *
  * ## Two fields differ by database, and both are declared
  *
@@ -59,6 +60,12 @@ export interface RequestCardView {
   photoCount: number;
   /** The completeness bucket, or `null` where the board cannot compute one. */
   readiness: RequestReadiness | null;
+  /**
+   * The poster's first name on a Postgres row (0318; the owner, 29 September 2026), the one thing
+   * of the customer it shows; `null` where there is none, and on a Firestore row, whose board is
+   * the live site's and unchanged.
+   */
+  poster: string | null;
 }
 
 /** A Firestore request, as a card. */
@@ -76,6 +83,7 @@ export function cardFromRequest(r: AskedServiceModel): RequestCardView {
     views: r.views,
     photoCount: r.images.length,
     readiness: requestCompleteness(r).readiness,
+    poster: null,
   };
 }
 
@@ -112,6 +120,7 @@ export function requestCardFromCore(
     views: c.views,
     photoCount: c.photoCount,
     readiness: null,
+    poster: c.posterFirstName || null,
   };
 }
 

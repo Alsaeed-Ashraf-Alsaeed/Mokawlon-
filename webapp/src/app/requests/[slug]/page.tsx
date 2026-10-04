@@ -241,6 +241,8 @@ export default async function RequestPage({ params }: Params) {
             <h2 className="text-sm font-bold text-ink-faint">تفاصيل الطلب</h2>
             <dl className="mt-4 divide-y divide-line/60">
               <Fact label="المدينة" value={request.place} />
+              {/* The poster's first name, on a Postgres page (0318). */}
+              {request.poster && <Fact label="صاحب الطلب" value={request.poster} />}
               {posted && <Fact label="نُشر" value={posted} />}
               {budget && <Fact label="الميزانية" value={budget} accent />}
               <Fact label="الحالة" value={STATUS_LABEL[request.status]} />

@@ -19,7 +19,7 @@ import type { PlaceCatalogue } from "../../../../backend/core/src/places.ts";
  */
 const DETAIL_KEYS = [
   "applicationsCount", "brief", "budget", "canonicalPath", "city", "customerName", "details",
-  "inspirationPhotos", "isUrgent", "place", "postedAt", "readiness", "sitePhotos", "status",
+  "inspirationPhotos", "isUrgent", "place", "postedAt", "poster", "readiness", "sitePhotos", "status",
   "title", "trades", "views", "writeKey",
 ];
 
@@ -96,6 +96,12 @@ describe("the page's shape, from either database", () => {
     // A request with no project type has no brief at all — the whole back catalogue.
     expect(briefOf(null, null, specs)).toBeNull();
     expect(briefOf("no-such-type", null, specs)).toBeNull();
+  });
+
+  it("THE POSTER'S FIRST NAME (0318) is on a Postgres page; none is null, and a Firestore page carries none", () => {
+    expect(requestDetailFromCore(core(), names).poster).toBe("سارة");
+    expect(requestDetailFromCore(core({ posterFirstName: "" }), names).poster).toBeNull();
+    expect(detailFromRequest(request()).poster).toBeNull();
   });
 
   it("A POSTGRES PAGE SAYS THE STATE ITS ROW HOLDS (0317), and never a state the view must not", () => {

@@ -72,6 +72,8 @@ export function RequestCard({
 
         <div className="mt-auto flex flex-wrap items-center gap-x-2 gap-y-1 border-t border-line/60 pt-4 text-xs text-ink-faint">
           <span>{request.place}</span>
+          {/* The poster's first name, on a Postgres card (0318). */}
+          {request.poster && <span>· نشره {request.poster}</span>}
           {posted && <span>· {posted}</span>}
           {budget && <span className="font-medium text-accent">· {budget}</span>}
           {request.applicationsCount > 0 && (

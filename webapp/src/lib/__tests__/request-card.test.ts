@@ -24,7 +24,7 @@ import type { RequestCard as CoreCard } from "../../../../backend/core/src/reque
 /** THE REQUESTS CARD'S PUBLIC SURFACE (7a), written out: editing it changes what the board publishes. */
 const CARD_KEYS = [
   "applicationsCount", "budget", "details", "href", "isUrgent", "photoCount", "place",
-  "postedAt", "readiness", "status", "title", "views",
+  "postedAt", "poster", "readiness", "status", "title", "views",
 ];
 
 const PHONE = "+9665XXXXXXXX";
@@ -141,6 +141,12 @@ describe("the card carries its pinned keys and nothing about the customer", () =
     }
   });
 
+  it("THE POSTER'S FIRST NAME (0318) is the one thing of the customer a Postgres card carries; none is null, and a Firestore card carries none", () => {
+    expect(requestCardFromCore(core(), names).poster).toBe("سارة");
+    expect(requestCardFromCore(core({ posterFirstName: "" }), names).poster).toBeNull();
+    expect(cardFromRequest(request()).poster).toBeNull();
+  });
+
   it("absence is null or zero, never a stand-in", () => {
     const pg = requestCardFromCore(core({ budgetMin: null, budgetMax: null, publishedAt: "", slug: null }), { trades: [], city: null });
     expect(pg.budget).toBeNull();
@@ -159,7 +165,7 @@ describe("the card as it renders", () => {
     const empty: RequestCardView = {
       href: "/requests/x", title: "طلب مشروع", details: "", place: "مدينة غير محددة", budget: null,
       postedAt: null, status: "open", isUrgent: false, applicationsCount: 0, views: 0, photoCount: 0,
-      readiness: null,
+      readiness: null, poster: null,
     };
     const html = render(empty);
     expect(html).not.toMatch(/null|NaN|undefined/);
@@ -183,6 +189,8 @@ describe("the card as it renders", () => {
     expect(render({ ...c, readiness: null })).not.toContain("جاهز للتسعير");
     expect(render({ ...c, isUrgent: true })).toContain("عاجل");
     expect(render({ ...c, status: "closed" })).toContain("مغلق");
+    expect(render({ ...c, poster: "سارة" })).toContain("نشره سارة");
+    expect(render({ ...c, poster: null })).not.toContain("نشره");
     // «عاجل» only on an open card, as the app shows it: never beside «مغلق», «قيد التنفيذ» or «مكتمل».
     for (const status of ["closed", "inProgress", "completed"] as const) {
       const html = render({ ...c, isUrgent: true, status });

@@ -67,6 +67,12 @@ export interface RequestDetailView {
   writeKey: { customerPhone: string; date: string } | null;
   /** Firestore only: shown to the contractor filling the offer form. */
   customerName: string | null;
+  /**
+   * The poster's first name on a Postgres row (0318; the owner, 29 September 2026), the one thing
+   * of the customer it shows; `null` where there is none, and on a Firestore row, whose board is
+   * the live site's and unchanged.
+   */
+  poster: string | null;
 }
 
 export interface RequestBrief {
@@ -166,6 +172,7 @@ export function detailFromRequest(r: AskedServiceModel): RequestDetailView {
     readiness: requestCompleteness(r).readiness,
     writeKey: { customerPhone: r.customerPhone, date: r.date },
     customerName: given(r.customerName),
+    poster: null,
   };
 }
 
@@ -205,6 +212,7 @@ export function requestDetailFromCore(
     readiness: null,
     writeKey: null,
     customerName: null,
+    poster: d.posterFirstName || null,
   };
 }
 
