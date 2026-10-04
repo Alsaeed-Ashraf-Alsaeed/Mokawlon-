@@ -34,6 +34,8 @@ class _Board implements RequestsReads {
   @override
   bool get holdsClosed => false;
   @override
+  bool get holdsAll => false;
+  @override
   Future<QueryPage> fetchBoard({bool reset = false, AskedServiceFilter filter = AskedServiceFilter.open, String? postedAfter, List<String> trades = const <String>[]}) async {
     asked.add('reset=$reset filter=${filter.name} since=${postedAfter ?? '-'} trades=${trades.join(',')}');
     return QueryPage(<PageRow>[for (final Map<String, dynamic> r in rows) PageRow(id: '${r['apiId']}', data: r)], exhausted: true);

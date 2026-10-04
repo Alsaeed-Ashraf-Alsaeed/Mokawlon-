@@ -371,15 +371,16 @@ class _MyRequestsPageState extends State<MyRequestsPage> {
 
   /// الكل / المفتوحة / المغلقة.
   ///
-  /// Not on the work feed when its board holds open projects alone — the API's (YOUR-STEPS,
-  /// 27 Sep; `RequestsReads.holdsClosed`, divergence 1): «المغلقة» would always come back empty and
-  /// «الكل» would repeat «المفتوحة» (rev, H5-0b-2c). The customer's «طلباتي» keeps all three — its
-  /// rows are their own, closed ones included. العاجلة stays either way: it narrows the open feed.
+  /// On the work feed, each chip only over a board that answers it (`RequestsReads`, divergence 1):
+  /// «المغلقة» needs a closed tab (`holdsClosed` — Firestore, and the API since 0317) and «الكل» a
+  /// list of open and closed together (`holdsAll` — Firestore only; on the API it would repeat
+  /// «المفتوحة», rev, H5-0b-2c). The customer's «طلباتي» keeps all three — its rows are their own,
+  /// every state included. العاجلة stays either way: it narrows the open feed.
   Widget _filterChips() {
-    const Map<AskedServiceFilter, String> labels = <AskedServiceFilter, String>{
+    final Map<AskedServiceFilter, String> labels = <AskedServiceFilter, String>{
       AskedServiceFilter.open: 'المفتوحة',
       AskedServiceFilter.closed: 'المغلقة',
-      AskedServiceFilter.all: 'الكل',
+      if (widget.onlyMine || _usersCubit.boardHoldsAll) AskedServiceFilter.all: 'الكل',
     };
     final bool statusChips = widget.onlyMine || _usersCubit.boardHoldsClosed;
 

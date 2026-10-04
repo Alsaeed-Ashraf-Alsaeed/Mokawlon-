@@ -12,12 +12,15 @@ import 'page.dart';
 /// WHERE THE TWO DIFFER, ON PURPOSE — one list, so the next divergence arrives as the sixth and not
 /// as a first, and so the day the Firestore half is deleted this is the list of behaviours that stop
 /// being divergences and become the behaviour:
-///   1. THE BOARD IS OPEN PROJECTS on the API (YOUR-STEPS, 27 Sep: its view holds open rows alone).
-///      [AskedServiceFilter.all] answers the open board there, and `closed` answers nothing — so
-///      [holdsClosed] is false, and every page that shows the board asks it before offering «الكل»
-///      and «المغلقة»: the home feed's «see more» (`AskedServicesPage`) and the contractor's own
-///      «الطلبات» tab (`MyRequestsPage`, not `onlyMine`), which reads the same board (rev, H5-0b-2c).
-///      The customer's «طلباتي» keeps both: its rows are `RequestsOwnerReads`, which hold closed ones.
+///   1. THE BOARD HAS TWO TABS on the API and three chips on Firestore. The API's are the open
+///      board and «المغلقة», every published project that is no longer open — closed, under way,
+///      finished (0317; the owner, 29 September 2026: "add cloded tab"); it has no «الكل», which
+///      the owner did not ask back. So a page asks the store twice before drawing a chip:
+///      [holdsClosed] for «المغلقة» (both stores now) and [holdsAll] for «الكل» (Firestore only) —
+///      the home feed's «see more» (`AskedServicesPage`) and the contractor's own «الطلبات» tab
+///      (`MyRequestsPage`, not `onlyMine`), which reads the same board (rev, H5-0b-2c). On the API
+///      [AskedServiceFilter.all] still answers the open board. The customer's «طلباتي» keeps all
+///      three: its rows are `RequestsOwnerReads`, which hold every state.
 ///   2. [trades] narrows ON THE SERVER there — any of them, or a project that named no services
 ///      (D1 `trades`) — where Firestore returns the page and the cubit narrows it by label. The rule
 ///      is `AskedService.matchesServices`' but for one set: a loaded project whose every label was
@@ -42,8 +45,13 @@ import 'page.dart';
 abstract class RequestsReads {
   /// Whether this board holds closed projects at all — asked by the pages, never by `ApiConfig`,
   /// so a page cannot offer a chip its store answers nothing for (divergence 1), and a test can
-  /// hand the page a store rather than a build define. Firestore: yes; the API: no.
+  /// hand the page a store rather than a build define. Firestore: yes; the API: yes, since 0317.
   bool get holdsClosed;
+
+  /// Whether this board answers «الكل» — open and closed together — as a list of its own.
+  /// Firestore: yes; the API: no — its two tabs are two questions, and the owner asked for the
+  /// closed one only (divergence 1). A page draws «الكل» only over a store that says yes.
+  bool get holdsAll;
 
   /// The board, newest first, a page at a time: [reset] starts from the top, and otherwise the page
   /// after the last one this reader answered for the same question. [postedAfter] is a `YYYY-MM-DD`
@@ -55,9 +63,10 @@ abstract class RequestsReads {
     List<String> trades = const <String>[],
   });
 
-  /// One project whole, by the API's id or slug — null when it is not on the board (no longer
-  /// open, withdrawn, or never there). Firestore answers null: its rows arrive whole from the
-  /// board, and a public read by address does not exist there.
+  /// One project whole, by the API's id or slug — null when it is not shown: pending, rejected,
+  /// withdrawn, or never there. A closed, hired or finished project is shown (0317). Firestore
+  /// answers null: its rows arrive whole from the board, and a public read by address does not
+  /// exist there.
   Future<AskedService?> fetchOne(String idOrSlug);
 
   /// The one write the public page makes: a view, counted once per viewer per day. Firestore

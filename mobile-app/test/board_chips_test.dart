@@ -2,12 +2,14 @@
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 //
-// «الكل» and «المغلقة» on the projects board (rev, H5-0b-2c). The API's board holds open projects
-// alone (`RequestsReads`, divergence 1), so a page showing it must not offer a closed list that is
-// always empty — and the board is shown on TWO pages: the home feed's «see more»
+// «الكل» and «المغلقة» on the projects board (rev, H5-0b-2c; OC-3b). The API holds two lists — the
+// open board and, since 0317, a closed tab — and no list of both (`RequestsReads`, divergence 1), so
+// a page showing the board offers «المفتوحة» and «المغلقة» there, and never a «الكل» that would
+// answer only the open board. The board is shown on TWO pages: the home feed's «see more»
 // (`AskedServicesPage`) and the contractor's own «الطلبات» tab (`MyRequestsPage`, not `onlyMine`).
-// Both ask the store (`holdsClosed`), so each is built here over the real `RequestsApi` and over the
-// real Firestore class; the customer's «طلباتي», whose rows hold closed ones, keeps all three.
+// Both ask the store (`holdsClosed`, `holdsAll`), so each is built here over the real `RequestsApi`
+// and over the real Firestore class; the customer's «طلباتي», whose rows are their own, keeps all
+// three.
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -91,10 +93,17 @@ Future<void> _pump(WidgetTester tester, Widget page, UsersCubit cubit) async {
     ),
   ));
   // The first board page is asked for at or after the first frame; let it land and settle.
+  await _settle(tester);
+}
+
+Future<void> _settle(WidgetTester tester) async {
   for (int i = 0; i < 6; i++) {
     await tester.pump(const Duration(milliseconds: 20));
   }
 }
+
+/// The tab each board page asked for: `status`, or none — the open board.
+List<String?> _tabs(List<String> asked) => <String?>[for (final String q in asked) Uri.splitQueryString(q)['status']];
 
 /// How many times each chip's label is on screen.
 Map<String, int> _chips(List<String> labels) =>
@@ -109,12 +118,16 @@ void main() {
   tearDown(() => isGuestUser = wasGuest);
 
   group('the contractor\'s «الطلبات» tab (MyRequestsPage, the work feed)', () {
-    testWidgets('OVER THE API: none of «المفتوحة» / «المغلقة» / «الكل» — its board is open projects alone — while العاجلة stays; and the API is the store that answered', (WidgetTester tester) async {
+    testWidgets('OVER THE API: «المفتوحة» and «المغلقة» — its two tabs (0317) — and no «الكل», which it has no list for, while العاجلة stays; «المغلقة» asks the closed tab; and the API is the store that answered', (WidgetTester tester) async {
       isGuestUser = true;
       final List<String> asked = <String>[];
       await _pump(tester, const MyRequestsPage(onlyMine: false), _overApi(asked));
-      expect(_chips(_withUrgent), <String, int>{'المفتوحة': 0, 'المغلقة': 0, 'الكل': 0, 'العاجلة': 1});
+      expect(_chips(_withUrgent), <String, int>{'المفتوحة': 1, 'المغلقة': 1, 'الكل': 0, 'العاجلة': 1});
       expect(asked, isNotEmpty, reason: 'the page never reached the API\'s board — the chips were decided over nothing');
+      expect(_tabs(asked).toSet(), <String?>{null}, reason: 'the work feed opened on a tab other than the open board');
+      await tester.tap(find.text('المغلقة'));
+      await _settle(tester);
+      expect(_tabs(asked).last, 'closed', reason: '«المغلقة» did not ask the API\'s closed tab');
     });
 
     testWidgets('OVER FIRESTORE — the control: the instrument sees all three and العاجلة, and Firestore is the store that answered', (WidgetTester tester) async {
@@ -133,12 +146,16 @@ void main() {
   });
 
   group('the home feed\'s «see more» (AskedServicesPage)', () {
-    testWidgets('OVER THE API: none of the three, and the API is the store that answered', (WidgetTester tester) async {
+    testWidgets('OVER THE API: «المفتوحة» and «المغلقة», and no «الكل»; «المغلقة» asks the closed tab; and the API is the store that answered', (WidgetTester tester) async {
       isGuestUser = true;
       final List<String> asked = <String>[];
       await _pump(tester, const AskedServicesPage(), _overApi(asked));
-      expect(_chips(_status), <String, int>{'المفتوحة': 0, 'المغلقة': 0, 'الكل': 0});
+      expect(_chips(_status), <String, int>{'المفتوحة': 1, 'المغلقة': 1, 'الكل': 0});
       expect(asked, isNotEmpty);
+      expect(_tabs(asked).toSet(), <String?>{null}, reason: 'the page opened on a tab other than the open board');
+      await tester.tap(find.text('المغلقة'));
+      await _settle(tester);
+      expect(_tabs(asked).last, 'closed', reason: '«المغلقة» did not ask the API\'s closed tab');
     });
 
     testWidgets('OVER FIRESTORE — the control: all three', (WidgetTester tester) async {

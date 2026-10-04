@@ -245,9 +245,10 @@ class _AskedServicesPageState extends State<AskedServicesPage> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 SizedBox(height: 10.h),
-                // No الكل / المغلقة when the board holds open projects alone — the API's
-                // (YOUR-STEPS, 27 Sep — `RequestsReads`, divergence 1): the chips would offer a
-                // closed list that is always empty. Asked of the store, as every board page asks.
+                // No status chips over a board with no closed tab (`RequestsReads.holdsClosed`,
+                // divergence 1) — they would offer a closed list that is always empty. Firestore has
+                // one, and the API since 0317; «الكل» is asked separately (`holdsAll`). Asked of the
+                // store, as every board page asks.
                 if (usersCubit.boardHoldsClosed) ...<Widget>[
                   _buildFilterSelector(),
                   SizedBox(height: 8.h),
@@ -487,9 +488,12 @@ class _AskedServicesPageState extends State<AskedServicesPage> {
   /// The filter pipeline (enum, Firestore query, cubit cursor reset) already
   /// existed end to end; only this control was missing, so the page was pinned
   /// to المفتوحة with no way for the user to see anything else.
+  ///
+  /// «الكل» only over a board that answers it (`RequestsReads.holdsAll`): the API's
+  /// two tabs, open and closed (0317), are two questions and have no «الكل».
   Widget _buildFilterSelector() {
-    const Map<AskedServiceFilter, String> labels = {
-      AskedServiceFilter.all: 'الكل',
+    final Map<AskedServiceFilter, String> labels = <AskedServiceFilter, String>{
+      if (usersCubit.boardHoldsAll) AskedServiceFilter.all: 'الكل',
       AskedServiceFilter.open: 'المفتوحة',
       AskedServiceFilter.closed: 'المغلقة',
     };

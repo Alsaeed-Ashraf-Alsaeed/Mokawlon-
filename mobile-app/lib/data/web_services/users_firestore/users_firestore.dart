@@ -790,6 +790,10 @@ class UsersFirestore implements ContractorsReads, RequestsWrites, RequestsOwnerR
   @override
   bool get holdsClosed => true;
 
+  /// Firestore's board answers «الكل» as a list of its own (`RequestsReads`, divergence 1).
+  @override
+  bool get holdsAll => true;
+
   /// The board through the public read seam (H5-0b): this store's page, un-narrowed by [trades] —
   /// the cubit narrows by label, as it always has (`RequestsReads`, divergence 2).
   @override

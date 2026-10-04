@@ -161,9 +161,13 @@ class UsersCubit extends Cubit<UserStates> {
   RequestsReads get _board => _requestsReadsChosen ??=
       requestsReads ?? (ApiConfig.enabled ? RequestsApi.fromEnvironment() : usersFirestore);
 
-  /// Whether the board holds closed projects — the one place a board page asks before offering
-  /// «الكل» and «المغلقة» (`RequestsReads.holdsClosed`, divergence 1).
+  /// Whether the board has a closed tab — the one place a board page asks before offering
+  /// «المغلقة» (`RequestsReads.holdsClosed`, divergence 1); «الكل» is [boardHoldsAll]'s.
   bool get boardHoldsClosed => _board.holdsClosed;
+
+  /// Whether the board answers «الكل» (`RequestsReads.holdsAll`): Firestore's does, the API's two
+  /// tabs do not (0317).
+  bool get boardHoldsAll => _board.holdsAll;
 
   /// Why the last project write was refused, as the code the form's message
   /// table keys on — the server's `reason` or `code` on the API, the

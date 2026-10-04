@@ -13,9 +13,10 @@ import 'trades_api.dart';
 /// answering the SAME [QueryPage] rows and [AskedService] the cubit and the widgets already take.
 ///
 /// BOTH ASK AS WHOEVER IS SIGNED IN, and as a guest when nobody is (`authIfSignedIn`): the board
-/// leaves out the customers the caller blocked, and D2 shows a party its project after the board, so
-/// the same call answers differently by caller — and a lapsed sign-in must still get the board. The
-/// description is everyone's (0316). Every row
+/// leaves out the customers the caller blocked, so the same call answers differently by caller, and
+/// D2 reads as the caller too — and a lapsed sign-in must still get the board. A closed, hired or
+/// finished project is everyone's page since 0317, and the description everyone's since 0316. Every
+/// row
 /// passes through [requestJsonFromBoard]; the table there is the whole contract. `exhausted` is the
 /// ABSENCE of `nextCursor` — the server's verdict — and the cursor is carried back opaquely.
 class RequestsApi implements RequestsReads {
@@ -32,13 +33,18 @@ class RequestsApi implements RequestsReads {
 
   static const int pageSize = 15;
 
-  /// The API's board is open projects alone (YOUR-STEPS, 27 Sep; `RequestsReads`, divergence 1).
+  /// The API's board has a closed tab since 0317 (`RequestsReads`, divergence 1): `status=closed`.
   @override
-  bool get holdsClosed => false;
+  bool get holdsClosed => true;
+
+  /// And no «الكل»: the open board and the closed tab are two questions (divergence 1).
+  @override
+  bool get holdsAll => false;
 
   /// Where each question's board continues from — keyed by the question, because a board read for
-  /// one set of trades must not continue a walk begun for another (the Firestore twin keys its
-  /// cursor the same way). A key with no entry is "from the top"; a key mapped to null is spent.
+  /// one set of trades, or one TAB, must not continue a walk begun for another (the server refuses a
+  /// cursor from the other tab with a 400; the Firestore twin keys its cursor the same way). A key
+  /// with no entry is "from the top"; a key mapped to null is spent.
   final Map<String, String?> _next = <String, String?>{};
 
   @override
@@ -48,8 +54,10 @@ class RequestsApi implements RequestsReads {
     String? postedAfter,
     List<String> trades = const <String>[],
   }) async {
-    // The API's board holds open projects alone (YOUR-STEPS, 27 Sep): «المغلقة» has nothing on it.
-    if (filter == AskedServiceFilter.closed) return QueryPage.end;
+    // TWO TABS (0317): «المغلقة» is `status=closed` — every published project no longer open, each
+    // row carrying its state — and everything else is the open board, «الكل» included, which the
+    // API does not answer as a list of its own (`holdsAll`).
+    final bool closedTab = filter == AskedServiceFilter.closed;
     final PlaceNames names = await _places.catalogue();
     final TradeNames catalogue = await _trades.catalogue();
     // The labels the catalogue holds, as ids, in the contractor's order. A label it does not hold
@@ -61,12 +69,13 @@ class RequestsApi implements RequestsReads {
       final int? id = catalogue.idOf(label.trim());
       if (id != null && !ids.contains('$id')) ids.add('$id');
     }
-    final String key = '${ids.join(',')}|${postedAfter ?? ''}';
+    final String key = '${closedTab ? 'closed' : 'open'}|${ids.join(',')}|${postedAfter ?? ''}';
     if (reset) _next.remove(key);
     if (_next.containsKey(key) && _next[key] == null) return QueryPage.end;
     final String? cursor = _next[key];
 
     final Map<String, dynamic> json = await _client.getJson('/requests', authIfSignedIn: true, query: <String, Object?>{
+      if (closedTab) 'status': 'closed',
       if (ids.isNotEmpty) 'trades': ids,
       // A bare Riyadh date (PostedSince.cutoff); the API wants a date-time — that day's midnight.
       if (postedAfter != null && postedAfter.isNotEmpty) 'postedAfter': '${postedAfter}T00:00:00+03:00',
@@ -93,7 +102,8 @@ class RequestsApi implements RequestsReads {
           await _client.getJson('/requests/${Uri.encodeComponent(idOrSlug)}', authIfSignedIn: true);
       return AskedService.fromJson(requestJsonFromBoard(json, names, catalogue));
     } on ApiException catch (e) {
-      // Not on the board: closed, completed, withdrawn, or never there — one answer.
+      // Not shown: pending, rejected, withdrawn, or never there — one answer. A closed, hired or
+      // finished project is shown, with its state (0317).
       if (e.status == 404) return null;
       rethrow;
     }
@@ -116,10 +126,10 @@ class RequestsApi implements RequestsReads {
 /// and `toJson` never writes. One table:
 ///   id → apiId · details → serviceDetails (a `null`, which no server sends since 0316, → '') · publishedAt →
 ///   date · cityId → location (the city's name) · districtId as is · trades → services (the
-///   catalogue's labels, in the customer's order; an id it does not hold is dropped) · status:
-///   D2's — `open` on the board, and `closed`, `inProgress` or `completed` when one of a project's
-///   parties opens it after it left the board (H5-1b-2); D1 sends none, and its rows are open ·
-///   photoCount (D1) as is · sitePhotos / inspirationPhotos
+///   catalogue's labels, in the customer's order; an id it does not hold is dropped) · status: as
+///   the server says it — `open` on D1's open board, and the project's own state on its closed tab
+///   and on D2: `open`, `closed`, `inProgress` or `completed` (0317); a row with none, from a server
+///   before 0317, is open · photoCount (D1) as is · sitePhotos / inspirationPhotos
 ///   (D2) → images / inspirationImages · projectTypeKey → projectType · contractScope, specs,
 ///   budgets, isUrgent, applicationsCount, views by name · customer*: '' — the API sends none.
 Map<String, dynamic> requestJsonFromBoard(Map<String, dynamic> a, PlaceNames names, TradeNames trades) {

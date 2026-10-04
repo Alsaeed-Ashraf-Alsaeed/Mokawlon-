@@ -151,13 +151,31 @@ void main() {
     expect(s.boardCalls[3].url.queryParameters.containsKey('cursor'), isFalse, reason: 'another question walks its own board');
   });
 
-  test('«المغلقة» has nothing on the API\'s board — it says so to the pages, answers without asking; «الكل» is the open board', () async {
-    final _Server s = _Server();
-    expect(s.api().holdsClosed, isFalse, reason: 'the pages ask this before offering «الكل» and «المغلقة»');
-    expect(await s.api().fetchBoard(reset: true, filter: AskedServiceFilter.closed), same(QueryPage.end));
-    expect(s.boardCalls, isEmpty);
-    await s.api().fetchBoard(reset: true, filter: AskedServiceFilter.all);
-    expect(s.boardCalls.single.url.queryParameters.containsKey('status'), isFalse, reason: 'D1 takes no status: its board is open alone');
+  test('«المغلقة» IS THE API\'S CLOSED TAB (0317): the pages are told, it asks `status=closed`, its rows carry their state, and it walks its own cursor; «الكل» is the open board, which the API has no list for', () async {
+    final _Server s = _Server(pages: <Map<String, dynamic>>[
+      <String, dynamic>{'items': <dynamic>[_card(_p1, details: _brief)], 'nextCursor': 'c-open'},
+      <String, dynamic>{'items': <dynamic>[<String, dynamic>{..._card(_p2, details: ''), 'status': 'inProgress'}], 'nextCursor': 'c-closed'},
+    ]);
+    final RequestsApi api = s.api();
+    expect(<bool>[api.holdsClosed, api.holdsAll], <bool>[true, false], reason: 'the pages ask both before drawing «المغلقة» and «الكل»');
+    await api.fetchBoard(reset: true);
+    final QueryPage closed = await api.fetchBoard(reset: true, filter: AskedServiceFilter.closed);
+    final Uri asked = s.boardCalls[1].url;
+    expect(asked.queryParameters['status'], 'closed');
+    expect(asked.queryParameters.containsKey('cursor'), isFalse,
+        reason: 'the closed tab continued the open board\'s walk — the server refuses a cursor from the other tab');
+    final AskedService row = AskedService.fromJson(closed.rows.single.data);
+    expect(<Object?>[row.status, row.isOpen], <Object?>[AskedServiceStatus.inProgress, false], reason: 'a row on the closed tab reads as open');
+    await api.fetchBoard(filter: AskedServiceFilter.closed);
+    expect(s.boardCalls[2].url.queryParameters['cursor'], 'c-closed', reason: 'the closed tab does not continue its own walk');
+    // And with no reset between them, each tab continues its own walk: the tab is part of the
+    // question (`fetchBoard`), so the open board's next page carries the open board's cursor — a
+    // reset alone would hide one walk shared by both.
+    await api.fetchBoard();
+    expect(s.boardCalls.map((http.Request r) => r.url.queryParameters['cursor']).toList(), <String?>[null, null, 'c-closed', 'c-open'],
+        reason: 'the open board continued the closed tab\'s walk, or found it spent');
+    await api.fetchBoard(reset: true, filter: AskedServiceFilter.all);
+    expect(s.boardCalls.last.url.queryParameters.containsKey('status'), isFalse, reason: '«الكل» is the open board there');
   });
 
   test('ONE PROJECT (D2): the photographs, the answers and the district, as whoever asks — and a project not on the board is null', () async {
@@ -180,7 +198,7 @@ void main() {
     expect(await s.api().fetchOne(''), isNull);
   });
 
-  test('A PARTY\'S PROJECT OFF THE BOARD (D2, H5-1b-2): its state arrives as D2 says it — closed, hired, finished — and a board card, which carries none, is open', () async {
+  test('A PROJECT OFF THE OPEN BOARD (D2 — anyone\'s page since 0317): its state arrives as D2 says it — closed, hired, finished — and a card that carries none, from a server before 0317, is open', () async {
     for (final (String wire, AskedServiceStatus status) in <(String, AskedServiceStatus)>[
       ('closed', AskedServiceStatus.closed), ('inProgress', AskedServiceStatus.inProgress),
       ('completed', AskedServiceStatus.completed), ('open', AskedServiceStatus.open),
@@ -196,7 +214,7 @@ void main() {
       <String, dynamic>{'items': <dynamic>[_card(_p1)], 'nextCursor': null},
     ]);
     final AskedService card = AskedService.fromJson((await s.api().fetchBoard(reset: true)).wellFormed.single.data);
-    expect(<Object>[card.status, card.isOpen], <Object>[AskedServiceStatus.open, true], reason: 'D1 sends no status, and its rows are open');
+    expect(<Object>[card.status, card.isOpen], <Object>[AskedServiceStatus.open, true], reason: 'a card with no status is open');
   });
 
   test('THE MODEL never writes what only the API sends: photoCount stays off `toJson`, the Firestore write — and a `null` description, which no server sends since 0316, reads as none', () {

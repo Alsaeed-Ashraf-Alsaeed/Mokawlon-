@@ -62,6 +62,8 @@ class _Board implements RequestsReads {
   @override
   bool get holdsClosed => false;
   @override
+  bool get holdsAll => false;
+  @override
   Future<AskedService?> fetchOne(String idOrSlug) async {
     opened.add(idOrSlug);
     return AskedService.fromJson(<String, dynamic>{'apiId': idOrSlug, 'customerPhone': '', 'date': 'x', 'status': 'inProgress'});
