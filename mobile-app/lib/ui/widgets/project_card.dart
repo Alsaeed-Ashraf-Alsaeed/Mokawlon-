@@ -189,8 +189,8 @@ class ProjectCard extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(
-                // The API sends no customer (H5-0b): the job is named instead of the person.
-                askedService.customerName.isNotEmpty ? askedService.customerName : askedService.publicHeading,
+                // A Firestore row's customer, an API row's first name (0318), else the job.
+                askedService.heading,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 textAlign: TextAlign.start,

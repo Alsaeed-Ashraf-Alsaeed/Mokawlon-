@@ -217,6 +217,20 @@ void main() {
     expect(<Object>[card.status, card.isOpen], <Object>[AskedServiceStatus.open, true], reason: 'a card with no status is open');
   });
 
+  test('THE POSTER\'S FIRST NAME (0318) is carried as the server sends it — on a card and on a page — heads the row, falls back to the job, stays out of the customer\'s name, and is never written to Firestore', () async {
+    final _Server s = _Server(pages: <Map<String, dynamic>>[
+      <String, dynamic>{'items': <dynamic>[<String, dynamic>{..._card(_p1, details: _brief), 'posterFirstName': 'سارة'}, _card(_p2, details: '')], 'nextCursor': null},
+    ])..detail = <String, dynamic>{..._card(_p1), 'posterFirstName': 'سارة'};
+    final List<AskedService> rows = _models(await s.api().fetchBoard(reset: true));
+    expect(<String>[rows[0].posterFirstName, rows[1].posterFirstName], <String>['سارة', '']);
+    expect(<String>[rows[0].heading, rows[1].heading], <String>['سارة', rows[1].publicHeading]);
+    expect(rows[0].customerName, '', reason: 'the first name went into the customer\'s name, which the cubit copies into other writes');
+    expect(rows[0].toJson().containsKey('posterFirstName'), isFalse, reason: 'a Firestore write would carry it');
+    expect((await s.api().fetchOne(_p1))!.posterFirstName, 'سارة', reason: 'D2\'s first name did not reach the page');
+    // A Firestore row is headed by its customer, as it always was.
+    expect(AskedService.fromJson(<String, dynamic>{'customerName': 'محمد العتيبي', 'date': 'x'}).heading, 'محمد العتيبي');
+  });
+
   test('THE MODEL never writes what only the API sends: photoCount stays off `toJson`, the Firestore write — and a `null` description, which no server sends since 0316, reads as none', () {
     final AskedService r = AskedService.fromJson(<String, dynamic>{'serviceDetails': '', 'photoCount': 3, 'date': 'x'});
     expect(r.photoCount, 3);

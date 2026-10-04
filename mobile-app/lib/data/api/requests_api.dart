@@ -131,7 +131,9 @@ class RequestsApi implements RequestsReads {
 ///   and on D2: `open`, `closed`, `inProgress` or `completed` (0317); a row with none, from a server
 ///   before 0317, is open · photoCount (D1) as is · sitePhotos / inspirationPhotos
 ///   (D2) → images / inspirationImages · projectTypeKey → projectType · contractScope, specs,
-///   budgets, isUrgent, applicationsCount, views by name · customer*: '' — the API sends none.
+///   budgets, isUrgent, applicationsCount, views by name · posterFirstName (0318) as is, '' when the
+///   server sends none · customer*: '' — the first name travels as posterFirstName, never as the
+///   customer's name, and the API sends no photo or phone.
 Map<String, dynamic> requestJsonFromBoard(Map<String, dynamic> a, PlaceNames names, TradeNames trades) {
   final List<String> services = <String>[];
   for (final Object? id in (a['trades'] is List ? a['trades'] as List : const <dynamic>[])) {
@@ -159,6 +161,7 @@ Map<String, dynamic> requestJsonFromBoard(Map<String, dynamic> a, PlaceNames nam
     'images': a['sitePhotos'] is List ? a['sitePhotos'] : const <String>[],
     'inspirationImages': a['inspirationPhotos'] is List ? a['inspirationPhotos'] : const <String>[],
     'photoCount': a['photoCount'] ?? 0,
+    'posterFirstName': a['posterFirstName'] is String ? a['posterFirstName'] : '',
     'isUrgent': a['isUrgent'] == true,
     'projectType': a['projectTypeKey'] ?? '',
     'contractScope': a['contractScope'] ?? '',

@@ -103,7 +103,8 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> {
           ..services = whole.services
           ..projectType = whole.projectType
           ..contractScope = whole.contractScope
-          ..status = whole.status;
+          ..status = whole.status
+          ..posterFirstName = whole.posterFirstName;
       });
     } catch (_) {
       // Left as the card had it.
@@ -308,11 +309,8 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> {
                   mainAxisSize: MainAxisSize.min,
                   children: <Widget>[
                     Text(
-                      // The API sends no customer (YOUR-STEPS, 27 Sep): the job is named
-                      // instead of the person.
-                      widget.askedService.customerName.isNotEmpty
-                          ? widget.askedService.customerName
-                          : widget.askedService.publicHeading,
+                      // A Firestore row's customer, an API row's first name (0318), else the job.
+                      widget.askedService.heading,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(

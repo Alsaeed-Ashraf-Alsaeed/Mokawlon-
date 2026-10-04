@@ -353,6 +353,12 @@ class AskedService {
   /// [kMaxRequestImages], like [images]. Never written by [toJson].
   int photoCount;
 
+  /// The poster's first name as the API publishes it, and nothing else of them (0318; the owner,
+  /// 29 September 2026): the first word of the account name, or '' when it is not one. The card and
+  /// the project page head an API row with it; a Firestore row has [customerName] instead, and ''
+  /// here. Never written by [toJson].
+  String posterFirstName;
+
   AskedService({
     required this.customerName,
     required this.customerImageUrl,
@@ -384,6 +390,7 @@ class AskedService {
     List<String?>? siteUploadIds,
     List<String?>? inspirationUploadIds,
     this.photoCount = 0,
+    this.posterFirstName = '',
   })  : status = status ??
             (isOpen ? AskedServiceStatus.open : AskedServiceStatus.closed),
         // Cut where the photo lists are cut, so the two stay paired by position.
@@ -438,6 +445,12 @@ class AskedService {
   /// customer, so its board and its page name the job, not the person — the trades it was filed
   /// under, else «طلب مشروع», the website's rule for the same page.
   String get publicHeading => services.isNotEmpty ? services.join(' · ') : 'طلب مشروع';
+
+  /// What heads the card and the project page: the customer's name on a Firestore row; on an API row
+  /// the poster's first name (0318), and the job itself where there is none to show.
+  String get heading => customerName.isNotEmpty
+      ? customerName
+      : posterFirstName.isNotEmpty ? posterFirstName : publicHeading;
 
   /// The photographs this project has, whichever way the row says it: the photos themselves, or —
   /// on the API's board card, which carries a count — that count.
@@ -642,6 +655,7 @@ class AskedService {
       inspirationUploadIds: _uploadIdsFrom(e['inspirationUploadIds']),
       // The public reads' (H5-0b): absent on every Firestore document — 0 there.
       photoCount: e['photoCount'] is num ? (e['photoCount'] as num).toInt().clamp(0, kMaxRequestImages) : 0,
+      posterFirstName: asString(e['posterFirstName']),
     );
   }
 }

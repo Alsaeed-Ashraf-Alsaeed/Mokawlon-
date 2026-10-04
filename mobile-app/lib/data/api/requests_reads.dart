@@ -31,7 +31,9 @@ import 'page.dart';
 ///      row carries the customer's phone and the cubit drops it by `BlockedUsers`.
 ///   4. (Closed by 0316: the description reaches every reader on both, as the owner decided on
 ///      29 September 2026. The number is kept so the ones after it still point right.)
-///   5. THE CUSTOMER is not sent at all there — no name, no photo, no phone (YOUR-STEPS, 27 Sep).
+///   5. THE CUSTOMER'S FIRST NAME is all of them sent there — no surname, no photo, no phone (0318;
+///      the owner, 29 Sep) — carried as `posterFirstName`, never as `customerName`, which a Firestore
+///      row fills with the whole name.
 ///   6. "IS THIS MINE" is decided by comparing the row's customer phone with the signed-in one, in
 ///      five places (the board, «طلباتي», the page twice, the quote section) — and an API row has no
 ///      customer, so it is never "mine" there: a customer who opens their own project from the board

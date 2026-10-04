@@ -32,9 +32,9 @@ const String _guestLine = 'سجّل دخولك كمقاول لقراءة وصف 
 const String _customerLine = 'وصف المشروع يظهر للمقاولين فقط';
 
 /// A row as `RequestsApi` builds one from D1: no customer, the API's address, the description.
-AskedService _row({String details = _brief, List<String> services = const <String>['سباكة', 'كهرباء']}) =>
+AskedService _row({String details = _brief, List<String> services = const <String>['سباكة', 'كهرباء'], String poster = ''}) =>
     AskedService.fromJson(<String, dynamic>{
-      'apiId': _id, 'customerName': '', 'customerImageUrl': '', 'customerPhone': '',
+      'apiId': _id, 'customerName': '', 'customerImageUrl': '', 'customerPhone': '', 'posterFirstName': poster,
       'serviceDetails': details,
       'date': '2026-09-24T10:00:00.000Z', 'location': 'الرياض', 'isOpen': true, 'status': 'open',
       'services': services, 'photoCount': 3, 'budgetMin': 5000, 'budgetMax': 15000,
@@ -125,6 +125,20 @@ void main() {
   tearDown(() => isGuestUser = wasGuest);
 
   group('the board card', () {
+    testWidgets('THE POSTER\'S FIRST NAME (0318) heads an API card and its page — no photo, the job still on the card\'s chips — and the page takes D2\'s name over the card\'s', (WidgetTester tester) async {
+      isGuestUser = true;
+      await _pump(tester, Scaffold(body: ProjectCard(askedService: _row(poster: 'سارة'), onTap: () {})));
+      expect(find.text('سارة'), findsOneWidget, reason: 'the card is not headed by the poster\'s first name');
+      expect(find.text('سباكة · كهرباء'), findsNothing, reason: 'the job still heads a card that has a name to show');
+      expect(find.text('سباكة'), findsWidgets, reason: 'the job left the card with the heading');
+      // The page: D2 says the account has been renamed since the card was read.
+      final _Cubit cubit = _Cubit(whole: _row(poster: 'نورة'));
+      await _pump(tester, FullAskedServcePoge(askedService: _row(poster: 'سارة')), cubit: cubit);
+      await tester.pump();
+      expect(find.text('نورة'), findsWidgets, reason: 'the page kept the card\'s name over D2\'s');
+      expect(find.text('سارة'), findsNothing);
+    });
+
     testWidgets('A GUEST\'s card: the job named where the customer was, the description itself, no withheld line, and the photos COUNTED though none can show', (WidgetTester tester) async {
       isGuestUser = true;
       await _pump(tester, Scaffold(body: ProjectCard(askedService: _row(), onTap: () {})));
