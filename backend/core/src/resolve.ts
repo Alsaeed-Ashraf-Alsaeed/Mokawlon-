@@ -92,7 +92,8 @@ export const TARGETS = {
   worker: { entity: 'worker', kind: 'contractor', view: 'contractor_directory' },
   good: { entity: 'listing', kind: 'listing', view: 'listings_live' },
   listing: { entity: 'listing', kind: 'listing', view: 'listings_live' },
-  request: { entity: 'request', kind: 'request', view: 'request_board' },
+  // Every project a visitor may open, closed and finished ones included (0317): their pages open.
+  request: { entity: 'request', kind: 'request', view: 'request_shown' },
   property: { entity: 'property', kind: 'property', view: 'properties_live' },
   sponsoredAd: { entity: 'sponsoredAd', kind: 'ad', view: 'sponsored_ads_live' },
 } as const;

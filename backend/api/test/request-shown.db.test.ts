@@ -1,11 +1,14 @@
-// منصة مقاولون — H5-1b-2 over HTTP: D2 answers a project's parties after it leaves the open board.
+// منصة مقاولون — OC-3 over HTTP (0317): the board's closed tab, and the page of every project a
+// visitor may open.
 //
-// The customer and every contractor who quoted — a pending quote, a withdrawn one, the hire — open
-// a project that is closed, hired or finished: its state, the description and every answer, and no
-// location. Nobody else does — a contractor who never quoted, another customer, a guest get the
-// board's one answer, 404. Pending, rejected and withdrawn projects are never a party read. The
-// description is public (0316), for a party as for everyone. And core's public read — the
-// website's — is untouched: it never answers a party's row.
+// The owner's closed tab (29 September 2026) lists every published project that is no longer open —
+// closed by its customer, under way, finished — beside the open board, to everyone. So its page is
+// everyone's: what H5-1b-2 gave a project's parties alone after it left the board (its customer and
+// every contractor who quoted), D2 now gives anyone, from `request_shown` — its state, the
+// description and every answer, and no location. What stays withheld is what the view and the row
+// policy withhold: a pending, rejected or withdrawn project is nobody's page, and a deleted
+// customer's is nobody's but its own. A closed project still takes no quote. And core's public read
+// — the website's — answers as the API does.
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync } from 'node:crypto';
@@ -16,7 +19,7 @@ import { jwkSet } from '../src/jwks.ts';
 import type { AuthDeps } from '../src/auth-config.ts';
 import { describeRejection } from '../../core/src/errors.ts';
 import { withActor } from '../../core/src/actor.ts';
-import { requestById, resolveRequest, partyRequestById } from '../../core/src/request-detail.ts';
+import { requestById, resolveRequest } from '../../core/src/request-detail.ts';
 
 const CONN = process.env.DATABASE_URL ?? '';
 const REQUIRED = process.env.MK_DB_OPTIONAL !== '1';
@@ -36,11 +39,13 @@ let city = 0, trade = 0;
 const CLOSED_DETAILS = 'تركيب مصعد منزلي لثلاثة أدوار مع أعمال الباطون';
 const HIRED_DETAILS = 'عزل مائي لسطح الفيلا ومعالجة تسريبات الخزان العلوي';
 const PENDING_DETAILS = 'تنسيق حديقة منزلية وزراعة نجيل طبيعي وشبكة ري';
+const OPEN_DETAILS = 'دهان الواجهة الخارجية لمبنى من دورين بلون فاتح';
+const OPEN2_DETAILS = 'تبليط ممر السيارات بالحجر الطبيعي مع تصريف للمطر';
 const NOTES = 'البوابة الخلفية مفتوحة بعد العصر';
 const SPECS = { accessNotes: NOTES, floors: 2, truckAccess: true };
-// A person's pin: never on a project's page, the party's included.
+// A person's pin: never on a project's page, open or closed.
 const PIN = 'https://maps.app.goo.gl/PARTY-PIN-SENTINEL';
-let closedId = '', closedSlug = '', hiredId = '', pendingId = '';
+let closedId = '', closedSlug = '', hiredId = '', pendingId = '', openId = '', open2Id = '';
 
 async function clean(): Promise<void> {
   await owner!.query("DELETE FROM rate_limits WHERE key IN (SELECT id::text FROM accounts WHERE phone = ANY($1)) OR key = ANY($1) OR key = '127.0.0.1'", [PHONES]);
@@ -103,6 +108,8 @@ before(async () => {
       closedId = await post(CLOSED_DETAILS); closedSlug = await open(closedId);
       hiredId = await post(HIRED_DETAILS); await open(hiredId);
       pendingId = await post(PENDING_DETAILS);
+      openId = await post(OPEN_DETAILS); await open(openId);
+      open2Id = await post(OPEN2_DETAILS); await open(open2Id);
       await quote(quoter, closedId); await quote(leaver, closedId); await quote(quoter, hiredId);
       const back = await first.inject({ method: 'DELETE', url: `/api/v1/requests/${closedId}/applications/me`, headers: leaver.headers });
       assert.equal(back.statusCode, 204, back.body);
@@ -118,14 +125,31 @@ const page = (app: Server, address: string, headers: Record<string, string>) =>
 const session = async (who: Who) => (await owner!.query(
   'SELECT id FROM sessions WHERE account_id = $1 AND revoked_at IS NULL ORDER BY created_at DESC LIMIT 1', [who.id])).rows[0].id as string;
 
-describe('H5-1b-2: a project off the board is its parties\' to open (D2)', () => {
-  test('CLOSED: its customer, a pending quote\'s contractor and a withdrawn quote\'s read it — its state, the description, every answer, and no location — by id and by slug, per caller', async (t) => {
+const board = (app: Server, query: string, headers: Record<string, string>) =>
+  app.inject({ method: 'GET', url: `/api/v1/requests?${query}`, headers });
+/** Our projects on a tab, in the board's order, with their states — other files' rows filtered out. */
+const ours = (items: Array<{ id: string; status: string }>) => {
+  const mine = new Set([closedId, hiredId, pendingId, openId, open2Id]);
+  return items.filter((c) => mine.has(c.id)).map((c) => [c.id, c.status]);
+};
+const hire = async () => {
+  const quoteId = (await owner!.query('SELECT id FROM applications WHERE request_id = $1 AND contractor_id = $2', [hiredId, quoter.id])).rows[0].id as string;
+  await owner!.query('BEGIN');
+  await owner!.query("SELECT set_config('app.role', 'user', true), set_config('app.account_id', $1, true)", [customer.id]);
+  await owner!.query("SELECT application_decide($1, 'approved'::application_status)", [quoteId]);
+  await owner!.query('COMMIT');
+};
+
+describe('OC-3: a project off the open board is everyone\'s to open (D2), and the closed tab lists it (D1)', () => {
+  test('CLOSED: everyone reads it — its customer, its contractors, a contractor who never quoted, another customer, a guest — its state, the description, every answer, and no location, by id and by slug', async (t) => {
     if (needDb(t)) return; const app = serve();
     try {
       const shut = await app.inject({ method: 'POST', url: `/api/v1/requests/${closedId}/status`, headers: customer.headers, payload: { status: 'closed' } });
       assert.equal(shut.statusCode, 200, shut.body);
-      for (const [label, who] of [['the customer', customer], ['a pending quote\'s contractor', quoter], ['a withdrawn quote\'s contractor', leaver]] as const) {
-        const res = await page(app, closedId, who.headers);
+      for (const [label, headers] of [['the customer', customer.headers], ['a pending quote\'s contractor', quoter.headers],
+        ['a withdrawn quote\'s contractor', leaver.headers], ['a contractor who never quoted', stranger.headers],
+        ['another customer', browser.headers], ['a guest', APP]] as const) {
+        const res = await page(app, closedId, headers);
         assert.equal(res.statusCode, 200, `${label}: ${res.body}`);
         const body = res.json();
         assert.deepEqual([body.id, body.status, body.details], [closedId, 'closed', CLOSED_DETAILS], label);
@@ -134,78 +158,104 @@ describe('H5-1b-2: a project off the board is its parties\' to open (D2)', () =>
         // THE RAW BODY: no pin, no customer, whatever the schema would have dropped.
         assert.ok(!res.body.includes('PARTY-PIN-SENTINEL'), `${label}: the customer's pin reached the page`);
         assert.ok(!res.body.includes(customer.id), `${label}: the customer's id reached the page`);
-        assert.equal(res.headers['cache-control'], 'private, no-cache', `${label}: a party's page is cached for others`);
+        assert.equal((await page(app, closedSlug, headers)).json().status, 'closed', `${label}, by slug`);
       }
-      const bySlug = await page(app, closedSlug, quoter.headers);
-      assert.equal(bySlug.statusCode, 200, bySlug.body);
-      assert.equal(bySlug.json().status, 'closed');
+      assert.equal((await page(app, closedId, { ...APP, authorization: 'Bearer not.a.token' })).statusCode, 401, 'a token that does not verify is still a 401');
     } finally { await app.close(); }
   });
 
-  test('NOBODY ELSE: a contractor who never quoted, another customer and a guest get the board\'s one answer, 404 — and a token that does not verify is still a 401', async (t) => {
+  test('THE CLOSED TAB lists every published project that is no longer open, newest first, each with its state; the open board lists none of them; neither lists a pending one', async (t) => {
     if (needDb(t)) return; const app = serve();
     try {
-      for (const [label, headers] of [['a contractor who never quoted', stranger.headers], ['another customer', browser.headers], ['a guest', APP]] as const) {
-        const res = await page(app, closedId, headers);
-        assert.deepEqual([res.statusCode, res.json().error?.code], [404, 'not_found'], label);
-        assert.equal((await page(app, closedSlug, headers)).statusCode, 404, `${label}, by slug`);
+      await hire();
+      const closedTab = await board(app, 'status=closed&limit=50', APP);
+      assert.equal(closedTab.statusCode, 200, closedTab.body);
+      // The hire came after the close, but the tab sorts by publication: the hired project was
+      // published after the closed one, so it is first.
+      assert.deepEqual(ours(closedTab.json().items), [[hiredId, 'inProgress'], [closedId, 'closed']]);
+      for (const query of ['limit=50', 'status=open&limit=50']) {
+        const openBoard = await board(app, query, APP);
+        assert.deepEqual(ours(openBoard.json().items), [[open2Id, 'open'], [openId, 'open']], `${query}: the open board`);
       }
-      assert.equal((await page(app, closedId, { ...APP, authorization: 'Bearer not.a.token' })).statusCode, 401);
+      assert.ok(!closedTab.body.includes(customer.id), 'the closed tab published the customer');
+      const asked = await board(app, 'status=inProgress', APP);
+      assert.deepEqual([asked.statusCode, asked.json().error?.code], [400, 'validation_failed'], 'a tab is not a state: inProgress is refused, not ignored');
     } finally { await app.close(); }
   });
 
-  test('THE DESCRIPTION IS PUBLIC (0316): a party whose contractor profile is gone reads the description and every answer, as everyone does', async (t) => {
+  test('A CURSOR BELONGS TO ITS TAB: one minted on either is refused on the other, and pages its own', async (t) => {
     if (needDb(t)) return; const app = serve();
     try {
-      await owner!.query('DELETE FROM contractor_profiles WHERE account_id = $1', [leaver.id]);
-      const res = await page(app, closedId, leaver.headers);
-      assert.equal(res.statusCode, 200, 'a party with a quote on the project is still a party');
-      const body = res.json();
-      assert.equal(body.details, CLOSED_DETAILS, 'the party read still asks who is reading');
-      assert.deepEqual(body.specs, SPECS, 'the free-text answer was narrowed away');
-      assert.equal(body.status, 'closed');
+      for (const [mine, other, second] of [['status=closed', 'status=open', closedId], ['status=open', 'status=closed', openId]] as const) {
+        // Our two rows on each tab are the newest there unless another file's are newer: page
+        // until ours are seen, then use the cursor that sits between them.
+        let cursor: string | null = null; let seen = 0;
+        for (let i = 0; i < 50 && seen < 1; i += 1) {
+          const res = await board(app, `${mine}&limit=1${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`, APP);
+          const item = res.json().items[0];
+          cursor = res.json().nextCursor;
+          if ([hiredId, closedId, open2Id, openId].includes(item?.id)) seen += 1;
+        }
+        assert.ok(cursor, `${mine}: no cursor after the first of ours`);
+        const refused = await board(app, `${other}&cursor=${encodeURIComponent(cursor!)}`, APP);
+        assert.deepEqual([refused.statusCode, refused.json().error?.code], [400, 'bad_cursor'], `a ${mine} cursor on ${other}`);
+        const next = await board(app, `${mine}&limit=1&cursor=${encodeURIComponent(cursor!)}`, APP);
+        assert.equal(next.json().items[0]?.id, second, `${mine}: its own cursor pages on`);
+      }
     } finally { await app.close(); }
   });
 
-  test('HIRED, THEN FINISHED: the parties read `inProgress`, then `completed`; a contractor who never quoted reads nothing', async (t) => {
+  test('HIRED, THEN FINISHED: everyone reads `inProgress`, then `completed`', async (t) => {
     if (needDb(t)) return; const app = serve();
     try {
-      const quoteId = (await owner!.query('SELECT id FROM applications WHERE request_id = $1 AND contractor_id = $2', [hiredId, quoter.id])).rows[0].id as string;
-      await owner!.query('BEGIN');
-      await owner!.query("SELECT set_config('app.role', 'user', true), set_config('app.account_id', $1, true)", [customer.id]);
-      await owner!.query("SELECT application_decide($1, 'approved'::application_status)", [quoteId]);
-      await owner!.query('COMMIT');
-      for (const who of [customer, quoter]) {
-        const res = await page(app, hiredId, who.headers);
+      for (const headers of [customer.headers, quoter.headers, stranger.headers, APP]) {
+        const res = await page(app, hiredId, headers);
         assert.deepEqual([res.statusCode, res.json().status, res.json().details], [200, 'inProgress', HIRED_DETAILS]);
       }
-      assert.equal((await page(app, hiredId, stranger.headers)).statusCode, 404);
       // Finished — set as the completion door leaves it; the door itself wants a paid plan.
       await owner!.query('BEGIN');
       await owner!.query("SELECT set_config('app.role', 'etl', true)");
       await owner!.query("UPDATE requests SET status = 'completed', completed_at = now() WHERE id = $1", [hiredId]);
       await owner!.query('COMMIT');
-      const done = await page(app, hiredId, quoter.headers);
-      assert.deepEqual([done.statusCode, done.json().status], [200, 'completed']);
+      for (const headers of [quoter.headers, APP]) {
+        const done = await page(app, hiredId, headers);
+        assert.deepEqual([done.statusCode, done.json().status], [200, 'completed']);
+      }
+      assert.deepEqual(ours((await board(app, 'status=closed&limit=50', APP)).json().items)[0], [hiredId, 'completed'], 'the closed tab shows it finished');
     } finally { await app.close(); }
   });
 
-  test('NEVER A PARTY READ: a project still pending, one rejected, one withdrawn — the customer\'s own are D10\'s', async (t) => {
+  test('A CLOSED PROJECT STILL TAKES NO QUOTE, and its page view counts (D13, D8)', async (t) => {
     if (needDb(t)) return; const app = serve();
     try {
-      assert.equal((await page(app, pendingId, customer.headers)).statusCode, 404, 'a pending project');
+      const quote = await app.inject({ method: 'PUT', url: `/api/v1/requests/${closedId}/applications/me`, headers: stranger.headers,
+        payload: { message: 'عرض متأخر', price: 9000 } });
+      assert.deepEqual([quote.statusCode, quote.json().error?.code, quote.json().error?.reason], [409, 'conflict', 'not_open']);
+      const viewed = await app.inject({ method: 'POST', url: `/api/v1/requests/${closedId}/views`, headers: APP, payload: { viewer: 'oc3-closed-tab-viewer' } });
+      assert.deepEqual([viewed.statusCode, viewed.json().counted], [200, true], viewed.body);
+    } finally { await app.close(); }
+  });
+
+  test('NEVER SHOWN: a project still pending, one rejected, one withdrawn — to anyone, its customer included (theirs are D10\'s); not on either tab', async (t) => {
+    if (needDb(t)) return; const app = serve();
+    try {
+      for (const headers of [customer.headers, APP]) assert.equal((await page(app, pendingId, headers)).statusCode, 404, 'a pending project');
       await owner!.query('BEGIN');
       await owner!.query("SELECT set_config('app.role', 'etl', true)");
       await owner!.query("UPDATE requests SET status = 'rejected', reviewed_at = now() WHERE id = $1", [pendingId]);
       await owner!.query('COMMIT');
-      assert.equal((await page(app, pendingId, customer.headers)).statusCode, 404, 'a rejected project');
+      for (const headers of [customer.headers, APP]) assert.equal((await page(app, pendingId, headers)).statusCode, 404, 'a rejected project');
+      for (const query of ['status=closed&limit=50', 'status=open&limit=50']) {
+        assert.ok(!(await board(app, query, APP)).json().items.some((c: { id: string }) => c.id === pendingId), `${query}: a rejected project is listed`);
+      }
       const gone = await app.inject({ method: 'DELETE', url: `/api/v1/requests/${closedId}`, headers: customer.headers });
       assert.equal(gone.statusCode, 204, gone.body);
-      for (const who of [customer, quoter]) assert.equal((await page(app, closedId, who.headers)).statusCode, 404, 'a withdrawn project');
+      for (const headers of [customer.headers, quoter.headers, APP]) assert.equal((await page(app, closedId, headers)).statusCode, 404, 'a withdrawn project');
+      assert.ok(!(await board(app, 'status=closed&limit=50', APP)).json().items.some((c: { id: string }) => c.id === closedId), 'a withdrawn project is on the closed tab');
     } finally { await app.close(); }
   });
 
-  test('THE CUSTOMER MUST BE LIVE: a deleted customer\'s project is no party\'s page — the hired contractor\'s included — and it is theirs again when the account is (rev, H5-1b-2)', async (t) => {
+  test('THE CUSTOMER MUST BE LIVE: a deleted customer\'s project is nobody\'s page and on no tab — the hired contractor\'s and a guest\'s view included — and back when the account is (rev, H5-1b-2)', async (t) => {
     if (needDb(t)) return; const app = serve();
     const live = async (deleted: boolean) => {
       await owner!.query('BEGIN');
@@ -215,20 +265,20 @@ describe('H5-1b-2: a project off the board is its parties\' to open (D2)', () =>
     };
     try {
       await live(true);
-      assert.equal((await page(app, hiredId, quoter.headers)).statusCode, 404, 'a gone customer\'s project reached a party');
+      for (const headers of [quoter.headers, APP]) assert.equal((await page(app, hiredId, headers)).statusCode, 404, 'a gone customer\'s project reached a reader');
+      assert.ok(!(await board(app, 'status=closed&limit=50', APP)).json().items.some((c: { id: string }) => c.id === hiredId), 'a gone customer\'s project is on the closed tab');
       await live(false);
-      assert.equal((await page(app, hiredId, quoter.headers)).statusCode, 200, 'the control: the same party, the customer live');
+      assert.equal((await page(app, hiredId, APP)).statusCode, 200, 'the control: the same page, the customer live');
     } finally { await live(false); await app.close(); }
   });
 
-  test('CORE\'S PUBLIC READ — THE WEBSITE\'S — IS UNTOUCHED: it answers null for the finished project even as its party, and the party read answers', async (t) => {
+  test('CORE\'S PUBLIC READ — THE WEBSITE\'S — answers the finished project as the API does: as a guest, and as anyone', async (t) => {
     if (needDb(t)) return;
-    const actor = { role: 'user' as const, accountId: quoter.id, sessionId: await session(quoter) };
-    const got = await withActor(pool!, actor, async (tx) => ({
-      page: await requestById(tx, hiredId), address: await resolveRequest(tx, hiredId), party: await partyRequestById(tx, hiredId),
-    }));
-    assert.equal(got.page, null, 'the website\'s read answered a party\'s row');
-    assert.equal(got.address, null);
-    assert.equal(got.party?.status, 'completed', 'the control: the party read does answer, as this caller');
+    const guest = { page: await requestById(pool!, hiredId), address: await resolveRequest(pool!, hiredId) };
+    assert.equal(guest.page?.status, 'completed', 'the website\'s read does not show a finished project');
+    assert.equal(guest.address?.id, hiredId);
+    const actor = { role: 'user' as const, accountId: stranger.id, sessionId: await session(stranger) };
+    const asStranger = await withActor(pool!, actor, async (tx) => requestById(tx, hiredId));
+    assert.equal(asStranger?.status, 'completed', 'a signed-in stranger is shown less than a guest');
   });
 });

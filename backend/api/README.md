@@ -551,18 +551,18 @@ re-enters the projects' and called `account_is_live` per row. 0309 stores the fl
 (`requests.owner_visible`): rev, as built, 83,707 → 2,919 buffers on the same fixture with identical
 pages. `core/src/requests.ts` keeps the measurements.
 
-**A project off the board is still its parties' page** (H5-1b-2). D2 reads `request_board`, so a
-project that closed, was hired or finished was a 404 to everybody — including the contractor opening
-it from «عروضي» and the customer tapping a notice. Now, when the board misses and the caller is
-signed in, D2 asks `resolvePartyRequest` / `partyRequestById`: the project's customer, and every
-contractor who filed a quote on it, whatever became of the quote, read it as the board's page reads
-— the description and every answer as everyone reads them (0316), no location, no customer — with its `status`, which the page now carries
-(`open` on the board). Nobody else does: a contractor who never quoted, another customer and a guest
-get the board's one answer, 404; `pending` and `rejected` are never a party read (the customer's own
-are D10's), nor is a withdrawn project — nor, for anyone but the customer, the project of a customer
-whose account is deleted or suspended: the row policy's liveness arm hides it from the hired
-contractor too, until a suspension ends, as it hides that account's content everywhere. Core's public `resolveRequest` / `requestById` are untouched,
-so the website's public page — which calls them — never answers a party's row.
+**A project off the open board is everyone's page now** (0317; the owner's closed tab, 29 September
+2026). Until then a project that closed, was hired or finished was a 404 to everybody but its parties
+— its customer and every contractor who quoted, whom D2 served through a second read,
+`resolvePartyRequest` / `partyRequestById` (H5-1b-2). The closed tab («المغلقة», D1 with
+`status=closed`) lists every closed, hired and finished project to everyone, so D2 reads one view,
+`request_shown` — every project a visitor may open — and the party read, with nothing left to answer,
+is gone. What it withheld still is: `pending` and `rejected` are never shown (the customer's own are
+D10's), nor is a withdrawn project, nor, for anyone but the customer, the project of a customer whose
+account is deleted or suspended — the row policy's `owner_visible` arm hides it until a suspension
+ends, as it hides that account's content everywhere. The page carries the project's `status`. Core's
+`resolveRequest` / `requestById` read the same view, so the website's public page shows a closed
+project as the app does.
 
 **A moderator's second factor (A7) needs `TOTP_KEK`**: 32 bytes of base64, kept with
 the other secrets. Unset, `POST /api/v1/auth/elevate` alone answers 503

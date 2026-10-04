@@ -1731,6 +1731,28 @@ export interface Requests {
   updatedAt: Generated<Timestamp>;
 }
 
+export interface RequestShown {
+  applicationsCount: number | null;
+  budgetMax: Numeric | null;
+  budgetMin: Numeric | null;
+  cityId: number | null;
+  contractScope: string | null;
+  customerId: string | null;
+  details: string | null;
+  districtId: number | null;
+  id: string | null;
+  isUrgent: boolean | null;
+  projectTypeKey: string | null;
+  publishedAt: Timestamp | null;
+  regionId: number | null;
+  search: string | null;
+  servicesUnmapped: boolean | null;
+  slug: string | null;
+  specs: Json | null;
+  status: RequestStatus | null;
+  views: Int8 | null;
+}
+
 export interface RequestTrades {
   ordinal: number;
   requestId: string;
@@ -2153,6 +2175,7 @@ export interface DB {
   requestBoard: RequestBoard;
   requestPhotos: RequestPhotos;
   requests: Requests;
+  requestShown: RequestShown;
   requestTrades: RequestTrades;
   reviewCriteriaScores: ReviewCriteriaScores;
   reviewFeed: ReviewFeed;

@@ -198,6 +198,16 @@ gives the three columns to every reader and drops both functions. What stays tru
 any view column that asks `app_account_id()`: a test that reads it as the owner with
 no account set reads a stranger's answer, not the data.
 
+**`request_shown` is what a visitor may open (0317).** The owner's closed tab (29 September
+2026) lists every published project that is no longer open — closed by its customer, under way,
+finished — beside the open board, in the app and on the website. `request_board` stays the open
+board, and the sitemap's source. `request_shown` holds open, closed, `inProgress` and `completed`
+projects, never pending, rejected or deleted ones, with the board's columns and the project's
+status; it serves the closed tab, D2, D8 and the notification resolver, and runs as its caller, so
+`owner_visible` hides a deleted or suspended customer's project there as everywhere.
+`requests_published_when_shown` extends the `published_at` promise to `closed`, so neither tab's
+keyset can meet a NULL; the closed tab's two indexes are partial on the three closed states.
+
 **What a gate on a view did not reach (0306, rev's H5-0a round).** 0305's header said
 the description was in the view "three times", and that "not to search engines"
 followed from the gate "and needs no second mechanism". Both were false. The ADDRESS

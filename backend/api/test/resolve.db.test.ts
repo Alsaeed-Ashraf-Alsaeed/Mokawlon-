@@ -144,6 +144,25 @@ describe('H12 resolves a real legacy address', () => {
     await client!.query('UPDATE accounts SET deleted_at = NULL WHERE id = $1', [accountId]);
   });
 
+  test('A PROJECT RESOLVES WHILE A VISITOR MAY OPEN IT — open, closed or finished (0317) — and not once withdrawn or never published', async (t) => {
+    if (needDb(t)) return;
+    // A closed project's page opens for everyone since the closed tab, so a notification about it
+    // reaches it; `request_shown` decides, as the board's view decided before. The customer is the
+    // fixture's account: a project needs one, and nothing here is about who.
+    const { rows: [r] } = await client!.query(
+      `INSERT INTO requests (customer_id, slug, details, status, published_at, reviewed_at)
+       VALUES ($1, 'h12-closed-project', 'مشروع', 'closed', now(), now()) RETURNING id`, [accountId]);
+    await client!.query(
+      `INSERT INTO legacy_slugs (entity, old_slug, entity_id) VALUES ('request'::notification_target, 'h12-legacy-project', $1)`, [r.id]);
+    const hit = await resolveTarget(via(client!), 'request', 'h12-legacy-project');
+    assert.deepEqual([hit?.kind, hit?.id, hit?.slug], ['request', r.id, 'h12-closed-project'],
+      'a closed project\'s old address does not reach its page');
+    await client!.query(`UPDATE requests SET status = 'pending', published_at = NULL, reviewed_at = NULL WHERE id = $1`, [r.id]);
+    assert.equal(await resolveTarget(via(client!), 'request', 'h12-legacy-project'), null, 'a project never published resolves');
+    await client!.query(`UPDATE requests SET status = 'closed', published_at = now(), reviewed_at = now(), deleted_at = now() WHERE id = $1`, [r.id]);
+    assert.equal(await resolveTarget(via(client!), 'request', 'h12-legacy-project'), null, 'a withdrawn project resolves');
+  });
+
   test('an address nobody minted is a miss, on every type', async (t) => {
     if (needDb(t)) return;
     for (const t2 of TARGET_TYPES) {

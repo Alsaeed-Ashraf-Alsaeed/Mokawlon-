@@ -6,7 +6,7 @@ import { buildServer } from '../src/server.ts';
 import { type Queryer } from '../../core/src/properties.ts';
 import { readCatalogue } from '../../core/src/spec-filter.ts';
 import {
-  filterRequestSpecs, resolveRequest, requestById, partyRequestById, resetProjectCatalogue,
+  filterRequestSpecs, resolveRequest, requestById, resetProjectCatalogue,
   resetScopeGroups, REQUEST_DETAIL_SCHEMA,
 } from '../../core/src/request-detail.ts';
 
@@ -164,7 +164,7 @@ describe('the request page carries no handle on the household', () => {
     // to come to where they live, so the city and district are the whole of it.
     resetProjectCatalogue(); resetScopeGroups();
     const db = answering({
-      request_board: [row({ location: '(46,24)', location_url: 'https://maps.example/x',
+      request_shown: [row({ location: '(46,24)', location_url: 'https://maps.example/x',
                             location_raw: 'خلف المسجد', customer_id: ID })],
       spec_fields: CATALOGUE, project_types: TYPES, project_scopes: SCOPES,
     });
@@ -181,7 +181,7 @@ describe('the request page carries no handle on the household', () => {
   test('THE DESCRIPTION IS A STRING on the page since 0316: a null reads as a blank description, in the shaping and on the wire', async () => {
     resetProjectCatalogue(); resetScopeGroups();
     const db = answering({
-      request_board: [row({ details: null })], spec_fields: CATALOGUE, project_types: TYPES, project_scopes: SCOPES,
+      request_shown: [row({ details: null })], spec_fields: CATALOGUE, project_types: TYPES, project_scopes: SCOPES,
     });
     assert.equal((await requestById(db, ID))!.details, '');
     const app = Fastify({ logger: false });
@@ -196,7 +196,7 @@ describe('the request page carries no handle on the household', () => {
     async () => {
       resetProjectCatalogue(); resetScopeGroups();
       const db = answering({
-        request_board: [row()], spec_fields: CATALOGUE,
+        request_shown: [row()], spec_fields: CATALOGUE,
         project_types: TYPES, project_scopes: SCOPES,
       });
       const body = (await requestById(db, ID))!;
@@ -212,14 +212,14 @@ describe('the request page carries no handle on the household', () => {
     const db: Queryer = {
       query: async (sql) => {
         seen.push(sql);
-        if (sql.includes('request_board')) return { rows: [row()] };
+        if (sql.includes('request_shown')) return { rows: [row()] };
         if (sql.includes('spec_fields')) return { rows: CATALOGUE };
         if (sql.includes('project_types')) return { rows: TYPES };
         return { rows: SCOPES };
       },
     };
     await requestById(db, ID);
-    const board = seen.filter((s) => s.includes('request_board'));
+    const board = seen.filter((s) => s.includes('request_shown'));
     assert.equal(board.length, 1, 'the body cost more than one read of the row');
     for (const child of ['request_trades', 'request_photos']) {
       assert.ok(board[0].includes(child), `${child} is not in the same statement`);
@@ -241,7 +241,7 @@ describe('the D2 route answers', () => {
     await bare.close();
     assert.equal(res.statusCode, 503);
 
-    const app = await serve({ db: answering({ request_board: [], slug_resolve: [{ id: null }] }) });
+    const app = await serve({ db: answering({ request_shown: [], slug_resolve: [{ id: null }] }) });
     const miss = await app.inject({ method: 'GET', url: '/api/v1/requests/nothing-here' });
     await app.close();
     assert.equal(miss.statusCode, 404);
@@ -283,19 +283,17 @@ describe('the D2 route answers', () => {
   });
 
   // `status` WAS on the list above: a page echoing a status column would report whatever a widened
-  // view let through — a pending or rejected project's state. H5-1b-2 publishes it, for a party's
-  // project off the board, and keeps that property by construction instead: the board's read
-  // answers the literal `open` (request_board has no status column to widen), and the party read
-  // admits three states by name, never `pending` or `rejected`. Pinned in the SQL each one issues.
-  test('`status`: the literal `open` on the board, and three named states off it — never pending, never rejected', async () => {
+  // view let through — a pending or rejected project's state. It is published (H5-1b-2, then 0317,
+  // the closed tab) and keeps that property by construction: the page reads `request_shown`, which
+  // admits four states by name — open, closed, under way, finished — and never pending or rejected
+  // (0317's db test reads the view's rows by state). Pinned here in the SQL the page issues.
+  test('`status`: the project\'s own, read from the view of what a visitor may open — never another source', async () => {
     const seen: string[] = [];
     const db: Queryer = { query: async (sql: string) => { seen.push(sql); return { rows: [] }; } };
     await requestById(db, ID);
-    await partyRequestById(db, ID);
-    const [board, party] = seen;
-    assert.match(board, /'open' AS status/, 'the board read reports a status it reads rather than the one it holds');
-    assert.doesNotMatch(board, /\.status\b/, 'the board read reads a status column');
-    assert.match(party, /r\.status IN \('closed', 'inProgress', 'completed'\)/, 'the party read admits other states');
-    assert.doesNotMatch(party, /pending|rejected/, 'the party read names a state a party never reads');
+    const [page] = seen;
+    assert.match(page, /FROM request_shown r/, 'the page reads another source than the shown view');
+    assert.match(page, /r\.status::text AS status/, 'the page reports a status it does not read');
+    assert.doesNotMatch(page, /'open' AS status/, 'the page still reports the open board\'s literal');
   });
 });

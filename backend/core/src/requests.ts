@@ -73,6 +73,12 @@
 // browsing — and `search`, the same words folded, with it. 0305's gate, which gave it only to
 // contractors and the project's own customer, is gone with its two functions.
 //
+// AND THE BOARD HAS TWO TABS (0317; the owner, 29 September 2026, "add cloded tab"). The open
+// board reads `request_board`, as it always did. The closed tab («المغلقة») reads `request_shown` —
+// every project a visitor may open — for the three states that are no longer open: closed by the
+// customer, under way, finished. Each card says which. A closed project still takes no quote: that is
+// the quote door's (D13), not this read's.
+//
 // AND THE ADDRESS IS NOT MADE FROM IT (rev, H5-0a F1). `createRequest` mints `slug` from the first
 // trade and the city, never the description's words, so a project's link does not change with its
 // text.
@@ -114,7 +120,16 @@ export interface RequestCard {
   applicationsCount: number;
   publishedAt: string;
   views: number;
+  /**
+   * Where the project stands: `open` on the open board; `closed`, `inProgress` or `completed` on the
+   * closed tab (0317). The card's badge reads it — a closed project is not shown as one still taking
+   * quotes.
+   */
+  status: string;
 }
+
+/** The two tabs (0317): the open board, and every published project that is no longer open. */
+export type RequestTab = 'open' | 'closed';
 
 export interface RequestQuery {
   trade?: number;
@@ -128,6 +143,8 @@ export interface RequestQuery {
   city?: number;
   region?: number;
   postedAfter?: string;
+  /** Which tab: `open` (the default) or `closed`. A cursor belongs to its tab and is refused on the other. */
+  status?: RequestTab;
   limit?: number;
   cursor?: string;
 }
@@ -204,11 +221,17 @@ export async function requestSitemap(
 //
 // The uuid check is the shared module's; the DATE check is this route's, because
 // only this route knows its key is a timestamp.
-export const encodeCursor = (publishedAt: string, id: string): string =>
-  encode(null, publishedAt, id);
+//
+// THE CLOSED TAB IS THE SECOND ORDERING (0317): the same key over different rows, so its cursors
+// carry the name `closed` and the open board's carry none. A cursor from one tab is refused on the
+// other — 400, never a page from the wrong set of rows.
+const sortOf = (tab: RequestTab): string | null => (tab === 'closed' ? 'closed' : null);
 
-export function decodeCursor(raw: string): { publishedAt: string; id: string } | null {
-  const c = decode(raw, null);
+export const encodeCursor = (publishedAt: string, id: string, tab: RequestTab = 'open'): string =>
+  encode(sortOf(tab), publishedAt, id);
+
+export function decodeCursor(raw: string, tab: RequestTab = 'open'): { publishedAt: string; id: string } | null {
+  const c = decode(raw, sortOf(tab));
   if (c === null || c.key === null) return null;
   if (Number.isNaN(Date.parse(c.key))) return null;
   return { publishedAt: c.key, id: c.id };
@@ -236,6 +259,7 @@ function card(r: Record<string, unknown>): RequestCard {
     applicationsCount: Number(r.applications_count ?? 0),
     publishedAt: iso(r.published_at),
     views: Number(r.views ?? 0),
+    status: String(r.status ?? 'open'),
   };
 }
 
@@ -246,19 +270,19 @@ function iso(v: unknown): string {
 }
 
 /**
- * D1. Newest first, keyset paged.
+ * D1. Newest first, keyset paged — the open board, or the closed tab (0317).
  *
- * THE SORT KEY CANNOT BE NULL HERE, which is why this has none of the
+ * THE SORT KEY CANNOT BE NULL HERE, on either tab, which is why this has none of the
  * three-term NULLS LAST machinery the contractors' rating sort needs. It is not
  * an assumption about the data: `requests` carries
  *
- *     CHECK (status NOT IN ('open','inProgress','completed') OR published_at IS NOT NULL)
+ *     CHECK (status NOT IN ('open','closed','inProgress','completed') OR published_at IS NOT NULL)
  *
- * and `request_board` is `WHERE status = 'open'`, so every row it can produce
- * has a published_at. A db test asserts it, because the guarantee is the CHECK's
- * and not this file's — widening the view to include `closed`, which carries no
- * such promise, would put NULLs into the sort key and this predicate would drop
- * rows silently rather than fail.
+ * (`requests_published_when_shown`, 0317), and each tab reads only those states, so every row
+ * either can produce has a published_at. A db test asserts it, because the guarantee is the CHECK's
+ * and not this file's. Until 0317 the CHECK left `closed` out, and widening the board to it would
+ * have put NULLs into the sort key — this predicate dropping rows silently rather than failing — so
+ * the CHECK was widened with the tab.
  */
 export async function listRequests(
   db: Queryer, q: RequestQuery = {},
@@ -362,7 +386,12 @@ export async function listRequests(
   where.push(`NOT EXISTS (SELECT 1 FROM blocks bl
                            WHERE bl.blocker_id = app_account_id() AND bl.blocked_id = b.customer_id)`);
 
-  const cursor = q.cursor === undefined ? null : decodeCursor(q.cursor);
+  // THE TAB. The open board is `request_board`; the closed tab is `request_shown` for the three
+  // states that are no longer open, each card carrying its own (0317).
+  const tab: RequestTab = q.status === 'closed' ? 'closed' : 'open';
+  if (tab === 'closed') where.push(`b.status IN ('closed', 'inProgress', 'completed')`);
+
+  const cursor = q.cursor === undefined ? null : decodeCursor(q.cursor, tab);
   if (q.cursor !== undefined && cursor === null) {
     // A cursor this route did not mint. Answering the first page instead would
     // silently restart a caller's pagination, which reads as "the list changed".
@@ -384,7 +413,8 @@ export async function listRequests(
   const { rows } = await db.query(
     `SELECT b.id, b.slug, b.details, b.city_id, b.region_id, b.district_id,
             b.project_type_key, b.contract_scope, b.budget_min, b.budget_max,
-            b.is_urgent, b.applications_count, b.published_at, b.views
+            b.is_urgent, b.applications_count, b.published_at, b.views,
+            ${tab === 'closed' ? 'b.status::text' : "'open'"} AS status
             -- LATERAL aggregates, not joins: a request has up to five trades and twelve
             -- photos, and a join would return the row once per child — a page carrying
             -- duplicates and a keyset stepping over rows it had already shown. D2 reads
@@ -413,7 +443,7 @@ export async function listRequests(
        -- keeps them apart. (mokawlon-3a measured it here, after I failed to
        -- carry across the fix I had written and commented one route earlier.)
        , b.published_at::text AS sort_key
-       FROM request_board b
+       FROM ${tab === 'closed' ? 'request_shown' : 'request_board'} b
        ${where.length > 0 ? 'WHERE ' + where.join(' AND ') : ''}
       ORDER BY b.published_at DESC, b.id DESC
       LIMIT ${over}`,
@@ -427,7 +457,7 @@ export async function listRequests(
   return {
     items: kept.map(card),
     nextCursor: rows.length > limit && lastRow !== null
-      ? cursorFor(lastRow, null) : null,
+      ? cursorFor(lastRow, sortOf(tab)) : null,
   };
 }
 
@@ -462,6 +492,8 @@ export const REQUEST_PAGE_SCHEMA = {
           applicationsCount: { type: 'integer' },
           publishedAt: { type: 'string' },
           views: { type: 'integer' },
+          // `open` on the open board; `closed`, `inProgress` or `completed` on the closed tab (0317).
+          status: { type: 'string', enum: ['open', 'closed', 'inProgress', 'completed'] },
         },
         // NOT `trades`/`photoCount`: `fast-json-stringify` REFUSES a response missing a
         // required property, and a handler that answers with a hand-built item — which is

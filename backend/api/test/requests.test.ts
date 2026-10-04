@@ -325,14 +325,14 @@ describe('the requests route', () => {
     await app.close();
   });
 
-  test('AN UNKNOWN PARAMETER IS REFUSED, NOT DROPPED', async () => {
-    // `status` is the one that matters and is why this test exists: the
-    // migration plan lists it, and `request_board` is open-only so it could
-    // select nothing else. Silently ignoring it would answer a narrowed query
-    // with a WIDER list and look like a working filter. This server sets
-    // `removeAdditional: false` precisely so it 400s instead.
+  test('AN UNKNOWN PARAMETER IS REFUSED, NOT DROPPED — and `status` names a tab, not a state', async () => {
+    // Silently ignoring a parameter would answer a narrowed query with a WIDER list and look like a
+    // working filter. This server sets `removeAdditional: false` precisely so it 400s instead.
+    // `status` was the reason this test existed, refused while the board was open-only; since 0317
+    // it names the TAB — `open` or `closed` — and any other value, a state among them, is refused
+    // rather than read as a filter it is not.
     const app = serve([]);
-    for (const qs of ['status=open', 'customerId=x', 'sort=oldest']) {
+    for (const qs of ['customerId=x', 'sort=oldest', 'status=inProgress', 'status=completed', 'status=pending']) {
       const res = await app.inject({ method: 'GET', url: `/api/v1/requests?${qs}` });
       assert.equal(res.statusCode, 400, `${qs} was accepted or ignored`);
     }

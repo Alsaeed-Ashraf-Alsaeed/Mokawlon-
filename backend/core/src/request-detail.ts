@@ -1,8 +1,10 @@
 // منصة مقاولون — D2, one request's page.
 //
 // The click-through from D1. What is different from the board is not the row —
-// it is the same row from the same view — but WHAT MAY BE PUBLISHED, and here
-// the answer is narrower than G5's rather than wider.
+// it is the same row, from `request_shown`, the view of every project a visitor may
+// open (0317): open, closed, under way or finished, so the closed tab's card leads
+// somewhere — but WHAT MAY BE PUBLISHED, and here the answer is narrower than G5's
+// rather than wider.
 //
 // ## A REQUEST'S LOCATION IS A PERSON'S, NOT A PRODUCT'S
 //
@@ -20,8 +22,8 @@
 // The product-versus-person test is the same one that makes C6 aggregate
 // contractors to a city and publish no point at all, and it is the reason the
 // same column type gets opposite answers on three surfaces. `requests` carries
-// `location`, `location_url` and `location_raw`; `request_board` already
-// excludes all three, and this endpoint keeps that.
+// `location`, `location_url` and `location_raw`; `request_board` and `request_shown`
+// exclude all three, and this endpoint keeps that.
 //
 // `customer_id` is out for D1's reason: a stable per-customer handle lets anyone
 // group every request by the same household, and nothing on this page needs one.
@@ -159,9 +161,10 @@ export function filterRequestSpecs(
  * Mirrors `resolveProperty`, including the second look at the view after
  * `slug_resolve` answers: the redirect table records where an address WENT, and
  * whether the destination may be shown is the view's question. A request that
- * has since been closed, completed, rejected or deleted resolves to an id
- * `request_board` declines, and the answer must be 404 rather than a redirect to
- * a page that would itself 404.
+ * has since been rejected or deleted resolves to an id `request_shown` declines,
+ * and the answer must be 404 rather than a redirect to a page that would itself
+ * 404. One that was closed, hired or finished is still shown (0317): the closed tab
+ * lists it, so its page opens.
  */
 export async function resolveRequest(
   db: Queryer, address: string,
@@ -176,12 +179,12 @@ export async function resolveRequest(
   // the route would turn a caller's typo into a 500.
   if (UUID.test(address)) {
     const { rows } = await db.query(
-      'SELECT id, slug FROM request_board WHERE id = $1::uuid', [address]);
+      'SELECT id, slug FROM request_shown WHERE id = $1::uuid', [address]);
     return rows.length > 0 ? seen(rows[0], 'id') : null;
   }
 
   const { rows } = await db.query(
-    'SELECT id, slug FROM request_board WHERE slug = $1', [address]);
+    'SELECT id, slug FROM request_shown WHERE slug = $1', [address]);
   if (rows.length > 0) return seen(rows[0], 'slug');
 
   const legacy = await db.query(
@@ -190,7 +193,7 @@ export async function resolveRequest(
   if (id === null || id === undefined) return null;
 
   const live = await db.query(
-    'SELECT id, slug FROM request_board WHERE id = $1::uuid', [String(id)]);
+    'SELECT id, slug FROM request_shown WHERE id = $1::uuid', [String(id)]);
   return live.rows.length > 0 ? seen(live.rows[0], 'legacy') : null;
 }
 
@@ -207,7 +210,7 @@ export interface RequestDetail {
   budgetMin: number | null;
   budgetMax: number | null;
   isUrgent: boolean;
-  /** `open` on the board; `closed`, `inProgress` or `completed` when a party reads it after (H5-1b-2). */
+  /** `open`, or `closed`, `inProgress` or `completed` — a project off the open board is still shown (0317). */
   status: string;
   applicationsCount: number;
   views: number;
@@ -247,6 +250,14 @@ const CHILDREN = `COALESCE((SELECT array_agg(t.trade_id ORDER BY t.ordinal)
  * split in JS: `site` and `inspiration` are different questions the form asked
  * and a client rendering them in one strip would be showing somebody's kitchen
  * next to the kitchen they want.
+ *
+ * ANY PROJECT A VISITOR MAY OPEN, open or not (0317). Until the closed tab, a project off the board
+ * was its parties' alone — its customer's and every quoting contractor's (H5-1b-2) — through a
+ * second read with its own predicate. The owner's closed tab lists every closed, hired and finished
+ * project to everyone, so its page is everyone's, and that read had nothing left to answer: it is
+ * gone. What it withheld still is, by the row policy both reads ran under — a deleted or suspended
+ * customer's project is nobody's page but its customer's (`owner_visible`, 0309) — and by this
+ * view: pending, rejected and deleted projects are never here (the customer's own are D10's).
  */
 export async function requestById(
   db: Queryer, id: string,
@@ -254,67 +265,14 @@ export async function requestById(
   const { rows } = await db.query(
     `SELECT r.id, r.slug, r.details, r.city_id, r.region_id, r.district_id,
             r.project_type_key, r.contract_scope, r.budget_min, r.budget_max,
-            r.is_urgent, 'open' AS status, r.applications_count, r.views, r.published_at, r.specs,
+            r.is_urgent, r.status::text AS status, r.applications_count, r.views, r.published_at, r.specs,
             ${CHILDREN}
-       FROM request_board r
+       FROM request_shown r
       WHERE r.id = $1::uuid`, [id]);
   return rows.length === 0 ? null : detailFrom(db, rows[0]);
 }
 
-/**
- * A PROJECT OFF THE BOARD, FOR ITS PARTIES (H5-1b-2): its customer, and every contractor who filed
- * a quote on it, whatever became of the quote — the people «عروضي», «طلباتي» and a notice's tap
- * bring back to a project after it is closed, hired or finished. Nobody else: a project leaves the
- * page for everyone else when it leaves the board, and `pending` or `rejected` is never a party
- * read (the customer's own are D10's). The party is THIS predicate's to decide; the row policy
- * (`requests_board`) admits these statuses — AND, for anyone but the customer, only while the
- * customer's account is live: a deleted or suspended customer's project is no party's page, the
- * hired contractor's included, until the suspension's end is written down — by a moderator's lift
- * or the worker's sweep (0211), not at the moment its date passes, since the policy reads the
- * stored `owner_visible` (0309) (rev, H5-1b-2). That is how every read here hides a gone or
- * suspended account's content; the plan and the chat stay the working channels.
- *
- * The description and the answers are the board's: public (0316). No location, as on the board:
- * a person's pin is not a product's.
- */
-const PARTY = `r.deleted_at IS NULL AND r.status IN ('closed', 'inProgress', 'completed')
-        AND (r.customer_id = app_account_id()
-             OR EXISTS (SELECT 1 FROM applications a
-                         WHERE a.request_id = r.id AND a.contractor_id = app_account_id()))`;
-
-/** A party's address — the id, or the slug it carries now — for a project off the board. Never a legacy key. */
-export async function resolvePartyRequest(
-  db: Queryer, address: string,
-): Promise<{ id: string; slug: string | null; matchedBy: MatchedBy } | null> {
-  const byId = UUID.test(address);
-  const { rows } = await db.query(
-    `SELECT r.id, r.slug FROM requests r WHERE ${byId ? 'r.id = $1::uuid' : 'r.slug = $1'} AND ${PARTY}`, [address]);
-  if (rows.length === 0) return null;
-  const slug = rows[0].slug;
-  return { id: String(rows[0].id), slug: slug === null || slug === undefined ? null : String(slug), matchedBy: byId ? 'id' : 'slug' };
-}
-
-/** D2's body for a party, off the board: the same fields as the board's page, and its state. */
-export async function partyRequestById(
-  db: Queryer, id: string,
-): Promise<RequestDetail | null> {
-  const { rows } = await db.query(
-    `SELECT r.id, r.slug,
-            r.details,
-            r.city_id, r.region_id, r.district_id,
-            r.project_type_key, r.contract_scope, r.budget_min, r.budget_max,
-            r.is_urgent, r.status::text AS status, r.applications_count,
-            COALESCE((SELECT v.views FROM content_view_counts v
-                       WHERE v.target = 'request' AND v.content_id = r.id), 0) AS views,
-            r.published_at,
-            r.specs,
-            ${CHILDREN}
-       FROM requests r
-      WHERE r.id = $1::uuid AND ${PARTY}`, [id]);
-  return rows.length === 0 ? null : detailFrom(db, rows[0]);
-}
-
-/** One row of either read, as the page's shape — the specs narrowed to the project's catalogue. */
+/** The row, as the page's shape — the specs narrowed to the project's catalogue. */
 async function detailFrom(db: Queryer, r: Record<string, unknown>): Promise<RequestDetail> {
   const cat = await loadProjectCatalogue(db);
   const groups = await loadScopeGroups(db);

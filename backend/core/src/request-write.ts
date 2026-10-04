@@ -538,7 +538,8 @@ export async function setRequestOpen(tx: Queryer, id: string, open: boolean): Pr
 /**
  * D8. One view of a PUBLIC project, deduplicated per viewer per day by `content_view`
  * (0224): the account when there is one, else the client's own key. `null` is "no such
- * project on the board" — the counter table has no foreign key to what it counts, so the
+ * project shown" — open, or closed, under way or finished on the closed tab (0317), every
+ * page a visitor may open — the counter table has no foreign key to what it counts, so the
  * existence check is here, and a key cannot be spent on ids that are not published.
  * Returns whether this view counted.
  *
@@ -552,7 +553,7 @@ export async function recordRequestView(
   tx: Queryer, id: string, viewerKey?: string | null,
 ): Promise<boolean | null> {
   const { rows: [on] } = await tx.query(
-    'SELECT customer_id = app_account_id() AS own FROM request_board WHERE id = $1', [id]);
+    'SELECT customer_id = app_account_id() AS own FROM request_shown WHERE id = $1', [id]);
   if (!on) return null;
   if (on.own === true) return false;
   const { rows: [r] } = await tx.query(

@@ -49,7 +49,7 @@ import {
   MAX_LIMIT as C_MAX_LIMIT,
 } from '../../core/src/contractor-reviews.ts';
 import {
-  resolveRequest, requestById, resolvePartyRequest, partyRequestById, REQUEST_DETAIL_SCHEMA,
+  resolveRequest, requestById, REQUEST_DETAIL_SCHEMA,
 } from '../../core/src/request-detail.ts';
 import {
   resolveListing, listingById, LISTING_DETAIL_SCHEMA,
@@ -444,18 +444,19 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
 
   // ---------------------------------------------------------------- D1, D2: who is asking
   //
-  // Both answer AS WHOEVER ASKS: D1 leaves out the projects of accounts the caller has blocked,
-  // and D2 shows a party its project after the project leaves the board. The description is no
-  // longer one of the reasons: 0305 gave it to contractors only, and it is public since 0316. So a
-  // guest reads on the pool, as nobody, and a signed-in caller reads inside `withActor`, as
-  // themselves; neither route has a flag to pass, and the one that forgot `viewer` would answer
-  // everybody as a guest — less, never more.
+  // Both answer AS WHOEVER ASKS: D1 leaves out the projects of accounts the caller has blocked. D2
+  // used to show a party its project after the project left the board (H5-1b-2); since the closed
+  // tab (0317) a closed, hired or finished project is everyone's page, so that reason is gone, but
+  // D2 still reads as the caller, because the row policy keeps an arm for the customer's own
+  // project. The description is not a reason either: public since 0316. So a guest reads on the
+  // pool, as nobody, and a signed-in caller reads inside `withActor`, as themselves; neither route
+  // has a flag to pass, and the one that forgot `viewer` would answer everybody as a guest — less,
+  // never more.
   //
   // AND NEITHER ANSWER MAY BE KEPT FOR SOMEBODY ELSE. The same URL returns a board without their
-  // blocked accounts to one caller, and a party's project to a party and a 404 to a stranger, so a
-  // shared cache keyed on the URL alone would serve one to the other: `private` keeps it out of
-  // any shared cache, `no-cache` makes the caller's own cache ask again, and `Vary` names the two
-  // headers the answer turns on.
+  // blocked accounts to one caller and with them to another, so a shared cache keyed on the URL
+  // alone would serve one to the other: `private` keeps it out of any shared cache, `no-cache`
+  // makes the caller's own cache ask again, and `Vary` names the two headers the answer turns on.
   const { viewer } = guards({ auth: deps.auth, tx: deps.tx });
   type Caller = { guest: true } | { guest: false; tx: TxPool; actor: Actor };
   const asCaller = <T>(who: Caller, db: Queryer, work: (q: Queryer) => Promise<T>): Promise<T> =>
@@ -467,20 +468,17 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
 
   // ---------------------------------------------------------------- D1
   //
-  // `request_board` is `WHERE status = 'open'`, so pending and rejected requests
-  // cannot be reached from here at all — the exclusion is the view's and not a
-  // filter this handler remembers to apply. That is why there is NO `status`
-  // parameter, and its absence is deliberate rather than an omission: the
-  // migration plan lists one, and with an open-only view it could only ever
-  // select between "open" and nothing. A caller who sends it gets a 400 naming
-  // it rather than a silently ignored filter, which is what
-  // `removeAdditional: false` on this server buys.
+  // TWO TABS, EACH A VIEW (0317; the owner, 29 September 2026). `status=open`, the default, is the
+  // open board, `request_board`; `status=closed` is «المغلقة», every published project that is no
+  // longer open — closed, under way or finished — from `request_shown`, each card saying which.
+  // Pending and rejected requests cannot be reached from here at all: the exclusion is the views',
+  // not a filter this handler remembers to apply. `status` names a TAB, not a state: a caller
+  // asking for `inProgress` gets a 400 naming it rather than a silently ignored filter, which is
+  // what `removeAdditional: false` on this server buys.
   //
-  // A WIDER BOARD IS A SCHEMA CHANGE, NOT A QUERYSTRING ONE. If the product ever
-  // wants `inProgress` or `completed` requests shown, the view is where that
-  // happens, and `listRequests`'s keyset assumption has to be revisited in the
-  // same change — `closed` carries no `published_at` guarantee and would put
-  // NULLs into the sort key.
+  // A WIDER BOARD WAS A SCHEMA CHANGE, NOT A QUERYSTRING ONE, and it was made as one: the view, the
+  // indexes, and `requests_published_when_shown`, which extends the `published_at` promise to
+  // `closed` so the keyset cannot meet a NULL (0317).
   // C3 and C4. One contractor's reviews and one contractor's work, paged.
   //
   // Both resolve the address the way C2 does — a uuid, a canonical slug, or the
@@ -811,6 +809,8 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
           city: { type: 'integer', minimum: 1 },
           region: { type: 'integer', minimum: 1 },
           postedAfter: { type: 'string', format: 'date-time' },
+          // Which tab (0317). A cursor belongs to its tab: one minted on the other is a 400.
+          status: { type: 'string', enum: ['open', 'closed'], default: 'open' },
           limit: { type: 'integer', minimum: 1, maximum: REQ_MAX_LIMIT,
                    default: REQ_DEFAULT_LIMIT },
           cursor: { type: 'string', maxLength: 200 },
@@ -844,7 +844,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
     const who = await viewer(req, reply); if (!who) return reply;
     const q = req.query as {
       trade?: number; trades?: number[]; city?: number; region?: number;
-      postedAfter?: string; limit?: number; cursor?: string;
+      postedAfter?: string; status?: 'open' | 'closed'; limit?: number; cursor?: string;
     };
     try {
       return await asCaller(who, deps.db, (db) => listRequests(db, q));
@@ -1089,7 +1089,8 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
     return body;
   });
 
-  // D2. One request's page — the click-through from D1, and, off the board, a party's (H5-1b-2).
+  // D2. One request's page — the click-through from either tab of D1: open, closed, under way or
+  // finished (0317).
   app.get('/api/v1/requests/:slugOrId', {
     schema: {
       params: {
@@ -1115,16 +1116,12 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
     // The address resolved and the page read in ONE transaction for a signed-in caller, so the
     // page they are answered with is the one their address resolved to, read as them.
     const out = await asCaller(who, deps.db, async (db) => {
+      // ANY PROJECT A VISITOR MAY OPEN (0317). A closed, hired or finished project was its parties'
+      // alone (H5-1b-2), read through a second path here; the closed tab makes it everyone's, so
+      // «عروضي» and a notice's tap reach it through the one read. Pending, rejected and deleted are
+      // not shown — 404, the one answer for "nothing here".
       const hit = await resolveRequest(db, slugOrId);
-      if (hit === null) {
-        // OFF THE BOARD, a project is still its parties' to open (H5-1b-2) — its customer's, and
-        // every contractor's who quoted on it — so «عروضي» and a notice's tap still reach it after
-        // it is closed, hired or finished. Asked of a signed-in caller only: a guest is nobody's
-        // party. Anyone else gets the board's one answer, 404.
-        const party = who.guest ? null : await resolvePartyRequest(db, slugOrId);
-        const body = party === null ? null : await partyRequestById(db, party.id);
-        return body === null ? { kind: 'missing' as const } : { kind: 'page' as const, body };
-      }
+      if (hit === null) return { kind: 'missing' as const };
       if (hit.matchedBy === 'legacy' && hit.slug !== null) return { kind: 'moved' as const, slug: hit.slug };
       const body = await requestById(db, hit.id);
       return body === null ? { kind: 'missing' as const } : { kind: 'page' as const, body };

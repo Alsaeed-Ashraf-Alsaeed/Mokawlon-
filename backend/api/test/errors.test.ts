@@ -44,7 +44,8 @@ describe('every failure arrives in one envelope', () => {
       // parameter comes back as a 500. Measured before the fix; the first route
       // to describe its own 400 breaks every framework 400 beside it.
       const app = buildServer({ probes: [], keys: [], db: okDb });
-      for (const url of ['/api/v1/requests?status=open',
+      // `status` names a tab since 0317 (open or closed); `pending` is no tab, and never will be.
+      for (const url of ['/api/v1/requests?status=pending',
                          '/api/v1/requests?limit=999',
                          '/api/v1/requests?limit=notanumber']) {
         const res = await app.inject({ method: 'GET', url });

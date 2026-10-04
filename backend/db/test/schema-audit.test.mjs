@@ -1099,8 +1099,12 @@ describe('every table can be addressed and secured', () => {
     // comment describes: "it reads, and it asks the functions to write".
     // (`mokawlon-fa` found the contradiction; `mokawlon-3a` and I each measured
     // the cost of removing it at three functional assertions.)
+    // `mokawlon_app` 105 -> 106 and `mokawlon_ro` 76 -> 77: `request_shown` (0317), the view of
+    // every project a visitor may open, which the closed tab and the project page read. It holds
+    // `request_board`'s grants exactly (0317's test compares the two), so the two roles that read
+    // the open board read it, and the worker does not.
     const EXPECTED_READABLE = {
-      mokawlon_app: 105, mokawlon_worker: 1, mokawlon_ro: 76,
+      mokawlon_app: 106, mokawlon_worker: 1, mokawlon_ro: 77,
     };
     const rels_total = (role) => EXPECTED_READABLE[role];
     const lastSeen = {};
@@ -4437,6 +4441,16 @@ describe('a partial index a route cannot prove it stays inside is not an index',
       "H4 create's pending cap: core listing-write.ts PENDING_CAP_SQL carries "
       + "status = 'pending' AND deleted_at IS NULL verbatim, and listing-write.db.test.ts "
       + 'EXPLAINs it as the app role (0297)'],
+
+    // 0317: the closed tab. `listRequests` with status 'closed' reads `request_shown` and writes
+    // `b.status IN ('closed', 'inProgress', 'completed')` verbatim, beside the view's own
+    // `deleted_at IS NULL`; 0317's test EXPLAINs both shapes as the app role, sequential scans priced out.
+    ['requests_board_closed',
+      "D1's closed tab: listRequests writes `b.status IN ('closed', 'inProgress', 'completed')` verbatim; "
+      + "0317's test EXPLAINs it as the app role"],
+    ['requests_board_closed_city',
+      "the same tab with `city`: `b.city_id = $n` is strict, beside the same verbatim status clause; "
+      + "0317's test EXPLAINs it as the app role"],
 
     ['requests_unresolved_city', AN_ETL], ['accounts_unresolved_city', AN_ETL],
     ['accounts_unresolved_phone', AN_ETL],
