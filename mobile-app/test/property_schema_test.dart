@@ -129,21 +129,21 @@ void main() {
     }
   });
 
-  /// OWNER DECISION Q, «Buildings and units only». «حالة العقار» offers
-  /// جديد / مستعمل / تحت الإنشاء / عظم, and none of those is true of a plot of
-  /// land, a parking bay or an advertising hoarding — an honest seller had to
-  /// pick something false. So the built groups are asked and the rest are not.
-  ///
-  /// Keyed on the GROUP rather than on the three types the owner named: the
-  /// label they chose says what DOES state a condition, and `space` holds one
-  /// further type they did not name — rooftop, سطح للإيجار — which is no more a
-  /// building than a parking bay is.
-  /// The set below is hardcoded ON PURPOSE: it is the decision record, not a
-  /// copy of the rule. If a group is deliberately moved, this reds SECOND —
-  /// after the mirror cross-check in the webapp — and the two mean different
-  /// things: that one says "the generated mirror is stale, regenerate", this one
-  /// says "nobody approved this group changing sides". Update it as a decision,
-  /// not as a build fix (`mokawlon-2f`).
+  // OWNER DECISION Q, «Buildings and units only». «حالة العقار» offers
+  // جديد / مستعمل / تحت الإنشاء / عظم, and none of those is true of a plot of
+  // land, a parking bay or an advertising hoarding — an honest seller had to
+  // pick something false. So the built groups are asked and the rest are not.
+  //
+  // Keyed on the GROUP rather than on the three types the owner named: the
+  // label they chose says what DOES state a condition, and `space` holds one
+  // further type they did not name — rooftop, سطح للإيجار — which is no more a
+  // building than a parking bay is.
+  // The set below is hardcoded ON PURPOSE: it is the decision record, not a
+  // copy of the rule. If a group is deliberately moved, this reds SECOND —
+  // after the mirror cross-check in the webapp — and the two mean different
+  // things: that one says "the generated mirror is stale, regenerate", this one
+  // says "nobody approved this group changing sides". Update it as a decision,
+  // not as a build fix (`mokawlon-2f`).
   test('only built types are asked the condition question', () {
     const Set<PropertyGroup> unbuilt = <PropertyGroup>{
       PropertyGroup.land,

@@ -42,11 +42,15 @@ List<String> strandedDocs(String source, String path) {
       found.add('$path:${i + 1}');
       continue;
     }
+    // Under the annotations the analyzer looks for a doc of their own first, across blank lines and
+    // plain comments as well as directives (`_findComment`, then `findDartDoc`).
+    bool passes(String s) =>
+        s.startsWith('@') || s.isEmpty || directive.hasMatch(s) || (s.startsWith('//') && !s.startsWith('///')) || (s.startsWith('/*') && !s.startsWith('/**'));
     int k = j;
-    while (k < lines.length && (lines[k].trim().startsWith('@') || directive.hasMatch(lines[k].trim()))) {
+    while (k < lines.length && passes(lines[k].trim())) {
       k++;
     }
-    if (k > j && k < lines.length && (lines[k].trim().startsWith('///') || lines[k].trim().startsWith('/**'))) {
+    if (next.startsWith('@') && k < lines.length && (lines[k].trim().startsWith('///') || lines[k].trim().startsWith('/**'))) {
       found.add('$path:${i + 1}');
     }
   }
@@ -80,6 +84,14 @@ void main() {
     expect(strandedDocs('void f(\n  int a,\n  /// Left behind.\n) {}\n', 'r12'), <String>['r12:3']);
     expect(strandedDocs('const List<int> l = <int>[\n  1,\n  /// Left behind.\n];\n', 'r13'), <String>['r13:3']);
     expect(strandedDocs("/// Doc.\n@Deprecated('x')\n\nvoid f() {}\n", 'ann'), isEmpty);
+    // ...and the analyzer looks for that doc across blank lines and plain comments too.
+    expect(strandedDocs("/// Above.\n@Deprecated('x')\n\n/// Below.\nvoid f() {}\n", 'r14'), <String>['r14:1']);
+    expect(strandedDocs("/// Above.\n@Deprecated('x')\n// a note\n/** Below. */\nvoid f() {}\n", 'r15'), <String>['r15:1']);
+    expect(strandedDocs("/// Doc.\n@Deprecated('x')\n\n// a note\nvoid f() {}\n", 'ann2'), isEmpty);
+    expect(strandedDocs("/// Above.\n@Deprecated('x')\n/* c */\n/// Below.\nvoid f() {}\n", 'r16'), <String>['r16:1']);
+    // Without an annotation there is no doc of their own to look for: across a directive, two docs
+    // are one documentation.
+    expect(strandedDocs('/// a\n// ignore: unused_element\n/// b\nvoid f() {}\n', 'ok2'), isEmpty);
     // The control: a doc, a directive and its declaration (listing_form's idiom) is attached.
     expect(strandedDocs('  /// Doc.\n  // ignore: prefer_final_fields\n  int _x = 0;\n', 'ok'), isEmpty);
   });

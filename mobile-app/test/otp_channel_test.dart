@@ -55,17 +55,17 @@ void main() {
   });
 
 
-/// A spent verification must not also cost the user a minute.
-///
-/// Firebase answers `session-expired` after a *wrong* code, not only after a
-/// timeout, so one mistyped digit kills the verification and the correct code
-/// typed next is refused too. That was reported from a real handset and reads
-/// as the app rejecting a code the user can see is right.
-///
-/// [PhoneSmsAuth.verify] forgets the dead session and [AuthCubit] calls
-/// [OtpChallenge.clearCooldown], so the only thing that can help — a fresh code
-/// — is available at once instead of sixty seconds later. These pin the second
-/// half; the first is a Firebase behaviour no unit test can reach.
+// A spent verification must not also cost the user a minute.
+//
+// Firebase answers `session-expired` after a *wrong* code, not only after a
+// timeout, so one mistyped digit kills the verification and the correct code
+// typed next is refused too. That was reported from a real handset and reads
+// as the app rejecting a code the user can see is right.
+//
+// [PhoneSmsAuth.verify] forgets the dead session and [AuthCubit] calls
+// [OtpChallenge.clearCooldown], so the only thing that can help — a fresh code
+// — is available at once instead of sixty seconds later. These pin the second
+// half; the first is a Firebase behaviour no unit test can reach.
   group('clearCooldown', () {
     test('a resend is allowed immediately after the session dies', () {
       DateTime now = DateTime(2026, 9, 4, 12, 0, 0);
