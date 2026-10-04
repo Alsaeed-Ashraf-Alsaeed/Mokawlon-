@@ -14,16 +14,27 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 
-/// The lines of [source] where a `///` block ends on a blank line or a plain comment.
+/// The lines of [source] where a `///` block ends on a blank line or a comment — looking past any
+/// analyzer directive (`// ignore:`), which the analyzer also looks past — or where a `///` trails
+/// code on its line, which documents whatever is declared next.
 List<String> strandedDocs(String source, String path) {
   final List<String> lines = source.split('\n');
   final List<String> found = <String>[];
-  for (int i = 0; i < lines.length - 1; i++) {
-    if (!lines[i].trim().startsWith('///')) continue;
-    final String next = lines[i + 1].trim();
-    final bool plainComment =
-        next.startsWith('//') && !next.startsWith('///') && !RegExp(r'^//\s*ignore(_for_file)?:').hasMatch(next);
-    if (next.isEmpty || plainComment) found.add('$path:${i + 1}');
+  final RegExp directive = RegExp(r'^//\s*ignore(_for_file)?:');
+  bool isComment(String s) => (s.startsWith('//') && !s.startsWith('///')) || (s.startsWith('/*') && !s.startsWith('/**'));
+  for (int i = 0; i < lines.length; i++) {
+    final String here = lines[i].trim();
+    if (!here.startsWith('///')) {
+      if (RegExp(r'[;,{}]\s*///').hasMatch(here)) found.add('$path:${i + 1}');
+      continue;
+    }
+    if (i + 1 < lines.length && lines[i + 1].trim().startsWith('///')) continue;
+    int j = i + 1;
+    while (j < lines.length && directive.hasMatch(lines[j].trim())) {
+      j++;
+    }
+    final String next = j < lines.length ? lines[j].trim() : '';
+    if (next.isEmpty || isComment(next)) found.add('$path:${i + 1}');
   }
   return found;
 }
@@ -35,7 +46,21 @@ void main() {
     expect(strandedDocs('/// Doc.\n// ignore: unused_field\nconst int x = 1;\n/// Doc.\nclass B {}\n', 'c'), isEmpty);
   });
 
-  test('EVERY `///` BLOCK in lib/ and test/ ends on its own declaration', () {
+  test('…AND WHAT SITS PAST THE DIRECTIVE, a block comment, and a doc trailing code — the four shapes the analyzer joins that a one-line look missed (finder, DOC-1 LOW M)', () {
+    // Past an ignore directive, as the analyzer reads past it: a plain comment, or a blank line.
+    expect(strandedDocs('/// Doc.\n// ignore: unused_field\n// ---- section\nconst int x = 1;\n', 'r3'), <String>['r3:1']);
+    expect(strandedDocs('/// Doc.\n// ignore: unused_field\n\nconst int x = 1;\n', 'r4'), <String>['r4:1']);
+    // A `/* */` comment between a doc and its declaration; `/** */` is a doc, not a gap.
+    expect(strandedDocs('/// Doc.\n/* note */\nvoid f() {}\n', 'r2'), <String>['r2:1']);
+    expect(strandedDocs('/// Doc.\n/** More doc. */\nvoid f() {}\n', 'r2doc'), isEmpty);
+    // A doc trailing code documents whatever is declared next. (The literal is split so that this
+    // line of source is not itself a doc trailing code: the guard reads lines, not strings.)
+    expect(strandedDocs('int a = 1; /' '// Trailing.\nint b = 2;\n', 'r1'), <String>['r1:1']);
+    // The control: a doc, a directive and its declaration (listing_form's idiom) is attached.
+    expect(strandedDocs('  /// Doc.\n  // ignore: prefer_final_fields\n  int _x = 0;\n', 'ok'), isEmpty);
+  });
+
+  test('EVERY `///` BLOCK in lib/ and test/ ends directly on a declaration', () {
     final List<String> found = <String>[];
     int files = 0;
     for (final String dir in <String>['lib', 'test']) {
