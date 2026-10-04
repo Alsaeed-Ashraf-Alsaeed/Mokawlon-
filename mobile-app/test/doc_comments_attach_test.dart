@@ -20,6 +20,11 @@ import 'package:flutter_test/flutter_test.dart';
 /// looking past any analyzer directive (`// ignore:`), which the analyzer also looks past — or where
 /// the annotations under it are followed by another doc, which the analyzer takes instead; or where
 /// a `///` trails code on its line, which documents whatever is declared next.
+///
+/// Two limits, both a line-by-line scan meeting something that spans lines, and both only ever a
+/// miss, never a false flag: an annotation written over several lines, and a block comment of
+/// several lines under the annotations, end the scan early, so a doc beyond either goes unseen
+/// (finder, DOC-1: WP1 and NOTE Q).
 List<String> strandedDocs(String source, String path) {
   final List<String> lines = source.split('\n');
   final List<String> found = <String>[];
