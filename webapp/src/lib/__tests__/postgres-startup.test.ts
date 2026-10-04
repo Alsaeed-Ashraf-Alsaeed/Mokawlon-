@@ -1,7 +1,7 @@
 // منصة مقاولون — which database public pages read, and what a refusal prints.
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { StartupRefused } from "../../../../backend/core/src/connection.ts";
-import { publicReadsFrom, requestBoardHoldsClosed } from "../postgres/mode";
+import { publicReadsFrom, requestBoardTabFor, requestBoardTabs } from "../postgres/mode";
 import { printableRefusal, printableIdleFailure } from "../postgres/startup";
 
 describe("MOKAWLON_PUBLIC_READS", () => {
@@ -26,13 +26,26 @@ describe("MOKAWLON_PUBLIC_READS", () => {
     }
   });
 
-  // The requests board page asks this before offering «المفتوحة» / «الكل» and the hint to show
-  // closed requests (rev, H5-0b-2c): Postgres's board is open requests alone.
-  it("the requests board holds closed requests on Firestore, and none on Postgres", () => {
-    expect(requestBoardHoldsClosed({})).toBe(true);
-    expect(requestBoardHoldsClosed({ MOKAWLON_PUBLIC_READS: "firestore" })).toBe(true);
-    expect(requestBoardHoldsClosed({ MOKAWLON_PUBLIC_READS: "postgres" })).toBe(false);
-    expect(() => requestBoardHoldsClosed({ MOKAWLON_PUBLIC_READS: "pg" })).toThrow(StartupRefused);
+  // The requests board page asks this before drawing a chip (rev, H5-0b-2c; 0317): Postgres has
+  // a closed tab and no «الكل», Firestore the other way about.
+  it("the requests board's tabs: «المفتوحة» and «الكل» on Firestore, «المفتوحة» and «المغلقة» on Postgres", () => {
+    expect(requestBoardTabs({})).toEqual(["open", "all"]);
+    expect(requestBoardTabs({ MOKAWLON_PUBLIC_READS: "firestore" })).toEqual(["open", "all"]);
+    expect(requestBoardTabs({ MOKAWLON_PUBLIC_READS: "postgres" })).toEqual(["open", "closed"]);
+    expect(() => requestBoardTabs({ MOKAWLON_PUBLIC_READS: "pg" })).toThrow(StartupRefused);
+  });
+
+  it("a board URL's `status` picks a tab its mode has, and the reader's status for it; anything else is the open board", () => {
+    const pg = requestBoardTabs({ MOKAWLON_PUBLIC_READS: "postgres" });
+    const fs = requestBoardTabs({});
+    const on = (tabs: typeof pg, ...asked: (string | undefined)[]) => asked.map((s) => requestBoardTabFor(tabs, s));
+    const OPEN = { tab: "open", status: "open" };
+    expect(on(pg, "closed")).toEqual([{ tab: "closed", status: "closed" }]);
+    expect(on(fs, "all")).toEqual([{ tab: "all", status: "any" }]);
+    // The tab the OTHER mode has, and every word neither has, is the open board.
+    expect(on(pg, undefined, "", "open", "all", "any", "pending", "rejected", "inProgress", "CLOSED"))
+      .toEqual(Array(9).fill(OPEN));
+    expect(on(fs, undefined, "", "open", "closed", "any", "pending", "ALL")).toEqual(Array(7).fill(OPEN));
   });
 });
 

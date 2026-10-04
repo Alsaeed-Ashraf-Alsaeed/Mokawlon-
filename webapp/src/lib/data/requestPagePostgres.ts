@@ -8,8 +8,10 @@
  * `resolveRequest` accepts the slug, the uuid, and a legacy address from `legacy_slugs`,
  * where the ETL put the old `/requests/{date}` URLs — which is every request address
  * published before the switch, since the date WAS the identity. Anything but the canonical
- * slug is answered with a REDIRECT to it; a destination `request_board` does not show is
- * missing, not a redirect to a 404.
+ * slug is answered with a REDIRECT to it; a destination `request_shown` does not show — a
+ * pending, rejected or withdrawn request — is missing, not a redirect to a 404. A closed, hired
+ * or finished request is shown, with its state (0317), and the page keeps it out of the search
+ * index (`robots`, on any state but open).
  */
 import { requestById, resolveRequest } from "../../../../backend/core/src/request-detail.ts";
 import type { Queryer } from "../../../../backend/core/src/contractors.ts";

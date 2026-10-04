@@ -11,17 +11,19 @@
  *  - the trade through `tradeFilter`, the same way: the board names a trade («سباك») and
  *    Postgres stores the id. A trade nobody has is an empty board, never no filter;
  *  - `postedAfter` (a Riyadh calendar date) as that day's Riyadh midnight;
+ *  - the tab: `status: "closed"` is the closed tab (0317); every other value, `"any"` included,
+ *    is the open board — never a list of pending or rejected requests, which D1 has no tab for;
  *  - a cursor core did not mint — a Firestore date cursor from before the switch, a
  *    hand-edited URL — restarts at the first page. Only that: any other failure throws.
  *
  * ## Where the answers DIFFER from the Firestore board, on purpose
  *
- *  - «كل الحالات» SHOWS OPEN REQUESTS ONLY. `request_board` is `WHERE status = 'open'`, so
- *    Postgres has no closed, in-progress or completed request to show. The Firestore board
- *    shows them on that tab with their status chip. A board of open jobs is what a
- *    contractor is there for (YOUR-STEPS, 27 Sep), so on Postgres the board page offers no
- *    «الكل» chip and no hint to show closed requests (`requestBoardHoldsClosed`, rev H5-0b-2c); a
- *    `status=all` link still answers — the open board — rather than erroring.
+ *  - TWO TABS, NOT «الكل». Postgres answers the open board (`request_board`) and the closed
+ *    tab (`request_shown`'s closed, in-progress and completed requests, each card with its
+ *    state; 0317, the owner's 29 September 2026), and no list of the two together. The
+ *    Firestore board has «الكل» instead of the closed tab. So on Postgres the board page offers
+ *    «المفتوحة» and «المغلقة» (`requestBoardTabs`, rev H5-0b-2c), and a `status=all` link
+ *    still answers — the open board — rather than erroring.
  *  - No «جاهز للتسعير» chip: it is computed from the spec answers, which D1 does not
  *    publish (`requestCard.ts`).
  *  - Posted-after is `>` Riyadh midnight where Firestore's was `>=` the date string.
@@ -55,6 +57,7 @@ export async function requestCardsFromPostgres(
     ...where,
     ...trade,
     ...(opts.postedAfter ? { postedAfter: `${opts.postedAfter}T00:00:00+03:00` } : {}),
+    ...(opts.status === "closed" ? { status: "closed" as const } : {}),
     ...(opts.limit ? { limit: opts.limit } : {}),
     ...(opts.cursor ? { cursor: opts.cursor } : {}),
   };

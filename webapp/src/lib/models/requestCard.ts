@@ -27,13 +27,13 @@
  *  - `readiness`: the board's «جاهز للتسعير» chip is computed from the whole document —
  *    the spec answers above all — which D1 does not publish. A Postgres card says `null`
  *    and shows no chip; the page (7b) is where completeness is spelled out either way.
- *  - `status`: `request_board` is `WHERE status = 'open'`, so a Postgres board has no
- *    other status to show and the «كل الحالات» tab shows open requests only. The card
- *    still carries the field, because the Firestore board shows «مغلق» and «قيد التنفيذ»
- *    on that tab today.
+ *  - `status`: a Postgres card says the state its row holds — `open` on the open board,
+ *    and closed, under way or finished on the closed tab (0317) — through `shownStatus`,
+ *    which prints none of the states the view must never hold. The Firestore board shows
+ *    every state on its «الكل» tab.
  */
 import {
-  budgetLabel, locationLabel, requestDate, requestTitle, requestSlug,
+  budgetLabel, locationLabel, requestDate, requestTitle, requestSlug, shownStatus,
   type AskedServiceModel, type AskedServiceStatus,
 } from "./askedService";
 import { requestCompleteness, type RequestReadiness } from "./completeness";
@@ -104,8 +104,9 @@ export function requestCardFromCore(
     place: names.city ?? "مدينة غير محددة",
     budget: budgetOf(c.budgetMin, c.budgetMax),
     postedAt: stampOf(c.publishedAt),
-    // `request_board` is open-only, so this is what the board can say.
-    status: "open",
+    // The row's state, as `shownStatus` lets one through: `open` on the open board, its own
+    // on the closed tab (0317).
+    status: shownStatus(c.status),
     isUrgent: c.isUrgent,
     applicationsCount: c.applicationsCount,
     views: c.views,

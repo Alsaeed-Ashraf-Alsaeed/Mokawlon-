@@ -43,7 +43,7 @@ const core = (over: Partial<CoreCard> = {}): CoreCard => ({
   details: "ترميم دورة مياه\nالسطر الثاني", cityId: 3, regionId: 1, districtId: 42,
   projectTypeKey: "renovation", contractScope: "supplyAndInstall", budgetMin: 5000, budgetMax: 9000,
   isUrgent: false, applicationsCount: 2, publishedAt: "2026-03-04T09:00:00.000Z", views: 11,
-  trades: [7, 9], photoCount: 2, ...over,
+  trades: [7, 9], photoCount: 2, status: "open", ...over,
 });
 const names = { trades: ["سباك", "كهربائي"], city: "الرياض" };
 
@@ -124,17 +124,20 @@ describe("the card carries its pinned keys and nothing about the customer", () =
     expect(requestCardFromCore(core({ details: "" }), names).details).toBe("");
   });
 
-  it("a Postgres card has NO readiness chip and says open, which is all its board holds", () => {
+  it("a Postgres card has NO readiness chip, says the state its row holds (0317), and never a state the view must not", () => {
     const pg = requestCardFromCore(core(), names);
     expect(pg.readiness).toBeNull();
-    // `open` IS A CONSTANT HERE, not a field read off the row: `request_board` is
-    // `WHERE status = 'open'`, so the board has no other status to report, and a card
-    // that echoed a status column would report whatever a widened view let through
-    // (`mokawlon-47`: nothing pinned this). 7b's page keeps the same rule.
     expect(pg.status).toBe("open");
-    for (const status of ["closed", "completed", "pending"]) {
-      const widened = { ...core(), status } as Parameters<typeof requestCardFromCore>[0];
-      expect(requestCardFromCore(widened, names).status, status).toBe("open");
+    // THE CLOSED TAB: each card carries its own state, and its chip says it.
+    for (const status of ["closed", "inProgress", "completed"]) {
+      expect(requestCardFromCore(core({ status }), names).status, status).toBe(status);
+    }
+    // A state `request_shown` must never hold, or one this site does not know, reads as closed —
+    // never as itself, never as open. A card echoing the column raw would report whatever a
+    // widened view let through (`mokawlon-47` pinned the constant this replaces for that
+    // reason); 7b's page keeps the same rule.
+    for (const status of ["pending", "rejected", "archived", ""]) {
+      expect(requestCardFromCore(core({ status }), names).status, status).toBe("closed");
     }
   });
 
@@ -180,5 +183,11 @@ describe("the card as it renders", () => {
     expect(render({ ...c, readiness: null })).not.toContain("جاهز للتسعير");
     expect(render({ ...c, isUrgent: true })).toContain("عاجل");
     expect(render({ ...c, status: "closed" })).toContain("مغلق");
+    // «عاجل» only on an open card, as the app shows it: never beside «مغلق», «قيد التنفيذ» or «مكتمل».
+    for (const status of ["closed", "inProgress", "completed"] as const) {
+      const html = render({ ...c, isUrgent: true, status });
+      expect(html, status).not.toContain("عاجل");
+      expect(html, status).toContain(({ closed: "مغلق", inProgress: "قيد التنفيذ", completed: "مكتمل" })[status]);
+    }
   });
 });

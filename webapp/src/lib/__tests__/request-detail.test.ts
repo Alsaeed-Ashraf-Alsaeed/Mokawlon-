@@ -98,12 +98,16 @@ describe("the page's shape, from either database", () => {
     expect(briefOf("no-such-type", null, specs)).toBeNull();
   });
 
-  it("A POSTGRES PAGE SAYS OPEN AS A CONSTANT, whatever a widened view might carry", () => {
-    // `request_board` is `WHERE status = 'open'`, so a page echoing a status column would
-    // report whatever a widened view let through. The card is pinned the same way (7a).
-    for (const status of ["closed", "completed", "pending"]) {
-      const widened = { ...core(), status } as Parameters<typeof requestDetailFromCore>[0];
-      expect(requestDetailFromCore(widened, names).status, status).toBe("open");
+  it("A POSTGRES PAGE SAYS THE STATE ITS ROW HOLDS (0317), and never a state the view must not", () => {
+    // `request_shown` holds these four, and the page says each as itself.
+    for (const status of ["open", "closed", "inProgress", "completed"]) {
+      expect(requestDetailFromCore(core({ status }), names).status, status).toBe(status);
+    }
+    // A state the view must never hold, or one this site does not know, reads as closed —
+    // never as itself, never as open: a page echoing the column raw would report whatever a
+    // widened view let through. The card is pinned the same way (7a).
+    for (const status of ["pending", "rejected", "archived", ""]) {
+      expect(requestDetailFromCore(core({ status }), names).status, status).toBe("closed");
     }
   });
 

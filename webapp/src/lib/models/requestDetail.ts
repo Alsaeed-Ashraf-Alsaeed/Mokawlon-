@@ -30,8 +30,8 @@
  * out of this shape is what stops the next edit re-adding one from the Firestore document.
  */
 import {
-  budgetLabel, locationLabel, requestDate, requestSlugFor, requestTitle, scopeOf, specOf,
-  type AskedServiceModel, type AskedServiceStatus,
+  budgetLabel, locationLabel, requestDate, requestSlugFor, requestTitle, scopeOf, shownStatus,
+  specOf, type AskedServiceModel, type AskedServiceStatus,
 } from "./askedService";
 import { requestCompleteness, type RequestReadiness } from "./completeness";
 import {
@@ -188,11 +188,11 @@ export function requestDetailFromCore(
     city: names.city,
     budget: budgetOf(d.budgetMin, d.budgetMax),
     postedAt: dateOf(d.publishedAt),
-    // A CONSTANT, not a field read off the row: `request_board` is `WHERE status = 'open'`,
-    // so the page has no other status to report, and a page echoing a status column would
-    // report whatever a widened view let through. The card says it the same way (7a), and
-    // `mokawlon-47` found this half unpinned after that one was fixed.
-    status: "open",
+    // The row's state through `shownStatus` — the four `request_shown` holds (0317), and never
+    // a state the view must not: a page echoing the column raw would report whatever a widened
+    // view let through (`mokawlon-47` pinned the constant this replaces for that reason). The
+    // card reads it the same way (7a).
+    status: shownStatus(d.status),
     isUrgent: d.isUrgent,
     applicationsCount: d.applicationsCount,
     views: d.views,

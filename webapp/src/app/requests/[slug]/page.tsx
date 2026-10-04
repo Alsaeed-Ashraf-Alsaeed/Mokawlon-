@@ -108,7 +108,8 @@ export default async function RequestPage({ params }: Params) {
         eyebrow={
           <>
             طلب مشروع
-            {request.isUrgent && (
+            {/* Urgency only while open, as on the card and in the app. */}
+            {request.isUrgent && open && (
               <span className="ms-2 rounded-full bg-accent px-2.5 py-0.5 text-[11px] font-bold tracking-normal text-white">
                 عاجل
               </span>

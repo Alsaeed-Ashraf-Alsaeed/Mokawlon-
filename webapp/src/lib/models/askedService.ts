@@ -71,6 +71,18 @@ export const awaitingReview = (s: AskedServiceStatus): boolean =>
   s === "pending" || s === "rejected";
 
 /**
+ * A Postgres request's state as a card or a page may print it (0317): exactly the four states
+ * `request_shown` holds — open, closed, under way, finished — and nothing read off a row beyond
+ * them. `pending` and `rejected`, which the view must never let through, and any state this site
+ * does not know, read as `closed`: never as themselves, and never as `open`, which would offer a
+ * quote on a project nobody here can name the state of. The app reads an unknown state the same
+ * way (`AskedService.fromJson`).
+ */
+export function shownStatus(s: string): AskedServiceStatus {
+  return s === "open" || s === "closed" || s === "inProgress" || s === "completed" ? s : "closed";
+}
+
+/**
  * `_statusFrom`. A document with no `status` field — everything written before
  * the lifecycle existed — falls back to what `isOpen` has always meant, so the
  * production backlog keeps reading exactly as it did.

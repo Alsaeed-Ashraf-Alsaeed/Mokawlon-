@@ -40,7 +40,9 @@ export function RequestCard({
           <h3 className="min-w-0 flex-1 text-[17px] font-bold leading-snug text-ink">
             {request.title}
           </h3>
-          {request.isUrgent && (
+          {/* Urgency only while the request is open, as the app shows it: on the closed tab
+              (0317) every card is closed, and a closed urgent job is finished business. */}
+          {request.isUrgent && open && (
             <span className="shrink-0 rounded-full bg-accent px-2.5 py-1 text-xs font-semibold text-white">
               عاجل
             </span>

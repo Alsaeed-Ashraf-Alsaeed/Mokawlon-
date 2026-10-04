@@ -54,15 +54,30 @@ export function publicReadsFrom(env: Record<string, string | undefined>): Public
     'config');
 }
 
+/** A tab of the requests board: its open requests, its closed ones, or the two together. */
+export type RequestBoardTab = 'open' | 'closed' | 'all';
+
 /**
- * Whether the requests board holds anything but open requests in this mode — asked by the board
- * page before it offers «المفتوحة» / «الكل» and the hint to show closed requests too. Firestore's
- * board does; Postgres's `request_board` is open requests alone (YOUR-STEPS, 27 Sep), where «الكل»
- * would repeat «المفتوحة» and the hint would promise requests there are none of. The app asks its
- * store the same question (`RequestsReads.holdsClosed`, rev H5-0b-2c).
+ * The requests board's tabs in this mode, in the order the page draws them — asked by the board
+ * page before it offers a chip. Firestore's board has «المفتوحة» and «الكل». Postgres has
+ * «المفتوحة» and «المغلقة» (0317; the owner, 29 September 2026), the closed tab reading
+ * `request_shown`, and no list of the two together — «الكل» there would repeat «المفتوحة». The app
+ * asks its store the same two questions (`RequestsReads.holdsClosed`, `holdsAll`).
  */
-export function requestBoardHoldsClosed(env: Record<string, string | undefined>): boolean {
-  return publicReadsFrom(env) !== 'postgres';
+export function requestBoardTabs(env: Record<string, string | undefined>): readonly RequestBoardTab[] {
+  return publicReadsFrom(env) === 'postgres' ? ['open', 'closed'] : ['open', 'all'];
+}
+
+/**
+ * The tab a board URL's `status` asks for, when [tabs] has it, and the `status` the board's reader
+ * takes for that tab. A tab the mode does not have — `status=all` on Postgres, `status=closed` on
+ * Firestore, any other word — is the open board, as such a link always answered.
+ */
+export function requestBoardTabFor(
+  tabs: readonly RequestBoardTab[], status: string | undefined,
+): { tab: RequestBoardTab; status: 'open' | 'closed' | 'any' } {
+  const tab = tabs.find((t) => t !== 'open' && t === status) ?? 'open';
+  return { tab, status: tab === 'all' ? 'any' : tab };
 }
 
 /**

@@ -5,7 +5,7 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import { AppLink as Link } from "@/components/nav/AppLink";
 import { listRequestCards } from "@/lib/data/requestCards";
-import { requestBoardHoldsClosed } from "@/lib/postgres/mode";
+import { requestBoardTabFor, requestBoardTabs, type RequestBoardTab } from "@/lib/postgres/mode";
 import { RequestCard } from "@/components/RequestCard";
 import { TOP_TRADES, TRADES } from "@/lib/generated/services";
 import { PlaceFilter } from "@/components/PlaceFilter";
@@ -60,16 +60,17 @@ export default async function RequestsPage({
 }) {
   const { service, city, status, since, after } = await searchParams;
   const postedAfter = sinceDate(since);
-  // «الكل» only where the board holds more than open requests (`requestBoardHoldsClosed`): on
-  // Postgres the two chips would be one list, so neither is offered, and a `status=all` link
-  // answers the open board it always would have.
-  const holdsClosed = requestBoardHoldsClosed(process.env);
-  const showAll = holdsClosed && status === "all";
+  // The tabs this mode's board has (`requestBoardTabs`): «المفتوحة» and «الكل» on Firestore,
+  // «المفتوحة» and «المغلقة» on Postgres (0317). A tab the mode does not have — a `status=all`
+  // link on Postgres, a `status=closed` one on Firestore — answers the open board, as it always
+  // would have (`requestBoardTabFor`).
+  const tabs = requestBoardTabs(process.env);
+  const { tab, status: boardStatus } = requestBoardTabFor(tabs, status);
 
   const { cards, nextCursor } = await listRequestCards({
     service: service ?? null,
     location: city ?? null,
-    status: showAll ? "any" : "open",
+    status: boardStatus,
     postedAfter,
     cursor: after ?? null,
   });
@@ -98,7 +99,7 @@ export default async function RequestsPage({
     const page = await listRequestCards({
       service: service ?? null,
       location: city ?? null,
-      status: showAll ? "any" : "open",
+      status: boardStatus,
       postedAfter,
       cursor,
     });
@@ -131,16 +132,13 @@ export default async function RequestsPage({
         <Suspense>
           <Toolbar
             count={
-              holdsClosed ? (
-                <div className="flex items-center gap-1.5">
-                  <Chip href={qs({ status: undefined, after: undefined })} active={!showAll}>
-                    المفتوحة
+              <div className="flex items-center gap-1.5">
+                {tabs.map((t) => (
+                  <Chip key={t} href={qs({ status: t === "open" ? undefined : t, after: undefined })} active={tab === t}>
+                    {TAB_LABEL[t]}
                   </Chip>
-                  <Chip href={qs({ status: "all", after: undefined })} active={showAll}>
-                    الكل
-                  </Chip>
-                </div>
-              ) : undefined
+                ))}
+              </div>
             }
           >
             <span className="hidden text-sm font-semibold text-ink-faint sm:inline">تصفية:</span>
@@ -194,11 +192,13 @@ export default async function RequestsPage({
                 }
                 title="لا توجد طلبات مطابقة"
                 hint={
-                  filtered
-                    ? holdsClosed
+                  tab === "closed"
+                    ? filtered
+                      ? "جرّب تخصصاً آخر أو مدينة أوسع."
+                      : "لا توجد طلبات مغلقة بعد."
+                    : filtered
                       ? "جرّب تخصصاً آخر أو مدينة أوسع، أو اعرض الطلبات المغلقة أيضاً."
-                      : "جرّب تخصصاً آخر أو مدينة أوسع."
-                    : "لا توجد طلبات مفتوحة الآن. انشر طلبك ويصلك عروض من مقاولين في مدينتك."
+                      : "لا توجد طلبات مفتوحة الآن. انشر طلبك ويصلك عروض من مقاولين في مدينتك."
                 }
                 action={
                   <div className="flex flex-wrap justify-center gap-3">
@@ -295,6 +295,9 @@ export default async function RequestsPage({
     </main>
   );
 }
+
+/** Each tab's chip, in the board's words. */
+const TAB_LABEL: Record<RequestBoardTab, string> = { open: "المفتوحة", closed: "المغلقة", all: "الكل" };
 
 function Chip({
   href,

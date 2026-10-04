@@ -120,6 +120,22 @@ describe("the board's filters reach core translated", () => {
     expect(whereOf(seen[0].sql)).not.toContain("district_id");
   });
 
+  it("THE CLOSED TAB (0317): `status: \"closed\"` reads the shown view for the three closed states, each card with its own; every other status is the open board", async () => {
+    const closed = fakeDb([row({ status: "inProgress" })]);
+    const { cards } = await requestCardsFromPostgres(closed.db, places, trades, { status: "closed" });
+    expect(closed.seen[0].sql).toContain("FROM request_shown b");
+    expect(closed.seen[0].sql).toContain("b.status IN ('closed', 'inProgress', 'completed')");
+    expect(cards[0].status).toBe("inProgress");
+    // No other value reaches a tab: a `status=all` link, and any state a hand-edited URL names,
+    // is the open board — never a list of pending or rejected requests.
+    for (const status of [undefined, "open", "any", "pending", "rejected", "inProgress", "completed"]) {
+      const other = fakeDb([]);
+      await requestCardsFromPostgres(other.db, places, trades, { status } as Parameters<typeof requestCardsFromPostgres>[3]);
+      expect(other.seen[0].sql, String(status)).toContain("FROM request_board b");
+      expect(other.seen[0].sql, String(status)).not.toContain("request_shown");
+    }
+  });
+
   it("each card is the card: trade labels for the heading, the city's name, no ids", async () => {
     const { db } = fakeDb([row()]);
     const { cards } = await requestCardsFromPostgres(db, places, trades, {});
