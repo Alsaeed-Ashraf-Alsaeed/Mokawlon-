@@ -1677,6 +1677,7 @@ export interface RequestBoard {
   districtId: number | null;
   id: string | null;
   isUrgent: boolean | null;
+  posterFirstName: string | null;
   projectTypeKey: string | null;
   publishedAt: Timestamp | null;
   regionId: number | null;
@@ -1715,6 +1716,7 @@ export interface Requests {
   locationUrl: Generated<string>;
   ownerVisible: Generated<boolean>;
   postedAt: Generated<Timestamp>;
+  posterFirstName: Generated<string>;
   projectTypeKey: string | null;
   publishedAt: Timestamp | null;
   regionId: number | null;
@@ -1742,6 +1744,7 @@ export interface RequestShown {
   districtId: number | null;
   id: string | null;
   isUrgent: boolean | null;
+  posterFirstName: string | null;
   projectTypeKey: string | null;
   publishedAt: Timestamp | null;
   regionId: number | null;

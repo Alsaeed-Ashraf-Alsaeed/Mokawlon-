@@ -43,7 +43,7 @@ const core = (over: Partial<CoreCard> = {}): CoreCard => ({
   details: "ترميم دورة مياه\nالسطر الثاني", cityId: 3, regionId: 1, districtId: 42,
   projectTypeKey: "renovation", contractScope: "supplyAndInstall", budgetMin: 5000, budgetMax: 9000,
   isUrgent: false, applicationsCount: 2, publishedAt: "2026-03-04T09:00:00.000Z", views: 11,
-  trades: [7, 9], photoCount: 2, status: "open", ...over,
+  trades: [7, 9], photoCount: 2, status: "open", posterFirstName: "سارة", ...over,
 });
 const names = { trades: ["سباك", "كهربائي"], city: "الرياض" };
 

@@ -20,7 +20,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { slugify, suffix } from '../src/slug.mjs';
 import { parseDate } from '../src/load/accounts.mjs';
 import { REASONS, FLAGS, EXPECTED, Quarantine } from '../src/quarantine.mjs';
-import { NOT_YET_LOADED } from '../src/transitions.mjs';
+import { NOT_YET_LOADED, NO_TRANSITION } from '../src/transitions.mjs';
 import { scanSql, scanMigrations } from '../src/trigger-scan.mjs';
 import { FIELDS as MODERATION } from '../src/load/moderation.mjs';
 import { legacyPhotoIdFor } from '../src/load/contractors.mjs';
@@ -549,11 +549,12 @@ describe('where a trigger fires only on UPDATE, the loader must present the tran
 
   const updateOnlyTriggers = () => scanMigrations(MIGRATIONS);
 
-  test('the migrations declare exactly the six this package knows about', () => {
-    // Pinned so a seventh arrives as a failure rather than as a surprise in a
-    // loader six weeks from now. The sixth, `uploads`, arrived that way (0304).
+  test('the migrations declare exactly the seven this package knows about', () => {
+    // Pinned so an eighth arrives as a failure rather than as a surprise in a
+    // loader six weeks from now. The sixth, `uploads`, arrived that way (0304),
+    // and the seventh, `accounts` (0318), which has no transition to present.
     const found = [...updateOnlyTriggers().keys()].sort();
-    assert.deepEqual(found, ['applications', 'messages', 'plan_stages', 'reviews', 'sessions', 'uploads'],
+    assert.deepEqual(found, ['accounts', 'applications', 'messages', 'plan_stages', 'reviews', 'sessions', 'uploads'],
       'the set of UPDATE-only triggers changed; src/transitions.mjs needs to say what to do '
       + 'about the new one before a loader touches that table');
   });
@@ -567,6 +568,8 @@ describe('where a trigger fires only on UPDATE, the loader must present the tran
     for (const n of LOADERS) loaders[n] = await import(`../src/load/${n}.mjs`);
 
     for (const [table, trigger] of triggers) {
+      // Declared with its reason as having nothing to present on load (src/transitions.mjs).
+      if (NO_TRANSITION[table]?.[trigger]) continue;
       const owner = Object.entries(loaders).find(([, m]) => (m.targets ?? []).includes(table));
       if (owner) {
         const [name, mod] = owner;
@@ -578,6 +581,16 @@ describe('where a trigger fires only on UPDATE, the loader must present the tran
           `${table} has an UPDATE-only trigger (${trigger}) and no loader writes it yet — say so `
           + 'in src/transitions.mjs with what the loader will have to do, or this becomes a '
           + 'surprise when somebody writes it');
+      }
+    }
+  });
+
+  test('and nothing is excused from a transition that the migrations no longer declare', () => {
+    // An exemption outliving its trigger would excuse whatever trigger lands on that table next.
+    const triggers = updateOnlyTriggers();
+    for (const [table, byTrigger] of Object.entries(NO_TRANSITION)) {
+      for (const trigger of Object.keys(byTrigger)) {
+        assert.equal(triggers.get(table), trigger, `${table}.${trigger} is excused, but the migrations declare no such UPDATE-only trigger`);
       }
     }
   });

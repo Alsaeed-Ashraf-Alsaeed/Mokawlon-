@@ -250,6 +250,12 @@ export interface RequestDetail {
   /** The site as it is, and what the customer wants it to look like. */
   sitePhotos: string[];
   inspirationPhotos: string[];
+  /**
+   * The poster's first name, and nothing else of them (0318; the owner, 29 September 2026, answer
+   * a: the first name only): the first word of the account name, stored on the project and kept by trigger, or
+   * '' when that word is anything but letters — a phone number, an address, a digit.
+   */
+  posterFirstName: string;
 }
 
 function iso(v: unknown): string {
@@ -295,6 +301,7 @@ export async function requestById(
     `SELECT r.id, r.slug, r.details, r.city_id, r.region_id, r.district_id,
             r.project_type_key, r.contract_scope, r.budget_min, r.budget_max,
             r.is_urgent, r.status::text AS status, r.applications_count, r.views, r.published_at, r.specs,
+            r.poster_first_name,
             -- Whether the caller is one of the project's parties: its customer, or a contractor with
             -- a quote on it in any state (H5-1b-2). Read as the caller, so a guest is nobody's party.
             -- Decides the free-text answers off the open board, and is never sent.
@@ -335,6 +342,7 @@ async function detailFrom(db: Queryer, r: Record<string, unknown>): Promise<Requ
     applicationsCount: Number(r.applications_count ?? 0),
     views: Number(r.views ?? 0),
     publishedAt: iso(r.published_at),
+    posterFirstName: String(r.poster_first_name ?? ''),
     specs: (status === 'open' || r.is_party === true ? filterRequestSpecs : publicOffBoardSpecs)(
       cat, groups, str(r.project_type_key), str(r.contract_scope), r.specs),
     trades: Array.isArray(r.trades) ? r.trades.map((t) => Number(t)) : [],
@@ -369,6 +377,8 @@ export const REQUEST_DETAIL_SCHEMA = {
     applicationsCount: { type: 'integer' },
     views: { type: 'integer' },
     publishedAt: { type: 'string' },
+    // The poster's first name or '' (0318), on the board's page and off it.
+    posterFirstName: { type: 'string' },
     specs: { type: 'object', additionalProperties: true },
     trades: { type: 'array', items: { type: 'integer' } },
     sitePhotos: { type: 'array', items: { type: 'string' } },

@@ -39,7 +39,7 @@ const core = (over: Partial<CoreDetail> = {}): CoreDetail => ({
   cityId: 1, regionId: 1, districtId: null, projectTypeKey: null, contractScope: null,
   budgetMin: 5000, budgetMax: 9000, isUrgent: false, status: "open", applicationsCount: 2, views: 11,
   publishedAt: "2026-03-04T09:00:00.000Z", specs: {}, trades: [7],
-  sitePhotos: ["https://x/a.webp"], inspirationPhotos: ["https://x/b.webp"], ...over,
+  sitePhotos: ["https://x/a.webp"], inspirationPhotos: ["https://x/b.webp"], posterFirstName: "سارة", ...over,
 });
 const names = { trades: ["سباك"], city: "الرياض" };
 

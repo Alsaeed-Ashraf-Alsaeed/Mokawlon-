@@ -138,6 +138,12 @@ export interface RequestCard {
    * quotes.
    */
   status: string;
+  /**
+   * The poster's first name, and nothing else of them (0318; the owner, 29 September 2026, answer
+   * a: the first name only): the first word of the account name, stored on the project and kept by trigger, or
+   * '' when that word is anything but letters — a phone number, an address, a digit.
+   */
+  posterFirstName: string;
 }
 
 /** The two tabs (0317): the open board, and every published project that is no longer open. */
@@ -272,6 +278,7 @@ function card(r: Record<string, unknown>): RequestCard {
     publishedAt: iso(r.published_at),
     views: Number(r.views ?? 0),
     status: shownState(r.status ?? 'open'),
+    posterFirstName: String(r.poster_first_name ?? ''),
   };
 }
 
@@ -434,7 +441,7 @@ export async function listRequests(
   const { rows } = await db.query(
     `SELECT b.id, b.slug, b.details, b.city_id, b.region_id, b.district_id,
             b.project_type_key, b.contract_scope, b.budget_min, b.budget_max,
-            b.is_urgent, b.applications_count, b.published_at, b.views,
+            b.is_urgent, b.applications_count, b.published_at, b.views, b.poster_first_name,
             ${tab === 'closed' ? 'b.status::text' : "'open'"} AS status
             -- LATERAL aggregates, not joins: a request has up to five trades and twelve
             -- photos, and a join would return the row once per child — a page carrying
@@ -515,6 +522,8 @@ export const REQUEST_PAGE_SCHEMA = {
           views: { type: 'integer' },
           // `open` on the open board; `closed`, `inProgress` or `completed` on the closed tab (0317).
           status: { type: 'string', enum: ['open', 'closed', 'inProgress', 'completed'] },
+          // The poster's first name or '' (0318) — the one field of the customer a card carries.
+          posterFirstName: { type: 'string' },
         },
         // NOT `trades`/`photoCount`: `fast-json-stringify` REFUSES a response missing a
         // required property, and a handler that answers with a hand-built item — which is

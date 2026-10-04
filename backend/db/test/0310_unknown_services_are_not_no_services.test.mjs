@@ -36,10 +36,14 @@ test('who may write it, read from the catalogue for every login: the app may UPD
   assert.equal(shut.v, false, 'the grant reopened a locked column — was app_lock_cols run again?');
 });
 
-test('the board carries it as its LAST column, still security_invoker, still readable by the app and analytics', async () => {
+test('the board carries it AFTER every column it had before, still security_invoker, still readable by the app and analytics', async () => {
+  // Appended, not inserted: a replace may only add columns at the end. It was the last until 0318
+  // appended the poster's first name after it, so the claim is the order, not the position.
   const { rows: cols } = await db.query(
-    `SELECT attname FROM pg_attribute WHERE attrelid = 'request_board'::regclass AND attnum > 0 ORDER BY attnum DESC LIMIT 1`);
-  assert.equal(cols[0].attname, 'services_unmapped');
+    `SELECT attname FROM pg_attribute WHERE attrelid = 'request_board'::regclass AND attnum > 0 AND NOT attisdropped ORDER BY attnum`);
+  const names = cols.map((c) => c.attname);
+  assert.equal(names.indexOf('services_unmapped'), names.indexOf('views') + 1,
+    `services_unmapped does not follow views, the last column before 0310: ${names.join(', ')}`);
   const { rows: [opts] } = await db.query("SELECT reloptions FROM pg_class WHERE relname = 'request_board'");
   assert.deepEqual(opts.reloptions, ['security_invoker=true'], 'the replace reset the option: the board would read as its owner');
   const { rows: [g] } = await db.query(

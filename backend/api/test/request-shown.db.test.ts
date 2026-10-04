@@ -108,7 +108,9 @@ before(async () => {
       assert.equal(res.statusCode, 200, res.body);
     };
     try {
-      customer = await signIn(CUSTOMER, 'عميل', false);
+      // A surname the raw bodies are searched for: the first name is the one field of the customer
+      // a card or a page carries (0318).
+      customer = await signIn(CUSTOMER, 'عميل MARKERSURNAME', false);
       browser = await signIn(BROWSER, 'عميل آخر', false);
       quoter = await signIn(QUOTER, 'مقاول قدّم', true);
       leaver = await signIn(LEAVER, 'مقاول سحب', true);
@@ -291,6 +293,27 @@ describe('OC-3: a project off the open board is everyone\'s to open (D2), and th
       await live(false);
       assert.equal((await page(app, hiredId, APP)).statusCode, 200, 'the control: the same page, the customer live');
     } finally { await live(false); await app.close(); }
+  });
+
+  test('THE POSTER\'S FIRST NAME (0318) is on every card and page, open or closed, for anyone — and the surname, the photo and the id nowhere', async (t) => {
+    if (needDb(t)) return; const app = serve();
+    try {
+      for (const [label, res] of [
+        ['the open board', await board(app, 'limit=50', APP)],
+        ['the closed tab', await board(app, 'status=closed&limit=50', APP)],
+        ['an open page', await page(app, openId, APP)],
+        ['a finished page', await page(app, hiredId, APP)],
+      ] as const) {
+        assert.equal(res.statusCode, 200, `${label}: ${res.body}`);
+        const body = res.json();
+        const ours = 'items' in body ? body.items.filter((c: { id: string }) => [openId, hiredId].includes(c.id)) : [body];
+        assert.ok(ours.length > 0, `${label}: none of ours was there to read`);
+        for (const c of ours) assert.equal(c.posterFirstName, 'عميل', `${label}: the first name`);
+        for (const gone of ['MARKERSURNAME', customer.id, 'customerImageUrl', 'customerName']) {
+          assert.ok(!res.body.includes(gone), `${label}: ${gone} reached the raw body`);
+        }
+      }
+    } finally { await app.close(); }
   });
 
   test('CORE\'S PUBLIC READ — THE WEBSITE\'S — answers the finished project as the API does: as a guest, and as anyone', async (t) => {

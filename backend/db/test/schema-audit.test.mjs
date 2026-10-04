@@ -2858,6 +2858,8 @@ describe('nothing is declared and then forgotten', () => {
       // off the board. The second one is the insert path a fan-out design
       // forgets — an advert created by an already-suspended seller.
       'trg_owner_visibility', 'trg_set_owner_visible',
+      // OC-4: the poster's first name on each project, kept with the account's name (0318).
+      'first_name_of', 'trg_set_poster_first_name', 'trg_poster_first_name',
       'owner_visibility_sweep',                           // and the clock half: a suspension's end date (0205)
       'suspension_end_sweep',                             // which ends it and tells the person (0211)
       'listing_review', 'retire_expired_listings',
@@ -3384,6 +3386,7 @@ describe('a grant cannot be talked into anything', () => {
       ['ar_fold(text)', 'text', '946b8ade68d1b69f3c91a00061e95d42', 'i', 'sql', true, false, ''],
       ['complaint_digest(text,text,text,complaint_category,text,text,text,text)', 'bytea', '7788d984c44bb3f93576b43c83f354f2', 'i', 'sql', false, false, ''],
       ['complaint_phone(text)', 'text', '8057566e9044fc1cf2146bfd00f1fc84', 'i', 'plpgsql', false, false, ''],
+      ['first_name_of(text)', 'text', '335245637134ae55f250d1c95304c692', 'i', 'sql', false, false, ''],
       ['job_key(uuid)', 'text', 'a116845971eeaa26ce2816faa7ddc261', 'i', 'sql', false, false, ''],
       ['jsonb_key_count(jsonb)', 'integer', 'b5ac636e01124394faf94e26ecc6e5b2', 'i', 'sql', false, false, ''],
       ['message_preview(text,text)', 'text', '026f3d6ee25004a70a0f016e8c13b5fa', 'i', 'sql', false, false, ''],
@@ -3416,6 +3419,9 @@ describe('a grant cannot be talked into anything', () => {
         + 'normalising again'],
       ['ar_fold', 'the folded names the loaders and the reference seed store (place_aliases.alias_folded among '
         + 'them), which the place resolver matches with ar_fold($1)'],
+      ['first_name_of', 'requests.poster_first_name, which the board and the project page publish (0318); it has '
+        + 'to say what the rule makes of the account\'s name today, and a new body leaves every stored one as '
+        + 'the old rule made it — re-run the backfill in the migration that replaces it'],
     ]);
     const NOT_CACHES = [
       ['a record of a moment — who acted, which session, a fresh id or token, what a clock, a rule or a check '

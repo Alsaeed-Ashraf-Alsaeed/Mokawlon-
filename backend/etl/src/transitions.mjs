@@ -1,8 +1,8 @@
 // منصة مقاولون — where the ETL must present a transition, not an end state.
 //
-// Six triggers in this schema fire on `UPDATE OF <column>` and never on
+// Seven triggers in this schema fire on `UPDATE OF <column>` and never on
 // INSERT. A loader that inserts a row at its final state does not fire them,
-// gets no error, and produces a table that looks right:
+// gets no error, and produces a table that looks right — six of them:
 //
 //   applications . application_approval   AFTER  UPDATE OF status
 //   plan_stages  . plan_stage_move        BEFORE UPDATE OF status
@@ -10,6 +10,10 @@
 //   messages     . messages_withdrawn     AFTER  UPDATE OF deleted_at
 //   sessions     . sessions_revoke_elevations  AFTER UPDATE OF revoked_at
 //   uploads      . uploads_held_stays     BEFORE UPDATE OF detached_at  (0304)
+//
+// and one with nothing to present on load, declared in NO_TRANSITION below:
+//
+//   accounts     . accounts_poster_first_name  AFTER UPDATE OF name     (0318)
 //
 // The first one already bit: `requests.mjs` inserted applications at their
 // source status, and an approved one produced no engagement, no rejected
@@ -48,6 +52,19 @@
 // that. The rest of the note held: insert every milestone first, then stamp the
 // acceptance, then the statuses, because every insert clears the acceptance and
 // `status`/`note` do not.
+// UPDATE-ONLY TRIGGERS WITH NO TRANSITION TO PRESENT, each with the reason — keyed by table AND
+// trigger, so a second such trigger on the same table is not excused by the first.
+// `test/loaders.test.mjs` refuses an entry the migrations no longer declare.
+export const NO_TRANSITION = {
+  accounts: {
+    accounts_poster_first_name: 'it copies a renamed account\'s first name onto the account\'s projects '
+      + '(0318). The loader inserts every account before any project (`requests` runs `after` '
+      + '`accounts`), so an account inserted at its final name has no projects to copy to, and each '
+      + 'project\'s own insert trigger, `requests_set_poster_first_name`, reads the name already loaded. '
+      + 'A later rename — a delta load, a repair — is an UPDATE, and fires it.',
+  },
+};
+
 export const NOT_YET_LOADED = {
   sessions: 'never loaded, by decision: every account signs in afresh at cutover, so `sessions` '
     + 'starts empty and `sessions_revoke_elevations` has nothing to replay. If sessions are ever '
