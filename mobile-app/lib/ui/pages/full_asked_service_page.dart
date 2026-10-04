@@ -84,9 +84,10 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> {
       widget.askedService.apiId.isNotEmpty && widget.askedService.customerPhone.isEmpty;
 
   /// The whole project (H5-0b): the board's card carries no galleries, answers or district, so the
-  /// page reads D2 once on open and folds it into the row it was given — and its state, since a
-  /// party may open a project that has since closed, been hired or finished (H5-1b-2). If the read
-  /// fails the card's own fields stay — a thinner page, never an error in place of one.
+  /// page reads D2 once on open and folds it into the row it was given — and its state, since the
+  /// closed tab opens projects that have closed, been hired or finished (0317), whose free-text
+  /// answers only their parties read (4 October 2026). If the read fails the card's own fields stay
+  /// — a thinner page, never an error in place of one.
   Future<void> _loadWhole() async {
     try {
       final AskedService? whole = await usersCubit.loadBoardProject(widget.askedService.apiId);

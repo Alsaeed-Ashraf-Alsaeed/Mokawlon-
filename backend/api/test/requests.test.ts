@@ -45,6 +45,14 @@ const row = (over: Record<string, unknown> = {}) => ({
 });
 
 describe('a request card carries what a contractor needs to decide, and no more', () => {
+  test('A STATE THE VIEW MUST NOT HOLD IS PRINTED AS CLOSED (rev, OC-3 LOW 4): a card whose row says `pending` says `closed`; each of the four says itself', async () => {
+    for (const [s, want] of [['pending', 'closed'], ['rejected', 'closed'], ['archived', 'closed'],
+      ['open', 'open'], ['closed', 'closed'], ['inProgress', 'inProgress'], ['completed', 'completed']]) {
+      const { db } = fakeDb([row({ status: s })]);
+      assert.equal((await listRequests(db)).items[0].status, want, s);
+    }
+  });
+
   test('THE SHAPING DROPS A COLUMN THE ROW HAPPENS TO CARRY', async () => {
     // DEFENCE ONE, with the schema out of the way. The view no longer selects
     // the coordinate, so the first of these is a belt against it coming back;

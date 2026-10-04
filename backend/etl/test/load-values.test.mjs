@@ -413,6 +413,118 @@ test('a Firestore device token loads as legacy, with no sign-in behind it (0294)
   });
 });
 
+// ## An undated project loads, last on its tab, and stops nothing (0317; rev, OC-3 MEDIUM 1)
+//
+// Every shown state needs a publication time — `requests_published_when_shown` (0317), and
+// `requests_check4` for open before it — and `parseDate` answers null for a date that is missing,
+// blank or words. The loader wrote that null, `insertRow` dropped it, and the first such project
+// threw: every project after it, with its quotes, never loaded. rev's four closed documents (a dated
+// control, no date, «قبل يومين», and no status with `isOpen: false`, which reads as closed), and an
+// open, a finished, a rejected, a pending and a blank-dated one beside them. The finished and the
+// rejected one also need their own times (`requests_check2`, `requests_check3`), which the loader
+// never wrote: either alone stopped the load before OC-3, dated or not.
+test('requests: an undated project in any state loads with 2000-01-01 on both times, flagged, and no document stops the load (rev, OC-3)', async (t) => {
+  if (needDb(t)) return;
+  await asPipeline(async () => {
+    const who = await owner(++tag);
+    const account = (await db.query('SELECT id FROM accounts WHERE phone = $1', [who])).rows[0].id;
+    await db.query(
+      `INSERT INTO migration_id_map (source_path, entity, entity_id, run_id) VALUES ($1, 'accounts', $2, $3)`,
+      [`users/${who}`, account, await newRun('users')]);
+    const DOCS = [
+      ['dated', { status: 'closed', date: '2026-09-01 10:00:00.000' }],
+      ['undated', { status: 'closed' }],
+      ['worded', { status: 'closed', date: 'قبل يومين' }],
+      ['flagonly', { isOpen: false }],
+      ['blank', { status: 'closed', date: '   ' }],
+      ['open', { status: 'open', isOpen: true }],
+      ['completed', { status: 'completed' }],
+      ['rejected', { status: 'rejected' }],
+      ['pending', { status: 'pending' }],
+    ];
+    write('*/askedServices', DOCS.map(([id, d]) => ({
+      path: `users/${who}/askedServices/${id}`, id,
+      data: { serviceDetails: `مشروع ${id} بلا تاريخ مقروء`, location: 'الرياض', services: [], ...d },
+    })));
+    write('users', []);
+    write('*/applications', []);
+    const out = await requests.run({ sql: db, dir, runId: await newRun('*/askedServices'), log: () => {} });
+    assert.equal(out.loaded, DOCS.length, 'every project loaded, and none stopped the load: ' + JSON.stringify(out));
+    assert.equal(out.flags.get('post_time_assumed'), 8, 'the eight undated ones are flagged; the dated control is not');
+    assert.equal(out.flags.get('completion_time_assumed'), 1, 'the finished one has no completion time either');
+    assert.equal(out.flags.get('review_time_assumed'), 1, 'the rejected one has no review time either');
+    const { rows } = await db.query(
+      `SELECT split_part(m.source_path, '/', 4) AS id, r.status::text AS status,
+              to_char(r.posted_at AT TIME ZONE 'Asia/Riyadh', 'YYYY-MM-DD HH24:MI') AS posted,
+              to_char(r.published_at AT TIME ZONE 'Asia/Riyadh', 'YYYY-MM-DD HH24:MI') AS published,
+              to_char(r.completed_at AT TIME ZONE 'Asia/Riyadh', 'YYYY-MM-DD HH24:MI') AS completed,
+              to_char(r.reviewed_at AT TIME ZONE 'Asia/Riyadh', 'YYYY-MM-DD HH24:MI') AS reviewed,
+              r.legacy_date_text AS text
+         FROM migration_id_map m JOIN requests r ON r.id = m.entity_id
+        WHERE m.entity = 'requests' AND m.source_path LIKE $1 ORDER BY 1`, [`users/${who}/askedServices/%`]);
+    const S = '2000-01-01 00:00';
+    const row = (id, status, published, more = {}) =>
+      ({ id, status, posted: S, published, completed: null, reviewed: null, text: null, ...more });
+    assert.deepEqual(rows, [
+      row('blank', 'closed', S, { text: '   ' }),
+      row('completed', 'completed', S, { completed: S }),
+      row('dated', 'closed', '2026-09-01 10:00', { posted: '2026-09-01 10:00', text: '2026-09-01 10:00:00.000' }),
+      row('flagonly', 'closed', S),
+      row('open', 'open', S),
+      row('pending', 'pending', null),
+      row('rejected', 'rejected', S, { reviewed: S }),
+      row('undated', 'closed', S),
+      row('worded', 'closed', S, { text: 'قبل يومين' }),
+    ]);
+  });
+});
+
+// The two lifecycle times, dated: the source's own when it has one, else the posting time, flagged.
+test('requests: a finished project keeps its completion time and a decided one its review time; a missing one is the posting time, flagged (requests_check2, requests_check3)', async (t) => {
+  if (needDb(t)) return;
+  await asPipeline(async () => {
+    const who = await owner(++tag);
+    const account = (await db.query('SELECT id FROM accounts WHERE phone = $1', [who])).rows[0].id;
+    await db.query(
+      `INSERT INTO migration_id_map (source_path, entity, entity_id, run_id) VALUES ($1, 'accounts', $2, $3)`,
+      [`users/${who}`, account, await newRun('users')]);
+    const DATE = '2026-08-01 09:00:00.000';
+    const DOCS = [
+      ['completed-recorded', { status: 'completed', completedAt: '2026-08-20 18:30:00.000' }],
+      ['completed-missing', { status: 'completed' }],
+      ['rejected-recorded', { status: 'rejected', reviewedAt: '2026-08-02T08:00:00.000Z' }],
+      ['rejected-missing', { status: 'rejected' }],
+      // A review time the source holds is kept on any status; none is invented where none is needed.
+      ['open-reviewed', { status: 'open', isOpen: true, reviewedAt: '2026-08-02T08:00:00.000Z' }],
+      ['closed-plain', { status: 'closed' }],
+    ];
+    write('*/askedServices', DOCS.map(([id, d]) => ({
+      path: `users/${who}/askedServices/${id}`, id,
+      data: { serviceDetails: `مشروع ${id} لأوقات الدورة`, location: 'الرياض', services: [], date: DATE, ...d },
+    })));
+    write('users', []);
+    write('*/applications', []);
+    const out = await requests.run({ sql: db, dir, runId: await newRun('*/askedServices'), log: () => {} });
+    assert.equal(out.loaded, DOCS.length, 'every project loaded: ' + JSON.stringify(out));
+    assert.deepEqual([out.flags.get('completion_time_assumed'), out.flags.get('review_time_assumed'), out.flags.get('post_time_assumed') ?? 0],
+      [1, 1, 0], 'one stand-in of each lifecycle time, and every posting time is real');
+    const { rows } = await db.query(
+      `SELECT split_part(m.source_path, '/', 4) AS id,
+              to_char(r.completed_at AT TIME ZONE 'Asia/Riyadh', 'YYYY-MM-DD HH24:MI') AS completed,
+              to_char(r.reviewed_at AT TIME ZONE 'Asia/Riyadh', 'YYYY-MM-DD HH24:MI') AS reviewed
+         FROM migration_id_map m JOIN requests r ON r.id = m.entity_id
+        WHERE m.entity = 'requests' AND m.source_path LIKE $1 ORDER BY 1`, [`users/${who}/askedServices/%`]);
+    assert.deepEqual(rows, [
+      { id: 'closed-plain', completed: null, reviewed: null },
+      { id: 'completed-missing', completed: '2026-08-01 09:00', reviewed: null },
+      { id: 'completed-recorded', completed: '2026-08-20 18:30', reviewed: null },
+      { id: 'open-reviewed', completed: null, reviewed: '2026-08-02 11:00' },
+      { id: 'rejected-missing', completed: null, reviewed: '2026-08-01 09:00' },
+      { id: 'rejected-recorded', completed: null, reviewed: '2026-08-02 11:00' },
+    ]);
+  });
+});
+
 // ## A project whose every service was unknown loads marked (0310)
 //
 // «تناسب خدماتي» matches a project with none of a contractor's trades only when it named none —

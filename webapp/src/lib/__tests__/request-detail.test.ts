@@ -208,7 +208,7 @@ describe("a request page from Postgres", () => {
     expect(blank.asked).toHaveLength(0);
   });
 
-  it("a request that leaves the board between the address and the body is missing, not a 500", async () => {
+  it("a request rejected or withdrawn between the address and the body is missing, not a 500 — closing it does not make it missing (0317)", async () => {
     expect(await requestPageFromPostgres(fakeDb({ bodyGone: true }).db, places, trades, SLUG)).toEqual({ kind: "missing" });
   });
 });

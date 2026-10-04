@@ -1645,8 +1645,9 @@ class UsersCubit extends Cubit<UserStates> {
   /// "لم يعد هذا المشروع متاحا" rather than as a failure.
   Future<AskedService?> loadOfferProject(MyOffer offer) {
     // An offer the API answered opens its project by the address, through the board's reads — D2,
-    // which answers a project's parties after it leaves the open board (H5-1b-2). A Firestore offer
-    // by its path, as before.
+    // which shows a project on the board or off it (0317), and off it gives its free-text answers
+    // to its parties alone: this contractor, who quoted, is one (the owner, 4 October 2026). A
+    // Firestore offer by its path, as before.
     if (offer.projectApiId.isNotEmpty) return _board.fetchOne(offer.projectApiId);
     return usersFirestore.fetchAskedService(
       customerPhone: offer.customerPhone,

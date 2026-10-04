@@ -64,8 +64,9 @@
 // decides whether a request shows two thirds of its answers or all of them.
 import { type Queryer } from './properties.ts';
 import {
-  type Catalogue, readCatalogue, compose, filterValues,
+  type Catalogue, type SpecField, type SpecKind, readCatalogue, compose, filterValues,
 } from './spec-filter.ts';
+import { shownState } from './requests.ts';
 
 /** How the caller's address matched. Anything but `slug` wants a 301. */
 export type MatchedBy = 'id' | 'slug' | 'legacy';
@@ -144,15 +145,43 @@ export function filterRequestSpecs(
   cat: Catalogue, groups: Map<string, string>,
   projectType: string | null, contractScope: string | null, specs: unknown,
 ): Record<string, unknown> {
-  if (projectType === null) return {};
+  const allowed = requestFields(cat, groups, projectType, contractScope);
+  return allowed === null ? {} : filterValues(allowed, specs);
+}
+
+/** The fields a project of this type and scope may carry: `filterRequestSpecs`'s set. */
+function requestFields(
+  cat: Catalogue, groups: Map<string, string>, projectType: string | null, contractScope: string | null,
+): Map<string, SpecField> | null {
+  if (projectType === null) return null;
   const owners: string[] = [...ALWAYS];
   const group = contractScope === null ? undefined : groups.get(contractScope);
   const block = group === undefined ? undefined : CONTRACT_BLOCK[group];
   if (block !== undefined) owners.push(block);
+  return compose(cat, projectType, owners);
+}
 
-  const allowed = compose(cat, projectType, owners);
+/**
+ * OFF THE OPEN BOARD, THE FREE TEXT IS ITS PARTIES' (the owner, 4 October 2026). A closed, hired or
+ * finished project's page is everyone's (0317), but its access notes («ملاحظات على الوصول») and a
+ * moving job's from and to («النقل من» / «النقل إلى») go only to its parties — its customer, and every
+ * contractor who filed a quote on it, whatever became of the quote (H5-1b-2's parties). Everyone else
+ * gets what is declared here and nothing else, unread: every answer of a kind whose values the
+ * catalogue bounds, and the free-text answers the owner's decision leaves public. An ALLOWLIST, so a
+ * free-text field added to the catalogue later stays off these pages until it is named below
+ * (rev, OC-3).
+ */
+const PUBLIC_OFF_BOARD_KINDS: ReadonlySet<SpecKind> = new Set<SpecKind>(['integer', 'decimal', 'boolean', 'choice', 'multiChoice']);
+const PUBLIC_OFF_BOARD_TEXT: ReadonlySet<string> = new Set(['hardDeadline', 'buildingType', 'poolSize']);
+
+export function publicOffBoardSpecs(
+  cat: Catalogue, groups: Map<string, string>,
+  projectType: string | null, contractScope: string | null, specs: unknown,
+): Record<string, unknown> {
+  const allowed = requestFields(cat, groups, projectType, contractScope);
   if (allowed === null) return {};
-  return filterValues(allowed, specs);
+  return filterValues(new Map([...allowed].filter(([key, field]) =>
+    PUBLIC_OFF_BOARD_KINDS.has(field.kind) || PUBLIC_OFF_BOARD_TEXT.has(key))), specs);
 }
 
 /**
@@ -266,6 +295,12 @@ export async function requestById(
     `SELECT r.id, r.slug, r.details, r.city_id, r.region_id, r.district_id,
             r.project_type_key, r.contract_scope, r.budget_min, r.budget_max,
             r.is_urgent, r.status::text AS status, r.applications_count, r.views, r.published_at, r.specs,
+            -- Whether the caller is one of the project's parties: its customer, or a contractor with
+            -- a quote on it in any state (H5-1b-2). Read as the caller, so a guest is nobody's party.
+            -- Decides the free-text answers off the open board, and is never sent.
+            (r.customer_id = app_account_id()
+              OR EXISTS (SELECT 1 FROM applications a
+                          WHERE a.request_id = r.id AND a.contractor_id = app_account_id())) AS is_party,
             ${CHILDREN}
        FROM request_shown r
       WHERE r.id = $1::uuid`, [id]);
@@ -282,6 +317,7 @@ async function detailFrom(db: Queryer, r: Record<string, unknown>): Promise<Requ
     v === null || v === undefined ? null : String(v);
   const list = (v: unknown): string[] =>
     Array.isArray(v) ? v.map((x) => String(x)) : [];
+  const status = shownState(r.status);
 
   return {
     id: String(r.id),
@@ -295,12 +331,12 @@ async function detailFrom(db: Queryer, r: Record<string, unknown>): Promise<Requ
     budgetMin: num(r.budget_min),
     budgetMax: num(r.budget_max),
     isUrgent: r.is_urgent === true,
-    status: String(r.status),
+    status,
     applicationsCount: Number(r.applications_count ?? 0),
     views: Number(r.views ?? 0),
     publishedAt: iso(r.published_at),
-    specs: filterRequestSpecs(cat, groups, str(r.project_type_key),
-                              str(r.contract_scope), r.specs),
+    specs: (status === 'open' || r.is_party === true ? filterRequestSpecs : publicOffBoardSpecs)(
+      cat, groups, str(r.project_type_key), str(r.contract_scope), r.specs),
     trades: Array.isArray(r.trades) ? r.trades.map((t) => Number(t)) : [],
     sitePhotos: list(r.site_photos),
     inspirationPhotos: list(r.inspiration_photos),

@@ -14,6 +14,7 @@ import { load } from '../verifiers.mjs';
 import { Quarantine } from '../quarantine.mjs';
 import { slugify } from '../slug.mjs';
 import { parseDate } from './accounts.mjs';
+import { UNDATED_PHOTO_AT } from './contractors.mjs';
 import { insertRow, alreadyLoaded } from '../insert.mjs';
 
 export const id = 'requests';
@@ -32,7 +33,10 @@ export const entities = ['requests', 'applications'];
 export const targets = ['requests', 'request_trades', 'request_photos', 'applications'];
 export const after = ['accounts'];
 export const REASONS_HERE = ['orphan_request', 'services_overflow'];
-export const FLAGS_HERE = ['city_unmapped', 'sentinel_city', 'unknown_trade'];
+export const FLAGS_HERE = [
+  'city_unmapped', 'completion_time_assumed', 'post_time_assumed', 'review_time_assumed', 'sentinel_city',
+  'unknown_trade',
+];
 // Tables this loader writes that carry an UPDATE-only trigger, and therefore
 // loads by presenting the transition rather than the end state. See
 // `src/transitions.mjs`.
@@ -112,7 +116,26 @@ export async function run({ sql, dir, runId, log }) {
     // board filtered on; a disagreement is worth knowing about either way.
     const status = statusOf(data);
 
-    const posted = parseDate(data.date);
+    // A SHOWN PROJECT NEEDS A PUBLICATION TIME — `requests_published_when_shown` (0317) for open,
+    // closed, under way and finished, as `requests_check4` did for open before it — and `parseDate`
+    // answers null for a date that is missing, blank or not a date («قبل يومين»). That null was
+    // written, `insertRow` dropped it, `posted_at` took the load's now() and `published_at` stayed
+    // NULL, so the first such project threw, and every project after it, with its quotes, never
+    // loaded (rev, OC-3 MEDIUM 1). It loads now with the stand-in the photographs use, 1 January
+    // 2000, Riyadh, on both times — the oldest, so it sorts last on its tab rather than first — and
+    // is flagged; the source's words stay in `legacy_date_text`.
+    const dated = parseDate(data.date);
+    if (dated === null) q.flag('post_time_assumed');
+    const posted = dated ?? UNDATED_PHOTO_AT;
+    // And a FINISHED project needs its completion time, a REJECTED one its review time —
+    // `requests_check2`, `requests_check3` — or it too stops the load, whatever its date. Each is the
+    // source's own when it has one; else the posting time, the earliest either can have been (itself
+    // the stand-in above for an undated project), flagged as the property loader flags its review
+    // times (rev, S-2 F1).
+    const completedRecorded = parseDate(data.completedAt);
+    if (status === 'completed' && completedRecorded === null) q.flag('completion_time_assumed');
+    const reviewRecorded = parseDate(data.reviewedAt);
+    if (status === 'rejected' && reviewRecorded === null) q.flag('review_time_assumed');
     const row = await insertRow(sql, 'requests', {
       customer_id: customer,
       slug: `pending-${counts.requests}`,
@@ -126,6 +149,8 @@ export async function run({ sql, dir, runId, log }) {
       is_urgent: data.isUrgent === true,
       status,
       posted_at: posted,
+      completed_at: status === 'completed' ? (completedRecorded ?? posted) : null,
+      reviewed_at: reviewRecorded ?? (status === 'rejected' ? posted : null),
       legacy_date_text: data.date ?? null,
       // A pending request has never been published. Every other status has.
       published_at: status === 'pending' ? null : posted,

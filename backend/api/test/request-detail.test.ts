@@ -6,9 +6,10 @@ import { buildServer } from '../src/server.ts';
 import { type Queryer } from '../../core/src/properties.ts';
 import { readCatalogue } from '../../core/src/spec-filter.ts';
 import {
-  filterRequestSpecs, resolveRequest, requestById, resetProjectCatalogue,
+  filterRequestSpecs, publicOffBoardSpecs, resolveRequest, requestById, resetProjectCatalogue,
   resetScopeGroups, REQUEST_DETAIL_SCHEMA,
 } from '../../core/src/request-detail.ts';
+import { shownState } from '../../core/src/requests.ts';
 
 const ID = '01890a5d-ac96-774b-bcce-b302099c0001';
 /** Phone-SHAPED and deliberately not dialable: the X's are not digits. */
@@ -231,6 +232,30 @@ describe('the request page carries no handle on the household', () => {
   });
 });
 
+describe('the request page carries no handle on the household — and prints no state the view must not hold', () => {
+  test('a row that says `pending` (a widened view) is printed `closed` and gets the public answers alone; the same row open gets every answer (rev, OC-3 LOW 4)', async () => {
+    for (const [status, printed, keys] of [
+      ['pending', 'closed', ['fixtureCount', 'floorNumber']],
+      ['open', 'open', ['budgetNote', 'fixtureCount', 'floorNumber']],
+    ] as const) {
+      resetProjectCatalogue(); resetScopeGroups();
+      const db = answering({
+        request_shown: [{
+          id: ID, slug: 'plumbing-riyadh-7h3k9q', details: 'تسريب في المطبخ', city_id: 3, region_id: 1,
+          district_id: 42, project_type_key: 'plumbing', contract_scope: 'labourOnly', budget_min: null,
+          budget_max: null, is_urgent: false, applications_count: 0, views: 0, status,
+          published_at: new Date('2026-03-04T09:00:00Z'), trades: [], site_photos: [], inspiration_photos: [],
+          specs: { fixtureCount: 3, floorNumber: 2, budgetNote: 'اتصل بعد العصر' },
+        }],
+        spec_fields: CATALOGUE, project_types: TYPES, project_scopes: SCOPES,
+      });
+      const body = (await requestById(db, ID))!;
+      assert.equal(body.status, printed, status);
+      assert.deepEqual(Object.keys(body.specs).sort(), keys, `${status}: the answers`);
+    }
+  });
+});
+
 describe('the D2 route answers', () => {
   const serve = async (deps: Record<string, unknown> = {}) =>
     buildServer({ probes: [], keys: [], ...deps } as Parameters<typeof buildServer>[0]);
@@ -295,5 +320,42 @@ describe('the D2 route answers', () => {
     assert.match(page, /FROM request_shown r/, 'the page reads another source than the shown view');
     assert.match(page, /r\.status::text AS status/, 'the page reports a status it does not read');
     assert.doesNotMatch(page, /'open' AS status/, 'the page still reports the open board\'s literal');
+  });
+});
+
+describe('OFF THE OPEN BOARD a stranger reads what is declared public, and nothing else (the owner, 4 October 2026)', () => {
+  test('every bounded answer and the free-text answers the decision leaves public; the access notes, the moving addresses and a free-text field added later are dropped unread — while the parties read them all', async () => {
+    resetProjectCatalogue();
+    const cat = await readCatalogue(answering({ spec_fields: [
+      { owner_key: 'plumbing', key: 'fixtureCount', kind: 'integer', options: null, min_value: '0', max_value: '500' },
+      { owner_key: 'plumbing', key: 'pipeMaterial', kind: 'choice', options: ['نحاس', 'بولي بروبلين'] },
+      { owner_key: 'SITE', key: 'accessNotes', kind: 'text', options: null },
+      { owner_key: 'SITE', key: 'hasParking', kind: 'boolean', options: null },
+      { owner_key: 'TIMELINE', key: 'hardDeadline', kind: 'text', options: null },
+      { owner_key: 'COMMON', key: 'buildingType', kind: 'text', options: null },
+      { owner_key: 'COMMON', key: 'poolSize', kind: 'text', options: null },
+      { owner_key: 'COMMON', key: 'fromCity', kind: 'text', options: null },
+      { owner_key: 'COMMON', key: 'toCity', kind: 'text', options: null },
+      // THE CANARY: a free-text field a later seed adds, named nowhere in the code.
+      { owner_key: 'COMMON', key: 'gateCode', kind: 'text', options: null },
+      { owner_key: 'COMMON', key: 'rooms', kind: 'multiChoice', options: ['غرفة', 'صالة'] },
+      { owner_key: 'COMMON', key: 'budgetCap', kind: 'decimal', options: null, min_value: '0', max_value: '1000000' },
+    ], project_types: TYPES }), 'project', 'project_types', 'family_key');
+    const given = {
+      fixtureCount: 3, pipeMaterial: 'نحاس', accessNotes: 'البيت فاضي أيام الأسبوع', hasParking: true,
+      hardDeadline: 'قبل رمضان', buildingType: 'فيلا', poolSize: '4×8', fromCity: 'حي الملقا', toCity: 'حي النرجس',
+      gateCode: '4471', rooms: ['غرفة'], budgetCap: 50000,
+    };
+    assert.deepEqual(filterRequestSpecs(cat, groups, 'plumbing', 'labourOnly', given), given, 'the parties do not read every answer');
+    const { accessNotes: _notes, fromCity: _from, toCity: _to, gateCode: _canary, ...pub } = given;
+    assert.deepEqual(publicOffBoardSpecs(cat, groups, 'plumbing', 'labourOnly', given), pub, 'a stranger reads more, or less, than is declared public');
+    assert.deepEqual(publicOffBoardSpecs(cat, groups, null, 'labourOnly', given), {}, 'a project with no type has no answers, off the board as on it');
+  });
+});
+
+describe('A STATE IS PRINTED ONLY IF THE VIEW MAY HOLD IT (rev, OC-3 LOW 4)', () => {
+  test('the four `request_shown` holds pass as themselves; anything else is `closed`, never itself and never `open`', () => {
+    for (const s of ['open', 'closed', 'inProgress', 'completed']) assert.equal(shownState(s), s);
+    for (const s of ['pending', 'rejected', 'archived', '', null, undefined, 3]) assert.equal(shownState(s), 'closed', String(s));
   });
 });

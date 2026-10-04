@@ -22,6 +22,10 @@ import { ownedItemId } from "@/lib/models/saved";
 import { ModerationMenu } from "@/components/ModerationMenu";
 import { DetailSection, RequestDescription } from "@/components/RequestDescription";
 
+// A page rendered while its project was open keeps that render — the access notes included — for up to
+// these fifteen minutes after the project closes, when only its parties read them (the owner, 4 October
+// 2026). Accepted, and recorded in YOUR-STEPS: they were public until the close, and the page drops
+// them at its next render (rev, OC-3).
 export const revalidate = 900;
 
 type Params = { params: Promise<{ slug: string }> };

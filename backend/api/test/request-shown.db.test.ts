@@ -9,6 +9,11 @@
 // policy withhold: a pending, rejected or withdrawn project is nobody's page, and a deleted
 // customer's is nobody's but its own. A closed project still takes no quote. And core's public read
 // — the website's — answers as the API does.
+//
+// OFF THE OPEN BOARD THE FREE TEXT IS THE PARTIES' (the owner, 4 October 2026): the access notes go
+// only to the customer and every contractor who quoted, whatever became of the quote — pending,
+// withdrawn, rejected or hired. Everyone else reads the bounded answers. While the project is open,
+// everyone reads every answer, as 0316 has it.
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync } from 'node:crypto';
@@ -26,13 +31,14 @@ const REQUIRED = process.env.MK_DB_OPTIONAL !== '1';
 let pool: pg.Pool | null = null, owner: pg.Client | null = null, why = '';
 // Declared in backend/etl/fixtures/known-numbers.txt, and used by no other test.
 const CUSTOMER = '+966552160047', QUOTER = '+966552160048', LEAVER = '+966552160049', STRANGER = '+966552160050', BROWSER = '+966552160051';
-const PHONES = [CUSTOMER, QUOTER, LEAVER, STRANGER, BROWSER];
+const REJECTED = '+966552160054';
+const PHONES = [CUSTOMER, QUOTER, LEAVER, STRANGER, BROWSER, REJECTED];
 const keys = generateKeyPairSync('rsa', { modulusLength: 2048,
   publicKeyEncoding: { type: 'spki', format: 'pem' }, privateKeyEncoding: { type: 'pkcs8', format: 'pem' } });
 const sent = new Map<string, string>();
 let auth: AuthDeps;
 type Who = { id: string; headers: Record<string, string> };
-let customer: Who, quoter: Who, leaver: Who, stranger: Who, browser: Who;
+let customer: Who, quoter: Who, leaver: Who, stranger: Who, browser: Who, rejected: Who;
 let city = 0, trade = 0;
 // Each project its own words: D3 refuses a second project from one customer with the same trades
 // and near-identical words inside a day.
@@ -43,6 +49,8 @@ const OPEN_DETAILS = 'دهان الواجهة الخارجية لمبنى من �
 const OPEN2_DETAILS = 'تبليط ممر السيارات بالحجر الطبيعي مع تصريف للمطر';
 const NOTES = 'البوابة الخلفية مفتوحة بعد العصر';
 const SPECS = { accessNotes: NOTES, floors: 2, truckAccess: true };
+// What a non-party reads once the project is off the open board: the bounded answers.
+const PUBLIC_SPECS = { floors: 2, truckAccess: true };
 // A person's pin: never on a project's page, open or closed.
 const PIN = 'https://maps.app.goo.gl/PARTY-PIN-SENTINEL';
 let closedId = '', closedSlug = '', hiredId = '', pendingId = '', openId = '', open2Id = '';
@@ -105,12 +113,15 @@ before(async () => {
       quoter = await signIn(QUOTER, 'مقاول قدّم', true);
       leaver = await signIn(LEAVER, 'مقاول سحب', true);
       stranger = await signIn(STRANGER, 'مقاول غريب', true);
+      rejected = await signIn(REJECTED, 'مقاول رُفض عرضه', true);
       closedId = await post(CLOSED_DETAILS); closedSlug = await open(closedId);
       hiredId = await post(HIRED_DETAILS); await open(hiredId);
       pendingId = await post(PENDING_DETAILS);
       openId = await post(OPEN_DETAILS); await open(openId);
       open2Id = await post(OPEN2_DETAILS); await open(open2Id);
       await quote(quoter, closedId); await quote(leaver, closedId); await quote(quoter, hiredId);
+      // A rival on the hired project: the hire rejects this quote (application_decide).
+      await quote(rejected, hiredId);
       const back = await first.inject({ method: 'DELETE', url: `/api/v1/requests/${closedId}/applications/me`, headers: leaver.headers });
       assert.equal(back.statusCode, 204, back.body);
     } finally { await first.close(); }
@@ -141,19 +152,22 @@ const hire = async () => {
 };
 
 describe('OC-3: a project off the open board is everyone\'s to open (D2), and the closed tab lists it (D1)', () => {
-  test('CLOSED: everyone reads it — its customer, its contractors, a contractor who never quoted, another customer, a guest — its state, the description, every answer, and no location, by id and by slug', async (t) => {
+  test('CLOSED: everyone reads it — its customer, its contractors, a contractor who never quoted, another customer, a guest — its state, the description and the bounded answers; the access notes only its parties; no location; by id and by slug', async (t) => {
     if (needDb(t)) return; const app = serve();
     try {
+      // The control: open, a guest reads every answer (0316).
+      assert.deepEqual((await page(app, closedId, APP)).json().specs, SPECS, 'open, a guest does not read every answer');
       const shut = await app.inject({ method: 'POST', url: `/api/v1/requests/${closedId}/status`, headers: customer.headers, payload: { status: 'closed' } });
       assert.equal(shut.statusCode, 200, shut.body);
-      for (const [label, headers] of [['the customer', customer.headers], ['a pending quote\'s contractor', quoter.headers],
-        ['a withdrawn quote\'s contractor', leaver.headers], ['a contractor who never quoted', stranger.headers],
-        ['another customer', browser.headers], ['a guest', APP]] as const) {
+      for (const [label, headers, party] of [['the customer', customer.headers, true], ['a pending quote\'s contractor', quoter.headers, true],
+        ['a withdrawn quote\'s contractor', leaver.headers, true], ['a contractor who never quoted', stranger.headers, false],
+        ['another customer', browser.headers, false], ['a guest', APP, false]] as const) {
         const res = await page(app, closedId, headers);
         assert.equal(res.statusCode, 200, `${label}: ${res.body}`);
         const body = res.json();
         assert.deepEqual([body.id, body.status, body.details], [closedId, 'closed', CLOSED_DETAILS], label);
-        assert.deepEqual(body.specs, SPECS, `${label}: the answers`);
+        assert.deepEqual(body.specs, party ? SPECS : PUBLIC_SPECS, `${label}: the answers`);
+        assert.equal(res.body.includes(NOTES), party, `${label}: the access notes, in the raw body`);
         assert.deepEqual(body.trades, [trade], label);
         // THE RAW BODY: no pin, no customer, whatever the schema would have dropped.
         assert.ok(!res.body.includes('PARTY-PIN-SENTINEL'), `${label}: the customer's pin reached the page`);
@@ -205,9 +219,16 @@ describe('OC-3: a project off the open board is everyone\'s to open (D2), and th
     } finally { await app.close(); }
   });
 
-  test('HIRED, THEN FINISHED: everyone reads `inProgress`, then `completed`', async (t) => {
+  test('HIRED, THEN FINISHED: everyone reads `inProgress`, then `completed` — the access notes only the customer, the hire and the rival whose quote the hire rejected', async (t) => {
     if (needDb(t)) return; const app = serve();
     try {
+      const rivalQuote = (await owner!.query('SELECT status::text AS s FROM applications WHERE request_id = $1 AND contractor_id = $2', [hiredId, rejected.id])).rows[0].s;
+      assert.equal(rivalQuote, 'rejected', 'the CONTROL: the hire rejected the rival\'s quote');
+      for (const [label, headers, party] of [['the customer', customer.headers, true], ['the hire', quoter.headers, true],
+        ['a rejected quote\'s contractor', rejected.headers, true], ['a contractor who never quoted', stranger.headers, false],
+        ['a guest', APP, false]] as const) {
+        assert.deepEqual((await page(app, hiredId, headers)).json().specs, party ? SPECS : PUBLIC_SPECS, `${label}: the answers, hired`);
+      }
       for (const headers of [customer.headers, quoter.headers, stranger.headers, APP]) {
         const res = await page(app, hiredId, headers);
         assert.deepEqual([res.statusCode, res.json().status, res.json().details], [200, 'inProgress', HIRED_DETAILS]);
@@ -276,9 +297,14 @@ describe('OC-3: a project off the open board is everyone\'s to open (D2), and th
     if (needDb(t)) return;
     const guest = { page: await requestById(pool!, hiredId), address: await resolveRequest(pool!, hiredId) };
     assert.equal(guest.page?.status, 'completed', 'the website\'s read does not show a finished project');
+    assert.deepEqual(guest.page?.specs, PUBLIC_SPECS, 'the website\'s read gives a finished project\'s access notes to a guest');
     assert.equal(guest.address?.id, hiredId);
     const actor = { role: 'user' as const, accountId: stranger.id, sessionId: await session(stranger) };
     const asStranger = await withActor(pool!, actor, async (tx) => requestById(tx, hiredId));
     assert.equal(asStranger?.status, 'completed', 'a signed-in stranger is shown less than a guest');
+    assert.deepEqual(asStranger?.specs, PUBLIC_SPECS, 'a signed-in stranger reads the access notes');
+    const asCustomer = await withActor(pool!, { role: 'user' as const, accountId: customer.id, sessionId: await session(customer) },
+      async (tx) => requestById(tx, hiredId));
+    assert.deepEqual(asCustomer?.specs, SPECS, 'the customer does not read their own access notes');
   });
 });

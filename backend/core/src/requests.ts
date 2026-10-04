@@ -87,6 +87,18 @@ import {
   encodeCursor as encode, decodeCursor as decode, cursorFor, BadCursorError,
 } from './cursor.ts';
 
+/**
+ * A project's state as a route prints it: one of the four `request_shown` holds (0317). Anything
+ * else — a state the view must never let through, or one this code does not know — is `closed`:
+ * never itself, and never `open`, which would offer a quote on a project nobody here can name the
+ * state of. A response schema shapes a body and does not validate it (fast-json-stringify passes
+ * `pending` through an `enum` that lacks it), so this is the refusal at the route (rev, OC-3 LOW 4);
+ * the website and the app read an unknown state the same way.
+ */
+export function shownState(s: unknown): 'open' | 'closed' | 'inProgress' | 'completed' {
+  return s === 'open' || s === 'closed' || s === 'inProgress' || s === 'completed' ? s : 'closed';
+}
+
 export interface RequestCard {
   id: string;
   slug: string | null;
@@ -259,7 +271,7 @@ function card(r: Record<string, unknown>): RequestCard {
     applicationsCount: Number(r.applications_count ?? 0),
     publishedAt: iso(r.published_at),
     views: Number(r.views ?? 0),
-    status: String(r.status ?? 'open'),
+    status: shownState(r.status ?? 'open'),
   };
 }
 
@@ -388,6 +400,15 @@ export async function listRequests(
 
   // THE TAB. The open board is `request_board`; the closed tab is `request_shown` for the three
   // states that are no longer open, each card carrying its own (0317).
+  //
+  // ITS FILTERS, MEASURED (rev, OC-3 LOW 3): 50,000 closed-tab rows and 20,000 open, trades and
+  // regions skewed, as mokawlon_app with each value given as the route gives it (a bound value; one
+  // hidden behind a subquery plans for an average trade and measures the apparatus). A trade on 0.3%
+  // drives from `request_trades` (231 rows, 2,218 buffers) and one on 33% walks
+  // `requests_board_closed` (51 rows, 365); a region on 1.1% walks it to 1,746 rows (2,693 buffers)
+  // and one on 54% to 24 buffers; the «تناسب خدماتي» clause above costs 10,478–13,582, as it costs
+  // the open board (15,186). No index is added for them: a region costs a page over its share
+  // however large the tab grows, and the trades clause's cost is the open board's, argued above.
   const tab: RequestTab = q.status === 'closed' ? 'closed' : 'open';
   if (tab === 'closed') where.push(`b.status IN ('closed', 'inProgress', 'completed')`);
 
