@@ -21,7 +21,7 @@ List<String> strandedDocs(String source, String path) {
   final List<String> lines = source.split('\n');
   final List<String> found = <String>[];
   final RegExp directive = RegExp(r'^//\s*ignore(_for_file)?:');
-  bool isComment(String s) => (s.startsWith('//') && !s.startsWith('///')) || (s.startsWith('/*') && !s.startsWith('/**'));
+  bool isComment(String s) => (s.startsWith('//') && !s.startsWith('///')) || s.startsWith('/*');
   for (int i = 0; i < lines.length; i++) {
     final String here = lines[i].trim();
     if (!here.startsWith('///')) {
@@ -50,9 +50,10 @@ void main() {
     // Past an ignore directive, as the analyzer reads past it: a plain comment, or a blank line.
     expect(strandedDocs('/// Doc.\n// ignore: unused_field\n// ---- section\nconst int x = 1;\n', 'r3'), <String>['r3:1']);
     expect(strandedDocs('/// Doc.\n// ignore: unused_field\n\nconst int x = 1;\n', 'r4'), <String>['r4:1']);
-    // A `/* */` comment between a doc and its declaration; `/** */` is a doc, not a gap.
+    // A `/* */` comment between a doc and its declaration — and a `/** */` one too: the analyzer
+    // starts the documentation at the `/**`, so the `///` lines above it document nothing.
     expect(strandedDocs('/// Doc.\n/* note */\nvoid f() {}\n', 'r2'), <String>['r2:1']);
-    expect(strandedDocs('/// Doc.\n/** More doc. */\nvoid f() {}\n', 'r2doc'), isEmpty);
+    expect(strandedDocs('/// Doc.\n/** More doc. */\nvoid f() {}\n', 'r2doc'), <String>['r2doc:1']);
     // A doc trailing code documents whatever is declared next. (The literal is split so that this
     // line of source is not itself a doc trailing code: the guard reads lines, not strings.)
     expect(strandedDocs('int a = 1; /' '// Trailing.\nint b = 2;\n', 'r1'), <String>['r1:1']);
