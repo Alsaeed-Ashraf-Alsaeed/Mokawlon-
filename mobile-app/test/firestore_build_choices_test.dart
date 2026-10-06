@@ -17,6 +17,7 @@ import 'package:real_state/data/api/api_config.dart';
 import 'package:real_state/data/api/photo_uploads.dart';
 import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/data/web_services/users_firestore/contractor_reviews_firestore.dart';
+import 'package:real_state/data/web_services/users_firestore/favourites_firestore.dart';
 import 'package:real_state/data/web_services/users_firestore/listings_firestore.dart';
 import 'package:real_state/data/web_services/users_firestore/notifications_firestore.dart';
 import 'package:real_state/data/web_services/users_firestore/properties_firestore.dart';
@@ -24,6 +25,7 @@ import 'package:real_state/data/web_services/users_firestore/push_tokens_firesto
 import 'package:real_state/data/web_services/users_firestore/sponsored_ads_firestore.dart';
 import 'package:real_state/data/web_services/users_firestore/users_firestore.dart';
 import 'package:real_state/logic/auth_cubit/auth_cubit.dart';
+import 'package:real_state/logic/favourites/saved_contractors.dart';
 import 'package:real_state/logic/listings_cubit/listings_cubit.dart';
 import 'package:real_state/logic/properties_cubit/properties_cubit.dart';
 import 'package:real_state/logic/push/push_service.dart';
@@ -73,6 +75,17 @@ void main() {
       'adsWrites': same(ads),
       'adsOwner': same(ads),
     });
+  });
+
+  test('SAVED: every shortlist mirrors to its Firestore collection, in the preferences it always used', () {
+    for (final (SavedIdStore store, String collection, String key) in <(SavedIdStore, String, String)>[
+      (savedContractorsStore, 'saved', 'savedContractors'), (savedGoodsStore, 'savedGoods', 'savedGoods'),
+      (savedRequestsStore, 'savedRequests', 'savedRequests'), (savedPropertiesStore, 'savedProperties', 'savedProperties'),
+    ]) {
+      final Map<String, Object> chosen = store.chosenStores;
+      expect(chosen['remote'], isA<FavouritesFirestore>().having((FavouritesFirestore f) => f.collection, 'collection', collection), reason: key);
+      expect(chosen['prefsKey'], key, reason: 'a Firebase build lost the list it already holds');
+    }
   });
 
   test('PUSH: the device token is filed in Firestore, under the phone', () {

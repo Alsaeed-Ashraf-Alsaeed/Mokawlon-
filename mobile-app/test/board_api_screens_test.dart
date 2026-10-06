@@ -151,7 +151,7 @@ void main() {
   });
 
   group('the project page', () {
-    testWidgets('A GUEST on an API row: the page reads the whole project once, shows the description, shows no person, hides save and report, and is offered no quote', (WidgetTester tester) async {
+    testWidgets('A GUEST on an API row: the page reads the whole project once, shows the description, shows no person, offers the bookmark (L1–L3) and hides report, and is offered no quote', (WidgetTester tester) async {
       isGuestUser = true;
       final _Cubit cubit = _Cubit(whole: _row());
       await _pump(tester, FullAskedServcePoge(askedService: _row()), cubit: cubit);
@@ -161,7 +161,7 @@ void main() {
       expect(find.text(_brief), findsOneWidget);
       expect(find.text(_guestLine), findsNothing);
       expect(find.text('سباكة · كهرباء'), findsWidgets, reason: 'the poster card names the job, not a person');
-      expect(find.byType(SaveRequestButton), findsNothing);
+      expect(find.byType(SaveRequestButton), findsOneWidget, reason: 'the bookmark saves under the API\'s id since L1–L3 were wired');
       expect(find.byType(ModerationMenu), findsNothing);
       // The quote section is on an API row since H5-1b-3 (a contractor's own quote, through the
       // seam) — and draws nothing for a guest.

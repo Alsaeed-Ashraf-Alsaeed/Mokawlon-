@@ -3,6 +3,8 @@
 // المؤلف: السيد بدير
 import 'package:cloud_firestore/cloud_firestore.dart';
 
+import '../../api/saved_remote.dart';
+
 /// Mirror of one user's saved-items list.
 ///
 /// Stored at `users/{ownerPhone}/{collection}/{itemId}` — the item's own id
@@ -16,8 +18,9 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 /// The authoritative copy for rendering is the local one in [SavedContractors]:
 /// a card has to know whether it is saved while the list is scrolling past, and
 /// an async check per card would both cost reads and flicker. This exists only
-/// so a shortlist follows the user to a new device.
-class FavouritesFirestore {
+/// so a shortlist follows the user to a new device — on a Firebase build; an API
+/// build mirrors to L1–L3 instead (`SavedApi`), and the store chooses.
+class FavouritesFirestore implements SavedRemote {
   FavouritesFirestore({
     this.collection = 'saved',
     FirebaseFirestore? firestore,
@@ -39,6 +42,7 @@ class FavouritesFirestore {
   ///
   /// Capped: a shortlist is a shortlist. The cap bounds the read on a cold
   /// launch rather than expressing a product rule.
+  @override
   Future<List<String>> fetchSaved(String ownerPhone) async {
     if (ownerPhone.isEmpty) return const <String>[];
     final QuerySnapshot<Map<String, dynamic>> snapshot =
@@ -46,6 +50,7 @@ class FavouritesFirestore {
     return snapshot.docs.map((doc) => doc.id).toList();
   }
 
+  @override
   Future<void> save({
     required String ownerPhone,
     required String itemId,
@@ -56,6 +61,7 @@ class FavouritesFirestore {
     );
   }
 
+  @override
   Future<void> unsave({
     required String ownerPhone,
     required String itemId,

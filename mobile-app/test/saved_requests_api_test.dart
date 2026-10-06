@@ -1,0 +1,96 @@
+// منصة مقاولون
+// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+//
+// A saved project on a row the API answered: the bookmark keys it by the API's own id — the row has
+// no customer phone, so the Firestore `phone|date` cannot be made — and «الطلبات المحفوظة» reads each
+// such id as one D2 read through the board's seam, dropping one that is no longer shown and keeping
+// one whose read failed on the way.
+import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:real_state/data/models/asked_service_model.dart';
+import 'package:real_state/logic/favourites/saved_contractors.dart';
+import 'package:real_state/logic/users_cubit/user_cubit.dart';
+import 'package:real_state/main.dart' show isGuestUser;
+import 'package:real_state/ui/pages/saved_requests_page.dart';
+import 'package:real_state/ui/widgets/request/save_request_button.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+const String _shown = '01a0c1d2-0000-7000-8000-00000000ee01';
+const String _gone = '01a0c1d2-0000-7000-8000-00000000ee02';
+const String _unreachable = '01a0c1d2-0000-7000-8000-00000000ee03';
+
+/// A row as `RequestsApi` builds one: the API's address, no customer.
+AskedService _row(String id, String details) => AskedService.fromJson(<String, dynamic>{
+      'apiId': id, 'customerName': '', 'customerImageUrl': '', 'customerPhone': '',
+      'serviceDetails': details, 'date': '2026-09-24T10:00:00.000Z', 'location': 'الرياض',
+      'isOpen': true, 'status': 'open', 'services': <String>['سباكة'],
+    });
+
+/// The board's one-project read (D2), answered from a map; an id it does not hold is not shown.
+class _Cubit extends UsersCubit {
+  _Cubit(this.shown);
+  final Map<String, AskedService> shown;
+  final List<String> read = <String>[];
+  @override
+  Future<AskedService?> loadBoardProject(String apiId) async {
+    read.add(apiId);
+    // A read that fails on the way — the network, not the project.
+    if (apiId == _unreachable) throw Exception('offline');
+    return shown[apiId];
+  }
+}
+
+Future<void> _pump(WidgetTester tester, Widget child, UsersCubit cubit) async {
+  await tester.pumpWidget(ScreenUtilInit(
+    designSize: const Size(400, 800),
+    builder: (BuildContext context, Widget? _) => MaterialApp(
+      home: Directionality(
+        textDirection: TextDirection.rtl,
+        child: BlocProvider<UsersCubit>.value(value: cubit, child: child),
+      ),
+    ),
+  ));
+  for (int i = 0; i < 6; i++) {
+    await tester.pump(const Duration(milliseconds: 20));
+  }
+}
+
+void main() {
+  late bool wasGuest;
+  setUp(() async {
+    wasGuest = isGuestUser;
+    // A guest: the list is device-local, and nothing is mirrored — no remote is reached.
+    isGuestUser = true;
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    SavedRequests.instance.clearInMemory();
+    await SavedRequests.instance.load();
+  });
+  tearDown(() => isGuestUser = wasGuest);
+
+  testWidgets('THE BOOKMARK ON AN API ROW saves under the API\'s id, and unsaves it', (WidgetTester tester) async {
+    expect(SavedRequests.idOf(_row(_shown, 'x')), _shown);
+    await _pump(tester, Scaffold(body: SaveRequestButton(askedService: _row(_shown, 'x'))), _Cubit(const <String, AskedService>{}));
+    expect(find.byIcon(Icons.bookmark_border), findsOneWidget, reason: 'an API row offers no bookmark');
+    await tester.tap(find.byType(IconButton));
+    await tester.pump();
+    expect(SavedRequests.instance.all, <String>[_shown]);
+    await tester.tap(find.byType(IconButton));
+    await tester.pump();
+    expect(SavedRequests.instance.isEmpty, isTrue);
+  });
+
+  testWidgets('«الطلبات المحفوظة» READS EACH API ID through D2, shows what is shown, and drops one that is not', (WidgetTester tester) async {
+    await SavedRequests.instance.save(_shown, ownerPhone: '');
+    await SavedRequests.instance.save(_gone, ownerPhone: '');
+    await SavedRequests.instance.save(_unreachable, ownerPhone: '');
+    final _Cubit cubit = _Cubit(<String, AskedService>{_shown: _row(_shown, 'تسريب في المطبخ')});
+    await _pump(tester, const SavedRequestsPage(), cubit);
+    expect(cubit.read.toSet(), <String>{_shown, _gone, _unreachable}, reason: 'every saved id is one D2 read');
+    expect(find.text('تسريب في المطبخ'), findsOneWidget, reason: 'the shown project is not on the page');
+    expect(SavedRequests.instance.all.toSet(), <String>{_shown, _unreachable},
+        reason: 'a project no longer shown kept its bookmark, or one whose read failed lost it');
+  });
+}

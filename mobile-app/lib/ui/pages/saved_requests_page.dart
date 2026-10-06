@@ -9,6 +9,7 @@ import '../../data/models/asked_service_model.dart';
 import '../../logic/favourites/saved_contractors.dart';
 import '../../logic/moderation/blocked_users.dart';
 import '../../logic/users_cubit/user_cubit.dart';
+import '../../main.dart' show isGuestUser, userPhone;
 import '../../styles/app_theme.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/home/animations.dart';
@@ -26,12 +27,23 @@ import 'full_asked_service_page.dart';
 ///
 /// A request whose owner has since deleted it is dropped from the list — and
 /// from the store, so it is not re-fetched on every open forever.
+///
+/// On an API build the ids are the API's own, and each is one D2 read through
+/// the board's seam: a project no longer shown — withdrawn, rejected, its
+/// customer gone — answers nothing and is dropped the same way. A blocked
+/// customer's project is NOT skipped there: the row names no customer, and the
+/// block list is keyed by phone until blocks come to the API (M1–M3) — D1
+/// leaves such projects off the board, D2 opens them.
 class SavedRequestsPage extends StatefulWidget {
   const SavedRequestsPage({Key? key}) : super(key: key);
 
   @override
   State<SavedRequestsPage> createState() => _SavedRequestsPageState();
 }
+
+/// The API's ids are uuids; a Firestore one is `customerPhone|date`.
+final RegExp _apiId =
+    RegExp(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$', caseSensitive: false);
 
 class _SavedRequestsPageState extends State<SavedRequestsPage> {
   late final UsersCubit _usersCubit;
@@ -57,13 +69,9 @@ class _SavedRequestsPageState extends State<SavedRequestsPage> {
   void _onSavedChanged() {
     if (!mounted) return;
     setState(() {
-      _requests = _requests.where((AskedService r) {
-        final String id = SavedRequests.idFor(
-          customerPhone: r.customerPhone,
-          date: r.date,
-        );
-        return SavedRequests.instance.contains(id);
-      }).toList();
+      _requests = _requests
+          .where((AskedService r) => SavedRequests.instance.contains(SavedRequests.idOf(r)))
+          .toList();
     });
   }
 
@@ -79,6 +87,24 @@ class _SavedRequestsPageState extends State<SavedRequestsPage> {
 
     final List<AskedService> loaded = <AskedService>[];
     for (final String id in ids) {
+      // The API's id: one D2 read (`loadBoardProject`). Nothing back means the
+      // project is no longer shown, and the bookmark goes, here and on the server.
+      if (_apiId.hasMatch(id)) {
+        try {
+          final AskedService? request = await _usersCubit.loadBoardProject(id);
+          if (request == null) {
+            await SavedRequests.instance.unsave(
+              id,
+              ownerPhone: isGuestUser ? '' : (userPhone ?? ''),
+            );
+            continue;
+          }
+          loaded.add(request);
+        } catch (_) {
+          // A transient failure keeps the bookmark, as below.
+        }
+        continue;
+      }
       // 'customerPhone|date'. An id that does not split is not one this build
       // wrote; skip it rather than crash the whole list on it.
       final int separator = id.indexOf('|');

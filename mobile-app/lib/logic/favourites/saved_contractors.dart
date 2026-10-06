@@ -4,6 +4,10 @@
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../data/api/api_config.dart';
+import '../../data/api/saved_api.dart';
+import '../../data/api/saved_remote.dart';
+import '../../data/models/asked_service_model.dart';
 import '../../data/web_services/users_firestore/favourites_firestore.dart';
 
 /// The contractors the person using this device has shortlisted.
@@ -30,11 +34,36 @@ class SavedIdStore extends ChangeNotifier {
   SavedIdStore({
     required String prefsKey,
     required String remoteCollection,
+    required this.kind,
+    SavedRemote? remote,
   })  : _prefsKey = prefsKey,
-        _remote = FavouritesFirestore(collection: remoteCollection);
+        _remoteCollection = remoteCollection,
+        _injectedRemote = remote;
+
+  /// The API's name for this list (`SAVED_KINDS`): `contractor`, `listing`, `request` or `property`.
+  final String kind;
 
   final String _prefsKey;
-  final FavouritesFirestore _remote;
+  final String _remoteCollection;
+  final SavedRemote? _injectedRemote;
+  SavedRemote? _chosenRemote;
+
+  /// Where the list is mirrored, chosen on first use: the API's L1–L3 on an API build, Firestore's
+  /// per-user collection otherwise. Lazily, so building a store needs neither a client nor Firebase.
+  SavedRemote get _remote => _chosenRemote ??= _injectedRemote ??
+      (ApiConfig.enabled
+          ? SavedApi.fromEnvironment(kind)
+          : FavouritesFirestore(collection: _remoteCollection));
+
+  /// The preferences key, per build. An API build keeps its list apart, because its ids are the
+  /// API's and a Firebase-era list on the same handset holds phones and document paths that name
+  /// nothing there; the server's copy, which the ETL carried over, brings it back at sign-in.
+  String get _base => ApiConfig.enabled ? '$_prefsKey.api' : _prefsKey;
+
+  /// What this build chose, for the two build tests (`test/api_build/store_choices.dart` and
+  /// `test/firestore_build_choices_test.dart`).
+  @visibleForTesting
+  Map<String, Object> get chosenStores => <String, Object>{'remote': _remote, 'prefsKey': _base};
 
   /// See [BlockedUsers.syncInterval] — same union, same reason.
   static const Duration syncInterval = Duration(hours: 24);
@@ -45,7 +74,7 @@ class SavedIdStore extends ChangeNotifier {
   /// list. Keyed per account, as [BlockedUsers] is — one unscoped key meant a
   /// shared handset's second user started with the first one's shortlist.
   String _owner = '';
-  String get _key => _owner.isEmpty ? _prefsKey : '$_prefsKey|$_owner';
+  String get _key => _owner.isEmpty ? _base : '$_base|$_owner';
   String get _syncedAtKey => '$_key|syncedAt';
 
   bool get _syncedRecently {
@@ -78,7 +107,7 @@ class SavedIdStore extends ChangeNotifier {
       // An account with no scoped list yet inherits the device's unscoped
       // one once — see [BlockedUsers.load].
       final List<String> stored = _prefs?.getStringList(_key) ??
-          (_owner.isEmpty ? null : _prefs?.getStringList(_prefsKey)) ??
+          (_owner.isEmpty ? null : _prefs?.getStringList(_base)) ??
           const <String>[];
       _saved
         ..clear()
@@ -184,6 +213,7 @@ class SavedIdStore extends ChangeNotifier {
 final SavedIdStore savedContractorsStore = SavedIdStore(
   prefsKey: 'savedContractors',
   remoteCollection: 'saved',
+  kind: 'contractor',
 );
 
 /// The listings this device has shortlisted.
@@ -194,6 +224,7 @@ final SavedIdStore savedContractorsStore = SavedIdStore(
 final SavedIdStore savedGoodsStore = SavedIdStore(
   prefsKey: 'savedGoods',
   remoteCollection: 'savedGoods',
+  kind: 'listing',
 );
 
 /// Back-compatible handle on the contractor shortlist.
@@ -243,15 +274,24 @@ abstract class SavedListings {
 final SavedIdStore savedRequestsStore = SavedIdStore(
   prefsKey: 'savedRequests',
   remoteCollection: 'savedRequests',
+  kind: 'request',
 );
 
 /// The projects shortlist, addressed the same way.
 abstract class SavedRequests {
   static SavedIdStore get instance => savedRequestsStore;
 
-  /// The id a request is saved under.
+  /// The id a request is saved under on Firestore.
   static String idFor({required String customerPhone, required String date}) =>
       '$customerPhone|$date';
+
+  /// The id this row is saved under: the API's own on an API row, [idFor] on a Firestore one, and
+  /// '' when it has neither — nothing can be saved then.
+  static String idOf(AskedService r) => r.apiId.isNotEmpty
+      ? r.apiId
+      : r.customerPhone.isEmpty || r.date.isEmpty
+          ? ''
+          : idFor(customerPhone: r.customerPhone, date: r.date);
 }
 
 /// The property listings this device has shortlisted.
@@ -261,6 +301,7 @@ abstract class SavedRequests {
 final SavedIdStore savedPropertiesStore = SavedIdStore(
   prefsKey: 'savedProperties',
   remoteCollection: 'savedProperties',
+  kind: 'property',
 );
 
 /// The property shortlist, addressed the same way.

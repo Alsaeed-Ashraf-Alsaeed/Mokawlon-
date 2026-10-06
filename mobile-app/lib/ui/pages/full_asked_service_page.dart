@@ -77,9 +77,10 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> {
   /// A row the API's public board answered (H5-0b): an address and no customer. The owner's own
   /// rows from «طلباتي» carry the phone the API stamps on them (`requestJsonFromMine`), so they are
   /// not this. On such a row the page shows no person, and hides what has no API door yet — the
-  /// shortlist and the report menu — rather than aim them at Firestore by a phone the row does not
-  /// have. The quotes draw there through the seam (H5-1b-3), the negotiation behind the store's
-  /// `negotiates` and the plan behind the row's shape (`ApplicationsSection`).
+  /// report menu — rather than aim it at Firestore by a phone the row does not have. The bookmark has
+  /// one: it saves under the API's own id through L1–L3 (`SavedRequests.idOf`). The quotes draw there
+  /// through the seam (H5-1b-3), the negotiation behind the store's `negotiates` and the plan behind
+  /// the row's shape (`ApplicationsSection`).
   bool get _isPublicApiRow =>
       widget.askedService.apiId.isNotEmpty && widget.askedService.customerPhone.isEmpty;
 
@@ -171,7 +172,7 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> {
           // Bookmarking your own request is nonsense — you already have
           // "طلباتي"; for everyone else this is how the job gets kept for
           // tomorrow's quoting session.
-          if (!_isOwner && !_isPublicApiRow)
+          if (!_isOwner)
             SaveRequestButton(askedService: widget.askedService, size: 21.r),
           if (_isOwner)
             IconButton(

@@ -38,6 +38,7 @@ import 'package:real_state/data/api/requests_api.dart';
 import 'package:real_state/data/api/requests_owner.dart';
 import 'package:real_state/data/api/requests_writes.dart';
 import 'package:real_state/data/api/reviews_api.dart';
+import 'package:real_state/data/api/saved_api.dart';
 import 'package:real_state/data/api/sponsored_ads_owner.dart';
 import 'package:real_state/data/api/sponsored_ads_writes.dart';
 import 'package:real_state/data/api/trades_api.dart';
@@ -48,6 +49,7 @@ import 'package:real_state/data/web_services/users_firestore/properties_firestor
 import 'package:real_state/data/web_services/users_firestore/sponsored_ads_firestore.dart';
 import 'package:real_state/data/web_services/users_firestore/users_firestore.dart';
 import 'package:real_state/logic/auth_cubit/auth_cubit.dart';
+import 'package:real_state/logic/favourites/saved_contractors.dart';
 import 'package:real_state/logic/listings_cubit/listings_cubit.dart';
 import 'package:real_state/logic/properties_cubit/properties_cubit.dart';
 import 'package:real_state/logic/push/push_service.dart';
@@ -87,6 +89,8 @@ const Map<String, int> _asks = <String, int>{
   'lib/main.dart': 3,
   // The build's values, not a choice: `ApiClient.fromEnvironment` reads the base URL and the build.
   'lib/data/api/api_client.dart': 2,
+  // The four shortlists' mirror and their preferences key (SAVED), both halves.
+  'lib/logic/favourites/saved_contractors.dart': 2,
 };
 
 void main() {
@@ -131,6 +135,17 @@ void main() {
       'adsWrites': isA<SponsoredAdsWritesApi>(),
       'adsOwner': isA<SponsoredAdsOwnerApi>(),
     });
+  });
+
+  test('SAVED: every shortlist mirrors to L1–L3 under the bearer, by its kind, in preferences of its own', () {
+    for (final (SavedIdStore store, String kind, String key) in <(SavedIdStore, String, String)>[
+      (savedContractorsStore, 'contractor', 'savedContractors'), (savedGoodsStore, 'listing', 'savedGoods'),
+      (savedRequestsStore, 'request', 'savedRequests'), (savedPropertiesStore, 'property', 'savedProperties'),
+    ]) {
+      final Map<String, Object> chosen = store.chosenStores;
+      expect(chosen['remote'], isA<SavedApi>().having((SavedApi a) => a.kind, 'kind', kind), reason: key);
+      expect(chosen['prefsKey'], '$key.api', reason: 'an API build\'s ids would mix with a Firebase-era list');
+    }
   });
 
   test('PUSH: the device token is filed through V1/V2, under the bearer', () {

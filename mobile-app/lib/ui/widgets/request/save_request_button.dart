@@ -36,14 +36,9 @@ class SaveRequestButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (askedService.customerPhone.isEmpty || askedService.date.isEmpty) {
-      return const SizedBox.shrink();
-    }
-
-    final String id = SavedRequests.idFor(
-      customerPhone: askedService.customerPhone,
-      date: askedService.date,
-    );
+    // The API's own id on an API row, `customerPhone|date` on a Firestore one (`idOf`).
+    final String id = SavedRequests.idOf(askedService);
+    if (id.isEmpty) return const SizedBox.shrink();
 
     return AnimatedBuilder(
       animation: SavedRequests.instance,
