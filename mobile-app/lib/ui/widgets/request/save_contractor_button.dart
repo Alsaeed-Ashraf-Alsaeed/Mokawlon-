@@ -4,6 +4,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
+import '../../../data/models/company_model.dart';
 import '../../../logic/favourites/saved_contractors.dart';
 import '../../../main.dart';
 import '../../../styles/app_theme.dart';
@@ -21,12 +22,12 @@ import '../../../styles/app_theme.dart';
 class SaveContractorButton extends StatelessWidget {
   const SaveContractorButton({
     Key? key,
-    required this.contractorPhone,
+    required this.contractor,
     this.size,
     this.onDark = false,
   }) : super(key: key);
 
-  final String contractorPhone;
+  final UserModel contractor;
   final double? size;
 
   /// Set where the button sits on the brand green rather than on a card.
@@ -34,12 +35,14 @@ class SaveContractorButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (contractorPhone.isEmpty) return const SizedBox.shrink();
+    // The API's own id on an API row, the phone on a Firestore one (`idOf`).
+    final String id = SavedContractors.idOf(contractor);
+    if (id.isEmpty) return const SizedBox.shrink();
 
     return AnimatedBuilder(
       animation: SavedContractors.instance,
       builder: (BuildContext context, Widget? _) {
-        final bool saved = SavedContractors.instance.contains(contractorPhone);
+        final bool saved = SavedContractors.instance.contains(id);
         final double dimension = size ?? 20.r;
 
         return IconButton(
@@ -52,7 +55,7 @@ class SaveContractorButton extends StatelessWidget {
           padding: EdgeInsets.zero,
           onPressed: () async {
             final bool nowSaved = await SavedContractors.instance.toggle(
-              contractorPhone,
+              id,
               // Guests save locally only; there is no account to mirror onto.
               ownerPhone: isGuestUser ? '' : (userPhone ?? ''),
             );

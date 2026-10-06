@@ -224,7 +224,7 @@ class _RatedWorkerCard extends StatelessWidget {
             top: 0,
             end: 0,
             child: SaveContractorButton(
-              contractorPhone: worker.phone,
+              contractor: worker,
               size: 16.r,
               // White reads on a photo; on the tinted no-work band it would
               // disappear.

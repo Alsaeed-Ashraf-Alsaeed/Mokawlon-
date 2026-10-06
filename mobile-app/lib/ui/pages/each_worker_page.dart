@@ -430,7 +430,7 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
           // Sits before the moderation menu, and hides itself on your own
           // profile — saving yourself to your own shortlist is nonsense.
           if (!isViewingSelf)
-            SaveContractorButton(contractorPhone: eachWorker!.phone),
+            SaveContractorButton(contractor: eachWorker!),
           ModerationMenu(
             authorPhone: eachWorker!.phone,
             authorName: eachWorker!.name,

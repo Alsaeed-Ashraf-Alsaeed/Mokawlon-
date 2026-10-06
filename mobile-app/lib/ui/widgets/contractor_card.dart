@@ -178,8 +178,7 @@ class ContractorCard extends StatelessWidget {
                   SizedBox(width: 6.w),
                 ],
                 _ratingPill(),
-                SaveContractorButton(
-                    contractorPhone: worker.phone, size: 18.r),
+                SaveContractorButton(contractor: worker, size: 18.r),
               ],
             ),
             if (worker.services.isNotEmpty) ...[

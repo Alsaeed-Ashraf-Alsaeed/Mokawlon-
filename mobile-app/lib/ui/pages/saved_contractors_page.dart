@@ -9,6 +9,7 @@ import '../../data/models/company_model.dart';
 import '../../logic/favourites/saved_contractors.dart';
 import '../../logic/moderation/blocked_users.dart';
 import '../../logic/users_cubit/user_cubit.dart';
+import '../../main.dart' show isGuestUser, userPhone;
 import '../../styles/app_theme.dart';
 import '../widgets/contractor_card.dart';
 import 'each_worker_page.dart';
@@ -23,12 +24,22 @@ import 'each_worker_page.dart';
 /// on the day they were saved.
 ///
 /// The reads are paid once and held in memory for the life of the screen.
+///
+/// On an API build the ids are the API's own, and each is one C2 read
+/// (`loadProfile`): a contractor the public can no longer see answers nothing
+/// and is dropped, here and on the server. A blocked contractor is skipped by
+/// the phone C2 publishes; one whose profile shows no phone is NOT, until
+/// blocks come to the API (M1–M3) — the block list is keyed by phone.
 class SavedContractorsPage extends StatefulWidget {
   const SavedContractorsPage({Key? key}) : super(key: key);
 
   @override
   State<SavedContractorsPage> createState() => _SavedContractorsPageState();
 }
+
+/// The API's ids are uuids; a Firestore one is the contractor's phone.
+final RegExp _apiId =
+    RegExp(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$', caseSensitive: false);
 
 class _SavedContractorsPageState extends State<SavedContractorsPage> {
   late final UsersCubit _usersCubit;
@@ -56,14 +67,14 @@ class _SavedContractorsPageState extends State<SavedContractorsPage> {
     if (!mounted) return;
     setState(() {
       _contractors = _contractors
-          .where((UserModel c) => SavedContractors.instance.contains(c.phone))
+          .where((UserModel c) => SavedContractors.instance.contains(SavedContractors.idOf(c)))
           .toList();
     });
   }
 
   Future<void> _load() async {
-    final List<String> phones = SavedContractors.instance.all;
-    if (phones.isEmpty) {
+    final List<String> ids = SavedContractors.instance.all;
+    if (ids.isEmpty) {
       setState(() {
         _contractors = <UserModel>[];
         _loading = false;
@@ -74,7 +85,28 @@ class _SavedContractorsPageState extends State<SavedContractorsPage> {
 
     try {
       final List<UserModel> loaded = <UserModel>[];
-      for (final String phone in phones) {
+      for (final String id in ids) {
+        // The API's id: one C2 read. Nothing back means the contractor is no
+        // longer shown, and the bookmark goes, here and on the server.
+        if (_apiId.hasMatch(id)) {
+          try {
+            final UserModel? worker = await _usersCubit.loadProfile(id);
+            if (worker == null) {
+              await SavedContractors.instance.unsave(
+                id,
+                ownerPhone: isGuestUser ? '' : (userPhone ?? ''),
+              );
+              continue;
+            }
+            if (worker.phone.isNotEmpty && BlockedUsers.instance.contains(worker.phone)) continue;
+            loaded.add(worker);
+          } catch (_) {
+            // A transient failure keeps the bookmark, as below.
+          }
+          continue;
+        }
+        // The contractor's phone, on a Firestore build.
+        final String phone = id;
         // A contractor who has since deleted their account, or who the user has
         // since blocked, is skipped rather than rendered as an empty card.
         if (BlockedUsers.instance.contains(phone)) continue;

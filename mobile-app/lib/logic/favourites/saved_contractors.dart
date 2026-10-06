@@ -8,6 +8,7 @@ import '../../data/api/api_config.dart';
 import '../../data/api/saved_api.dart';
 import '../../data/api/saved_remote.dart';
 import '../../data/models/asked_service_model.dart';
+import '../../data/models/company_model.dart';
 import '../../data/web_services/users_firestore/favourites_firestore.dart';
 
 /// The contractors the person using this device has shortlisted.
@@ -234,6 +235,11 @@ final SavedIdStore savedGoodsStore = SavedIdStore(
 /// nothing at the edges.
 abstract class SavedContractors {
   static SavedIdStore get instance => savedContractorsStore;
+
+  /// The id this contractor is saved under: the API's own on a row the API answered, the phone on a
+  /// Firestore one, and '' when it has neither — nothing can be saved then. An API build's directory
+  /// card carries no phone, and its profile carries both; either way the API's id is the one L2 takes.
+  static String idOf(UserModel c) => c.apiId.isNotEmpty ? c.apiId : c.phone;
 }
 
 /// The listings shortlist, addressed the same way.
