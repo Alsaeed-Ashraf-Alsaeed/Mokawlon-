@@ -13,11 +13,14 @@
 --
 -- The first word of the account name — two words when the first is «عبد» or «أبو», which begin one
 -- name in Arabic («عبد الله», «أبو محمد») — and only when it is made of LETTERS: Arabic or Latin,
--- the vowel marks and the tatweel after a first letter, words joined by a space, an apostrophe or a
--- hyphen, forty characters at most. Anything else publishes NOTHING: a name that begins with a phone
--- number, an e-mail address, a digit or a symbol, or one word longer than a name, is ''. An
--- allowlist on purpose: a denylist of what a phone or an address looks like would have to list
--- every way one can be typed, and the way it missed would be printed on a public page.
+-- the vowel and combining marks and the tatweel after a first letter, words joined by a space, an
+-- apostrophe or a hyphen, forty characters at most. A FAMILY NAME JOINED BY A HYPHEN stays out of it:
+-- an Arabic-script name splits on the hyphen («محمد-القحطاني» → «محمد»), and a Latin one is cut at a
+-- hyphen or an apostrophe followed by Al or El («Ahmed-AlQahtani» → «Ahmed»), keeping «Jean-Luc» and
+-- «O'Brien» (rev, OC-4). Anything else publishes NOTHING: a name that begins with a phone number,
+-- an e-mail address, a digit or a symbol, or one word longer than a name, is ''. An allowlist on
+-- purpose: a denylist of what a phone or an address looks like would have to list every way one
+-- can be typed, and the way it missed would be printed on a public page.
 --
 -- ## Stored, not joined
 --
@@ -45,25 +48,42 @@
 
 CREATE FUNCTION first_name_of(full_name text) RETURNS text
 LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$
-  WITH words AS (
-    SELECT regexp_split_to_array(btrim(coalesce(full_name, ''), E' \t\r\n'), E'[ \t\r\n]+') AS w
-  ), name AS (
+  WITH cleaned AS (
+    -- The direction marks a keyboard or a paste leaves in a name (LRM, RLM, ALM) say nothing about
+    -- it, and a no-break space is a space (rev, OC-4).
+    SELECT btrim(translate(replace(coalesce(full_name, ''), U&'\00A0', ' '), U&'\200E\200F\061C', ''),
+                 E' \t\r\n') AS s
+  ), words AS (
+    -- An Arabic-script name splits on a hyphen too: Arabic given names are not hyphenated, so
+    -- «محمد-القحطاني» is a first name and a family name (rev, OC-4).
+    SELECT regexp_split_to_array(s,
+             CASE WHEN s ~ '^[\u0621-\u063A\u0641-\u064A\u0671-\u06D3\u06D5]' THEN E'[ \t\r\n-]+'
+                  ELSE E'[ \t\r\n]+' END) AS w
+      FROM cleaned
+  ), first AS (
     SELECT CASE WHEN w[1] IN ('عبد', 'أبو', 'ابو') AND array_length(w, 1) >= 2
                 THEN w[1] || ' ' || w[2] ELSE w[1] END AS n
       FROM words
+  ), cut AS (
+    -- A Latin first word keeps its hyphen or apostrophe (Jean-Luc, O'Brien) but not a family name
+    -- joined by one: from a joiner followed by Al or El, in any case, it is cut («Ahmed-AlQahtani»).
+    SELECT regexp_replace(n, '[''-][AaEe][Ll].*$', '') AS n FROM first
   ), shape AS (
-    -- A word: a letter, then letters, the tatweel or the vowel marks. No digit of any script is in
-    -- either class (U+0660–0669 and U+06F0–06F9 fall outside the ranges).
-    SELECT '[A-Za-zÀ-ÖØ-öø-ÿء-غف-يٱ-ۓە]'
-           || '[A-Za-zÀ-ÖØ-öø-ÿء-غـ-ٰٟ-ۓە]*' AS word
+    -- A word: a letter, then letters, the combining marks, the tatweel or the Arabic vowel marks.
+    -- Latin: A–Z, Latin-1 (× and ÷ excluded) and Latin Extended-A (Turkish ğ, ş, ı among them);
+    -- Arabic: U+0621–063A, 0641–064A, 0671–06D3, 06D5. No digit of any script is in either class
+    -- (U+0660–0669 and U+06F0–06F9 fall outside the ranges).
+    SELECT '[A-Za-z\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u017F\u0621-\u063A\u0641-\u064A\u0671-\u06D3\u06D5]'
+           || '[A-Za-z\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u017F\u0300-\u036F\u0621-\u063A\u0640-\u065F\u0670-\u06D3\u06D5]*' AS word
   )
   SELECT CASE WHEN n ~ ('^' || word || '([ ''-]' || word || ')*$') AND length(n) <= 40 THEN n ELSE '' END
-    FROM name, shape
+    FROM cut, shape
 $$;
 
 COMMENT ON FUNCTION first_name_of(text) IS
   'The first name a project shows of its poster (0318): the first word of the account name, two '
-  'when it begins «عبد» or «أبو», and only when made of letters — anything else is the empty string.';
+  'when it begins «عبد» or «أبو», no family name joined by a hyphen, and only when made of letters — '
+  'anything else is the empty string.';
 
 ALTER TABLE requests ADD COLUMN poster_first_name text NOT NULL DEFAULT ''
   CONSTRAINT requests_poster_first_name_length CHECK (length(poster_first_name) <= 40);

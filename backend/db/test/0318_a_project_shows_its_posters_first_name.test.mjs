@@ -71,15 +71,24 @@ const asApp = async (who, sql, params = []) => {
 };
 
 describe('0318 a project shows its poster\'s first name', () => {
-  test('THE RULE: the first word, two when it begins «عبد» or «أبو», and only letters — a phone, an address, a digit or a symbol publishes nothing', async () => {
+  test('THE RULE: the first word, two when it begins «عبد» or «أبو», no family name joined by a hyphen, and only letters — a phone, an address, a digit or a symbol publishes nothing', async () => {
     const CASES = [
       ['محمد بن سعد', 'محمد'], ['  أحمد  العتيبي ', 'أحمد'], [`سارة ${SURNAME}`, 'سارة'],
       ['عبد الله الشهري', 'عبد الله'], ['أبو محمد', 'أبو محمد'], ['عبدالرحمن', 'عبدالرحمن'],
       ['José María', 'José'], ["O'Brien Sean", "O'Brien"], ['Al-Sayed Omar', 'Al-Sayed'],
       ['مُحَمَّد', 'مُحَمَّد'], ['گلناز', 'گلناز'], ['نورة\tالقحطاني', 'نورة'],
+      // A family name joined by a hyphen stays out (rev, OC-4): an Arabic-script name splits on it, a
+      // Latin one is cut at a hyphen or an apostrophe before Al or El; a hyphenated given name is kept.
+      ['Ahmed-AlQahtani Saud', 'Ahmed'], ['محمد-القحطاني', 'محمد'], ['عبد-الله-الشهري', 'عبد الله'],
+      ['Jean-Luc Picard', 'Jean-Luc'], ['Ahmed-el-Sayed', 'Ahmed'], ["Ahmed'Al-Ghamdi", 'Ahmed'],
+      ['Abdel-Rahman Ali', 'Abdel-Rahman'], ['نور-الهدى', 'نور'],
+      // Direction marks and a no-break space are not part of a name; Latin Extended-A and a
+      // decomposed accent are letters.
+      ['\u200Fمحمد القحطاني', 'محمد'], ['محمد\u00A0القحطاني', 'محمد'], ['\u200E\u061CNoura', 'Noura'],
+      ['Ağa Yılmaz', 'Ağa'], ['Jose\u0301 María', 'Jose\u0301'],
       // Nothing, rather than a guess:
       ['0552160303 فهد', ''], ['٠٥٥٥ محمد', ''], ['ali@example.com', ''], ['+966', ''], ['محمد٣', ''],
-      ['Ahmed123', ''], ['A.B', ''], ['ـــ', ''], ['ً', ''], ['عبد ٣', ''], ['-', ''], ['', ''], ['   ', ''],
+      ['Ahmed123', ''], ['A.B', ''], ['ـــ', ''], ['ً', ''], ['\u0301abc', ''], ['عبد ٣', ''], ['-', ''], ['', ''], ['   ', ''],
       [null, ''], ['ا'.repeat(41), ''],
     ];
     const got = [];

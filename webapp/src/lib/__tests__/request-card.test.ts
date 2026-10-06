@@ -189,8 +189,8 @@ describe("the card as it renders", () => {
     expect(render({ ...c, readiness: null })).not.toContain("جاهز للتسعير");
     expect(render({ ...c, isUrgent: true })).toContain("عاجل");
     expect(render({ ...c, status: "closed" })).toContain("مغلق");
-    expect(render({ ...c, poster: "سارة" })).toContain("نشره سارة");
-    expect(render({ ...c, poster: null })).not.toContain("نشره");
+    expect(render({ ...c, poster: "سارة" })).toContain("بواسطة سارة");
+    expect(render({ ...c, poster: null })).not.toContain("بواسطة");
     // «عاجل» only on an open card, as the app shows it: never beside «مغلق», «قيد التنفيذ» or «مكتمل».
     for (const status of ["closed", "inProgress", "completed"] as const) {
       const html = render({ ...c, isUrgent: true, status });
