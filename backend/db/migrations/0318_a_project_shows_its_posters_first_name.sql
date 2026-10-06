@@ -13,14 +13,16 @@
 --
 -- The first word of the account name — two words when the first is «عبد» or «أبو», which begin one
 -- name in Arabic («عبد الله», «أبو محمد») — and only when it is made of LETTERS: Arabic or Latin,
--- the vowel and combining marks and the tatweel after a first letter, words joined by a space, an
--- apostrophe or a hyphen, forty characters at most. A FAMILY NAME JOINED BY A HYPHEN stays out of it:
--- an Arabic-script name splits on the hyphen («محمد-القحطاني» → «محمد»), and a Latin one is cut at a
--- hyphen or an apostrophe followed by Al or El («Ahmed-AlQahtani» → «Ahmed»), keeping «Jean-Luc» and
--- «O'Brien» (rev, OC-4). Anything else publishes NOTHING: a name that begins with a phone number,
--- an e-mail address, a digit or a symbol, or one word longer than a name, is ''. An allowlist on
--- purpose: a denylist of what a phone or an address looks like would have to list every way one
--- can be typed, and the way it missed would be printed on a public page.
+-- read composed (NFC), the tatweel and at most three Arabic marks after each letter, words joined by
+-- a space, an apostrophe or a hyphen, forty characters at most. A FAMILY NAME JOINED BY A HYPHEN
+-- stays out of it where it can be told: a name with an Arabic letter in it splits on the hyphen
+-- («محمد-القحطاني» → «محمد», «Ali-القحطاني» → «Ali»), and a Latin one is cut at a hyphen or an
+-- apostrophe followed by Al or El («Ahmed-AlQahtani» → «Ahmed»), keeping «Jean-Luc» and «O'Brien»
+-- (rev, OC-4). A Latin family name joined otherwise («Ahmed-Hassan») cannot be told from a
+-- hyphenated given name and shows — recorded, not missed. Anything else publishes NOTHING: a name
+-- that begins with a phone number, an e-mail address, a digit or a symbol, or one word longer than
+-- a name, is ''. An allowlist on purpose: a denylist of what a phone or an address looks like would
+-- have to list every way one can be typed, and the way it missed would be printed on a public page.
 --
 -- ## Stored, not joined
 --
@@ -49,15 +51,18 @@
 CREATE FUNCTION first_name_of(full_name text) RETURNS text
 LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$
   WITH cleaned AS (
-    -- The direction marks a keyboard or a paste leaves in a name (LRM, RLM, ALM) say nothing about
-    -- it, and a no-break space is a space (rev, OC-4).
-    SELECT btrim(translate(replace(coalesce(full_name, ''), U&'\00A0', ' '), U&'\200E\200F\061C', ''),
+    -- Composed first (NFC): a decomposed «José» becomes the Latin-1 é, and a stack of combining
+    -- marks, which composes to nothing, stays outside the letters below (rev, OC-4 fix). The
+    -- direction marks a keyboard or a paste leaves in a name (LRM, RLM, ALM) say nothing about it, a
+    -- no-break space is a space, and the typographic apostrophe iOS types is an apostrophe.
+    SELECT btrim(translate(replace(normalize(coalesce(full_name, ''), NFC), U&'\00A0', ' '),
+                           U&'\2019\200E\200F\061C', ''''),
                  E' \t\r\n') AS s
   ), words AS (
-    -- An Arabic-script name splits on a hyphen too: Arabic given names are not hyphenated, so
-    -- «محمد-القحطاني» is a first name and a family name (rev, OC-4).
+    -- A name with an Arabic letter anywhere in it splits on a hyphen too: Arabic given names are not
+    -- hyphenated, so «محمد-القحطاني» and «Ali-القحطاني» are a first name and a family name (rev, OC-4).
     SELECT regexp_split_to_array(s,
-             CASE WHEN s ~ '^[\u0621-\u063A\u0641-\u064A\u0671-\u06D3\u06D5]' THEN E'[ \t\r\n-]+'
+             CASE WHEN s ~ '[\u0621-\u063A\u0641-\u064A\u0671-\u06D3\u06D5]' THEN E'[ \t\r\n-]+'
                   ELSE E'[ \t\r\n]+' END) AS w
       FROM cleaned
   ), first AS (
@@ -67,14 +72,18 @@ LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$
   ), cut AS (
     -- A Latin first word keeps its hyphen or apostrophe (Jean-Luc, O'Brien) but not a family name
     -- joined by one: from a joiner followed by Al or El, in any case, it is cut («Ahmed-AlQahtani»).
+    -- A family name joined without Al or El («Ahmed-Hassan») cannot be told from a hyphenated given
+    -- name and is kept: cutting at every hyphen would make «Jean-Luc» «Jean» (recorded, OC-4 fix).
     SELECT regexp_replace(n, '[''-][AaEe][Ll].*$', '') AS n FROM first
   ), shape AS (
-    -- A word: a letter, then letters, the combining marks, the tatweel or the Arabic vowel marks.
-    -- Latin: A–Z, Latin-1 (× and ÷ excluded) and Latin Extended-A (Turkish ğ, ş, ı among them);
-    -- Arabic: U+0621–063A, 0641–064A, 0671–06D3, 06D5. No digit of any script is in either class
-    -- (U+0660–0669 and U+06F0–06F9 fall outside the ranges).
-    SELECT '[A-Za-z\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u017F\u0621-\u063A\u0641-\u064A\u0671-\u06D3\u06D5]'
-           || '[A-Za-z\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u017F\u0300-\u036F\u0621-\u063A\u0640-\u065F\u0670-\u06D3\u06D5]*' AS word
+    -- A word: a letter, then letters or the tatweel, each followed by at most three Arabic marks
+    -- (U+064B–065F and the dagger alif U+0670: a shadda, a vowel and a dagger alif are three), so a
+    -- stack of marks cannot print a tall glyph across a card. No Latin combining mark is in it: NFC
+    -- has composed every one that makes a letter. Latin: A–Z, Latin-1 (× and ÷ excluded) and Latin
+    -- Extended-A (Turkish ğ, ş, ı among them); Arabic: U+0621–063A, 0641–064A, 0671–06D3, 06D5. No
+    -- digit of any script is in either class (U+0660–0669 and U+06F0–06F9 fall outside the ranges).
+    SELECT '[A-Za-z\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u017F\u0621-\u063A\u0641-\u064A\u0671-\u06D3\u06D5][\u064B-\u065F\u0670]{0,3}'
+           || '(?:[A-Za-z\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u017F\u0621-\u063A\u0640-\u064A\u0671-\u06D3\u06D5][\u064B-\u065F\u0670]{0,3})*' AS word
   )
   SELECT CASE WHEN n ~ ('^' || word || '([ ''-]' || word || ')*$') AND length(n) <= 40 THEN n ELSE '' END
     FROM cut, shape
@@ -82,8 +91,8 @@ $$;
 
 COMMENT ON FUNCTION first_name_of(text) IS
   'The first name a project shows of its poster (0318): the first word of the account name, two '
-  'when it begins «عبد» or «أبو», no family name joined by a hyphen, and only when made of letters — '
-  'anything else is the empty string.';
+  'when it begins «عبد» or «أبو», no family name joined by a hyphen in Arabic or led by Al or El in '
+  'Latin, and only when made of letters — anything else is the empty string.';
 
 ALTER TABLE requests ADD COLUMN poster_first_name text NOT NULL DEFAULT ''
   CONSTRAINT requests_poster_first_name_length CHECK (length(poster_first_name) <= 40);

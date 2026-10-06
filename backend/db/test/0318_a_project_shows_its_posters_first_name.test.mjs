@@ -77,15 +77,28 @@ describe('0318 a project shows its poster\'s first name', () => {
       ['عبد الله الشهري', 'عبد الله'], ['أبو محمد', 'أبو محمد'], ['عبدالرحمن', 'عبدالرحمن'],
       ['José María', 'José'], ["O'Brien Sean", "O'Brien"], ['Al-Sayed Omar', 'Al-Sayed'],
       ['مُحَمَّد', 'مُحَمَّد'], ['گلناز', 'گلناز'], ['نورة\tالقحطاني', 'نورة'],
+      ['مـحـمـد العتيبي', 'مـحـمـد'],
       // A family name joined by a hyphen stays out (rev, OC-4): an Arabic-script name splits on it, a
       // Latin one is cut at a hyphen or an apostrophe before Al or El; a hyphenated given name is kept.
       ['Ahmed-AlQahtani Saud', 'Ahmed'], ['محمد-القحطاني', 'محمد'], ['عبد-الله-الشهري', 'عبد الله'],
       ['Jean-Luc Picard', 'Jean-Luc'], ['Ahmed-el-Sayed', 'Ahmed'], ["Ahmed'Al-Ghamdi", 'Ahmed'],
       ['Abdel-Rahman Ali', 'Abdel-Rahman'], ['نور-الهدى', 'نور'],
-      // Direction marks and a no-break space are not part of a name; Latin Extended-A and a
-      // decomposed accent are letters.
+      // A name with an Arabic letter in it splits on the hyphen wherever the letter stands; a Latin
+      // family name joined otherwise cannot be told from a hyphenated given name, and shows (recorded).
+      ['Ali-القحطاني', 'Ali'], ['Ahmed-Hassan', 'Ahmed-Hassan'],
+      // Direction marks and a no-break space are not part of a name, and iOS's typographic apostrophe
+      // is an apostrophe; Latin Extended-A is letters, and a name is read composed (NFC): a decomposed
+      // accent is the Latin-1 letter, and Arabic marks come in canonical order, which draws the same.
       ['\u200Fمحمد القحطاني', 'محمد'], ['محمد\u00A0القحطاني', 'محمد'], ['\u200E\u061CNoura', 'Noura'],
-      ['Ağa Yılmaz', 'Ağa'], ['Jose\u0301 María', 'Jose\u0301'],
+      ['Ağa Yılmaz', 'Ağa'], ['Jose\u0301 María', 'Jos\u00E9'], ['O\u2019Brien Sean', "O'Brien"],
+      ['م\u0651\u064Eحمد', 'م\u064E\u0651حمد'],
+      // At most three Arabic marks after a letter — a vowel, a shadda and a dagger alif — so a stack
+      // cannot print a tall glyph across a card; no Latin combining mark is a letter (rev, OC-4 fix).
+      ['عبد الل\u0651\u0670ه', 'عبد الل\u0651\u0670ه'], ['م\u064E\u0651\u0670حمد', 'م\u064E\u0651\u0670حمد'],
+      ['م\u064E\u0651\u0670\u0670حمد', ''], ['م\u064E\u0651\u064E\u0651\u064E\u0651\u064E\u0651', ''],
+      ['A\u0301\u0302\u0303\u0304\u0305\u0306\u0307\u0308\u0309\u030A\u030B\u030C', ''], ['q\u0301', ''],
+      // A joiner that is not a space, an apostrophe or a hyphen joins nothing, and the name shows nothing.
+      ['Ahmed\u2010AlQahtani', ''], ['محمد\u200Cالقحطاني', ''],
       // Nothing, rather than a guess:
       ['0552160303 فهد', ''], ['٠٥٥٥ محمد', ''], ['ali@example.com', ''], ['+966', ''], ['محمد٣', ''],
       ['Ahmed123', ''], ['A.B', ''], ['ـــ', ''], ['ً', ''], ['\u0301abc', ''], ['عبد ٣', ''], ['-', ''], ['', ''], ['   ', ''],

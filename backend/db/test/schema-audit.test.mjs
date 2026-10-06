@@ -3386,7 +3386,7 @@ describe('a grant cannot be talked into anything', () => {
       ['ar_fold(text)', 'text', '946b8ade68d1b69f3c91a00061e95d42', 'i', 'sql', true, false, ''],
       ['complaint_digest(text,text,text,complaint_category,text,text,text,text)', 'bytea', '7788d984c44bb3f93576b43c83f354f2', 'i', 'sql', false, false, ''],
       ['complaint_phone(text)', 'text', '8057566e9044fc1cf2146bfd00f1fc84', 'i', 'plpgsql', false, false, ''],
-      ['first_name_of(text)', 'text', '17aec3e8bf98f300e2bc56f91aa4adbf', 'i', 'sql', false, false, ''],
+      ['first_name_of(text)', 'text', '8be1c6bb2cd5d4b65f033442c4ab1dbb', 'i', 'sql', false, false, ''],
       ['job_key(uuid)', 'text', 'a116845971eeaa26ce2816faa7ddc261', 'i', 'sql', false, false, ''],
       ['jsonb_key_count(jsonb)', 'integer', 'b5ac636e01124394faf94e26ecc6e5b2', 'i', 'sql', false, false, ''],
       ['message_preview(text,text)', 'text', '026f3d6ee25004a70a0f016e8c13b5fa', 'i', 'sql', false, false, ''],
