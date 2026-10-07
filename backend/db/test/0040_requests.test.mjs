@@ -499,7 +499,8 @@ describe('the board reads the way the README says it must', () => {
     assert.ok(rows.length >= 3);
     for (const r of rows) {
       assert.match(r.indexdef, / WHERE /, `${r.indexname} is not partial`);
-      assert.match(r.indexdef, /, id\)/, `${r.indexname} has no tiebreak`);
+      // Either direction: 0319 made the ones the board reads `id DESC`, to match its order.
+      assert.match(r.indexdef, /, id( DESC)?\)/, `${r.indexname} has no tiebreak`);
     }
   });
 

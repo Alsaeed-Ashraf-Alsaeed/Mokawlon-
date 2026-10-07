@@ -428,7 +428,8 @@ export async function listRequests(
   if (cursor) {
     // Two terms, not three, and see the note above for why that is sound here.
     // `(a, b) < (c, d)` is row comparison — lexicographic, and exactly the order
-    // `requests_board (published_at DESC, id)` stores.
+    // `requests_board (published_at DESC, id DESC)` stores. Until 0319 the index kept
+    // the id ASCENDING, and every page inside a run of equal dates sorted the run.
     where.push(`(b.published_at, b.id) < (${push(cursor.publishedAt)}::timestamptz,
                                           ${push(cursor.id)}::uuid)`);
   }
