@@ -413,6 +413,45 @@ test('a Firestore device token loads as legacy, with no sign-in behind it (0294)
   });
 });
 
+// ## A loaded notification is history, not news (0320)
+//
+// Firebase pushed each of these on the day it was written. The inbox trigger queued a push for every
+// row inserted, the loader's included, and `push_job` sends any unread one to a legacy device for
+// thirty days after switch day — so the worker's first claim after the load would have buzzed every
+// unread notification again. Through the loader itself, beside the device it would have buzzed.
+test('a loaded notification, unread or read, queues no push; one written in the same transaction outside the pipeline queues one (0320)', async (t) => {
+  if (needDb(t)) return;
+  await asPipeline(async () => {
+    const who = await owner(++tag);
+    const token = 'fcm-legacy-0320-'.padEnd(48, 'x');
+    write('*/notifications', [
+      { path: `users/${who}/notifications/n-unread`, id: 'n-unread',
+        data: { type: 'system', title: 'عرض سعر جديد', body: 'وصلك عرض سعر', read: false, createdAt: '2026-09-01T10:00:00Z' } },
+      { path: `users/${who}/notifications/n-read`, id: 'n-read',
+        data: { type: 'system', title: 'تمت الموافقة', body: 'تمت الموافقة على إعلانك', read: true, createdAt: '2026-09-02T10:00:00Z' } },
+    ]);
+    write('*/fcmTokens', [{ path: `users/${who}/fcmTokens/${token}`, id: token,
+                            data: { token, platform: 'android', updatedAt: '2026-09-01T10:00:00Z' } }]);
+    write('actor_push_quota', []);
+    const out = await notifications.run({ sql: db, dir, runId: await newRun('notifications'), log: () => {} });
+    assert.equal(out.loaded, 3, 'CONTROL: both notifications and the device loaded: ' + JSON.stringify(out));
+    const ids = (await db.query(
+      'SELECT n.id::text AS id FROM notifications n JOIN accounts a ON a.id = n.account_id WHERE a.phone = $1', [who]))
+      .rows.map((r) => r.id);
+    assert.equal(ids.length, 2, 'CONTROL: both fabricated notifications are rows');
+    const pushes = async (of) => Number((await db.query(
+      "SELECT count(*) FROM outbox WHERE event_type = 'notification.created' AND aggregate_id = ANY($1::text[])", [of])).rows[0].count);
+    assert.equal(await pushes(ids), 0, 'a loaded notification queued a push: the worker would buzz it a second time');
+    // CONTROL, the same recipient in the same transaction, written as anyone but the pipeline: the
+    // trigger is live, so the silence above is the guard's and not a trigger that never fires.
+    await db.query("SELECT set_config('app.role','',true)");
+    const fresh = (await db.query(
+      `INSERT INTO notifications (account_id, type, title, body)
+       SELECT id, 'system', 'إشعار جديد', 'نص' FROM accounts WHERE phone = $1 RETURNING id::text AS id`, [who])).rows[0].id;
+    assert.equal(await pushes([fresh]), 1, 'CONTROL: a notification written outside the pipeline queued no push');
+  });
+});
+
 // ## An undated project loads, last on its tab, and stops nothing (0317; rev, OC-3 MEDIUM 1)
 //
 // Every shown state needs a publication time — `requests_published_when_shown` (0317), and
