@@ -4,8 +4,9 @@
 //
 // A saved project on a row the API answered: the bookmark keys it by the API's own id — the row has
 // no customer phone, so the Firestore `phone|date` cannot be made — and «الطلبات المحفوظة» reads each
-// such id as one D2 read through the board's seam, dropping one that is no longer shown and keeping
-// one whose read failed on the way.
+// such id as one D2 read through the board's seam, several at once. One that answers nothing is left
+// off the page and its bookmark KEPT — D2 answers the same 404 for a project withdrawn and for one
+// whose customer is suspended for a week — and so is one whose read failed on the way.
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
@@ -34,9 +35,16 @@ class _Cubit extends UsersCubit {
   _Cubit(this.shown);
   final Map<String, AskedService> shown;
   final List<String> read = <String>[];
+  int _inFlight = 0;
+  /// The most reads in flight at once: 1 if the page waits for each before the next.
+  int most = 0;
   @override
   Future<AskedService?> loadBoardProject(String apiId) async {
     read.add(apiId);
+    _inFlight++;
+    if (_inFlight > most) most = _inFlight;
+    await Future<void>.delayed(const Duration(milliseconds: 2));
+    _inFlight--;
     // A read that fails on the way — the network, not the project.
     if (apiId == _unreachable) throw Exception('offline');
     return shown[apiId];
@@ -82,15 +90,18 @@ void main() {
     expect(SavedRequests.instance.isEmpty, isTrue);
   });
 
-  testWidgets('«الطلبات المحفوظة» READS EACH API ID through D2, shows what is shown, and drops one that is not', (WidgetTester tester) async {
+  testWidgets('«الطلبات المحفوظة» READS EACH API ID through D2, at once, shows what is shown, and KEEPS the bookmark of one not shown or not read', (WidgetTester tester) async {
     await SavedRequests.instance.save(_shown, ownerPhone: '');
     await SavedRequests.instance.save(_gone, ownerPhone: '');
     await SavedRequests.instance.save(_unreachable, ownerPhone: '');
     final _Cubit cubit = _Cubit(<String, AskedService>{_shown: _row(_shown, 'تسريب في المطبخ')});
     await _pump(tester, const SavedRequestsPage(), cubit);
     expect(cubit.read.toSet(), <String>{_shown, _gone, _unreachable}, reason: 'every saved id is one D2 read');
+    expect(cubit.most, 3, reason: 'the page waited for each read before the next');
     expect(find.text('تسريب في المطبخ'), findsOneWidget, reason: 'the shown project is not on the page');
-    expect(SavedRequests.instance.all.toSet(), <String>{_shown, _unreachable},
-        reason: 'a project no longer shown kept its bookmark, or one whose read failed lost it');
+    // Nothing back may be a week's suspension, which ends on its own: the bookmark stays, here and —
+    // since the store is the only way to the server's L3 — there.
+    expect(SavedRequests.instance.all.toSet(), <String>{_shown, _gone, _unreachable},
+        reason: 'a 404 or a failed read cost the guest their bookmark');
   });
 }

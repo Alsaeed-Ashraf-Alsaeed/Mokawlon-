@@ -16,3 +16,11 @@ abstract class SavedRemote {
 
   Future<void> unsave({required String ownerPhone, required String itemId});
 }
+
+/// Whether [id] is one of the API's own ids — a uuid, the only shape L2 and L3 take (they refuse
+/// anything else with a 400). A phone, or a Firestore `phone|date`, is not one: it names nothing the
+/// API serves. The one test of that shape, for the mirror, the store and the saved pages alike.
+bool isApiId(String id) => _apiId.hasMatch(id);
+
+final RegExp _apiId =
+    RegExp(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$', caseSensitive: false);

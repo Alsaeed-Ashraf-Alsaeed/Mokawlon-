@@ -81,6 +81,25 @@ void main() {
     });
   });
 
+  group('readInChunks', () {
+    test('reads five at a time, answers in the ids\' order however the reads finish, and a failed read answers null', () async {
+      int inFlight = 0;
+      int most = 0;
+      final List<String> ids = List<String>.generate(12, (int i) => 'id$i');
+      final List<String?> got = await readInChunks<String>(ids, (String id) async {
+        inFlight++;
+        if (inFlight > most) most = inFlight;
+        // Later ids in a chunk finish first, so an answer in finishing order would be out of order.
+        await Future<void>.delayed(Duration(milliseconds: 12 - int.parse(id.substring(2))));
+        inFlight--;
+        if (id == 'id7') throw Exception('offline');
+        return id == 'id3' ? null : id.toUpperCase();
+      });
+      expect(most, 5, reason: 'more or fewer than five reads were in flight at once');
+      expect(got, <String?>['ID0', 'ID1', 'ID2', null, 'ID4', 'ID5', 'ID6', null, 'ID8', 'ID9', 'ID10', 'ID11']);
+    });
+  });
+
   group('the store, through its remote', () {
     setUp(() async => SharedPreferences.setMockInitialValues(<String, Object>{}));
 

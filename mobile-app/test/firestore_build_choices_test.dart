@@ -32,6 +32,7 @@ import 'package:real_state/logic/push/push_service.dart';
 import 'package:real_state/logic/sponsored_cubit/sponsored_cubit.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/main.dart' show isGuestUser;
+import 'package:shared_preferences/shared_preferences.dart';
 
 const String _phone = '+966552160050';
 
@@ -86,6 +87,14 @@ void main() {
       expect(chosen['remote'], isA<FavouritesFirestore>().having((FavouritesFirestore f) => f.collection, 'collection', collection), reason: key);
       expect(chosen['prefsKey'], key, reason: 'a Firebase build lost the list it already holds');
     }
+  });
+
+  test('SAVED, AT LOAD: a Firebase build keeps every id it holds — a phone and a `phone|date` are its own', () async {
+    const List<String> held = <String>['+966500000001', '+966500000001|2026-01-01 10:00:00.000'];
+    SharedPreferences.setMockInitialValues(<String, Object>{'savedContractors': held});
+    savedContractorsStore.clearInMemory();
+    await savedContractorsStore.load();
+    expect(savedContractorsStore.all, held, reason: 'a Firebase build dropped ids it wrote itself');
   });
 
   test('PUSH: the device token is filed in Firestore, under the phone', () {

@@ -11,6 +11,25 @@ import '../../data/models/asked_service_model.dart';
 import '../../data/models/company_model.dart';
 import '../../data/web_services/users_firestore/favourites_firestore.dart';
 
+/// Reads [ids] [width] at a time and answers in their order — a saved page's items, one read each.
+/// Not one after another: a guest with a hundred saved items would wait a hundred round trips on a
+/// mobile network before the page drew (rev, SV-1/SV-2 LOW). Not all at once either: a phone with a
+/// hundred requests in flight is its own problem. A read that fails answers null, as nothing does.
+Future<List<T?>> readInChunks<T>(List<String> ids, Future<T?> Function(String id) read,
+    {int width = 5}) async {
+  final List<T?> out = <T?>[];
+  for (int i = 0; i < ids.length; i += width) {
+    out.addAll(await Future.wait(ids.skip(i).take(width).map((String id) async {
+      try {
+        return await read(id);
+      } catch (_) {
+        return null;
+      }
+    })));
+  }
+  return out;
+}
+
 /// The contractors the person using this device has shortlisted.
 ///
 /// The app lists 44 trades across thirteen regions. A customer who finds a
@@ -110,9 +129,14 @@ class SavedIdStore extends ChangeNotifier {
       final List<String> stored = _prefs?.getStringList(_key) ??
           (_owner.isEmpty ? null : _prefs?.getStringList(_base)) ??
           const <String>[];
+      // An API build's list holds the API's ids alone. A phone saved under the `.api` key by a build
+      // before SV-2 names nothing the API serves, never syncs, and would read Firestore's way on a
+      // saved page; it is dropped here, once (rev, SV-1/SV-2 NIT).
+      final List<String> kept = ApiConfig.enabled ? stored.where(isApiId).toList() : stored;
       _saved
         ..clear()
-        ..addAll(stored);
+        ..addAll(kept);
+      if (kept.length != stored.length) await _persist();
       notifyListeners();
     } catch (e, s) {
       debugPrint('SavedIdStore.load failed: $e');

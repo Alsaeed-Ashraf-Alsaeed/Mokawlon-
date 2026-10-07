@@ -5,11 +5,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
+import '../../data/api/saved_remote.dart';
 import '../../data/models/asked_service_model.dart';
 import '../../logic/favourites/saved_contractors.dart';
 import '../../logic/moderation/blocked_users.dart';
 import '../../logic/users_cubit/user_cubit.dart';
-import '../../main.dart' show isGuestUser, userPhone;
 import '../../styles/app_theme.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/home/animations.dart';
@@ -28,22 +28,22 @@ import 'full_asked_service_page.dart';
 /// A request whose owner has since deleted it is dropped from the list — and
 /// from the store, so it is not re-fetched on every open forever.
 ///
-/// On an API build the ids are the API's own, and each is one D2 read through
-/// the board's seam: a project no longer shown — withdrawn, rejected, its
-/// customer gone — answers nothing and is dropped the same way. A blocked
-/// customer's project is NOT skipped there: the row names no customer, and the
-/// block list is keyed by phone until blocks come to the API (M1–M3) — D1
-/// leaves such projects off the board, D2 opens them.
+/// On an API build the ids are the API's own, read five at a time, each one D2
+/// read through the board's seam. Nothing back is NOT taken for gone: D2
+/// answers the same 404 for a project withdrawn and for one whose customer is
+/// suspended for a week — rightly, a suspension must not be told from a
+/// deletion — and a suspension ends on its own. So such a project is left out of
+/// this list and its bookmark is KEPT, on the device and on the server (rev,
+/// SV-1 LOW-MEDIUM); a read that fails on the way is kept the same way. A
+/// blocked customer's project is NOT skipped there: the row names no customer,
+/// and the block list is keyed by phone until blocks come to the API (M1–M3) —
+/// D1 leaves such projects off the board, D2 opens them.
 class SavedRequestsPage extends StatefulWidget {
   const SavedRequestsPage({Key? key}) : super(key: key);
 
   @override
   State<SavedRequestsPage> createState() => _SavedRequestsPageState();
 }
-
-/// The API's ids are uuids; a Firestore one is `customerPhone|date`.
-final RegExp _apiId =
-    RegExp(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$', caseSensitive: false);
 
 class _SavedRequestsPageState extends State<SavedRequestsPage> {
   late final UsersCubit _usersCubit;
@@ -85,24 +85,19 @@ class _SavedRequestsPageState extends State<SavedRequestsPage> {
       return;
     }
 
+    // The API's ids, five D2 reads at a time (see the class's note): nothing back,
+    // or a failure, leaves the project out of this list and keeps its bookmark.
+    final List<String> apiIds = ids.where(isApiId).toList();
+    final List<AskedService?> fromApi =
+        await readInChunks<AskedService>(apiIds, _usersCubit.loadBoardProject);
+    final Map<String, AskedService?> byApiId =
+        Map<String, AskedService?>.fromIterables(apiIds, fromApi);
+
     final List<AskedService> loaded = <AskedService>[];
     for (final String id in ids) {
-      // The API's id: one D2 read (`loadBoardProject`). Nothing back means the
-      // project is no longer shown, and the bookmark goes, here and on the server.
-      if (_apiId.hasMatch(id)) {
-        try {
-          final AskedService? request = await _usersCubit.loadBoardProject(id);
-          if (request == null) {
-            await SavedRequests.instance.unsave(
-              id,
-              ownerPhone: isGuestUser ? '' : (userPhone ?? ''),
-            );
-            continue;
-          }
-          loaded.add(request);
-        } catch (_) {
-          // A transient failure keeps the bookmark, as below.
-        }
+      if (isApiId(id)) {
+        final AskedService? request = byApiId[id];
+        if (request != null) loaded.add(request);
         continue;
       }
       // 'customerPhone|date'. An id that does not split is not one this build

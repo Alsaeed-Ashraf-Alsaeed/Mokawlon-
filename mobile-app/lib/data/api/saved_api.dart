@@ -20,10 +20,8 @@ class SavedApi implements SavedRemote {
   /// The API's name for the list: `contractor`, `listing`, `request` or `property` (`SAVED_KINDS`).
   final String kind;
 
-  /// The API's ids are uuids (L2 and L3 refuse anything else with a 400). An id of another shape —
-  /// a phone or a `phone|date` saved before the switch — names nothing there, so nothing is sent.
-  static final RegExp _apiId =
-      RegExp(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$', caseSensitive: false);
+  // An id of another shape than the API's (`isApiId`) — a phone or a `phone|date` saved before the
+  // switch — names nothing there, so nothing is sent for it.
 
   @override
   Future<List<String>> fetchSaved(String ownerPhone) async {
@@ -36,7 +34,7 @@ class SavedApi implements SavedRemote {
   /// nothing, as a failed mirror always has; anything else is the store's to log.
   @override
   Future<void> save({required String ownerPhone, required String itemId}) async {
-    if (!_apiId.hasMatch(itemId)) return;
+    if (!isApiId(itemId)) return;
     try {
       await _client.sendJson('PUT', '/me/saved/$kind/$itemId', const <String, dynamic>{},
           auth: true, noContent: true);
@@ -49,7 +47,7 @@ class SavedApi implements SavedRemote {
   /// L3, which answers 204 whether or not the thing was saved.
   @override
   Future<void> unsave({required String ownerPhone, required String itemId}) async {
-    if (!_apiId.hasMatch(itemId)) return;
+    if (!isApiId(itemId)) return;
     await _client.delete('/me/saved/$kind/$itemId', auth: true);
   }
 }

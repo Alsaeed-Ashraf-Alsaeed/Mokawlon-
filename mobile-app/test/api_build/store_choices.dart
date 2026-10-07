@@ -56,6 +56,7 @@ import 'package:real_state/logic/push/push_service.dart';
 import 'package:real_state/logic/sponsored_cubit/sponsored_cubit.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/main.dart' show isGuestUser;
+import 'package:shared_preferences/shared_preferences.dart';
 
 const String _phone = '+966552160050';
 
@@ -89,8 +90,9 @@ const Map<String, int> _asks = <String, int>{
   'lib/main.dart': 3,
   // The build's values, not a choice: `ApiClient.fromEnvironment` reads the base URL and the build.
   'lib/data/api/api_client.dart': 2,
-  // The four shortlists' mirror and their preferences key (SAVED), both halves.
-  'lib/logic/favourites/saved_contractors.dart': 2,
+  // The four shortlists' mirror and their preferences key (SAVED), both halves; and the API build's
+  // one drop of an id the API cannot name, at load (SAVED, AT LOAD), both halves.
+  'lib/logic/favourites/saved_contractors.dart': 3,
 };
 
 void main() {
@@ -146,6 +148,20 @@ void main() {
       expect(chosen['remote'], isA<SavedApi>().having((SavedApi a) => a.kind, 'kind', kind), reason: key);
       expect(chosen['prefsKey'], '$key.api', reason: 'an API build\'s ids would mix with a Firebase-era list');
     }
+  });
+
+  test('SAVED, AT LOAD: an API build keeps only the API\'s ids, and writes the list back without the rest', () async {
+    // A phone or a `phone|date` under the `.api` key, as a build before SV-2 could leave one: it names
+    // nothing the API serves, never syncs, and a saved page would read it Firestore's way.
+    const String apiId = '01a0c1d2-0000-7000-8000-00000000dd01';
+    SharedPreferences.setMockInitialValues(<String, Object>{
+      'savedContractors.api': <String>['+966500000001', apiId, '+966500000001|2026-01-01 10:00:00.000'],
+    });
+    savedContractorsStore.clearInMemory();
+    await savedContractorsStore.load();
+    expect(savedContractorsStore.all, <String>[apiId], reason: 'an id the API cannot name stayed on an API build');
+    expect((await SharedPreferences.getInstance()).getStringList('savedContractors.api'), <String>[apiId],
+        reason: 'the drop was not written back, so it repeats on every launch');
   });
 
   test('PUSH: the device token is filed through V1/V2, under the bearer', () {

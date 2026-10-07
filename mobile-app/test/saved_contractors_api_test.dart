@@ -4,9 +4,10 @@
 //
 // A saved contractor on a row the API answered: the heart keys it by the API's own id — a directory
 // card has no phone, and a profile's phone is not what L2 takes — and «المفضلة» reads each such id as
-// one C2 read (`loadProfile`), dropping one no longer shown and skipping one blocked by the phone the
-// profile publishes, and keeping one whose read failed on the way. A Firestore id (a phone) still
-// reads Firestore's way.
+// one C2 read (`loadProfile`), several at once. One that answers nothing is left off the page and its
+// heart KEPT — C2 answers the same 404 for a deleted account and for one suspended for a week — as is
+// one whose read failed on the way; one blocked by the phone the profile publishes is skipped. A
+// Firestore id (a phone) still reads Firestore's way.
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
@@ -40,9 +41,16 @@ class _Cubit extends UsersCubit {
   final Map<String, UserModel> byPhone;
   final List<String> profileReads = <String>[];
   final List<String> phoneReads = <String>[];
+  int _inFlight = 0;
+  /// The most profile reads in flight at once: 1 if the page waits for each before the next.
+  int most = 0;
   @override
   Future<UserModel?> loadProfile(String address) async {
     profileReads.add(address);
+    _inFlight++;
+    if (_inFlight > most) most = _inFlight;
+    await Future<void>.delayed(const Duration(milliseconds: 2));
+    _inFlight--;
     // A read that fails on the way — the network, not the contractor.
     if (address == _unreachable) throw Exception('offline');
     return profiles[address];
@@ -108,7 +116,7 @@ void main() {
     expect(find.byType(IconButton), findsNothing);
   });
 
-  testWidgets('«المفضلة» READS EACH API ID through C2: shows the shown, drops the gone, skips the blocked, keeps the unreachable; a phone reads Firestore\'s way', (WidgetTester tester) async {
+  testWidgets('«المفضلة» READS EACH API ID through C2, at once: shows the shown, skips the blocked, and KEEPS the heart of one not shown or not read; a phone reads Firestore\'s way', (WidgetTester tester) async {
     await BlockedUsers.instance.block(_blockedPhone, ownerPhone: '');
     for (final String id in <String>[_shown, _gone, _blocked, _unreachable, _firestorePhone]) {
       await SavedContractors.instance.save(id, ownerPhone: '');
@@ -122,12 +130,15 @@ void main() {
     );
     await _pump(tester, const SavedContractorsPage(), cubit);
     expect(cubit.profileReads.toSet(), <String>{_shown, _gone, _blocked, _unreachable}, reason: 'every API id is one C2 read');
+    expect(cubit.most, 4, reason: 'the page waited for each read before the next');
     expect(cubit.phoneReads, <String>[_firestorePhone], reason: 'an API id was read as a phone, or a phone as an API id');
     expect(find.text('مؤسسة البناء الحديث'), findsOneWidget, reason: 'the shown contractor is not on the page');
     expect(find.text('مقاول فايربيس'), findsOneWidget);
     expect(find.text('مقاول محظور'), findsNothing, reason: 'a blocked contractor was shown');
-    expect(SavedContractors.instance.all.toSet(), <String>{_shown, _blocked, _unreachable, _firestorePhone},
-        reason: 'a contractor no longer shown kept the bookmark, or a blocked or unreachable one lost it');
+    // Nothing back may be a week's suspension, which ends on its own: every heart stays, here and —
+    // since the store is the only way to the server's L3 — there.
+    expect(SavedContractors.instance.all.toSet(), <String>{_shown, _gone, _blocked, _unreachable, _firestorePhone},
+        reason: 'a 404, a block or a failed read cost the guest their heart');
 
     // Unsaving one while the page is open drops that row alone: the rest are matched by their own id.
     await SavedContractors.instance.unsave(_firestorePhone, ownerPhone: '');

@@ -5,11 +5,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
+import '../../data/api/saved_remote.dart';
 import '../../data/models/company_model.dart';
 import '../../logic/favourites/saved_contractors.dart';
 import '../../logic/moderation/blocked_users.dart';
 import '../../logic/users_cubit/user_cubit.dart';
-import '../../main.dart' show isGuestUser, userPhone;
 import '../../styles/app_theme.dart';
 import '../widgets/contractor_card.dart';
 import 'each_worker_page.dart';
@@ -25,21 +25,21 @@ import 'each_worker_page.dart';
 ///
 /// The reads are paid once and held in memory for the life of the screen.
 ///
-/// On an API build the ids are the API's own, and each is one C2 read
-/// (`loadProfile`): a contractor the public can no longer see answers nothing
-/// and is dropped, here and on the server. A blocked contractor is skipped by
-/// the phone C2 publishes; one whose profile shows no phone is NOT, until
-/// blocks come to the API (M1–M3) — the block list is keyed by phone.
+/// On an API build the ids are the API's own, read five at a time, each one C2
+/// read (`loadProfile`). Nothing back is NOT taken for gone: C2 answers the
+/// same 404 for a deleted account and for one suspended for a week — rightly, a
+/// suspension must not be told from a deletion — and a suspension ends on its
+/// own. So such a contractor is left out of this list and the heart is KEPT, on
+/// the device and on the server (rev, SV-2 LOW-MEDIUM); a read that fails on the
+/// way is kept the same way. A blocked contractor is skipped by the phone C2
+/// publishes; one whose profile shows no phone is NOT, until blocks come to the
+/// API (M1–M3) — the block list is keyed by phone.
 class SavedContractorsPage extends StatefulWidget {
   const SavedContractorsPage({Key? key}) : super(key: key);
 
   @override
   State<SavedContractorsPage> createState() => _SavedContractorsPageState();
 }
-
-/// The API's ids are uuids; a Firestore one is the contractor's phone.
-final RegExp _apiId =
-    RegExp(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$', caseSensitive: false);
 
 class _SavedContractorsPageState extends State<SavedContractorsPage> {
   late final UsersCubit _usersCubit;
@@ -84,25 +84,21 @@ class _SavedContractorsPageState extends State<SavedContractorsPage> {
     }
 
     try {
+      // The API's ids, five C2 reads at a time (see the class's note): nothing back,
+      // or a failure, leaves the contractor out of this list and keeps the heart.
+      final List<String> apiIds = ids.where(isApiId).toList();
+      final List<UserModel?> fromApi =
+          await readInChunks<UserModel>(apiIds, _usersCubit.loadProfile);
+      final Map<String, UserModel?> byApiId =
+          Map<String, UserModel?>.fromIterables(apiIds, fromApi);
+
       final List<UserModel> loaded = <UserModel>[];
       for (final String id in ids) {
-        // The API's id: one C2 read. Nothing back means the contractor is no
-        // longer shown, and the bookmark goes, here and on the server.
-        if (_apiId.hasMatch(id)) {
-          try {
-            final UserModel? worker = await _usersCubit.loadProfile(id);
-            if (worker == null) {
-              await SavedContractors.instance.unsave(
-                id,
-                ownerPhone: isGuestUser ? '' : (userPhone ?? ''),
-              );
-              continue;
-            }
-            if (worker.phone.isNotEmpty && BlockedUsers.instance.contains(worker.phone)) continue;
-            loaded.add(worker);
-          } catch (_) {
-            // A transient failure keeps the bookmark, as below.
-          }
+        if (isApiId(id)) {
+          final UserModel? worker = byApiId[id];
+          if (worker == null) continue;
+          if (worker.phone.isNotEmpty && BlockedUsers.instance.contains(worker.phone)) continue;
+          loaded.add(worker);
           continue;
         }
         // The contractor's phone, on a Firestore build.
