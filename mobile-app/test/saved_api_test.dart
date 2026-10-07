@@ -4,6 +4,7 @@
 // store mirrors through whatever remote it holds, and only for somebody signed in.
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -82,9 +83,14 @@ void main() {
   });
 
   group('readInChunks', () {
-    test('reads five at a time, answers in the ids\' order however the reads finish, and a failed read answers null', () async {
+    test('reads five at a time, answers in the ids\' order however the reads finish, and a failed read answers null and is logged', () async {
       int inFlight = 0;
       int most = 0;
+      // A failed read is logged as well as answered null, so a parse error in one row shows in a debug run.
+      final List<String> logged = <String>[];
+      final DebugPrintCallback was = debugPrint;
+      addTearDown(() => debugPrint = was);
+      debugPrint = (String? message, {int? wrapWidth}) => logged.add(message ?? '');
       final List<String> ids = List<String>.generate(12, (int i) => 'id$i');
       final List<String?> got = await readInChunks<String>(ids, (String id) async {
         inFlight++;
@@ -97,6 +103,9 @@ void main() {
       });
       expect(most, 5, reason: 'more or fewer than five reads were in flight at once');
       expect(got, <String?>['ID0', 'ID1', 'ID2', null, 'ID4', 'ID5', 'ID6', null, 'ID8', 'ID9', 'ID10', 'ID11']);
+      // Every entry but the stack (debugPrintStack prints it as one entry, frames from '#0').
+      expect(logged.where((String line) => !line.startsWith('#')).toList(), <String>['readInChunks: a read failed: Exception: offline'],
+          reason: 'the failed read was not logged once, or something else was logged — the read that answered null included');
     });
   });
 

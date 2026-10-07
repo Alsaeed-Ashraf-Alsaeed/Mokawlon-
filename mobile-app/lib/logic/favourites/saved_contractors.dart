@@ -14,7 +14,8 @@ import '../../data/web_services/users_firestore/favourites_firestore.dart';
 /// Reads [ids] [width] at a time and answers in their order — a saved page's items, one read each.
 /// Not one after another: a guest with a hundred saved items would wait a hundred round trips on a
 /// mobile network before the page drew (rev, SV-1/SV-2 LOW). Not all at once either: a phone with a
-/// hundred requests in flight is its own problem. A read that fails answers null, as nothing does.
+/// hundred requests in flight is its own problem. A read that fails answers null, as nothing does —
+/// one bad row must not blank the page — and is logged, so a parse error shows in a debug run.
 Future<List<T?>> readInChunks<T>(List<String> ids, Future<T?> Function(String id) read,
     {int width = 5}) async {
   final List<T?> out = <T?>[];
@@ -22,7 +23,9 @@ Future<List<T?>> readInChunks<T>(List<String> ids, Future<T?> Function(String id
     out.addAll(await Future.wait(ids.skip(i).take(width).map((String id) async {
       try {
         return await read(id);
-      } catch (_) {
+      } catch (e, s) {
+        debugPrint('readInChunks: a read failed: $e');
+        debugPrintStack(stackTrace: s);
         return null;
       }
     })));
@@ -44,8 +47,9 @@ Future<List<T?>> readInChunks<T>(List<String> ids, Future<T?> Function(String id
 ///   would cost a read each and flicker on every rebuild.
 /// * It works offline and for guests, who can browse the directory and so are
 ///   exactly the people most likely to want to keep a name.
-/// * It is mirrored to Firestore so a shortlist survives a new device, but a
-///   failed mirror never costs the save on this device.
+/// * It is mirrored to the server — the API's L1–L3 on an API build, Firestore
+///   otherwise — so a shortlist survives a new device, but a failed mirror
+///   never costs the save on this device.
 ///
 /// A singleton rather than a cubit: the directory, the carousels and the
 /// contractor profile all consult it, and some of them from widgets with no
@@ -106,8 +110,9 @@ class SavedIdStore extends ChangeNotifier {
 
   SharedPreferences? _prefs;
 
-  /// Saved phones, newest first is not preserved — this is a set, and the
-  /// shortlist screen orders by whatever the directory hands back.
+  /// The saved ids: the API's own on an API build, and on a Firestore one what
+  /// each store's doc says it keys by. Newest first is not preserved — this is
+  /// a set, and the shortlist screen orders by whatever the directory hands back.
   List<String> get all => List<String>.unmodifiable(_saved);
 
   bool get isEmpty => _saved.isEmpty;
@@ -234,7 +239,8 @@ class SavedIdStore extends ChangeNotifier {
   }
 }
 
-/// The contractors this device has shortlisted. Keyed by phone.
+/// The contractors this device has shortlisted. Keyed by phone on a Firestore
+/// build, and by the API's own id on an API build ([SavedContractors.idOf]).
 final SavedIdStore savedContractorsStore = SavedIdStore(
   prefsKey: 'savedContractors',
   remoteCollection: 'saved',
@@ -246,6 +252,8 @@ final SavedIdStore savedContractorsStore = SavedIdStore(
 /// Keyed by `ownerPhone|date`, because a listing's date is only unique within
 /// its own seller's subcollection — two people can post at the same
 /// millisecond, and a bare date would let one person's save shadow another's.
+/// That was the goods-era key: a Firestore build now keys it by the bare
+/// listing id ([SavedListings]), and an API build by the API's own id.
 final SavedIdStore savedGoodsStore = SavedIdStore(
   prefsKey: 'savedGoods',
   remoteCollection: 'savedGoods',
@@ -300,7 +308,8 @@ abstract class SavedListings {
 /// could save listings, but the contractor scrolling the projects feed in the
 /// evening had no way to keep the two jobs worth pricing. Keyed exactly like
 /// the listings shortlist, and for the same reason — a request's date is only
-/// unique within its own customer's subcollection.
+/// unique within its own customer's subcollection. An API build keys it by the
+/// API's own id instead ([SavedRequests.idOf]).
 final SavedIdStore savedRequestsStore = SavedIdStore(
   prefsKey: 'savedRequests',
   remoteCollection: 'savedRequests',
@@ -327,7 +336,8 @@ abstract class SavedRequests {
 /// The property listings this device has shortlisted.
 ///
 /// Keyed by the **bare document id** — `properties` is a top-level collection,
-/// so unlike goods and requests the id needs no owner prefix to be unique.
+/// so unlike goods and requests the id needs no owner prefix to be unique. An
+/// API build keys it by the API's own id.
 final SavedIdStore savedPropertiesStore = SavedIdStore(
   prefsKey: 'savedProperties',
   remoteCollection: 'savedProperties',

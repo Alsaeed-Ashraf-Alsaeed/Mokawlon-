@@ -19,14 +19,16 @@ import 'full_asked_service_page.dart';
 /// "الطلبات المحفوظة" — the projects this device has bookmarked.
 ///
 /// Built exactly like [SavedContractorsPage] and costed the same way: the
-/// bookmark list is a set of `customerPhone|date` ids held locally, so opening
-/// this screen costs **one read per saved request and nothing else** — no
-/// query, no index, no cursor. Ids rather than copies for the same reason too:
-/// a request whose owner edits it, closes it or gets more offers shows up here
-/// current, not frozen as it was on the evening it was saved.
+/// bookmark list is a set of ids held locally (`customerPhone|date` on a
+/// Firestore build), so opening this screen costs **one read per saved request
+/// and nothing else** — no query, no index, no cursor. Ids rather than copies
+/// for the same reason too: a request whose owner edits it, closes it or gets
+/// more offers shows up here current, not frozen as it was on the evening it
+/// was saved.
 ///
-/// A request whose owner has since deleted it is dropped from the list — and
-/// from the store, so it is not re-fetched on every open forever.
+/// On a Firestore build, a request whose owner has since deleted it is dropped
+/// from the list — and from the store, so it is not re-fetched on every open
+/// forever.
 ///
 /// On an API build the ids are the API's own, read five at a time, each one D2
 /// read through the board's seam. Nothing back is NOT taken for gone: D2

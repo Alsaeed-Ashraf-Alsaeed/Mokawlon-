@@ -16,12 +16,12 @@ import 'each_worker_page.dart';
 
 /// "المفضلة" — the contractors this device has shortlisted.
 ///
-/// The shortlist itself is just a set of phone numbers held locally, so opening
-/// this screen costs **one read per saved contractor and nothing else** — no
-/// query, no index, no cursor. That is the whole reason the list is stored as
-/// ids rather than as denormalised copies: a contractor who changes their name,
-/// rate or availability shows up here correct, instead of frozen as they were
-/// on the day they were saved.
+/// The shortlist itself is just a set of ids held locally (phone numbers on a
+/// Firestore build), so opening this screen costs **one read per saved
+/// contractor and nothing else** — no query, no index, no cursor. That is the
+/// whole reason the list is stored as ids rather than as denormalised copies: a
+/// contractor who changes their name, rate or availability shows up here
+/// correct, instead of frozen as they were on the day they were saved.
 ///
 /// The reads are paid once and held in memory for the life of the screen.
 ///
