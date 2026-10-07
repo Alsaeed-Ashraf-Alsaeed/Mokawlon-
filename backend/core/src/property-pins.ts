@@ -87,8 +87,9 @@
 // measured as the owner is a plan for a role the API never uses.
 //
 // The unbounded case is unaffected and cheap: no bbox means no `<@`, so
-// `properties_strip (posted_at DESC, id)` serves it in 29 buffers, and that is
-// exactly today's production shape.
+// `properties_strip` serves it — 29 buffers, measured while its tiebreak still ran
+// ascending; `0321` turned it to `(posted_at DESC, id DESC)`, the order this reads —
+// and that is exactly today's production shape.
 //
 // (My first attempt at this measurement was worthless twice over, and both are
 // worth recording. The fixture drove longitude and latitude from one counter, so

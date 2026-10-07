@@ -421,13 +421,13 @@ describe('the board pages over real rows, and an unpriced listing is not free', 
     }
   });
 
-  test('listings_strip (0217) exists with exactly the board\'s four conditions, ordered as H2 and the sitemap order', async (t) => {
+  test('listings_strip (0217, 0321) exists with exactly the board\'s four conditions, ordered as H2 and the sitemap order, the tiebreak included', async (t) => {
     if (needDb(t)) return;
     const { rows } = await client!.query(
       `SELECT indexdef FROM pg_indexes WHERE tablename = 'listings' AND indexname = 'listings_strip'`);
     assert.equal(rows.length, 1, 'listings_strip is gone: H2 and the sitemap fall back to a Seq Scan (0217)');
     assert.equal(rows[0].indexdef,
-      "CREATE INDEX listings_strip ON public.listings USING btree (posted_at DESC, id) "
+      "CREATE INDEX listings_strip ON public.listings USING btree (posted_at DESC, id DESC) "
       + "WHERE ((status = 'approved'::moderation_status) AND is_active AND owner_visible AND (deleted_at IS NULL))");
   });
 

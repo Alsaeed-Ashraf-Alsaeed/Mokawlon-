@@ -782,6 +782,14 @@ describe('the nullable price reaches a database that already exists', () => {
       await db.query(`CREATE INDEX properties_board_price_desc
         ON properties (offer_group, price DESC NULLS LAST, id)
         WHERE status='approved' AND is_active AND owner_visible AND deleted_at IS NULL`);
+      // 3. And what `0321` later does to the same two, as an old database runs it after 0196:
+      //    the tiebreak turns to the id DESCENDING, the order G1 reads.
+      await db.query('DROP INDEX properties_board_price, properties_board_price_desc');
+      await db.query(`CREATE INDEX properties_board_price ON properties (offer_group, price, id DESC)
+        WHERE status='approved' AND is_active AND owner_visible AND deleted_at IS NULL`);
+      await db.query(`CREATE INDEX properties_board_price_desc
+        ON properties (offer_group, price DESC NULLS LAST, id DESC)
+        WHERE status='approved' AND is_active AND owner_visible AND deleted_at IS NULL`);
 
       // AGREEMENT WITH A FRESH BUILD, not a number moving the right way — the
       // acceptance criterion `mokawlon-fa` set for `0195` and the one that

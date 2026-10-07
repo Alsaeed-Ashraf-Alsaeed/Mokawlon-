@@ -17,12 +17,14 @@
 // `listings.price` is NULLABLE with no default, so "no price stated" is already
 // an absence rather than a zero. Both indexes exist and have since `7828099`:
 //
-//     listings_board_price        (offer_group, price, id)
-//     listings_board_price_desc   (offer_group, price DESC NULLS LAST, id)
+//     listings_board_price        (offer_group, price, id DESC)
+//     listings_board_price_desc   (offer_group, price DESC NULLS LAST, id DESC)
 //
 // whose commit message is "Unpriced is not free, and the number cannot
 // contradict the words", and whose comment says the index "matches the order it
 // serves". `0030` says the same thing again for `rating_score DESC NULLS LAST`.
+// (Its price did; its tiebreak ran ascending until `0321`, so the unpriced tail,
+// ordered by the id alone, was sorted whole on every page of it.)
 //
 // So this board reads the raw column, sorts on it in both directions, and skips
 // the six commits `properties` spent on a sentinel and a missing descending
@@ -458,6 +460,7 @@ export const STRIP_MAX = 24;
  * 20,000 live listings (6c audit) — a Seq Scan of 41,255 buffers, 83.7 ms. `0217`
  * adds `listings_strip (posted_at DESC, id)`, partial on the board's four
  * conditions, and the same read became 83 buffers, 0.2 ms, as the app role.
+ * (`0321` turned its tiebreak to `id DESC`, the order this reads.)
  * `listingSitemap` below orders the same way and rides it too.
  *
  * WHAT THE STRIP DOES NOT DO IS RE-DECIDE LIVENESS. `listings_live` carries

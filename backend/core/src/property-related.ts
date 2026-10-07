@@ -38,7 +38,8 @@
 // deliberately does not filter on, so the strip read every live row and top-N
 // sorted it: 20,000 rows and 1,779 buffers to return six. `0197` adds
 // `properties_strip (posted_at DESC, id)` over the same partial predicate and
-// takes it to 7 rows and 3 buffers.
+// takes it to 7 rows and 3 buffers. (`0321` turned its tiebreak to `id DESC`,
+// the order G2 reads: inside a run of equal dates the ascending one sorted the run.)
 //
 // The rail looks like it wants the mirror of that — an index on its three match
 // columns plus the date — and measured, that index makes it six times worse:
@@ -165,8 +166,9 @@ export async function propertySitemap(
  *
  * AND IT NEEDS NO NEW INDEX, which is the part worth checking before writing a
  * migration. Bound values turn the match into an index condition, and
- * `properties_board_type (offer_group, property_type, posted_at DESC, id)` —
- * built for G1 — already provides both the condition and the ordering. 2f
+ * `properties_board_type (offer_group, property_type, posted_at DESC, id DESC)` —
+ * built for G1, its tiebreak turned by `0321` to the order G1 and this read —
+ * already provides both the condition and the ordering. 2f
  * proposed an application change plus an index and I measured the index out: the
  * existing one serves it, and `0197`'s note that the board's four "serve G1
  * alone" is wrong in the direction that saves work.
