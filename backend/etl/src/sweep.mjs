@@ -24,7 +24,9 @@
 //  - (corrected in 18a, mokawlon-a0) this used to say the property sweep also retires a
 //    non-wanted property with NO licence expiry. None can exist: `properties_check1`
 //    (validated) requires a licence date on every non-wanted property, and the loader
-//    quarantines a row without one. The sweep's `ad_license_expiry IS NULL` arm is dead.
+//    quarantines a row the check refuses, as `unlicensed_advert`. The sweep's
+//    `ad_license_expiry IS NULL` arm is dead. (Until rev's PL finding the second half was
+//    false: nothing quarantined such a row, the INSERT threw, and the load rolled back.)
 //
 // Run INSIDE the load transaction and before the verifiers, so the checks see what will be
 // committed. L6 (sponsored adverts) compares `is_active` with the source, and accepts

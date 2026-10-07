@@ -1052,7 +1052,10 @@ export const propertiesMatchSource = fidelity({
   compare: (r, d) => [
     ['legacy_key', r.legacy_key, d.id ?? r.legacy_key],
     ['title', r.title, String(d.title ?? '').slice(0, 200)],
-    ['status', r.status, d.status || 'pending'],
+    // As the app reads it, written out rather than imported from the loader, for the reason the
+    // price line below gives: a trimmed name the type lists, and pending for anything else.
+    ['status', r.status, ['pending', 'approved', 'rejected'].includes(String(d.status ?? '').trim())
+      ? String(d.status).trim() : 'pending'],
     ['property_type', r.property_type, d.propertyType || null],
     ['offer_type', r.offer_type, d.offerType || null],
     ['offer_group', r.offer_group, d.offerGroup || null],

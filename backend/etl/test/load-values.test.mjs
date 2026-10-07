@@ -184,6 +184,99 @@ test('properties: a reviewed or decided row with no review time loads with a sta
   });
 });
 
+// ## An advert REGA's check refuses is parked, and the load goes on (rev, PL)
+//
+// `properties_check1` wants, on every advert that is not a `wanted`, a licence number, a licence
+// expiry and, for a broker or an agent, a FAL licence number. The loader passed what Firestore held,
+// the INSERT threw 23514, and in a load that is one transaction that rolled back EVERY collection —
+// while sweep.mjs said the loader quarantined such a row. rev's five shapes, each alone in its own
+// rolled-back transaction so one cannot hide another, and the two that must still load.
+const SALE = (who, id) => ({ ownerPhone: who, title: `شقة ${id} للبيع`, propertyType: 'apartment',
+                             offerType: 'sale', offerGroup: 'sale', adLicenseNumber: '7200000001',
+                             adLicenseExpiry: '2027-12-31' });
+const LICENCE_SHAPES = [
+  ['an approved advert with no expiry field', { status: 'approved', adLicenseExpiry: undefined }, /expiry missing/],
+  ['a pending advert with an empty expiry', { status: 'pending', adLicenseExpiry: '' }, /expiry empty/],
+  ['a rejected advert with its expiry in words', { status: 'rejected', adLicenseExpiry: 'قريبًا' }, /expiry unreadable \("قريبًا"\)/],
+  ['an approved advert with an expiry and no number', { status: 'approved', adLicenseNumber: undefined }, /licence number missing/],
+  ['an approved broker with no FAL number', { status: 'approved', advertiserRole: 'broker' }, /advertiser broker, FAL licence number missing/],
+  ['a licensed sale', { status: 'approved' }, null],
+  ['a wanted post with no licence', { status: 'approved', offerType: 'wantedBuy', offerGroup: 'wanted',
+                                       adLicenseNumber: undefined, adLicenseExpiry: undefined }, null],
+];
+for (const [name, over, detail] of LICENCE_SHAPES) {
+  test(`properties: ${name} ${detail ? 'is parked as unlicensed_advert, and the load goes on' : 'loads'} (rev, PL)`, async (t) => {
+    if (needDb(t)) return;
+    await asPipeline(async () => {
+      const who = await owner(++tag);
+      const data = Object.fromEntries(Object.entries({ ...SALE(who, tag), ...over }).filter(([, v]) => v !== undefined));
+      write('properties', [{ path: 'properties/licence', id: 'licence', data }]);
+      write('*/goods', []);
+      const out = await properties.run({ sql: db, dir, runId: await newRun('properties'), log: () => {} });
+      assert.deepEqual([out.loaded, out.quarantined], detail ? [0, 1] : [1, 0], JSON.stringify(out));
+      const parked = (await db.query(
+        "SELECT reason, detail FROM migration_quarantine WHERE collection = 'properties' AND source_path = 'properties/licence'")).rows;
+      assert.deepEqual(parked.map((r) => r.reason), detail ? ['unlicensed_advert'] : []);
+      if (detail) assert.match(parked[0].detail, detail);
+    });
+  });
+}
+
+// And ONLY that refusal is parked. Any other still stops the load, loudly, as it did: a quarantine
+// that swallowed every error would turn a broken loader into a quiet one.
+for (const [name, over, code] of [
+  ['another CHECK (a title too short)', { title: 'شقة' }, '23514'],
+  ['a foreign key (an offer pair the catalogue lacks)', { offerType: 'sale', offerGroup: 'rent' }, '23503'],
+]) {
+  test(`properties: ${name} still stops the load — only properties_check1 is parked (rev, PL)`, async (t) => {
+    if (needDb(t)) return;
+    await asPipeline(async () => {
+      const who = await owner(++tag);
+      write('properties', [{ path: 'properties/other', id: 'other', data: { ...SALE(who, tag), status: 'approved', ...over } }]);
+      write('*/goods', []);
+      await assert.rejects(properties.run({ sql: db, dir, runId: await newRun('properties'), log: () => {} }),
+        (e) => e.code === code, `${name} was parked or swallowed instead of stopping the load`);
+    });
+  });
+}
+
+// ## A property's enum values load as the app read them (rev, PL)
+//
+// The status, the deal status and the advertiser's role are cast in the INSERT, so a value the type
+// does not list failed it with 22P02 and rolled back the whole load. The app trims the field and
+// falls back — pending, available, owner — for anything it does not name, so the loader does the
+// same and flags the row, and L4 expects the status the app showed.
+test('properties: an unknown status, deal status or role loads as the app read it, flagged; known ones load as themselves, trimmed (rev, PL)', async (t) => {
+  if (needDb(t)) return;
+  await asPipeline(async () => {
+    const who = await owner(++tag);
+    const base = LOADERS.properties.data(who, 'enum');
+    const ROWS = [
+      ['unknown', { status: 'active', dealStatus: 'sold', advertiserRole: 'developer' }],
+      ['known', { status: ' approved ', dealStatus: 'reserved', advertiserRole: 'broker' }],
+    ];
+    write('properties', ROWS.map(([id, d]) => ({ path: `properties/${id}`, id, data: { ...base, ...d } })));
+    write('*/goods', []);
+    const out = await properties.run({ sql: db, dir, runId: await newRun('properties'), log: () => {} });
+    assert.equal(out.loaded, 2, 'both loaded, and neither stopped the load: ' + JSON.stringify(out));
+    assert.equal(out.flags.get('enum_value_unknown'), 1, 'the unknown row is flagged once, the known one not');
+    const { rows } = await db.query(
+      `SELECT split_part(m.source_path, '/', 2) AS id, p.status::text AS status, p.deal_status::text AS deal,
+              p.advertiser_role::text AS role
+         FROM migration_id_map m JOIN properties p ON p.id = m.entity_id
+        WHERE m.entity = 'properties' AND m.source_path = ANY($1) ORDER BY 1`, [ROWS.map(([id]) => `properties/${id}`)]);
+    assert.deepEqual(rows, [
+      { id: 'known', status: 'approved', deal: 'reserved', role: 'broker' },
+      { id: 'unknown', status: 'pending', deal: 'available', role: 'owner' },
+    ]);
+    const statusMismatch = (row, data) => propertiesMatchSource.compare(row, data, { path: 'properties/z', id: 'z' })
+      .filter(([label, got, want]) => label === 'status' && got != want);   // eslint-disable-line eqeqeq
+    assert.deepEqual(statusMismatch({ status: 'pending' }, { status: 'active' }), [], 'L4 refused the status the app showed');
+    assert.deepEqual(statusMismatch({ status: 'approved' }, { status: ' approved ' }), []);
+    assert.equal(statusMismatch({ status: 'pending' }, { status: 'approved' }).length, 1, 'L4 accepted a lost approval');
+  });
+});
+
 // ## A listing's enum wire values load as their labels
 //
 // Firestore holds `condition: 'new'` for «جديد» — the wire name both clients write — and

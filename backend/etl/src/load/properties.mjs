@@ -32,11 +32,13 @@ export const entities = ['properties'];
 export const targets = ['properties', 'property_images'];
 export const after = ['accounts'];
 export const REASONS_HERE = ['orphan_advert',
-                             'location_unresolved'];
+                             'location_unresolved',
+                             'unlicensed_advert'];
 
 export const FLAGS_HERE = [
   'city_unmapped',
   'district_unmapped',
+  'enum_value_unknown',
   'review_time_assumed',
   'sentinel_city',
   'under_photo_floor',
@@ -53,6 +55,25 @@ export function catalogueKeys(data) {
     offerType: data.offerType || null,
     offerGroup: data.offerGroup || null,
   };
+}
+
+/**
+ * THE ENUM COLUMNS, READ AS THE APP READS THEM (rev, PL). Each is cast in the INSERT, and a value
+ * the type does not list fails the cast with 22P02 — which, in a load that is one transaction,
+ * rolled back every collection. The app trims the field and falls back for anything it does not
+ * name (`_statusFrom` → pending, `_dealStatusFrom` → available, `_roleFrom` → owner, in
+ * `property_model.dart`), so a Firestore document can carry a value nobody ever noticed. The loader
+ * takes the same fallback, so the row loads showing what the app showed, and is flagged.
+ */
+export const ENUM_FALLBACK = {
+  status: { values: ['pending', 'approved', 'rejected'], fallback: 'pending' },
+  deal_status: { values: ['available', 'reserved', 'closed'], fallback: 'available' },
+  advertiser_role: { values: ['owner', 'broker', 'agent'], fallback: 'owner' },
+};
+export function asTheAppReadsIt(column, value) {
+  const { values, fallback } = ENUM_FALLBACK[column];
+  const raw = value === undefined || value === null ? '' : String(value).trim();
+  return values.includes(raw) ? { value: raw, unknown: false } : { value: fallback, unknown: raw !== '' };
 }
 
 export async function run({ sql, dir, runId, log }) {
@@ -113,20 +134,36 @@ export async function run({ sql, dir, runId, log }) {
     // It once dropped the reviewer when there was no date, and a REJECTED row was then left with
     // neither, which `properties_check3` refuses — and one such document threw out of this loop
     // and stopped every property loading (rev, S-2 F1).
-    const status = data.status || 'pending';
+    const status = asTheAppReadsIt('status', data.status).value;
+    const dealStatus = asTheAppReadsIt('deal_status', data.dealStatus);
+    const role = asTheAppReadsIt('advertiser_role', data.advertiserRole);
+    if (asTheAppReadsIt('status', data.status).unknown || dealStatus.unknown || role.unknown) {
+      q.flag('enum_value_unknown');
+    }
     const reviewer = byPhone.get(data.reviewedBy) ?? null;
     const recorded = parseDate(data.reviewedAt);
     const needsTime = reviewer !== null || status !== 'pending';
     const reviewedAt = recorded ?? (needsTime ? (posted ?? UNDATED_PHOTO_AT) : null);
     if (recorded === null && needsTime) q.flag('review_time_assumed');
-    const row = await insertRow(sql, 'properties', {
+    // REGA'S RULE IS THE DATABASE'S TO APPLY, NOT RESTATED HERE (rev, PL). `properties_check1`
+    // wants, on every advert that is not a `wanted`, a licence number, a licence expiry, and an
+    // owner or a FAL licence number — and it reads the columns AFTER `insertRow` has left a missing
+    // number or FAL to the column's '' and a missing role to its 'owner', with SQL's three-valued
+    // logic on top. A copy of that in this file would drift from it. So the row is tried inside a
+    // savepoint, and the refusal BY NAME is what parks it: the database decides, and anything else
+    // still stops the load, loudly, as it did. Before this, one such advert rolled back every
+    // collection — which is what sweep.mjs's header said could not happen.
+    await sql.query('SAVEPOINT property_row');
+    let row;
+    try {
+      row = await insertRow(sql, 'properties', {
       owner_id: owner,
       slug: `pending-${loaded}`,
       legacy_key: d.id,
       title: String(data.title ?? '').slice(0, 200),
       description: String(data.description ?? '').slice(0, 4000),
       contact_phone: data.contactPhone || null,
-      advertiser_role: data.advertiserRole || null,
+      advertiser_role: role.value,
       property_type: catalogueKeys(data).propertyType,
       offer_type: catalogueKeys(data).offerType,
       offer_group: catalogueKeys(data).offerGroup,
@@ -150,7 +187,7 @@ export async function run({ sql, dir, runId, log }) {
       has_disputes: data.hasDisputes === true,
       rights_notes: data.rightsNotes || null,
       status,
-      deal_status: data.dealStatus || null,
+      deal_status: dealStatus.value,
       review_note: data.reviewNote || null,
       reviewed_at: reviewedAt,
       reviewed_by: reviewer,
@@ -159,6 +196,14 @@ export async function run({ sql, dir, runId, log }) {
       expires_at: parseDate(data.expiresAt),
     }, 'id', { status: 'moderation_status', deal_status: 'property_deal_status',
                advertiser_role: 'advertiser_role', location: 'point' });
+      await sql.query('RELEASE SAVEPOINT property_row');
+    } catch (e) {
+      await sql.query('ROLLBACK TO SAVEPOINT property_row');
+      await sql.query('RELEASE SAVEPOINT property_row');
+      if (e?.code !== '23514' || e?.constraint !== 'properties_check1') throw e;
+      await q.add(source, d.path, 'unlicensed_advert', unlicensedDetail(data), JSON.stringify(data));
+      continue;
+    }
 
     await sql.query('UPDATE properties SET slug = $2 WHERE id = $1',
                     [row.id, slugify([data.propertyType, data.offerType, data.city, data.district]
@@ -178,7 +223,7 @@ export async function run({ sql, dir, runId, log }) {
     // The floor is deferred to COMMIT, so a shortfall is not an error here —
     // but it IS one at the end of the transaction, and a reader wants to know
     // which advert before the whole load rolls back.
-    if (n < 3 && data.offerGroup !== 'wanted' && (data.status || 'pending') !== 'rejected') {
+    if (n < 3 && data.offerGroup !== 'wanted' && status !== 'rejected') {
       q.flag('under_photo_floor');
     }
     loaded++;
@@ -191,6 +236,22 @@ export async function run({ sql, dir, runId, log }) {
 }
 
 const isBlank = (s) => !String(s ?? '').trim();
+/** What a person reading the quarantine needs, to see which of REGA's terms the advert lacks. It
+ *  describes the document; it decides nothing — `properties_check1` did. */
+const unlicensedDetail = (data) => {
+  const expiry = data.adLicenseExpiry;
+  const parts = [
+    `licence number ${data.adLicenseNumber ? 'present' : 'missing'}`,
+    `expiry ${expiry === undefined || expiry === null ? 'missing'
+      : String(expiry).trim() === '' ? 'empty'
+        : parseDate(expiry) ? 'readable' : `unreadable (${JSON.stringify(String(expiry).slice(0, 40))})`}`,
+    `advertiser ${asTheAppReadsIt('advertiser_role', data.advertiserRole).value}`,
+  ];
+  if (asTheAppReadsIt('advertiser_role', data.advertiserRole).value !== 'owner') {
+    parts.push(`FAL licence number ${data.falLicenseNumber ? 'present' : 'missing'}`);
+  }
+  return `not a wanted and properties_check1 refused it: ${parts.join(', ')}`;
+};
 /** Roughly the Kingdom's bounding box — a pin outside it is a data error. */
 const inKingdom = (lat, lng) =>
   typeof lat === 'number' && typeof lng === 'number'
