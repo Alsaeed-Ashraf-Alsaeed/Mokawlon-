@@ -240,26 +240,29 @@ for (const [name, over, code] of [
   });
 }
 
-// ## A property's enum values load as the app read them (rev, PL)
+// ## A property's enum values load as Firebase read them (rev, PL)
 //
 // The status, the deal status and the advertiser's role are cast in the INSERT, so a value the type
-// does not list failed it with 22P02 and rolled back the whole load. The app trims the field and
-// falls back — pending, available, owner — for anything it does not name, so the loader does the
-// same and flags the row, and L4 expects the status the app showed.
-test('properties: an unknown status, deal status or role loads as the app read it, flagged; known ones load as themselves, trimmed (rev, PL)', async (t) => {
+// does not list failed it with 22P02 and rolled back the whole load. The app falls back — pending,
+// available, owner — for a value it does not name, so the loader does the same and flags the row.
+// The deal status and role are trimmed, as the app trims them. The status is NOT: both boards matched
+// it exactly, so a padded ` approved ` was never listed, and it loads pending for a moderator rather
+// than published (rev, PL LOW). L4 expects the same.
+test('properties: an unknown status, deal status or role loads as Firebase read it, flagged; a padded approval loads pending; known ones load as themselves (rev, PL)', async (t) => {
   if (needDb(t)) return;
   await asPipeline(async () => {
     const who = await owner(++tag);
     const base = LOADERS.properties.data(who, 'enum');
     const ROWS = [
       ['unknown', { status: 'active', dealStatus: 'sold', advertiserRole: 'developer' }],
-      ['known', { status: ' approved ', dealStatus: 'reserved', advertiserRole: 'broker' }],
+      ['padded', { status: ' approved ', dealStatus: ' reserved ', advertiserRole: ' broker ' }],
+      ['known', { status: 'approved', dealStatus: 'reserved', advertiserRole: 'broker' }],
     ];
     write('properties', ROWS.map(([id, d]) => ({ path: `properties/${id}`, id, data: { ...base, ...d } })));
     write('*/goods', []);
     const out = await properties.run({ sql: db, dir, runId: await newRun('properties'), log: () => {} });
-    assert.equal(out.loaded, 2, 'both loaded, and neither stopped the load: ' + JSON.stringify(out));
-    assert.equal(out.flags.get('enum_value_unknown'), 1, 'the unknown row is flagged once, the known one not');
+    assert.equal(out.loaded, 3, 'all three loaded, and none stopped the load: ' + JSON.stringify(out));
+    assert.equal(out.flags.get('enum_value_unknown'), 2, 'the unknown row and the padded approval are flagged, the known row not');
     const { rows } = await db.query(
       `SELECT split_part(m.source_path, '/', 2) AS id, p.status::text AS status, p.deal_status::text AS deal,
               p.advertiser_role::text AS role
@@ -267,13 +270,35 @@ test('properties: an unknown status, deal status or role loads as the app read i
         WHERE m.entity = 'properties' AND m.source_path = ANY($1) ORDER BY 1`, [ROWS.map(([id]) => `properties/${id}`)]);
     assert.deepEqual(rows, [
       { id: 'known', status: 'approved', deal: 'reserved', role: 'broker' },
+      { id: 'padded', status: 'pending', deal: 'reserved', role: 'broker' },
       { id: 'unknown', status: 'pending', deal: 'available', role: 'owner' },
     ]);
     const statusMismatch = (row, data) => propertiesMatchSource.compare(row, data, { path: 'properties/z', id: 'z' })
       .filter(([label, got, want]) => label === 'status' && got != want);   // eslint-disable-line eqeqeq
-    assert.deepEqual(statusMismatch({ status: 'pending' }, { status: 'active' }), [], 'L4 refused the status the app showed');
-    assert.deepEqual(statusMismatch({ status: 'approved' }, { status: ' approved ' }), []);
+    assert.deepEqual(statusMismatch({ status: 'pending' }, { status: 'active' }), [], 'L4 refused the fallback');
+    assert.deepEqual(statusMismatch({ status: 'pending' }, { status: ' approved ' }), [], 'L4 refused a padded approval held back');
+    assert.equal(statusMismatch({ status: 'approved' }, { status: ' approved ' }).length, 1, 'L4 accepted a padded approval published');
     assert.equal(statusMismatch({ status: 'pending' }, { status: 'approved' }).length, 1, 'L4 accepted a lost approval');
+  });
+});
+
+// A parked advert did not load, so it leaves nothing that says it did: no flag (each flag's text says
+// the row loaded) and no `#location` part-row (whose reason says the document loaded) — rev's probe:
+// a rejected advert with no expiry, no review time, an unknown deal status and a city nobody knows.
+test('properties: a parked advert leaves no flag and no part-row behind it (rev, PL)', async (t) => {
+  if (needDb(t)) return;
+  await asPipeline(async () => {
+    const who = await owner(++tag);
+    const data = { ...SALE(who, tag), status: 'rejected', dealStatus: 'sold', city: 'مدينة لا يعرفها أحد', district: 'حي لا يعرفه أحد' };
+    delete data.adLicenseExpiry;
+    write('properties', [{ path: 'properties/parked', id: 'parked', data }]);
+    write('*/goods', []);
+    const out = await properties.run({ sql: db, dir, runId: await newRun('properties'), log: () => {} });
+    assert.deepEqual([out.loaded, out.quarantined], [0, 1], JSON.stringify(out));
+    assert.deepEqual(Object.fromEntries(out.flags), {}, 'a parked advert counted in flags that say it loaded');
+    assert.deepEqual((await db.query(
+      "SELECT source_path, reason FROM migration_quarantine WHERE collection = 'properties' AND source_path LIKE 'properties/parked%' ORDER BY 1")).rows,
+      [{ source_path: 'properties/parked', reason: 'unlicensed_advert' }], 'a part-row says the parked advert loaded');
   });
 });
 

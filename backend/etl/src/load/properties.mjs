@@ -58,22 +58,31 @@ export function catalogueKeys(data) {
 }
 
 /**
- * THE ENUM COLUMNS, READ AS THE APP READS THEM (rev, PL). Each is cast in the INSERT, and a value
+ * THE ENUM COLUMNS, READ AS FIREBASE READ THEM (rev, PL). Each is cast in the INSERT, and a value
  * the type does not list fails the cast with 22P02 — which, in a load that is one transaction,
  * rolled back every collection. The app trims the field and falls back for anything it does not
  * name (`_statusFrom` → pending, `_dealStatusFrom` → available, `_roleFrom` → owner, in
  * `property_model.dart`), so a Firestore document can carry a value nobody ever noticed. The loader
- * takes the same fallback, so the row loads showing what the app showed, and is flagged.
+ * takes the same fallback, so the row loads as it showed, and is flagged.
+ *
+ * EXCEPT THAT THE STATUS IS NOT TRIMMED. Both boards matched it EXACTLY — the app's
+ * `.where('status', isEqualTo: …approved.name)` and the site's `.where("status", "==",
+ * "approved")` — so an advert holding ` approved ` was never listed on either, only shown as live
+ * on its own page, opened by link. Trimming would publish it on the Postgres board. So an exact
+ * name decides the status, and anything else loads pending, flagged, for a moderator to approve
+ * again (rev, PL LOW). The deal status and the role keep the trim: there, trimming is the
+ * direction the app read them, and neither publishes anything.
  */
 export const ENUM_FALLBACK = {
-  status: { values: ['pending', 'approved', 'rejected'], fallback: 'pending' },
-  deal_status: { values: ['available', 'reserved', 'closed'], fallback: 'available' },
-  advertiser_role: { values: ['owner', 'broker', 'agent'], fallback: 'owner' },
+  status: { values: ['pending', 'approved', 'rejected'], fallback: 'pending', trim: false },
+  deal_status: { values: ['available', 'reserved', 'closed'], fallback: 'available', trim: true },
+  advertiser_role: { values: ['owner', 'broker', 'agent'], fallback: 'owner', trim: true },
 };
-export function asTheAppReadsIt(column, value) {
-  const { values, fallback } = ENUM_FALLBACK[column];
-  const raw = value === undefined || value === null ? '' : String(value).trim();
-  return values.includes(raw) ? { value: raw, unknown: false } : { value: fallback, unknown: raw !== '' };
+export function asFirebaseReadIt(column, value) {
+  const { values, fallback, trim } = ENUM_FALLBACK[column];
+  const text = value === undefined || value === null ? '' : String(value);
+  const raw = trim ? text.trim() : text;
+  return values.includes(raw) ? { value: raw, unknown: false } : { value: fallback, unknown: text.trim() !== '' };
 }
 
 export async function run({ sql, dir, runId, log }) {
@@ -100,14 +109,17 @@ export async function run({ sql, dir, runId, log }) {
       continue;
     }
 
+    // A row's flags and part-rows say it LOADED, so they wait until it has: an advert the licence
+    // check parks below leaves none behind (rev, PL).
+    const onceKept = [];
     const { city, region, sentinel } = await place.city(data.city);
-    if (sentinel) q.flag('sentinel_city');
+    if (sentinel) onceKept.push(() => q.flag('sentinel_city'));
     else if (city === null) {
-      q.flag('city_unmapped');
+      onceKept.push(() => q.flag('city_unmapped'));
       // The string, not only the count — see `accounts`.
-      await q.addPart(source, `${d.path}#location`, 'location_unresolved',
-                      String(data.location ?? ''),
-                      JSON.stringify({ location: data.location ?? null }), 'city_unmapped');
+      onceKept.push(() => q.addPart(source, `${d.path}#location`, 'location_unresolved',
+                                    String(data.location ?? ''),
+                                    JSON.stringify({ location: data.location ?? null }), 'city_unmapped'));
     }
     // The recovered district, when the location string carried one.
     //
@@ -118,7 +130,7 @@ export async function run({ sql, dir, runId, log }) {
     // returns it for exactly this reason.
     const district = (await place.city(data.city)).district
       ?? await place.district(data.district, city);
-    if (data.district && district === null) q.flag('district_unmapped');
+    if (data.district && district === null) onceKept.push(() => q.flag('district_unmapped'));
 
     const posted = parseDate(data.date);
     // A REVIEWED ROW CARRIES A REVIEW TIME. `properties_check3` wants a reviewer or a time on
@@ -134,17 +146,17 @@ export async function run({ sql, dir, runId, log }) {
     // It once dropped the reviewer when there was no date, and a REJECTED row was then left with
     // neither, which `properties_check3` refuses — and one such document threw out of this loop
     // and stopped every property loading (rev, S-2 F1).
-    const status = asTheAppReadsIt('status', data.status).value;
-    const dealStatus = asTheAppReadsIt('deal_status', data.dealStatus);
-    const role = asTheAppReadsIt('advertiser_role', data.advertiserRole);
-    if (asTheAppReadsIt('status', data.status).unknown || dealStatus.unknown || role.unknown) {
-      q.flag('enum_value_unknown');
+    const status = asFirebaseReadIt('status', data.status).value;
+    const dealStatus = asFirebaseReadIt('deal_status', data.dealStatus);
+    const role = asFirebaseReadIt('advertiser_role', data.advertiserRole);
+    if (asFirebaseReadIt('status', data.status).unknown || dealStatus.unknown || role.unknown) {
+      onceKept.push(() => q.flag('enum_value_unknown'));
     }
     const reviewer = byPhone.get(data.reviewedBy) ?? null;
     const recorded = parseDate(data.reviewedAt);
     const needsTime = reviewer !== null || status !== 'pending';
     const reviewedAt = recorded ?? (needsTime ? (posted ?? UNDATED_PHOTO_AT) : null);
-    if (recorded === null && needsTime) q.flag('review_time_assumed');
+    if (recorded === null && needsTime) onceKept.push(() => q.flag('review_time_assumed'));
     // REGA'S RULE IS THE DATABASE'S TO APPLY, NOT RESTATED HERE (rev, PL). `properties_check1`
     // wants, on every advert that is not a `wanted`, a licence number, a licence expiry, and an
     // owner or a FAL licence number — and it reads the columns AFTER `insertRow` has left a missing
@@ -197,6 +209,7 @@ export async function run({ sql, dir, runId, log }) {
     }, 'id', { status: 'moderation_status', deal_status: 'property_deal_status',
                advertiser_role: 'advertiser_role', location: 'point' });
       await sql.query('RELEASE SAVEPOINT property_row');
+      for (const record of onceKept) await record();
     } catch (e) {
       await sql.query('ROLLBACK TO SAVEPOINT property_row');
       await sql.query('RELEASE SAVEPOINT property_row');
@@ -245,9 +258,9 @@ const unlicensedDetail = (data) => {
     `expiry ${expiry === undefined || expiry === null ? 'missing'
       : String(expiry).trim() === '' ? 'empty'
         : parseDate(expiry) ? 'readable' : `unreadable (${JSON.stringify(String(expiry).slice(0, 40))})`}`,
-    `advertiser ${asTheAppReadsIt('advertiser_role', data.advertiserRole).value}`,
+    `advertiser ${asFirebaseReadIt('advertiser_role', data.advertiserRole).value}`,
   ];
-  if (asTheAppReadsIt('advertiser_role', data.advertiserRole).value !== 'owner') {
+  if (asFirebaseReadIt('advertiser_role', data.advertiserRole).value !== 'owner') {
     parts.push(`FAL licence number ${data.falLicenseNumber ? 'present' : 'missing'}`);
   }
   return `not a wanted and properties_check1 refused it: ${parts.join(', ')}`;
