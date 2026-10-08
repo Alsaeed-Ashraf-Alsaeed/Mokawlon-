@@ -35,8 +35,8 @@ export const targets = ['requests', 'request_trades', 'request_photos', 'applica
 export const after = ['accounts'];
 export const REASONS_HERE = ['orphan_request', 'services_overflow'];
 export const FLAGS_HERE = [
-  'city_unmapped', 'completion_time_assumed', 'enum_value_unknown', 'post_time_assumed', 'review_time_assumed',
-  'sentinel_city', 'unknown_trade',
+  'city_unmapped', 'completion_time_assumed', 'enum_value_unknown', 'number_clamped', 'post_time_assumed',
+  'review_time_assumed', 'sentinel_city', 'unknown_trade',
 ];
 /**
  * `application_status`, read as Firebase read it (`enum-read.mjs`). AN APPROVAL ONLY WHEN EXACT:
@@ -57,11 +57,63 @@ const APPLICATION_STATUS = {
 const VISIT_STATUS = { values: ['none', 'proposed', 'confirmed', 'declined'], fallback: 'none' };
 const QUOTE_MATERIALS = { values: ['unspecified', 'included', 'excluded'], fallback: 'unspecified' };
 const QUOTE_VAT = { values: ['unspecified', 'excluded', 'included'], fallback: 'unspecified' };
+/**
+ * A quote's numbers as the app read them (`ServiceApplication.fromJson`, LB-3): at or below zero is
+ * nothing, and the ceilings are the app's, which are the CHECKs' (0040): `kMaxQuotePrice` for money,
+ * `kMaxQuoteDurationDays` for days, `kMaxVatRate` for the rate. The loader passed them raw, so one
+ * number out of range rolled back the whole load; it loads as the app showed it, flagged.
+ */
+const QUOTE_MAX_MONEY = 100000000, QUOTE_MAX_DAYS = 3650, QUOTE_MAX_VAT = 15;
+// As `asNum` reads a value (json_parsing.dart): a number as it is, a boolean as 1 or 0, a string parsed
+// after trimming, and anything else, or a string that is no number, as 0.
+const numberOf = (v) => {
+  const n = typeof v === 'number' ? v : typeof v === 'boolean' ? Number(v)
+    : typeof v === 'string' && v.trim() !== '' ? Number(v.trim()) : 0;
+  return Number.isFinite(n) ? n : 0;
+};
+const clamped = (v, max) => { const n = numberOf(v); return n <= 0 ? 0 : Math.min(n, max); };
+// To the cent, as the money and rate columns hold them (numeric(12,2), numeric(4,2)). Rounded here, in
+// one place, so the column stores exactly what was sent and L10 can say the same (rev, LB-3): left to
+// the column, 1.005 became 1.01 where JavaScript's own rounding says 1.00, and L10 refused it.
+const cents = (n) => Math.round(n * 100) / 100;
+const money = (v) => cents(clamped(v, QUOTE_MAX_MONEY));
+// Whether a stated number did not load as stated: clamped, cut to whole days or to the cent, or no
+// number at all (a boolean, words, a list). An absent or empty one is the column's 0, which nobody stated.
+const changed = (v, loaded) => {
+  if (v === undefined || v === null || v === '') return false;
+  return (typeof v === 'number' ? v : typeof v === 'string' ? Number(v.trim()) : NaN) !== loaded;
+};
+// Text as `asString` reads it: a string as it is, a finite number or a boolean written out, anything
+// else empty.
+const textOf = (v) => (typeof v === 'string' ? v : typeof v === 'number' && Number.isFinite(v) ? String(v)
+  : typeof v === 'boolean' ? String(v) : '');
+// A round's or a milestone's note as `clampRoundNote` showed it: trimmed, each run of whitespace one
+// space, at most 280.
+const noteOf = (v) => textOf(v).trim().replace(/\s+/g, ' ').slice(0, 280);
+/**
+ * A round's mover and move as the app read them (`_roundByFrom`, `_roundKindFrom`): trimmed, an unknown
+ * or absent mover the contractor's — the app's own guess, away from the side whose moves can close the
+ * negotiation — and an unknown or absent move a counter. Flagged, since `by_role` and `kind` have no
+ * default to say "not stated".
+ */
+const ROUND_BY = { values: ['customer', 'contractor'], fallback: 'contractor' };
+const ROUND_KIND = { values: ['counter', 'accepted', 'declined'], fallback: 'counter' };
+/**
+ * Where the negotiation stands, as the app read it (`_negotiationFrom`: trimmed, none for anything
+ * else). The door keeps it beside the rounds (0262), and a direct INSERT of rounds left it stale.
+ */
+const NEGOTIATION = { values: ['none', 'countered', 'agreed', 'declined'], fallback: 'none' };
+/**
+ * 0040's ceilings on the two lists a quote carries, which are the app's own: it showed the first
+ * `kMaxQuoteRounds` and `kMaxProposedStages` of the elements that are maps, and dropped the rest.
+ */
+const MAX_ROUNDS = 8, MAX_STAGES = 12;
+const isMap = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 // Tables this loader writes that carry an UPDATE-only trigger, and therefore
 // loads by presenting the transition rather than the end state. See
 // `src/transitions.mjs`.
 export const TRANSITIONS = ['applications'];
-export const APP_REASONS = ['orphan_application', 'self_application'];
+export const APP_REASONS = ['orphan_application', 'self_application', 'bad_element', 'services_overflow'];
 
 const MAX_TRADES = 5, MAX_PHOTOS = 6;
 
@@ -94,7 +146,7 @@ export async function run({ sql, dir, runId, log }) {
   const tradeExact = new Map(tradeRows.map((t) => [t.label, t.id]));
   const tradeFolded = new Map(tradeRows.map((t) => [t.label_folded, t.id]));
 
-  const counts = { requests: 0, trades: 0, photos: 0, applications: 0 };
+  const counts = { requests: 0, trades: 0, photos: 0, applications: 0, rounds: 0, stages: 0 };
   // Seeded from the map, not only from this run: on a resume the applications
   // still need their request's uuid, and that request loaded last time.
   const { rows: priorReq } = await sql.query(
@@ -270,12 +322,31 @@ export async function run({ sql, dir, runId, log }) {
     const materials = readEnum(QUOTE_MATERIALS, d.materials);
     const vat = readEnum(QUOTE_VAT, d.vat);
     const visitStatus = visitAt === null ? 'none' : visit.value;
-    if (visit.unknown || materials.unknown || vat.unknown || visitStatus !== visit.value) q.flag('enum_value_unknown');
+    const negotiation = readEnum(NEGOTIATION, d.negotiation);
+    // Counted once per quote, after its rounds, whose movers and moves are read the same way.
+    let enumsUnknown = visit.unknown || materials.unknown || vat.unknown || visitStatus !== visit.value
+      || negotiation.unknown;
+    // THE NUMBERS, as the app showed them (LB-3): the price, the days, the cost breakdown and the VAT
+    // rate. The breakdown and the rate were not loaded at all, though L10 compares them, so a quote
+    // carrying any of them refused the commit.
+    const numbers = {
+      price: money(d.price),
+      duration_days: Math.trunc(clamped(d.durationDays, QUOTE_MAX_DAYS)),
+      valid_days: Math.trunc(clamped(d.validDays, QUOTE_MAX_DAYS)),
+      cost_labour: money(d.costLabour),
+      cost_materials: money(d.costMaterials),
+      cost_equipment: money(d.costEquipment),
+      cost_other: money(d.costOther),
+      vat_rate: cents(clamped(d.vatRate, QUOTE_MAX_VAT)),
+    };
+    const raw = { price: d.price, duration_days: d.durationDays, valid_days: d.validDays, cost_labour: d.costLabour,
+                  cost_materials: d.costMaterials, cost_equipment: d.costEquipment, cost_other: d.costOther, vat_rate: d.vatRate };
+    // Counted once per quote, after its rounds and milestones, whose numbers are read the same way.
+    let numbersChanged = Object.entries(numbers).some(([k, v]) => changed(raw[k], v));
     await insertRow(sql, 'applications', {
       request_id: request, contractor_id: contractor,
       message: String(d.message ?? '').slice(0, 1000),
-      price: d.price ?? null, materials: materials.value, vat: vat.value,
-      duration_days: d.durationDays ?? null, valid_days: d.validDays ?? null,
+      materials: materials.value, vat: vat.value, negotiation: negotiation.value, ...numbers,
       visit_at: visitAt,
       visit_status: visitStatus,
       visit_proposed_by: proposer,
@@ -283,7 +354,82 @@ export async function run({ sql, dir, runId, log }) {
       status: 'pending',
       filed_at: parseDate(d.date), legacy_date_text: d.date ?? null,
     }, null, { visit_status: 'visit_status', status: 'application_status', materials: 'quote_materials',
-               vat: 'quote_vat' });
+               vat: 'quote_vat', negotiation: 'negotiation_status' });
+
+    // THE ROUNDS AND THE MILESTONES (LB-3), which rode inside the offer document on Firebase and which
+    // nothing loaded: 0303's header said "the ETL loads it" and nothing did. Written while the quote is
+    // still pending, before the transition below: the order the product writes them in. It is order,
+    // not necessity: `trg_proposed_stages_offer`'s freeze on a hired quote steps aside for the
+    // pipeline (0040).
+    const { rows: [{ id: applicationId }] } = await sql.query(
+      'SELECT id FROM applications WHERE request_id = $1 AND contractor_id = $2', [request, contractor]);
+    const filedAt = parseDate(d.date);
+    // As the app read the list: an element that is not a map was dropped (`if (raw is Map)`) and is
+    // parked here, so the record keeps it; the first eight maps were shown, and the rest are parked.
+    const roundList = Array.isArray(d.rounds) ? d.rounds : [];
+    let round = 0;
+    for (const [i, r] of roundList.entries()) {
+      if (!isMap(r)) {
+        await q.addPart('*/applications', `${a.path}#rounds[${i + 1}]`, 'bad_element',
+                        'a negotiation round that is not a map', JSON.stringify(r), 'partial_document');
+        continue;
+      }
+      if (round >= MAX_ROUNDS) {
+        await q.addPart('*/applications', `${a.path}#rounds[${i + 1}..]`, 'services_overflow',
+                        `more than ${MAX_ROUNDS} negotiation rounds`, JSON.stringify(roundList), 'partial_document');
+        break;
+      }
+      const by = readEnum(ROUND_BY, r.by), kind = readEnum(ROUND_KIND, r.kind);
+      if (by.unknown || kind.unknown || !textOf(r.by).trim() || !textOf(r.kind).trim()) enumsUnknown = true;
+      const price = money(r.price), days = Math.trunc(clamped(r.durationDays, QUOTE_MAX_DAYS));
+      if (changed(r.price, price) || changed(r.durationDays, days)) numbersChanged = true;
+      await sql.query(
+        `INSERT INTO negotiation_rounds (application_id, ordinal, by_id, by_role, kind, price, duration_days, note, at,
+                                         legacy_date_text)
+         VALUES ($1, $2, $3, $4::party_role, $5::round_kind, $6, $7, $8, coalesce($9::timestamptz, $10::timestamptz, now()), $11)`,
+        [applicationId, ++round, by.value === 'customer' ? customer_id : contractor, by.value, kind.value, price, days,
+         noteOf(r.note), parseDate(r.at), filedAt, r.at ? String(r.at).slice(0, 60) : null]);
+      counts.rounds++;
+    }
+    // The milestones, as `ProposedStage.fromJson` read each: its id, else its title, as the key, and its
+    // title, else «مرحلة». The first twelve maps were shown. Of those, one with neither an id nor a title
+    // has no key the schema can hold, and one whose key is already used on this quote cannot be stored
+    // beside it (`UNIQUE (application_id, stage_key)`): parked, though the app showed them.
+    const stageList = Array.isArray(d.proposedStages) ? d.proposedStages : [];
+    let stage = 0, shown = 0;
+    const keys = new Set();
+    for (const [i, m] of stageList.entries()) {
+      if (!isMap(m)) {
+        await q.addPart('*/applications', `${a.path}#proposedStages[${i + 1}]`, 'bad_element',
+                        'a proposed milestone that is not a map', JSON.stringify(m), 'partial_document');
+        continue;
+      }
+      if (shown >= MAX_STAGES) {
+        await q.addPart('*/applications', `${a.path}#proposedStages[${i + 1}..]`, 'services_overflow',
+                        `more than ${MAX_STAGES} proposed milestones`, JSON.stringify(stageList),
+                        'partial_document');
+        break;
+      }
+      shown++;
+      const titleText = textOf(m.title).trim();
+      const key = (textOf(m.id).trim() || titleText).slice(0, 60);
+      if (!key || keys.has(key)) {
+        await q.addPart('*/applications', `${a.path}#proposedStages[${i + 1}]`, 'bad_element',
+                        'a proposed milestone with neither an id nor a title, or a key already used', JSON.stringify(m),
+                        'partial_document');
+        continue;
+      }
+      keys.add(key);
+      const amount = money(m.amount), days = Math.trunc(clamped(m.durationDays, QUOTE_MAX_DAYS));
+      if (changed(m.amount, amount) || changed(m.durationDays, days)) numbersChanged = true;
+      await sql.query(
+        `INSERT INTO proposed_stages (application_id, ordinal, stage_key, title, amount, duration_days, note)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+        [applicationId, ++stage, key, (titleText || 'مرحلة').slice(0, 120), amount, days, noteOf(m.note)]);
+      counts.stages++;
+    }
+    if (enumsUnknown) q.flag('enum_value_unknown');
+    if (numbersChanged) q.flag('number_clamped');
 
     // `trg_application_approval` fires on `UPDATE OF status`, not on INSERT.
     // So an application inserted already `approved` produces no engagement, no

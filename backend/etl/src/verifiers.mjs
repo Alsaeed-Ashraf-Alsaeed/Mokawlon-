@@ -1525,13 +1525,33 @@ const instant = (v) => {
   return Number.isNaN(t) ? `unparseable: ${v}` : t;
 };
 
+// A quote's number as the app read it (`ServiceApplication.fromJson` through `asNum`), for L10: a
+// boolean as 1 or 0, a string trimmed, anything else 0; then nothing at or below zero, and no more than
+// the ceiling; money and the rate to the cent, as JavaScript rounds it. Written here, not imported from
+// the loader (LB-3).
+const quoteBounded = (v, max) => {
+  const n = typeof v === 'number' ? v : typeof v === 'boolean' ? Number(v)
+    : typeof v === 'string' && v.trim() !== '' ? Number(v.trim()) : 0;
+  return !Number.isFinite(n) || n <= 0 ? 0 : Math.min(n, max);
+};
+const quoteCents = (n) => Math.round(n * 100) / 100;
+// The maps among a quote's list, as the app read it (`if (raw is Map)`), up to the app's own `take`.
+const quoteMaps = (list, max) => (Array.isArray(list) ? list : [])
+  .filter((x) => x !== null && typeof x === 'object' && !Array.isArray(x)).slice(0, max);
+const quoteText = (v) => (typeof v === 'string' ? v : typeof v === 'number' && Number.isFinite(v) ? String(v)
+  : typeof v === 'boolean' ? String(v) : '').trim();
+const quoteMoney = (v) => quoteCents(quoteBounded(v, 100000000));
+
 export const applicationsMatchSource = fidelity({
   id: 'L10', name: 'every application matches the document it came from',
   covers: ['requests'], entity: 'applications', sourceCollection: '*/applications',
   sql: `SELECT m.source_path, a.message, a.price, a.duration_days, a.valid_days,
                a.materials, a.vat, a.vat_rate, a.cost_labour, a.cost_materials,
                a.cost_equipment, a.cost_other, a.visit_status::text AS visit_status,
+               a.negotiation::text AS negotiation,
                a.legacy_date_text,
+               (SELECT count(*)::int FROM negotiation_rounds n WHERE n.application_id = a.id) AS rounds,
+               (SELECT count(*)::int FROM proposed_stages s WHERE s.application_id = a.id) AS stages,
                to_char(a.visit_at,  'YYYY-MM-DD"T"HH24:MI:SS.USTZH:TZM') AS visit_at,
                to_char(a.filed_at,  'YYYY-MM-DD"T"HH24:MI:SS.USTZH:TZM') AS filed_at,
                to_char(a.decided_at,'YYYY-MM-DD"T"HH24:MI:SS.USTZH:TZM') AS decided_at
@@ -1540,15 +1560,27 @@ export const applicationsMatchSource = fidelity({
   compare: (r, d) => [
     ['message', r.message, String(d.message ?? '').slice(0, 1000)],
     // The money. `price` is NOT NULL with a default, so an absent source price
-    // is 0 — the default doing its job, not a lost number.
-    ['price', Number(r.price ?? 0), Number(d.price ?? 0)],
-    ['cost_labour', Number(r.cost_labour ?? 0), Number(d.costLabour ?? 0)],
-    ['cost_materials', Number(r.cost_materials ?? 0), Number(d.costMaterials ?? 0)],
-    ['cost_equipment', Number(r.cost_equipment ?? 0), Number(d.costEquipment ?? 0)],
-    ['cost_other', Number(r.cost_other ?? 0), Number(d.costOther ?? 0)],
-    ['vat_rate', Number(r.vat_rate ?? 0), Number(d.vatRate ?? 0)],
-    ['duration_days', Number(r.duration_days ?? 0), Number(d.durationDays ?? 0)],
-    ['valid_days', Number(r.valid_days ?? 0), Number(d.validDays ?? 0)],
+    // is 0 — the default doing its job, not a lost number. Every number as the
+    // app showed it (LB-3), written out rather than imported: nothing at or
+    // below zero, the app's ceiling above it, whole days, and the rate to the
+    // column's two places.
+    ['price', Number(r.price ?? 0), quoteMoney(d.price)],
+    ['cost_labour', Number(r.cost_labour ?? 0), quoteMoney(d.costLabour)],
+    ['cost_materials', Number(r.cost_materials ?? 0), quoteMoney(d.costMaterials)],
+    ['cost_equipment', Number(r.cost_equipment ?? 0), quoteMoney(d.costEquipment)],
+    ['cost_other', Number(r.cost_other ?? 0), quoteMoney(d.costOther)],
+    ['vat_rate', Number(r.vat_rate ?? 0), quoteCents(quoteBounded(d.vatRate, 15))],
+    ['duration_days', Number(r.duration_days ?? 0), Math.trunc(quoteBounded(d.durationDays, 3650))],
+    ['valid_days', Number(r.valid_days ?? 0), Math.trunc(quoteBounded(d.validDays, 3650))],
+    // The rounds and the milestones that loaded, against what the app showed: the first eight maps of
+    // the rounds, every one of them, and of the first twelve maps of the milestones each one whose key
+    // (its id, else its title) is there and not already used.
+    ['rounds', r.rounds, quoteMaps(d.rounds, 8).length],
+    ['stages', r.stages, new Set(quoteMaps(d.proposedStages, 12)
+      .map((x) => (quoteText(x.id) || quoteText(x.title)).slice(0, 60)).filter(Boolean)).size],
+    // Where the negotiation stands, as the app read it, written out (LB-3).
+    ['negotiation', r.negotiation, ['none', 'countered', 'agreed', 'declined'].includes(String(d.negotiation ?? '').trim())
+      ? String(d.negotiation).trim() : 'none'],
     // Three enums whose column default IS the answer when the source is silent.
     // `quote_vat` has no key in the source at all — Firestore never stored one —
     // so `unspecified` is the schema saying "not stated" rather than a value

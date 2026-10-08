@@ -737,6 +737,178 @@ test('H: a rating or a criteria average no review backs is refused, naming the p
   });
 });
 
+// ## A quote's numbers, rounds and milestones move over (LB-3)
+//
+// The loader wrote neither the cost breakdown, the VAT rate, the negotiation rounds nor the proposed
+// milestones, though the Firebase app writes all of them and L10 compares the costs and the rate: a
+// quote carrying any refused the commit, and the rounds and milestones vanished unnoticed. And every
+// number went in raw against CHECKs that hold the app's own bounds (0040).
+test('requests: a quote\'s costs, VAT rate, negotiation, rounds and milestones load as the app showed them; a number that did not load as stated is flagged once per quote; what the app dropped, or the schema cannot hold, is parked; an approved quote keeps its milestones and hires (LB-3)', async (t) => {
+  if (needDb(t)) return;
+  await asPipeline(async () => {
+    const who = await owner(++tag);
+    const contractor = await owner(++tag);
+    const users = await newRun('users');
+    for (const p of [who, contractor]) {
+      const account = (await db.query('SELECT id FROM accounts WHERE phone = $1', [p])).rows[0].id;
+      await db.query(
+        `INSERT INTO migration_id_map (source_path, entity, entity_id, run_id) VALUES ($1, 'accounts', $2, $3)`,
+        [`users/${p}`, account, users]);
+    }
+    // As the app read them (`QuoteRound.fromJson`, `ProposedStage.fromJson`, and the list's `if (raw is Map)`).
+    const ROUNDS = [
+      { by: 'customer', kind: 'counter', price: 900, durationDays: 20, note: '  أقل   قليلًا ', at: '2026-09-03T10:00:00Z' },
+      { by: ' contractor ', kind: 'accepted', price: 900, durationDays: 20, note: 'موافق', at: '2026-09-04T10:00:00Z' },
+      { by: 'moderator', price: 1 },     // an unknown mover and no move: the contractor's counter, as the app read it
+      'not a map',                       // dropped by the app: parked
+    ];
+    const STAGES = [
+      { id: 'site', title: 'تجهيز الموقع', amount: 300, durationDays: 5, note: '' },
+      { id: 'build', title: 'التنفيذ', amount: -50, durationDays: 9000 },   // clamped: 0 and 3650
+      { id: 'site', title: 'مكرر' },                                      // the key again: shown, but parked
+      { id: '', title: 'بلا مفتاح' },                                     // no id: the title is its key
+      { id: 'nameless', amount: 10 },                                     // no title: «مرحلة»
+      { id: ' ', title: '' },                                             // neither: shown, but parked
+      7,                                                                  // not a map: dropped by the app, parked
+    ];
+    const QUOTES = [
+      ['full', { price: 1000, costLabour: 600, costMaterials: 250, costEquipment: 100, costOther: 50, vat: 'included',
+                 vatRate: 15, durationDays: 30, validDays: 14, negotiation: 'agreed', rounds: ROUNDS, proposedStages: STAGES }],
+      ['clamped', { price: 250000000, durationDays: -3, validDays: 99999, costLabour: -10, vatRate: 40 }],
+      ['hired', { status: 'approved', price: 2000, proposedStages: [{ id: 'all', title: 'كامل العمل', amount: 2000 }] }],
+      // As `asNum` reads them: a boolean is 1, a padded string its number, words and a list nothing, and half a
+      // day is cut to whole days. None of them loaded as stated, so the quote is flagged.
+      ['loose', { price: true, durationDays: ' 7 ', validDays: 2.5, costOther: 'نحو مئة', costEquipment: [40], vatRate: ' 5 ',
+                  negotiation: ' countered ' }],
+      // A price in words, and nothing else: the app read it as nothing, and it loads as nothing, flagged.
+      ['words', { price: 'على السوم' }],
+      // More than two decimal places, which the columns hold to the cent: rounded as JavaScript rounds
+      // them, so that what is stored is what was sent, and flagged (rev). 1.005, 1.255 and 8.325 go DOWN
+      // in JavaScript (100.49999…), where the column alone would have taken them up and L10 would have
+      // refused them; 100.005 goes up in both.
+      ['cents', { price: 1234.567, vatRate: 1.005, costLabour: 100.005, costMaterials: 333.3333333333333,
+                  costEquipment: 8.325, costOther: 0.30000000000000004, rounds: [{ by: 'customer', kind: 'counter', price: 1.255 }],
+                  // An id that is a boolean: `asString` writes it out, so the app showed it, keyed 'true'.
+                  proposedStages: [{ id: 'c1', title: 'مرحلة بالهللات', amount: 8.325 }, { id: true, amount: 1 }] }],
+      // Only a round's number is out of range, and the negotiation is a word the app did not know.
+      ['round-clamped', { price: 500, negotiation: 'haggling', rounds: [{ by: 'customer', kind: 'counter', price: -5, durationDays: 4 }] }],
+      // Nine rounds behind an element that is not a map: the app showed the first eight maps.
+      ['long', { price: 700, rounds: ['x', ...Array.from({ length: 9 }, (_, n) => (
+        { by: n % 2 ? 'contractor' : 'customer', kind: 'counter', price: 700 - n, durationDays: 10 }))] }],
+      // Thirteen milestones, the second repeating the first's key: the app showed the first twelve maps, the
+      // repeat among them, so eleven load and the thirteenth is past the list.
+      ['many', { price: 1300, proposedStages: Array.from({ length: 13 }, (_, n) => (
+        { id: `m${n === 1 ? 0 : n}`, title: `مرحلة ${n + 1}`, amount: 100 })) }],
+    ];
+    write('*/askedServices', QUOTES.map(([id]) => ({
+      path: `users/${who}/askedServices/n-${id}`, id: `n-${id}`,
+      data: { serviceDetails: `مشروع ${id} لعرض واحد`, location: 'الرياض', services: [], status: 'open', isOpen: true,
+              date: '2026-09-01 10:00:00.000' },
+    })));
+    const docs = QUOTES.map(([id, over]) => ({
+      path: `users/${who}/askedServices/n-${id}/applications/${contractor}`, id: contractor,
+      data: { message: 'عرض للاختبار', date: '2026-09-02 10:00:00.000', ...over },
+    }));
+    write('*/applications', docs);
+    write('users', []);
+    const out = await requests.run({ sql: db, dir, runId: await newRun('*/askedServices'), log: () => {} });
+    assert.equal(out.rows.applications, QUOTES.length, 'every quote loaded, and none stopped the load: ' + JSON.stringify(out));
+    assert.deepEqual([out.rows.rounds, out.rows.stages], [13, 18],
+      'thirteen rounds (3, 1, 8 and 1) and eighteen milestones (4, 1, 11 and 2) loaded');
+    assert.equal(out.flags.get('number_clamped'), 6,
+      'once each: the full quote (a milestone\'s amount and days), the clamped one, the loose one, the price in words, the cents, and the one whose round was out of range');
+    assert.equal(out.flags.get('enum_value_unknown'), 2, 'once each: the full quote (a round\'s mover and move), and the haggling one');
+    assert.equal(out.flags.get('partial_document'), 8,
+      'one per parked piece, as every loader counts it today: four on the full quote, two each on the long and the many ones');
+    const parked = async (id) => (await db.query(
+      `SELECT split_part(source_path, '#', 2) AS part, reason FROM migration_quarantine
+        WHERE source_path LIKE $1 AND resolved_at IS NULL ORDER BY 1`, [`users/${who}/askedServices/n-${id}/%`])).rows;
+    assert.deepEqual(await parked('full'), [
+      { part: 'proposedStages[3]', reason: 'bad_element' }, { part: 'proposedStages[6]', reason: 'bad_element' },
+      { part: 'proposedStages[7]', reason: 'bad_element' }, { part: 'rounds[4]', reason: 'bad_element' },
+    ]);
+    assert.deepEqual(await parked('long'), [
+      { part: 'rounds[10..]', reason: 'services_overflow' }, { part: 'rounds[1]', reason: 'bad_element' },
+    ]);
+    // An overflow keeps the whole list, as every other overflow does (rev).
+    const overflow = (await db.query(
+      `SELECT source_json FROM migration_quarantine WHERE source_path LIKE $1 AND reason = 'services_overflow'`,
+      [`users/${who}/askedServices/n-long/%`])).rows[0].source_json;
+    assert.equal((typeof overflow === 'string' ? JSON.parse(overflow) : overflow).length, 10, 'the whole list of ten elements');
+    assert.deepEqual(await parked('many'), [
+      { part: 'proposedStages[13..]', reason: 'services_overflow' }, { part: 'proposedStages[2]', reason: 'bad_element' },
+    ]);
+    const { rows } = await db.query(
+      `SELECT split_part(m.source_path, '/', 4) AS id, a.id AS aid, a.status::text AS status, a.price::float AS price,
+              a.duration_days, a.valid_days, a.cost_labour::float AS labour, a.cost_materials::float AS materials,
+              a.cost_equipment::float AS equipment, a.cost_other::float AS other, a.vat::text AS vat, a.vat_rate::float AS rate,
+              a.negotiation::text AS negotiation,
+              (SELECT count(*)::int FROM negotiation_rounds n WHERE n.application_id = a.id) AS rounds,
+              (SELECT count(*)::int FROM engagements e WHERE e.application_id = a.id) AS hired
+         FROM migration_id_map m JOIN applications a ON a.id = m.entity_id
+        WHERE m.entity = 'applications' AND m.source_path LIKE $1`, [`users/${who}/askedServices/n-%`]);
+    const got = Object.fromEntries(rows.map((r) => [r.id, r]));
+    const nums = (r) => [r.price, r.duration_days, r.valid_days, r.labour, r.materials, r.equipment, r.other, r.vat, r.rate];
+    assert.deepEqual(nums(got['n-full']), [1000, 30, 14, 600, 250, 100, 50, 'included', 15]);
+    assert.deepEqual(nums(got['n-clamped']), [100000000, 0, 3650, 0, 0, 0, 0, 'unspecified', 15]);
+    assert.deepEqual(nums(got['n-loose']), [1, 7, 2, 0, 0, 0, 0, 'unspecified', 5]);
+    assert.equal(got['n-words'].price, 0, 'a price in words is nothing, as the app read it');
+    assert.deepEqual(nums(got['n-cents']), [1234.57, 0, 0, 100.01, 333.33, 8.32, 0.3, 'unspecified', 1]);
+    const centsParts = (await db.query(
+      `SELECT (SELECT price::float FROM negotiation_rounds WHERE application_id = $1) AS round,
+              (SELECT json_agg(json_build_object('key', stage_key, 'title', title, 'amount', amount::float) ORDER BY ordinal)
+                 FROM proposed_stages WHERE application_id = $1) AS stages`, [got['n-cents'].aid])).rows[0];
+    assert.deepEqual(centsParts, { round: 1.25, stages: [{ key: 'c1', title: 'مرحلة بالهللات', amount: 8.32 },
+                                                        { key: 'true', title: 'مرحلة', amount: 1 }] },
+      'a round\'s price and a milestone\'s amount to the cent as JavaScript rounds them, and a boolean id written out');
+    assert.deepEqual([got['n-hired'].status, got['n-hired'].hired], ['approved', 1], 'the approved quote hired');
+    assert.deepEqual(Object.fromEntries(rows.map((r) => [r.id, r.negotiation])),
+      { 'n-full': 'agreed', 'n-clamped': 'none', 'n-hired': 'none', 'n-loose': 'countered', 'n-words': 'none', 'n-cents': 'none',
+        'n-round-clamped': 'none', 'n-long': 'none', 'n-many': 'none' },
+      'the negotiation, as the app read it');
+    assert.equal(got['n-long'].rounds, 8, 'the first eight maps of the long list');
+    const rounds = (await db.query(
+      `SELECT n.ordinal, n.by_role::text AS by, n.kind::text AS kind, n.price::float AS price, n.duration_days AS days,
+              n.note, (n.by_id = (SELECT id FROM accounts WHERE phone = $2)) AS by_customer
+         FROM negotiation_rounds n WHERE n.application_id = $1 ORDER BY 1`, [got['n-full'].aid, who])).rows;
+    assert.deepEqual(rounds, [
+      { ordinal: 1, by: 'customer', kind: 'counter', price: 900, days: 20, note: 'أقل قليلًا', by_customer: true },
+      { ordinal: 2, by: 'contractor', kind: 'accepted', price: 900, days: 20, note: 'موافق', by_customer: false },
+      { ordinal: 3, by: 'contractor', kind: 'counter', price: 1, days: 0, note: '', by_customer: false },
+    ]);
+    const stages = (await db.query(
+      `SELECT a.id = $1 AS full_quote, s.ordinal, s.stage_key, s.title, s.amount::float AS amount, s.duration_days AS days
+         FROM proposed_stages s JOIN applications a ON a.id = s.application_id
+        WHERE s.application_id = ANY($2) ORDER BY 1 DESC, 2`, [got['n-full'].aid, [got['n-full'].aid, got['n-hired'].aid]])).rows;
+    assert.deepEqual(stages, [
+      { full_quote: true, ordinal: 1, stage_key: 'site', title: 'تجهيز الموقع', amount: 300, days: 5 },
+      { full_quote: true, ordinal: 2, stage_key: 'build', title: 'التنفيذ', amount: 0, days: 3650 },
+      { full_quote: true, ordinal: 3, stage_key: 'بلا مفتاح', title: 'بلا مفتاح', amount: 0, days: 0 },
+      { full_quote: true, ordinal: 4, stage_key: 'nameless', title: 'مرحلة', amount: 10, days: 0 },
+      { full_quote: false, ordinal: 1, stage_key: 'all', title: 'كامل العمل', amount: 2000, days: 0 },
+    ]);
+    // L10 agrees with what loaded, every number and both counts, written out on its own.
+    const { rows: l10rows } = await db.query(
+      `SELECT m.source_path, a.message, a.price, a.duration_days, a.valid_days, a.materials, a.vat, a.vat_rate,
+              a.cost_labour, a.cost_materials, a.cost_equipment, a.cost_other, a.visit_status::text AS visit_status,
+              a.legacy_date_text, a.negotiation::text AS negotiation,
+              (SELECT count(*)::int FROM negotiation_rounds n WHERE n.application_id = a.id) AS rounds,
+              (SELECT count(*)::int FROM proposed_stages s WHERE s.application_id = a.id) AS stages,
+              to_char(a.visit_at, 'YYYY-MM-DD"T"HH24:MI:SS.USTZH:TZM') AS visit_at,
+              to_char(a.filed_at, 'YYYY-MM-DD"T"HH24:MI:SS.USTZH:TZM') AS filed_at,
+              to_char(a.decided_at, 'YYYY-MM-DD"T"HH24:MI:SS.USTZH:TZM') AS decided_at
+         FROM applications a JOIN migration_id_map m ON m.entity_id = a.id AND m.entity = 'applications'
+        WHERE m.source_path LIKE $1`, [`users/${who}/askedServices/n-%`]);
+    for (const r of l10rows) {
+      const doc = docs.find((x) => x.path === r.source_path);
+      const off = applicationsMatchSource.compare(r, doc.data)
+        .filter(([label]) => !['filed_at', 'decided_at', 'visit_at'].includes(label))
+        .filter(([, a, b]) => a != b);   // eslint-disable-line eqeqeq
+      assert.deepEqual(off, [], `${r.source_path.split('/')[3]}: L10 refused what loaded`);
+    }
+  });
+});
+
 // ## The finder the licence_incomplete flag prints is run as printed (LB; rev)
 //
 // The owner decided (8 October 2026) that nobody is told automatically: when the count is above
