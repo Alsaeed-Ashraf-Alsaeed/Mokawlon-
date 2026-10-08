@@ -1127,7 +1127,7 @@ export const propertiesMatchSource = fidelity({
     // price line below gives: an approval only when exact — a padded ` approved ` was never on a
     // board — a pending or a rejection trimmed, as the app trimmed them, and pending for anything else.
     ['status', r.status, d.status === 'approved' ? 'approved'
-      : ['pending', 'rejected'].includes(String(d.status ?? '').trim()) ? String(d.status).trim() : 'pending'],
+      : ['pending', 'rejected'].includes(enumText(d.status)) ? enumText(d.status) : 'pending'],
     ['property_type', r.property_type, d.propertyType || null],
     ['offer_type', r.offer_type, d.offerType || null],
     ['offer_group', r.offer_group, d.offerGroup || null],
@@ -1197,7 +1197,7 @@ export const listingsMatchSource = fidelity({
       // As Firebase read it — L4's rule, written out again rather than imported: an approval only
       // when exact, a pending or a rejection trimmed, and pending for anything else (LB).
       ['status', r.status, d.status === 'approved' ? 'approved'
-        : ['pending', 'rejected'].includes(String(d.status ?? '').trim()) ? String(d.status).trim() : 'pending'],
+        : ['pending', 'rejected'].includes(enumText(d.status)) ? enumText(d.status) : 'pending'],
       ['category_key', r.category_key, d.category || null],
       ['offer_type', r.offer_type, d.offerType || null],
       // `specs.migrated` became a column; the flag must have survived the move.
@@ -1243,9 +1243,9 @@ export const adsMatchSource = fidelity({
     ['details', r.details, String(d.details ?? '').slice(0, 2000)],
     // Both as Firebase read them (LB), written out rather than imported: a kind trimmed, offering for
     // anything else (`_kindFrom`); the status L4's rule, an approval only when exact.
-    ['kind', r.kind, ['offering', 'seeking'].includes(String(d.kind ?? '').trim()) ? String(d.kind).trim() : 'offering'],
+    ['kind', r.kind, ['offering', 'seeking'].includes(enumText(d.kind)) ? enumText(d.kind) : 'offering'],
     ['status', r.status, d.status === 'approved' ? 'approved'
-      : ['pending', 'rejected'].includes(String(d.status ?? '').trim()) ? String(d.status).trim() : 'pending'],
+      : ['pending', 'rejected'].includes(enumText(d.status)) ? enumText(d.status) : 'pending'],
     // The loader's expiry sweep (sweep.mjs) retires an APPROVED advert past its end, so
     // for THAT advert either value is right: swept, or not reached yet. An advert the
     // source switched off must still be off, and any other — a pending one past its end
@@ -1344,7 +1344,7 @@ export const complaintsMatchSource = {
       // As the app read it (LB-2d), written out rather than imported: a status the app names,
       // trimmed, and `received` for anything else.
       const statuses = ['received', 'inReview', 'awaitingComplainant', 'appealed', 'resolved', 'rejected', 'withdrawn'];
-      const wantStatus = statuses.includes(String(d.status ?? '').trim()) ? String(d.status).trim() : 'received';
+      const wantStatus = statuses.includes(enumText(d.status)) ? enumText(d.status) : 'received';
       if (r.status !== wantStatus) bad.push(`${shape(original)}: status`);
 
       // «الإجراءات التي تمت بشأنها» — the actions taken. A timeline that lost
@@ -1547,6 +1547,9 @@ const instant = (v) => {
 // boolean as 1 or 0, a string trimmed, anything else 0; then nothing at or below zero, and no more than
 // the ceiling; money and the rate to the cent, as JavaScript rounds it. Written here, not imported from
 // the loader (LB-3).
+// An enum's text, as the loaders read it (`enum-read.mjs`): a string trimmed, and nothing for anything
+// else, so a list holding a label is not that label (LB-1b). Written here, not imported.
+const enumText = (v) => (typeof v === 'string' ? v.trim() : '');
 const quoteBounded = (v, max) => {
   const n = typeof v === 'number' ? v : typeof v === 'boolean' ? Number(v)
     : typeof v === 'string' && v.trim() !== '' ? Number(v.trim()) : 0;
@@ -1562,7 +1565,7 @@ const quoteText = (v) => (typeof v === 'string' ? v : typeof v === 'number' && N
 // time a decision or a withdrawal is given when the source has none: the filing time, else 1 January
 // 2000 (LB-3b). Written here, not imported from the loader.
 const quoteStatus = (d) => {
-  const text = d.status === undefined || d.status === null ? '' : String(d.status);
+  const text = typeof d.status === 'string' ? d.status : '';
   const raw = text.trim();
   return ['pending', 'approved', 'rejected', 'withdrawn'].includes(raw) && !(raw === 'approved' && raw !== text) ? raw : 'pending';
 };
@@ -1607,8 +1610,8 @@ export const applicationsMatchSource = fidelity({
     ['stages', r.stages, new Set(quoteMaps(d.proposedStages, 12)
       .map((x) => (quoteText(x.id) || quoteText(x.title)).slice(0, 60)).filter(Boolean)).size],
     // Where the negotiation stands, as the app read it, written out (LB-3).
-    ['negotiation', r.negotiation, ['none', 'countered', 'agreed', 'declined'].includes(String(d.negotiation ?? '').trim())
-      ? String(d.negotiation).trim() : 'none'],
+    ['negotiation', r.negotiation, ['none', 'countered', 'agreed', 'declined'].includes(enumText(d.negotiation))
+      ? enumText(d.negotiation) : 'none'],
     // Three enums whose column default IS the answer when the source is silent.
     // `quote_vat` has no key in the source at all — Firestore never stored one —
     // so `unspecified` is the schema saying "not stated" rather than a value
@@ -1616,11 +1619,11 @@ export const applicationsMatchSource = fidelity({
     // which is what the first run of this did.
     // As the app read them (LB-2c), written out rather than imported: a known value trimmed, the
     // column's own default for anything else, and no visit without a visit time.
-    ['materials', r.materials, ['unspecified', 'included', 'excluded'].includes(String(d.materials ?? '').trim())
-      ? String(d.materials).trim() : 'unspecified'],
-    ['vat', r.vat, ['unspecified', 'excluded', 'included'].includes(String(d.vat ?? '').trim()) ? String(d.vat).trim() : 'unspecified'],
+    ['materials', r.materials, ['unspecified', 'included', 'excluded'].includes(enumText(d.materials))
+      ? enumText(d.materials) : 'unspecified'],
+    ['vat', r.vat, ['unspecified', 'excluded', 'included'].includes(enumText(d.vat)) ? enumText(d.vat) : 'unspecified'],
     ['visit_status', r.visit_status, r.visit_at === null ? 'none'
-      : ['none', 'proposed', 'confirmed', 'declined'].includes(String(d.visitStatus ?? '').trim()) ? String(d.visitStatus).trim() : 'none'],
+      : ['none', 'proposed', 'confirmed', 'declined'].includes(enumText(d.visitStatus)) ? enumText(d.visitStatus) : 'none'],
     ['legacy_date_text', r.legacy_date_text ?? '', d.date ?? ''],
     // THE TIMESTAMPS, and the reason they were missing is not «visit_at was
     // overlooked» — it is that AN APPLICATION TIMESTAMP WAS NEVER COMPARED.

@@ -21,7 +21,12 @@
  * Answers the label, and whether the value was one to flag: present, and not loaded as written.
  */
 export function readEnum({ values, fallback, exact = [] }, value) {
-  const text = value === undefined || value === null ? '' : String(value);
+  // ONLY A STRING IS AN ENUM'S VALUE (rev, LB-1b). `String(value)` read the one-element list
+  // `['approved']` as the approval itself, which Firebase never counted: `after.status === 'approved'`
+  // in its triggers, `== 'approved'` on its boards. Anything present that is not a string loads as the
+  // fallback, flagged, as the app's `asString` read a list: as nothing.
+  if (value !== undefined && value !== null && typeof value !== 'string') return { value: fallback, unknown: true };
+  const text = value ?? '';
   const raw = text.trim();
   if (values.includes(raw) && !(exact.includes(raw) && raw !== text)) return { value: raw, unknown: false };
   return { value: fallback, unknown: raw !== '' };

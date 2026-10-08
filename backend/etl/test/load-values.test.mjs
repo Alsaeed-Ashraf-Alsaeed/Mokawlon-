@@ -1186,6 +1186,61 @@ test('flags: a quote counts once however many of its enums are unknown, and a co
   });
 });
 
+// ## A list holding a label is not that label (LB-1b; rev)
+//
+// `readEnum` read `String(value)`, so the one-element list `['approved']` passed the exact-approval rule:
+// a listing published, a quote hired, that Firebase never counted (`after.status === 'approved'`, the
+// boards' `== 'approved'`). A hand edit is enough to write one. Only a string is an enum's value now, in
+// the loaders and in every verifier's written-out rule.
+test('enums: a list holding a label is not that label — a listing with [\'approved\'] loads pending and a quote with it hires nobody, flagged, and the verifiers agree (LB-1b; rev)', async (t) => {
+  if (needDb(t)) return;
+  await asPipeline(async () => {
+    const who = await owner(++tag);
+    // A list holding the approval, and one holding a rejection: neither is a label, so both load pending.
+    write('listings', ['approved', 'rejected'].map((label) => ({ path: `listings/list-${label}`, id: `list-${label}`,
+      data: { ...LOADERS.listings.data(who, `list-${label}`), status: [label] } })));
+    write('*/goods', []);
+    const board = await listings.run({ sql: db, dir, runId: await newRun('listings'), log: () => {} });
+    assert.deepEqual([board.loaded, board.flags.get('enum_value_unknown')], [2, 2], JSON.stringify(board));
+    const { rows } = await db.query(
+      `SELECT m.source_path, l.status::text AS status FROM listings l JOIN migration_id_map m ON m.entity_id = l.id
+        WHERE m.entity = 'listings' AND m.source_path LIKE 'listings/list-%' ORDER BY 1`);
+    assert.deepEqual(rows.map((r) => r.status), ['pending', 'pending'], 'a list holding a status was read as the status');
+    // The whole answer, not a filtered line: a fidelity verifier says `status is X, source says Y`.
+    const l6 = await listingsMatchSource.run({ sql: db, dir, ran: new Set(['listings']) });
+    assert.deepEqual([l6.ok, l6.counts?.checked, l6.detail ?? []], [true, 2, []], 'the listings verifier read a list as its label');
+
+    const contractor = await owner(++tag);
+    const users = await newRun('users');
+    for (const p of [who, contractor]) {
+      const account = (await db.query('SELECT id FROM accounts WHERE phone = $1', [p])).rows[0].id;
+      await db.query(
+        `INSERT INTO migration_id_map (source_path, entity, entity_id, run_id) VALUES ($1, 'accounts', $2, $3)`,
+        [`users/${p}`, account, users]);
+    }
+    write('*/askedServices', [{
+      path: `users/${who}/askedServices/e-list`, id: 'e-list',
+      data: { serviceDetails: 'مشروع لعرض حالته قائمة', location: 'الرياض', services: [], status: 'open', isOpen: true,
+              date: '2026-09-01 10:00:00.000' },
+    }]);
+    write('*/applications', [{
+      path: `users/${who}/askedServices/e-list/applications/${contractor}`, id: contractor,
+      data: { message: 'عرض للاختبار', date: '2026-09-02 10:00:00.000', status: ['approved'], materials: ['included'] },
+    }]);
+    write('users', []);
+    const quotes = await requests.run({ sql: db, dir, runId: await newRun('*/askedServices'), log: () => {} });
+    assert.deepEqual([quotes.rows.applications, quotes.flags.get('enum_value_unknown')], [1, 1], JSON.stringify(quotes));
+    const { rows: [q] } = await db.query(
+      `SELECT a.status::text AS status, a.materials::text AS materials,
+              (SELECT count(*)::int FROM engagements e WHERE e.application_id = a.id) AS hired
+         FROM applications a JOIN migration_id_map m ON m.entity_id = a.id
+        WHERE m.entity = 'applications' AND m.source_path LIKE $1`, [`users/${who}/askedServices/e-list/%`]);
+    assert.deepEqual(q, { status: 'pending', materials: 'unspecified', hired: 0 }, 'a list holding a label was read as the label');
+    const l10 = await applicationsMatchSource.run({ sql: db, dir, ran: new Set(['requests']) });
+    assert.deepEqual(l10.detail ?? [], [], 'L10 read the list as the label');
+  });
+});
+
 // ## The finder the licence_incomplete flag prints is run as printed (LB; rev)
 //
 // The owner decided (8 October 2026) that nobody is told automatically: when the count is above
