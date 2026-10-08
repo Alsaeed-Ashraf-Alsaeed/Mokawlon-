@@ -85,8 +85,8 @@ interface Checked {
   specs: Record<string, unknown>;
 }
 
-/** The licence's three refusals, each with its own field in the API's `draftRefusal`. */
-export type LicenceRefusal = 'licence_required' | 'licence_expired' | 'fal_licence_required';
+/** The licence's four refusals, each with its own field in the API's `draftRefusal`. */
+export type LicenceRefusal = 'licence_required' | 'licence_expiry_required' | 'licence_expired' | 'fal_licence_required';
 
 /**
  * THE LICENCE, and only for an advertisement that offers a property. `wanted` is somebody
@@ -104,8 +104,10 @@ async function licenceRefusal(tx: Queryer, l: {
   role?: string | null; fal?: string | null;
 }): Promise<LicenceRefusal | null> {
   if (l.offerGroup === 'wanted') return null;
-  const number = (l.number ?? '').trim();
-  if (number === '' || !l.expiry) return 'licence_required';
+  // The number first, then the date (PL4, rev): an owner who has the number and not the date is
+  // told about the date, against the box it goes in, rather than to enter a number they already gave.
+  if ((l.number ?? '').trim() === '') return 'licence_required';
+  if (!l.expiry) return 'licence_expiry_required';
   // THE COMPARISON IS THE DATABASE'S, and it is asked rather than reproduced. The board's day
   // is Riyadh's, and a `Date` built in this process is the server's — which on either side of
   // midnight is a different date, and got a day wrong here once already (batch 19d). `<=`

@@ -71,6 +71,8 @@ const Map<String, String> kApiMessages = <String, String>{
   // one is told to the customer, so taking a quote back and filing it again is what is bounded.
   'withdraw_limit': 'سحبت هذا العرض وأعدته مرات كثيرة خلال وقت قصير — حاول لاحقاً',
   'licence_required': 'أدخل رقم رخصة الإعلان العقاري (فال) قبل النشر',
+  // A number and no date (PL4): told about the date, against the date's box.
+  'licence_expiry_required': 'أدخل تاريخ انتهاء رخصة الإعلان العقاري قبل النشر',
   'fal_licence_required': 'الوسيط يحتاج إلى رخصة فال إلى جانب رخصة الإعلان',
   'needs_photos': 'يحتاج الإعلان العقاري إلى ثلاث صور على الأقل',
   'unknown_type': 'نوع العقار غير معروف — اختر نوعاً من القائمة',

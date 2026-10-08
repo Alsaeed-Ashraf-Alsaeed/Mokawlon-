@@ -174,14 +174,18 @@ describe('advertising a property (G7)', () => {
     await app.close();
   });
 
-  test('the four licence refusals are four different answers', async (t) => {
+  test('the four licence refusals are four answers, each against its own field', async (t) => {
     if (needDb(t)) return;
     const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
     const pics = await three(app);
 
     assert.deepEqual(refusal(await post(app, await draft(pics, { adLicenseNumber: '' }))),
       { status: 422, code: 'licence_required', field: 'adLicenseNumber' });
+    // A number and no date is told about the date, against the date's box (PL4, rev); with neither,
+    // the number is asked for first, so the create, the edit and G9 cannot disagree on the order.
     assert.deepEqual(refusal(await post(app, await draft(pics, { adLicenseExpiry: null }))),
+      { status: 422, code: 'licence_expiry_required', field: 'adLicenseExpiry' });
+    assert.deepEqual(refusal(await post(app, await draft(pics, { adLicenseNumber: '', adLicenseExpiry: null }))),
       { status: 422, code: 'licence_required', field: 'adLicenseNumber' });
     // Yesterday, and today — `<=`, because a licence whose last day is today has no day left
     // to advertise on. Both are computed against RIYADH's date, in SQL.
@@ -462,7 +466,7 @@ describe('pausing and withdrawing (G9, G10, G12)', () => {
                       ad_license_expiry = (now() AT TIME ZONE 'Asia/Riyadh')::date + 365`;
     const shapes: [string, object][] = [
       [`ad_license_number = ''`, { code: 'licence_required', field: 'adLicenseNumber' }],
-      ['ad_license_expiry = NULL', { code: 'licence_required', field: 'adLicenseNumber' }],
+      ['ad_license_expiry = NULL', { code: 'licence_expiry_required', field: 'adLicenseExpiry' }],
       [`advertiser_role = 'broker'`, { code: 'fal_licence_required', field: 'falLicenseNumber' }],
       // And a lapsed one still says so: the answer is chosen, not renamed.
       [`ad_license_expiry = '2020-01-01'`, { code: 'licence_expired', field: 'adLicenseExpiry' }],

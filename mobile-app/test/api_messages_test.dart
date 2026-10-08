@@ -31,6 +31,8 @@ const List<String> _wireCodes = <String>[
   // The boards' and the projects' refusals (H4d–H4j) and the uploads' (U1/U2).
   'too_many_pending', 'unknown_trade', 'too_many_trades', 'duplicate_trade',
   'licence_required', 'fal_licence_required', 'needs_photos', 'unknown_type', 'offer_not_for_type',
+  // PL4: a licence number and no expiry date.
+  'licence_expiry_required',
   'unknown_project_type', 'unknown_scope', 'budget_backwards', 'duplicate_request', 'duplicate_photo',
   'not_toggleable', 'not_in_progress', 'plan_unpaid', 'plan_unaccepted', 'toggle_limit',
   'unsupported_type', 'upload_too_large', 'store_unavailable',

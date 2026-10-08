@@ -102,11 +102,12 @@ export function registerPropertyRoutes(app: FastifyInstance, deps: AuthRouteDeps
   /**
    * The answers a draft can earn, shared by the create and the edit.
    *
-   * EVERY LICENCE REFUSAL CARRIES ITS OWN CODE AND FIELD. These are the four a person filling
+   * EVERY LICENCE REFUSAL CARRIES ITS OWN CODE AND FIELD. These are the five a person filling
    * in the form has to be able to act on, and they are not interchangeable: one says «you have
-   * not given a licence number», one says «the one you gave has expired», one says «a broker
-   * needs a فال licence too», and one says «verify your identity through نفاذ first». Folded
-   * into a single `conflict` they would all read as «something is wrong».
+   * not given a licence number», one says «you have not given its expiry date» (PL4), one says
+   * «the one you gave has expired», one says «a broker needs a فال licence too», and one says
+   * «verify your identity through نفاذ first». Folded into a single `conflict` they would all
+   * read as «something is wrong».
    */
   const draftRefusal = (reply: Parameters<typeof fail>[0], outcome: string, body: unknown) => {
     const gallery = galleryOf(body);
@@ -117,6 +118,7 @@ export function registerPropertyRoutes(app: FastifyInstance, deps: AuthRouteDeps
       case 'offer_not_for_type': return fail(reply, 409, 'conflict', { reason: 'offer_not_for_type', field: 'offerType' });
       case 'unknown_city': return fail(reply, 409, 'conflict', { reason: 'unknown_city', field: 'cityId' });
       case 'licence_required': return fail(reply, 422, 'licence_required', { field: 'adLicenseNumber' });
+      case 'licence_expiry_required': return fail(reply, 422, 'licence_expiry_required', { field: 'adLicenseExpiry' });
       case 'licence_expired': return fail(reply, 422, 'licence_expired', { field: 'adLicenseExpiry' });
       case 'fal_licence_required': return fail(reply, 422, 'fal_licence_required', { field: 'falLicenseNumber' });
       // 403 rather than 422, because this is about WHO is asking and not about what they
@@ -237,9 +239,9 @@ export function registerPropertyRoutes(app: FastifyInstance, deps: AuthRouteDeps
     // type and the success fields stay unreachable. The compiler is right — a third refusal
     // added later would fall through a chain of equality checks into the 200.
     if (out.outcome !== 'saved') {
-      // THE CREATE'S OWN ANSWERS, through the one map (PL3, rev): no number or no expiry,
-      // lapsed, or a broker's or an agent's with no فال number, each against the field the edit
-      // form puts it right in. 422 and not 409: the licence is a field the owner can correct.
+      // THE CREATE'S OWN ANSWERS, through the one map (PL3, rev): no number, no expiry date
+      // (PL4), lapsed, or a broker's or an agent's with no فال number, each against the field the
+      // edit form puts it right in. 422 and not 409: the licence is a field the owner can correct.
       // The same map answers `unknown` with the 404.
       return draftRefusal(reply, out.outcome, req.body);
     }

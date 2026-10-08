@@ -278,7 +278,8 @@ property, each of which answers with its own code and names its own FIELD:
 
 | refusal | status | field | means |
 |---|---|---|---|
-| `licence_required` | 422 | `adLicenseNumber` | no REGA number, or no expiry |
+| `licence_required` | 422 | `adLicenseNumber` | no REGA number |
+| `licence_expiry_required` | 422 | `adLicenseExpiry` | a number but no expiry date (PL4) |
 | `licence_expired` | 422 | `adLicenseExpiry` | the expiry is today or earlier, by RIYADH's date |
 | `fal_licence_required` | 422 | `falLicenseNumber` | a broker or agent advertising somebody else's property |
 | `nafath_required` | 403 | — | نفاذ is switched on and this advertiser is not verified |
@@ -308,7 +309,8 @@ replaced Firebase's `onPropertyReactivated`, where the advert went live and a tr
 it back «فور» (a second or two) later. Here it never goes live. Since 0322 it is refused for
 an INCOMPLETE licence too — the migration moves such an advertisement over switched off, for
 its owner to complete — and the answer is the create's, with its field: `licence_required`
-(no number, or no expiry), `licence_expired`, or `fal_licence_required`. Completing the licence
+(no number), `licence_expiry_required` (no expiry date), `licence_expired`, or
+`fal_licence_required`. Completing the licence
 is an edit, so it goes back for review: switched on, the advertisement reaches the board once a
 moderator approves it.
 
