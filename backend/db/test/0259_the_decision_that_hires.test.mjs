@@ -257,15 +257,18 @@ describe('0259 the ETL path tells nobody — and that is TESTED, not asserted', 
     const { req, q } = await fixture();
     await asEtl("SELECT application_decide($1, 'approved')", [q.winner]);
     assert.equal((await statusOf(q.winner)).s, 'approved', 'the ETL decision did not land — the mechanism did not run');
-    assert.equal((await statusOf(q.rival)).s, 'rejected');
+    // A loaded hire leaves its rivals as the source left them (0324; rev, LB-3b): each quote loads with
+    // its own status, in whatever order the files run. It rejected them at the load's clock before.
+    assert.equal((await statusOf(q.rival)).s, 'pending', 'a loaded hire rewrote a rival the source left pending');
     assert.equal(Number((await db.query('SELECT count(*) FROM engagements WHERE request_id = $1', [req])).rows[0].count), 1);
     assert.equal(Number((await db.query('SELECT count(*) FROM notifications WHERE target_id = $1', [req])).rows[0].count), 0,
       'a decision loaded by the ETL told somebody — Firebase told them at the time');
     assert.equal(Number((await db.query('SELECT count(*) FROM conversations WHERE request_id = $1', [req])).rows[0].count), 0);
 
-    // CONTROL: the customer's own decision, same door, fans out.
+    // CONTROL: the customer's own decision, same door, fans out — and still rejects the rivals.
     const ctl = await fixture();
     await decide(ids.customer, ctl.q.winner, 'approved');
+    assert.equal((await statusOf(ctl.q.rival)).s, 'rejected', 'the customer\'s hire no longer rejects the rivals');
     assert.equal(Number((await db.query('SELECT count(*) FROM notifications WHERE target_id = $1', [ctl.req])).rows[0].count), 2);
     assert.equal(Number((await db.query('SELECT count(*) FROM conversations WHERE request_id = $1', [ctl.req])).rows[0].count), 1);
   });

@@ -31,7 +31,7 @@ import * as moderation from '../src/load/moderation.mjs';
 import * as contractors from '../src/load/contractors.mjs';
 import {
   propertiesMatchSource, listingsMatchSource, adsMatchSource, socialLinksMatchSource, applicationsMatchSource, contractorsMatchSource,
-  ratingsRecount, DB_VERIFIERS,
+  ratingsRecount, countersRecompute, DB_VERIFIERS,
 } from '../src/verifiers.mjs';
 import { FLAGS } from '../src/quarantine.mjs';
 
@@ -906,6 +906,164 @@ test('requests: a quote\'s costs, VAT rate, negotiation, rounds and milestones l
         .filter(([, a, b]) => a != b);   // eslint-disable-line eqeqeq
       assert.deepEqual(off, [], `${r.source_path.split('/')[3]}: L10 refused what loaded`);
     }
+    // And L10 itself, through `run`: its own query, its own reading of the export, every field it compares,
+    // the timestamps included (rev; LB-3b, which made the decision times agree).
+    const l10 = await applicationsMatchSource.run({ sql: db, dir, ran: new Set(['requests']) });
+    assert.equal(l10.counts?.checked, QUOTES.length, 'CONTROL: L10 read every quote: ' + JSON.stringify(l10));
+    assert.deepEqual(l10.detail ?? [], [], 'L10 refused what loaded');
+  });
+});
+
+// ## A decided or withdrawn quote loads with the time its CHECK names, and L10 expects it (LB-3b)
+//
+// Firebase records no time on a quote's decision or withdrawal: `setApplicationStatus` and the hiring
+// batch write the status alone. The loader took `now()` for a decision, which no verifier can predict,
+// while L10 expected the absent `decidedAt`, so every decided quote refused the commit; and it wrote no
+// `withdrawn_at`, which 0040 requires, so one withdrawn quote rolled back the whole load.
+test('requests: a decided or withdrawn quote takes the filing time as its decision or withdrawal time, flagged, a recorded decision time is kept, an undated quote is filed at the stand-in, and L10 agrees through run (LB-3b)', async (t) => {
+  if (needDb(t)) return;
+  await asPipeline(async () => {
+    const who = await owner(++tag);
+    const contractor = await owner(++tag);
+    const rival = await owner(++tag);
+    const users = await newRun('users');
+    for (const p of [who, contractor, rival]) {
+      const account = (await db.query('SELECT id FROM accounts WHERE phone = $1', [p])).rows[0].id;
+      await db.query(
+        `INSERT INTO migration_id_map (source_path, entity, entity_id, run_id) VALUES ($1, 'accounts', $2, $3)`,
+        [`users/${p}`, account, users]);
+    }
+    const FILED = '2026-09-02 10:00:00.000';
+    // [project, contractor, the quote's own fields, decided_at, withdrawn_at] — times as Riyadh wall clock.
+    const CASES = [
+      ['approved', contractor, { status: 'approved' }, '2026-09-02 10:00', null],
+      ['rejected', contractor, { status: 'rejected' }, '2026-09-02 10:00', null],
+      ['withdrawn', contractor, { status: 'withdrawn' }, null, '2026-09-02 10:00'],
+      ['dated', contractor, { status: 'rejected', decidedAt: '2026-09-05T12:00:00+03:00' }, '2026-09-05 12:00', null],
+      ['stray', contractor, { status: 'pending', decidedAt: '2026-09-05T12:00:00+03:00' }, null, null],
+      ['undated', contractor, { status: 'rejected', date: undefined }, '2000-01-01 00:00', null],
+      // Two quotes on one project: the hire, and its rival, rejected by the same batch in Firebase.
+      ['pair', contractor, { status: 'approved' }, '2026-09-02 10:00', null],
+      ['pair', rival, { status: 'rejected' }, '2026-09-02 10:00', null],
+    ];
+    const projects = [...new Set(CASES.map(([project]) => project))];
+    write('*/askedServices', projects.map((id) => ({
+      path: `users/${who}/askedServices/t-${id}`, id: `t-${id}`,
+      data: { serviceDetails: `مشروع ${id} لعرض بوقت قراره`, location: 'الرياض', services: [], status: 'open', isOpen: true,
+              date: '2026-09-01 10:00:00.000' },
+    })));
+    const docs = CASES.map(([project, by, over]) => ({
+      path: `users/${who}/askedServices/t-${project}/applications/${by}`, id: by,
+      data: { message: 'عرض للاختبار', date: FILED, price: 100, ...over },
+    }));
+    write('*/applications', docs);
+    write('users', []);
+    const out = await requests.run({ sql: db, dir, runId: await newRun('*/askedServices'), log: () => {} });
+    assert.equal(out.rows.applications, CASES.length, 'every quote loaded, and none stopped the load: ' + JSON.stringify(out));
+    assert.equal(out.flags.get('review_time_assumed'), 6,
+      'every decided or withdrawn quote without a recorded decision time: all but the dated one and the pending one');
+    assert.equal(out.flags.get('post_time_assumed'), 1, 'the undated quote, filed at the stand-in');
+    const { rows } = await db.query(
+      `SELECT m.source_path, a.status::text AS status,
+              to_char(a.filed_at AT TIME ZONE 'Asia/Riyadh', 'YYYY-MM-DD HH24:MI') AS filed,
+              to_char(a.decided_at AT TIME ZONE 'Asia/Riyadh', 'YYYY-MM-DD HH24:MI') AS decided,
+              to_char(a.withdrawn_at AT TIME ZONE 'Asia/Riyadh', 'YYYY-MM-DD HH24:MI') AS withdrawn
+         FROM migration_id_map m JOIN applications a ON a.id = m.entity_id
+        WHERE m.entity = 'applications' AND m.source_path LIKE $1`, [`users/${who}/askedServices/t-%`]);
+    const by = new Map(rows.map((r) => [r.source_path, r]));
+    for (const [i, [project, , over, decided, withdrawn]] of CASES.entries()) {
+      const r = by.get(docs[i].path);
+      assert.deepEqual({ status: r.status, filed: r.filed, decided: r.decided, withdrawn: r.withdrawn },
+        { status: over.status, filed: 'date' in over ? '2000-01-01 00:00' : '2026-09-02 10:00', decided, withdrawn }, `${project}/${i}`);
+    }
+    const l10 = await applicationsMatchSource.run({ sql: db, dir, ran: new Set(['requests']) });
+    assert.equal(l10.counts?.checked, CASES.length, 'CONTROL: L10 read every quote: ' + JSON.stringify(l10));
+    assert.deepEqual(l10.detail ?? [], [], 'L10 refused what loaded');
+  });
+});
+
+// ## A loaded hire leaves its rivals as the source left them, and a stand-in is not a reply (LB-3b; rev)
+//
+// The hiring trigger rejected every rival still pending, at the load's clock, so the file order decided
+// what loaded, and one order refused the commit. And the reply clock counted a quote filed before its
+// project's publication as an instant reply, which every undated quote became once LB-3b filed it at the
+// stand-in; a dated quote on an undated project added about twenty-six years. 0324 fixes both in the
+// schema, and verifier G recounts the replies and their minutes by the same rule.
+test('requests: a hire leaves a still-pending rival as the source left it, in either order; and only an interval the product can produce is a reply on the card (LB-3b; rev)', async (t) => {
+  if (needDb(t)) return;
+  await asPipeline(async () => {
+    const who = await owner(++tag);
+    const hired = await owner(++tag);
+    const rival = await owner(++tag);
+    const clock = await owner(++tag);
+    const users = await newRun('users');
+    for (const p of [who, hired, rival, clock]) {
+      const account = (await db.query('SELECT id FROM accounts WHERE phone = $1', [p])).rows[0].id;
+      await db.query(
+        `INSERT INTO migration_id_map (source_path, entity, entity_id, run_id) VALUES ($1, 'accounts', $2, $3)`,
+        [`users/${p}`, account, users]);
+    }
+    const hiredId = (await db.query('SELECT id FROM accounts WHERE phone = $1', [hired])).rows[0].id;
+    // The contractor whose replies the card averages, on projects of their own.
+    const clockId = (await db.query('SELECT id FROM accounts WHERE phone = $1', [clock])).rows[0].id;
+    await db.query('INSERT INTO contractor_profiles (account_id) VALUES ($1)', [clockId]);
+    const PROJECTS = {
+      'rival-first': '2026-09-01 10:00:00.000', 'rival-last': '2026-09-01 10:00:00.000',
+      'clock-1': '2026-09-01 10:00:00.000', 'clock-2': '2026-09-01 10:00:00.000', 'clock-3': '2026-09-01 10:00:00.000',
+      'undated-quote': '2026-09-01 10:00:00.000', 'undated-project': undefined,
+    };
+    write('*/askedServices', Object.entries(PROJECTS).map(([id, date]) => ({
+      path: `users/${who}/askedServices/h-${id}`, id: `h-${id}`,
+      data: { serviceDetails: `مشروع ${id} لعرض واحد`, location: 'الرياض', services: [], status: 'open', isOpen: true, date },
+    })));
+    const quote = (project, by, over) => ({
+      path: `users/${who}/askedServices/h-${project}/applications/${by}`, id: by,
+      data: { message: 'عرض للاختبار', price: 100, ...over },
+    });
+    // The two orders: the rival listed before the hire, and after it. The rival is pending in the source,
+    // as a rejected rival who re-filed is (`scrubRefilePayload` keeps only an approval).
+    const docs = [
+      quote('rival-first', rival, { date: '2026-09-02 10:00:00.000' }),
+      quote('rival-first', hired, { date: '2026-09-02 11:00:00.000', status: 'approved' }),
+      quote('rival-last', hired, { date: '2026-09-02 11:00:00.000', status: 'approved' }),
+      quote('rival-last', rival, { date: '2026-09-02 10:00:00.000' }),
+      // Three real replies, an hour, two and three after their projects were published.
+      quote('clock-1', clock, { date: '2026-09-01 11:00:00.000' }),
+      quote('clock-2', clock, { date: '2026-09-01 12:00:00.000' }),
+      quote('clock-3', clock, { date: '2026-09-01 13:00:00.000' }),
+      // A quote with no date, filed at the stand-in; and a dated quote on a project published at it.
+      quote('undated-quote', clock, {}),
+      quote('undated-project', clock, { date: '2026-09-01 11:00:00.000' }),
+    ];
+    write('*/applications', docs);
+    write('users', []);
+    const out = await requests.run({ sql: db, dir, runId: await newRun('*/askedServices'), log: () => {} });
+    assert.equal(out.rows.applications, docs.length, 'every quote loaded: ' + JSON.stringify(out));
+    const { rows } = await db.query(
+      `SELECT split_part(m.source_path, '/', 4) AS project, a.contractor_id = $2 AS hire, a.status::text AS status,
+              a.decided_at IS NOT NULL AS decided
+         FROM migration_id_map m JOIN applications a ON a.id = m.entity_id
+        WHERE m.entity = 'applications' AND m.source_path LIKE $1 AND split_part(m.source_path, '/', 4) LIKE 'h-rival-%'
+        ORDER BY 1, 2`, [`users/${who}/askedServices/%`, hiredId]);
+    assert.deepEqual(rows, [
+      { project: 'h-rival-first', hire: false, status: 'pending', decided: false },
+      { project: 'h-rival-first', hire: true, status: 'approved', decided: true },
+      { project: 'h-rival-last', hire: false, status: 'pending', decided: false },
+      { project: 'h-rival-last', hire: true, status: 'approved', decided: true },
+    ], 'each quote as the source left it, whichever came first');
+    // The card: three replies averaging two hours («خلال 2 ساعات»). Before 0324 it was five, one of them
+    // instant and one of them twenty-six years long.
+    const { rows: [card] } = await db.query(
+      `SELECT quote_responses AS n, quote_response_minutes::float AS minutes, avg_response_minutes::float AS average
+         FROM contractor_profiles WHERE account_id = $1`, [clockId]);
+    assert.deepEqual(card, { n: 3, minutes: 360, average: 120 }, 'the replies the product could have produced, and only those');
+    // And the verifiers, through `run`: L10 expects every quote as it loaded, and G recounts the replies
+    // and their minutes by the clock's own rule.
+    const l10 = await applicationsMatchSource.run({ sql: db, dir, ran: new Set(['requests']) });
+    assert.equal(l10.counts?.checked, docs.length, 'CONTROL: L10 read every quote: ' + JSON.stringify(l10));
+    assert.deepEqual(l10.detail ?? [], [], 'L10 refused what loaded');
+    const g = await countersRecompute.run({ sql: db, ran: new Set(['requests']) });
+    assert.deepEqual([g.ok, g.detail ?? []], [true, []], 'G refused the counters: ' + JSON.stringify(g));
   });
 });
 

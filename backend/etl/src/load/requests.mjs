@@ -343,6 +343,11 @@ export async function run({ sql, dir, runId, log }) {
                   cost_materials: d.costMaterials, cost_equipment: d.costEquipment, cost_other: d.costOther, vat_rate: d.vatRate };
     // Counted once per quote, after its rounds and milestones, whose numbers are read the same way.
     let numbersChanged = Object.entries(numbers).some(([k, v]) => changed(raw[k], v));
+    // THE FILING TIME, and with no readable date the stand-in the projects use, 1 January 2000, flagged
+    // `post_time_assumed` (LB-3b). The column's `now()` was a time no verifier can predict, and L10
+    // refused it; the decision, the withdrawal and a round with no time of its own take the same.
+    const filedAt = parseDate(d.date) ?? UNDATED_PHOTO_AT;
+    if (parseDate(d.date) === null) q.flag('post_time_assumed');
     await insertRow(sql, 'applications', {
       request_id: request, contractor_id: contractor,
       message: String(d.message ?? '').slice(0, 1000),
@@ -352,7 +357,7 @@ export async function run({ sql, dir, runId, log }) {
       visit_proposed_by: proposer,
       // ALWAYS inserted pending, whatever the source says. See below.
       status: 'pending',
-      filed_at: parseDate(d.date), legacy_date_text: d.date ?? null,
+      filed_at: filedAt, legacy_date_text: d.date ?? null,
     }, null, { visit_status: 'visit_status', status: 'application_status', materials: 'quote_materials',
                vat: 'quote_vat', negotiation: 'negotiation_status' });
 
@@ -363,7 +368,6 @@ export async function run({ sql, dir, runId, log }) {
     // pipeline (0040).
     const { rows: [{ id: applicationId }] } = await sql.query(
       'SELECT id FROM applications WHERE request_id = $1 AND contractor_id = $2', [request, contractor]);
-    const filedAt = parseDate(d.date);
     // As the app read the list: an element that is not a map was dropped (`if (raw is Map)`) and is
     // parked here, so the record keeps it; the first eight maps were shown, and the rest are parked.
     const roundList = Array.isArray(d.rounds) ? d.rounds : [];
@@ -386,7 +390,7 @@ export async function run({ sql, dir, runId, log }) {
       await sql.query(
         `INSERT INTO negotiation_rounds (application_id, ordinal, by_id, by_role, kind, price, duration_days, note, at,
                                          legacy_date_text)
-         VALUES ($1, $2, $3, $4::party_role, $5::round_kind, $6, $7, $8, coalesce($9::timestamptz, $10::timestamptz, now()), $11)`,
+         VALUES ($1, $2, $3, $4::party_role, $5::round_kind, $6, $7, $8, coalesce($9::timestamptz, $10::timestamptz), $11)`,
         [applicationId, ++round, by.value === 'customer' ? customer_id : contractor, by.value, kind.value, price, days,
          noteOf(r.note), parseDate(r.at), filedAt, r.at ? String(r.at).slice(0, 60) : null]);
       counts.rounds++;
@@ -451,11 +455,24 @@ export async function run({ sql, dir, runId, log }) {
     if (read.unknown) q.flag('enum_value_unknown');
     const finalStatus = read.value;
     if (finalStatus !== 'pending') {
+      // THE TIME ITS CHECK NAMES (LB-3b). A decision needs `decided_at` and a withdrawal `withdrawn_at`
+      // (0040), and Firebase records neither on the quote: `setApplicationStatus` and the hiring batch
+      // write the status alone. `onApplicationApproved` does write `hiredAt` on the pair's `hires` record,
+      // but one record per pair, overwritten at each approval, so it dates only a pair's latest hire; it
+      // is not read here (rev). A recorded `decidedAt` is kept; otherwise the filing time stands in, the
+      // earliest either can have been, else 1 January 2000, flagged `review_time_assumed`. It was
+      // `now()`, which no verifier can predict, against an L10 that expected the absent `decidedAt`, so
+      // every decided quote would have refused the commit; and a withdrawal wrote no `withdrawn_at`,
+      // which 0040 refuses, so one withdrawn quote rolled back the whole load. L10 compares this rule.
+      const decided = finalStatus === 'approved' || finalStatus === 'rejected';
+      const recorded = decided ? parseDate(d.decidedAt) : null;
+      if (recorded === null) q.flag('review_time_assumed');
       await sql.query(
         `UPDATE applications SET status = $3::application_status,
-                decided_at = coalesce($4::timestamptz, now())
+                decided_at   = CASE WHEN $5::boolean THEN $4::timestamptz END,
+                withdrawn_at = CASE WHEN $3::application_status = 'withdrawn' THEN $4::timestamptz END
           WHERE request_id = $1 AND contractor_id = $2`,
-        [request, contractor, finalStatus, parseDate(d.decidedAt ?? d.date)]);
+        [request, contractor, finalStatus, recorded ?? filedAt, decided]);
     }
     await sql.query(
       `INSERT INTO migration_id_map (source_path, entity, entity_id, run_id)

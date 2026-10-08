@@ -600,13 +600,27 @@ export const countersRecompute = {
     for (const r of reqs.slice(0, 5))
       bad.push(`request ${r.id.slice(0, 8)}: applications_count says ${r.held}, there are ${r.actual}`);
 
+    // A contractor's replies, and their minutes, recounted by the reply clock's rule (0324): a quote on a
+    // published project, filed at or after the publication, with neither end at the loader's stand-in.
+    // The minutes are what the contractor card shows as an average; they were not compared before, and
+    // the count compared every quote, though the clock had never counted one on an unpublished project.
+    // numeric(14,2) rounds the running total at every reply, so the total is the sum of each reply's
+    // minutes to the cent, which is what is summed here.
     const { rows: profs } = await sql.query(
-      `SELECT p.account_id, p.quote_responses AS held,
-              (SELECT count(*)::int FROM applications a WHERE a.contractor_id = p.account_id) AS actual
+      `SELECT p.account_id, p.quote_responses AS held, p.quote_response_minutes::text AS held_minutes,
+              r.n AS actual, r.minutes::text AS actual_minutes
          FROM contractor_profiles p
-        WHERE p.quote_responses <> (SELECT count(*) FROM applications a WHERE a.contractor_id = p.account_id)`);
+         CROSS JOIN LATERAL (
+           SELECT count(*)::int AS n,
+                  coalesce(sum(round(extract(epoch FROM a.filed_at - q.published_at) / 60, 2)), 0) AS minutes
+             FROM applications a JOIN requests q ON q.id = a.request_id
+            WHERE a.contractor_id = p.account_id AND q.published_at IS NOT NULL AND a.filed_at >= q.published_at
+              AND q.published_at <> timestamptz '2000-01-01 00:00:00+03'
+              AND a.filed_at <> timestamptz '2000-01-01 00:00:00+03') r
+        WHERE p.quote_responses <> r.n OR p.quote_response_minutes <> r.minutes`);
     for (const r of profs.slice(0, 5))
-      bad.push(`profile ${r.account_id.slice(0, 8)}: quote_responses says ${r.held}, there are ${r.actual}`);
+      bad.push(`profile ${r.account_id.slice(0, 8)}: quote_responses says ${r.held} over ${r.held_minutes} minutes, `
+               + `the replies recount to ${r.actual} over ${r.actual_minutes}`);
 
     // AND THE UNREAD COUNTERS, WHICH ARE DERIVED FROM SOMETHING THE SOURCE DOES
     // NOT HAVE. `conversation_recount()` computes unread as "messages from the
@@ -1540,6 +1554,15 @@ const quoteMaps = (list, max) => (Array.isArray(list) ? list : [])
   .filter((x) => x !== null && typeof x === 'object' && !Array.isArray(x)).slice(0, max);
 const quoteText = (v) => (typeof v === 'string' ? v : typeof v === 'number' && Number.isFinite(v) ? String(v)
   : typeof v === 'boolean' ? String(v) : '').trim();
+// A quote's status as the loader reads it (`enum-read.mjs`: trimmed, an approval only when exact), and the
+// time a decision or a withdrawal is given when the source has none: the filing time, else 1 January
+// 2000 (LB-3b). Written here, not imported from the loader.
+const quoteStatus = (d) => {
+  const text = d.status === undefined || d.status === null ? '' : String(d.status);
+  const raw = text.trim();
+  return ['pending', 'approved', 'rejected', 'withdrawn'].includes(raw) && !(raw === 'approved' && raw !== text) ? raw : 'pending';
+};
+const quoteStandIn = (d) => parseDate(d.date) ?? '2000-01-01T00:00:00+03:00';
 const quoteMoney = (v) => quoteCents(quoteBounded(v, 100000000));
 
 export const applicationsMatchSource = fidelity({
@@ -1554,7 +1577,8 @@ export const applicationsMatchSource = fidelity({
                (SELECT count(*)::int FROM proposed_stages s WHERE s.application_id = a.id) AS stages,
                to_char(a.visit_at,  'YYYY-MM-DD"T"HH24:MI:SS.USTZH:TZM') AS visit_at,
                to_char(a.filed_at,  'YYYY-MM-DD"T"HH24:MI:SS.USTZH:TZM') AS filed_at,
-               to_char(a.decided_at,'YYYY-MM-DD"T"HH24:MI:SS.USTZH:TZM') AS decided_at
+               to_char(a.decided_at,'YYYY-MM-DD"T"HH24:MI:SS.USTZH:TZM') AS decided_at,
+               to_char(a.withdrawn_at,'YYYY-MM-DD"T"HH24:MI:SS.USTZH:TZM') AS withdrawn_at
           FROM applications a
           JOIN migration_id_map m ON m.entity_id = a.id AND m.entity = 'applications'`,
   compare: (r, d) => [
@@ -1608,8 +1632,14 @@ export const applicationsMatchSource = fidelity({
     // means. `null` on both sides is equal, which is the ordinary case —
     // `visit_at` is set on perhaps one application in ten.
     ['visit_at', instant(r.visit_at), instant(parseDate(d.visitAt))],
-    ['filed_at', instant(r.filed_at), instant(parseDate(d.date ?? d.filedAt))],
-    ['decided_at', instant(r.decided_at), instant(parseDate(d.decidedAt))],
+    // The filing time as the loader reads it: `date`, else its stand-in (LB-3b). No Firebase writer ever
+    // stored a quote's `filedAt`, so the fallback to it is gone.
+    ['filed_at', instant(r.filed_at), instant(quoteStandIn(d))],
+    // A decision's time: the recorded one, else the loader's stand-in; a withdrawal's: the stand-in, since
+    // Firebase records none (LB-3b). Nothing for the rest. It expected the absent `decidedAt` before.
+    ['decided_at', instant(r.decided_at), instant(['approved', 'rejected'].includes(quoteStatus(d))
+      ? parseDate(d.decidedAt) ?? quoteStandIn(d) : null)],
+    ['withdrawn_at', instant(r.withdrawn_at), instant(quoteStatus(d) === 'withdrawn' ? quoteStandIn(d) : null)],
   ],
 });
 
