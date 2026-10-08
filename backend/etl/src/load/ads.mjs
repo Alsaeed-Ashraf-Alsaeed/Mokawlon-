@@ -70,7 +70,7 @@ export async function run({ sql, dir, runId, log }) {
       // The string, not only the count — see `accounts`.
       await q.addPart(source, `${d.path}#location`, 'location_unresolved',
                       String(data.location ?? ''),
-                      JSON.stringify({ location: data.location ?? null }), 'city_unmapped');
+                      JSON.stringify({ location: data.location ?? null }));
     }
 
     // `price` is a GENERATED column — `parse_loose_price(price_text)`, bounded

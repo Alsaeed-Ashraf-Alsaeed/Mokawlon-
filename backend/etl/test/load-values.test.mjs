@@ -25,6 +25,8 @@ import * as properties from '../src/load/properties.mjs';
 import * as listings from '../src/load/listings.mjs';
 import * as notifications from '../src/load/notifications.mjs';
 import * as requests from '../src/load/requests.mjs';
+import * as accounts from '../src/load/accounts.mjs';
+import * as ads from '../src/load/ads.mjs';
 import { propertiesMatchSource, listingsMatchSource } from '../src/verifiers.mjs';
 
 const CONN = process.env.DATABASE_URL ?? '';
@@ -291,8 +293,7 @@ test('properties: an unknown status, deal status or role loads as Firebase read 
 // A switched-off advert is tried twice — once as Firebase held it, refused, and once switched off —
 // and its flags and part-rows are recorded ONCE, after the attempt that kept it (rev, PL). rev's probe:
 // a rejected advert with no expiry, no review time, an unknown deal status and a city and a district
-// nobody knows. `city_unmapped` is 2 for the one row: the double count (`q.flag` plus `addPart`'s
-// flagAs) every loader has, which the next batch removes.
+// nobody knows. (`city_unmapped` was 2 for the one row until LB: a `q.flag` beside the part-row's own.)
 test('properties: a switched-off advert records its flags and its part-row once, not once per attempt (rev, PL)', async (t) => {
   if (needDb(t)) return;
   await asPipeline(async () => {
@@ -304,13 +305,44 @@ test('properties: a switched-off advert records its flags and its part-row once,
     const out = await properties.run({ sql: db, dir, runId: await newRun('properties'), log: () => {} });
     assert.deepEqual([out.loaded, out.quarantined], [1, 0], JSON.stringify(out));
     assert.deepEqual(Object.fromEntries(out.flags), {
-      licence_incomplete: 1, enum_value_unknown: 1, review_time_assumed: 1, city_unmapped: 2, district_unmapped: 1,
+      licence_incomplete: 1, enum_value_unknown: 1, review_time_assumed: 1, city_unmapped: 1, district_unmapped: 1,
     }, 'a flag was recorded per attempt, or not at all');
     assert.deepEqual((await db.query(
       "SELECT source_path, reason FROM migration_quarantine WHERE collection = 'properties' AND source_path LIKE 'properties/switched%' ORDER BY 1")).rows,
       [{ source_path: 'properties/switched#location', reason: 'location_unresolved' }], 'the part-row was recorded per attempt, or not at all');
   });
 });
+
+// ## A city nobody knows is counted once, and its string parked once (LB)
+//
+// Four loaders recorded an unmapped city twice: `q.flag('city_unmapped')`, and then the part-row that
+// parks the string, whose last argument flags `city_unmapped` again. Every count of unmapped cities
+// they reported was double. Each loader, one document with a city nobody knows.
+const NOWHERE = 'مدينة لا يعرفها أحد';
+const UNMAPPED = {
+  accounts: { run: accounts.run, source: 'users', doc: (p) => ({ path: `users/${p}`, id: p, data: { name: 'حساب للاختبار', location: NOWHERE } }) },
+  ads: { run: ads.run, source: 'sponsoredAds', doc: (p) => ({ path: 'sponsoredAds/nowhere', id: 'nowhere', data: { publisherPhone: p, title: 'إعلان للاختبار', details: 'تفاصيل', location: NOWHERE, status: 'pending' } }) },
+  listings: { run: listings.run, source: 'listings', doc: (p) => ({ path: 'listings/nowhere', id: 'nowhere', data: { ...LOADERS.listings.data(p, 'nowhere'), city: NOWHERE } }) },
+  properties: { run: properties.run, source: 'properties', doc: (p) => ({ path: 'properties/nowhere', id: 'nowhere', data: { ...LOADERS.properties.data(p, 'nowhere'), city: NOWHERE } }) },
+};
+for (const [entity, l] of Object.entries(UNMAPPED)) {
+  test(`${entity}: a city nobody knows is counted once, and its string parked once (LB)`, async (t) => {
+    if (needDb(t)) return;
+    await asPipeline(async () => {
+      // The accounts loader makes the account itself; the others need one to belong to.
+      const who = entity === 'accounts' ? phone(90 + ++tag) : await owner(++tag);
+      const d = l.doc(who);
+      write(l.source, [d]);
+      write('*/goods', []);
+      const out = await l.run({ sql: db, dir, runId: await newRun(l.source), log: () => {} });
+      assert.equal(out.loaded, 1, `CONTROL: the ${entity} document loaded: ` + JSON.stringify(out));
+      assert.equal(out.flags.get('city_unmapped'), 1, `an unmapped city was counted ${out.flags.get('city_unmapped')} times`);
+      assert.equal(Number((await db.query(
+        "SELECT count(*) FROM migration_quarantine WHERE source_path = $1 AND reason = 'location_unresolved'",
+        [`${d.path}#location`])).rows[0].count), 1, 'the string was not parked exactly once');
+    });
+  });
+}
 
 // ## A listing's enum wire values load as their labels
 //

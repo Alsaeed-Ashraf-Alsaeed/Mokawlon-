@@ -135,10 +135,12 @@ export async function run({ sql, dir, runId, log }) {
       // And WHICH string, not only how many. The count was always here; the
       // strings were not, so "which aliases are missing" needed the export
       // re-read. Recorded only when somebody TYPED something — the sentinel
-      // (blank, `الكل`) is an answer, not a failure to resolve one.
+      // (blank, `الكل`) is an answer, not a failure to resolve one. The part-row
+      // carries no flag of its own: the `q.flag` above is the count, and the two
+      // together counted every unmapped city twice (LB).
       await q.addPart(source, `${d.path}#location`, 'location_unresolved',
                       String(data.location ?? ''),
-                      JSON.stringify({ location: data.location ?? null }), 'city_unmapped');
+                      JSON.stringify({ location: data.location ?? null }));
     }
 
     const { rows: [row] } = await sql.query(

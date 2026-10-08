@@ -197,7 +197,7 @@ export async function run({ sql, dir, runId, log }) {
       // The string, not only the count — see `accounts`.
         await q.addPart(sourceCollection, `${sourcePath}#location`, 'location_unresolved',
                         String(data.city ?? ''),
-                        JSON.stringify({ city: data.city ?? null }), 'city_unmapped');
+                        JSON.stringify({ city: data.city ?? null }));
     }
     // The recovered district, when the location string carried one.
     //
