@@ -34,7 +34,10 @@
 // `trg_review_criteria_touch`. They recompute from scratch per subject on every
 // write, so they are correct by the end of the load without the loader touching
 // them — and verifier H compares them against a from-scratch recompute, which a
-// number the loader set would make vacuous.
+// number the loader set would make vacuous. A subject none of whose reviews load
+// fires neither trigger and keeps what the contractors loader carried from the
+// users document; H then refuses the commit naming it, as L2 does when only some
+// load, since the count no longer matches the source.
 import { load } from '../verifiers.mjs';
 import { Quarantine } from '../quarantine.mjs';
 import { insertRow, alreadyLoaded } from '../insert.mjs';

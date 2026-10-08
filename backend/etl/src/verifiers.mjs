@@ -661,6 +661,63 @@ export const countersRecompute = {
 };
 
 /**
+ * H — every contractor's rating and criteria averages equal a recount of the reviews that loaded.
+ *
+ * `trg_reviews_aggregate` and `trg_review_criteria_touch` maintain them, with no ETL guard today, so
+ * the load recomputes each subject as its reviews arrive, from scratch. This repo adds `IF
+ * app_is_etl()` to triggers as a pattern (0288, 0298, 0320); one added to either would leave every
+ * rating at what the contractors loader seeded and every criteria average at the users document's,
+ * and nothing would notice. `load/reviews.mjs` already said this verifier compared them; until LB-2c
+ * none did (rev). The recount is the trigger's own arithmetic over live reviews: the count, the sum,
+ * the average to three places, `rating_score()`, and per criterion the average and the count.
+ *
+ * It waits for the reviews loader, as `emptyMeans` waits for a table's. A partial run that loads
+ * contractors without their reviews leaves seeded ratings nothing could have recounted yet, and
+ * refusing that commit would refuse a staged load. Outside the runner `ran` is undefined, and there
+ * is no partial run to allow for.
+ */
+export const ratingsRecount = {
+  id: 'H', name: 'every rating aggregate equals a recount of the reviews that loaded',
+  async run({ sql, ran }) {
+    if (!sql) return { skipped: true, detail: ['no database: this check did not run'] };
+    if (ran && !ran.has('reviews')) return { skipped: true, detail: ['no reviews loaded in this run yet'] };
+    const bad = [];
+    const { rows: profiles } = await sql.query(
+      `SELECT p.account_id, p.rating_count, p.rating_sum::text AS sum, p.rating_avg::text AS avg,
+              p.rating_score::text AS score, r.n, r.s::text AS want_sum,
+              (CASE WHEN r.n > 0 THEN round(r.a, 3) END)::text AS want_avg, rating_score(r.n, r.a)::text AS want_score
+         FROM contractor_profiles p
+         CROSS JOIN LATERAL (SELECT count(*)::int AS n, coalesce(sum(rate), 0) AS s, avg(rate) AS a
+                               FROM reviews WHERE subject_id = p.account_id AND deleted_at IS NULL) r
+        WHERE p.rating_count <> r.n OR p.rating_sum <> r.s
+           OR p.rating_avg IS DISTINCT FROM (CASE WHEN r.n > 0 THEN round(r.a, 3) END)
+           OR p.rating_score IS DISTINCT FROM rating_score(r.n, r.a)`);
+    for (const r of profiles) {
+      bad.push(`profile ${r.account_id.slice(0, 8)}: rating ${r.rating_count}/${r.sum}/${r.avg ?? '–'}/${r.score ?? '–'} `
+               + `but a recount of its reviews gives ${r.n}/${r.want_sum}/${r.want_avg ?? '–'}/${r.want_score ?? '–'}`);
+    }
+    const { rows: criteria } = await sql.query(
+      `WITH want AS (
+         SELECT r.subject_id AS account_id, c.criterion, round(avg(c.score), 3) AS avg_score, count(*)::int AS score_count
+           FROM review_criteria_scores c JOIN reviews r ON r.id = c.review_id
+          WHERE r.deleted_at IS NULL
+            AND EXISTS (SELECT 1 FROM contractor_profiles p WHERE p.account_id = r.subject_id)
+          GROUP BY 1, 2)
+       SELECT coalesce(h.account_id, w.account_id) AS account_id, coalesce(h.criterion, w.criterion)::text AS criterion,
+              h.avg_score::text AS held, w.avg_score::text AS want
+         FROM contractor_criteria_avg h FULL JOIN want w USING (account_id, criterion)
+        WHERE h.account_id IS NULL OR w.account_id IS NULL
+           OR h.avg_score <> w.avg_score OR h.score_count <> w.score_count`);
+    for (const c of criteria) {
+      bad.push(`profile ${c.account_id.slice(0, 8)}: ${c.criterion} is ${c.held ?? 'absent'} `
+               + `but a recount of its reviews gives ${c.want ?? 'none'}`);
+    }
+    return { ok: bad.length === 0, counts: { profilesOff: profiles.length, criteriaOff: criteria.length },
+             detail: bad.slice(0, 8) };
+  },
+};
+
+/**
  * L — an engagement has exactly two parties, and they are not the same person.
  *
  * The migration plan's verifier L. `engagement_parties` is what a review's
@@ -1497,9 +1554,13 @@ export const applicationsMatchSource = fidelity({
     // so `unspecified` is the schema saying "not stated" rather than a value
     // going missing. Comparing against '' fails every row for the wrong reason,
     // which is what the first run of this did.
-    ['materials', r.materials, d.materials || 'unspecified'],
-    ['vat', r.vat, d.vat || 'unspecified'],
-    ['visit_status', r.visit_status, d.visitStatus || 'none'],
+    // As the app read them (LB-2c), written out rather than imported: a known value trimmed, the
+    // column's own default for anything else, and no visit without a visit time.
+    ['materials', r.materials, ['unspecified', 'included', 'excluded'].includes(String(d.materials ?? '').trim())
+      ? String(d.materials).trim() : 'unspecified'],
+    ['vat', r.vat, ['unspecified', 'excluded', 'included'].includes(String(d.vat ?? '').trim()) ? String(d.vat).trim() : 'unspecified'],
+    ['visit_status', r.visit_status, r.visit_at === null ? 'none'
+      : ['none', 'proposed', 'confirmed', 'declined'].includes(String(d.visitStatus ?? '').trim()) ? String(d.visitStatus).trim() : 'none'],
     ['legacy_date_text', r.legacy_date_text ?? '', d.date ?? ''],
     // THE TIMESTAMPS, and the reason they were missing is not «visit_at was
     // overlooked» — it is that AN APPLICATION TIMESTAMP WAS NEVER COMPARED.
@@ -2491,7 +2552,7 @@ export const cataloguePairsExist = {
 
 export const DB_VERIFIERS = [cataloguePairsExist, noPhoneInSlugs, noPiiForAnalytics, legacySlugsResolve, socialMatchSource, applicationsMatchSource,
   messagesMatchSource, socialLinksMatchSource,
-  notificationsMatchSource, verificationMatchSource, reportsMatchSource, configMatchSource, accountsMatchSource, contractorsMatchSource, countersRecompute, engagementsWellFormed, triggersAsExpected,
+  notificationsMatchSource, verificationMatchSource, reportsMatchSource, configMatchSource, accountsMatchSource, contractorsMatchSource, countersRecompute, ratingsRecount, engagementsWellFormed, triggersAsExpected,
   requestsMatchSource, propertiesMatchSource, listingsMatchSource, adsMatchSource,
   complaintsMatchSource, chatsMatchSource];
 export const ALL = [...EXPORT_VERIFIERS, ...DB_VERIFIERS];

@@ -47,6 +47,16 @@ export const FLAGS_HERE = [
 const APPLICATION_STATUS = {
   values: ['pending', 'approved', 'rejected', 'withdrawn'], fallback: 'pending', exact: ['approved'],
 };
+/**
+ * A quote's visit, materials and VAT, as the app read them (`_visitStatusFrom`, `_materialsFrom`,
+ * `_vatFrom`: trimmed, and none / unspecified for anything else; LB-2c). Cast raw before, and one
+ * value the type does not list rolled back the whole load. A visit other than `none` needs its time
+ * (`visit_status = 'none' OR visit_at IS NOT NULL`, 0040): with no readable time it loads as none,
+ * flagged, since a visit nobody can say the time of is not one either party can keep.
+ */
+const VISIT_STATUS = { values: ['none', 'proposed', 'confirmed', 'declined'], fallback: 'none' };
+const QUOTE_MATERIALS = { values: ['unspecified', 'included', 'excluded'], fallback: 'unspecified' };
+const QUOTE_VAT = { values: ['unspecified', 'excluded', 'included'], fallback: 'unspecified' };
 // Tables this loader writes that carry an UPDATE-only trigger, and therefore
 // loads by presenting the transition rather than the end state. See
 // `src/transitions.mjs`.
@@ -255,18 +265,25 @@ export async function run({ sql, dir, runId, log }) {
       ? (await sql.query('SELECT id FROM accounts WHERE phone = norm_phone($1)',
                          [d.visitProposedBy])).rows[0]?.id ?? null
       : null;
+    const visitAt = parseDate(d.visitAt);
+    const visit = readEnum(VISIT_STATUS, d.visitStatus);
+    const materials = readEnum(QUOTE_MATERIALS, d.materials);
+    const vat = readEnum(QUOTE_VAT, d.vat);
+    const visitStatus = visitAt === null ? 'none' : visit.value;
+    if (visit.unknown || materials.unknown || vat.unknown || visitStatus !== visit.value) q.flag('enum_value_unknown');
     await insertRow(sql, 'applications', {
       request_id: request, contractor_id: contractor,
       message: String(d.message ?? '').slice(0, 1000),
-      price: d.price ?? null, materials: d.materials || null,
+      price: d.price ?? null, materials: materials.value, vat: vat.value,
       duration_days: d.durationDays ?? null, valid_days: d.validDays ?? null,
-      visit_at: parseDate(d.visitAt),
-      visit_status: d.visitStatus || null,
+      visit_at: visitAt,
+      visit_status: visitStatus,
       visit_proposed_by: proposer,
       // ALWAYS inserted pending, whatever the source says. See below.
       status: 'pending',
       filed_at: parseDate(d.date), legacy_date_text: d.date ?? null,
-    }, null, { visit_status: 'visit_status', status: 'application_status' });
+    }, null, { visit_status: 'visit_status', status: 'application_status', materials: 'quote_materials',
+               vat: 'quote_vat' });
 
     // `trg_application_approval` fires on `UPDATE OF status`, not on INSERT.
     // So an application inserted already `approved` produces no engagement, no

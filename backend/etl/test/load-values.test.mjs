@@ -28,7 +28,11 @@ import * as requests from '../src/load/requests.mjs';
 import * as accounts from '../src/load/accounts.mjs';
 import * as ads from '../src/load/ads.mjs';
 import * as moderation from '../src/load/moderation.mjs';
-import { propertiesMatchSource, listingsMatchSource, adsMatchSource, socialLinksMatchSource } from '../src/verifiers.mjs';
+import * as contractors from '../src/load/contractors.mjs';
+import {
+  propertiesMatchSource, listingsMatchSource, adsMatchSource, socialLinksMatchSource, applicationsMatchSource, contractorsMatchSource,
+  ratingsRecount, DB_VERIFIERS,
+} from '../src/verifiers.mjs';
 import { FLAGS } from '../src/quarantine.mjs';
 
 const CONN = process.env.DATABASE_URL ?? '';
@@ -572,6 +576,164 @@ test('moderation: a report\'s kind, reason and status load as the app read them,
         WHERE m.entity = 'reports' AND m.source_path = ANY($1)`, [ROWS.map(([id]) => `reports/${id}-${tag}`)]);
     const got = new Map(rows.map((r) => [r.id, [r.kind, r.reason, r.status, r.resolved]]));
     for (const [id, , want] of ROWS) assert.deepEqual(got.get(`${id}-${tag}`), want, id);
+  });
+});
+
+// ## A quote's visit, materials and VAT load as the app read them (LB-2c)
+//
+// Cast raw before, and VAT not loaded at all though L10 compares it. A visit other than none needs its
+// time (`visit_status = 'none' OR visit_at IS NOT NULL`, 0040). Each quote on its own project.
+test('requests: a quote\'s visit, materials and VAT load as the app read them, a visit with no readable time loads as none, flagged; nothing stops the load (LB-2c)', async (t) => {
+  if (needDb(t)) return;
+  await asPipeline(async () => {
+    const who = await owner(++tag);
+    const contractor = await owner(++tag);
+    const users = await newRun('users');
+    for (const p of [who, contractor]) {
+      const account = (await db.query('SELECT id FROM accounts WHERE phone = $1', [p])).rows[0].id;
+      await db.query(
+        `INSERT INTO migration_id_map (source_path, entity, entity_id, run_id) VALUES ($1, 'accounts', $2, $3)`,
+        [`users/${p}`, account, users]);
+    }
+    const AT = '2026-09-05T10:00:00Z';
+    const QUOTES = [
+      ['known', { visitStatus: 'confirmed', visitAt: AT, materials: 'included', vat: 'excluded' }, ['confirmed', 'included', 'excluded']],
+      ['padded', { visitStatus: ' proposed ', visitAt: AT, materials: ' excluded ', vat: ' included ' }, ['proposed', 'excluded', 'included']],
+      ['visit-untimed', { visitStatus: 'proposed' }, ['none', 'unspecified', 'unspecified']],
+      ['unknown', { visitStatus: 'maybe', visitAt: AT, materials: 'partly', vat: '15%' }, ['none', 'unspecified', 'unspecified']],
+      ['absent', {}, ['none', 'unspecified', 'unspecified']],
+    ];
+    write('*/askedServices', QUOTES.map(([id]) => ({
+      path: `users/${who}/askedServices/q-${id}`, id: `q-${id}`,
+      data: { serviceDetails: `مشروع ${id} لعرض واحد`, location: 'الرياض', services: [], status: 'open', isOpen: true,
+              date: '2026-09-01 10:00:00.000' },
+    })));
+    const docs = QUOTES.map(([id, over]) => ({
+      path: `users/${who}/askedServices/q-${id}/applications/${contractor}`, id: contractor,
+      data: { message: 'عرض للاختبار', price: 1000, date: '2026-09-02 10:00:00.000', ...over },
+    }));
+    write('*/applications', docs);
+    write('users', []);
+    const out = await requests.run({ sql: db, dir, runId: await newRun('*/askedServices'), log: () => {} });
+    assert.equal(out.rows.applications, QUOTES.length, 'every quote loaded, and none stopped the load: ' + JSON.stringify(out));
+    assert.equal(out.flags.get('enum_value_unknown'), 2, 'the untimed visit and the unknown values are flagged; the known, padded and absent are not');
+    const { rows } = await db.query(
+      `SELECT m.source_path, a.visit_status::text AS visit_status, a.materials::text AS materials, a.vat::text AS vat,
+              to_char(a.visit_at, 'YYYY-MM-DD"T"HH24:MI:SS.USTZH:TZM') AS visit_at
+         FROM migration_id_map m JOIN applications a ON a.id = m.entity_id
+        WHERE m.entity = 'applications' AND m.source_path LIKE $1`, [`users/${who}/askedServices/%`]);
+    const got = new Map(rows.map((r) => [r.source_path.split('/')[3], r]));
+    for (const [n, [id, , want]] of QUOTES.entries()) {
+      const r = got.get(`q-${id}`);
+      assert.deepEqual([r.visit_status, r.materials, r.vat], want, id);
+      // L10 expects what the app showed, written out on its own.
+      const off = applicationsMatchSource.compare(r, docs[n].data)
+        .filter(([label, a, b]) => ['visit_status', 'materials', 'vat'].includes(label) && a != b);   // eslint-disable-line eqeqeq
+      assert.deepEqual(off, [], `${id}: L10 refused what loaded`);
+    }
+  });
+});
+
+// ## A contractor's per-criterion averages load as the app showed them (LB-2c)
+//
+// The app read four names, dropped anything at or below zero and held the rest to 1..5. The loader
+// cast any name into `review_criterion` and wrote any number beside the rating count, so a fifth name,
+// an average out of range, or an average beside a count of zero (`score_count > 0`, 0030) rolled back
+// the whole load: `ON CONFLICT DO NOTHING` catches neither.
+test('contractors: a rated contractor loads with the database\'s own score; a criterion the app never showed is skipped and flagged, and the rest load held to 1..5; corrupt counters load unrated; nothing stops the load (LB-2c)', async (t) => {
+  if (needDb(t)) return;
+  await asPipeline(async () => {
+    const users = await newRun('users');
+    const PEOPLE = [
+      // A real rating beside it (`commulativeRating`, Firestore's spelling): the profile's average is
+      // the sum over the count, and must be within 1..5.
+      ['rated', { ratingCount: 3, commulativeRating: 13.5,
+                  criteriaAvg: { workmanship: 4.5, punctuality: 7, cleanliness: 0, speed: 4, priceAccuracy: 'x' } }],
+      ['unrated', { ratingCount: 0, criteriaAvg: { workmanship: 4 } }],
+      // Two ratings summing to nothing: not an average `rating_avg` can hold.
+      ['corrupt', { ratingCount: 2, commulativeRating: 0, criteriaAvg: { workmanship: 4 } }],
+      // A count that is not a whole number, and a sum `rating_sum` (numeric(10,2)) cannot hold: each was
+      // a cast error, 22P02 and 22003, that rolled back the whole load. And a count that is no number.
+      ['fractional', { ratingCount: 2.5, commulativeRating: 10 }],
+      ['oversized', { ratingCount: 30000000, commulativeRating: 150000000 }],
+      ['no-number', { ratingCount: 'many' }],
+    ];
+    const phones = {};
+    for (const [id] of PEOPLE) {
+      phones[id] = await owner(++tag);
+      const account = (await db.query('SELECT id FROM accounts WHERE phone = $1', [phones[id]])).rows[0].id;
+      await db.query(
+        `INSERT INTO migration_id_map (source_path, entity, entity_id, run_id) VALUES ($1, 'accounts', $2, $3)`,
+        [`users/${phones[id]}`, account, users]);
+    }
+    write('users', PEOPLE.map(([id, over]) => ({ path: `users/${phones[id]}`, id: phones[id],
+                                                 data: { name: 'مقاول للاختبار', wasCustomer: false, ...over } })));
+    const out = await contractors.run({ sql: db, dir, runId: await newRun('users'), log: () => {} });
+    assert.equal(out.loaded, PEOPLE.length, 'every contractor loaded, and none stopped the load: ' + JSON.stringify(out));
+    assert.equal(out.flags.get('criterion_dropped'), 5,
+      'dropped: a value at zero, a fifth name, a value that is not a number, and two averages beside no usable rating');
+    assert.equal(out.flags.get('counter_disagrees'), 4,
+      'the corrupt counters are flagged: a sum of nothing, a fractional count, a sum too large to hold, a count that is no number');
+    const { rows: profiles } = await db.query(
+      `SELECT a.phone, p.rating_count AS n, p.rating_sum::float AS sum, p.rating_avg::float AS avg, p.rating_score::float AS score
+         FROM contractor_profiles p JOIN accounts a ON a.id = p.account_id WHERE a.phone = ANY($1) ORDER BY 1`,
+      [Object.values(phones)]);
+    const profile = Object.fromEntries(profiles.map(({ phone, ...r }) => [phone, r]));
+    // rating_score(3, 4.5) = (4.5 × 3 + 4 × 5) / (3 + 5): the review trigger's own formula, asked of the database.
+    assert.deepEqual(profile[phones.rated], { n: 3, sum: 13.5, avg: 4.5, score: 4.1875 });
+    assert.deepEqual(profile[phones.unrated], { n: 0, sum: 0, avg: null, score: null });
+    for (const id of ['corrupt', 'fractional', 'oversized', 'no-number']) {
+      assert.deepEqual(profile[phones[id]], { n: 0, sum: 0, avg: null, score: null }, `${id} loads unrated`);
+    }
+    // And the profile verifier names the corrupt one, as the flag's text says: L2 compares the count
+    // with the source, so the load refuses to commit with a sentence instead of a CHECK's 23514.
+    const l2 = await contractorsMatchSource.run({ sql: db, dir, ran: new Set(['contractors']) });
+    assert.deepEqual((l2.detail ?? []).filter((line) => /rating/.test(line)).map((line) => line.replace(/^.*?: /, '')).sort(),
+      ['rating_count is 0, source says 2', 'rating_count is 0, source says 2.5', 'rating_count is 0, source says 30000000',
+       'rating_count is 0, source says many', 'rating_sum disagrees with commulativeRating',
+       'rating_sum disagrees with commulativeRating'], JSON.stringify(l2.detail));
+    const { rows } = await db.query(
+      `SELECT a.phone, c.criterion::text AS criterion, c.avg_score::float AS avg, c.score_count AS n
+         FROM contractor_criteria_avg c JOIN accounts a ON a.id = c.account_id WHERE a.phone = ANY($1) ORDER BY 1, 2`,
+      [Object.values(phones)]);
+    assert.deepEqual(rows, [
+      { phone: phones.rated, criterion: 'punctuality', avg: 5, n: 3 },
+      { phone: phones.rated, criterion: 'workmanship', avg: 4.5, n: 3 },
+    ]);
+  });
+});
+
+// ## H recounts every rating and criteria average from the reviews that loaded (LB-2c; rev)
+//
+// The review triggers maintain them with no ETL guard today, so a load gets them right; one guard
+// added later would leave the seeded values standing, and `load/reviews.mjs` said a verifier H would
+// see it. Now one does. A profile with no reviews, as seeded; then the same profile claiming five
+// ratings and a criteria average nobody wrote.
+test('H: a rating or a criteria average no review backs is refused, naming the profile; one the reviews agree with is not; a run that loaded no reviews waits (LB-2c)', async (t) => {
+  if (needDb(t)) return;
+  await asPipeline(async () => {
+    const p = await owner(++tag);
+    const id = (await db.query('SELECT id FROM accounts WHERE phone = $1', [p])).rows[0].id;
+    await db.query('INSERT INTO contractor_profiles (account_id) VALUES ($1)', [id]);
+    // It runs with every load, not only when called by name here.
+    assert.ok(DB_VERIFIERS.includes(ratingsRecount), 'H is not among the verifiers a load runs');
+    const mine = async () => ((await ratingsRecount.run({ sql: db })).detail ?? []).filter((l) => l.includes(id.slice(0, 8)));
+    assert.deepEqual(await mine(), [], 'CONTROL: an unrated profile with no reviews agrees with its recount');
+    await db.query(
+      `UPDATE contractor_profiles SET rating_count = 5, rating_sum = 20, rating_avg = 4, rating_score = rating_score(5, 4)
+        WHERE account_id = $1`, [id]);
+    await db.query(
+      `INSERT INTO contractor_criteria_avg (account_id, criterion, avg_score, score_count) VALUES ($1, 'workmanship', 4, 2)`, [id]);
+    const off = await mine();
+    assert.equal(off.length, 2, JSON.stringify(off));
+    assert.match(off[0], /rating 5\/20\.00\/4\.000\/[\d.]+ but a recount of its reviews gives 0\/0\/–\/–/);
+    assert.match(off[1], /workmanship is 4\.000 but a recount of its reviews gives none/);
+    // A load is judged once its reviews have gone. A partial run that loaded contractors without them
+    // has seeded ratings nothing could have recounted yet, so H waits, as `emptyMeans` waits.
+    const partial = await ratingsRecount.run({ sql: db, ran: new Set(['accounts', 'contractors']) });
+    assert.equal(partial.skipped, true, 'a run that loaded no reviews must wait: ' + JSON.stringify(partial));
+    const full = await ratingsRecount.run({ sql: db, ran: new Set(['accounts', 'contractors', 'reviews']) });
+    assert.equal(full.ok, false, 'a run whose reviews loaded is judged: ' + JSON.stringify(full));
   });
 });
 

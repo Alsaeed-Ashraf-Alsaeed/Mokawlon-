@@ -36,8 +36,10 @@ export const REASONS_HERE = ['third_party_number_redacted', 'account_not_loaded'
                              // like any other, so they must be cleared like any other.
                              'customer', 'no_was_customer_flag'];
 
-export const FLAGS_HERE = ['counter_disagrees', 'field_truncated', 'unknown_trade'];
+export const FLAGS_HERE = ['counter_disagrees', 'criterion_dropped', 'field_truncated', 'unknown_trade'];
 const MAX_TRADES = 20;
+/** `review_criterion` (0015): the four the app shows, by name. */
+const CRITERIA = ['workmanship', 'punctuality', 'cleanliness', 'priceAccuracy'];
 
 /**
  * The address the old site gave a photograph.
@@ -152,11 +154,26 @@ export async function run({ sql, dir, runId, log }) {
       continue;
     }
 
+    // THE RATING, as the source counted it, with the score the database computes from it (LB-2c). The
+    // insert wrote the count, the sum and the average and no score, and `(rating_count = 0) =
+    // (rating_score IS NULL)` (0030) refused every rated contractor: the first rating anybody gave
+    // before the cutover would have stopped the whole load. The score is `rating_score()`'s, the
+    // function the review trigger uses. A count whose average is not a rating (not a number, or
+    // outside 1..5) cannot be stored at all (`rating_avg` 1..5), nor can a count that is not a whole
+    // number (`int`), nor a sum `rating_sum` (numeric(10,2)) cannot hold: each was a cast error that
+    // rolled back the whole load. Any of them loads unrated, flagged `counter_disagrees`, and the
+    // profile verifier names the document: it compares the count with the source.
+    const ratingCount = Number(data.ratingCount ?? 0), ratingSum = Number(data.commulativeRating ?? 0);
+    const ratingAvg = ratingCount > 0 ? ratingSum / ratingCount : null;
+    // An average of at least 1 keeps the count at or below the sum, so the sum's bound is the count's.
+    const rated = Number.isInteger(ratingCount) && ratingCount > 0 && Number.isFinite(ratingAvg)
+      && ratingAvg >= 1 && ratingAvg <= 5 && ratingSum <= 99999999.99;
+    if (ratingCount !== 0 && !rated) q.flag('counter_disagrees');
     await sql.query(
       `INSERT INTO contractor_profiles (
          account_id, is_available, hourly_rate_text, rating_count, rating_sum,
-         rating_avg, quote_responses, quote_response_minutes, services_freetext)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+         rating_avg, rating_score, quote_responses, quote_response_minutes, services_freetext)
+       VALUES ($1,$2,$3,$4,$5,$6,rating_score($4::int, $6::numeric),$7,$8,$9)`,
       [account,
        data.isAvailable !== false,
        rateText(data.hourlyRate, q),
@@ -164,9 +181,9 @@ export async function run({ sql, dir, runId, log }) {
        // nobody has ever been rated. Carried anyway rather than defaulted,
        // because "the source said zero" and "we assumed zero" are different
        // claims and only one of them survives somebody asking later.
-       data.ratingCount ?? 0,
-       data.commulativeRating ?? 0,
-       data.ratingCount ? Number(data.commulativeRating) / Number(data.ratingCount) : null,
+       rated ? ratingCount : 0,
+       rated ? ratingSum : 0,
+       rated ? ratingAvg : null,
        // NOT `data.quoteResponses`. `trg_applications_count` increments this
        // for every application that loads, so seeding it from the source makes
        // the final value source + loaded — double-counted. The schema's own
@@ -319,12 +336,24 @@ export async function run({ sql, dir, runId, log }) {
          VALUES ($1,$2,$3,$4)`, [account, i, JSON.stringify(a), a.date ?? null]));
 
     // --- the per-criterion averages ---------------------------------------
+    // As the app read them (`review_widgets.dart`): the four criteria by name, a number above zero,
+    // held to 1..5. Anything else was never shown. An average also needs its count above zero
+    // (`score_count > 0`, 0030), and the count is the contractor's rating count. Before LB-2c a fifth
+    // name failed the enum cast, and a zero count or an average out of range failed a CHECK, and either
+    // rolled back the whole load (`ON CONFLICT DO NOTHING` catches neither). Such an entry is skipped,
+    // flagged `criterion_dropped`.
+    // The criteria's count is the rating's, so a profile that loaded unrated carries none.
+    const criteriaCount = rated ? ratingCount : 0;
     for (const [criterion, avg] of Object.entries(data.criteriaAvg ?? {})) {
-      if (typeof avg !== 'number') continue;
+      if (!CRITERIA.includes(criterion) || typeof avg !== 'number' || !Number.isFinite(avg) || avg <= 0
+          || !(criteriaCount > 0)) {
+        q.flag('criterion_dropped');
+        continue;
+      }
       await sql.query(
         `INSERT INTO contractor_criteria_avg (account_id, criterion, avg_score, score_count)
-         VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING`,
-        [account, String(criterion).slice(0, 40), avg, data.ratingCount ?? 0]);
+         VALUES ($1,$2::review_criterion,$3,$4) ON CONFLICT DO NOTHING`,
+        [account, criterion, Math.min(5, Math.max(1, avg)), criteriaCount]);
       counts.criteria++;
     }
   }
