@@ -29,9 +29,10 @@ import * as accounts from '../src/load/accounts.mjs';
 import * as ads from '../src/load/ads.mjs';
 import * as moderation from '../src/load/moderation.mjs';
 import * as contractors from '../src/load/contractors.mjs';
+import * as complaints from '../src/load/complaints.mjs';
 import {
   propertiesMatchSource, listingsMatchSource, adsMatchSource, socialLinksMatchSource, applicationsMatchSource, contractorsMatchSource,
-  ratingsRecount, countersRecompute, DB_VERIFIERS,
+  ratingsRecount, countersRecompute, DB_VERIFIERS, complaintsMatchSource,
 } from '../src/verifiers.mjs';
 import { FLAGS } from '../src/quarantine.mjs';
 
@@ -1064,6 +1065,72 @@ test('requests: a hire leaves a still-pending rival as the source left it, in ei
     assert.deepEqual(l10.detail ?? [], [], 'L10 refused what loaded');
     const g = await countersRecompute.run({ sql: db, ran: new Set(['requests']) });
     assert.deepEqual([g.ok, g.detail ?? []], [true, []], 'G refused the counters: ' + JSON.stringify(g));
+  });
+});
+
+// ## The complaints register: its enums as the app read them, and its category as filed (LB-2d; rev)
+//
+// Each enum was cast raw, so one value the type does not list rolled back the whole load. A status,
+// an action and an actor publish nothing (they are between the complainant and the moderators), so
+// they load as the app and the trigger read them, flagged. The CATEGORY feeds `complaint_digest`,
+// the register's provability hash, and only the intake writes it, from a closed list: one outside
+// that list stops the load, and says which complaint and which value (rev).
+const COMPLAINT = (n, over = {}) => ({
+  path: `complaints/MK-2026-00010${n}-ABC${'DEFGH'[n]}`, id: `MK-2026-00010${n}-ABC${'DEFGH'[n]}`,
+  data: { caseNumber: `MK-2026-00010${n}-ABC${'DEFGH'[n]}`, complainantName: 'مشتكٍ للاختبار',
+          complainantPhone: phone(80 + n), category: 'ad', subject: 'إعلان مخالف للاختبار',
+          details: 'تفاصيل الشكوى المقدمة للاختبار', source: 'web',
+          createdAt: '2026-09-01T10:00:00Z', dueAt: '2026-09-15T10:00:00Z', ...over },
+});
+test('complaints: a status, an action and an actor load as the app read them, flagged when unknown; nothing stops the load (LB-2d)', async (t) => {
+  if (needDb(t)) return;
+  await asPipeline(async () => {
+    const DOCS = [
+      COMPLAINT(1, { status: ' inReview ', lastAction: 'underStudy', timeline: [
+        { status: 'received', action: 'none', actor: 'complainant', at: '2026-09-01T10:00:00Z' },
+        { status: 'inReview', action: 'called them', actor: 'moderator', at: '2026-09-02T10:00:00Z' },
+      ] }),
+      COMPLAINT(2, { status: 'escalated', lastAction: 'phoned the advertiser' }),
+      // An unknown status and an unknown timeline entry on one complaint: counted once, for the complaint.
+      COMPLAINT(3, { status: 'escalated', timeline: [{ status: 'received', action: 'none', actor: 'auditor' }] }),
+    ];
+    write('complaints', DOCS);
+    const out = await complaints.run({ sql: db, dir, runId: await newRun('complaints'), log: () => {} });
+    assert.equal(out.loaded, DOCS.length, 'every complaint loaded, and none stopped the load: ' + JSON.stringify(out));
+    assert.equal(out.flags.get('enum_value_unknown'), 3,
+      'once per complaint: the first for its second timeline entry, the second for itself, the third for both');
+    const { rows } = await db.query(
+      `SELECT c.case_number, c.status::text AS status, c.last_action::text AS action,
+              (SELECT json_agg(json_build_object('s', t.status, 'a', t.action, 'by', t.actor) ORDER BY t.ordinal)
+                 FROM complaint_timeline t WHERE t.complaint_id = c.id) AS timeline
+         FROM complaints c WHERE c.case_number = ANY($1) ORDER BY 1`, [DOCS.map((d) => d.id)]);
+    assert.deepEqual(rows, [
+      { case_number: DOCS[0].id, status: 'inReview', action: 'underStudy',
+        timeline: [{ s: 'received', a: 'none', by: 'complainant' }, { s: 'inReview', a: 'none', by: 'platform' }] },
+      { case_number: DOCS[1].id, status: 'received', action: 'none', timeline: null },
+      { case_number: DOCS[2].id, status: 'received', action: 'none', timeline: [{ s: 'received', a: 'none', by: 'platform' }] },
+    ]);
+    // L7 expects the status as the app read it, written out on its own: no status complaint here.
+    const l7 = await complaintsMatchSource.run({ sql: db, dir, ran: new Set(['complaints']) });
+    assert.ok(l7.counts?.checked >= DOCS.length, 'CONTROL: L7 read the complaints: ' + JSON.stringify(l7.counts));
+    assert.deepEqual((l7.detail ?? []).filter((line) => /: status$/.test(line)), [], 'L7 refused a status as the app read it');
+  });
+});
+
+test('complaints: a category outside the intake\'s list stops the load BY NAME — the complaint and the value — rather than a bare cast error (LB-2d; rev)', async (t) => {
+  if (needDb(t)) return;
+  await asPipeline(async () => {
+    const bad = COMPLAINT(3, { category: 'fraud' });
+    write('complaints', [COMPLAINT(4), bad]);
+    const runId = await newRun('complaints');
+    await assert.rejects(
+      () => complaints.run({ sql: db, dir, runId, log: () => {} }),
+      (e) => {
+        assert.equal(e.message, `complaint ${bad.path}: category "fraud" is not one the intake accepts `
+          + '(ad, advertiser, service, payment, privacy, other). The record was changed outside the intake; '
+          + 'correct it in Firestore and rerun.');
+        return true;
+      });
   });
 });
 

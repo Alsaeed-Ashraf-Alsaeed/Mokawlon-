@@ -1341,7 +1341,11 @@ export const complaintsMatchSource = {
       if (r.complainant_name !== (d.complainantName ?? null)) bad.push(`${shape(original)}: complainant name`);
       if (r.subject !== (d.subject ?? null)) bad.push(`${shape(original)}: subject`);
       if (r.details !== (d.details ?? null)) bad.push(`${shape(original)}: details`);
-      if (r.status !== (d.status || null)) bad.push(`${shape(original)}: status`);
+      // As the app read it (LB-2d), written out rather than imported: a status the app names,
+      // trimmed, and `received` for anything else.
+      const statuses = ['received', 'inReview', 'awaitingComplainant', 'appealed', 'resolved', 'rejected', 'withdrawn'];
+      const wantStatus = statuses.includes(String(d.status ?? '').trim()) ? String(d.status).trim() : 'received';
+      if (r.status !== wantStatus) bad.push(`${shape(original)}: status`);
 
       // «الإجراءات التي تمت بشأنها» — the actions taken. A timeline that lost
       // an entry is a register that cannot show what was done.

@@ -42,6 +42,7 @@ import { load } from '../verifiers.mjs';
 import { Quarantine } from '../quarantine.mjs';
 import { insertRow, alreadyLoaded } from '../insert.mjs';
 import { parseDate } from './accounts.mjs';
+import { readEnum } from '../enum-read.mjs';
 
 export const id = 'complaints';
 export const source = 'complaints';
@@ -63,7 +64,35 @@ export const after = ['accounts'];
 // hand and started being read from the directory.
 export const REASONS_HERE = ['bad_element'];
 
-export const FLAGS_HERE = ['case_number_unparseable'];
+export const FLAGS_HERE = ['case_number_unparseable', 'enum_value_unknown'];
+
+/**
+ * THE CATEGORY STAYS AS FILED (LB-2d, rev). Only `complaints.js` writes it, after
+ * `COMPLAINT_CATEGORIES.includes(category)`, exactly this list, and it feeds `complaint_digest`, the
+ * register's provability hash: a fallback would make the hash certify a category nobody chose. So a
+ * value outside the list stops the load, BY NAME: the cast's bare 22P02 would name neither the
+ * complaint nor the value, in a load of every collection.
+ */
+export const COMPLAINT_CATEGORIES = ['ad', 'advertiser', 'service', 'payment', 'privacy', 'other'];
+/**
+ * The rest of the register's enums publish nothing — they are between the complainant and the
+ * moderators — so they are read as the app and the trigger read them, flagged when unknown (rev):
+ * a status the app does not name is `received` (`ComplaintStatus.fromKey`), an action is `none`
+ * (`fromKey`, and `onComplaintDecided` maps an unknown one to none), and a timeline entry's actor is
+ * the platform (`ComplaintStage.fromJson`). Moderators can type any string as `lastAction`
+ * (firestore.rules leaves it unchecked); the rest only the server writes, from closed lists.
+ */
+const COMPLAINT_STATUS = {
+  values: ['received', 'inReview', 'awaitingComplainant', 'appealed', 'resolved', 'rejected', 'withdrawn'],
+  fallback: 'received',
+};
+const COMPLAINT_ACTION = {
+  values: ['underStudy', 'clarificationRequested', 'adCorrected', 'adRemoved', 'advertiserWarned', 'advertiserSuspended',
+           'listingLicenceChecked', 'refunded', 'platformFixed', 'referredToAuthority', 'noViolationFound', 'outOfScope',
+           'duplicate', 'none'],
+  fallback: 'none',
+};
+const COMPLAINT_ACTOR = { values: ['platform', 'complainant'], fallback: 'platform' };
 export async function run({ sql, dir, runId, log }) {
   const done = await alreadyLoaded(sql, 'complaints');
   const docs = load(source, dir).filter((d) => !done.has(d.path));
@@ -98,6 +127,16 @@ export async function run({ sql, dir, runId, log }) {
     // hashes at registration. `complaint_digest` is what makes a row provable
     // against the complaint that was filed, so a second implementation here
     // would defeat the only thing it is for.
+    if (!COMPLAINT_CATEGORIES.includes(data.category)) {
+      throw new Error(
+        `complaint ${d.path}: category ${JSON.stringify(data.category ?? null)} is not one the intake accepts `
+        + `(${COMPLAINT_CATEGORIES.join(', ')}). The record was changed outside the intake; correct it in `
+        + 'Firestore and rerun.');
+    }
+    const status = readEnum(COMPLAINT_STATUS, data.status);
+    const lastAction = readEnum(COMPLAINT_ACTION, data.lastAction);
+    // Counted once per complaint, after its timeline, whose entries are read the same way.
+    let enumsUnknown = status.unknown || lastAction.unknown;
     const { rows: [dig] } = await sql.query(
       `SELECT complaint_digest($1,$2,$3,$4::complaint_category,$5,$6,$7,$8) AS v`,
       [data.complainantName ?? '', data.complainantPhone ?? '', data.complainantEmail ?? '',
@@ -121,7 +160,7 @@ export async function run({ sql, dir, runId, log }) {
       details: data.details ?? null,
       reference: data.reference || null,
       source: data.source || null,
-      status: data.status || null,
+      status: status.value,
       registered_at: registered,
       due_at: parseDate(data.dueAt),
       closed_at: parseDate(data.closedAt),
@@ -133,7 +172,7 @@ export async function run({ sql, dir, runId, log }) {
       processing_label: data.processingLabel || null,
       met_sla: typeof data.metSla === 'boolean' ? data.metSla : null,
       appeal_count: data.appealCount ?? null,
-      last_action: data.lastAction || null,
+      last_action: lastAction.value,
       resolution_note: data.resolutionNote || null,
       resolved_by: byPhone.get(data.resolvedBy) ?? null,
       resolved_at: parseDate(data.resolvedAt),
@@ -166,10 +205,14 @@ export async function run({ sql, dir, runId, log }) {
                         'partial_document');
         continue;
       }
+      const tStatus = readEnum(COMPLAINT_STATUS, t.status || status.value);
+      const tAction = readEnum(COMPLAINT_ACTION, t.action);
+      const tActor = readEnum(COMPLAINT_ACTOR, t.actor);
+      if (tStatus.unknown || tAction.unknown || tActor.unknown) enumsUnknown = true;
       await insertRow(sql, 'complaint_timeline', {
         complaint_id: row.id, ordinal: ++n,
-        status: t.status || data.status, action: t.action || null,
-        actor: t.actor || null, by_id: byPhone.get(t.by) ?? null,
+        status: tStatus.value, action: tAction.value,
+        actor: tActor.value, by_id: byPhone.get(t.by) ?? null,
         note: t.note || null, at: parseDate(t.at),
         // Every Firestore entry is public BY CONSTRUCTION, not by judgement (0276, c8 checked it
         // against the source): the one internal note class — a conflicted decision's admission —
@@ -180,6 +223,7 @@ export async function run({ sql, dir, runId, log }) {
                  actor: 'complaint_actor' });
       timeline++;
     }
+    if (enumsUnknown) q.flag('enum_value_unknown');
 
     let e = 0;
     for (const f of (Array.isArray(data.evidence) ? data.evidence : [])) {
