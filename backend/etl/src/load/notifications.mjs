@@ -16,6 +16,7 @@ import { load } from '../verifiers.mjs';
 import { Quarantine } from '../quarantine.mjs';
 import { insertRow, alreadyLoaded } from '../insert.mjs';
 import { parseDate } from './accounts.mjs';
+import { readEnum } from '../enum-read.mjs';
 
 export const id = 'notifications';
 export const source = '*/notifications';
@@ -33,14 +34,44 @@ export const after = ['accounts', 'contractors', 'requests', 'listings',
 export const REASONS_HERE = ['notification_orphan', 'push_token_orphan',
                              'push_token_reassigned', 'push_quota_orphan'];
 
-export const FLAGS_HERE = ['target_unresolved'];
+export const FLAGS_HERE = ['enum_value_unknown', 'target_unresolved'];
 /** `users/{phone}/notifications/{id}` → the recipient's phone. */
 const ownerOf = (path) => path.split('/')[1];
 
 const str = (v, max) => String(v ?? '').slice(0, max);
 
+// THE ENUM COLUMNS, read as Firebase read them (`enum-read.mjs`; LB-2b). Each was cast raw, so one
+// value the type does not list rolled back the whole load, and the Admin SDK writes notifications
+// where `firestore.rules` never looks.
+//
+// A type the app does not name reads as `system` (`notificationTypeFromWire`). NOT NULL with no
+// default, so an absent one is flagged too.
+const NOTIFICATION_TYPE = {
+  values: ['newRating', 'newComment', 'serviceRequested', 'matchingProject', 'goodInterest', 'applicationUpdate',
+           'requestUpdate', 'contactRequest', 'newMessage', 'sponsoredAdUpdate', 'propertyUpdate', 'listingUpdate',
+           'system'],
+  fallback: 'system',
+};
+// A target is a type AND a string, or neither: `(target_type IS NULL) = (target_id IS NULL AND
+// legacy_target IS NULL)` (0160). A type the enum does not list (the app's `chat` among them), a type
+// with no string, or a string with no type each failed the cast or that CHECK. The app opened nothing
+// for any of them (`notifications_page.dart` falls to `default`), so such a notification loads with
+// no target, flagged; the original is in the export.
+const NOTIFICATION_TARGET = { values: ['worker', 'good', 'request', 'sponsoredAd', 'property', 'listing'], fallback: null };
+const targetTypeOf = (d) => {
+  const type = readEnum(NOTIFICATION_TARGET, d.targetType).value;
+  return type !== null && str(d.targetId, 200) !== '' ? type : null;
+};
+// The rules allow any string up to 20 for a device's platform, and the app sends
+// `Platform.operatingSystem` off a phone ('macos'). Firebase's fan-out never read it, so anything else
+// loads as android, flagged: the token is what reaches the device.
+const DEVICE_PLATFORM = { values: ['ios', 'android', 'web'], fallback: 'android' };
+
 export const FIELDS = {
   notifications: {
+    // As Firebase read them (above). In FIELDS so L11 compares them with what loaded.
+    type: (d) => readEnum(NOTIFICATION_TYPE, d.type).value,
+    target_type: (d) => targetTypeOf(d),
     title: (d) => str(d.title, 120),
     body: (d) => str(d.body, 500),
     read: (d) => d.read === true,
@@ -48,7 +79,8 @@ export const FIELDS = {
     created_at: (d) => parseDate(d.createdAt),
     // The original target string, whatever it was and whether or not it
     // resolves. `target_id` is the resolved uuid; this is the receipt.
-    legacy_target: (d) => str(d.targetId, 200) || null,
+    // Only beside a target type: the CHECK above (LB-2b).
+    legacy_target: (d) => (targetTypeOf(d) === null ? null : str(d.targetId, 200) || null),
   },
   push_tokens: {
     created_at: (d) => parseDate(d.updatedAt),
@@ -114,13 +146,15 @@ export async function run({ sql, dir, runId, log }) {
         continue;
       }
       const data = d.data ?? {};
-      const targetType = data.targetType || null;
+      const targetType = targetTypeOf(data);
       const targetId = resolveTarget(targetType, data.targetId);
-      if (data.targetId && !targetId) q.flag('target_unresolved');
+      if (targetType && !targetId) q.flag('target_unresolved');
+      const type = readEnum(NOTIFICATION_TYPE, data.type);
+      const targetDropped = targetType === null
+        && (String(data.targetType ?? '').trim() !== '' || str(data.targetId, 200) !== '');
+      if (type.unknown || !String(data.type ?? '').trim() || targetDropped) q.flag('enum_value_unknown');
       const row = await insertRow(sql, 'notifications', {
         account_id: account,
-        type: data.type,
-        target_type: targetType,
         target_id: targetId,
         actor_id: byPhone.get(data.actorPhone) ?? null,
         ...build('notifications', data),
@@ -172,9 +206,11 @@ export async function run({ sql, dir, runId, log }) {
         continue;
       }
       claimed.add(token);
+      const platform = readEnum(DEVICE_PLATFORM, d.data?.platform);
+      if (platform.unknown) q.flag('enum_value_unknown');
       await insertRow(sql, 'push_tokens', {
         token, account_id: account,
-        platform: d.data?.platform || 'android',
+        platform: platform.value,
         // The Firestore-era kind (0294): pushed to for thirty days after switch day, retired by
         // A6, replaced when the device re-files through V1. Stated, because the column has no
         // default — every writer says which kind it files.

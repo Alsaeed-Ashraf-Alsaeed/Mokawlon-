@@ -28,7 +28,7 @@ import * as requests from '../src/load/requests.mjs';
 import * as accounts from '../src/load/accounts.mjs';
 import * as ads from '../src/load/ads.mjs';
 import * as moderation from '../src/load/moderation.mjs';
-import { propertiesMatchSource, listingsMatchSource, adsMatchSource, verificationMatchSource } from '../src/verifiers.mjs';
+import { propertiesMatchSource, listingsMatchSource, adsMatchSource, socialLinksMatchSource } from '../src/verifiers.mjs';
 import { FLAGS } from '../src/quarantine.mjs';
 
 const CONN = process.env.DATABASE_URL ?? '';
@@ -846,6 +846,56 @@ test('a Firestore device token loads as legacy, with no sign-in behind it (0294)
     assert.deepEqual((await db.query(
       'SELECT legacy, family_id, platform::text AS platform FROM push_tokens WHERE token = $1', [token])).rows[0],
       { legacy: true, family_id: null, platform: 'ios' });
+  });
+});
+
+// ## A notification's type and target, and a device's platform, load as Firebase read them (LB-2b)
+//
+// Cast raw before, and the Admin SDK writes notifications where the rules never look. A target is a
+// type AND a string or neither (`(target_type IS NULL) = (target_id IS NULL AND legacy_target IS
+// NULL)`, 0160): a type the enum does not list, a type with no string, or a string with no type each
+// failed the cast or that CHECK, and the app opened nothing for any of them.
+test('notifications: a type, a target and a device platform load as Firebase read them, flagged when unknown; a target is a type and a string or neither; nothing stops the load (LB-2b)', async (t) => {
+  if (needDb(t)) return;
+  await asPipeline(async () => {
+    const who = await owner(++tag);
+    const other = await owner(++tag);
+    const ROWS = [
+      ['known', { type: 'contactRequest', targetType: 'worker', targetId: other }, { type: 'contactRequest', target: 'worker', resolved: true, legacy: other }],
+      ['type-unknown', { type: 'promo' }, { type: 'system', target: null, resolved: false, legacy: null }],
+      ['type-absent', {}, { type: 'system', target: null, resolved: false, legacy: null }],
+      ['target-unknown', { type: 'newMessage', targetType: 'chat', targetId: 'abc' }, { type: 'newMessage', target: null, resolved: false, legacy: null }],
+      ['target-no-string', { type: 'system', targetType: 'worker' }, { type: 'system', target: null, resolved: false, legacy: null }],
+      ['string-no-type', { type: 'system', targetId: 'xyz' }, { type: 'system', target: null, resolved: false, legacy: null }],
+      ['target-unresolved', { type: 'propertyUpdate', targetType: 'property', targetId: 'gone' }, { type: 'propertyUpdate', target: 'property', resolved: false, legacy: 'gone' }],
+    ];
+    write('*/notifications', ROWS.map(([id, over]) => ({ path: `users/${who}/notifications/${id}`, id,
+                                                        data: { title: 'إشعار', body: 'نص', createdAt: '2026-09-01T10:00:00Z', ...over } })));
+    const TOKENS = [['ios', 'ios'], [' web ', 'web'], ['macos', 'android'], [undefined, 'android']];
+    write('*/fcmTokens', TOKENS.map(([platform], n) => {
+      const token = `fcm-lb2b-${n}-`.padEnd(48, 'x');
+      return { path: `users/${who}/fcmTokens/${token}`, id: token, data: { token, platform, updatedAt: '2026-09-01T10:00:00Z' } };
+    }));
+    write('actor_push_quota', []);
+    const out = await notifications.run({ sql: db, dir, runId: await newRun('notifications'), log: () => {} });
+    assert.equal(out.loaded, ROWS.length + TOKENS.length, 'everything loaded, and nothing stopped the load: ' + JSON.stringify(out));
+    assert.deepEqual([out.flags.get('enum_value_unknown'), out.flags.get('target_unresolved')], [6, 1],
+      'flags: the unknown and absent types, the three dropped targets and the unknown platform; the unresolved target');
+    const { rows } = await db.query(
+      `SELECT split_part(m.source_path, '/', 4) AS id, n.type::text AS type, n.target_type::text AS target,
+              n.target_id IS NOT NULL AS resolved, n.legacy_target AS legacy
+         FROM migration_id_map m JOIN notifications n ON n.id = m.entity_id
+        WHERE m.entity = 'notifications' AND m.source_path LIKE $1`, [`users/${who}/notifications/%`]);
+    const got = new Map(rows.map(({ id, ...r }) => [id, r]));
+    for (const [id, , want] of ROWS) assert.deepEqual(got.get(id), want, id);
+    const { rows: toks } = await db.query(
+      `SELECT platform::text AS platform FROM push_tokens WHERE token LIKE 'fcm-lb2b-%' ORDER BY token`);
+    assert.deepEqual(toks.map((r) => r.platform), TOKENS.map(([, want]) => want));
+    // L16 expects the platform Firebase read, written out on its own, so a loaded `macos` read as
+    // android is not a disagreement with the source.
+    const l16 = await socialLinksMatchSource.run({ sql: db, dir, ran: new Set(['notifications']) });
+    assert.ok(l16.counts?.push_tokens >= TOKENS.length, 'CONTROL: L16 read the tokens: ' + JSON.stringify(l16.counts));
+    assert.deepEqual((l16.detail ?? []).filter((line) => /platform/.test(line)), [], 'L16 refused a platform as Firebase read it');
   });
 });
 

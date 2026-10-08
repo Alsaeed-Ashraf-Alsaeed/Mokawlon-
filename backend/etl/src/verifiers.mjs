@@ -1808,7 +1808,10 @@ export const socialLinksMatchSource = {
       if (r.token !== (doc.id || doc.data?.token)) {
         bad.push(`${shape(r.source_path)}: the stored token is not the document's`);
       }
-      if (r.platform !== (doc.data?.platform || 'android')) {
+      // As Firebase read it (LB-2b), written out rather than imported: a known platform trimmed,
+      // android for anything else, which Firebase's fan-out never read anyway.
+      const platform = String(doc.data?.platform ?? '').trim();
+      if (r.platform !== (['ios', 'android', 'web'].includes(platform) ? platform : 'android')) {
         bad.push(`${shape(r.source_path)}: platform disagrees with the source`);
       }
     }
