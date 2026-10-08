@@ -4388,6 +4388,9 @@ describe('a partial index a route cannot prove it stays inside is not an index',
   ]);
 
   const A_QUEUE = 'the moderation queue; the admin route filters status verbatim (unbuilt)';
+  // 0326: the four moderators' queues are built, and they do NOT write the predicate verbatim.
+  const A_BUILT_QUEUE = "the moderators' queue (G13, H10, I10, D20) writes `status = coalesce($1, 'pending')`, "
+    + "which core's unnamed statements plan with the value bound; 0326's test EXPLAINs it through core as an elevated moderator";
   const A_SWEEP = "the worker's cron, which filters this column verbatim (unbuilt)";
   const AN_ETL = 'an ETL worklist: no route reads it, verifiers and humans do';
 
@@ -4433,14 +4436,15 @@ describe('a partial index a route cannot prove it stays inside is not an index',
       'indexes contractor_profiles.created_at; C1 sorts on the ACCOUNT created_at, '
       + 'which already runs on accounts_created'],
     ['contractor_profiles_rated', 'orders by rating_count, which no route sorts on'],
-    ['requests_board_urgent', 'D1 offers no is_urgent filter, so nothing asks for this'],
     ['listings_unit', 'no route filters unit_key'],
     ['sponsored_ads_district', 'no ads route exists yet'],
 
-    // Admin and cron surfaces, none of them built yet. Each will have to carry
-    // its predicate when it is, which is what these entries are here to say.
-    ['listings_queue', A_QUEUE], ['properties_queue', A_QUEUE],
-    ['requests_queue', A_QUEUE], ['sponsored_ads_queue', A_QUEUE],
+    // The moderators' queues, built: reached through a bound parameter rather than the clause, so the
+    // reach is measured, not argued — 0326's test reads each through core as the app role.
+    ['listings_queue', A_BUILT_QUEUE], ['properties_queue', A_BUILT_QUEUE],
+    ['requests_queue', A_BUILT_QUEUE], ['sponsored_ads_queue', A_BUILT_QUEUE],
+    // Admin and cron surfaces not built yet. Each will have to carry its predicate when it is,
+    // which is what these entries are here to say.
     ['listings_reviewer', A_QUEUE], ['properties_reviewer', A_QUEUE],
     ['requests_reviewer', A_QUEUE], ['sponsored_ads_reviewer', A_QUEUE],
     ['listings_expiry', A_SWEEP], ['sponsored_ads_expiry', A_SWEEP],
