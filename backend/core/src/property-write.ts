@@ -68,7 +68,7 @@ export interface PropertyDraft {
 /** Every way a draft can be refused with a name the form can put next to a field. */
 export type Refusal =
   | 'unknown_type' | 'unknown_offer' | 'offer_not_for_type' | 'unknown_city'
-  | 'licence_required' | 'licence_expired' | 'fal_licence_required' | 'nafath_required'
+  | LicenceRefusal | 'nafath_required'
   | 'needs_photos' | 'unknown_photo' | 'too_many_photos' | KeepRefusal;
 
 export type CreateOutcome = { outcome: 'created'; id: string; slug: string } | { outcome: Refusal };
@@ -83,6 +83,40 @@ interface Checked {
   cityId: number | null;
   regionId: number | null;
   specs: Record<string, unknown>;
+}
+
+/** The licence's three refusals, each with its own field in the API's `draftRefusal`. */
+export type LicenceRefusal = 'licence_required' | 'licence_expired' | 'fal_licence_required';
+
+/**
+ * THE LICENCE, and only for an advertisement that offers a property. `wanted` is somebody
+ * LOOKING for one: they are not advertising, and they hold no licence to show. That is the
+ * exemption `properties_check1` and both arms of `trg_properties_publish` already share.
+ *
+ * ONE QUESTION IN ONE ORDER, asked by the create and the edit through `check`, and by G9 once the
+ * database has refused to switch an advertisement on (PL3, rev). Since 0322 that refusal covers an
+ * INCOMPLETE licence too: an advertisement the migration moved over with no number, no expiry, or
+ * a broker's with no فال number. Told "your licence has expired", that owner would go and renew a
+ * licence they never entered.
+ */
+async function licenceRefusal(tx: Queryer, l: {
+  offerGroup: string; number?: string | null; expiry?: string | null;
+  role?: string | null; fal?: string | null;
+}): Promise<LicenceRefusal | null> {
+  if (l.offerGroup === 'wanted') return null;
+  const number = (l.number ?? '').trim();
+  if (number === '' || !l.expiry) return 'licence_required';
+  // THE COMPARISON IS THE DATABASE'S, and it is asked rather than reproduced. The board's day
+  // is Riyadh's, and a `Date` built in this process is the server's — which on either side of
+  // midnight is a different date, and got a day wrong here once already (batch 19d). `<=`
+  // because a licence whose last day is today has no day left to advertise on.
+  const { rows: [when] } = await tx.query(
+    `SELECT $1::date <= (now() AT TIME ZONE 'Asia/Riyadh')::date AS lapsed`, [l.expiry]);
+  if (when?.lapsed !== false) return 'licence_expired';
+  // A broker or an agent advertises somebody else's property, and فال is the licence that
+  // lets them. An owner advertising their own needs no such thing.
+  if ((l.role ?? 'owner') !== 'owner' && (l.fal ?? '').trim() === '') return 'fal_licence_required';
+  return null;
 }
 
 /**
@@ -126,25 +160,11 @@ async function check(tx: Queryer, draft: PropertyDraft): Promise<Checked | { ref
     if (!d) return { refusal: 'unknown_city' };
   }
 
-  // THE LICENCE, and only for an advertisement that offers a property. `wanted` is somebody
-  // LOOKING for one: they are not advertising, and they hold no licence to show. That is the
-  // exemption `properties_check1` and both arms of `trg_properties_publish` already share.
-  if (offerGroup !== 'wanted') {
-    const number = (draft.adLicenseNumber ?? '').trim();
-    if (number === '' || !draft.adLicenseExpiry) return { refusal: 'licence_required' };
-    // THE COMPARISON IS THE DATABASE'S, and it is asked rather than reproduced. The board's day
-    // is Riyadh's, and a `Date` built in this process is the server's — which on either side of
-    // midnight is a different date, and got a day wrong here once already (batch 19d). `<=`
-    // because a licence whose last day is today has no day left to advertise on.
-    const { rows: [when] } = await tx.query(
-      `SELECT $1::date <= (now() AT TIME ZONE 'Asia/Riyadh')::date AS lapsed`,
-      [draft.adLicenseExpiry]);
-    if (when?.lapsed !== false) return { refusal: 'licence_expired' };
-    // A broker or an agent advertises somebody else's property, and فال is the licence that
-    // lets them. An owner advertising their own needs no such thing.
-    if ((draft.advertiserRole ?? 'owner') !== 'owner'
-        && (draft.falLicenseNumber ?? '').trim() === '') return { refusal: 'fal_licence_required' };
-  }
+  const licence = await licenceRefusal(tx, {
+    offerGroup, number: draft.adLicenseNumber, expiry: draft.adLicenseExpiry,
+    role: draft.advertiserRole, fal: draft.falLicenseNumber,
+  });
+  if (licence) return { refusal: licence };
 
   // نفاذ. The refusal is `trg_property_nafath`'s (0245); this only gives it a name, and reads
   // exactly what the trigger reads so the two cannot disagree about who is asked.
@@ -352,7 +372,7 @@ async function setPhotos(tx: Queryer, id: string, list: DraftPhoto[]): Promise<R
 
 export type FlagsOutcome =
   | { outcome: 'saved'; isActive: boolean; dealStatus: string }
-  | { outcome: 'unknown' | 'licence_expired' };
+  | { outcome: 'unknown' | LicenceRefusal };
 
 /**
  * G9. Pausing an advertisement, and marking the deal reserved or closed.
@@ -365,9 +385,14 @@ export type FlagsOutcome =
  * REACTIVATION IS THE ONE THAT CAN BE REFUSED. `trg_properties_publish` raises 23514 when
  * `is_active` goes false → true on a licence that has lapsed — the rule that replaced
  * Firebase's `onPropertyReactivated`, where «فور» meant "a second or two later" and the advert
- * was live in between. Here it never goes live at all. The raise aborts the statement, so the
- * call sits inside a SAVEPOINT: without one, the transaction is poisoned and the route cannot
- * answer 422, it can only fail.
+ * was live in between. Here it never goes live at all. Since 0322 it raises for a licence that
+ * is incomplete as well, and the answer names the term, as a create's does. The raise aborts
+ * the statement, so the call sits inside a SAVEPOINT: without one, the transaction is poisoned
+ * and the route cannot answer 422, it can only fail.
+ *
+ * SWITCHED ON IS NOT ON THE BOARD. An owner completing the licence of an advertisement the
+ * migration moved over does it through G8, and an edit goes back for review: switched on, it
+ * reaches the board when a moderator approves it, not before.
  */
 export async function setPropertyFlags(
   tx: Queryer, id: string, patch: { isActive?: boolean; dealStatus?: string },
@@ -398,7 +423,22 @@ export async function setPropertyFlags(
     // the user-visible 422 was pinned only in the suite easiest to skip.)
     const e = err as { code?: string; constraint?: string } | null;
     if (e?.code === '23514' && e?.constraint === 'properties_licence_current') {
-      return { outcome: 'licence_expired' };
+      // WHICH TERM, read from the row and asked the way the create asks it (PL3, rev): since 0322
+      // the rule refuses an incomplete licence as well as a lapsed one, and each has its own
+      // answer. The row is read after the rollback, so it is the row the trigger refused: this
+      // UPDATE changes neither the licence nor the offer group.
+      const { rows: [r] } = await tx.query(
+        `SELECT offer_group, ad_license_number, to_char(ad_license_expiry, 'YYYY-MM-DD') AS expiry,
+                advertiser_role::text AS role, fal_license_number
+           FROM properties WHERE id = $1 AND owner_id = app_account_id()`, [id]);
+      const named = r ? await licenceRefusal(tx, {
+        offerGroup: String(r.offer_group), number: String(r.ad_license_number ?? ''),
+        expiry: r.expiry === null ? null : String(r.expiry), role: String(r.role),
+        fal: String(r.fal_license_number ?? ''),
+      }) : null;
+      // The rule refused, so one of the three holds of the row it refused. `licence_expired`,
+      // the only answer before PL3, is for a row an edit changed in between.
+      return { outcome: named ?? 'licence_expired' };
     }
     throw err;
   }

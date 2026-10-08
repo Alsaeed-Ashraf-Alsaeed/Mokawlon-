@@ -20,8 +20,10 @@ abstract class PropertiesWrites {
 
   /// The advertiser pausing, resuming, or marking the deal reserved or closed
   /// (G9, H4h-1) — NOT an edit: an approved advertisement keeps its approval,
-  /// and switching one back on under a lapsed licence is the server's to
-  /// refuse (`licence_expired`). Nothing to say is nothing sent.
+  /// and switching one back on under a lapsed or incomplete licence is the
+  /// server's to refuse, naming the term as a create does (`licence_expired`,
+  /// `licence_required`, `fal_licence_required`; 0322, PL3). Nothing to say is
+  /// nothing sent.
   Future<void> setOwnerFlags({required String id, bool? isActive, PropertyDealStatus? dealStatus});
 
   /// Off the board, for good (G10): the photographs go with it.

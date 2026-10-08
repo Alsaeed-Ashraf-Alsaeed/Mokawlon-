@@ -200,7 +200,9 @@ export function registerPropertyRoutes(app: FastifyInstance, deps: AuthRouteDeps
   // Switching one back ON is the one that can be refused: `trg_properties_publish` will not
   // reactivate an advertisement whose REGA licence has lapsed, which is the rule that replaced
   // Firebase's `onPropertyReactivated` — there the advert went live and a trigger pulled it
-  // back a moment later, here it never goes live at all.
+  // back a moment later, here it never goes live at all. Since 0322 it refuses an incomplete
+  // licence too: the migration moves such an advertisement over switched off, for its owner to
+  // complete.
   app.patch('/api/v1/properties/:id/flags', {
     schema: {
       params: {
@@ -235,12 +237,11 @@ export function registerPropertyRoutes(app: FastifyInstance, deps: AuthRouteDeps
     // type and the success fields stay unreachable. The compiler is right — a third refusal
     // added later would fall through a chain of equality checks into the 200.
     if (out.outcome !== 'saved') {
-      // 422 and not 409: the licence is a field the owner can put right by renewing it, and
-      // the client shows the message against `adLicenseExpiry` — the box the create uses.
-      if (out.outcome === 'licence_expired') {
-        return fail(reply, 422, 'licence_expired', { field: 'adLicenseExpiry' });
-      }
-      return fail(reply, 404, 'not_found');
+      // THE CREATE'S OWN ANSWERS, through the one map (PL3, rev): no number or no expiry,
+      // lapsed, or a broker's or an agent's with no فال number, each against the field the edit
+      // form puts it right in. 422 and not 409: the licence is a field the owner can correct.
+      // The same map answers `unknown` with the 404.
+      return draftRefusal(reply, out.outcome, req.body);
     }
     return reply.code(200).send({ isActive: out.isActive, dealStatus: out.dealStatus });
   });

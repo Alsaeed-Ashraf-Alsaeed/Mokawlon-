@@ -449,6 +449,39 @@ describe('pausing and withdrawing (G9, G10, G12)', () => {
     await app.close();
   });
 
+  test('switching on an advertisement whose licence is INCOMPLETE names the missing term, as the create does (0322, PL3)', async (t) => {
+    if (needDb(t)) return;
+    const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
+    const { id } = (await post(app, await draft(await three(app)))).json();
+    await approveInDb(id);
+    assert.equal((await patchFlags(app, id, { isActive: false })).statusCode, 200);
+    // Each shape is the one the migration moves over switched off (0322), written by hand onto
+    // the paused advertisement from a complete licence; 0322's check allows any of them while
+    // the advertisement is off. Before PL3 every one of them answered `licence_expired`.
+    const complete = `ad_license_number = '7000012345', advertiser_role = 'owner', fal_license_number = '',
+                      ad_license_expiry = (now() AT TIME ZONE 'Asia/Riyadh')::date + 365`;
+    const shapes: [string, object][] = [
+      [`ad_license_number = ''`, { code: 'licence_required', field: 'adLicenseNumber' }],
+      ['ad_license_expiry = NULL', { code: 'licence_required', field: 'adLicenseNumber' }],
+      [`advertiser_role = 'broker'`, { code: 'fal_licence_required', field: 'falLicenseNumber' }],
+      // And a lapsed one still says so: the answer is chosen, not renamed.
+      [`ad_license_expiry = '2020-01-01'`, { code: 'licence_expired', field: 'adLicenseExpiry' }],
+    ];
+    for (const [shape, error] of shapes) {
+      await owner!.query(`UPDATE properties SET ${complete} WHERE id = $1`, [id]);
+      await owner!.query(`UPDATE properties SET ${shape} WHERE id = $1`, [id]);
+      const back = await patchFlags(app, id, { isActive: true });
+      assert.equal(back.statusCode, 422, `${shape}: ${JSON.stringify(back.json())}`);
+      assert.deepEqual(back.json().error, error, shape);
+      assert.equal((await owner!.query('SELECT is_active FROM properties WHERE id = $1', [id])).rows[0].is_active,
+        false, `${shape}: switched on`);
+    }
+    // CONTROL: the licence made whole again, the same call goes through.
+    await owner!.query(`UPDATE properties SET ${complete} WHERE id = $1`, [id]);
+    assert.equal((await patchFlags(app, id, { isActive: true })).statusCode, 200);
+    await app.close();
+  });
+
   test('withdrawing is final, takes it off the board, and lets the pictures go', async (t) => {
     if (needDb(t)) return;
     const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });

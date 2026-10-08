@@ -4,18 +4,20 @@
 // or a broker with no FAL number loads SWITCHED OFF, on no board, and its owner completes the licence
 // to switch it back on. So `properties_check1` holds for a shown advertisement only, and switching one
 // on is where the licence is asked for — under the name G9 already maps to a 422, not as a bare CHECK
-// that would reach the owner as a 500. Both arms of the check, then the owner's own path through core.
+// that would reach the owner as a 500. Both arms of the check, then the owner's own path through core,
+// each step through its own door: completing the licence is an edit, an edit goes back for review, and
+// the advertisement returns to the board when a moderator approves it (PL3, rev).
 import { test, before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import pg from 'pg';
 import { databaseUrl } from './database-url.mjs';
-import { setPropertyFlags } from '../../core/src/property-write.ts';
+import { setPropertyFlags, editProperty, myProperty, decideProperty } from '../../core/src/property-write.ts';
 
 const OWNER_URL = databaseUrl();
 const APP_URL = OWNER_URL.replace('mokawlon_owner', 'mokawlon_app');
 // Declared in backend/etl/fixtures/known-numbers.txt, and used by no other test.
-const PH = { owner: '+966552160315' };
-let db, app, owner;
+const PH = { owner: '+966552160315', moderator: '+966552160316' };
+let db, app, owner, moderator;
 
 async function asLoader(work, keep = false) {
   await db.query('BEGIN');
@@ -36,6 +38,9 @@ before(async () => {
   await cleanup();
   owner = (await db.query("INSERT INTO accounts (phone, name, is_canary) VALUES ($1, 'معلن الاختبار', true) RETURNING id",
     [PH.owner])).rows[0].id;
+  moderator = (await db.query("INSERT INTO accounts (phone, name, is_canary) VALUES ($1, 'مشرف الاختبار', true) RETURNING id",
+    [PH.moderator])).rows[0].id;
+  await db.query('INSERT INTO moderators (account_id) VALUES ($1)', [moderator]);
 });
 after(async () => { if (db) await cleanup(); await db?.end(); await app?.end(); });
 
@@ -76,6 +81,16 @@ describe('0322 an incomplete licence moves over switched off', () => {
     assert.equal(f.prosrc.trim(), "SELECT p_number <> '' AND p_expiry IS NOT NULL AND (p_role = 'owner' OR p_fal <> '')");
   });
 
+  test('THE COLUMNS SAY WHO WROTE THEM (0323): a retirement the loader recorded is not an expiry the sweep retired', async () => {
+    const { rows } = await db.query(
+      `SELECT attname, col_description('properties'::regclass, attnum) AS c FROM pg_attribute
+        WHERE attrelid = 'properties'::regclass AND attname IN ('licence_retired_at', 'licence_retired_expiry')
+        ORDER BY attname`);
+    assert.deepEqual(rows.map((r) => r.attname), ['licence_retired_at', 'licence_retired_expiry']);
+    for (const r of rows) assert.match(r.c ?? '', /\(0226\).*\(0322\)/s, `${r.attname} does not name both writers`);
+    assert.match(rows[1].c, /not why it is off: property_licence_complete\(\) is/);
+  });
+
   for (const [i, [name, shape]] of SHAPES.entries()) {
     test(`THE CHECK, both arms: an advert with ${name} loads switched off, and switched on it is refused`, async () => {
       // As the loader, so the publish trigger steps aside and the CHECK alone answers.
@@ -90,22 +105,54 @@ describe('0322 an incomplete licence moves over switched off', () => {
     assert.equal(await refusal(() => asLoader(() => advert('complete', { active: true }))), null);
   });
 
-  test('THE OWNER\'S PATH: switching on an advert moved over without its number is refused BY NAME through core, and once the licence is complete it switches on', async () => {
+  test('THE OWNER\'S PATH, each step through its own door and login: told which term is missing, the licence completed by the owner\'s own edit, switched on into review, and on the board once a moderator approves it', async () => {
     const id = await asLoader(() => advert('moved-over', { active: false, number: '' }), true);
-    const flags = async () => {
+    // As the app login, with the request's identity, the way withActor sets it for a route.
+    const as = async (who, role, work, session = '') => {
       await app.query('BEGIN');
       try {
-        await app.query("SELECT set_config('app.role','user',true), set_config('app.account_id',$1,true)", [owner]);
-        const out = await setPropertyFlags(app, id, { isActive: true });
+        await app.query(
+          "SELECT set_config('app.role',$1,true), set_config('app.account_id',$2,true), set_config('app.session_id',$3,true)",
+          [role, who, session]);
+        const out = await work();
         await app.query('COMMIT');
         return out;
       } catch (e) { await app.query('ROLLBACK'); throw e; }
     };
-    // G9 answers 422 for this outcome. A bare `properties_check1` would have been rethrown — a 500.
-    assert.deepEqual(await flags(), { outcome: 'licence_expired' });
+    const shown = async () => Number((await db.query('SELECT count(*) FROM properties_live WHERE id = $1', [id])).rows[0].count);
+
+    // 1. G9 names what is missing: the number, not an expiry the owner would go and renew (PL3).
+    assert.deepEqual(await as(owner, 'user', () => setPropertyFlags(app, id, { isActive: true })),
+      { outcome: 'licence_required' });
     assert.equal((await db.query('SELECT is_active FROM properties WHERE id = $1', [id])).rows[0].is_active, false);
-    // The owner completes the licence (G8's work; written here as the loader would), and switches it on.
-    await asLoader(() => db.query("UPDATE properties SET ad_license_number = '7200000003' WHERE id = $1", [id]), true);
-    assert.deepEqual(await flags(), { outcome: 'saved', isActive: true, dealStatus: 'available' });
+
+    // 2. The owner completes it through G8, as the edit form sends it: the advertisement as
+    //    myProperty gives it, with the number filled in and the three photographs the migration
+    //    carried over kept by address. NOT as the loader, which skips the publish trigger and so
+    //    the return to review (rev, PL2).
+    const mine = await as(owner, 'user', () => myProperty(app, id));
+    assert.deepEqual(mine.photos.map((p) => p.uploadId), [null, null, null]);
+    const edit = {
+      title: mine.title, description: mine.description, propertyType: mine.propertyType,
+      offerType: mine.offerType, advertiserRole: mine.advertiserRole, adLicenseNumber: '7200000003',
+      adLicenseExpiry: mine.adLicenseExpiry, falLicenseNumber: mine.falLicenseNumber,
+      photos: mine.photos.map((p) => ({ keep: p.url })),
+    };
+    assert.deepEqual(await as(owner, 'user', () => editProperty(app, id, edit)), { outcome: 'saved', status: 'pending' });
+
+    // 3. Switched on, it is ON, and on no board: the edit sent it back for review.
+    assert.deepEqual(await as(owner, 'user', () => setPropertyFlags(app, id, { isActive: true })),
+      { outcome: 'saved', isActive: true, dealStatus: 'available' });
+    assert.equal(await shown(), 0, 'a completed licence went on the board without a moderator seeing it');
+
+    // 4. A moderator approves it through their own door, with a live elevation, and it returns.
+    const session = (await db.query(
+      `INSERT INTO sessions (account_id, family_id, refresh_hash, expires_at)
+       VALUES ($1, gen_random_uuid(), sha256(gen_random_bytes(8)), now() + interval '1 day') RETURNING id`,
+      [moderator])).rows[0].id;
+    await db.query(`INSERT INTO moderator_elevations (account_id, session_id, expires_at)
+                    VALUES ($1, $2, now() + interval '1 hour')`, [moderator, session]);
+    assert.equal(await as(moderator, 'moderator', () => decideProperty(app, id, 'approved', null, 30), session), 'decided');
+    assert.equal(await shown(), 1, 'approved and switched on, the advertisement is still not on the board');
   });
 });

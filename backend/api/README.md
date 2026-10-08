@@ -305,7 +305,12 @@ property is `available`, `reserved` or `closed`; `sold` is the marketplace's val
 in `property_deal_status`. **Switching one back ON is refused outright when the REGA licence
 has lapsed** — 422 `licence_expired` against `adLicenseExpiry` — which is the rule that
 replaced Firebase's `onPropertyReactivated`, where the advert went live and a trigger pulled
-it back «فور» (a second or two) later. Here it never goes live.
+it back «فور» (a second or two) later. Here it never goes live. Since 0322 it is refused for
+an INCOMPLETE licence too — the migration moves such an advertisement over switched off, for
+its owner to complete — and the answer is the create's, with its field: `licence_required`
+(no number, or no expiry), `licence_expired`, or `fal_licence_required`. Completing the licence
+is an edit, so it goes back for review: switched on, the advertisement reaches the board once a
+moderator approves it.
 
 `DELETE /api/v1/properties/:id` withdraws it: SOFT (the row is a record, and `properties_live`
 already filters `deleted_at`), FINAL, and it detaches the photographs so the worker can remove
