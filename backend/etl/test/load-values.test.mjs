@@ -184,28 +184,29 @@ test('properties: a reviewed or decided row with no review time loads with a sta
   });
 });
 
-// ## An advert REGA's check refuses is parked, and the load goes on (rev, PL)
+// ## An advert REGA's check refuses moves over switched off, and the load goes on (rev, PL; 0322)
 //
-// `properties_check1` wants, on every advert that is not a `wanted`, a licence number, a licence
+// `properties_check1` wants, on every SHOWN advert that is not a `wanted`, a licence number, a licence
 // expiry and, for a broker or an agent, a FAL licence number. The loader passed what Firestore held,
 // the INSERT threw 23514, and in a load that is one transaction that rolled back EVERY collection —
-// while sweep.mjs said the loader quarantined such a row. rev's five shapes, each alone in its own
-// rolled-back transaction so one cannot hide another, and the two that must still load.
+// while sweep.mjs said the loader quarantined such a row. PL parked it; the owner decided (8 October
+// 2026) it moves over SWITCHED OFF, on no board, for its owner to complete. rev's five shapes, each
+// alone in its own rolled-back transaction so one cannot hide another, and the two that load as they are.
 const SALE = (who, id) => ({ ownerPhone: who, title: `شقة ${id} للبيع`, propertyType: 'apartment',
                              offerType: 'sale', offerGroup: 'sale', adLicenseNumber: '7200000001',
                              adLicenseExpiry: '2027-12-31' });
 const LICENCE_SHAPES = [
-  ['an approved advert with no expiry field', { status: 'approved', adLicenseExpiry: undefined }, /expiry missing/],
-  ['a pending advert with an empty expiry', { status: 'pending', adLicenseExpiry: '' }, /expiry empty/],
-  ['a rejected advert with its expiry in words', { status: 'rejected', adLicenseExpiry: 'قريبًا' }, /expiry unreadable \("قريبًا"\)/],
-  ['an approved advert with an expiry and no number', { status: 'approved', adLicenseNumber: undefined }, /licence number missing/],
-  ['an approved broker with no FAL number', { status: 'approved', advertiserRole: 'broker' }, /advertiser broker, FAL licence number missing/],
-  ['a licensed sale', { status: 'approved' }, null],
+  ['an approved advert with no expiry field', { status: 'approved', adLicenseExpiry: undefined }, true],
+  ['a pending advert with an empty expiry', { status: 'pending', adLicenseExpiry: '' }, true],
+  ['a rejected advert with its expiry in words', { status: 'rejected', adLicenseExpiry: 'قريبًا' }, true],
+  ['an approved advert with an expiry and no number', { status: 'approved', adLicenseNumber: undefined }, true],
+  ['an approved broker with no FAL number', { status: 'approved', advertiserRole: 'broker' }, true],
+  ['a licensed sale', { status: 'approved' }, false],
   ['a wanted post with no licence', { status: 'approved', offerType: 'wantedBuy', offerGroup: 'wanted',
-                                       adLicenseNumber: undefined, adLicenseExpiry: undefined }, null],
+                                       adLicenseNumber: undefined, adLicenseExpiry: undefined }, false],
 ];
-for (const [name, over, detail] of LICENCE_SHAPES) {
-  test(`properties: ${name} ${detail ? 'is parked as unlicensed_advert, and the load goes on' : 'loads'} (rev, PL)`, async (t) => {
+for (const [name, over, switchedOff] of LICENCE_SHAPES) {
+  test(`properties: ${name} ${switchedOff ? 'loads switched off, flagged, and the load goes on' : 'loads as it is'} (rev, PL; 0322)`, async (t) => {
     if (needDb(t)) return;
     await asPipeline(async () => {
       const who = await owner(++tag);
@@ -213,29 +214,30 @@ for (const [name, over, detail] of LICENCE_SHAPES) {
       write('properties', [{ path: 'properties/licence', id: 'licence', data }]);
       write('*/goods', []);
       const out = await properties.run({ sql: db, dir, runId: await newRun('properties'), log: () => {} });
-      assert.deepEqual([out.loaded, out.quarantined], detail ? [0, 1] : [1, 0], JSON.stringify(out));
-      const parked = (await db.query(
-        "SELECT reason, detail FROM migration_quarantine WHERE collection = 'properties' AND source_path = 'properties/licence'")).rows;
-      assert.deepEqual(parked.map((r) => r.reason), detail ? ['unlicensed_advert'] : []);
-      if (detail) assert.match(parked[0].detail, detail);
+      assert.deepEqual([out.loaded, out.quarantined], [1, 0], JSON.stringify(out));
+      assert.equal(out.flags.get('licence_incomplete') ?? 0, switchedOff ? 1 : 0);
+      const { rows: [r] } = await db.query(
+        `SELECT p.is_active, p.licence_retired_at IS NOT NULL AS retired FROM migration_id_map m
+           JOIN properties p ON p.id = m.entity_id WHERE m.entity = 'properties' AND m.source_path = 'properties/licence'`);
+      assert.deepEqual(r, switchedOff ? { is_active: false, retired: true } : { is_active: true, retired: false });
     });
   });
 }
 
-// And ONLY that refusal is parked. Any other still stops the load, loudly, as it did: a quarantine
-// that swallowed every error would turn a broken loader into a quiet one.
+// And ONLY that refusal moves an advert over switched off. Any other still stops the load, loudly, as
+// it did: a retry that swallowed every error would turn a broken loader into a quiet one.
 for (const [name, over, code] of [
   ['another CHECK (a title too short)', { title: 'شقة' }, '23514'],
   ['a foreign key (an offer pair the catalogue lacks)', { offerType: 'sale', offerGroup: 'rent' }, '23503'],
 ]) {
-  test(`properties: ${name} still stops the load — only properties_check1 is parked (rev, PL)`, async (t) => {
+  test(`properties: ${name} still stops the load — only properties_check1 is moved over switched off (rev, PL)`, async (t) => {
     if (needDb(t)) return;
     await asPipeline(async () => {
       const who = await owner(++tag);
       write('properties', [{ path: 'properties/other', id: 'other', data: { ...SALE(who, tag), status: 'approved', ...over } }]);
       write('*/goods', []);
       await assert.rejects(properties.run({ sql: db, dir, runId: await newRun('properties'), log: () => {} }),
-        (e) => e.code === code, `${name} was parked or swallowed instead of stopping the load`);
+        (e) => e.code === code, `${name} was switched off or swallowed instead of stopping the load`);
     });
   });
 }
@@ -245,9 +247,10 @@ for (const [name, over, code] of [
 // The status, the deal status and the advertiser's role are cast in the INSERT, so a value the type
 // does not list failed it with 22P02 and rolled back the whole load. The app falls back — pending,
 // available, owner — for a value it does not name, so the loader does the same and flags the row.
-// The deal status and role are trimmed, as the app trims them. The status is NOT: both boards matched
-// it exactly, so a padded ` approved ` was never listed, and it loads pending for a moderator rather
-// than published (rev, PL LOW). L4 expects the same.
+// The deal status and role are trimmed, as the app trims them. An approval is NOT: both boards matched
+// the status exactly, so a padded ` approved ` was never listed, and it loads pending for a moderator
+// rather than published (rev, PL LOW). A padded ` rejected ` publishes nothing either way, so it is
+// trimmed and stays rejected (rev, PL). L4 expects the same.
 test('properties: an unknown status, deal status or role loads as Firebase read it, flagged; a padded approval loads pending; known ones load as themselves (rev, PL)', async (t) => {
   if (needDb(t)) return;
   await asPipeline(async () => {
@@ -256,13 +259,14 @@ test('properties: an unknown status, deal status or role loads as Firebase read 
     const ROWS = [
       ['unknown', { status: 'active', dealStatus: 'sold', advertiserRole: 'developer' }],
       ['padded', { status: ' approved ', dealStatus: ' reserved ', advertiserRole: ' broker ' }],
+      ['padded-rejection', { status: ' rejected ' }],
       ['known', { status: 'approved', dealStatus: 'reserved', advertiserRole: 'broker' }],
     ];
     write('properties', ROWS.map(([id, d]) => ({ path: `properties/${id}`, id, data: { ...base, ...d } })));
     write('*/goods', []);
     const out = await properties.run({ sql: db, dir, runId: await newRun('properties'), log: () => {} });
-    assert.equal(out.loaded, 3, 'all three loaded, and none stopped the load: ' + JSON.stringify(out));
-    assert.equal(out.flags.get('enum_value_unknown'), 2, 'the unknown row and the padded approval are flagged, the known row not');
+    assert.equal(out.loaded, 4, 'all four loaded, and none stopped the load: ' + JSON.stringify(out));
+    assert.equal(out.flags.get('enum_value_unknown'), 2, 'the unknown row and the padded approval are flagged, the others not');
     const { rows } = await db.query(
       `SELECT split_part(m.source_path, '/', 2) AS id, p.status::text AS status, p.deal_status::text AS deal,
               p.advertiser_role::text AS role
@@ -271,6 +275,7 @@ test('properties: an unknown status, deal status or role loads as Firebase read 
     assert.deepEqual(rows, [
       { id: 'known', status: 'approved', deal: 'reserved', role: 'broker' },
       { id: 'padded', status: 'pending', deal: 'reserved', role: 'broker' },
+      { id: 'padded-rejection', status: 'rejected', deal: 'available', role: 'owner' },
       { id: 'unknown', status: 'pending', deal: 'available', role: 'owner' },
     ]);
     const statusMismatch = (row, data) => propertiesMatchSource.compare(row, data, { path: 'properties/z', id: 'z' })
@@ -278,27 +283,32 @@ test('properties: an unknown status, deal status or role loads as Firebase read 
     assert.deepEqual(statusMismatch({ status: 'pending' }, { status: 'active' }), [], 'L4 refused the fallback');
     assert.deepEqual(statusMismatch({ status: 'pending' }, { status: ' approved ' }), [], 'L4 refused a padded approval held back');
     assert.equal(statusMismatch({ status: 'approved' }, { status: ' approved ' }).length, 1, 'L4 accepted a padded approval published');
+    assert.deepEqual(statusMismatch({ status: 'rejected' }, { status: ' rejected ' }), [], 'L4 refused a padded rejection kept rejected');
     assert.equal(statusMismatch({ status: 'pending' }, { status: 'approved' }).length, 1, 'L4 accepted a lost approval');
   });
 });
 
-// A parked advert did not load, so it leaves nothing that says it did: no flag (each flag's text says
-// the row loaded) and no `#location` part-row (whose reason says the document loaded) — rev's probe:
-// a rejected advert with no expiry, no review time, an unknown deal status and a city nobody knows.
-test('properties: a parked advert leaves no flag and no part-row behind it (rev, PL)', async (t) => {
+// A switched-off advert is tried twice — once as Firebase held it, refused, and once switched off —
+// and its flags and part-rows are recorded ONCE, after the attempt that kept it (rev, PL). rev's probe:
+// a rejected advert with no expiry, no review time, an unknown deal status and a city and a district
+// nobody knows. `city_unmapped` is 2 for the one row: the double count (`q.flag` plus `addPart`'s
+// flagAs) every loader has, which the next batch removes.
+test('properties: a switched-off advert records its flags and its part-row once, not once per attempt (rev, PL)', async (t) => {
   if (needDb(t)) return;
   await asPipeline(async () => {
     const who = await owner(++tag);
     const data = { ...SALE(who, tag), status: 'rejected', dealStatus: 'sold', city: 'مدينة لا يعرفها أحد', district: 'حي لا يعرفه أحد' };
     delete data.adLicenseExpiry;
-    write('properties', [{ path: 'properties/parked', id: 'parked', data }]);
+    write('properties', [{ path: 'properties/switched', id: 'switched', data }]);
     write('*/goods', []);
     const out = await properties.run({ sql: db, dir, runId: await newRun('properties'), log: () => {} });
-    assert.deepEqual([out.loaded, out.quarantined], [0, 1], JSON.stringify(out));
-    assert.deepEqual(Object.fromEntries(out.flags), {}, 'a parked advert counted in flags that say it loaded');
+    assert.deepEqual([out.loaded, out.quarantined], [1, 0], JSON.stringify(out));
+    assert.deepEqual(Object.fromEntries(out.flags), {
+      licence_incomplete: 1, enum_value_unknown: 1, review_time_assumed: 1, city_unmapped: 2, district_unmapped: 1,
+    }, 'a flag was recorded per attempt, or not at all');
     assert.deepEqual((await db.query(
-      "SELECT source_path, reason FROM migration_quarantine WHERE collection = 'properties' AND source_path LIKE 'properties/parked%' ORDER BY 1")).rows,
-      [{ source_path: 'properties/parked', reason: 'unlicensed_advert' }], 'a part-row says the parked advert loaded');
+      "SELECT source_path, reason FROM migration_quarantine WHERE collection = 'properties' AND source_path LIKE 'properties/switched%' ORDER BY 1")).rows,
+      [{ source_path: 'properties/switched#location', reason: 'location_unresolved' }], 'the part-row was recorded per attempt, or not at all');
   });
 });
 

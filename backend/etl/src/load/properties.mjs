@@ -32,13 +32,13 @@ export const entities = ['properties'];
 export const targets = ['properties', 'property_images'];
 export const after = ['accounts'];
 export const REASONS_HERE = ['orphan_advert',
-                             'location_unresolved',
-                             'unlicensed_advert'];
+                             'location_unresolved'];
 
 export const FLAGS_HERE = [
   'city_unmapped',
   'district_unmapped',
   'enum_value_unknown',
+  'licence_incomplete',
   'review_time_assumed',
   'sentinel_city',
   'under_photo_floor',
@@ -65,24 +65,25 @@ export function catalogueKeys(data) {
  * `property_model.dart`), so a Firestore document can carry a value nobody ever noticed. The loader
  * takes the same fallback, so the row loads as it showed, and is flagged.
  *
- * EXCEPT THAT THE STATUS IS NOT TRIMMED. Both boards matched it EXACTLY — the app's
+ * EXCEPT AN APPROVAL, WHICH MUST BE EXACT. Both boards matched the status EXACTLY — the app's
  * `.where('status', isEqualTo: …approved.name)` and the site's `.where("status", "==",
  * "approved")` — so an advert holding ` approved ` was never listed on either, only shown as live
- * on its own page, opened by link. Trimming would publish it on the Postgres board. So an exact
- * name decides the status, and anything else loads pending, flagged, for a moderator to approve
- * again (rev, PL LOW). The deal status and the role keep the trim: there, trimming is the
- * direction the app read them, and neither publishes anything.
+ * on its own page, opened by link. Trimming it would publish it on the Postgres board, so a padded
+ * approval loads pending, flagged, for a moderator to approve again (rev, PL LOW). ` rejected `
+ * and ` pending ` publish nothing either way, so they are trimmed as the app trimmed them, and a
+ * padded rejection stays rejected rather than reaching the moderators' queue again (rev, PL).
  */
 export const ENUM_FALLBACK = {
-  status: { values: ['pending', 'approved', 'rejected'], fallback: 'pending', trim: false },
-  deal_status: { values: ['available', 'reserved', 'closed'], fallback: 'available', trim: true },
-  advertiser_role: { values: ['owner', 'broker', 'agent'], fallback: 'owner', trim: true },
+  status: { values: ['pending', 'approved', 'rejected'], fallback: 'pending', exact: ['approved'] },
+  deal_status: { values: ['available', 'reserved', 'closed'], fallback: 'available', exact: [] },
+  advertiser_role: { values: ['owner', 'broker', 'agent'], fallback: 'owner', exact: [] },
 };
 export function asFirebaseReadIt(column, value) {
-  const { values, fallback, trim } = ENUM_FALLBACK[column];
+  const { values, fallback, exact } = ENUM_FALLBACK[column];
   const text = value === undefined || value === null ? '' : String(value);
-  const raw = trim ? text.trim() : text;
-  return values.includes(raw) ? { value: raw, unknown: false } : { value: fallback, unknown: text.trim() !== '' };
+  const raw = text.trim();
+  if (values.includes(raw) && !(exact.includes(raw) && raw !== text)) return { value: raw, unknown: false };
+  return { value: fallback, unknown: raw !== '' };
 }
 
 export async function run({ sql, dir, runId, log }) {
@@ -157,18 +158,7 @@ export async function run({ sql, dir, runId, log }) {
     const needsTime = reviewer !== null || status !== 'pending';
     const reviewedAt = recorded ?? (needsTime ? (posted ?? UNDATED_PHOTO_AT) : null);
     if (recorded === null && needsTime) onceKept.push(() => q.flag('review_time_assumed'));
-    // REGA'S RULE IS THE DATABASE'S TO APPLY, NOT RESTATED HERE (rev, PL). `properties_check1`
-    // wants, on every advert that is not a `wanted`, a licence number, a licence expiry, and an
-    // owner or a FAL licence number — and it reads the columns AFTER `insertRow` has left a missing
-    // number or FAL to the column's '' and a missing role to its 'owner', with SQL's three-valued
-    // logic on top. A copy of that in this file would drift from it. So the row is tried inside a
-    // savepoint, and the refusal BY NAME is what parks it: the database decides, and anything else
-    // still stops the load, loudly, as it did. Before this, one such advert rolled back every
-    // collection — which is what sweep.mjs's header said could not happen.
-    await sql.query('SAVEPOINT property_row');
-    let row;
-    try {
-      row = await insertRow(sql, 'properties', {
+    const values = {
       owner_id: owner,
       slug: `pending-${loaded}`,
       legacy_key: d.id,
@@ -206,17 +196,37 @@ export async function run({ sql, dir, runId, log }) {
       is_active: data.isActive !== false,
       posted_at: posted, legacy_date_text: data.date ?? null,
       expires_at: parseDate(data.expiresAt),
-    }, 'id', { status: 'moderation_status', deal_status: 'property_deal_status',
-               advertiser_role: 'advertiser_role', location: 'point' });
+    };
+    const casts = { status: 'moderation_status', deal_status: 'property_deal_status',
+                    advertiser_role: 'advertiser_role', location: 'point' };
+    // REGA'S RULE IS THE DATABASE'S TO APPLY, NOT RESTATED HERE (rev, PL). `properties_check1`
+    // wants, on every SHOWN advert that is not a `wanted`, a licence number, a licence expiry, and
+    // an owner or a FAL licence number (0322) — and it reads the columns AFTER `insertRow` has left
+    // a missing number or FAL to the column's '' and a missing role to its 'owner'. A copy of that
+    // here would drift from it. So the row is tried inside a savepoint, and the refusal BY NAME is
+    // what moves it over SWITCHED OFF: on no board, for its owner to complete the licence and
+    // switch it back on — the owner's decision, 8 October 2026, over parking it where its owner
+    // would never see it again. `licence_retired_at` records why it is off, as Firebase's own
+    // retirement did. Anything else still stops the load, loudly, as it did; and a row's flags are
+    // recorded once, after the attempt that kept it.
+    await sql.query('SAVEPOINT property_row');
+    let row;
+    let switchedOff = false;
+    try {
+      row = await insertRow(sql, 'properties', values, 'id', casts);
       await sql.query('RELEASE SAVEPOINT property_row');
-      for (const record of onceKept) await record();
     } catch (e) {
       await sql.query('ROLLBACK TO SAVEPOINT property_row');
       await sql.query('RELEASE SAVEPOINT property_row');
       if (e?.code !== '23514' || e?.constraint !== 'properties_check1') throw e;
-      await q.add(source, d.path, 'unlicensed_advert', unlicensedDetail(data), JSON.stringify(data));
-      continue;
+      row = await insertRow(sql, 'properties', { ...values, is_active: false }, 'id', casts);
+      await sql.query(
+        'UPDATE properties SET licence_retired_at = now(), licence_retired_expiry = ad_license_expiry WHERE id = $1',
+        [row.id]);
+      switchedOff = true;
     }
+    for (const record of onceKept) await record();
+    if (switchedOff) q.flag('licence_incomplete');
 
     await sql.query('UPDATE properties SET slug = $2 WHERE id = $1',
                     [row.id, slugify([data.propertyType, data.offerType, data.city, data.district]
@@ -249,22 +259,6 @@ export async function run({ sql, dir, runId, log }) {
 }
 
 const isBlank = (s) => !String(s ?? '').trim();
-/** What a person reading the quarantine needs, to see which of REGA's terms the advert lacks. It
- *  describes the document; it decides nothing — `properties_check1` did. */
-const unlicensedDetail = (data) => {
-  const expiry = data.adLicenseExpiry;
-  const parts = [
-    `licence number ${data.adLicenseNumber ? 'present' : 'missing'}`,
-    `expiry ${expiry === undefined || expiry === null ? 'missing'
-      : String(expiry).trim() === '' ? 'empty'
-        : parseDate(expiry) ? 'readable' : `unreadable (${JSON.stringify(String(expiry).slice(0, 40))})`}`,
-    `advertiser ${asFirebaseReadIt('advertiser_role', data.advertiserRole).value}`,
-  ];
-  if (asFirebaseReadIt('advertiser_role', data.advertiserRole).value !== 'owner') {
-    parts.push(`FAL licence number ${data.falLicenseNumber ? 'present' : 'missing'}`);
-  }
-  return `not a wanted and properties_check1 refused it: ${parts.join(', ')}`;
-};
 /** Roughly the Kingdom's bounding box — a pin outside it is a data error. */
 const inKingdom = (lat, lng) =>
   typeof lat === 'number' && typeof lng === 'number'

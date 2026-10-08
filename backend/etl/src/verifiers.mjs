@@ -1052,10 +1052,11 @@ export const propertiesMatchSource = fidelity({
   compare: (r, d) => [
     ['legacy_key', r.legacy_key, d.id ?? r.legacy_key],
     ['title', r.title, String(d.title ?? '').slice(0, 200)],
-    // As the boards read it, written out rather than imported from the loader, for the reason the
-    // price line below gives: the exact name the type lists — a padded ` approved ` was never on a
-    // board — and pending for anything else.
-    ['status', r.status, ['pending', 'approved', 'rejected'].includes(d.status) ? d.status : 'pending'],
+    // As Firebase read it, written out rather than imported from the loader, for the reason the
+    // price line below gives: an approval only when exact — a padded ` approved ` was never on a
+    // board — a pending or a rejection trimmed, as the app trimmed them, and pending for anything else.
+    ['status', r.status, d.status === 'approved' ? 'approved'
+      : ['pending', 'rejected'].includes(String(d.status ?? '').trim()) ? String(d.status).trim() : 'pending'],
     ['property_type', r.property_type, d.propertyType || null],
     ['offer_type', r.offer_type, d.offerType || null],
     ['offer_group', r.offer_group, d.offerGroup || null],

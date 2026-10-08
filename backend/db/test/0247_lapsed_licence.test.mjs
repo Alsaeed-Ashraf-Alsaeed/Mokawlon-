@@ -118,10 +118,11 @@ describe('0247 a lapsed licence refuses the create', () => {
     // here together because the point is that they agree: one rule, one name, two paths.
     const { rows: [r] } = await db.query(
       `SELECT count(*) FILTER (WHERE line ~ 'properties_licence_current') AS named,
-              count(*) FILTER (WHERE line ~ 'licence has lapsed') AS raises
+              count(*) FILTER (WHERE line ~ 'licence is incomplete or has lapsed') AS raises
          FROM regexp_split_to_table(
                 regexp_replace((SELECT prosrc FROM pg_proc WHERE proname = 'trg_properties_publish'),
                                '--[^' || chr(10) || ']*', '', 'g'), chr(10)) AS line`);
+    // The wording since 0322, which asks for a COMPLETE licence on both arms as well as a current one.
     assert.equal(Number(r.raises), 2, 'the licence refusal no longer has exactly two arms');
     assert.equal(Number(r.named), 2, 'an arm raises the licence refusal without naming the rule');
     // AND IT IS NOT A CONSTRAINT. `RAISE … USING CONSTRAINT` names a rule the trigger

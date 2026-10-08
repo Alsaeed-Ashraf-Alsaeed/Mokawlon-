@@ -1467,6 +1467,10 @@ describe('every table can be addressed and secured', () => {
       // (`0120_reports.sql:132`), and when it is NULL there is no reported
       // account for the reporter to equal — the lapse is vacuous.
       ['reports_check', 'reported_id is nullable only by ON DELETE SET NULL; the lapse is vacuous'],
+      // 0322: `property_licence_complete` asks `p_expiry IS NOT NULL` itself, inside the one
+      // definition the check and the publish trigger share, where this text scan cannot see it.
+      // Not taken on trust: 0322's test switches on an advert with no expiry and sees the refusal.
+      ['properties_check1', 'the NULL expiry is asked inside property_licence_complete (0322), and 0322 drives it'],
     ]);
     return db.query(`
       SELECT t.relname || '.' || c.conname AS name, c.conname AS con,
@@ -2838,6 +2842,7 @@ describe('nothing is declared and then forgotten', () => {
       'ad_withdraw',                                      // 27: and the announcement's (0252)
       'request_withdraw',                                 // 29: and the project's (0256)
       'retire_expired_properties',
+      'property_licence_complete',                        // 0322: one definition of a complete licence
       'property_licence_sweep',                           // 18a: the worker's, and the notice (0226)
       'outbox_claim_kinds', 'push_job',                   // 18b: the queue by kind, and one push (0228)
       'push_legacy_until', 'push_token_deliverable',      // 56b: a push goes only where a sign-in lives (0294)
@@ -3392,6 +3397,9 @@ describe('a grant cannot be talked into anything', () => {
       ['message_preview(text,text)', 'text', '026f3d6ee25004a70a0f016e8c13b5fa', 'i', 'sql', false, false, ''],
       ['norm_phone(text)', 'text', 'd444ff27d118aa7838d873a9506bba1d', 'i', 'plpgsql', false, false, ''],
       ['parse_loose_price(text)', 'numeric', '0c037d08296df928861bca5042819465', 'i', 'plpgsql', false, false, ''],
+      // 0322: the one definition of a complete licence, read by `properties_check1` (so a CHECK keeps
+      // its answer) and by the publish trigger. Replacing it re-checks nothing: drop and re-add the check.
+      ['property_licence_complete(text,date,advertiser_role,text)', 'boolean', '4e1c1a2c155a7e3937a8138ecb4328c2', 'i', 'sql', false, false, ''],
       ['rating_score(integer,numeric)', 'numeric', 'e0f0a382bd620d30ff3ddb2e4e4a621d', 'i', 'sql', false, false, ''],
       ['spec_count(jsonb)', 'smallint', '495f1045b5dcb47a493b41202ebfbbfc', 'i', 'plpgsql', false, false, ''],
       ['verification_digits(text)', 'text', '341bce7d0c4c1879b70ad3249c529cc4', 'i', 'sql', true, false, ''],
@@ -3446,7 +3454,10 @@ describe('a grant cannot be talked into anything', () => {
         'account_is_live',
         // 39: `can_review` is the button's question — whether a review may be written now — read
         // by core for F2 and kept nowhere (0271).
-        'can_review']],
+        'can_review',
+        // 0322: `property_licence_complete` decides WHETHER an advert may be shown or switched on —
+        // `properties_check1` and the publish trigger ask it at write time — and is kept nowhere.
+        'property_licence_complete']],
       ['a read a page renders and nothing stores — core calls it inside a SELECT whose rows go to a caller, '
        + 'never into a table (0215)',
        ['property_advertiser_name', 'property_firestore_id']],
