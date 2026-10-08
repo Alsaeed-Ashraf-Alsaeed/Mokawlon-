@@ -13,6 +13,8 @@ import { load } from '../verifiers.mjs';
 import { Quarantine } from '../quarantine.mjs';
 import { insertRow, alreadyLoaded } from '../insert.mjs';
 import { parseDate } from './accounts.mjs';
+import { UNDATED_PHOTO_AT } from './contractors.mjs';
+import { readEnum } from '../enum-read.mjs';
 
 export const id = 'moderation';
 export const source = 'verificationRequests';
@@ -29,14 +31,49 @@ export const after = ['accounts', 'contractors', 'listings', 'properties', 'ads'
 export const REASONS_HERE = ['verification_orphan', 'report_orphan'];
 
 export const FLAGS_HERE = [
+  'enum_value_unknown',
   'registry_never_asked',
   'report_content_unresolved',
   'report_party_missing',
+  'review_time_assumed',
   'scan_never_ran',
   'scan_time_inferred',
   'scan_untied',
 ];
 const str = (v, max) => String(v ?? '').slice(0, max);
+
+// THE ENUM COLUMNS, read as Firebase read them (`enum-read.mjs`; LB-2a). Each was cast raw, so one
+// value the type does not list rolled back the whole load. The apps trimmed and fell back
+// (`verification.dart`, `content_report_model.dart`).
+//
+// A VERIFIED STATUS MUST BE EXACT. It is the public badge: `trg_verification_badge` copies a request's
+// status onto the account, and the directory filters on it. Firebase granted the badge only through
+// `onVerificationRequestDecided`, which acts on `status === 'verified'` exactly and returns otherwise,
+// so a padded ` verified ` never badged anybody. It loads pending, for a moderator. A request never
+// holds `unverified` (0110: that is the absence of a request); the app read anything else as that,
+// no badge and not in the queue, and here it loads pending and goes to the moderators' queue, flagged.
+// Clients could write only `pending` (the contractor) and `verified` or `rejected` (a moderator), so
+// anything else is an Admin SDK or console write.
+const VERIFICATION_STATUS = { values: ['pending', 'verified', 'rejected'], fallback: 'pending', exact: ['verified'] };
+// What was uploaded: the app read anything else as a commercial registration
+// (`verificationDocumentFrom`). NOT NULL with no default, so an absent one is flagged too.
+const VERIFICATION_DOCUMENT = { values: ['commercialRegistration', 'freelanceCertificate'], fallback: 'commercialRegistration' };
+// Wathq's six answers. `notChecked` is the column's NULL (`0015_enums`), and so is anything else.
+const REGISTRY_OUTCOME = {
+  values: ['confirmed', 'nameMismatch', 'inactive', 'notFound', 'unavailable', 'notConfigured'], fallback: null,
+};
+// A report's kind, reason and status, as `kindFrom`, `reasonFrom` and `reportStatusFrom` read them.
+// The rules accept any string up to 40 for the first two. `profile` has no automatic takedown (0120).
+const REPORT_KIND = {
+  values: ['profile', 'good', 'askedService', 'chatMessage', 'comment', 'offer', 'ideaPhoto', 'review',
+           'sponsoredAd', 'property'], fallback: 'profile',
+};
+const REPORT_REASON = { values: ['spam', 'offensive', 'scam', 'prohibitedGoods', 'impersonation', 'other'], fallback: 'other' };
+const REPORT_STATUS = { values: ['pending', 'resolved', 'dismissed'], fallback: 'pending' };
+
+const requestStatus = (d) => readEnum(VERIFICATION_STATUS, d.status).value;
+const outcomeOf = (d) => (d.registryOutcome === 'notChecked' ? null : readEnum(REGISTRY_OUTCOME, d.registryOutcome).value);
+const submittedOf = (d) => parseDate(d.submittedAt) ?? parseDate(d.createdAt);
 // `onVerificationRequestCreated` mirrors `documentScanned: false` and
 // `documentScanNote: 'not scanned'` when it did not scan at all: a malformed
 // number, the cooldown, or no file. `scanDocument`'s own answers never say
@@ -46,13 +83,30 @@ const scanRan = (d) => d.documentScanned !== undefined && d.documentScanNote !==
 
 export const FIELDS = {
   verification_requests: {
+    // As Firebase read them (above). In FIELDS so L12 compares them with what loaded.
+    status: (d) => requestStatus(d),
+    document: (d) => readEnum(VERIFICATION_DOCUMENT, d.document).value,
+    registry_outcome: (d) => outcomeOf(d),
     contractor_name: (d) => str(d.contractorName, 120),
     document_number: (d) => str(d.documentNumber, 40),
     note: (d) => str(d.note, 500),
     registry_name: (d) => str(d.registryName, 200),
     registry_detail: (d) => str(d.registryDetail, 500),
-    decided_at: (d) => parseDate(d.decidedAt),
-    submitted_at: (d) => parseDate(d.submittedAt) ?? parseDate(d.createdAt),
+    // A decided request, or one naming who decided it, needs a time (`status = 'pending' OR
+    // decided_at IS NOT NULL`, `decided_by IS NULL OR decided_at IS NOT NULL`; 0110), and Firestore may
+    // hold none. The submission time stands in, the earliest the decision can have been, else 1 January
+    // 2000; flagged `review_time_assumed` (LB-2a). Here, not in `run`, because L12 compares the column
+    // with this definition.
+    decided_at: (d) => parseDate(d.decidedAt)
+      ?? (requestStatus(d) !== 'pending' || d.decidedBy ? (submittedOf(d) ?? UNDATED_PHOTO_AT) : null),
+    // A registry answer needs the time it was asked (`(registry_outcome IS NULL) = (registry_checked_at
+    // IS NULL)`, 0110), and the source records none: every real outcome failed the load. Firebase asks
+    // Wathq in the run the submission fired and writes the answer beside `lastScanAt` (when it paid)
+    // and the automatic decision's `decidedAt`, so those stand in, else the submission time, which alone
+    // is flagged `scan_time_inferred`.
+    registry_checked_at: (d) => (outcomeOf(d) === null ? null
+      : parseDate(d.lastScanAt) ?? parseDate(d.decidedAt) ?? submittedOf(d) ?? UNDATED_PHOTO_AT),
+    submitted_at: (d) => submittedOf(d),
     legacy_date_text: (d) => str(d.submittedAt ?? d.createdAt, 60) || null,
   },
   verification_documents: {
@@ -114,13 +168,23 @@ export const FIELDS = {
       && ['verified', 'rejected'].includes(d.status) ? 1 : null),
   },
   reports: {
+    // As the app read them (above). In FIELDS so L13 compares them with what loaded.
+    kind: (d) => readEnum(REPORT_KIND, d.kind).value,
+    reason: (d) => readEnum(REPORT_REASON, d.reason).value,
+    status: (d) => readEnum(REPORT_STATUS, d.status).value,
     details: (d) => str(d.details, 500),
     content_summary: (d) => str(d.contentSummary, 500),
     content_key: (d) => str(d.contentId, 200) || null,
     resolution_note: (d) => str(d.resolutionNote, 300),
     filed_at: (d) => parseDate(d.createdAt),
     legacy_date_text: (d) => str(d.createdAt, 60) || null,
-    resolved_at: (d) => parseDate(d.resolvedAt),
+    // A resolved or dismissed report, or one naming who resolved it, needs a time (`status = 'pending'
+    // OR resolved_at IS NOT NULL`, `resolved_by IS NULL OR resolved_at IS NOT NULL`; 0120). The filing
+    // time stands in, the earliest the resolution can have been, else 1 January 2000; flagged
+    // `review_time_assumed` (LB-2a).
+    resolved_at: (d) => parseDate(d.resolvedAt)
+      ?? (readEnum(REPORT_STATUS, d.status).value !== 'pending' || d.resolvedBy
+        ? (parseDate(d.createdAt) ?? UNDATED_PHOTO_AT) : null),
   },
 };
 
@@ -162,15 +226,22 @@ export async function run({ sql, dir, runId, log }) {
       // scan not having run is the column being NULL, and conflating the two
       // makes a registry that was unreachable indistinguishable from one
       // nobody asked. All seven rows in this export carry it, so this mapping
-      // is the whole of the column's population rather than an edge case.
-      const outcome = data.registryOutcome && data.registryOutcome !== 'notChecked'
-        ? data.registryOutcome : null;
-      if (!outcome) q.flag('registry_never_asked');
+      // is the whole of the column's population rather than an edge case. An
+      // answer Wathq does not give is NULL too, flagged (LB-2a).
+      const status = readEnum(VERIFICATION_STATUS, data.status);
+      const document = readEnum(VERIFICATION_DOCUMENT, data.document);
+      const outcome = outcomeOf(data);
+      const outcomeUnknown = data.registryOutcome !== 'notChecked' && readEnum(REGISTRY_OUTCOME, data.registryOutcome).unknown;
+      if (status.unknown || document.unknown || !String(data.document ?? '').trim() || outcomeUnknown) {
+        q.flag('enum_value_unknown');
+      }
+      // No answer means Wathq was never asked, except an answer it does not give: counted once, above.
+      if (!outcome && !outcomeUnknown) q.flag('registry_never_asked');
+      // Only the submission time standing in is counted; the other two are writes of the run that asked.
+      if (outcome && !parseDate(data.lastScanAt) && !parseDate(data.decidedAt)) q.flag('scan_time_inferred');
+      if (!parseDate(data.decidedAt) && (status.value !== 'pending' || data.decidedBy)) q.flag('review_time_assumed');
       await insertRow(sql, 'verification_requests', {
         account_id: account,
-        document: data.document,
-        status: data.status || 'pending',
-        registry_outcome: outcome,
         decided_by: byPhone.get(data.decidedBy) ?? null,
         ...build('verification_requests', data),
       }, null, { document: 'verification_document', status: 'verification_status',
@@ -224,13 +295,18 @@ export async function run({ sql, dir, runId, log }) {
       // good, a document id for an advert. Resolved where it can be, and the
       // original string is kept in `content_key` either way, because a report
       // about deleted content is still a report somebody filed.
-      const contentId = resolveContent(byPath, data.kind, data.reportedPhone, data.contentId);
+      const contentId = resolveContent(byPath, readEnum(REPORT_KIND, data.kind).value, data.reportedPhone, data.contentId);
       if (data.contentId && !contentId) q.flag('report_content_unresolved');
 
+      const kind = readEnum(REPORT_KIND, data.kind);
+      const reason = readEnum(REPORT_REASON, data.reason);
+      const status = readEnum(REPORT_STATUS, data.status);
+      // `kind` and `reason` are NOT NULL with no default, so an absent one is flagged too.
+      if (kind.unknown || reason.unknown || status.unknown
+          || !String(data.kind ?? '').trim() || !String(data.reason ?? '').trim()) q.flag('enum_value_unknown');
+      if (!parseDate(data.resolvedAt) && (status.value !== 'pending' || data.resolvedBy)) q.flag('review_time_assumed');
       const row = await insertRow(sql, 'reports', {
         reporter_id: reporter, reported_id: reported,
-        kind: data.kind, reason: data.reason,
-        status: data.status || 'pending',
         content_id: contentId,
         resolved_by: byPhone.get(data.resolvedBy) ?? null,
         ...build('reports', data),

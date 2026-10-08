@@ -27,7 +27,8 @@ import * as notifications from '../src/load/notifications.mjs';
 import * as requests from '../src/load/requests.mjs';
 import * as accounts from '../src/load/accounts.mjs';
 import * as ads from '../src/load/ads.mjs';
-import { propertiesMatchSource, listingsMatchSource, adsMatchSource } from '../src/verifiers.mjs';
+import * as moderation from '../src/load/moderation.mjs';
+import { propertiesMatchSource, listingsMatchSource, adsMatchSource, verificationMatchSource } from '../src/verifiers.mjs';
 import { FLAGS } from '../src/quarantine.mjs';
 
 const CONN = process.env.DATABASE_URL ?? '';
@@ -465,6 +466,112 @@ test('requests: a quote\'s status loads as Firebase read it; a padded approval l
          FROM migration_id_map m JOIN applications a ON a.id = m.entity_id
         WHERE m.entity = 'applications' AND m.source_path LIKE $1 ORDER BY 1`, [`users/${who}/askedServices/%`]);
     assert.deepEqual(rows, QUOTES.map(([id, , status, hired]) => ({ id, status, hired })).sort((a, b) => (a.id < b.id ? -1 : 1)));
+  });
+});
+
+// ## A verification request loads as Firebase read it, and a verified status only when exact (LB-2a)
+//
+// The status, the document and Wathq's answer were cast raw, so one value the type does not list
+// rolled back the whole load. A decided request with no decision time broke `status = 'pending' OR
+// decided_at IS NOT NULL`, and ANY real Wathq answer broke `(registry_outcome IS NULL) =
+// (registry_checked_at IS NULL)`, since the loader never wrote the time. And a request's status is
+// the PUBLIC BADGE: `trg_verification_badge` copies it onto the account. Firebase badged through
+// `onVerificationRequestDecided`, on `status === 'verified'` exactly, so a padded one badged nobody.
+// One request per contractor (the document id is the phone), so each row is its own contractor.
+test('moderation: a verification request loads as Firebase read it — a padded verified badges nobody — and a decision or a Wathq answer with no time takes the submission time, flagged; no request stops the load (LB-2a)', async (t) => {
+  if (needDb(t)) return;
+  await asPipeline(async () => {
+    const base = { contractorName: 'مؤسسة للاختبار', document: 'commercialRegistration', documentNumber: '1010000001',
+                   submittedAt: '2026-01-02T03:04:05Z' };
+    const ROWS = [
+      ['exact-verified', { status: 'verified', decidedAt: '2026-01-04T00:00:00Z' }, { status: 'verified', badge: 'verified', decided: '2026-01-04 03:00' }],
+      ['padded-verified', { status: ' verified ', decidedAt: '2026-01-04T00:00:00Z' }, { status: 'pending', badge: 'pending', decided: '2026-01-04 03:00' }],
+      ['unverified', { status: 'unverified' }, { status: 'pending', badge: 'pending', decided: null }],
+      ['padded-rejected', { status: ' rejected ', decidedAt: '2026-01-04T00:00:00Z' }, { status: 'rejected', badge: 'rejected', decided: '2026-01-04 03:00' }],
+      ['decided-untimed', { status: 'rejected' }, { status: 'rejected', badge: 'rejected', decided: '2026-01-02 06:04' }],
+      ['decided-nothing', { status: 'rejected', submittedAt: undefined }, { status: 'rejected', badge: 'rejected', decided: '2000-01-01 00:00' }],
+      ['registry-timed', { status: 'pending', registryOutcome: 'confirmed', lastScanAt: '2026-01-05T00:00:00Z' },
+       { status: 'pending', badge: 'pending', decided: null, outcome: 'confirmed', checked: '2026-01-05 03:00' }],
+      ['registry-untimed', { status: 'pending', registryOutcome: 'notFound' },
+       { status: 'pending', badge: 'pending', decided: null, outcome: 'notFound', checked: '2026-01-02 06:04' }],
+      ['registry-unknown', { status: 'pending', registryOutcome: 'maybe' }, { status: 'pending', badge: 'pending', decided: null }],
+      ['registry-notchecked', { status: 'pending', registryOutcome: 'notChecked' }, { status: 'pending', badge: 'pending', decided: null }],
+      ['document-unknown', { status: 'pending', document: 'passport' }, { status: 'pending', badge: 'pending', decided: null }],
+      ['document-absent', { status: 'pending', document: undefined }, { status: 'pending', badge: 'pending', decided: null }],
+    ];
+    const phones = {};
+    for (const [id] of ROWS) phones[id] = await owner(++tag);
+    write('verificationRequests', ROWS.map(([id, over]) => ({ path: `verificationRequests/${phones[id]}`, id: phones[id],
+                                                             data: { ...base, ...over } })));
+    write('reports', []);
+    const out = await moderation.run({ sql: db, dir, runId: await newRun('verificationRequests'), log: () => {} });
+    assert.equal(out.loaded, ROWS.length, 'every request loaded, and none stopped the load: ' + JSON.stringify(out));
+    assert.deepEqual([out.flags.get('enum_value_unknown'), out.flags.get('review_time_assumed'), out.flags.get('scan_time_inferred'),
+                      out.flags.get('registry_never_asked')],
+      [5, 2, 1, 9], 'flags: the padded verified, unverified, unknown answer, unknown and absent document; the two untimed decisions; the untimed answer; every request with no answer or `notChecked`, which leaves out the unknown answer, counted once, as unknown');
+    const { rows } = await db.query(
+      `SELECT a.phone, v.status::text AS status, a.verification_status::text AS badge, v.document::text AS document,
+              v.registry_outcome::text AS outcome,
+              to_char(v.decided_at AT TIME ZONE 'Asia/Riyadh', 'YYYY-MM-DD HH24:MI') AS decided,
+              to_char(v.registry_checked_at AT TIME ZONE 'Asia/Riyadh', 'YYYY-MM-DD HH24:MI') AS checked
+         FROM verification_requests v JOIN accounts a ON a.id = v.account_id WHERE a.phone = ANY($1)`, [Object.values(phones)]);
+    const byPhone = new Map(rows.map((r) => [r.phone, r]));
+    for (const [id, , want] of ROWS) {
+      const r = byPhone.get(phones[id]);
+      assert.deepEqual({ status: r.status, badge: r.badge, decided: r.decided, outcome: r.outcome, checked: r.checked },
+        { outcome: null, checked: null, ...want }, id);
+      assert.equal(r.document, 'commercialRegistration', `${id}: the document`);
+    }
+    // L12 compares each loaded column with the loader's own definition, so the stand-ins must BE the
+    // definitions: every loaded time equals what FIELDS says for the same document.
+    const F = moderation.FIELDS.verification_requests;
+    const { rows: times } = await db.query(
+      `SELECT a.phone, v.decided_at, v.registry_checked_at FROM verification_requests v
+         JOIN accounts a ON a.id = v.account_id WHERE a.phone = ANY($1)`, [Object.values(phones)]);
+    const at = (v) => (v === null || v === undefined ? null : new Date(v).getTime());
+    for (const [id, over] of ROWS) {
+      const r = times.find((x) => x.phone === phones[id]);
+      const data = { ...base, ...over };
+      assert.deepEqual([at(r.decided_at), at(r.registry_checked_at)],
+        [at(F.decided_at(data)), at(F.registry_checked_at(data))], `${id}: L12 would refuse what loaded`);
+    }
+  });
+});
+
+// ## A report's kind, reason and status load as Firebase read them (LB-2a)
+//
+// Cast raw before, and the rules accept any string up to 40 for the kind and the reason. The app read
+// an unknown kind as profile, an unknown reason as other and an unknown status as pending.
+test('moderation: a report\'s kind, reason and status load as the app read them, flagged when unknown or absent; no report stops the load (LB-2a)', async (t) => {
+  if (needDb(t)) return;
+  await asPipeline(async () => {
+    const reporter = await owner(++tag);
+    const reported = await owner(++tag);
+    // A resolved or dismissed report needs a resolution time (`status = 'pending' OR resolved_at IS NOT
+    // NULL`, 0120): the recorded one, else the filing time, flagged.
+    const ROWS = [
+      ['known', { kind: 'good', reason: 'scam', status: 'resolved', resolvedAt: '2026-01-05T00:00:00Z' }, ['good', 'scam', 'resolved', '2026-01-05 03:00']],
+      ['padded', { kind: ' offer ', reason: ' spam ', status: ' dismissed ' }, ['offer', 'spam', 'dismissed', '2026-01-02 06:04']],
+      ['kind-unknown', { kind: 'user', reason: 'spam' }, ['profile', 'spam', 'pending', null]],
+      ['reason-unknown', { kind: 'review', reason: 'rude' }, ['review', 'other', 'pending', null]],
+      ['status-unknown', { kind: 'review', reason: 'spam', status: 'closed' }, ['review', 'spam', 'pending', null]],
+      ['absent', {}, ['profile', 'other', 'pending', null]],
+    ];
+    write('verificationRequests', []);
+    write('reports', ROWS.map(([id, over]) => ({ path: `reports/${id}-${tag}`, id: `${id}-${tag}`,
+                                                data: { reporterPhone: reporter, reportedPhone: reported, details: 'تفاصيل',
+                                                        createdAt: '2026-01-02T03:04:05Z', ...over } })));
+    const out = await moderation.run({ sql: db, dir, runId: await newRun('reports'), log: () => {} });
+    assert.equal(out.loaded, ROWS.length, 'every report loaded, and none stopped the load: ' + JSON.stringify(out));
+    assert.equal(out.flags.get('enum_value_unknown'), 4, 'the unknown kind, reason and status, and the absent pair, are flagged; the known and the padded are not');
+    assert.equal(out.flags.get('review_time_assumed'), 1, 'the dismissal with no resolution time is flagged; the recorded one is not');
+    const { rows } = await db.query(
+      `SELECT split_part(m.source_path, '/', 2) AS id, r.kind::text AS kind, r.reason::text AS reason, r.status::text AS status,
+              to_char(r.resolved_at AT TIME ZONE 'Asia/Riyadh', 'YYYY-MM-DD HH24:MI') AS resolved
+         FROM migration_id_map m JOIN reports r ON r.id = m.entity_id
+        WHERE m.entity = 'reports' AND m.source_path = ANY($1)`, [ROWS.map(([id]) => `reports/${id}-${tag}`)]);
+    const got = new Map(rows.map((r) => [r.id, [r.kind, r.reason, r.status, r.resolved]]));
+    for (const [id, , want] of ROWS) assert.deepEqual(got.get(`${id}-${tag}`), want, id);
   });
 });
 
