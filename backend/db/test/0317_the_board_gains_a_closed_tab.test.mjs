@@ -139,11 +139,16 @@ describe('0317 the board gains a closed tab', () => {
   test('THE CLOSED TAB\'S INDEXES ARE REACHABLE FOR THE APP LOGIN under row security — newest first, and by city', async () => {
     // With sequential scans priced out, a plan that still scans means the index cannot serve the
     // tab's query as the app login runs it: a predicate the planner cannot prove, or a qual row
-    // security keeps off an index.
+    // security keeps off an index. Bitmap scans are priced out too, as 0321's test does: on the
+    // few rows here the planner took a bitmap of the CITY index and a top-N sort for the newest
+    // page in one full run (PL2's gates), and passed alone three times — a tipping point, not an
+    // answer. What is asked is whether an index CAN give the page its order, so the page must also
+    // come back unsorted: since 0319 one can, and a sort means it cannot.
     const plan = async (sql, params) => {
       await app.query('BEGIN');
       try {
         await app.query('SET LOCAL enable_seqscan = off');
+        await app.query('SET LOCAL enable_bitmapscan = off');
         const r = await app.query(`EXPLAIN ${sql}`, params);
         return r.rows.map((x) => x['QUERY PLAN']).join('\n');
       } finally { await app.query('ROLLBACK'); }
@@ -151,7 +156,9 @@ describe('0317 the board gains a closed tab', () => {
     const tab = `SELECT b.id FROM request_shown b WHERE b.status IN ('closed', 'inProgress', 'completed')`;
     const newest = await plan(`${tab} ORDER BY b.published_at DESC, b.id DESC LIMIT 16`, []);
     assert.match(newest, /requests_board_closed\b/, `the tab's query does not use its index:\n${newest}`);
+    assert.doesNotMatch(newest, /Sort/, `the tab's newest page is sorted, so its index cannot give it its order:\n${newest}`);
     const byCity = await plan(`${tab} AND b.city_id = $1 ORDER BY b.published_at DESC, b.id DESC LIMIT 16`, [cityId]);
     assert.match(byCity, /requests_board_closed(_city)?\b/, `the tab's city query uses neither index:\n${byCity}`);
+    assert.doesNotMatch(byCity, /Sort/, `the tab's city page is sorted, so neither index gives it its order:\n${byCity}`);
   });
 });
