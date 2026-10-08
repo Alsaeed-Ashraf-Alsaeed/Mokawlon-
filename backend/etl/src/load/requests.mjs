@@ -15,6 +15,7 @@ import { Quarantine } from '../quarantine.mjs';
 import { slugify } from '../slug.mjs';
 import { parseDate } from './accounts.mjs';
 import { UNDATED_PHOTO_AT } from './contractors.mjs';
+import { readEnum } from '../enum-read.mjs';
 import { insertRow, alreadyLoaded } from '../insert.mjs';
 
 export const id = 'requests';
@@ -34,9 +35,18 @@ export const targets = ['requests', 'request_trades', 'request_photos', 'applica
 export const after = ['accounts'];
 export const REASONS_HERE = ['orphan_request', 'services_overflow'];
 export const FLAGS_HERE = [
-  'city_unmapped', 'completion_time_assumed', 'post_time_assumed', 'review_time_assumed', 'sentinel_city',
-  'unknown_trade',
+  'city_unmapped', 'completion_time_assumed', 'enum_value_unknown', 'post_time_assumed', 'review_time_assumed',
+  'sentinel_city', 'unknown_trade',
 ];
+/**
+ * `application_status`, read as Firebase read it (`enum-read.mjs`). AN APPROVAL ONLY WHEN EXACT:
+ * Firebase hired on `after.status === 'approved'` (`functions/index.js`, onApplicationApproved), so a
+ * padded ` approved ` hired nobody, and here an approval opens an engagement, rejects the rivals and
+ * moves the project on. Anything else as the app showed it (`_statusFrom`: trimmed, pending).
+ */
+const APPLICATION_STATUS = {
+  values: ['pending', 'approved', 'rejected', 'withdrawn'], fallback: 'pending', exact: ['approved'],
+};
 // Tables this loader writes that carry an UPDATE-only trigger, and therefore
 // loads by presenting the transition rather than the end state. See
 // `src/transitions.mjs`.
@@ -272,7 +282,11 @@ export async function run({ sql, dir, runId, log }) {
     // than the end state: insert pending, then move it. That also means the
     // rival-rejection and request-status changes happen through the same code
     // path the product uses, instead of being reimplemented here.
-    const finalStatus = d.status ?? 'pending';
+    // As Firebase read it. `d.status ?? 'pending'` let '' and anything the type does not list into
+    // the cast, and one such value rolled back the whole load (LB).
+    const read = readEnum(APPLICATION_STATUS, d.status);
+    if (read.unknown) q.flag('enum_value_unknown');
+    const finalStatus = read.value;
     if (finalStatus !== 'pending') {
       await sql.query(
         `UPDATE applications SET status = $3::application_status,

@@ -18,6 +18,7 @@ import { placeResolver } from '../place.mjs';
 import { slugify } from '../slug.mjs';
 import { parseDate } from './accounts.mjs';
 import { UNDATED_PHOTO_AT } from './contractors.mjs';
+import { readEnum, MODERATION_STATUS } from '../enum-read.mjs';
 import { statedPrice } from '../price.mjs';
 
 export const id = 'properties';
@@ -72,19 +73,14 @@ export function catalogueKeys(data) {
  * approval loads pending, flagged, for a moderator to approve again (rev, PL LOW). ` rejected `
  * and ` pending ` publish nothing either way, so they are trimmed as the app trimmed them, and a
  * padded rejection stays rejected rather than reaching the moderators' queue again (rev, PL).
+ * The rule is `enum-read.mjs`'s now, shared with every loader that casts a status (LB).
  */
 export const ENUM_FALLBACK = {
-  status: { values: ['pending', 'approved', 'rejected'], fallback: 'pending', exact: ['approved'] },
+  status: MODERATION_STATUS,
   deal_status: { values: ['available', 'reserved', 'closed'], fallback: 'available', exact: [] },
   advertiser_role: { values: ['owner', 'broker', 'agent'], fallback: 'owner', exact: [] },
 };
-export function asFirebaseReadIt(column, value) {
-  const { values, fallback, exact } = ENUM_FALLBACK[column];
-  const text = value === undefined || value === null ? '' : String(value);
-  const raw = text.trim();
-  if (values.includes(raw) && !(exact.includes(raw) && raw !== text)) return { value: raw, unknown: false };
-  return { value: fallback, unknown: raw !== '' };
-}
+export const asFirebaseReadIt = (column, value) => readEnum(ENUM_FALLBACK[column], value);
 
 export async function run({ sql, dir, runId, log }) {
   const done = await alreadyLoaded(sql, 'properties');

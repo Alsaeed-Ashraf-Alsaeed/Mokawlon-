@@ -12,6 +12,8 @@ import { insertRow, alreadyLoaded } from '../insert.mjs';
 import { placeResolver } from '../place.mjs';
 import { slugify } from '../slug.mjs';
 import { parseDate } from './accounts.mjs';
+import { UNDATED_PHOTO_AT } from './contractors.mjs';
+import { readEnum, MODERATION_STATUS } from '../enum-read.mjs';
 
 export const id = 'ads';
 export const source = 'sponsoredAds';
@@ -30,11 +32,15 @@ export const REASONS_HERE = ['orphan_advert', 'services_overflow',
 export const FLAGS_HERE = [
   'city_unmapped',
   'contact_phone_unusable',
+  'enum_value_unknown',
   'price_is_words',
+  'review_time_assumed',
   'sentinel_city',
   'unknown_trade',
 ];
 const MAX_TRADES = 3;
+/** `ad_kind`: the app's `_kindFrom` trims and falls back to offering; the kind publishes nothing. */
+const AD_KIND = { values: ['offering', 'seeking'], fallback: 'offering' };
 
 export async function run({ sql, dir, runId, log }) {
   const done = await alreadyLoaded(sql, 'sponsored_ads');
@@ -83,13 +89,28 @@ export async function run({ sql, dir, runId, log }) {
     const { rows: [p] } = await sql.query('SELECT parse_loose_price($1) AS v', [data.price ?? null]);
     if (data.price && p.v === null) q.flag('price_is_words');
 
+    // THE STATUS AND THE KIND, as Firebase read them (`enum-read.mjs`): an approval only when it is
+    // exact, since both boards matched it with `==`, and anything the type does not list as the app
+    // showed it, flagged. Both went into their casts raw before LB, and one such value rolled back the
+    // whole load.
+    const status = readEnum(MODERATION_STATUS, data.status);
+    const kind = readEnum(AD_KIND, data.kind);
+    if (status.unknown || kind.unknown) q.flag('enum_value_unknown');
+    // An APPROVED advert needs a review time (`status <> 'approved' OR reviewed_at IS NOT NULL`, 0100),
+    // and Firestore may hold none. The posting time stands in, the earliest the review can have been,
+    // and with no readable posting date 1 January 2000; flagged, as the properties loader does.
+    const posted = parseDate(data.date);
+    const recorded = parseDate(data.reviewedAt);
+    const reviewedAt = recorded ?? (status.value === 'approved' ? (posted ?? UNDATED_PHOTO_AT) : null);
+    if (recorded === null && status.value === 'approved') q.flag('review_time_assumed');
+
     const row = await insertRow(sql, 'sponsored_ads', {
       publisher_id: publisher,
       slug: `pending-${loaded}`,
       legacy_key: d.id,
       title: String(data.title ?? '').slice(0, 200),
       details: String(data.details ?? '').slice(0, 2000),
-      kind: data.kind || null,
+      kind: kind.value,
       contact_phone: null,                       // set below, via norm_phone
       legacy_contact_phone: data.contactPhone || null,
       city_id: city, region_id: region,
@@ -98,12 +119,12 @@ export async function run({ sql, dir, runId, log }) {
       // advertiser wrote, and a price of NULL beside it says the two are not
       // the same claim.
       price_text: data.price || null,
-      status: data.status || 'pending',
+      status: status.value,
       is_active: data.isActive !== false,
       review_note: data.reviewNote || null,
-      reviewed_at: parseDate(data.reviewedAt),
+      reviewed_at: reviewedAt,
       reviewed_by: byPhone.get(data.reviewedBy) ?? null,
-      posted_at: parseDate(data.date), legacy_date_text: data.date ?? null,
+      posted_at: posted, legacy_date_text: data.date ?? null,
       expires_at: parseDate(data.expiresAt),
     }, 'id', { status: 'moderation_status', kind: 'ad_kind' });
 

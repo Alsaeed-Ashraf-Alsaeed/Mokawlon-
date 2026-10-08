@@ -28,6 +28,8 @@ import { insertRow, alreadyLoaded } from '../insert.mjs';
 import { placeResolver } from '../place.mjs';
 import { slugify } from '../slug.mjs';
 import { parseDate } from './accounts.mjs';
+import { UNDATED_PHOTO_AT } from './contractors.mjs';
+import { readEnum, MODERATION_STATUS } from '../enum-read.mjs';
 import { statedPrice } from '../price.mjs';
 
 export const id = 'listings';
@@ -57,6 +59,7 @@ export const FLAGS_HERE = [
   'district_unmapped',
   'enum_value_unknown',
   'price_disagrees_with_words',
+  'review_time_assumed',
   'sentinel_city',
 ];
 
@@ -256,6 +259,20 @@ export async function run({ sql, dir, runId, log }) {
     const migrated = specs.migrated === true;
     delete specs.migrated;
 
+    // THE STATUS, as Firebase read it (`enum-read.mjs`): an approval only when it is exact, since
+    // both boards matched it with `==`, and anything else the type does not list as the app showed it
+    // (`listing_model.dart`: trimmed, pending), flagged. It went into its cast raw before LB, and one
+    // such value rolled back the whole load. A good is always pending (above), so this is listings only.
+    const status = readEnum(MODERATION_STATUS, data.status);
+    if (status.unknown) q.flag('enum_value_unknown');
+    // An APPROVED listing needs a review time (`status <> 'approved' OR reviewed_at IS NOT NULL`, 0090),
+    // and Firestore may hold none. The posting time stands in, the earliest the review can have been,
+    // and with no readable posting date 1 January 2000; flagged, as the properties loader does.
+    const posted = parseDate(data.date);
+    const recorded = parseDate(data.reviewedAt);
+    const reviewedAt = recorded ?? (status.value === 'approved' ? (posted ?? UNDATED_PHOTO_AT) : null);
+    if (recorded === null && status.value === 'approved') q.flag('review_time_assumed');
+
     const row = await insertRow(sql, 'listings', {
       owner_id: owner,
       slug: `pending-${loaded}`,
@@ -292,13 +309,13 @@ export async function run({ sql, dir, runId, log }) {
       location_url: data.locationUrl || null,
       delivery_scope: deliveryScope,
       specs: Object.keys(specs).length ? JSON.stringify(specs) : null,
-      status: data.status || 'pending',
+      status: status.value,
       deal_status: wire('deal_status', data.dealStatus),
       review_note: data.reviewNote || null,
-      reviewed_at: parseDate(data.reviewedAt),
+      reviewed_at: reviewedAt,
       reviewed_by: byPhone.get(data.reviewedBy) ?? null,
       is_active: data.isActive !== false,
-      posted_at: parseDate(data.date), legacy_date_text: data.date ?? null,
+      posted_at: posted, legacy_date_text: data.date ?? null,
       expires_at: parseDate(data.expiresAt),
     }, 'id', { status: 'moderation_status', deal_status: 'listing_deal_status',
                condition: 'listing_condition', price_unit: 'price_unit',

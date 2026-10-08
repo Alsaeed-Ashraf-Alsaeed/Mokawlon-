@@ -1123,7 +1123,10 @@ export const listingsMatchSource = fidelity({
     return [
       ['legacy_slug', r.legacy_slug, d.legacySlug || null],
       ['title', r.title, String(d.title ?? '').slice(0, 200)],
-      ['status', r.status, d.status || 'pending'],
+      // As Firebase read it — L4's rule, written out again rather than imported: an approval only
+      // when exact, a pending or a rejection trimmed, and pending for anything else (LB).
+      ['status', r.status, d.status === 'approved' ? 'approved'
+        : ['pending', 'rejected'].includes(String(d.status ?? '').trim()) ? String(d.status).trim() : 'pending'],
       ['category_key', r.category_key, d.category || null],
       ['offer_type', r.offer_type, d.offerType || null],
       // `specs.migrated` became a column; the flag must have survived the move.
@@ -1167,8 +1170,11 @@ export const adsMatchSource = fidelity({
     ['legacy_key', r.legacy_key, d.id ?? r.legacy_key],
     ['title', r.title, String(d.title ?? '').slice(0, 200)],
     ['details', r.details, String(d.details ?? '').slice(0, 2000)],
-    ['kind', r.kind, d.kind || null],
-    ['status', r.status, d.status || 'pending'],
+    // Both as Firebase read them (LB), written out rather than imported: a kind trimmed, offering for
+    // anything else (`_kindFrom`); the status L4's rule, an approval only when exact.
+    ['kind', r.kind, ['offering', 'seeking'].includes(String(d.kind ?? '').trim()) ? String(d.kind).trim() : 'offering'],
+    ['status', r.status, d.status === 'approved' ? 'approved'
+      : ['pending', 'rejected'].includes(String(d.status ?? '').trim()) ? String(d.status).trim() : 'pending'],
     // The loader's expiry sweep (sweep.mjs) retires an APPROVED advert past its end, so
     // for THAT advert either value is right: swept, or not reached yet. An advert the
     // source switched off must still be off, and any other — a pending one past its end

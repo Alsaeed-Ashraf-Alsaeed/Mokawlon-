@@ -27,7 +27,8 @@ import * as notifications from '../src/load/notifications.mjs';
 import * as requests from '../src/load/requests.mjs';
 import * as accounts from '../src/load/accounts.mjs';
 import * as ads from '../src/load/ads.mjs';
-import { propertiesMatchSource, listingsMatchSource } from '../src/verifiers.mjs';
+import { propertiesMatchSource, listingsMatchSource, adsMatchSource } from '../src/verifiers.mjs';
+import { FLAGS } from '../src/quarantine.mjs';
 
 const CONN = process.env.DATABASE_URL ?? '';
 const REQUIRED = process.env.MK_DB_OPTIONAL !== '1';
@@ -343,6 +344,174 @@ for (const [entity, l] of Object.entries(UNMAPPED)) {
     });
   });
 }
+
+// ## A status is read as Firebase read it, and an approval carries a review time (LB)
+//
+// Both loaders cast the raw string, so one status the type does not list rolled back the whole load,
+// and so did an approved row with no review time (`status <> 'approved' OR reviewed_at IS NOT NULL`,
+// 0090 and 0100). Every board Firebase had matched an approval with `==`, so a padded ` approved `
+// was on none of them: it loads pending, flagged. A padded rejection is trimmed, as the app trimmed it.
+const STATUSES = {
+  listings: {
+    run: listings.run, source: 'listings', entity: 'listings',
+    doc: (p, id, over) => ({ path: `listings/${id}`, id, data: { ...LOADERS.listings.data(p, id), ...over } }),
+    mismatch: (row, data) => listingsMatchSource.compare(row, data, { path: 'listings/z', id: 'z' }),
+    extra: [],
+  },
+  ads: {
+    run: ads.run, source: 'sponsoredAds', entity: 'sponsored_ads',
+    doc: (p, id, over) => ({ path: `sponsoredAds/${id}`, id,
+                             data: { publisherPhone: p, title: `إعلان ${id} للاختبار`, details: 'تفاصيل الإعلان', status: 'pending', ...over } }),
+    mismatch: (row, data) => adsMatchSource.compare(row, data, { path: 'sponsoredAds/z', id: 'z' }),
+    // The kind publishes nothing: trimmed, and offering for anything else (`_kindFrom`).
+    extra: [['kind-unknown', { kind: 'selling' }, { status: 'pending', reviewed: null, kind: 'offering' }],
+            ['kind-padded', { kind: ' seeking ' }, { status: 'pending', reviewed: null, kind: 'seeking' }]],
+  },
+};
+const STATUS_ROWS = [
+  ['unknown', { status: 'active' }, { status: 'pending', reviewed: null }],
+  ['padded', { status: ' approved ' }, { status: 'pending', reviewed: null }],
+  ['padded-rejection', { status: ' rejected ' }, { status: 'rejected', reviewed: null }],
+  ['approved-recorded', { status: 'approved', reviewedAt: '2026-01-03T00:00:00Z', date: '2026-01-02T03:04:05Z' },
+   { status: 'approved', reviewed: '2026-01-03 03:00' }],
+  ['approved-dated', { status: 'approved', date: '2026-01-02T03:04:05Z' }, { status: 'approved', reviewed: '2026-01-02 06:04' }],
+  ['approved-undated', { status: 'approved' }, { status: 'approved', reviewed: '2000-01-01 00:00' }],
+];
+for (const [entity, l] of Object.entries(STATUSES)) {
+  test(`${entity}: a status loads as Firebase read it — an approval only when exact — and an approval with no review time takes the posting time, else 2000-01-01, flagged; no row stops the load (LB)`, async (t) => {
+    if (needDb(t)) return;
+    await asPipeline(async () => {
+      const who = await owner(++tag);
+      const rows = [...STATUS_ROWS, ...l.extra];
+      write(l.source, rows.map(([id, over]) => l.doc(who, id, over)));
+      write('*/goods', []);
+      const out = await l.run({ sql: db, dir, runId: await newRun(l.source), log: () => {} });
+      assert.equal(out.loaded, rows.length, 'every row loaded, and none stopped the load: ' + JSON.stringify(out));
+      assert.equal(out.flags.get('enum_value_unknown'), 2 + (l.extra.length ? 1 : 0),
+        'the unknown status, the padded approval (and an unknown kind) are flagged; the rest are not');
+      assert.equal(out.flags.get('review_time_assumed'), 2, 'the two approvals with no review time are flagged');
+      const kind = entity === 'ads' ? ', t.kind::text AS kind' : '';
+      const { rows: got } = await db.query(
+        `SELECT split_part(m.source_path, '/', 2) AS id, t.status::text AS status,
+                to_char(t.reviewed_at AT TIME ZONE 'Asia/Riyadh', 'YYYY-MM-DD HH24:MI') AS reviewed${kind}
+           FROM migration_id_map m JOIN ${l.entity} t ON t.id = m.entity_id
+          WHERE m.entity = $1 AND m.source_path = ANY($2) ORDER BY 1`,
+        [l.entity, rows.map(([id]) => `${l.source}/${id}`)]);
+      const want = rows.map(([id, , w]) => ({ id, ...w, ...(entity === 'ads' && !('kind' in w) ? { kind: 'offering' } : {}) }))
+        .sort((a, b) => (a.id < b.id ? -1 : 1));
+      assert.deepEqual(got, want);
+      // The verifier expects what Firebase showed, written out on its own (L5, L6).
+      const status = (row, data) => l.mismatch(row, data).filter(([label, a, b]) => label === 'status' && a != b);   // eslint-disable-line eqeqeq
+      assert.deepEqual(status({ status: 'pending' }, { status: 'active' }), [], 'the verifier refused the fallback');
+      assert.deepEqual(status({ status: 'pending' }, { status: ' approved ' }), [], 'the verifier refused a padded approval held back');
+      assert.equal(status({ status: 'approved' }, { status: ' approved ' }).length, 1, 'the verifier accepted a padded approval published');
+      assert.deepEqual(status({ status: 'rejected' }, { status: ' rejected ' }), [], 'the verifier refused a padded rejection kept');
+      assert.equal(status({ status: 'pending' }, { status: 'approved' }).length, 1, 'the verifier accepted a lost approval');
+      if (entity === 'ads') {
+        const kind = (row, data) => l.mismatch(row, data).filter(([label, a, b]) => label === 'kind' && a != b);   // eslint-disable-line eqeqeq
+        assert.deepEqual(kind({ kind: 'offering' }, { kind: 'selling' }), [], 'L6 refused the kind\'s fallback');
+        assert.deepEqual(kind({ kind: 'offering' }, {}), [], 'L6 refused the kind of an advert that names none');
+        assert.deepEqual(kind({ kind: 'seeking' }, { kind: ' seeking ' }), [], 'L6 refused a padded kind trimmed');
+        assert.equal(kind({ kind: 'offering' }, { kind: 'seeking' }).length, 1, 'L6 accepted a lost kind');
+      }
+    });
+  });
+}
+
+// ## A quote's status is read as Firebase read it, and only an exact approval hires (LB)
+//
+// `d.status ?? 'pending'` cast whatever Firestore held: '' or a value the type does not list rolled
+// back the whole load. And an approval is not a label here, it is a HIRE: the loader presents it to
+// `trg_application_approval`, which opens an engagement, rejects the rivals and moves the project on.
+// Firebase hired on `after.status === 'approved'` alone, so a padded ` approved ` hired nobody.
+// Each quote on its own project, so one approval cannot reject another's quote.
+test('requests: a quote\'s status loads as Firebase read it; a padded approval loads pending and opens no engagement, an exact one hires (LB)', async (t) => {
+  if (needDb(t)) return;
+  await asPipeline(async () => {
+    const who = await owner(++tag);
+    const contractor = await owner(++tag);
+    // Both through the identity map, as the accounts loader leaves them: it is how the request
+    // loader finds a customer and a quote's contractor.
+    const users = await newRun('users');
+    for (const p of [who, contractor]) {
+      const account = (await db.query('SELECT id FROM accounts WHERE phone = $1', [p])).rows[0].id;
+      await db.query(
+        `INSERT INTO migration_id_map (source_path, entity, entity_id, run_id) VALUES ($1, 'accounts', $2, $3)`,
+        [`users/${p}`, account, users]);
+    }
+    const QUOTES = [
+      ['padded', ' approved ', 'pending', 0],
+      ['unknown', 'accepted', 'pending', 0],
+      ['empty', '', 'pending', 0],
+      ['padded-rejection', ' rejected ', 'rejected', 0],
+      ['approved', 'approved', 'approved', 1],
+    ];
+    write('*/askedServices', QUOTES.map(([id]) => ({
+      path: `users/${who}/askedServices/${id}`, id,
+      data: { serviceDetails: `مشروع ${id} لعرض واحد`, location: 'الرياض', services: [], status: 'open', isOpen: true,
+              date: '2026-09-01 10:00:00.000' },
+    })));
+    write('*/applications', QUOTES.map(([id, status]) => ({
+      path: `users/${who}/askedServices/${id}/applications/${contractor}`, id: contractor,
+      data: { message: 'عرض للاختبار', price: 1000, status, date: '2026-09-02 10:00:00.000' },
+    })));
+    write('users', []);
+    const out = await requests.run({ sql: db, dir, runId: await newRun('*/askedServices'), log: () => {} });
+    assert.equal(out.rows.applications, QUOTES.length, 'every quote loaded, and none stopped the load: ' + JSON.stringify(out));
+    assert.equal(out.flags.get('enum_value_unknown'), 2, 'the padded approval and the unknown status are flagged; the empty one is absent, not unknown');
+    const { rows } = await db.query(
+      `SELECT split_part(m.source_path, '/', 4) AS id, a.status::text AS status,
+              (SELECT count(*)::int FROM engagements e WHERE e.application_id = a.id) AS hired
+         FROM migration_id_map m JOIN applications a ON a.id = m.entity_id
+        WHERE m.entity = 'applications' AND m.source_path LIKE $1 ORDER BY 1`, [`users/${who}/askedServices/%`]);
+    assert.deepEqual(rows, QUOTES.map(([id, , status, hired]) => ({ id, status, hired })).sort((a, b) => (a.id < b.id ? -1 : 1)));
+  });
+});
+
+// ## The finder the licence_incomplete flag prints is run as printed (LB; rev)
+//
+// The owner decided (8 October 2026) that nobody is told automatically: when the count is above
+// zero, the owner contacts those advertisers, through the query the flag's text carries. rev: not by
+// `licence_retired_at`, which the load's own expiry sweep sets too. So: one advert moved over with no
+// number, one with a complete licence that lapsed and that the sweep retires, and the printed query.
+test('properties: the licence_incomplete finder, run exactly as the flag prints it, returns the incomplete advert and not the lapsed one the sweep retired (LB)', async (t) => {
+  if (needDb(t)) return;
+  const { sweepExpired } = await import('../src/sweep.mjs');
+  await asPipeline(async () => {
+    const who = await owner(++tag);
+    // rev's case: an owner whose number never normalised. The accounts loader keeps such an account
+    // with `phone` NULL and the raw string in `legacy_phone`, flagged `phone_invalid`, and the
+    // properties loader matches owners by `legacy_phone`, so the advert loads all the same.
+    const unnormalised = `غير صالح ${tag}`;
+    await db.query('INSERT INTO accounts (phone, legacy_phone) VALUES (NULL, $1)', [unnormalised]);
+    write('properties', [
+      { path: 'properties/finder-incomplete', id: 'finder-incomplete', data: { ...SALE(who, 'fi'), status: 'approved', adLicenseNumber: undefined } },
+      { path: 'properties/finder-unnormalised', id: 'finder-unnormalised', data: { ...SALE(unnormalised, 'fu'), status: 'approved', adLicenseNumber: undefined } },
+      { path: 'properties/finder-lapsed', id: 'finder-lapsed', data: { ...SALE(who, 'fl'), status: 'approved', adLicenseExpiry: '2020-01-01' } },
+    ]);
+    write('*/goods', []);
+    const out = await properties.run({ sql: db, dir, runId: await newRun('properties'), log: () => {} });
+    assert.deepEqual([out.loaded, out.flags.get('licence_incomplete')], [3, 2], JSON.stringify(out));
+    await sweepExpired(db);
+    const { rows: both } = await db.query(
+      `SELECT split_part(m.source_path, '/', 2) AS id, p.is_active, p.licence_retired_at IS NOT NULL AS retired
+         FROM migration_id_map m JOIN properties p ON p.id = m.entity_id
+        WHERE m.entity = 'properties' AND m.source_path LIKE 'properties/finder-%' ORDER BY 1`);
+    assert.deepEqual(both, [{ id: 'finder-incomplete', is_active: false, retired: true },
+                            { id: 'finder-lapsed', is_active: false, retired: true },
+                            { id: 'finder-unnormalised', is_active: false, retired: true }],
+      'CONTROL: all three are switched off and all carry licence_retired_at, so that column cannot tell them apart');
+    const printed = FLAGS.licence_incomplete.match(/`(SELECT [^`]+)`/)?.[1];
+    assert.ok(printed, 'the flag no longer prints a finder');
+    const { rows } = await db.query(
+      `SELECT f.title, f.phone FROM (${printed}) f JOIN properties p ON p.id = f.id
+        JOIN migration_id_map m ON m.entity_id = p.id AND m.entity = 'properties'
+       WHERE m.source_path LIKE 'properties/finder-%' ORDER BY 1`);
+    // The two incomplete adverts and not the lapsed one, each with a number to call.
+    assert.deepEqual(rows, [{ title: SALE(who, 'fi').title, phone: who },
+                            { title: SALE(unnormalised, 'fu').title, phone: unnormalised }].sort((a, b) => (a.title < b.title ? -1 : 1)));
+  });
+});
 
 // ## A listing's enum wire values load as their labels
 //
