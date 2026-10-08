@@ -102,9 +102,11 @@ const isoOrNull = (v: unknown): string | null =>
 /**
  * C3. One contractor's reviews, newest first.
  *
- * `reviews_subject (subject_id, written_at DESC, id) WHERE deleted_at IS NULL`
+ * `reviews_subject (subject_id, written_at DESC, id DESC) WHERE deleted_at IS NULL`
  * leads with the column this always binds and carries the sort and the tiebreak,
- * so the keyset walks it. `written_at` is `timestamptz` and `id` is `uuid`, both
+ * both in the direction this reads them (0325; the id ran ascending before, and a
+ * run of equal times was sorted whole), so the keyset walks it. `written_at` is
+ * `timestamptz` and `id` is `uuid`, both
  * of whose comparison operators are LEAKPROOF — so unlike the property board's
  * numeric ranges, this predicate can sink beneath the RLS qual and actually
  * reach the index.
