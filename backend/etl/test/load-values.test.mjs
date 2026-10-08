@@ -819,8 +819,8 @@ test('requests: a quote\'s costs, VAT rate, negotiation, rounds and milestones l
     assert.equal(out.flags.get('number_clamped'), 6,
       'once each: the full quote (a milestone\'s amount and days), the clamped one, the loose one, the price in words, the cents, and the one whose round was out of range');
     assert.equal(out.flags.get('enum_value_unknown'), 2, 'once each: the full quote (a round\'s mover and move), and the haggling one');
-    assert.equal(out.flags.get('partial_document'), 8,
-      'one per parked piece, as every loader counts it today: four on the full quote, two each on the long and the many ones');
+    assert.equal(out.flags.get('partial_document'), 3,
+      'once per document, as its text says: the full quote, the long one and the many one, for eight parked pieces (LB-4)');
     const parked = async (id) => (await db.query(
       `SELECT split_part(source_path, '#', 2) AS part, reason FROM migration_quarantine
         WHERE source_path LIKE $1 AND resolved_at IS NULL ORDER BY 1`, [`users/${who}/askedServices/n-${id}/%`])).rows;
@@ -1134,6 +1134,58 @@ test('complaints: a category outside the intake\'s list stops the load BY NAME �
   });
 });
 
+// ## A flag counts the unit its text names: once per document (LB-4)
+//
+// enum_value_unknown was counted once per document by the properties, advert, moderation,
+// notification and complaint loaders, once per field by the listings loader, and twice on a quote
+// whose status and visit, materials or VAT were both unknown. partial_document says "Count of
+// documents affected, not of pieces", and every loader passed it on every parked piece. And a
+// complaint's parked timeline entries were named by how many had loaded before them, so two in a
+// row were both `[1]`.
+test('flags: a quote counts once however many of its enums are unknown, and a complaint with three parked pieces counts once, each piece named by its place (LB-4)', async (t) => {
+  if (needDb(t)) return;
+  await asPipeline(async () => {
+    const who = await owner(++tag);
+    const contractor = await owner(++tag);
+    const users = await newRun('users');
+    for (const p of [who, contractor]) {
+      const account = (await db.query('SELECT id FROM accounts WHERE phone = $1', [p])).rows[0].id;
+      await db.query(
+        `INSERT INTO migration_id_map (source_path, entity, entity_id, run_id) VALUES ($1, 'accounts', $2, $3)`,
+        [`users/${p}`, account, users]);
+    }
+    // Two quotes: one whose status, materials and a round's mover are all unknown, and one whose status
+    // alone is (rev's carry from LB-3: the status and the rounds in one count).
+    const QUOTES = { twice: { status: 'shortlisted', materials: 'partly', rounds: [{ by: 'moderator', kind: 'counter', price: 1 }] },
+                     alone: { status: 'shortlisted' } };
+    write('*/askedServices', Object.keys(QUOTES).map((id) => ({
+      path: `users/${who}/askedServices/${id}`, id,
+      data: { serviceDetails: `مشروع ${id} لعرض واحد`, location: 'الرياض', services: [], status: 'open', isOpen: true,
+              date: '2026-09-01 10:00:00.000' },
+    })));
+    write('*/applications', Object.entries(QUOTES).map(([id, over]) => ({
+      path: `users/${who}/askedServices/${id}/applications/${contractor}`, id: contractor,
+      data: { message: 'عرض للاختبار', date: '2026-09-02 10:00:00.000', ...over },
+    })));
+    write('users', []);
+    const quotes = await requests.run({ sql: db, dir, runId: await newRun('*/askedServices'), log: () => {} });
+    assert.equal(quotes.rows.applications, 2, JSON.stringify(quotes));
+    assert.equal(quotes.flags.get('enum_value_unknown'), 2, 'once per quote: the one with three unknowns, and the one whose status alone is');
+
+    write('complaints', [COMPLAINT(4, {
+      timeline: ['x', 'y', { status: 'received', action: 'none', actor: 'complainant', at: '2026-09-01T10:00:00Z' }],
+      evidence: [7],
+    })]);
+    const register = await complaints.run({ sql: db, dir, runId: await newRun('complaints'), log: () => {} });
+    assert.equal(register.loaded, 1, JSON.stringify(register));
+    assert.equal(register.flags.get('partial_document'), 1, 'three parked pieces of one complaint: one document');
+    const { rows } = await db.query(
+      `SELECT split_part(source_path, '#', 2) AS part FROM migration_quarantine
+        WHERE source_path LIKE $1 AND resolved_at IS NULL ORDER BY 1`, [`${COMPLAINT(4).path}#%`]);
+    assert.deepEqual(rows.map((r) => r.part), ['evidence[1]', 'timeline[1]', 'timeline[2]'], 'each piece named by its place');
+  });
+});
+
 // ## The finder the licence_incomplete flag prints is run as printed (LB; rev)
 //
 // The owner decided (8 October 2026) that nobody is told automatically: when the count is above
@@ -1213,9 +1265,10 @@ test('listings: every wire condition loads as its label, "new" included; unknown
     assert.deepEqual([by.cond0.price_unit, by.cond0.delivery_scope, by.cond0.deal_status], ['perDay', 'kingdom', 'reserved']);
     // An unknown deal status loads as the column default, not as the unknown string.
     assert.deepEqual([by.cond1.price_unit, by.cond1.delivery_scope, by.cond1.deal_status], [null, null, 'available']);
-    // Every unknown value is COUNTED: the flag is how a silently dropped value becomes
-    // visible. Two unknown conditions (excellent, toString), and cond1's unit, scope and status.
-    assert.equal(out.flags.get('enum_value_unknown'), 5, `flags: ${JSON.stringify([...out.flags])}`);
+    // Every listing with an unknown value is COUNTED: the flag is how a silently dropped value
+    // becomes visible. Once per document, as every loader counts it (LB-4): the two unknown
+    // conditions (excellent, toString), and cond1, whose unit, scope and status are all unknown.
+    assert.equal(out.flags.get('enum_value_unknown'), 3, `flags: ${JSON.stringify([...out.flags])}`);
   });
 });
 

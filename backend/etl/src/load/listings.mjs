@@ -213,10 +213,14 @@ export async function run({ sql, dir, runId, log }) {
       ?? await place.district(data.district, city);
     if (data.district && district === null) q.flag('district_unmapped');
 
+    // Counted once per listing, after the insert reads the last of its enums: a listing with an
+    // unknown condition, unit, scope, deal status and status was five, where every other loader
+    // counts the document (LB-4).
+    let enumsUnknown = false;
     const wire = (column, value) => {
       if (value === undefined || value === null || value === '') return null;
       const label = Object.hasOwn(ENUM_WIRE[column], value) ? ENUM_WIRE[column][value] : null;
-      if (label === null) q.flag('enum_value_unknown');
+      if (label === null) enumsUnknown = true;
       return label;
     };
 
@@ -264,7 +268,7 @@ export async function run({ sql, dir, runId, log }) {
     // (`listing_model.dart`: trimmed, pending), flagged. It went into its cast raw before LB, and one
     // such value rolled back the whole load. A good is always pending (above), so this is listings only.
     const status = readEnum(MODERATION_STATUS, data.status);
-    if (status.unknown) q.flag('enum_value_unknown');
+    if (status.unknown) enumsUnknown = true;
     // An APPROVED listing needs a review time (`status <> 'approved' OR reviewed_at IS NOT NULL`, 0090),
     // and Firestore may hold none. The posting time stands in, the earliest the review can have been,
     // and with no readable posting date 1 January 2000; flagged, as the properties loader does.
@@ -320,6 +324,7 @@ export async function run({ sql, dir, runId, log }) {
     }, 'id', { status: 'moderation_status', deal_status: 'listing_deal_status',
                condition: 'listing_condition', price_unit: 'price_unit',
                delivery_scope: 'delivery_scope' });
+    if (enumsUnknown) q.flag('enum_value_unknown');
 
     await sql.query(
       `UPDATE listings SET slug = $2, contact_phone = norm_phone($3) WHERE id = $1`,

@@ -197,10 +197,12 @@ export async function run({ sql, dir, runId, log }) {
        VALUES ($1,'complaints',$2,$3)`, [d.path, row.id, runId]);
     maxSeq.set(year, Math.max(maxSeq.get(year) ?? 0, seq));
 
+    // A parked entry is named by its place in the source list, not by how many loaded before it: two
+    // in a row were both `[1]` (LB-4).
     let n = 0;
-    for (const t of (Array.isArray(data.timeline) ? data.timeline : [])) {
+    for (const [i, t] of (Array.isArray(data.timeline) ? data.timeline : []).entries()) {
       if (!t || typeof t !== 'object') {
-        await q.addPart(source, `${d.path}#timeline[${n + 1}]`, 'bad_element',
+        await q.addPart(source, `${d.path}#timeline[${i + 1}]`, 'bad_element',
                         'a timeline entry that is not a map', JSON.stringify(t),
                         'partial_document');
         continue;
@@ -226,9 +228,9 @@ export async function run({ sql, dir, runId, log }) {
     if (enumsUnknown) q.flag('enum_value_unknown');
 
     let e = 0;
-    for (const f of (Array.isArray(data.evidence) ? data.evidence : [])) {
+    for (const [i, f] of (Array.isArray(data.evidence) ? data.evidence : []).entries()) {
       if (!f || typeof f !== 'object') {
-        await q.addPart(source, `${d.path}#evidence[${e + 1}]`, 'bad_element',
+        await q.addPart(source, `${d.path}#evidence[${i + 1}]`, 'bad_element',
                         'an evidence entry that is not a map', JSON.stringify(f),
                         'partial_document');
         continue;

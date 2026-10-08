@@ -323,9 +323,10 @@ export async function run({ sql, dir, runId, log }) {
     const vat = readEnum(QUOTE_VAT, d.vat);
     const visitStatus = visitAt === null ? 'none' : visit.value;
     const negotiation = readEnum(NEGOTIATION, d.negotiation);
-    // Counted once per quote, after its rounds, whose movers and moves are read the same way.
+    // Counted once per quote, after its rounds, whose movers and moves are read the same way; its
+    // status too, read again below for the transition (LB-4).
     let enumsUnknown = visit.unknown || materials.unknown || vat.unknown || visitStatus !== visit.value
-      || negotiation.unknown;
+      || negotiation.unknown || readEnum(APPLICATION_STATUS, d.status).unknown;
     // THE NUMBERS, as the app showed them (LB-3): the price, the days, the cost breakdown and the VAT
     // rate. The breakdown and the rate were not loaded at all, though L10 compares them, so a quote
     // carrying any of them refused the commit.
@@ -451,9 +452,8 @@ export async function run({ sql, dir, runId, log }) {
     // path the product uses, instead of being reimplemented here.
     // As Firebase read it. `d.status ?? 'pending'` let '' and anything the type does not list into
     // the cast, and one such value rolled back the whole load (LB).
-    const read = readEnum(APPLICATION_STATUS, d.status);
-    if (read.unknown) q.flag('enum_value_unknown');
-    const finalStatus = read.value;
+    // An unknown one is counted with the quote's other enums, once (above).
+    const finalStatus = readEnum(APPLICATION_STATUS, d.status).value;
     if (finalStatus !== 'pending') {
       // THE TIME ITS CHECK NAMES (LB-3b). A decision needs `decided_at` and a withdrawal `withdrawn_at`
       // (0040), and Firebase records neither on the quote: `setApplicationStatus` and the hiring batch
