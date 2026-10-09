@@ -1159,6 +1159,51 @@ test('complaints: a category outside the intake\'s list stops the load BY NAME �
   });
 });
 
+test('complaints: a stage with no readable time loads at the stand-in, never the load\'s clock, and a complainant\'s stage that names a signer loads without it — each flagged once per complaint, and neither stops the load (LB-2e; rev)', async (t) => {
+  if (needDb(t)) return;
+  await asPipeline(async () => {
+    const signer = await owner(8);
+    const DOCS = [
+      // Two stages without a readable time on one complaint: no `at` at all, and words.
+      COMPLAINT(1, { status: 'inReview', timeline: [
+        { status: 'received', action: 'none', actor: 'platform', at: '2026-09-01T10:00:00Z', by: '' },
+        { status: 'inReview', action: 'none', actor: 'platform', by: '' },
+        { status: 'inReview', action: 'none', actor: 'platform', at: 'قبل يومين', by: '' },
+      ] }),
+      // A complainant's stage that names a signer, exactly written: it stopped the whole load.
+      COMPLAINT(2, { status: 'inReview', timeline: [
+        { status: 'received', action: 'none', actor: 'platform', at: '2026-09-01T10:00:00Z', by: '' },
+        { status: 'inReview', action: 'none', actor: 'complainant', at: '2026-09-02T10:00:00Z', by: signer },
+      ] }),
+      // CONTROL: the platform's stage keeps its signer, and a complainant's with none is untouched.
+      COMPLAINT(3, { status: 'resolved', lastAction: 'adRemoved', timeline: [
+        { status: 'received', action: 'none', actor: 'platform', at: '2026-09-01T10:00:00Z', by: '' },
+        { status: 'inReview', action: 'none', actor: 'complainant', at: '2026-09-02T10:00:00Z', by: '' },
+        { status: 'resolved', action: 'adRemoved', actor: 'platform', at: '2026-09-03T10:00:00Z', by: signer },
+      ] }),
+    ];
+    write('complaints', DOCS);
+    const out = await complaints.run({ sql: db, dir, runId: await newRun('complaints'), log: () => {} });
+    assert.equal(out.loaded, DOCS.length, 'every complaint loaded, and none stopped the load: ' + JSON.stringify(out));
+    assert.deepEqual(
+      ['stage_time_assumed', 'stage_signer_dropped', 'enum_value_unknown'].map((f) => out.flags.get(f) ?? 0), [1, 1, 0],
+      'once per complaint: the first for its two undated stages, the second for its signer; the third is the control');
+    const { rows } = await db.query(
+      `SELECT c.case_number,
+              json_agg(json_build_object('by', t.actor, 'signed', t.by_id IS NOT NULL, 'at', t.at = $2::timestamptz,
+                                         'now', t.at >= now() - interval '1 day') ORDER BY t.ordinal) AS timeline
+         FROM complaints c JOIN complaint_timeline t ON t.complaint_id = c.id
+        WHERE c.case_number = ANY($1) GROUP BY 1 ORDER BY 1`, [DOCS.map((d) => d.id), contractors.UNDATED_PHOTO_AT]);
+    // `at`: the stage sits at the stand-in; `now`: it sits at the load's clock. Never the second.
+    const stage = (by, signed, at) => ({ by, signed, at, now: false });
+    assert.deepEqual(rows.map((r) => r.timeline), [
+      [stage('platform', false, false), stage('platform', false, true), stage('platform', false, true)],
+      [stage('platform', false, false), stage('complainant', false, false)],
+      [stage('platform', false, false), stage('complainant', false, false), stage('platform', true, false)],
+    ]);
+  });
+});
+
 // ## A flag counts the unit its text names: once per document (LB-4)
 //
 // enum_value_unknown was counted once per document by the properties, advert, moderation,

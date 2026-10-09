@@ -42,6 +42,7 @@ import { load } from '../verifiers.mjs';
 import { Quarantine } from '../quarantine.mjs';
 import { insertRow, alreadyLoaded } from '../insert.mjs';
 import { parseDate } from './accounts.mjs';
+import { UNDATED_PHOTO_AT } from './contractors.mjs';
 import { readEnum } from '../enum-read.mjs';
 
 export const id = 'complaints';
@@ -64,7 +65,7 @@ export const after = ['accounts'];
 // hand and started being read from the directory.
 export const REASONS_HERE = ['bad_element'];
 
-export const FLAGS_HERE = ['case_number_unparseable', 'enum_value_unknown'];
+export const FLAGS_HERE = ['case_number_unparseable', 'enum_value_unknown', 'stage_time_assumed', 'stage_signer_dropped'];
 
 /**
  * THE CATEGORY STAYS AS FILED (LB-2d, rev). Only `complaints.js` writes it, after
@@ -145,6 +146,7 @@ export async function run({ sql, dir, runId, log }) {
     // Flagged whenever the row does not hold what the document held, an ABSENT value included: the
     // server writes every one of these at every step. Except `lastAction`, which the intake leaves
     // out until the first decision, so a complaint without one is simply undecided.
+    let stageUndated = false, signerDropped = false;
     let enumsUnknown = !asWritten(status, data.status)
       || (data.lastAction !== undefined && data.lastAction !== null && !asWritten(lastAction, data.lastAction));
     const { rows: [dig] } = await sql.query(
@@ -223,11 +225,21 @@ export async function run({ sql, dir, runId, log }) {
       const tAction = readEnum(COMPLAINT_ACTION, t.action);
       const tActor = readEnum(COMPLAINT_ACTOR, t.actor);
       if (!asWritten(tStatus, t.status) || !asWritten(tAction, t.action) || !asWritten(tActor, t.actor)) enumsUnknown = true;
+      // Two shapes only a hand edit makes, since every server write dates its stage and writes a
+      // complainant's with `by: ''` (rev, LB-2e). A stage with no readable time takes the loader's
+      // stand-in, never the column's `DEFAULT now()`: the migration's date is not the date of an
+      // action. And a complainant's stage that names a signer loads without the signer, since only the
+      // platform's stages carry one (`complaint_timeline_check`), where it once stopped the whole load.
+      const at = parseDate(t.at);
+      if (at === null) stageUndated = true;
+      const signer = byPhone.get(t.by) ?? null;
+      const dropSigner = signer !== null && tActor.value === 'complainant';
+      if (dropSigner) signerDropped = true;
       await insertRow(sql, 'complaint_timeline', {
         complaint_id: row.id, ordinal: ++n,
         status: tStatus.value, action: tAction.value,
-        actor: tActor.value, by_id: byPhone.get(t.by) ?? null,
-        note: t.note || null, at: parseDate(t.at),
+        actor: tActor.value, by_id: dropSigner ? null : signer,
+        note: t.note || null, at: at ?? UNDATED_PHOTO_AT,
         // Every Firestore entry is public BY CONSTRUCTION, not by judgement (0276, c8 checked it
         // against the source): the one internal note class — a conflicted decision's admission —
         // is a 0130 invention; `backend/functions/complaints.js` has no conflict concept at all,
@@ -238,6 +250,8 @@ export async function run({ sql, dir, runId, log }) {
       timeline++;
     }
     if (enumsUnknown) q.flag('enum_value_unknown');
+    if (stageUndated) q.flag('stage_time_assumed');
+    if (signerDropped) q.flag('stage_signer_dropped');
 
     let e = 0;
     for (const [i, f] of (Array.isArray(data.evidence) ? data.evidence : []).entries()) {
