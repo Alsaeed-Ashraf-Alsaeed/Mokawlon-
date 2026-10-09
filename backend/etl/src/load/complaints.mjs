@@ -65,7 +65,8 @@ export const after = ['accounts'];
 // hand and started being read from the directory.
 export const REASONS_HERE = ['bad_element'];
 
-export const FLAGS_HERE = ['case_number_unparseable', 'enum_value_unknown', 'stage_time_assumed', 'stage_signer_dropped'];
+export const FLAGS_HERE = ['case_number_unparseable', 'enum_value_unknown', 'partial_document', 'stage_time_assumed',
+                           'stage_signer_dropped'];
 
 /**
  * THE CATEGORY STAYS AS FILED (LB-2d, rev). Only `complaints.js` writes it, after

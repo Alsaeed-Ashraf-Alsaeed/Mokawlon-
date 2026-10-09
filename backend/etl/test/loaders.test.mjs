@@ -401,18 +401,30 @@ describe('the reasons a loader declares are the reasons a loader produces', () =
    * not the third — `q.flag('sentinel_city')` — so this cannot reuse the reason
    * scanner, and getting that wrong is the mistake the reason scanner already
    * made once in the other direction.
+   *
+   * And the SIXTH argument of `q.addPart(…)`, which raises its flag for the
+   * caller. That channel was invisible here, so a loader could raise a flag it
+   * never declared: the contractors loader passed `duplicate_dropped` for a
+   * repeated trade, and nobody was made to read that entry's last sentence,
+   * which described only ideabooks (rev, LB-4).
    */
   function flaggedBy(rawSrc, file) {
     const src = stripComments(rawSrc);
     const found = new Set();
+    const literal = (arg, what) => {
+      const lit = (arg ?? '').trim().match(/^['"]([a-z][a-z_]{3,40})['"]$/);
+      assert.ok(lit, `${file}: ${what} is ${(arg ?? '').trim() || '(missing)'}, not a literal`);
+      found.add(lit[1]);
+    };
     const call = /q\.flag\s*\(/g;
     let m;
     while ((m = call.exec(src)) !== null) {
+      literal(argsOf(src, m.index + m[0].length - 1)[0], "q.flag()'s argument");
+    }
+    const part = /q\.addPart\s*\(/g;
+    while ((m = part.exec(src)) !== null) {
       const args = argsOf(src, m.index + m[0].length - 1);
-      const first = (args[0] ?? '').trim();
-      const lit = first.match(/^['"]([a-z][a-z_]{3,40})['"]$/);
-      assert.ok(lit, `${file}: q.flag()'s argument is ${first || '(missing)'}, not a literal`);
-      found.add(lit[1]);
+      if (args.length > 5) literal(args[5], "q.addPart()'s flag");
     }
     return found;
   }

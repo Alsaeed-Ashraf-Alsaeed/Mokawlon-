@@ -30,6 +30,7 @@ import * as ads from '../src/load/ads.mjs';
 import * as moderation from '../src/load/moderation.mjs';
 import * as contractors from '../src/load/contractors.mjs';
 import * as complaints from '../src/load/complaints.mjs';
+import * as social from '../src/load/social.mjs';
 import {
   propertiesMatchSource, listingsMatchSource, adsMatchSource, socialLinksMatchSource, applicationsMatchSource, contractorsMatchSource,
   ratingsRecount, countersRecompute, DB_VERIFIERS, complaintsMatchSource,
@@ -1253,6 +1254,37 @@ test('flags: a quote counts once however many of its enums are unknown, and a co
       `SELECT split_part(source_path, '#', 2) AS part FROM migration_quarantine
         WHERE source_path LIKE $1 AND resolved_at IS NULL ORDER BY 1`, [`${COMPLAINT(4).path}#%`]);
     assert.deepEqual(rows.map((r) => r.part), ['evidence[1]', 'timeline[1]', 'timeline[2]'], 'each piece named by its place');
+  });
+});
+
+// `duplicate_dropped` keeps its own unit, each repeat, in both loaders that raise it: the per-document
+// count is `partial_document`'s alone (rev, LB-4). Neither count was pinned anywhere.
+test('a flag passed with a parked piece keeps its own unit: a trade listed three times is two repeats dropped, as a photo saved three times into one ideabook is (LB-4; rev)', async (t) => {
+  if (needDb(t)) return;
+  await asPipeline(async () => {
+    const users = await newRun('users');
+    const phone = await owner(++tag);
+    const account = (await db.query('SELECT id FROM accounts WHERE phone = $1', [phone])).rows[0].id;
+    await db.query(`INSERT INTO migration_id_map (source_path, entity, entity_id, run_id) VALUES ($1, 'accounts', $2, $3)`,
+                   [`users/${phone}`, account, users]);
+    write('users', [{ path: `users/${phone}`, id: phone,
+                      data: { name: 'مقاول للاختبار', wasCustomer: false, services: ['مقاول عام', 'مقاول عام', 'مقاول عام'] } }]);
+    const out = await contractors.run({ sql: db, dir, runId: await newRun('users'), log: () => {} });
+    assert.deepEqual(['duplicate_dropped', 'partial_document'].map((f) => out.flags.get(f) ?? 0), [2, 0],
+      'two repeats of one trade, each counted; nothing partial about the contractor');
+    const { rows: [tr] } = await db.query('SELECT count(*)::int AS n FROM contractor_trades WHERE account_id = $1', [account]);
+    assert.equal(tr.n, 1, 'the trade loaded once');
+
+    for (const name of ['*/blocked', '*/saved', '*/savedGoods', '*/savedProperties', '*/savedRequests']) write(name, []);
+    const photo = (n) => ({ photo: { imageUrl: `https://files.mokawlon.com/public/images/ix-${n}.webp` } });
+    write('*/ideabooks', [{ path: `users/${phone}/ideabooks/b1`, id: 'b1',
+                            data: { title: 'أفكاري', items: [photo(1), photo(1), photo(2), photo(1)] } }]);
+    const so = await social.run({ sql: db, dir, runId: await newRun('*/blocked'), log: () => {} });
+    assert.deepEqual(['duplicate_dropped', 'partial_document'].map((f) => so.flags.get(f) ?? 0), [2, 0],
+      'two repeats of one photo in one ideabook, each counted');
+    const { rows: [it] } = await db.query(
+      `SELECT count(*)::int AS n FROM ideabook_items i JOIN ideabooks b ON b.id = i.book_id WHERE b.account_id = $1`, [account]);
+    assert.equal(it.n, 2, 'each photo loaded once');
   });
 });
 

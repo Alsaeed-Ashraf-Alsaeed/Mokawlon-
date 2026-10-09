@@ -33,6 +33,7 @@ export const FLAGS_HERE = [
   'city_unmapped',
   'contact_phone_unusable',
   'enum_value_unknown',
+  'partial_document',
   'price_is_words',
   'review_time_assumed',
   'sentinel_city',

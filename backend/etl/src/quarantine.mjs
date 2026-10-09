@@ -146,7 +146,7 @@ export const FLAGS = {
   price_is_words: 'The advertiser wrote a price `parse_loose_price` cannot turn into a number — «على السوم», «حسب الطلب», «السعر بعد المعاينة». The row loaded with price NULL and the exact words in price_text, which is right: the boards sort unpriced adverts last rather than treating them as free. Nothing to fix; the count is here so a sudden change in it is visible.',
   case_number_unparseable: 'A complaint whose case number is not `MK-YYYY-NNNNNN`. It LOADED — a register row is never dropped — with a synthetic sequence in the 900000 range so it cannot collide with a real one, and the original string is in the export. Read this one: the case number is what a complainant quotes when they ring, and a register that cannot answer for a number is the thing المادة الثامنة/٨ asks about.',
   field_truncated: 'A free-text field longer than its column allows. The row loaded with the value cut to the limit; the whole of it is in the export, keyed by the same source_path. Worth looking at only if the field turns out to matter — `hourlyRate` holds one 215-character greeting, which is somebody misusing a box rather than data anybody needs.',
-  duplicate_dropped: 'The same photo appeared twice in one ideabook and `UNIQUE (book_id, image_url)` allows it once. Nothing is lost — the second copy said what the first says — but a count that climbs means the app is writing duplicates, which is a bug on the writing side rather than here.',
+  duplicate_dropped: 'A value repeated inside one document, loaded once: the same photo twice in one ideabook (`UNIQUE (book_id, image_url)` allows it once), or the same trade twice on one contractor, by name or by two spellings of one trade (the repeat is parked as `duplicate_service`). Nothing is lost — the repeat said what the first says — but a count that climbs means the app is writing duplicates, which is a bug on the writing side rather than here. Counted once per repeat, in both.',
   target_unresolved: 'A notification naming a target that is not in the database — a listing deleted before the migration, a request that never loaded. The notification LOADED, with the original string in `legacy_target`, because a notification about something gone is still one the person received. Tapping it will go nowhere, which is what it did in Firestore too once the target was deleted.',
   scan_time_inferred: 'A verification document whose scan RESULT is real but whose scan TIME is not in the source, or a verification request whose Wathq ANSWER is real but whose time the source never records, and which holds neither `lastScanAt` nor the automatic decision\'s `decidedAt`, so the submission time stands in (`registry_checked_at` is required beside an answer, 0110). Only that fallback is counted: either of the other two, when present, is a write of the same run that asked Wathq, and stands in uncounted (LB-2a). `scanned_at` is set to the submission time, which is when `onVerificationRequestCreated` runs the OCR pass \u2014 right to within seconds rather than invented. The schema requires the pair: a result without a time is refused. Dropping the result instead would be worse and would reach a person \u2014 the admin queue computes `document_scanned` from `scanned_at IS NOT NULL AND scan_ok`, so every migrated request would read as never scanned, and a `documentMatches: false`, which is grounds to reject, would become NULL, which means unknown.',
   scan_never_ran: 'A verification document whose request says `not scanned`: the live function skipped the scan (a malformed number, the cooldown, or no file) and wrote `documentScanned: false` anyway. It LOADED with every scan column NULL, as never scanned, rather than as a failed scan at a time that never happened. Nothing to do; the count is how many files were never scanned at all.',
@@ -291,10 +291,15 @@ export class Quarantine {
       [this.runId, collection, sourcePath]);
     this.parts.set(reason, (this.parts.get(reason) || 0) + 1);
     // `partial_document` is a count of documents, not of pieces, as its text says. Every loader passed
-    // it on every part, so a document with two parked elements counted twice (LB-4).
-    const document = `${flagAs}\u0000${collection}\u0000${String(sourcePath).split('#')[0]}`;
-    if (flagAs && !this.flaggedDocuments.has(document)) {
-      this.flaggedDocuments.add(document);
+    // it on every part, so a document with two parked elements counted twice (LB-4). ONLY that flag:
+    // another passed here keeps its own unit, as `duplicate_dropped` counts each repeat (rev, LB-4).
+    if (flagAs === 'partial_document') {
+      const document = `${collection}\u0000${String(sourcePath).split('#')[0]}`;
+      if (!this.flaggedDocuments.has(document)) {
+        this.flaggedDocuments.add(document);
+        this.flag(flagAs);
+      }
+    } else if (flagAs) {
       this.flag(flagAs);
     }
   }

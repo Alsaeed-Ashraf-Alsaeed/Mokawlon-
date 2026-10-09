@@ -36,7 +36,8 @@ export const REASONS_HERE = ['third_party_number_redacted', 'account_not_loaded'
                              // like any other, so they must be cleared like any other.
                              'customer', 'no_was_customer_flag'];
 
-export const FLAGS_HERE = ['counter_disagrees', 'criterion_dropped', 'field_truncated', 'unknown_trade'];
+export const FLAGS_HERE = ['counter_disagrees', 'criterion_dropped', 'duplicate_dropped', 'field_truncated', 'partial_document',
+                           'unknown_trade'];
 const MAX_TRADES = 20;
 /** `review_criterion` (0015): the four the app shows, by name. */
 const CRITERIA = ['workmanship', 'punctuality', 'cleanliness', 'priceAccuracy'];

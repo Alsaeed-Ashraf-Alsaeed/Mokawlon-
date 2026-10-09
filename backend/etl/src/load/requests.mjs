@@ -35,8 +35,8 @@ export const targets = ['requests', 'request_trades', 'request_photos', 'applica
 export const after = ['accounts'];
 export const REASONS_HERE = ['orphan_request', 'services_overflow'];
 export const FLAGS_HERE = [
-  'city_unmapped', 'completion_time_assumed', 'enum_value_unknown', 'number_clamped', 'post_time_assumed',
-  'review_time_assumed', 'sentinel_city', 'unknown_trade',
+  'city_unmapped', 'completion_time_assumed', 'enum_value_unknown', 'number_clamped', 'partial_document',
+  'post_time_assumed', 'review_time_assumed', 'sentinel_city', 'unknown_trade',
 ];
 /**
  * `application_status`, read as Firebase read it (`enum-read.mjs`). AN APPROVAL ONLY WHEN EXACT:
