@@ -1093,11 +1093,18 @@ export const requestsMatchSource = fidelity({
   id: 'L3', name: 'every request matches the document it came from',
   covers: ['requests'], entity: 'requests', sourceCollection: '*/askedServices',
   sql: `SELECT m.source_path, r.legacy_key, r.details, r.status::text AS status,
-               r.is_urgent, r.budget_min, r.budget_max, r.slug
+               r.is_urgent, r.budget_min, r.budget_max, r.slug,
+               EXISTS (SELECT 1 FROM applications a WHERE a.request_id = r.id AND a.status = 'approved') AS hired
           FROM requests r
           JOIN migration_id_map m ON m.entity_id = r.id AND m.entity = 'requests'`,
   compare: (r, d) => [
     ['legacy_key', r.legacy_key, d.date ?? null],
+    // The status publishes a project, and nothing compared it (LB-1b). Written out beside the
+    // loader's `statusOf`: a string the readers knew, trimmed, else what `isOpen` says. A hire then
+    // moves an open project under way, which `application_approval` does on the ETL path too.
+    ['status', r.status, ((want) => (r.hired === true && want === 'open' ? 'inProgress' : want))(
+      ['pending', 'open', 'inProgress', 'completed', 'closed', 'rejected'].includes(enumText(d.status))
+        ? enumText(d.status) : d.isOpen === true ? 'open' : 'closed')],
     ['details', r.details, String(d.serviceDetails ?? '').slice(0, 4000)],
     ['is_urgent', r.is_urgent, d.isUrgent === true],
     // `budget_min` is NOT NULL with a default, so an absent source budget

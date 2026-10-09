@@ -186,7 +186,11 @@ export async function run({ sql, dir, runId, log }) {
     // `isOpen` and `status` are two fields saying one thing, and the enum is
     // one column. `status` wins where they disagree, because it is what the
     // board filtered on; a disagreement is worth knowing about either way.
-    const status = statusOf(data);
+    // A status that is present and not read as written, because it is not a string or not a label
+    // any reader knew, loads as `isOpen` says, flagged (LB-1b).
+    const read = statusOf(data);
+    const status = read.value;
+    if (read.unknown) q.flag('enum_value_unknown');
 
     // A SHOWN PROJECT NEEDS A PUBLICATION TIME — `requests_published_when_shown` (0317) for open,
     // closed, under way and finished, as `requests_check4` did for open before it — and `parseDate`
@@ -493,15 +497,22 @@ export async function run({ sql, dir, runId, log }) {
            quarantined: q.total, flags: q.flags, rows: counts };
 }
 
+const REQUEST_STATUSES = ['pending', 'open', 'inProgress', 'completed', 'closed', 'rejected'];
+
 /**
  * `isOpen` and `status` are two fields for one fact, which is what a document
  * store lets you do. The enum is one column, so a decision has to be made:
  * `status` wins, because it is the field the board filtered on and the field
  * `onAskedServiceCreated` wrote.
+ *
+ * ONLY A STRING IS A STATUS. Every Firebase reader read anything else as no status at all, and fell
+ * back to `isOpen`: the function's `statusOf` (`typeof project.status === 'string' ? … : ''`), the
+ * app's `_statusFrom` (`value is String ? … : ''`), and the site's. `String(d.status)` read the list
+ * `['open']` as 'open', so it published a project that every reader showed as closed whenever `isOpen`
+ * was false. LB-1b's own rule applies here, and its message had called this case safe. A padded label
+ * is trimmed, as all three trimmed it: `open` publishes, but no reader matched it exactly, so it is not
+ * held exact. Answers readEnum's `{ value, unknown }`.
  */
 function statusOf(d) {
-  const s = String(d.status ?? '').trim();
-  const known = ['pending', 'open', 'inProgress', 'completed', 'closed', 'rejected'];
-  if (known.includes(s)) return s;
-  return d.isOpen === true ? 'open' : 'closed';
+  return readEnum({ values: REQUEST_STATUSES, fallback: d.isOpen === true ? 'open' : 'closed' }, d.status);
 }

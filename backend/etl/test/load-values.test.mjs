@@ -33,7 +33,7 @@ import * as complaints from '../src/load/complaints.mjs';
 import * as social from '../src/load/social.mjs';
 import {
   propertiesMatchSource, listingsMatchSource, adsMatchSource, socialLinksMatchSource, applicationsMatchSource, contractorsMatchSource,
-  ratingsRecount, countersRecompute, DB_VERIFIERS, complaintsMatchSource,
+  ratingsRecount, countersRecompute, DB_VERIFIERS, complaintsMatchSource, requestsMatchSource,
 } from '../src/verifiers.mjs';
 import { FLAGS } from '../src/quarantine.mjs';
 
@@ -1340,6 +1340,66 @@ test('enums: a list holding a label is not that label — a listing with [\'appr
     assert.deepEqual(q, { status: 'pending', materials: 'unspecified', hired: 0 }, 'a list holding a label was read as the label');
     const l10 = await applicationsMatchSource.run({ sql: db, dir, ran: new Set(['requests']) });
     assert.deepEqual(l10.detail ?? [], [], 'L10 read the list as the label');
+  });
+});
+
+// A project's status reads only a string, as every Firebase reader read it (LB-1b, found before its
+// round): the function's `statusOf`, the app's `_statusFrom` and the site's read anything else as no
+// status and fell back to `isOpen`. `String(['open'])` published a project they all showed as closed.
+test('requests: a project\'s status reads only a string — a list holding \'open\' is no status, so the project is what its isOpen says, flagged; a padded label is trimmed as every reader trimmed it; and L3 now compares the status, a hire included (LB-1b)', async (t) => {
+  if (needDb(t)) return;
+  await asPipeline(async () => {
+    const who = await owner(++tag);
+    const contractor = await owner(++tag);
+    const users = await newRun('users');
+    for (const p of [who, contractor]) {
+      const account = (await db.query('SELECT id FROM accounts WHERE phone = $1', [p])).rows[0].id;
+      await db.query(
+        `INSERT INTO migration_id_map (source_path, entity, entity_id, run_id) VALUES ($1, 'accounts', $2, $3)`,
+        [`users/${p}`, account, users]);
+    }
+    const DOCS = [
+      // A list holding 'open' beside isOpen false: every reader showed it closed, and it was published.
+      ['list-closed', { status: ['open'], isOpen: false }],
+      // The same list beside isOpen true: open, because isOpen says so.
+      ['list-open', { status: ['open'], isOpen: true }],
+      // A label no reader knew: what isOpen says.
+      ['unknown', { status: 'archived', isOpen: false }],
+      // A padded label: trimmed, as all three readers trimmed it, and not flagged.
+      ['padded', { status: ' open ', isOpen: true }],
+      // Open and hired: the hire moves it under way, on the ETL path too, and L3 must expect that.
+      ['hired', { status: 'open', isOpen: true }],
+      // CONTROL: written as the apps write it.
+      ['exact', { status: 'open', isOpen: true }],
+    ];
+    // As the app writes a project: its document id IS its date string, which L3 holds `legacy_key` to.
+    const idOf = Object.fromEntries(DOCS.map(([name], i) => [name, `2026-09-01 10:00:0${i}.000`]));
+    write('*/askedServices', DOCS.map(([name, d]) => ({
+      path: `users/${who}/askedServices/${idOf[name]}`, id: idOf[name],
+      data: { serviceDetails: `مشروع ${name} لقراءة حالته`, location: 'الرياض', services: [],
+              date: idOf[name], ...d },
+    })));
+    write('*/applications', [{
+      path: `users/${who}/askedServices/${idOf.hired}/applications/${contractor}`, id: contractor,
+      data: { message: 'عرض للاختبار', date: '2026-09-02 10:00:00.000', status: 'approved',
+              decidedAt: '2026-09-03 10:00:00.000' },
+    }]);
+    write('users', []);
+    const out = await requests.run({ sql: db, dir, runId: await newRun('*/askedServices'), log: () => {} });
+    assert.deepEqual([out.rows.requests, out.rows.applications, out.flags.get('enum_value_unknown') ?? 0], [DOCS.length, 1, 3],
+      'every project and the hire loaded; three projects whose status was no label the readers knew, once each');
+    const { rows } = await db.query(
+      `SELECT split_part(m.source_path, '/', 4) AS id, r.status::text AS status
+         FROM migration_id_map m JOIN requests r ON r.id = m.entity_id
+        WHERE m.entity = 'requests' AND m.source_path LIKE $1`, [`users/${who}/askedServices/%`]);
+    const nameOf = Object.fromEntries(Object.entries(idOf).map(([name, id]) => [id, name]));
+    assert.deepEqual(Object.fromEntries(rows.map((r) => [nameOf[r.id], r.status])), {
+      exact: 'open', hired: 'inProgress', 'list-closed': 'closed', 'list-open': 'open',
+      padded: 'open', unknown: 'closed',
+    }, 'a list holding a status was read as the status');
+    // The whole answer, not a filtered line: a fidelity verifier says `status is X, source says Y`.
+    const l3 = await requestsMatchSource.run({ sql: db, dir, ran: new Set(['requests']) });
+    assert.deepEqual([l3.ok, l3.counts?.checked, l3.detail ?? []], [true, DOCS.length, []], 'L3 disagreed with the loader');
   });
 });
 
