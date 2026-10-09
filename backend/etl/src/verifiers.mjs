@@ -1341,10 +1341,10 @@ export const complaintsMatchSource = {
       if (r.complainant_name !== (d.complainantName ?? null)) bad.push(`${shape(original)}: complainant name`);
       if (r.subject !== (d.subject ?? null)) bad.push(`${shape(original)}: subject`);
       if (r.details !== (d.details ?? null)) bad.push(`${shape(original)}: details`);
-      // As the app read it (LB-2d), written out rather than imported: a status the app names,
-      // trimmed, and `received` for anything else.
+      // As the app read it (LB-2d), written out rather than imported: a status the app names, EXACTLY
+      // as written (every Firebase reader matched it exactly; rev), and `received` for anything else.
       const statuses = ['received', 'inReview', 'awaitingComplainant', 'appealed', 'resolved', 'rejected', 'withdrawn'];
-      const wantStatus = statuses.includes(enumText(d.status)) ? enumText(d.status) : 'received';
+      const wantStatus = typeof d.status === 'string' && statuses.includes(d.status) ? d.status : 'received';
       if (r.status !== wantStatus) bad.push(`${shape(original)}: status`);
 
       // «الإجراءات التي تمت بشأنها» — the actions taken. A timeline that lost

@@ -76,23 +76,29 @@ export const FLAGS_HERE = ['case_number_unparseable', 'enum_value_unknown'];
 export const COMPLAINT_CATEGORIES = ['ad', 'advertiser', 'service', 'payment', 'privacy', 'other'];
 /**
  * The rest of the register's enums publish nothing — they are between the complainant and the
- * moderators — so they are read as the app and the trigger read them, flagged when unknown (rev):
- * a status the app does not name is `received` (`ComplaintStatus.fromKey`), an action is `none`
- * (`fromKey`, and `onComplaintDecided` maps an unknown one to none), and a timeline entry's actor is
- * the platform (`ComplaintStage.fromJson`). Moderators can type any string as `lastAction`
- * (firestore.rules leaves it unchecked); the rest only the server writes, from closed lists.
+ * moderators — so they are read as the app and the trigger read them, flagged (rev): a status the app
+ * does not name is `received` (`ComplaintStatus.fromKey`), an action is `none` (`fromKey`, and
+ * `onComplaintDecided` maps an unknown one to none), and a timeline entry's actor is the platform
+ * (`ComplaintStage.fromJson`). Moderators can type any string as `lastAction` (firestore.rules checks
+ * only that it is a string of at most 40); the rest only the server writes, from closed lists.
+ *
+ * EXACTLY, NEVER TRIMMED (LB-2d, rev). Every Firebase reader matched these values exactly: the app's
+ * `fromKey` and `isMine` (`actor == 'complainant'`), the tracking page's `publicView`, which decided
+ * the complainant's buttons on the raw status (`OPEN_STATUSES.includes`, `CLOSED_STATUSES.includes`),
+ * and `onComplaintDecided` (`COMPLAINT_ACTIONS.includes`). So a padded ` resolved ` showed as received
+ * and offered no appeal; trimmed, it would load closed and appealable. Every value is listed in
+ * `exact`, so a padded one falls back like any other unknown, flagged.
  */
-const COMPLAINT_STATUS = {
-  values: ['received', 'inReview', 'awaitingComplainant', 'appealed', 'resolved', 'rejected', 'withdrawn'],
-  fallback: 'received',
-};
-const COMPLAINT_ACTION = {
-  values: ['underStudy', 'clarificationRequested', 'adCorrected', 'adRemoved', 'advertiserWarned', 'advertiserSuspended',
-           'listingLicenceChecked', 'refunded', 'platformFixed', 'referredToAuthority', 'noViolationFound', 'outOfScope',
-           'duplicate', 'none'],
-  fallback: 'none',
-};
-const COMPLAINT_ACTOR = { values: ['platform', 'complainant'], fallback: 'platform' };
+const STATUSES = ['received', 'inReview', 'awaitingComplainant', 'appealed', 'resolved', 'rejected', 'withdrawn'];
+const ACTIONS = ['underStudy', 'clarificationRequested', 'adCorrected', 'adRemoved', 'advertiserWarned', 'advertiserSuspended',
+                 'listingLicenceChecked', 'refunded', 'platformFixed', 'referredToAuthority', 'noViolationFound', 'outOfScope',
+                 'duplicate', 'none'];
+const ACTORS = ['platform', 'complainant'];
+const COMPLAINT_STATUS = { values: STATUSES, fallback: 'received', exact: STATUSES };
+const COMPLAINT_ACTION = { values: ACTIONS, fallback: 'none', exact: ACTIONS };
+const COMPLAINT_ACTOR = { values: ACTORS, fallback: 'platform', exact: ACTORS };
+/** Whether the row holds the document's value exactly as written: an absent value never is. */
+const asWritten = (read, value) => typeof value === 'string' && read.value === value;
 export async function run({ sql, dir, runId, log }) {
   const done = await alreadyLoaded(sql, 'complaints');
   const docs = load(source, dir).filter((d) => !done.has(d.path));
@@ -136,7 +142,11 @@ export async function run({ sql, dir, runId, log }) {
     const status = readEnum(COMPLAINT_STATUS, data.status);
     const lastAction = readEnum(COMPLAINT_ACTION, data.lastAction);
     // Counted once per complaint, after its timeline, whose entries are read the same way.
-    let enumsUnknown = status.unknown || lastAction.unknown;
+    // Flagged whenever the row does not hold what the document held, an ABSENT value included: the
+    // server writes every one of these at every step. Except `lastAction`, which the intake leaves
+    // out until the first decision, so a complaint without one is simply undecided.
+    let enumsUnknown = !asWritten(status, data.status)
+      || (data.lastAction !== undefined && data.lastAction !== null && !asWritten(lastAction, data.lastAction));
     const { rows: [dig] } = await sql.query(
       `SELECT complaint_digest($1,$2,$3,$4::complaint_category,$5,$6,$7,$8) AS v`,
       [data.complainantName ?? '', data.complainantPhone ?? '', data.complainantEmail ?? '',
@@ -207,10 +217,12 @@ export async function run({ sql, dir, runId, log }) {
                         'partial_document');
         continue;
       }
-      const tStatus = readEnum(COMPLAINT_STATUS, t.status || status.value);
+      // A stage with no status is received, as the app showed it (`ComplaintStatus.fromKey`), not the
+      // complaint's status: the record of what was done does not borrow a later state (rev, LB-2d).
+      const tStatus = readEnum(COMPLAINT_STATUS, t.status);
       const tAction = readEnum(COMPLAINT_ACTION, t.action);
       const tActor = readEnum(COMPLAINT_ACTOR, t.actor);
-      if (tStatus.unknown || tAction.unknown || tActor.unknown) enumsUnknown = true;
+      if (!asWritten(tStatus, t.status) || !asWritten(tAction, t.action) || !asWritten(tActor, t.actor)) enumsUnknown = true;
       await insertRow(sql, 'complaint_timeline', {
         complaint_id: row.id, ordinal: ++n,
         status: tStatus.value, action: tAction.value,

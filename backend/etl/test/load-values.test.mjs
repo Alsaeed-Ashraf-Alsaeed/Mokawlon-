@@ -1076,16 +1076,18 @@ test('requests: a hire leaves a still-pending rival as the source left it, in ei
 // the register's provability hash, and only the intake writes it, from a closed list: one outside
 // that list stops the load, and says which complaint and which value (rev).
 const COMPLAINT = (n, over = {}) => ({
-  path: `complaints/MK-2026-00010${n}-ABC${'DEFGH'[n]}`, id: `MK-2026-00010${n}-ABC${'DEFGH'[n]}`,
-  data: { caseNumber: `MK-2026-00010${n}-ABC${'DEFGH'[n]}`, complainantName: 'مشتكٍ للاختبار',
+  path: `complaints/MK-2026-00010${n}-ABC${'DEFGHJK'[n]}`, id: `MK-2026-00010${n}-ABC${'DEFGHJK'[n]}`,
+  data: { caseNumber: `MK-2026-00010${n}-ABC${'DEFGHJK'[n]}`, complainantName: 'مشتكٍ للاختبار',
           complainantPhone: phone(80 + n), category: 'ad', subject: 'إعلان مخالف للاختبار',
           details: 'تفاصيل الشكوى المقدمة للاختبار', source: 'web',
           createdAt: '2026-09-01T10:00:00Z', dueAt: '2026-09-15T10:00:00Z', ...over },
 });
-test('complaints: a status, an action and an actor load as the app read them, flagged when unknown; nothing stops the load (LB-2d)', async (t) => {
+test('complaints: a status, an action and an actor load as the app read them — exactly, never trimmed — flagged when unknown, padded or absent; nothing stops the load (LB-2d; rev)', async (t) => {
   if (needDb(t)) return;
   await asPipeline(async () => {
+    const signer = await owner(7);
     const DOCS = [
+      // A padded status: every Firebase reader matched it exactly, so the app showed received.
       COMPLAINT(1, { status: ' inReview ', lastAction: 'underStudy', timeline: [
         { status: 'received', action: 'none', actor: 'complainant', at: '2026-09-01T10:00:00Z' },
         { status: 'inReview', action: 'called them', actor: 'moderator', at: '2026-09-02T10:00:00Z' },
@@ -1093,27 +1095,50 @@ test('complaints: a status, an action and an actor load as the app read them, fl
       COMPLAINT(2, { status: 'escalated', lastAction: 'phoned the advertiser' }),
       // An unknown status and an unknown timeline entry on one complaint: counted once, for the complaint.
       COMPLAINT(3, { status: 'escalated', timeline: [{ status: 'received', action: 'none', actor: 'auditor' }] }),
+      // A padded action, and a padded complainant on a stage that names a signer: it loads as the
+      // platform's, as the app showed it (`isMine` false), so the stage's signer may stay (rev).
+      COMPLAINT(4, { status: 'resolved', lastAction: ' adRemoved ', timeline: [
+        { status: 'received', action: 'none', actor: 'platform', at: '2026-09-01T10:00:00Z', by: '' },
+        { status: 'inReview', action: 'none', actor: ' complainant ', at: '2026-09-04T10:00:00Z', by: signer },
+      ] }),
+      // ONLY a stage with no status, on a resolved complaint: received, as the app showed it, and the
+      // absence alone is flagged (rev).
+      COMPLAINT(5, { status: 'resolved', lastAction: 'adRemoved', timeline: [
+        { status: 'received', action: 'none', actor: 'platform', at: '2026-09-01T10:00:00Z', by: '' },
+        { action: 'adRemoved', actor: 'platform', at: '2026-09-03T10:00:00Z', by: '' },
+      ] }),
+      // CONTROL: written as the server writes, and undecided (no last action yet): not flagged.
+      COMPLAINT(6, { status: 'inReview', timeline: [
+        { status: 'received', action: 'none', actor: 'platform', at: '2026-09-01T10:00:00Z', by: '' },
+      ] }),
     ];
     write('complaints', DOCS);
     const out = await complaints.run({ sql: db, dir, runId: await newRun('complaints'), log: () => {} });
     assert.equal(out.loaded, DOCS.length, 'every complaint loaded, and none stopped the load: ' + JSON.stringify(out));
-    assert.equal(out.flags.get('enum_value_unknown'), 3,
-      'once per complaint: the first for its second timeline entry, the second for itself, the third for both');
+    assert.equal(out.flags.get('enum_value_unknown'), 5,
+      'once per complaint, for the first five; the sixth is written as the server writes and is not flagged');
     const { rows } = await db.query(
       `SELECT c.case_number, c.status::text AS status, c.last_action::text AS action,
-              (SELECT json_agg(json_build_object('s', t.status, 'a', t.action, 'by', t.actor) ORDER BY t.ordinal)
+              (SELECT json_agg(json_build_object('s', t.status, 'a', t.action, 'by', t.actor, 'signed', t.by_id IS NOT NULL)
+                         ORDER BY t.ordinal)
                  FROM complaint_timeline t WHERE t.complaint_id = c.id) AS timeline
          FROM complaints c WHERE c.case_number = ANY($1) ORDER BY 1`, [DOCS.map((d) => d.id)]);
+    const stage = (s, a, by, signed = false) => ({ s, a, by, signed });
     assert.deepEqual(rows, [
-      { case_number: DOCS[0].id, status: 'inReview', action: 'underStudy',
-        timeline: [{ s: 'received', a: 'none', by: 'complainant' }, { s: 'inReview', a: 'none', by: 'platform' }] },
+      { case_number: DOCS[0].id, status: 'received', action: 'underStudy',
+        timeline: [stage('received', 'none', 'complainant'), stage('inReview', 'none', 'platform')] },
       { case_number: DOCS[1].id, status: 'received', action: 'none', timeline: null },
-      { case_number: DOCS[2].id, status: 'received', action: 'none', timeline: [{ s: 'received', a: 'none', by: 'platform' }] },
+      { case_number: DOCS[2].id, status: 'received', action: 'none', timeline: [stage('received', 'none', 'platform')] },
+      { case_number: DOCS[3].id, status: 'resolved', action: 'none',
+        timeline: [stage('received', 'none', 'platform'), stage('inReview', 'none', 'platform', true)] },
+      { case_number: DOCS[4].id, status: 'resolved', action: 'adRemoved',
+        timeline: [stage('received', 'none', 'platform'), stage('received', 'adRemoved', 'platform')] },
+      { case_number: DOCS[5].id, status: 'inReview', action: 'none', timeline: [stage('received', 'none', 'platform')] },
     ]);
-    // L7 expects the status as the app read it, written out on its own: no status complaint here.
+    // L7 expects the status as the app read it, written out on its own, and finds nothing to refuse.
     const l7 = await complaintsMatchSource.run({ sql: db, dir, ran: new Set(['complaints']) });
-    assert.ok(l7.counts?.checked >= DOCS.length, 'CONTROL: L7 read the complaints: ' + JSON.stringify(l7.counts));
-    assert.deepEqual((l7.detail ?? []).filter((line) => /: status$/.test(line)), [], 'L7 refused a status as the app read it');
+    assert.deepEqual({ ok: l7.ok, checked: l7.counts?.checked, detail: l7.detail ?? [] },
+                     { ok: true, checked: DOCS.length, detail: [] });
   });
 });
 
