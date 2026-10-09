@@ -18,7 +18,7 @@ import { placeResolver } from '../place.mjs';
 import { slugify } from '../slug.mjs';
 import { parseDate } from './accounts.mjs';
 import { UNDATED_PHOTO_AT } from './contractors.mjs';
-import { readEnum, MODERATION_STATUS } from '../enum-read.mjs';
+import { readEnum, readBool, MODERATION_STATUS } from '../enum-read.mjs';
 import { statedPrice } from '../price.mjs';
 
 export const id = 'properties';
@@ -36,6 +36,7 @@ export const REASONS_HERE = ['orphan_advert',
                              'location_unresolved'];
 
 export const FLAGS_HERE = [
+  'boolean_value_coerced',
   'city_unmapped',
   'district_unmapped',
   'enum_value_unknown',
@@ -149,6 +150,11 @@ export async function run({ sql, dir, runId, log }) {
     if (asFirebaseReadIt('status', data.status).unknown || dealStatus.unknown || role.unknown) {
       onceKept.push(() => q.flag('enum_value_unknown'));
     }
+    // The switch and REGA's dispute flag, read as both apps read them (`asBool`): `0` and "false" are
+    // off, "true" is a dispute (rev, LB-1b).
+    const active = readBool(data.isActive, true);
+    const disputes = readBool(data.hasDisputes, false);
+    if (active.unknown || disputes.unknown) onceKept.push(() => q.flag('boolean_value_coerced'));
     const reviewer = byPhone.get(data.reviewedBy) ?? null;
     const recorded = parseDate(data.reviewedAt);
     const needsTime = reviewer !== null || status !== 'pending';
@@ -182,14 +188,14 @@ export async function run({ sql, dir, runId, log }) {
       ad_license_expiry: parseDate(data.adLicenseExpiry),
       fal_license_number: data.falLicenseNumber || null,
       extra_license_number: data.extraLicenseNumber || null,
-      has_disputes: data.hasDisputes === true,
+      has_disputes: disputes.value,
       rights_notes: data.rightsNotes || null,
       status,
       deal_status: dealStatus.value,
       review_note: data.reviewNote || null,
       reviewed_at: reviewedAt,
       reviewed_by: reviewer,
-      is_active: data.isActive !== false,
+      is_active: active.value,
       posted_at: posted, legacy_date_text: data.date ?? null,
       expires_at: parseDate(data.expiresAt),
     };

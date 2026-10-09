@@ -491,7 +491,7 @@ export const contractorsMatchSource = {
       // directory, and `firestore.rules:618` refuses exactly that.
       if (d.wasCustomer !== false) bad.push(`${shape(doc.path)}: a profile for an account that is not a contractor`);
 
-      if (r.is_available !== (d.isAvailable !== false))
+      if (r.is_available !== asBoolRule(d.isAvailable, true))
         bad.push(`${shape(doc.path)}: is_available disagrees with the source`);
       if (Number(r.rating_count) !== Number(d.ratingCount ?? 0))
         bad.push(`${shape(doc.path)}: rating_count is ${r.rating_count}, source says ${d.ratingCount}`);
@@ -1100,11 +1100,16 @@ export const requestsMatchSource = fidelity({
   compare: (r, d) => [
     ['legacy_key', r.legacy_key, d.date ?? null],
     // The status publishes a project, and nothing compared it (LB-1b). Written out beside the
-    // loader's `statusOf`: a string the readers knew, trimmed, else what `isOpen` says. A hire then
-    // moves an open project under way, which `application_approval` does on the ETL path too.
-    ['status', r.status, ((want) => (r.hired === true && want === 'open' ? 'inProgress' : want))(
-      ['pending', 'open', 'inProgress', 'completed', 'closed', 'rejected'].includes(enumText(d.status))
-        ? enumText(d.status) : d.isOpen === true ? 'open' : 'closed')],
+    // loader's `statusOf`: a string the readers knew, trimmed, else what `isOpen` says, read as both apps
+    // read it (absent as open). The boards filtered on `isOpen`, so a status of open beside an explicit
+    // `isOpen` that says not loads closed (rev, LB-1b). A hire then moves an open project under way,
+    // which `application_approval` does on the ETL path too.
+    ['status', r.status, ((written, open) => {
+      const known = ['pending', 'open', 'inProgress', 'completed', 'closed', 'rejected'].includes(written);
+      let want = known ? written : open ? 'open' : 'closed';
+      if (known && want === 'open' && d.isOpen !== undefined && d.isOpen !== null && !open) want = 'closed';
+      return r.hired === true && want === 'open' ? 'inProgress' : want;
+    })(enumText(d.status), asBoolRule(d.isOpen, true))],
     ['details', r.details, String(d.serviceDetails ?? '').slice(0, 4000)],
     ['is_urgent', r.is_urgent, d.isUrgent === true],
     // `budget_min` is NOT NULL with a default, so an absent source budget
@@ -1147,7 +1152,7 @@ export const propertiesMatchSource = fidelity({
      typeof d.price === 'number' && d.price > 0 ? d.price : null],
     // REGA asks about this one by name.
     ['ad_license_number', r.ad_license_number ?? '', d.adLicenseNumber ?? ''],
-    ['has_disputes', r.has_disputes, d.hasDisputes === true],
+    ['has_disputes', r.has_disputes, asBoolRule(d.hasDisputes, false)],
     ['images', r.images, (d.images ?? []).filter((u) => typeof u === 'string' && u).length],
     ['slug is real', r.slug?.startsWith('pending-') ? 'placeholder' : 'ok', 'ok'],
   ],
@@ -1213,7 +1218,7 @@ export const listingsMatchSource = fidelity({
       // The one wire name that is not its enum label (`new` → `isNew`), written out here
       // rather than read from the loader's ENUM_WIRE; anything else unknown loads NULL.
       ['condition', r.condition,
-       Object.hasOwn(CONDITION_LABEL, d.condition ?? '') ? CONDITION_LABEL[d.condition] : null],
+       typeof d.condition === 'string' && Object.hasOwn(CONDITION_LABEL, d.condition) ? CONDITION_LABEL[d.condition] : null],
       // Zero is «السعر عند الطلب» on Firestore and NULL here; see L4's note.
       // Words that parse set the number (listings_check5); `price_text` is compared above.
       ['price', r.price === null ? null : Number(r.price),
@@ -1263,7 +1268,7 @@ export const adsMatchSource = fidelity({
     // clock is behind the database's by more than the load takes — an advert expiring inside
     // the skew is swept, read here as not sweepable, and the load FAILS: closed and loud.
     ['is_active', r.is_active,
-     d.isActive === false ? false
+     asBoolRule(d.isActive, true) === false ? false
        : (r.status === 'approved' && r.expires_at !== null && r.expires_at !== undefined
           && new Date(r.expires_at).getTime() <= Date.now() ? r.is_active : true)],
     ['price_text', r.price_text ?? '', d.price ?? ''],
@@ -1557,6 +1562,13 @@ const instant = (v) => {
 // An enum's text, as the loaders read it (`enum-read.mjs`): a string trimmed, and nothing for anything
 // else, so a list holding a label is not that label (LB-1b). Written here, not imported.
 const enumText = (v) => (typeof v === 'string' ? v.trim() : '');
+/** A boolean as both apps' `asBool` read it, written out here rather than imported (LB-1b). */
+const asBoolRule = (v, fallback) => {
+  if (typeof v === 'boolean') return v;
+  if (typeof v === 'number') return Number.isFinite(v) ? v !== 0 : fallback;
+  const words = typeof v === 'string' ? v.trim().toLowerCase() : '';
+  return words === 'true' ? true : words === 'false' ? false : fallback;
+};
 const quoteBounded = (v, max) => {
   const n = typeof v === 'number' ? v : typeof v === 'boolean' ? Number(v)
     : typeof v === 'string' && v.trim() !== '' ? Number(v.trim()) : 0;

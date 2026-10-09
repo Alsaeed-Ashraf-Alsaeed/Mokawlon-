@@ -32,5 +32,23 @@ export function readEnum({ values, fallback, exact = [] }, value) {
   return { value: fallback, unknown: raw !== '' };
 }
 
+/**
+ * A Firestore boolean, read the way both apps read it: `asBool` (mobile-app json_parsing.dart, webapp
+ * parse.ts). A boolean as itself; a finite number as `!= 0`; the words `true` and `false`, trimmed, in any
+ * case; and the field's own fallback for anything else, absent included. `unknown`: present and not a
+ * boolean, so it loaded as the apps read it rather than as written, which the caller flags.
+ *
+ * `!== false` read `0` and "false" as TRUE, so an advert, a property or a listing its owner had switched
+ * off was published, and a contractor both apps showed closed for work showed as available (rev, LB-1b).
+ * parse.ts records such encodings in production, with `isAvailable: 0` as its example.
+ */
+export function readBool(value, fallback) {
+  if (value === undefined || value === null) return { value: fallback, unknown: false };
+  if (typeof value === 'boolean') return { value, unknown: false };
+  if (typeof value === 'number') return { value: Number.isFinite(value) ? value !== 0 : fallback, unknown: true };
+  const words = typeof value === 'string' ? value.trim().toLowerCase() : '';
+  return { value: words === 'true' ? true : words === 'false' ? false : fallback, unknown: true };
+}
+
 /** The moderation status every moderated board shares (`moderation_status`), approval exact. */
 export const MODERATION_STATUS = { values: ['pending', 'approved', 'rejected'], fallback: 'pending', exact: ['approved'] };

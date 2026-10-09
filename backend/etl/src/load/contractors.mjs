@@ -12,6 +12,7 @@
 // matches no filter.
 import { load } from '../verifiers.mjs';
 import { Quarantine } from '../quarantine.mjs';
+import { readBool } from '../enum-read.mjs';
 import { parseDate } from './accounts.mjs';
 import { alreadyLoaded } from '../insert.mjs';
 import { placeResolver } from '../place.mjs';
@@ -36,7 +37,7 @@ export const REASONS_HERE = ['third_party_number_redacted', 'account_not_loaded'
                              // like any other, so they must be cleared like any other.
                              'customer', 'no_was_customer_flag'];
 
-export const FLAGS_HERE = ['counter_disagrees', 'criterion_dropped', 'duplicate_dropped', 'field_truncated', 'partial_document',
+export const FLAGS_HERE = ['boolean_value_coerced', 'counter_disagrees', 'criterion_dropped', 'duplicate_dropped', 'field_truncated', 'partial_document',
                            'unknown_trade'];
 const MAX_TRADES = 20;
 /** `review_criterion` (0015): the four the app shows, by name. */
@@ -170,13 +171,16 @@ export async function run({ sql, dir, runId, log }) {
     const rated = Number.isInteger(ratingCount) && ratingCount > 0 && Number.isFinite(ratingAvg)
       && ratingAvg >= 1 && ratingAvg <= 5 && ratingSum <= 99999999.99;
     if (ratingCount !== 0 && !rated) q.flag('counter_disagrees');
+    // Open for work, read as both apps read it (`asBool`): `0` and "false" are closed (rev, LB-1b).
+    const available = readBool(data.isAvailable, true);
+    if (available.unknown) q.flag('boolean_value_coerced');
     await sql.query(
       `INSERT INTO contractor_profiles (
          account_id, is_available, hourly_rate_text, rating_count, rating_sum,
          rating_avg, rating_score, quote_responses, quote_response_minutes, services_freetext)
        VALUES ($1,$2,$3,$4,$5,$6,rating_score($4::int, $6::numeric),$7,$8,$9)`,
       [account,
-       data.isAvailable !== false,
+       available.value,
        rateText(data.hourlyRate, q),
        // Every one of these is 0 across all 3,053 documents that have them —
        // nobody has ever been rated. Carried anyway rather than defaulted,

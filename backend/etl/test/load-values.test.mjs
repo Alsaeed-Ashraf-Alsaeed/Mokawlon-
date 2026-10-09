@@ -1403,6 +1403,161 @@ test('requests: a project\'s status reads only a string — a list holding \'ope
   });
 });
 
+// ## A true-or-false field reads as both apps read it (rev, LB-1b)
+//
+// Both apps read these through `asBool`: a boolean as itself, a finite number as `!= 0`, the words
+// trimmed in any case, and the field's default for anything else. The loaders read `!== false`, so `0`
+// and "false" loaded ON: an advert its owner switched off was published, and a contractor both apps
+// showed closed for work showed as available. And `=== true` read a dispute written "true" as none.
+// Each verifier's written-out rule is asked about the very row the loader wrote.
+const tupleOf = (verifier, row, doc, key) => {
+  const hit = verifier.compare(row, doc.data, doc).find(([k]) => k === key);
+  assert.ok(hit, `${verifier.id} compares no ${key}`);
+  return hit;
+};
+
+test('boards: a switch reads as both apps read it — 0 and "false" are off, "true" is on — a dispute written "true" is a dispute, and a list is no wire name; each flagged once per advert, and the verifiers agree (LB-1b; rev)', async (t) => {
+  if (needDb(t)) return;
+  await asPipeline(async () => {
+    const who = await owner(++tag);
+    const P = [['p-zero', { isActive: 0 }], ['p-words', { isActive: ' FALSE ' }], ['p-yes', { isActive: 'true' }],
+               ['p-disputed', { hasDisputes: 'true' }], ['p-control', { isActive: true }]];
+    const pDocs = P.map(([id, over]) => ({ path: `properties/${id}`, id, data: { ...LOADERS.properties.data(who, id), ...over } }));
+    write('properties', pDocs);
+    const props = await properties.run({ sql: db, dir, runId: await newRun('properties'), log: () => {} });
+    assert.deepEqual([props.loaded, props.flags.get('boolean_value_coerced') ?? 0], [P.length, 4],
+      'every property loaded; four held something other than a boolean');
+    const { rows: pRows } = await db.query(
+      'SELECT legacy_key, is_active, has_disputes FROM properties WHERE legacy_key = ANY($1)', [P.map(([id]) => id)]);
+    const pBy = Object.fromEntries(pRows.map((r) => [r.legacy_key, r]));
+    assert.deepEqual(Object.fromEntries(P.map(([id]) => [id, [pBy[id].is_active, pBy[id].has_disputes]])), {
+      'p-zero': [false, false], 'p-words': [false, false], 'p-yes': [true, false],
+      'p-disputed': [true, true], 'p-control': [true, false],
+    }, 'a switch or a dispute was not read as the apps read it');
+    for (const doc of pDocs) {
+      const [, actual, want] = tupleOf(propertiesMatchSource, pBy[doc.id], doc, 'has_disputes');
+      assert.equal(actual, want, `L4's has_disputes disagrees with the loader on ${doc.id}`);
+    }
+
+    const L = [['l-zero', { isActive: 0 }], ['l-words', { isActive: 'false' }], ['l-control', {}],
+               // A list holding a wire name is none: `['sold']` once loaded sold; now it is unstated, the column's default.
+               ['l-list', { condition: ['new'], dealStatus: ['sold'] }]];
+    const lDocs = L.map(([id, over]) => ({ path: `listings/${id}`, id, data: { ...LOADERS.listings.data(who, id), ...over } }));
+    write('listings', lDocs);
+    // A good no listing claims, switched off with a 0, as parse.ts says production holds.
+    const good = { path: `users/${who}/goods/g-zero`, id: 'g-zero',
+                   data: { name: 'سلعة موقوفة', price: 10, location: 'الرياض', date: '2026-09-01 10:00:00.000', isAvailable: 0 } };
+    write('*/goods', [good]);
+    const board = await listings.run({ sql: db, dir, runId: await newRun('listings'), log: () => {} });
+    assert.deepEqual([board.loaded, board.flags.get('boolean_value_coerced') ?? 0, board.flags.get('enum_value_unknown') ?? 0],
+      [L.length + 1, 3, 1], 'every listing and the good loaded; three switches, and one listing whose wire values were lists');
+    const { rows: lRows } = await db.query(
+      `SELECT m.source_path, l.is_active, l.condition::text AS condition, l.deal_status::text AS deal_status
+         FROM listings l JOIN migration_id_map m ON m.entity_id = l.id AND m.entity = 'listings'
+        WHERE m.source_path = ANY($1)`, [[...lDocs, good].map((d) => d.path)]);
+    const lBy = Object.fromEntries(lRows.map((r) => [r.source_path, r]));
+    assert.deepEqual([...lDocs, good].map((d) => lBy[d.path].is_active), [false, false, true, true, false],
+      'a switch, a good\'s included, was not read as the apps read it');
+    assert.deepEqual([lBy['listings/l-list'].condition, lBy['listings/l-list'].deal_status], [null, 'available'],
+      'a list matched a wire name: unstated, the condition is NULL and the deal status the column\'s default');
+    const [, cActual, cWant] = tupleOf(listingsMatchSource, lBy['listings/l-list'], lDocs[3], 'condition');
+    assert.equal(cActual, cWant, 'L5 read a list as a condition');
+
+    const A = [['a-zero', { isActive: 0 }], ['a-words', { isActive: 'FALSE' }], ['a-control', {}]];
+    const aDocs = A.map(([id, over]) => ({ path: `sponsoredAds/${id}`, id,
+      data: { publisherPhone: who, title: `إعلان ${id} للاختبار`, details: 'تفاصيل', location: 'الرياض', status: 'pending', ...over } }));
+    write('sponsoredAds', aDocs);
+    const adv = await ads.run({ sql: db, dir, runId: await newRun('sponsoredAds'), log: () => {} });
+    assert.deepEqual([adv.loaded, adv.flags.get('boolean_value_coerced') ?? 0], [A.length, 2], 'two adverts held something other than a boolean');
+    const { rows: aRows } = await db.query(
+      `SELECT m.source_path, a.is_active, a.status::text AS status, a.expires_at
+         FROM sponsored_ads a JOIN migration_id_map m ON m.entity_id = a.id AND m.entity = 'sponsored_ads'
+        WHERE m.source_path = ANY($1)`, [aDocs.map((d) => d.path)]);
+    const aBy = Object.fromEntries(aRows.map((r) => [r.source_path, r]));
+    assert.deepEqual(aDocs.map((d) => aBy[d.path].is_active), [false, false, true], 'an advert\'s switch was not read as the apps read it');
+    for (const doc of aDocs) {
+      const [, actual, want] = tupleOf(adsMatchSource, aBy[doc.path], doc, 'is_active');
+      assert.equal(actual, want, `L6's is_active disagrees with the loader on ${doc.id}`);
+    }
+  });
+});
+
+test('contractors: open for work reads as both apps read it — 0 and "False" are closed, 1 is open — flagged once each, and the profile verifier agrees (LB-1b; rev)', async (t) => {
+  if (needDb(t)) return;
+  await asPipeline(async () => {
+    const users = await newRun('users');
+    const PEOPLE = [['c-zero', { isAvailable: 0 }], ['c-words', { isAvailable: 'False' }], ['c-one', { isAvailable: 1 }],
+                    ['c-control', { isAvailable: true }]];
+    const phones = {};
+    for (const [id] of PEOPLE) {
+      phones[id] = await owner(++tag);
+      const account = (await db.query('SELECT id FROM accounts WHERE phone = $1', [phones[id]])).rows[0].id;
+      await db.query(
+        `INSERT INTO migration_id_map (source_path, entity, entity_id, run_id) VALUES ($1, 'accounts', $2, $3)`,
+        [`users/${phones[id]}`, account, users]);
+    }
+    write('users', PEOPLE.map(([id, over]) => ({ path: `users/${phones[id]}`, id: phones[id],
+                                                 data: { name: 'مقاول للاختبار', wasCustomer: false, ...over } })));
+    const out = await contractors.run({ sql: db, dir, runId: await newRun('users'), log: () => {} });
+    assert.deepEqual([out.loaded, out.flags.get('boolean_value_coerced') ?? 0], [PEOPLE.length, 3],
+      'every contractor loaded; three held something other than a boolean');
+    const { rows } = await db.query(
+      `SELECT a.phone, p.is_available FROM contractor_profiles p JOIN accounts a ON a.id = p.account_id WHERE a.phone = ANY($1)`,
+      [Object.values(phones)]);
+    const by = Object.fromEntries(rows.map((r) => [r.phone, r.is_available]));
+    assert.deepEqual(PEOPLE.map(([id]) => by[phones[id]]), [false, false, true, true],
+      'open for work was not read as the apps read it');
+    const l2 = await contractorsMatchSource.run({ sql: db, dir, ran: new Set(['contractors']) });
+    assert.deepEqual((l2.detail ?? []).filter((line) => /is_available/.test(line)), [], 'the profile verifier disagrees on is_available');
+  });
+});
+
+test('requests: isOpen reads as both apps read it, absent as OPEN; and where status and an explicit isOpen disagree on openness, isOpen — the boards\' field — decides: a status of open beside isOpen false loads closed; each flagged, and L3 agrees (LB-1b; rev)', async (t) => {
+  if (needDb(t)) return;
+  await asPipeline(async () => {
+    const who = await owner(++tag);
+    const account = (await db.query('SELECT id FROM accounts WHERE phone = $1', [who])).rows[0].id;
+    await db.query(
+      `INSERT INTO migration_id_map (source_path, entity, entity_id, run_id) VALUES ($1, 'accounts', $2, $3)`,
+      [`users/${who}`, account, await newRun('users')]);
+    const DOCS = [
+      // No label any reader knew, and no isOpen: every reader showed it OPEN (absent reads as true).
+      ['unread-absent', { status: 'archived' }],
+      // No label, and isOpen in words: closed, as the words say.
+      ['unread-words', { status: 'archived', isOpen: 'false' }],
+      // Open by status, not by isOpen: on no open board in Firebase, so it loads closed.
+      ['open-not-open', { status: 'open', isOpen: false }],
+      // Closed by status, open by isOpen: it loads as its status, which hides, flagged.
+      ['closed-but-open', { status: 'closed', isOpen: true }],
+      // Open both ways, isOpen as a number: open, and flagged for the number alone.
+      ['open-one', { status: 'open', isOpen: 1 }],
+      // CONTROL: written as the apps write it.
+      ['control', { status: 'open', isOpen: true }],
+    ];
+    const idOf = Object.fromEntries(DOCS.map(([name], i) => [name, `2026-09-02 10:00:0${i}.000`]));
+    write('*/askedServices', DOCS.map(([name, d]) => ({
+      path: `users/${who}/askedServices/${idOf[name]}`, id: idOf[name],
+      data: { serviceDetails: `مشروع ${name} لقراءة انفتاحه`, location: 'الرياض', services: [], date: idOf[name], ...d },
+    })));
+    write('*/applications', []);
+    write('users', []);
+    const out = await requests.run({ sql: db, dir, runId: await newRun('*/askedServices'), log: () => {} });
+    assert.deepEqual(['enum_value_unknown', 'boolean_value_coerced', 'project_open_disagreed'].map((f) => out.flags.get(f) ?? 0),
+      [2, 2, 2], 'two unread statuses, two isOpen values that were not booleans, two disagreements');
+    const { rows } = await db.query(
+      `SELECT split_part(m.source_path, '/', 4) AS id, r.status::text AS status
+         FROM migration_id_map m JOIN requests r ON r.id = m.entity_id
+        WHERE m.entity = 'requests' AND m.source_path LIKE $1`, [`users/${who}/askedServices/%`]);
+    const nameOf = Object.fromEntries(Object.entries(idOf).map(([name, id]) => [id, name]));
+    assert.deepEqual(Object.fromEntries(rows.map((r) => [nameOf[r.id], r.status])), {
+      'unread-absent': 'open', 'unread-words': 'closed', 'open-not-open': 'closed', 'closed-but-open': 'closed',
+      'open-one': 'open', control: 'open',
+    }, 'a project\'s openness was not read as the boards read it');
+    const l3 = await requestsMatchSource.run({ sql: db, dir, ran: new Set(['requests']) });
+    assert.deepEqual([l3.ok, l3.counts?.checked, l3.detail ?? []], [true, DOCS.length, []], 'L3 disagreed with the loader');
+  });
+});
+
 // ## The finder the licence_incomplete flag prints is run as printed (LB; rev)
 //
 // The owner decided (8 October 2026) that nobody is told automatically: when the count is above

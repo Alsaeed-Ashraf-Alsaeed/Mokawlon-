@@ -13,7 +13,7 @@ import { placeResolver } from '../place.mjs';
 import { slugify } from '../slug.mjs';
 import { parseDate } from './accounts.mjs';
 import { UNDATED_PHOTO_AT } from './contractors.mjs';
-import { readEnum, MODERATION_STATUS } from '../enum-read.mjs';
+import { readEnum, readBool, MODERATION_STATUS } from '../enum-read.mjs';
 
 export const id = 'ads';
 export const source = 'sponsoredAds';
@@ -30,6 +30,7 @@ export const REASONS_HERE = ['orphan_advert', 'services_overflow',
                              'location_unresolved'];
 
 export const FLAGS_HERE = [
+  'boolean_value_coerced',
   'city_unmapped',
   'contact_phone_unusable',
   'enum_value_unknown',
@@ -97,6 +98,9 @@ export async function run({ sql, dir, runId, log }) {
     const status = readEnum(MODERATION_STATUS, data.status);
     const kind = readEnum(AD_KIND, data.kind);
     if (status.unknown || kind.unknown) q.flag('enum_value_unknown');
+    // The switch, read as both apps read it (`asBool`): `0` and "false" are off (rev, LB-1b).
+    const active = readBool(data.isActive, true);
+    if (active.unknown) q.flag('boolean_value_coerced');
     // An APPROVED advert needs a review time (`status <> 'approved' OR reviewed_at IS NOT NULL`, 0100),
     // and Firestore may hold none. The posting time stands in, the earliest the review can have been,
     // and with no readable posting date 1 January 2000; flagged, as the properties loader does.
@@ -121,7 +125,7 @@ export async function run({ sql, dir, runId, log }) {
       // the same claim.
       price_text: data.price || null,
       status: status.value,
-      is_active: data.isActive !== false,
+      is_active: active.value,
       review_note: data.reviewNote || null,
       reviewed_at: reviewedAt,
       reviewed_by: byPhone.get(data.reviewedBy) ?? null,

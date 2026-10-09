@@ -29,7 +29,7 @@ import { placeResolver } from '../place.mjs';
 import { slugify } from '../slug.mjs';
 import { parseDate } from './accounts.mjs';
 import { UNDATED_PHOTO_AT } from './contractors.mjs';
-import { readEnum, MODERATION_STATUS } from '../enum-read.mjs';
+import { readEnum, readBool, MODERATION_STATUS } from '../enum-read.mjs';
 import { statedPrice } from '../price.mjs';
 
 export const id = 'listings';
@@ -53,6 +53,7 @@ export const REASONS_HERE = ['orphan_advert', 'good_already_a_listing',
                              'location_unresolved'];
 
 export const FLAGS_HERE = [
+  'boolean_value_coerced',
   'city_unmapped',
   'contact_phone_unusable',
   'delivery_disagrees',
@@ -144,7 +145,8 @@ export function normaliseGood(g) {
     priceText: typeof d.price === 'string' ? d.price : null,
     city: d.location, images: d.imagesUrl ? [d.imagesUrl] : [],
     date: d.date, status: 'pending',
-    isActive: d.isAvailable !== false,
+    // Raw: `insertOne` reads it as both apps read a good's `isAvailable` (`asBool`), and flags it (LB-1b).
+    isActive: d.isAvailable,
     specs: { migrated: true },
     legacySlug: `${owner}__${g.id}`,
   };
@@ -213,13 +215,19 @@ export async function run({ sql, dir, runId, log }) {
       ?? await place.district(data.district, city);
     if (data.district && district === null) q.flag('district_unmapped');
 
+    // The switch, read as both apps read it (`asBool`): `0` and "false" are off (rev, LB-1b).
+    const active = readBool(data.isActive, true);
+    if (active.unknown) q.flag('boolean_value_coerced');
+
     // Counted once per listing, after the insert reads the last of its enums: a listing with an
     // unknown condition, unit, scope, deal status and status was five, where every other loader
     // counts the document (LB-4).
     let enumsUnknown = false;
+    // A WIRE NAME IS A STRING (rev, LB-1b). `Object.hasOwn` turns the list `['new']` into the key 'new',
+    // so a list matched all four columns, `deal_status`'s sold or available among them.
     const wire = (column, value) => {
       if (value === undefined || value === null || value === '') return null;
-      const label = Object.hasOwn(ENUM_WIRE[column], value) ? ENUM_WIRE[column][value] : null;
+      const label = typeof value === 'string' && Object.hasOwn(ENUM_WIRE[column], value) ? ENUM_WIRE[column][value] : null;
       if (label === null) enumsUnknown = true;
       return label;
     };
@@ -318,7 +326,7 @@ export async function run({ sql, dir, runId, log }) {
       review_note: data.reviewNote || null,
       reviewed_at: reviewedAt,
       reviewed_by: byPhone.get(data.reviewedBy) ?? null,
-      is_active: data.isActive !== false,
+      is_active: active.value,
       posted_at: posted, legacy_date_text: data.date ?? null,
       expires_at: parseDate(data.expiresAt),
     }, 'id', { status: 'moderation_status', deal_status: 'listing_deal_status',

@@ -15,7 +15,7 @@ import { Quarantine } from '../quarantine.mjs';
 import { slugify } from '../slug.mjs';
 import { parseDate } from './accounts.mjs';
 import { UNDATED_PHOTO_AT } from './contractors.mjs';
-import { readEnum } from '../enum-read.mjs';
+import { readEnum, readBool } from '../enum-read.mjs';
 import { insertRow, alreadyLoaded } from '../insert.mjs';
 
 export const id = 'requests';
@@ -35,8 +35,9 @@ export const targets = ['requests', 'request_trades', 'request_photos', 'applica
 export const after = ['accounts'];
 export const REASONS_HERE = ['orphan_request', 'services_overflow'];
 export const FLAGS_HERE = [
-  'city_unmapped', 'completion_time_assumed', 'enum_value_unknown', 'number_clamped', 'partial_document',
-  'post_time_assumed', 'review_time_assumed', 'sentinel_city', 'unknown_trade',
+  'boolean_value_coerced', 'city_unmapped', 'completion_time_assumed', 'enum_value_unknown', 'number_clamped',
+  'partial_document', 'post_time_assumed', 'project_open_disagreed', 'review_time_assumed', 'sentinel_city',
+  'unknown_trade',
 ];
 /**
  * `application_status`, read as Firebase read it (`enum-read.mjs`). AN APPROVAL ONLY WHEN EXACT:
@@ -183,14 +184,24 @@ export async function run({ sql, dir, runId, log }) {
       else q.flag('city_unmapped');
     }
 
-    // `isOpen` and `status` are two fields saying one thing, and the enum is
-    // one column. `status` wins where they disagree, because it is what the
-    // board filtered on; a disagreement is worth knowing about either way.
-    // A status that is present and not read as written, because it is not a string or not a label
-    // any reader knew, loads as `isOpen` says, flagged (LB-1b).
-    const read = statusOf(data);
-    const status = read.value;
+    // `isOpen` and `status` are two fields saying one thing, and the enum is one column. `status` is read
+    // first, as every reader read it, and one that is not read as written (not a string, or not a label
+    // any reader knew) loads as `isOpen` says, flagged (LB-1b). `isOpen` is read as both apps read it,
+    // absent as open. But the BOARDS filtered on `isOpen` (the site's query `isOpen == true`, the app's
+    // `matchesPublicly`), so where an explicit `isOpen` and the status disagree on openness, `isOpen`
+    // decides what was published. A status of open beside an `isOpen` that says not was on no open board,
+    // and loads closed. Another status beside `isOpen: true` loads as its status, which hides rather than
+    // publishes. Both are flagged (rev, LB-1b: this comment once said `status` was the field the board
+    // filtered on).
+    const open = readBool(data.isOpen, true);
+    if (open.unknown) q.flag('boolean_value_coerced');
+    const read = statusOf(data, open.value);
+    let status = read.value;
     if (read.unknown) q.flag('enum_value_unknown');
+    if (data.isOpen !== undefined && data.isOpen !== null && (status === 'open') !== open.value) {
+      q.flag('project_open_disagreed');
+      if (status === 'open') status = 'closed';
+    }
 
     // A SHOWN PROJECT NEEDS A PUBLICATION TIME — `requests_published_when_shown` (0317) for open,
     // closed, under way and finished, as `requests_check4` did for open before it — and `parseDate`
@@ -501,9 +512,9 @@ const REQUEST_STATUSES = ['pending', 'open', 'inProgress', 'completed', 'closed'
 
 /**
  * `isOpen` and `status` are two fields for one fact, which is what a document
- * store lets you do. The enum is one column, so a decision has to be made:
- * `status` wins, because it is the field the board filtered on and the field
- * `onAskedServiceCreated` wrote.
+ * store lets you do. This reads `status`; `open` is `isOpen` as the caller read it,
+ * the fallback here, and the decider where the two disagree on openness, since the
+ * boards filtered on it (see the caller).
  *
  * ONLY A STRING IS A STATUS. Every Firebase reader read anything else as no status at all, and fell
  * back to `isOpen`: the function's `statusOf` (`typeof project.status === 'string' ? … : ''`), the
@@ -513,6 +524,6 @@ const REQUEST_STATUSES = ['pending', 'open', 'inProgress', 'completed', 'closed'
  * is trimmed, as all three trimmed it: `open` publishes, but no reader matched it exactly, so it is not
  * held exact. Answers readEnum's `{ value, unknown }`.
  */
-function statusOf(d) {
-  return readEnum({ values: REQUEST_STATUSES, fallback: d.isOpen === true ? 'open' : 'closed' }, d.status);
+function statusOf(d, open) {
+  return readEnum({ values: REQUEST_STATUSES, fallback: open ? 'open' : 'closed' }, d.status);
 }
