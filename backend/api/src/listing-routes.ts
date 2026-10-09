@@ -20,7 +20,7 @@ import {
 } from '../../core/src/listing-write.ts';
 import { errorResponses, fail, guards, type AuthRouteDeps } from './auth-routes.ts';
 import { oneGallery, photosSchema } from './photo-schema.ts';
-import { DEAL_STATUSES, DELIVERY_SCOPES, LISTING_CONDITIONS, MODERATION_DECISIONS, MODERATION_STATUSES, PRICE_UNITS } from '../../core/src/listings.ts';
+import { DEAL_STATUSES, DELIVERY_SCOPES, LISTING_CONDITIONS, MODERATION_DECISIONS, PRICE_UNITS } from '../../core/src/listings.ts';
 import { UUID_PATTERN } from '../../core/src/ids.ts';
 
 // The vocabularies are the enums' own words, spelled once in core (53a) and pinned against
@@ -114,7 +114,9 @@ export function registerListingRoutes(app: FastifyInstance, deps: AuthRouteDeps)
       querystring: {
         type: 'object', additionalProperties: false,
         properties: {
-          status: { type: 'string', enum: [...MODERATION_STATUSES] },
+          // Pending only (0327): this queue's order, oldest first and unpaged, is no history, so it
+          // offers no other status. A history view comes with its own shape and index.
+          status: { type: 'string', enum: ['pending'] },
           limit: { type: 'integer', minimum: 1, maximum: 50 },
         },
       },
@@ -125,8 +127,8 @@ export function registerListingRoutes(app: FastifyInstance, deps: AuthRouteDeps)
     },
   }, async (req, reply) => {
     const r = await elevated(req, reply); if (!r) return reply;
-    const { status, limit } = req.query as { status?: string; limit?: number };
-    const items = await withActor(r.tx, r.actor, (tx) => listingQueue(tx, { status, limit }));
+    const { limit } = req.query as { status?: 'pending'; limit?: number };
+    const items = await withActor(r.tx, r.actor, (tx) => listingQueue(tx, { limit }));
     return reply.code(200).send({ items });
   });
 

@@ -365,17 +365,22 @@ export interface QueuedAd extends MyAd { publisherId: string; publisherName: str
  * Only a moderator sees it: the ROUTE's guard plus `sponsored_ads_board`'s
  * `OR app_is_moderator()` arm. No publisher filter here, because this is the one reader that
  * is meant to see everybody's.
+ *
+ * PENDING ONLY (0327). This order, oldest first and at most fifty rows, is a queue's and no history's:
+ * an approved list in it could only ever show the fifty oldest approvals, and the app's admin screens
+ * show their history newest first and paged. A history view comes back in that shape, with its own
+ * index, when those screens move to the API.
  */
 export async function adQueue(
-  tx: Queryer, opts: { status?: string; limit?: number } = {},
+  tx: Queryer, opts: { limit?: number } = {},
 ): Promise<QueuedAd[]> {
   const { rows } = await tx.query(
     `SELECT ${AD_COLUMNS}, a.updated_at, p.id AS publisher_id, p.name AS publisher_name
        FROM sponsored_ads a JOIN accounts p ON p.id = a.publisher_id
-      WHERE a.deleted_at IS NULL AND a.status = coalesce($1::moderation_status, 'pending')
+      WHERE a.deleted_at IS NULL AND a.status = 'pending'
       ORDER BY a.updated_at, a.id
-      LIMIT $2`,
-    [opts.status ?? null, Math.min(Math.max(opts.limit ?? 25, 1), 50)]);
+      LIMIT $1`,
+    [Math.min(Math.max(opts.limit ?? 25, 1), 50)]);
   return rows.map((r) => ({
     ...myAd(r),
     publisherId: String(r.publisher_id),

@@ -259,9 +259,12 @@ row still shows, 0304 — so there is nothing to restore), and it does NOT retir
 nowhere to redirect to.
 
 **The first `/admin` routes, and the guard every later one will copy** (batch 23, 0243).
-`GET /api/v1/admin/listings?status` is the moderator's queue — the BASE table, oldest first,
+`GET /api/v1/admin/listings` is the moderator's queue — the BASE table, oldest first,
 because it is worked through rather than browsed — and `POST
 /api/v1/admin/listings/:id/decision {status, note?, runDays?}` approves or rejects one.
+Since 0327 the four advert and project queues take `status=pending` alone: an order worked
+through oldest first, fifty rows at most, is no history, so each history view comes with its own
+shape and index when a screen reads it.
 `guards().elevated` is what stands in front: signed in, in `moderators`, AND holding a live
 elevation on THIS session (A7). It is asked of the database on every request, never read from
 a token claim, so stepping a moderator down or revoking an elevation takes effect on the next
@@ -332,7 +335,7 @@ and an edit keeps it as `{keep: url}` in `photos` (H4i). A stranger's is 404, ap
 included: the app role CAN read every approved row, so the query's own `owner_id` is the only layer,
 and the test builds that.
 
-`GET /api/v1/admin/properties?status` is the moderator's queue — the BASE table, oldest first,
+`GET /api/v1/admin/properties` is the moderator's queue — the BASE table, oldest first,
 withdrawn rows excluded — and `POST /api/v1/admin/properties/:id/decision {status, note?,
 runDays?}` decides one. **The queue carries the licence columns** (`adLicenseNumber`,
 `adLicenseExpiry`, `licenceLapsed`, `advertiserRole`, `falLicenseNumber`) because this is the
@@ -377,7 +380,7 @@ is no licence here to have lapsed. `DELETE /api/v1/ads/:id` withdraws it: soft, 
 detaches the pictures. `GET /api/v1/me/ads` and `/me/ads/:id` are the publisher's own, in
 whatever state each is in, each photograph as `{uploadId, url}` (H4f-1): I4 replaces the announcement,
 so the edit form needs both, and a photograph the migration carried over as an address has
-`uploadId: null`, which an edit keeps as `{keep: url}` in `photos` (H4i). `GET /api/v1/admin/ads?status` is the queue, oldest first and
+`uploadId: null`, which an edit keeps as `{keep: url}` in `photos` (H4i). `GET /api/v1/admin/ads` is the queue, oldest first and
 withdrawn rows excluded, and `POST /api/v1/admin/ads/:id/decision` decides one.
 
 **THE PUBLISHER'S NOTICE IS THE ONLY COPY IN THIS BACKEND WITH NO FIREBASE ORIGINAL.**

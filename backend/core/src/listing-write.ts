@@ -525,9 +525,14 @@ export interface QueuedListing {
  * Only a moderator sees it, and that is the ROUTE's guard plus the `listings_board` policy's
  * `OR app_is_moderator()` arm; this query adds no owner filter because it is the one reader
  * that is meant to see everybody's.
+ *
+ * PENDING ONLY (0327). This order, oldest first and at most fifty rows, is a queue's and no history's:
+ * an approved list in it could only ever show the fifty oldest approvals, and the app's admin screens
+ * show their history newest first and paged. A history view comes back in that shape, with its own
+ * index, when those screens move to the API.
  */
 export async function listingQueue(
-  tx: Queryer, opts: { status?: string; limit?: number } = {},
+  tx: Queryer, opts: { limit?: number } = {},
 ): Promise<QueuedListing[]> {
   const { rows } = await tx.query(
     `SELECT l.id, l.slug, l.title, l.description, l.category_key, l.offer_type, l.price,
@@ -536,10 +541,10 @@ export async function listingQueue(
             coalesce((SELECT array_agg(i.url ORDER BY i.ordinal)
                         FROM listing_images i WHERE i.listing_id = l.id), '{}') AS photos
        FROM listings l JOIN accounts a ON a.id = l.owner_id
-      WHERE l.deleted_at IS NULL AND l.status = coalesce($1::moderation_status, 'pending')
+      WHERE l.deleted_at IS NULL AND l.status = 'pending'
       ORDER BY l.updated_at, l.id
-      LIMIT $2`,
-    [opts.status ?? null, Math.min(Math.max(opts.limit ?? 25, 1), 50)]);
+      LIMIT $1`,
+    [Math.min(Math.max(opts.limit ?? 25, 1), 50)]);
   return rows.map((r) => ({
     id: String(r.id),
     slug: String(r.slug),

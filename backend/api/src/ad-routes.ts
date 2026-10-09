@@ -278,7 +278,9 @@ export function registerAdRoutes(app: FastifyInstance, deps: AuthRouteDeps): voi
     schema: {
       querystring: { type: 'object', additionalProperties: false,
         properties: {
-          status: { type: 'string', enum: ['pending', 'approved', 'rejected'] },
+          // Pending only (0327): this queue's order, oldest first and unpaged, is no history, so it
+          // offers no other status. A history view comes with its own shape and index.
+          status: { type: 'string', enum: ['pending'] },
           limit: { type: 'integer', minimum: 1, maximum: 50 },
         } },
       response: {
@@ -288,8 +290,8 @@ export function registerAdRoutes(app: FastifyInstance, deps: AuthRouteDeps): voi
     },
   }, async (req, reply) => {
     const r = await elevated(req, reply); if (!r) return reply;
-    const { status, limit } = req.query as { status?: string; limit?: number };
-    const items = await withActor(r.tx, r.actor, (tx) => adQueue(tx, { status, limit }));
+    const { limit } = req.query as { status?: 'pending'; limit?: number };
+    const items = await withActor(r.tx, r.actor, (tx) => adQueue(tx, { limit }));
     return reply.code(200).send({ items });
   });
 

@@ -4388,9 +4388,9 @@ describe('a partial index a route cannot prove it stays inside is not an index',
   ]);
 
   const A_QUEUE = 'the moderation queue; the admin route filters status verbatim (unbuilt)';
-  // 0326: the four moderators' queues are built, and they do NOT write the predicate verbatim.
-  const A_BUILT_QUEUE = "the moderators' queue (G13, H10, I10, D20) writes `status = coalesce($1, 'pending')`, "
-    + "which core's unnamed statements plan with the value bound; 0326's test EXPLAINs it through core as an elevated moderator";
+  // 0326 built the four moderators' queues; 0327 narrowed each to pending, which it now writes verbatim.
+  const A_BUILT_QUEUE = "the moderators' queue (G13, H10, I10, D20), for pending only: it writes `status = 'pending'` "
+    + "verbatim and its route refuses any other status (0327); 0326's test EXPLAINs it through core as an elevated moderator";
   const A_SWEEP = "the worker's cron, which filters this column verbatim (unbuilt)";
   const AN_ETL = 'an ETL worklist: no route reads it, verifiers and humans do';
 
@@ -4439,8 +4439,8 @@ describe('a partial index a route cannot prove it stays inside is not an index',
     ['listings_unit', 'no route filters unit_key'],
     ['sponsored_ads_district', 'no ads route exists yet'],
 
-    // The moderators' queues, built: reached through a bound parameter rather than the clause, so the
-    // reach is measured, not argued — 0326's test reads each through core as the app role.
+    // The moderators' queues, built, for pending only (0327): reached through the clause written verbatim,
+    // and measured as well — 0326's test reads each through core as the app role.
     ['listings_queue', A_BUILT_QUEUE], ['properties_queue', A_BUILT_QUEUE],
     ['requests_queue', A_BUILT_QUEUE], ['sponsored_ads_queue', A_BUILT_QUEUE],
     // Admin and cron surfaces not built yet. Each will have to carry its predicate when it is,

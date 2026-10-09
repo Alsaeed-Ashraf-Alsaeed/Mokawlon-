@@ -666,12 +666,13 @@ describe('the moderator\'s queue and decision (G13, G14)', () => {
       assert.equal(row.licenceLapsed, false);
       assert.equal(row.advertiserRole, 'owner');
       assert.equal(row.photos.length, 3);
-      // The filter is real: asking for approved returns the approved one and not the pending.
-      const approved = (await app.inject({
-        method: 'GET', url: '/api/v1/admin/properties?status=approved', headers: me.headers })).json();
-      const aids = approved.items.map((i: { id: string }) => i.id);
-      assert.ok(aids.includes(done), 'the status filter does not return approved rows');
-      assert.ok(!aids.includes(first), 'the status filter returned a pending row as approved');
+      // PENDING ONLY (0327): this order, oldest first and unpaged, is no history, so the queue offers
+      // no other status; approved and rejected come back with a history's shape and its own index.
+      for (const s of ['approved', 'rejected'])
+        assert.equal((await app.inject({ method: 'GET', url: `/api/v1/admin/properties?status=${s}`, headers: me.headers })).statusCode,
+          400, `the queue offers ${s}`);
+      assert.equal((await app.inject({ method: 'GET', url: '/api/v1/admin/properties?status=pending', headers: me.headers })).statusCode,
+        200, 'pending, asked by name, is refused');
 
       // THE DECISION, on somebody else's advertisement so the owner is actually told. `me` is
       // the moderator now, so a decision on their own row is exempt by design (Firebase too).

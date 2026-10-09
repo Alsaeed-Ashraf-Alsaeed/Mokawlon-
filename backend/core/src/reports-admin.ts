@@ -53,7 +53,8 @@ const row = (r: Record<string, unknown>): QueuedReport => ({
 
 /**
  * O2. The queue by status, newest filed first, keyset on (filed_at, id). PAGINATE, THEN DECORATE
- * (the lesson of batch 45): the ids come from `reports` — `reports_queue` serves pending —
+ * (the lesson of batch 45): the ids come from `reports` — `reports_queue` serves pending,
+ * `reports_resolved` and `reports_dismissed` the two closed tabs (0327) —
  * and only the page is decorated through the view, whose per-row count is then per page.
  */
 export async function reportQueue(tx: Queryer, opts: { status?: 'pending' | 'resolved' | 'dismissed'; cursor?: string | null; limit?: number } = {}): Promise<Page<QueuedReport>> {

@@ -56,7 +56,8 @@ const row = (r: Record<string, unknown>): QueuedVerification => ({
 
 /**
  * P4. The queue by status — pending oldest first (`verification_queue_pending (submitted_at,
- * account_id)`), decided newest first (`verification_decided (decided_at DESC, account_id DESC)`, 0326).
+ * account_id)`), decided newest first, each status through its own index (`verification_verified`,
+ * `verification_rejected`: (decided_at DESC, account_id DESC), 0327).
  */
 export async function verificationQueue(tx: Queryer, opts: { status?: 'pending' | 'verified' | 'rejected'; cursor?: string | null; limit?: number } = {}): Promise<Page<QueuedVerification>> {
   const limit = Math.min(Math.max(opts.limit ?? 20, 1), 50);

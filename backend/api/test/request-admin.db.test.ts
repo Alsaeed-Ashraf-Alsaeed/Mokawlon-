@@ -117,7 +117,7 @@ const notices = async (who: string, type: string) =>
   (await owner!.query('SELECT title, body FROM notifications WHERE account_id = $1 AND type = $2 ORDER BY created_at', [who, type])).rows as { title: string; body: string }[];
 
 describe('the review queue (D20)', () => {
-  test('elevation is the guard: a customer and a contractor are 403 not_elevated; a moderator reads oldest first, by status, without the phone', async (t) => {
+  test('elevation is the guard: a customer and a contractor are 403 not_elevated; a moderator reads the pending queue oldest first, without the phone', async (t) => {
     if (needDb(t)) return; const app = serve();
     try {
       const older = await posted(app), newer = await posted(app);
@@ -125,6 +125,8 @@ describe('the review queue (D20)', () => {
       await owner!.query("UPDATE requests SET status = 'rejected', reviewed_at = now(), review_note = 'صور غير واضحة' WHERE id = $1", [rejected]);
       const withdrawn = await posted(app);
       await owner!.query('UPDATE requests SET deleted_at = now() WHERE id = $1', [withdrawn]);
+      // A project sent back for review carries the moderator's last note on its card.
+      await owner!.query("UPDATE requests SET review_note = 'صور غير واضحة' WHERE id = $1", [older]);
       for (const who of [customer, contractor])
         assert.deepEqual(refusal(await queue(app, who)), { status: 403, code: 'forbidden', reason: 'not_elevated' });
       const r = await queue(app, moderator);
@@ -134,13 +136,14 @@ describe('the review queue (D20)', () => {
       assert.ok(!ids.includes(rejected) && !ids.includes(withdrawn), 'a rejected or withdrawn project is in the pending queue');
       const card = (r.json().items as Record<string, unknown>[]).find((x) => x.id === older)!;
       assert.equal(card.customerId, customer.id); assert.equal(card.customerName, 'عميل'); assert.deepEqual(card.tradeIds, [trade]);
-      assert.equal(card.status, 'pending'); assert.equal(card.budgetMax, 45000);
+      assert.equal(card.status, 'pending'); assert.equal(card.budgetMax, 45000); assert.equal(card.reviewNote, 'صور غير واضحة');
       // THE CARD CARRIES NO PHONE — asserted on the raw body, not the shaped object.
       assert.doesNotMatch(r.body, /phone|\+9665/i, 'a phone reached the moderator\'s queue');
-      const rj = await queue(app, moderator, '?status=rejected');
-      const rejectedCard = (rj.json().items as Record<string, unknown>[]).find((x) => x.id === rejected);
-      assert.ok(rejectedCard, 'the rejected queue lacks the rejected project'); assert.equal(rejectedCard.reviewNote, 'صور غير واضحة');
-      assert.equal((await queue(app, moderator, '?status=open')).statusCode, 400, 'open is not a queue');
+      // PENDING ONLY (0327): this order, oldest first and unpaged, is no history, so the queue offers
+      // no other status; the app's rejected view comes back with a history's shape and its own index.
+      for (const s of ['rejected', 'open'])
+        assert.equal((await queue(app, moderator, `?status=${s}`)).statusCode, 400, `the queue offers ${s}`);
+      assert.equal((await queue(app, moderator, '?status=pending')).statusCode, 200, 'pending, asked by name, is refused');
     } finally { await app.close(); }
   });
 });

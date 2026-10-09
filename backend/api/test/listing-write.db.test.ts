@@ -514,9 +514,13 @@ describe('publishing a listing (H4, H9)', () => {
       const order = items.map((i) => i.id);
       assert.ok(order.indexOf(id) < order.indexOf(second),
         'the queue is newest-first, so the longest-waiting listing is last');
-      // And the filter reaches the others by name.
-      const approvedQueue = (await app.inject({ method: 'GET', url: '/api/v1/admin/listings?status=approved', headers: me.headers })).json().items as { id: string }[];
-      assert.ok(approvedQueue.some((i) => i.id === approvedOne), 'the status filter does not reach approved rows');
+      // PENDING ONLY (0327): this order, oldest first and unpaged, is no history, so the queue offers
+      // no other status; approved and rejected come back with a history's shape and its own index.
+      for (const s of ['approved', 'rejected'])
+        assert.equal((await app.inject({ method: 'GET', url: `/api/v1/admin/listings?status=${s}`, headers: me.headers })).statusCode,
+          400, `the queue offers ${s}`);
+      assert.equal((await app.inject({ method: 'GET', url: '/api/v1/admin/listings?status=pending', headers: me.headers })).statusCode,
+        200, 'pending, asked by name, is refused');
 
       // THE DECISION, and the seller is told in the same transaction.
       const decided = await app.inject({ method: 'POST', url: `/api/v1/admin/listings/${id}/decision`, payload: { status: 'rejected', note: 'الصور غير واضحة' }, headers: me.headers });
@@ -544,8 +548,7 @@ describe('publishing a listing (H4, H9)', () => {
       assert.equal((await app.inject({ method: 'POST', url: `/api/v1/admin/listings/${id}/decision`, payload: { status: 'pending' }, headers: me.headers })).statusCode, 400);
       // And a run window under a day is refused by the schema before the door sees it.
       assert.equal((await app.inject({ method: 'POST', url: `/api/v1/admin/listings/${id}/decision`, payload: { status: 'approved', runDays: 0 }, headers: me.headers })).statusCode, 400);
-      // Filtering the queue by status is the moderator's, and nothing else is accepted.
-      assert.equal((await app.inject({ method: 'GET', url: '/api/v1/admin/listings?status=rejected', headers: me.headers })).statusCode, 200);
+      // A status no listing has is refused as well.
       assert.equal((await app.inject({ method: 'GET', url: '/api/v1/admin/listings?status=withdrawn', headers: me.headers })).statusCode, 400);
 
       // REVOKING THE ELEVATION takes effect on the very next request: nothing is cached, and

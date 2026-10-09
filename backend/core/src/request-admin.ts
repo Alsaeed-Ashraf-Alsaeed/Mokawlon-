@@ -32,16 +32,20 @@ export interface QueuedRequest {
 
 /**
  * D20. What is waiting. OLDEST FIRST — a queue a moderator works through, not a board
- * (H10). `pending` by default; `rejected` is the other queue both front ends offer, so a
- * moderator can revisit a refusal. Withdrawn projects are not in either: the door acts only
- * on what the queue shows (0243's lesson), and the same predicate is written in both.
+ * (H10). Withdrawn projects are in no queue: the door acts only on what the queue shows
+ * (0243's lesson), and the same predicate is written in both.
+ *
+ * PENDING ONLY (0327). The app's screen also lists the rejected projects, so a moderator can
+ * revisit a refusal, newest first and paged; this order, oldest first and at most fifty rows,
+ * could not serve that. The website's page asks for pending alone. A rejected view comes back
+ * in the app's shape, with its own index, when the admin screens move to the API.
  *
  * What the card carries is what the two admin screens show — the project as the customer
  * wrote it, the customer's name, and the previous rejection note. NOT the customer's phone:
  * neither screen needs a number to decide whether a project may be published.
  */
 export async function requestQueue(
-  tx: Queryer, opts: { status?: string; limit?: number } = {},
+  tx: Queryer, opts: { limit?: number } = {},
 ): Promise<QueuedRequest[]> {
   const { rows } = await tx.query(
     `SELECT r.id, r.slug, r.details, r.status::text AS status, r.review_note, r.city_id,
@@ -54,10 +58,10 @@ export async function requestQueue(
             coalesce((SELECT array_agg(p.url ORDER BY p.ordinal) FROM request_photos p
                        WHERE p.request_id = r.id AND p.kind = 'inspiration'), '{}') AS inspiration_photos
        FROM requests r JOIN accounts a ON a.id = r.customer_id
-      WHERE r.deleted_at IS NULL AND r.status = coalesce($1::request_status, 'pending')
+      WHERE r.deleted_at IS NULL AND r.status = 'pending'
       ORDER BY r.posted_at, r.id
-      LIMIT $2`,
-    [opts.status ?? null, Math.min(Math.max(opts.limit ?? 25, 1), 50)]);
+      LIMIT $1`,
+    [Math.min(Math.max(opts.limit ?? 25, 1), 50)]);
   return rows.map((r) => ({
     id: String(r.id),
     slug: String(r.slug),

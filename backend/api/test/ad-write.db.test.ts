@@ -516,10 +516,13 @@ describe('the moderator\'s queue and decision (I10, I11)', () => {
       const row = queue.items.find((i: { id: string }) => i.id === first);
       assert.equal(row.publisherId, me.id);
       assert.ok(typeof row.updatedAt === 'string');
-      const approved = (await app.inject({ method: 'GET', url: '/api/v1/admin/ads?status=approved',
-        headers: me.headers })).json();
-      const aids = approved.items.map((i: { id: string }) => i.id);
-      assert.ok(aids.includes(done) && !aids.includes(first), 'the status filter does not filter');
+      // PENDING ONLY (0327): this order, oldest first and unpaged, is no history, so the queue offers
+      // no other status; approved and rejected come back with a history's shape and its own index.
+      for (const s of ['approved', 'rejected'])
+        assert.equal((await app.inject({ method: 'GET', url: `/api/v1/admin/ads?status=${s}`, headers: me.headers })).statusCode,
+          400, `the queue offers ${s}`);
+      assert.equal((await app.inject({ method: 'GET', url: '/api/v1/admin/ads?status=pending', headers: me.headers })).statusCode,
+        200, 'pending, asked by name, is refused');
 
       // THE DECISION, on somebody else's so the publisher is actually told.
       await owner!.query('DELETE FROM accounts WHERE phone = $1', [STRANGER]);

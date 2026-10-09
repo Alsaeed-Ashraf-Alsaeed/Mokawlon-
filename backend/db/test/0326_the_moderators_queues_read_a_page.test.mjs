@@ -7,6 +7,8 @@
 // id`, and their indexes were on `posted_at`, so the planner read every pending row. This holds the indexes
 // as the catalogue states them, then reads each queue through CORE'S OWN function, as an elevated moderator
 // on the app login, asserting that the page is read in order, through the named index, and no more.
+// 0327 replaced P4's decided index with one per status, so P4's case here reads `verification_rejected`, and
+// 0327's test holds that catalogue.
 import { test, before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import pg from 'pg';
@@ -193,6 +195,7 @@ async function planOf(call, table, target) {
 
 describe('0326 the moderators\' queues read a page', () => {
   test('THE CATALOGUE: each queue index in its reader\'s order, over the same rows as before; the two boards\' gone', async () => {
+    // `verification_decided` is not here: 0327 dropped it for an index per decided status, which its own test holds.
     const { rows } = await db.query(`
       SELECT c.relname AS name,
              (SELECT array_agg(pg_get_indexdef(i.indexrelid, k, true)
@@ -202,7 +205,7 @@ describe('0326 the moderators\' queues read a page', () => {
         FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
        WHERE c.relname = ANY($1) ORDER BY 1`,
     [['complaints_open', 'complaints_registered', 'listings_queue', 'properties_queue', 'reports_queue',
-      'requests_board_type', 'requests_board_urgent', 'sponsored_ads_queue', 'verification_decided']]);
+      'requests_board_type', 'requests_board_urgent', 'sponsored_ads_queue']]);
     assert.deepEqual(rows.map((r) => [r.name, r.cols, r.pred]), [
       ['complaints_open', ['registered_at DESC', 'id DESC'],
         "(status = ANY (ARRAY['received'::complaint_status, 'inReview'::complaint_status, 'awaitingComplainant'::complaint_status, 'appealed'::complaint_status]))"],
@@ -211,7 +214,6 @@ describe('0326 the moderators\' queues read a page', () => {
       ['properties_queue', ['updated_at', 'id'], "(status = 'pending'::moderation_status)"],
       ['reports_queue', ['filed_at DESC', 'id DESC'], "(status = 'pending'::report_status)"],
       ['sponsored_ads_queue', ['updated_at', 'id'], "(status = 'pending'::moderation_status)"],
-      ['verification_decided', ['decided_at DESC', 'account_id DESC'], '(decided_at IS NOT NULL)'],
     ]);
   });
 
@@ -225,7 +227,7 @@ describe('0326 the moderators\' queues read a page', () => {
       ['Q7 every complaint, a page in the run', (q) => complaintQueue(q, { cursor: C(cursor.complaint) }),
         'complaints', /FROM complaints c\b/, 'complaints_registered', 21],
       ['P4 rejected requests, a page in the stand-in run', (q) => verificationQueue(q, { status: 'rejected', cursor: C(cursor.verification) }),
-        'verification_requests', /FROM verification_queue q\b/, 'verification_decided', 21],
+        'verification_requests', /FROM verification_queue q\b/, 'verification_rejected', 21],
       ['G13 properties pending', (q) => propertyQueue(q, {}), 'properties', /FROM properties p\b/, 'properties_queue', 25],
       ['H10 listings pending', (q) => listingQueue(q, {}), 'listings', /FROM listings l\b/, 'listings_queue', 25],
       ['I10 adverts pending', (q) => adQueue(q, {}), 'sponsored_ads', /FROM sponsored_ads a\b/, 'sponsored_ads_queue', 25],

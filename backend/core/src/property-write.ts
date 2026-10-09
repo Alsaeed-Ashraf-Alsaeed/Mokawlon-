@@ -572,9 +572,14 @@ export interface QueuedProperty {
  * the REGA review: the advertisement number, whether it is still live, the advertiser's role
  * and their فال number if they are not the owner. A queue that showed the title and the price
  * would be asking a moderator to approve an advertisement without its licence in front of them.
+ *
+ * PENDING ONLY (0327). This order, oldest first and at most fifty rows, is a queue's and no history's:
+ * an approved list in it could only ever show the fifty oldest approvals, and the app's admin screens
+ * show their history newest first and paged. A history view comes back in that shape, with its own
+ * index, when those screens move to the API.
  */
 export async function propertyQueue(
-  tx: Queryer, opts: { status?: string; limit?: number } = {},
+  tx: Queryer, opts: { limit?: number } = {},
 ): Promise<QueuedProperty[]> {
   const { rows } = await tx.query(
     `SELECT p.id, p.slug, p.title, p.description, p.property_type, p.offer_type, p.price,
@@ -586,10 +591,10 @@ export async function propertyQueue(
             coalesce((SELECT array_agg(i.url ORDER BY i.ordinal)
                         FROM property_images i WHERE i.property_id = p.id), '{}') AS photos
        FROM properties p JOIN accounts a ON a.id = p.owner_id
-      WHERE p.deleted_at IS NULL AND p.status = coalesce($1::moderation_status, 'pending')
+      WHERE p.deleted_at IS NULL AND p.status = 'pending'
       ORDER BY p.updated_at, p.id
-      LIMIT $2`,
-    [opts.status ?? null, Math.min(Math.max(opts.limit ?? 25, 1), 50)]);
+      LIMIT $1`,
+    [Math.min(Math.max(opts.limit ?? 25, 1), 50)]);
   return rows.map((r) => ({
     id: String(r.id),
     slug: String(r.slug),
