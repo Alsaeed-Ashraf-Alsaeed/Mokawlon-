@@ -10,9 +10,12 @@
 -- (`complaintQueue`) orders `registered_at DESC, id DESC`, with its open filter and without; and P4's
 -- decided half (`verificationQueue`) orders `decided_at DESC, account_id DESC`. `reports_queue`,
 -- `complaints_open`, `complaints_registered` and `verification_decided` kept the tiebreak ascending,
--- so inside a run of equal times the plan sorts the whole run. The loader makes such runs: an undated
--- report or complaint at the load's `now()`, and a decided verification request with no decision time
--- at its submission time, or 1 January 2000 (LB-2a).
+-- so inside a run of equal times the plan sorts the whole run. The loader makes such runs, at either end:
+-- an undated report or complaint at the load's `now()`, the head of its queue; and a decided verification
+-- request with neither a decision time nor a submission time at LB-2a's stand-in, 1 January 2000, the END
+-- of P4's (one with only a submission time takes that, which makes no run). So P4's first page is cheap,
+-- and the page that costs is one inside that run. This header first measured P4's run at the head, which
+-- the loader does not make; found by applying rev's IX-1c finding to this batch before its audit.
 --
 -- THE WRONG COLUMN. G13, H10 and I10 (`propertyQueue`, `listingQueue`, `adQueue`) order the pending
 -- queue by `updated_at, id`: an owner's edit sends an advert back to pending, so the queue runs in the
@@ -22,22 +25,23 @@
 -- touched here.
 --
 -- Measured as mokawlon_app, signed in as an elevated moderator, through core's own functions: the
--- statement that reads the queue's table, under EXPLAIN (ANALYZE, BUFFERS), each case's second run. At
--- 20,000 rows per queue, with 3,000 of them at one instant where the queue is keyset-paged, and a register
--- with one complaint in twenty open, as one that has run for a while. Rows the scan read, then buffers,
--- before → after:
---   O2 reports pending, first page         3,002 rows,  9,023 buffers  →  21 rows,  66 buffers
---   O2 reports pending, inside the run     2,000 rows,  6,017 buffers  →  21 rows,  66 buffers
+-- statement that reads the queue's table, under EXPLAIN (ANALYZE, BUFFERS), each case's second run, on
+-- vacuumed tables, each arm run twice with the same result. At 20,000 rows per queue, with 3,000 of them
+-- at one instant where the queue is keyset-paged, each run where the loader puts it (above), and a
+-- register with one complaint in twenty open, as one that has run for a while. Rows the scan read, then
+-- buffers, before → after:
+--   O2 reports pending, first page         3,002 rows,  9,024 buffers  →  21 rows,  67 buffers
+--   O2 reports pending, inside the run     2,000 rows,  6,018 buffers  →  21 rows,  67 buffers
 --   Q7 complaints open, first page           151 rows,    456 buffers  →  21 rows,  66 buffers
 --   Q7 complaints open, inside the run       100 rows,    303 buffers  →  21 rows,  66 buffers
 --   Q7 complaints, all, first page         3,001 rows,  9,020 buffers  →  21 rows,  66 buffers
---   Q7 complaints, all, inside the run     2,000 rows,  6,017 buffers  →  21 rows,  66 buffers
---   P4 rejected requests, first page       3,001 rows, 36,091 buffers  →  21 rows, 262 buffers
---   P4 rejected requests, inside the run   2,000 rows, 24,061 buffers  →  21 rows, 262 buffers
---   G13 properties pending                20,000 rows, 60,703 buffers  →  25 rows, 114 buffers
---   H10 listings pending                  20,000 rows, 60,652 buffers  →  25 rows, 139 buffers
---   I10 adverts pending                   20,000 rows, 60,576 buffers  →  25 rows, 164 buffers
---   D20 projects pending (the control)        25 rows,    164 buffers     unchanged
+--   Q7 complaints, all, inside the run     2,000 rows,  6,017 buffers  →  21 rows,  67 buffers
+--   P4 rejected requests, first page          22 rows,    293 buffers  →  21 rows, 280 buffers
+--   P4 rejected, inside the stand-in run   1,999 rows, 32,039 buffers  →  21 rows, 340 buffers
+--   G13 properties pending                20,000 rows, 60,701 buffers  →  25 rows, 112 buffers
+--   H10 listings pending                  20,000 rows, 60,625 buffers  →  25 rows, 112 buffers
+--   I10 adverts pending                   20,000 rows, 60,524 buffers  →  25 rows, 112 buffers
+--   D20 projects pending (the control)        25 rows,    112 buffers     unchanged
 -- The open queue sorted only the run's open complaints, 150 of them. A register where every complaint is
 -- open is the wrong instrument for it: the full index then serves the open queue at the partial one's
 -- cost, and the planner takes either. The three advert queues were sequential scans. The queues' own

@@ -1,7 +1,9 @@
 // منصة مقاولون — 0326: the moderators' queues read a page, not every row before it.
 //
 // O2, Q7 and P4 order newest first with the tiebreak DESCENDING, and their indexes held it ascending, so a
-// page inside a run of equal times sorted the run. G13, H10 and I10 order the pending queue by `updated_at,
+// page inside a run of equal times sorted the run. The loader makes those runs at either end: reports and
+// complaints at its one `now()`, the head; decided verification requests at LB-2a's stand-in, the end of
+// P4 (IX-1d, applying rev's IX-1c finding). G13, H10 and I10 order the pending queue by `updated_at,
 // id`, and their indexes were on `posted_at`, so the planner read every pending row. This holds the indexes
 // as the catalogue states them, then reads each queue through CORE'S OWN function, as an elevated moderator
 // on the app login, asserting that the page is read in order, through the named index, and no more.
@@ -17,6 +19,7 @@ import { listingQueue } from '../../core/src/listing-write.ts';
 import { adQueue } from '../../core/src/ad-write.ts';
 import { requestQueue } from '../../core/src/request-admin.ts';
 import { encodeCursor } from '../../core/src/cursor.ts';
+import { UNDATED_PHOTO_AT } from '../../etl/src/load/contractors.mjs';
 
 const OWNER_URL = databaseUrl();
 const APP_URL = OWNER_URL.replace('mokawlon_owner', 'mokawlon_app');
@@ -24,9 +27,11 @@ const APP_URL = OWNER_URL.replace('mokawlon_owner', 'mokawlon_app');
 // typed, in the invented `+96650000…` range the ETL's fixtures use (known-numbers.txt).
 const TAG = 'ix1d-0326-';
 const YEAR = 2100;   // a register year no other test writes
-// The run at the head: later than anything another test writes, as the loader's clock is later than every
-// dated row it loads.
+// Reports' and complaints' run at the head: later than anything another test writes, as the loader's clock is
+// later than every dated row it loads. Decided verification requests' run at the loader's own stand-in for a
+// decision with neither a decision time nor a submission time (LB-2a), earlier than every dated decision.
 const HEAD = '2100-01-01T00:00:00+03:00';
+const STAND_IN = UNDATED_PHOTO_AT;
 // Large enough that the plan is the one a real register gets. At 60 rows the in-run page cost the same
 // through any index the planner could skip-scan (PG 18) with the keyset as its condition, and it took one
 // of those and sorted, run to run: a plan chosen over a hundred rows says nothing.
@@ -73,9 +78,12 @@ before(async () => {
     await db.query(
       `INSERT INTO moderator_elevations (account_id, session_id, expires_at) VALUES ($1, $2, now() + interval '1 hour')`,
       [moderator, session]);
-    // As the loader leaves them: RUN rows at HEAD, and RUN more on times of their own before it.
+    // As the loader leaves them: reports' RUN rows at HEAD, and RUN more on times of their own before it;
+    // decisions' RUN at the STAND_IN, and RUN more on times of their own after it.
     const at = `CASE WHEN g <= ${RUN} THEN '${HEAD}'::timestamptz
                      ELSE '2099-01-01T00:00:00+03:00'::timestamptz + make_interval(mins => g) END`;
+    const atV = `CASE WHEN g <= ${RUN} THEN '${STAND_IN}'::timestamptz
+                      ELSE '2099-01-01T00:00:00+03:00'::timestamptz + make_interval(mins => g) END`;
     // A contractor per row: each verification request is one contractor's, and each report is about a
     // different person, for one of the reasons a report gives, as reports are, and each complaint is a
     // different complainant's. All of them about one account, for one reason or from one number made PG
@@ -108,7 +116,7 @@ before(async () => {
                                     ELSE (ARRAY['resolved', 'rejected', 'withdrawn'])[1 + g % 3] END)::complaint_status AS status) s`);
     await db.query(
       `INSERT INTO verification_requests (account_id, document, document_number, status, submitted_at, decided_at, decided_by)
-       SELECT a.id, 'commercialRegistration', lpad(g::text, 10, '7'), 'rejected', ${at} - interval '1 day', ${at}, $1
+       SELECT a.id, 'commercialRegistration', lpad(g::text, 10, '7'), 'rejected', ${atV} - interval '1 day', ${atV}, $1
          FROM generate_series(1, ${2 * RUN}) g JOIN accounts a ON a.legacy_phone = '${TAG}v-' || g`, [moderator]);
     // The adverts' queues: RUN pending of each, posted at one time and last changed at another. Wanted
     // adverts need no photographs and no licence, which this has nothing to say about.
@@ -137,8 +145,11 @@ before(async () => {
                               ORDER BY id DESC OFFSET $1 LIMIT 1`);
   cursor.complaint = (await db.query(`SELECT registered_at::text AS k, id FROM complaints WHERE reg_year = ${YEAR}
                                        AND registered_at = '${HEAD}' ORDER BY id DESC OFFSET $1 LIMIT 1`, [COMPLAINT_RUN / 2])).rows[0];
+  // Another test's decision may sit at the stand-in too, so this run is told by its own accounts.
   cursor.verification = await mid(`SELECT decided_at::text AS k, account_id AS id FROM verification_requests
-                                    WHERE status = 'rejected' AND decided_at = '${HEAD}' ORDER BY account_id DESC OFFSET $1 LIMIT 1`);
+                                    WHERE status = 'rejected' AND decided_at = '${STAND_IN}'
+                                      AND account_id IN (SELECT id FROM accounts WHERE legacy_phone LIKE '${TAG}v-%')
+                                    ORDER BY account_id DESC OFFSET $1 LIMIT 1`);
   for (const t of ['reports', 'complaints', 'verification_requests', 'properties', 'listings', 'sponsored_ads', 'requests']) {
     await db.query(`ANALYZE ${t}`);
   }
@@ -213,7 +224,7 @@ describe('0326 the moderators\' queues read a page', () => {
         'complaints', /FROM complaints c\b/, 'complaints_open', 21],
       ['Q7 every complaint, a page in the run', (q) => complaintQueue(q, { cursor: C(cursor.complaint) }),
         'complaints', /FROM complaints c\b/, 'complaints_registered', 21],
-      ['P4 rejected requests, a page in the run', (q) => verificationQueue(q, { status: 'rejected', cursor: C(cursor.verification) }),
+      ['P4 rejected requests, a page in the stand-in run', (q) => verificationQueue(q, { status: 'rejected', cursor: C(cursor.verification) }),
         'verification_requests', /FROM verification_queue q\b/, 'verification_decided', 21],
       ['G13 properties pending', (q) => propertyQueue(q, {}), 'properties', /FROM properties p\b/, 'properties_queue', 25],
       ['H10 listings pending', (q) => listingQueue(q, {}), 'listings', /FROM listings l\b/, 'listings_queue', 25],
@@ -236,7 +247,8 @@ describe('0326 the moderators\' queues read a page', () => {
     const { rows: [c] } = await db.query(
       `SELECT (SELECT count(*)::int FROM reports WHERE status = 'pending' AND filed_at = '${HEAD}') AS reports,
               (SELECT count(*)::int FROM complaints WHERE reg_year = ${YEAR} AND registered_at = '${HEAD}') AS complaints,
-              (SELECT count(*)::int FROM verification_requests WHERE status = 'rejected' AND decided_at = '${HEAD}') AS verifications,
+              (SELECT count(*)::int FROM verification_requests WHERE status = 'rejected' AND decided_at = '${STAND_IN}'
+                  AND account_id IN (SELECT id FROM accounts WHERE legacy_phone LIKE '${TAG}v-%')) AS verifications,
               (SELECT count(*)::int FROM properties WHERE slug LIKE '${TAG}%' AND status = 'pending') AS properties,
               (SELECT count(*)::int FROM listings WHERE slug LIKE '${TAG}%' AND status = 'pending') AS listings,
               (SELECT count(*)::int FROM sponsored_ads WHERE slug LIKE '${TAG}%' AND status = 'pending') AS ads,
