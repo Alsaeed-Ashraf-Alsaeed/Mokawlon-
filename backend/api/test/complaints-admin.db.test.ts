@@ -115,6 +115,24 @@ describe('elevation is the guard, and the queue is the register\'s (Q7)', () => 
       assert.ok((await queue(app, moderator)).json().items.some((x: { caseNumber: string; isOpen: boolean }) => x.caseNumber === b && !x.isOpen));
     } finally { await app.close(); }
   });
+
+  // The closed view filters the register's index rather than read one of its own (0282), so the plan test
+  // (admin-lists.db.test.ts) passes it with its filter deleted: the rows are pinned here (mokawlon-2a's reviewer, A5).
+  test('the closed view, `open=false`, lists the decided cases and none that is still open', async (t) => {
+    if (needDb(t)) return; const app = serve();
+    try {
+      await owner!.query("DELETE FROM rate_limits WHERE scope = 'complaint_intake' AND key = '127.0.0.1'");
+      const open = await fileOne(app, { subject: 'شكوى ما زالت مفتوحة' });
+      const closed = await fileOne(app, { subject: 'شكوى أغلقها المشرف' });
+      assert.equal((await decide(app, moderator, closed, { status: 'resolved', action: 'adRemoved', note: 'تمت إزالة الإعلان.' })).statusCode, 200);
+      const r = await queue(app, moderator, '?open=false&limit=50');
+      assert.equal(r.statusCode, 200);
+      const items = r.json().items as { caseNumber: string; isOpen: boolean }[];
+      assert.ok(items.some((x) => x.caseNumber === closed), 'the decided case is missing from the closed view');
+      assert.ok(!items.some((x) => x.caseNumber === open), 'a case still open is in the closed view');
+      assert.deepEqual(items.filter((x) => x.isOpen).map((x) => x.caseNumber), [], 'the closed view lists open cases');
+    } finally { await app.close(); }
+  });
 });
 
 describe('a page boundary inside one millisecond (c8\'s arm, 46b)', () => {
