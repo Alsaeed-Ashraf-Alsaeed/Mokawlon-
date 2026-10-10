@@ -1205,6 +1205,65 @@ test('complaints: a stage with no readable time loads at the stand-in, never the
   });
 });
 
+test('complaints: an evidence file with no readable time loads complete at the stand-in, never incomplete at the load\'s clock, so the worker\'s sweep run after the hour has none of it to delete — flagged once per complaint (mokawlon-2a\'s reviewer, B1)', async (t) => {
+  if (needDb(t)) return;
+  await asPipeline(async () => {
+    const file = (n, over = {}) => ({ path: `complaintEvidence/case/${n}.jpg`, name: `ملف ${n}`, contentType: 'image/jpeg', bytes: 1000, ...over });
+    const DOCS = [
+      // Two files without a readable time on one complaint: no `at` at all, and words.
+      COMPLAINT(1, { evidence: [file(1), file(2, { at: 'قبل يومين' })] }),
+      // CONTROL: a dated file is complete at its own moment, as it always was.
+      COMPLAINT(2, { evidence: [file(1, { at: '2026-09-02T10:00:00Z' })] }),
+    ];
+    write('complaints', DOCS);
+    const out = await complaints.run({ sql: db, dir, runId: await newRun('complaints'), log: () => {} });
+    assert.equal(out.loaded, DOCS.length, 'every complaint loaded: ' + JSON.stringify(out));
+    assert.equal(out.flags.get('evidence_time_assumed') ?? 0, 1, 'once per complaint, for its two undated files');
+    const ids = (await db.query('SELECT id FROM complaints WHERE case_number = ANY($1)', [DOCS.map((d) => d.id)])).rows.map((r) => r.id);
+    // `done`: complete; `at` and `doneAt`: at the stand-in; `now`: at the load's clock. Never the last.
+    const { rows } = await db.query(
+      `SELECT c.case_number,
+              json_agg(json_build_object('done', e.completed_at IS NOT NULL, 'at', e.at = $2::timestamptz,
+                                         'doneAt', e.completed_at = $2::timestamptz, 'now', e.at >= now() - interval '1 day')
+                       ORDER BY e.ordinal) AS files
+         FROM complaints c JOIN complaint_evidence e ON e.complaint_id = c.id WHERE c.id = ANY($1) GROUP BY 1 ORDER BY 1`,
+      [ids, contractors.UNDATED_PHOTO_AT]);
+    const loaded = (atStandIn) => ({ done: true, at: atStandIn, doneAt: atStandIn, now: false });
+    assert.deepEqual(rows.map((r) => r.files), [[loaded(true), loaded(true)], [loaded(false)]]);
+    // The worker's sweep, an hour on: whatever the load's clock dated is moved back two hours, as 0130's own sweep
+    // test moves it. Loaded right there is nothing to move, and the sweep lists none of these complaints' files.
+    await db.query(`UPDATE complaint_evidence SET at = at - interval '2 hours' WHERE complaint_id = ANY($1) AND at >= now() - interval '1 day'`, [ids]);
+    const stale = (await db.query('SELECT complaint_id, ordinal FROM complaint_evidence_stale(200) WHERE complaint_id = ANY($1)', [ids])).rows;
+    assert.deepEqual(stale, [], 'the sweep would delete a loaded file: the stored object first, then its row');
+  });
+});
+
+test('complaints: a complainant\'s stage that names someone who is no account here is flagged too, and loads unsigned all the same (mokawlon-2a\'s reviewer, B3)', async (t) => {
+  if (needDb(t)) return;
+  await asPipeline(async () => {
+    const DOCS = [
+      COMPLAINT(1, { status: 'inReview', timeline: [
+        { status: 'received', action: 'none', actor: 'platform', at: '2026-09-01T10:00:00Z', by: '' },
+        { status: 'inReview', action: 'none', actor: 'complainant', at: '2026-09-02T10:00:00Z', by: 'not-an-account' },
+      ] }),
+      // CONTROL: what the server writes on a complainant's stage, a blank name, and no name at all, name nobody.
+      COMPLAINT(2, { status: 'inReview', timeline: [
+        { status: 'received', action: 'none', actor: 'complainant', at: '2026-09-01T10:00:00Z', by: '' },
+        { status: 'inReview', action: 'none', actor: 'complainant', at: '2026-09-02T10:00:00Z', by: '  ' },
+        { status: 'inReview', action: 'none', actor: 'complainant', at: '2026-09-03T10:00:00Z' },
+      ] }),
+    ];
+    write('complaints', DOCS);
+    const out = await complaints.run({ sql: db, dir, runId: await newRun('complaints'), log: () => {} });
+    assert.equal(out.loaded, DOCS.length, 'every complaint loaded: ' + JSON.stringify(out));
+    assert.equal(out.flags.get('stage_signer_dropped') ?? 0, 1, 'the first complaint alone: one of its stages named someone');
+    const { rows: [r] } = await db.query(
+      `SELECT count(*)::int AS signed FROM complaint_timeline t JOIN complaints c ON c.id = t.complaint_id
+        WHERE c.case_number = ANY($1) AND t.by_id IS NOT NULL`, [DOCS.map((d) => d.id)]);
+    assert.equal(r.signed, 0, 'every complainant\'s stage loaded unsigned');
+  });
+});
+
 // ## A flag counts the unit its text names: once per document (LB-4)
 //
 // enum_value_unknown was counted once per document by the properties, advert, moderation,

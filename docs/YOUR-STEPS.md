@@ -68,6 +68,12 @@ Four questions, asked 18 and 19 September and answered in conversation on 19 Sep
 | BE · which number a contractor's page shows | **"do the best"** — decided as: a number the contractor types is shown **only after it is proved** by a code sent to it; until then the page keeps the login number | built in batch 15 (migration 0222): the contractor asks for a code, it goes by WhatsApp to the typed number, and once entered back that number replaces the login number on the page — the call button for the contact number, the WhatsApp button for the WhatsApp number (else the contact number). A changed number is unproved again at once. Three codes a day at most to any one number, whoever asks, so nobody can use it to flood a stranger. The website field stays stored and unshown until the same question is asked of it |
 | BG · a second check before deleting an account | **require a code**: a fresh code goes by WhatsApp to the login number and must be entered to delete | to build next (batch 17). Stops a stolen or unlocked phone, or a mis-tap, from ending the account. Note for whoever revisits the 11 September rule: because a deleted account keeps its number, a number the carrier later gives to someone else can never register (`mokawlon-a0`) |
 
+## Decided by the implementing session, 10 October 2026 — yours to overturn
+
+| item | decision | why, and what reversing it costs |
+|---|---|---|
+| a date the old data never readably recorded, on a page | **no date is shown**: where the data load finds no readable time it stores 1 January 2000 (Riyadh), as BD decided for work photos, and every page prints nothing for that date, as Firebase printed nothing | BD was answered on the premise "No page prints that date". The complainant's tracking page and the moderators' case print the date of every step and every attached file, and an old complaint can have a step or a file with no readable time, so the premise would break there. Printing nothing keeps it true. Reversing it means those pages print 1 January 2000, which a complainant would read as the day something was done, and a project with no readable date shows on the projects board as posted 26 years ago. It is built once, after LB-5, for every date that can be the stand-in, and before the website's public pages switch to the new database: the new projects board is already built, switched off, and prints that date |
+
 ## Decided by the implementing session, 3 October 2026 — yours to overturn
 
 | item | decision | why, and what reversing it costs |

@@ -874,6 +874,19 @@ first ETL run.
   roles that would fail it have no EXECUTE — it is asserted alongside the grant
   in `schema-audit` so that widening the grant does not silently remove the
   protection.
+- **A stand-in date reaches the API, and no screen yet treats it as none.** Where
+  the data load finds no readable time it stores 1 January 2000, Riyadh
+  (`UNDATED_PHOTO_AT`). The set is whatever the loaders fill with it, read by
+  `grep -rn UNDATED_PHOTO_AT backend/etl/src` (seven loaders on 10 October, and
+  LB-5's to come), not a list kept here: the first list kept here missed a
+  project's posting time and a quote's filing time. Some of it reaches a page
+  already. Q2 (`trackComplaint`) and Q8 (`complaintCase`) serve a stage's and a
+  file's time as stored, and the website's Postgres board (`requestCardsFromPostgres`,
+  behind `publicReadsFrom`) prints a project posted at the stand-in as «منذ 26
+  سنوات». The rule, decided 10 October (YOUR-STEPS): a screen prints no date for the
+  stand-in. It is built once, in core, over every field the sweep finds, after
+  LB-5, and it lands before `publicReadsFrom` is set to postgres. (mokawlon-2a's
+  reviewer, B2, B6 and B7.)
 - **`0030`–`0080` have no "where every field lands" ledger.** `0180_grants` has
   `app_write_surface` and the counter tables have their sweep; the five middle
   migrations have nothing that fails when a Firestore field has no column. That

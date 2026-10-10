@@ -66,7 +66,7 @@ export const after = ['accounts'];
 export const REASONS_HERE = ['bad_element'];
 
 export const FLAGS_HERE = ['case_number_unparseable', 'enum_value_unknown', 'partial_document', 'stage_time_assumed',
-                           'stage_signer_dropped'];
+                           'stage_signer_dropped', 'evidence_time_assumed'];
 
 /**
  * THE CATEGORY STAYS AS FILED (LB-2d, rev). Only `complaints.js` writes it, after
@@ -147,7 +147,7 @@ export async function run({ sql, dir, runId, log }) {
     // Flagged whenever the row does not hold what the document held, an ABSENT value included: the
     // server writes every one of these at every step. Except `lastAction`, which the intake leaves
     // out until the first decision, so a complaint without one is simply undecided.
-    let stageUndated = false, signerDropped = false;
+    let stageUndated = false, signerDropped = false, evidenceUndated = false;
     let enumsUnknown = !asWritten(status, data.status)
       || (data.lastAction !== undefined && data.lastAction !== null && !asWritten(lastAction, data.lastAction));
     const { rows: [dig] } = await sql.query(
@@ -229,17 +229,18 @@ export async function run({ sql, dir, runId, log }) {
       // Two shapes only a hand edit makes, since every server write dates its stage and writes a
       // complainant's with `by: ''` (rev, LB-2e). A stage with no readable time takes the loader's
       // stand-in, never the column's `DEFAULT now()`: the migration's date is not the date of an
-      // action. And a complainant's stage that names a signer loads without the signer, since only the
-      // platform's stages carry one (`complaint_timeline_check`), where it once stopped the whole load.
+      // action. And a complainant's stage loads unsigned, since only the platform's stages carry a signer
+      // (`complaint_timeline_check`), where one once stopped the whole load: flagged when it named anyone,
+      // an account here or not, since the export is then where that name is (mokawlon-2a's reviewer, B3).
       const at = parseDate(t.at);
       if (at === null) stageUndated = true;
       const signer = byPhone.get(t.by) ?? null;
-      const dropSigner = signer !== null && tActor.value === 'complainant';
-      if (dropSigner) signerDropped = true;
+      const complainants = tActor.value === 'complainant';
+      if (complainants && t.by !== undefined && t.by !== null && String(t.by).trim() !== '') signerDropped = true;
       await insertRow(sql, 'complaint_timeline', {
         complaint_id: row.id, ordinal: ++n,
         status: tStatus.value, action: tAction.value,
-        actor: tActor.value, by_id: dropSigner ? null : signer,
+        actor: tActor.value, by_id: complainants ? null : signer,
         note: t.note || null, at: at ?? UNDATED_PHOTO_AT,
         // Every Firestore entry is public BY CONSTRUCTION, not by judgement (0276, c8 checked it
         // against the source): the one internal note class — a conflicted decision's admission —
@@ -262,16 +263,23 @@ export async function run({ sql, dir, runId, log }) {
                         'partial_document');
         continue;
       }
+      // Firebase Storage held the file: a loaded row is complete at its own moment (0277). A file with no
+      // readable time, which only a hand edit makes (every server write dates one, `at: stamp`), is complete
+      // at the loader's stand-in. Without one it would load incomplete at the column's `DEFAULT now()`: an
+      // upload nobody finished, which the complainant's tracking page hides at once and the worker's sweep
+      // deletes an hour later, the stored file and then its row (mokawlon-2a's reviewer, B1).
+      const fileAt = parseDate(f.at);
+      if (fileAt === null) evidenceUndated = true;
       await insertRow(sql, 'complaint_evidence', {
-        // Firebase Storage held the file: a loaded row is complete at its own moment (0277).
-        completed_at: parseDate(f.at),
+        completed_at: fileAt ?? UNDATED_PHOTO_AT,
         complaint_id: row.id, ordinal: ++e,
         object_path: evidenceKey(f.path, row.case_number), name: f.name ?? null,
         content_type: f.contentType ?? null, bytes: f.bytes ?? null,
-        at: parseDate(f.at),
+        at: fileAt ?? UNDATED_PHOTO_AT,
       });
       evidence++;
     }
+    if (evidenceUndated) q.flag('evidence_time_assumed');
     loaded++;
   }
 
