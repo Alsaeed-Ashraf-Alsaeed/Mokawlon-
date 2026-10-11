@@ -883,10 +883,10 @@ first ETL run.
   already. Q2 (`trackComplaint`) and Q8 (`complaintCase`) serve a stage's and a
   file's time as stored, and the website's Postgres board (`requestCardsFromPostgres`,
   behind `publicReadsFrom`) prints a project posted at the stand-in as «منذ 26
-  سنوات». The rule, decided 10 October (YOUR-STEPS): a screen prints no date for the
-  stand-in. It is built once, in core, over every field the sweep finds, after
-  LB-5, and it lands before `publicReadsFrom` is set to postgres. (mokawlon-2a's
-  reviewer, B2, B6 and B7.)
+  سنوات». The rule, decided 10 October and left to the session by the owner on 11
+  October (YOUR-STEPS): a screen prints no date for the stand-in. It is built once,
+  in core, over every field the sweep finds, after LB-5, and it lands before
+  `publicReadsFrom` is set to postgres. (mokawlon-2a's reviewer, B2, B6 and B7.)
 - **`0030`–`0080` have no "where every field lands" ledger.** `0180_grants` has
   `app_write_surface` and the counter tables have their sweep; the five middle
   migrations have nothing that fails when a Firestore field has no column. That
