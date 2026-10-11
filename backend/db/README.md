@@ -906,15 +906,18 @@ first ETL run.
   سنوات». Both website pages are behind `publicReadsFrom`. These readers are named
   as found on 11 October; the build finds them from core's serializers of each
   column in the set, not from this sentence. And a value computed from the
-  stand-in is the stand-in too: the register's clock (`complaint_processing`, read
-  by `complaints_public` and `complaint_queue`) counts an undated complaint's time
-  from 2000 and marks a stand-in deadline late, where Firebase's `processingOf`
-  showed «—», no time, and never late. The rule, decided 10 October and left to
-  the session by the owner on 11 October (YOUR-STEPS): a screen prints no date for
-  the stand-in. It is built once, in core, over every field the sweep finds and
-  every value computed from one, after the loaders' last stand-ins land (LB-6
-  takes the rest of the sweep LB-5 names), and it lands before `publicReadsFrom` is
-  set to postgres. (mokawlon-2a's reviewer, B2, B6 and B7.)
+  stand-in is the stand-in too. The register's clock read it as a start: an open
+  undated complaint showed 9,780 days and late, and the door that closed it froze
+  that figure, with an SLA miss, onto the row. Since 0328 the register reads the
+  stand-in as no time, as Firebase's `processingOf` read an absent one: «—»,
+  nothing elapsed, never late, no verdict (mokawlon-2a's reviewer, L1). Any other
+  value computed from a stand-in is the build's to find. The rule, decided 10
+  October and left to the session by the owner on 11 October (YOUR-STEPS): a
+  screen prints no date for the stand-in. It is built once, in core, over every
+  field the sweep finds and every value computed from one, after the loaders' last
+  stand-ins land (LB-6 takes the rest of the sweep LB-5 names), and it lands
+  before `publicReadsFrom` is set to postgres. (mokawlon-2a's reviewer, B2, B6 and
+  B7.)
 - **`0030`–`0080` have no "where every field lands" ledger.** `0180_grants` has
   `app_write_surface` and the counter tables have their sweep; the five middle
   migrations have nothing that fails when a Firestore field has no column. That

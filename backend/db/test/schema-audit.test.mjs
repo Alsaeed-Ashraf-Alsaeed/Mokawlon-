@@ -2890,6 +2890,7 @@ describe('nothing is declared and then forgotten', () => {
       'complaint_takes_evidence',                            // 44 fix: the one question both halves ask (0278)
       'complaint_stuck',                                     // 45 fix: per row, not per table (0282)
       'complaint_intake_quota', 'complaint_track_quota',  // published ceilings
+      'undated_stand_in',                                 // LB-5: the loader's stand-in, which the register's clock reads as no time (0328)
       'complaints_guard', 'complaint_counter_guard',      // the register's lock
       'complaint_evidence_guard',
       'conversation_has', 'conversation_open', 'conversation_mark_read',
@@ -3436,7 +3437,10 @@ describe('a grant cannot be talked into anything', () => {
        + 'said then — which a new rule must not rewrite',
        ['app_account_id', 'app_session_id', 'gen_random_uuid', 'case_token', 'add_business_days',
         'complaint_sla_days', 'complaint_processing', 'riyadh_year', 'accounts_conflict_arms', 'plan_role_of',
-        'verification_number_problem', 'parse_loose_price']],
+        'verification_number_problem', 'parse_loose_price',
+        // 0328: decides that a closing complaint registered at the loader's stand-in stores no time and no
+        // verdict; what it said on the day of the close is the record.
+        'undated_stand_in']],
       ['decides WHETHER or WHERE a write happens — a guard, a lookup, a limit, a configured ceiling — and its '
        + 'answer is not the value stored',
        ['app_is_etl', 'app_is_moderator', 'app_session_assert', 'app_is_system', 'blocked_between', 'conversation_blocked',
