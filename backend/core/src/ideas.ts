@@ -80,7 +80,8 @@
 //   trade  via p.trade_ids @> ARRAY[7]           20,106 buffers   AND ZERO ROWS
 //
 // THE FIRST LINE HELD ONLY FOR DISTINCT TIMESTAMPS, and the loader does not write those:
-// every undated migrated project shares the load's one now(). With the index's tiebreak
+// every undated migrated photograph shares one instant, the load's now() when this was
+// measured and the loader's stand-in, 1 January 2000, since BD. With the index's tiebreak
 // ascending against this query's descending, an Incremental Sort read the whole tie group
 // per page (mokawlon-47, 10 audit: 30,365 buffers at a 6,666-row tie). 0218 makes the
 // indexes `id DESC`; re-measured as the app role over a 5,000-row tie: an Index Scan of 51

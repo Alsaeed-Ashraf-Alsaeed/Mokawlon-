@@ -370,9 +370,9 @@ this README, the code the comment is about — and never into the applied file.
 Four citations were rewritten in place under this rule in `b36c47d6`; that was
 the right call on that date and will not be on a later one.
 
-A pushed migration is treated as frozen already, a day before that boundary,
-because a peer's long-lived database holds it and its byte pin would fail there.
-Corrections made here instead:
+A pushed migration is treated as frozen already, before that boundary, because a
+peer's long-lived database holds it and its byte pin would fail there. Corrections
+made here instead:
 
 - **0325's and 0326's headers put the loader's runs at the head (LB-5).** Both say
   an undated review (0325), report or complaint (0326) took the load's `now()`, so
@@ -891,33 +891,44 @@ first ETL run.
   roles that would fail it have no EXECUTE — it is asserted alongside the grant
   in `schema-audit` so that widening the grant does not silently remove the
   protection.
-- **A stand-in date reaches the API, and no screen yet treats it as none.** Where
-  the data load finds no readable time it stores 1 January 2000, Riyadh
+- **A stand-in date reaches the API, and no screen yet treats it as none.**
+  Where the data load finds no readable time it stores 1 January 2000, Riyadh
   (`UNDATED_PHOTO_AT`). The set is whatever the loaders fill with it, read by
   `grep -rn UNDATED_PHOTO_AT backend/etl/src` (eight loaders after LB-5, on 11
   October), not a list kept here: the first list kept here missed a project's
-  posting time and a quote's filing time. No screen reads any of it yet, and
-  several would print it the day one does. Q2 (`trackComplaint`) and Q8
-  (`complaintCase`) serve a complaint's registration time, deadline and decision
-  time, and each stage's and file's, as stored; O2 a report's filing time; C3 a
+  posting time and a quote's filing time. A column the database fills from one
+  of those is in the set too: an engagement's `hired_at` is its quote's decision
+  time (`trg_application_approval`), the stand-in when the quote is undated
+  (mokawlon-2a's reviewer, L4). No screen reads any of it yet, and several would
+  print it the day one does. Q2 (`trackComplaint`) and Q8 (`complaintCase`)
+  serve a complaint's registration time, deadline and decision time, and each
+  stage's and file's, as stored; Q7 (`complaintQueue`), the moderators' queue, a
+  complaint's registration time and deadline; O2 a report's filing time; C3 a
   review's, which the website's Postgres contractor page prints
   (`contractorDetailFromCore`). The website's Postgres board
-  (`requestCardsFromPostgres`) prints a project posted at the stand-in as «منذ 26
-  سنوات». Both website pages are behind `publicReadsFrom`. These readers are named
-  as found on 11 October; the build finds them from core's serializers of each
+  (`requestCardsFromPostgres`) prints a project posted at the stand-in as «منذ
+  26 سنوات». Both website pages are behind `publicReadsFrom`. The app's new
+  build, not yet released, prints them too: its API layer maps C3's `writtenAt`,
+  D1's `publishedAt` and a quote's `filedAt` straight to the dates its tiles
+  print (`mobile-app/lib/data/api`), so an undated review shows «1999-12-31».
+  And two SQL functions publish stand-ins outside core:
+  `complaints_undecided_alert` puts the deadline in its outbox payload, and
+  `complaints_no_decider` returns both times. These readers are named as found
+  on 11 October (mokawlon-2a's reviewer, L3); the build finds them from core's
+  serializers and from every SQL function and view that returns or publishes a
   column in the set, not from this sentence. And a value computed from the
   stand-in is the stand-in too. The register's clock read it as a start: an open
-  undated complaint showed 9,780 days and late, and the door that closed it froze
-  that figure, with an SLA miss, onto the row. Since 0328 the register reads the
-  stand-in as no time, as Firebase's `processingOf` read an absent one: «—»,
-  nothing elapsed, never late, no verdict (mokawlon-2a's reviewer, L1). Any other
-  value computed from a stand-in is the build's to find. The rule, decided 10
-  October and left to the session by the owner on 11 October (YOUR-STEPS): a
-  screen prints no date for the stand-in. It is built once, in core, over every
-  field the sweep finds and every value computed from one, after the loaders' last
-  stand-ins land (LB-6 takes the rest of the sweep LB-5 names), and it lands
-  before `publicReadsFrom` is set to postgres. (mokawlon-2a's reviewer, B2, B6 and
-  B7.)
+  undated complaint showed 9,780 days and late, and the door that closed it
+  froze that figure, with an SLA miss, onto the row. Since 0328 the register
+  reads the stand-in as no time, as Firebase's `processingOf` read an absent
+  one: «—», nothing elapsed, never late, no verdict (mokawlon-2a's reviewer,
+  L1). Any other value computed from a stand-in is the build's to find. The
+  rule, decided 10 October and left to the session by the owner on 11 October
+  (YOUR-STEPS): a screen prints no date for the stand-in. It is built once, in
+  core, over every field the sweep finds and every value computed from one,
+  after the loaders' last stand-ins land (LB-6 takes the rest of the sweep LB-5
+  names), and it lands before `publicReadsFrom` is set to postgres and before
+  the app's new build ships. (mokawlon-2a's reviewer, B2, B6 and B7.)
 - **`0030`–`0080` have no "where every field lands" ledger.** `0180_grants` has
   `app_write_surface` and the counter tables have their sweep; the five middle
   migrations have nothing that fails when a Firestore field has no column. That
