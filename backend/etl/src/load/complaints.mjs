@@ -66,7 +66,8 @@ export const after = ['accounts'];
 export const REASONS_HERE = ['bad_element'];
 
 export const FLAGS_HERE = ['case_number_unparseable', 'enum_value_unknown', 'partial_document', 'stage_time_assumed',
-                           'stage_signer_dropped', 'evidence_time_assumed'];
+                           'stage_signer_dropped', 'evidence_time_assumed', 'registered_time_assumed', 'due_time_assumed',
+                           'review_time_assumed', 'sla_pause_dropped'];
 
 /**
  * THE CATEGORY STAYS AS FILED (LB-2d, rev). Only `complaints.js` writes it, after
@@ -156,7 +157,44 @@ export async function run({ sql, dir, runId, log }) {
        data.category, data.subject ?? '', data.details ?? '',
        data.reference ?? '', data.againstPhone ?? '']);
 
+    // THE REGISTER'S TIMES, each read as written and none left to the column (LB-5). The server writes them
+    // at every registration and every close, and both apps' moderator screens write the decision time beside
+    // the decider, so each shape below takes a hand edit; each is flagged once per complaint, and none stops
+    // the load.
+    // - No readable registration time: the loader's stand-in, 1 January 2000, Riyadh, never the column's
+    //   `DEFAULT now()`. With that, the migration's date was the date of registration, first in Q7, and a
+    //   closed complaint stopped the whole load, closed before it was registered (`complaints_check`;
+    //   mokawlon-2a's reviewer, B4).
+    // - No readable deadline: `due_at` is required and has no default, so it stopped the load. It takes the
+    //   deadline the register gives a case registered at that time, as `complaint_register` computes it;
+    //   with no registration time either, the stand-in itself, so a screen can tell it is none.
+    // - A decider named, an account here, and no readable decision time: `complaints_check1` stopped the load
+    //   (the reviewer's B5). The closing time stands in, which the trigger that closed the case stamped
+    //   seconds after the decision; on a case still open, the registration time, the earliest it can be.
+    // - A pause beside a close: `complaints_check2` refuses the pair, and every server close clears the
+    //   pause in the same write. It loads without the pause, as `processingOf` read it: a closed case is
+    //   never paused.
     const registered = parseDate(data.createdAt);
+    const registeredAt = registered ?? UNDATED_PHOTO_AT;
+    if (registered === null) q.flag('registered_time_assumed');
+    let dueAt = parseDate(data.dueAt);
+    if (dueAt === null) {
+      q.flag('due_time_assumed');
+      dueAt = registered === null ? UNDATED_PHOTO_AT : (await sql.query(
+        'SELECT add_business_days($1::timestamptz, complaint_sla_days())::text AS v', [registered])).rows[0].v;
+    }
+    const closed = parseDate(data.closedAt);
+    const resolver = byPhone.get(data.resolvedBy) ?? null;
+    let resolvedAt = parseDate(data.resolvedAt);
+    if (resolvedAt === null && resolver) {
+      q.flag('review_time_assumed');
+      resolvedAt = closed ?? registeredAt;
+    }
+    let pausedSince = parseDate(data.slaPausedSince);
+    if (pausedSince !== null && closed !== null) {
+      q.flag('sla_pause_dropped');
+      pausedSince = null;
+    }
     const row = await insertRow(sql, 'complaints', {
       reg_year: year, reg_seq: seq, case_token: token,
       complainant_name: data.complainantName ?? null,
@@ -174,21 +212,21 @@ export async function run({ sql, dir, runId, log }) {
       reference: data.reference || null,
       source: data.source || null,
       status: status.value,
-      registered_at: registered,
-      due_at: parseDate(data.dueAt),
-      closed_at: parseDate(data.closedAt),
+      registered_at: registeredAt,
+      due_at: dueAt,
+      closed_at: closed,
       // `slaPausedMs` becomes an interval — the column is `interval`, not a
       // count of milliseconds, so the unit is in the type rather than in a name.
       sla_paused: data.slaPausedMs ? `${data.slaPausedMs} milliseconds` : null,
-      sla_paused_since: parseDate(data.slaPausedSince),
+      sla_paused_since: pausedSince,
       processing_minutes: data.processingMinutes ?? null,
       processing_label: data.processingLabel || null,
       met_sla: typeof data.metSla === 'boolean' ? data.metSla : null,
       appeal_count: data.appealCount ?? null,
       last_action: lastAction.value,
       resolution_note: data.resolutionNote || null,
-      resolved_by: byPhone.get(data.resolvedBy) ?? null,
-      resolved_at: parseDate(data.resolvedAt),
+      resolved_by: resolver,
+      resolved_at: resolvedAt,
       intake_ip: data.ip || null,
       source_digest: dig.v,
     }, 'id, case_number',

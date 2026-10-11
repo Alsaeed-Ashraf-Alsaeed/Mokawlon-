@@ -31,9 +31,10 @@ import * as moderation from '../src/load/moderation.mjs';
 import * as contractors from '../src/load/contractors.mjs';
 import * as complaints from '../src/load/complaints.mjs';
 import * as social from '../src/load/social.mjs';
+import * as reviewsLoader from '../src/load/reviews.mjs';
 import {
   propertiesMatchSource, listingsMatchSource, adsMatchSource, socialLinksMatchSource, applicationsMatchSource, contractorsMatchSource,
-  ratingsRecount, countersRecompute, DB_VERIFIERS, complaintsMatchSource, requestsMatchSource,
+  ratingsRecount, countersRecompute, DB_VERIFIERS, complaintsMatchSource, requestsMatchSource, reportsMatchSource,
 } from '../src/verifiers.mjs';
 import { FLAGS } from '../src/quarantine.mjs';
 
@@ -1261,6 +1262,146 @@ test('complaints: a complainant\'s stage that names someone who is no account he
       `SELECT count(*)::int AS signed FROM complaint_timeline t JOIN complaints c ON c.id = t.complaint_id
         WHERE c.case_number = ANY($1) AND t.by_id IS NOT NULL`, [DOCS.map((d) => d.id)]);
     assert.equal(r.signed, 0, 'every complainant\'s stage loaded unsigned');
+  });
+});
+
+// ## An undated review, report or complaint loads at the stand-in, never the load's clock (LB-5)
+//
+// Each time column was `DEFAULT now()`, and `insertRow` drops a null, so a review, a report or a complaint
+// with no readable time took the load's clock: the load is one transaction, so every such row shared the
+// NEWEST instant, first in C3, O2 and Q7, and a closed complaint stopped the whole load, closed before it was
+// registered (rev's carry on IX-1c; mokawlon-2a's reviewer, B4). The register's other times stopped the load
+// too: a deadline (`due_at` has no default), a decider with no decision time (`complaints_check1`; the
+// reviewer's B5), and a pause beside a close (`complaints_check2`).
+test('reviews: a review with no readable date loads at the stand-in, never the load\'s clock, and a reply with none at the review\'s own time; each flagged once per review (LB-5; rev)', async (t) => {
+  if (needDb(t)) return;
+  await asPipeline(async () => {
+    const subject = await owner(++tag);
+    const rater = await owner(++tag);
+    const users = await newRun('users');
+    for (const p of [subject, rater]) {
+      const account = (await db.query('SELECT id FROM accounts WHERE phone = $1', [p])).rows[0].id;
+      await db.query(
+        `INSERT INTO migration_id_map (source_path, entity, entity_id, run_id) VALUES ($1, 'accounts', $2, $3)`,
+        [`users/${p}`, account, users]);
+    }
+    const DATED = '2026-03-01T10:00:00Z';
+    const DOCS = [
+      ['undated', {}],
+      ['words', { date: 'قبل يومين' }],
+      ['dated', { date: DATED }],                                                   // CONTROL
+      ['reply-undated', { date: DATED, reply: 'شكرًا لك' }],
+      ['reply-dated', { date: DATED, reply: 'شكرًا لك', replyDate: '2026-03-02T10:00:00Z' }],   // CONTROL
+      ['both-undated', { reply: 'شكرًا لك' }],
+    ];
+    write('*/reviews', DOCS.map(([id, over]) => ({ path: `users/${subject}/reviews/${id}-${tag}`, id: `${id}-${tag}`,
+                                                  data: { raterPhone: rater, rate: 4, body: 'تقييم للاختبار', ...over } })));
+    const out = await reviewsLoader.run({ sql: db, dir, runId: await newRun('reviews'), log: () => {} });
+    assert.equal(out.loaded, DOCS.length, 'every review loaded: ' + JSON.stringify(out));
+    assert.equal(out.flags.get('written_time_assumed') ?? 0, 4, 'once each: the two undated, the undated reply, and the review undated with its reply');
+    assert.equal(out.flags.get('bad_date') ?? 0, 1, 'the words, as before');
+    // `at`: the review sits at the stand-in; `now`: at the load's clock, never; `reply`: whose time the reply took.
+    const { rows } = await db.query(
+      `SELECT split_part(m.source_path, '/', 4) AS id, r.written_at = $2::timestamptz AS at,
+              r.written_at >= now() - interval '1 day' AS now,
+              CASE WHEN r.replied_at IS NULL THEN NULL WHEN r.replied_at = $2::timestamptz THEN 'stand-in'
+                   WHEN r.replied_at = r.written_at THEN 'review' ELSE 'own' END AS reply
+         FROM migration_id_map m JOIN reviews r ON r.id = m.entity_id
+        WHERE m.entity = 'reviews' AND m.source_path LIKE $1`, [`users/${subject}/reviews/%`, contractors.UNDATED_PHOTO_AT]);
+    assert.deepEqual(Object.fromEntries(rows.map((r) => [r.id.replace(`-${tag}`, ''), [r.at, r.now, r.reply]])), {
+      undated: [true, false, null], words: [true, false, null], dated: [false, false, null],
+      'reply-undated': [false, false, 'review'], 'reply-dated': [false, false, 'own'], 'both-undated': [true, false, 'stand-in'],
+    });
+  });
+});
+
+test('moderation: a report with no readable date is filed at the stand-in, never the load\'s clock, flagged once; a dismissed one is resolved at the same time; L13 agrees (LB-5; rev)', async (t) => {
+  if (needDb(t)) return;
+  await asPipeline(async () => {
+    const reporter = await owner(++tag);
+    const reported = await owner(++tag);
+    const ROWS = [['undated', {}], ['words', { createdAt: 'قبل يومين' }], ['dismissed-undated', { status: 'dismissed' }],
+                  ['dated', { createdAt: '2026-01-02T03:04:05Z' }]];   // the last, the CONTROL
+    write('verificationRequests', []);
+    write('reports', ROWS.map(([id, over]) => ({ path: `reports/${id}-${tag}`, id: `${id}-${tag}`,
+                                                data: { reporterPhone: reporter, reportedPhone: reported, kind: 'review', reason: 'spam',
+                                                        details: 'تفاصيل', ...over } })));
+    const out = await moderation.run({ sql: db, dir, runId: await newRun('reports'), log: () => {} });
+    assert.equal(out.loaded, ROWS.length, 'every report loaded: ' + JSON.stringify(out));
+    assert.equal(out.flags.get('filed_time_assumed') ?? 0, 3, 'the three undated, once each; the dated is the control');
+    assert.equal(out.flags.get('review_time_assumed') ?? 0, 1, 'the dismissal, resolved at its filing time');
+    const { rows } = await db.query(
+      `SELECT split_part(m.source_path, '/', 2) AS id, r.filed_at = $2::timestamptz AS at, r.filed_at >= now() - interval '1 day' AS now,
+              r.resolved_at = r.filed_at AS resolved_then
+         FROM migration_id_map m JOIN reports r ON r.id = m.entity_id
+        WHERE m.entity = 'reports' AND m.source_path = ANY($1)`, [ROWS.map(([id]) => `reports/${id}-${tag}`), contractors.UNDATED_PHOTO_AT]);
+    assert.deepEqual(Object.fromEntries(rows.map((r) => [r.id.replace(`-${tag}`, ''), [r.at, r.now, r.resolved_then]])), {
+      undated: [true, false, null], words: [true, false, null], 'dismissed-undated': [true, false, true], dated: [false, false, null],
+    });
+    // L13 applies the loader's own FIELDS, so it expects the stand-in too, and finds nothing to refuse.
+    const l13 = await reportsMatchSource.run({ sql: db, dir, ran: new Set(['moderation']) });
+    assert.deepEqual([l13.ok, l13.counts?.checked, l13.detail ?? []], [true, ROWS.length, []], 'L13 disagreed with the loader');
+  });
+});
+
+test('complaints: no readable registration time loads at the stand-in and stops nothing, a closed case included; no deadline takes the register\'s own, or the stand-in; a decider with no decision time takes the closing time, else the registration time; each flagged once per complaint (LB-5; mokawlon-2a\'s reviewer, B4, B5)', async (t) => {
+  if (needDb(t)) return;
+  await asPipeline(async () => {
+    const signer = await owner(9);
+    const decided = { status: 'resolved', lastAction: 'adRemoved', closedAt: '2026-09-03T10:00:00Z' };
+    const DOCS = [
+      COMPLAINT(0, { status: 'received' }),                                                  // CONTROL: every time readable
+      // B4: closed, and no registration time. At the load's clock it was registered after it was closed.
+      COMPLAINT(1, { createdAt: undefined, ...decided, resolvedBy: signer, resolvedAt: '2026-09-03T09:59:00Z' }),
+      COMPLAINT(2, { createdAt: 'قبل يومين', status: 'inReview' }),                          // open, words
+      COMPLAINT(3, { status: 'received', dueAt: undefined }),                                // no deadline
+      COMPLAINT(4, { status: 'received', createdAt: undefined, dueAt: undefined }),          // neither
+      COMPLAINT(5, { ...decided, resolvedBy: signer }),                                      // B5, closed
+      COMPLAINT(6, { status: 'inReview', resolvedBy: signer }),                              // B5, still open
+    ];
+    write('complaints', DOCS);
+    const out = await complaints.run({ sql: db, dir, runId: await newRun('complaints'), log: () => {} });
+    assert.equal(out.loaded, DOCS.length, 'every complaint loaded, and none stopped the load: ' + JSON.stringify(out));
+    assert.deepEqual(
+      ['registered_time_assumed', 'due_time_assumed', 'review_time_assumed', 'sla_pause_dropped', 'enum_value_unknown']
+        .map((f) => out.flags.get(f) ?? 0), [3, 2, 2, 0, 0],
+      'once per complaint: 1, 2 and 4 registered; 3 and 4 due; 5 and 6 decided; nothing else');
+    const { rows } = await db.query(
+      `SELECT c.case_number, c.registered_at = $2::timestamptz AS registered, c.registered_at >= now() - interval '1 day' AS now,
+              CASE WHEN c.due_at = $2::timestamptz THEN 'stand-in'
+                   WHEN c.due_at = add_business_days(c.registered_at, complaint_sla_days()) THEN 'register' ELSE 'own' END AS due,
+              CASE WHEN c.resolved_at IS NULL THEN NULL WHEN c.resolved_at = c.closed_at THEN 'closed'
+                   WHEN c.resolved_at = c.registered_at THEN 'registered' ELSE 'own' END AS resolved
+         FROM complaints c WHERE c.case_number = ANY($1) ORDER BY 1`, [DOCS.map((d) => d.id), contractors.UNDATED_PHOTO_AT]);
+    assert.deepEqual(rows.map((r) => [r.registered, r.now, r.due, r.resolved]), [
+      [false, false, 'own', null],
+      [true, false, 'own', 'own'],
+      [true, false, 'own', null],
+      [false, false, 'register', null],
+      [true, false, 'stand-in', null],
+      [false, false, 'own', 'closed'],
+      [false, false, 'own', 'registered'],
+    ]);
+    const l7 = await complaintsMatchSource.run({ sql: db, dir, ran: new Set(['complaints']) });
+    assert.deepEqual({ ok: l7.ok, checked: l7.counts?.checked, detail: l7.detail ?? [] }, { ok: true, checked: DOCS.length, detail: [] });
+  });
+});
+
+test('complaints: a pause beside a close loads without the pause, as Firebase read the pair, flagged once; an open case keeps its pause (LB-5)', async (t) => {
+  if (needDb(t)) return;
+  await asPipeline(async () => {
+    const DOCS = [
+      COMPLAINT(1, { status: 'withdrawn', closedAt: '2026-09-04T10:00:00Z', slaPausedSince: '2026-09-02T10:00:00Z' }),
+      COMPLAINT(2, { status: 'awaitingComplainant', slaPausedSince: '2026-09-02T10:00:00Z' }),   // CONTROL
+    ];
+    write('complaints', DOCS);
+    const out = await complaints.run({ sql: db, dir, runId: await newRun('complaints'), log: () => {} });
+    assert.equal(out.loaded, DOCS.length, 'every complaint loaded, and none stopped the load: ' + JSON.stringify(out));
+    assert.equal(out.flags.get('sla_pause_dropped') ?? 0, 1, 'the closed case alone');
+    const { rows } = await db.query(
+      'SELECT case_number, sla_paused_since IS NOT NULL AS paused FROM complaints WHERE case_number = ANY($1) ORDER BY 1',
+      [DOCS.map((d) => d.id)]);
+    assert.deepEqual(rows.map((r) => r.paused), [false, true]);
   });
 });
 

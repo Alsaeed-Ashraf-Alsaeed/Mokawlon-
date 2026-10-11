@@ -32,6 +32,7 @@ export const REASONS_HERE = ['verification_orphan', 'report_orphan'];
 
 export const FLAGS_HERE = [
   'enum_value_unknown',
+  'filed_time_assumed',
   'registry_never_asked',
   'report_content_unresolved',
   'report_party_missing',
@@ -176,7 +177,10 @@ export const FIELDS = {
     content_summary: (d) => str(d.contentSummary, 500),
     content_key: (d) => str(d.contentId, 200) || null,
     resolution_note: (d) => str(d.resolutionNote, 300),
-    filed_at: (d) => parseDate(d.createdAt),
+    // A report with no readable date is filed at the loader's stand-in, 1 January 2000, Riyadh, never the
+    // column's `DEFAULT now()`: the load is one transaction, so every such report shared its NEWEST instant,
+    // first in O2's queue, a run 0326 measured at the head (LB-5; rev, IX-1c). Flagged `filed_time_assumed`.
+    filed_at: (d) => parseDate(d.createdAt) ?? UNDATED_PHOTO_AT,
     legacy_date_text: (d) => str(d.createdAt, 60) || null,
     // A resolved or dismissed report, or one naming who resolved it, needs a time (`status = 'pending'
     // OR resolved_at IS NOT NULL`, `resolved_by IS NULL OR resolved_at IS NOT NULL`; 0120). The filing
@@ -305,6 +309,7 @@ export async function run({ sql, dir, runId, log }) {
       if (kind.unknown || reason.unknown || status.unknown
           || !String(data.kind ?? '').trim() || !String(data.reason ?? '').trim()) q.flag('enum_value_unknown');
       if (!parseDate(data.resolvedAt) && (status.value !== 'pending' || data.resolvedBy)) q.flag('review_time_assumed');
+      if (!parseDate(data.createdAt)) q.flag('filed_time_assumed');
       const row = await insertRow(sql, 'reports', {
         reporter_id: reporter, reported_id: reported,
         content_id: contentId,

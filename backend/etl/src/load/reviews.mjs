@@ -42,6 +42,7 @@ import { load } from '../verifiers.mjs';
 import { Quarantine } from '../quarantine.mjs';
 import { insertRow, alreadyLoaded } from '../insert.mjs';
 import { parseDate } from './accounts.mjs';
+import { UNDATED_PHOTO_AT } from './contractors.mjs';
 
 export const id = 'reviews';
 export const source = '*/reviews';
@@ -52,7 +53,7 @@ export const targets = ['reviews', 'review_criteria_scores'];
 export const after = ['accounts', 'engagements'];
 export const REASONS_HERE = ['review_orphan_rater', 'review_orphan_subject',
                              'self_review', 'review_bad_rate', 'review_collision'];
-export const FLAGS_HERE = ['bad_date'];
+export const FLAGS_HERE = ['bad_date', 'written_time_assumed'];
 // `reviews` carries `reviews_reply`, which fires on UPDATE OF reply only.
 export const TRANSITIONS = ['reviews'];
 
@@ -133,8 +134,15 @@ export async function run({ sql, dir, runId, log }) {
     }
     keys.add(legacyKey);
 
+    // A REVIEW WITH NO READABLE DATE takes the loader's stand-in, 1 January 2000, Riyadh, never the
+    // column's `DEFAULT now()`, which `insertRow` let fill the null it drops (LB-5; rev, IX-1c). The load
+    // is one transaction, so every such review shared the NEWEST instant: first on the contractor's list
+    // (C3), and served as the day it was written. At the stand-in it sorts after every dated review, and
+    // a screen prints no date for it (YOUR-STEPS, 11 October). The source's text stays in
+    // `legacy_date_text`. Counted once per review, with its reply's below.
     const written = parseDate(data.date);
     if (data.date && !written) q.flag('bad_date');
+    let assumed = !written;
     const row = await insertRow(sql, 'reviews', {
       subject_id: subject,
       rater_id: rater,
@@ -143,7 +151,7 @@ export async function run({ sql, dir, runId, log }) {
       legacy: true,
       rate,
       body: String(data.body ?? '').slice(0, 400),
-      written_at: written,
+      written_at: written ?? UNDATED_PHOTO_AT,
       legacy_date_text: data.date ? String(data.date).slice(0, 60) : null,
       legacy_key: legacyKey,
     }, 'id');
@@ -157,11 +165,14 @@ export async function run({ sql, dir, runId, log }) {
       // and reads as new, and the CHECK refuses NULL beside a reply.
       const at = parseDate(data.replyDate);
       if (data.replyDate && !at) q.flag('bad_date');
+      // Both apps write `replyDate` beside every reply they write; one without stands in the review's time.
+      if (!at) assumed = true;
       await sql.query(
         'UPDATE reviews SET reply = $2, replied_at = coalesce($3::timestamptz, written_at) WHERE id = $1',
         [row.id, reply, at]);
       counts.replies++;
     }
+    if (assumed) q.flag('written_time_assumed');
 
     // --- the criteria map becomes rows --------------------------------------
     const criteria = data.criteria && typeof data.criteria === 'object' ? data.criteria : {};
