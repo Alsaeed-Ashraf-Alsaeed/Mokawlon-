@@ -59,6 +59,7 @@ export const FLAGS_HERE = [
   'delivery_disagrees',
   'district_unmapped',
   'enum_value_unknown',
+  'post_time_assumed',
   'price_disagrees_with_words',
   'review_time_assumed',
   'sentinel_city',
@@ -277,12 +278,24 @@ export async function run({ sql, dir, runId, log }) {
     // such value rolled back the whole load. A good is always pending (above), so this is listings only.
     const status = readEnum(MODERATION_STATUS, data.status);
     if (status.unknown) enumsUnknown = true;
+    // A LISTING WITH NO READABLE DATE — none, a blank, or words such as «قبل يومين» — loads at the
+    // stand-in, 1 January 2000, Riyadh, never the load's clock (LB-6a). At `posted_at`'s `DEFAULT now()`
+    // every such row, a good's included, shared the load's one instant, the newest in the table: page one
+    // of every newest-first board, the homepage strip and the sitemap (0321's run), posted that day to
+    // anyone reading its date, for an advert of unknown age. At the stand-in it sorts last, as an undated
+    // project does (OC-3), and the board's posted-after filter never counts it as recent. Firestore
+    // records no other time of an advert's content, so the same time is its `updated_at`, which H10 orders
+    // the pending queue by, oldest first, and the sitemap tells a crawler as its last change: the source's
+    // time, not the load's one instant, and an undated advert waits first. Flagged; the source's text is in
+    // `legacy_date_text`.
+    const dated = parseDate(data.date);
+    if (dated === null) q.flag('post_time_assumed');
+    const posted = dated ?? UNDATED_PHOTO_AT;
     // An APPROVED listing needs a review time (`status <> 'approved' OR reviewed_at IS NOT NULL`, 0090),
     // and Firestore may hold none. The posting time stands in, the earliest the review can have been,
-    // and with no readable posting date 1 January 2000; flagged, as the properties loader does.
-    const posted = parseDate(data.date);
+    // itself the stand-in when undated; flagged, as the properties loader does.
     const recorded = parseDate(data.reviewedAt);
-    const reviewedAt = recorded ?? (status.value === 'approved' ? (posted ?? UNDATED_PHOTO_AT) : null);
+    const reviewedAt = recorded ?? (status.value === 'approved' ? posted : null);
     if (recorded === null && status.value === 'approved') q.flag('review_time_assumed');
 
     const row = await insertRow(sql, 'listings', {
@@ -327,7 +340,7 @@ export async function run({ sql, dir, runId, log }) {
       reviewed_at: reviewedAt,
       reviewed_by: byPhone.get(data.reviewedBy) ?? null,
       is_active: active.value,
-      posted_at: posted, legacy_date_text: data.date ?? null,
+      posted_at: posted, updated_at: posted, legacy_date_text: data.date ?? null,
       expires_at: parseDate(data.expiresAt),
     }, 'id', { status: 'moderation_status', deal_status: 'listing_deal_status',
                condition: 'listing_condition', price_unit: 'price_unit',

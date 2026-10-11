@@ -41,6 +41,7 @@ export const FLAGS_HERE = [
   'district_unmapped',
   'enum_value_unknown',
   'licence_incomplete',
+  'post_time_assumed',
   'review_time_assumed',
   'sentinel_city',
   'under_photo_floor',
@@ -130,16 +131,21 @@ export async function run({ sql, dir, runId, log }) {
       ?? await place.district(data.district, city);
     if (data.district && district === null) onceKept.push(() => q.flag('district_unmapped'));
 
-    const posted = parseDate(data.date);
+    // A PROPERTY WITH NO READABLE DATE loads at the stand-in, never the load's clock, and the same time
+    // is its `updated_at` (G13's order, oldest first), flagged — for the reasons the listings loader
+    // gives (LB-6a).
+    const dated = parseDate(data.date);
+    if (dated === null) onceKept.push(() => q.flag('post_time_assumed'));
+    const posted = dated ?? UNDATED_PHOTO_AT;
     // A REVIEWED ROW CARRIES A REVIEW TIME. `properties_check3` wants a reviewer or a time on
     // every row that is not pending, and since 0315 a reviewer wants a time too
     // (`properties_reviewer_needs_a_review_time`), so that erasing the reviewer still leaves the
     // row saying when it was reviewed. So a time is written whenever either holds, and the
     // reviewer is always kept. Where Firestore recorded none, the posting time stands in — the
-    // earliest the review can have been — and with no readable posting date, 1 January 2000,
-    // Riyadh (BD's stand-in for an undated photograph; such a row's `posted_at` is the load's own
-    // clock, so it is no better). Either way the row is flagged, so a stand-in is never read as the
-    // real time. A pending row with no reviewer needs no time and gets none.
+    // earliest the review can have been — itself 1 January 2000, Riyadh, with no readable posting
+    // date (BD's stand-in for an undated photograph, and since LB-6a the row's `posted_at` too).
+    // Either way the row is flagged, so a stand-in is never read as the real time. A pending row
+    // with no reviewer needs no time and gets none.
     //
     // It once dropped the reviewer when there was no date, and a REJECTED row was then left with
     // neither, which `properties_check3` refuses — and one such document threw out of this loop
@@ -158,7 +164,7 @@ export async function run({ sql, dir, runId, log }) {
     const reviewer = byPhone.get(data.reviewedBy) ?? null;
     const recorded = parseDate(data.reviewedAt);
     const needsTime = reviewer !== null || status !== 'pending';
-    const reviewedAt = recorded ?? (needsTime ? (posted ?? UNDATED_PHOTO_AT) : null);
+    const reviewedAt = recorded ?? (needsTime ? posted : null);
     if (recorded === null && needsTime) onceKept.push(() => q.flag('review_time_assumed'));
     const values = {
       owner_id: owner,
@@ -196,7 +202,7 @@ export async function run({ sql, dir, runId, log }) {
       reviewed_at: reviewedAt,
       reviewed_by: reviewer,
       is_active: active.value,
-      posted_at: posted, legacy_date_text: data.date ?? null,
+      posted_at: posted, updated_at: posted, legacy_date_text: data.date ?? null,
       expires_at: parseDate(data.expiresAt),
     };
     const casts = { status: 'moderation_status', deal_status: 'property_deal_status',

@@ -35,6 +35,7 @@ export const FLAGS_HERE = [
   'contact_phone_unusable',
   'enum_value_unknown',
   'partial_document',
+  'post_time_assumed',
   'price_is_words',
   'review_time_assumed',
   'sentinel_city',
@@ -101,12 +102,17 @@ export async function run({ sql, dir, runId, log }) {
     // The switch, read as both apps read it (`asBool`): `0` and "false" are off (rev, LB-1b).
     const active = readBool(data.isActive, true);
     if (active.unknown) q.flag('boolean_value_coerced');
+    // AN ADVERT WITH NO READABLE DATE loads at the stand-in, never the load's clock, and the same time is
+    // its `updated_at` (I10's order, oldest first), flagged — for the reasons the listings loader gives
+    // (LB-6a). At the load's one instant it was the newest advert on its publisher's list.
+    const dated = parseDate(data.date);
+    if (dated === null) q.flag('post_time_assumed');
+    const posted = dated ?? UNDATED_PHOTO_AT;
     // An APPROVED advert needs a review time (`status <> 'approved' OR reviewed_at IS NOT NULL`, 0100),
     // and Firestore may hold none. The posting time stands in, the earliest the review can have been,
-    // and with no readable posting date 1 January 2000; flagged, as the properties loader does.
-    const posted = parseDate(data.date);
+    // itself the stand-in when undated; flagged, as the properties loader does.
     const recorded = parseDate(data.reviewedAt);
-    const reviewedAt = recorded ?? (status.value === 'approved' ? (posted ?? UNDATED_PHOTO_AT) : null);
+    const reviewedAt = recorded ?? (status.value === 'approved' ? posted : null);
     if (recorded === null && status.value === 'approved') q.flag('review_time_assumed');
 
     const row = await insertRow(sql, 'sponsored_ads', {
@@ -129,7 +135,7 @@ export async function run({ sql, dir, runId, log }) {
       review_note: data.reviewNote || null,
       reviewed_at: reviewedAt,
       reviewed_by: byPhone.get(data.reviewedBy) ?? null,
-      posted_at: posted, legacy_date_text: data.date ?? null,
+      posted_at: posted, updated_at: posted, legacy_date_text: data.date ?? null,
       expires_at: parseDate(data.expiresAt),
     }, 'id', { status: 'moderation_status', kind: 'ad_kind' });
 

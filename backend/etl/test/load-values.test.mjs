@@ -187,10 +187,12 @@ test('properties: a reviewed or decided row with no review time loads with a sta
       { id: 'dated', at: '2026-01-02 06:04', at_posting: true, phone: mod },
       { id: 'pending-nobody', at: null, at_posting: null, phone: null },
       { id: 'recorded', at: '2026-01-03 03:00', at_posting: false, phone: mod },
-      { id: 'rejected-nobody', at: '2000-01-01 00:00', at_posting: false, phone: null },
-      { id: 'rejected-textdate', at: '2000-01-01 00:00', at_posting: false, phone: mod },
-      { id: 'rejected-undated', at: '2000-01-01 00:00', at_posting: false, phone: mod },
-      { id: 'undated', at: '2000-01-01 00:00', at_posting: false, phone: mod },
+      // The posting time stands in for the review time, and with no readable date both are the stand-in
+      // (LB-6a); before it, the posting time was the load's clock and the two differed.
+      { id: 'rejected-nobody', at: '2000-01-01 00:00', at_posting: true, phone: null },
+      { id: 'rejected-textdate', at: '2000-01-01 00:00', at_posting: true, phone: mod },
+      { id: 'rejected-undated', at: '2000-01-01 00:00', at_posting: true, phone: mod },
+      { id: 'undated', at: '2000-01-01 00:00', at_posting: true, phone: mod },
     ]);
   });
 });
@@ -313,8 +315,10 @@ test('properties: a switched-off advert records its flags and its part-row once,
     write('*/goods', []);
     const out = await properties.run({ sql: db, dir, runId: await newRun('properties'), log: () => {} });
     assert.deepEqual([out.loaded, out.quarantined], [1, 0], JSON.stringify(out));
+    // Undated too, so its posting time is the stand-in, flagged once like the rest (LB-6a).
     assert.deepEqual(Object.fromEntries(out.flags), {
       licence_incomplete: 1, enum_value_unknown: 1, review_time_assumed: 1, city_unmapped: 1, district_unmapped: 1,
+      post_time_assumed: 1,
     }, 'a flag was recorded per attempt, or not at all');
     assert.deepEqual((await db.query(
       "SELECT source_path, reason FROM migration_quarantine WHERE collection = 'properties' AND source_path LIKE 'properties/switched%' ORDER BY 1")).rows,
@@ -2279,3 +2283,61 @@ test('requests: services named and none a trade load MARKED, one label or two; o
     ]);
   });
 });
+
+// ## An advert with no readable date loads at the stand-in, never the load's clock (LB-6a)
+//
+// `posted_at` and `updated_at` are `NOT NULL DEFAULT now()`, and the three loaders wrote neither when the
+// source's `date` did not parse. So every such advert — a property, a listing, a good, a sponsored advert —
+// shared the load's one instant: the newest in the table, at the head of every board, strip and sitemap
+// (0321's run), posted that day to anyone reading its date; and every loaded advert entered its pending queue
+// (G13, H10, I10, oldest first) at that one instant, in the order the ids came. Each loader alone, in its own
+// rolled-back transaction.
+const UNDATED_ADVERTS = {
+  properties: { run: properties.run, source: 'properties', entity: 'properties',
+    doc: (who, id, over) => ({ path: `properties/${id}`, id, data: { ...LOADERS.properties.data(who, id), ...over } }) },
+  listings: { run: listings.run, source: 'listings', entity: 'listings',
+    doc: (who, id, over) => ({ path: `listings/${id}`, id, data: { ...LOADERS.listings.data(who, id), ...over } }) },
+  ads: { run: ads.run, source: 'sponsoredAds', entity: 'sponsored_ads',
+    doc: (who, id, over) => ({ path: `sponsoredAds/${id}`, id,
+      data: { publisherPhone: who, title: `إعلان ${id} للاختبار`, details: 'تفاصيل الإعلان', status: 'pending', ...over } }) },
+};
+const AT_STAND_IN = '2000-01-01 00:00';
+const UNDATED_ADVERT_ROWS = [
+  // The control: a readable date is both times, and is not flagged.
+  ['dated', { date: '2026-09-01 10:00:00.000' }, { posted: '2026-09-01 10:00', reviewed: null, text: '2026-09-01 10:00:00.000' }],
+  ['undated', {}, { posted: AT_STAND_IN, reviewed: null, text: null }],
+  ['worded', { date: 'قبل يومين' }, { posted: AT_STAND_IN, reviewed: null, text: 'قبل يومين' }],
+  ['blank', { date: '   ' }, { posted: AT_STAND_IN, reviewed: null, text: '   ' }],
+  // An approval with no review time takes the posting time, which is the stand-in here.
+  ['approved-undated', { status: 'approved' }, { posted: AT_STAND_IN, reviewed: AT_STAND_IN, text: null }],
+];
+for (const [entity, l] of Object.entries(UNDATED_ADVERTS)) {
+  test(`${entity}: an advert with no readable date loads at the stand-in as its posting time and its last change, never the load's clock, flagged once per advert${entity === 'listings' ? ', a good\'s included' : ''}; a dated one keeps its date as both (LB-6a)`, async (t) => {
+    if (needDb(t)) return;
+    await asPipeline(async () => {
+      const who = await owner(++tag);
+      write(l.source, UNDATED_ADVERT_ROWS.map(([id, over]) => l.doc(who, id, over)));
+      // A good no listing claims, with no date, through `normaliseGood`: the listings loader's other source.
+      const goods = entity === 'listings'
+        ? [{ path: `users/${who}/goods/good-undated`, id: 'good-undated', data: { name: 'بلك للبيع', price: 1200, location: 'الرياض' } }]
+        : [];
+      write('*/goods', goods);
+      const out = await l.run({ sql: db, dir, runId: await newRun(l.source), log: () => {} });
+      assert.equal(out.loaded, UNDATED_ADVERT_ROWS.length + goods.length, 'every advert loaded, and none stopped the load: ' + JSON.stringify(out));
+      assert.equal(out.flags.get('post_time_assumed'), 4 + goods.length, 'each undated advert is flagged once; the dated control is not');
+      assert.equal(out.flags.get('review_time_assumed'), 1, 'the approval with no review time');
+      const { rows } = await db.query(
+        `SELECT regexp_replace(m.source_path, '^.*/', '') AS id,
+                to_char(t.posted_at AT TIME ZONE 'Asia/Riyadh', 'YYYY-MM-DD HH24:MI') AS posted,
+                t.updated_at = t.posted_at AS updated_is_posted,
+                to_char(t.reviewed_at AT TIME ZONE 'Asia/Riyadh', 'YYYY-MM-DD HH24:MI') AS reviewed,
+                t.legacy_date_text AS text
+           FROM migration_id_map m JOIN ${l.entity} t ON t.id = m.entity_id
+          WHERE m.entity = $1 AND (m.source_path = ANY($2) OR m.source_path LIKE $3) ORDER BY 1`,
+        [l.entity, UNDATED_ADVERT_ROWS.map(([id]) => `${l.source}/${id}`), `users/${who}/goods/%`]);
+      const want = UNDATED_ADVERT_ROWS.map(([id, , w]) => ({ id, posted: w.posted, updated_is_posted: true, reviewed: w.reviewed, text: w.text }));
+      if (goods.length) want.push({ id: 'good-undated', posted: AT_STAND_IN, updated_is_posted: true, reviewed: null, text: null });
+      assert.deepEqual(rows, want.sort((a, b) => (a.id < b.id ? -1 : 1)));
+    });
+  });
+}
