@@ -387,6 +387,28 @@ made here instead:
   page inside it, 16 rows for C3 and 21 for O2 and Q7, with no sort. Both headers
   stay as applied, their shas recorded.
 
+- **0321's header puts the loader's run at the head (LB-6a).** It says an advert
+  with no readable date took `posted_at`'s `DEFAULT now()`, so every such row
+  shared the newest instant, at the head of every newest-first read: page one of
+  every board, the homepage strips, the sitemaps. LB-6a loads them at the
+  stand-in, 1 January 2000, as LB-5 loaded undated reviews, reports and
+  complaints, so the run is now at the END of each of those reads. The rows the
+  header measured before its fix (3,001 for a first page of listings or
+  properties, 2,000 for a page in the run) came from a run at the head that the
+  loader no longer makes. Its test now puts the run at the stand-in and reads
+  the first page and a page inside it. A page that starts inside the run may be
+  read through the strip rather than the board's own index: its cursor is a row
+  comparison, which the planner estimates from the first column alone, so it
+  can expect one row, take the smaller index and filter the group and the city
+  as it goes, with no sort. The board's size does not decide which. Benched
+  (LB-6a), a fixture with a 15% run and its cities spread evenly took the strip
+  from 1,000 adverts to 4,000 and the board's own at 20,000; a skewed board of
+  listings, a 30% run with one city holding 85% (mokawlon-2a's reviewer), took
+  the strip at 20,000 too, discarding 460 rows for a rare city. What holds
+  either way is the bound the test asserts: the strip reads no more rows than
+  the table holds past the cursor. The header stays as applied, its sha
+  recorded.
+
 ### Forward-only, expand/contract
 
 Migrations have no `Down`. Rolling back a deploy must never mean rolling back
@@ -913,22 +935,47 @@ first ETL run.
   print (`mobile-app/lib/data/api`), so an undated review shows «1999-12-31».
   And two SQL functions publish stand-ins outside core:
   `complaints_undecided_alert` puts the deadline in its outbox payload, and
-  `complaints_no_decider` returns both times. These readers are named as found
-  on 11 October (mokawlon-2a's reviewer, L3); the build finds them from core's
-  serializers and from every SQL function and view that returns or publishes a
-  column in the set, not from this sentence. And a value computed from the
-  stand-in is the stand-in too. The register's clock read it as a start: an open
-  undated complaint showed 9,780 days and late, and the door that closed it
-  froze that figure, with an SLA miss, onto the row. Since 0328 the register
-  reads the stand-in as no time, as Firebase's `processingOf` read an absent
-  one: «—», nothing elapsed, never late, no verdict (mokawlon-2a's reviewer,
-  L1). Any other value computed from a stand-in is the build's to find. The
-  rule, decided 10 October and left to the session by the owner on 11 October
-  (YOUR-STEPS): a screen prints no date for the stand-in. It is built once, in
-  core, over every field the sweep finds and every value computed from one,
-  after the loaders' last stand-ins land (LB-6 takes the rest of the sweep LB-5
-  names), and it lands before `publicReadsFrom` is set to postgres and before
-  the app's new build ships. (mokawlon-2a's reviewer, B2, B6 and B7.)
+  `complaints_no_decider` returns both times. The boards (LB-6a): G1, H1 and I1
+  and the pages G5, H3 and I2 serve an advert's posting time, G12, H9 and I8 its
+  owner's, the pending queues (G13, H10, I10) its posting time and last change,
+  and both sitemaps tell a crawler its last change. The website's Postgres pages
+  print it as «منذ 26 سنوات» (`agoLabel`): a property's page (G5,
+  `detailFromCore`), the marketplace board's card (H1, `listingCardFromCore`),
+  the homepage's sponsored strip (I1, `adCardFromCore`) and an advert's page
+  (I2, `adDetailFromCore`), all behind `publicReadsFrom`. The app's new build
+  maps a property's, a listing's and an advert's posting time straight to its
+  `date` (`properties_api.dart`, `listings_api.dart`,
+  `sponsored_ads_owner.dart`), which the property and listing pages print as
+  «نُشر منذ …», and as no date only when it does not parse. Where a read is
+  capped, an undated advert is the first to leave it: the map's five hundred
+  pins (G3, newest first), the sitemaps' five thousand addresses and an owner's
+  fifty (below). The pending queues read oldest first and take no cursor, a
+  page of 25 rows by default and 50 at most, so more than a page of undated
+  pending adverts fills a queue and no dated one shows until they are decided.
+  These readers are named as found on 11 and 12 October (mokawlon-2a's
+  reviewer, L3, D1 and D2; LB-6a); the build finds them from core's serializers
+  and from every SQL
+  function and view that returns or publishes a column in the set, not from this
+  sentence. And a value computed from the stand-in is the stand-in too. The
+  register's clock read it as a start: an open undated complaint showed 9,780
+  days and late, and the door that closed it froze that figure, with an SLA
+  miss, onto the row. Since 0328 the register reads the stand-in as no time, as
+  Firebase's `processingOf` read an absent one: «—», nothing elapsed, never
+  late, no verdict (mokawlon-2a's reviewer, L1). Any other value computed from a
+  stand-in is the build's to find. The rule, decided 10 October and left to the
+  session by the owner on 11 October (YOUR-STEPS): a screen prints no date for
+  the stand-in. It is built once, in core, over every field the sweep finds and
+  every value computed from one, after the loaders' last stand-ins land (LB-6
+  takes the rest of the sweep LB-5 names), and it lands before `publicReadsFrom`
+  is set to postgres and before the app's new build ships. (mokawlon-2a's
+  reviewer, B2, B6 and B7.)
+- **An owner's lists stop at fifty.** G12 (`myProperties`), H9 (`myListings`)
+  and I8 (`myAds`) return the newest fifty and take no cursor, where Firebase
+  paged «إعلاناتي» (`fetchByOwner`, `startAfter`). An owner with more than fifty
+  adverts cannot reach the rest, and an advert with no readable date, which
+  sorts last since LB-6a, is the first to fall off. Paging the three lists — a
+  cursor in core, in the routes and in both clients — lands before
+  `publicReadsFrom` is set to postgres and before the app's new build ships.
 - **`0030`–`0080` have no "where every field lands" ledger.** `0180_grants` has
   `app_write_surface` and the counter tables have their sweep; the five middle
   migrations have nothing that fails when a Firestore field has no column. That
