@@ -370,6 +370,23 @@ this README, the code the comment is about — and never into the applied file.
 Four citations were rewritten in place under this rule in `b36c47d6`; that was
 the right call on that date and will not be on a later one.
 
+A pushed migration is treated as frozen already, a day before that boundary,
+because a peer's long-lived database holds it and its byte pin would fail there.
+Corrections made here instead:
+
+- **0325's and 0326's headers put the loader's runs at the head (LB-5).** Both say
+  an undated review (0325), report or complaint (0326) took the load's `now()`, so
+  every such row shared the newest instant, at the head of C3, O2 and Q7. LB-5
+  loads them at the stand-in, 1 January 2000, as LB-3b and LB-2a already loaded
+  undated quotes and decisions, so every one of those runs is now at the END of
+  its list. The first-page rows the headers measured before their fix (C3 3,001,
+  O2 3,002, and Q7 3,001 for every complaint and 151 for the open ones) came from
+  a run at the head that the loader no longer makes. At the end the first page is
+  cheap, and the page that costs is one inside the run. The indexes serve it
+  wherever the run sits: both tests now put each run at the stand-in and read a
+  page inside it, 16 rows for C3 and 21 for O2 and Q7, with no sort. Both headers
+  stay as applied, their shas recorded.
+
 ### Forward-only, expand/contract
 
 Migrations have no `Down`. Rolling back a deploy must never mean rolling back
@@ -877,16 +894,27 @@ first ETL run.
 - **A stand-in date reaches the API, and no screen yet treats it as none.** Where
   the data load finds no readable time it stores 1 January 2000, Riyadh
   (`UNDATED_PHOTO_AT`). The set is whatever the loaders fill with it, read by
-  `grep -rn UNDATED_PHOTO_AT backend/etl/src` (seven loaders on 10 October, and
-  LB-5's to come), not a list kept here: the first list kept here missed a
-  project's posting time and a quote's filing time. Some of it reaches a page
-  already. Q2 (`trackComplaint`) and Q8 (`complaintCase`) serve a stage's and a
-  file's time as stored, and the website's Postgres board (`requestCardsFromPostgres`,
-  behind `publicReadsFrom`) prints a project posted at the stand-in as «منذ 26
-  سنوات». The rule, decided 10 October and left to the session by the owner on 11
-  October (YOUR-STEPS): a screen prints no date for the stand-in. It is built once,
-  in core, over every field the sweep finds, after LB-5, and it lands before
-  `publicReadsFrom` is set to postgres. (mokawlon-2a's reviewer, B2, B6 and B7.)
+  `grep -rn UNDATED_PHOTO_AT backend/etl/src` (eight loaders after LB-5, on 11
+  October), not a list kept here: the first list kept here missed a project's
+  posting time and a quote's filing time. No screen reads any of it yet, and
+  several would print it the day one does. Q2 (`trackComplaint`) and Q8
+  (`complaintCase`) serve a complaint's registration time, deadline and decision
+  time, and each stage's and file's, as stored; O2 a report's filing time; C3 a
+  review's, which the website's Postgres contractor page prints
+  (`contractorDetailFromCore`). The website's Postgres board
+  (`requestCardsFromPostgres`) prints a project posted at the stand-in as «منذ 26
+  سنوات». Both website pages are behind `publicReadsFrom`. These readers are named
+  as found on 11 October; the build finds them from core's serializers of each
+  column in the set, not from this sentence. And a value computed from the
+  stand-in is the stand-in too: the register's clock (`complaint_processing`, read
+  by `complaints_public` and `complaint_queue`) counts an undated complaint's time
+  from 2000 and marks a stand-in deadline late, where Firebase's `processingOf`
+  showed «—», no time, and never late. The rule, decided 10 October and left to
+  the session by the owner on 11 October (YOUR-STEPS): a screen prints no date for
+  the stand-in. It is built once, in core, over every field the sweep finds and
+  every value computed from one, after the loaders' last stand-ins land (LB-6
+  takes the rest of the sweep LB-5 names), and it lands before `publicReadsFrom` is
+  set to postgres. (mokawlon-2a's reviewer, B2, B6 and B7.)
 - **`0030`–`0080` have no "where every field lands" ledger.** `0180_grants` has
   `app_write_surface` and the counter tables have their sweep; the five middle
   migrations have nothing that fails when a Firestore field has no column. That

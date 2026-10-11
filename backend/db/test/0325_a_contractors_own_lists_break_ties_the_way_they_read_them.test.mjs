@@ -1,9 +1,10 @@
 // منصة مقاولون — 0325: a contractor's own quotes and a contractor's reviews break a tie the way they are read.
 //
 // D19 (`myOffers`) orders `filed_at DESC, id DESC` and C3 (`contractorReviews`) `written_at DESC, id DESC`,
-// and the loader makes a run of equal times in each, at opposite ends: every undated review at its one
-// `now()`, the head of C3's first page, and every undated quote at its stand-in, 1 January 2000 (LB-3b),
-// the end of D19 (rev, IX-1c). Inside a run an index whose id is ASCENDING cannot give the page its order,
+// and the loader makes a run of equal times in each, at the same end: every undated quote and every undated
+// review at its stand-in, 1 January 2000, the end of D19 and of C3 (LB-3b, LB-5). 0325's header puts the
+// reviews' run at the head of C3, at the load's `now()`, which LB-5 made untrue; backend/db/README.md
+// carries the correction (rev, IX-1c). Inside a run an index whose id is ASCENDING cannot give the page its order,
 // so the plan sorts the whole run (0321, on the boards). This holds the three indexes as the catalogue states them,
 // then reads pages through CORE'S OWN functions, as the role that reads them, asserting that the page is
 // read in order and no more.
@@ -20,9 +21,8 @@ const OWNER_URL = databaseUrl();
 const APP_URL = OWNER_URL.replace('mokawlon_owner', 'mokawlon_app');
 // Declared in backend/etl/fixtures/known-numbers.txt, and used by no other test.
 const PH = { contractor: '+966552160317', customer: '+966552160318', rater: '+966552160319' };
-// The reviews' run at the head: later than anything another test writes, as the loader's clock is later
-// than every dated row it loads. The quotes' run at the loader's own stand-in for an undated quote.
-const HEAD = '2100-01-01T00:00:00+03:00';
+// Both runs at the loader's own stand-in, for an undated quote and an undated review, earlier than every dated
+// row it loads.
 const STAND_IN = UNDATED_PHOTO_AT;
 const RUN = 60;
 let db, app, contractor;
@@ -52,8 +52,8 @@ before(async () => {
     contractor = ids.contractor;
     await db.query('INSERT INTO contractor_profiles (account_id) VALUES ($1)', [contractor]);
     // As the loader writes them. The quotes: RUN pending and RUN approved at the STAND_IN, RUN pending on
-    // dates of their own, each on its own project. The reviews: RUN at HEAD and RUN on dates of their own,
-    // legacy ones, which need no engagement.
+    // dates of their own, each on its own project. The reviews: RUN at the STAND_IN and RUN on dates of their
+    // own after it, legacy ones, which need no engagement.
     await db.query(
       `INSERT INTO requests (customer_id, slug, details, status, posted_at, published_at)
        SELECT $1, 'tiebreak-q-' || $2 || '-' || g, 'مشروع للاختبار ' || g, 'open', now(), now()
@@ -69,7 +69,7 @@ before(async () => {
     await db.query(
       `INSERT INTO reviews (subject_id, rater_id, legacy, rate, written_at, legacy_key)
        SELECT $1, $2, true, 1 + g % 5,
-              CASE WHEN g <= ${RUN} THEN '${HEAD}'::timestamptz
+              CASE WHEN g <= ${RUN} THEN '${STAND_IN}'::timestamptz
                    ELSE '2026-01-01T00:00:00+03:00'::timestamptz + make_interval(mins => g) END,
               'tiebreak-' || $3 || '-' || g
          FROM generate_series(1, ${2 * RUN}) g`, [contractor, ids.rater, process.pid]);
@@ -80,7 +80,7 @@ before(async () => {
                              ORDER BY id DESC OFFSET $2 LIMIT 1`);
   cursor.approved = await mid(`SELECT filed_at::text AS k, id FROM applications WHERE contractor_id = $1 AND status = 'approved'
                                 AND filed_at = '${STAND_IN}' ORDER BY id DESC OFFSET $2 LIMIT 1`);
-  cursor.review = await mid(`SELECT written_at::text AS k, id FROM reviews WHERE subject_id = $1 AND written_at = '${HEAD}'
+  cursor.review = await mid(`SELECT written_at::text AS k, id FROM reviews WHERE subject_id = $1 AND written_at = '${STAND_IN}'
                               ORDER BY id DESC OFFSET $2 LIMIT 1`);
   await db.query('ANALYZE applications'); await db.query('ANALYZE reviews');
 });
@@ -136,7 +136,7 @@ describe('0325 a contractor\'s own lists break ties the way they read them', () 
         (q) => myOffers(q, { status: 'approved', cursor: encodeCursor('filed', cursor.approved.k, cursor.approved.id) }),
         contractor, 'applications_mine_approved', 21],
       ['C3 reviews, first page', (q) => contractorReviews(q, contractor, {}), null, 'reviews_subject', 16],
-      ['C3 reviews, a page in the run', (q) => contractorReviews(q, contractor, { cursor: encodeCursor('newest', cursor.review.k, cursor.review.id) }),
+      ['C3 reviews, a page in the stand-in run', (q) => contractorReviews(q, contractor, { cursor: encodeCursor('newest', cursor.review.k, cursor.review.id) }),
         null, 'reviews_subject', 16],
     ];
     for (const [name, call, who, index, read] of cases) {
@@ -151,7 +151,7 @@ describe('0325 a contractor\'s own lists break ties the way they read them', () 
     const { rows: [c] } = await db.query(
       `SELECT (SELECT count(*)::int FROM applications WHERE contractor_id = $1 AND filed_at = '${STAND_IN}') AS quotes,
               (SELECT count(*)::int FROM applications WHERE contractor_id = $1 AND status = 'approved' AND filed_at = '${STAND_IN}') AS approved,
-              (SELECT count(*)::int FROM reviews WHERE subject_id = $1 AND written_at = '${HEAD}') AS reviews`, [contractor]);
+              (SELECT count(*)::int FROM reviews WHERE subject_id = $1 AND written_at = '${STAND_IN}') AS reviews`, [contractor]);
     assert.deepEqual(c, { quotes: 2 * RUN, approved: RUN, reviews: RUN });
   });
 });
