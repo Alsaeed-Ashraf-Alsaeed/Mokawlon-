@@ -74,3 +74,35 @@ describe('a date means the same thing wherever the ETL runs', () => {
                  '2026-09-07T22:00:00.000Z');
   });
 });
+
+// A TIME IS READ ONLY INSIDE THE RANGE FIRESTORE HOLDS, which Postgres takes. Every shape could yield an
+// instant outside it — a year 0000, a year past 9999, a negative year, an epoch past the Date's own range —
+// and Postgres refused that row and stopped the whole load, in every loader that reads a time; the epoch
+// threw before Postgres was asked (mokawlon-2a's reviewer, LB-6c R1). `load-values.test.mjs` holds each
+// output to the columns themselves; these hold the reading.
+describe('a time reads only inside the range a Firestore Timestamp holds', () => {
+  test('outside it, in every shape, it reads as no time, and nothing throws', () => {
+    for (const v of ['0000-06-01', '0000-06-01 00:00:00', '0001-01-01 02:59:59', '+010000-01-01T00:00:00Z',
+                     '-000001-01-01T00:00:00Z', 1e16, -1e13, Infinity, NaN,
+                     { $ts: '0000-01-01T00:00:00.000Z' }, { $ts: '+010000-01-01T00:00:00.000Z' }]) {
+      assert.equal(parseDate(v), null, JSON.stringify(v));
+    }
+  });
+
+  test('a no-zone time the calendar lacks reads as no time, since it goes to Postgres as written', () => {
+    // V8 rolls 30 February over to 2 March, and Postgres refuses the text.
+    for (const v of ['2026-02-30 10:00:00', '2026-13-01 00:00:00', '2026-07-15 24:00:00', '2026-07-15T10:60:00']) {
+      assert.equal(parseDate(v), null, v);
+    }
+  });
+
+  test('and the range\'s own ends read, each as before', () => {
+    assert.equal(parseDate('0001-01-01T00:00:00.000Z'), '0001-01-01T00:00:00.000Z');
+    assert.equal(parseDate('9999-12-31T23:59:59.999Z'), '9999-12-31T23:59:59.999Z');
+    assert.equal(parseDate('0001-01-01 03:00:00'), '0001-01-01T03:00:00+03:00');
+    assert.equal(parseDate('9999-12-31 23:59:59'), '9999-12-31T23:59:59+03:00');
+    assert.equal(parseDate('2024-02-29 10:00:00'), '2024-02-29T10:00:00+03:00');
+    assert.equal(parseDate(99999999999), '5138-11-16T09:46:39.000Z');
+    assert.equal(parseDate({ $ts: '2026-09-04T08:00:00.000Z' }), '2026-09-04T08:00:00.000Z');
+  });
+});

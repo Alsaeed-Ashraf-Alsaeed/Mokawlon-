@@ -40,6 +40,7 @@ export const FLAGS_HERE = [
   'scan_never_ran',
   'scan_time_inferred',
   'scan_untied',
+  'submitted_time_assumed',
 ];
 const str = (v, max) => String(v ?? '').slice(0, max);
 
@@ -107,11 +108,33 @@ export const FIELDS = {
     // is flagged `scan_time_inferred`.
     registry_checked_at: (d) => (outcomeOf(d) === null ? null
       : parseDate(d.lastScanAt) ?? parseDate(d.decidedAt) ?? submittedOf(d) ?? UNDATED_PHOTO_AT),
-    submitted_at: (d) => submittedOf(d),
+    // A REQUEST WITH NO READABLE SUBMISSION TIME is submitted at the stand-in, 1 January 2000, never the
+    // column's `DEFAULT now()`, which it took when this returned null (LB-6c). There it was the newest
+    // request, last in the moderators' pending queue, oldest first (P4), and L12, which compares the
+    // column with this definition, found the load's clock where it expected nothing and refused the
+    // whole load. At the stand-in it is first in that queue. Firebase's queue read
+    // `orderBy('submittedAt')`, which leaves out a document without the field. Flagged
+    // `submitted_time_assumed`, as is a request whose `submittedAt` does not read but whose `createdAt`
+    // does, which loads at that: a field the committed rules let no client write (the create and update
+    // rules' keys leave it out). Firebase's queues left such a request out when the field was absent,
+    // put it last when it was in words, and first when it was null or blank (mokawlon-2a's reviewer,
+    // LB-6c R3).
+    submitted_at: (d) => submittedOf(d) ?? UNDATED_PHOTO_AT,
+    // CREATED WHEN IT WAS SUBMITTED. A resubmission merges over the one document (`users_firestore.dart`,
+    // `VerificationForm.tsx`), so the export holds one submission, and the loader leaves `submissions` at
+    // its default of one: the request was made at the time it was submitted. It took the load's clock,
+    // after its own submission. Nothing reads it yet (`verification_queue` carries it, P4 does not).
+    created_at: (d) => submittedOf(d) ?? UNDATED_PHOTO_AT,
     legacy_date_text: (d) => str(d.submittedAt ?? d.createdAt, 60) || null,
   },
   verification_documents: {
     object_path: (d) => str(d.documentPath, 400),
+    // THE SOURCE HAS NO UPLOAD TIME. Both apps upload the file and then stamp `submittedAt` in the same
+    // submission (`VerificationForm.tsx`, `submitVerification`), so the submission time is when it was
+    // uploaded, to within seconds, as `verification_submit` dates a new one by its upload; the stand-in
+    // when that does not parse either. It took the column's `DEFAULT now()`. Nothing reads it yet.
+    // Not counted: no document carries a time of its own (LB-6c).
+    uploaded_at: (d) => submittedOf(d) ?? UNDATED_PHOTO_AT,
     // A SCAN THAT NEVER RAN IS NOT A SCAN THAT FAILED. Such a row loads with
     // every scan column empty, rather than as a failure at a time that never
     // happened, which anything counting paid scans would count
@@ -132,8 +155,13 @@ export const FIELDS = {
     //
     // Flagged as `scan_time_inferred` so the approximation is countable rather
     // than remembered.
+    //
+    // AND WITH NO READABLE SUBMISSION TIME EITHER, the stand-in. This returned null, beside a
+    // `scan_ok` that was not, and the CHECK above refused the pair: one such document stopped the
+    // whole load (LB-6c). The submission is the request's own reading, `submittedAt` and then
+    // `createdAt`, as everywhere else in this file.
     scanned_at: (d) => (scanRan(d)
-      ? parseDate(d.documentScannedAt) ?? parseDate(d.submittedAt) : null),
+      ? parseDate(d.documentScannedAt) ?? submittedOf(d) ?? UNDATED_PHOTO_AT : null),
     scan_ok: (d) => (scanRan(d) ? d.documentScanned === true : null),
     // Only a scan that worked has an answer: `CHECK (scan_ok IS NOT FALSE OR
     // scan_matched IS NULL)`. A failure's live write carries `matched: false`,
@@ -244,6 +272,10 @@ export async function run({ sql, dir, runId, log }) {
       // Only the submission time standing in is counted; the other two are writes of the run that asked.
       if (outcome && !parseDate(data.lastScanAt) && !parseDate(data.decidedAt)) q.flag('scan_time_inferred');
       if (!parseDate(data.decidedAt) && (status.value !== 'pending' || data.decidedBy)) q.flag('review_time_assumed');
+      // By `submittedAt` alone, the field both queues ordered by: one that does not read loads at its
+      // `createdAt` if that reads, a field the committed rules let no client write, else at the stand-in
+      // (mokawlon-2a's reviewer, LB-6c R3).
+      if (parseDate(data.submittedAt) === null) q.flag('submitted_time_assumed');
       await insertRow(sql, 'verification_requests', {
         account_id: account,
         decided_by: byPhone.get(data.decidedBy) ?? null,
@@ -254,7 +286,9 @@ export async function run({ sql, dir, runId, log }) {
       counts.verifications++; loaded++;
 
       if (data.documentPath) {
-        if (scanRan(data) && !data.documentScannedAt) q.flag('scan_time_inferred');
+        // By what the field READS as, not whether it is there: a `documentScannedAt` present and
+        // unreadable falls back like an absent one, and was not counted (LB-6c).
+        if (scanRan(data) && parseDate(data.documentScannedAt) === null) q.flag('scan_time_inferred');
         if (data.documentScanned !== undefined && !scanRan(data)) q.flag('scan_never_ran');
         const file = build('verification_documents', data);
         if (scanRan(data) && file.scan_submissions === null) q.flag('scan_untied');

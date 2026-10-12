@@ -94,6 +94,7 @@ import { load } from '../verifiers.mjs';
 import { Quarantine } from '../quarantine.mjs';
 import { alreadyLoaded } from '../insert.mjs';
 import { parseDate } from './accounts.mjs';
+import { UNDATED_PHOTO_AT } from './contractors.mjs';
 
 export const id = 'plans';
 export const source = '*/plan';
@@ -105,7 +106,7 @@ export const after = ['requests', 'engagements'];
 export const REASONS_HERE = ['plan_orphan', 'plan_no_hire', 'plan_no_stages',
                              'plan_overflow', 'plan_amount_unreadable',
                              'plan_duplicate_stage'];
-export const FLAGS_HERE = ['bad_date', 'partial_document', 'stage_key_deduped'];
+export const FLAGS_HERE = ['bad_date', 'partial_document', 'plan_time_assumed', 'stage_key_deduped'];
 // `plan_stages` carries `plan_stage_move`, which fires on UPDATE OF status only.
 // See `src/transitions.mjs`.
 export const TRANSITIONS = ['plan_stages'];
@@ -144,8 +145,9 @@ const sameMilestone = (a, b) =>
  * (`mokawlon-3a`.) */
 const hasTwin = (g) => g.some((x, i) => g.slice(i + 1).some((y) => sameMilestone(x, y)));
 
-/** `dueAt` as a date Postgres will take, or null. */
-function dateOnly(raw) {
+/** `dueAt` as a date Postgres will take, or null: `parseDate`'s day, inside the range it reads (LB-6c R1).
+ *  Exported for `load-values.test.mjs`, which holds it to the column's type. */
+export function dateOnly(raw) {
   const iso = parseDate(raw);
   return iso ? iso.slice(0, 10) : null;
 }
@@ -302,6 +304,16 @@ export async function run({ sql, dir, runId, log }) {
     const plan = request;
     counts.opened++;
 
+    // WHEN THE SCHEDULE WAS DRAWN UP: the document's `createdAt`, which both apps write
+    // (`project_plan_model.dart`, `PlanBoard.tsx`) and this loader never read, so every schedule
+    // took `plan_open`'s `DEFAULT now()`. With none readable, the stand-in, 1 January 2000, Riyadh,
+    // flagged `plan_time_assumed` (LB-6c). E1 serves it to both parties. Outside every trigger's
+    // column list, so it moves nothing.
+    const drawnUp = parseDate(data.createdAt);
+    if (drawnUp === null) q.flag('plan_time_assumed');
+    await sql.query('UPDATE project_plans SET created_at = $2 WHERE request_id = $1',
+                    [plan, drawnUp ?? UNDATED_PHOTO_AT]);
+
     // --- the milestones, through the door ----------------------------------
     // `stage_key` is UNIQUE per plan and the source id is not: the [doc] note on
     // the column records that it was derived from list position once, "which is
@@ -340,12 +352,20 @@ export async function run({ sql, dir, runId, log }) {
       // stays as the door computed it; only the moment is corrected, and
       // `accepted_by_contractor_at` is outside the structure trigger's column
       // list so writing it clears nothing.
+      //
+      // ALWAYS corrected: with no readable `acceptedAt` the stamp stayed, the load's clock, and the
+      // contractor accepted on the day of the migration. Now the stand-in, flagged
+      // `plan_time_assumed` (LB-6c). Every door decides only on WHETHER a schedule is accepted
+      // (`plan_stage_move`, `plan_recount`), never when, so what a door allows is the same either
+      // way. E1 serves the time, and E3 hands it back to a contractor who accepts again, since
+      // `plan_accept` keeps an acceptance already made. An unreadable one was flagged `bad_date`,
+      // whose text puts the raw value in a `legacy_*_text` column beside it, and a schedule has
+      // none; `plan_time_assumed` counts it.
       const at = parseDate(data.acceptedAt);
-      if (at) {
-        await sql.query(
-          'UPDATE project_plans SET accepted_by_contractor_at = $2 WHERE request_id = $1',
-          [plan, at]);
-      } else if (data.acceptedAt) q.flag('bad_date');
+      if (at === null) q.flag('plan_time_assumed');
+      await sql.query(
+        'UPDATE project_plans SET accepted_by_contractor_at = $2 WHERE request_id = $1',
+        [plan, at ?? UNDATED_PHOTO_AT]);
     }
 
     // --- THEN the statuses, and the opening history row ---------------------
@@ -362,6 +382,14 @@ export async function run({ sql, dir, runId, log }) {
       const note = String(src.note ?? '').trim().slice(0, 280);
       const movedAt = parseDate(src.updatedAt);
       if (src.updatedAt && !movedAt) q.flag('bad_date');
+      // WHEN THE MILESTONE LAST CHANGED, and with no readable `updatedAt` the stand-in, never the
+      // load's clock, which the insert's `now()` left on every milestone without one (LB-6c). Every
+      // milestone, a pending one included: it never moved, and the document keeps no time for it.
+      // Only a milestone that had moved is counted, `plan_time_assumed`, since only there does the
+      // stand-in take the place of a move somebody made. E1 serves it to both parties.
+      const changedAt = movedAt ?? UNDATED_PHOTO_AT;
+      if (status !== 'pending' && movedAt === null) q.flag('plan_time_assumed');
+      const legacyText = src.updatedAt ? String(src.updatedAt).slice(0, 60) : null;
 
       if (status !== 'pending' || note) {
         // Written directly. `plan_stage_move` is the product's door and it
@@ -373,26 +401,33 @@ export async function run({ sql, dir, runId, log }) {
         await sql.query(
           `UPDATE plan_stages
               SET status = $2::stage_status, note = $3,
-                  updated_at = coalesce($4::timestamptz, updated_at),
-                  legacy_updated_text = $5
+                  updated_at = $4, legacy_updated_text = $5
             WHERE id = $1`,
-          [stageId, status, note, movedAt,
-           src.updatedAt ? String(src.updatedAt).slice(0, 60) : null]);
+          [stageId, status, note, changedAt, legacyText]);
+      } else {
+        // The time alone, so neither `plan_stage_move` nor `plan_totals` fires for a milestone the
+        // document never moved: neither watches `updated_at`.
+        await sql.query(
+          'UPDATE plan_stages SET updated_at = $2, legacy_updated_text = $3 WHERE id = $1',
+          [stageId, changedAt, legacyText]);
       }
       if (status !== 'pending') {
         await sql.query(
           `INSERT INTO plan_stage_events (stage_id, ordinal, from_status, to_status, at)
-           VALUES ($1, 1, NULL, $2::stage_status, coalesce($3::timestamptz, now()))`,
-          [stageId, status, movedAt]);
+           VALUES ($1, 1, NULL, $2::stage_status, $3)`,
+          [stageId, status, changedAt]);
       }
 
+      // A PHOTOGRAPH HAS NO TIME IN THE DOCUMENT, only a place in its milestone's list, which
+      // `ordinal` keeps. So the stand-in, never the column's `DEFAULT now()`, which dated every one
+      // the day of the migration. Nothing reads it. Not counted: no photograph carries one (LB-6c).
       const photos = Array.isArray(src.photos)
         ? src.photos.filter((u) => typeof u === 'string' && u.startsWith('https://')) : [];
       let n = 0;
       for (const url of photos.slice(0, MAX_PHOTOS)) {
         await sql.query(
-          'INSERT INTO plan_stage_photos (stage_id, ordinal, url) VALUES ($1,$2,$3)',
-          [stageId, ++n, url.slice(0, 800)]);
+          'INSERT INTO plan_stage_photos (stage_id, ordinal, url, added_at) VALUES ($1,$2,$3,$4)',
+          [stageId, ++n, url.slice(0, 800), UNDATED_PHOTO_AT]);
         counts.photos++;
       }
       if (photos.length > MAX_PHOTOS) {

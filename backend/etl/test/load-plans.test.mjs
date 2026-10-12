@@ -262,6 +262,9 @@ test('the acceptance survives the load, which is the whole order', async (t) => 
     // The moment is the source's, not `now()`: `plan_accept` stamps the clock
     // and the loader corrects it afterwards.
     assert.equal(p.accepted_by_contractor_at.toISOString().slice(0, 10), '2026-01-02');
+    // And so is when it was drawn up, the document's `createdAt`, which `plan_open`'s default
+    // replaced until LB-6c.
+    assert.equal(p.created_at.toISOString(), '2026-01-01T05:00:00.000Z');
 
     // Trigger-maintained, never written by the loader.
     assert.equal(Number(p.total_amount), 300000);
@@ -411,5 +414,78 @@ test('a mixed group parks on the identical pair inside it', async (t) => {
     assert.equal((await one(
       'SELECT reason FROM migration_quarantine WHERE source_path=$1',
       [f.srcPath + '/plan/agreement'])).reason, 'plan_duplicate_stage');
+  });
+});
+
+// LB-6c. A schedule's creation, its acceptance and a milestone's last change each took the load's clock
+// when the document gave none readable — `plan_open`'s default, `plan_accept`'s stamp, the insert's
+// `now()` — and so did every photograph and every pending milestone, which the document never dates.
+test('an undated schedule, acceptance or milestone move loads at the stand-in, never the load\'s clock — a pending milestone and a photograph too — and each that had a time to lose is flagged once (LB-6c)', async (t) => {
+  if (needDb(t)) return;
+  await asPipeline(async () => {
+    const f = await hire(8);
+    source([agreement(f, { createdAt: undefined, acceptedAt: 'أمس' }, [
+      { id: 's1', title: 'الأساسات', amount: 100000, status: 'paid',
+        photos: ['https://files.mokawlon.com/public/images/lb6c-1.webp'] },
+      { id: 's2', title: 'العظم', amount: 120000, status: 'submitted', updatedAt: '2026-01-05 10:00:00.000' },
+      { id: 's3', title: 'التشطيب', amount: 80000, status: 'approved', updatedAt: 'قبل يومين' },
+      { id: 's4', title: 'التسليم', amount: 0 },
+    ])]);
+    const out = await plans.run({ sql: db, dir, runId: await newRun(), log: () => {} });
+    assert.equal(out.loaded, 1, 'the schedule did not load: ' + JSON.stringify(out));
+    assert.deepEqual(['plan_time_assumed', 'bad_date'].map((k) => out.flags.get(k) ?? 0), [4, 1],
+      'the creation, the acceptance and the two moved milestones with no readable time; bad_date only for the '
+      + 'milestone\'s words, which `legacy_updated_text` keeps — a schedule has no such column for its acceptance');
+    const at = (c) => `to_char(${c} AT TIME ZONE 'Asia/Riyadh', 'YYYY-MM-DD HH24:MI')`;
+    const p = await one(`SELECT ${at('created_at')} AS created, ${at('accepted_by_contractor_at')} AS accepted,
+                                accepted_total FROM project_plans WHERE request_id=$1`, [f.req]);
+    assert.deepEqual([p.created, p.accepted, Number(p.accepted_total)], ['2000-01-01 00:00', '2000-01-01 00:00', 300000],
+      'the creation and the acceptance at the stand-in, and the acceptance the same acceptance');
+    const stages = (await db.query(
+      `SELECT s.stage_key, s.status::text AS status, ${at('s.updated_at')} AS changed, s.legacy_updated_text AS raw,
+              (SELECT ${at('e.at')} FROM plan_stage_events e WHERE e.stage_id = s.id) AS opened,
+              (SELECT array_agg(${at('ph.added_at')} ORDER BY ph.ordinal) FROM plan_stage_photos ph
+                WHERE ph.stage_id = s.id) AS photos
+         FROM plan_stages s WHERE s.plan_id=$1 ORDER BY s.ordinal`, [f.req])).rows;
+    assert.deepEqual(stages.map((s) => [s.stage_key, s.status, s.changed, s.raw, s.opened, s.photos]), [
+      ['s1', 'paid', '2000-01-01 00:00', null, '2000-01-01 00:00', ['2000-01-01 00:00']],
+      ['s2', 'submitted', '2026-01-05 10:00', '2026-01-05 10:00:00.000', '2026-01-05 10:00', null],
+      ['s3', 'approved', '2000-01-01 00:00', 'قبل يومين', '2000-01-01 00:00', null],
+      ['s4', 'pending', '2000-01-01 00:00', null, null, null],
+    ], 'each milestone\'s last change and opening row, and the photograph');
+  });
+});
+
+// A time no Firestore Timestamp holds — the year 0000, or one past 9999 — was handed to Postgres, which refused
+// it and stopped the whole load; the schedule's `createdAt` first reached it in LB-6c, which reads it
+// (mokawlon-2a's reviewer, R1). It reads as no time now, as one in words does.
+test('a schedule\'s, an acceptance\'s, a milestone\'s or a due day\'s time that no Firestore Timestamp holds reads as no time and stops nothing: the stand-in, flagged, and a due day with none (LB-6c; mokawlon-2a\'s reviewer, R1)', async (t) => {
+  if (needDb(t)) return;
+  await asPipeline(async () => {
+    const f = await hire(9);
+    source([agreement(f, { createdAt: '0000-06-01', acceptedAt: '+010000-01-01T00:00:00Z' }, [
+      { id: 's1', title: 'الأساسات', amount: 100000, status: 'paid', updatedAt: '0000-06-01', dueAt: '0000-06-01' },
+      { id: 's2', title: 'العظم', amount: 120000, status: 'submitted', updatedAt: '2026-01-05 10:00:00.000',
+        dueAt: '+010000-01-01T00:00:00Z' },
+      { id: 's3', title: 'التشطيب', amount: 80000, dueAt: '2026-02-01' },   // the CONTROL due day
+    ])]);
+    const out = await plans.run({ sql: db, dir, runId: await newRun(), log: () => {} });
+    assert.equal(out.loaded, 1, 'the schedule did not load: ' + JSON.stringify(out));
+    assert.deepEqual(['plan_time_assumed', 'bad_date'].map((k) => out.flags.get(k) ?? 0), [3, 1],
+      'the creation, the acceptance and the paid milestone; bad_date for the milestone, whose raw text is kept');
+    const at = (c) => `to_char(${c} AT TIME ZONE 'Asia/Riyadh', 'YYYY-MM-DD HH24:MI')`;
+    const p = await one(`SELECT ${at('created_at')} AS created, ${at('accepted_by_contractor_at')} AS accepted
+                           FROM project_plans WHERE request_id=$1`, [f.req]);
+    assert.deepEqual([p.created, p.accepted], ['2000-01-01 00:00', '2000-01-01 00:00'],
+      'the creation and the acceptance at the stand-in');
+    const stages = (await db.query(
+      `SELECT s.stage_key, s.status::text AS status, ${at('s.updated_at')} AS changed, s.legacy_updated_text AS raw,
+              s.due_at::text AS due
+         FROM plan_stages s WHERE s.plan_id=$1 ORDER BY s.ordinal`, [f.req])).rows;
+    assert.deepEqual(stages.map((s) => [s.stage_key, s.status, s.changed, s.raw, s.due]), [
+      ['s1', 'paid', '2000-01-01 00:00', '0000-06-01', null],
+      ['s2', 'submitted', '2026-01-05 10:00', '2026-01-05 10:00:00.000', null],
+      ['s3', 'pending', '2000-01-01 00:00', null, '2026-02-01'],
+    ], 'each milestone\'s last change and due day');
   });
 });

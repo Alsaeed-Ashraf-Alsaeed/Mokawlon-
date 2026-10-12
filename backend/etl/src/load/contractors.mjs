@@ -174,11 +174,17 @@ export async function run({ sql, dir, runId, log }) {
     // Open for work, read as both apps read it (`asBool`): `0` and "false" are closed (rev, LB-1b).
     const available = readBool(data.isAvailable, true);
     if (available.unknown) q.flag('boolean_value_coerced');
+    // THE PROFILE IS THE ACCOUNT'S OWN DOCUMENT, so it was created when the account was, as far as the
+    // export can say: the same `date`, read the same way, the stand-in when it does not parse (LB-6c).
+    // It took the column's `DEFAULT now()`. Nothing reads it yet — C1 orders by the ACCOUNT's
+    // `created_at`, and `contractor_profiles_newest` has no consumer (0030) — and the account's flag,
+    // `joined_time_assumed`, already counts the document, so it is not counted twice here.
     await sql.query(
       `INSERT INTO contractor_profiles (
          account_id, is_available, hourly_rate_text, rating_count, rating_sum,
-         rating_avg, rating_score, quote_responses, quote_response_minutes, services_freetext)
-       VALUES ($1,$2,$3,$4,$5,$6,rating_score($4::int, $6::numeric),$7,$8,$9)`,
+         rating_avg, rating_score, quote_responses, quote_response_minutes, services_freetext,
+         created_at)
+       VALUES ($1,$2,$3,$4,$5,$6,rating_score($4::int, $6::numeric),$7,$8,$9,$10)`,
       [account,
        available.value,
        rateText(data.hourlyRate, q),
@@ -201,7 +207,8 @@ export async function run({ sql, dir, runId, log }) {
        // later deleted, which is a fact worth seeing rather than a value worth
        // overwriting. `counter_disagrees` flags it and the export keeps both.
        0, 0,
-       []]);
+       [],
+       parseDate(data.date) ?? UNDATED_PHOTO_AT]);
     // One identity-map row per source document this loader landed. It is what
     // `L2` joins through, and it is now also what the runner counts to check
     // this loader's own arithmetic — a loader does not get to both do the work
@@ -327,10 +334,14 @@ export async function run({ sql, dir, runId, log }) {
                         `${author.redacted} phone number(s) blanked from a comment author's name`,
                         JSON.stringify({ field: 'commenterName', numbers: author.redacted }));
       }
+      // NO READABLE DATE IS NO TIME: NULL, which this column allows and defaults to nothing, never the
+      // load's clock, which it took (`coalesce(…, now())`). Not the stand-in either: that is for a
+      // column that must hold a time, and NULL here means only "none". Nothing reads it; the raw text
+      // stays in `legacy_date_text` (LB-6c). Nothing stands in, so nothing is flagged.
       return sql.query(
         `INSERT INTO contractor_comments_legacy
            (account_id, ordinal, body, author_name, author_image_url, legacy_date_text, created_at)
-         VALUES ($1,$2,$3,$4,$5,$6, coalesce($7::timestamptz, now()))`,
+         VALUES ($1,$2,$3,$4,$5,$6,$7::timestamptz)`,
         [account, i, String(c.body ?? '').slice(0, 2000), author.text.slice(0, 120),
          c.commenterImageUrl ?? '', c.date ?? null, parseDate(c.date)]);
     });

@@ -278,8 +278,9 @@ export async function run({ sql, dir, runId, log }) {
     // such value rolled back the whole load. A good is always pending (above), so this is listings only.
     const status = readEnum(MODERATION_STATUS, data.status);
     if (status.unknown) enumsUnknown = true;
-    // A LISTING WITH NO READABLE DATE — none, a blank, or words such as «قبل يومين» — loads at the
-    // stand-in, 1 January 2000, Riyadh, never the load's clock (LB-6a). At `posted_at`'s `DEFAULT now()`
+    // A LISTING WITH NO READABLE DATE — none, a blank, words such as «قبل يومين», none of the shapes this
+    // data uses, or a year outside 1 to 9999 — loads at the stand-in, 1 January 2000, Riyadh, never the
+    // load's clock (LB-6a). At `posted_at`'s `DEFAULT now()`
     // every such row, a good's included, shared the load's one instant, the newest in the table: page one
     // of every newest-first board, the homepage strip and the sitemap (0321's run), posted that day to
     // anyone reading its date, for an advert of unknown age. At the stand-in it sorts last, as an undated

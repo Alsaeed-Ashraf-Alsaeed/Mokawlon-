@@ -21,6 +21,7 @@ import { Quarantine } from '../quarantine.mjs';
 import { slugify } from '../slug.mjs';
 import { alreadyLoaded } from '../insert.mjs';
 import { placeResolver } from '../place.mjs';
+import { UNDATED_PHOTO_AT } from './contractors.mjs';
 
 export const id = 'accounts';
 export const source = 'users';
@@ -38,7 +39,7 @@ export const targets = ['accounts'];
 export const REASONS_HERE = ['phone_duplicate',
                              'location_unresolved'];
 
-export const FLAGS_HERE = ['city_unmapped', 'phone_invalid', 'sentinel_city'];
+export const FLAGS_HERE = ['city_unmapped', 'joined_time_assumed', 'phone_invalid', 'sentinel_city'];
 /** «الكل» and the empty string are placeholders the picker wrote, not places. */
 const SENTINEL = new Set(['', 'الكل', 'كل المدن', 'all']);
 
@@ -143,13 +144,22 @@ export async function run({ sql, dir, runId, log }) {
                       JSON.stringify({ location: data.location ?? null }));
     }
 
+    // WHEN THE ACCOUNT JOINED, and with no readable `date` the loader's stand-in, 1 January 2000,
+    // Riyadh — never the load's clock, which this once took (`coalesce(…, now())`). The load is one
+    // transaction, so every undated account joined at its one instant, the newest in the table: at
+    // the head of the directory's newest order (C1) and inside every «انضم خلال», among the twelve
+    // newest per trade a newly published project is announced to (`request_review`), and printed as
+    // joined that day. At the stand-in it is last in each, as Firebase's string order put the empty
+    // `date` the app wrote for every customer it signed up until 16 August 2026 (0adc5e63); a document
+    // with no `date` at all was left out of `orderBy('date')`. Flagged `joined_time_assumed` (LB-6c).
+    const joined = parseDate(data.date);
+    if (joined === null) q.flag('joined_time_assumed');
     const { rows: [row] } = await sql.query(
       `INSERT INTO accounts (
          phone, legacy_phone, name, slug, city_id, region_id, location_raw,
          image_url, about_me, signed_up_as, legacy_serial, legacy_stars,
          legacy_date_text, created_at)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,
-               coalesce($14::timestamptz, now()))
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
        RETURNING id`,
       [phone, raw, (data.name ?? '').slice(0, 120),
        // The slug needs the uuid the row is about to get, and the row does not
@@ -161,7 +171,7 @@ export async function run({ sql, dir, runId, log }) {
        data.imageUrl ?? '', (data.aboutMe ?? '').slice(0, 2000),
        data.wasCustomer === false ? 'contractor' : 'customer',
        data.serial ?? null, data.stars ?? null, data.date ?? null,
-       parseDate(data.date)]);
+       joined ?? UNDATED_PHOTO_AT]);
 
     await sql.query('UPDATE accounts SET slug = $2 WHERE id = $1',
                     [row.id, slugify(data.name, row.id)]);
@@ -176,17 +186,39 @@ export async function run({ sql, dir, runId, log }) {
   return { sourceRows: docs.length, loaded, quarantined: q.total, flags: q.flags };
 }
 
+// Firestore's Timestamp range, which `parseDate` reads inside (below).
+const FIRST_INSTANT = Date.parse('0001-01-01T00:00:00.000Z');
+const LAST_INSTANT = Date.parse('9999-12-31T23:59:59.999Z');
+const held = (ms) => Number.isFinite(ms) && ms >= FIRST_INSTANT && ms <= LAST_INSTANT;
+
 /**
  * The four date shapes this data uses, per the migration plan: a Dart
  * `DateTime.now().toString()` with no zone (41 call sites), an ISO string with
  * one, a Firestore Timestamp already flattened to `{$ts}` by the exporter, and
  * epoch milliseconds. Anything else returns null and the raw text survives in
  * `legacy_date_text`, which is why nothing is lost by failing here.
+ *
+ * AND ONLY AN INSTANT FIRESTORE COULD HOLD: 1 January 0001 to 31 December 9999,
+ * UTC, the range of its Timestamp, inside what Postgres takes for `timestamptz`
+ * and `date` alike. Each shape could yield one outside it, and Postgres refused
+ * that row and stopped the whole load, in every loader that reads a time: a year
+ * 0000 (`22008`), a year past 9999, which `toISOString` writes `+010000-…`
+ * (`22009`), a negative year (a syntax error), and an epoch number past the
+ * Date's own range, where `toISOString` threw a RangeError before Postgres was
+ * asked (mokawlon-2a's reviewer, LB-6c R1). A no-zone value goes to Postgres as
+ * written, so it must also read back as written: V8 rolls 30 February over to
+ * 2 March and Postgres refuses it.
  */
 export function parseDate(v) {
   if (v == null) return null;
-  if (typeof v === 'object' && v.$ts) return v.$ts;
-  if (typeof v === 'number') return new Date(v < 1e11 ? v * 1000 : v).toISOString();
+  if (typeof v === 'object' && v.$ts) {
+    const ms = Date.parse(v.$ts);
+    return held(ms) ? new Date(ms).toISOString() : null;
+  }
+  if (typeof v === 'number') {
+    const ms = v < 1e11 ? v * 1000 : v;
+    return held(ms) ? new Date(ms).toISOString() : null;
+  }
   const s = String(v).trim();
   if (!s) return null;
   // `2026-07-15 19:33:53.661033` — no zone, written by a server in Riyadh.
@@ -226,9 +258,13 @@ export function parseDate(v) {
   // `s.replace(' ', 'T')` is left alone deliberately: a no-op on a string that
   // already carries the `T`, and spelling it as a conditional would be two ways
   // of saying one thing.
-  if (/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(\.\d+)?$/.test(s)) {
-    return s.replace(' ', 'T') + '+03:00';
+  const local = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}:\d{2})(\.\d+)?$/.exec(s);
+  if (local) {
+    const out = s.replace(' ', 'T') + '+03:00';
+    const ms = Date.parse(out);
+    return held(ms) && new Date(ms + 3 * 3600e3).toISOString().slice(0, 19) === `${local[1]}T${local[2]}`
+      ? out : null;
   }
   const d = new Date(s);
-  return Number.isNaN(d.getTime()) ? null : d.toISOString();
+  return held(d.getTime()) ? d.toISOString() : null;
 }

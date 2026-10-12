@@ -24,6 +24,7 @@ import { FIELDS as NOTIF_FIELDS } from './load/notifications.mjs';
 import { FIELDS as MOD_FIELDS } from './load/moderation.mjs';
 import { sentAtOf, withdrawnAtOf } from './load/chats.mjs';
 import { parseDate } from './load/accounts.mjs';
+import { UNDATED_PHOTO_AT } from './load/contractors.mjs';
 import { placeResolver } from './place.mjs';
 import { nationalsIn, identitiesIn, SQL_NUMBER_PREFILTER } from './phone-identity.mjs';
 import { NOT_YET_LOADED } from './transitions.mjs';
@@ -305,6 +306,10 @@ export const noPhoneInSlugs = {
  * re-normalising the right field catches it. Writing a JavaScript
  * normalisation to compare against would be the `parse_loose_price` mistake —
  * two ports agreeing until they do not. (`mokawlon-40`.)
+ *
+ * And it reads when an account joined with the loader's own `parseDate` and stand-in, for the
+ * same reason (LB-6c): the failure hunted is the wrong field read, or the load's clock kept, and
+ * a second date parser here would be a second port.
  */
 export const accountsMatchSource = {
   id: 'L1', entity: 'accounts', name: 'every loaded account matches the document it came from',
@@ -313,7 +318,7 @@ export const accountsMatchSource = {
     if (!sql) return { skipped: true, detail: ['no database: this check did not run'] };
     const { rows: mapped } = await sql.query(
       `SELECT m.source_path, a.id, a.phone, a.legacy_phone, a.name, a.city_id,
-              a.location_raw, a.signed_up_as::text AS signed_up_as, a.slug
+              a.location_raw, a.signed_up_as::text AS signed_up_as, a.slug, a.created_at
          FROM migration_id_map m JOIN accounts a ON a.id = m.entity_id
         WHERE m.entity = 'accounts'`);
     if (!mapped.length) return emptyMeans(ran, ['accounts'], 'accounts');
@@ -365,6 +370,15 @@ export const accountsMatchSource = {
       // it exists and is this row's, since the loader writes a placeholder
       // first and rewrites it, and a crash between the two leaves the placeholder.
       if (!row.slug || row.slug.startsWith('pending-')) bad.push(`${shape(doc.path)}: slug is still the placeholder`);
+
+      // When it joined: the `date` that parses, else the stand-in — never the load's clock, which the
+      // directory's newest order, «انضم خلال» and a project's announcement all read (LB-6c). By
+      // `parseDate`, the loader's own reading, as `norm_phone` above is its own normalisation, and
+      // compared as instants: the column comes back a Date, the reading a string with an offset.
+      const joined = parseDate(d.date) ?? UNDATED_PHOTO_AT;
+      if (new Date(row.created_at).getTime() !== new Date(joined).getTime()) {
+        bad.push(`${shape(doc.path)}: created_at is neither the source's date nor, with none readable, the stand-in`);
+      }
 
       // The city contract, stated by the flags: every account is resolved,
       // sentinel, or unmapped, and a resolved one folds back to its source.
@@ -425,7 +439,9 @@ export const accountsMatchSource = {
  * exactly what makes it need one more.
  *
  * Derived from the export through `migration_id_map`, importing nothing the
- * loader used to decide.
+ * loader used to decide — except, as L1 does, the readings that would be a second port
+ * if written again here: the place resolver, and `parseDate` with the stand-in for when
+ * the profile was made (LB-6c).
  */
 export const contractorsMatchSource = {
   id: 'L2', entity: 'contractor_profiles', name: 'every contractor row matches the document it came from',
@@ -438,7 +454,7 @@ export const contractorsMatchSource = {
     const { rows } = await sql.query(
       `SELECT m.source_path, p.account_id,
               p.is_available, p.hourly_rate_text, p.rating_count, p.rating_sum,
-              p.quote_responses, cardinality(p.services_freetext) AS freetext,
+              p.quote_responses, cardinality(p.services_freetext) AS freetext, p.created_at,
               (SELECT count(*)::int FROM contractor_trades   x WHERE x.account_id = p.account_id) AS trades,
               (SELECT count(*)::int FROM contractor_portfolio x WHERE x.account_id = p.account_id) AS portfolio,
               (SELECT count(*)::int FROM contractor_comments_legacy x WHERE x.account_id = p.account_id) AS comments,
@@ -502,6 +518,15 @@ export const contractorsMatchSource = {
       // maintained by `trg_applications_count`, so its correct value is what
       // the loaded applications add up to. Verifier G checks that instead —
       // comparing it here would assert the loader had overwritten a trigger.
+
+      // The profile is half of the account's own document, so it was made when the account was: the
+      // same `date`, read as L1 reads it for the account, the stand-in when it does not parse (LB-6c).
+      // Held to the source, not to the account row, so a profile and an account that both kept the
+      // load's clock cannot agree each other into a pass. It took the column's `DEFAULT now()`.
+      const joined = parseDate(d.date) ?? UNDATED_PHOTO_AT;
+      if (new Date(r.created_at).getTime() !== new Date(joined).getTime()) {
+        bad.push(`${shape(doc.path)}: the profile's created_at is neither the source's date nor, with none readable, the stand-in`);
+      }
 
 
       // Each array became rows, and the count is the contract: a portfolio of

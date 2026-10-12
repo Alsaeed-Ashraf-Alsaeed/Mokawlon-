@@ -36,9 +36,11 @@ import * as chats from '../src/load/chats.mjs';
 import {
   propertiesMatchSource, listingsMatchSource, adsMatchSource, socialLinksMatchSource, applicationsMatchSource, contractorsMatchSource,
   ratingsRecount, countersRecompute, DB_VERIFIERS, complaintsMatchSource, requestsMatchSource, reportsMatchSource,
-  chatsMatchSource, messagesMatchSource, notificationsMatchSource, socialMatchSource,
+  chatsMatchSource, messagesMatchSource, notificationsMatchSource, socialMatchSource, accountsMatchSource,
+  verificationMatchSource,
 } from '../src/verifiers.mjs';
 import { FLAGS } from '../src/quarantine.mjs';
+import { dateOnly } from '../src/load/plans.mjs';
 
 const CONN = process.env.DATABASE_URL ?? '';
 const REQUIRED = process.env.MK_DB_OPTIONAL !== '1';
@@ -2585,4 +2587,161 @@ test('social: an undated block, saved contractor, ideabook or saved photo loads 
     const l9 = await socialMatchSource.run({ sql: db, dir, ran: new Set(['social']) });
     assert.ok(l9.ok, `L9 refused the load: ${JSON.stringify(l9.detail)}`);
   });
+});
+
+// ## When an account joined, its profile, and a legacy comment (LB-6c)
+//
+// An account with no readable `date` took the load's clock (`coalesce(…, now())`): joined the day of the
+// migration, at the head of the directory's newest order (C1) and inside every «انضم خلال». The app wrote
+// an empty `date` for every customer it signed up until 16 August 2026. Its profile took the column's
+// default, and a legacy comment's `coalesce(…, now())` gave the load's clock to a column that allows NULL.
+test('accounts and contractors: an account with no readable date — blank, in words, absent, or a time no Firestore Timestamp holds — joins at the stand-in, never the load\'s clock and never stopping it: last in the directory\'s newest order and in no «انضم خلال», its profile with it, flagged once per account; a legacy comment with none has no time at all; L1 and L2 agree (LB-6c; mokawlon-2a\'s reviewer, R1)', async (t) => {
+  if (needDb(t)) return;
+  await asPipeline(async () => {
+    // `zero` and `epoch` read as a time no Firestore Timestamp holds, which Postgres refused, stopping the whole
+    // load (mokawlon-2a's reviewer, R1).
+    const PEOPLE = [['blank', { date: '' }], ['words', { date: 'قبل سنة' }], ['absent', {}],
+                    ['zero', { date: '0000-06-01' }], ['epoch', { date: 1e16 }],
+                    ['dated', { date: '2026-01-02 03:04:05.000' }]];   // the last, the CONTROL
+    const who = Object.fromEntries(PEOPLE.map(([id], k) => [id, phone(7000 + k)]));
+    const comments = [{ body: 'عمل ممتاز', commenterName: 'عميل', date: 'أمس' },
+                      { body: 'عمل جيد', commenterName: 'عميل', date: '2026-02-03 04:05:06.000' },
+                      { body: 'شكرا', commenterName: 'عميل' },
+                      { body: 'ممتاز', commenterName: 'عميل', date: '0000-06-01' }];
+    write('users', PEOPLE.map(([id, over]) => ({ path: `users/${who[id]}`, id: who[id],
+      data: { name: `مقاول ${id}`, wasCustomer: false, ...over, ...(id === 'dated' ? { comments } : {}) } })));
+    const acc = await accounts.run({ sql: db, dir, runId: await newRun('users'), log: () => {} });
+    assert.deepEqual([acc.loaded, acc.flags.get('joined_time_assumed') ?? 0], [PEOPLE.length, 5],
+      'every account loaded; the five with no readable date counted, the dated the control: ' + JSON.stringify(acc));
+    const con = await contractors.run({ sql: db, dir, runId: await newRun('users'), log: () => {} });
+    assert.equal(con.loaded, PEOPLE.length, 'every profile loaded: ' + JSON.stringify(con));
+    // C1's newest order, over the view it reads, with the day it publishes (`joinedAt`).
+    const { rows: board } = await db.query(
+      `SELECT d.name, to_char(d.created_at AT TIME ZONE 'Asia/Riyadh', 'YYYY-MM-DD') AS joined_on,
+              ${READ_AT('p.created_at')} AS profile
+         FROM contractor_directory d JOIN contractor_profiles p ON p.account_id = d.id
+        WHERE d.id IN (SELECT id FROM accounts WHERE phone = ANY($1))
+        ORDER BY d.created_at DESC, d.id DESC`, [Object.values(who)]);
+    assert.deepEqual(board.map((r) => [r.name, r.joined_on, r.profile]), [
+      ['مقاول dated', '2026-01-02', '2026-01-02 03:04'],
+      ['مقاول epoch', '2000-01-01', AT_STAND_IN], ['مقاول zero', '2000-01-01', AT_STAND_IN],
+      ['مقاول absent', '2000-01-01', AT_STAND_IN], ['مقاول words', '2000-01-01', AT_STAND_IN],
+      ['مقاول blank', '2000-01-01', AT_STAND_IN],
+    ], 'C1, newest first: the dated, then the undated at the stand-in, newest id first, each profile with its account');
+    // «انضم خلال», as C1 filters it: after the Riyadh midnight of the day asked.
+    const { rows: recent } = await db.query(
+      `SELECT d.name FROM contractor_directory d WHERE d.id IN (SELECT id FROM accounts WHERE phone = ANY($1))
+          AND d.created_at > (date_trunc('day', $2::timestamptz AT TIME ZONE 'Asia/Riyadh') AT TIME ZONE 'Asia/Riyadh')`,
+      [Object.values(who), '2025-01-01T00:00:00+03:00']);
+    assert.deepEqual(recent.map((r) => r.name), ['مقاول dated'], '«انضم خلال» counted an undated account as recent');
+    const { rows: said } = await db.query(
+      `SELECT c.ordinal, ${READ_AT('c.created_at')} AS at FROM contractor_comments_legacy c
+         JOIN accounts a ON a.id = c.account_id WHERE a.phone = $1 ORDER BY c.ordinal`, [who.dated]);
+    assert.deepEqual(said, [{ ordinal: 1, at: null }, { ordinal: 2, at: '2026-02-03 04:05' }, { ordinal: 3, at: null },
+                            { ordinal: 4, at: null }],
+      'a legacy comment with no readable date, the year 0000 included, has no time; the dated one keeps its own');
+    const l1 = await accountsMatchSource.run({ sql: db, dir, ran: new Set(['accounts']) });
+    assert.deepEqual([l1.ok, l1.counts?.checked, l1.detail ?? []], [true, PEOPLE.length, []], 'L1 disagreed with the loader');
+    const l2 = await contractorsMatchSource.run({ sql: db, dir, ran: new Set(['contractors']) });
+    assert.deepEqual([l2.ok, l2.detail ?? []], [true, []], 'L2 disagreed with the loader');
+    // And each refuses an undated account, or its profile, moved off the stand-in by a day.
+    await db.query(`UPDATE accounts SET created_at = created_at + interval '1 day' WHERE phone = $1`, [who.blank]);
+    await db.query(`UPDATE contractor_profiles SET created_at = created_at + interval '1 day'
+                     WHERE account_id = (SELECT id FROM accounts WHERE phone = $1)`, [who.words]);
+    const l1moved = await accountsMatchSource.run({ sql: db, dir, ran: new Set(['accounts']) });
+    assert.deepEqual([l1moved.ok, (l1moved.detail ?? []).filter((line) => /created_at/.test(line)).length], [false, 1],
+      'L1 let an account\'s time move off its source');
+    const l2moved = await contractorsMatchSource.run({ sql: db, dir, ran: new Set(['contractors']) });
+    assert.deepEqual([l2moved.ok, (l2moved.detail ?? []).filter((line) => /created_at/.test(line)).length], [false, 1],
+      'L2 let a profile\'s time move off its source');
+  });
+});
+
+// ## A verification request with no readable submission time (LB-6c)
+//
+// It took the column's `DEFAULT now()` — the newest request, last in the moderators' pending queue (P4) —
+// while its definition in FIELDS returned null, so L12, which compares the two, refused the load. And a scan
+// that ran with no time of its own or of the submission left `scanned_at` NULL beside a `scan_ok` that was
+// not, which `verification_documents_check` refuses: one such document stopped the whole load.
+test('moderation: a verification request with no readable submission time — a time no Firestore Timestamp holds included — is submitted, made and its document uploaded at the stand-in, never the load\'s clock — first in the pending queue, flagged once, as is one whose submittedAt does not read beside a createdAt that does; a scan that ran with no readable time of its own takes the submission\'s, read as the request\'s, or the stand-in, and stops nothing; L12 agrees (LB-6c)', async (t) => {
+  if (needDb(t)) return;
+  await asPipeline(async () => {
+    const base = { contractorName: 'مؤسسة للاختبار', document: 'commercialRegistration', documentNumber: '1010000001',
+                   status: 'pending' };
+    const ROWS = [
+      ['none', {}],
+      ['words', { submittedAt: 'أمس', documentScanned: true, documentScanNote: 'تمت قراءة المستند', documentMatches: true }],
+      // A scan time present and unreadable falls back like an absent one, to the submission read as the request's.
+      ['created', { createdAt: '2026-03-04 05:06:07.000', documentScanned: true, documentScanNote: 'تمت قراءة المستند',
+                    documentMatches: true, documentScannedAt: 'أمس' }],
+      // A time no Firestore Timestamp holds, which Postgres refused, stopping the whole load (mokawlon-2a's
+      // reviewer, R1).
+      ['zero', { submittedAt: '0000-06-01' }],
+      ['far', { submittedAt: '+010000-01-01T00:00:00Z' }],
+      ['dated', { submittedAt: '2026-01-02 03:04:05.000' }],   // the last, the CONTROL
+    ];
+    const who = {};
+    for (const [id] of ROWS) who[id] = await owner(++tag);
+    write('verificationRequests', ROWS.map(([id, over]) => ({ path: `verificationRequests/${who[id]}`, id: who[id],
+      data: { ...base, contractorPhone: who[id], documentPath: `verification/${id}-${tag}.jpg`, ...over } })));
+    write('reports', []);
+    const out = await moderation.run({ sql: db, dir, runId: await newRun('verificationRequests'), log: () => {} });
+    assert.equal(out.loaded, ROWS.length, 'every request loaded, and none stopped the load: ' + JSON.stringify(out));
+    // Counted by `submittedAt` alone, the field Firebase's queues ordered by: five here, where counting by the whole
+    // fallback would give four and by the field's presence two, so the count pins the condition (mokawlon-2a's
+    // reviewer, R3 and R5).
+    assert.deepEqual(['submitted_time_assumed', 'scan_time_inferred'].map((f) => out.flags.get(f) ?? 0), [5, 2],
+      'the five whose submittedAt does not read, `created` loading at its createdAt; the two scans with no readable '
+      + 'time of their own');
+    // P4, the pending queue, oldest first, over the view it reads.
+    const { rows } = await db.query(
+      `SELECT q.contractor_phone AS phone, ${READ_AT('q.submitted_at')} AS submitted, ${READ_AT('q.created_at')} AS made,
+              ${READ_AT('d.uploaded_at')} AS uploaded, ${READ_AT('d.scanned_at')} AS scanned
+         FROM verification_queue q
+         JOIN verification_documents d ON d.account_id = q.account_id AND d.ordinal = q.document_ordinal
+        WHERE q.status = 'pending' AND q.contractor_phone = ANY($1) ORDER BY q.submitted_at, q.account_id`,
+      [Object.values(who)]);
+    const name = Object.fromEntries(Object.entries(who).map(([id, p]) => [p, id]));
+    assert.deepEqual(rows.map((r) => [name[r.phone], r.submitted, r.made, r.uploaded, r.scanned]), [
+      ['none', AT_STAND_IN, AT_STAND_IN, AT_STAND_IN, null],
+      ['words', AT_STAND_IN, AT_STAND_IN, AT_STAND_IN, AT_STAND_IN],
+      ['zero', AT_STAND_IN, AT_STAND_IN, AT_STAND_IN, null],
+      ['far', AT_STAND_IN, AT_STAND_IN, AT_STAND_IN, null],
+      ['dated', '2026-01-02 03:04', '2026-01-02 03:04', '2026-01-02 03:04', null],
+      ['created', '2026-03-04 05:06', '2026-03-04 05:06', '2026-03-04 05:06', '2026-03-04 05:06'],
+    ], 'P4, oldest first: the undated at the stand-in first; the submission read as everywhere else in the loader');
+    const l12 = await verificationMatchSource.run({ sql: db, dir, ran: new Set(['moderation']) });
+    assert.deepEqual([l12.ok, l12.counts?.checked, l12.detail ?? []], [true, ROWS.length, []], 'L12 refused the load');
+  });
+});
+
+// ## Every time a loader reads is one its column takes (mokawlon-2a's reviewer, LB-6c R1)
+//
+// `parseDate` is the one reading of a time for every loader, and `dateOnly` the schedule's due day built on it.
+// Each shape could yield an instant Postgres refused — a year 0000, a year past 9999, a negative year — and an
+// epoch past the Date's own range threw: one such document stopped the whole load, in any loader. So every output
+// is held to the column types themselves, not to a list of what the function should say. Outside a transaction,
+// so one refusal does not hide the rest.
+test('every time a loader reads is one its column takes: parseDate gives a timestamptz Postgres accepts or nothing, and dateOnly a date — from the year 0 to past 9999, a day the calendar lacks, and an epoch past the Date (mokawlon-2a\'s reviewer, LB-6c R1)', async (t) => {
+  if (needDb(t)) return;
+  const RAW = ['0000-06-01', '0000-06-01 00:00:00', '0001-01-01 02:59:59', '+010000-01-01T00:00:00Z',
+               '-000001-01-01T00:00:00Z', '10000-01-01', '2026-02-30 10:00:00', '2026-02-30T10:00:00Z',
+               '2026-13-01 00:00:00', '2026-07-15 24:00:00', 1e16, -1e13, -62135596801, Infinity, NaN,
+               { $ts: '0000-01-01T00:00:00.000Z' }, { $ts: '2026-02-30T00:00:00Z' }, 'أمس', '', null,
+               // and what must read, so the loop sends something: each end of the range, and the shapes in use
+               '0001-01-01 03:00:00', '9999-12-31 23:59:59', '0001-01-01T00:00:00.000Z', '9999-12-31T23:59:59.999Z',
+               '2024-02-29 10:00:00', '2026-07-15 19:33:53.661033', -62135596800, 99999999999,
+               { $ts: '2026-09-04T08:00:00.000Z' }];
+  const refused = [];
+  let sent = 0;
+  for (const v of RAW) {
+    for (const [type, out] of [['timestamptz', accounts.parseDate(v)], ['date', dateOnly(v)]]) {
+      if (out === null) continue;
+      sent += 1;
+      try { await db.query(`SELECT $1::${type}`, [out]); }
+      catch (e) { refused.push(`${JSON.stringify(v)} -> ${out} as ${type}: ${e.code} ${e.message}`); }
+    }
+  }
+  assert.deepEqual(refused, [], 'Postgres refused a time a loader would send');
+  assert.ok(sent >= 18, `only ${sent} values reached Postgres, so the loop proved little`);
 });
