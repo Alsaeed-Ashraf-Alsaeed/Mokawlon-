@@ -916,8 +916,8 @@ first ETL run.
 - **A stand-in date reaches the API, and no screen yet treats it as none.**
   Where the data load finds no readable time it stores 1 January 2000, Riyadh
   (`UNDATED_PHOTO_AT`). The set is whatever the loaders fill with it, read by
-  `grep -rn UNDATED_PHOTO_AT backend/etl/src` (eight loaders after LB-5, on 11
-  October), not a list kept here: the first list kept here missed a project's
+  `grep -rn UNDATED_PHOTO_AT backend/etl/src` (eleven loaders after LB-6b, on
+  12 October), not a list kept here: the first list kept here missed a project's
   posting time and a quote's filing time. A column the database fills from one
   of those is in the set too: an engagement's `hired_at` is its quote's decision
   time (`trg_application_approval`), the stand-in when the quote is undated
@@ -952,8 +952,30 @@ first ETL run.
   fifty (below). The pending queues read oldest first and take no cursor, a
   page of 25 rows by default and 50 at most, so more than a page of undated
   pending adverts fills a queue and no dated one shows until they are decided.
-  These readers are named as found on 11 and 12 October (mokawlon-2a's
-  reviewer, L3, D1 and D2; LB-6a); the build finds them from core's serializers
+  The personal records (LB-6b): J1 serves a thread's `createdAt` and
+  `lastMessageAt` — the second the fanout copies from its last message, the
+  stand-in when every message in it is undated — J3, J4 and J7 a message's
+  `sentAt`, K1 a notification's `createdAt`, N1 an ideabook's
+  `updatedAt`, N2 a saved photo's `savedAt` and M1 a block's `at`; L1 orders by
+  a saved thing's time and serves only ids. The app's new build reads L1 and
+  lists what it returns in that order (`saved_api.dart`, then
+  `saved_contractors.dart`), so an undated saved contractor or project is last
+  there; neither client reads the others over the API yet (mokawlon-2a's
+  reviewer, F7). A thread and the inbox are read by id, which the loader mints
+  in the order of the instants things were sent at, the stand-in first, so an
+  undated message opens its thread and an undated notification ends the inbox.
+  A message with no `sentAt` field at all, which Firebase's threads left out,
+  loads withdrawn and is in no thread (YOUR-STEPS, 12 October). Three
+  doors tell someone at most once in fifteen minutes by a notification's time,
+  and a loaded notification at the stand-in never counts as recent. A push
+  goes to an account's twenty newest devices and a new registration keeps the
+  twenty newest, so an undated device is the last pushed to and the first
+  dropped. And where a person's unread count reaches past every dated message
+  from the other into the undated ones, without passing them all, the read
+  marker the loader derives from it can only sit at the stand-in, so a recount
+  (a takedown in that thread) counts those undated messages as read. These
+  readers are named as found on 11 and 12 October (mokawlon-2a's reviewer, L3,
+  D1 and D2; LB-6a; LB-6b); the build finds them from core's serializers
   and from every SQL
   function and view that returns or publishes a column in the set, not from this
   sentence. And a value computed from the stand-in is the stand-in too. The
@@ -969,6 +991,31 @@ first ETL run.
   takes the rest of the sweep LB-5 names), and it lands before `publicReadsFrom`
   is set to postgres and before the app's new build ships. (mokawlon-2a's
   reviewer, B2, B6 and B7.)
+- **Load-stoppers in the personal records' loaders (LB-6b, carried).** Sixteen
+  shapes of a source document still stop the whole load in the chats,
+  notifications and social loaders, each failing a column's type, a CHECK, a
+  unique key or a primary key. In chats: a thread's `unread` below nought, in
+  words, fractional or past an integer (`conversations_unread_low_check` and
+  the integer type); a message with neither words nor a picture
+  (`messages_check`); a thread id over 120 characters or a message path over
+  200 (`conversations_legacy_key_check`, `messages_legacy_key_check`); a
+  second thread for one pair (`conversations_party_low_party_high_key`); and
+  text over 4,000 characters or a picture address over 2,048. In
+  notifications: one with no `title` (`notifications_title_check`), one whose
+  actor is its recipient (`notifications_check`), and a device token under 20
+  or over 400 characters (`push_tokens_token_check`). In social: two ideabooks
+  with one `id` under one account (`ideabooks_account_id_legacy_key_key`), and
+  two saved documents that resolve to one listing (`saved_listings_pkey`).
+  Fifteen of them are documents Firebase's rules let a client write: the
+  committed rules have refused a message's text over 4,000 since they were
+  first committed on 16 August, but a picture address over 2,048 only since
+  1 September, when the app began to send pictures. They are older than
+  LB-6b, found by mokawlon-2a's reviewer probing one shape at a time (G4, G5);
+  no export was read, so no population is known. They are a class: read from
+  the catalogue — every column's type and every CHECK, unique key and primary
+  key on these loaders' tables — and each parked or repaired, as LB-6b parked
+  the push meter's unreadable day and count, in a batch of their own before
+  the load runs on real data.
 - **An owner's lists stop at fifty.** G12 (`myProperties`), H9 (`myListings`)
   and I8 (`myAds`) return the newest fifty and take no cursor, where Firebase
   paged «إعلاناتي» (`fetchByOwner`, `startAfter`). An owner with more than fifty
