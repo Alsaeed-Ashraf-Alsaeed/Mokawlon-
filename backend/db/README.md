@@ -916,7 +916,7 @@ first ETL run.
 - **A stand-in date reaches the API, and no screen yet treats it as none.**
   Where the data load finds no readable time it stores 1 January 2000, Riyadh
   (`UNDATED_PHOTO_AT`). The set is whatever the loaders fill with it, read by
-  `grep -rn UNDATED_PHOTO_AT backend/etl/src` (eleven loaders after LB-6b, on
+  `grep -rn UNDATED_PHOTO_AT backend/etl/src` (thirteen loaders after LB-6c, on
   12 October), not a list kept here: the first list kept here missed a project's
   posting time and a quote's filing time. A column the database fills from one
   of those is in the set too: an engagement's `hired_at` is its quote's decision
@@ -973,10 +973,50 @@ first ETL run.
   dropped. And where a person's unread count reaches past every dated message
   from the other into the undated ones, without passing them all, the read
   marker the loader derives from it can only sit at the stand-in, so a recount
-  (a takedown in that thread) counts those undated messages as read. These
-  readers are named as found on 11 and 12 October (mokawlon-2a's reviewer, L3,
-  D1 and D2; LB-6a; LB-6b); the build finds them from core's serializers
-  and from every SQL
+  (a takedown in that thread) counts those undated messages as read. The
+  accounts, verification and schedules (LB-6c): C1 orders its newest page by an
+  account's creation time, filters «انضم خلال» on it and publishes its day
+  (`joinedAt`), as C2 does; B1 serves the account its own (`createdAt`); the
+  contractor sitemap keeps the newest five thousand; and a newly published
+  project is announced to the twelve newest contractors per trade
+  (`request_review`). An undated contractor is last in each, in no «انضم
+  خلال» the website offers (a year back at most; the API's `joinedAfter` takes
+  any time, so a caller asking from before 2000 gets them), and the first the
+  sitemap drops. Firebase ordered the `date` as text: the empty one the app
+  wrote for every customer it signed up until 16 August 2026 last, where the
+  stand-in puts it; one in words first, since Firestore sorts every letter
+  after every digit — first under «الأحدث», inside every «انضم خلال», and
+  always among the twelve announced (`onAskedServiceCreated`) — which the load
+  moves to last; and a document with no `date` at all in none of them, the
+  sitemap included, which the load lists last (YOUR-STEPS, 12 October;
+  mokawlon-2a's reviewer, R2). The website's Postgres card and page print its
+  day as «انضم منذ 26 سنوات» (`contractorCardFromCore`,
+  `contractorDetailFromCore`), behind `publicReadsFrom`; the app's new build
+  maps C1's `joinedAt` and B1's
+  `createdAt` to a user's `date`, which no screen of it prints. P4 orders the
+  moderators' pending verification queue by submission time, oldest first, so
+  an undated request leads it, and serves the time, as P2 does to the
+  contractor; neither client reads them over the API yet. Firebase's queues
+  ordered `submittedAt` as text and left out a request without it: one with no
+  time at all, which the load puts first, and one with only a `createdAt`,
+  which the load places at that; one in words they put last, and the load puts
+  it first (YOUR-STEPS, 12 October; mokawlon-2a's reviewer, R3). E1
+  serves a schedule's creation, its acceptance and each milestone's last change
+  to both parties, and E3 hands a contractor who accepts again the acceptance
+  already made, which `plan_accept` keeps; the app's new build maps them and
+  prints none, and every other door that reads the acceptance asks only whether
+  there is one. An account's `verified_at` is its request's decision time
+  (`trg_verification_badge`), which is the submission time when the decision
+  has none that reads, and the stand-in when neither does (LB-2a); B1 serves it
+  to the account (`verifiedAt`), and neither client reads it there yet. Nothing
+  serves a verification document's scan time, and the two functions that
+  compare it, `verification_record_scan` and `verification_record_registry`,
+  count a scan only when it was filed since a claim was taken, which a loaded
+  one never was, at the stand-in or not. A legacy comment with no readable date
+  loads with no time at all (NULL, which its column allows), and nothing reads
+  it. These readers are named as found on 11 and 12 October (mokawlon-2a's
+  reviewer, L3, D1 and D2; LB-6a; LB-6b; LB-6c); the build finds them from
+  core's serializers and from every SQL
   function and view that returns or publishes a column in the set, not from this
   sentence. And a value computed from the stand-in is the stand-in too. The
   register's clock read it as a start: an open undated complaint showed 9,780
@@ -987,10 +1027,10 @@ first ETL run.
   stand-in is the build's to find. The rule, decided 10 October and left to the
   session by the owner on 11 October (YOUR-STEPS): a screen prints no date for
   the stand-in. It is built once, in core, over every field the sweep finds and
-  every value computed from one, after the loaders' last stand-ins land (LB-6
-  takes the rest of the sweep LB-5 names), and it lands before `publicReadsFrom`
-  is set to postgres and before the app's new build ships. (mokawlon-2a's
-  reviewer, B2, B6 and B7.)
+  every value computed from one, after the loaders' last stand-ins land —
+  LB-6c's, and the completion times a loaded schedule takes (below) — and it
+  lands before `publicReadsFrom` is set to postgres and before the app's new
+  build ships. (mokawlon-2a's reviewer, B2, B6 and B7.)
 - **Load-stoppers in the personal records' loaders (LB-6b, carried).** Sixteen
   shapes of a source document still stop the whole load in the chats,
   notifications and social loaders, each failing a column's type, a CHECK, a
@@ -1011,11 +1051,35 @@ first ETL run.
   first committed on 16 August, but a picture address over 2,048 only since
   1 September, when the app began to send pictures. They are older than
   LB-6b, found by mokawlon-2a's reviewer probing one shape at a time (G4, G5);
-  no export was read, so no population is known. They are a class: read from
+  no export was read, so no population is known. A time's type is no longer
+  among them: `parseDate`, the loaders' reading of a time, takes since LB-6c
+  only an instant a Firestore Timestamp can hold, so a year 0000 or one past
+  9999 reads as no time, which each loader's stand-in or NULL then takes; the
+  push meter's day has its own guard (LB-6b) (mokawlon-2a's reviewer, R1).
+  They are a class: read from
   the catalogue — every column's type and every CHECK, unique key and primary
   key on these loaders' tables — and each parked or repaired, as LB-6b parked
   the push meter's unreadable day and count, in a batch of their own before
   the load runs on real data.
+- **A schedule the load completes takes the load's clock (LB-6c, carried).**
+  When the milestones a schedule's document marks paid finish it,
+  `plan_recount` — which `plan_totals` fires on the loader's writes, with no
+  `app_is_etl()` bypass — stamps `now()`, the load's one instant, as the
+  schedule's `completed_at`, the hire's `completed_at`, the request's
+  `completed_at` as it moves the request from `inProgress` to `completed`, and
+  the contractor's `contractor_jobs_done` row. mokawlon-2a's reviewer measured
+  it on a fully paid, accepted schedule whose last payment is dated: each was
+  `now()` (R4). E1, the hires view and the request's own read serve
+  `completedAt`, which no screen prints yet, and a screen that did would print
+  the migration's day as when the work finished. And L3 compares a request's
+  status with its document, so a request the load completes reads `completed`
+  where its document said `inProgress`, which by reading, not measured, refuses
+  the load. No document reaches it today: the export holds no approved
+  application, so every schedule parks on `plan_no_hire`. The repair reaches the
+  requests, the hires and the completed-jobs count, so it is a batch of its own:
+  date a completion the load makes by the last paid milestone's readable
+  `updatedAt`, else the stand-in, flagged, and decide whether the load may
+  complete a request its document left in progress.
 - **An owner's lists stop at fifty.** G12 (`myProperties`), H9 (`myListings`)
   and I8 (`myAds`) return the newest fifty and take no cursor, where Firebase
   paged «إعلاناتي» (`fetchByOwner`, `startAfter`). An owner with more than fifty

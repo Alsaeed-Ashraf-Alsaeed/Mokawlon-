@@ -154,8 +154,9 @@ export interface ContractorCard {
    *    floor is applied here, where both clients read it, rather than trusted to each.
    *  - `joinedAt`: the DAY the account was created, in Riyadh — «انضم منذ سنة» — as
    *    `YYYY-MM-DD`, never the instant. The ETL writes the ORIGINAL Firestore date into
-   *    `accounts.created_at`, so the instant is real and exact, and an account's creation
-   *    instant is a near-unique key that joins against any other published timestamp. The
+   *    `accounts.created_at` — with none readable, the stand-in, 1 January 2000, which
+   *    every undated account shares (LB-6c) — so a dated account's instant is real and
+   *    exact, and a near-unique key that joins against any other published timestamp. The
    *    card reads a relative phrase; no caller gets more than the card needs
    *    (`mokawlon-47`, 8a audit). The NEWEST sort still orders by the exact instant, but
    *    its cursor carries only the id (see `listContractors`).
