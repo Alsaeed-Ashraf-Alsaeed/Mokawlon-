@@ -17,6 +17,7 @@ import { Quarantine } from '../quarantine.mjs';
 import { insertRow, alreadyLoaded } from '../insert.mjs';
 import { parseDate } from './accounts.mjs';
 import { readEnum } from '../enum-read.mjs';
+import { UNDATED_PHOTO_AT } from './contractors.mjs';
 
 export const id = 'notifications';
 export const source = '*/notifications';
@@ -32,9 +33,9 @@ export const targets = ['notifications', 'push_tokens', 'push_quota'];
 export const after = ['accounts', 'contractors', 'requests', 'listings',
                       'properties', 'ads'];
 export const REASONS_HERE = ['notification_orphan', 'push_token_orphan',
-                             'push_token_reassigned', 'push_quota_orphan'];
+                             'push_token_reassigned', 'push_quota_orphan', 'push_quota_unreadable'];
 
-export const FLAGS_HERE = ['enum_value_unknown', 'target_unresolved'];
+export const FLAGS_HERE = ['enum_value_unknown', 'target_unresolved', 'sent_time_assumed', 'device_time_assumed'];
 /** `users/{phone}/notifications/{id}` → the recipient's phone. */
 const ownerOf = (path) => path.split('/')[1];
 
@@ -76,15 +77,26 @@ export const FIELDS = {
     body: (d) => str(d.body, 500),
     read: (d) => d.read === true,
     by_system: (d) => d.bySystem === true,
-    created_at: (d) => parseDate(d.createdAt),
+    // A TIME THE SOURCE NEVER READABLY RECORDED IS NO TIME (LB-6b): the stand-in, 1 January 2000, Riyadh,
+    // flagged `sent_time_assumed`, where the column's `DEFAULT now()` made it the newest in the table.
+    // Three doors read "told within fifteen minutes" from this column (`request_edit_tells_applicants`,
+    // `trg_reports_tell_moderators`, `trg_submission_tells_moderators`), so at the load's clock an
+    // undated notification could hold back a new one of its kind for a quarter of an hour after the load.
+    created_at: (d) => parseDate(d.createdAt) ?? UNDATED_PHOTO_AT,
     // The original target string, whatever it was and whether or not it
     // resolves. `target_id` is the resolved uuid; this is the receipt.
     // Only beside a target type: the CHECK above (LB-2b).
     legacy_target: (d) => (targetTypeOf(d) === null ? null : str(d.targetId, 200) || null),
   },
+  // A device's last registration, and the stand-in when it does not parse, flagged `device_time_assumed`
+  // (LB-6b). `push_job` and `push_message_job` send to an account's twenty newest devices by this
+  // column, and `push_token_register` drops all but the twenty newest: at the load's clock an undated
+  // device ranked newer than every dated one the load brought, and was the last to be dropped. The same
+  // reading decides which account a device filed under two of them loads under (below). Whether it is
+  // pushed to at all is the legacy window's (0294).
   push_tokens: {
-    created_at: (d) => parseDate(d.updatedAt),
-    updated_at: (d) => parseDate(d.updatedAt),
+    created_at: (d) => parseDate(d.updatedAt) ?? UNDATED_PHOTO_AT,
+    updated_at: (d) => parseDate(d.updatedAt) ?? UNDATED_PHOTO_AT,
   },
 };
 
@@ -137,7 +149,13 @@ export async function run({ sql, dir, runId, log }) {
     const docs = load('*/notifications', dir).filter((d) => !done.has(d.path));
     considered += docs.length;
     await q.clearOpen('*/notifications', docs.map((d) => d.path), REASONS_HERE);
-    for (const d of docs) {
+    // IN THE ORDER THEY WERE SENT, the stand-in first. K1 reads the inbox by `id`, and an id (uuidv7) is
+    // the order of insertion: inserted in the export's order, which is the document ids', a person's
+    // loaded notifications read in no order of time at all (LB-6b). A stable sort, so a tie — every
+    // undated one — keeps the export's order.
+    const sentMs = (d) => Date.parse(FIELDS.notifications.created_at(d.data ?? {}));
+    const inOrder = [...docs].sort((a, b) => sentMs(a) - sentMs(b));
+    for (const d of inOrder) {
       const account = byPhone.get(ownerOf(d.path));
       if (!account) {
         await q.add('*/notifications', d.path, 'notification_orphan',
@@ -160,6 +178,7 @@ export async function run({ sql, dir, runId, log }) {
         ...build('notifications', data),
       }, 'id', { type: 'notification_type', target_type: 'notification_target' });
       await mapRow(sql, runId, d.path, 'notifications', row.id);
+      if (parseDate(data.createdAt) === null) q.flag('sent_time_assumed');
       counts.notifications++; loaded++;
     }
   }
@@ -181,8 +200,14 @@ export async function run({ sql, dir, runId, log }) {
     // insert fail is the difference between a decision and an exception:
     // `ON CONFLICT DO NOTHING` would have kept whichever came first in file
     // order, which has nothing to do with which is true.
-    const stamp = (d) => String(d.data?.updatedAt?.$ts ?? d.data?.updatedAt ?? '');
-    const newestFirst = [...docs].sort((a, b) => stamp(b).localeCompare(stamp(a)));
+    //
+    // NEWEST BY THE INSTANT THE ROW LOADS WITH, the loader's own reading. This
+    // compared the raw `updatedAt` as text, so a registration dated in words
+    // sorted after every digit, won, and loaded stamped 1 January 2000: the
+    // account with no readable time took the handset's pushes for the legacy
+    // window, the dated one none (mokawlon-2a's reviewer, F1). A stable sort.
+    const registered = (d) => Date.parse(FIELDS.push_tokens.updated_at(d.data ?? {}));
+    const newestFirst = [...docs].sort((a, b) => registered(b) - registered(a));
     const claimed = new Set();
 
     for (const d of newestFirst) {
@@ -221,6 +246,7 @@ export async function run({ sql, dir, runId, log }) {
       // it to the owner made the map row ambiguous — an account has many
       // tokens — so nothing could join through it to check one.
       await mapKey(sql, runId, d.path, 'push_tokens', token);
+      if (parseDate(d.data?.updatedAt) === null) q.flag('device_time_assumed');
       counts.tokens++; loaded++;
     }
   }
@@ -242,14 +268,34 @@ export async function run({ sql, dir, runId, log }) {
                     JSON.stringify({ dayStamp: d.data?.dayStamp ?? null }));
         continue;
       }
+      // A meter is a day's count or nothing. `day` is NOT NULL with no default
+      // and `sent` an integer of at least nought, and the functions write
+      // `dayStamp` as `YYYY-MM-DD` and `sentToday` as a count, so a row with
+      // no day, a day that is no calendar day (30 February, which JavaScript
+      // rolls over; year 0000, which it takes and Postgres refuses), or a
+      // count that is not a whole number from 0 to 2,147,483,647 failed its
+      // INSERT and stopped the whole load. It is parked instead, as an orphan
+      // is: the meter starts from zero that day, which is how it fails
+      // anyway — open (`countActorPush`) (LB-6b; mokawlon-2a's reviewer, F3).
+      const day = String(d.data?.dayStamp ?? '');
+      const asDay = new Date(`${day}T00:00:00Z`);
+      const sent = Number(d.data?.sentToday ?? 0);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || Number.isNaN(asDay.getTime())
+          || asDay.toISOString().slice(0, 10) !== day || Number(day.slice(0, 4)) < 1
+          || !Number.isInteger(sent) || sent < 0 || sent > 2147483647) {
+        await q.add('actor_push_quota', d.path, 'push_quota_unreadable',
+                    'no readable day or count; the meter starts from zero each day regardless',
+                    JSON.stringify({ dayStamp: d.data?.dayStamp ?? null, sentToday: d.data?.sentToday ?? null }));
+        continue;
+      }
       // `dayStamp` is a UTC date and `push_quota.day` is a Riyadh one — the
       // divergence `0160_notifications` records. Carried across as written
       // rather than shifted: re-deriving a Riyadh day from a UTC stamp needs
       // the hour, and the stamp does not have one.
       await insertRow(sql, 'push_quota', {
         account_id: account,
-        day: d.data?.dayStamp ?? null,
-        sent: Number(d.data?.sentToday ?? 0),
+        day,
+        sent,
         last_sent_at: d.data?.lastSeenAt ? parseDate(d.data.lastSeenAt) : null,
       });
       await mapRow(sql, runId, d.path, 'push_quota', account);

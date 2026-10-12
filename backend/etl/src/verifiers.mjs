@@ -22,6 +22,7 @@ import { normaliseGood, catalogueKeys as listingKeys } from './load/listings.mjs
 import { catalogueKeys as propertyKeys } from './load/properties.mjs';
 import { FIELDS as NOTIF_FIELDS } from './load/notifications.mjs';
 import { FIELDS as MOD_FIELDS } from './load/moderation.mjs';
+import { sentAtOf, withdrawnAtOf } from './load/chats.mjs';
 import { parseDate } from './load/accounts.mjs';
 import { placeResolver } from './place.mjs';
 import { nationalsIn, identitiesIn, SQL_NUMBER_PREFILTER } from './phone-identity.mjs';
@@ -1878,16 +1879,21 @@ export const messagesMatchSource = {
       if (r.sender_phone !== d.senderPhone) {
         bad.push(`${shape(r.source_path)}: attributed to the wrong party`);
       }
-      if (!same(r.sent_at, parseDate(d.sentAt ?? d.createdAt))) {
-        bad.push(`${shape(r.source_path)}: sent_at is ${value(r.sent_at)}, source says `
-                 + value(parseDate(d.sentAt ?? d.createdAt)));
+      // When it was sent, by the loader's own definition (`sentAtOf`): the stand-in when the source's
+      // time does not parse. This read `sentAt ?? createdAt` itself while the loader read `sentAt`
+      // alone, so an undated message stopped the commit (LB-6b).
+      const sent = sentAtOf(d).at;
+      if (!same(r.sent_at, sent)) {
+        bad.push(`${shape(r.source_path)}: sent_at is ${value(r.sent_at)}, source says ${value(sent)}`);
       }
       if ((r.image_url ?? null) !== (d.imageUrl || null)) {
         bad.push(`${shape(r.source_path)}: image_url disagrees with the source`);
       }
-      // A withdrawn message stays, marked. The loader inserts then withdraws,
-      // because `messages_insert` refuses a message born deleted.
-      if ((r.deleted_at !== null) !== Boolean(d.deletedAt)) {
+      // A withdrawn message stays, marked. The loader inserts then withdraws, so that the withdrawal
+      // recounts the preview (chats.mjs). Withdrawn, and when, by the loader's own definition
+      // (`withdrawnAtOf`): this read the field's presence while the loader read its parse (LB-6b).
+      const gone = withdrawnAtOf(d).at;
+      if ((r.deleted_at !== null) !== (gone !== null) || (gone !== null && !same(r.deleted_at, gone))) {
         bad.push(`${shape(r.source_path)}: withdrawn state disagrees with the source`);
       }
     }

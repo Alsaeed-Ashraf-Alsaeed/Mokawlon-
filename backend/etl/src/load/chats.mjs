@@ -15,17 +15,40 @@
 // recipient, which is only true if nobody ever opened the app. The source's
 // `unread` map is what those two people actually see, and it is the authority.
 //
-// And `messages_insert` REFUSES a message inserted already withdrawn — "a
-// message is sent, not withdrawn". `messages_withdrawn` is one of the four
-// UPDATE-only triggers `transitions.mjs` names, and here the schema does not
-// merely fail to fire it, it refuses the shortcut outright. So a withdrawn
-// message is inserted and then withdrawn, which is what makes
+// And a withdrawn message is inserted and then withdrawn. `messages_insert`
+// refuses one born withdrawn — "a message is sent, not withdrawn" — though
+// not under the pipeline, whose bypass returns before that check (0140). What
+// the shape is for is `messages_withdrawn`, one of the four UPDATE-only
+// triggers `transitions.mjs` names: the fanout makes every inserted message the
+// preview, and only the withdrawal recounts, which is what makes
 // `last_message_text` recompute — the `0150` defect where a taken-down message
 // stayed as the conversation's preview.
+//
+// A TIME THE SOURCE NEVER READABLY RECORDED IS NO TIME (LB-6b). A message with
+// no readable `sentAt`, and a conversation with no readable `lastMessageAt`,
+// took the column's `DEFAULT now()`: the load's one instant, the newest in the
+// table. They load at the stand-in, 1 January 2000, Riyadh, as LB-5 and LB-6a
+// load an undated review or advert, flagged `sent_time_assumed`. A message is
+// inserted in the order it was sent, the stand-in first, because its id
+// (uuidv7) is the order a thread is read in (J3, J4) and the last one
+// inserted is the preview: an undated message inserted last was the newest
+// in its thread and its preview, at the load's clock. "The order it was
+// sent" is the order of the instants, not of their text: `parseDate` writes
+// one instant as `…Z` or as `…+03:00`, so a sort by the text put a message
+// from 07:30Z after one from 08:00Z (mokawlon-2a's reviewer, F2).
+//
+// AND A MESSAGE IN NOBODY'S FIREBASE THREAD IS IN NOBODY'S THREAD HERE. Both
+// threads read `orderBy('sentAt')` (the app's `chat_firestore.dart`, the
+// site's `ChatRoom.tsx`), and such a query leaves out a document that has no
+// `sentAt` field at all, so neither party saw one in a thread; only the push
+// of its first 120 characters reached the recipient. It loads withdrawn, as
+// it was sent, flagged `message_never_shown` (mokawlon-2a's reviewer, F5). A
+// `sentAt` that is there but null or unreadable Firebase kept and showed.
 import { load } from '../verifiers.mjs';
 import { Quarantine } from '../quarantine.mjs';
 import { insertRow, alreadyLoaded } from '../insert.mjs';
 import { parseDate } from './accounts.mjs';
+import { UNDATED_PHOTO_AT } from './contractors.mjs';
 
 export const id = 'chats';
 export const source = 'chats';
@@ -51,6 +74,52 @@ export const targets = ['conversations', 'messages'];
 export const after = ['accounts'];
 export const REASONS_HERE = ['chat_orphan', 'message_sender_not_party'];
 export const TRANSITIONS = ['messages'];
+export const FLAGS_HERE = ['sent_time_assumed', 'withdrawn_time_assumed', 'message_never_shown'];
+
+/**
+ * When a message was sent: the first of its `sentAt` and its `createdAt` that parses (L15 always read the
+ * second when the first was missing; no writer of a message's `createdAt` is known), or the stand-in when
+ * neither does (mokawlon-2a's reviewer, F6). One definition, for this loader and for L15, which read an
+ * undated message two ways — the load's clock against `createdAt`, or against nothing — so every undated
+ * message stopped the commit.
+ */
+export function sentAtOf(d) {
+  const read = parseDate(d?.sentAt) ?? parseDate(d?.createdAt);
+  return { at: read ?? UNDATED_PHOTO_AT, assumed: read === null };
+}
+
+/** A `deletedAt` that is there at all: absent, null, a blank or `false` is not. */
+const present = (v) => v !== null && v !== undefined && v !== false && String(v).trim() !== '';
+
+/** Whether a message has a `sentAt` field at all, null and unreadable included: the ones Firebase showed. */
+const shownInFirebase = (d) => d !== null && typeof d === 'object' && Object.hasOwn(d, 'sentAt');
+
+/**
+ * When a message was withdrawn, or null, and whether Firebase's threads ever held it. One definition, for
+ * this loader and for L15.
+ *
+ * `deletedAt`: no code of either app or of the functions wrote or read it, and `firestore.rules` lets no
+ * one change a message once it is sent — but the create rule checks only the sender, the thread, the size
+ * and the types of `text` and `imageUrl` (and before 2 September not even the sender), so the field came
+ * from a hand edit or from whoever created the message, sending it from a client other than the two apps
+ * (mokawlon-2a's reviewer, F4). Firebase still showed such a message, since nothing read the field — unless
+ * it had no `sentAt` either. It is withdrawn, the session's decision for the owner to overturn (YOUR-STEPS,
+ * 12 October). One whose time does not parse is withdrawn at the stand-in, flagged: this loader read it as
+ * not withdrawn, and L15, which read the field's presence, refused it, so it stopped the load (LB-6b).
+ *
+ * No `sentAt` field at all: in nobody's Firebase thread (the header), so it is withdrawn — as it was sent,
+ * when no `deletedAt` says otherwise — the same section's second decision. `neverShown` is computed for
+ * every message, whichever branch withdraws it, so `message_never_shown` counts every one: it once left the
+ * chain at a `deletedAt` and was never counted (mokawlon-2a's reviewer, G1).
+ */
+export function withdrawnAtOf(d) {
+  const neverShown = !shownInFirebase(d);
+  const read = parseDate(d?.deletedAt);
+  if (read !== null) return { at: read, assumed: false, neverShown };
+  if (present(d?.deletedAt)) return { at: UNDATED_PHOTO_AT, assumed: true, neverShown };
+  if (neverShown) return { at: sentAtOf(d).at, assumed: false, neverShown };
+  return { at: null, assumed: false, neverShown };
+}
 
 export async function run({ sql, dir, runId, log }) {
   const done = await alreadyLoaded(sql, 'conversations');
@@ -85,6 +154,8 @@ export async function run({ sql, dir, runId, log }) {
     const [low, high] = ids[0] < ids[1] ? ids : [ids[1], ids[0]];
     const lowPhone = byPhone.get(parties[0]) === low ? parties[0] : parties[1];
     const highPhone = lowPhone === parties[0] ? parties[1] : parties[0];
+    const startedRead = parseDate(data.lastMessageAt);
+    const started = startedRead ?? UNDATED_PHOTO_AT;
 
     const row = await insertRow(sql, 'conversations', {
       party_low: low, party_high: high,
@@ -94,9 +165,13 @@ export async function run({ sql, dir, runId, log }) {
       // NULL, and a verifier written from that reading disagreed with the row.
       project_summary: String(data.projectSummary ?? '').slice(0, 200),
       legacy_key: d.id,
-      created_at: parseDate(data.lastMessageAt),
+      // Firestore keeps no time a thread began; the time of its last message is the nearest it has, and
+      // the stand-in when that does not parse. Read by nothing that orders: J1 orders by the last
+      // message's time, which the messages below write.
+      created_at: started,
       // last_message_* deliberately absent: `messages_fanout` writes them.
     }, 'id');
+    if (startedRead === null) q.flag('sent_time_assumed');
 
     await sql.query(
       `INSERT INTO migration_id_map (source_path, entity, entity_id, run_id)
@@ -106,12 +181,16 @@ export async function run({ sql, dir, runId, log }) {
   }
 
   // Messages, in the order they were sent, so the fanout leaves the LAST one
-  // as the preview rather than whichever happened to be inserted last.
+  // as the preview rather than whichever happened to be inserted last — and so
+  // their ids, which a thread is read by, run in that order. An undated one is
+  // at the stand-in, the earliest time in the table, so it is inserted first.
+  // (It sorted LAST while it had no time: `String(null)` is 'null', after every
+  // digit.) By the instant, and stable, so a tie keeps the export's order.
   const ordered = msgs
-    .map((m) => ({ m, at: parseDate(m.data?.sentAt) }))
-    .sort((a, b) => String(a.at).localeCompare(String(b.at)));
+    .map((m) => ({ m, sent: sentAtOf(m.data) }))
+    .sort((a, b) => Date.parse(a.sent.at) - Date.parse(b.sent.at));
 
-  for (const { m, at } of ordered) {
+  for (const { m, sent } of ordered) {
     const parent = m.path.replace(/\/messages\/[^/]+$/, '');
     const conv = convOf.get(parent)
       ?? await resume(sql, parent, convOf);
@@ -132,11 +211,12 @@ export async function run({ sql, dir, runId, log }) {
       conversation_id: conv.id, sender_id: sender,
       text: String(m.data?.text ?? '') || null,
       image_url: m.data?.imageUrl || null,
-      sent_at: at, legacy_key: m.path,
-      // NOT deleted_at: `messages_insert` refuses "a message is sent, not
-      // withdrawn", so a withdrawn one is inserted and then withdrawn below.
+      sent_at: sent.at, legacy_key: m.path,
+      // NOT deleted_at: a withdrawn one is inserted and then withdrawn below,
+      // so that the withdrawal recounts the preview (the header).
     }, 'id');
     messages++;
+    if (sent.assumed) q.flag('sent_time_assumed');
     // One map row per message document, so it is joinable, checkable, and
     // inside the arithmetic. `requests` already did this for applications;
     // the two nested loaders disagreed, and this was the one that was wrong.
@@ -145,10 +225,12 @@ export async function run({ sql, dir, runId, log }) {
        VALUES ($1,'messages',$2,$3) ON CONFLICT (source_path, entity) DO NOTHING`,
       [m.path, inserted.id, runId]);
 
-    const gone = parseDate(m.data?.deletedAt);
-    if (gone) {
-      await sql.query('UPDATE messages SET deleted_at = $2 WHERE id = $1', [inserted.id, gone]);
+    const gone = withdrawnAtOf(m.data);
+    if (gone.at) {
+      await sql.query('UPDATE messages SET deleted_at = $2 WHERE id = $1', [inserted.id, gone.at]);
       withdrawn++;
+      if (gone.assumed) q.flag('withdrawn_time_assumed');
+      if (gone.neverShown) q.flag('message_never_shown');
     }
   }
 

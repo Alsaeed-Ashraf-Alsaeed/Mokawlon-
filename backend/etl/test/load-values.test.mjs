@@ -32,9 +32,11 @@ import * as contractors from '../src/load/contractors.mjs';
 import * as complaints from '../src/load/complaints.mjs';
 import * as social from '../src/load/social.mjs';
 import * as reviewsLoader from '../src/load/reviews.mjs';
+import * as chats from '../src/load/chats.mjs';
 import {
   propertiesMatchSource, listingsMatchSource, adsMatchSource, socialLinksMatchSource, applicationsMatchSource, contractorsMatchSource,
   ratingsRecount, countersRecompute, DB_VERIFIERS, complaintsMatchSource, requestsMatchSource, reportsMatchSource,
+  chatsMatchSource, messagesMatchSource, notificationsMatchSource, socialMatchSource,
 } from '../src/verifiers.mjs';
 import { FLAGS } from '../src/quarantine.mjs';
 
@@ -2341,3 +2343,246 @@ for (const [entity, l] of Object.entries(UNDATED_ADVERTS)) {
     });
   });
 }
+
+// ## An undated message, notification, block or saved thing loads at the stand-in, in its place (LB-6b)
+//
+// The chats, notifications and social loaders left a time that did not parse to the column's
+// `DEFAULT now()`: the load's one instant, the newest in the table. An undated message was the newest in
+// its thread and its preview — and L15, which read its time as `sentAt ?? createdAt`, refused it, so it
+// stopped the commit. An undated notification was the newest in the inbox and counted as told within the
+// last fifteen minutes; a device, the newest pushed to; a block or a saved thing, the first in its list.
+// Each loader alone, in its own rolled-back transaction.
+const READ_AT = (col) => `to_char(${col} AT TIME ZONE 'Asia/Riyadh', 'YYYY-MM-DD HH24:MI')`;
+
+test('chats: an undated message loads at the stand-in, first in its thread and never its preview; its time is the first of sentAt and createdAt that parses; messages run in the order of their instants, however written; one with no sentAt field, in nobody\'s Firebase thread, loads withdrawn and is counted as never shown whatever withdraws it; a deletedAt present but unreadable withdraws it at the stand-in, a blank or false one does not; L8 and L15 agree (LB-6b; mokawlon-2a\'s reviewer, F2, F5, F6, F8, G1)', async (t) => {
+  if (needDb(t)) return;
+  await asPipeline(async () => {
+    const a = await owner(++tag), b = await owner(++tag);
+    const thread = `chats/${a}_${b}`;
+    write('chats', [{ path: thread, id: `${a}_${b}`,
+                      data: { participants: [a, b], lastMessageAt: 'قبل يومين', unread: { [a]: 0, [b]: 0 } } }]);
+    const MSGS = [
+      ['m-first', { senderPhone: a, text: 'الأولى', sentAt: '2026-09-01T07:00:00Z' }, { sent: '2026-09-01 10:00', gone: null }],
+      // A `sentAt` in words beside a readable `createdAt`: the first that parses is its time, and it is not assumed.
+      ['m-sent-words', { senderPhone: b, text: 'وقتها كلمات', sentAt: 'أمس', createdAt: '2026-09-01T06:00:00Z' },
+        { sent: '2026-09-01 09:00', gone: null }],
+      // No `sentAt` field at all: in no Firebase thread, so withdrawn, as it was sent.
+      ['m-created', { senderPhone: b, text: 'لها createdAt وحده', createdAt: '2026-09-01T08:00:00Z' },
+        { sent: '2026-09-01 11:00', gone: '2026-09-01 11:00' }],
+      ['m-last-day2', { senderPhone: b, text: 'الثاني', sentAt: '2026-09-02T07:00:00Z' }, { sent: '2026-09-02 10:00', gone: null }],
+      ['m-gone-dated', { senderPhone: a, text: 'سُحبت', sentAt: '2026-09-03T07:00:00Z', deletedAt: '2026-09-03T08:00:00Z' },
+        { sent: '2026-09-03 10:00', gone: '2026-09-03 11:00' }],
+      ['m-gone-words', { senderPhone: a, text: 'سُحبت بلا وقت', sentAt: '2026-09-01T09:00:00Z', deletedAt: 'نعم' },
+        { sent: '2026-09-01 12:00', gone: AT_STAND_IN }],
+      ['m-kept-blank', { senderPhone: b, text: 'باقية', sentAt: '2026-09-01T10:00:00Z', deletedAt: '  ' }, { sent: '2026-09-01 13:00', gone: null }],
+      ['m-kept-false', { senderPhone: b, text: 'باقية أيضاً', sentAt: '2026-09-01T11:00:00Z', deletedAt: false }, { sent: '2026-09-01 14:00', gone: null }],
+      // One instant written two ways: 08:00Z first in the export, 07:30Z (10:30 Riyadh, no zone) second. By the
+      // instant, 10:30 comes first and 11:00 is the newest, the preview; by the text, 11:00 sorted first.
+      ['m-utc-0800', { senderPhone: a, text: 'الحادية عشرة', sentAt: { $ts: '2026-09-04T08:00:00.000Z' } }, { sent: '2026-09-04 11:00', gone: null }],
+      ['m-riyadh-1030', { senderPhone: b, text: 'العاشرة والنصف', sentAt: '2026-09-04 10:30:00' }, { sent: '2026-09-04 10:30', gone: null }],
+      // No `sentAt` field and a `deletedAt`: withdrawn at the deletion, and still counted as never shown.
+      ['m-nosent-gone', { senderPhone: b, text: 'بلا sentAt ومحذوفة', deletedAt: '2026-09-01T06:30:00Z' },
+        { sent: AT_STAND_IN, gone: '2026-09-01 09:30' }],
+      ['m-nosent-gone-words', { senderPhone: a, text: 'بلا sentAt ومحذوفة بلا وقت', deletedAt: 'نعم' },
+        { sent: AT_STAND_IN, gone: AT_STAND_IN }],
+      // No time at all and no `sentAt` field: withdrawn at the stand-in.
+      ['m-no-time', { senderPhone: a, text: 'بلا وقت ولا حقل' }, { sent: AT_STAND_IN, gone: AT_STAND_IN }],
+      // A `sentAt` that is there but null: Firebase kept it in the thread, so it is shown, at the stand-in.
+      ['m-null-sent', { senderPhone: b, text: 'وقتها فارغ', sentAt: null }, { sent: AT_STAND_IN, gone: null }],
+      // A `sentAt` in words and nothing else: Firebase showed it. Last in the export, last among the stand-ins.
+      ['m-undated', { senderPhone: a, text: 'بلا وقت', sentAt: 'قبل يومين' }, { sent: AT_STAND_IN, gone: null }],
+    ];
+    write('*/messages', MSGS.map(([id, data]) => ({ path: `${thread}/messages/${id}`, id, data })));
+    const out = await chats.run({ sql: db, dir, runId: await newRun('chats'), log: () => {} });
+    assert.equal(out.loaded, 1 + MSGS.length, 'the thread and every message loaded, and none stopped the load: ' + JSON.stringify(out));
+    assert.deepEqual(['sent_time_assumed', 'withdrawn_time_assumed', 'message_never_shown'].map((f) => out.flags.get(f) ?? 0), [6, 2, 4],
+      'the thread and the five messages with no time; the two withdrawals with no readable time; the four with no sentAt field');
+    const { rows } = await db.query(
+      `SELECT split_part(x.legacy_key, '/', 4) AS id, ${READ_AT('x.sent_at')} AS sent, ${READ_AT('x.deleted_at')} AS gone
+         FROM messages x WHERE x.legacy_key LIKE $1 ORDER BY x.id`, [`${thread}/messages/%`]);
+    // J3 and J4 read a thread by id: the undated first (the stand-ins in the export's order), the rest in the
+    // order of their instants.
+    assert.deepEqual(rows.map((r) => r.id),
+      ['m-nosent-gone', 'm-nosent-gone-words', 'm-no-time', 'm-null-sent', 'm-undated', 'm-sent-words', 'm-first', 'm-created', 'm-gone-words', 'm-kept-blank', 'm-kept-false',
+       'm-last-day2', 'm-gone-dated', 'm-riyadh-1030', 'm-utc-0800']);
+    for (const [id, , want] of MSGS) assert.deepEqual(rows.find((r) => r.id === id), { id, ...want }, id);
+    const { rows: [c] } = await db.query(
+      `SELECT last_message_text AS preview, ${READ_AT('last_message_at')} AS last, ${READ_AT('created_at')} AS started
+         FROM conversations WHERE legacy_key = $1`, [`${a}_${b}`]);
+    assert.deepEqual(c, { preview: 'الحادية عشرة', last: '2026-09-04 11:00', started: AT_STAND_IN },
+      'the preview is the newest message still showing; the thread, with no readable time, begins at the stand-in');
+    // The verifiers read the same documents the loader's way: L15 each message's times, L8 the preview.
+    for (const v of [messagesMatchSource, chatsMatchSource]) {
+      const r = await v.run({ sql: db, dir, ran: new Set(['chats']) });
+      assert.ok(r.ok, `${v.id} refused the load: ${JSON.stringify(r.detail)}`);
+      assert.ok(!r.skipped && (r.counts?.checked ?? 0) >= 1, `CONTROL: ${v.id} checked the load: ${JSON.stringify(r.counts)}`);
+    }
+    // And L15 compares WHEN a message was withdrawn, not only whether: a withdrawal moved by a day is refused.
+    await db.query(`UPDATE messages SET deleted_at = deleted_at + interval '1 day' WHERE legacy_key = $1`,
+                   [`${thread}/messages/m-gone-dated`]);
+    const moved = await messagesMatchSource.run({ sql: db, dir, ran: new Set(['chats']) });
+    assert.ok(!moved.ok && (moved.detail ?? []).some((line) => /withdrawn state disagrees/.test(line)),
+      'L15 passed a withdrawal moved by a day: ' + JSON.stringify(moved));
+  });
+});
+
+test('notifications: an undated one loads at the stand-in, last in the inbox and never told within fifteen minutes; the inbox reads in the order of the instants they were sent at, however written and whatever the export\'s order; an undated device, its time absent or in words, is the last pushed to; a device filed under two accounts loads under the newer registration by the loader\'s own reading (LB-6b; mokawlon-2a\'s reviewer, F1, F2, F8)', async (t) => {
+  if (needDb(t)) return;
+  await asPipeline(async () => {
+    const who = await owner(++tag), other = await owner(++tag);
+    // The export's order, which is the document ids', is not the order they were sent in. And one instant is
+    // written two ways: 08:00Z, and 10:30 Riyadh with no zone (07:30Z). By the text, 08:00Z sorted first.
+    const ROWS = [
+      ['n-c', { createdAt: '2026-09-03T07:00:00Z' }, '2026-09-03 10:00'],
+      ['n-a-undated', {}, AT_STAND_IN],
+      ['n-g-utc', { createdAt: { $ts: '2026-09-04T08:00:00.000Z' } }, '2026-09-04 11:00'],
+      ['n-b', { createdAt: '2026-09-01T07:00:00Z' }, '2026-09-01 10:00'],
+      ['n-d-words', { createdAt: 'أمس' }, AT_STAND_IN],
+      ['n-f-riyadh', { createdAt: '2026-09-04 10:30:00' }, '2026-09-04 10:30'],
+      ['n-e', { createdAt: '2026-09-02T07:00:00Z' }, '2026-09-02 10:00'],
+    ];
+    write('*/notifications', ROWS.map(([id, over]) => ({ path: `users/${who}/notifications/${id}`, id,
+                                                        data: { type: 'system', title: `إشعار ${id}`, body: 'نص', ...over } })));
+    const tok = (n) => `fcm-lb6b-${n}-`.padEnd(48, 'x');
+    const device = (owner_, n, updatedAt) => ({ path: `users/${owner_}/fcmTokens/${tok(n)}`, id: tok(n),
+                                                data: { token: tok(n), platform: 'android', ...(updatedAt === undefined ? {} : { updatedAt }) } });
+    write('*/fcmTokens', [
+      device(who, 'dated', '2026-09-01T07:00:00Z'),
+      device(who, 'undated', undefined),
+      device(who, 'words', 'قبل يومين'),
+      // One handset filed under two accounts: in words under `who`, dated under `other`. The dated one is the
+      // newer by the loader's reading; by the raw text, the words sorted after every digit and won.
+      device(who, 'shared', 'قبل يومين'),
+      device(other, 'shared', '2026-09-01T07:00:00Z'),
+    ]);
+    write('actor_push_quota', []);
+    const out = await notifications.run({ sql: db, dir, runId: await newRun('notifications'), log: () => {} });
+    assert.equal(out.loaded, ROWS.length + 4, 'every notification and four devices loaded: ' + JSON.stringify(out));
+    assert.equal(out.quarantined, 1, 'the older registration of the shared handset is parked');
+    assert.deepEqual(['sent_time_assumed', 'device_time_assumed'].map((f) => out.flags.get(f) ?? 0), [2, 2],
+      'the two undated notifications; the two undated devices, one with no time and one in words');
+    // K1 reads the inbox `ORDER BY id DESC` (core/src/notifications.ts): newest first, the undated last —
+    // between themselves in the export's order, inserted in it.
+    const { rows } = await db.query(
+      `SELECT split_part(m.source_path, '/', 4) AS id, ${READ_AT('n.created_at')} AS at
+         FROM notifications n JOIN migration_id_map m ON m.entity_id = n.id AND m.entity = 'notifications'
+         JOIN accounts a ON a.id = n.account_id WHERE a.phone = $1 ORDER BY n.id DESC`, [who]);
+    assert.deepEqual(rows.map((r) => r.id), ['n-g-utc', 'n-f-riyadh', 'n-c', 'n-e', 'n-b', 'n-d-words', 'n-a-undated'], 'K1, newest first');
+    for (const [id, , at] of ROWS) assert.equal(rows.find((r) => r.id === id).at, at, id);
+    // The doors that tell someone at most once in fifteen minutes read this column.
+    const { rows: [recent] } = await db.query(
+      `SELECT count(*)::int AS n FROM notifications n JOIN accounts a ON a.id = n.account_id
+        WHERE a.phone = $1 AND n.created_at > now() - interval '15 minutes'`, [who]);
+    assert.equal(recent.n, 0, 'a loaded notification counted as told within the last fifteen minutes');
+    // `push_job` and `push_message_job` send to the twenty newest devices, by `updated_at`, then the token.
+    const { rows: toks } = await db.query(
+      `SELECT split_part(t.token, '-', 3) AS device, a.phone AS account, ${READ_AT('t.created_at')} AS created, ${READ_AT('t.updated_at')} AS updated
+         FROM push_tokens t JOIN accounts a ON a.id = t.account_id WHERE t.token LIKE 'fcm-lb6b-%' ORDER BY t.updated_at DESC, t.token`);
+    assert.deepEqual(toks, [
+      { device: 'dated', account: who, created: '2026-09-01 10:00', updated: '2026-09-01 10:00' },
+      { device: 'shared', account: other, created: '2026-09-01 10:00', updated: '2026-09-01 10:00' },
+      { device: 'undated', account: who, created: AT_STAND_IN, updated: AT_STAND_IN },
+      { device: 'words', account: who, created: AT_STAND_IN, updated: AT_STAND_IN },
+    ], 'the shared handset loads under the dated registration');
+    const { rows: parked } = await db.query(
+      `SELECT reason FROM migration_quarantine WHERE source_path = $1 AND resolved_at IS NULL`, [`users/${who}/fcmTokens/${tok('shared')}`]);
+    assert.deepEqual(parked.map((r) => r.reason), ['push_token_reassigned']);
+    const l11 = await notificationsMatchSource.run({ sql: db, dir, ran: new Set(['notifications']) });
+    assert.ok(l11.ok, `L11 refused the load: ${JSON.stringify(l11.detail)}`);
+    assert.ok((l11.counts?.checked ?? 0) >= ROWS.length, `CONTROL: L11 checked them: ${JSON.stringify(l11.counts)}`);
+  });
+});
+
+// The meter is a day's count or nothing: `day` is required and `sent` checked, so a row with no readable day
+// or count failed its INSERT and stopped the whole load. Parked, it stops nothing, and the meter starts from
+// zero that day — which is how it fails anyway, open (`countActorPush`).
+test('the meter: a row with no readable day or count is parked and stops nothing — no day, 30 February, year 0000, a count below nought, in words, fractional or past an integer; a dated one loads as written, the integer\'s ceiling included (LB-6b; mokawlon-2a\'s reviewer, F3, G2)', async (t) => {
+  if (needDb(t)) return;
+  await asPipeline(async () => {
+    const SHAPES = [
+      ['dated', { dayStamp: '2026-09-01', sentToday: 3 }, { day: '2026-09-01', sent: 3 }],
+      ['count-as-text', { dayStamp: '2026-09-01', sentToday: '7' }, { day: '2026-09-01', sent: 7 }],
+      // Both edges of the column's type: the ceiling loads, one past it is parked.
+      ['ceiling', { dayStamp: '2026-09-01', sentToday: 2147483647 }, { day: '2026-09-01', sent: 2147483647 }],
+      ['past-ceiling', { dayStamp: '2026-09-01', sentToday: 2147483648 }, null],
+      ['no-day', { sentToday: 2 }, null],
+      ['feb30', { dayStamp: '2026-02-30', sentToday: 1 }, null],
+      ['year0', { dayStamp: '0000-01-01', sentToday: 1 }, null],
+      ['negative', { dayStamp: '2026-09-01', sentToday: -1 }, null],
+      ['words', { dayStamp: '2026-09-01', sentToday: 'abc' }, null],
+      ['fraction', { dayStamp: '2026-09-01', sentToday: 2.5 }, null],
+      ['huge', { dayStamp: '2026-09-01', sentToday: 3e9 }, null],
+    ];
+    const actor = {};
+    for (const [k] of SHAPES) actor[k] = await owner(++tag);
+    write('*/notifications', []);
+    write('*/fcmTokens', []);
+    write('actor_push_quota', SHAPES.map(([k, data]) => ({ path: `actor_push_quota/${actor[k]}`, id: actor[k],
+                                                          data: { actorPhone: actor[k], ...data } })));
+    const out = await notifications.run({ sql: db, dir, runId: await newRun('actor_push_quota'), log: () => {} });
+    const loads = SHAPES.filter(([, , want]) => want !== null);
+    assert.equal(out.loaded, loads.length, 'the readable rows loaded, and nothing stopped the load: ' + JSON.stringify(out));
+    assert.equal(out.quarantined, SHAPES.length - loads.length);
+    const { rows: parked } = await db.query(
+      `SELECT split_part(source_path, '/', 2) AS actor FROM migration_quarantine
+        WHERE reason = 'push_quota_unreadable' AND resolved_at IS NULL AND source_path LIKE 'actor_push_quota/%'`);
+    const parkedActors = new Set(parked.map((r) => r.actor));
+    for (const [k, , want] of SHAPES) assert.equal(parkedActors.has(actor[k]), want === null, `${k}: parked is ${want === null}`);
+    for (const [k, , want] of loads) {
+      const { rows: [q] } = await db.query(
+        `SELECT q.day::text AS day, q.sent FROM push_quota q JOIN accounts a ON a.id = q.account_id WHERE a.phone = $1`, [actor[k]]);
+      assert.deepEqual(q, want, k);
+    }
+  });
+});
+
+test('social: an undated block, saved contractor, ideabook or saved photo loads at the stand-in, last in its list, flagged once each, its time absent or in words; a photo keeps its place in its book; L9 agrees (LB-6b; mokawlon-2a\'s reviewer, F8)', async (t) => {
+  if (needDb(t)) return;
+  await asPipeline(async () => {
+    const who = await owner(++tag), x = await owner(++tag), y = await owner(++tag), z = await owner(++tag);
+    write('*/blocked', [
+      { path: `users/${who}/blocked/${y}`, id: y, data: { phone: y } },
+      { path: `users/${who}/blocked/${z}`, id: z, data: { phone: z, createdAt: 'أمس' } },
+      { path: `users/${who}/blocked/${x}`, id: x, data: { phone: x, createdAt: '2026-09-01T07:00:00Z' } },
+    ]);
+    write('*/saved', [
+      { path: `users/${who}/saved/${y}`, id: y, data: { savedAt: 'قبل يومين' } },
+      { path: `users/${who}/saved/${x}`, id: x, data: { savedAt: '2026-09-01T07:00:00Z' } },
+    ]);
+    for (const name of ['*/savedGoods', '*/savedProperties', '*/savedRequests']) write(name, []);
+    const photo = (n, over = {}) => ({ photo: { imageUrl: `https://files.mokawlon.com/public/images/lb6b-${n}.webp` }, ...over });
+    write('*/ideabooks', [
+      { path: `users/${who}/ideabooks/b-undated`, id: 'b-undated',
+        data: { id: 'b-undated', title: 'بلا وقت', items: [photo(2, { savedAt: '2026-09-02T07:00:00Z' }), photo(3)] } },
+      { path: `users/${who}/ideabooks/b-dated`, id: 'b-dated',
+        data: { id: 'b-dated', title: 'مؤرخ', createdAt: '2026-09-01T07:00:00Z', items: [photo(1, { savedAt: '2026-09-01T07:00:00Z' })] } },
+    ]);
+    const out = await social.run({ sql: db, dir, runId: await newRun('*/blocked'), log: () => {} });
+    assert.equal(out.loaded, 7, 'three blocks, two saved contractors, two ideabooks: ' + JSON.stringify(out));
+    assert.deepEqual(['saved_time_assumed', 'blocked_time_assumed'].map((f) => out.flags.get(f) ?? 0), [3, 2],
+      'the saved contractor, the ideabook and its undated photo; the two blocks, one with no time and one in words');
+    // M1, whom I blocked, newest first.
+    const { rows: blocks } = await db.query(
+      `SELECT a.phone, ${READ_AT('k.at')} AS at FROM blocks k JOIN accounts a ON a.id = k.blocked_id
+         JOIN accounts me ON me.id = k.blocker_id WHERE me.phone = $1 ORDER BY k.at DESC, k.blocked_id`, [who]);
+    assert.deepEqual(blocks, [{ phone: x, at: '2026-09-01 10:00' }, { phone: y, at: AT_STAND_IN }, { phone: z, at: AT_STAND_IN }], 'M1');
+    // L1, what I saved, newest first, through the view it reads.
+    const { rows: saved } = await db.query(
+      `SELECT a.phone, ${READ_AT('s.at')} AS at FROM saved_all s JOIN accounts a ON a.id = s.target_id
+         JOIN accounts me ON me.id = s.account_id WHERE me.phone = $1 AND s.kind = 'contractor' ORDER BY s.at DESC, s.target_id`, [who]);
+    assert.deepEqual(saved, [{ phone: x, at: '2026-09-01 10:00' }, { phone: y, at: AT_STAND_IN }], 'L1');
+    // N1, the shelf, most recently touched first; N2, a book's photos by `ordinal`.
+    const { rows: books } = await db.query(
+      `SELECT b.legacy_key AS id, ${READ_AT('b.created_at')} AS created, ${READ_AT('b.updated_at')} AS updated
+         FROM ideabooks b JOIN accounts me ON me.id = b.account_id WHERE me.phone = $1 ORDER BY b.updated_at DESC, b.id`, [who]);
+    assert.deepEqual(books, [{ id: 'b-dated', created: '2026-09-01 10:00', updated: '2026-09-01 10:00' },
+                             { id: 'b-undated', created: AT_STAND_IN, updated: AT_STAND_IN }], 'N1');
+    const { rows: items } = await db.query(
+      `SELECT i.ordinal, substring(i.image_url from 'lb6b-([0-9])') AS photo, ${READ_AT('i.saved_at')} AS saved
+         FROM ideabook_items i JOIN ideabooks b ON b.id = i.book_id JOIN accounts me ON me.id = b.account_id
+        WHERE me.phone = $1 AND b.legacy_key = 'b-undated' ORDER BY i.ordinal`, [who]);
+    assert.deepEqual(items, [{ ordinal: 1, photo: '2', saved: '2026-09-02 10:00' }, { ordinal: 2, photo: '3', saved: AT_STAND_IN }], 'N2');
+    const l9 = await socialMatchSource.run({ sql: db, dir, ran: new Set(['social']) });
+    assert.ok(l9.ok, `L9 refused the load: ${JSON.stringify(l9.detail)}`);
+  });
+});

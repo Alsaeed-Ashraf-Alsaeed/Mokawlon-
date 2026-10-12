@@ -23,6 +23,7 @@ import { load } from '../verifiers.mjs';
 import { Quarantine } from '../quarantine.mjs';
 import { insertRow, alreadyLoaded } from '../insert.mjs';
 import { parseDate } from './accounts.mjs';
+import { UNDATED_PHOTO_AT } from './contractors.mjs';
 
 export const id = 'social';
 export const source = '*/blocked';
@@ -43,7 +44,7 @@ export const after = ['accounts', 'contractors', 'requests', 'listings', 'proper
 export const REASONS_HERE = ['block_orphan', 'self_block', 'saved_orphan', 'self_save',
                              'ideabook_orphan', 'ideabook_overflow', 'bad_element'];
 
-export const FLAGS_HERE = ['duplicate_dropped', 'partial_document'];
+export const FLAGS_HERE = ['duplicate_dropped', 'partial_document', 'saved_time_assumed', 'blocked_time_assumed'];
 const MAX_ITEMS = 60;
 
 const str = (v, max) => String(v ?? '').slice(0, max);
@@ -59,10 +60,13 @@ const str = (v, max) => String(v ?? '').slice(0, max);
  * shape of mistake this map exists to make once instead of twice.
  */
 export const FIELDS = {
+  // A TIME THE SOURCE NEVER READABLY RECORDED IS NO TIME (LB-6b): the stand-in, 1 January 2000, Riyadh,
+  // flagged `saved_time_assumed`, where the column's `DEFAULT now()` made it the newest in the table:
+  // first on the shelf, which N1 orders by `updated_at`, and served as touched that day.
   ideabooks: {
     title: (d) => str(d.title, 60) || 'أفكاري',
-    created_at: (d) => parseDate(d.createdAt),
-    updated_at: (d) => parseDate(d.updatedAt) ?? parseDate(d.createdAt),
+    created_at: (d) => parseDate(d.createdAt) ?? UNDATED_PHOTO_AT,
+    updated_at: (d) => parseDate(d.updatedAt) ?? parseDate(d.createdAt) ?? UNDATED_PHOTO_AT,
     legacy_key: (d) => str(d.id, 120) || null,
   },
   ideabook_items: {
@@ -81,7 +85,9 @@ export const FIELDS = {
     legacy_date_text: (it) => str(it.photo?.date, 60) || null,
     // `note` here is the SAVER's, one level up from `photo.note`.
     note: (it) => str(it.note, 200),
-    saved_at: (it) => parseDate(it.savedAt),
+    // The stand-in when it does not parse (LB-6b), as the book's own times above. A book's photos are in
+    // `ordinal` order, so this moves nothing; N2 serves it as `savedAt`.
+    saved_at: (it) => parseDate(it.savedAt) ?? UNDATED_PHOTO_AT,
     legacy_saved_text: (it) => str(it.savedAt, 60) || null,
   },
 };
@@ -142,11 +148,15 @@ export async function run({ sql, dir, runId, log }) {
                     JSON.stringify(d.data ?? {}));
         continue;
       }
+      // The stand-in when the time does not parse, flagged (LB-6b): last in M1, newest first, where the
+      // column's `DEFAULT now()` put it first and served it as blocked that day.
+      const blockedAt = parseDate(d.data?.createdAt);
       await insertRow(sql, 'blocks', {
         blocker_id: blocker, blocked_id: blocked,
-        at: parseDate(d.data?.createdAt),
+        at: blockedAt ?? UNDATED_PHOTO_AT,
       });
       await mapRow(sql, runId, d.path, 'blocks', blocker);
+      if (blockedAt === null) q.flag('blocked_time_assumed');
       counts.blocks++; loaded++;
     }
   }
@@ -202,11 +212,15 @@ export async function run({ sql, dir, runId, log }) {
                     JSON.stringify(d.data ?? {}));
         continue;
       }
+      // The stand-in when the time does not parse, flagged (LB-6b): last in L1, newest first, where the
+      // column's `DEFAULT now()` put it first.
+      const savedAt = parseDate(d.data?.savedAt);
       await insertRow(sql, s.table, {
         account_id: account, [s.col]: target,
-        at: parseDate(d.data?.savedAt),
+        at: savedAt ?? UNDATED_PHOTO_AT,
       });
       await mapRow(sql, runId, d.path, s.table, account);
+      if (savedAt === null) q.flag('saved_time_assumed');
       counts.saved++; loaded++;
     }
   }
@@ -227,6 +241,7 @@ export async function run({ sql, dir, runId, log }) {
       }
       const book = await insertRow(sql, 'ideabooks',
         { account_id: account, ...build('ideabooks', d.data ?? {}) }, 'id');
+      if (parseDate(d.data?.createdAt) === null) q.flag('saved_time_assumed');
 
       const items = Array.isArray(d.data?.items) ? d.data.items : [];
       let ordinal = 0;
@@ -259,6 +274,7 @@ export async function run({ sql, dir, runId, log }) {
         await insertRow(sql, 'ideabook_items',
           { book_id: book.id, ordinal: ++ordinal, ...row },
           null, { trades: 'text[]' });
+        if (parseDate(it.savedAt) === null) q.flag('saved_time_assumed');
         counts.items++;
       }
       await mapRow(sql, runId, d.path, 'ideabooks', book.id);
