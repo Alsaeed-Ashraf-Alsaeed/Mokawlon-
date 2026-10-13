@@ -7,6 +7,7 @@ import { PLACES } from "@/lib/cities";
 import { TOP_TRADES } from "@/lib/generated/services";
 import Image from "next/image";
 import { AppStoreBadges } from "@/components/AppStoreBadges";
+import { SBC_SEAL_CLEARANCE } from "@/lib/sbcSeal";
 
 /**
  * The footer.
@@ -193,8 +194,10 @@ export function SiteFooter() {
         </div>
       </Container>
 
-      <div className="border-t border-white/10">
-        <Container width="wide" className="flex flex-wrap items-center justify-between gap-4 py-6 text-[13px]">
+      {/* The last row of every page, and the Saudi Business Center's badge is fixed over its corner: the
+          padding below keeps the row, «تقديم شكوى» in it, clear of the badge where no scroll can move it. */}
+      <div data-seal-clearance="" className="border-t border-white/10" style={{ paddingBottom: SBC_SEAL_CLEARANCE }}>
+        <Container width="wide" className="flex flex-wrap items-center justify-between gap-4 pt-6 text-[13px]">
           <p className="text-white/45">
             © {year} مقاولون. جميع الحقوق محفوظة.
           </p>

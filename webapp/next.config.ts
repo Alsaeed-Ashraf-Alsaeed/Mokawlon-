@@ -82,8 +82,9 @@ const nextConfig: NextConfig = {
       {
         source: "/:path*",
         headers: [
-          // The site is same-origin throughout and embeds nothing, so the
-          // strictest framing policy is also the free one. Blocks clickjacking.
+          // Nothing frames the site, so the strictest framing policy is also the
+          // free one. Blocks clickjacking. (The site frames one page itself, the
+          // Saudi Business Center's seal — frame-src's business, not this one's.)
           { key: "X-Frame-Options", value: "DENY" },
           { key: "X-Content-Type-Options", value: "nosniff" },
           { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },

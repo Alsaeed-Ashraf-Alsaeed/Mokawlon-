@@ -8,6 +8,7 @@ import 'package:real_state/data/api/api_config.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:real_state/data/build_cost.dart';
+import 'package:real_state/data/sbc_seal.dart';
 import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/data/web_services/users_firestore/session.dart';
 import 'package:real_state/data/web_services/functions_api.dart';
@@ -499,6 +500,14 @@ class _ProfilePageState extends State<ProfilePage> {
           icon: Icons.description_outlined,
           onTap: _openTerms,
         ),
+        // The Saudi Business Center's seal, which the owner must show (13 October 2026): on the site a
+        // frame fixed to every page, here a row to the same page of the centre's (`data/sbc_seal.dart`).
+        ProfileTile(
+          title: 'متجر موثّق',
+          value: 'موثّق لدى المركز السعودي للتنافسية والأعمال',
+          icon: Icons.verified_outlined,
+          onTap: _openSbcSeal,
+        ),
         ProfileTile(
           title: isGuestUser ? 'تسجيل الدخول' : 'تسجيل الخروج',
           icon: Icons.power_settings_new,
@@ -538,6 +547,16 @@ class _ProfilePageState extends State<ProfilePage> {
   void _openPrivacyPolicy() {
     Navigator.of(context).push(
       MaterialPageRoute<void>(builder: (_) => const PrivacyPolicyPage()),
+    );
+  }
+
+  /// Guests included: the seal is for anyone deciding whether to trust the
+  /// platform, and it opens in the browser, where the centre's page lives.
+  Future<void> _openSbcSeal() async {
+    await openExternalUri(
+      context,
+      sbcSealPageUri(),
+      failureMessage: 'تعذر فتح صفحة التوثيق',
     );
   }
 
