@@ -1,5 +1,19 @@
 # YOUR-STEPS — what only you can do
 
+## Answered on 13 October 2026
+
+Three items, put to you in conversation while building LB-6e; the third after the reviewer's audit.
+The second was put twice: the first time I told you two things that were not so — that a project's
+description was for contractors only, which your 29 September answer had reversed, and that the new app
+titles a finished job by its trade, when it saves the description's first 60 characters — and you
+answered "trade name". Told what is so, you answered again, and that answer is the one built.
+
+| item | your answer | what happens |
+|---|---|---|
+| contractors' past completed jobs («أعمال منجزة») from the old app, each record of which named the customer's phone | **move them over without the phone** | built in LB-6e: each record moves with its date and its title (the next row), and the customer's phone is dropped. A record whose project moved over is tied to that project, so a project finished both in the old app and by the data load counts once; one whose project did not move over is kept under a plain number. Contractors keep their count. It can be lower than the old app showed, which counted a job recorded twice twice and counted entries that were not job records; the load reports both. It can also be higher: a project the data load itself finishes, its payment schedule paid in full, counts though the list never named it. The old website showed 0 for every contractor whose list held job records, because it counted only text entries. In Firebase these records sat on the contractor's public profile, phone included |
+| the title a moved completed job carries: in the old app, the first 60 characters of the project's description, or for a job finished through its payment schedule, a stage name | **old title, no phones** | built in LB-6e: each job keeps its old title, cut to 200 characters — the same text the new app saves when a customer taps «تم إنجاز المشروع». One holding a Saudi phone number of any kind (mobile, landline, unified or toll-free), however it is spaced or written, or the customer's own number however words split it, becomes «مشروع», and so does one holding an identity number; the load lists each without the number. A project the data load finishes through its schedule keeps that schedule's date and takes the old title, or keeps the schedule's own title where the old one holds a number. **Decided by the implementing session, yours to overturn:** landline, unified and toll-free numbers count as phones here, since you said "no phones"; a title with a price range or a date and time can be withheld too, which costs only that title. One with no title takes the project's first trade, else «مشروع», as the new app does for a completion with no title. No page shows titles yet; the contractor's page shows the count. A job finished in the new app keeps a number typed into the description in its title: the backend README carries that, yours to decide |
+| who hired whom, which a completed job's link to its project shows inside the backend: the project, and from it the customer | **leave it** | nothing changes. Every part of the new backend can read which project a contractor finished and so who the customer was, where the hires themselves are kept private. No page shows it today. Hiding it would be a database change; the count would not move |
+
 ## Answered on 11 October 2026
 
 One item, decided by the implementing session on 10 October and put to you in conversation; you left

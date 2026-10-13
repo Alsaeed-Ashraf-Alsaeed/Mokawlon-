@@ -513,6 +513,32 @@ body, parsed clean, and reported zero keys. A coverage test that finds nothing
 and passes is worse than no coverage test, so it now asserts the extracted body
 contains what it must before trusting it.
 
+One key is mapped and not copied. `jobsDone`'s `id` is
+`{customerPhone}|{serviceDate}`, and it lands in `legacy_job_id` as
+`job_key(request)` where its project loaded, as 0040's header says the ETL
+does, and as `legacy:N`, its place among that contractor's unlinked records,
+where it did not. So no customer's phone is kept (LB-6e; the owner's answer,
+YOUR-STEPS, 13 October). 0030's comments that `legacy_job_id` is what was
+stored, and that `engagement_id` waits for 0050 to resolve it, predate that:
+the loader sets both. L18 holds every row of the table to those two shapes,
+whichever door wrote it. A `request:` key still names the project, and a
+finished project's customer is readable on the board, so every role that
+reads this table can pair a contractor with a customer, which `engagements`
+withholds; the owner chose to leave that readable (YOUR-STEPS, 13 October).
+Its `title` is copied, cut to 200, with two exceptions L18 re-derives: one
+holding a number by `titleCarriesNumber` — a Saudi phone number of any kind
+(mobile, landline, unified, toll-free) or an identity number however it is
+written or spaced, or the record's own customer's number however words split
+it — loads as «مشروع» and is registered without its digits
+(`job_title_withheld`; the owner's second answer that day), and an empty one
+takes what D6 gives a completion with none, the project's first trade, else
+«مشروع». The rule is wider than P1's on purpose: P1 cannot read a number
+spaced by a character outside its separators, and a false positive here costs
+a title, never the load. L18 also holds every title its record explains, by
+value, to not holding that record's customer's number. A schedule the load
+finished keeps its time and takes the record's title where it may move; one
+holding a number leaves the schedule's own, registered as withheld.
+
 ## FORCE ROW LEVEL SECURITY on a child table would stop the ETL dead
 
 0240 gave the six advert child tables — `request_photos`, `request_trades`, `property_images`,
@@ -916,8 +942,8 @@ first ETL run.
 - **A stand-in date reaches the API, and no screen yet treats it as none.**
   Where the data load finds no readable time it stores 1 January 2000, Riyadh
   (`UNDATED_PHOTO_AT`). The set is whatever the loaders fill with it, read by
-  `grep -rn UNDATED_PHOTO_AT backend/etl/src` (thirteen loaders after LB-6c, on
-  12 October), not a list kept here: the first list kept here missed a project's
+  `grep -rn UNDATED_PHOTO_AT backend/etl/src` (fourteen loaders after LB-6e, on
+  13 October), not a list kept here: the first list kept here missed a project's
   posting time and a quote's filing time. A column the database fills from one
   of those is in the set too: an engagement's `hired_at` is its quote's decision
   time (`trg_application_approval`), the stand-in when the quote is undated
@@ -1011,7 +1037,9 @@ first ETL run.
   at the stand-in when no payment reads (0329): E1 serves the schedule's
   `completedAt`, the hires view the hire's and the request's own read the
   request's, which no screen prints yet, and the contractor's completed job
-  counts in C2's `jobsDoneCount`, which serves no time. An account's `verified_at`
+  counts in C2's `jobsDoneCount`, which serves no time. So does a completed job
+  loaded from a contractor's list (LB-6e), at the stand-in when its
+  `completedAt` does not read. An account's `verified_at`
   is its request's decision time
   (`trg_verification_badge`), which is the submission time when the decision
   has none that reads, and the stand-in when neither does (LB-2a); B1 serves it
@@ -1021,8 +1049,9 @@ first ETL run.
   count a scan only when it was filed since a claim was taken, which a loaded
   one never was, at the stand-in or not. A legacy comment with no readable date
   loads with no time at all (NULL, which its column allows), and nothing reads
-  it. These readers are named as found on 11 and 12 October (mokawlon-2a's
-  reviewer, L3, D1 and D2; LB-6a; LB-6b; LB-6c; LB-6d); the build finds them from
+  it. These readers are named as found on 11 to 13 October (mokawlon-2a's
+  reviewer, L3, D1 and D2; LB-6a; LB-6b; LB-6c; LB-6d; LB-6e); the build finds
+  them from
   core's serializers and from every SQL
   function and view that returns or publishes a column in the set, not from this
   sentence. And a value computed from the stand-in is the stand-in too. The
@@ -1035,7 +1064,8 @@ first ETL run.
   session by the owner on 11 October (YOUR-STEPS): a screen prints no date for
   the stand-in. It is built once, in core, over every field the sweep finds and
   every value computed from one, after the loaders' last stand-ins land —
-  LB-6c's, and LB-6d's, a finished schedule's (0329) — and it
+  LB-6c's, LB-6d's, a finished schedule's (0329), and LB-6e's, a completed
+  job's — and it
   lands before `publicReadsFrom` is set to postgres and before the app's new
   build ships. (mokawlon-2a's reviewer, B2, B6 and B7.)
 - **Load-stoppers in the personal records' loaders (LB-6b, carried).** Sixteen
@@ -1068,19 +1098,6 @@ first ETL run.
   key on these loaders' tables — and each parked or repaired, as LB-6b parked
   the push meter's unreadable day and count, in a batch of their own before
   the load runs on real data.
-- **A contractor's completed jobs in Firebase are not loaded (LB-6d, carried).**
-  `jobsDone`, the list `recordCompletedJob` writes onto a contractor's document
-  when a project finishes (`{id, title, completedAt}`, which 0030's ledger maps
-  to `contractor_jobs_done`), has no loader: no loader names that table among
-  its targets. 0040's header says the ETL rewrites those ids through `job_key`
-  wherever it can resolve the request; no code does. So C2's `jobsDoneCount`
-  starts from the jobs the load itself finishes (LB-6d), where Firebase showed
-  the list's length. Loading it asks a disclosure question first: an id is
-  `{customerPhone}|{serviceDate}`, so one whose request does not resolve would
-  put a customer's number into a table every reader may read (its policy is
-  `USING (true)`). Its own batch: each id through `job_key` where the request
-  resolves, a decision on the rest, each job dated by its `completedAt`, and
-  the job the load finishes through a schedule counted once beside it.
 - **No verifier compares a loaded schedule with its document.** L3 compares a
   request's status, and expects `completed` of one its schedule finished
   (LB-6d). Nothing compares a schedule's milestones — their statuses, amounts
@@ -1121,6 +1138,39 @@ first ETL run.
   clock reads need an approved quote with no decision time, which
   `applications_check2` refuses, or a quote moved off approved, which the
   loader never does.
+- **A job the new app finishes is titled with its description's opening words,
+  a phone number included (LB-6e, carried).** The app sends D6 the description's
+  first 60 characters (`completeAskedServiceFromCubit`, user_cubit.dart), and
+  `request_complete` stores them. The load withholds a title holding a phone or
+  an identity number (`job_title_withheld`; the owner's answer, YOUR-STEPS, 13
+  October 2026); the live door does not, and P1, which refuses one, runs only at
+  the load. The description itself is public as typed (29 September), so the
+  number is on the project's page already. Making the live door withhold too is
+  the owner's call, and a migration replacing `request_complete`.
+- **P1 cannot read a number spaced by anything but its separators (LB-6e,
+  carried).** The shared detector in `phone-identity.mjs` joins a number's
+  groups only across `SEPARATORS`, at most `MAX_GAP` of them, in ASCII,
+  Arabic-Indic and Persian digits. So any other character between two groups —
+  a no-break, narrow, thin, figure or ideographic space, a bidi or zero-width
+  mark, a long dash, a newline, a tatweel, `~ * , : + · ۔ • | #` — a wider gap,
+  or other digits (fullwidth) hide the number, and P1 passes it in every column
+  the reporting login reads. That is a class, not a list: the reviewer's probe
+  found eighteen of twenty spellings, and verifying found eleven more
+  (mokawlon-2a's reviewer, LB-6e F1 and G2). A completed job's title has its
+  own wider rule; every other column still has P1's. Widening the shared
+  `SEPARATORS` is the general fix, and needs the re-measurement over the
+  tracked files and the export that its header describes, since the wider the
+  join, the more coordinates and tokens read as numbers.
+- **The app login may rewrite a completed job's title and time (carried).**
+  `mokawlon_app` holds column UPDATE on `contractor_jobs_done`'s `title`,
+  `completed_at` and `legacy_date_text`, and the own-row policy lets a
+  contractor through, while 0180's comment says "the app may only hide a row".
+  No route does it (mokawlon-2a's reviewer, LB-6e F7). It is the load alone that
+  keeps a customer's number out of a title, and the stand-in in place of an
+  unreadable time; the fix is a migration revoking those three grants, and the
+  app's column INSERT on the same three, which today fails only at row security
+  because `account_id` and `legacy_job_id` have no default and no grant; 0180's
+  `app_write_surface` row and its reason move with them.
 - **An owner's lists stop at fifty.** G12 (`myProperties`), H9 (`myListings`)
   and I8 (`myAds`) return the newest fifty and take no cursor, where Firebase
   paged «إعلاناتي» (`fetchByOwner`, `startAfter`). An owner with more than fifty

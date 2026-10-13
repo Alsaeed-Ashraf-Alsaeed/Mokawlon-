@@ -240,7 +240,7 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
       body: {
         type: 'object', additionalProperties: false,
         // What the job is called on the contractor's public record. 200 is the column's cap;
-        // omitted, the door takes the project's own opening words.
+        // omitted, the door takes the project's first trade, else «مشروع» (0306).
         properties: { title: { type: ['string', 'null'], maxLength: 200 } },
       },
       response: {

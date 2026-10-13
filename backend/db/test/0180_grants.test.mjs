@@ -197,8 +197,9 @@ describe('P2 — a legacy column carries a Firestore identifier, and here those 
   // `submittedAt` or `savedAt` — `data.date ?? null` in ads, listings,
   // properties and requests; `str(d.submittedAt ?? d.createdAt, 60)` in
   // moderation; `str(it.photo?.date, 60)` and `str(it.savedAt, 60)` in social.
-  // (`mokawlon-2f` traced all fifteen.)
-  const A_DATE = 'the loader assigns a source date field: date / createdAt / submittedAt / savedAt';
+  // (`mokawlon-2f` traced all fifteen.) `contractor_jobs_done.legacy_date_text` was safe by vacancy until
+  // LB-6e, when the jobs loader began writing a record's `completedAt` there, cut to 60 (`writtenText`).
+  const A_DATE = 'the loader assigns a source date field: date / createdAt / submittedAt / savedAt / completedAt';
   const MAY_READ = new Map([
     ['accounts.legacy_date_text', A_DATE],
     ['applications.legacy_date_text', A_DATE],
@@ -277,7 +278,8 @@ describe('P2 — a legacy column carries a Firestore identifier, and here those 
     // ETL writes this", and the scope went unstated between the two. This test
     // failing is how it was caught, on the run it was introduced.
     ['contractor_jobs_done.legacy_job_id',
-      "an idempotency key the product writes as 'request:' || the request uuid"],
+      "an idempotency key the product writes as 'request:' || the request uuid, and the load as 'legacy:' || a "
+      + "job's place among its contractor's unlinked records (LB-6e); L18 holds every row to the two shapes"],
     // AND THE REASON HERE IS ABOUT AN INTENT, NOT A VALUE, which is the same
     // trap as `legacy_job_id` one step further along: there the writer was in
     // SQL I had not grepped, here there is NO writer anywhere. The column is
