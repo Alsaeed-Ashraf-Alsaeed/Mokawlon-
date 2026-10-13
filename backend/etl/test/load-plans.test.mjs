@@ -31,6 +31,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pg from 'pg';
 import * as plans from '../src/load/plans.mjs';
+import { requestsMatchSource } from '../src/verifiers.mjs';
 
 // NEVER GUESS A URL. This read `process.env.DATABASE_URL || 'postgres://…
 // @localhost:55432/mokawlon'`, and 55432 is `mk-pg` — a container that belongs
@@ -487,5 +488,68 @@ test('a schedule\'s, an acceptance\'s, a milestone\'s or a due day\'s time that 
       ['s2', 'submitted', '2026-01-05 10:00', '2026-01-05 10:00:00.000', null],
       ['s3', 'pending', '2000-01-01 00:00', null, '2026-02-01'],
     ], 'each milestone\'s last change and due day');
+  });
+});
+
+// LB-6d. The status writes run `plan_recount`, and the one that leaves nothing unpaid on a schedule meeting its
+// rule finishes the schedule, the hire, the request and the contractor's completed job. All four took the
+// load's clock, and L3 refused the request it completed (mokawlon-2a's reviewer, LB-6c R4).
+test('a schedule the load finds paid in full finishes its project at the last payment, else the stand-in — counted once each, the request completed as L3 expects — and one short of its rule finishes nothing (LB-6d)', async (t) => {
+  if (needDb(t)) return;
+  await asPipeline(async () => {
+    const dated = await hire(10), undated = await hire(11), control = await hire(12);
+    const cases = [dated, undated, control];
+    // L3 holds `legacy_key` to the document's date, which `hire` leaves unset, and reads the request's document.
+    // The undated one's says `open`, as a hired project's document often did: the hire moves it under way and
+    // the schedule then finishes it, two steps L3 must expect in that order.
+    for (const f of cases) {
+      await db.query('UPDATE requests SET legacy_key = $2 WHERE id = $1', [f.req, f.srcPath.split('/').pop()]);
+    }
+    writeFileSync(join(dir, '__askedServices.jsonl'), cases.map((f) => JSON.stringify({
+      path: f.srcPath, id: f.srcPath.split('/').pop(),
+      data: { date: f.srcPath.split('/').pop(), status: f === undated ? 'open' : 'inProgress',
+              serviceDetails: 'بناء عظم' },
+    })).join('\n') + '\n');
+    source([
+      // The latest payment is not the last milestone, nor the last written.
+      agreement(dated, {}, [
+        { id: 's1', title: 'الأساسات', amount: 100000, status: 'paid', updatedAt: '2026-01-05 10:00:00.000' },
+        { id: 's2', title: 'العظم', amount: 120000, status: 'paid', updatedAt: '2026-02-05 10:00:00.000' },
+        { id: 's3', title: 'التشطيب', amount: 80000, status: 'paid', updatedAt: '2026-01-20 10:00:00.000' },
+      ]),
+      agreement(undated, {}, [
+        { id: 's1', title: 'الأساسات', amount: 100000, status: 'paid', updatedAt: 'قبل يومين' },
+        { id: 's2', title: 'العظم', amount: 120000, status: 'paid' },
+        { id: 's3', title: 'التشطيب', amount: 80000, status: 'paid', updatedAt: '' },
+      ]),
+      // CONTROL: paid in full, but never accepted and below the hire's 300,000, so its rule is not met.
+      agreement(control, { acceptedByContractor: false, acceptedAt: undefined }, [
+        { id: 's1', title: 'الأساسات', amount: 100000, status: 'paid', updatedAt: '2026-01-05 10:00:00.000' },
+        { id: 's2', title: 'العظم', amount: 120000, status: 'paid', updatedAt: '2026-02-05 10:00:00.000' },
+      ]),
+    ]);
+    const out = await plans.run({ sql: db, dir, runId: await newRun(), log: () => {} });
+    assert.equal(out.loaded, 3, 'the schedules did not load: ' + JSON.stringify(out));
+    assert.deepEqual(['completed_by_schedule', 'plan_time_assumed', 'bad_date'].map((k) => out.flags.get(k) ?? 0),
+      [2, 3, 1], 'the two schedules that finished, once each; the undated one\'s three payments; its words');
+    const at = (c) => `coalesce(to_char(${c} AT TIME ZONE 'Asia/Riyadh', 'YYYY-MM-DD HH24:MI'), '-')`;
+    const rows = [];
+    for (const f of cases) {
+      rows.push((await db.query(`
+        SELECT (SELECT ${at('completed_at')} FROM project_plans WHERE request_id = $1) AS plan,
+               (SELECT ${at('completed_at')} FROM engagements WHERE request_id = $1) AS hire,
+               (SELECT status::text || ' ' || ${at('completed_at')} FROM requests WHERE id = $1) AS request,
+               (SELECT coalesce(string_agg(${at('completed_at')}, ','), 'none') FROM contractor_jobs_done
+                 WHERE account_id = $2) AS job`, [f.req, f.co])).rows[0]);
+    }
+    assert.deepEqual(rows.map((r) => [r.plan, r.hire, r.request, r.job]), [
+      ['2026-02-05 10:00', '2026-02-05 10:00', 'completed 2026-02-05 10:00', '2026-02-05 10:00'],
+      ['2000-01-01 00:00', '2000-01-01 00:00', 'completed 2000-01-01 00:00', '2000-01-01 00:00'],
+      ['-', '-', 'inProgress -', 'none'],
+    ], 'each finish at the last payment, or the stand-in, never the load\'s clock; the control unfinished');
+    // The whole answer, not a filtered line.
+    const l3 = await requestsMatchSource.run({ sql: db, dir, ran: new Set(['requests']) });
+    assert.deepEqual([l3.ok, l3.counts?.checked, l3.detail ?? []], [true, cases.length, []],
+      'L3 disagreed with a request the load completed, or with the control it did not');
   });
 });

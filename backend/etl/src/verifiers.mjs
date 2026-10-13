@@ -1120,7 +1120,9 @@ export const requestsMatchSource = fidelity({
   covers: ['requests'], entity: 'requests', sourceCollection: '*/askedServices',
   sql: `SELECT m.source_path, r.legacy_key, r.details, r.status::text AS status,
                r.is_urgent, r.budget_min, r.budget_max, r.slug,
-               EXISTS (SELECT 1 FROM applications a WHERE a.request_id = r.id AND a.status = 'approved') AS hired
+               EXISTS (SELECT 1 FROM applications a WHERE a.request_id = r.id AND a.status = 'approved') AS hired,
+               EXISTS (SELECT 1 FROM project_plans p WHERE p.request_id = r.id AND p.completed_at IS NOT NULL)
+                 AS finished_by_schedule
           FROM requests r
           JOIN migration_id_map m ON m.entity_id = r.id AND m.entity = 'requests'`,
   compare: (r, d) => [
@@ -1129,12 +1131,14 @@ export const requestsMatchSource = fidelity({
     // loader's `statusOf`: a string the readers knew, trimmed, else what `isOpen` says, read as both apps
     // read it (absent as open). The boards filtered on `isOpen`, so a status of open beside an explicit
     // `isOpen` that says not loads closed (rev, LB-1b). A hire then moves an open project under way,
-    // which `application_approval` does on the ETL path too.
+    // which `application_approval` does on the ETL path too; and a schedule the load finds paid in full
+    // finishes a project under way, which `plan_recount` does on it too (`completed_by_schedule`, LB-6d).
     ['status', r.status, ((written, open) => {
       const known = ['pending', 'open', 'inProgress', 'completed', 'closed', 'rejected'].includes(written);
       let want = known ? written : open ? 'open' : 'closed';
       if (known && want === 'open' && d.isOpen !== undefined && d.isOpen !== null && !open) want = 'closed';
-      return r.hired === true && want === 'open' ? 'inProgress' : want;
+      if (r.hired === true && want === 'open') want = 'inProgress';
+      return r.finished_by_schedule === true && want === 'inProgress' ? 'completed' : want;
     })(enumText(d.status), asBoolRule(d.isOpen, true))],
     ['details', r.details, String(d.serviceDetails ?? '').slice(0, 4000)],
     ['is_urgent', r.is_urgent, d.isUrgent === true],

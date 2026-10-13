@@ -89,7 +89,9 @@
 // by `plan_totals` on every stage write. A loader that set them would be a
 // number the trigger is no longer tested on — and `plan_recount` carries the
 // completion rule, including the `floor_ > 0` guard that stops an unpriced,
-// never-accepted schedule finishing a job on a zero floor. Let it run.
+// never-accepted schedule finishing a job on a zero floor. Let it run. A schedule it finishes here takes
+// the last payment's time, the latest `updated_at` among the paid milestones as written below, never the
+// load's clock (0329, LB-6d); the loader only counts it, `completed_by_schedule`.
 import { load } from '../verifiers.mjs';
 import { Quarantine } from '../quarantine.mjs';
 import { alreadyLoaded } from '../insert.mjs';
@@ -106,7 +108,8 @@ export const after = ['requests', 'engagements'];
 export const REASONS_HERE = ['plan_orphan', 'plan_no_hire', 'plan_no_stages',
                              'plan_overflow', 'plan_amount_unreadable',
                              'plan_duplicate_stage'];
-export const FLAGS_HERE = ['bad_date', 'partial_document', 'plan_time_assumed', 'stage_key_deduped'];
+export const FLAGS_HERE = ['bad_date', 'completed_by_schedule', 'partial_document', 'plan_time_assumed',
+                           'stage_key_deduped'];
 // `plan_stages` carries `plan_stage_move`, which fires on UPDATE OF status only.
 // See `src/transitions.mjs`.
 export const TRANSITIONS = ['plan_stages'];
@@ -436,6 +439,19 @@ export async function run({ sql, dir, runId, log }) {
                         JSON.stringify(src.photos), 'partial_document');
       }
     }
+
+    // A SCHEDULE THAT FINISHES ITS PROJECT. The status writes above ran `plan_recount`, and the one that left
+    // no milestone unpaid on a schedule meeting its rule finished it: the schedule, the hire, the request,
+    // which moves from `inProgress` to `completed` where its document left it in progress, and the
+    // contractor's completed job, each at the latest payment time that reads, else the stand-in (0329, LB-6d).
+    // This backend finishes a schedule so live, at its last payment, without asking the customer. Firebase left
+    // it to the customer's button, and only the app's newer builds did it at the last payment
+    // (`_maybeRecordCompletedJob`); left in progress here, one already accepted could be finished from neither
+    // client. So the load lets it; L3 expects it of this case alone. The session's decision, the owner's to
+    // overturn (YOUR-STEPS, 12 October). Counted once per schedule.
+    const { rows: [fin] } = await sql.query(
+      'SELECT completed_at IS NOT NULL AS done FROM project_plans WHERE request_id = $1', [plan]);
+    if (fin.done) q.flag('completed_by_schedule');
 
     await sql.query(
       `INSERT INTO migration_id_map (source_path, entity, entity_id, run_id)
