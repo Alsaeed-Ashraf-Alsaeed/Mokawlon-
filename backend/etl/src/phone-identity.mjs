@@ -157,6 +157,44 @@ export function identitiesIn(line) {
   return found;
 }
 
+// A COMPLETED JOB'S OLD TITLE IS READ WIDER THAN P1, on purpose (LB-6e; the reviewer's F1). The rules
+// above are narrow because P1 sweeps every column analytics can read, and a check that cries wolf is
+// switched off. A title is one column, and a false positive there costs that title, which loads as
+// «مشروع», never the load. P1's reading joins a number's groups only across `SEPARATORS`, at most
+// MAX_GAP of them, in three scripts' digits, so it cannot read one spaced by any other character (a
+// no-break, narrow, thin or figure space, a bidi or zero-width mark, a long dash, a newline, a tatweel,
+// `~ * , : + · • | #`), by a wider gap, or written in other digits (fullwidth): the reviewer's probe found
+// eighteen such spellings of twenty, and they are a class, not a list. So a title's digits are folded from
+// every script, everything that is not a letter is dropped, and a Saudi phone number of any kind (mobile,
+// landline, unified, toll-free) or an identity number is looked for in what is left: letters are the only
+// boundary between two numbers. The record's own customer's number is looked for among its digits alone,
+// however letters split it.
+
+/** Every decimal digit, of any script, as ASCII, after NFKC (fullwidth, mathematical, circled). Unicode
+ *  encodes each script's digits as one ascending run of ten, so a digit's value is its distance from the
+ *  start of its run. */
+export const foldDigits = (s) => String(s ?? '').normalize('NFKC').replace(/\p{Nd}/gu, (d) => {
+  const cp = d.codePointAt(0);
+  let zero = cp;
+  while (zero > 0 && /\p{Nd}/u.test(String.fromCodePoint(zero - 1))) zero--;
+  return String((cp - zero) % 10);
+});
+
+/** Every digit in a text, folded, in order, and nothing else. */
+export const digitsOf = (s) => foldDigits(s).replace(/\D/g, '');
+
+/** Whether a completed job's old title holds a number it must not carry: a Saudi phone number however its
+ *  groups are separated — a mobile, a landline with its trunk zero or dial code (`011 234 5678`), a unified
+ *  `9200` or a toll-free `800` — or an identity number; or `own`, the record's customer's number, its last
+ *  nine digits, anywhere among the title's digits. The tatweel is a modifier letter, so it goes too. */
+export function titleCarriesNumber(text, own = null) {
+  const folded = foldDigits(text);
+  if (own && folded.replace(/\D/g, '').includes(own)) return true;
+  const runs = folded.replace(/[^\p{L}\d]|\p{Lm}/gu, '').match(/\d+/g) ?? [];
+  return runs.some((run) => /5\d{8}/.test(run) || /[12]\d{9}/.test(run) || /(?:0|966)1[1-7]\d{7}/.test(run)
+    || /9200\d{5}/.test(run) || /800\d{7}/.test(run));
+}
+
 /** Every Saudi mobile in a line, blanked, and how many different ones.
  *
  *  The finder decides what is there AND WHERE, and exactly those characters are

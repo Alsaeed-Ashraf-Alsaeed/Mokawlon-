@@ -26,7 +26,7 @@ import { sentAtOf, withdrawnAtOf } from './load/chats.mjs';
 import { parseDate } from './load/accounts.mjs';
 import { UNDATED_PHOTO_AT } from './load/contractors.mjs';
 import { placeResolver } from './place.mjs';
-import { nationalsIn, identitiesIn, SQL_NUMBER_PREFILTER } from './phone-identity.mjs';
+import { nationalsIn, identitiesIn, SQL_NUMBER_PREFILTER, titleCarriesNumber, digitsOf } from './phone-identity.mjs';
 import { NOT_YET_LOADED } from './transitions.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -2673,9 +2673,167 @@ export const cataloguePairsExist = {
   },
 };
 
+/** The number a completed-jobs record's id names, `{customerPhone}|{serviceDate}`: the last nine digits
+ *  before the bar, where a Saudi mobile's national part is in every spelling, or null with fewer. The
+ *  loader withholds a title holding it, and L18 holds every title its record explains to not holding it. */
+export function jobCustomerNumber(jobId) {
+  const bar = String(jobId ?? '').indexOf('|');
+  if (bar <= 0) return null;
+  const digits = digitsOf(String(jobId).slice(0, bar));
+  return digits.length >= 9 ? digits.slice(-9) : null;
+}
+
+/**
+ * L18 — a contractor's completed jobs (LB-6e).
+ *
+ * NO ROW CARRIES THE OLD ID. Every `legacy_job_id` is `request:{uuid}` or `legacy:{n}`: an allowlist, so the
+ * `{customerPhone}|{serviceDate}` the apps wrote, or a phone in any other spelling, fails it whichever door
+ * wrote the row (the owner's answer of 13 October 2026, YOUR-STEPS). A failing key is printed by its
+ * shape, never its text, since the text is what it guards.
+ *
+ * EVERY RECORD HAS ITS ROW AND EVERY ROW IS EXPLAINED, re-derived from the export rather than taken from
+ * the loader. Per contractor whose `users` document maps under `contractor_jobs_done`: the distinct job
+ * records (a map with an id), each resolved to the request its id names — the customer by the id's phone,
+ * exact or by `norm_phone`, and that customer's request under the id's date — or else unlinked. The rows
+ * are then one `request:{uuid}` per resolved project and `legacy:1` to `legacy:n` for the n unlinked, in
+ * the list's order. A row a record wrote holds its time (`parseDate`, else the stand-in) and its title: the
+ * record's, cut to 200; «مشروع» where that holds a number by `titleCarriesNumber` — a Saudi phone number of
+ * any kind or an identity number however it is written, or the record's own customer's — so no customer's
+ * phone moves over in one
+ * (the owner's answer of 13 October 2026); and where it is empty, what D6 gives a completion with none, the
+ * project's first trade, else «مشروع». A `request:` row is the schedule's where the load finished that
+ * schedule at that row's time (0329, LB-6d): it keeps its time, and takes the record's title where that may
+ * move, else keeps its own. A `request:` row nothing in the list names must be such a schedule's, and so
+ * must every row of a contractor with no list. And BY VALUE, apart from the rule: no title a record explains
+ * holds that record's customer's number among its digits. A failing title is not printed. And every user
+ * document with a non-empty list on a contractor maps: the runner's arithmetic accepts a list wrongly
+ * booked as none, and this does not.
+ */
+export const jobsMatchSource = {
+  id: 'L18', entity: 'contractor_jobs_done',
+  name: "every completed job is one its contractor's list or a finished schedule explains, and none keeps the old id",
+  covers: ['jobs'],
+  async run({ sql, dir, ran }) {
+    if (!sql) return { skipped: true, detail: ['no database: this check did not run'] };
+    const bad = [];
+    const shapeOfKey = (k) => `a key of ${k.length} characters${k.includes('|') ? ', with a bar' : ''}`
+      + `, ${(k.match(/[0-9٠-٩]/g) ?? []).length} of them digits`;
+    const { rows: stray } = await sql.query(
+      `SELECT account_id, legacy_job_id FROM contractor_jobs_done
+        WHERE legacy_job_id !~ '^(request:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|legacy:[1-9][0-9]*)$'`);
+    for (const r of stray) {
+      bad.push(`contractor ${r.account_id.slice(0, 8)}: ${shapeOfKey(r.legacy_job_id)}, neither a project nor a number`);
+    }
+    if (!ran?.has('jobs')) {
+      return { ok: bad.length === 0, counts: { stray: stray.length },
+               detail: bad.length ? bad.slice(0, 8) : ['jobs did not run: only the keys were checked'] };
+    }
+
+    // A finished schedule's row, as 0329 writes it: its project's key, its contractor, its time.
+    const schedule = new Map((await sql.query(
+      `SELECT job_key(p.request_id) AS key, e.contractor_id, p.completed_at
+         FROM project_plans p JOIN engagements e ON e.request_id = p.request_id AND e.cancelled_at IS NULL
+        WHERE p.completed_at IS NOT NULL`)).rows.map((r) => [`${r.contractor_id} ${r.key}`, r.completed_at]));
+    const bySchedule = (account, row) => {
+      const at = schedule.get(`${account} ${row.legacy_job_id}`);
+      return at !== undefined && at.getTime() === row.completed_at?.getTime();
+    };
+    const textOf = (v) => (typeof v === 'string' ? v : typeof v === 'number' && Number.isFinite(v) ? String(v)
+      : typeof v === 'boolean' ? String(v) : '');
+    // A project's first trade, by its key: what D6 titles a completion with no title (0306).
+    const firstTrade = new Map((await sql.query(
+      `SELECT DISTINCT ON (rt.request_id) job_key(rt.request_id) AS key, t.label
+         FROM request_trades rt JOIN trades t ON t.id = rt.trade_id
+        ORDER BY rt.request_id, rt.ordinal`)).rows.map((r) => [r.key, r.label]));
+
+    const users = load('users', dir);
+    const accountOf = new Map((await sql.query(
+      `SELECT source_path, entity_id FROM migration_id_map WHERE entity = 'accounts'`)).rows
+      .map((r) => [r.source_path, r.entity_id]));
+    const contractors = new Set((await sql.query('SELECT account_id FROM contractor_profiles')).rows
+      .map((r) => r.account_id));
+    const mapped = new Map((await sql.query(
+      `SELECT source_path, entity_id FROM migration_id_map WHERE entity = 'contractor_jobs_done'`)).rows
+      .map((r) => [r.source_path, r.entity_id]));
+
+    let lists = 0, checked = 0;
+    for (const d of users) {
+      const list = d.data?.jobsDone;
+      if (!Array.isArray(list) || list.length === 0) continue;
+      const account = accountOf.get(d.path);
+      if (!account || !contractors.has(account)) continue;
+      lists++;
+      if (mapped.get(d.path) !== account) { bad.push(`${shape(d.path)}: a completed-jobs list that did not load`); continue; }
+
+      const ids = new Set(), want = new Map(), unlinked = [];
+      for (const job of list) {
+        if (job === null || typeof job !== 'object' || Array.isArray(job)) continue;
+        const jid = textOf(job.id).trim();
+        if (!jid || ids.has(jid)) continue;
+        ids.add(jid);
+        const parts = jid.split('|');
+        const request = parts.length === 2 && parts[0] && parts[1]
+          ? (await sql.query(
+              `SELECT r.id FROM requests r JOIN accounts a ON a.id = r.customer_id
+                WHERE r.legacy_key = $2 AND (a.legacy_phone = $1 OR a.phone = norm_phone($1))`,
+              parts)).rows[0]?.id ?? null
+          : null;
+        if (!request) unlinked.push(job);
+        else if (!want.has(`request:${request}`)) want.set(`request:${request}`, job);
+      }
+
+      const { rows } = await sql.query(
+        'SELECT legacy_job_id, title, completed_at FROM contractor_jobs_done WHERE account_id = $1', [account]);
+      const found = new Set();
+      for (const row of rows) {
+        checked++;
+        found.add(row.legacy_job_id);
+        const n = row.legacy_job_id.startsWith('legacy:') ? Number(row.legacy_job_id.slice(7)) : 0;
+        const job = n ? unlinked[n - 1] : want.get(row.legacy_job_id);
+        if (!job) {
+          if (!bySchedule(account, row)) bad.push(`${shape(d.path)}: a row its list does not explain`);
+          continue;
+        }
+        // The finished schedule's row, which the record joined: its time is the schedule's, and its title the
+        // record's where that may move, else its own.
+        const schedules = !n && bySchedule(account, row);
+        const written = textOf(job.title).trim();
+        const own = jobCustomerNumber(textOf(job.id).trim());
+        const usable = written !== '' && !titleCarriesNumber(written, own);
+        const fallback = (n ? null : firstTrade.get(row.legacy_job_id)) ?? 'مشروع';
+        const title = [...(usable ? written : written !== '' && !schedules ? 'مشروع' : fallback)]
+          .slice(0, 200).join('');
+        if (row.title !== title) bad.push(`${shape(d.path)}: a job's title is not its record's`);
+        if (own && digitsOf(row.title).includes(own)) bad.push(`${shape(d.path)}: a job's title holds its customer's number`);
+        if (schedules) continue;
+        const at = new Date(parseDate(job.completedAt) ?? UNDATED_PHOTO_AT).getTime();
+        if (row.completed_at?.getTime() !== at) bad.push(`${shape(d.path)}: a job's time is not its record's`);
+      }
+      for (const k of want.keys()) if (!found.has(k)) bad.push(`${shape(d.path)}: a project its list names has no row`);
+      for (let i = 1; i <= unlinked.length; i++) {
+        if (!found.has(`legacy:${i}`)) bad.push(`${shape(d.path)}: unlinked record ${i} has no row`);
+      }
+    }
+
+    // A contractor with no list loaded holds only finished schedules' rows.
+    const listed = new Set(mapped.values());
+    const { rows: others } = await sql.query(
+      'SELECT account_id, legacy_job_id, completed_at FROM contractor_jobs_done');
+    for (const row of others) {
+      if (listed.has(row.account_id)) continue;
+      checked++;
+      if (!bySchedule(row.account_id, row)) {
+        bad.push(`contractor ${row.account_id.slice(0, 8)}: a job neither a list nor a finished schedule explains`);
+      }
+    }
+    return { ok: bad.length === 0, counts: { lists, mapped: mapped.size, checked, stray: stray.length },
+             detail: bad.length ? bad.slice(0, 8) : [`${lists} completed-jobs list(s) in the export, ${checked} row(s) checked`] };
+  },
+};
+
 export const DB_VERIFIERS = [cataloguePairsExist, noPhoneInSlugs, noPiiForAnalytics, legacySlugsResolve, socialMatchSource, applicationsMatchSource,
   messagesMatchSource, socialLinksMatchSource,
   notificationsMatchSource, verificationMatchSource, reportsMatchSource, configMatchSource, accountsMatchSource, contractorsMatchSource, countersRecompute, ratingsRecount, engagementsWellFormed, triggersAsExpected,
   requestsMatchSource, propertiesMatchSource, listingsMatchSource, adsMatchSource,
-  complaintsMatchSource, chatsMatchSource];
+  complaintsMatchSource, chatsMatchSource, jobsMatchSource];
 export const ALL = [...EXPORT_VERIFIERS, ...DB_VERIFIERS];

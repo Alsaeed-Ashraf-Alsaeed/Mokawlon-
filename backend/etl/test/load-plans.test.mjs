@@ -31,7 +31,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pg from 'pg';
 import * as plans from '../src/load/plans.mjs';
-import { requestsMatchSource } from '../src/verifiers.mjs';
+import * as jobs from '../src/load/jobs.mjs';
+import { requestsMatchSource, jobsMatchSource } from '../src/verifiers.mjs';
+import { digitsOf } from '../src/phone-identity.mjs';
 
 // NEVER GUESS A URL. This read `process.env.DATABASE_URL || 'postgres://…
 // @localhost:55432/mokawlon'`, and 55432 is `mk-pg` — a container that belongs
@@ -551,5 +553,102 @@ test('a schedule the load finds paid in full finishes its project at the last pa
     const l3 = await requestsMatchSource.run({ sql: db, dir, ran: new Set(['requests']) });
     assert.deepEqual([l3.ok, l3.counts?.checked, l3.detail ?? []], [true, cases.length, []],
       'L3 disagreed with a request the load completed, or with the control it did not');
+  });
+});
+
+// LB-6e. `jobs` runs after `plans`, so a schedule the load finished has written its project's completed job by the
+// time the contractor's list is read, and a record of the same project adds no row: one row, the schedule's, at
+// its last payment, where the record's `completedAt` is the device's clock three minutes later. The record's title
+// then replaces the trade the schedule's row took, since the owner chose the old title (the reviewer's F2), unless
+// it holds a number, when the schedule's own stays.
+const finishedAndListed = async (n, titleFor) => {
+  const f = await hire(n);
+  // A trade on the project, so the schedule's own title is that trade's label and not «مشروع»: a check
+  // expecting «مشروع» on the schedule's row would otherwise pass by coincidence.
+  await db.query('INSERT INTO request_trades (request_id, trade_id, ordinal) VALUES ($1, (SELECT min(id) FROM trades), 1)',
+                 [f.req]);
+  const key = f.srcPath.split('/').pop();
+  await db.query('UPDATE requests SET legacy_key = $2 WHERE id = $1', [f.req, key]);
+  source([agreement(f, {}, [
+    { id: 's1', title: 'الأساسات', amount: 100000, status: 'paid', updatedAt: '2026-01-05 10:00:00.000' },
+    { id: 's2', title: 'العظم', amount: 200000, status: 'paid', updatedAt: '2026-02-05 10:00:00.000' },
+  ])]);
+  await plans.run({ sql: db, dir, runId: await newRun(), log: () => {} });
+  const before = (await db.query('SELECT title FROM contractor_jobs_done WHERE account_id = $1', [f.co])).rows
+    .map((r) => r.title);
+  await db.query("INSERT INTO migration_id_map (source_path, entity, entity_id) VALUES ($1,'accounts',$2)",
+                 ['users/' + f.coPhone, f.co]);
+  writeFileSync(join(dir, 'users.jsonl'), JSON.stringify({
+    path: 'users/' + f.coPhone, id: f.coPhone,
+    data: { wasCustomer: false,
+            jobsDone: [{ id: f.cuPhone + '|' + key, title: titleFor(f), completedAt: '2026-02-05 10:03:00.000' }] },
+  }) + '\n');
+  const out = await jobs.run({ sql: db, dir, runId: await newRun(), log: () => {} });
+  const { rows } = await db.query(
+    `SELECT legacy_job_id = job_key($2) AS keyed, title,
+            to_char(completed_at AT TIME ZONE 'Asia/Riyadh', 'YYYY-MM-DD HH24:MI') AS at
+       FROM contractor_jobs_done WHERE account_id = $1`, [f.co, f.req]);
+  return { f, before, out, rows };
+};
+const l18Now = () => jobsMatchSource.run({ sql: db, dir, ran: new Set(['jobs']) });
+
+test('a project the load finished that the contractor\'s list also records counts once, at the schedule\'s time, with the record\'s title, and L18 agrees and fires on the schedule\'s (LB-6e)', async (t) => {
+  if (needDb(t)) return;
+  await asPipeline(async () => {
+    // The order is the mechanism, and `load.mjs` enforces what the loader declares.
+    assert.ok(jobs.after.includes('plans'), 'jobs may run before plans, and a record would then take the row first');
+    const { f, before, out, rows } = await finishedAndListed(13, () => 'بناء عظم');
+    assert.equal(before.length, 1, 'the finished schedule wrote no completed job');
+    assert.notEqual(before[0], 'بناء عظم');
+    assert.deepEqual([out.loaded, out.rows.jobs, out.rows.merged], [1, 0, 1], JSON.stringify(out));
+    assert.deepEqual(rows.map((r) => [r.keyed, r.title, r.at]), [[true, 'بناء عظم', '2026-02-05 10:00']],
+      'one row for the project, the schedule\'s, at its last payment, with the record\'s title');
+    const agreed = await l18Now();
+    assert.deepEqual([agreed.ok, agreed.detail], [true, ['1 completed-jobs list(s) in the export, 1 row(s) checked']],
+      'L18 disagreed: ' + JSON.stringify(agreed));
+    await db.query('SAVEPOINT arm');
+    await db.query('UPDATE contractor_jobs_done SET title = $2 WHERE account_id = $1', [f.co, before[0]]);
+    const faulted = await l18Now();
+    assert.deepEqual([faulted.ok, faulted.detail.some((l) => /a job's title is not its record's/.test(l))], [false, true],
+      JSON.stringify(faulted));
+    await db.query('ROLLBACK TO SAVEPOINT arm');
+  });
+});
+
+test('and a record whose title holds the customer\'s number leaves the schedule\'s own, registered as withheld, and L18 agrees (LB-6e)', async (t) => {
+  if (needDb(t)) return;
+  await asPipeline(async () => {
+    const national = (f) => f.cuPhone.slice(4);
+    const { f, before, out, rows } = await finishedAndListed(14, (g) => {
+      const x = national(g);
+      return `بناء، للتواصل 0${x.slice(0, 2)}\u00A0${x.slice(2, 5)}\u00A0${x.slice(5)}`;
+    });
+    assert.notEqual(before[0], 'مشروع', 'the schedule took no trade, so its own title proves nothing here');
+    assert.deepEqual([out.rows.merged, rows.map((r) => [r.keyed, r.title, r.at])],
+      [1, [[true, before[0], '2026-02-05 10:00']]], 'the schedule\'s row kept its title: ' + JSON.stringify(rows));
+    assert.ok(!digitsOf(rows[0].title).includes(national(f)), 'the customer\'s number moved over');
+    const { rows: parked } = await db.query(
+      `SELECT split_part(source_path, '#', 2) AS at, coalesce(source_json::text, '') || ' ' || detail AS said
+         FROM migration_quarantine WHERE reason = 'job_title_withheld' AND split_part(source_path, '#', 1) = $1`,
+      ['users/' + f.coPhone]);
+    assert.deepEqual(parked.map((r) => r.at), ['jobsDone[1].title'], 'the withheld title was not registered');
+    assert.ok(!digitsOf(parked[0].said).includes(national(f)), 'the register kept the number');
+    const agreed = await l18Now();
+    assert.deepEqual([agreed.ok, agreed.detail], [true, ['1 completed-jobs list(s) in the export, 1 row(s) checked']],
+      'L18 disagreed: ' + JSON.stringify(agreed));
+  });
+});
+
+test('and a record\'s title longer than 200 on a finished schedule\'s row is cut to 200 and counted, and L18 agrees (LB-6e)', async (t) => {
+  if (needDb(t)) return;
+  await asPipeline(async () => {
+    // Firebase bounded no element's title, and the column refuses one past 200: uncut, the load would stop.
+    const long = 'ح'.repeat(205);
+    const { out, rows } = await finishedAndListed(15, () => long);
+    assert.deepEqual([out.rows.merged, out.flags.get('field_truncated') ?? 0, rows.map((r) => r.title)],
+      [1, 1, [long.slice(0, 200)]], JSON.stringify(out));
+    const agreed = await l18Now();
+    assert.deepEqual([agreed.ok, agreed.detail], [true, ['1 completed-jobs list(s) in the export, 1 row(s) checked']],
+      'L18 disagreed: ' + JSON.stringify(agreed));
   });
 });

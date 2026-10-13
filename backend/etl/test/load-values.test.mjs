@@ -33,11 +33,13 @@ import * as complaints from '../src/load/complaints.mjs';
 import * as social from '../src/load/social.mjs';
 import * as reviewsLoader from '../src/load/reviews.mjs';
 import * as chats from '../src/load/chats.mjs';
+import * as jobs from '../src/load/jobs.mjs';
+import { digitsOf } from '../src/phone-identity.mjs';
 import {
   propertiesMatchSource, listingsMatchSource, adsMatchSource, socialLinksMatchSource, applicationsMatchSource, contractorsMatchSource,
   ratingsRecount, countersRecompute, DB_VERIFIERS, complaintsMatchSource, requestsMatchSource, reportsMatchSource,
   chatsMatchSource, messagesMatchSource, notificationsMatchSource, socialMatchSource, accountsMatchSource,
-  verificationMatchSource,
+  verificationMatchSource, jobsMatchSource,
 } from '../src/verifiers.mjs';
 import { FLAGS } from '../src/quarantine.mjs';
 import { dateOnly } from '../src/load/plans.mjs';
@@ -2744,4 +2746,243 @@ test('every time a loader reads is one its column takes: parseDate gives a times
   }
   assert.deepEqual(refused, [], 'Postgres refused a time a loader would send');
   assert.ok(sent >= 18, `only ${sent} values reached Postgres, so the loop proved little`);
+});
+
+// ## A contractor's completed jobs move over without the customer's phone (LB-6e; the owner's answer, 13 October)
+//
+// `users.jobsDone` had no loader. A record is `{id, title, completedAt}`, and its id `{customerPhone}|{serviceDate}`;
+// the owner's answers are that the title and the date move over and no customer's phone does — not in the key, and
+// not in a title, where one holding a number loads as «مشروع». A record whose project loaded is keyed by that
+// project (`job_key`), with the contractor's hire where one loaded; one whose project did not load is `legacy:N`.
+// A repeat counts once — the same id, or another spelling of the same project — an unreadable time is the
+// stand-in, a long title is cut, an empty one takes what D6 gives a completion with none (the project's first
+// trade by its order, else «مشروع»), a non-record is parked, a list with no contractor to credit is parked whole,
+// and every other user document is counted as holding none. L18 re-derives the rows from the export and agrees;
+// then each of its checks is shown to fire, and it refuses a row that keeps a phone, in its key or its title,
+// without printing it.
+const JOBS_LIST = (customer) => [
+  { id: `${customer}|2026-02-01 10:00:00.000`, title: 'ترميم الواجهة', completedAt: '2026-03-01 10:00:00.000' },
+  { id: `${customer}|2026-02-01 10:00:00.000`, title: 'ترميم الواجهة', completedAt: '2026-03-01 10:00:09.000' },
+  // The same customer spelt without the plus, which `norm_phone` reads as the same number: the same project
+  // again, then the other project.
+  { id: `${customer.slice(1)}|2026-02-01 10:00:00.000`, title: 'ترميم الواجهة', completedAt: '2026-03-01 10:01:00.000' },
+  { id: `${customer.slice(1)}|2026-02-02 10:00:00.000`, title: '   ', completedAt: 'قبل يومين' },
+  { id: `${customer}|2025-12-31 23:59:59.000`, title: 'سباكة', completedAt: '2026-01-02 09:00:00.000' },
+  { id: 'وظيفة قديمة', title: 'كهرباء', completedAt: '2026-01-03 09:00:00.000' },
+  { id: 'وظيفة قديمة', title: 'كهرباء', completedAt: '2026-01-03 09:00:00.000' },
+  { id: 'سجل طويل', title: 'ب'.repeat(205), completedAt: '2026-01-04 09:00:00.000' },
+  null,
+  { title: 'بلا معرف' },
+  // The customer's number, typed into the description's opening words, in its local spelling.
+  { id: 'سجل برقم', title: `ترميم شامل، للتواصل 0${customer.slice(4)}`, completedAt: '2026-01-05 09:00:00.000' },
+  { id: 'سجل بلا عنوان', title: '', completedAt: '2026-01-06 09:00:00.000' },
+];
+
+test('jobs: a contractor\'s completed jobs load without the customer\'s phone — keyed by the project where it loaded, with its hire, else by a number; a repeat once, an undated one at the stand-in, a long title cut, one holding a number withheld, an empty one titled by its project\'s first trade, a non-record parked — and L18 agrees, fires on each fault, and refuses a kept phone, in a key or a title, without printing it (LB-6e)', async (t) => {
+  if (needDb(t)) return;
+  await asPipeline(async () => {
+    const customer = await owner(++tag), contractor = await owner(++tag), stranger = await owner(++tag);
+    const other = await owner(++tag);
+    const idOf = async (p) => (await db.query('SELECT id FROM accounts WHERE phone = $1', [p])).rows[0].id;
+    const [cu, co, st, ot] = [await idOf(customer), await idOf(contractor), await idOf(stranger), await idOf(other)];
+    await db.query('INSERT INTO contractor_profiles (account_id) VALUES ($1), ($2)', [co, ot]);
+    const users = await newRun('users');
+    for (const [p, a] of [[customer, cu], [contractor, co], [stranger, st], [other, ot]]) {
+      await db.query(
+        `INSERT INTO migration_id_map (source_path, entity, entity_id, run_id) VALUES ($1, 'accounts', $2, $3)`,
+        [`users/${p}`, a, users]);
+    }
+    // Two projects the customer posted, keyed by their documents' dates; the contractor was hired on the first.
+    const project = async (key) => (await db.query(
+      `INSERT INTO requests (customer_id, slug, details, status, published_at, legacy_key)
+       VALUES ($1, $2, 'ترميم', 'open', now(), $3) RETURNING id`, [cu, `r-jobs-${tag}-${key.slice(9, 10)}`, key])).rows[0].id;
+    const hired = await project('2026-02-01 10:00:00.000'), unhired = await project('2026-02-02 10:00:00.000');
+    // Two trades on the unhired project, the lower id second in its order: its first trade is the other.
+    const [tradeA, tradeB] = (await db.query('SELECT id, label FROM trades ORDER BY id LIMIT 2')).rows;
+    await db.query('INSERT INTO request_trades (request_id, trade_id, ordinal) VALUES ($1, $2, 2), ($1, $3, 1)',
+                   [unhired, tradeA.id, tradeB.id]);
+    const app = (await db.query(
+      'INSERT INTO applications (request_id, contractor_id, price) VALUES ($1, $2, 5000) RETURNING id',
+      [hired, co])).rows[0].id;
+    await db.query("UPDATE applications SET status = 'approved', decided_at = now() WHERE id = $1", [app]);
+    const hire = (await db.query('SELECT id FROM engagements WHERE request_id = $1', [hired])).rows[0].id;
+    write('users', [
+      { path: `users/${contractor}`, id: contractor, data: { wasCustomer: false, jobsDone: JOBS_LIST(customer) } },
+      { path: `users/${customer}`, id: customer, data: { wasCustomer: true } },
+      { path: `users/${stranger}`, id: stranger, data: { wasCustomer: true, jobsDone: [{ id: 'x|y', title: 'z' }] } },
+      { path: `users/${other}`, id: other, data: { wasCustomer: false, jobsDone: [] } },
+    ]);
+    const out = await jobs.run({ sql: db, dir, runId: await newRun('users'), log: () => {} });
+    assert.deepEqual([out.sourceRows, out.loaded, out.quarantined], [4, 1, 3],
+      'every user document counted: one list loaded, two with none, one with no contractor to credit: '
+      + JSON.stringify(out));
+    assert.deepEqual(['job_deduped', 'job_unlinked', 'job_time_assumed', 'field_truncated', 'partial_document']
+      .map((k) => out.flags.get(k) ?? 0), [3, 5, 1, 1, 1],
+      'the three repeats; the five whose project did not load; the undated one; the long title; the list with two non-records, once');
+    const { rows } = await db.query(
+      `SELECT legacy_job_id, title, to_char(completed_at AT TIME ZONE 'Asia/Riyadh', 'YYYY-MM-DD HH24:MI') AS at,
+              legacy_date_text, engagement_id FROM contractor_jobs_done WHERE account_id = $1`, [co]);
+    assert.deepEqual(Object.fromEntries(rows.map((r) => [r.legacy_job_id, [r.title, r.at, r.legacy_date_text, r.engagement_id]])), {
+      [`request:${hired}`]: ['ترميم الواجهة', '2026-03-01 10:00', '2026-03-01 10:00:00.000', hire],
+      [`request:${unhired}`]: [tradeB.label, '2000-01-01 00:00', 'قبل يومين', null],
+      'legacy:1': ['سباكة', '2026-01-02 09:00', '2026-01-02 09:00:00.000', null],
+      'legacy:2': ['كهرباء', '2026-01-03 09:00', '2026-01-03 09:00:00.000', null],
+      'legacy:3': ['ب'.repeat(200), '2026-01-04 09:00', '2026-01-04 09:00:00.000', null],
+      'legacy:4': ['مشروع', '2026-01-05 09:00', '2026-01-05 09:00:00.000', null],
+      'legacy:5': ['مشروع', '2026-01-06 09:00', '2026-01-06 09:00:00.000', null],
+    }, 'keyed by the project, with its hire, where it loaded; else by its place among the unlinked; the old title, '
+       + 'but «مشروع» for one holding a number, and the first trade, else «مشروع», for an empty one');
+    // The VALUE, by its digits, in any spelling and any script: a raw `strpos` passed one written with a
+    // no-break space (the reviewer's F1).
+    const national = customer.slice(4);
+    const { rows: every } = await db.query('SELECT legacy_job_id, title, legacy_date_text FROM contractor_jobs_done');
+    assert.deepEqual(every.filter((r) => Object.values(r).some((v) => digitsOf(v).includes(national))), [],
+      'a completed job kept the customer\'s number');
+    const label = (path) => path.replace(contractor, 'contractor').replace(customer, 'customer')
+      .replace(stranger, 'stranger').replace(other, 'other');
+    const { rows: parked } = await db.query(
+      `SELECT source_path, reason FROM migration_quarantine
+        WHERE collection = 'users' AND split_part(source_path, '#', 1) = ANY($1)`,
+      [[contractor, customer, stranger, other].map((p) => `users/${p}`)]);
+    assert.deepEqual(parked.map((r) => `${label(r.source_path)} ${r.reason}`).sort(), [
+      'users/contractor#jobsDone[10] job_not_a_record', 'users/contractor#jobsDone[11].title job_title_withheld',
+      'users/contractor#jobsDone[9] job_not_a_record',
+      'users/customer no_jobs_done', 'users/other no_jobs_done', 'users/stranger jobs_without_profile',
+    ]);
+    // The withheld title is registered without its digits.
+    const { rows: [{ kept: inRegister }] } = await db.query(
+      `SELECT count(*)::int kept FROM migration_quarantine
+        WHERE collection = 'users' AND split_part(source_path, '#', 1) = $1
+          AND strpos(coalesce(source_json::text, '') || ' ' || detail, $2) > 0`, [`users/${contractor}`, national]);
+    assert.equal(inRegister, 0, 'the register kept the number it withheld');
+
+    const l18 = () => jobsMatchSource.run({ sql: db, dir, ran: new Set(['jobs']) });
+    const agreed = await l18();
+    assert.deepEqual([agreed.ok, agreed.counts?.lists, agreed.counts?.checked, agreed.detail], [true, 1, 7,
+      ['1 completed-jobs list(s) in the export, 7 row(s) checked']], 'L18 disagreed: ' + JSON.stringify(agreed));
+    // Each check fires: a title and a time not the record's, a project and an unlinked record with no row, and a
+    // row on a contractor with no list. Then a list that did not load. Each arm is undone before the next.
+    await db.query('SAVEPOINT arm');
+    await db.query("UPDATE contractor_jobs_done SET title = 'غيره' WHERE legacy_job_id = $1", [`request:${hired}`]);
+    await db.query("UPDATE contractor_jobs_done SET completed_at = completed_at + interval '1 hour' WHERE account_id = $1 AND legacy_job_id = 'legacy:1'", [co]);
+    await db.query('DELETE FROM contractor_jobs_done WHERE legacy_job_id = $1', [`request:${unhired}`]);
+    await db.query("DELETE FROM contractor_jobs_done WHERE account_id = $1 AND legacy_job_id = 'legacy:2'", [co]);
+    await db.query("INSERT INTO contractor_jobs_done (account_id, legacy_job_id) VALUES ($1, 'legacy:1')", [ot]);
+    const faults = await l18();
+    const said = (re) => faults.detail.some((l) => re.test(l));
+    assert.deepEqual([faults.ok, said(/title is not its record's/), said(/time is not its record's/),
+      said(/a project its list names has no row/), said(/unlinked record 2 has no row/),
+      said(/neither a list nor a finished schedule explains/)], [false, true, true, true, true, true], JSON.stringify(faults));
+    await db.query('ROLLBACK TO SAVEPOINT arm');
+    await db.query('DELETE FROM migration_id_map WHERE entity = $1 AND source_path = $2', ['contractor_jobs_done', `users/${contractor}`]);
+    const unbooked = await l18();
+    assert.ok(!unbooked.ok && unbooked.detail.some((l) => /a completed-jobs list that did not load/.test(l)),
+      JSON.stringify(unbooked));
+    await db.query('ROLLBACK TO SAVEPOINT arm');
+    await db.query('INSERT INTO contractor_jobs_done (account_id, legacy_job_id) VALUES ($1, $2)',
+                   [co, `${customer}|2026-02-09 10:00:00.000`]);
+    const kept = await l18();
+    assert.equal(kept.ok, false, 'L18 passed a row that keeps a phone');
+    assert.ok(kept.detail.some((l) => /with a bar/.test(l)), JSON.stringify(kept.detail));
+    assert.ok(!JSON.stringify(kept.detail).includes(national), 'L18 printed the number it refuses');
+    // Whichever door wrote it: a run in which `jobs` did not run still has its keys checked.
+    const keysOnly = await jobsMatchSource.run({ sql: db, dir, ran: new Set(['plans']) });
+    assert.ok(!keysOnly.ok && keysOnly.detail.some((l) => /with a bar/.test(l)), JSON.stringify(keysOnly));
+    // A title that kept the number, and an empty one's that is not its project's first trade: each is not its
+    // record's, and neither is printed.
+    await db.query('ROLLBACK TO SAVEPOINT arm');
+    await db.query("UPDATE contractor_jobs_done SET title = $2 WHERE account_id = $1 AND legacy_job_id = 'legacy:4'",
+                   [co, `ترميم شامل، للتواصل 0${national}`]);
+    await db.query("UPDATE contractor_jobs_done SET title = 'مشروع' WHERE legacy_job_id = $1", [`request:${unhired}`]);
+    const titled = await l18();
+    assert.deepEqual([titled.ok, titled.detail.filter((l) => /title is not its record's/.test(l)).length], [false, 2],
+      JSON.stringify(titled));
+    assert.ok(!JSON.stringify(titled.detail).includes(national), 'L18 printed the number it refuses');
+  });
+});
+
+test('jobs: an export that holds no completed-jobs list loads none, counts every user document, and L18 passes, saying it counted none (LB-6e)', async (t) => {
+  if (needDb(t)) return;
+  await asPipeline(async () => {
+    const someone = await owner(++tag);
+    write('users', [{ path: `users/${someone}`, id: someone, data: { wasCustomer: true } }]);
+    const out = await jobs.run({ sql: db, dir, runId: await newRun('users'), log: () => {} });
+    assert.deepEqual([out.sourceRows, out.loaded, out.quarantined], [1, 0, 1], JSON.stringify(out));
+    const l18 = await jobsMatchSource.run({ sql: db, dir, ran: new Set(['jobs']) });
+    assert.deepEqual([l18.ok, l18.detail], [true, ['0 completed-jobs list(s) in the export, 0 row(s) checked']],
+      'an empty table its export explains is not a failure: ' + JSON.stringify(l18));
+  });
+});
+
+// THE TITLE RULE ON THE REAL LOADER (LB-6e; the reviewer's F1 and F5). Seven titles that hold a number —
+// the customer's, spaced four of the ways P1 could not read, and split by words; another person's, across a
+// newline; and an identity number, grouped — and three that keep their words: one of exactly 200
+// characters, one of 150 that takes 300 UTF-16 code units, and one with a quantity and a date. Each is
+// asserted by value, then L18 is shown to refuse, by value and without printing it, a title that kept one.
+test('jobs: a title holding a number in any spelling, or the customer\'s own however words split it, loads as «مشروع», registered without it; titles of 200 characters, of 150 in 300 code units, and with a quantity keep their words, uncut and unflagged; and L18 agrees, and refuses by value a title that kept the number (LB-6e)', async (t) => {
+  if (needDb(t)) return;
+  await asPipeline(async () => {
+    const customer = await owner(++tag), contractor = await owner(++tag), other = await owner(++tag);
+    const idOf = async (p) => (await db.query('SELECT id FROM accounts WHERE phone = $1', [p])).rows[0].id;
+    const co = await idOf(contractor);
+    await db.query('INSERT INTO contractor_profiles (account_id) VALUES ($1)', [co]);
+    const users = await newRun('users');
+    for (const p of [customer, contractor, other]) {
+      await db.query(`INSERT INTO migration_id_map (source_path, entity, entity_id, run_id) VALUES ($1, 'accounts', $2, $3)`,
+                     [`users/${p}`, await idOf(p), users]);
+    }
+    const n = customer.slice(4), o = other.slice(4);
+    const sep = (x, j) => `0${x.slice(0, 2)}${j}${x.slice(2, 5)}${j}${x.slice(5)}`;
+    const fullwidth = (s) => s.replace(/\d/g, (d) => String.fromCharCode(0xFF10 + Number(d)));
+    const id = '1' + '0'.repeat(8) + '1';
+    const titles = [
+      `ترميم، للتواصل ${sep(n, '\u00A0')}`,
+      `ترميم، للتواصل ${sep(n, '\u200F')}`,
+      `ترميم، للتواصل ${sep(n, '\u2013')}`,
+      `ترميم، للتواصل ${fullwidth('0' + n)}`,
+      `دهان، رقم 0${n.slice(0, 3)} البيت ${n.slice(3)}`,
+      `سباكة، اتصل على ${sep(o, '\n')}`,
+      `هوية ${id.slice(0, 4)} ${id.slice(4, 7)} ${id.slice(7)}`,
+      'ب'.repeat(200),
+      '🏠'.repeat(150),
+      'مساحة 500 متر مربع، التسليم 2026/03/01',
+    ];
+    write('users', [
+      { path: `users/${contractor}`, id: contractor, data: { wasCustomer: false, jobsDone: titles.map((title, i) => (
+        { id: `${customer}|2025-01-${10 + i} 10:00:00.000`, title, completedAt: '2026-01-05 09:00:00.000' })) } },
+      { path: `users/${customer}`, id: customer, data: { wasCustomer: true } },
+      { path: `users/${other}`, id: other, data: { wasCustomer: true } },
+    ]);
+    const out = await jobs.run({ sql: db, dir, runId: await newRun('users'), log: () => {} });
+    assert.deepEqual([out.sourceRows, out.loaded, out.quarantined], [3, 1, 2], JSON.stringify(out));
+    assert.equal(out.flags.get('field_truncated') ?? 0, 0, 'a title of 200 characters, or of 150 in 300 code units, was counted as cut');
+    const { rows } = await db.query('SELECT legacy_job_id, title FROM contractor_jobs_done WHERE account_id = $1', [co]);
+    const byKey = Object.fromEntries(rows.map((r) => [r.legacy_job_id, r.title]));
+    assert.deepEqual(titles.map((_, i) => byKey[`legacy:${i + 1}`]), [...Array(7).fill('مشروع'), ...titles.slice(7)],
+      'the seven holding a number withheld; the three others kept whole');
+    const { rows: every } = await db.query('SELECT legacy_job_id, title, legacy_date_text FROM contractor_jobs_done');
+    for (const x of [n, o]) {
+      assert.deepEqual(every.filter((r) => Object.values(r).some((v) => digitsOf(v).includes(x))), [], 'a number stayed');
+    }
+    const { rows: parked } = await db.query(
+      `SELECT split_part(source_path, '#', 2) AS at, coalesce(source_json::text, '') || ' ' || detail AS said
+         FROM migration_quarantine
+        WHERE collection = 'users' AND split_part(source_path, '#', 1) = $1 AND reason = 'job_title_withheld'`,
+      [`users/${contractor}`]);
+    assert.deepEqual(parked.map((r) => r.at).sort(), [1, 2, 3, 4, 5, 6, 7].map((i) => `jobsDone[${i}].title`).sort());
+    assert.ok(parked.every((r) => !digitsOf(r.said).includes(n) && !digitsOf(r.said).includes(o)), 'the register kept a number');
+
+    const l18 = () => jobsMatchSource.run({ sql: db, dir, ran: new Set(['jobs']) });
+    const agreed = await l18();
+    assert.deepEqual([agreed.ok, agreed.detail], [true, ['1 completed-jobs list(s) in the export, 10 row(s) checked']],
+      'L18 disagreed: ' + JSON.stringify(agreed));
+    await db.query('SAVEPOINT arm');
+    await db.query("UPDATE contractor_jobs_done SET title = $2 WHERE account_id = $1 AND legacy_job_id = 'legacy:10'",
+                   [co, `مساحة 500 متر، للتواصل ${sep(n, '\u00A0')}`]);
+    const kept = await l18();
+    assert.deepEqual([kept.ok, kept.detail.some((l) => /a job's title holds its customer's number/.test(l))], [false, true],
+      JSON.stringify(kept));
+    assert.ok(!kept.detail.some((l) => digitsOf(l).includes(n)), 'L18 printed the number it refuses');
+    await db.query('ROLLBACK TO SAVEPOINT arm');
+  });
 });

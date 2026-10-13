@@ -19,7 +19,8 @@
 
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { nationalsIn, lineHas, matcherFor, runsIn, foldArabic, redactNationals, SQL_NUMBER_PREFILTER, identitiesIn } from '../src/phone-identity.mjs';
+import { nationalsIn, lineHas, matcherFor, runsIn, foldArabic, redactNationals, SQL_NUMBER_PREFILTER, identitiesIn,
+  titleCarriesNumber, foldDigits, digitsOf } from '../src/phone-identity.mjs';
 
 const toArabic = (s) => s.replace(/\d/g, (d) => String.fromCharCode(0x0660 + Number(d)));
 const toPersian = (s) => s.replace(/\d/g, (d) => String.fromCharCode(0x06F0 + Number(d)));
@@ -268,5 +269,81 @@ describe('and an identity number is read the same way, and redaction searches un
     assert.equal(redactNationals(`أبو محمد و 0${N0}`).text, 'أبو محمد');
     assert.equal(redactNationals(`0${N0} و خالد`).text, 'خالد');
     assert.equal(redactNationals(`أبو محمد وخالد 0${N0}`).text, 'أبو محمد وخالد', 'a word that begins with و is a word');
+  });
+});
+
+// A COMPLETED JOB'S OLD TITLE IS READ WIDER THAN P1 (LB-6e; the reviewer's F1). P1's reading let a
+// customer's phone through a title in eighteen spellings, and the loader, L18, P1 and the round's own test
+// all agreed with it, being one detector. Each spelling here is one the reviewer's probe stored.
+describe("a completed job's title is read wider than P1: every spelling the reviewer found is a number", () => {
+  const sep = (n, j) => `0${n.slice(0, 2)}${j}${n.slice(2, 5)}${j}${n.slice(5)}`;
+  const fullwidth = (s) => s.replace(/\d/g, (d) => String.fromCharCode(0xFF10 + Number(d)));
+  const eighteen = (n) => [
+    sep(n, '\u00A0'), `+966\u00A0${n.slice(0, 2)}\u00A0${n.slice(2, 5)}\u00A0${n.slice(5)}`,
+    sep(n, '\u202F'), sep(n, '\u2009'), sep(n, '\u2007'),
+    sep(n, '\u200F'), sep(n, '\u200E'), sep(n, '\u061C'),
+    `0\u2066${n.slice(0, 2)}\u2069\u2066${n.slice(2, 5)}\u2069\u2066${n.slice(5)}\u2069`,
+    sep(n, '\u200B'), sep(n, '\u200C'),
+    sep(n, '\u2013'), sep(n, '\u2014'), sep(n, '\u2212'),
+    sep(n, '\n'), sep(n, '    '), fullwidth(`0${n}`), sep(n, '\u0640'),
+  ];
+
+  test('each of the eighteen, and the two P1 already caught, inside Arabic words', () => {
+    for (const n of NATIONALS) {
+      const all = [...eighteen(n), sep(n, ' '), sep(n, '-')];
+      assert.equal(all.length, 20);
+      for (const s of all) assert.equal(titleCarriesNumber(`ترميم شامل، للتواصل ${s} شكرا`), true, JSON.stringify(s));
+    }
+  });
+
+  test('and in circled or superscript digits, which only NFKC folds', () => {
+    const circled = (s) => s.replace(/\d/g, (d) => (d === '0' ? '\u24EA' : String.fromCharCode(0x245F + Number(d))));
+    const superscript = (s) => s.replace(/\d/g, (d) => '\u2070\u00B9\u00B2\u00B3\u2074\u2075\u2076\u2077\u2078\u2079'[Number(d)]);
+    for (const n of NATIONALS) {
+      for (const script of [circled, superscript]) assert.equal(titleCarriesNumber(`للتواصل ${script(`0${n}`)}`), true, n);
+    }
+    assert.equal(foldDigits(circled('0123') + superscript('4567')), '01234567');
+  });
+
+  test('a landline, a unified 9200 and a toll-free 800 number are phones too, however spaced', () => {
+    const z = (k) => '0'.repeat(k);
+    for (const s of [`011 ${z(3)} ${z(4)}`, `+966 11 ${z(3)} ${z(4)}`, `017\u00A0${z(3)}\u2013${z(4)}`,
+                     `9200 ${z(5)}`, `800 ${z(3)} ${z(4)}`]) {
+      assert.equal(titleCarriesNumber(`للتواصل ${s}`), true, s);
+    }
+  });
+
+  test('and spaced in Arabic-Indic and Persian digits', () => {
+    for (const n of NATIONALS) {
+      for (const script of [toArabic, toPersian]) assert.equal(titleCarriesNumber(`للتواصل ${script(sep(n, ' '))}`), true, n);
+    }
+  });
+
+  test('an identity number, unbroken, grouped, dashed or in Arabic-Indic digits, is one too', () => {
+    const id = '1' + '0'.repeat(8) + '1';
+    const grouped = `${id.slice(0, 4)} ${id.slice(4, 7)} ${id.slice(7)}`;
+    for (const s of [id, grouped, grouped.replace(/ /g, '-'), toArabic(grouped)]) {
+      assert.equal(titleCarriesNumber(`هوية ${s}`), true, s);
+    }
+  });
+
+  test("the record's own customer's number is found among the digits, however words split it, and only it", () => {
+    const [n, m] = NATIONALS;
+    const split = `رقم 0${n.slice(0, 3)} البيت ${n.slice(3)}`;
+    assert.equal(titleCarriesNumber(split), false, 'split by words, it is no number by its shape');
+    assert.equal(titleCarriesNumber(split, n), true);
+    assert.equal(titleCarriesNumber(split, m), false);
+  });
+
+  test('and a title with a quantity, a date, a price, a floor, emoji or no digit at all keeps its words', () => {
+    for (const s of ['ترميم الواجهة', 'مساحة 500 متر مربع', 'التسليم 2026/03/01', 'السعر 45 ألف', 'الدور 3 شقة 12',
+                     '🏠'.repeat(150)]) {
+      assert.equal(titleCarriesNumber(s), false, s);
+    }
+  });
+
+  test("the fold reads every script's digits, and digitsOf keeps nothing else", () => {
+    assert.equal(foldDigits('١٢٣ ۴۵۶ １２３ ०१२'), '123 456 123 012');
+    assert.equal(digitsOf('٠٥ 00\u00A0١٨٥ و ２'), '05001852');
   });
 });
