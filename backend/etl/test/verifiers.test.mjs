@@ -313,33 +313,65 @@ describe('T — the live trigger list is held to the plan the loaders declare', 
   // trigger, `transitions.mjs` and the migrations test both learned the fifth,
   // and a dry load refused to commit over a table the ETL had already written
   // down as never loaded.
-  const triggers = (tables) => ({
+  const triggers = (tables, named = []) => ({
     query: async () => ({
-      rows: tables.map((t) => ({
-        tbl: t, tgname: `${t}_moves`,
-        def: `CREATE TRIGGER ${t}_moves AFTER UPDATE OF status ON public.${t} `
+      rows: [...tables.map((t) => [t, `${t}_moves`]), ...named].map(([t, tg]) => ({
+        tbl: t, tgname: tg,
+        def: `CREATE TRIGGER ${tg} AFTER UPDATE OF status ON public.${t} `
           + 'FOR EACH ROW EXECUTE FUNCTION f()',
       })),
     }),
   });
   // `uploads` since 0304 (`uploads_held_stays`), named in transitions.mjs as never loaded.
   const PLANNED = ['applications', 'messages', 'plan_stages', 'reviews', 'sessions', 'uploads'];
+  // `accounts` since 0318, excused BY NAME in transitions.mjs (`NO_TRANSITION`). This stub left it
+  // out, so T refused every full load over it and stayed green here (LB-6f).
+  const EXCUSED = [['accounts', 'accounts_poster_first_name']];
 
-  test('the tables the plan names pass', async () => {
-    const r = await triggersAsExpected.run({ sql: triggers(PLANNED) });
+  test('the tables the plan names pass, with the trigger excused by name', async () => {
+    const r = await triggersAsExpected.run({ sql: triggers(PLANNED, EXCUSED) });
     assert.equal(r.ok, true, (r.detail ?? []).join('; '));
+    assert.deepEqual(r.counts, { updateOnly: 7, excused: 1 });
   });
 
   test('one no loader plans for fails, and is named', async () => {
-    const r = await triggersAsExpected.run({ sql: triggers([...PLANNED, 'widgets']) });
+    const r = await triggersAsExpected.run({ sql: triggers([...PLANNED, 'widgets'], EXCUSED) });
     assert.equal(r.ok, false);
     assert.match(r.detail[0], /^widgets gained an UPDATE-only trigger/);
   });
 
   test('and a planned one that is gone fails too', async () => {
-    const r = await triggersAsExpected.run({ sql: triggers(PLANNED.filter((t) => t !== 'sessions')) });
+    const r = await triggersAsExpected.run({ sql: triggers(PLANNED.filter((t) => t !== 'sessions'), EXCUSED) });
     assert.equal(r.ok, false);
     assert.match(r.detail[0], /^sessions no longer has one/);
+  });
+
+  test('an exemption is a trigger\'s, not its table\'s: a second on the same table fails, named', async () => {
+    const r = await triggersAsExpected.run({ sql: triggers(PLANNED, [...EXCUSED, ['accounts', 'accounts_renamed']]) });
+    assert.equal(r.ok, false);
+    assert.match(r.detail[0], /^accounts gained an UPDATE-only trigger/);
+  });
+
+  test('and an exemption whose trigger is gone fails, named — with its table gone, or holding another', async () => {
+    for (const named of [[], [['accounts', 'accounts_renamed']]]) {
+      const r = await triggersAsExpected.run({ sql: triggers(PLANNED, named) });
+      assert.equal(r.ok, false);
+      assert.match(r.detail.join('\n'),
+        /^accounts\.accounts_poster_first_name is excused in transitions\.mjs, but the database has no such UPDATE-only trigger$/m,
+        JSON.stringify(named));
+      // What it excused is what matched, not what transitions.mjs declares (the reviewer's R1).
+      assert.deepEqual(r.counts, { updateOnly: 6 + named.length, excused: 0 }, JSON.stringify(named));
+    }
+  });
+
+  test('and only transitions.mjs\'s own entries: a table or a trigger named like what every object inherits is not excused', async () => {
+    // `in` would excuse both: `constructor.name` is on every object, `toString` on every entry (the reviewer's R3).
+    for (const [tbl, tg] of [['constructor', 'name'], ['accounts', 'toString']]) {
+      const r = await triggersAsExpected.run({ sql: triggers(PLANNED, [...EXCUSED, [tbl, tg]]) });
+      assert.equal(r.ok, false, `${tbl}.${tg}`);
+      assert.match(r.detail[0], new RegExp(`^${tbl} gained an UPDATE-only trigger`));
+      assert.deepEqual(r.counts, { updateOnly: 8, excused: 1 }, `${tbl}.${tg}`);
+    }
   });
 });
 

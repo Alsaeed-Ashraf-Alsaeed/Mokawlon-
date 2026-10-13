@@ -29,6 +29,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { triggersAsExpected } from '../src/verifiers.mjs';
 import pg from 'pg';
 import * as plans from '../src/load/plans.mjs';
 import * as jobs from '../src/load/jobs.mjs';
@@ -243,6 +244,16 @@ async function asPipeline(body) {
 const one = async (sql, p = []) => (await db.query(sql, p)).rows[0];
 
 // ---------------------------------------------------------------------------
+
+// T ON THE SCHEMA THE MIGRATIONS BUILD (LB-6f). T refuses a load's commit, and its own tests feed it a
+// stub: from 0318 it refused every full load over `accounts`, whose one UPDATE-only trigger
+// `transitions.mjs` excuses by name, and nothing ran it against the real trigger list. This does.
+test('T: the migrated schema\'s UPDATE-only triggers are the ones the ETL plans for, the one excused by name included', async (t) => {
+  if (needDb(t)) return;
+  const r = await triggersAsExpected.run({ sql: db });
+  assert.deepEqual([r.ok, r.detail], [true, []], 'T refuses the schema the migrations build: ' + JSON.stringify(r));
+  assert.deepEqual(r.counts, { updateOnly: 7, excused: 1 }, 'the seven, one of them excused by name');
+});
 
 test('the acceptance survives the load, which is the whole order', async (t) => {
   if (needDb(t)) return;

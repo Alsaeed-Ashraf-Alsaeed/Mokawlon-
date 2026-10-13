@@ -1171,6 +1171,16 @@ first ETL run.
   app's column INSERT on the same three, which today fails only at row security
   because `account_id` and `legacy_job_id` have no default and no grant; 0180's
   `app_write_surface` row and its reason move with them.
+- **Verifier T plans per table, and reads only the triggers written `UPDATE OF` (LB-6f,
+  carried).** The loaders' `TRANSITIONS`, `NOT_YET_LOADED` and the migrations' text parse
+  in `backend/etl/test/loaders.test.mjs` key the plan by table, so a second `UPDATE OF`
+  trigger on a planned table passes both witnesses; only `NO_TRANSITION` is keyed by table
+  and trigger. And T's set is the triggers written `UPDATE OF` and not `INSERT`: the
+  catalogue's own set of triggers that fire on UPDATE and never on INSERT is larger,
+  thirty-seven at 0330 by the reviewer's count, and a transition written with `WHEN` alone
+  is outside T. None of the others is a load hazard today, by its reading. One batch fixes
+  both: plan per trigger in both witnesses, and say what the set is in T's count and its
+  comment (mokawlon-2a's reviewer, LB-6f F1 and F2).
 - **An owner's lists stop at fifty.** G12 (`myProperties`), H9 (`myListings`)
   and I8 (`myAds`) return the newest fifty and take no cursor, where Firebase
   paged «إعلاناتي» (`fetchByOwner`, `startAfter`). An owner with more than fifty

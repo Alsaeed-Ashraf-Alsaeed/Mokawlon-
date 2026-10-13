@@ -54,7 +54,8 @@
 // `status`/`note` do not.
 // UPDATE-ONLY TRIGGERS WITH NO TRANSITION TO PRESENT, each with the reason — keyed by table AND
 // trigger, so a second such trigger on the same table is not excused by the first.
-// `test/loaders.test.mjs` refuses an entry the migrations no longer declare.
+// `test/loaders.test.mjs` refuses an entry the migrations no longer declare, and verifier T one the
+// live trigger list no longer holds.
 export const NO_TRANSITION = {
   accounts: {
     accounts_poster_first_name: 'it copies a renamed account\'s first name onto the account\'s projects '
