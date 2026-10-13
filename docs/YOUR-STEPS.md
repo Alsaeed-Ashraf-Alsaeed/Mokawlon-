@@ -1,5 +1,26 @@
 # YOUR-STEPS — what only you can do
 
+## Answered on 13 and 14 October 2026
+
+Four items, put to you in conversation while building SBC-1 (the Saudi Business Center's seal) and PP-1
+(the privacy policy), and two the session decided, yours to overturn. Two need saying:
+- After your answer on the policy's list, I told you that editing the policy would ask every user to accept
+  it again. That was not so: nobody has accepted any version — production never recorded consent, the data
+  load brings none over, and no screen asks yet.
+- The location item was put twice. The first time I said the website reads the device's location when
+  «موقعي الحالي» is tapped; that was only true on iPhones, because the site's own `Permissions-Policy` blocks
+  it in Chromium (Android, Chrome, Edge, Samsung Internet), measured. You answered "keep it, say so in the
+  policy"; told what is so, you answered again, and that answer is the one built.
+
+| item | your answer | what happens |
+|---|---|---|
+| the Saudi Business Center's «متجر موثّق» seal, certificate 0000334048 for mokawlon.com | **"we must add it"** | built in SBC-1: the site shows the centre's own frame, bottom-left, and the app's profile screen has a row that opens the same page. No script of the centre's runs on the site. |
+| the policy's closed list of who data reaches («حصرًا»), which named neither the seal's page nor Mapbox | **add both** | built in PP-1: one line each. A clause naming Google, for fonts the seal's page loaded on 13 October, came out before release: the centre's page stopped loading them on the 14th. |
+| «موقعي الحالي» on the site's map and listing form, which reads the device's location; the app never does, and the policy said we never read it | **make it work everywhere** | built in PP-1: the header lets the site's own pages ask, with no frame given it; the browser still asks the visitor first; the policy says so, and «آخر تحديث» is 14 October 2026. On the map the button sits mostly under Mapbox's zoom control, an older fault, to be fixed next. |
+| the seal on the live site, mokawlon.com, as well as the new version | **"add the badge to both"** | to be ported to `main`, which mokawlon.com is built from, with the policy edit, in the same review round. Deploying it waits for your word. |
+| *the session's:* the seal on the moderators' console and the full-screen map | — | **not shown there.** Nobody in the console needs a trust badge, and it keeps a third party's frame off it. On the map, the badge's corner is the listing sheet's at every rest, and the sheet cannot give up the badge's width on a phone. Every other page shows it. |
+| *the session's:* when the seal ships | — | **with the policy edit, in one push**, because the policy's list is closed and the seal's page is a party the old list did not name (the reviewer's S6). |
+
 ## Answered on 13 October 2026
 
 Three items, put to you in conversation while building LB-6e; the third after the reviewer's audit.

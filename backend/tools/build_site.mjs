@@ -5,6 +5,11 @@
 //
 // Run:  node backend/tools/build_site.mjs
 // Then: firebase deploy --only hosting --project mokawlon-2c4da
+// Check: node backend/tools/build_site.mjs --check — writes nothing, and exits 1 naming any page on disk
+//        that is not what this script builds. The website's tests run it, so a page edited by hand, or
+//        a Dart edit nobody rebuilt, fails there. Both happened: the privacy page drifted from the app's
+//        text, and the support page's complaints section (REGA, 7 September 2026) was written into the
+//        HTML and never here, so the next run of this script deleted it.
 //
 // ## Why the privacy page is generated rather than written
 //
@@ -170,6 +175,17 @@ ${phones}${email}
   <span class="value" style="direction:rtl;">${escape(APP_NAME)}</span>
 </div>
 
+<h2 style="font-size:18px;margin:28px 0 4px;">تقديم شكوى</h2>
+<p style="margin:0;color:#444;">
+الشكوى الرسمية تُقيَّد في سجل الشكاوى ويصدر لها <strong>رقم قيد</strong> و<strong>تاريخ قيد</strong>
+فور إرسالها، وتُعالَج وفق إجراءات ومدد معلنة، ويمكنك متابعة حالتها في أي وقت. لا يلزم أن يكون
+لديك حساب. من داخل التطبيق: حسابي ← الشكاوى. ومن الموقع:
+<a href="https://mokawlon.com/complaints">تقديم شكوى</a>
+أو <a href="https://mokawlon.com/complaints/track">متابعة شكوى</a>.
+ولك في كل وقت الحق في التقدم بشكواك مباشرة إلى الهيئة العامة للعقار على الرقم الموحد
+<span dir="ltr">19911</span> أو عبر <a href="https://rega.gov.sa">rega.gov.sa</a>.
+</p>
+
 <h2 style="font-size:18px;margin:28px 0 4px;">الإبلاغ عن محتوى مخالف</h2>
 <p style="margin:0;color:#444;">
 يمكن الإبلاغ عن أي محتوى أو حساب من داخل التطبيق عبر زر (⋮) الظاهر على الملف
@@ -184,14 +200,29 @@ ${phones}${email}
 مراسلة الدعم.
 </p>
 
-<p style="margin:28px 0 0;"><a href="/privacy/">سياسة الخصوصية</a></p>
+<p style="margin:28px 0 0;">
+  <a href="/privacy/">سياسة الخصوصية</a>
+  &nbsp;·&nbsp;
+  <a href="https://mokawlon.com/complaints">تقديم شكوى</a>
+</p>
 `);
 }
 
 // ------------------------------------------------------------------ write
 
+const CHECK = process.argv.includes('--check');
+let drifted = 0;
+
 function emit(relPath, html) {
   const full = join(ROOT, relPath);
+  if (CHECK) {
+    let onDisk = null;
+    try { onDisk = readFileSync(full, 'utf8'); } catch { /* absent counts as drift */ }
+    if (onDisk === html) { console.log(`same ${relPath}`); return; }
+    drifted++;
+    console.log(`DRIFT ${relPath}: not what this script builds; run it without --check and commit the result`);
+    return;
+  }
   mkdirSync(dirname(full), {recursive: true});
   writeFileSync(full, html, 'utf8');
   console.log(`wrote ${relPath} (${html.length} bytes)`);
@@ -199,6 +230,7 @@ function emit(relPath, html) {
 
 emit('site/privacy/index.html', privacyPage());
 emit('site/support/index.html', supportPage());
+if (CHECK && drifted) process.exit(1);
 
 if (!SUPPORT_EMAIL) {
   console.warn(

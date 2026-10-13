@@ -13,7 +13,7 @@
 
 import { test, before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import pg from 'pg';
@@ -21,6 +21,14 @@ import { databaseUrl } from './database-url.mjs';
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 const read = (p) => readFileSync(join(REPO, p), 'utf8');
+// Every statement after 0170's that publishes a version of either text, in migration order. Found by the
+// version's value, not by how the statement is spelled; comments are stripped first, so a migration that
+// only mentions a version runs nothing.
+const VERSION = /(?:terms|privacy)-[0-9a-f]{12}/;
+const laterPublications = () => readdirSync(join(REPO, 'backend/db/migrations'))
+  .filter((f) => /^\d{4}_.+\.sql$/.test(f) && f > '0170_config.sql').sort()
+  .flatMap((f) => read(`backend/db/migrations/${f}`).replace(/--[^\n]*/g, '').split(';')
+    .filter((s) => VERSION.test(s)).map((s) => `${s.trim()};`));
 
 let db, app, a, b, city;
 before(async () => {
@@ -564,6 +572,9 @@ describe('consent is recorded by the platform, to the texts it published', () =>
     assert.ok(seed, 'the migration no longer seeds the published legal versions');
     await db.query("DELETE FROM app_config WHERE key = 'legal'");
     await db.query(seed[0]);
+    // And every later publication, in order: a text that changes moves its version in a migration of its
+    // own (0330 was the first), and the seed alone would put back a version no text has any more.
+    for (const statement of laterPublications()) await db.query(statement);
   });
 
   const asUser = async (id, sql, params = []) => {

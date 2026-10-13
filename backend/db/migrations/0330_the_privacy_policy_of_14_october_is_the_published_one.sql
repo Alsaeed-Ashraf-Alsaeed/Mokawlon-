@@ -1,0 +1,17 @@
+-- منصة مقاولون — the privacy policy of 14 October 2026 is the published one.
+-- © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+-- المؤلف: السيد بدير
+--
+-- Batch PP-1. The policy now names Mapbox and the Saudi Business Center among the parties a visit reaches,
+-- and it says the website reads the device's location on «موقعي الحالي» when the visitor allows it (owner,
+-- 13 and 14 October 2026). A published version is a
+-- fingerprint of its text (0170), and the text moved, so the version moves with it; otherwise a screen
+-- showing the new text would name a version `account_record_consent` refuses as not the published one.
+--
+-- Nobody has accepted the old version. Production never recorded consent, the ETL loads none, and no route
+-- or screen records one yet, so no acceptance is left pointing at words nobody is shown any more, and nobody
+-- is asked twice. The terms are unchanged.
+--
+-- 0170_config.test.mjs replays this statement after 0170's seed, and holds the result to the fingerprint of
+-- the generated copy, which the website's drift test holds to the app's text.
+UPDATE app_config SET value = jsonb_set(value, '{privacy}', '"privacy-922b6304ba05"') WHERE key = 'legal';

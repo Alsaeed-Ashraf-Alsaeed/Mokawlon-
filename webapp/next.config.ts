@@ -88,10 +88,15 @@ const nextConfig: NextConfig = {
           { key: "X-Frame-Options", value: "DENY" },
           { key: "X-Content-Type-Options", value: "nosniff" },
           { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
-          // No page here needs a camera, a microphone or a location.
+          // No page needs a camera or a microphone. The device's location only for the site's own
+          // pages, for «موقعي الحالي» on the map and the listing form, where the browser still asks
+          // first; no frame gets it, the Saudi Business Center's seal included. It was
+          // `geolocation=()`, which Chromium enforces and WebKit does not, so the button read the
+          // location on an iPhone and did nothing on Android. The owner chose to make it work
+          // everywhere and say so in the privacy policy (14 October 2026).
           {
             key: "Permissions-Policy",
-            value: "camera=(), microphone=(), geolocation=(), interest-cohort=()",
+            value: "camera=(), microphone=(), geolocation=(self), interest-cohort=()",
           },
           // HSTS. Caddy serves HTTPS only, so this costs nothing and closes
           // the first-visit downgrade window.
