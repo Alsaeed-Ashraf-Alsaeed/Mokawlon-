@@ -1005,7 +1005,14 @@ first ETL run.
   to both parties, and E3 hands a contractor who accepts again the acceptance
   already made, which `plan_accept` keeps; the app's new build maps them and
   prints none, and every other door that reads the acceptance asks only whether
-  there is one. An account's `verified_at` is its request's decision time
+  there is one. A schedule the load finds paid in full on a project its document
+  left in progress finishes there, with its hire and its request (LB-6d;
+  YOUR-STEPS, 12 October), at its last payment, the latest milestone time, and
+  at the stand-in when no payment reads (0329): E1 serves the schedule's
+  `completedAt`, the hires view the hire's and the request's own read the
+  request's, which no screen prints yet, and the contractor's completed job
+  counts in C2's `jobsDoneCount`, which serves no time. An account's `verified_at`
+  is its request's decision time
   (`trg_verification_badge`), which is the submission time when the decision
   has none that reads, and the stand-in when neither does (LB-2a); B1 serves it
   to the account (`verifiedAt`), and neither client reads it there yet. Nothing
@@ -1015,7 +1022,7 @@ first ETL run.
   one never was, at the stand-in or not. A legacy comment with no readable date
   loads with no time at all (NULL, which its column allows), and nothing reads
   it. These readers are named as found on 11 and 12 October (mokawlon-2a's
-  reviewer, L3, D1 and D2; LB-6a; LB-6b; LB-6c); the build finds them from
+  reviewer, L3, D1 and D2; LB-6a; LB-6b; LB-6c; LB-6d); the build finds them from
   core's serializers and from every SQL
   function and view that returns or publishes a column in the set, not from this
   sentence. And a value computed from the stand-in is the stand-in too. The
@@ -1028,7 +1035,7 @@ first ETL run.
   session by the owner on 11 October (YOUR-STEPS): a screen prints no date for
   the stand-in. It is built once, in core, over every field the sweep finds and
   every value computed from one, after the loaders' last stand-ins land —
-  LB-6c's, and the completion times a loaded schedule takes (below) — and it
+  LB-6c's, and LB-6d's, a finished schedule's (0329) — and it
   lands before `publicReadsFrom` is set to postgres and before the app's new
   build ships. (mokawlon-2a's reviewer, B2, B6 and B7.)
 - **Load-stoppers in the personal records' loaders (LB-6b, carried).** Sixteen
@@ -1061,25 +1068,59 @@ first ETL run.
   key on these loaders' tables — and each parked or repaired, as LB-6b parked
   the push meter's unreadable day and count, in a batch of their own before
   the load runs on real data.
-- **A schedule the load completes takes the load's clock (LB-6c, carried).**
-  When the milestones a schedule's document marks paid finish it,
-  `plan_recount` — which `plan_totals` fires on the loader's writes, with no
-  `app_is_etl()` bypass — stamps `now()`, the load's one instant, as the
-  schedule's `completed_at`, the hire's `completed_at`, the request's
-  `completed_at` as it moves the request from `inProgress` to `completed`, and
-  the contractor's `contractor_jobs_done` row. mokawlon-2a's reviewer measured
-  it on a fully paid, accepted schedule whose last payment is dated: each was
-  `now()` (R4). E1, the hires view and the request's own read serve
-  `completedAt`, which no screen prints yet, and a screen that did would print
-  the migration's day as when the work finished. And L3 compares a request's
-  status with its document, so a request the load completes reads `completed`
-  where its document said `inProgress`, which by reading, not measured, refuses
-  the load. No document reaches it today: the export holds no approved
-  application, so every schedule parks on `plan_no_hire`. The repair reaches the
-  requests, the hires and the completed-jobs count, so it is a batch of its own:
-  date a completion the load makes by the last paid milestone's readable
-  `updatedAt`, else the stand-in, flagged, and decide whether the load may
-  complete a request its document left in progress.
+- **A contractor's completed jobs in Firebase are not loaded (LB-6d, carried).**
+  `jobsDone`, the list `recordCompletedJob` writes onto a contractor's document
+  when a project finishes (`{id, title, completedAt}`, which 0030's ledger maps
+  to `contractor_jobs_done`), has no loader: no loader names that table among
+  its targets. 0040's header says the ETL rewrites those ids through `job_key`
+  wherever it can resolve the request; no code does. So C2's `jobsDoneCount`
+  starts from the jobs the load itself finishes (LB-6d), where Firebase showed
+  the list's length. Loading it asks a disclosure question first: an id is
+  `{customerPhone}|{serviceDate}`, so one whose request does not resolve would
+  put a customer's number into a table every reader may read (its policy is
+  `USING (true)`). Its own batch: each id through `job_key` where the request
+  resolves, a decision on the rest, each job dated by its `completedAt`, and
+  the job the load finishes through a schedule counted once beside it.
+- **No verifier compares a loaded schedule with its document.** L3 compares a
+  request's status, and expects `completed` of one its schedule finished
+  (LB-6d). Nothing compares a schedule's milestones — their statuses, amounts
+  and times — its acceptance or its finish with the agreement document: the
+  plans loader is held by `load-plans.test.mjs` alone. A verifier of its own
+  lands with the next change to that loader.
+- **A contractor's rating times take the load's clock (LB-6d, carried).**
+  `trg_reviews_aggregate` recomputes a contractor's rating on every review
+  write and stamps `rating_updated_at` with `now()`, with no `app_is_etl()`
+  exemption, so every contractor the reviews loader writes a review for
+  carries the load's one instant there. Firebase's `ratingUpdatedAt`, which
+  `onReviewWritten` wrote at each review, is not loaded; 0070's comment on the
+  first body, and `trg_verification_badge`'s list of the `now()` writers, say
+  the source has no rating timestamp, and both are wrong. The criteria
+  averages take the same instant: `contractor_criteria_avg.updated_at`
+  defaults to `now()`, and neither the contractors loader, which inserts the
+  averages it carries, nor `trg_reviews_aggregate` and
+  `trg_review_criteria_touch`, which delete and re-insert them, names it.
+  Nothing reads either column — no core query, route, client, view, function
+  or index — so nothing shows them; a first reader takes the latest review's
+  time on the load's path instead, as 0329 does for a finished schedule. Found
+  by the sweep of what the load's writes stamp through triggers (LB-6d): every
+  function a trigger reaches, plpgsql and sql, with comments stripped, whose
+  body reads the clock — 38 chains, none more than three calls deep, none
+  through `EXECUTE` — and every clock default of a row those functions insert
+  without naming it. Where the trigger function has no `app_is_etl()` in its
+  code, five functions read the clock: this one; `plan_recount`, through
+  `plan_totals` (0329); `row_arrival`, which stamps a row's arrival in this
+  database and has no bypass on purpose; `trg_verification_badge`, whose
+  `now()` needs a verified request with no decision time, which
+  `verification_requests_check` refuses; and `account_is_suspended`, which
+  asks whether an owner is suspended now, to set a row's visibility, and
+  stamps nothing. Of the defaults those functions leave, this table's is the
+  only one the load reaches: the others are left by functions that return
+  first under it, or, `outbox.created_at`, by `outbox_emit`, whose one trigger
+  caller, `trg_notifications_emit`, does, and whose other callers no loader
+  calls. `trg_application_approval` guards only the rivals' rejection; its
+  clock reads need an approved quote with no decision time, which
+  `applications_check2` refuses, or a quote moved off approved, which the
+  loader never does.
 - **An owner's lists stop at fifty.** G12 (`myProperties`), H9 (`myListings`)
   and I8 (`myAds`) return the newest fifty and take no cursor, where Firebase
   paged «إعلاناتي» (`fetchByOwner`, `startAfter`). An owner with more than fifty
