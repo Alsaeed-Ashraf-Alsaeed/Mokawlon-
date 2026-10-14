@@ -144,6 +144,8 @@ describe("the Saudi Business Center's seal", () => {
     expect(html).toMatch(/<noscript><iframe [^>]*><\/iframe><\/noscript><\/div>$/);
     const frame = frames[0];
     expect(frame).toContain(`src="${sealFrameUrl("ar").replaceAll("&", "&amp;")}"`);
+    // What a screen reader announces for it, written out.
+    expect(frame).toContain('title="ختم التوثيق من المركز السعودي للتنافسية والأعمال"');
     // Measured by the reviewer: without allow-same-origin every resize arrives from origin null.
     expect(frame).toContain('sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox"');
     expect(frame).toContain('referrerPolicy="strict-origin-when-cross-origin"');
