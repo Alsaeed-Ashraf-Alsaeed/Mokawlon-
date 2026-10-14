@@ -179,7 +179,9 @@ const SHARED_DIRECTIVES = [
   "connect-src 'self' https://*.googleapis.com https://*.firebaseio.com wss://*.firebaseio.com https://*.cloudfunctions.net https://*.run.app https://securetoken.googleapis.com https://api.mapbox.com https://events.mapbox.com https://*.tiles.mapbox.com",
   "worker-src 'self' blob:",
   "child-src 'self' blob:",
-  "frame-src 'self' https://*.firebaseapp.com",
+  // The Saudi Business Center's seal is a frame of the centre's page (`@/lib/sbcSeal`): a frame, not a
+  // script, so script-src gains nothing, and of the centre's host only the seal's path, /EAuthSealApi/.
+  "frame-src 'self' https://*.firebaseapp.com https://eauthenticate.saudibusiness.gov.sa/EAuthSealApi/",
   "object-src 'none'",
   "base-uri 'self'",
   "form-action 'self'",

@@ -8,6 +8,7 @@ import { RouteProgress } from "@/components/nav/RouteProgress";
 import { PageTransition } from "@/components/nav/PageTransition";
 import { SiteHeader } from "@/components/SiteHeader";
 import { SiteFooter } from "@/components/SiteFooter";
+import { SbcSeal } from "@/components/SbcSeal";
 import "./globals.css";
 
 /**
@@ -113,6 +114,10 @@ export default function RootLayout({
           <PageTransition>{children}</PageTransition>
         </div>
         <SiteFooter />
+        {/* The Saudi Business Center's «متجر موثّق» seal, which the owner must show (13 October 2026):
+            fixed bottom-left, as the centre's embed places it, on every page but the two
+            SBC_SEAL_HIDDEN_ON names; the footer keeps the end of each page clear of it. */}
+        <SbcSeal />
       </body>
     </html>
   );
