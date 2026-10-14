@@ -33,10 +33,20 @@ if [ -t 0 ]; then REFS=""; else REFS=$(cat); fi
 # THIS FILE'S OWN DIRECTORY, before the `cd` below. `.git/hooks` holds a link to it, and every worktree of
 # this clone shares that link, so the tree being pushed is not always the tree this file is in: a push of
 # `main` from a worktree on main runs it with `$0` naming the link. main's layout needs the scanner that
-# lives beside this file, not in the pushed tree.
-self="$0"; if [ -L "$self" ]; then self="$(dirname "$self")/$(readlink "$self")"; fi
+# lives beside this file, not in the pushed tree. A link may name its target relative to itself, as
+# `.git/hooks` does, or absolutely.
+self="$0"
+if [ -L "$self" ]; then t="$(readlink "$self")"; case "$t" in /*) self="$t" ;; *) self="$(dirname "$self")/$t" ;; esac; fi
 HOOK_DIR="$(cd "$(dirname "$self")" && pwd)"
 cd "$(git rev-parse --show-toplevel)"
+# GIT'S OWN VARIABLES, NOT THE CHECKS'. git exports GIT_DIR to a hook, and from a linked worktree — and every
+# push of main is from one — it is that worktree's git directory, absolute. Every tool below that runs git
+# of its own inherits it: Flutter reads its SDK's version with `git` in its own checkout, read this
+# repository instead, called itself 0.0.0-unknown, and `flutter analyze` refused main's first push through
+# this hook. From the primary worktree git exports none, which is why backend-migration's pushes passed.
+# Measured with a probe hook, 14 October 2026. From here on the working tree is the cwd, so git finds the
+# same repository without them.
+unset GIT_DIR GIT_WORK_TREE
 fail=0
 # `mktemp`, not a fixed path: more than one agent works in this repository at
 # once, and a shared log means the failure you read may not be the failure your
