@@ -102,8 +102,9 @@ No domain: it builds the image locally, ships it over SSH, replaces the
 container, copies the service account again, and health-checks; nothing else on
 the server changes. The tag keeps the running image under a name of its own,
 because loading the new one takes `mokawlon-web:ksa` from it. Going back is the
-script's own `docker run` line with the rollback tag in place of
-`mokawlon-web:ksa` — written down, not yet run.
+script's own two lines with the rollback tag in place of `mokawlon-web:ksa`:
+`docker rm -f mokawlon`, since the name is taken, then its `docker run` —
+written down, not yet run.
 
 With a domain — `tools/deploy-ksa.sh root@130.94.59.228 mokawlon.com` — it also
 installs Caddy, **rewrites `/etc/caddy/Caddyfile`** and restarts it. That is the
@@ -206,7 +207,9 @@ config, and neither announced itself as broken.
 standalone Next server does not either. The homepage was going out as 206 KB
 of HTML that gzips to 28 KB — about seven times the bytes, on a market that is
 mostly mobile. `encode zstd gzip` in the apex block fixed it; full page load
-went from 0.98 s to 0.64 s. It is in `deploy-ksa.sh`, so a redeploy keeps it.
+went from 0.98 s to 0.64 s. It lives in the server's Caddyfile: the domain
+form of `deploy-ksa.sh` writes the file with it, and a redeploy, which leaves
+the file alone, keeps it.
 
 **The build had no database.** `next build` prerenders every page that
 declares `revalidate`, and the Docker build had no Firebase credentials, so
