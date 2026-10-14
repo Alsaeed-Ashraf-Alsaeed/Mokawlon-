@@ -85,12 +85,33 @@ Caddy, so the app is never exposed without TLS in front of it.
 
 ## Deploying
 
+**Production is built from `main`, not from this branch.** mokawlon.com runs
+`main`'s site, deployed with `main`'s own `tools/deploy-ksa.sh` from a checkout
+of `main`. The copy here, `backend/tools/deploy-ksa.sh`, builds this branch's
+`webapp/` — the new version — so pointing it at the server would put the new
+version in front of every visitor.
+
+A redeploy, which is every deploy after the first, from `main`'s checkout:
+
 ```bash
-backend/tools/deploy-ksa.sh root@130.94.59.228 mokawlon.com
+ssh root@130.94.59.228 'docker tag mokawlon-web:ksa mokawlon-web:rollback-<date>'
+tools/deploy-ksa.sh root@130.94.59.228
 ```
 
-Builds the image locally, ships it over SSH, runs it, installs Caddy, and
-health-checks. Safe to re-run; it replaces the container and leaves the rest.
+No domain: it builds the image locally, ships it over SSH, replaces the
+container, copies the service account again, and health-checks; nothing else on
+the server changes. The tag keeps the running image under a name of its own,
+because loading the new one takes `mokawlon-web:ksa` from it. Going back is the
+script's own `docker run` line with the rollback tag in place of
+`mokawlon-web:ksa` — written down, not yet run.
+
+With a domain — `tools/deploy-ksa.sh root@130.94.59.228 mokawlon.com` — it also
+installs Caddy, **rewrites `/etc/caddy/Caddyfile`** and restarts it. That is the
+first install, or a deliberate change to the proxy, not a redeploy.
+
+Last deploy: 14 October 2026, 09:27 UTC, without the domain, on the owner's
+word — the seal and the privacy policy of that day. The image it replaced is on
+the server as `mokawlon-web:rollback-2026-10-14`.
 
 Four things in it that are load-bearing:
 
