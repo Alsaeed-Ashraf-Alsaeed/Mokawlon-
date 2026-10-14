@@ -30,6 +30,12 @@ set -euo pipefail
 # does: without it, the hook hangs on a terminal and the first thing anybody
 # learns about it is that it hangs.
 if [ -t 0 ]; then REFS=""; else REFS=$(cat); fi
+# THIS FILE'S OWN DIRECTORY, before the `cd` below. `.git/hooks` holds a link to it, and every worktree of
+# this clone shares that link, so the tree being pushed is not always the tree this file is in: a push of
+# `main` from a worktree on main runs it with `$0` naming the link. main's layout needs the scanner that
+# lives beside this file, not in the pushed tree.
+self="$0"; if [ -L "$self" ]; then self="$(dirname "$self")/$(readlink "$self")"; fi
+HOOK_DIR="$(cd "$(dirname "$self")" && pwd)"
 cd "$(git rev-parse --show-toplevel)"
 fail=0
 # `mktemp`, not a fixed path: more than one agent works in this repository at
@@ -51,6 +57,46 @@ echo "pre-push:"
 run "webapp typecheck"    sh -c 'cd webapp && npx --no-install tsc --noEmit'
 run "webapp tests"        sh -c 'cd webapp && npm test --silent'
 run "flutter analyze"     sh -c 'cd mobile-app && flutter analyze lib test'
+# MAIN'S LAYOUT. `main` predates the move of everything but the front ends under `backend/` (e82f8bcd, 13
+# September 2026), and it is what mokawlon.com is built from. In its tree every check below names a path
+# that is not there, so a push of it was refused for that alone, and nothing was pushed to main after this
+# file was linked. Such a push gets the three checks above, which are its front ends, and the scan of the
+# pushed range for numbers, run from this file's tree, and it says which checks did not run.
+#
+# DECIDED FROM WHAT IS PUSHED, NOT FROM THE TREE THIS RUNS IN. The first version asked whether the working
+# tree had a `backend/`, and from main's worktree `git push origin backend-migration:main` — the new layout,
+# 1,031 commits onto the branch production is built from — ran the front ends on main's tree, no backend
+# check, and passed (mokawlon-2a's reviewer, H1). So every line git handed this hook has to say it: pushed
+# to `refs/heads/main`; the checked-out commit, so the checks above read the tree being pushed (and HEAD is
+# never forty zeros, so a deletion is not main's layout either); a tree with no `backend/`; and a history
+# without the move, so a new-layout commit that deleted `backend/` is still the new layout. Anything else —
+# main's layout pushed elsewhere, the new layout pushed from main's worktree, a new-layout worktree that
+# lost `backend/` — falls through to the checks below, which name `backend/`, and is refused.
+MOVE=e82f8bcd591969d7d4e4c75ed27dc2265debbe8a
+mains_layout() {
+  local head lref lsha rref rsha rc n=0
+  head=$(git rev-parse HEAD)
+  while read -r lref lsha rref rsha; do
+    [ -n "$lref" ] || continue
+    n=$((n + 1))
+    [ "$rref" = refs/heads/main ] || return 1
+    [ "$lsha" = "$head" ] || return 1
+    if git cat-file -e "$lsha:backend" 2>/dev/null; then return 1; fi
+    # 1 is "not an ancestor". 0 is the new layout, and anything else — a clone without the move — is no
+    # answer, so it is not main's layout.
+    rc=0; git merge-base --is-ancestor "$MOVE" "$lsha" 2>/dev/null || rc=$?
+    [ "$rc" -eq 1 ] || return 1
+  done <<<"$REFS"
+  [ "$n" -gt 0 ]
+}
+if mains_layout; then
+  run "numbers in the pushed range" \
+    sh -c 'printf %s "$0" | node "$1/../../etl/scripts/scan-pushed-range.mjs" --stdin' "$REFS" "$HOOK_DIR"
+  printf '  %-34s%s\n' "backend checks" \
+    "NOT RUN — main's layout has no backend/: workflows, legacy JS, etl, api, the drills and the Docker checks"
+  [ "$fail" -eq 0 ] || { echo "pre-push: refused. --no-verify to override."; exit 1; }
+  exit 0
+fi
 # THE WORKFLOW FILES, because a broken one runs NOTHING. `ci.yml` gained a
 # second `env:` on one step and the whole run failed with «This run likely
 # failed because of a workflow file issue» and zero jobs — no db, no etl, no

@@ -371,6 +371,8 @@ The cycle, in order, and the order is the point:
    `npm run test:db` with a `DATABASE_URL`, and the pre-push hook runs it only
    when `MK_PREPUSH_DB` is not `0` — set it to `0`, as a machine without Docker
    must, and the hook itself prints `SKIPPED BY REQUEST` while still passing.
+   A push of `main`, whose tree predates `backend/`, runs none of it: only the
+   front ends and the number scan, and the hook prints `NOT RUN` for the rest.
    So say: `tsc --noEmit`, `npm test` **and** `test:db` with a URL (and
    `test:store` with a store, for anything that touches uploads — `npm test`
    skips those the same way), `MK_PREPUSH_DB` unset, plus a mutation round on
