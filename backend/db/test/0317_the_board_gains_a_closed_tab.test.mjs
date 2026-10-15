@@ -144,11 +144,25 @@ describe('0317 the board gains a closed tab', () => {
     // page in one full run (PL2's gates), and passed alone three times — a tipping point, not an
     // answer. What is asked is whether an index CAN give the page its order, so the page must also
     // come back unsorted: since 0319 one can, and a sort means it cannot.
+    //
+    // Sorts are priced out too, incremental ones included (enable_sort leaves an Incremental Sort
+    // enabled), for the same reason one step on. On these few rows the ordered index and the city index
+    // with a sort of a row or two tie to within a few hundredths, and what is left in the heap decides
+    // it. In a state built to match the failure, a heap swollen by rows written and deleted and
+    // statistics taken while publication times followed the heap's order, the planner charges the
+    // ordered index for reading a slice of that heap and the city index per row: measured in one build
+    // of it, 95.3 against 32.5 for the newest page, which came back sorted through the city index. The
+    // whole suite went red on this test in 2 of about 17 full runs on 15 October 2026 (mokawlon-2a's
+    // reviewer's count; one logged with this plan), and the test passed alone afterwards. A sort that
+    // is priced out still appears when no index can give the order (the control at the end), so a plan
+    // without one answers what is asked.
     const plan = async (sql, params) => {
       await app.query('BEGIN');
       try {
         await app.query('SET LOCAL enable_seqscan = off');
         await app.query('SET LOCAL enable_bitmapscan = off');
+        await app.query('SET LOCAL enable_sort = off');
+        await app.query('SET LOCAL enable_incremental_sort = off');
         const r = await app.query(`EXPLAIN ${sql}`, params);
         return r.rows.map((x) => x['QUERY PLAN']).join('\n');
       } finally { await app.query('ROLLBACK'); }
@@ -160,5 +174,9 @@ describe('0317 the board gains a closed tab', () => {
     const byCity = await plan(`${tab} AND b.city_id = $1 ORDER BY b.published_at DESC, b.id DESC LIMIT 16`, [cityId]);
     assert.match(byCity, /requests_board_closed(_city)?\b/, `the tab's city query uses neither index:\n${byCity}`);
     assert.doesNotMatch(byCity, /Sort/, `the tab's city page is sorted, so neither index gives it its order:\n${byCity}`);
+    // THE CONTROL: pricing a sort out discourages it and cannot remove it. A page no index can order
+    // still comes back sorted, so the absence of a sort above is the indexes' doing.
+    const unordered = await plan(`${tab} ORDER BY b.details, b.id LIMIT 16`, []);
+    assert.match(unordered, /Sort/, `a page no index can order came back unsorted, so an unsorted plan proves nothing:\n${unordered}`);
   });
 });
