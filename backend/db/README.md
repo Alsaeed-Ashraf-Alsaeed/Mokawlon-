@@ -1161,16 +1161,6 @@ first ETL run.
   `SEPARATORS` is the general fix, and needs the re-measurement over the
   tracked files and the export that its header describes, since the wider the
   join, the more coordinates and tokens read as numbers.
-- **The app login may rewrite a completed job's title and time (carried).**
-  `mokawlon_app` holds column UPDATE on `contractor_jobs_done`'s `title`,
-  `completed_at` and `legacy_date_text`, and the own-row policy lets a
-  contractor through, while 0180's comment says "the app may only hide a row".
-  No route does it (mokawlon-2a's reviewer, LB-6e F7). It is the load alone that
-  keeps a customer's number out of a title, and the stand-in in place of an
-  unreadable time; the fix is a migration revoking those three grants, and the
-  app's column INSERT on the same three, which today fails only at row security
-  because `account_id` and `legacy_job_id` have no default and no grant; 0180's
-  `app_write_surface` row and its reason move with them.
 - **Verifier T plans per table, and reads only the triggers written `UPDATE OF` (LB-6f,
   carried).** The loaders' `TRANSITIONS`, `NOT_YET_LOADED` and the migrations' text parse
   in `backend/etl/test/loaders.test.mjs` key the plan by table, so a second `UPDATE OF`
@@ -1181,6 +1171,51 @@ first ETL run.
   is outside T. None of the others is a load hazard today, by its reading. One batch fixes
   both: plan per trigger in both witnesses, and say what the set is in T's count and its
   comment (mokawlon-2a's reviewer, LB-6f F1 and F2).
+- **Two of schema-audit's lock sweeps can never have a member (LB-6g, carried).** "a
+  column the app cannot update, it cannot create either" and "and the ordinary row can
+  still be created" collect their rows with `has_table_privilege(app, t, X) AND NOT
+  has_column_privilege(app, t, col, X)`. A whole-table privilege covers every column, so
+  the two never meet, and the four `WRITTEN_BY_A_FUNCTION` exemptions written under one of
+  them excuse nothing. Planted, a locked column set at creation and a required column the
+  app cannot supply each passed both. The fix asks `has_any_column_privilege`, prints each
+  population before any filter, and drops the exemptions or makes each match a row. One
+  batch takes this and the next two (mokawlon-2a's reviewer, LB-6g F2).
+- **The write-surface check cannot see a column grant to PUBLIC, the worker or analytics
+  (LB-6g, carried).** `0180_grants` reads `column_privileges` where the grantee is the
+  app, which drops PUBLIC's rows, and its PUBLIC, worker and analytics rules, like
+  schema-audit's "the worker writes nothing of its own", read whole-table grants only. So
+  a column grant to any of the three passes them, and every other test unless it asks
+  that role's privilege on that column or writes the column as that role, where PUBLIC's
+  grant counts for every role: 0331's test asks only the app's privileges on its three
+  columns, so it caught PUBLIC's grant on `title` and passed the worker's and analytics'.
+  With `GRANT UPDATE (label) ON trades TO PUBLIC` committed, the app renamed a trade and
+  all 1,764 database tests passed. The catalogue holds no such grant at 0331, measured by
+  the reviewer over every column's ACL. The fix folds the column and PUBLIC paths into
+  each rule without narrowing it: INSERT and UPDATE through `has_any_column_privilege`,
+  which folds whole-table, column, PUBLIC and membership, and DELETE through
+  `has_table_privilege`, for the app; every privilege for PUBLIC, every one but SELECT
+  for analytics, and every write for the worker (mokawlon-2a's reviewer, LB-6g F3).
+- **No test checks the job a schedule writes when the app completes it (LB-6g,
+  carried).** 0331's test pins `plan_recount` as SECURITY DEFINER, but that is not what
+  keeps the revoke from it: made an invoker, it still writes the job, because both its
+  callers, `plan_accept` and `trg_plan_totals`, are definers. A revoke that reached the
+  insert would raise, and 0175's "a plan that outlived its engagement is not erased with
+  the request" completes a one-milestone schedule through the app's doors, so it goes red
+  for that. But an insert that wrote nothing when the app completes a schedule passes all
+  1,764 database tests: 0060 and 0329 assert the job, and complete their schedules as the
+  owner. A schedule completed through the app's doors, asserting its job, belongs in
+  0331's test (mokawlon-2a's reviewer, LB-6g F5).
+- **The app login may still delete its completed jobs and its contractor profile (LB-6g,
+  carried).** Its own `contractor_jobs_done` rows, through the FOR ALL own policy, and its
+  own `contractor_profiles` row, whose deletion cascades to its completed jobs, portfolio,
+  trades, service areas, criteria averages and contact proofs. No route, core query or
+  screen issues either, and the Firebase app never let anyone remove a completed job.
+  The owner decided on 15 October 2026 that a completed job stays; the profile's
+  DELETE goes too, under the owner's 17 September answer that deletion erases
+  nothing, and the owner was told.
+  A batch of its own revokes both and restates the two `app_write_surface` reasons,
+  after the one that makes the sweeps above see every path (mokawlon-2a's reviewer,
+  LB-6g F4).
 - **An owner's lists stop at fifty.** G12 (`myProperties`), H9 (`myListings`)
   and I8 (`myAds`) return the newest fifty and take no cursor, where Firebase
   paged «إعلاناتي» (`fetchByOwner`, `startAfter`). An owner with more than fifty
