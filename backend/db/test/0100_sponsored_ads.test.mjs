@@ -220,21 +220,28 @@ describe('the strip is one index, not an over-fetch', () => {
   });
 
   test('and the index answers it in order, with no sort and no over-fetch', async () => {
-    // Not a test of the planner's arithmetic — on thirty rows a sequential scan
-    // IS the right plan, so the scan is taken away and what is asked is whether
-    // this index can answer this query at all, in this order. `now()` cannot
-    // live in a partial index predicate, so the expiry stays a filter; the
-    // ordering must not.
+    // Not a test of the planner's arithmetic — on thirty rows a sequential scan IS
+    // the right plan, so the scan is taken away — and a sort, incremental or not,
+    // which on rows this few can tie with the ordered index (0317's test has the
+    // measurement) — and what is asked is whether this index can answer this query
+    // at all, in this order. `now()` cannot live in a partial index predicate, so
+    // the expiry stays a filter; the ordering must not.
     for (let i = 0; i < 30; i++) await approve(await ad());
     await db.query('ANALYZE sponsored_ads');
     await db.query('BEGIN');
     await db.query('SET LOCAL enable_seqscan = off');
+    await db.query('SET LOCAL enable_sort = off');
+    await db.query('SET LOCAL enable_incremental_sort = off');
     const plan = (await db.query(
       `EXPLAIN (FORMAT TEXT) SELECT id FROM sponsored_ads_live
         ORDER BY priority DESC, posted_at DESC, id LIMIT 20`)).rows.map((r) => r['QUERY PLAN']).join('\n');
+    // THE CONTROL: a sort priced out still appears where no index can give the order.
+    const unordered = (await db.query(
+      'EXPLAIN (FORMAT TEXT) SELECT id FROM sponsored_ads_live ORDER BY md5(id::text) LIMIT 20')).rows.map((r) => r['QUERY PLAN']).join('\n');
     await db.query('ROLLBACK');
     assert.match(plan, /Index Scan using sponsored_ads_strip/);
     assert.ok(!/Sort/.test(plan), plan);
+    assert.match(unordered, /Sort/, `a page no index can order came back unsorted:\n${unordered}`);
   });
 
   test('the moderation queue is oldest first — a person is waiting at the other end', () => {

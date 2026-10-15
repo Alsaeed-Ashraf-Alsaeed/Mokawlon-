@@ -57,12 +57,17 @@ before(async () => {
 });
 after(async () => { if (db) await cleanup(); await db?.end(); await app?.end(); });
 
-/** EXPLAIN ANALYZE as the app login — as `who` or as a guest — sequential scans priced out. */
+/** EXPLAIN ANALYZE as the app login — as `who` or as a guest — sequential scans priced out. Sorts are priced
+ *  out too, incremental ones included (0317's test has the measurement): on a fixture this size the ordered
+ *  index and another index with a sort of a row or two tie, and what earlier files leave in the heap decides
+ *  it. A sort priced out still appears where no index can give the order, which this file's control shows. */
 async function planOf(sql, params, who = null) {
   await app.query('BEGIN');
   try {
     if (who) await app.query("SELECT set_config('app.role','user',true), set_config('app.account_id',$1,true)", [who]);
     await app.query('SET LOCAL enable_seqscan = off');
+    await app.query('SET LOCAL enable_sort = off');
+    await app.query('SET LOCAL enable_incremental_sort = off');
     const { rows } = await app.query(`EXPLAIN (ANALYZE, FORMAT JSON) ${sql}`, params);
     const nodes = [];
     const walk = (n) => { nodes.push(n); (n.Plans ?? []).forEach(walk); };
@@ -120,6 +125,11 @@ describe('0319 the project board breaks ties the way it reads them', () => {
     assert.deepEqual(mine.sorts, [], '«طلباتي»: the page is sorted');
     assert.equal(mine.index, 'requests_customer');
     assert.equal(mine.scanned, 50, `«طلباتي»: the scan read ${mine.scanned} rows for a page of 50`);
+  });
+
+  test('THE CONTROL: a sort priced out still appears where no index can give the order, so an unsorted page is the index\'s doing', async () => {
+    const p = await planOf('SELECT b.id FROM request_board b ORDER BY md5(b.id::text) LIMIT 17', []);
+    assert.notDeepEqual(p.sorts, [], 'a page no index can order came back unsorted');
   });
 
   test('THE CONTROL: the fixture is one run at the stand-in, larger than a page on either side of each cursor', async () => {

@@ -192,7 +192,11 @@ function needDb(t: { skip(r: string): void }): boolean { if (app) return false; 
 
 type Plan = { sorts: string[]; node?: string; index?: string };
 /** EXPLAIN the first statement `call` sends that matches `target`, as the elevated moderator on the app login;
- *  every other statement runs for real. What runs inside a row (a SubPlan, an InitPlan: a policy) is not the page. */
+ *  every other statement runs for real. What runs inside a row (a SubPlan, an InitPlan: a policy) is not the page.
+ *  Sequential and bitmap scans and sorts, incremental ones included, are priced out: the question is whether an
+ *  index CAN give the page its order, and on a fixture this size the ordered index and another with a sort of a row
+ *  or two tie, decided by what earlier files leave in the heap (db/test/0317's test has the measurement). A sort
+ *  priced out still appears where no index can give the order, which the control below shows. */
 async function planOf(list: List, value: Value): Promise<Plan> {
   await app!.query('BEGIN');
   try {
@@ -202,6 +206,8 @@ async function planOf(list: List, value: Value): Promise<Plan> {
     assert.equal((await app!.query('SELECT app_is_moderator() AS v')).rows[0].v, true, 'CONTROL: the plan is read as an elevated moderator');
     await app!.query('SET LOCAL enable_seqscan = off');
     await app!.query('SET LOCAL enable_bitmapscan = off');
+    await app!.query('SET LOCAL enable_sort = off');
+    await app!.query('SET LOCAL enable_incremental_sort = off');
     const plans: Record<string, unknown>[] = [];
     await list.call({ query: async (sql: string, params?: unknown[]) => {
       if (!plans.length && list.target.test(sql)) {
@@ -289,6 +295,14 @@ describe('every view a moderator\'s list accepts is read through an index that n
     // Every view is read and reported, so a defect in one is named by its own line, not hidden behind the first.
     assert.deepEqual(failures, []);
     assert.ok(planned >= 15, `only ${planned} views were planned`);
+  });
+
+  test('THE CONTROL: a sort priced out still appears where no index can give the order, so an unsorted page is the index\'s doing', async (t) => {
+    if (needDb(t)) return;
+    const unordered: List = { table: 'reports', target: /FROM reports r\b/, neither: 'every',
+      call: (q, _v) => q.query('SELECT r.id FROM reports r ORDER BY md5(r.id::text) LIMIT 21') };
+    const p = await planOf(unordered, undefined);
+    assert.ok(p.sorts.length > 0, 'a page no index can order came back unsorted');
   });
 
   test('THE CONTROL: a status no index names fails — P4 asked for `unverified`, the reviewer\'s survivor, through the same check', async (t) => {

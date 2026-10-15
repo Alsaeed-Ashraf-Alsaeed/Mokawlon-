@@ -160,9 +160,12 @@ after(async () => { if (db) await cleanup(); await db?.end(); await app?.end(); 
 
 /** Run `call` as the elevated moderator on the app login, EXPLAINing the first statement that reads `table`
  *  (`target`); every other statement runs for real, so a lookup the page depends on — the open statuses —
- *  answers as it would. Sequential and bitmap scans are priced out, for 0321's reason: the question is
- *  whether an index CAN give the page its order. What runs inside a row (a SubPlan, an InitPlan: the
- *  accounts policy, a row's photographs) is not the page, and is not walked. */
+ *  answers as it would. Sequential and bitmap scans are priced out, for 0321's reason: the question is whether
+ *  an index CAN give the page its order. What runs inside a row (a SubPlan, an InitPlan: the accounts policy, a
+ *  row's photographs) is not the page, and is not walked. Sorts are priced out too, incremental ones included
+ *  (0317's test has the measurement): on a fixture this size the ordered index and another index with a sort of
+ *  a row or two tie, and what earlier files leave in the heap decides it. A sort priced out still appears where
+ *  no index can give the order, which this file's control shows. */
 async function planOf(call, table, target) {
   await app.query('BEGIN');
   try {
@@ -172,6 +175,8 @@ async function planOf(call, table, target) {
     assert.equal((await app.query('SELECT app_is_moderator() AS v')).rows[0].v, true, 'CONTROL: the plan is read as an elevated moderator');
     await app.query('SET LOCAL enable_seqscan = off');
     await app.query('SET LOCAL enable_bitmapscan = off');
+    await app.query('SET LOCAL enable_sort = off');
+    await app.query('SET LOCAL enable_incremental_sort = off');
     const plans = [];
     await call({ query: async (sql, params) => {
       if (!plans.length && target.test(sql)) {
@@ -243,6 +248,11 @@ describe('0326 the moderators\' queues read a page', () => {
       if (p.read !== read) failures.push(`${name}: the scan read ${p.read} rows for a page of ${read}`);
     }
     assert.deepEqual(failures, []);
+  });
+
+  test('THE CONTROL: a sort priced out still appears where no index can give the order, so an unsorted page is the index\'s doing', async () => {
+    const p = await planOf((q) => q.query('SELECT r.id FROM reports r ORDER BY md5(r.id::text) LIMIT 21'), 'reports', /FROM reports r\b/);
+    assert.notDeepEqual(p.sorts, [], 'a page no index can order came back unsorted');
   });
 
   test('THE CONTROL: each run is longer than a page on either side of its cursor, and each pending queue longer than one page', async () => {

@@ -1216,6 +1216,20 @@ first ETL run.
   A batch of its own revokes both and restates the two `app_write_surface` reasons,
   after the one that makes the sweeps above see every path (mokawlon-2a's reviewer,
   LB-6g F4).
+- **0319 and 0321 bet on which of two indexes the planner picks (PT-1, carried).** 0319's two city pages, the
+  open board's and the closed tab's, assert the city index, where the board's own index, filtering the city, gives
+  the same page in the same order. 0321's four first pages, H1's and G1's newest and by city, each assert one index
+  where the strip or the board gives the order too. Which of two such indexes is read is a cost comparison, and what
+  earlier files leave in the heap can turn it: after heavy churn in a development database, a heap of 481 pages
+  written and deleted and then vacuumed, 0319's open-board city page was read through `requests_board`, in 0319 as
+  it was before PT-1 and as it is. 0321's first pages were 1.8 to 4.2 per cent apart on a fresh build, and one churn
+  with the strips rebuilt compact did not turn them (mokawlon-2a's reviewer); its pages in the stand-in run accept the
+  board's index or the strip, within a bound. Pricing sorts out settles whether an index can give a page its order;
+  it cannot settle which of two that both can is cheaper. 0326 decides it by its fixture, where the full index has
+  to read every closed complaint between the open ones; a fixture that puts other cities' or another group's rows
+  between the page's own would decide 0319's and 0321's the same way. The catalogue holds eleven such pairs at
+  0331, read as an index whose keys, after the leading columns a query binds by equality, are another's, on the same
+  predicate or none.
 - **An owner's lists stop at fifty.** G12 (`myProperties`), H9 (`myListings`)
   and I8 (`myAds`) return the newest fifty and take no cursor, where Firebase
   paged «إعلاناتي» (`fetchByOwner`, `startAfter`). An owner with more than fifty
