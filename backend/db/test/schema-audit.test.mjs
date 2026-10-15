@@ -2964,6 +2964,21 @@ describe('a grant cannot be talked into anything', () => {
       'points at one of this account own documents; the account is the primary key',
   };
 
+  // A control's table, so that a sweep can be shown to find a member of the
+  // shape it looks for: made in a transaction that is always rolled back, with
+  // the share the default privileges hand the app and analytics taken back, and
+  // then INSERT on three of its columns and UPDATE on one granted to `grantee`.
+  const PROBE = 'zz_lock_probe';
+  const probe = (grantee) => `
+    CREATE TABLE ${PROBE} (id int PRIMARY KEY, owner_id int NOT NULL, note text, rating int);
+    REVOKE ALL ON ${PROBE} FROM mokawlon_app, mokawlon_ro;
+    GRANT INSERT (id, note, rating), UPDATE (note) ON ${PROBE} TO ${grantee}`;
+  const planted = async (plant, sql) => {
+    await db.query('BEGIN');
+    try { await db.query(plant); return (await db.query(sql)).rows; }
+    finally { await db.query('ROLLBACK'); }
+  };
+
   test('the worker writes nothing of its own', async () => {
     // Every REVOKE in this schema names `mokawlon_app` literally, `app_lock_cols`
     // included — so a second role holding the same blanket default privilege
@@ -2979,14 +2994,20 @@ describe('a grant cannot be talked into anything', () => {
       `the worker can write what the app cannot:\n  ${extra.map((r) => `${r.t} ${r.p}`).join('\n  ')}`);
   });
 
-  test('a column the app cannot update, it cannot create either', async () => {
-    // The insert-side twin of the sweep below. `app_lock_cols` revoked UPDATE
-    // and nothing else, so 218 columns it had "locked" could still be set at
-    // creation — which is a row simply being born in the state the lock exists
-    // to prevent. Each of these is a column a row legitimately arrives with:
-    // its identity, its parent, the moment it was made.
-    const ARRIVES_WITH = /^(id|.*_id|slug|phone|legacy_phone|signed_up_as|ordinal|kind|\w*created_at|filed_at|uploaded_at|written_at|asserted_at|phone_verified_at|expires_at|refresh_hash|family_id|platform|app_build|state|nonce|provider|ip|request_ip|object_path|rate|body)$/;
-    const born = (await rows(`
+  // THE TWO LOCK SWEEPS ASK WHETHER THE APP MAY WRITE A TABLE AT ALL THROUGH
+  // `has_any_column_privilege`, which folds a whole-table grant, a column grant,
+  // PUBLIC's, and one held by a role the app belongs to. Until GR-1 they asked
+  // `has_table_privilege`, which reads the whole-table grant alone — and a
+  // whole-table privilege covers every column, so "the app holds it on the table
+  // and lacks it on this column" could never be true. Neither sweep could have a
+  // member: a planted lock passed both, and the four exemptions written under the
+  // second excused nothing (mokawlon-2a's reviewer, LB-6g F2). So each now shows
+  // it can find one, with the grant made to the app and then to PUBLIC.
+
+  // Each of these is a column a row legitimately arrives with: its identity, its
+  // parent, the moment it was made.
+  const ARRIVES_WITH = /^(id|.*_id|slug|phone|legacy_phone|signed_up_as|ordinal|kind|\w*created_at|filed_at|uploaded_at|written_at|asserted_at|phone_verified_at|expires_at|refresh_hash|family_id|platform|app_build|state|nonce|provider|ip|request_ip|object_path|rate|body)$/;
+  const BORN = `
       SELECT c.relname AS tbl, a.attname AS col
         FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
         JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0
@@ -2998,41 +3019,55 @@ describe('a grant cannot be talked into anything', () => {
          -- wholesale the row is append-only by design (negotiation_rounds,
          -- reports, account_identity) and every column reads as locked, which
          -- says nothing about the pattern this is looking for.
-         AND has_table_privilege('mokawlon_app', c.oid, 'UPDATE')
-       ORDER BY 1, 2`))
-      .filter((r) => !ARRIVES_WITH.test(r.col))
-      .map((r) => `${r.tbl}.${r.col}`);
-    assert.deepEqual(born, [],
-      `these are refused to an UPDATE and handed to an INSERT:\n  ${born.join('\n  ')}`);
+         AND has_any_column_privilege('mokawlon_app', c.oid, 'UPDATE')
+       ORDER BY 1, 2`;
+  const born = (found) => found.filter((r) => !ARRIVES_WITH.test(r.col)).map((r) => `${r.tbl}.${r.col}`);
+
+  test('a column the app cannot update, it cannot create either', async () => {
+    // The insert-side twin of the sweep below. `app_lock_cols` revoked UPDATE
+    // and nothing else, so 218 columns it had "locked" could still be set at
+    // creation — which is a row simply being born in the state the lock exists
+    // to prevent.
+    const found = born(await rows(BORN));
+    assert.deepEqual(found, [],
+      `these are refused to an UPDATE and handed to an INSERT:\n  ${found.join('\n  ')}`);
+    for (const grantee of ['mokawlon_app', 'PUBLIC']) {
+      assert.ok(born(await planted(probe(grantee), BORN)).includes(`${PROBE}.rating`),
+        `a column granted to ${grantee} for INSERT and not for UPDATE was not found: this sweep cannot have a member`);
+    }
   });
+
+  const LOCKED = `
+      SELECT c.relname AS tbl, a.attname AS col
+        FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+        JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0
+             AND NOT a.attisdropped AND a.attgenerated = '' AND a.attidentity = ''
+             AND a.attnotnull
+       WHERE n.nspname = 'public' AND c.relkind = 'r'
+         AND NOT EXISTS (SELECT 1 FROM pg_attrdef d
+                          WHERE d.adrelid = c.oid AND d.adnum = a.attnum)
+         AND has_any_column_privilege('mokawlon_app', c.oid, 'INSERT')
+         AND NOT has_column_privilege('mokawlon_app', c.oid, a.attname, 'INSERT')
+       ORDER BY 1, 2`;
+  const locked = (found) => found.map((r) => `${r.tbl}.${r.col}`);
 
   test('and the ordinary row can still be created', async () => {
     // The other half of the lock. Tightening a grant has now broken a legitimate
     // path twice — `moderator_elevations` revoked with no elevation function,
     // and `contractor_profiles` locked so that no account could ever become a
     // contractor — and both failed quietly. A required column the app cannot
-    // supply is either a definer function's to write, named here, or a lockout.
-    const WRITTEN_BY_A_FUNCTION = {
-      'contractor_jobs_done.account_id': 'request_complete() and the plan trigger',
-      'contractor_jobs_done.legacy_job_id': 'the same two, through job_key()',
-      'plan_stage_photos.stage_id': 'plan_stage_move()',
-      'plan_stage_photos.ordinal': 'plan_stage_move()',
-    };
-    const locked = (await rows(`
-      SELECT c.relname AS tbl, a.attname AS col
-        FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-        JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0
-             AND NOT a.attisdropped AND a.attgenerated = '' AND a.attnotnull
-       WHERE n.nspname = 'public' AND c.relkind = 'r'
-         AND NOT EXISTS (SELECT 1 FROM pg_attrdef d
-                          WHERE d.adrelid = c.oid AND d.adnum = a.attnum)
-         AND has_table_privilege('mokawlon_app', c.oid, 'INSERT')
-         AND NOT has_column_privilege('mokawlon_app', c.oid, a.attname, 'INSERT')
-       ORDER BY 1, 2`))
-      .map((r) => `${r.tbl}.${r.col}`)
-      .filter((k) => !(k in WRITTEN_BY_A_FUNCTION));
-    assert.deepEqual(locked, [],
-      `required, and the app cannot supply it — a lock with no key:\n  ${locked.join('\n  ')}`);
+    // supply, with no default and no identity, fails every insert the app's grant
+    // allows. A definer function that writes the column needs no grant of the
+    // app's, so its table gives the app none — `contractor_jobs_done` since 0331,
+    // whose two entries here excused that dead grant; a BEFORE INSERT trigger
+    // that fills the column would be the one exception, and none does today.
+    const found = locked(await rows(LOCKED));
+    assert.deepEqual(found, [],
+      `required, and the app cannot supply it — a lock with no key:\n  ${found.join('\n  ')}`);
+    for (const grantee of ['mokawlon_app', 'PUBLIC']) {
+      assert.ok(locked(await planted(probe(grantee), LOCKED)).includes(`${PROBE}.owner_id`),
+        `a required column kept from an insert granted to ${grantee} was not found: this sweep cannot have a member`);
+    }
   });
 
   test('no column naming a parent or an owner is app-updatable', async () => {

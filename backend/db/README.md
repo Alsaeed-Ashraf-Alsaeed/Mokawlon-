@@ -1171,15 +1171,6 @@ first ETL run.
   is outside T. None of the others is a load hazard today, by its reading. One batch fixes
   both: plan per trigger in both witnesses, and say what the set is in T's count and its
   comment (mokawlon-2a's reviewer, LB-6f F1 and F2).
-- **Two of schema-audit's lock sweeps can never have a member (LB-6g, carried).** "a
-  column the app cannot update, it cannot create either" and "and the ordinary row can
-  still be created" collect their rows with `has_table_privilege(app, t, X) AND NOT
-  has_column_privilege(app, t, col, X)`. A whole-table privilege covers every column, so
-  the two never meet, and the four `WRITTEN_BY_A_FUNCTION` exemptions written under one of
-  them excuse nothing. Planted, a locked column set at creation and a required column the
-  app cannot supply each passed both. The fix asks `has_any_column_privilege`, prints each
-  population before any filter, and drops the exemptions or makes each match a row. One
-  batch takes this and the next two (mokawlon-2a's reviewer, LB-6g F2).
 - **The write-surface check cannot see a column grant to PUBLIC, the worker or analytics
   (LB-6g, carried).** `0180_grants` reads `column_privileges` where the grantee is the
   app, which drops PUBLIC's rows, and its PUBLIC, worker and analytics rules, like
