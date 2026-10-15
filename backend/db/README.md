@@ -1171,21 +1171,6 @@ first ETL run.
   is outside T. None of the others is a load hazard today, by its reading. One batch fixes
   both: plan per trigger in both witnesses, and say what the set is in T's count and its
   comment (mokawlon-2a's reviewer, LB-6f F1 and F2).
-- **The write-surface check cannot see a column grant to PUBLIC, the worker or analytics
-  (LB-6g, carried).** `0180_grants` reads `column_privileges` where the grantee is the
-  app, which drops PUBLIC's rows, and its PUBLIC, worker and analytics rules, like
-  schema-audit's "the worker writes nothing of its own", read whole-table grants only. So
-  a column grant to any of the three passes them, and every other test unless it asks
-  that role's privilege on that column or writes the column as that role, where PUBLIC's
-  grant counts for every role: 0331's test asks only the app's privileges on its three
-  columns, so it caught PUBLIC's grant on `title` and passed the worker's and analytics'.
-  With `GRANT UPDATE (label) ON trades TO PUBLIC` committed, the app renamed a trade and
-  all 1,764 database tests passed. The catalogue holds no such grant at 0331, measured by
-  the reviewer over every column's ACL. The fix folds the column and PUBLIC paths into
-  each rule without narrowing it: INSERT and UPDATE through `has_any_column_privilege`,
-  which folds whole-table, column, PUBLIC and membership, and DELETE through
-  `has_table_privilege`, for the app; every privilege for PUBLIC, every one but SELECT
-  for analytics, and every write for the worker (mokawlon-2a's reviewer, LB-6g F3).
 - **No test checks the job a schedule writes when the app completes it (LB-6g,
   carried).** 0331's test pins `plan_recount` as SECURITY DEFINER, but that is not what
   keeps the revoke from it: made an invoker, it still writes the job, because both its
@@ -1204,9 +1189,33 @@ first ETL run.
   The owner decided on 15 October 2026 that a completed job stays; the profile's
   DELETE goes too, under the owner's 17 September answer that deletion erases
   nothing, and the owner was told.
-  A batch of its own revokes both and restates the two `app_write_surface` reasons,
-  after the one that makes the sweeps above see every path (mokawlon-2a's reviewer,
-  LB-6g F4).
+  A batch of its own revokes both and restates the two `app_write_surface` reasons
+  (mokawlon-2a's reviewer, LB-6g F4). It restates the table's catalogue comment too,
+  which says the declaration is "checked against the database at migration time, so it
+  cannot drift": 0180's check ran once, when that migration applied, and read INSERT and
+  UPDATE from the grants made to the app by name. What holds the declaration since is
+  `0180_grants`'s test, which asks through the functions that fold every path to a
+  privilege (GR-1).
+- **Analytics holds column grants on six tables it can never read a row of, and the per-table
+  privilege pins ask the whole-table question (GR-1, carried).** `app_hide_cols` in 0140, 0150
+  and 0160 hid the private columns of `conversations`, `messages`, `ideabooks`,
+  `ideabook_items`, `notifications` and `push_tokens` from analytics and gave the rest back by
+  name, while every policy on the six keys on `app_account_id()`, which analytics never has: each
+  of its queries there returns a plausible zero. schema-audit's "and no role holds SELECT it can
+  never use" asked `has_table_privilege`, so it could not see them; it folds since GR-1 and names
+  the six in `KNOWN`. Revoking the six grants makes those queries fail loudly. A policy instead
+  would let analytics read what the six keep for every account (who wrote to whom and when,
+  whose device is registered), which is the owner's call. The tests that pin "this role holds no
+  SELECT, INSERT or UPDATE on this table" one table at a time, in twenty-one files, ask
+  `has_table_privilege` or read `column_privileges` for the role by name, so a column grant or
+  PUBLIC's passes them. Asked through the folding functions, each agrees with the catalogue at
+  0331 but one: 0165's "the app cannot touch the moderator list at all" asks SELECT of the table,
+  while 0020's `app_hide_cols` gave the app seven of the list's eight columns, all but the TOTP
+  secret, and the table's row security, with no policy, shows the app no row. Since GR-1 the
+  app's INSERT and UPDATE pins are backstopped by `0180_grants`'s write-surface check, which
+  folds every path, and PUBLIC's by its PUBLIC rule; the SELECT pins of the app, the worker and
+  analytics are not. One batch revokes or explains the moderator list's columns, asks each pin
+  through `has_any_column_privilege`, and takes the six above, after the owner's answer.
 - **0319 and 0321 bet on which of two indexes the planner picks (PT-1, carried).** 0319's two city pages, the
   open board's and the closed tab's, assert the city index, where the board's own index, filtering the city, gives
   the same page in the same order. 0321's four first pages, H1's and G1's newest and by city, each assert one index

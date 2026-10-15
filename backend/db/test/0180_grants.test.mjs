@@ -4,11 +4,16 @@
 //
 // Tests for `migrations/0180_grants.sql`.
 //
-// The migration already refuses to apply if the declared write surface is not
-// the one the database has, so most of what could be asserted here is asserted
-// there — at migration time, where a mismatch stops the deploy rather than a
-// test run. What is left is the part a DO block cannot say: that the
-// declaration is worth reading, and that it caught something.
+// The migration's DO blocks checked the declared write surface, and the rules
+// for the other three roles, once: when 0180 applied. Every later migration
+// that grants or revokes is held to them by this file alone, on every run. The
+// DO blocks also read `column_privileges` for the app and `role_table_grants`
+// for the rest, and neither sees a column grant to PUBLIC, the worker or
+// analytics (mokawlon-2a's reviewer, LB-6g F3). So this file asks through the
+// functions that fold every path to a privilege: a whole-table grant, a column
+// grant, PUBLIC's, and one held by a role the asked-about role belongs to.
+// Each rule shows it can see a grant made by the path the old readings missed,
+// on a table made for it in a transaction that is rolled back.
 
 import { test, before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
@@ -33,41 +38,58 @@ after(async () => { await app?.end(); await db?.end(); });
 
 const one = async (sql, p = []) => (await db.query(sql, p)).rows[0]?.v;
 
+// A table made for a control, with nothing granted on it: the default
+// privileges hand the app and analytics their share, so it is taken back first.
+// `grant` then runs, and `sql` reads the catalogue, inside a transaction that is
+// always rolled back.
+const PROBE = 'zz_grant_probe';
+const planted = async (grant, sql, p = []) => {
+  await db.query('BEGIN');
+  try {
+    await db.query(`CREATE TABLE ${PROBE} (id int PRIMARY KEY, note text);
+                    REVOKE ALL ON ${PROBE} FROM mokawlon_app, mokawlon_ro; ${grant}`);
+    return (await db.query(sql, p)).rows;
+  } finally { await db.query('ROLLBACK'); }
+};
+
 // ---------------------------------------------------------------------------
 
 describe('the write surface is one list, and the database agrees with it', () => {
+  // INSERT and UPDATE through `has_any_column_privilege`, which folds a
+  // whole-table grant, a column grant, PUBLIC's and one held by a role the app
+  // belongs to. They are asked of any column, because that is what
+  // app_lock_cols grants: asked at table level, ins reads false for every table
+  // this schema protects properly, and the declaration was written to match —
+  // it said the application could not create an account or send a message.
+  // Until GR-1 they read `column_privileges` where the grantee is the app, which
+  // drops PUBLIC's rows: with `GRANT UPDATE (label) ON trades TO PUBLIC`
+  // committed, the app renamed a trade and this test passed (mokawlon-2a's
+  // reviewer, LB-6g F3). DELETE has no column form, and `has_table_privilege`
+  // folds PUBLIC and membership already.
+  const DRIFT = `
+    WITH actual AS (
+      SELECT c.relname AS t,
+             has_any_column_privilege('mokawlon_app', c.oid, 'INSERT') AS ins,
+             has_any_column_privilege('mokawlon_app', c.oid, 'UPDATE') AS upd,
+             has_table_privilege('mokawlon_app', c.oid, 'DELETE') AS del
+        FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+       -- The migrator's own bookkeeping, excluded from the product's write
+       -- surface and revoked from the app role in the migration, which is
+       -- what makes excluding it safe rather than convenient.
+       WHERE n.nspname = 'public' AND c.relkind = 'r' AND c.relname <> 'pgmigrations')
+    SELECT coalesce(d.table_name, a.t) AS t FROM actual a
+    FULL JOIN app_write_surface d ON d.table_name = a.t
+     WHERE (a.ins OR a.upd OR a.del OR d.table_name IS NOT NULL)
+       AND (d.table_name IS NULL OR a.t IS NULL
+            OR d.ins IS DISTINCT FROM a.ins OR d.upd IS DISTINCT FROM a.upd
+            OR d.del IS DISTINCT FROM a.del)`;
+
   test('every table the app can write is declared, and every declared one exists', async () => {
-    // The DO block in the migration is what enforces this — it runs at
-    // migration time, so a mismatch is a failed deploy rather than a red test.
-    // Asserted again here because a check nothing exercises is a check nobody
-    // notices has stopped running.
-    const drift = await db.query(`
-      WITH actual AS (
-        SELECT c.relname AS t,
-               -- Both at column level, because that is what app_lock_cols
-               -- grants. Asked at table level, ins reads false for every table
-               -- this schema protects properly, and the declaration was written
-               -- to match: it said the application could not create an account
-               -- or send a message.
-               EXISTS (SELECT 1 FROM information_schema.column_privileges p
-                        WHERE p.grantee = 'mokawlon_app' AND p.table_name = c.relname
-                          AND p.privilege_type = 'INSERT') AS ins,
-               EXISTS (SELECT 1 FROM information_schema.column_privileges p
-                        WHERE p.grantee = 'mokawlon_app' AND p.table_name = c.relname
-                          AND p.privilege_type = 'UPDATE') AS upd,
-               has_table_privilege('mokawlon_app', c.oid, 'DELETE') AS del
-          FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-         -- The migrator's own bookkeeping, excluded from the product's write
-         -- surface and revoked from the app role in the migration, which is
-         -- what makes excluding it safe rather than convenient.
-         WHERE n.nspname = 'public' AND c.relkind = 'r' AND c.relname <> 'pgmigrations')
-      SELECT coalesce(d.table_name, a.t) AS t FROM actual a
-      FULL JOIN app_write_surface d ON d.table_name = a.t
-       WHERE (a.ins OR a.upd OR a.del OR d.table_name IS NOT NULL)
-         AND (d.table_name IS NULL OR a.t IS NULL
-              OR d.ins IS DISTINCT FROM a.ins OR d.upd IS DISTINCT FROM a.upd
-              OR d.del IS DISTINCT FROM a.del)`);
-    assert.deepEqual(drift.rows.map((r) => r.t), []);
+    assert.deepEqual((await db.query(DRIFT)).rows.map((r) => r.t), []);
+    for (const grantee of ['mokawlon_app', 'PUBLIC']) {
+      assert.ok((await planted(`GRANT UPDATE (note) ON ${PROBE} TO ${grantee}`, DRIFT)).map((r) => r.t).includes(PROBE),
+        `a column the app may update through a grant to ${grantee} was not seen as a write`);
+    }
   });
 
   test('and every entry says why, in a sentence rather than a word', async () => {
@@ -128,19 +150,52 @@ describe('the migrator’s bookkeeping is not the application’s', () => {
 });
 
 describe('the three other roles are rules, not lists', () => {
+  // Each rule keeps its breadth: every privilege a relation can carry for
+  // PUBLIC, every one but SELECT for analytics, and every write for the worker.
+  // Until GR-1 they read `role_table_grants`, which lists whole-table grants
+  // alone, so a column grant to any of the three passed: a worker's or
+  // analytics' write on a completed job's title, and PUBLIC's or the worker's
+  // UPDATE (label) on trades, each passed every database test (mokawlon-2a's
+  // reviewer, LB-6g F3). The four privileges with a column form are asked
+  // through `has_any_column_privilege`, the four without through
+  // `has_table_privilege`, and both fold PUBLIC and membership. Relations
+  // only: a sequence carries its own privileges, and no rule here asks them.
+  const COLUMN_FORM = ['SELECT', 'INSERT', 'UPDATE', 'REFERENCES'];
+  const EVERY = [...COLUMN_FORM, 'DELETE', 'TRUNCATE', 'TRIGGER', 'MAINTAIN'];
+  const HELD = `
+    SELECT c.relname || ' ' || p AS v
+      FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace,
+           unnest($2::text[]) AS p
+     WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p', 'v', 'm', 'f')
+       AND CASE WHEN p = ANY ($3::text[]) THEN has_any_column_privilege($1::name, c.oid, p)
+                ELSE has_table_privilege($1::name, c.oid, p) END
+     ORDER BY 1`;
+  const RULES = {
+    'mokawlon_ro': EVERY.filter((p) => p !== 'SELECT'),
+    'mokawlon_worker': ['INSERT', 'UPDATE', 'DELETE', 'TRUNCATE'],
+    'public': EVERY,
+  };
+  const held = async (role) => (await db.query(HELD, [role, RULES[role], COLUMN_FORM])).rows.map((r) => r.v);
+
   test('analytics reads and only reads', async () => {
-    assert.equal(await one(`SELECT count(*)::int AS v FROM information_schema.role_table_grants
-       WHERE grantee='mokawlon_ro' AND privilege_type <> 'SELECT'`), 0);
+    assert.deepEqual(await held('mokawlon_ro'), []);
   });
 
   test('the worker writes nothing of its own', async () => {
-    assert.equal(await one(`SELECT count(*)::int AS v FROM information_schema.role_table_grants
-       WHERE grantee='mokawlon_worker' AND privilege_type IN ('INSERT','UPDATE','DELETE')`), 0);
+    assert.deepEqual(await held('mokawlon_worker'), []);
+  });
+
+  test('each rule sees a column grant to its own role', async () => {
+    for (const [role, grantee] of [['mokawlon_ro', 'mokawlon_ro'], ['mokawlon_worker', 'mokawlon_worker'],
+                                   ['public', 'PUBLIC']]) {
+      const seen = (await planted(`GRANT UPDATE (note) ON ${PROBE} TO ${grantee}`, HELD,
+        [role, RULES[role], COLUMN_FORM])).map((r) => r.v);
+      assert.ok(seen.includes(`${PROBE} UPDATE`), `${role}'s rule did not see a column grant to it`);
+    }
   });
 
   test('PUBLIC holds no table, and no function this schema created', async () => {
-    assert.equal(await one(`SELECT count(*)::int AS v FROM information_schema.role_table_grants
-       WHERE grantee='PUBLIC'`), 0);
+    assert.deepEqual(await held('public'), []);
     // Scoped, and said that way. `pgcrypto` and `pg_trgm` install into this
     // schema before bootstrap's event trigger exists, so their functions keep
     // the default grant — which is not a hole (analytics can call `hmac()` with

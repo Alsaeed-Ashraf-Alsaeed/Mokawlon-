@@ -1409,6 +1409,17 @@ describe('every table can be addressed and secured', () => {
     // functions that run as the owner, which is what `bootstrap.sql` means by
     // "it reads, and it asks the functions to write". A direct SELECT it cannot
     // use is still worth knowing about, so it is reported rather than exempted.
+    //
+    // ASKED OF ANY COLUMN since GR-1, through `has_any_column_privilege`. Until
+    // then it asked `has_table_privilege`, and `app_hide_cols` takes a role's
+    // table grant away and gives back the columns it does not hide, by name — so
+    // six tables were invisible here (LB-6g F3's class, found by the sweep of
+    // every privilege question in this package). Analytics holds column grants
+    // on each of them from 0140, 0150 and 0160, and every policy on each keys on
+    // `app_account_id()`. They are carried in backend/db/README.md, and each must
+    // still be a member, so the list shrinks as they are paid and a seventh is
+    // loud.
+    const KNOWN = ['conversations', 'ideabook_items', 'ideabooks', 'messages', 'notifications', 'push_tokens'];
     return db.query(`
       WITH sel AS (
         SELECT tablename, qual, roles FROM pg_policies WHERE cmd IN ('ALL','SELECT'))
@@ -1420,12 +1431,15 @@ describe('every table can be addressed and secured', () => {
       HAVING bool_and(s.qual LIKE '%app_account_id()%' OR s.qual LIKE '%plan_role_of%')
          AND bool_and(s.qual NOT LIKE '%app_is_system%')
          AND bool_and(s.qual NOT LIKE '%app_is_moderator%')
-         AND bool_or(has_table_privilege(r.rolname, s.tablename, 'SELECT'))
+         AND bool_or(has_any_column_privilege(r.rolname, s.tablename, 'SELECT'))
        ORDER BY 1, 2`).then(({ rows }) => {
       const ro = rows.filter((r) => r.role === 'mokawlon_ro').map((r) => r.tbl);
-      assert.deepEqual(ro, [],
+      const stale = KNOWN.filter((t) => !ro.includes(t));
+      assert.deepEqual(stale, [], `paid, so take them off the list: ${stale.join(', ')}`);
+      const fresh = ro.filter((t) => !KNOWN.includes(t));
+      assert.deepEqual(fresh, [],
         'analytics holds SELECT on tables whose every policy keys on a caller it can '
-        + `never be, so every query against them returns a plausible zero:\n  ${ro.join('\n  ')}`);
+        + `never be, so every query against them returns a plausible zero:\n  ${fresh.join('\n  ')}`);
     });
   });
 
@@ -1682,12 +1696,14 @@ describe('every table can be addressed and secured', () => {
 
       // THE WORKER HOLDS NO TABLE WRITE ANYWHERE, which is what makes the definer the only
       // route and therefore makes this test the whole question for that login.
+      // Every write, asked so that a column grant counts (GR-1).
       const direct = (await worker.query(`
         SELECT count(*)::int AS n FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
          WHERE n.nspname = 'public' AND c.relkind = 'r'
-           AND (has_table_privilege('mokawlon_worker', c.oid, 'INSERT')
-             OR has_table_privilege('mokawlon_worker', c.oid, 'UPDATE')
-             OR has_table_privilege('mokawlon_worker', c.oid, 'DELETE'))`)).rows[0].n;
+           AND (has_any_column_privilege('mokawlon_worker', c.oid, 'INSERT')
+             OR has_any_column_privilege('mokawlon_worker', c.oid, 'UPDATE')
+             OR has_table_privilege('mokawlon_worker', c.oid, 'DELETE')
+             OR has_table_privilege('mokawlon_worker', c.oid, 'TRUNCATE'))`)).rows[0].n;
       assert.equal(direct, 0,
         `the worker can write ${direct} table(s) directly. Every write it can cause is `
         + 'supposed to go through a definer, and this test only covers the definer route.');
@@ -2288,7 +2304,7 @@ describe('every table can be addressed and secured', () => {
     const views = Number((await rows(`
       SELECT count(*)::int AS n FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
        WHERE n.nspname = 'public' AND c.relkind IN ('v', 'm')
-         AND has_table_privilege('mokawlon_worker', c.oid, 'SELECT')`))[0].n);
+         AND has_any_column_privilege('mokawlon_worker', c.oid, 'SELECT')`))[0].n);
     assert.equal(views, 0,
       `the worker can now read ${views} view(s). A security_invoker view calls a definer as `
       + 'its INVOKER, so the worker may now need EXECUTE on definers no policy names — '
@@ -2561,10 +2577,18 @@ describe('free text is bounded', () => {
 
 describe('privileges say what they mean', () => {
   test('the analytics role can only read', async () => {
+    // Every privilege but SELECT, asked as 0180_grants asks it: the three with a
+    // column form of any column, the four without of the relation. Until GR-1
+    // this read `role_table_grants`, which lists whole-table grants alone, and
+    // analytics' column grant on a completed job's title passed it
+    // (mokawlon-2a's reviewer, LB-6g F3).
     const writable = await rows(`
-      SELECT table_name || ' ' || privilege_type AS g
-        FROM information_schema.role_table_grants
-       WHERE grantee = 'mokawlon_ro' AND privilege_type <> 'SELECT'
+      SELECT c.relname || ' ' || p AS g
+        FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace,
+             unnest(ARRAY['INSERT', 'UPDATE', 'REFERENCES', 'DELETE', 'TRUNCATE', 'TRIGGER', 'MAINTAIN']) AS p
+       WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p', 'v', 'm', 'f')
+         AND CASE WHEN p IN ('INSERT', 'UPDATE', 'REFERENCES') THEN has_any_column_privilege('mokawlon_ro', c.oid, p)
+                  ELSE has_table_privilege('mokawlon_ro', c.oid, p) END
        ORDER BY 1`);
     assert.deepEqual(writable.map((r) => r.g), []);
   });
@@ -2621,9 +2645,15 @@ describe('privileges say what they mean', () => {
       'moderators', 'contractor_criteria_avg', 'contractor_comments_legacy',
       'contractor_legacy_assessments',
     ]);
+    // Asked so that a column grant counts, and one to PUBLIC: `role_table_grants`
+    // lists whole-table grants made to the app by name, which is what this read
+    // until GR-1 (LB-6g F3's class).
     const writable = new Set((await rows(`
-      SELECT DISTINCT table_name AS t FROM information_schema.role_table_grants
-       WHERE grantee = 'mokawlon_app' AND privilege_type IN ('INSERT','UPDATE','DELETE')`))
+      SELECT c.relname AS t FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+       WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p', 'v', 'm', 'f')
+         AND (has_any_column_privilege('mokawlon_app', c.oid, 'INSERT')
+           OR has_any_column_privilege('mokawlon_app', c.oid, 'UPDATE')
+           OR has_table_privilege('mokawlon_app', c.oid, 'DELETE'))`))
       .map((r) => r.t));
     const wrong = [...READ_ONLY].filter((t) => writable.has(t));
     assert.deepEqual(wrong, [], `the app role can write these and should not: ${wrong.join(', ')}`);
@@ -2984,14 +3014,31 @@ describe('a grant cannot be talked into anything', () => {
     // included — so a second role holding the same blanket default privilege
     // would hold everything those revokes took away. It did, for twenty
     // minutes: the badge column, `moderators`, and the moderation log.
-    const extra = await rows(`
-      SELECT table_name AS t, privilege_type AS p FROM information_schema.role_table_grants
-       WHERE grantee = 'mokawlon_worker' AND privilege_type IN ('INSERT','UPDATE','DELETE')
-      EXCEPT
-      SELECT table_name, privilege_type FROM information_schema.role_table_grants
-       WHERE grantee = 'mokawlon_app' AND privilege_type IN ('INSERT','UPDATE','DELETE')`);
-    assert.deepEqual(extra, [],
-      `the worker can write what the app cannot:\n  ${extra.map((r) => `${r.t} ${r.p}`).join('\n  ')}`);
+    //
+    // Asked per column for INSERT and UPDATE, and per relation for DELETE and
+    // TRUNCATE, through the functions that fold every path to a privilege. Until
+    // GR-1 it read `role_table_grants`, which lists whole-table grants alone, so
+    // a worker's column grant passed it (mokawlon-2a's reviewer, LB-6g F3).
+    const WORKER_OVER_APP = `
+      SELECT c.relname || '.' || a.attname || ' ' || p AS v
+        FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+        JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped,
+             unnest(ARRAY['INSERT', 'UPDATE']) AS p
+       WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p', 'v', 'm', 'f')
+         AND has_column_privilege('mokawlon_worker', c.oid, a.attnum, p)
+         AND NOT has_column_privilege('mokawlon_app', c.oid, a.attnum, p)
+      UNION ALL
+      SELECT c.relname || ' ' || p
+        FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace,
+             unnest(ARRAY['DELETE', 'TRUNCATE']) AS p
+       WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p', 'v', 'm', 'f')
+         AND has_table_privilege('mokawlon_worker', c.oid, p)
+         AND NOT has_table_privilege('mokawlon_app', c.oid, p)
+       ORDER BY 1`;
+    const extra = (await rows(WORKER_OVER_APP)).map((r) => r.v);
+    assert.deepEqual(extra, [], `the worker can write what the app cannot:\n  ${extra.join('\n  ')}`);
+    assert.ok((await planted(probe('mokawlon_worker'), WORKER_OVER_APP)).map((r) => r.v).includes(`${PROBE}.note UPDATE`),
+      'a column the worker may update and the app may not was not found: this sweep cannot have a member');
   });
 
   // THE TWO LOCK SWEEPS ASK WHETHER THE APP MAY WRITE A TABLE AT ALL THROUGH
