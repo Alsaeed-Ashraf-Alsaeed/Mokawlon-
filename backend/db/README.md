@@ -1171,16 +1171,6 @@ first ETL run.
   is outside T. None of the others is a load hazard today, by its reading. One batch fixes
   both: plan per trigger in both witnesses, and say what the set is in T's count and its
   comment (mokawlon-2a's reviewer, LB-6f F1 and F2).
-- **No test checks the job a schedule writes when the app completes it (LB-6g,
-  carried).** 0331's test pins `plan_recount` as SECURITY DEFINER, but that is not what
-  keeps the revoke from it: made an invoker, it still writes the job, because both its
-  callers, `plan_accept` and `trg_plan_totals`, are definers. A revoke that reached the
-  insert would raise, and 0175's "a plan that outlived its engagement is not erased with
-  the request" completes a one-milestone schedule through the app's doors, so it goes red
-  for that. But an insert that wrote nothing when the app completes a schedule passes all
-  1,764 database tests: 0060 and 0329 assert the job, and complete their schedules as the
-  owner. A schedule completed through the app's doors, asserting its job, belongs in
-  0331's test (mokawlon-2a's reviewer, LB-6g F5).
 - **The app login may still delete its completed jobs and its contractor profile (LB-6g,
   carried).** Its own `contractor_jobs_done` rows, through the FOR ALL own policy, and its
   own `contractor_profiles` row, whose deletion cascades to its completed jobs, portfolio,
@@ -1206,7 +1196,7 @@ first ETL run.
   the six in `KNOWN`. Revoking the six grants makes those queries fail loudly. A policy instead
   would let analytics read what the six keep for every account (who wrote to whom and when,
   whose device is registered), which is the owner's call. The tests that pin "this role holds no
-  SELECT, INSERT or UPDATE on this table" one table at a time, in twenty-one files, ask
+  SELECT, INSERT or UPDATE on this table" one table at a time, in twenty files, ask
   `has_table_privilege` or read `column_privileges` for the role by name, so a column grant or
   PUBLIC's passes them. Asked through the folding functions, each agrees with the catalogue at
   0331 but one: 0165's "the app cannot touch the moderator list at all" asks SELECT of the table,

@@ -9,16 +9,17 @@ const APP_URL = OWNER_URL.replace('mokawlon_owner', 'mokawlon_app');
 // Declared in backend/etl/fixtures/known-numbers.txt.
 const CONTRACTOR = '+966552180162';
 const OTHER = '+966552180163';
+const CUSTOMER = '+966552180164';
 // The three columns the app could rewrite (LB-6e F7), written out rather than read from the grants.
 const COLUMNS = ['title', 'completed_at', 'legacy_date_text'];
 
-let db, app, me, other;
+let db, app, me, other, customer;
 before(async () => {
   db = new pg.Client({ connectionString: OWNER_URL });
   app = new pg.Client({ connectionString: APP_URL });
   await db.connect(); await app.connect();
   assert.equal((await app.query('SELECT current_user AS u')).rows[0].u, 'mokawlon_app');
-  await db.query('DELETE FROM accounts WHERE phone = ANY($1)', [[CONTRACTOR, OTHER]]);
+  await db.query('DELETE FROM accounts WHERE phone = ANY($1)', [[CONTRACTOR, OTHER, CUSTOMER]]);
   const contractor = async (phone, name) => {
     const id = (await db.query(
       'INSERT INTO accounts (phone, name, is_canary) VALUES ($1, $2, true) RETURNING id', [phone, name])).rows[0].id;
@@ -27,9 +28,11 @@ before(async () => {
   };
   me = await contractor(CONTRACTOR, 'مقاول');
   other = await contractor(OTHER, 'مقاول آخر');
+  customer = (await db.query(
+    "INSERT INTO accounts (phone, name, is_canary) VALUES ($1, 'عميل', true) RETURNING id", [CUSTOMER])).rows[0].id;
 });
 after(async () => {
-  await db?.query('DELETE FROM accounts WHERE phone = ANY($1)', [[CONTRACTOR, OTHER]]);
+  await db?.query('DELETE FROM accounts WHERE phone = ANY($1)', [[CONTRACTOR, OTHER, CUSTOMER]]);
   await db?.end(); await app?.end();
 });
 
@@ -54,11 +57,13 @@ const refused = (e) => e.code === '42501' && /^permission denied for table contr
 
 describe('0331: the app cannot write a completed job, and may still remove its own', () => {
   test('the grants: no INSERT or UPDATE on any column, and DELETE still', async () => {
-    const { rows } = await db.query(
-      `SELECT column_name, privilege_type FROM information_schema.column_privileges
-        WHERE grantee = 'mokawlon_app' AND table_name = 'contractor_jobs_done'
-          AND privilege_type IN ('INSERT', 'UPDATE')`);
-    assert.deepEqual(rows, [], 'the app still holds a column grant to write a completed job');
+    // Of any column, by any path: a whole-table grant, a column grant, PUBLIC's, or one held by a role
+    // the app belongs to. `column_privileges` read for the app by name drops PUBLIC's (LB-6g F3).
+    for (const p of ['INSERT', 'UPDATE']) {
+      assert.equal((await db.query(
+        "SELECT has_any_column_privilege('mokawlon_app', 'contractor_jobs_done', $1) AS v", [p])).rows[0].v,
+        false, `the app may still ${p} a column of a completed job`);
+    }
     for (const col of COLUMNS) {
       for (const p of ['INSERT', 'UPDATE']) {
         assert.equal((await db.query(
@@ -99,9 +104,52 @@ describe('0331: the app cannot write a completed job, and may still remove its o
       'the app removed another contractor\'s completed job');
   });
 
+  test('a schedule the app completes through its doors writes the contractor\'s job', async () => {
+    // `plan_recount` writes the job when a schedule's last stage is paid, and the revoke cannot reach it:
+    // its callers, `plan_accept` and `trg_plan_totals`, are definers. What a regression there would break
+    // is the app's path, and no test walked it to the job: 0060 and 0329 assert the job but complete their
+    // schedules as the owner, and 0175 completes one through the app's doors but asserts no job, so an
+    // insert that wrote nothing when the app completes a schedule passed every test (mokawlon-2a's
+    // reviewer, LB-6g F5). Every step below is the app's, signed in as its party, in one transaction that
+    // is rolled back.
+    const req = (await db.query(
+      `INSERT INTO requests (customer_id, slug, details, status, published_at)
+       VALUES ($1, $2, 'ترميم واجهة', 'open', now()) RETURNING id`, [customer, `0331-plan-${Date.now()}`])).rows[0].id;
+    const quote = (await db.query(
+      'INSERT INTO applications (request_id, contractor_id, price) VALUES ($1, $2, 1000) RETURNING id', [req, me])).rows[0].id;
+    await db.query("UPDATE applications SET status = 'approved', decided_at = now() WHERE id = $1", [quote]);
+    const eng = (await db.query('SELECT id FROM engagements WHERE request_id = $1', [req])).rows[0].id;
+    const q = (sql, params) => app.query(sql, params);
+    const as = (who) => q("SELECT set_config('app.role', 'user', true), set_config('app.account_id', $1, true)", [who]);
+    await app.query('BEGIN');
+    try {
+      await as(customer);
+      await q('SELECT plan_open($1)', [req]);
+      await q('SELECT plan_save_structure($1, $2::jsonb)',
+        [req, JSON.stringify([{ id: 's1', title: 'الأساسات', amount: 1000 }])]);
+      await as(me);
+      await q('SELECT plan_accept($1, (SELECT structure_version FROM project_plans WHERE request_id = $1))', [req]);
+      const stage = (await q('SELECT id FROM plan_stages WHERE plan_id = $1', [req])).rows[0].id;
+      await q("SELECT plan_stage_move($1, 'inProgress')", [stage]);
+      await q("SELECT plan_stage_move($1, 'submitted')", [stage]);
+      await as(customer);
+      await q("SELECT plan_stage_move($1, 'approved')", [stage]);
+      await q("SELECT plan_stage_move($1, 'paid')", [stage]);
+      assert.equal((await q('SELECT completed_at IS NOT NULL AS v FROM project_plans WHERE request_id = $1', [req])).rows[0].v,
+        true, 'control: the schedule must be complete, or no job is owed');
+      const jobs = (await q(
+        `SELECT account_id = $2 AS mine, legacy_job_id = job_key($3) AS keyed
+           FROM contractor_jobs_done WHERE engagement_id = $1`, [eng, me, req])).rows;
+      assert.deepEqual(jobs, [{ mine: true, keyed: true }], 'the app completed a schedule and no job was written');
+    } finally { await app.query('ROLLBACK'); }
+  });
+
   test('the two doors that write a job run as the owner, so the revoke cannot reach them', async () => {
-    // What they write is the 0256, 0306 and 0329 suites' to prove; this pins why taking the app's
-    // grants away leaves them working.
+    // What they write is the 0256, 0306 and 0329 suites' to prove, and the schedule's, as the app, the
+    // test above. For `request_complete`, which the app calls, being a definer is what keeps the revoke
+    // away. `plan_recount` is reached only through definers, `plan_accept` and `trg_plan_totals`, so it
+    // would run as the owner even as an invoker; the test above, not this pin, is what shows the revoke
+    // never reaches its insert (mokawlon-2a's reviewer, LB-6g F5).
     const { rows } = await db.query(
       `SELECT p.proname, p.prosecdef, pg_get_userbyid(p.proowner) AS owner
          FROM pg_proc p JOIN pg_namespace ns ON ns.oid = p.pronamespace
