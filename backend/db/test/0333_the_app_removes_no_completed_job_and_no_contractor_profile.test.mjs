@@ -1,6 +1,7 @@
 // منصة مقاولون — 0333: the app removes no completed job and no contractor profile.
 import { test, before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
 import pg from 'pg';
 import { databaseUrl } from './database-url.mjs';
 
@@ -8,10 +9,18 @@ const OWNER_URL = databaseUrl();
 const APP_URL = OWNER_URL.replace('mokawlon_owner', 'mokawlon_app');
 // Declared in backend/etl/fixtures/known-numbers.txt.
 const CONTRACTOR = '+966552180165';
-// What deleting a profile would erase, written out rather than read from the catalogue it is checked
-// against: the owner was told these six (LB-6g F4).
-const CASCADE = ['contact_proofs', 'contractor_criteria_avg', 'contractor_jobs_done', 'contractor_portfolio',
-                 'contractor_service_areas', 'contractor_trades'];
+// What deleting a profile would reach, as (parent, child, action), written out rather than read from the
+// catalogue it is checked against: the owner was told the six tables it erases (LB-6g F4), and the
+// portfolio's deletion unlinks saved photos in other accounts' ideabooks.
+const CLOSURE = [
+  'contractor_portfolio > ideabook_items SET NULL',
+  'contractor_profiles > contact_proofs CASCADE',
+  'contractor_profiles > contractor_criteria_avg CASCADE',
+  'contractor_profiles > contractor_jobs_done CASCADE',
+  'contractor_profiles > contractor_portfolio CASCADE',
+  'contractor_profiles > contractor_service_areas CASCADE',
+  'contractor_profiles > contractor_trades CASCADE',
+];
 
 let db, app, me;
 before(async () => {
@@ -85,21 +94,30 @@ describe('0333: the app removes no completed job and no contractor profile', () 
 
   test('a profile\'s deletion would erase the six tables the owner was told of, and unlink saved photos', async () => {
     // The reason the profile's DELETE went is what the cascade reaches, so the reason is pinned to the
-    // catalogue: a seventh table cascading from the profile turns this red, and the owner hears of it.
-    const children = (await db.query(
-      `SELECT conrelid::regclass::text AS t, confdeltype AS act FROM pg_constraint
-        WHERE contype = 'f' AND confrelid = 'contractor_profiles'::regclass ORDER BY 1`)).rows;
-    assert.deepEqual(children.filter((c) => c.act === 'c').map((c) => c.t), CASCADE);
-    assert.deepEqual(children.filter((c) => c.act !== 'c'), [], 'a foreign key on the profile acts other than by cascade');
-    const unlinked = (await db.query(
-      `SELECT conrelid::regclass::text AS t, confdeltype AS act FROM pg_constraint
-        WHERE contype = 'f' AND confrelid = 'contractor_portfolio'::regclass ORDER BY 1`)).rows;
-    assert.deepEqual(unlinked, [{ t: 'ideabook_items', act: 'n' }]);
+    // catalogue, the whole closure and not only the profile's own children: a table cascading from any
+    // table a deletion reaches turns this red, a grandchild of contractor_trades as much as a seventh
+    // child of the profile (mokawlon-2a's reviewer, LB-6h L1), and the owner hears of it. Every foreign
+    // key on a reached table is listed with its action; only a CASCADE reaches further.
+    const reached = (await db.query(`
+      WITH RECURSIVE edge AS (
+        SELECT c.confrelid AS parent, c.conrelid AS child, c.confdeltype AS act FROM pg_constraint c
+         WHERE c.contype = 'f' AND c.confrelid = 'contractor_profiles'::regclass
+        UNION
+        SELECT c.confrelid, c.conrelid, c.confdeltype FROM edge e
+          JOIN pg_constraint c ON c.contype = 'f' AND c.confrelid = e.child
+         WHERE e.act = 'c')
+      SELECT parent::regclass::text || ' > ' || child::regclass::text || ' '
+             || CASE act WHEN 'c' THEN 'CASCADE' WHEN 'n' THEN 'SET NULL' WHEN 'd' THEN 'SET DEFAULT'
+                         WHEN 'r' THEN 'RESTRICT' ELSE 'NO ACTION' END AS e
+        FROM edge ORDER BY 1`)).rows.map((r) => r.e);
+    assert.deepEqual(reached, CLOSURE);
   });
 
   test('the declaration\'s own comment says what holds it, where it said it could not drift', async () => {
     const c = (await db.query("SELECT obj_description('app_write_surface'::regclass, 'pg_class') AS c")).rows[0].c;
     assert.doesNotMatch(c, /cannot drift/);
     assert.match(c, /0180_grants's test holds it since/);
+    // The comment names a file, which a rename would leave it pointing past (LB-6h L2).
+    assert.ok(existsSync(new URL('./0180_grants.test.mjs', import.meta.url)), 'the comment names a test that is gone');
   });
 });
