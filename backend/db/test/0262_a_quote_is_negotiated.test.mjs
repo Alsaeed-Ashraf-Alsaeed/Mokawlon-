@@ -80,7 +80,7 @@ describe('0262 names, oracle, grants', () => {
       const g = (await db.query(`SELECT has_function_privilege('mokawlon_app', $1, 'EXECUTE') AS app, has_function_privilege('mokawlon_worker', $1, 'EXECUTE') AS worker, has_function_privilege('mokawlon_ro', $1, 'EXECUTE') AS ro`, [sig])).rows[0];
       assert.deepEqual(g, { app: true, worker: false, ro: false }, sig);
     }
-    assert.equal((await db.query("SELECT has_table_privilege('mokawlon_app','negotiation_rounds','INSERT') AS p")).rows[0].p, false,
+    assert.equal((await db.query("SELECT has_any_column_privilege('mokawlon_app','negotiation_rounds','INSERT') AS p")).rows[0].p, false,
       'the app can still INSERT a round directly, leaving the quote\'s negotiation and price stale and the other side untold');
     const { q } = await situation();
     const direct = await refusalOf(ids.contractor, "INSERT INTO negotiation_rounds (application_id, ordinal, by_id, by_role, kind) VALUES ($1, 1, $2, 'contractor', 'counter')", [q, ids.contractor]);

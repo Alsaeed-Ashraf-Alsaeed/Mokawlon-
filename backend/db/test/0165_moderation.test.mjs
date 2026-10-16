@@ -265,8 +265,10 @@ describe('who may be suspended', () => {
       // assertion while leaving it green. If this goes red, the owner needs a
       // durable marker of their own and this proxy has to go. (`mokawlon-3a`.)
       for (const verb of ['SELECT', 'INSERT', 'UPDATE', 'DELETE']) {
+        // Of any column where a column grant can carry the privilege; DELETE has no column form.
+        const ask = verb === 'DELETE' ? 'has_table_privilege' : 'has_any_column_privilege';
         assert.equal(await one(
-          `SELECT has_table_privilege('mokawlon_app', 'moderators', $1) AS v`, [verb]), false,
+          `SELECT ${ask}('mokawlon_app', 'moderators', $1) AS v`, [verb]), false,
           `the app can ${verb} the moderator list; re-read account_suspend's owner clause`);
       }
     });
@@ -679,8 +681,10 @@ describe('the record is a record', () => {
     const mod = await elevate(), target = await acct();
     await suspend(mod, target);
     for (const verb of ['INSERT', 'UPDATE', 'DELETE']) {
+      // Of any column where a column grant can carry the privilege; DELETE has no column form.
+      const ask = verb === 'DELETE' ? 'has_table_privilege' : 'has_any_column_privilege';
       assert.equal(await one(
-        `SELECT has_table_privilege('mokawlon_app', 'account_moderation', $1) AS v`, [verb]),
+        `SELECT ${ask}('mokawlon_app', 'account_moderation', $1) AS v`, [verb]),
         false, `the app can ${verb} the moderation record`);
     }
     await assert.rejects(

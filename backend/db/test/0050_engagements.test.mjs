@@ -255,8 +255,10 @@ describe('an entitlement is not something a client can mint', () => {
     // `hires` is `allow write: if false` for the same reason.
     for (const t of ['engagements', 'engagement_parties']) {
       for (const verb of ['INSERT', 'UPDATE', 'DELETE']) {
+        // Of any column where a column grant can carry the privilege; DELETE has no column form.
+        const ask = verb === 'DELETE' ? 'has_table_privilege' : 'has_any_column_privilege';
         assert.equal(await one(
-          `SELECT has_table_privilege('mokawlon_app',$1,$2) AS v`, [t, verb]), false, `${t} ${verb}`);
+          `SELECT ${ask}('mokawlon_app',$1,$2) AS v`, [t, verb]), false, `${t} ${verb}`);
       }
       assert.equal(await one(
         `SELECT has_table_privilege('mokawlon_app',$1,'SELECT') AS v`, [t]), true, t);

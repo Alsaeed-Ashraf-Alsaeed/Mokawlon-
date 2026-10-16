@@ -131,7 +131,9 @@ describe('settings are read by everyone and written by nobody', () => {
       assert.equal(await one(`SELECT has_table_privilege('mokawlon_app',$1,'SELECT') AS v`, [t]),
                    true);
       for (const p of ['INSERT', 'UPDATE', 'DELETE']) {
-        assert.equal(await one(`SELECT has_table_privilege('mokawlon_app',$1,$2) AS v`, [t, p]),
+        // Of any column where a column grant can carry the privilege; DELETE has no column form.
+        const ask = p === 'DELETE' ? 'has_table_privilege' : 'has_any_column_privilege';
+        assert.equal(await one(`SELECT ${ask}('mokawlon_app',$1,$2) AS v`, [t, p]),
                      false, `the app role can ${p} ${t} — behaviour without a deploy`);
       }
     }
@@ -169,8 +171,10 @@ describe('a redirect points at your own row, or at none', () => {
 
   test('the table takes nothing from the application role', async () => {
     for (const p of ['INSERT', 'UPDATE', 'DELETE']) {
+      // Of any column where a column grant can carry the privilege; DELETE has no column form.
+      const ask = p === 'DELETE' ? 'has_table_privilege' : 'has_any_column_privilege';
       assert.equal(await one(
-        `SELECT has_table_privilege('mokawlon_app','legacy_slugs',$1) AS v`, [p]), false);
+        `SELECT ${ask}('mokawlon_app','legacy_slugs',$1) AS v`, [p]), false);
     }
   });
 
@@ -324,7 +328,7 @@ describe('the ETL keeps its own books', () => {
     for (const t of ['migration_runs', 'migration_id_map', 'migration_quarantine']) {
       for (const role of ['mokawlon_app', 'mokawlon_ro']) {
         assert.equal(await one(
-          `SELECT has_table_privilege($1,$2,'SELECT') AS v`, [role, t]), false,
+          `SELECT has_any_column_privilege($1,$2,'SELECT') AS v`, [role, t]), false,
           `${role} reads ${t}, which names Firestore paths — which are phone numbers`);
       }
     }

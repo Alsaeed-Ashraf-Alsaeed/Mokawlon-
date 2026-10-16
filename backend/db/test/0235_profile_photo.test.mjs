@@ -130,10 +130,10 @@ describe('0235 the profile picture', () => {
     assert.equal(
       (await db.query("SELECT has_table_privilege('mokawlon_app', 'accounts', 'INSERT') AS v")).rows[0].v,
       false, 'the app can make an account again: app_lock_cols re-granted INSERT');
+    // Of any column, by any grant or inherited membership: `column_privileges` read for the app by
+    // name dropped PUBLIC's and an inherited one (LB-6g).
     assert.equal(
-      (await db.query(`SELECT EXISTS (SELECT 1 FROM information_schema.column_privileges
-                        WHERE grantee = 'mokawlon_app' AND table_name = 'accounts'
-                          AND privilege_type = 'INSERT') AS v`)).rows[0].v,
+      (await db.query("SELECT has_any_column_privilege('mokawlon_app', 'accounts', 'INSERT') AS v")).rows[0].v,
       false, 'a COLUMN-level INSERT survived, which the table-level question cannot see');
     // And the columns it MUST still be able to write are untouched by the restatement.
     for (const col of ['name', 'about_me', 'city_id', 'locale']) {

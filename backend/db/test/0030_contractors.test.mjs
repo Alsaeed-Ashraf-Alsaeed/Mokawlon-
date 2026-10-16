@@ -404,8 +404,10 @@ describe('completed jobs are idempotent by the id that made them so', () => {
 describe('the two legacy lists are loaded and never added to', () => {
   test('comments are read-only to the application', async () => {
     for (const verb of ['INSERT', 'UPDATE', 'DELETE']) {
+      // Of any column where a column grant can carry the privilege; DELETE has no column form.
+      const ask = verb === 'DELETE' ? 'has_table_privilege' : 'has_any_column_privilege';
       assert.equal(await one(
-        `SELECT has_table_privilege('mokawlon_app','contractor_comments_legacy',$1) AS v`, [verb]),
+        `SELECT ${ask}('mokawlon_app','contractor_comments_legacy',$1) AS v`, [verb]),
         false, verb);
     }
     assert.equal(await one(
@@ -417,7 +419,7 @@ describe('the two legacy lists are loaded and never added to', () => {
     // survivors deleted as untrustworthy. The table exists so that if the ETL
     // finds one, it is visible rather than dropped.
     assert.equal(await one(
-      "SELECT has_table_privilege('mokawlon_app','contractor_legacy_assessments','SELECT') AS v"), false);
+      "SELECT has_any_column_privilege('mokawlon_app','contractor_legacy_assessments','SELECT') AS v"), false);
     assert.equal(await one('SELECT count(*)::int AS v FROM contractor_legacy_assessments'), 0);
   });
 

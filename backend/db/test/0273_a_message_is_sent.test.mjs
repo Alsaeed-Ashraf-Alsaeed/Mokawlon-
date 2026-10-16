@@ -75,7 +75,7 @@ describe('0273 names, oracle, grants', () => {
       has_function_privilege('mokawlon_worker', 'message_send(uuid,text,text)', 'EXECUTE') AS worker_send,
       has_function_privilege('mokawlon_worker', 'push_message_job(uuid)', 'EXECUTE') AS worker_job,
       has_function_privilege('mokawlon_app', 'push_message_job(uuid)', 'EXECUTE') AS app_job,
-      has_table_privilege('mokawlon_app', 'messages', 'INSERT') AS app_ins`)).rows[0];
+      has_any_column_privilege('mokawlon_app', 'messages', 'INSERT') AS app_ins`)).rows[0];
     assert.deepEqual(g, { app_send: true, worker_send: false, worker_job: true, app_job: false, app_ins: false });
     const conv = await open(ids.a, ids.b);
     assert.equal((await refusalOf(() => asApp(ids.a, "INSERT INTO messages (conversation_id, sender_id, text) VALUES ($1, $2, 'x')", [conv, ids.a]))).code, '42501');

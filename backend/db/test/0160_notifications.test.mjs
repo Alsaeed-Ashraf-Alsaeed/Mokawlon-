@@ -148,8 +148,10 @@ describe('the queue is the worker’s', () => {
 describe('an inbox row is written by whatever caused it', () => {
   test('never by a client', async () => {
     for (const p of ['INSERT', 'UPDATE', 'DELETE']) {
+      // Of any column where a column grant can carry the privilege; DELETE has no column form.
+      const ask = p === 'DELETE' ? 'has_table_privilege' : 'has_any_column_privilege';
       assert.equal(await one(
-        `SELECT has_table_privilege('mokawlon_app','notifications',$1) AS v`, [p]), false,
+        `SELECT ${ask}('mokawlon_app','notifications',$1) AS v`, [p]), false,
         `the app role holds ${p} on notifications`);
     }
   });
@@ -443,8 +445,10 @@ describe('a view no longer touches the row it is a view of', () => {
 
   test('the counter is nobody’s to write directly', async () => {
     for (const p of ['INSERT', 'UPDATE', 'DELETE']) {
+      // Of any column where a column grant can carry the privilege; DELETE has no column form.
+      const ask = p === 'DELETE' ? 'has_table_privilege' : 'has_any_column_privilege';
       assert.equal(await one(
-        `SELECT has_table_privilege('mokawlon_app','content_view_counts',$1) AS v`, [p]), false);
+        `SELECT ${ask}('mokawlon_app','content_view_counts',$1) AS v`, [p]), false);
     }
   });
 });

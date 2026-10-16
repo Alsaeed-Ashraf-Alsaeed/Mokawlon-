@@ -144,7 +144,7 @@ describe('the document is a signed GET and the look is on the record (P6)', () =
       assert.deepEqual(refusal(await doc(app, a, a.id, 1)), { status: 403, code: 'forbidden', reason: 'not_elevated' }, 'the contractor reached their own document through the moderator\'s route');
       assert.equal(Number((await owner!.query('SELECT count(*) FROM verification_document_views WHERE account_id = $1', [a.id])).rows[0].count), before + 1, 'a refused look was recorded');
       // The app role holds nothing on the record itself.
-      for (const p of ['SELECT', 'INSERT', 'UPDATE', 'DELETE']) assert.equal((await owner!.query(`SELECT has_table_privilege('mokawlon_app', 'verification_document_views', $1) AS v`, [p])).rows[0].v, false, p);
+      for (const p of ['SELECT', 'INSERT', 'UPDATE', 'DELETE']) assert.equal((await owner!.query(`SELECT ${p === 'DELETE' ? 'has_table_privilege' : 'has_any_column_privilege'}('mokawlon_app', 'verification_document_views', $1) AS v`, [p])).rows[0].v, false, p);
     } finally { await app.close(); }
   });
 });

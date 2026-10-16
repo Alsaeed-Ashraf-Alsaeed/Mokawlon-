@@ -48,7 +48,7 @@ describe('0224 deleting an account needs a code', () => {
       assert.deepEqual([await may('mokawlon_app', fn), await may('mokawlon_worker', fn), await may('mokawlon_ro', fn)], [true, false, false], fn);
     }
     for (const role of ['mokawlon_app', 'mokawlon_worker', 'mokawlon_ro']) {
-      assert.equal((await db.query("SELECT has_table_privilege($1, 'account_delete_codes', 'SELECT') AS v", [role])).rows[0].v, false, role);
+      assert.equal((await db.query("SELECT has_any_column_privilege($1, 'account_delete_codes', 'SELECT') AS v", [role])).rows[0].v, false, role);
     }
     // Built, not only read: the app's direct call is refused.
     await assert.rejects(() => asApp(id, 'SELECT account_delete($1)', [id]), (e) => e.code === '42501');

@@ -287,7 +287,7 @@ describe('the matrix is data, not code in three languages', () => {
   test('adding a transition is an INSERT, not a deploy of three clients', async () => {
     assert.equal(await one('SELECT count(*)::int AS v FROM stage_transitions'), 5);
     assert.equal(await one(
-      "SELECT has_table_privilege('mokawlon_app','stage_transitions','INSERT') AS v"), false);
+      "SELECT has_any_column_privilege('mokawlon_app','stage_transitions','INSERT') AS v"), false);
   });
 
   test('every transition carries the Arabic the button says', async () => {
@@ -328,7 +328,7 @@ describe('every move leaves a record, which the document never did', () => {
 
   test('and the app role cannot write one directly', async () => {
     assert.equal(await one(
-      "SELECT has_table_privilege('mokawlon_app','plan_stage_events','INSERT') AS v"), false);
+      "SELECT has_any_column_privilege('mokawlon_app','plan_stage_events','INSERT') AS v"), false);
     assert.equal(await one(
       "SELECT has_table_privilege('mokawlon_app','plan_stage_events','SELECT') AS v"), true);
   });

@@ -91,7 +91,7 @@ describe('0271 names, oracle, grants', () => {
       const g = (await db.query(`SELECT has_function_privilege('mokawlon_app', $1, 'EXECUTE') AS app, has_function_privilege('mokawlon_worker', $1, 'EXECUTE') AS worker, has_function_privilege('mokawlon_ro', $1, 'EXECUTE') AS ro`, [sig])).rows[0];
       assert.deepEqual(g, { app: true, worker: false, ro: false }, sig);
     }
-    const p = (await db.query("SELECT has_table_privilege('mokawlon_app','reviews','INSERT') AS ins, has_table_privilege('mokawlon_app','reviews','UPDATE') AS upd, has_table_privilege('mokawlon_app','review_criteria_scores','INSERT') AS cins")).rows[0];
+    const p = (await db.query("SELECT has_any_column_privilege('mokawlon_app','reviews','INSERT') AS ins, has_any_column_privilege('mokawlon_app','reviews','UPDATE') AS upd, has_any_column_privilege('mokawlon_app','review_criteria_scores','INSERT') AS cins")).rows[0];
     assert.deepEqual(p, { ins: false, upd: false, cins: false });
     const req = await hired();
     const eng = (await db.query('SELECT id FROM engagements WHERE request_id = $1', [req])).rows[0].id;

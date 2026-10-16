@@ -387,7 +387,7 @@ describe('a shortlist entry disappears with the thing it points at', () => {
 
   test('and there is nothing in one to edit', async () => {
     for (const t of ['saved_contractors', 'saved_listings', 'saved_requests', 'saved_properties']) {
-      assert.equal(await one(`SELECT has_table_privilege('mokawlon_app',$1,'UPDATE') AS v`, [t]),
+      assert.equal(await one(`SELECT has_any_column_privilege('mokawlon_app',$1,'UPDATE') AS v`, [t]),
                    false, `${t} is updatable`);
       assert.equal(await one(`SELECT has_table_privilege('mokawlon_app',$1,'DELETE') AS v`, [t]),
                    true, `${t} cannot be unsaved`);

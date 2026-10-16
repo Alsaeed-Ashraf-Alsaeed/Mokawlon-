@@ -52,7 +52,9 @@ describe('0222 contact number proof', () => {
     assert.deepEqual([await col('SELECT'), await col('UPDATE'), await col('INSERT')], [true, false, false]);
     for (const role of ['mokawlon_app', 'mokawlon_worker', 'mokawlon_ro']) {
       for (const priv of ['SELECT', 'INSERT', 'UPDATE', 'DELETE']) {
-        assert.equal((await db.query('SELECT has_table_privilege($1, $2, $3) AS v', [role, 'contact_proofs', priv])).rows[0].v,
+        // Of any column where a column grant can carry the privilege; DELETE has no column form.
+        const ask = priv === 'DELETE' ? 'has_table_privilege' : 'has_any_column_privilege';
+        assert.equal((await db.query(`SELECT ${ask}($1, $2, $3) AS v`, [role, 'contact_proofs', priv])).rows[0].v,
           false, `${role} has ${priv} on contact_proofs`);
       }
     }

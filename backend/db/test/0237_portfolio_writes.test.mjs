@@ -255,12 +255,14 @@ describe('0237 the portfolio', () => {
           ['mokawlon_app', 'contractor_portfolio', priv])).rows[0].v,
         false, `the app may still ${priv} contractor_portfolio`);
     }
-    // Column grants are what a table-level question misses (0180's own lesson).
-    assert.equal(
-      (await db.query(`SELECT EXISTS (SELECT 1 FROM information_schema.column_privileges
-                        WHERE grantee = 'mokawlon_app' AND table_name = 'contractor_portfolio'
-                          AND privilege_type IN ('INSERT', 'UPDATE')) AS v`)).rows[0].v,
-      false, 'a column-level write survived the revoke');
+    // Column grants are what a table-level question misses (0180's own lesson), and `column_privileges`
+    // read for the app by name drops PUBLIC's and an inherited one (LB-6g).
+    for (const priv of ['INSERT', 'UPDATE']) {
+      assert.equal(
+        (await db.query('SELECT has_any_column_privilege($1, $2, $3) AS v',
+          ['mokawlon_app', 'contractor_portfolio', priv])).rows[0].v,
+        false, `a column-level ${priv} survived the revoke`);
+    }
     // Reading is untouched: the gallery and the contractor page are built from these rows.
     assert.equal(
       (await db.query("SELECT has_table_privilege('mokawlon_app', 'contractor_portfolio', 'SELECT') AS v")).rows[0].v,

@@ -245,7 +245,7 @@ describe('server-owned columns are owned by the server', () => {
 
   test('and never sees the identity table at all', async () => {
     assert.equal(await one(
-      "SELECT has_table_privilege('mokawlon_ro','account_identity','SELECT') AS v"), false);
+      "SELECT has_any_column_privilege('mokawlon_ro','account_identity','SELECT') AS v"), false);
   });
 });
 
@@ -1559,12 +1559,13 @@ describe('`created_at` is history and `row_created_at` is arrival', () => {
   });
 
   test('mokawlon_app cannot write it', async () => {
-    const { rows } = await db.query(
-      `SELECT privilege_type FROM information_schema.column_privileges
-        WHERE table_name = 'accounts' AND column_name = 'row_created_at'
-          AND grantee = 'mokawlon_app' AND privilege_type IN ('INSERT','UPDATE')`);
-    assert.equal(rows.length, 0,
-      'row_created_at is the drill floor\'s only honest input; the API may not set it');
+    // By any grant or inherited membership: `column_privileges` read for the app by name dropped
+    // PUBLIC's and an inherited one (LB-6g).
+    for (const p of ['INSERT', 'UPDATE']) {
+      assert.equal(await one(
+        "SELECT has_column_privilege('mokawlon_app','accounts','row_created_at',$1) AS v", [p]), false,
+        `row_created_at is the drill floor's only honest input; the API may not ${p} it`);
+    }
   });
 });
 

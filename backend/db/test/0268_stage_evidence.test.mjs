@@ -168,7 +168,7 @@ describe('0268 the move no longer carries pictures for the app; the loader keeps
     for (const priv of ['INSERT', 'UPDATE']) {
       assert.equal((await db.query("SELECT has_column_privilege('mokawlon_app', 'plan_stage_photos', 'upload_id', $1) AS v", [priv])).rows[0].v, false, `the app can ${priv} plan_stage_photos.upload_id directly`);
     }
-    assert.equal((await db.query("SELECT has_table_privilege('mokawlon_app', 'plan_stage_photos', 'INSERT') AS v")).rows[0].v, false);
+    assert.equal((await db.query("SELECT has_any_column_privilege('mokawlon_app', 'plan_stage_photos', 'INSERT') AS v")).rows[0].v, false);
     const { rows: [surface] } = await db.query("SELECT why FROM app_write_surface WHERE table_name = 'plan_stage_photos'");
     assert.ok(surface.why.includes('stage_evidence'), `the declared surface does not say where the evidence comes from: ${surface.why}`);
   });

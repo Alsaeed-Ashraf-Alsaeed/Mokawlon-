@@ -189,8 +189,10 @@ describe('a report is filed, not closed', () => {
 
   test('and once filed, the application role cannot touch it at all', async () => {
     for (const priv of ['UPDATE', 'DELETE', 'TRUNCATE']) {
+      // UPDATE of any column, which a column grant can carry; DELETE and TRUNCATE have no column form.
+      const ask = priv === 'UPDATE' ? 'has_any_column_privilege' : 'has_table_privilege';
       assert.equal(await one(
-        `SELECT has_table_privilege('mokawlon_app','reports',$1) AS v`, [priv]), false,
+        `SELECT ${ask}('mokawlon_app','reports',$1) AS v`, [priv]), false,
         `the app role holds ${priv} on reports`);
     }
     assert.equal(await one("SELECT has_table_privilege('mokawlon_app','reports','INSERT') AS v"),
