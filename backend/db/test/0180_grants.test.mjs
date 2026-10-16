@@ -97,6 +97,33 @@ describe('the write surface is one list, and the database agrees with it', () =>
     }
   });
 
+  test('and the app holds none of the other four privileges a relation can carry', async () => {
+    // The write surface asks INSERT, UPDATE and DELETE, and nothing asked the
+    // rest. With `GRANT TRUNCATE ON messages TO mokawlon_app` committed, the app
+    // emptied every conversation's messages, since TRUNCATE skips row security and
+    // row triggers, and all 1,772 database tests passed. And `GRANT ALL` on a table
+    // the app already writes adds TRUNCATE, TRIGGER, REFERENCES and MAINTAIN
+    // without moving the declared surface at all (mokawlon-2a's reviewer, GR-1 N1).
+    // The app holds none of the four on any relation, so the rule is that it holds
+    // none: REFERENCES asked of any column, the other three of the relation. The
+    // controls grant each path on a table made for them, to the app and to PUBLIC.
+    const OTHER = `
+      SELECT c.relname || ' ' || p AS v
+        FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace,
+             unnest(ARRAY['REFERENCES', 'TRUNCATE', 'TRIGGER', 'MAINTAIN']) AS p
+       WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p', 'v', 'm', 'f')
+         AND CASE WHEN p = 'REFERENCES' THEN has_any_column_privilege('mokawlon_app', c.oid, p)
+                  ELSE has_table_privilege('mokawlon_app', c.oid, p) END
+       ORDER BY 1`;
+    assert.deepEqual((await db.query(OTHER)).rows.map((r) => r.v), []);
+    for (const [grant, p] of [[`GRANT TRUNCATE ON ${PROBE} TO mokawlon_app`, 'TRUNCATE'],
+                              [`GRANT TRUNCATE ON ${PROBE} TO PUBLIC`, 'TRUNCATE'],
+                              [`GRANT REFERENCES (note) ON ${PROBE} TO mokawlon_app`, 'REFERENCES']]) {
+      assert.ok((await planted(grant, OTHER)).map((r) => r.v).includes(`${PROBE} ${p}`),
+        `control: \`${grant}\` was not seen`);
+    }
+  });
+
   test('and every entry says why, in a sentence rather than a word', async () => {
     // The reason is the artefact. A list of table names is a grep; a list with
     // a sentence beside each one is something a person can review.
@@ -148,7 +175,9 @@ describe('the migrator’s bookkeeping is not the application’s', () => {
     // grant alone: with `GRANT UPDATE (name) ON pgmigrations TO mokawlon_app`
     // committed, the app renamed a migration row and the whole db suite passed,
     // because the write surface above excludes this table by name and this pin
-    // was the only thing left watching it (mokawlon-2a's reviewer).
+    // was the only thing left watching it (mokawlon-2a's reviewer). TRUNCATE is
+    // asked of every relation, this one among them, by the write surface's rule
+    // for the other four privileges.
     for (const role of ['mokawlon_app', 'mokawlon_worker']) {
       for (const p of ['INSERT', 'UPDATE']) {
         assert.equal(await one(`SELECT has_any_column_privilege($1,'pgmigrations',$2) AS v`, [role, p]),

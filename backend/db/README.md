@@ -1184,8 +1184,8 @@ first ETL run.
   which says the declaration is "checked against the database at migration time, so it
   cannot drift": 0180's check ran once, when that migration applied, and read INSERT and
   UPDATE from the grants made to the app by name. What holds the declaration since is
-  `0180_grants`'s test, which asks through the functions that fold every path to a
-  privilege (GR-1).
+  `0180_grants`'s test, which asks through the functions that fold every grant and every
+  inherited membership (GR-1).
 - **Three roles hold reads that can never return a row, and the per-table privilege pins ask the
   whole-table question (GR-1, carried).** schema-audit's "and no role holds SELECT it can never use"
   names thirteen in `KNOWN` since GR-1:
@@ -1199,21 +1199,25 @@ first ETL run.
     shows every role but the owner no row. The sweep could not see these until GR-1's round
     (mokawlon-2a's reviewer, GR-1 F2);
   - the worker's one read, `project_plans`, granted by 0195 for the policy that names it, which
-    admits only a party to the plan, and the worker acts as no account.
+    admits only a party to the plan. `app_account_id()` believes only the app and the owner, so
+    with a real plan in place the worker read no row with no account set, as the customer or as
+    the contractor (mokawlon-2a's reviewer, GR-1 G3). 0195's "the one read it genuinely has" and
+    "without this the policy admits nobody", and 0190's "the grant that makes the worker's name in
+    it mean something", are untrue, and both are applied migrations.
 
-  Revoking a grant like these is not the owner's decision: 0190 revoked analytics' twelve such
+  Revoking a grant like these needs no answer from the owner: 0190 revoked analytics' twelve such
   grants itself, "rather than given a policy branch", and a revoke makes those queries fail
   loudly instead of answering zero. A policy is a disclosure, and that is the owner's call. For
   the six, a policy would let analytics read, for every account:
   - who talks to whom and about which request, when each conversation's last message was sent and
-    by whom, its unread counts, and when each side last read it;
+    by whom, its unread counts, when each side last read it, and when it began;
   - who sent each message and when, and when it was deleted, though not what it said;
-  - each account's notifications: their type, what each points at, who caused it, and whether it
-    was read;
+  - each account's notifications: their type, what each points at, who caused it, whether the
+    system did, whether it was read, and when;
   - what each account saved to its ideabooks (which photos, contractors and portfolio items), and
     when;
-  - which accounts have a registered device, on which platform, and when it stopped working and
-    why.
+  - which accounts have a registered device, on which platform, since when, and when it stopped
+    working and why.
 
   The tests that pin "this role holds no SELECT, INSERT or UPDATE on this table" one table at a
   time, in twenty files, ask `has_table_privilege` or read `column_privileges` for the role by

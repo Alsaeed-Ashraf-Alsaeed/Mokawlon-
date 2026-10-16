@@ -1094,9 +1094,14 @@ describe('every table can be addressed and secured', () => {
     // half of that design was enforced below and the read half was only ever a
     // sentence.
     //
-    // The one is `project_plans`, whose RLS policy names the worker. Everything
-    // else it needs it reaches through a definer function, which is what the
-    // comment describes: "it reads, and it asks the functions to write".
+    // The one is `project_plans`, whose RLS policy names the worker, and which
+    // shows it nothing: the policy admits a party to the plan, and
+    // `app_account_id()` believes only the app and the owner, so with a real plan
+    // in place the worker read no row with no account set, as the customer or as
+    // the contractor (mokawlon-2a's reviewer, GR-1 G3). Revoking it is carried in
+    // backend/db/README.md. Everything else it needs it reaches through a definer
+    // function, which is what the comment describes: "it reads, and it asks the
+    // functions to write".
     // (`mokawlon-fa` found the contradiction; `mokawlon-3a` and I each measured
     // the cost of removing it at three functional assertions.)
     // `mokawlon_app` 105 -> 106 and `mokawlon_ro` 76 -> 77: `request_shown` (0317), the view of
@@ -1428,7 +1433,8 @@ describe('every table can be addressed and secured', () => {
     //   - analytics' column grants on six tables from 0140, 0150 and 0160, every
     //     policy on each keyed on `app_account_id()`;
     //   - the worker's one read, `project_plans`, granted by 0195 for the policy
-    //     that names it, which admits only a party to the plan;
+    //     that names it, which admits only a party to the plan: measured, the
+    //     worker reads no row of it as anyone (GR-1 G3);
     //   - analytics' and the app's SELECT on tables with row security and no
     //     policy: `app_write_surface` and `complaint_counters` for both, and for
     //     the app `moderators` (0020's `app_hide_cols`) and `outbox`. Every
