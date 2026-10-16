@@ -475,14 +475,19 @@ describe('what row-level security does not cover, said plainly', () => {
     assert.match(read('backend/db/migrations/0190_rls.sql'), /is deliberately not set/);
   });
 
-  test('but the analytics role is filtered like everybody else', async () => {
+  test('but the analytics role cannot name itself a person, and cannot read the messages at all', async () => {
+    // It cannot name itself a person: `app_account_id()` is bound to the two
+    // logins entitled to claim one, so whatever analytics sets, the answer is
+    // nobody. Until 0332 this was shown by a count of zero on `messages`, where
+    // every policy keys on that function. 0332 revoked analytics' read, so the
+    // count is refused instead of answering zero (GR-1).
     await ro.query('BEGIN');
-    await ro.query("SELECT set_config('app.account_id',$1,true)", [A]);
-    const n = (await ro.query('SELECT count(*)::int AS n FROM messages')).rows[0].n;
-    await ro.query('ROLLBACK');
-    // It cannot even name itself a person — `app_account_id()` is bound to the
-    // two logins entitled to claim one — so the count is zero whatever it says.
-    assert.equal(n, 0);
+    try {
+      await ro.query("SELECT set_config('app.account_id',$1,true)", [A]);
+      assert.equal((await ro.query('SELECT app_account_id() AS v')).rows[0].v, null);
+      await assert.rejects(() => ro.query('SELECT count(*)::int AS n FROM messages'),
+        (e) => e.code === '42501' && e.message === 'permission denied for table messages');
+    } finally { await ro.query('ROLLBACK'); }
   });
 });
 

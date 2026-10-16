@@ -232,12 +232,15 @@ describe('0294 grants and the set of device readers', () => {
       has_function_privilege('mokawlon_app', 'session_logout_all()', 'EXECUTE') AS app_a6,
       has_column_privilege('mokawlon_ro', 'push_tokens', 'legacy', 'SELECT') AS ro_legacy,
       has_column_privilege('mokawlon_ro', 'push_tokens', 'family_id', 'SELECT') AS ro_family,
-      has_column_privilege('mokawlon_ro', 'push_tokens', 'token', 'SELECT') AS ro_token`)).rows[0];
+      has_column_privilege('mokawlon_ro', 'push_tokens', 'token', 'SELECT') AS ro_token,
+      -- Analytics reads no column of the table since 0332 (GR-1). The app's read of the same
+      -- column is what shows the three falses above are about the role, not the question.
+      has_column_privilege('mokawlon_app', 'push_tokens', 'legacy', 'SELECT') AS app_legacy`)).rows[0];
     assert.deepEqual(g, {
       app_rule: false, worker_rule: false, app_window: false, worker_window: false,
       app_register: true, worker_register: false, worker_job: true, app_job: false,
       worker_chat: true, app_chat: false, app_a6: true,
-      ro_legacy: true, ro_family: false, ro_token: false,
+      ro_legacy: false, ro_family: false, ro_token: false, app_legacy: true,
     });
   });
 

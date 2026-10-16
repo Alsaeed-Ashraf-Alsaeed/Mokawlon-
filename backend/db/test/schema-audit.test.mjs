@@ -1086,7 +1086,7 @@ describe('every table can be addressed and secured', () => {
     // for the app, and `reviews` for analytics as well. Losing table-level SELECT
     // is the mechanism, not a side effect: it is what makes a wildcard view over
     // one of these tables refuse to resolve.
-    // `mokawlon_worker: 1`, AND THE NUMBER IS THE POINT. It was 117 — every
+    // `mokawlon_worker: 0`, AND THE NUMBER IS THE POINT. It was 117 — every
     // relation in the schema — from a blanket `ALTER DEFAULT PRIVILEGES ... GRANT
     // SELECT ... TO mokawlon_worker` sitting directly beneath a comment saying
     // the worker "is granted **nothing** by default, and that is the whole
@@ -1094,22 +1094,25 @@ describe('every table can be addressed and secured', () => {
     // half of that design was enforced below and the read half was only ever a
     // sentence.
     //
-    // The one is `project_plans`, whose RLS policy names the worker, and which
-    // shows it nothing: the policy admits a party to the plan, and
+    // It was 1 until 0332: `project_plans`, whose RLS policy names the worker, and
+    // which showed it nothing. The policy admits a party to the plan, and
     // `app_account_id()` believes only the app and the owner, so with a real plan
     // in place the worker read no row with no account set, as the customer or as
-    // the contractor (mokawlon-2a's reviewer, GR-1 G3). Revoking it is carried in
-    // backend/db/README.md. Everything else it needs it reaches through a definer
-    // function, which is what the comment describes: "it reads, and it asks the
-    // functions to write".
+    // the contractor (mokawlon-2a's reviewer, GR-1 G3), and 0332 revoked it.
+    // Everything it needs it reaches through a definer function, which is what
+    // the comment describes: "it reads, and it asks the functions to write".
     // (`mokawlon-fa` found the contradiction; `mokawlon-3a` and I each measured
     // the cost of removing it at three functional assertions.)
     // `mokawlon_app` 105 -> 106 and `mokawlon_ro` 76 -> 77: `request_shown` (0317), the view of
     // every project a visitor may open, which the closed tab and the project page read. It holds
     // `request_board`'s grants exactly (0317's test compares the two), so the two roles that read
     // the open board read it, and the worker does not.
+    // `mokawlon_app` 106 -> 103, `mokawlon_worker` 1 -> 0 and `mokawlon_ro` 77 -> 75: 0332 revoked
+    // the reads that could return no row. The app's `app_write_surface`, `complaint_counters` and
+    // `outbox`, and analytics' first two, were table grants; the app's `moderators` and analytics'
+    // six were column grants, which this count never saw (GR-1).
     const EXPECTED_READABLE = {
-      mokawlon_app: 106, mokawlon_worker: 1, mokawlon_ro: 77,
+      mokawlon_app: 103, mokawlon_worker: 0, mokawlon_ro: 75,
     };
     const rels_total = (role) => EXPECTED_READABLE[role];
     const lastSeen = {};
@@ -1398,7 +1401,7 @@ describe('every table can be addressed and secured', () => {
     });
   });
 
-  test('and no role holds SELECT it can never use', () => {
+  test('and no role holds SELECT it can never use', async () => {
     // `mokawlon-90`: `mokawlon_ro` held SELECT on the plan tables while the
     // only policy naming it keys on `app_account_id()` — which analytics does
     // not have, in any session, by design. A crash hid that until `plan_role_of`
@@ -1427,28 +1430,16 @@ describe('every table can be addressed and secured', () => {
     // six tables were invisible here (LB-6g F3's class, found by the sweep of
     // every privilege question in this package).
     //
-    // KNOWN holds what the sweep finds today, each carried in backend/db/README.md
-    // to be revoked or explained. Each must still be found, so the list shrinks as
-    // they are paid, and anything new is loud:
-    //   - analytics' column grants on six tables from 0140, 0150 and 0160, every
-    //     policy on each keyed on `app_account_id()`;
-    //   - the worker's one read, `project_plans`, granted by 0195 for the policy
-    //     that names it, which admits only a party to the plan: measured, the
-    //     worker reads no row of it as anyone (GR-1 G3);
-    //   - analytics' and the app's SELECT on tables with row security and no
-    //     policy: `app_write_surface` and `complaint_counters` for both, and for
-    //     the app `moderators` (0020's `app_hide_cols`) and `outbox`. Every
-    //     function that names the four is a definer but `trg_outbox_wake`, which
-    //     only signals a new row's id, and no view reads any of them.
-    const KNOWN = [
-      'mokawlon_app app_write_surface', 'mokawlon_app complaint_counters', 'mokawlon_app moderators',
-      'mokawlon_app outbox',
-      'mokawlon_ro app_write_surface', 'mokawlon_ro complaint_counters', 'mokawlon_ro conversations',
-      'mokawlon_ro ideabook_items', 'mokawlon_ro ideabooks', 'mokawlon_ro messages',
-      'mokawlon_ro notifications', 'mokawlon_ro push_tokens',
-      'mokawlon_worker project_plans',
-    ];
-    return db.query(`
+    // KNOWN held thirteen until 0332 revoked them: analytics' column grants on six tables from
+    // 0140, 0150 and 0160; analytics' and the app's SELECT on `app_write_surface` and
+    // `complaint_counters`; the app's on `moderators` and `outbox`; and the worker's
+    // `project_plans`. It is empty now, and stays a list so that the next one is a decision.
+    //
+    // AN EMPTY LIST IS A SWEEP WITH NO MEMBER, so each arm shows it can find one for every role
+    // it asks, on a table made for it in a transaction that is rolled back. While the thirteen
+    // were listed, their staleness check was that control.
+    const KNOWN = [];
+    const ZERO = `
       WITH sel AS (
         SELECT tablename, qual, roles FROM pg_policies WHERE cmd IN ('ALL','SELECT'))
       SELECT r.rolname || ' ' || s.tablename AS hit
@@ -1472,15 +1463,39 @@ describe('every table can be addressed and secured', () => {
                           WHERE p.schemaname = 'public' AND p.tablename = c.relname
                             AND p.cmd IN ('ALL', 'SELECT') AND p.permissive = 'PERMISSIVE'
                             AND (r.rolname = ANY(p.roles) OR 'public' = ANY(p.roles)))
-       ORDER BY 1`).then(({ rows }) => {
-      const hits = rows.map((r) => r.hit);
-      const stale = KNOWN.filter((t) => !hits.includes(t));
-      assert.deepEqual(stale, [], `paid, so take them off the list: ${stale.join(', ')}`);
-      const fresh = hits.filter((t) => !KNOWN.includes(t));
-      assert.deepEqual(fresh, [],
-        'these roles hold SELECT on tables whose policies admit no row they can ever see, so every '
-        + `query against them returns a plausible zero:\n  ${fresh.join('\n  ')}`);
-    });
+       ORDER BY 1`;
+    const found = async (q) => (await db.query(q)).rows.map((r) => r.hit);
+    const hits = await found(ZERO);
+    const stale = KNOWN.filter((t) => !hits.includes(t));
+    assert.deepEqual(stale, [], `paid, so take them off the list: ${stale.join(', ')}`);
+    const fresh = hits.filter((t) => !KNOWN.includes(t));
+    assert.deepEqual(fresh, [],
+      'these roles hold SELECT on tables whose policies admit no row they can ever see, so every '
+      + `query against them returns a plausible zero:\n  ${fresh.join('\n  ')}`);
+
+    const planted = async (plant) => {
+      await db.query('BEGIN');
+      try { await db.query(plant); return await found(ZERO); } finally { await db.query('ROLLBACK'); }
+    };
+    // The first arm: a read policy for analytics and the worker, keyed on an account id.
+    const keyed = await planted(`
+      CREATE TABLE zz_zero_probe (id int PRIMARY KEY, account_id uuid);
+      ALTER TABLE zz_zero_probe ENABLE ROW LEVEL SECURITY;
+      GRANT SELECT ON zz_zero_probe TO mokawlon_ro, mokawlon_worker;
+      CREATE POLICY zz_zero_probe_own ON zz_zero_probe FOR SELECT TO mokawlon_ro, mokawlon_worker
+        USING (account_id = app_account_id())`);
+    // The second: row security on and no policy at all.
+    const bare = await planted(`
+      CREATE TABLE zz_zero_probe (id int PRIMARY KEY);
+      ALTER TABLE zz_zero_probe ENABLE ROW LEVEL SECURITY;
+      GRANT SELECT ON zz_zero_probe TO mokawlon_app, mokawlon_ro, mokawlon_worker`);
+    for (const [arm, got, roles] of [['keyed', keyed, ['mokawlon_ro', 'mokawlon_worker']],
+                                     ['bare', bare, ['mokawlon_app', 'mokawlon_ro', 'mokawlon_worker']]]) {
+      for (const role of roles) {
+        assert.ok(got.includes(`${role} zz_zero_probe`),
+          `control: the ${arm} arm did not find ${role}'s planted read, so it cannot have a member`);
+      }
+    }
   });
 
   test('and no CHECK relating two columns lapses when one of them is NULL', () => {
@@ -1755,17 +1770,25 @@ describe('every table can be addressed and secured', () => {
            AND coalesce(array_length(p.proargtypes, 1), 0) = 0
            AND has_function_privilege('mokawlon_worker', p.oid, 'EXECUTE')
          ORDER BY 1`)).rows;
-      // THE FLOOR IS 1, NOT 5, AND BATCH 31 IS WHY. When this was written the worker could
-      // execute seven zero-argument definers, all but one of them by the blanket default;
-      // 0258 left it `app_is_moderator()`, which a policy evaluates rather than the worker
-      // calling. So the sweep below now runs over a much smaller set, and its value has
-      // changed with it: it is no longer mainly a sweep, it is the TRIPWIRE for the next
-      // zero-argument definer that arrives worker-reachable — which, until `bootstrap.sql`'s
-      // event trigger reaches a given database, is still every one of them.
-      assert.ok(zero.length >= 1,
-        `no zero-argument definer is reachable by the worker — either the query has stopped `
-        + 'matching, or app_is_moderator lost its grant and the policies that call it now '
-        + 'fail with "permission denied" instead of returning no rows');
+      // THE WORKER'S SET IS EMPTY SINCE 0332, AND THE FLOOR MOVED TO THE QUERY. When this was
+      // written the worker could execute seven zero-argument definers, all but one of them by
+      // the blanket default; 0258 left it `app_is_moderator()`, which a policy on its one table
+      // read evaluated; 0332 revoked that read and the predicate with it (GR-2). So the sweep
+      // below is now purely the TRIPWIRE for the next zero-argument definer that arrives
+      // worker-reachable — which, until `bootstrap.sql`'s event trigger reaches a given
+      // database, is still every one of them. An empty set must not read as a query that has
+      // stopped matching, so the same query is asked of the app, which executes several. (A new
+      // worker-reachable definer of any arity is the named-definers test's to refuse; here it is
+      // probed, as before.)
+      const appZero = (await worker.query(`
+        SELECT count(*)::int AS n
+          FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+         WHERE n.nspname = 'public' AND p.prosecdef AND p.prorettype <> 'trigger'::regtype
+           AND coalesce(array_length(p.proargtypes, 1), 0) = 0
+           AND has_function_privilege('mokawlon_app', p.oid, 'EXECUTE')`)).rows[0].n;
+      assert.ok(appZero >= 5,
+        `control: the query finds ${appZero} zero-argument definers the app may execute, so it `
+        + 'has stopped matching and the empty set above proves nothing');
 
       const touched = async () => Number((await worker.query(
         `SELECT coalesce(sum(n_tup_ins + n_tup_upd + n_tup_del), 0)::bigint AS n
@@ -2308,14 +2331,11 @@ describe('every table can be addressed and secured', () => {
       'verification_claim_scan(uuid,integer)',
       'verification_record_scan(uuid,uuid,integer,boolean,boolean,text)',
       'verification_record_registry(uuid,uuid,registry_outcome,text,text)',
-      // AND THE PREDICATES A POLICY EVALUATES UNDERNEATH THE WORKER'S OWN READS. Not doors
-      // it opens: revoking one does not refuse a call, it makes a SELECT fail with
-      // "permission denied" instead of returning no rows. Derived from the catalogue —
-      // every definer named in a policy expression on a table the worker may SELECT —
-      // because the revoke-and-run's own output does not name them: that failure reads
-      // `the worker cannot read these at all: project_plans`, not `permission denied for
-      // function`, and grepping for the latter is measuring the projection, not the set.
-      'app_is_moderator()', 'plan_role_of(uuid)',
+      // AND NO PREDICATE A POLICY EVALUATES UNDERNEATH THE WORKER'S OWN READS, since 0332.
+      // Those are derived from the catalogue — every definer named in a policy expression on a
+      // table the worker may SELECT — and were `app_is_moderator()` and `plan_role_of(uuid)`
+      // while it could SELECT `project_plans`. 0332 revoked that read, which showed it no row,
+      // and the two with it: the worker may SELECT no table, so the set is empty.
     ].sort();
 
     const actual = (await rows(`

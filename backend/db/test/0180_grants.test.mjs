@@ -538,11 +538,13 @@ describe('the worker’s blanket read is taken away from databases that already 
           AND has_column_privilege('mokawlon_worker', c.oid, a.attnum, 'SELECT')
         ORDER BY 1`)).rows.map((r) => r.k);
 
+    // NONE since 0332. It was one, `project_plans`, which 0195 granted for the policy that names
+    // the worker; the policy admits a party to the plan and `app_account_id()` never believes the
+    // worker, so the read showed it nothing and 0332 revoked it (mokawlon-2a's reviewer, GR-1 G3).
     const settled = await reach();
-    assert.equal(settled, 1, `the worker reads ${settled} tables, not 1 (project_plans)`);
+    assert.equal(settled, 0, `the worker reads ${settled} tables, not none`);
     const settledPrint = await fingerprint();
-    assert.ok(settledPrint.length > 5 && settledPrint.every((k) => k.startsWith('project_plans.')),
-      `the settled read surface is ${settledPrint.join(', ')}, expected project_plans only`);
+    assert.deepEqual(settledPrint, [], `the settled read surface is ${settledPrint.join(', ')}, expected nothing`);
 
     await db.query('BEGIN');
     try {
@@ -562,6 +564,8 @@ describe('the worker’s blanket read is taken away from databases that already 
                         REVOKE SELECT ON TABLES FROM mokawlon_worker`);
       await db.query('REVOKE SELECT ON ALL TABLES IN SCHEMA public FROM mokawlon_worker');
       await db.query('GRANT SELECT ON project_plans TO mokawlon_worker');
+      // And 0332's revoke of the one 0195 granted.
+      await db.query('REVOKE SELECT ON project_plans FROM mokawlon_worker');
 
       // AGREEMENT, NOT A NUMBER MOVING THE RIGHT WAY. `mokawlon-fa`'s check, and
       // it caught a bad instrument of their own on the way: they read
@@ -604,8 +608,11 @@ describe('the worker’s blanket read is taken away from databases that already 
     assert.match(sql, /REVOKE SELECT ON ALL TABLES IN SCHEMA public FROM mokawlon_worker/,
       `the existing-tables revoke is not in ${NEW_FILE}`);
     assert.match(sql, /GRANT SELECT ON project_plans TO mokawlon_worker/,
-      `the one read the worker keeps is not in ${NEW_FILE}, so an upgraded database `
-      + 'applies the revoke and never the grant');
+      `0195's grant of the worker's plan read is not in ${NEW_FILE}`);
+    // That read is revoked by a file newer still, for the same reason: a statement in an applied
+    // migration reaches only fresh databases.
+    assert.match(read('backend/db/migrations/0332_a_read_that_can_return_no_row_is_revoked.sql'),
+      /^REVOKE SELECT ON project_plans FROM mokawlon_worker;$/m, 'the plan read is not revoked by 0332');
     // The already-applied files must NOT carry them, or the next reader copies
     // the pattern that did not work.
     for (const applied of ['0180_grants.sql', '0190_rls.sql']) {

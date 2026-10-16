@@ -1206,9 +1206,11 @@ describe('and the board can be read by the people whose board it is', () => {
     // so all three re-entered the function and all three blew the stack. The
     // owner was the only role in the system that could read the project board,
     // and the owner is the only role this file used. Analytics has since had
-    // its unusable SELECT revoked, so it is refused here rather than answering.
+    // its unusable SELECT revoked (0190), and the worker its own (0332): the
+    // policy admits a party to the plan, and `app_account_id()` believes neither,
+    // so both are refused here rather than answering zero.
     const url = (databaseUrl());
-    for (const [role, expect] of [['mokawlon_worker', 'answers'], ['mokawlon_ro', 'refused']]) {
+    for (const [role, expect] of [['mokawlon_worker', 'refused'], ['mokawlon_ro', 'refused']]) {
       const c = new pg.Client({ connectionString: url.replace('mokawlon_owner', role) });
       await c.connect();
       try {

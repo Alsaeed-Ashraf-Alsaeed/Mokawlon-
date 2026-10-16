@@ -507,11 +507,15 @@ describe('the worker is a login, not a second application role', () => {
     await worker.query('BEGIN');
     await worker.query("SELECT set_config('app.account_id',$1,true)", [fixture.customer]);
     await worker.query("SELECT set_config('app.role','moderator',true)");
-    const { rows } = await worker.query(
-      'SELECT app_account_id() AS who, app_is_moderator() AS mod, app_is_etl() AS etl');
+    const { rows } = await worker.query('SELECT app_account_id() AS who, app_is_etl() AS etl');
     assert.equal(rows[0].who, null, 'the worker named itself a person');
-    assert.equal(rows[0].mod, false);
     assert.equal(rows[0].etl, false);
+    // Nor a moderator, and since 0332 it cannot even ask: it held `app_is_moderator()` only for the
+    // policies under its one table read, `project_plans`, and 0332 revoked both (GR-2).
+    await worker.query('SAVEPOINT m');
+    await assert.rejects(() => worker.query('SELECT app_is_moderator()'), refused(['42501']),
+      'the worker may still ask whether it is a moderator');
+    await worker.query('ROLLBACK TO SAVEPOINT m');
     // And the doors that derive a person are refused — BY THE GRANT NOW, both of
     // them, which is why they share a code where they used to differ. A
     // savepoint per statement, or the first refusal aborts the transaction and

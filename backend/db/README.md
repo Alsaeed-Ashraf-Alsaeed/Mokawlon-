@@ -1186,29 +1186,18 @@ first ETL run.
   UPDATE from the grants made to the app by name. What holds the declaration since is
   `0180_grants`'s test, which asks through the functions that fold every grant and every
   inherited membership (GR-1).
-- **Three roles hold reads that can never return a row, and the per-table privilege pins ask the
-  whole-table question (GR-1, carried).** schema-audit's "and no role holds SELECT it can never use"
-  names thirteen in `KNOWN` since GR-1:
-  - analytics' column grants on six tables, from `app_hide_cols` in 0140, 0150 and 0160, which hid
-    each table's private columns and gave the rest back by name: `conversations`, `messages`,
-    `ideabooks`, `ideabook_items`, `notifications` and `push_tokens`. Every policy on the six keys
-    on `app_account_id()`, which analytics never has, so each of its queries there returns a
-    plausible zero;
-  - analytics' and the app's SELECT on `app_write_surface` and `complaint_counters`, and the app's
-    on `moderators` and `outbox`: four tables with row security on and no policy at all, which
-    shows every role but the owner no row. The sweep could not see these until GR-1's round
-    (mokawlon-2a's reviewer, GR-1 F2);
-  - the worker's one read, `project_plans`, granted by 0195 for the policy that names it, which
-    admits only a party to the plan. `app_account_id()` believes only the app and the owner, so
-    with a real plan in place the worker read no row with no account set, as the customer or as
-    the contractor (mokawlon-2a's reviewer, GR-1 G3). 0195's "the one read it genuinely has" and
-    "without this the policy admits nobody", and 0190's "the grant that makes the worker's name in
-    it mean something", are untrue, and both are applied migrations.
+- **The per-table privilege pins ask the whole-table question, and whether analytics may read six
+  tables is the owner's (GR-1, carried).** 0332 revoked the thirteen reads schema-audit's "and no
+  role holds SELECT it can never use" named: analytics' column grants on `conversations`,
+  `messages`, `ideabooks`, `ideabook_items`, `notifications` and `push_tokens`, every policy on which
+  keys on `app_account_id()`; analytics' and the app's SELECT on `app_write_surface` and
+  `complaint_counters`, and the app's on `moderators` and `outbox`, four tables with row security and
+  no policy; and the worker's `project_plans`, whose policy admits only a party to the plan (GR-2).
+  Each was a read that answered zero, and is refused now. Like 0190's revoke of twelve such
+  grants, that needed no answer from the owner.
 
-  Revoking a grant like these needs no answer from the owner: 0190 revoked analytics' twelve such
-  grants itself, "rather than given a policy branch", and a revoke makes those queries fail
-  loudly instead of answering zero. A policy is a disclosure, and that is the owner's call. For
-  the six, a policy would let analytics read, for every account:
+  A policy instead would let analytics read those six, and that is a disclosure for the owner to
+  decide. For every account, it would show:
   - who talks to whom and about which request, when each conversation's last message was sent and
     by whom, its unread counts, when each side last read it, and when it began;
   - who sent each message and when, and when it was deleted, though not what it said;
@@ -1222,15 +1211,14 @@ first ETL run.
   The tests that pin "this role holds no SELECT, INSERT or UPDATE on this table" one table at a
   time, in twenty files, ask `has_table_privilege` or read `column_privileges` for the role by
   name, so a column grant or PUBLIC's passes them. Asked through the folding functions, each agrees
-  with the catalogue at 0331 but one: 0165's "the app cannot touch the moderator list at all" asks
-  SELECT of the table, while 0020's `app_hide_cols` gave the app seven of the list's eight
-  columns, all but the TOTP secret. Since GR-1 the app's INSERT and UPDATE pins are backstopped by
+  with the catalogue at 0332; 0165's "the app cannot touch the moderator list at all", which asked
+  SELECT of the table while 0020's `app_hide_cols` gave the app seven of the list's eight columns,
+  is true since 0332. Since GR-1 the app's INSERT and UPDATE pins are backstopped by
   `0180_grants`'s write-surface check, which folds every grant and every inherited membership, on
   every table but `pgmigrations`: the surface excludes it by name, and its own pin asks through the
   same functions since GR-1's round (mokawlon-2a's reviewer, GR-1 F1). PUBLIC's pins are
   backstopped by its PUBLIC rule. The SELECT pins of the app, the worker and analytics are not.
-  One batch revokes or explains the thirteen, the moderator list's columns among them, and asks
-  each pin through `has_any_column_privilege`.
+  One batch asks each pin through `has_any_column_privilege`.
 - **0319 and 0321 bet on which of two indexes the planner picks (PT-1, carried).** 0319's two city pages, the
   open board's and the closed tab's, assert the city index, where the board's own index, filtering the city, gives
   the same page in the same order. 0321's four first pages, H1's and G1's newest and by city, each assert one index

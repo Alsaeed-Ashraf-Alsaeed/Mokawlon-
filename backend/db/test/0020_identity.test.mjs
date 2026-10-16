@@ -1349,12 +1349,16 @@ describe('the second factor is per session, not per account', () => {
     assert.equal(await asAccount(nobody, 'SELECT app_is_moderator() AS v'), false);
   });
 
-  test('the app role may see who a moderator is', async () => {
-    // The list ships inside every client binary already; knowing who a
-    // moderator is does not let you act as one.
+  test('the app role holds no read of the list, which never showed it a row', async () => {
+    // 0020 gave the app every column but the secret, meaning "the app may see
+    // who a moderator is". It never could: row security is on for the list and
+    // no policy exists, so the app read no row, and who is a moderator reaches it
+    // through the definers that ask. 0332 revoked the read (GR-1 F2), so a query
+    // is refused instead of answering an empty list.
     assert.equal(await one(
-      "SELECT has_column_privilege('mokawlon_app','moderators','account_id','SELECT') AS v"), true);
-    await app.query('SELECT account_id FROM moderators');
+      "SELECT has_any_column_privilege('mokawlon_app','moderators','SELECT') AS v"), false);
+    await assert.rejects(() => app.query('SELECT account_id FROM moderators'),
+      (e) => e.code === '42501' && e.message === 'permission denied for table moderators');
   });
 
   test('and may never see the secret that makes being one mean something', async () => {
@@ -1392,11 +1396,12 @@ describe('the second factor is per session, not per account', () => {
 
       // DISCRIMINATION CONTROL. Every assertion above is a false, and a predicate
       // that answers false for everything — a misspelled column, a table renamed
-      // out from under it — passes all three. The app reads the column NEXT to it
-      // on the same table through the same predicate, so a false above is about
-      // this column rather than about the question failing to land.
+      // out from under it — passes all three. The owner reads this same column
+      // through the same predicate, so a false above is about the role rather
+      // than about the question failing to land. (Until 0332 the control was the
+      // app's read of the column next to it, which 0332 revoked.)
       assert.equal(await one(
-        "SELECT has_column_privilege('mokawlon_app','moderators','account_id','SELECT') AS v"),
+        "SELECT has_column_privilege('mokawlon_owner','moderators','totp_secret_enc','SELECT') AS v"),
         true, 'the privilege predicate answers false for everything');
 
       // AND THE BIT IS NOT THE CLAIM — the claim is that the role, connected as
