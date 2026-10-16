@@ -1189,21 +1189,6 @@ first ETL run.
   is outside T. None of the others is a load hazard today, by its reading. One batch fixes
   both: plan per trigger in both witnesses, and say what the set is in T's count and its
   comment (mokawlon-2a's reviewer, LB-6f F1 and F2).
-- **The app login may still delete its completed jobs and its contractor profile (LB-6g,
-  carried).** Its own `contractor_jobs_done` rows, through the FOR ALL own policy, and its
-  own `contractor_profiles` row, whose deletion cascades to its completed jobs, portfolio,
-  trades, service areas, criteria averages and contact proofs. No route, core query or
-  screen issues either, and the Firebase app never let anyone remove a completed job.
-  The owner decided on 15 October 2026 that a completed job stays; the profile's
-  DELETE goes too, under the owner's 17 September answer that deletion erases
-  nothing, and the owner was told.
-  A batch of its own revokes both and restates the two `app_write_surface` reasons
-  (mokawlon-2a's reviewer, LB-6g F4). It restates the table's catalogue comment too,
-  which says the declaration is "checked against the database at migration time, so it
-  cannot drift": 0180's check ran once, when that migration applied, and read INSERT and
-  UPDATE from the grants made to the app by name. What holds the declaration since is
-  `0180_grants`'s test, which asks through the functions that fold every grant and every
-  inherited membership (GR-1).
 - **0319 and 0321 bet on which of two indexes the planner picks (PT-1, carried).** 0319's two city pages, the
   open board's and the closed tab's, assert the city index, where the board's own index, filtering the city, gives
   the same page in the same order. 0321's four first pages, H1's and G1's newest and by city, each assert one index

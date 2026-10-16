@@ -1,4 +1,4 @@
-// منصة مقاولون — 0331: a completed job is written by the doors that complete it; the app may only remove its own.
+// منصة مقاولون — 0331: a completed job is written by the doors that complete it; since 0333 the app removes none.
 import { test, before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import pg from 'pg';
@@ -8,18 +8,17 @@ const OWNER_URL = databaseUrl();
 const APP_URL = OWNER_URL.replace('mokawlon_owner', 'mokawlon_app');
 // Declared in backend/etl/fixtures/known-numbers.txt.
 const CONTRACTOR = '+966552180162';
-const OTHER = '+966552180163';
 const CUSTOMER = '+966552180164';
 // The three columns the app could rewrite (LB-6e F7), written out rather than read from the grants.
 const COLUMNS = ['title', 'completed_at', 'legacy_date_text'];
 
-let db, app, me, other, customer;
+let db, app, me, customer;
 before(async () => {
   db = new pg.Client({ connectionString: OWNER_URL });
   app = new pg.Client({ connectionString: APP_URL });
   await db.connect(); await app.connect();
   assert.equal((await app.query('SELECT current_user AS u')).rows[0].u, 'mokawlon_app');
-  await db.query('DELETE FROM accounts WHERE phone = ANY($1)', [[CONTRACTOR, OTHER, CUSTOMER]]);
+  await db.query('DELETE FROM accounts WHERE phone = ANY($1)', [[CONTRACTOR, CUSTOMER]]);
   const contractor = async (phone, name) => {
     const id = (await db.query(
       'INSERT INTO accounts (phone, name, is_canary) VALUES ($1, $2, true) RETURNING id', [phone, name])).rows[0].id;
@@ -27,12 +26,11 @@ before(async () => {
     return id;
   };
   me = await contractor(CONTRACTOR, 'مقاول');
-  other = await contractor(OTHER, 'مقاول آخر');
   customer = (await db.query(
     "INSERT INTO accounts (phone, name, is_canary) VALUES ($1, 'عميل', true) RETURNING id", [CUSTOMER])).rows[0].id;
 });
 after(async () => {
-  await db?.query('DELETE FROM accounts WHERE phone = ANY($1)', [[CONTRACTOR, OTHER, CUSTOMER]]);
+  await db?.query('DELETE FROM accounts WHERE phone = ANY($1)', [[CONTRACTOR, CUSTOMER]]);
   await db?.end(); await app?.end();
 });
 
@@ -55,8 +53,8 @@ const job = async (who) => (await db.query(
 // same code: only the message tells a privilege from a policy.
 const refused = (e) => e.code === '42501' && /^permission denied for table contractor_jobs_done$/.test(e.message);
 
-describe('0331: the app cannot write a completed job, and may still remove its own', () => {
-  test('the grants: no INSERT or UPDATE on any column, and DELETE still', async () => {
+describe('0331: the app cannot write a completed job, and since 0333 cannot remove one', () => {
+  test('the grants: no INSERT or UPDATE on any column, and since 0333 no DELETE', async () => {
     // Of any column, by a whole-table grant, a column grant, PUBLIC's, or one inherited from a role the
     // app belongs to. `column_privileges` read for the app by name drops PUBLIC's (LB-6g F3).
     for (const p of ['INSERT', 'UPDATE']) {
@@ -71,15 +69,17 @@ describe('0331: the app cannot write a completed job, and may still remove its o
           false, `the app may still ${p} ${col}`);
       }
     }
+    // 0331 kept the DELETE as the "hide" 0180's declaration meant; 0333 took it, since a completed job
+    // stays (the owner, 15 October 2026).
     assert.equal((await db.query(
-      "SELECT has_table_privilege('mokawlon_app', 'contractor_jobs_done', 'DELETE') AS v")).rows[0].v, true,
-      'the app lost the DELETE that removing its own job needs');
+      "SELECT has_table_privilege('mokawlon_app', 'contractor_jobs_done', 'DELETE') AS v")).rows[0].v, false,
+      'the app may still remove a completed job');
   });
 
   test('and the declaration says the same, with its reason', async () => {
     const row = (await db.query(
       "SELECT ins, upd, del, why FROM app_write_surface WHERE table_name = 'contractor_jobs_done'")).rows[0];
-    assert.deepEqual({ ins: row.ins, upd: row.upd, del: row.del }, { ins: false, upd: false, del: true });
+    assert.deepEqual({ ins: row.ins, upd: row.upd, del: row.del }, { ins: false, upd: false, del: false });
     assert.match(row.why, /request_complete and plan_recount/);
   });
 
@@ -97,11 +97,11 @@ describe('0331: the app cannot write a completed job, and may still remove its o
     assert.deepEqual(row, { title: 'ترميم واجهة', legacy_date_text: 'مارس 2026' });
   });
 
-  test('and it still removes its own job, and only its own', async () => {
-    const mine = await job(me), theirs = await job(other);
-    assert.equal((await asApp(me, 'DELETE FROM contractor_jobs_done WHERE id = $1', [mine])).rowCount, 1);
-    assert.equal((await asApp(me, 'DELETE FROM contractor_jobs_done WHERE id = $1', [theirs])).rowCount, 0,
-      'the app removed another contractor\'s completed job');
+  test('and since 0333 it removes no job, its own included', async () => {
+    const mine = await job(me);
+    await assert.rejects(() => asApp(me, 'DELETE FROM contractor_jobs_done WHERE id = $1', [mine]),
+      refused, 'the app removed its own completed job');
+    assert.equal((await db.query('SELECT count(*)::int AS n FROM contractor_jobs_done WHERE id = $1', [mine])).rows[0].n, 1);
   });
 
   test('a schedule the app completes through its doors writes the contractor\'s job', async () => {
