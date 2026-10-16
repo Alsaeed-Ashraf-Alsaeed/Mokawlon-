@@ -57,8 +57,8 @@ const refused = (e) => e.code === '42501' && /^permission denied for table contr
 
 describe('0331: the app cannot write a completed job, and may still remove its own', () => {
   test('the grants: no INSERT or UPDATE on any column, and DELETE still', async () => {
-    // Of any column, by any path: a whole-table grant, a column grant, PUBLIC's, or one held by a role
-    // the app belongs to. `column_privileges` read for the app by name drops PUBLIC's (LB-6g F3).
+    // Of any column, by a whole-table grant, a column grant, PUBLIC's, or one inherited from a role the
+    // app belongs to. `column_privileges` read for the app by name drops PUBLIC's (LB-6g F3).
     for (const p of ['INSERT', 'UPDATE']) {
       assert.equal((await db.query(
         "SELECT has_any_column_privilege('mokawlon_app', 'contractor_jobs_done', $1) AS v", [p])).rows[0].v,

@@ -1400,46 +1400,80 @@ describe('every table can be addressed and secured', () => {
     // became a definer; then it became a clean zero, and an analytics query
     // returning 0 reads as "no projects" rather than as "you may not ask".
     //
-    // Twelve tables were in that state. This is here so a thirteenth is loud:
-    // `bootstrap.sql` grants SELECT on every table to analytics by default, so
-    // the next party-scoped table arrives in exactly this condition.
+    // Twelve tables were in that state, and 0190 revoked them. `bootstrap.sql`
+    // grants SELECT on every table to analytics by default, so the next
+    // party-scoped table arrives in exactly this condition.
     //
-    // The worker is asked the same question and answers it differently: it also
-    // has no account id, but it does its reading through SECURITY DEFINER
-    // functions that run as the owner, which is what `bootstrap.sql` means by
-    // "it reads, and it asks the functions to write". A direct SELECT it cannot
-    // use is still worth knowing about, so it is reported rather than exempted.
+    // TWO WAYS TO HOLD A READ THAT RETURNS NOTHING, and the sweep asks both:
+    //   - every policy that admits the role keys on a caller it can never be —
+    //     asked of analytics and the worker, which have no account id. The worker
+    //     reads through SECURITY DEFINER functions that run as the owner, which
+    //     is what `bootstrap.sql` means by "it reads, and it asks the functions to
+    //     write", but a direct SELECT it cannot use is asserted all the same;
+    //   - row security is on and NO permissive policy for reading admits the role
+    //     at all, which hides every row from every role but the owner — asked of
+    //     the app too, since no session of any login can use it. Until GR-1's
+    //     round this arm did not exist: the population was tables with a policy,
+    //     so the plainest zero was outside it (mokawlon-2a's reviewer, GR-1 F2).
     //
     // ASKED OF ANY COLUMN since GR-1, through `has_any_column_privilege`. Until
     // then it asked `has_table_privilege`, and `app_hide_cols` takes a role's
     // table grant away and gives back the columns it does not hide, by name — so
     // six tables were invisible here (LB-6g F3's class, found by the sweep of
-    // every privilege question in this package). Analytics holds column grants
-    // on each of them from 0140, 0150 and 0160, and every policy on each keys on
-    // `app_account_id()`. They are carried in backend/db/README.md, and each must
-    // still be a member, so the list shrinks as they are paid and a seventh is
-    // loud.
-    const KNOWN = ['conversations', 'ideabook_items', 'ideabooks', 'messages', 'notifications', 'push_tokens'];
+    // every privilege question in this package).
+    //
+    // KNOWN holds what the sweep finds today, each carried in backend/db/README.md
+    // to be revoked or explained. Each must still be found, so the list shrinks as
+    // they are paid, and anything new is loud:
+    //   - analytics' column grants on six tables from 0140, 0150 and 0160, every
+    //     policy on each keyed on `app_account_id()`;
+    //   - the worker's one read, `project_plans`, granted by 0195 for the policy
+    //     that names it, which admits only a party to the plan;
+    //   - analytics' and the app's SELECT on tables with row security and no
+    //     policy: `app_write_surface` and `complaint_counters` for both, and for
+    //     the app `moderators` (0020's `app_hide_cols`) and `outbox`. Every
+    //     function that names the four is a definer but `trg_outbox_wake`, which
+    //     only signals a new row's id, and no view reads any of them.
+    const KNOWN = [
+      'mokawlon_app app_write_surface', 'mokawlon_app complaint_counters', 'mokawlon_app moderators',
+      'mokawlon_app outbox',
+      'mokawlon_ro app_write_surface', 'mokawlon_ro complaint_counters', 'mokawlon_ro conversations',
+      'mokawlon_ro ideabook_items', 'mokawlon_ro ideabooks', 'mokawlon_ro messages',
+      'mokawlon_ro notifications', 'mokawlon_ro push_tokens',
+      'mokawlon_worker project_plans',
+    ];
     return db.query(`
       WITH sel AS (
         SELECT tablename, qual, roles FROM pg_policies WHERE cmd IN ('ALL','SELECT'))
-      SELECT r.rolname AS role, s.tablename AS tbl
+      SELECT r.rolname || ' ' || s.tablename AS hit
         FROM sel s
         CROSS JOIN (VALUES ('mokawlon_ro'), ('mokawlon_worker')) r(rolname)
        WHERE (r.rolname = ANY(s.roles) OR 'public' = ANY(s.roles))
-       GROUP BY 1, 2
+       GROUP BY r.rolname, s.tablename
       HAVING bool_and(s.qual LIKE '%app_account_id()%' OR s.qual LIKE '%plan_role_of%')
          AND bool_and(s.qual NOT LIKE '%app_is_system%')
          AND bool_and(s.qual NOT LIKE '%app_is_moderator%')
          AND bool_or(has_any_column_privilege(r.rolname, s.tablename, 'SELECT'))
-       ORDER BY 1, 2`).then(({ rows }) => {
-      const ro = rows.filter((r) => r.role === 'mokawlon_ro').map((r) => r.tbl);
-      const stale = KNOWN.filter((t) => !ro.includes(t));
+      UNION
+      SELECT r.rolname || ' ' || c.relname
+        FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+        CROSS JOIN (VALUES ('mokawlon_app'), ('mokawlon_ro'), ('mokawlon_worker')) r(rolname)
+       WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p') AND c.relrowsecurity
+         AND has_any_column_privilege(r.rolname, c.oid, 'SELECT')
+         -- A restrictive policy only subtracts: beside no permissive one, it
+         -- admits nothing, so it does not take a table out of this arm.
+         AND NOT EXISTS (SELECT 1 FROM pg_policies p
+                          WHERE p.schemaname = 'public' AND p.tablename = c.relname
+                            AND p.cmd IN ('ALL', 'SELECT') AND p.permissive = 'PERMISSIVE'
+                            AND (r.rolname = ANY(p.roles) OR 'public' = ANY(p.roles)))
+       ORDER BY 1`).then(({ rows }) => {
+      const hits = rows.map((r) => r.hit);
+      const stale = KNOWN.filter((t) => !hits.includes(t));
       assert.deepEqual(stale, [], `paid, so take them off the list: ${stale.join(', ')}`);
-      const fresh = ro.filter((t) => !KNOWN.includes(t));
+      const fresh = hits.filter((t) => !KNOWN.includes(t));
       assert.deepEqual(fresh, [],
-        'analytics holds SELECT on tables whose every policy keys on a caller it can '
-        + `never be, so every query against them returns a plausible zero:\n  ${fresh.join('\n  ')}`);
+        'these roles hold SELECT on tables whose policies admit no row they can ever see, so every '
+        + `query against them returns a plausible zero:\n  ${fresh.join('\n  ')}`);
     });
   });
 
@@ -3016,7 +3050,8 @@ describe('a grant cannot be talked into anything', () => {
     // minutes: the badge column, `moderators`, and the moderation log.
     //
     // Asked per column for INSERT and UPDATE, and per relation for DELETE and
-    // TRUNCATE, through the functions that fold every path to a privilege. Until
+    // TRUNCATE, through the functions that fold every grant and every inherited
+    // membership (one held without inheritance is 0180_grants' last rule's). Until
     // GR-1 it read `role_table_grants`, which lists whole-table grants alone, so
     // a worker's column grant passed it (mokawlon-2a's reviewer, LB-6g F3).
     const WORKER_OVER_APP = `
@@ -3043,7 +3078,7 @@ describe('a grant cannot be talked into anything', () => {
 
   // THE TWO LOCK SWEEPS ASK WHETHER THE APP MAY WRITE A TABLE AT ALL THROUGH
   // `has_any_column_privilege`, which folds a whole-table grant, a column grant,
-  // PUBLIC's, and one held by a role the app belongs to. Until GR-1 they asked
+  // PUBLIC's, and one inherited from a role the app belongs to. Until GR-1 they asked
   // `has_table_privilege`, which reads the whole-table grant alone — and a
   // whole-table privilege covers every column, so "the app holds it on the table
   // and lacks it on this column" could never be true. Neither sweep could have a

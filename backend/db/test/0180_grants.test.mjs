@@ -10,10 +10,12 @@
 // DO blocks also read `column_privileges` for the app and `role_table_grants`
 // for the rest, and neither sees a column grant to PUBLIC, the worker or
 // analytics (mokawlon-2a's reviewer, LB-6g F3). So this file asks through the
-// functions that fold every path to a privilege: a whole-table grant, a column
-// grant, PUBLIC's, and one held by a role the asked-about role belongs to.
-// Each rule shows it can see a grant made by the path the old readings missed,
-// on a table made for it in a transaction that is rolled back.
+// functions that fold a whole-table grant, a column grant, PUBLIC's, and one
+// inherited from a role the asked-about role belongs to. Each rule shows it can
+// see a grant made by the path the old readings missed, on a table made for it in
+// a transaction that is rolled back. A role a login holds WITHOUT inheriting it is
+// folded by none of those functions, and SET ROLE still uses it, so the last rule
+// here is that no login belongs to any role (mokawlon-2a's reviewer, GR-1 F3).
 
 import { test, before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
@@ -56,8 +58,8 @@ const planted = async (grant, sql, p = []) => {
 
 describe('the write surface is one list, and the database agrees with it', () => {
   // INSERT and UPDATE through `has_any_column_privilege`, which folds a
-  // whole-table grant, a column grant, PUBLIC's and one held by a role the app
-  // belongs to. They are asked of any column, because that is what
+  // whole-table grant, a column grant, PUBLIC's and one inherited from a role the
+  // app belongs to. They are asked of any column, because that is what
   // app_lock_cols grants: asked at table level, ins reads false for every table
   // this schema protects properly, and the declaration was written to match —
   // it said the application could not create an account or send a message.
@@ -65,7 +67,7 @@ describe('the write surface is one list, and the database agrees with it', () =>
   // drops PUBLIC's rows: with `GRANT UPDATE (label) ON trades TO PUBLIC`
   // committed, the app renamed a trade and this test passed (mokawlon-2a's
   // reviewer, LB-6g F3). DELETE has no column form, and `has_table_privilege`
-  // folds PUBLIC and membership already.
+  // folds PUBLIC's and an inherited membership already.
   const DRIFT = `
     WITH actual AS (
       SELECT c.relname AS t,
@@ -75,7 +77,10 @@ describe('the write surface is one list, and the database agrees with it', () =>
         FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
        -- The migrator's own bookkeeping, excluded from the product's write
        -- surface and revoked from the app role in the migration, which is
-       -- what makes excluding it safe rather than convenient.
+       -- what makes excluding it safe rather than convenient. What holds that
+       -- revoke is the pin under the migrator's bookkeeping below, which asks
+       -- through these same functions: until GR-1 F1 it asked the whole-table
+       -- question, and a column UPDATE on this table passed every test.
        WHERE n.nspname = 'public' AND c.relkind = 'r' AND c.relname <> 'pgmigrations')
     SELECT coalesce(d.table_name, a.t) AS t FROM actual a
     FULL JOIN app_write_surface d ON d.table_name = a.t
@@ -136,16 +141,31 @@ describe('the migrator’s bookkeeping is not the application’s', () => {
     // `pgmigrations` matches by name with no checksum, so
     // `INSERT INTO pgmigrations (name, run_on) VALUES ('0190_rls', now())`
     // makes the next deploy consider row-level security applied and report
-    // success.
-    for (const p of ['INSERT', 'UPDATE', 'DELETE']) {
-      for (const role of ['mokawlon_app', 'mokawlon_worker']) {
-        assert.equal(await one(`SELECT has_table_privilege($1,'pgmigrations',$2) AS v`, [role, p]),
-                     false, `${role} can ${p} pgmigrations`);
+    // success, and renaming a row does the same.
+    //
+    // INSERT and UPDATE are asked of any column, by `has_any_column_privilege`.
+    // Until GR-1 F1 this asked `has_table_privilege`, which reads a whole-table
+    // grant alone: with `GRANT UPDATE (name) ON pgmigrations TO mokawlon_app`
+    // committed, the app renamed a migration row and the whole db suite passed,
+    // because the write surface above excludes this table by name and this pin
+    // was the only thing left watching it (mokawlon-2a's reviewer).
+    for (const role of ['mokawlon_app', 'mokawlon_worker']) {
+      for (const p of ['INSERT', 'UPDATE']) {
+        assert.equal(await one(`SELECT has_any_column_privilege($1,'pgmigrations',$2) AS v`, [role, p]),
+                     false, `${role} can ${p} a column of pgmigrations`);
       }
+      assert.equal(await one(`SELECT has_table_privilege($1,'pgmigrations','DELETE') AS v`, [role]),
+                   false, `${role} can DELETE pgmigrations`);
     }
-    await assert.rejects(() => app.query(
-      `INSERT INTO pgmigrations (name, run_on) VALUES ('0190_rls', now())`),
-      (e) => e.code === '42501');
+    // In a transaction that is always rolled back: run in autocommit, an insert
+    // this pin failed to refuse committed a second `0190_rls` row, and three
+    // migration-consistency tests went red beside it for a reason of its making.
+    await app.query('BEGIN');
+    try {
+      await assert.rejects(() => app.query(
+        `INSERT INTO pgmigrations (name, run_on) VALUES ('0190_rls', now())`),
+        (e) => e.code === '42501');
+    } finally { await app.query('ROLLBACK'); }
   });
 });
 
@@ -158,8 +178,9 @@ describe('the three other roles are rules, not lists', () => {
   // UPDATE (label) on trades, each passed every database test (mokawlon-2a's
   // reviewer, LB-6g F3). The four privileges with a column form are asked
   // through `has_any_column_privilege`, the four without through
-  // `has_table_privilege`, and both fold PUBLIC and membership. Relations
-  // only: a sequence carries its own privileges, and no rule here asks them.
+  // `has_table_privilege`, and both fold PUBLIC's and an inherited membership; a
+  // membership held without inheritance is the next rule's. Relations only: a
+  // sequence carries its own privileges, and no rule here asks them.
   const COLUMN_FORM = ['SELECT', 'INSERT', 'UPDATE', 'REFERENCES'];
   const EVERY = [...COLUMN_FORM, 'DELETE', 'TRUNCATE', 'TRIGGER', 'MAINTAIN'];
   const HELD = `
@@ -212,6 +233,29 @@ describe('the three other roles are rules, not lists', () => {
         AND EXISTS (SELECT 1 FROM pg_depend d WHERE d.objid = p.oid AND d.deptype='e')`) > 0,
       'the extension functions this exclusion names are not there');
     assert.match(read('backend/db/sql/bootstrap.sql'), /No function is born public/);
+  });
+
+  test('and no login belongs to a role, inherited or not', async () => {
+    // The folds above see a membership only when the member inherits it. Granted
+    // `WITH INHERIT FALSE, SET TRUE`, a role's privileges are folded by none of
+    // the has_*_privilege functions, and the member still uses them after `SET
+    // ROLE`: planted for analytics on a table of its own, its rule above found
+    // nothing and analytics wrote the row (mokawlon-2a's reviewer, GR-1 F3). No
+    // login belongs to any role, so the rule is that none does: whatever a login
+    // holds it then holds by grant, and the folds read every grant. Direct
+    // memberships are enough to ask, because an indirect one runs through one.
+    // The control asks the same question of `pg_monitor`, which Postgres makes a
+    // member of three roles: the owner this suite connects as cannot grant a role,
+    // so it cannot plant one.
+    const MEMBERSHIPS = `
+      SELECT m.rolname || ' in ' || g.rolname AS v
+        FROM pg_auth_members a
+        JOIN pg_roles m ON m.oid = a.member JOIN pg_roles g ON g.oid = a.roleid
+       WHERE m.rolname = ANY ($1::text[]) ORDER BY 1`;
+    const of = async (roles) => (await db.query(MEMBERSHIPS, [roles])).rows.map((r) => r.v);
+    assert.deepEqual(await of(['mokawlon_app', 'mokawlon_worker', 'mokawlon_ro']), []);
+    assert.ok((await of(['pg_monitor'])).includes('pg_monitor in pg_read_all_stats'),
+      'control: the query did not see a membership Postgres itself makes');
   });
 });
 
