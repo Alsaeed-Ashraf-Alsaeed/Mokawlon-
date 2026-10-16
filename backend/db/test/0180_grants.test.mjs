@@ -91,9 +91,14 @@ describe('the write surface is one list, and the database agrees with it', () =>
 
   test('every table the app can write is declared, and every declared one exists', async () => {
     assert.deepEqual((await db.query(DRIFT)).rows.map((r) => r.t), []);
+    // One control per privilege the surface asks, each by both paths: a check whose control
+    // plants one privilege cannot tell when another is dropped from it (mokawlon-2a's reviewer,
+    // GR-1 P1).
     for (const grantee of ['mokawlon_app', 'PUBLIC']) {
-      assert.ok((await planted(`GRANT UPDATE (note) ON ${PROBE} TO ${grantee}`, DRIFT)).map((r) => r.t).includes(PROBE),
-        `a column the app may update through a grant to ${grantee} was not seen as a write`);
+      for (const grant of ['INSERT (note)', 'UPDATE (note)', 'DELETE']) {
+        assert.ok((await planted(`GRANT ${grant} ON ${PROBE} TO ${grantee}`, DRIFT)).map((r) => r.t).includes(PROBE),
+          `\`GRANT ${grant}\` to ${grantee} was not seen as a write`);
+      }
     }
   });
 
@@ -116,11 +121,14 @@ describe('the write surface is one list, and the database agrees with it', () =>
                   ELSE has_table_privilege('mokawlon_app', c.oid, p) END
        ORDER BY 1`;
     assert.deepEqual((await db.query(OTHER)).rows.map((r) => r.v), []);
-    for (const [grant, p] of [[`GRANT TRUNCATE ON ${PROBE} TO mokawlon_app`, 'TRUNCATE'],
-                              [`GRANT TRUNCATE ON ${PROBE} TO PUBLIC`, 'TRUNCATE'],
-                              [`GRANT REFERENCES (note) ON ${PROBE} TO mokawlon_app`, 'REFERENCES']]) {
-      assert.ok((await planted(grant, OTHER)).map((r) => r.v).includes(`${PROBE} ${p}`),
-        `control: \`${grant}\` was not seen`);
+    // Each of the four, to the app and to PUBLIC: with TRUNCATE and REFERENCES planted alone,
+    // TRIGGER or MAINTAIN could leave the list unnoticed (mokawlon-2a's reviewer, GR-1 P1).
+    for (const grantee of ['mokawlon_app', 'PUBLIC']) {
+      for (const [grant, p] of [['TRUNCATE', 'TRUNCATE'], ['TRIGGER', 'TRIGGER'], ['MAINTAIN', 'MAINTAIN'],
+                                ['REFERENCES (note)', 'REFERENCES']]) {
+        assert.ok((await planted(`GRANT ${grant} ON ${PROBE} TO ${grantee}`, OTHER)).map((r) => r.v)
+          .includes(`${PROBE} ${p}`), `control: \`GRANT ${grant}\` to ${grantee} was not seen`);
+      }
     }
   });
 
@@ -235,12 +243,26 @@ describe('the three other roles are rules, not lists', () => {
     assert.deepEqual(await held('mokawlon_worker'), []);
   });
 
-  test('each rule sees a column grant to its own role', async () => {
+  test('each rule sees every privilege it names, granted to its own role', async () => {
+    // Every privilege the rule must ask, each planted alone: one planted privilege cannot tell
+    // when another is dropped from the list (mokawlon-2a's reviewer, GR-1 P1). WRITTEN OUT HERE,
+    // not read from RULES or EVERY: a control looping over the rule's own list loses a privilege's
+    // plant the moment the privilege leaves the list, and GR-2's mutation round watched the
+    // worker's rule drop TRUNCATE and stay green that way. A privilege with a column form is
+    // granted on one column, the path the old readings missed.
+    const MUST_ASK = {
+      mokawlon_ro: ['INSERT', 'UPDATE', 'REFERENCES', 'DELETE', 'TRUNCATE', 'TRIGGER', 'MAINTAIN'],
+      mokawlon_worker: ['INSERT', 'UPDATE', 'DELETE', 'TRUNCATE'],
+      public: ['SELECT', 'INSERT', 'UPDATE', 'REFERENCES', 'DELETE', 'TRUNCATE', 'TRIGGER', 'MAINTAIN'],
+    };
     for (const [role, grantee] of [['mokawlon_ro', 'mokawlon_ro'], ['mokawlon_worker', 'mokawlon_worker'],
                                    ['public', 'PUBLIC']]) {
-      const seen = (await planted(`GRANT UPDATE (note) ON ${PROBE} TO ${grantee}`, HELD,
-        [role, RULES[role], COLUMN_FORM])).map((r) => r.v);
-      assert.ok(seen.includes(`${PROBE} UPDATE`), `${role}'s rule did not see a column grant to it`);
+      for (const p of MUST_ASK[role]) {
+        const grant = COLUMN_FORM.includes(p) ? `${p} (note)` : p;
+        const seen = (await planted(`GRANT ${grant} ON ${PROBE} TO ${grantee}`, HELD,
+          [role, RULES[role], COLUMN_FORM])).map((r) => r.v);
+        assert.ok(seen.includes(`${PROBE} ${p}`), `${role}'s rule did not see \`GRANT ${grant}\` to it`);
+      }
     }
   });
 

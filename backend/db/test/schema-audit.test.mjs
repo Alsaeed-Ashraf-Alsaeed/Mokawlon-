@@ -3098,8 +3098,17 @@ describe('a grant cannot be talked into anything', () => {
        ORDER BY 1`;
     const extra = (await rows(WORKER_OVER_APP)).map((r) => r.v);
     assert.deepEqual(extra, [], `the worker can write what the app cannot:\n  ${extra.join('\n  ')}`);
-    assert.ok((await planted(probe('mokawlon_worker'), WORKER_OVER_APP)).map((r) => r.v).includes(`${PROBE}.note UPDATE`),
-      'a column the worker may update and the app may not was not found: this sweep cannot have a member');
+    // One control per privilege the rule asks, each planted alone: one planted privilege cannot
+    // tell when another is dropped from the list (mokawlon-2a's reviewer, GR-1 P1).
+    for (const [grant, want] of [['INSERT (note)', `${PROBE}.note INSERT`], ['UPDATE (note)', `${PROBE}.note UPDATE`],
+                                 ['DELETE', `${PROBE} DELETE`], ['TRUNCATE', `${PROBE} TRUNCATE`]]) {
+      const plant = `
+        CREATE TABLE ${PROBE} (id int PRIMARY KEY, owner_id int NOT NULL, note text, rating int);
+        REVOKE ALL ON ${PROBE} FROM mokawlon_app, mokawlon_ro;
+        GRANT ${grant} ON ${PROBE} TO mokawlon_worker`;
+      assert.ok((await planted(plant, WORKER_OVER_APP)).map((r) => r.v).includes(want),
+        `\`GRANT ${grant}\` to the worker, which the app lacks, was not found: this sweep cannot see it`);
+    }
   });
 
   // THE TWO LOCK SWEEPS ASK WHETHER THE APP MAY WRITE A TABLE AT ALL THROUGH
