@@ -161,7 +161,7 @@ remove it once by hand and rebuild.
 |---|---|---|
 | `mokawlon_owner` | owns every object; runs migrations; the ETL | everything |
 | `mokawlon_app` | the API | DML only, no DDL, minus every column lock below |
-| `mokawlon_worker` | the outbox worker and the cron jobs | SELECT and EXECUTE, and no write grant of its own |
+| `mokawlon_worker` | the outbox worker and the cron jobs | EXECUTE on its named definers; no table read (since 0332) and no write grant of its own |
 | `mokawlon_ro` | analytics | SELECT, minus every personal-data column |
 
 `mokawlon_app` owns nothing, and that is the point: a table's owner bypasses

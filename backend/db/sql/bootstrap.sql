@@ -35,8 +35,9 @@ CREATE EXTENSION IF NOT EXISTS pgcrypto;
 --                   `app_is_etl()` is the conjunction.
 --   mokawlon_app    the API. DML only, never DDL, and RLS will be FORCEd on it.
 --                   A handler bug is bounded by what this role cannot name.
---   mokawlon_worker the outbox worker and the cron jobs. SELECT and EXECUTE,
---                   and no write privilege of its own at all. It exists for one
+--   mokawlon_worker the outbox worker and the cron jobs. EXECUTE on its named
+--                   definers; no table read (0332 revoked its last) and no
+--                   write privilege of its own at all. It exists for one
 --                   reason: it is the only thing that may report what an
 --                   external registry or an OCR pass said, and `app.role`
 --                   cannot carry that because any role can set `app.role`.
@@ -87,7 +88,7 @@ ALTER DEFAULT PRIVILEGES FOR ROLE mokawlon_owner IN SCHEMA public
 -- remember on every future table the wrong mechanism.
 --
 -- So the worker's authority is EXECUTE on the definer functions and nothing
--- else. It reads, and it asks the functions to write. Anything it turns out to
+-- else. It asks the functions to read and to write. Anything it turns out to
 -- need is granted here, explicitly, and fails loudly until it is.
 --
 -- AND THE TWO LINES THAT USED TO SIT HERE ARE GONE. They were

@@ -45,8 +45,8 @@ REVOKE SELECT ON moderators, outbox FROM mokawlon_app;
 REVOKE SELECT ON project_plans FROM mokawlon_worker;
 
 -- AND THE TWO PREDICATES THE WORKER HELD ONLY FOR THAT READ. 0258 granted the worker EXECUTE on
--- `app_is_moderator()` and `plan_role_of(uuid)` as "the predicates policies evaluate underneath the
--- worker's own reads": every definer named in a policy expression on a table the worker may SELECT.
+-- `app_is_moderator()` and `plan_role_of(uuid)` as "THE PREDICATES POLICIES EVALUATE UNDERNEATH THE
+-- WORKER'S OWN READS": every definer named in a policy expression on a table the worker may SELECT.
 -- With no table left to SELECT, that set is empty, and no code the worker runs calls either (its
 -- definers run as the owner, and the owner calls them).
 REVOKE EXECUTE ON FUNCTION app_is_moderator(), plan_role_of(uuid) FROM mokawlon_worker;
