@@ -142,8 +142,10 @@ describe('the write surface is one list, and the database agrees with it', () =>
 
   test('the declaration itself is not writable by the application', async () => {
     for (const p of ['INSERT', 'UPDATE', 'DELETE']) {
+      // Of any column where a column grant can carry the privilege; DELETE has no column form.
+      const ask = p === 'DELETE' ? 'has_table_privilege' : 'has_any_column_privilege';
       assert.equal(await one(
-        `SELECT has_table_privilege('mokawlon_app','app_write_surface',$1) AS v`, [p]), false);
+        `SELECT ${ask}('mokawlon_app','app_write_surface',$1) AS v`, [p]), false);
     }
   });
 });
@@ -158,7 +160,9 @@ describe('what the declaration found on its first run', () => {
                      'view_targets', 'complaint_categories', 'complaint_statuses',
                      'complaint_actions']) {
       for (const p of ['INSERT', 'UPDATE', 'DELETE']) {
-        assert.equal(await one(`SELECT has_table_privilege('mokawlon_app',$1,$2) AS v`, [t, p]),
+        // Of any column where a column grant can carry the privilege; DELETE has no column form.
+        const ask = p === 'DELETE' ? 'has_table_privilege' : 'has_any_column_privilege';
+        assert.equal(await one(`SELECT ${ask}('mokawlon_app',$1,$2) AS v`, [t, p]),
                      false, `the app role can ${p} ${t}`);
       }
     }

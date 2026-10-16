@@ -173,6 +173,22 @@ constrains `mokawlon_app`, `mokawlon_worker` and `mokawlon_ro` — every login t
 API, the worker and analytics connect as — so a handler that forgets a `WHERE`
 cannot read another account's rows.
 
+It does **not** constrain `mokawlon_owner`, and `FORCE ROW LEVEL SECURITY` is
+deliberately off. The owner is the ETL and every `SECURITY DEFINER` function,
+each of which authorises its own caller — enforced by a standing audit rather
+than by intention. Forcing it would filter those functions too, replacing a
+checked mechanism with an unchecked one.
+
+The ETL is the owner **and has to say so**: `app_is_etl()` is
+`session_user = 'mokawlon_owner' AND app_role() = 'etl'`. Neither half alone —
+`app.role` is a parameter any role may set, and ownership is inherited by every
+psql session. `session_user`, not `current_user`, because inside a
+`SECURITY DEFINER` function `current_user` is the definer, which makes any
+predicate written that way true for every caller.
+
+The app role defaults to `app.role = 'anon'`, so a connection that forgets to
+set a request context is treated as a stranger rather than as a trusted caller.
+
 **Analytics reads no conversation, message, notification, ideabook or device (0332, and the
 owner's decision of 16 October 2026).** Every policy on `conversations`, `messages`,
 `notifications`, `ideabooks`, `ideabook_items` and `push_tokens` keys on `app_account_id()`, which
@@ -190,22 +206,6 @@ totals only, the owner chose neither. A policy would show, for every account:
   working and why.
 
 Granting any of it is a disclosure, and goes back to the owner first.
-
-It does **not** constrain `mokawlon_owner`, and `FORCE ROW LEVEL SECURITY` is
-deliberately off. The owner is the ETL and every `SECURITY DEFINER` function,
-each of which authorises its own caller — enforced by a standing audit rather
-than by intention. Forcing it would filter those functions too, replacing a
-checked mechanism with an unchecked one.
-
-The ETL is the owner **and has to say so**: `app_is_etl()` is
-`session_user = 'mokawlon_owner' AND app_role() = 'etl'`. Neither half alone —
-`app.role` is a parameter any role may set, and ownership is inherited by every
-psql session. `session_user`, not `current_user`, because inside a
-`SECURITY DEFINER` function `current_user` is the definer, which makes any
-predicate written that way true for every caller.
-
-The app role defaults to `app.role = 'anon'`, so a connection that forgets to
-set a request context is treated as a stranger rather than as a trusted caller.
 
 **`request_board` no longer answers by caller (0316).** 0305 gave a project's
 description, its search words and its free-text answers only to a contractor and the
