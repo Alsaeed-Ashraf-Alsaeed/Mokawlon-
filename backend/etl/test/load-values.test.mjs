@@ -518,11 +518,15 @@ test('moderation: a verification request loads as Firebase read it — a padded 
     ];
     const phones = {};
     for (const [id] of ROWS) phones[id] = await owner(++tag);
+    // Named as the request was checked, so a verified one keeps its badge: since VB-1 the load lifts a badge
+    // whose checked name is not the account's, and `owner()` makes accounts with none.
+    await db.query('UPDATE accounts SET name = $1 WHERE phone = ANY($2)', [base.contractorName, Object.values(phones)]);
     write('verificationRequests', ROWS.map(([id, over]) => ({ path: `verificationRequests/${phones[id]}`, id: phones[id],
                                                              data: { ...base, ...over } })));
     write('reports', []);
     const out = await moderation.run({ sql: db, dir, runId: await newRun('verificationRequests'), log: () => {} });
     assert.equal(out.loaded, ROWS.length, 'every request loaded, and none stopped the load: ' + JSON.stringify(out));
+    assert.equal(out.flags.get('badge_lifted_renamed'), undefined, 'no badge lifted: every account carries the checked name');
     assert.deepEqual([out.flags.get('enum_value_unknown'), out.flags.get('review_time_assumed'), out.flags.get('scan_time_inferred'),
                       out.flags.get('registry_never_asked')],
       [5, 2, 1, 9], 'flags: the padded verified, unverified, unknown answer, unknown and absent document; the two untimed decisions; the untimed answer; every request with no answer or `notChecked`, which leaves out the unknown answer, counted once, as unknown');
@@ -552,6 +556,75 @@ test('moderation: a verification request loads as Firebase read it — a padded 
       assert.deepEqual([at(r.decided_at), at(r.registry_checked_at)],
         [at(F.decided_at(data)), at(F.registry_checked_at(data))], `${id}: L12 would refuse what loaded`);
     }
+  });
+});
+
+// ## A badge given to a name the account no longer carries is lifted at the load (VB-1)
+//
+// Owner, 17 October 2026: «remove the badges they should verify from the begining». Firebase let a verified
+// account rename and keep the badge; decision Y re-checks a rename from cutover on. The checked name is the
+// request's `contractorName`. Folded with `ar_fold`, as a rename after cutover is.
+test('moderation: a verified contractor whose name is not the one checked loses the badge at the load, flagged, to the state a rename after cutover leaves; one whose name folds the same keeps it; the request stays as checked, and L12 agrees (VB-1)', async (t) => {
+  if (needDb(t)) return;
+  await asPipeline(async () => {
+    // A note, so that clearing it can be seen: a badge copies its request's note onto the account.
+    const base = { document: 'commercialRegistration', documentNumber: '1010000001', submittedAt: '2026-01-02T03:04:05Z',
+                   decidedAt: '2026-01-04T00:00:00Z', status: 'verified', note: 'تم التحقق من السجل التجاري' };
+    // [id, the account's name now, the name checked, status, the badge after the load]
+    const ROWS = [
+      ['same', 'مؤسسة البناء الحديث', 'مؤسسة البناء الحديث', 'verified', 'verified'],
+      // The fold 0110 measured: «على» and «علي» are one name to it, so a typo costs no badge.
+      ['folds-same', 'شركة على للمقاولات', 'شركة علي للمقاولات', 'verified', 'verified'],
+      ['renamed', 'مؤسسة الاسم الجديد', 'مؤسسة الاسم الذي تحقق منه', 'verified', 'unverified'],
+      // What the site filed for an empty name: no name beside that badge was ever checked.
+      ['placeholder', 'مؤسسة البناء الحديث', 'مقاول', 'verified', 'unverified'],
+      // Only a badge is lifted: a rejected or a pending request is left as it loaded.
+      ['renamed-rejected', 'مؤسسة الاسم الجديد', 'مؤسسة الاسم الذي تحقق منه', 'rejected', 'rejected'],
+      ['renamed-pending', 'مؤسسة الاسم الجديد', 'مؤسسة الاسم الذي تحقق منه', 'pending', 'pending'],
+    ];
+    const phones = {};
+    for (const [id, name] of ROWS) {
+      phones[id] = await owner(++tag);
+      await db.query('UPDATE accounts SET name = $1 WHERE phone = $2', [name, phones[id]]);
+    }
+    write('verificationRequests', ROWS.map(([id, , checked, status]) => ({
+      path: `verificationRequests/${phones[id]}`, id: phones[id],
+      data: { ...base, contractorName: checked, status, ...(status === 'pending' ? { decidedAt: undefined } : {}) } })));
+    write('reports', []);
+    const out = await moderation.run({ sql: db, dir, runId: await newRun('verificationRequests'), log: () => {} });
+    assert.equal(out.loaded, ROWS.length, 'every request loaded: ' + JSON.stringify(out));
+    assert.equal(out.flags.get('badge_lifted_renamed'), 2, 'flagged once per lifted badge: the renamed and the placeholder');
+    const { rows } = await db.query(
+      `SELECT a.phone, a.verification_status::text AS badge, a.verified_at, a.verification_note AS note,
+              v.status::text AS status, v.contractor_name
+         FROM accounts a JOIN verification_requests v ON v.account_id = a.id WHERE a.phone = ANY($1)`,
+      [Object.values(phones)]);
+    const byPhone = new Map(rows.map((r) => [r.phone, r]));
+    for (const [id, , checked, status, badge] of ROWS) {
+      const r = byPhone.get(phones[id]);
+      assert.deepEqual([r.badge, r.status, r.contractor_name], [badge, status, checked], `${id}: the badge, and the request as checked`);
+      if (badge === 'unverified') assert.deepEqual([r.verified_at, r.note], [null, ''], `${id}: verified_at and the note cleared`);
+      if (badge === 'verified') assert.deepEqual([Boolean(r.verified_at), r.note], [true, base.note], `${id}: the badge carries its date and its note`);
+    }
+    // L12 compares each request with its document: lifting the badge changed no request.
+    const l12 = await verificationMatchSource.run({ sql: db, dir, ran: new Set(['moderation']) });
+    assert.deepEqual([l12.ok, l12.detail], [true, []], 'L12: ' + JSON.stringify(l12));
+
+    // THE TWO PATHS AGREE. A twin, loaded verified under its checked name, renamed afterwards outside the
+    // load, where `accounts_rename_unverifies` runs: the account it leaves is the account the load left.
+    const twin = await owner(++tag);
+    await db.query('UPDATE accounts SET name = $1 WHERE phone = $2', ['مؤسسة الاسم الذي تحقق منه', twin]);
+    write('verificationRequests', [{ path: `verificationRequests/${twin}`, id: twin,
+      data: { ...base, contractorName: 'مؤسسة الاسم الذي تحقق منه' } }]);
+    const again = await moderation.run({ sql: db, dir, runId: await newRun('verificationRequests'), log: () => {} });
+    assert.deepEqual([again.loaded, again.flags.get('badge_lifted_renamed')], [1, undefined], 'the twin keeps its badge at the load');
+    await db.query("SELECT set_config('app.role', '', true)");
+    await db.query('UPDATE accounts SET name = $1 WHERE phone = $2', ['مؤسسة الاسم الجديد', twin]);
+    await db.query("SELECT set_config('app.role', 'etl', true)");
+    const state = async (p) => (await db.query(
+      `SELECT verification_status::text AS badge, verified_at, verification_note AS note FROM accounts WHERE phone = $1`, [p])).rows[0];
+    assert.deepEqual(await state(twin), await state(phones.renamed), 'a rename after cutover leaves what the load left');
+    assert.equal((await state(twin)).badge, 'unverified', 'the control: the rename after cutover did lift it');
   });
 });
 

@@ -31,6 +31,7 @@ export const after = ['accounts', 'contractors', 'listings', 'properties', 'ads'
 export const REASONS_HERE = ['verification_orphan', 'report_orphan'];
 
 export const FLAGS_HERE = [
+  'badge_lifted_renamed',
   'enum_value_unknown',
   'filed_time_assumed',
   'registry_never_asked',
@@ -303,6 +304,27 @@ export async function run({ sql, dir, runId, log }) {
           'UPDATE verification_requests SET document_ordinal = 1 WHERE account_id = $1',
           [account]);
       }
+
+      // A BADGE GIVEN TO A NAME THE ACCOUNT NO LONGER CARRIES IS LIFTED (owner, 17 October 2026: «remove
+      // the badges they should verify from the begining»; mokawlon-2a's reviewer, T-2 F1). The request's
+      // insert has just set the badge (`trg_verification_badge`, which runs for the load). Firebase let a
+      // verified account rename and keep it, and decision Y (11 September) re-checks a rename only from
+      // cutover on, so an account renamed before it would carry the badge beside a name nobody checked.
+      // The name that was checked is the request's `contractor_name`: both clients copied the account's
+      // name into it at submission. Folded with `ar_fold`, as `accounts_rename_unverifies` folds a rename,
+      // so «على» for «علي» keeps it. The account is left as a rename after cutover leaves it — unverified,
+      // `verified_at` and the note cleared — and the request stays as the record of what was checked: L12
+      // compares it with its document, unchanged. The contractor submits again from the beginning; both
+      // apps offer the form on the account's status, which is now `unverified`. An empty name filed as
+      // «مقاول», which the site wrote for no name, differs from any name the account carries, and is lifted
+      // too: no name beside that badge was ever checked.
+      const { rowCount: lifted } = await sql.query(
+        `UPDATE accounts a SET verification_status = 'unverified', verified_at = NULL, verification_note = ''
+           FROM verification_requests r
+          WHERE a.id = $1 AND r.account_id = a.id
+            AND r.status = 'verified' AND a.verification_status = 'verified'
+            AND ar_fold(a.name) IS DISTINCT FROM ar_fold(r.contractor_name)`, [account]);
+      if (lifted) q.flag('badge_lifted_renamed');
     }
   }
 

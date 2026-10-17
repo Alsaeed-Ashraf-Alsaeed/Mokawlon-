@@ -87,9 +87,10 @@ const RENAME_UNVERIFIES = 'it clears a verification when the name changes after 
   + 'decision Y, 11 September 2026: re-check on rename). The load inserts each account once, at its '
   + 'current name, and has no rename to present. The name that was checked is loaded beside it, as the '
   + 'request\'s `contractor_name`, and the request\'s own insert sets the badge (`trg_verification_badge`, '
-  + 'which runs for the load), so a contractor Firebase let rename after verification keeps the badge '
-  + 'through the load, where a rename after cutover clears it. Whether Y reaches a rename made before '
-  + 'cutover is the owner\'s (backend/db/README.md, carried).';
+  + 'which runs for the load). Where the two names fold differently the loader lifts the badge itself, '
+  + 'right after that insert, to the state a rename after cutover leaves (`moderation.mjs`, flagged '
+  + '`badge_lifted_renamed`): the owner decided on 17 October 2026 that a contractor Firebase let rename '
+  + 'after verification verifies again from the beginning.';
 const TELLS_AGAIN = 'it tells the moderators when a reviewed submission comes back to pending. A loaded '
   + 'submission is inserted once, at its status: one pending is in the moderators\' queue by that '
   + 'status, and the INSERT trigger that tells them of a new one runs the same function, which returns '
