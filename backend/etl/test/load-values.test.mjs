@@ -621,10 +621,15 @@ test('moderation: a verified contractor whose name is not the one checked loses 
     await db.query("SELECT set_config('app.role', '', true)");
     await db.query('UPDATE accounts SET name = $1 WHERE phone = $2', ['مؤسسة الاسم الجديد', twin]);
     await db.query("SELECT set_config('app.role', 'etl', true)");
+    // The WHOLE row, less what differs by construction: who it is, and when each row was made or touched. It
+    // compared the three columns the lift writes, so a fourth written by either path passed (the reviewer's
+    // VB-1 R3, who measured all of them equal and that each path writes one accounts row and no other table).
     const state = async (p) => (await db.query(
-      `SELECT verification_status::text AS badge, verified_at, verification_note AS note FROM accounts WHERE phone = $1`, [p])).rows[0];
+      `SELECT to_jsonb(a.*) - ARRAY['id', 'phone', 'legacy_phone', 'name', 'slug', 'created_at', 'updated_at',
+                                    'row_created_at'] AS row
+         FROM accounts a WHERE phone = $1`, [p])).rows[0].row;
     assert.deepEqual(await state(twin), await state(phones.renamed), 'a rename after cutover leaves what the load left');
-    assert.equal((await state(twin)).badge, 'unverified', 'the control: the rename after cutover did lift it');
+    assert.equal((await state(twin)).verification_status, 'unverified', 'the control: the rename after cutover did lift it');
   });
 });
 

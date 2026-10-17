@@ -468,7 +468,7 @@ below keep their reasoning, and each now opens with what was decided.
 | V · re-sent quotes | leave it | no change |
 | W · a moderator deciding their own case | refuse, with the owner's own account exempt | to build |
 | X · moderator enrolment | leave it | no change |
-| Y · renaming keeps the badge | re-check on rename | to build |
+| Y · renaming keeps the badge | re-check on rename; extended 17 October to a rename made before migration | built in the new system: a rename lifts the badge (0110), and so does the load where the name changed before it (VB-1) |
 | Z · badge gaps in the live app | wait for the new system | no live deploy |
 | suspension · who may suspend an account | moderators, with a reason and an optional end date, recorded, and never an account they are party to | to build, with L |
 | re-signup · a deleted account's phone number | stays taken: the deleted record keeps it, and it cannot sign up again | to build, with L |
@@ -1617,6 +1617,14 @@ found in the new schema by `mokawlon-90` and confirmed in the live code by
 ## Y · A verified contractor can change their name and keep the badge
 
 **Decided 11 Sep 2026:** re-check on rename.
+
+**Extended 17 Oct 2026:** «remove the badges they should verify from the begining». You were asked about
+verified contractors whose name in Firebase now differs from the name that was checked, which Firebase
+allowed while keeping the badge. Read as covering exactly those. At migration, a verified contractor whose
+current name differs from the checked name, ignoring spelling variants such as «على» for «علي», loses the
+badge and submits a new verification from the start. One whose name did not change keeps it, and nothing is
+deleted: the old request stays on record. Built in VB-1: the load lifts the badge and counts each one
+(`badge_lifted_renamed`). If you meant every migrated badge, say so.
 
 The verified badge is given after a moderator, or the commercial registry,
 checked a name and a registration number together. The verification record keeps

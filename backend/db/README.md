@@ -1179,7 +1179,8 @@ first ETL run.
   `SEPARATORS` is the general fix, and needs the re-measurement over the
   tracked files and the export that its header describes, since the wider the
   join, the more coordinates and tokens read as numbers.
-- **After a rename, the contractor's own request still reads `verified` (VB-1, carried).** A rename lifts
+- **After a rename, the request still reads `verified`, to the contractor, to the moderators, and to the door
+  that can restore the badge (VB-1, carried).** A rename lifts
   the badge from the account and leaves the request as the record of what was checked. That holds for a
   rename after cutover (decision Y, `accounts_rename_unverifies`) and, since VB-1, for one the load finds
   (owner, 17 October 2026: a contractor Firebase let rename after verification verifies again from the
@@ -1188,7 +1189,16 @@ first ETL run.
   whose profile no longer carries the badge. Neither front end reads P2 yet: both offer the form on the
   account's status, which is `unverified`, and the submit door takes a resubmission over a verified request.
   The front end that first reads P2 must show the badge as lifted by the rename and offer the form, in Arabic
-  the owner approves.
+  the owner approves. Two more share the gap (mokawlon-2a's reviewer, VB-1 R2):
+  - P4's verified tab (`verificationQueue`, `status = 'verified'`) lists a lifted contractor's request as
+    verified, `account_name` beside `contractor_name` and nothing of the account's badge.
+  - `verification_decide` takes a verdict on a request already decided, since a moderator may change their
+    mind. Re-deciding `verified` with a different note moves the note, so `trg_verification_badge` restores the
+    badge under the name nobody checked. The reviewer measured it, rolled back, after the lift and after a
+    rename following cutover alike.
+  Closing the door would mean refusing `verified` while `ar_fold(account name)` differs from
+  `contractor_name`, so that the contractor submits again. That is a new refusal in both apps' moderator
+  screens, and a batch of its own.
 - **0319 and 0321 bet on which of two indexes the planner picks (PT-1, carried).** 0319's two city pages, the
   open board's and the closed tab's, assert the city index, where the board's own index, filtering the city, gives
   the same page in the same order. 0321's four first pages, H1's and G1's newest and by city, each assert one index
