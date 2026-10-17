@@ -748,6 +748,28 @@ describe('the trigger scanner survives the ways DDL actually gets written', () =
       [['t', 'b', 'g2']]);
   });
 
+  test('and prose is not code: a trigger named in a comment is neither added nor dropped', () => {
+    // A comment reading «DROP TRIGGER real_one ON t» removed a real trigger, and one naming a
+    // `CREATE TRIGGER` with no EXECUTE ran on into the next real one and took its name (the reviewer's
+    // T-2 F4). And a `/*` inside a `--` line — `generated/*.ts` is one in this schema — opens nothing.
+    assert.deepEqual(one(
+      'CREATE TRIGGER real_one AFTER UPDATE ON t FOR EACH ROW EXECUTE FUNCTION f();\n'
+      + '-- the old DROP TRIGGER real_one ON t is gone\n'
+      + '-- CREATE TRIGGER ghost AFTER UPDATE ON g, which nobody wrote\n'
+      + '/* CREATE TRIGGER boxed AFTER UPDATE ON b FOR EACH ROW EXECUTE FUNCTION h(); */\n'
+      + '-- the models in webapp/src/lib/generated/*.ts\n'
+      + 'CREATE TRIGGER next_one AFTER UPDATE ON t FOR EACH ROW EXECUTE FUNCTION g();\n'
+      + '-- and a closing */ in a line comment closes nothing'),
+      [['t', 'real_one', 'f'], ['t', 'next_one', 'g']]);
+  });
+
+  test('and one statement is all a definition spans: a CREATE with no EXECUTE takes no other\'s name', () => {
+    assert.deepEqual(one(
+      'CREATE TRIGGER ghost AFTER UPDATE ON g;\n'
+      + 'CREATE TRIGGER real_one AFTER UPDATE ON t FOR EACH ROW EXECUTE FUNCTION f();'),
+      [['t', 'real_one', 'f']]);
+  });
+
   test('and a trigger that also fires on INSERT is not one of these', () => {
     // The whole rule is about triggers a loader can skip by inserting the end
     // state. One that fires on INSERT cannot be skipped that way.

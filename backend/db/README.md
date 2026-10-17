@@ -1179,6 +1179,18 @@ first ETL run.
   `SEPARATORS` is the general fix, and needs the re-measurement over the
   tracked files and the export that its header describes, since the wider the
   join, the more coordinates and tokens read as numbers.
+- **A contractor Firebase let rename after verification keeps the badge through the load (T-2 F1,
+  the owner's).** Owner decision Y (11 September 2026) re-checks a verified account on rename, from then
+  on: `accounts_rename_unverifies` clears the badge when the name folds differently. Firebase never did,
+  since its users update rule leaves `name` writable, so some accounts may be verified there under a
+  name changed after the check. The load inserts each account at its current name and then the request,
+  whose own insert sets the badge (`trg_verification_badge`). The name that was checked is loaded beside
+  it, as `verification_requests.contractor_name`, because both clients copied the account's name into the
+  request when it was submitted. Whether Y reaches a rename made before cutover is the owner's: send the
+  badge back to review at load, keep it as the live app does, or show the checked name beside it. Two
+  things to know when measuring the population (unmeasured; code only): a resubmission merges into one
+  document, so `contractor_name` is the name at the last submission; and an empty name was submitted as
+  «مقاول», which reads as a rename and is not (mokawlon-2a's reviewer, T-2 F1).
 - **0319 and 0321 bet on which of two indexes the planner picks (PT-1, carried).** 0319's two city pages, the
   open board's and the closed tab's, assert the city index, where the board's own index, filtering the city, gives
   the same page in the same order. 0321's four first pages, H1's and G1's newest and by city, each assert one index

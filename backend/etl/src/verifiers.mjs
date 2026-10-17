@@ -866,7 +866,8 @@ export const engagementsWellFormed = {
 const TRIGGER_TYPE_INSERT = 1 << 2, TRIGGER_TYPE_UPDATE = 1 << 4;
 export const triggersAsExpected = {
   id: 'T', name: 'the triggers that fire on UPDATE and never on INSERT are the ones the ETL plans for or excuses',
-  async run({ sql, ran }) {
+  // `loaderPlans`: the loaders' TRANSITIONS, read from src/load/ unless a test hands them in.
+  async run({ sql, ran, loaderPlans }) {
     if (!sql) return { skipped: true, detail: ['no database: this check did not run'] };
     const { rows } = await sql.query(
       `SELECT rel.relname AS tbl, t.tgname, t.tgtype, p.proname AS fn
@@ -906,16 +907,24 @@ export const triggersAsExpected = {
       for (const [tbl, triggers] of Object.entries(byTable ?? {})) for (const tg of triggers) planned.add(`${tbl}.${tg}`);
     };
     plan(Object.fromEntries(Object.entries(NOT_YET_LOADED).map(([tbl, byTrigger]) => [tbl, Object.keys(byTrigger)])));
-    const dir = new URL('./load/', import.meta.url);
-    for (const f of readdirSync(dir).filter((n) => n.endsWith('.mjs'))) plan((await import(new URL(f, dir))).TRANSITIONS);
+    if (loaderPlans) loaderPlans.forEach(plan);
+    else {
+      const dir = new URL('./load/', import.meta.url);
+      for (const f of readdirSync(dir).filter((n) => n.endsWith('.mjs'))) plan((await import(new URL(f, dir))).TRANSITIONS);
+    }
     const expected = [...planned].sort();
-    const missing = expected.filter((t) => !live.includes(t));
+    // Planned AND excused is one or the other: read as a plan, it said "the database has no such
+    // trigger" of one the database holds (mokawlon-2a's reviewer, T-2 F3).
+    const both = expected.filter((k) => onUpdateNeverInsert.some((r) => key(r) === k && excuse(r)));
+    const missing = expected.filter((t) => !live.includes(t) && !both.includes(t));
     const extra = live.filter((t) => !expected.includes(t));
     const bad = [];
     if (extra.length) bad.push(`${extra.join(', ')} fires on UPDATE and never on INSERT, and no loader plans `
                                + 'for it — see src/transitions.mjs before writing one');
     if (missing.length) bad.push(`${missing.join(', ')} is planned for, but the database has no such trigger, `
                                  + 'so transitions.mjs describes a hazard that is gone');
+    if (both.length) bad.push(`${both.join(', ')} is both planned for and excused in transitions.mjs; `
+                              + 'it is one or the other');
     if (stale.length) bad.push(`${stale.join(', ')} is excused in transitions.mjs, but the database has `
                                + 'no such trigger firing on UPDATE and never on INSERT');
     bad.push(...repointed);

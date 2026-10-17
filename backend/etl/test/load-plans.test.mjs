@@ -31,6 +31,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { triggersAsExpected } from '../src/verifiers.mjs';
 import { scanMigrations } from '../src/trigger-scan.mjs';
+import { NO_TRANSITION } from '../src/transitions.mjs';
 import pg from 'pg';
 import * as plans from '../src/load/plans.mjs';
 import * as jobs from '../src/load/jobs.mjs';
@@ -274,6 +275,64 @@ test('the text witness reads the same triggers as the catalogue, each with its f
   const catalogue = rows.map((r) => r.k).sort();
   assert.equal(catalogue.length, 37, 'the control: the catalogue query found the set');
   assert.deepEqual(text, catalogue);
+});
+
+// EVERY BODY AN EXCUSE WAS READ FROM, PINNED (mokawlon-2a's reviewer, T-2 F2). An excuse in
+// `transitions.mjs` is a claim about what a function does, keyed by its name: a trigger re-pointed at
+// another function is refused, but an edit to the function itself was not seen — `touch_updated_at`,
+// planted to write a second table, left T and every ETL test green. And an excuse can rest on a trigger
+// outside the set it excuses: the moderators-told-again excuse on the INSERT trigger's function returning
+// for the load, the poster excuse on the project's own insert copying the name. So each body is pinned by
+// its md5, written out, and so is each INSERT trigger an excuse rests on. A red here is a reason to
+// re-read the excuses naming that function, then re-pin — never to re-pin alone.
+const BODIES = {
+  // The thirteen functions the excuses name.
+  complaint_counter_guard: 'dd35b7c853fce3321d48802a5d90a629',
+  complaint_evidence_change_guard: 'b29bbac9db432e2745c0cf7abff8f32a',
+  complaints_guard: 'ef5951cb98e7e22151667d55311aed22',
+  deny_change: '00fd4cf2cb266eef069870b212416f03',
+  touch_updated_at: 'f234abd95efe1212814d1dec2d25c4ce',
+  trg_accounts_email_unverified: 'ea9b009aae300b88babd3e15b7bb10d0',
+  trg_accounts_rename_unverifies: '38fadc865e4908c94e574104f6342fd5',
+  trg_applications_hired_terms: '907646c3f6495f8e9e8f8ac5b837ef70',
+  trg_content_views_frozen: 'f0bb8aa86b1270cc04454fa24e56fb7a',
+  trg_engagement_parties_frozen: 'dfe523b9cf19b78be7b6dabbe7bde7eb',
+  trg_messages_immutable: '958ac33bcde268d9983910cf0a7885e9',
+  trg_poster_first_name: 'c7227cd246ef0964418d65c2465770e3',
+  trg_submission_tells_moderators: 'c029e182c37a0eb6c8a228284dc43c25',
+  // What they rest on: the load's bypass, which most of them open with; the project's own insert, which
+  // copies the poster's name; and the request's insert, which the rename excuse says sets the badge.
+  app_is_etl: '5441f5219aa8dff7c3e1a3d44ce67fe0',
+  trg_set_poster_first_name: '4de1e48fa758bc0e30a1196780aa4faa',
+  trg_verification_badge: '8f38382325b557af525bcb6026c14fb2',
+};
+const RESTS_ON = [
+  'CREATE TRIGGER listings_tell_moderators AFTER INSERT ON public.listings FOR EACH ROW WHEN (((new.status = \'pending\'::moderation_status) AND (new.deleted_at IS NULL))) EXECUTE FUNCTION trg_submission_tells_moderators()',
+  'CREATE TRIGGER properties_tell_moderators AFTER INSERT ON public.properties FOR EACH ROW WHEN (((new.status = \'pending\'::moderation_status) AND (new.deleted_at IS NULL))) EXECUTE FUNCTION trg_submission_tells_moderators()',
+  'CREATE TRIGGER requests_set_poster_first_name BEFORE INSERT OR UPDATE OF customer_id, poster_first_name ON public.requests FOR EACH ROW EXECUTE FUNCTION trg_set_poster_first_name()',
+  'CREATE TRIGGER sponsored_ads_tell_moderators AFTER INSERT ON public.sponsored_ads FOR EACH ROW WHEN (((new.status = \'pending\'::moderation_status) AND (new.deleted_at IS NULL))) EXECUTE FUNCTION trg_submission_tells_moderators()',
+];
+
+test('every function an excuse reads, and every INSERT trigger one rests on, is what it was read from', async (t) => {
+  if (needDb(t)) return;
+  // A new excuse naming a new function owes it a pin. Read from the declaration, in the direction that
+  // can only add a demand; the values are written out above.
+  const named = new Set(Object.values(NO_TRANSITION).flatMap((byTrigger) => Object.values(byTrigger).map((e) => e.fn)));
+  assert.deepEqual([...named].filter((fn) => !Object.hasOwn(BODIES, fn)), [],
+    'an excuse in src/transitions.mjs names a function whose body nothing pins');
+  const { rows } = await db.query(
+    `SELECT proname, md5(prosrc) AS md5 FROM pg_proc
+      WHERE pronamespace = 'public'::regnamespace AND proname = ANY($1)`, [Object.keys(BODIES)]);
+  assert.equal(rows.length, Object.keys(BODIES).length, 'the control: each pinned function exists, once');
+  assert.deepEqual(Object.fromEntries(rows.map((r) => [r.proname, r.md5])), BODIES,
+    'a body an excuse in src/transitions.mjs was read from has changed: re-read the excuses naming it, then re-pin');
+  const defs = (await db.query(
+    `SELECT pg_get_triggerdef(t.oid) AS d FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid
+      WHERE c.relnamespace = 'public'::regnamespace
+        AND t.tgname IN ('listings_tell_moderators', 'properties_tell_moderators',
+                         'requests_set_poster_first_name', 'sponsored_ads_tell_moderators')
+      ORDER BY 1`)).rows.map((r) => r.d);
+  assert.deepEqual(defs, RESTS_ON, 'an INSERT trigger an excuse in src/transitions.mjs rests on has changed');
 });
 
 test('the acceptance survives the load, which is the whole order', async (t) => {

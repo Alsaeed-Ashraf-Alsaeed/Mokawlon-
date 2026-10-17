@@ -36,16 +36,27 @@ import { readFileSync, readdirSync } from 'node:fs';
 // AND `DROP TRIGGER`, in the same pass and in file order, so a later migration
 // that drops a trigger, or redefines it to fire on INSERT too, takes it out of
 // the set the way it takes it out of the database.
+//
+// `[^;]` because one statement is all a trigger's definition spans: unbounded,
+// a `CREATE TRIGGER` with no EXECUTE ran on into the next real one and took its
+// name (mokawlon-2a's reviewer, T-2 F4).
 const STATEMENT = new RegExp(
-  String.raw`CREATE\s+(?:OR\s+REPLACE\s+)?(?:CONSTRAINT\s+)?TRIGGER\s+(\w+)\s+((?:BEFORE|AFTER|INSTEAD\s+OF)[\s\S]*?)\s+ON\s+(?:\w+\.)?(\w+)[\s\S]*?EXECUTE\s+(?:FUNCTION|PROCEDURE)\s+(?:\w+\.)?(\w+)`
+  String.raw`CREATE\s+(?:OR\s+REPLACE\s+)?(?:CONSTRAINT\s+)?TRIGGER\s+(\w+)\s+((?:BEFORE|AFTER|INSTEAD\s+OF)[^;]*?)\s+ON\s+(?:\w+\.)?(\w+)[^;]*?EXECUTE\s+(?:FUNCTION|PROCEDURE)\s+(?:\w+\.)?(\w+)`
   + String.raw`|DROP\s+TRIGGER\s+(?:IF\s+EXISTS\s+)?(\w+)\s+ON\s+(?:\w+\.)?(\w+)`,
   'gi');
 
+// COMMENTS ARE PROSE, and this schema's prose names triggers: a comment reading
+// «DROP TRIGGER real_one ON t» removed a real trigger from the set (T-2 F4). One
+// pass, left to right, so a `/*` inside a `--` line — `generated/*.ts` is one —
+// is part of that line and opens nothing.
+const PROSE = /--[^\n]*|\/\*[\s\S]*?\*\//g;
+
 /** `table.trigger` → { table, trigger, fn }, for triggers that fire on UPDATE and never on INSERT. */
 export function scanSql(sql, into = new Map()) {
+  const code = sql.replace(PROSE, ' ');
   STATEMENT.lastIndex = 0;
   let m;
-  while ((m = STATEMENT.exec(sql)) !== null) {
+  while ((m = STATEMENT.exec(code)) !== null) {
     const [, name, events, table, fn, dropped, droppedFrom] = m;
     if (dropped) { into.delete(`${droppedFrom}.${dropped}`); continue; }
     const key = `${table}.${name}`;

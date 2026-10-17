@@ -396,6 +396,21 @@ describe('T — the live trigger list is held to the plan the loaders declare', 
     }
   });
 
+  test('and one both planned and excused is named as that, not as a trigger the database lacks', async () => {
+    // Read as a plan, it said "the database has no such trigger" of one the database holds (the
+    // reviewer's T-2 F3). The plans are written out here, with `messages_immutable`, which
+    // transitions.mjs excuses, planned beside `messages_withdrawn`.
+    const loaderPlans = [{ applications: ['application_approval'] }, { messages: ['messages_withdrawn', 'messages_immutable'] },
+                         { plan_stages: ['plan_stage_move'] }, { reviews: ['reviews_reply'] }];
+    const r = await triggersAsExpected.run({ sql: triggers(SCHEMA), loaderPlans });
+    assert.deepEqual([r.ok, r.detail], [false,
+      ['messages.messages_immutable is both planned for and excused in transitions.mjs; it is one or the other']]);
+    // And the control: the same plans without it pass, so the seam reads what it is handed.
+    const plain = await triggersAsExpected.run({ sql: triggers(SCHEMA), loaderPlans: [...loaderPlans.slice(0, 1),
+      { messages: ['messages_withdrawn'] }, ...loaderPlans.slice(2)] });
+    assert.deepEqual([plain.ok, plain.counts], [true, ALL]);
+  });
+
   test('and only transitions.mjs\'s own entries: a table or a trigger named like what every object inherits is not excused', async () => {
     // `in` would excuse both: `constructor.name` is on every object, `toString` on every entry (the reviewer's R3).
     for (const [tbl, tg] of [['constructor', 'name'], ['accounts', 'toString']]) {

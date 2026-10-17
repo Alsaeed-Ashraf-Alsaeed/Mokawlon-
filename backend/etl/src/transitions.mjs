@@ -66,17 +66,30 @@
 // no longer declare, and verifier T one the live trigger list no longer holds, each by function too.
 // A planned trigger names no function: a loader that presents the change runs whatever it runs.
 //
-// Thirty of them are four things a function does, each read from its body at 0333:
+// Thirty of them are five things a function does, each read from its body at 0333. Each body is
+// pinned, with what an excuse rests on outside this set, by `test/load-plans.test.mjs`: an edit to one
+// sends its editor back here (T-2 F2).
 const STAMPS = 'it sets `updated_at` to now() when a row changes. A loaded row carries the time its '
   + 'source gives it, which is the time the load wants, so a row inserted at its final state skips '
   + 'nothing it needs.';
 const REFUSES = 'it writes nothing, and only refuses an update or a delete it judges wrong. An insert is '
   + 'neither, so a row inserted at its final state skips nothing it does.';
-const UNVERIFIES = 'it clears a verification when the name or the email changes after it was given. A '
-  + 'source holds an account as it is now, with no history of either, so the load has no change of them '
-  + 'to present: it inserts the account once. A contractor the source shows verified keeps the badge '
-  + 'under the name the source holds, since Firebase\'s rules let a verified account rename and keep it '
-  + '(firestore.rules, the users update rule), and the load carries that as the source holds it.';
+const EMAIL_UNVERIFIES = 'it clears the email\'s verification when the email changes after it was '
+  + 'given. The load writes neither an account\'s email nor its verification (`accounts.mjs` carries '
+  + 'neither), so it has no change of either to present.';
+// THE SOURCE HAS THE CHECKED NAME. This said a source holds no history of the name, and it does: both
+// clients copied the account's name into the verification request when it was submitted
+// (`contractorName`, which `moderation.mjs` loads as `verification_requests.contractor_name`). Firebase's
+// users update rule leaves `name` writable and the badge server-owned, and no function reacts to a
+// rename, so an account renamed after its verification is verified there under its new name
+// (mokawlon-2a's reviewer, T-2 F1, measured on a rolled-back load).
+const RENAME_UNVERIFIES = 'it clears a verification when the name changes after it was given (owner '
+  + 'decision Y, 11 September 2026: re-check on rename). The load inserts each account once, at its '
+  + 'current name, and has no rename to present. The name that was checked is loaded beside it, as the '
+  + 'request\'s `contractor_name`, and the request\'s own insert sets the badge (`trg_verification_badge`, '
+  + 'which runs for the load), so a contractor Firebase let rename after verification keeps the badge '
+  + 'through the load, where a rename after cutover clears it. Whether Y reaches a rename made before '
+  + 'cutover is the owner\'s (backend/db/README.md, carried).';
 const TELLS_AGAIN = 'it tells the moderators when a reviewed submission comes back to pending. A loaded '
   + 'submission is inserted once, at its status: one pending is in the moderators\' queue by that '
   + 'status, and the INSERT trigger that tells them of a new one runs the same function, which returns '
@@ -87,13 +100,13 @@ export const NO_TRANSITION = {
   account_consents: { account_consents_append_only: by('deny_change', REFUSES) },
   account_moderation: { account_moderation_append_only: by('deny_change', REFUSES) },
   accounts: {
-    accounts_email_unverified: by('trg_accounts_email_unverified', UNVERIFIES),
+    accounts_email_unverified: by('trg_accounts_email_unverified', EMAIL_UNVERIFIES),
     accounts_poster_first_name: by('trg_poster_first_name', 'it copies a renamed account\'s first name '
       + 'onto the account\'s projects (0318). The loader inserts every account before any project '
       + '(`requests` runs `after` `accounts`), so an account inserted at its final name has no projects to '
       + 'copy to, and each project\'s own insert trigger, `requests_set_poster_first_name`, reads the name '
       + 'already loaded. A later rename — a delta load, a repair — is an UPDATE, and fires it.'),
-    accounts_rename_unverifies: by('trg_accounts_rename_unverifies', UNVERIFIES),
+    accounts_rename_unverifies: by('trg_accounts_rename_unverifies', RENAME_UNVERIFIES),
     accounts_touch: by('touch_updated_at', STAMPS),
   },
   app_config: { app_config_touch: by('touch_updated_at', STAMPS) },
