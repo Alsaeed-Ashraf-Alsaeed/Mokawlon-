@@ -18,8 +18,8 @@
 // And a withdrawn message is inserted and then withdrawn. `messages_insert`
 // refuses one born withdrawn — "a message is sent, not withdrawn" — though
 // not under the pipeline, whose bypass returns before that check (0140). What
-// the shape is for is `messages_withdrawn`, one of the four UPDATE-only
-// triggers `transitions.mjs` names: the fanout makes every inserted message the
+// the shape is for is `messages_withdrawn`, one of the six UPDATE-only
+// triggers `transitions.mjs` plans for: the fanout makes every inserted message the
 // preview, and only the withdrawal recounts, which is what makes
 // `last_message_text` recompute — the `0150` defect where a taken-down message
 // stayed as the conversation's preview.
@@ -73,7 +73,9 @@ export const entities = ['conversations', 'messages'];
 export const targets = ['conversations', 'messages'];
 export const after = ['accounts'];
 export const REASONS_HERE = ['chat_orphan', 'message_sender_not_party'];
-export const TRANSITIONS = ['messages'];
+// `messages` carries `messages_withdrawn`, which fires on UPDATE OF deleted_at only; keyed by table and
+// trigger. See `src/transitions.mjs`.
+export const TRANSITIONS = { messages: ['messages_withdrawn'] };
 export const FLAGS_HERE = ['sent_time_assumed', 'withdrawn_time_assumed', 'message_never_shown'];
 
 /**

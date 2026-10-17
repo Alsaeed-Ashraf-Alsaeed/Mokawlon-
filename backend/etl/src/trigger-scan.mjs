@@ -1,4 +1,4 @@
-// منصة مقاولون — which triggers fire only on UPDATE, read out of the SQL.
+// منصة مقاولون — which triggers fire on UPDATE and never on INSERT, read out of the SQL.
 //
 // One definition, shared by the test that enforces the rule and by anything
 // else that needs it, because two copies of a regex is two regexes that agree
@@ -8,6 +8,19 @@
 // `T` compares them — a regex over SQL can be fooled by formatting and has
 // been: an uppercase-only character class once found nothing and reported that
 // all four triggers had vanished.
+//
+// THE SET IS THE CATALOGUE'S, NOT A SPELLING OF IT (LB-6f F2). It was the
+// triggers written `UPDATE OF <column>`: seven, where `pg_trigger`'s own bits
+// name thirty-seven that fire on UPDATE and never on INSERT — a plain `BEFORE
+// UPDATE` stamp, a guard on `DELETE OR UPDATE`, and three status transitions
+// written with `WHEN` alone, which a loader inserting the final state skips
+// exactly as it skips an `UPDATE OF`. So the events are read as Postgres reads
+// them: UPDATE among them, INSERT not.
+//
+// PER TRIGGER, NOT PER TABLE (LB-6f F1). This returned table → trigger, so a
+// second such trigger on a table overwrote the first, and every reader checked
+// the plan a table at a time. Each entry is now one trigger, keyed by table and
+// name, with the function it runs, because what a trigger does is its function.
 import { readFileSync, readdirSync } from 'node:fs';
 
 // `i` because lowercase DDL is otherwise invisible, and invisible is the
@@ -16,22 +29,36 @@ import { readFileSync, readdirSync } from 'node:fs';
 //
 // `(?:\w+\.)?` because `ON public.messages` otherwise captures the SCHEMA, and
 // the failure then sends a reader looking for a table called `public`.
-const TRIGGER = /CREATE TRIGGER\s+(\w+)\s+((?:BEFORE|AFTER|INSTEAD OF)[\s\S]*?)\s+ON\s+(?:\w+\.)?(\w+)/gi;
+//
+// `OR REPLACE` and `CONSTRAINT` because Postgres creates a trigger under either
+// spelling, and a regex that cannot see one reports it absent.
+//
+// AND `DROP TRIGGER`, in the same pass and in file order, so a later migration
+// that drops a trigger, or redefines it to fire on INSERT too, takes it out of
+// the set the way it takes it out of the database.
+const STATEMENT = new RegExp(
+  String.raw`CREATE\s+(?:OR\s+REPLACE\s+)?(?:CONSTRAINT\s+)?TRIGGER\s+(\w+)\s+((?:BEFORE|AFTER|INSTEAD\s+OF)[\s\S]*?)\s+ON\s+(?:\w+\.)?(\w+)[\s\S]*?EXECUTE\s+(?:FUNCTION|PROCEDURE)\s+(?:\w+\.)?(\w+)`
+  + String.raw`|DROP\s+TRIGGER\s+(?:IF\s+EXISTS\s+)?(\w+)\s+ON\s+(?:\w+\.)?(\w+)`,
+  'gi');
 
-/** table → trigger name, for triggers that fire on UPDATE and never on INSERT. */
+/** `table.trigger` → { table, trigger, fn }, for triggers that fire on UPDATE and never on INSERT. */
 export function scanSql(sql, into = new Map()) {
-  TRIGGER.lastIndex = 0;
+  STATEMENT.lastIndex = 0;
   let m;
-  while ((m = TRIGGER.exec(sql)) !== null) {
-    const [, name, events, table] = m;
-    if (/UPDATE OF/i.test(events) && !/\bINSERT\b/i.test(events)) into.set(table, name);
+  while ((m = STATEMENT.exec(sql)) !== null) {
+    const [, name, events, table, fn, dropped, droppedFrom] = m;
+    if (dropped) { into.delete(`${droppedFrom}.${dropped}`); continue; }
+    const key = `${table}.${name}`;
+    if (/\bUPDATE\b/i.test(events) && !/\bINSERT\b/i.test(events)) into.set(key, { table, trigger: name, fn });
+    else into.delete(key);
   }
   return into;
 }
 
 export function scanMigrations(dir) {
   const out = new Map();
-  for (const f of readdirSync(dir).filter((f) => f.endsWith('.sql'))) {
+  // Sorted, because the order a later file drops or redefines in is the order the database applied.
+  for (const f of readdirSync(dir).filter((f) => f.endsWith('.sql')).sort()) {
     scanSql(readFileSync(new URL(f, dir), 'utf8'), out);
   }
   return out;

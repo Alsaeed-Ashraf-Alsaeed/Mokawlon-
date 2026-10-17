@@ -1,8 +1,9 @@
 // منصة مقاولون — where the ETL must present a transition, not an end state.
 //
-// Seven triggers in this schema fire on `UPDATE OF <column>` and never on
-// INSERT. A loader that inserts a row at its final state does not fire them,
-// gets no error, and produces a table that looks right — six of them:
+// Thirty-seven triggers in this schema fire on UPDATE and never on INSERT, by
+// `pg_trigger`'s own bits at 0333. A loader that inserts a row at its final
+// state does not fire them, gets no error, and produces a table that looks
+// right. Six of them have work a load must present:
 //
 //   applications . application_approval   AFTER  UPDATE OF status
 //   plan_stages  . plan_stage_move        BEFORE UPDATE OF status
@@ -11,11 +12,10 @@
 //   sessions     . sessions_revoke_elevations  AFTER UPDATE OF revoked_at
 //   uploads      . uploads_held_stays     BEFORE UPDATE OF detached_at  (0304)
 //
-// and one with nothing to present on load, declared in NO_TRANSITION below:
+// and thirty-one have nothing to present on load, each declared in
+// NO_TRANSITION below with the reason, by what its function does.
 //
-//   accounts     . accounts_poster_first_name  AFTER UPDATE OF name     (0318)
-//
-// The first one already bit: `requests.mjs` inserted applications at their
+// The first of the six already bit: `requests.mjs` inserted applications at their
 // source status, and an approved one produced no engagement, no rejected
 // rivals and no `inProgress` request — silently, because every application in
 // today's export happens to be `pending`.
@@ -32,11 +32,18 @@
 // and then move it, so the product's own code path does the work. Do not
 // reimplement what the trigger does; present the change it is written for.
 //
-// `test/loaders.test.mjs` enforces this against the live trigger list: a
-// loader whose `targets` include one of these tables must declare it in
-// `TRANSITIONS`, and a table with no loader yet must be named below with the
-// reason. The list shrinks by itself — a table cannot stay on it once a loader
-// targets it.
+// THE SET IS THE CATALOGUE'S, NOT A SPELLING (LB-6f F2). It was the seven
+// written `UPDATE OF <column>`, and a transition written with `WHEN` alone —
+// three of them tell the moderators a submission came back — was outside it,
+// skipped by a final-state insert exactly as an `UPDATE OF` is.
+//
+// `test/loaders.test.mjs` enforces this against the migrations' trigger list,
+// and verifier T against the database's: a loader whose `targets` include one
+// of these tables must declare the TRIGGER in `TRANSITIONS`, keyed by table and
+// trigger, and a table with no loader yet must be named below with the reason,
+// per trigger too. Keyed by table alone, a second such trigger on a planned
+// table passed both witnesses (LB-6f F1). The list shrinks by itself — a table
+// cannot stay on it once a loader targets it.
 // `plan_stages` and `reviews` were on this list and have loaders now, so they
 // are gone from it — the list shrinks by itself and a test enforces that.
 //
@@ -53,30 +60,95 @@
 // acceptance, then the statuses, because every insert clears the acceptance and
 // `status`/`note` do not.
 // UPDATE-ONLY TRIGGERS WITH NO TRANSITION TO PRESENT, each with the reason — keyed by table AND
-// trigger, so a second such trigger on the same table is not excused by the first.
-// `test/loaders.test.mjs` refuses an entry the migrations no longer declare, and verifier T one the
-// live trigger list no longer holds.
+// trigger, so a second such trigger on the same table is not excused by the first, and naming the
+// FUNCTION it runs, because the reason is a claim about what that function does: a trigger re-pointed
+// at another function is no longer excused. `test/loaders.test.mjs` refuses an entry the migrations
+// no longer declare, and verifier T one the live trigger list no longer holds, each by function too.
+// A planned trigger names no function: a loader that presents the change runs whatever it runs.
+//
+// Thirty of them are four things a function does, each read from its body at 0333:
+const STAMPS = 'it sets `updated_at` to now() when a row changes. A loaded row carries the time its '
+  + 'source gives it, which is the time the load wants, so a row inserted at its final state skips '
+  + 'nothing it needs.';
+const REFUSES = 'it writes nothing, and only refuses an update or a delete it judges wrong. An insert is '
+  + 'neither, so a row inserted at its final state skips nothing it does.';
+const UNVERIFIES = 'it clears a verification when the name or the email changes after it was given. A '
+  + 'source holds an account as it is now, with no history of either, so the load has no change of them '
+  + 'to present: it inserts the account once. A contractor the source shows verified keeps the badge '
+  + 'under the name the source holds, since Firebase\'s rules let a verified account rename and keep it '
+  + '(firestore.rules, the users update rule), and the load carries that as the source holds it.';
+const TELLS_AGAIN = 'it tells the moderators when a reviewed submission comes back to pending. A loaded '
+  + 'submission is inserted once, at its status: one pending is in the moderators\' queue by that '
+  + 'status, and the INSERT trigger that tells them of a new one runs the same function, which returns '
+  + 'for the load (`app_is_etl()`), so the load sends no notice either way.';
+const by = (fn, why) => Object.freeze({ fn, why });
+
 export const NO_TRANSITION = {
+  account_consents: { account_consents_append_only: by('deny_change', REFUSES) },
+  account_moderation: { account_moderation_append_only: by('deny_change', REFUSES) },
   accounts: {
-    accounts_poster_first_name: 'it copies a renamed account\'s first name onto the account\'s projects '
-      + '(0318). The loader inserts every account before any project (`requests` runs `after` '
-      + '`accounts`), so an account inserted at its final name has no projects to copy to, and each '
-      + 'project\'s own insert trigger, `requests_set_poster_first_name`, reads the name already loaded. '
-      + 'A later rename — a delta load, a repair — is an UPDATE, and fires it.',
+    accounts_email_unverified: by('trg_accounts_email_unverified', UNVERIFIES),
+    accounts_poster_first_name: by('trg_poster_first_name', 'it copies a renamed account\'s first name '
+      + 'onto the account\'s projects (0318). The loader inserts every account before any project '
+      + '(`requests` runs `after` `accounts`), so an account inserted at its final name has no projects to '
+      + 'copy to, and each project\'s own insert trigger, `requests_set_poster_first_name`, reads the name '
+      + 'already loaded. A later rename — a delta load, a repair — is an UPDATE, and fires it.'),
+    accounts_rename_unverifies: by('trg_accounts_rename_unverifies', UNVERIFIES),
+    accounts_touch: by('touch_updated_at', STAMPS),
   },
+  app_config: { app_config_touch: by('touch_updated_at', STAMPS) },
+  app_version: { app_version_touch: by('touch_updated_at', STAMPS) },
+  applications: {
+    applications_hired_terms: by('trg_applications_hired_terms', REFUSES),
+    applications_touch: by('touch_updated_at', STAMPS),
+  },
+  complaint_counters: { complaint_counters_forward_only: by('complaint_counter_guard', REFUSES) },
+  complaint_evidence: { complaint_evidence_append_only: by('complaint_evidence_change_guard', REFUSES) },
+  complaint_timeline: { complaint_timeline_append_only: by('deny_change', REFUSES) },
+  complaints: {
+    complaints_immutable_intake: by('complaints_guard', REFUSES),
+    complaints_touch: by('touch_updated_at', STAMPS),
+  },
+  content_views: { content_views_frozen: by('trg_content_views_frozen', REFUSES) },
+  contractor_profiles: { contractor_profiles_touch: by('touch_updated_at', STAMPS) },
+  engagements: { engagement_parties_frozen: by('trg_engagement_parties_frozen', REFUSES) },
+  ideabooks: { ideabooks_touch: by('touch_updated_at', STAMPS) },
+  listings: {
+    listings_tell_moderators_again: by('trg_submission_tells_moderators', TELLS_AGAIN),
+    listings_touch: by('touch_updated_at', STAMPS),
+  },
+  messages: { messages_immutable: by('trg_messages_immutable', REFUSES) },
+  negotiation_rounds: { negotiation_rounds_append_only: by('deny_change', REFUSES) },
+  plan_stage_events: { plan_stage_events_append_only: by('deny_change', REFUSES) },
+  project_plans: { project_plans_touch: by('touch_updated_at', STAMPS) },
+  properties: {
+    properties_tell_moderators_again: by('trg_submission_tells_moderators', TELLS_AGAIN),
+    properties_touch: by('touch_updated_at', STAMPS),
+  },
+  requests: { requests_touch: by('touch_updated_at', STAMPS) },
+  sponsored_ads: {
+    sponsored_ads_tell_moderators_again: by('trg_submission_tells_moderators', TELLS_AGAIN),
+    sponsored_ads_touch: by('touch_updated_at', STAMPS),
+  },
+  verification_requests: { verification_requests_touch: by('touch_updated_at', STAMPS) },
 };
 
+// Per trigger, like the rest: the reason is what a loader of that table will have to do for THAT trigger.
 export const NOT_YET_LOADED = {
-  sessions: 'never loaded, by decision: every account signs in afresh at cutover, so `sessions` '
-    + 'starts empty and `sessions_revoke_elevations` has nothing to replay. If sessions are ever '
-    + 'imported, a revoked one must be inserted live and then revoked — inserted already revoked, '
-    + 'its family\'s moderator elevations would stay live.',
-  uploads: 'never loaded today: the migration carries every photograph as an address with no upload '
-    + 'behind it (0302), so no loader writes `uploads`. If one ever mints uploads for migrated '
-    + 'photographs (docs/TODO.md 52a), it must insert each LIVE — `detached_at` NULL — and let the '
-    + 'release decide: `uploads_held_stays` refuses letting go of a held upload only on UPDATE, so a '
-    + 'row inserted already let go while a gallery holds it would slip past the one invariant that '
-    + 'keeps a shown photograph from being deleted.',
+  sessions: {
+    sessions_revoke_elevations: 'never loaded, by decision: every account signs in afresh at cutover, so '
+      + '`sessions` starts empty and `sessions_revoke_elevations` has nothing to replay. If sessions are ever '
+      + 'imported, a revoked one must be inserted live and then revoked — inserted already revoked, '
+      + 'its family\'s moderator elevations would stay live.',
+  },
+  uploads: {
+    uploads_held_stays: 'never loaded today: the migration carries every photograph as an address with no '
+      + 'upload behind it (0302), so no loader writes `uploads`. If one ever mints uploads for migrated '
+      + 'photographs (docs/TODO.md 52a), it must insert each LIVE — `detached_at` NULL — and let the '
+      + 'release decide: `uploads_held_stays` refuses letting go of a held upload only on UPDATE, so a '
+      + 'row inserted already let go while a gallery holds it would slip past the one invariant that '
+      + 'keeps a shown photograph from being deleted.',
+  },
 };
 
 // ---------------------------------------------------------------------------

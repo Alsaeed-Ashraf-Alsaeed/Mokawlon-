@@ -30,6 +30,7 @@ import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { triggersAsExpected } from '../src/verifiers.mjs';
+import { scanMigrations } from '../src/trigger-scan.mjs';
 import pg from 'pg';
 import * as plans from '../src/load/plans.mjs';
 import * as jobs from '../src/load/jobs.mjs';
@@ -246,13 +247,33 @@ const one = async (sql, p = []) => (await db.query(sql, p)).rows[0];
 // ---------------------------------------------------------------------------
 
 // T ON THE SCHEMA THE MIGRATIONS BUILD (LB-6f). T refuses a load's commit, and its own tests feed it a
-// stub: from 0318 it refused every full load over `accounts`, whose one UPDATE-only trigger
-// `transitions.mjs` excuses by name, and nothing ran it against the real trigger list. This does.
-test('T: the migrated schema\'s UPDATE-only triggers are the ones the ETL plans for, the one excused by name included', async (t) => {
+// stub: from 0318 it refused every full load over `accounts`, whose UPDATE-only trigger
+// `accounts_poster_first_name` is excused by name in `transitions.mjs`, and nothing ran it against the real trigger list. This does. Its set
+// is every trigger that fires on UPDATE and never on INSERT, by `pg_trigger`'s bits, checked a trigger at
+// a time (LB-6f F1 and F2).
+test('T: the migrated schema\'s triggers that fire on UPDATE and never on INSERT are the ones the ETL plans for or excuses', async (t) => {
   if (needDb(t)) return;
   const r = await triggersAsExpected.run({ sql: db });
   assert.deepEqual([r.ok, r.detail], [true, []], 'T refuses the schema the migrations build: ' + JSON.stringify(r));
-  assert.deepEqual(r.counts, { updateOnly: 7, excused: 1 }, 'the seven, one of them excused by name');
+  assert.deepEqual(r.counts, { onUpdateNeverInsert: 37, planned: 6, excused: 31 },
+    'the thirty-seven, six planned and thirty-one excused by name');
+});
+
+// AND THE TWO WITNESSES AGREE, run rather than written down. T's comment once said both read "applications,
+// messages, plan_stages, reviews" — an observation made once. The text parse is what the no-database test
+// reads; this holds it to the catalogue, a trigger at a time, with the function each runs.
+test('the text witness reads the same triggers as the catalogue, each with its function', async (t) => {
+  if (needDb(t)) return;
+  const text = [...scanMigrations(new URL('../../db/migrations/', import.meta.url)).values()]
+    .map(({ table, trigger, fn }) => `${table}.${trigger} ${fn}`).sort();
+  const { rows } = await db.query(
+    `SELECT rel.relname || '.' || t.tgname || ' ' || p.proname AS k
+       FROM pg_trigger t JOIN pg_class rel ON rel.oid = t.tgrelid JOIN pg_proc p ON p.oid = t.tgfoid
+      WHERE NOT t.tgisinternal AND rel.relnamespace = 'public'::regnamespace
+        AND t.tgtype & 16 <> 0 AND t.tgtype & 4 = 0`);
+  const catalogue = rows.map((r) => r.k).sort();
+  assert.equal(catalogue.length, 37, 'the control: the catalogue query found the set');
+  assert.deepEqual(text, catalogue);
 });
 
 test('the acceptance survives the load, which is the whole order', async (t) => {

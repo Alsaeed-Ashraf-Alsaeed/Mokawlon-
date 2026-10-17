@@ -1179,16 +1179,6 @@ first ETL run.
   `SEPARATORS` is the general fix, and needs the re-measurement over the
   tracked files and the export that its header describes, since the wider the
   join, the more coordinates and tokens read as numbers.
-- **Verifier T plans per table, and reads only the triggers written `UPDATE OF` (LB-6f,
-  carried).** The loaders' `TRANSITIONS`, `NOT_YET_LOADED` and the migrations' text parse
-  in `backend/etl/test/loaders.test.mjs` key the plan by table, so a second `UPDATE OF`
-  trigger on a planned table passes both witnesses; only `NO_TRANSITION` is keyed by table
-  and trigger. And T's set is the triggers written `UPDATE OF` and not `INSERT`: the
-  catalogue's own set of triggers that fire on UPDATE and never on INSERT is larger,
-  thirty-seven at 0330 by the reviewer's count, and a transition written with `WHEN` alone
-  is outside T. None of the others is a load hazard today, by its reading. One batch fixes
-  both: plan per trigger in both witnesses, and say what the set is in T's count and its
-  comment (mokawlon-2a's reviewer, LB-6f F1 and F2).
 - **0319 and 0321 bet on which of two indexes the planner picks (PT-1, carried).** 0319's two city pages, the
   open board's and the closed tab's, assert the city index, where the board's own index, filtering the city, gives
   the same page in the same order. 0321's four first pages, H1's and G1's newest and by city, each assert one index

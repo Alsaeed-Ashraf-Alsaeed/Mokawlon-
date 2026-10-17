@@ -54,8 +54,8 @@ export const after = ['accounts', 'engagements'];
 export const REASONS_HERE = ['review_orphan_rater', 'review_orphan_subject',
                              'self_review', 'review_bad_rate', 'review_collision'];
 export const FLAGS_HERE = ['bad_date', 'written_time_assumed'];
-// `reviews` carries `reviews_reply`, which fires on UPDATE OF reply only.
-export const TRANSITIONS = ['reviews'];
+// `reviews` carries `reviews_reply`, which fires on UPDATE OF reply only; keyed by table and trigger.
+export const TRANSITIONS = { reviews: ['reviews_reply'] };
 
 // `review_criterion`, and the enum is the tighter bound: the rules allow eight
 // map keys and only these four are scoreable. Unknown keys are dropped the same

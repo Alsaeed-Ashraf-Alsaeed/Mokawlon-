@@ -110,9 +110,9 @@ export const REASONS_HERE = ['plan_orphan', 'plan_no_hire', 'plan_no_stages',
                              'plan_duplicate_stage'];
 export const FLAGS_HERE = ['bad_date', 'completed_by_schedule', 'partial_document', 'plan_time_assumed',
                            'stage_key_deduped'];
-// `plan_stages` carries `plan_stage_move`, which fires on UPDATE OF status only.
-// See `src/transitions.mjs`.
-export const TRANSITIONS = ['plan_stages'];
+// `plan_stages` carries `plan_stage_move`, which fires on UPDATE OF status only; keyed by table and
+// trigger. See `src/transitions.mjs`.
+export const TRANSITIONS = { plan_stages: ['plan_stage_move'] };
 
 const MAX_STAGES = 30, MAX_PHOTOS = 6;
 const STAGE_STATUS = ['pending', 'inProgress', 'submitted', 'approved', 'paid'];

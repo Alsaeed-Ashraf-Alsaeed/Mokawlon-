@@ -559,52 +559,106 @@ describe('where a trigger fires only on UPDATE, the loader must present the tran
   // this schema declare", and that is the SQL.
   const MIGRATIONS = new URL('../../db/migrations/', import.meta.url);
 
-  const updateOnlyTriggers = () => scanMigrations(MIGRATIONS);
+  const updateOnlyTriggers = () => [...scanMigrations(MIGRATIONS).values()];
+  const hasOwn2 = (o, a, b) => Object.hasOwn(o, a) && Object.hasOwn(o[a], b);
 
-  test('the migrations declare exactly the seven this package knows about', () => {
-    // Pinned so an eighth arrives as a failure rather than as a surprise in a
-    // loader six weeks from now. The sixth, `uploads`, arrived that way (0304),
-    // and the seventh, `accounts` (0318), which has no transition to present.
-    const found = [...updateOnlyTriggers().keys()].sort();
-    assert.deepEqual(found, ['accounts', 'applications', 'messages', 'plan_stages', 'reviews', 'sessions', 'uploads'],
-      'the set of UPDATE-only triggers changed; src/transitions.mjs needs to say what to do '
-      + 'about the new one before a loader touches that table');
+  test('the migrations declare exactly the thirty-seven this package knows about', () => {
+    // Pinned so the next one arrives as a failure rather than as a surprise in a
+    // loader six weeks from now. The sixth planned one, `uploads`, arrived that
+    // way (0304), and `accounts_poster_first_name` (0318), which has no
+    // transition to present. Written out, never read from transitions.mjs, and a
+    // trigger at a time with its function: the set was seven tables when it was
+    // the triggers written `UPDATE OF`, a second on one table invisible
+    // (LB-6f F1), and a transition written with `WHEN` outside it (F2).
+    const found = updateOnlyTriggers().map(({ table, trigger, fn }) => `${table}.${trigger} ${fn}`).sort();
+    assert.deepEqual(found, [
+      'account_consents.account_consents_append_only deny_change',
+      'account_moderation.account_moderation_append_only deny_change',
+      'accounts.accounts_email_unverified trg_accounts_email_unverified',
+      'accounts.accounts_poster_first_name trg_poster_first_name',
+      'accounts.accounts_rename_unverifies trg_accounts_rename_unverifies',
+      'accounts.accounts_touch touch_updated_at',
+      'app_config.app_config_touch touch_updated_at',
+      'app_version.app_version_touch touch_updated_at',
+      'applications.application_approval trg_application_approval',
+      'applications.applications_hired_terms trg_applications_hired_terms',
+      'applications.applications_touch touch_updated_at',
+      'complaint_counters.complaint_counters_forward_only complaint_counter_guard',
+      'complaint_evidence.complaint_evidence_append_only complaint_evidence_change_guard',
+      'complaint_timeline.complaint_timeline_append_only deny_change',
+      'complaints.complaints_immutable_intake complaints_guard',
+      'complaints.complaints_touch touch_updated_at',
+      'content_views.content_views_frozen trg_content_views_frozen',
+      'contractor_profiles.contractor_profiles_touch touch_updated_at',
+      'engagements.engagement_parties_frozen trg_engagement_parties_frozen',
+      'ideabooks.ideabooks_touch touch_updated_at',
+      'listings.listings_tell_moderators_again trg_submission_tells_moderators',
+      'listings.listings_touch touch_updated_at',
+      'messages.messages_immutable trg_messages_immutable',
+      'messages.messages_withdrawn trg_messages_withdrawn',
+      'negotiation_rounds.negotiation_rounds_append_only deny_change',
+      'plan_stage_events.plan_stage_events_append_only deny_change',
+      'plan_stages.plan_stage_move trg_plan_stage_move',
+      'project_plans.project_plans_touch touch_updated_at',
+      'properties.properties_tell_moderators_again trg_submission_tells_moderators',
+      'properties.properties_touch touch_updated_at',
+      'requests.requests_touch touch_updated_at',
+      'reviews.reviews_reply trg_reviews_reply',
+      'sessions.sessions_revoke_elevations trg_sessions_revoke_elevations',
+      'sponsored_ads.sponsored_ads_tell_moderators_again trg_submission_tells_moderators',
+      'sponsored_ads.sponsored_ads_touch touch_updated_at',
+      'uploads.uploads_held_stays trg_uploads_held_stays',
+      'verification_requests.verification_requests_touch touch_updated_at',
+    ], 'the set of triggers that fire on UPDATE and never on INSERT changed; src/transitions.mjs needs to '
+      + 'say what to do about the new one before a loader touches that table');
   });
 
-  test('every such table is either loaded by transition or named as not yet loaded', async () => {
-    const triggers = updateOnlyTriggers();
+  test('every such trigger is loaded by transition, named as not yet loaded, or excused for what its function does', async () => {
     const loaders = {};
     // The derived list, not a fourth copy. This was a hardcoded four when the
     // other two were consolidated, and it is why `messages` reported "no
     // loader writes it yet" the moment `chats` started writing it.
     for (const n of LOADERS) loaders[n] = await import(`../src/load/${n}.mjs`);
 
-    for (const [table, trigger] of triggers) {
-      // Declared with its reason as having nothing to present on load (src/transitions.mjs).
-      if (NO_TRANSITION[table]?.[trigger]) continue;
+    for (const { table, trigger, fn } of updateOnlyTriggers()) {
+      // Declared with its reason as having nothing to present on load (src/transitions.mjs), for what
+      // ITS function does: re-pointed at another, it is not excused.
+      if (hasOwn2(NO_TRANSITION, table, trigger)) {
+        assert.equal(NO_TRANSITION[table][trigger].fn, fn,
+          `${table}.${trigger} is excused for what ${NO_TRANSITION[table][trigger].fn} does, but runs ${fn}`);
+        continue;
+      }
       const owner = Object.entries(loaders).find(([, m]) => (m.targets ?? []).includes(table));
       if (owner) {
         const [name, mod] = owner;
-        assert.ok((mod.TRANSITIONS ?? []).includes(table),
-          `${name} writes ${table}, which has an UPDATE-only trigger (${trigger}), but does not `
-          + `declare it in TRANSITIONS. Inserting at the final state skips the trigger silently.`);
+        assert.ok(Object.hasOwn(mod.TRANSITIONS ?? {}, table) && mod.TRANSITIONS[table].includes(trigger),
+          `${name} writes ${table}, which has a trigger that fires on UPDATE and never on INSERT (${trigger}), `
+          + `but does not declare it in TRANSITIONS. Inserting at the final state skips the trigger silently.`);
       } else {
-        assert.ok(table in NOT_YET_LOADED,
-          `${table} has an UPDATE-only trigger (${trigger}) and no loader writes it yet — say so `
-          + 'in src/transitions.mjs with what the loader will have to do, or this becomes a '
+        assert.ok(hasOwn2(NOT_YET_LOADED, table, trigger),
+          `${table} has a trigger that fires on UPDATE and never on INSERT (${trigger}) and no loader writes `
+          + 'it yet — say so in src/transitions.mjs with what the loader will have to do, or this becomes a '
           + 'surprise when somebody writes it');
       }
     }
   });
 
-  test('and nothing is excused from a transition that the migrations no longer declare', () => {
-    // An exemption outliving its trigger would excuse whatever trigger lands on that table next.
-    const triggers = updateOnlyTriggers();
-    for (const [table, byTrigger] of Object.entries(NO_TRANSITION)) {
-      for (const trigger of Object.keys(byTrigger)) {
-        assert.equal(triggers.get(table), trigger, `${table}.${trigger} is excused, but the migrations declare no such UPDATE-only trigger`);
-      }
+  test('and nothing is planned for, or excused from, a transition that the migrations no longer declare', async () => {
+    // An exemption outliving its trigger would excuse whatever trigger lands on that table next; a plan
+    // outliving its trigger describes a hazard that is gone.
+    const declared = new Set(updateOnlyTriggers().map(({ table, trigger }) => `${table}.${trigger}`));
+    const named = [];
+    for (const [table, byTrigger] of Object.entries(NO_TRANSITION)) for (const t of Object.keys(byTrigger)) named.push(`${table}.${t}`);
+    for (const [table, byTrigger] of Object.entries(NOT_YET_LOADED)) for (const t of Object.keys(byTrigger)) named.push(`${table}.${t}`);
+    for (const n of LOADERS) {
+      const { TRANSITIONS = {} } = await import(`../src/load/${n}.mjs`);
+      assert.ok(!Array.isArray(TRANSITIONS), `${n} declares TRANSITIONS by table; key it by table and trigger`);
+      for (const [table, triggers] of Object.entries(TRANSITIONS)) for (const t of triggers) named.push(`${table}.${t}`);
     }
+    assert.deepEqual(named.filter((k) => !declared.has(k)), [],
+      'named in src/transitions.mjs or a loader\'s TRANSITIONS, but the migrations declare no such trigger');
+    assert.deepEqual(named.filter((k, i) => named.indexOf(k) !== i), [],
+      'named twice: a plan and an excuse for the same trigger, or two plans');
   });
 
   test('and nothing sits on the not-yet-loaded list once a loader targets it', async () => {
@@ -626,24 +680,24 @@ describe('the trigger scanner survives the ways DDL actually gets written', () =
   // already been wrong once — an uppercase-only class found nothing and
   // reported all four triggers had vanished — and the dangerous direction is
   // the silent one. (`mokawlon-40` tested exactly these.)
-  const one = (sql) => [...scanSql(sql).entries()];
+  const one = (sql) => [...scanSql(sql).values()].map(({ table, trigger, fn }) => [table, trigger, fn]);
 
   test('uppercase, one line', () => {
     assert.deepEqual(one(
-      'CREATE TRIGGER plan_stage_move BEFORE UPDATE OF status ON plan_stages FOR EACH ROW'),
-      [['plan_stages', 'plan_stage_move']]);
+      'CREATE TRIGGER plan_stage_move BEFORE UPDATE OF status ON plan_stages FOR EACH ROW EXECUTE FUNCTION f()'),
+      [['plan_stages', 'plan_stage_move', 'f']]);
   });
 
   test('split across lines, the way this schema writes them', () => {
     assert.deepEqual(one(
-      'CREATE TRIGGER reviews_reply BEFORE UPDATE OF reply\n  ON reviews\n  FOR EACH ROW'),
-      [['reviews', 'reviews_reply']]);
+      'CREATE TRIGGER reviews_reply BEFORE UPDATE OF reply\n  ON reviews\n  FOR EACH ROW\n  EXECUTE FUNCTION trg_reviews_reply();'),
+      [['reviews', 'reviews_reply', 'trg_reviews_reply']]);
   });
 
-  test('schema-qualified names the TABLE, not the schema', () => {
+  test('schema-qualified names the TABLE and the FUNCTION, not the schema', () => {
     assert.deepEqual(one(
-      'CREATE TRIGGER t AFTER UPDATE OF deleted_at ON public.messages FOR EACH ROW'),
-      [['messages', 't']], 'the schema was captured instead of the table');
+      'CREATE TRIGGER t AFTER UPDATE OF deleted_at ON public.messages FOR EACH ROW EXECUTE FUNCTION public.f()'),
+      [['messages', 't', 'f']], 'the schema was captured instead of the table or the function');
   });
 
   test('lowercase DDL is seen — the silent miss', () => {
@@ -651,17 +705,56 @@ describe('the trigger scanner survives the ways DDL actually gets written', () =
     // exactly four entries, and the test reports the list complete while never
     // having seen the fifth.
     assert.deepEqual(one(
-      'create trigger t after update of status on plan_stages for each row'),
-      [['plan_stages', 't']]);
+      'create trigger t after update of status on plan_stages for each row execute procedure f()'),
+      [['plan_stages', 't', 'f']]);
+  });
+
+  test('a plain UPDATE, a WHEN alone and DELETE OR UPDATE are in the set — the catalogue\'s, not a spelling', () => {
+    // Each fires on UPDATE and never on INSERT, and a final-state insert skips each exactly as it skips
+    // an `UPDATE OF`. The set was the ones written `UPDATE OF` (LB-6f F2).
+    assert.deepEqual(one(
+      'CREATE TRIGGER a BEFORE UPDATE ON t FOR EACH ROW EXECUTE FUNCTION f();\n'
+      + 'CREATE TRIGGER b AFTER UPDATE ON t FOR EACH ROW WHEN (OLD.s IS DISTINCT FROM NEW.s) EXECUTE FUNCTION g();\n'
+      + 'CREATE TRIGGER c BEFORE DELETE OR UPDATE ON t FOR EACH ROW EXECUTE FUNCTION h();'),
+      [['t', 'a', 'f'], ['t', 'b', 'g'], ['t', 'c', 'h']]);
+  });
+
+  test('two on one table are two — the plan is a trigger\'s, not its table\'s', () => {
+    // Keyed by table, the second overwrote the first (LB-6f F1).
+    assert.deepEqual(one(
+      'CREATE TRIGGER a AFTER UPDATE OF s ON t FOR EACH ROW EXECUTE FUNCTION f();\n'
+      + 'CREATE TRIGGER b AFTER UPDATE OF r ON t FOR EACH ROW EXECUTE FUNCTION g();'),
+      [['t', 'a', 'f'], ['t', 'b', 'g']]);
+  });
+
+  test('every spelling Postgres creates one under is seen: OR REPLACE, and CONSTRAINT', () => {
+    assert.deepEqual(one(
+      'CREATE OR REPLACE TRIGGER a AFTER UPDATE ON t FOR EACH ROW EXECUTE FUNCTION f();\n'
+      + 'CREATE CONSTRAINT TRIGGER b AFTER UPDATE ON t DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION g();'),
+      [['t', 'a', 'f'], ['t', 'b', 'g']]);
+  });
+
+  test('and in order: a later DROP, or a redefinition that fires on INSERT too, takes it out', () => {
+    // As it takes it out of the database. 0277 drops and recreates one, which this must not lose.
+    assert.deepEqual(one(
+      'CREATE TRIGGER a AFTER UPDATE ON t FOR EACH ROW EXECUTE FUNCTION f();\n'
+      + 'CREATE TRIGGER b AFTER UPDATE ON t FOR EACH ROW EXECUTE FUNCTION g();\n'
+      + 'CREATE TRIGGER c AFTER UPDATE ON t FOR EACH ROW EXECUTE FUNCTION h();\n'
+      + 'DROP TRIGGER a ON t;\n'
+      + 'DROP TRIGGER IF EXISTS b ON public.t;\n'
+      + 'CREATE TRIGGER b AFTER UPDATE ON t FOR EACH ROW EXECUTE FUNCTION g2();\n'
+      + 'DROP TRIGGER c ON t;\n'
+      + 'CREATE TRIGGER c AFTER INSERT OR UPDATE ON t FOR EACH ROW EXECUTE FUNCTION h();'),
+      [['t', 'b', 'g2']]);
   });
 
   test('and a trigger that also fires on INSERT is not one of these', () => {
     // The whole rule is about triggers a loader can skip by inserting the end
     // state. One that fires on INSERT cannot be skipped that way.
     assert.deepEqual(one(
-      'CREATE TRIGGER t AFTER INSERT OR UPDATE OF status ON listings FOR EACH ROW'), []);
+      'CREATE TRIGGER t AFTER INSERT OR UPDATE OF status ON listings FOR EACH ROW EXECUTE FUNCTION f()'), []);
     assert.deepEqual(one(
-      'CREATE TRIGGER t BEFORE INSERT ON applications FOR EACH ROW'), []);
+      'CREATE TRIGGER t BEFORE INSERT ON applications FOR EACH ROW EXECUTE FUNCTION f()'), []);
   });
 });
 

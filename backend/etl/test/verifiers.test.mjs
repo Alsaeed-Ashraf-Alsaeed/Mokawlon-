@@ -20,6 +20,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { digest, canonical, complaintDigest, shape } from '../src/canonical.mjs';
+import { scanMigrations } from '../src/trigger-scan.mjs';
 import { exportComplete, exportIntact, complaintsRecompute, goodsAccountedFor,
          sourceParity, noPhoneInSlugs, applicationsMatchSource,
          triggersAsExpected, analyticsValueCarriesNumber,
@@ -313,64 +314,95 @@ describe('T — the live trigger list is held to the plan the loaders declare', 
   // trigger, `transitions.mjs` and the migrations test both learned the fifth,
   // and a dry load refused to commit over a table the ETL had already written
   // down as never loaded.
-  const triggers = (tables, named = []) => ({
-    query: async () => ({
-      rows: [...tables.map((t) => [t, `${t}_moves`]), ...named].map(([t, tg]) => ({
-        tbl: t, tgname: tg,
-        def: `CREATE TRIGGER ${tg} AFTER UPDATE OF status ON public.${t} `
-          + 'FOR EACH ROW EXECUTE FUNCTION f()',
-      })),
-    }),
+  //
+  // THE STUB IS THE SCHEMA, NOT THE DECLARATION T CHECKS. It was a list drawn from the code it checks,
+  // which left `accounts` out, so T refused every full load and stayed green here (LB-6f). It is the
+  // migrations' own triggers now, read by the text witness, whose set `loaders.test.mjs` pins written out;
+  // `load-plans.test.mjs` runs T on the database they build.
+  // `src/include/catalog/pg_trigger.h`: ROW 1, BEFORE 2, INSERT 4, DELETE 8, UPDATE 16.
+  const AFTER_UPDATE = 1 | 16, BEFORE_UPDATE = 1 | 2 | 16, BEFORE_DELETE_OR_UPDATE = 1 | 2 | 8 | 16;
+  const AFTER_INSERT = 1 | 4, AFTER_INSERT_OR_UPDATE = 1 | 4 | 16;
+  const SCHEMA = [...scanMigrations(new URL('../../db/migrations/', import.meta.url)).values()]
+    .map(({ table, trigger, fn }) => [table, trigger, fn, AFTER_UPDATE]);
+  // And what fires on INSERT, which T must not count: the moderators' notice on a new submission, and one
+  // on INSERT OR UPDATE.
+  const ON_INSERT = [['listings', 'listings_tell_moderators', 'trg_submission_tells_moderators', AFTER_INSERT],
+                     ['listings', 'listings_kept', 'f', AFTER_INSERT_OR_UPDATE]];
+  const triggers = (rows) => ({
+    query: async () => ({ rows: rows.map(([tbl, tgname, fn, tgtype]) => ({ tbl, tgname, fn, tgtype })) }),
   });
-  // `uploads` since 0304 (`uploads_held_stays`), named in transitions.mjs as never loaded.
-  const PLANNED = ['applications', 'messages', 'plan_stages', 'reviews', 'sessions', 'uploads'];
-  // `accounts` since 0318, excused BY NAME in transitions.mjs (`NO_TRANSITION`). This stub left it
-  // out, so T refused every full load over it and stayed green here (LB-6f).
-  const EXCUSED = [['accounts', 'accounts_poster_first_name']];
+  const without = (k) => SCHEMA.filter(([t, tg]) => `${t}.${tg}` !== k);
+  const ALL = { onUpdateNeverInsert: 37, planned: 6, excused: 31 };
 
-  test('the tables the plan names pass, with the trigger excused by name', async () => {
-    const r = await triggersAsExpected.run({ sql: triggers(PLANNED, EXCUSED) });
+  test('the schema the migrations declare passes, six planned and thirty-one excused, and what fires on INSERT is not counted', async () => {
+    const r = await triggersAsExpected.run({ sql: triggers([...SCHEMA, ...ON_INSERT]) });
     assert.equal(r.ok, true, (r.detail ?? []).join('; '));
-    assert.deepEqual(r.counts, { updateOnly: 7, excused: 1 });
+    assert.deepEqual(r.counts, ALL);
   });
 
   test('one no loader plans for fails, and is named', async () => {
-    const r = await triggersAsExpected.run({ sql: triggers([...PLANNED, 'widgets'], EXCUSED) });
+    const r = await triggersAsExpected.run({ sql: triggers([...SCHEMA, ['widgets', 'widgets_moves', 'f', AFTER_UPDATE]]) });
     assert.equal(r.ok, false);
-    assert.match(r.detail[0], /^widgets gained an UPDATE-only trigger/);
+    assert.match(r.detail[0], /^widgets\.widgets_moves fires on UPDATE and never on INSERT, and no loader plans for it/);
   });
 
   test('and a planned one that is gone fails too', async () => {
-    const r = await triggersAsExpected.run({ sql: triggers(PLANNED.filter((t) => t !== 'sessions'), EXCUSED) });
+    const r = await triggersAsExpected.run({ sql: triggers(without('sessions.sessions_revoke_elevations')) });
     assert.equal(r.ok, false);
-    assert.match(r.detail[0], /^sessions no longer has one/);
+    assert.match(r.detail[0], /^sessions\.sessions_revoke_elevations is planned for, but the database has no such trigger/);
+  });
+
+  test('a plan is a trigger\'s, not its table\'s: a second on a planned table fails, named', async () => {
+    // Keyed by table, `messages` was planned and this passed (LB-6f F1).
+    const r = await triggersAsExpected.run({ sql: triggers([...SCHEMA, ['messages', 'messages_edited', 'f', AFTER_UPDATE]]) });
+    assert.equal(r.ok, false);
+    assert.match(r.detail[0], /^messages\.messages_edited fires on UPDATE/);
+  });
+
+  test('the set is the catalogue\'s bits: a plain UPDATE and a DELETE OR UPDATE are in it, an INSERT OR UPDATE is not', async () => {
+    // Written without `UPDATE OF`, the first two were outside T, and a `WHEN` transition with them (LB-6f F2).
+    for (const tgtype of [BEFORE_UPDATE, BEFORE_DELETE_OR_UPDATE]) {
+      const r = await triggersAsExpected.run({ sql: triggers([...SCHEMA, ['widgets', 'widgets_guard', 'f', tgtype]]) });
+      assert.equal(r.ok, false, String(tgtype));
+      assert.match(r.detail[0], /^widgets\.widgets_guard fires on UPDATE/, String(tgtype));
+    }
+    const r = await triggersAsExpected.run({ sql: triggers([...SCHEMA, ['widgets', 'widgets_guard', 'f', AFTER_INSERT_OR_UPDATE]]) });
+    assert.deepEqual([r.ok, r.counts], [true, ALL]);
   });
 
   test('an exemption is a trigger\'s, not its table\'s: a second on the same table fails, named', async () => {
-    const r = await triggersAsExpected.run({ sql: triggers(PLANNED, [...EXCUSED, ['accounts', 'accounts_renamed']]) });
+    const r = await triggersAsExpected.run({ sql: triggers([...SCHEMA, ['accounts', 'accounts_renamed', 'f', AFTER_UPDATE]]) });
     assert.equal(r.ok, false);
-    assert.match(r.detail[0], /^accounts gained an UPDATE-only trigger/);
+    assert.match(r.detail[0], /^accounts\.accounts_renamed fires on UPDATE/);
+  });
+
+  test('and its function\'s: a trigger excused for what one function does, running another, fails, named', async () => {
+    const r = await triggersAsExpected.run({
+      sql: triggers([...without('accounts.accounts_touch'), ['accounts', 'accounts_touch', 'f', BEFORE_UPDATE]]) });
+    assert.equal(r.ok, false);
+    assert.deepEqual(r.detail, ['accounts.accounts_touch is excused in transitions.mjs for what touch_updated_at does, but runs f']);
+    assert.deepEqual(r.counts, { ...ALL, excused: 30 });
   });
 
   test('and an exemption whose trigger is gone fails, named — with its table gone, or holding another', async () => {
-    for (const named of [[], [['accounts', 'accounts_renamed']]]) {
-      const r = await triggersAsExpected.run({ sql: triggers(PLANNED, named) });
+    for (const named of [[], [['accounts', 'accounts_renamed', 'f', AFTER_UPDATE]]]) {
+      const r = await triggersAsExpected.run({ sql: triggers([...without('accounts.accounts_poster_first_name'), ...named]) });
       assert.equal(r.ok, false);
       assert.match(r.detail.join('\n'),
-        /^accounts\.accounts_poster_first_name is excused in transitions\.mjs, but the database has no such UPDATE-only trigger$/m,
+        /^accounts\.accounts_poster_first_name is excused in transitions\.mjs, but the database has no such trigger firing on UPDATE and never on INSERT$/m,
         JSON.stringify(named));
       // What it excused is what matched, not what transitions.mjs declares (the reviewer's R1).
-      assert.deepEqual(r.counts, { updateOnly: 6 + named.length, excused: 0 }, JSON.stringify(named));
+      assert.deepEqual(r.counts, { onUpdateNeverInsert: 36 + named.length, planned: 6, excused: 30 }, JSON.stringify(named));
     }
   });
 
   test('and only transitions.mjs\'s own entries: a table or a trigger named like what every object inherits is not excused', async () => {
     // `in` would excuse both: `constructor.name` is on every object, `toString` on every entry (the reviewer's R3).
     for (const [tbl, tg] of [['constructor', 'name'], ['accounts', 'toString']]) {
-      const r = await triggersAsExpected.run({ sql: triggers(PLANNED, [...EXCUSED, [tbl, tg]]) });
+      const r = await triggersAsExpected.run({ sql: triggers([...SCHEMA, [tbl, tg, 'f', AFTER_UPDATE]]) });
       assert.equal(r.ok, false, `${tbl}.${tg}`);
-      assert.match(r.detail[0], new RegExp(`^${tbl} gained an UPDATE-only trigger`));
-      assert.deepEqual(r.counts, { updateOnly: 8, excused: 1 }, `${tbl}.${tg}`);
+      assert.match(r.detail[0], new RegExp(`^${tbl}\\.${tg} fires on UPDATE`));
+      assert.deepEqual(r.counts, { ...ALL, onUpdateNeverInsert: 38 }, `${tbl}.${tg}`);
     }
   });
 });

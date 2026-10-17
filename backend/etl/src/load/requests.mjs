@@ -110,10 +110,10 @@ const NEGOTIATION = { values: ['none', 'countered', 'agreed', 'declined'], fallb
  */
 const MAX_ROUNDS = 8, MAX_STAGES = 12;
 const isMap = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
-// Tables this loader writes that carry an UPDATE-only trigger, and therefore
-// loads by presenting the transition rather than the end state. See
-// `src/transitions.mjs`.
-export const TRANSITIONS = ['applications'];
+// The UPDATE-only triggers on tables this loader writes whose change it loads
+// by presenting, rather than inserting the end state — keyed by table and
+// trigger. See `src/transitions.mjs`.
+export const TRANSITIONS = { applications: ['application_approval'] };
 export const APP_REASONS = ['orphan_application', 'self_application', 'bad_element', 'services_overflow'];
 
 const MAX_TRADES = 5, MAX_PHOTOS = 6;
