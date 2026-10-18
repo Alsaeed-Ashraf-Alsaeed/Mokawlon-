@@ -139,29 +139,68 @@ export function PropertiesMap({
   /** [full, half, peek] in px from the top of the sheet's travel. Measured
    *  after mount, because they depend on the sheet's rendered height. */
   const [snaps, setSnaps] = useState<[number, number, number]>([0, 0, 0]);
+  const [sheetH, setSheetH] = useState(0);
+
+  /**
+   * Where Mapbox's own controls sit: the zoom control on the right below the
+   * top bar, and the wordmark and the attribution on the left, riding on the
+   * sheet's top edge.
+   *
+   * Mapbox pins them to the map's corners, and this page covered both corners
+   * on the left. RTL puts the bar's buttons at its left end, so the zoom control
+   * sat over «موقعي الحالي» and left a quarter of it pressable; the sheet sat
+   * over the wordmark and the attribution at every rest, and Mapbox's terms
+   * require both on screen. On opposite sides the two never meet, whatever the
+   * sheet does. The bar wraps to three or four rows on a phone, so its height
+   * is measured rather than assumed.
+   */
+  const root = useRef<HTMLDivElement>(null);
+  const bar = useRef<HTMLDivElement>(null);
+  const [barBottom, setBarBottom] = useState(0);
+  /** Set once the map has drawn its controls, so the rests are measured again
+   *  with them in place. */
+  const [controls, setControls] = useState(false);
 
   useEffect(() => {
+    const box = root.current;
     const el = sheet.current;
-    if (!el) return;
+    const top = bar.current;
+    if (!box || !el || !top) return;
     const measure = () => {
       const h = el.offsetHeight;
+      const below = top.offsetTop + top.offsetHeight;
       // The header stays reachable at every rest, so the deepest position
       // leaves exactly its height on screen.
       const header = el.querySelector("[data-sheet-grip]") as HTMLElement | null;
       const peek = Math.max(0, h - (header?.offsetHeight ?? 56));
-      const next: [number, number, number] = [0, Math.round(h * 0.46), peek];
+      // The highest rest stops below both of Mapbox's stacks, side by side
+      // under the bar. Fully open, the sheet otherwise lifted the corner over
+      // the bar's own buttons on a phone, and covered the compass everywhere.
+      // On a 320 by 568 phone the bar takes four rows and that rest is lower
+      // than the middle one, so the sheet has two rests there and not three:
+      // a drag stops at the highest, and the middle one is never reached.
+      const zoom = box.querySelector<HTMLElement>(".mapboxgl-ctrl-top-right")?.offsetHeight ?? 0;
+      const corner = box.querySelector<HTMLElement>(".mapboxgl-ctrl-bottom-left")?.offsetHeight ?? 0;
+      const full = Math.min(peek, Math.max(0, below + Math.max(zoom, corner) - (box.clientHeight - h)));
+      const half = Math.round(h * 0.46);
+      const next: [number, number, number] = [full, half, peek];
+      setBarBottom(below);
+      setSheetH(h);
       setSnaps(next);
       // Open at the middle rest: the map is the point of this page, and a sheet
       // that starts covering it buries what the reader came for.
-      setSheetY((y) => (y === 0 && next[1] > 0 ? next[1] : Math.min(y, peek)));
+      setSheetY((y) => (y === 0 && half > 0 ? half : Math.max(full, Math.min(y, peek))));
     };
     measure();
     const ro = new ResizeObserver(measure);
-    ro.observe(el);
+    for (const n of [box, el, top]) ro.observe(n);
     return () => ro.disconnect();
-  }, []);
+  }, [controls]);
 
   const drag = useRef<{ startY: number; startSheet: number } | null>(null);
+  /** Whether the last press moved the sheet. A drag ends in a click as well,
+   *  and that click is not a request to toggle. */
+  const dragged = useRef(false);
 
   const settle = useCallback(
     (y: number) => {
@@ -243,8 +282,9 @@ export function PropertiesMap({
           language: "ar",
           attributionControl: false,
         });
-        m.addControl(new gl.NavigationControl({ visualizePitch: true }), "top-left");
+        m.addControl(new gl.NavigationControl({ visualizePitch: true }), "top-right");
         m.addControl(new gl.AttributionControl({ compact: true }), "bottom-left");
+        setControls(true);
         map.current = m;
         // Test hook: a headless browser cannot pinch, and driving the camera
         // is the only way to prove clusters split at the zoom they claim to.
@@ -411,13 +451,21 @@ export function PropertiesMap({
     : inView;
 
   return (
-    <div className="relative h-[calc(100dvh-var(--header-h)-1.5rem)] min-h-[32rem] overflow-hidden rounded-panel border border-line bg-ground">
+    <div
+      ref={root}
+      data-dragging={dragging || undefined}
+      style={{ "--pm-top": `${barBottom}px`, "--pm-lift": `${Math.max(0, sheetH - sheetY)}px` } as React.CSSProperties}
+      className="pm-board relative h-[calc(100dvh-var(--header-h)-1.5rem)] min-h-[32rem] overflow-hidden rounded-panel border border-line bg-ground"
+    >
       <div ref={container} className="h-full w-full" />
 
       {/* Top bar: search, then the three map toggles. */}
-      <div className="pointer-events-none absolute inset-x-3 top-3 flex flex-wrap items-start gap-2">
+      <div ref={bar} className="pointer-events-none absolute inset-x-3 top-3 flex flex-wrap items-start gap-2">
         {tabs && <div className="pointer-events-auto flex flex-wrap gap-1.5">{tabs}</div>}
-        <label className="pointer-events-auto relative min-w-0 flex-1 sm:max-w-xs">
+        {/* A floor on the width, so on a phone the search takes a row of its
+            own instead of the sliver the tabs leave — at 360px that was 58px,
+            part of it off the map's edge. */}
+        <label className="pointer-events-auto relative min-w-40 flex-1 sm:max-w-xs">
           <span className="sr-only">ابحث في المعروض على الخريطة</span>
           <input
             value={query}
@@ -473,10 +521,12 @@ export function PropertiesMap({
           onPointerDown={(e) => {
             e.currentTarget.setPointerCapture(e.pointerId);
             drag.current = { startY: e.clientY, startSheet: sheetY };
+            dragged.current = false;
             setDragging(true);
           }}
           onPointerMove={(e) => {
             if (!drag.current) return;
+            if (Math.abs(e.clientY - drag.current.startY) >= 4) dragged.current = true;
             const raw = drag.current.startSheet + (e.clientY - drag.current.startY);
             // Clamped to the travel, so the sheet cannot be thrown off screen
             // or dragged up past its own top.
@@ -494,11 +544,18 @@ export function PropertiesMap({
             setDragging(false);
             settle(sheetY);
           }}
+          // The toggle's click is handled here, on the grip, and not on the
+          // button: the capture taken on the press re-targets a mouse click to
+          // the grip, so on the button a mouse click never toggled at all. A
+          // click from the keyboard has no press and `detail` 0, and toggles.
+          onClick={(e) => {
+            if (e.detail > 0 && dragged.current) return;
+            setSheetY((y) => (y === snaps[0] ? snaps[2] : snaps[0]));
+          }}
         >
           <div className="mx-auto mt-2.5 h-1.5 w-11 rounded-full bg-line" />
         <button
           type="button"
-          onClick={() => setSheetY((y) => (y === snaps[0] ? snaps[2] : snaps[0]))}
           className="flex w-full items-center gap-3 px-5 py-3 text-start"
           aria-expanded={sheetY < snaps[2]}
           aria-label="قائمة العقارات في نطاق الخريطة"
@@ -590,6 +647,18 @@ export function PropertiesMap({
         .pm-card__title { font-size: 12px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 150px; }
         .pm-card__meta { font-size: 10.5px; color: rgba(0,0,0,.54); }
         .pm-card__meta b { color: #306543; }
+
+        /* Mapbox's corners, moved out from under the bar and the sheet — see
+           the note on root. The bottom ones ride the sheet with its own easing,
+           and follow the finger with none while it is dragged. */
+        .pm-board .mapboxgl-ctrl-top-right { top: var(--pm-top, 0px); }
+        .pm-board .mapboxgl-ctrl-bottom-left,
+        .pm-board .mapboxgl-ctrl-bottom-right {
+          transform: translateY(calc(-1 * var(--pm-lift, 0px)));
+          transition: transform var(--duration-medium) cubic-bezier(0.4, 0, 0.2, 1);
+        }
+        .pm-board[data-dragging] .mapboxgl-ctrl-bottom-left,
+        .pm-board[data-dragging] .mapboxgl-ctrl-bottom-right { transition: none; }
       `}</style>
     </div>
   );
