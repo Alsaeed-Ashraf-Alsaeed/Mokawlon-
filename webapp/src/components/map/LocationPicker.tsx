@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Map as GLMap, Marker as GLMarker } from "mapbox-gl";
 import { DEFAULT_CENTER, MAP_STYLE, loadMapboxGL } from "@/lib/mapbox/gl";
+import { PICKER_CORNERS } from "@/components/map/mapLayout";
 import {
   newSessionToken,
   retrievePlace,
@@ -138,10 +139,10 @@ export function LocationPicker({
         // «موقعي الحالي» and the grow/shrink pair at the end corners — the left
         // — where the zoom control covered part of the one, and the attribution
         // most of the pair's «تكبير».
-        logoPosition: "bottom-right",
+        logoPosition: PICKER_CORNERS.logo,
       });
-      m.addControl(new gl.NavigationControl({ showCompass: false }), "top-right");
-      m.addControl(new gl.AttributionControl({ compact: true }), "bottom-right");
+      m.addControl(new gl.NavigationControl({ showCompass: false }), PICKER_CORNERS.zoom);
+      m.addControl(new gl.AttributionControl({ compact: true }), PICKER_CORNERS.credit);
 
       const mk = new gl.Marker({ draggable: !disabled, color: "#306543" });
       if (hasPin) mk.setLngLat([lng as number, lat as number]).addTo(m);
