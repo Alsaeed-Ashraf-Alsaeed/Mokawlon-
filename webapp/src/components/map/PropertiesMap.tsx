@@ -11,6 +11,7 @@ import { AppLink as Link } from "@/components/nav/AppLink";
 import { beginNav, endNav } from "@/lib/navProgress";
 import { DEFAULT_CENTER, MAP_STYLE, PITCH_3D, SLOT, loadMapboxGL } from "@/lib/mapbox/gl";
 import { insideKingdom } from "@/lib/maps";
+import { BOARD_CORNERS, dragSlop, sheetRests } from "@/components/map/mapLayout";
 import type { PropertyPin } from "@/lib/data/propertyPins";
 
 /**
@@ -142,17 +143,18 @@ export function PropertiesMap({
   const [sheetH, setSheetH] = useState(0);
 
   /**
-   * Where Mapbox's own controls sit: the zoom control on the right below the
-   * top bar, and the wordmark and the attribution on the left, riding on the
-   * sheet's top edge.
+   * Where Mapbox's own controls sit (BOARD_CORNERS): the zoom control on the
+   * right below the top bar, and the wordmark and the attribution on the left,
+   * riding on the sheet's top edge.
    *
    * Mapbox pins them to the map's corners, and this page covered both corners
    * on the left. RTL puts the bar's buttons at its left end, so the zoom control
    * sat over «موقعي الحالي» and left a quarter of it pressable; the sheet sat
    * over the wordmark and the attribution at every rest, and Mapbox's terms
-   * require both on screen. On opposite sides the two never meet, whatever the
-   * sheet does. The bar wraps to three or four rows on a phone, so its height
-   * is measured rather than assumed.
+   * require both on screen. On opposite sides the two meet only when the
+   * attribution is opened wide on a phone, which the cap in the style block
+   * stops. The bar wraps to three or four rows on a phone, so its height is
+   * measured rather than assumed.
    */
   const root = useRef<HTMLDivElement>(null);
   const bar = useRef<HTMLDivElement>(null);
@@ -172,21 +174,19 @@ export function PropertiesMap({
       // The header stays reachable at every rest, so the deepest position
       // leaves exactly its height on screen.
       const header = el.querySelector("[data-sheet-grip]") as HTMLElement | null;
-      const peek = Math.max(0, h - (header?.offsetHeight ?? 56));
-      // The highest rest stops below both of Mapbox's stacks, side by side
-      // under the bar. Fully open, the sheet otherwise lifted the corner over
-      // the bar's own buttons on a phone, and covered the compass everywhere.
-      // On a 320 by 568 phone the bar takes four rows and that rest is lower
-      // than the middle one, so the sheet has two rests there and not three:
-      // a drag stops at the highest, and the middle one is never reached.
-      const zoom = box.querySelector<HTMLElement>(".mapboxgl-ctrl-top-right")?.offsetHeight ?? 0;
-      const corner = box.querySelector<HTMLElement>(".mapboxgl-ctrl-bottom-left")?.offsetHeight ?? 0;
-      const full = Math.min(peek, Math.max(0, below + Math.max(zoom, corner) - (box.clientHeight - h)));
-      const half = Math.round(h * 0.46);
-      const next: [number, number, number] = [full, half, peek];
+      // Where the three rests fall, and why the highest stops short of the top,
+      // is sheetRests'.
+      const [full, half, peek] = sheetRests({
+        sheet: h,
+        grip: header?.offsetHeight ?? 56,
+        board: box.clientHeight,
+        barBottom: below,
+        zoom: box.querySelector<HTMLElement>(`.mapboxgl-ctrl-${BOARD_CORNERS.zoom}`)?.offsetHeight ?? 0,
+        corner: box.querySelector<HTMLElement>(`.mapboxgl-ctrl-${BOARD_CORNERS.credit}`)?.offsetHeight ?? 0,
+      });
       setBarBottom(below);
       setSheetH(h);
-      setSnaps(next);
+      setSnaps([full, half, peek]);
       // Open at the middle rest: the map is the point of this page, and a sheet
       // that starts covering it buries what the reader came for.
       setSheetY((y) => (y === 0 && half > 0 ? half : Math.max(full, Math.min(y, peek))));
@@ -281,9 +281,10 @@ export function PropertiesMap({
           minZoom: 4,
           language: "ar",
           attributionControl: false,
+          logoPosition: BOARD_CORNERS.logo,
         });
-        m.addControl(new gl.NavigationControl({ visualizePitch: true }), "top-right");
-        m.addControl(new gl.AttributionControl({ compact: true }), "bottom-left");
+        m.addControl(new gl.NavigationControl({ visualizePitch: true }), BOARD_CORNERS.zoom);
+        m.addControl(new gl.AttributionControl({ compact: true }), BOARD_CORNERS.credit);
         setControls(true);
         map.current = m;
         // Test hook: a headless browser cannot pinch, and driving the camera
@@ -454,10 +455,22 @@ export function PropertiesMap({
     <div
       ref={root}
       data-dragging={dragging || undefined}
-      style={{ "--pm-top": `${barBottom}px`, "--pm-lift": `${Math.max(0, sheetH - sheetY)}px` } as React.CSSProperties}
       className="pm-board relative h-[calc(100dvh-var(--header-h)-1.5rem)] min-h-[32rem] overflow-hidden rounded-panel border border-line bg-ground"
     >
-      <div ref={container} className="h-full w-full" />
+      {/* The two offsets are written on the map's own element and not on the
+          board: a custom property is inherited by everything below the element
+          it is written on, and written on the board on every frame of a drag it
+          re-styled every row of the list (Chromium, three drags, 400 listings:
+          32 ms of style recalculation before the offsets existed, 1,216 with
+          them on the board). The list is out of it here, and the style block
+          resets them at Mapbox's canvas container, so its DOM markers, the
+          listing cards, are not re-styled either (300 cards, dev server: 813 ms
+          without the reset, 70 with it). */}
+      <div
+        ref={container}
+        style={{ "--pm-top": `${barBottom}px`, "--pm-lift": `${Math.max(0, sheetH - sheetY)}px` } as React.CSSProperties}
+        className="h-full w-full"
+      />
 
       {/* Top bar: search, then the three map toggles. */}
       <div ref={bar} className="pointer-events-none absolute inset-x-3 top-3 flex flex-wrap items-start gap-2">
@@ -507,10 +520,11 @@ export function PropertiesMap({
         ref={sheet}
         style={{
           transform: `translateY(${sheetY}px)`,
-          // Follow the finger exactly while dragging; ease only when settling.
-          transition: dragging ? "none" : undefined,
+          // Follow the finger exactly while dragging; ease only when settling,
+          // with the pair the corners below take as well.
+          transition: dragging ? "none" : "transform var(--pm-ms) var(--pm-ease)",
         }}
-        className="absolute inset-x-0 bottom-0 z-10 flex h-[72svh] flex-col rounded-t-panel border-t border-line bg-surface/97 shadow-float backdrop-blur-md transition-transform duration-medium"
+        className="absolute inset-x-0 bottom-0 z-10 flex h-[72svh] flex-col rounded-t-panel border-t border-line bg-surface/97 shadow-float backdrop-blur-md"
       >
         {/* The grip. `touch-none` is what stops the browser claiming the
             gesture as a page scroll before the handler ever sees it, and it is
@@ -526,7 +540,7 @@ export function PropertiesMap({
           }}
           onPointerMove={(e) => {
             if (!drag.current) return;
-            if (Math.abs(e.clientY - drag.current.startY) >= 4) dragged.current = true;
+            if (Math.abs(e.clientY - drag.current.startY) >= dragSlop(e.pointerType)) dragged.current = true;
             const raw = drag.current.startSheet + (e.clientY - drag.current.startY);
             // Clamped to the travel, so the sheet cannot be thrown off screen
             // or dragged up past its own top.
@@ -548,8 +562,15 @@ export function PropertiesMap({
           // button: the capture taken on the press re-targets a mouse click to
           // the grip, so on the button a mouse click never toggled at all. A
           // click from the keyboard has no press and `detail` 0, and toggles.
+          // The click a drag ends in is not a request to toggle, and it is the
+          // only click that drag sends, so it clears the flag: a click that
+          // comes later with no press before it (some assistive technology
+          // sends one) is not taken for the drag's.
           onClick={(e) => {
-            if (e.detail > 0 && dragged.current) return;
+            if (e.detail > 0 && dragged.current) {
+              dragged.current = false;
+              return;
+            }
             setSheetY((y) => (y === snaps[0] ? snaps[2] : snaps[0]));
           }}
         >
@@ -648,17 +669,33 @@ export function PropertiesMap({
         .pm-card__meta { font-size: 10.5px; color: rgba(0,0,0,.54); }
         .pm-card__meta b { color: #306543; }
 
+        /* The sheet's motion, once: the sheet and Mapbox's bottom corners take
+           their duration and easing from this pair, so the corner stays on the
+           sheet's edge as it moves. (Tailwind 4 builds no duration-medium
+           utility from the theme's --duration-medium, so the sheet had been
+           running at Tailwind's default 150 ms while the corner took the
+           theme's 260, and the credit sank under the sheet on every rise.) */
+        .pm-board { --pm-ms: 150ms; --pm-ease: cubic-bezier(0.4, 0, 0.2, 1); }
+
         /* Mapbox's corners, moved out from under the bar and the sheet — see
-           the note on root. The bottom ones ride the sheet with its own easing,
-           and follow the finger with none while it is dragged. */
+           the note on root. The bottom ones ride the sheet with its motion, and
+           follow the finger with none while it is dragged. The corner names are
+           BOARD_CORNERS': change them together. */
         .pm-board .mapboxgl-ctrl-top-right { top: var(--pm-top, 0px); }
+        /* Only the controls read the two offsets. Reset at the canvas container,
+           they stop there and the cards below it are not re-styled with them. */
+        .pm-board .mapboxgl-canvas-container { --pm-top: initial; --pm-lift: initial; }
         .pm-board .mapboxgl-ctrl-bottom-left,
         .pm-board .mapboxgl-ctrl-bottom-right {
           transform: translateY(calc(-1 * var(--pm-lift, 0px)));
-          transition: transform var(--duration-medium) cubic-bezier(0.4, 0, 0.2, 1);
+          transition: transform var(--pm-ms) var(--pm-ease);
         }
         .pm-board[data-dragging] .mapboxgl-ctrl-bottom-left,
         .pm-board[data-dragging] .mapboxgl-ctrl-bottom-right { transition: none; }
+        /* An opened attribution is as wide as its links: Mapbox's three are 299px,
+           which on a 360px map ran under the zoom control. The cap keeps the
+           zoom stack's width clear on the other side. */
+        .pm-board .mapboxgl-ctrl-bottom-left { max-width: calc(100% - 4.5rem); }
       `}</style>
     </div>
   );

@@ -1,0 +1,79 @@
+// منصة مقاولون
+// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+
+/**
+ * Where the site's two interactive maps put Mapbox's own furniture, and where
+ * the property map's sheet comes to rest. Plain values and arithmetic, kept out
+ * of the components so a test can hold them without a browser: the figures they
+ * are held to were measured in one.
+ */
+
+/** Mapbox names its corners for a left-to-right page: "top-right" is the right-hand side whatever the page's direction. */
+export type Corner = "top-left" | "top-right" | "bottom-left" | "bottom-right";
+
+export type MapFurniture = {
+  /** The zoom control (and the compass, where there is one). */
+  zoom: Corner;
+  /** The attribution. Mapbox's terms require it on screen. */
+  credit: Corner;
+  /** The Mapbox wordmark. Required on screen as well. */
+  logo: Corner;
+};
+
+/**
+ * The property map. The page's own buttons are at the bar's end, which in RTL
+ * is the left, so the zoom control is on the right, under the bar. The
+ * wordmark and the credit are at the bottom left, where they ride the sheet's
+ * top edge. PropertiesMap's style block names these corners as CSS classes
+ * (.mapboxgl-ctrl-top-right, and the bottom ones): change both together.
+ */
+export const BOARD_CORNERS: MapFurniture = { zoom: "top-right", credit: "bottom-left", logo: "bottom-left" };
+
+/**
+ * The listing form's picker. «موقعي الحالي» and the grow/shrink pair are at the
+ * end corners, the left, so all of Mapbox's furniture is on the right.
+ */
+export const PICKER_CORNERS: MapFurniture = { zoom: "top-right", credit: "bottom-right", logo: "bottom-right" };
+
+/**
+ * How far a press may move, in px, before it is a drag and not a tap. A finger
+ * drifts more than a mouse does before it means to move anything: with real
+ * touch events a tap that moved up to 10px still arrives as a click, and the
+ * sheet has to take it for one.
+ */
+export function dragSlop(pointerType: string): number {
+  return pointerType === "mouse" ? 4 : 12;
+}
+
+/** What the sheet's rests depend on, in px. */
+export type SheetBox = {
+  /** The sheet's own height. */
+  sheet: number;
+  /** The grip's height: all of the sheet that stays on screen at the lowest rest. */
+  grip: number;
+  /** The board's height. */
+  board: number;
+  /** The bar's lower edge, from the board's top. */
+  barBottom: number;
+  /** Mapbox's zoom stack, and the wordmark and credit beside it. */
+  zoom: number;
+  corner: number;
+};
+
+/**
+ * The sheet's rests, in px pushed DOWN from fully open: [full, half, peek].
+ *
+ * `peek` leaves the grip on screen. `half` is a share of the sheet. `full`
+ * stops below both of Mapbox's stacks, side by side under the bar: fully open,
+ * the sheet otherwise lifted the corner over the bar's own buttons on a phone,
+ * and covered the compass everywhere. On a 320 by 568 phone the bar takes four
+ * rows and `full` is lower than `half`, so the sheet has two rests there and
+ * not three: a drag stops at `full`, and `half` is never reached.
+ */
+export function sheetRests(b: SheetBox): [number, number, number] {
+  const peek = Math.max(0, b.sheet - b.grip);
+  const full = Math.min(peek, Math.max(0, b.barBottom + Math.max(b.zoom, b.corner) - (b.board - b.sheet)));
+  const half = Math.round(b.sheet * 0.46);
+  return [full, half, peek];
+}
