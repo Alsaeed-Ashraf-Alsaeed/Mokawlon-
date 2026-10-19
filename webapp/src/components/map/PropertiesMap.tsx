@@ -141,6 +141,11 @@ export function PropertiesMap({
    *  after mount, because they depend on the sheet's rendered height. */
   const [snaps, setSnaps] = useState<[number, number, number]>([0, 0, 0]);
   const [sheetH, setSheetH] = useState(0);
+  /** Whether the sheet has been put at its first rest. It was read from
+   *  `y === 0`, but 0 is also the highest rest wherever the sheet reaches the
+   *  board's top (a tall window), and there a resize dropped a sheet the reader
+   *  had opened fully to the middle. */
+  const placed = useRef(false);
 
   /**
    * Where Mapbox's own controls sit (BOARD_CORNERS): the zoom control on the
@@ -159,15 +164,19 @@ export function PropertiesMap({
   const root = useRef<HTMLDivElement>(null);
   const bar = useRef<HTMLDivElement>(null);
   const [barBottom, setBarBottom] = useState(0);
-  /** Set once the map has drawn its controls, so the rests are measured again
-   *  with them in place. */
-  const [controls, setControls] = useState(false);
+  /** Counts the maps that have drawn their controls, so the rests are measured
+   *  again with each one's in place: the offer tabs build a new map on the same
+   *  board, and its corners are new elements. */
+  const [controls, setControls] = useState(0);
 
   useEffect(() => {
     const box = root.current;
     const el = sheet.current;
     const top = bar.current;
     if (!box || !el || !top) return;
+    // Mapbox's two stacks, once this map has drawn them (`controls`).
+    const zoom = box.querySelector<HTMLElement>(`.mapboxgl-ctrl-${BOARD_CORNERS.zoom}`);
+    const credit = box.querySelector<HTMLElement>(`.mapboxgl-ctrl-${BOARD_CORNERS.credit}`);
     const measure = () => {
       const h = el.offsetHeight;
       const below = top.offsetTop + top.offsetHeight;
@@ -181,25 +190,34 @@ export function PropertiesMap({
         grip: header?.offsetHeight ?? 56,
         board: box.clientHeight,
         barBottom: below,
-        zoom: box.querySelector<HTMLElement>(`.mapboxgl-ctrl-${BOARD_CORNERS.zoom}`)?.offsetHeight ?? 0,
-        corner: box.querySelector<HTMLElement>(`.mapboxgl-ctrl-${BOARD_CORNERS.credit}`)?.offsetHeight ?? 0,
+        zoom: zoom?.offsetHeight ?? 0,
+        corner: credit?.offsetHeight ?? 0,
       });
       setBarBottom(below);
       setSheetH(h);
       setSnaps([full, half, peek]);
       // Open at the middle rest: the map is the point of this page, and a sheet
-      // that starts covering it buries what the reader came for.
-      setSheetY((y) => (y === 0 && half > 0 ? half : Math.max(full, Math.min(y, peek))));
+      // that starts covering it buries what the reader came for. After that a
+      // measure only keeps the sheet inside its travel.
+      if (!placed.current && half > 0) {
+        placed.current = true;
+        setSheetY(half);
+      } else {
+        setSheetY((y) => Math.max(full, Math.min(y, peek)));
+      }
     };
     measure();
     const ro = new ResizeObserver(measure);
-    for (const n of [box, el, top]) ro.observe(n);
+    // The credit's corner as well: opened, the attribution wraps under its cap
+    // and the corner can grow past the zoom stack, which moves the highest rest.
+    for (const n of [box, el, top, credit]) if (n) ro.observe(n);
     return () => ro.disconnect();
   }, [controls]);
 
   const drag = useRef<{ startY: number; startSheet: number } | null>(null);
-  /** Whether the last press moved the sheet. A drag ends in a click as well,
-   *  and that click is not a request to toggle. */
+  /** Whether the last press was a drag that ends in a click: a mouse's does,
+   *  and that click is not a request to toggle. A finger's ends in none, and
+   *  sets no flag (dragSlop). */
   const dragged = useRef(false);
 
   const settle = useCallback(
@@ -285,7 +303,7 @@ export function PropertiesMap({
         });
         m.addControl(new gl.NavigationControl({ visualizePitch: true }), BOARD_CORNERS.zoom);
         m.addControl(new gl.AttributionControl({ compact: true }), BOARD_CORNERS.credit);
-        setControls(true);
+        setControls((n) => n + 1);
         map.current = m;
         // Test hook: a headless browser cannot pinch, and driving the camera
         // is the only way to prove clusters split at the zoom they claim to.
@@ -540,7 +558,8 @@ export function PropertiesMap({
           }}
           onPointerMove={(e) => {
             if (!drag.current) return;
-            if (Math.abs(e.clientY - drag.current.startY) >= dragSlop(e.pointerType)) dragged.current = true;
+            const slop = dragSlop(e.pointerType);
+            if (slop !== null && Math.abs(e.clientY - drag.current.startY) >= slop) dragged.current = true;
             const raw = drag.current.startSheet + (e.clientY - drag.current.startY);
             // Clamped to the travel, so the sheet cannot be thrown off screen
             // or dragged up past its own top.
@@ -680,7 +699,7 @@ export function PropertiesMap({
         /* Mapbox's corners, moved out from under the bar and the sheet — see
            the note on root. The bottom ones ride the sheet with its motion, and
            follow the finger with none while it is dragged. The corner names are
-           BOARD_CORNERS': change them together. */
+           BOARD_CORNERS', and the test holds them to it. */
         .pm-board .mapboxgl-ctrl-top-right { top: var(--pm-top, 0px); }
         /* Only the controls read the two offsets. Reset at the canvas container,
            they stop there and the cards below it are not re-styled with them. */

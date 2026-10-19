@@ -26,23 +26,32 @@ export type MapFurniture = {
  * is the left, so the zoom control is on the right, under the bar. The
  * wordmark and the credit are at the bottom left, where they ride the sheet's
  * top edge. PropertiesMap's style block names these corners as CSS classes
- * (.mapboxgl-ctrl-top-right, and the bottom ones): change both together.
+ * (.mapboxgl-ctrl-top-right, and the bottom ones), and the test holds its
+ * selectors to this table.
  */
 export const BOARD_CORNERS: MapFurniture = { zoom: "top-right", credit: "bottom-left", logo: "bottom-left" };
 
 /**
  * The listing form's picker. «موقعي الحالي» and the grow/shrink pair are at the
  * end corners, the left, so all of Mapbox's furniture is on the right.
+ * LocationPicker's style block caps the credit's corner by its class, held to
+ * this table by the test as well.
  */
 export const PICKER_CORNERS: MapFurniture = { zoom: "top-right", credit: "bottom-right", logo: "bottom-right" };
 
 /**
- * How far a press may move, in px, before it is a drag and not a tap. A finger
- * drifts more than a mouse does before it means to move anything: with real
- * touch events a tap that moved up to 10px still arrives as a click, and the
- * sheet has to take it for one.
+ * How far a press may move, in px, before it is a drag and not a tap, or null
+ * where the browser decides. A finger's tap is the browser's to judge: it sends
+ * a click for a touch that moved less than its own allowance and none for a
+ * drag past it (Chromium's touch emulation: a click at 12 and at 15px of
+ * movement, none at 20), so any allowance of the sheet's own loses the taps in
+ * between. A mouse sends a click at the end of every press, a drag included, so
+ * for a mouse the sheet decides. A pen, and a pointer the browser cannot name,
+ * may do either depending on the platform: 12px, so that a drag that does end
+ * in a click is still a drag.
  */
-export function dragSlop(pointerType: string): number {
+export function dragSlop(pointerType: string): number | null {
+  if (pointerType === "touch") return null;
   return pointerType === "mouse" ? 4 : 12;
 }
 
@@ -67,9 +76,12 @@ export type SheetBox = {
  * `peek` leaves the grip on screen. `half` is a share of the sheet. `full`
  * stops below both of Mapbox's stacks, side by side under the bar: fully open,
  * the sheet otherwise lifted the corner over the bar's own buttons on a phone,
- * and covered the compass everywhere. On a 320 by 568 phone the bar takes four
- * rows and `full` is lower than `half`, so the sheet has two rests there and
- * not three: a drag stops at `full`, and `half` is never reached.
+ * and covered the compass everywhere. An opened credit wraps under its cap on a
+ * phone and grows, 93px with Mapbox's three links and 113 with five, and from
+ * five it is the corner and not the zoom stack (106px) that decides. On a 320
+ * by 568 phone the bar takes four rows and `full` is lower than `half`, so the
+ * sheet has two rests there and not three: a drag stops at `full`, and `half`
+ * is never reached.
  */
 export function sheetRests(b: SheetBox): [number, number, number] {
   const peek = Math.max(0, b.sheet - b.grip);
