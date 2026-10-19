@@ -404,7 +404,7 @@ export function LocationPicker({
         )}
 
         <div
-          className={`relative overflow-hidden rounded-2xl border border-line ${
+          className={`lp-map relative overflow-hidden rounded-2xl border border-line ${
             size === "full" ? "min-h-0 flex-1" : ""
           }`}
         >
@@ -472,6 +472,15 @@ export function LocationPicker({
             : "اضغط على الخريطة لوضع الدبوس، أو ابحث بالاسم. الموقع الدقيق يزيد ظهور إعلانك في خريطة العقارات."}
         </p>
       )}
+
+      <style jsx global>{`
+        /* An opened attribution is as wide as its links, and on a phone Mapbox's
+           three ran under the grow/shrink pair, which ends 99px from the map's
+           left: the pair was 67-69% pressable at 390 and below. The cap keeps
+           that width clear. The corner is PICKER_CORNERS.credit's, and the test
+           holds it to the table. */
+        .lp-map .mapboxgl-ctrl-bottom-right { max-width: calc(100% - 7rem); }
+      `}</style>
     </div>
   );
 }
