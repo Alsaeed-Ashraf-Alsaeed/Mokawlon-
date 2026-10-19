@@ -77,15 +77,38 @@ export type SheetBox = {
  * stops below both of Mapbox's stacks, side by side under the bar: fully open,
  * the sheet otherwise lifted the corner over the bar's own buttons on a phone,
  * and covered the compass everywhere. An opened credit wraps under its cap on a
- * phone and grows, 93px with Mapbox's three links and 113 with five, and from
- * five it is the corner and not the zoom stack (106px) that decides. On a 320
- * by 568 phone the bar takes four rows and `full` is lower than `half`, so the
- * sheet has two rests there and not three: a drag stops at `full`, and `half`
- * is never reached.
+ * phone and grows: 93px with Mapbox's three links, under the zoom stack's 106,
+ * and past it with five links at 360 wide and below and with seven at every
+ * phone width, where the corner decides. On a 320 by 568 phone the bar takes
+ * four rows and `full` is lower than `half`, so the sheet has two rests there
+ * and not three: a drag stops at `full`, and `half` is never reached.
  */
 export function sheetRests(b: SheetBox): [number, number, number] {
   const peek = Math.max(0, b.sheet - b.grip);
   const full = Math.min(peek, Math.max(0, b.barBottom + Math.max(b.zoom, b.corner) - (b.board - b.sheet)));
   const half = Math.round(b.sheet * 0.46);
   return [full, half, peek];
+}
+
+/** One of the sheet's rests, by its place in sheetRests' answer: 0 the highest, 1 the middle, 2 the lowest. */
+export type Rest = 0 | 1 | 2;
+
+/**
+ * Where the sheet stands once the rests are measured. On a rest, it goes where
+ * that rest now stands, so it moves with its rest when the rests move (the
+ * credit opening or closing, the window changing size); held between rests
+ * (`on` null), it keeps its place. Either way its travel bounds it, which is
+ * how the middle rest stands at the highest where it falls above it.
+ */
+export function sheetAt(rests: [number, number, number], on: Rest | null, y: number): number {
+  return Math.max(rests[0], Math.min(on === null ? y : rests[on], rests[2]));
+}
+
+/**
+ * The rest the header's toggle sends the sheet to: from the highest down to the
+ * lowest, and from any other up to the highest. Compared by where the rests
+ * stand, so a middle rest standing at the highest counts as the highest.
+ */
+export function toggledRest(rests: [number, number, number], on: Rest | null): Rest {
+  return on !== null && sheetAt(rests, on, 0) === rests[0] ? 2 : 0;
 }
