@@ -11,7 +11,7 @@ import { AppLink as Link } from "@/components/nav/AppLink";
 import { beginNav, endNav } from "@/lib/navProgress";
 import { DEFAULT_CENTER, MAP_STYLE, PITCH_3D, SLOT, loadMapboxGL } from "@/lib/mapbox/gl";
 import { insideKingdom } from "@/lib/maps";
-import { BOARD_CORNERS, dragSlop, sheetRests } from "@/components/map/mapLayout";
+import { BOARD_CORNERS, dragSlop, sheetAt, sheetRests, toggledRest, type Rest } from "@/components/map/mapLayout";
 import type { PropertyPin } from "@/lib/data/propertyPins";
 
 /**
@@ -141,11 +141,19 @@ export function PropertiesMap({
    *  after mount, because they depend on the sheet's rendered height. */
   const [snaps, setSnaps] = useState<[number, number, number]>([0, 0, 0]);
   const [sheetH, setSheetH] = useState(0);
-  /** Whether the sheet has been put at its first rest. It was read from
-   *  `y === 0`, but 0 is also the highest rest wherever the sheet reaches the
-   *  board's top (a tall window), and there a resize dropped a sheet the reader
-   *  had opened fully to the middle. */
-  const placed = useRef(false);
+  /**
+   * The rest the sheet is on, or null between rests while a press holds it.
+   *
+   * It opens at the middle: the map is the point of this page, and a sheet that
+   * starts covering it buries what the reader came for. A rest the reader picked
+   * is kept as a rest and not as a coordinate, and every measure puts the sheet
+   * where that rest now stands (sheetAt). Kept as a coordinate and only clamped,
+   * it was left between rests when an opened credit closed again, and the toggle
+   * then nudged it up instead of lowering it; and read from `y === 0` for "not
+   * placed yet", a resize dropped a fully open sheet to the middle wherever the
+   * highest rest is 0.
+   */
+  const rest = useRef<Rest | null>(1);
 
   /**
    * Where Mapbox's own controls sit (BOARD_CORNERS): the zoom control on the
@@ -196,15 +204,8 @@ export function PropertiesMap({
       setBarBottom(below);
       setSheetH(h);
       setSnaps([full, half, peek]);
-      // Open at the middle rest: the map is the point of this page, and a sheet
-      // that starts covering it buries what the reader came for. After that a
-      // measure only keeps the sheet inside its travel.
-      if (!placed.current && half > 0) {
-        placed.current = true;
-        setSheetY(half);
-      } else {
-        setSheetY((y) => Math.max(full, Math.min(y, peek)));
-      }
+      const on = rest.current;
+      setSheetY((y) => sheetAt([full, half, peek], on, y));
     };
     measure();
     const ro = new ResizeObserver(measure);
@@ -224,9 +225,10 @@ export function PropertiesMap({
     (y: number) => {
       // Nearest rest wins; a flick past the midpoint therefore changes rest
       // without needing a velocity model.
-      let best = snaps[0];
-      for (const s of snaps) if (Math.abs(s - y) < Math.abs(best - y)) best = s;
-      setSheetY(best);
+      let best: Rest = 0;
+      for (const i of [1, 2] as const) if (Math.abs(snaps[i] - y) < Math.abs(snaps[best] - y)) best = i;
+      rest.current = best;
+      setSheetY(snaps[best]);
     },
     [snaps],
   );
@@ -554,6 +556,7 @@ export function PropertiesMap({
             e.currentTarget.setPointerCapture(e.pointerId);
             drag.current = { startY: e.clientY, startSheet: sheetY };
             dragged.current = false;
+            rest.current = null;
             setDragging(true);
           }}
           onPointerMove={(e) => {
@@ -590,7 +593,9 @@ export function PropertiesMap({
               dragged.current = false;
               return;
             }
-            setSheetY((y) => (y === snaps[0] ? snaps[2] : snaps[0]));
+            const to = toggledRest(snaps, rest.current);
+            rest.current = to;
+            setSheetY(snaps[to]);
           }}
         >
           <div className="mx-auto mt-2.5 h-1.5 w-11 rounded-full bg-line" />

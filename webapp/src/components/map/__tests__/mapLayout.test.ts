@@ -4,7 +4,7 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { BOARD_CORNERS, PICKER_CORNERS, dragSlop, sheetRests } from "@/components/map/mapLayout";
+import { BOARD_CORNERS, PICKER_CORNERS, dragSlop, sheetAt, sheetRests, toggledRest } from "@/components/map/mapLayout";
 
 /**
  * What these maps have to be held to is a browser's: where Mapbox's furniture
@@ -16,28 +16,40 @@ import { BOARD_CORNERS, PICKER_CORNERS, dragSlop, sheetRests } from "@/component
  * is sheetRests' own output read back through the component, so they hold the
  * arithmetic to what it did when it was measured and not to the property it
  * serves; the case with the credit opened is the one where the corner, not the
- * zoom stack, decides. Two figures were not measured, and say so. The harness
- * that took them is outside the repository (.git/mokawlon-2a/map1), because
- * this suite has no browser; it is the check to run before a deploy.
+ * zoom stack, decides. Two figures were not measured, and say so. The style
+ * blocks are held by value and in full. The harness that took the figures is
+ * outside the repository (.git/mokawlon-2a/map1), because this suite has no
+ * browser; it is the check to run before a deploy.
  */
 
 const src = (file: string) => readFileSync(join(process.cwd(), "src/components/map", file), "utf8");
 const board = src("PropertiesMap.tsx");
 const picker = src("LocationPicker.tsx");
 
-/** A component's style block, comments removed. */
+/** A component's style block, comments removed. It reads flat rules only, so an at-rule fails the test until it can. */
 function styleBlock(source: string): string {
   const block = source.match(/<style jsx global>\{`([\s\S]*?)`\}<\/style>/);
   if (!block) throw new Error("no style block");
-  return block[1].replace(/\/\*[\s\S]*?\*\//g, "");
+  const css = block[1].replace(/\/\*[\s\S]*?\*\//g, "");
+  if (css.includes("@")) throw new Error("an at-rule in the style block, which this reader cannot read");
+  return css;
 }
 
-/** Every Mapbox corner named by a rule of the style block whose declarations match. */
-function cornersStyled(source: string, declaration: RegExp): string[] {
-  return [...styleBlock(source).matchAll(/([^{}]+)\{([^{}]*)\}/g)]
-    .filter(([, , body]) => declaration.test(body))
-    .flatMap(([, selector]) => [...selector.matchAll(/\.mapboxgl-ctrl-((?:top|bottom)-(?:left|right))/g)].map((m) => m[1]))
-    .sort();
+const squash = (s: string) => s.replace(/\s+/g, " ").trim();
+
+/** Every declaration a style block makes, one per selector, as `selector { property: value }`: the listing cards' own rules left out. */
+function declarations(source: string): string[] {
+  const out: string[] = [];
+  for (const [, selectors, body] of styleBlock(source).matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    for (const selector of selectors.split(",").map(squash)) {
+      if (selector.startsWith(".pm-card")) continue;
+      for (const declaration of body.split(";").map(squash).filter(Boolean)) {
+        const colon = declaration.indexOf(":");
+        out.push(`${selector} { ${squash(declaration.slice(0, colon))}: ${squash(declaration.slice(colon + 1))} }`);
+      }
+    }
+  }
+  return out.sort();
 }
 
 describe("the property map's sheet rests", () => {
@@ -71,6 +83,48 @@ describe("the property map's sheet rests", () => {
   });
 });
 
+describe("where the sheet stands", () => {
+  // The rests at 360x800 with the credit closed and with it opened, as measured above.
+  const CLOSED: [number, number, number] = [126, 265, 516];
+  const OPENED: [number, number, number] = [133, 265, 516];
+
+  it("moves with its rest when the rests move: the credit opened, then closed again", () => {
+    // Only clamped, it stayed at 133 when the credit closed, between rests, and the toggle nudged it up 7px instead of
+    // lowering it.
+    expect(sheetAt(OPENED, 0, 126)).toBe(133);
+    expect(sheetAt(CLOSED, 0, 133)).toBe(126);
+    expect(sheetAt(OPENED, 2, 516)).toBe(516);
+  });
+
+  it("keeps a held sheet where the press has it, inside its travel", () => {
+    expect(sheetAt(CLOSED, null, 300)).toBe(300);
+    expect(sheetAt(CLOSED, null, 90)).toBe(126);
+    expect(sheetAt(CLOSED, null, 600)).toBe(516);
+  });
+
+  it("stands the middle rest at the highest at 320x568, where it falls above it", () => {
+    // Measured: opened at 194.
+    expect(sheetAt([194, 188, 349], 1, 0)).toBe(194);
+  });
+});
+
+describe("the header's toggle", () => {
+  it("lowers the sheet from the highest rest and raises it from the others", () => {
+    expect(toggledRest([126, 265, 516], 0)).toBe(2);
+    expect(toggledRest([126, 265, 516], 1)).toBe(0);
+    expect(toggledRest([126, 265, 516], 2)).toBe(0);
+  });
+
+  it("raises a sheet held between rests", () => {
+    expect(toggledRest([126, 265, 516], null)).toBe(0);
+  });
+
+  it("takes the middle rest at 320x568 for the highest, so the first press lowers the sheet", () => {
+    // Measured: opened at 194, the toggle goes to 349.
+    expect(toggledRest([194, 188, 349], 1)).toBe(2);
+  });
+});
+
 describe("how far a press may move before it is a drag", () => {
   it("is 4px for a mouse, and 12px for a pen or a pointer the browser cannot name", () => {
     expect(dragSlop("mouse")).toBe(4);
@@ -86,12 +140,11 @@ describe("how far a press may move before it is a drag", () => {
 });
 
 describe("the sheet's motion", () => {
-  it("is defined once, and moves the sheet and Mapbox's corners alike", () => {
+  it("is the pair the style block defines, on the sheet as on the corners", () => {
     // With the pair gone both transitions compute to 0s and the sheet jumps; the corner still keeps up with it, so a
-    // probe that reads one against the other sees nothing.
-    expect(styleBlock(board)).toMatch(/\.pm-board\s*\{\s*--pm-ms:\s*150ms;\s*--pm-ease:\s*cubic-bezier\(0\.4, 0, 0\.2, 1\);\s*\}/);
+    // probe that reads one against the other sees nothing. The pair and the corners' reads of it are in the style
+    // block's declarations, held below; this is the sheet's own read.
     expect(board).toContain('transition: dragging ? "none" : "transform var(--pm-ms) var(--pm-ease)"');
-    expect(cornersStyled(board, /transition:\s*transform var\(--pm-ms\) var\(--pm-ease\)/)).toEqual(cornersStyled(board, /var\(--pm-lift/));
   });
 });
 
@@ -120,24 +173,42 @@ describe("where Mapbox's furniture sits", () => {
       expect(picker).toContain("logoPosition: PICKER_CORNERS.logo,");
     });
 
-    it("style by class the corners the tables name", () => {
-      // CSS names a corner as a class, which no table can reach, so the style blocks are read here. The zoom stack's
-      // offset and the credits' caps are on their own corners; the lift is on every corner at the bottom that has
-      // furniture, and stops with the drag where the lift is.
-      expect(cornersStyled(board, /top:\s*var\(--pm-top/)).toEqual([BOARD_CORNERS.zoom]);
-      expect(cornersStyled(board, /max-width/)).toEqual([BOARD_CORNERS.credit]);
-      expect(cornersStyled(board, /var\(--pm-lift/)).toEqual(expect.arrayContaining([BOARD_CORNERS.credit, BOARD_CORNERS.logo]));
-      expect(cornersStyled(board, /transition:\s*none/)).toEqual(cornersStyled(board, /var\(--pm-lift/));
-      expect(cornersStyled(picker, /max-width/)).toEqual([PICKER_CORNERS.credit]);
+    it("make exactly these declarations in their style blocks, on the corners the tables name", () => {
+      // CSS names a corner as a class, which no table can reach, so the style blocks are read here, and in full: a
+      // value written another way, a rule scoped to a state, or a later rule overriding one changes this list. The zoom
+      // stack sits below the bar; the bottom corners, the credit's and the wordmark's among them, ride the sheet with
+      // its motion and with none while it is dragged; each credit is capped on its own corner.
+      const at = (corner: string, state = "") => `.pm-board${state} .mapboxgl-ctrl-${corner}`;
+      const bottom = ["bottom-left", "bottom-right"];
+      expect(bottom).toEqual(expect.arrayContaining([BOARD_CORNERS.credit, BOARD_CORNERS.logo]));
+      expect(declarations(board)).toEqual(
+        [
+          ".pm-board { --pm-ms: 150ms }",
+          ".pm-board { --pm-ease: cubic-bezier(0.4, 0, 0.2, 1) }",
+          `${at(BOARD_CORNERS.zoom)} { top: var(--pm-top, 0px) }`,
+          ".pm-board .mapboxgl-canvas-container { --pm-top: initial }",
+          ".pm-board .mapboxgl-canvas-container { --pm-lift: initial }",
+          ...bottom.flatMap((corner) => [
+            `${at(corner)} { transform: translateY(calc(-1 * var(--pm-lift, 0px))) }`,
+            `${at(corner)} { transition: transform var(--pm-ms) var(--pm-ease) }`,
+            `${at(corner, "[data-dragging]")} { transition: none }`,
+          ]),
+          `${at(BOARD_CORNERS.credit)} { max-width: calc(100% - 4.5rem) }`,
+        ].sort(),
+      );
+      expect(declarations(picker)).toEqual([`.lp-map .mapboxgl-ctrl-${PICKER_CORNERS.credit} { max-width: calc(100% - 7rem) }`]);
     });
 
-    it("measure the sheet's rests, and a press, through the same two functions", () => {
+    it("measure, place and toggle the sheet, and judge a press, through mapLayout's functions", () => {
       expect(board).toContain("sheetRests({");
+      expect(board).toContain("sheetAt([full, half, peek], on, y)");
+      expect(board).toContain("toggledRest(snaps, rest.current)");
       expect(board).toContain("dragSlop(e.pointerType)");
     });
 
     it("measure again when the credit's corner changes size", () => {
-      // Opened, the credit grows past the zoom stack (113px with five links), and the highest rest moves with it.
+      // Opened, the credit can grow past the zoom stack (113px with five links at 360 wide), and the highest rest
+      // moves with it.
       expect(board).toContain("const credit = box.querySelector<HTMLElement>(`.mapboxgl-ctrl-${BOARD_CORNERS.credit}`);");
       expect(board).toContain("for (const n of [box, el, top, credit]) if (n) ro.observe(n);");
     });
