@@ -2,8 +2,8 @@
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 import { describe, expect, it } from "vitest";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { readFileSync, readdirSync, statSync } from "node:fs";
+import { join, relative } from "node:path";
 import { BOARD_CORNERS, PICKER_CORNERS, dragSlop, sheetAt, sheetRests, toggledRest } from "@/components/map/mapLayout";
 
 /**
@@ -16,31 +16,44 @@ import { BOARD_CORNERS, PICKER_CORNERS, dragSlop, sheetAt, sheetRests, toggledRe
  * is sheetRests' own output read back through the component, so they hold the
  * arithmetic to what it did when it was measured and not to the property it
  * serves; the case with the credit opened is the one where the corner, not the
- * zoom stack, decides. Two figures were not measured, and say so. The style
- * blocks are held by value and in full. The harness that took the figures is
- * outside the repository (.git/mokawlon-2a/map1), because this suite has no
- * browser; it is the check to run before a deploy.
+ * zoom stack, decides. Two figures were not measured, and say so. Every style
+ * block of the two components is held by value and in full; nothing else under
+ * src names Mapbox's classes or the two classes the blocks' rules are scoped
+ * to, and those two are held on the elements they scope. A rule that reaches
+ * the controls without naming them, a universal selector say, is beyond a
+ * reader of text. The harness that took the figures is outside the repository
+ * (.git/mokawlon-2a/map1), because this suite has no browser; it is the check
+ * for the cascade, and the one to run before a deploy.
  */
 
 const src = (file: string) => readFileSync(join(process.cwd(), "src/components/map", file), "utf8");
 const board = src("PropertiesMap.tsx");
 const picker = src("LocationPicker.tsx");
 
-/** A component's style block, comments removed. It reads flat rules only, so an at-rule fails the test until it can. */
-function styleBlock(source: string): string {
-  const block = source.match(/<style jsx global>\{`([\s\S]*?)`\}<\/style>/);
-  if (!block) throw new Error("no style block");
-  const css = block[1].replace(/\/\*[\s\S]*?\*\//g, "");
-  if (css.includes("@")) throw new Error("an at-rule in the style block, which this reader cannot read");
-  return css;
+const STYLE_BLOCK = /<style jsx global>\{`([\s\S]*?)`\}<\/style>/g;
+
+/**
+ * Every style block a component renders, comments removed. A `<style` tag
+ * written any other way fails the test rather than going unread, and so does
+ * an at-rule: the reader reads flat rules only.
+ */
+function styleBlocks(source: string): string[] {
+  const blocks = [...source.matchAll(STYLE_BLOCK)].map((m) => m[1].replace(/\/\*[\s\S]*?\*\//g, ""));
+  const tags = source.match(/<style\b/g)?.length ?? 0;
+  if (tags !== blocks.length) throw new Error(`${tags} <style> tags and ${blocks.length} read`);
+  if (blocks.some((css) => css.includes("@"))) throw new Error("an at-rule in a style block, which this reader cannot read");
+  return blocks;
 }
+
+/** A component's source with its style blocks taken out. */
+const outsideStyle = (source: string) => source.replace(STYLE_BLOCK, "");
 
 const squash = (s: string) => s.replace(/\s+/g, " ").trim();
 
-/** Every declaration a style block makes, one per selector, as `selector { property: value }`: the listing cards' own rules left out. */
+/** Every declaration a component's style blocks make, one per selector, as `selector { property: value }`: the listing cards' own rules left out. */
 function declarations(source: string): string[] {
   const out: string[] = [];
-  for (const [, selectors, body] of styleBlock(source).matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+  for (const [, selectors, body] of styleBlocks(source).join("\n").matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
     for (const selector of selectors.split(",").map(squash)) {
       if (selector.startsWith(".pm-card")) continue;
       for (const declaration of body.split(";").map(squash).filter(Boolean)) {
@@ -197,6 +210,47 @@ describe("where Mapbox's furniture sits", () => {
         ].sort(),
       );
       expect(declarations(picker)).toEqual([`.lp-map .mapboxgl-ctrl-${PICKER_CORNERS.credit} { max-width: calc(100% - 7rem) }`]);
+    });
+
+    it("are the only files under src that name Mapbox's classes or the two their style blocks are scoped to", () => {
+      // A rule in another stylesheet, or a class string anywhere, would reach the controls past the blocks held above.
+      const NAMES = /mapboxgl-|\bpm-board\b|\blp-map\b/;
+      const root = join(process.cwd(), "src");
+      const files = (dir: string): string[] =>
+        readdirSync(dir).flatMap((name) => {
+          const full = join(dir, name);
+          return statSync(full).isDirectory() ? files(full) : [full];
+        });
+      const naming = files(root)
+        .filter((file) => NAMES.test(readFileSync(file, "utf8")))
+        .map((file) => relative(root, file))
+        .sort();
+      expect(naming).toEqual([
+        "components/map/LocationPicker.tsx",
+        "components/map/PropertiesMap.tsx",
+        "components/map/__tests__/mapLayout.test.ts",
+        "components/map/mapLayout.ts",
+      ]);
+      // mapLayout.ts names them in its comments only.
+      const layoutLines = src("mapLayout.ts").split("\n").filter((line) => NAMES.test(line));
+      expect(layoutLines.length).toBeGreaterThan(0);
+      expect(layoutLines.filter((line) => !/^\s*(\*|\/\/)/.test(line))).toEqual([]);
+    });
+
+    it("name them outside their style blocks only to find the board's corners, and on the elements the rules are scoped to", () => {
+      const lines = (source: string, token: string) =>
+        outsideStyle(source).split("\n").filter((line) => line.includes(token)).map(squash);
+      expect(lines(board, "mapboxgl-")).toEqual([
+        "const zoom = box.querySelector<HTMLElement>(`.mapboxgl-ctrl-${BOARD_CORNERS.zoom}`);",
+        "const credit = box.querySelector<HTMLElement>(`.mapboxgl-ctrl-${BOARD_CORNERS.credit}`);",
+      ]);
+      expect(lines(picker, "mapboxgl-")).toEqual([]);
+      // The board's root carries both hooks its rules read, the class and the drag's attribute; the picker's frame,
+      // the parent of the map's own container, carries its class.
+      expect(lines(board, "pm-board")).toHaveLength(1);
+      expect(board).toMatch(/<div\s+ref=\{root\}\s+data-dragging=\{dragging \|\| undefined\}\s+className="pm-board /);
+      expect(lines(picker, "lp-map")).toHaveLength(1);
+      expect(picker).toMatch(/className=\{`lp-map [^`]*`\}\s*>\s*<div\s+ref=\{container\}/);
     });
 
     it("measure, place and toggle the sheet, and judge a press, through mapLayout's functions", () => {
