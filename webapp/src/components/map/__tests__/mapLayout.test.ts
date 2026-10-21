@@ -18,14 +18,15 @@ import { BOARD_CORNERS, PICKER_CORNERS, dragSlop, sheetAt, sheetRests, toggledRe
  * serves; the case with the credit opened is the one where the corner, not the
  * zoom stack, decides. Two figures were not measured, and say so. Every style
  * block of the two components is held by value and in full; nothing else under
- * src spells `mapboxgl-`, Mapbox's class prefix, or the two classes the blocks'
- * rules are scoped to; and what the rules read off the page, those two classes,
- * the drag's attribute and the two offsets, is held on the elements that carry
- * it. A rule that reaches the controls without naming them, a universal
- * selector say, or that names them another way, an escape or a substring of a
- * class, is beyond a reader of text. The harness that took the figures is
- * outside the repository (.git/mokawlon-2a/map1), because this suite has no
- * browser; it is the check for the cascade, and the one to run before a deploy.
+ * src spells `mapboxgl-`, Mapbox's class prefix, the two classes the blocks'
+ * rules are scoped to, or the board's custom properties (`--pm-`); and what the
+ * rules read off the page, those two classes, the drag's attribute and the two
+ * offsets, is held on the elements that carry it. A rule that reaches the
+ * controls without naming them, a universal selector say, or that names them
+ * another way, an escape or a substring of a class, is beyond a reader of text.
+ * The harness that took the figures is outside the repository
+ * (.git/mokawlon-2a/map1), because this suite has no browser; it is the check
+ * for the cascade, and the one to run before a deploy.
  */
 
 const src = (file: string) => readFileSync(join(process.cwd(), "src/components/map", file), "utf8");
@@ -214,10 +215,10 @@ describe("where Mapbox's furniture sits", () => {
       expect(declarations(picker)).toEqual([`.lp-map .mapboxgl-ctrl-${PICKER_CORNERS.credit} { max-width: calc(100% - 7rem) }`]);
     });
 
-    it("are the only files under src that spell Mapbox's class prefix or the two classes their style blocks are scoped to", () => {
+    it("are the only files under src that spell Mapbox's class prefix, the two classes their style blocks are scoped to or the board's custom properties", () => {
       // A rule in another stylesheet, or a class string anywhere, would reach the controls past the blocks held above.
       // This reads spellings: one escaped or cut short is the harness's to see.
-      const NAMES = /mapboxgl-|\bpm-board\b|\blp-map\b/;
+      const NAMES = /mapboxgl-|\bpm-board\b|\blp-map\b|--pm-/;
       const root = join(process.cwd(), "src");
       const files = (dir: string): string[] =>
         readdirSync(dir).flatMap((name) => {
