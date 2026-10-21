@@ -18,12 +18,14 @@ import { BOARD_CORNERS, PICKER_CORNERS, dragSlop, sheetAt, sheetRests, toggledRe
  * serves; the case with the credit opened is the one where the corner, not the
  * zoom stack, decides. Two figures were not measured, and say so. Every style
  * block of the two components is held by value and in full; nothing else under
- * src names Mapbox's classes or the two classes the blocks' rules are scoped
- * to, and those two are held on the elements they scope. A rule that reaches
- * the controls without naming them, a universal selector say, is beyond a
- * reader of text. The harness that took the figures is outside the repository
- * (.git/mokawlon-2a/map1), because this suite has no browser; it is the check
- * for the cascade, and the one to run before a deploy.
+ * src spells `mapboxgl-`, Mapbox's class prefix, or the two classes the blocks'
+ * rules are scoped to; and what the rules read off the page, those two classes,
+ * the drag's attribute and the two offsets, is held on the elements that carry
+ * it. A rule that reaches the controls without naming them, a universal
+ * selector say, or that names them another way, an escape or a substring of a
+ * class, is beyond a reader of text. The harness that took the figures is
+ * outside the repository (.git/mokawlon-2a/map1), because this suite has no
+ * browser; it is the check for the cascade, and the one to run before a deploy.
  */
 
 const src = (file: string) => readFileSync(join(process.cwd(), "src/components/map", file), "utf8");
@@ -212,8 +214,9 @@ describe("where Mapbox's furniture sits", () => {
       expect(declarations(picker)).toEqual([`.lp-map .mapboxgl-ctrl-${PICKER_CORNERS.credit} { max-width: calc(100% - 7rem) }`]);
     });
 
-    it("are the only files under src that name Mapbox's classes or the two their style blocks are scoped to", () => {
+    it("are the only files under src that spell Mapbox's class prefix or the two classes their style blocks are scoped to", () => {
       // A rule in another stylesheet, or a class string anywhere, would reach the controls past the blocks held above.
+      // This reads spellings: one escaped or cut short is the harness's to see.
       const NAMES = /mapboxgl-|\bpm-board\b|\blp-map\b/;
       const root = join(process.cwd(), "src");
       const files = (dir: string): string[] =>
@@ -237,7 +240,7 @@ describe("where Mapbox's furniture sits", () => {
       expect(layoutLines.filter((line) => !/^\s*(\*|\/\/)/.test(line))).toEqual([]);
     });
 
-    it("name them outside their style blocks only to find the board's corners, and on the elements the rules are scoped to", () => {
+    it("name them outside their style blocks only to find the board's corners, and hold what the rules read on the elements that carry it", () => {
       const lines = (source: string, token: string) =>
         outsideStyle(source).split("\n").filter((line) => line.includes(token)).map(squash);
       expect(lines(board, "mapboxgl-")).toEqual([
@@ -245,12 +248,20 @@ describe("where Mapbox's furniture sits", () => {
         "const credit = box.querySelector<HTMLElement>(`.mapboxgl-ctrl-${BOARD_CORNERS.credit}`);",
       ]);
       expect(lines(picker, "mapboxgl-")).toEqual([]);
-      // The board's root carries both hooks its rules read, the class and the drag's attribute; the picker's frame,
-      // the parent of the map's own container, carries its class.
+      // The board's root carries the two hooks its rules' selectors name, the class and the drag's attribute; the
+      // picker's frame, the parent of the map's own container, carries its class.
       expect(lines(board, "pm-board")).toHaveLength(1);
       expect(board).toMatch(/<div\s+ref=\{root\}\s+data-dragging=\{dragging \|\| undefined\}\s+className="pm-board /);
       expect(lines(picker, "lp-map")).toHaveLength(1);
       expect(picker).toMatch(/className=\{`lp-map [^`]*`\}\s*>\s*<div\s+ref=\{container\}/);
+      // The two offsets the corners' rules read with var() are written on the map's own element, as lengths, and
+      // nowhere else; the sheet reads the motion pair. Not written, a rule takes var()'s fallback; written without
+      // a unit, it is invalid and the property resets. Either way the corner stays where it was to be moved from.
+      expect(lines(board, "--pm-")).toEqual([
+        'style={{ "--pm-top": `${barBottom}px`, "--pm-lift": `${Math.max(0, sheetH - sheetY)}px` } as React.CSSProperties}',
+        'transition: dragging ? "none" : "transform var(--pm-ms) var(--pm-ease)",',
+      ]);
+      expect(board).toMatch(/<div\s+ref=\{container\}\s+style=\{\{ "--pm-top": /);
     });
 
     it("measure, place and toggle the sheet, and judge a press, through mapLayout's functions", () => {
