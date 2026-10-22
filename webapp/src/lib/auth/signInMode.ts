@@ -17,23 +17,25 @@
 import { StartupRefused } from '../../../../backend/core/src/connection.ts';
 import { publicReadsFrom } from '../postgres/mode';
 import { ACCESS_COOKIE } from './apiAccount';
+import type { SignIn } from './builtSignIn';
 
-export type SignIn = 'firebase' | 'api';
+export type { SignIn };
 
 /** Firebase's session cookie (`app/api/session/route.ts`), named here so this module stays importable from the proxy. */
 const FIREBASE_SESSION_COOKIE = 'mokawlon_session';
 
+/** A sign-in value on its own: unset, empty or `firebase` is Firebase, `api` the new backend, anything else refused, unprinted. */
+function parsed(value: string | undefined, variable: string): SignIn {
+  if (value === undefined || value === '' || value === 'firebase') return 'firebase';
+  if (value === 'api') return 'api';
+  throw new StartupRefused(
+    `${variable} is set to something other than 'api' or 'firebase' — refusing to guess who signs `
+    + 'visitors in. (The value is not printed, in case it was a secret.)',
+    'config');
+}
+
 export function signInFrom(env: Record<string, string | undefined>): SignIn {
-  const value = env.MOKAWLON_SIGN_IN;
-  let mode: SignIn;
-  if (value === undefined || value === '' || value === 'firebase') mode = 'firebase';
-  else if (value === 'api') mode = 'api';
-  else {
-    throw new StartupRefused(
-      "MOKAWLON_SIGN_IN is set to something other than 'api' or 'firebase' — refusing to guess who signs "
-      + 'visitors in. (The value is not printed, in case it was a secret.)',
-      'config');
-  }
+  const mode = parsed(env.MOKAWLON_SIGN_IN, 'MOKAWLON_SIGN_IN');
   if (mode === 'api' && publicReadsFrom(env) !== 'postgres') {
     throw new StartupRefused(
       'MOKAWLON_SIGN_IN=api needs MOKAWLON_PUBLIC_READS=postgres: a visitor signed in on the new backend '
@@ -41,6 +43,28 @@ export function signInFrom(env: Record<string, string | undefined>): SignIn {
       'config');
   }
   return mode;
+}
+
+/**
+ * Refuses to start a build in another sign-in mode from the one it was BUILT for (W-1c). The browser's half
+ * of the sign-in is decided at build: next.config inlines MOKAWLON_SIGN_IN into both bundles as
+ * MOKAWLON_BUILT_FOR_SIGN_IN (`./builtSignIn`), so a build for Firebase started with MOKAWLON_SIGN_IN=api
+ * would serve pages that sign visitors in through Firebase to a server that reads `mk_at`, and the reverse.
+ *
+ * `built` is that inlined value, which the caller passes as the literal
+ * `process.env.MOKAWLON_BUILT_FOR_SIGN_IN`, the one spelling Next replaces. A build that had no
+ * MOKAWLON_SIGN_IN was built for Firebase, the default then and now, so empty reads as `firebase`, and a
+ * start for `api` against it is refused: it fails closed, as `refuseBuildMismatch` does for public reads.
+ */
+export function refuseSignInBuildMismatch(built: string | undefined, env: Record<string, string | undefined>): void {
+  const builtFor = parsed(built, "the build's MOKAWLON_SIGN_IN");
+  const running = signInFrom(env);
+  if (builtFor !== running) {
+    throw new StartupRefused(
+      `this build signs visitors in through ${builtFor} and is started for ${running}: its pages would sign `
+      + 'visitors in one way and its server read them the other. Build it for the mode it runs in.',
+      'config');
+  }
 }
 
 /**

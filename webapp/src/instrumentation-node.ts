@@ -11,17 +11,23 @@
 // the same pool (the process's one: `lib/postgres/reader.ts`) can lend a transaction and
 // that the public key their tokens are checked with is there and parses.
 //
+// In every mode it refuses a start in another sign-in mode from the one the build inlined
+// (the browser's half of the sign-in is decided at build; `refuseSignInBuildMismatch`).
+//
 // In `firestore` mode with Firebase sign-in, which is what production runs today, this
-// does nothing and opens no connection.
+// opens no connection.
 import { StartupRefused } from '../../backend/core/src/connection.ts';
 import { publicReadsFrom, refuseBuildMismatch } from './lib/postgres/mode';
 import { publicReader, signedInPool } from './lib/postgres/reader';
 import { printableRefusal } from './lib/postgres/startup';
-import { signInFrom } from './lib/auth/signInMode';
+import { refuseSignInBuildMismatch, signInFrom } from './lib/auth/signInMode';
 import { verifierFrom } from './lib/auth/accessToken';
 
 try {
   refuseBuildMismatch(process.env);
+  // The literal `process.env.MOKAWLON_BUILT_FOR_SIGN_IN` is the build's value, inlined by next.config;
+  // only that spelling is replaced, so it is passed as written, never read from `env` inside.
+  refuseSignInBuildMismatch(process.env.MOKAWLON_BUILT_FOR_SIGN_IN, process.env);
   if (publicReadsFrom(process.env) === 'postgres') await publicReader(process.env);
   // Sign-in on the new backend: a value that is neither mode, `api` without public reads on
   // Postgres, a pool that cannot lend a transaction, or no usable public key each refuse

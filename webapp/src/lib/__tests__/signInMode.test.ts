@@ -1,7 +1,7 @@
 // منصة مقاولون — who signs a visitor in: the two values, the default, and the pair refused; the gate's cookie
 // for each, and the Firebase identity refused while the new backend signs visitors in.
 import { describe, it, expect } from "vitest";
-import { refuseFirebaseIdentity, signedInCookie, signInFrom } from "../auth/signInMode";
+import { refuseFirebaseIdentity, refuseSignInBuildMismatch, signedInCookie, signInFrom } from "../auth/signInMode";
 import { StartupRefused } from "../../../../backend/core/src/connection.ts";
 
 const refusal = (env: Record<string, string | undefined>): StartupRefused => {
@@ -89,5 +89,44 @@ describe("refuseFirebaseIdentity: the Firebase sign-in's server doors, in api mo
       return;
     }
     throw new Error("refuseFirebaseIdentity() let a Firebase read through in api mode");
+  });
+});
+
+describe("refuseSignInBuildMismatch: a build starts only in the sign-in mode it was built for", () => {
+  const refused = (built: string | undefined, env: Record<string, string | undefined>): StartupRefused => {
+    try {
+      refuseSignInBuildMismatch(built, env);
+    } catch (err) {
+      if (err instanceof StartupRefused) return err;
+      throw err;
+    }
+    throw new Error("refuseSignInBuildMismatch() started what it should refuse");
+  };
+
+  it("starts a build in its own mode", () => {
+    expect(() => refuseSignInBuildMismatch("", {})).not.toThrow();
+    expect(() => refuseSignInBuildMismatch("firebase", { MOKAWLON_SIGN_IN: "firebase" })).not.toThrow();
+    expect(() => refuseSignInBuildMismatch("api", API)).not.toThrow();
+  });
+
+  it("A BUILD WITH NO VALUE WAS BUILT FOR FIREBASE: started for api it is refused, failing closed", () => {
+    for (const built of [undefined, ""]) {
+      expect(refused(built, API).message).toMatch(/^this build signs visitors in through firebase and is started for api/);
+    }
+  });
+
+  it("refuses a build for api started for Firebase", () => {
+    expect(refused("api", {}).message).toMatch(/^this build signs visitors in through api and is started for firebase/);
+    expect(refused("api", { MOKAWLON_SIGN_IN: "firebase", MOKAWLON_PUBLIC_READS: "postgres" }).message).toContain("Build it for the mode it runs in");
+  });
+
+  it("refuses a build value that is neither mode, naming where it came from and not printing it", () => {
+    const err = refused("Sign-In-Secret-3307", {});
+    expect(err.message).toMatch(/^the build's MOKAWLON_SIGN_IN is set to something other than 'api' or 'firebase'/);
+    expect(err.message).not.toContain("Sign-In-Secret-3307");
+  });
+
+  it("still refuses api without public reads on Postgres, by that rule's own message", () => {
+    expect(refused("api", { MOKAWLON_SIGN_IN: "api" }).message).toContain("MOKAWLON_SIGN_IN=api needs MOKAWLON_PUBLIC_READS=postgres");
   });
 });

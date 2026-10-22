@@ -141,6 +141,12 @@ ENV NEXT_TELEMETRY_DISABLED=1
 # and a build with no database fails rather than prerendering empty pages.
 ARG MOKAWLON_PUBLIC_READS=firestore
 ENV MOKAWLON_PUBLIC_READS=$MOKAWLON_PUBLIC_READS
+# WHO SIGNS VISITORS IN, decided at BUILD as well as at run (W-1c). next.config.ts inlines it
+# into the server and the browser bundles as MOKAWLON_BUILT_FOR_SIGN_IN, so a page knows it
+# without a request; the server refuses to start in another mode, so pass the same value to
+# the container at run. `api` needs MOKAWLON_PUBLIC_READS=postgres, here and at run.
+ARG MOKAWLON_SIGN_IN=firebase
+ENV MOKAWLON_SIGN_IN=$MOKAWLON_SIGN_IN
 # A PER-BUILD VALUE THE PRERENDER STEP USES, so a rebuild reads the database again.
 # BuildKit keys this step on the source alone — never on a secret's value nor on what the
 # database holds — so without it a rebuild of an unchanged commit reuses the previous
