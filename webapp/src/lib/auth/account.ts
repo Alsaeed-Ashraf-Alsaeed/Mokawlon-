@@ -3,9 +3,10 @@ import "server-only";
 
 import { headers } from "next/headers";
 import { isSessionEnded, withActor } from "../../../../backend/core/src/actor.ts";
-import { readMe } from "../../../../backend/core/src/me.ts";
+import { readMe, type MeView } from "../../../../backend/core/src/me.ts";
+import { nafathGate } from "../../../../backend/core/src/nafath.ts";
 import { verifierFrom, type AccessTokenVerifier } from "./accessToken";
-import { accessTokenFrom, accountFrom, type SignedInAccount } from "./apiAccount";
+import { accessTokenFrom, accountFrom, signedInRead, type SignedInAccount } from "./apiAccount";
 import { signInFrom } from "./signInMode";
 import { signedInPool } from "@/lib/postgres/reader";
 
@@ -39,4 +40,28 @@ export async function currentAccount(): Promise<SignedInAccount | null> {
     (who) => withActor(pool, { role: "user", ...who }, readMe),
     isSessionEnded,
   );
+}
+
+/**
+ * The account pages' read on the new backend (W-2a): the whole of the caller's own account as core answers it
+ * (`readMe`, B1, the API's GET /me), and the نفاذ gate its banner is worded by, in one transaction as the signed-in
+ * visitor, by `currentAccount()`'s rules (`signedInRead`). Null when nobody is signed in, or the sign-in has ended.
+ */
+export async function currentMe(): Promise<{ me: MeView; gate: { requiredForPublishers: boolean } } | null> {
+  if (signInFrom(process.env) !== "api") {
+    throw new Error("currentMe() was called while visitors sign in through Firebase — check signInFrom() first");
+  }
+  const token = accessTokenFrom((await headers()).get("cookie"));
+  verifier ??= verifierFrom(process.env);
+  const pool = await signedInPool(process.env);
+  const found = await signedInRead(
+    token,
+    await verifier,
+    (who) => withActor(pool, { role: "user", ...who }, async (tx) => {
+      const me = await readMe(tx);
+      return me && { id: me.id, me, gate: await nafathGate(tx) };
+    }),
+    isSessionEnded,
+  );
+  return found && { me: found.row.me, gate: found.row.gate };
 }

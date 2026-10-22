@@ -13,6 +13,25 @@ import type { Queryer } from './properties.ts';
 export const NAFATH_TRANSACTION_TTL_SECONDS = 10 * 60;
 export const NAFATH_STARTS = { perHour: 5, perDay: 20 } as const;
 
+/**
+ * Whether publishing a property needs the badge: `app_config` key `nafath`, field `requiredForPublishers`, the
+ * value `trg_property_nafath` (0080, 0245) reads. On only when the field is the JSON value true, as both front
+ * ends have always read Firebase's `/config/nafath` (`gateFrom` in webapp/src/lib/nafath.ts, NafathConfig in the
+ * app); an absent row or field, or any other value, is off. So it cannot throw on what is stored, where the
+ * trigger's cast would, and the two part on 14 of the 22 stored values the W-1 round-11 review measured: a value
+ * Postgres reads as true that is not JSON true ("true", "t", "yes", "on", "1", in any case or padded, or the number 1)
+ * reads on there and off here, and a value the cast refuses (2, 1.0, "maybe", "", an array, an object) makes publishing
+ * throw there while it reads off here. Only a CHECK on the row would make them agree on every value. Only the wording
+ * of the account pages turns on it; the trigger decides. And nothing writes the key yet: the ETL loads Firebase's
+ * config/<id> as legacy<Id> (backend/etl/src/load/config.mjs), so config/nafath lands at legacyNafath, and every
+ * reader reads the gate off until a mapping or a cutover step writes `nafath`.
+ */
+export async function nafathGate(tx: Queryer): Promise<{ requiredForPublishers: boolean }> {
+  const { rows: [r] } = await tx.query(
+    `SELECT coalesce((SELECT value->'requiredForPublishers' = 'true'::jsonb FROM app_config WHERE key = 'nafath'), false) AS required`);
+  return { requiredForPublishers: r?.required === true };
+}
+
 /** T1. Open a handshake for the caller: state and nonce minted here, the row the caller's own. */
 export async function startNafath(tx: Queryer, provider: string, ip: string | null | undefined): Promise<{ state: string; nonce: string } | 'rate_limited'> {
   const { rows: [m] } = await tx.query(`SELECT rate_limit_take('nafath_start', app_account_id()::text, $1, interval '1 hour', $2) AS ok`, [NAFATH_STARTS.perHour, NAFATH_STARTS.perDay]);

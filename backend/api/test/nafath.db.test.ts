@@ -17,7 +17,7 @@ import { openSecret } from '../src/totp.ts';
 import { bindIdentities } from '../src/worker.ts';
 import { describeRejection } from '../../core/src/errors.ts';
 import { withActor } from '../../core/src/actor.ts';
-import { identityHmac, startNafath } from '../../core/src/nafath.ts';
+import { identityHmac, nafathGate, startNafath } from '../../core/src/nafath.ts';
 
 const CONN = process.env.DATABASE_URL ?? '';
 const REQUIRED = process.env.MK_DB_OPTIONAL !== '1';
@@ -209,5 +209,36 @@ describe('the handshake (T1, T2)', () => {
       assert.equal(providerFromEnv({ NAFATH_PROVIDER: 'oidc', NAFATH_ISSUER: 'https://x', NAFATH_CLIENT_ID: 'c', NAFATH_CLIENT_SECRET: 's', NAFATH_REDIRECT_URI: 'https://mokawlon.com/api/v1/nafath/callback' }).notice, undefined, 'a real provider carried the mock notice');
       assert.equal(providerFromEnv({ NAFATH_PROVIDER: 'oidc', NAFATH_ISSUER: 'https://x' }).provider, null);
     } finally { await app.close(); }
+  });
+});
+
+// The gate the website's account pages word their banner by (W-2a): app_config's nafath row, read by its signed-in
+// caller as the trigger that decides reads it (0080's trg_property_nafath), but never throwing on what is stored.
+describe('the gate (W-2a)', () => {
+  test('nafathGate, as a signed-in caller: on only for the JSON value true; off for no row, no field, or any other value', async (t) => {
+    if (needDb(t)) return;
+    const had = (await owner!.query("SELECT value FROM app_config WHERE key = 'nafath'")).rows[0] ?? null;
+    const session = (await owner!.query('SELECT id FROM sessions WHERE account_id = $1 AND revoked_at IS NULL ORDER BY created_at DESC LIMIT 1', [a.id])).rows[0].id as string;
+    const gate = () => withActor(pool!, { role: 'user', accountId: a.id, sessionId: session }, (tx) => nafathGate(tx));
+    const put = async (value: string | null) => {
+      await owner!.query("DELETE FROM app_config WHERE key = 'nafath'");
+      if (value !== null) await owner!.query("INSERT INTO app_config (key, value) VALUES ('nafath', $1::jsonb)", [value]);
+    };
+    try {
+      const cases: Array<[string | null, boolean]> = [
+        [null, false], ['{}', false], ['{"requiredForPublishers": true}', true], ['{"requiredForPublishers": false}', false],
+        ['{"requiredForPublishers": "true"}', false], ['{"requiredForPublishers": 1}', false], ['{"requiredForPublishers": null}', false],
+      ];
+      for (const [value, want] of cases) {
+        await put(value);
+        assert.deepEqual(await gate(), { requiredForPublishers: want }, `app_config nafath = ${value}`);
+      }
+      // The corner it names, measured rather than assumed: the trigger's own reading takes the string "true" as on.
+      await put('{"requiredForPublishers": "true"}');
+      assert.equal((await owner!.query("SELECT (value->>'requiredForPublishers')::boolean AS v FROM app_config WHERE key = 'nafath'")).rows[0].v, true);
+    } finally {
+      await owner!.query("DELETE FROM app_config WHERE key = 'nafath'");
+      if (had) await owner!.query("INSERT INTO app_config (key, value) VALUES ('nafath', $1)", [had.value]);
+    }
   });
 });

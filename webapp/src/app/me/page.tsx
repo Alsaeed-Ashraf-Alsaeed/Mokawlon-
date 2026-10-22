@@ -4,6 +4,8 @@
 import { redirect } from "next/navigation";
 import { AppLink as Link } from "@/components/nav/AppLink";
 import { currentPhone } from "@/lib/auth/server";
+import { currentMe } from "@/lib/auth/account";
+import { signInFrom } from "@/lib/auth/signInMode";
 import { isModerator } from "@/lib/auth/moderators";
 import { getContractor } from "@/lib/data/contractors";
 import { MeShell } from "@/components/me/MeShell";
@@ -14,7 +16,7 @@ import {
   ME_SECTIONS,
 } from "@/components/me/sections";
 import { adminDb } from "@/lib/firebase/admin";
-import { GATE_OFF, badgeFrom, gateFrom } from "@/lib/nafath";
+import { GATE_OFF, badgeFrom, gateFrom, type NafathGate } from "@/lib/nafath";
 import { NafathBanner, NafathPrompt } from "@/components/me/NafathNotice";
 
 /**
@@ -27,9 +29,19 @@ import { NafathBanner, NafathPrompt } from "@/components/me/NafathNotice";
  */
 export const dynamic = "force-dynamic";
 
-export default async function MePage() {
+/** What the hub shows, from whichever sign-in this build runs. */
+interface Hub {
+  phone: string;
+  name: string;
+  location: string;
+  nafathVerified: boolean;
+  nafathGate: NafathGate;
+  moderator: boolean;
+}
+
+async function firebaseHub(): Promise<Hub | null> {
   const phone = await currentPhone();
-  if (!phone) redirect("/login?next=%2Fme");
+  if (!phone) return null;
 
   const me = await getContractor(phone);
 
@@ -40,21 +52,52 @@ export default async function MePage() {
     adminDb().collection("users").doc(phone).get(),
     adminDb().doc("config/nafath").get().catch(() => null),
   ]);
-  const nafathVerified = badgeFrom(
-    (userSnap.data() as Record<string, unknown> | undefined)?.nafathVerified,
-  );
-  const nafathGate = gateSnap?.exists ? gateFrom(gateSnap.data()) : GATE_OFF;
+  return {
+    phone,
+    name: me?.name ?? "",
+    location: me?.location ?? "",
+    nafathVerified: badgeFrom(
+      (userSnap.data() as Record<string, unknown> | undefined)?.nafathVerified,
+    ),
+    nafathGate: gateSnap?.exists ? gateFrom(gateSnap.data()) : GATE_OFF,
+    // The control is drawn from the list; the rules decide whether it lands.
+    // Never the other way round — see moderators.ts.
+    moderator: isModerator(phone),
+  };
+}
 
-  // The control is drawn from the list; the rules decide whether it lands.
-  // Never the other way round — see moderators.ts.
-  const moderator = isModerator(phone);
+/**
+ * The same, on the new backend (W-2a): the account and the نفاذ gate in one
+ * read as the signed-in visitor (`currentMe`), the city its location. No
+ * moderators' link yet: the console (/admin) is not wired for this build, and
+ * the new backend's moderator is a `moderators` row with a live elevation, not
+ * the list above.
+ */
+async function apiHub(): Promise<Hub | null> {
+  const found = await currentMe();
+  if (!found) return null;
+  const { me, gate } = found;
+  return {
+    phone: me.phone ?? "",
+    name: me.name,
+    location: me.city?.name ?? "",
+    nafathVerified: me.nafathVerified,
+    nafathGate: gate,
+    moderator: false,
+  };
+}
+
+export default async function MePage() {
+  const hub = signInFrom(process.env) === "api" ? await apiHub() : await firebaseHub();
+  if (!hub) redirect("/login?next=%2Fme");
+  const { phone, nafathVerified, nafathGate, moderator } = hub;
 
   return (
     <MeShell
       title="لوحة الحساب"
       lede={
-        me?.name
-          ? `${me.name}${me.location ? ` — ${me.location}` : ""}`
+        hub.name
+          ? `${hub.name}${hub.location ? ` — ${hub.location}` : ""}`
           : "كل ما يخص حسابك في مكان واحد."
       }
       action={
