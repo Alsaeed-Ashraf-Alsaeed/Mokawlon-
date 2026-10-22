@@ -1,8 +1,10 @@
 // منصة مقاولون — the browser's door to the new backend and the sign-in's four calls, against a fetch that
 // records what it was asked and answers as told: what is sent, and what is believed of each answer.
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
 import { apiGet, apiPost, apiRequest } from "../api/client";
-import { REFRESH_LOCK, LOCK_HOLD_MS, abandonRefresh, refresh, register, requestCode, verifyCode } from "../api/auth";
+import { REFRESH_FIRST, REFRESH_LOCK, LOCK_HOLD_MS, abandonRefresh, logout, refresh, register, requestCode, verifyCode } from "../api/auth";
 import { resumeSignIn, RESUME_WAIT_MS } from "../auth/resume";
 
 type Call = { url: string; init: RequestInit };
@@ -381,5 +383,120 @@ describe("a refresh never lands on top of a sign-in by code", () => {
     await settle();
     expect(resumed).not.toHaveBeenCalled();
     expect(form).toHaveBeenCalledTimes(1);
+  });
+});
+
+/** A fetch that notes it was sent and answers 204, no body: A5's answer. */
+function noted204(log: string[], label: string) {
+  return (async () => {
+    log.push(`${label} sent`);
+    return new Response(null, { status: 204 });
+  }) as unknown as typeof fetch;
+}
+
+/** A fetch that answers each call with the next of `answers` (0: no answer at all), noting each path and status. */
+function scripted(log: string[], answers: Array<[number, unknown]>) {
+  return (async (url: string) => {
+    const [status, body] = answers.shift() ?? [599, null];
+    log.push(`${String(url).replace("/api/v1", "")} ${status}`);
+    if (status === 0) throw new TypeError("Failed to fetch");
+    return status === 204
+      ? new Response(null, { status })
+      : new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+  }) as unknown as typeof fetch;
+}
+
+// A5 from the browser (W-1f): the API ends the sign-in and clears its cookies, the header's mark with them. Nothing
+// here can drop them, since they are HttpOnly, so signing out is done only when the API has done it.
+describe("signing out (A5)", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it("POSTs {} to /api/v1/auth/logout, with the cookies, under the lock; a 204 is signed out", async () => {
+    const log: string[] = [];
+    vi.stubGlobal("navigator", { locks: webLocks(log) });
+    const { fetcher, calls } = fake(204, null);
+    expect(await logout(fetcher)).toEqual({ ok: true });
+    expect(calls.map((c) => [c.url, c.init.method, c.init.body, c.init.credentials])).toEqual([["/api/v1/auth/logout", "POST", "{}", "same-origin"]]);
+    expect(log).toEqual(["lock mokawlon-refresh", "unlock"]);
+  });
+
+  it("waits for a refresh under way in another tab and is sent after its answer, so that answer cannot sign the person back in", async () => {
+    const log: string[] = [];
+    const locks = webLocks(log);
+    vi.stubGlobal("navigator", { locks });
+    let release!: () => void;
+    const other = locks.request(REFRESH_LOCK, {}, () => {
+      log.push("another tab's refresh under way");
+      return new Promise<void>((r) => (release = r));
+    });
+    await settle();
+    const out = logout(noted204(log, "A5"));
+    await vi.advanceTimersByTimeAsync(LOCK_HOLD_MS - 1);
+    expect(log).not.toContain("A5 sent");
+    release();
+    await other;
+    expect(await out).toEqual({ ok: true });
+    expect(log).toEqual(["lock mokawlon-refresh", "another tab's refresh under way", "unlock", "lock mokawlon-refresh", "A5 sent", "unlock"]);
+  });
+
+  it("gives this tab's own refresh up first, as asking for a code does: aborted under way, and A5 sent after", async () => {
+    const log: string[] = [];
+    vi.stubGlobal("navigator", { locks: webLocks(log) });
+    const r = heldFetch(log, "refresh");
+    const resumed = refresh(r.fetcher);
+    await settle();
+    const out = logout(noted204(log, "A5"));
+    expect(await resumed).toEqual(NO_ANSWER);
+    expect(await out).toEqual({ ok: true });
+    expect(log).toEqual(["lock mokawlon-refresh", "refresh sent", "refresh aborted", "unlock", "lock mokawlon-refresh", "A5 sent", "unlock"]);
+  });
+
+  it.each(["unauthenticated", "token_expired", "token_invalid"])("refused as %s, mk_at gone, lapsed or not verifiable while the mark lasts: refreshed once, then asked again", async (code) => {
+    const log: string[] = [];
+    vi.stubGlobal("navigator", { locks: webLocks([]) });
+    expect(await logout(scripted(log, [[401, { error: { code } }], [200, { accountId: "a-1" }], [204, null]]))).toEqual({ ok: true });
+    expect(log).toEqual(["/auth/logout 401", "/auth/refresh 200", "/auth/logout 204"]);
+  });
+
+  it("refreshes first on exactly the app's set, ApiClient's _tryRefresh, read from its declaration (the W-1 round-7 review's F1)", () => {
+    const dart = readFileSync(join(__dirname, "..", "..", "..", "..", "mobile-app/lib/data/api/api_client.dart"), "utf8");
+    const declared = /static const Set<String> _tryRefresh = <String>\{([^}]*)\};/.exec(dart);
+    expect(declared, "the app's _tryRefresh declaration moved").not.toBeNull();
+    const app = [...declared![1].matchAll(/'([^']+)'/g)].map((m) => m[1]).sort();
+    expect([...REFRESH_FIRST].sort()).toEqual(app);
+    expect(app).toEqual(["token_expired", "token_invalid", "unauthenticated"]);
+  });
+
+  it("a sign-in that had already ended is signed out, its cookies cleared by the refusal: A5's session_revoked, or the refresh's 401", async () => {
+    const log: string[] = [];
+    vi.stubGlobal("navigator", { locks: webLocks([]) });
+    expect(await logout(scripted(log, [[401, { error: { code: "session_revoked" } }]]))).toEqual({ ok: true });
+    expect(await logout(scripted(log, [[401, { error: { code: "token_expired" } }], [401, { error: { code: "session_revoked", reason: "reuse" } }]]))).toEqual({ ok: true });
+    expect(log).toEqual(["/auth/logout 401", "/auth/logout 401", "/auth/refresh 401"]);
+  });
+
+  it("anything else leaves the person signed in, and says so: no answer from A5, from the refresh or from A5 again, or another refusal", async () => {
+    const log: string[] = [];
+    vi.stubGlobal("navigator", { locks: webLocks([]) });
+    expect(await logout(scripted(log, [[0, null]]))).toEqual(NO_ANSWER);
+    expect(await logout(scripted(log, [[401, { error: { code: "token_expired" } }], [0, null]]))).toEqual(NO_ANSWER);
+    expect(await logout(scripted(log, [[401, { error: { code: "token_expired" } }], [200, { accountId: "a-1" }], [0, null]]))).toEqual(NO_ANSWER);
+    expect(await logout(scripted(log, [[503, { error: { code: "not_configured" } }]]))).toEqual({ ok: false, status: 503, error: { code: "not_configured" } });
+  });
+
+  it("holds the lock LOCK_HOLD_MS at most, as every holder does: one that never answers is aborted and reads as no answer", async () => {
+    const log: string[] = [];
+    vi.stubGlobal("navigator", { locks: webLocks(log) });
+    const s = heldFetch(log, "A5");
+    const out = logout(s.fetcher);
+    await vi.advanceTimersByTimeAsync(LOCK_HOLD_MS - 1);
+    expect(s.signal()?.aborted).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await out).toEqual(NO_ANSWER);
+    expect(log).toEqual(["lock mokawlon-refresh", "A5 sent", "A5 aborted", "unlock"]);
   });
 });

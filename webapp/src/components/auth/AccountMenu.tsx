@@ -7,6 +7,8 @@ import { AppLink as Link } from "@/components/nav/AppLink";
 import { useRouter, usePathname, useSearchParams } from "next/navigation";
 import { useState, useSyncExternalStore } from "react";
 import { dotFromCookie, nafathCookieValue } from "@/lib/nafath";
+import { builtSignIn } from "@/lib/auth/builtSignIn";
+import { SIGNED_IN_MARK, holdsSignIn } from "@/lib/auth/signedInMark";
 
 /**
  * The header's account area.
@@ -20,6 +22,18 @@ import { dotFromCookie, nafathCookieValue } from "@/lib/nafath";
  *
  * Firebase is imported lazily, on click, when signing out. That is the one
  * moment the header genuinely needs it, and by then the user has asked for it.
+ * (Its "دخول" still brings the SDK to every page a signed-out visitor opens, by
+ * another road: Next prefetches the /login it links to, and /login's modules
+ * import the SDK. See `engine.ts`.)
+ *
+ * A build for the new backend (`builtSignIn`, fixed at build) reads `mk_in`
+ * instead, the mark the API sets beside its HttpOnly tokens and clears with
+ * them (`@/lib/auth/signedInMark`), and signs out through A5 (`logout`), which
+ * ends the sign-in on the server and clears the cookies there. That build never
+ * takes the Firebase branch: its click loads A5's chunk and no Firebase code.
+ * The branch's imports still ship in this component's chunk, unrun, because
+ * the bundler tests `builtSignIn` here when the code runs instead of folding
+ * it (measured on production builds, W-1f).
  */
 
 const UID_COOKIE = "mokawlon_uid";
@@ -28,6 +42,12 @@ function readUid(): string {
   if (typeof document === "undefined") return "";
   const match = document.cookie.match(/(?:^|;\s*)mokawlon_uid=([^;]*)/);
   return match ? decodeURIComponent(match[1]) : "";
+}
+
+/** Whether this browser holds a sign-in, as the build's cookie says: `mk_in` for the new backend, else the uid. */
+function readSignedIn(): boolean {
+  if (typeof document === "undefined") return false;
+  return builtSignIn === "api" ? holdsSignIn(document.cookie) : readUid() !== "";
 }
 
 // The cookie changes only through our own sign-in/out, which reload or navigate,
@@ -60,12 +80,13 @@ export function AccountMenu() {
     () => 0,
   );
 
-  const phone = ready ? readUid() : "";
+  const signedIn = ready && readSignedIn();
   // النفاذ: unverified accounts carry a dot here, the site's answer to the
   // app's bottom-tab dot. Read from the same cookie jar as the phone — see
-  // `NAFATH_COOKIE`. Absent means unknown, and unknown draws nothing.
+  // `NAFATH_COOKIE`. Absent means unknown, and unknown draws nothing — which is
+  // every new-backend build for now: nothing there writes that cookie yet.
   const nafathDot =
-    ready && phone
+    signedIn && builtSignIn !== "api"
       ? dotFromCookie(
           nafathCookieValue(
             typeof document === "undefined" ? "" : document.cookie,
@@ -77,7 +98,7 @@ export function AccountMenu() {
   // swapping it a moment later reads as having been logged out.
   if (!ready) return <span className="w-16" aria-hidden="true" />;
 
-  if (!phone) {
+  if (!signedIn) {
     return (
       <Link
         href={`/login?next=${encodeURIComponent(search ? `${pathname}?${search}` : pathname)}`}
@@ -91,18 +112,28 @@ export function AccountMenu() {
   async function signOut() {
     setBusy(true);
     try {
-      // Lazy: the SDK is only needed to clear the browser's own Firebase
-      // session, and only at this moment.
-      const [{ getAuth, signOut: fbSignOut }, { firebaseApp }] = await Promise.all([
-        import("firebase/auth"),
-        import("@/lib/firebase/client"),
-      ]);
-      await Promise.allSettled([
-        fbSignOut(getAuth(firebaseApp)),
-        fetch("/api/session", { method: "DELETE" }),
-      ]);
-      // Belt and braces: the server clears it, this covers a failed request.
-      document.cookie = `${UID_COOKIE}=; Max-Age=0; path=/`;
+      if (builtSignIn === "api") {
+        // A5 ends the sign-in and clears the cookies on the server, the mark
+        // with them. Its cookies are HttpOnly, so if it could not do that the
+        // person is still signed in, and the button comes back for another try.
+        const { logout } = await import("@/lib/api/auth");
+        if (!(await logout()).ok) return;
+        // Belt and braces, as below: the API has cleared it already.
+        document.cookie = `${SIGNED_IN_MARK}=; Max-Age=0; path=/`;
+      } else {
+        // Lazy: the SDK is only needed to clear the browser's own Firebase
+        // session, and only at this moment.
+        const [{ getAuth, signOut: fbSignOut }, { firebaseApp }] = await Promise.all([
+          import("firebase/auth"),
+          import("@/lib/firebase/client"),
+        ]);
+        await Promise.allSettled([
+          fbSignOut(getAuth(firebaseApp)),
+          fetch("/api/session", { method: "DELETE" }),
+        ]);
+        // Belt and braces: the server clears it, this covers a failed request.
+        document.cookie = `${UID_COOKIE}=; Max-Age=0; path=/`;
+      }
       router.replace("/");
       router.refresh();
     } finally {

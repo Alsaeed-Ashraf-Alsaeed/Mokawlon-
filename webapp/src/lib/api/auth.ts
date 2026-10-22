@@ -1,7 +1,8 @@
-// منصة مقاولون — signing in on the new backend from the browser: A1, A2, A3 and refresh
+// منصة مقاولون — signing in on the new backend from the browser: A1, A2, A3, refresh, and signing out, A5
 // (`backend/api/src/auth-routes.ts`). A browser's tokens arrive as HttpOnly cookies, `mk_at` on `/` and
 // `mk_rt` on `/api/v1/auth` only, so what comes back in a body is the account's id, whether the number is
-// new, and a new number's signup ticket — never a token.
+// new, and a new number's signup ticket — never a token. Beside them comes `mk_in`, which a script can read and
+// which says only that a sign-in is held: the header's mark (`@/lib/auth/signedInMark`).
 //
 // Each answer is checked for the shape the API promises before it is believed: a 200 that is not that
 // shape (a proxy's page, a changed contract) is `internal`, never a sign-in.
@@ -123,6 +124,38 @@ export function refresh(fetcher?: typeof fetch): Promise<Refreshed> {
  */
 export function abandonRefresh(): void {
   giveUp?.abort();
+}
+
+/**
+ * The refusals of the access token after which A5 is asked once more, after one refresh: the app's set, ApiClient's
+ * _tryRefresh (mobile-app/lib/data/api/api_client.dart), held to it by a test that reads both (the W-1 round-7
+ * review's F1). `token_expired` is the clock; `token_invalid` the verifier's catch-all, a signature from a key the API
+ * no longer lists included; `unauthenticated` no `mk_at` at all. The refresh is the authority: it recovers a live
+ * sign-in and ends a dead one. Without `token_invalid`, a key rotation left «خروج» refused and doing nothing for as
+ * long as the old `mk_at` lived, fifteen minutes.
+ */
+export const REFRESH_FIRST = ["token_expired", "token_invalid", "unauthenticated"] as const;
+
+/**
+ * A5: ends this sign-in, and the API clears the browser's cookies, the header's mark with them. Under the lock, after
+ * giving up this tab's refresh, as a sign-in by code is: a refresh's answer that landed after the sign-out would sign
+ * the person straight back in (`refresh`). A5 needs a live `mk_at`, which lasts fifteen minutes while the mark lasts
+ * as long as `mk_rt`; so with none, a lapsed one, or one the API cannot verify (REFRESH_FIRST, the app's set) the
+ * sign-in is refreshed and A5 asked once more, as the app does. A sign-in that had already ended is signed out: the API's refusal cleared its
+ * cookies (`session_revoked` from A5, any 401 from the refresh). Anything else, no answer included, leaves the person
+ * signed in: the cookies are HttpOnly, so nothing here can drop them, and the button is theirs to press again.
+ */
+export async function logout(fetcher?: typeof fetch): Promise<{ ok: true } | Failed> {
+  abandonRefresh();
+  const ask = () => underLock((bounded) => apiPost<unknown>("/auth/logout", {}, bounded), fetcher);
+  let r = await ask();
+  if (!r.ok && r.status === 401 && (REFRESH_FIRST as readonly string[]).includes(r.error.code)) {
+    const renewed = await refresh(fetcher);
+    if (!renewed.ok) return renewed.status === 401 ? { ok: true } : renewed;
+    r = await ask();
+  }
+  if (!r.ok && r.status === 401 && r.error.code === "session_revoked") return { ok: true };
+  return r.ok ? { ok: true } : r;
 }
 
 /**
