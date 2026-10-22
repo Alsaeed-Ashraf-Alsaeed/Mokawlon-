@@ -2,13 +2,18 @@
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 import { test, expect } from "vitest";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import {
   composePhone,
+  validateAccountName,
   validateCity,
   validateName,
   validatePhone,
   SAUDI,
 } from "@/lib/phone";
+import { SIGN_IN_FIELDS } from "@/lib/api/messages";
+import { acceptedName } from "../../../../backend/core/src/me.ts";
 import type { Country } from "@/lib/generated/geo";
 import { CITIES } from "@/lib/generated/geo";
 
@@ -67,6 +72,45 @@ test("name validation switches only its empty message for a company", () => {
   expect(validateName("اب")).toBe("الاسم قصير جداً");
   expect(validateName("اب", true)).toBe("الاسم قصير جداً");
   expect(validateName("أحمد")).toBe(null);
+});
+
+// The new backend refuses a name with no letter or digit in it (core's acceptedName, A3 and B2). /join learnt it only
+// after the code, with the code spent and then a cooldown (the W-1 round-3 review's X2), so the form asks it first.
+const NAMES = [
+  "!!!", "...", "-_-", "   ", "\u200b\u200b\u200b", "\u200f\u200f\u200f", "😀😀😀", "!!!!!!!!!!!!",
+  "ع!!", "!a!", "علي", "Ali", "٧٧٧", "777", "مؤسسة التطبيق", "  محمد  ", "ع😀😀", "a b",
+];
+
+test("the signup's name has a letter or a digit in it, and says so in the API's own sentence (X2)", () => {
+  for (const name of ["!!!", "...", "-_-", "\u200b\u200b\u200b", "😀😀😀"]) {
+    expect(validateAccountName(name), JSON.stringify(name)).toBe(SIGN_IN_FIELDS.name);
+  }
+  expect(SIGN_IN_FIELDS.name).toBe("الاسم غير صالح، اكتبه بحروف أو أرقام");
+  for (const name of ["ع!!", "!a!", "علي", "Ali", "٧٧٧", "  محمد  "]) expect(validateAccountName(name), name).toBe(null);
+  // validateName's own refusals come first, as before.
+  expect(validateAccountName("")).toBe("برجاء إدخال الاسم");
+  expect(validateAccountName("", true)).toBe("برجاء إدخال اسم المؤسسة");
+  expect(validateAccountName("!!")).toBe("الاسم قصير جداً");
+});
+
+test("the signup's name is never looser than A3: whatever the form takes, core's acceptedName takes, and the sentence is A3's refusal", () => {
+  let taken = 0;
+  for (const name of NAMES) {
+    const form = validateAccountName(name);
+    if (form === null) {
+      taken += 1;
+      expect(acceptedName(name), JSON.stringify(name)).not.toBe(null);
+    }
+    if (form === SIGN_IN_FIELDS.name) expect(acceptedName(name), JSON.stringify(name)).toBe(null);
+  }
+  expect(taken).toBeGreaterThan(0); // CONTROL: the corpus has names the form takes
+});
+
+test("one rule in three places: the form's, core's acceptedName and the app's sign-up pages' read the same class", () => {
+  const read = (p: string) => readFileSync(join(__dirname, "..", "..", "..", "..", p), "utf8");
+  expect(read("webapp/src/lib/phone.ts")).toContain("/[\\p{L}\\p{N}]/u.test(value)");
+  expect(read("backend/core/src/me.ts")).toContain("/[\\p{L}\\p{N}]/u.test(name)");
+  expect(read("mobile-app/lib/data/account_name.dart")).toContain("RegExp(r'[\\p{L}\\p{N}]', unicode: true)");
 });
 
 test("city must match AllCities verbatim", () => {

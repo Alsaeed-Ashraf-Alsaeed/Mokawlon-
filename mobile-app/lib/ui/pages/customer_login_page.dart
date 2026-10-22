@@ -7,6 +7,7 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_styled_toast/flutter_styled_toast.dart';
 
 import '../../data.dart';
+import '../../data/account_name.dart';
 import '../../data/countries.dart';
 import '../../data/models/company_model.dart';
 import '../../logic/auth_cubit/auth_cubit.dart';
@@ -68,7 +69,7 @@ class _CustomerLoginPageState extends State<CustomerLoginPage> {
     final String value = raw.trim();
     if (value.isEmpty) return 'برجاء إدخال الاسم';
     if (value.length < 3) return 'الاسم قصير جداً';
-    return null;
+    return accountNameRefusal(value);
   }
 
   String? _validateCity(String raw) {

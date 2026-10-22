@@ -322,6 +322,13 @@ describe("the signup engine is the build's, and the form asks only it", () => {
     expect(code).toMatch(/onClick=\{\(\) => void start\(\)\}[^<]*>\s*إعادة إرسال الرمز\s*<\/button>/);
   });
 
+  it("the name is checked by the new backend's rule before the code is sent (X2)", () => {
+    const form = webapp("src/components/auth/SignupForm.tsx");
+    expect(form).toContain("const nameError = validateAccountName(name, contractor && isCompany);");
+    const validate = form.slice(form.indexOf("function validate()"), form.indexOf("async function start()"));
+    expect(validate).not.toContain("validateName(");
+  });
+
   it("a sentence to read first waits for the person, with the way on", () => {
     const form = webapp("src/components/auth/SignupForm.tsx");
     expect(form).toMatch(/if \(done\.notice\) \{\s+setSignedInNotice\(done\.notice\);\s+setStage\("signed-in"\);/);

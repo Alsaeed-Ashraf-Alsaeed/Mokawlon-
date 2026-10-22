@@ -13,6 +13,7 @@
  */
 import { COUNTRIES, type Country } from "./generated/geo";
 import { ALL_CITIES_SENTINEL } from "./cities";
+import { SIGN_IN_FIELDS } from "./api/messages";
 
 export const SAUDI: Country =
   COUNTRIES.find((c) => c.iso === "SA") ??
@@ -99,6 +100,17 @@ export function validateName(value: string, isCompany = false): string | null {
   if (!v) return isCompany ? "برجاء إدخال اسم المؤسسة" : "برجاء إدخال الاسم";
   if (v.length < 3) return "الاسم قصير جداً";
   return null;
+}
+
+/**
+ * The signup's name: validateName, then the new backend's rule past a name's length (core's `acceptedName`, which
+ * A3 and B2 apply): a letter or a digit in it, in any script, so «!!!», or zero-width characters alone, are no name.
+ * The form asks it before the code, because A3 would refuse such a name only after it, with the code spent (the W-1
+ * round-3 review's X2). The sentence is the API's own for that refusal; the app's sign-up pages ask the same
+ * (`accountNameRefusal`, mobile-app/lib/data/account_name.dart).
+ */
+export function validateAccountName(value: string, isCompany = false): string | null {
+  return validateName(value, isCompany) ?? (/[\p{L}\p{N}]/u.test(value) ? null : SIGN_IN_FIELDS.name);
 }
 
 /**

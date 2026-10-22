@@ -6,7 +6,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { AppLink as Link } from "@/components/nav/AppLink";
-import { composePhone, validateCity, validateName, validatePhone, SAUDI } from "@/lib/phone";
+import { composePhone, validateAccountName, validateCity, validatePhone, SAUDI } from "@/lib/phone";
 import { PLACES } from "@/lib/cities";
 import { PlaceCascade } from "@/components/properties/PlaceCascade";
 import { COUNTRIES, PREFERRED_ISO, type Country } from "@/lib/generated/geo";
@@ -61,7 +61,7 @@ export function SignupForm() {
   const contractor = kind === "contractor";
 
   function validate(): string | null {
-    const nameError = validateName(name, contractor && isCompany);
+    const nameError = validateAccountName(name, contractor && isCompany);
     if (nameError) return nameError;
     const cityError = validateCity(city, PLACES);
     if (cityError) return cityError;
