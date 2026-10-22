@@ -8,7 +8,7 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { filesWhere, stringValues } from "./codeScan";
+import { compiledWhere, stringValues } from "./codeScan";
 
 const src = (p: string) => readFileSync(join(__dirname, "..", "..", p), "utf8");
 
@@ -56,9 +56,10 @@ describe("the Firebase sign-in's server doors refuse in api mode", () => {
     // the parser, so it is seen however it imports (A5, the W-1 round-2 review): an import, an import() and a
     // require() each name the module in a string, so every string in the code is read, and a comment that
     // mentions it is not one. In every file the build compiles, a .js file's import() included (X4, the round-3
-    // review). Any firebase-admin module, not only its auth: the package's root has no auth in 14.3.0, but a
-    // version that brings back `admin.auth()` would open that door without a word in this diff.
-    const naming = filesWhere(join(__dirname, "..", ".."),
+    // review), and outside src every file src's code imports, and theirs: backend/core's (Z1, the round-5 review).
+    // Any firebase-admin module, not only its auth: the package's root has no auth in 14.3.0, but a version that
+    // brings back `admin.auth()` would open that door without a word in this diff.
+    const naming = compiledWhere(join(__dirname, "..", ".."),
       (f) => stringValues(f).some((v) => v === "firebase-admin" || v.startsWith("firebase-admin/")));
     expect(naming).toEqual(["lib/firebase/admin.ts"]);
   });

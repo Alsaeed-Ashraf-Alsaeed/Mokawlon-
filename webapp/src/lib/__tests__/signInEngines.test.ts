@@ -4,7 +4,7 @@
 import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { filesWhere, names } from "./codeScan";
+import { compiledWhere, names } from "./codeScan";
 import { SIGN_IN_MESSAGES } from "@/lib/api/messages";
 import { LEGAL_VERSIONS } from "@/lib/legalVersions";
 
@@ -153,8 +153,9 @@ describe("the engine is the build's", () => {
     expect(src).toContain('import { builtSignIn } from "@/lib/auth/builtSignIn";');
     expect(src).toContain('builtSignIn === "api" ? apiEngine : firebaseEngine');
     // As code, through the parser: the comments that name the literal are not readings of it. By the NAME, in every
-    // file the build compiles, so a .js reader, a destructured read or an indexed one is seen too (X4).
-    const readers = filesWhere(join(__dirname, "..", ".."), (f) => names(f).includes("MOKAWLON_BUILT_FOR_SIGN_IN"));
+    // file the build compiles, so a .js reader, a destructured read or an indexed one is seen too (X4), and so is
+    // one in a file outside src that src's code imports, however many hops out (Z1, the round-5 review).
+    const readers = compiledWhere(join(__dirname, "..", ".."), (f) => names(f).includes("MOKAWLON_BUILT_FOR_SIGN_IN"));
     expect(readers).toEqual(["instrumentation-node.ts", "lib/auth/builtSignIn.ts"]);
   });
 
