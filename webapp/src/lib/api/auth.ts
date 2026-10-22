@@ -1,0 +1,143 @@
+// منصة مقاولون — signing in on the new backend from the browser: A1, A2, A3 and refresh
+// (`backend/api/src/auth-routes.ts`). A browser's tokens arrive as HttpOnly cookies, `mk_at` on `/` and
+// `mk_rt` on `/api/v1/auth` only, so what comes back in a body is the account's id, whether the number is
+// new, and a new number's signup ticket — never a token.
+//
+// Each answer is checked for the shape the API promises before it is believed: a 200 that is not that
+// shape (a proxy's page, a changed contract) is `internal`, never a sign-in.
+import { apiPost, type ApiError } from "./client";
+
+export type Failed = { ok: false; status: number; error: ApiError };
+
+/** A2's answer: signed in (the cookies are set), or a number with no account and the ticket A3 spends. */
+export type Verified = { kind: "signed-in"; accountId: string } | { kind: "new"; signupToken: string };
+
+const unexpected = (status: number): Failed => ({ ok: false, status, error: { code: "internal" } });
+const isId = (v: unknown): v is string => typeof v === "string" && v.length > 0;
+
+/**
+ * A1: send a code. The API answers the same for every well-formed number, so nothing here says whether it has an
+ * account. Asking for one ends any resume this tab still waits on: the person is signing in by code now (`refresh`).
+ */
+export async function requestCode(phone: string, fetcher?: typeof fetch): Promise<{ ok: true } | Failed> {
+  abandonRefresh();
+  const r = await apiPost<{ expiresInSeconds?: unknown }>("/auth/otp/request", { phone }, fetcher);
+  if (!r.ok) return r;
+  return typeof r.data?.expiresInSeconds === "number" ? { ok: true } : unexpected(r.status);
+}
+
+/** A2: check the code. Only now may the browser learn whether the number has an account. Under the lock (`refresh`). */
+export async function verifyCode(phone: string, code: string, fetcher?: typeof fetch): Promise<{ ok: true; verified: Verified } | Failed> {
+  const r = await underLock((bounded) => apiPost<{ accountId?: unknown; isNew?: unknown; signupToken?: unknown }>(
+    "/auth/otp/verify", { phone, code: code.trim() }, bounded), fetcher);
+  if (!r.ok) return r;
+  const d = r.data;
+  if (d?.isNew === true && isId(d.signupToken)) return { ok: true, verified: { kind: "new", signupToken: d.signupToken } };
+  if (d?.isNew === false && isId(d.accountId)) return { ok: true, verified: { kind: "signed-in", accountId: d.accountId } };
+  return unexpected(r.status);
+}
+
+/** A3: the new number's account, from its ticket, a name and a role. Signed in when it answers. Under the lock (`refresh`). */
+export async function register(
+  signupToken: string, name: string, role: "customer" | "contractor", fetcher?: typeof fetch,
+): Promise<{ ok: true; accountId: string } | Failed> {
+  const r = await underLock((bounded) => apiPost<{ accountId?: unknown }>(
+    "/auth/register", { signupToken, name: name.trim(), role }, bounded), fetcher);
+  if (!r.ok) return r;
+  return isId(r.data?.accountId) ? { ok: true, accountId: r.data.accountId } : unexpected(r.status);
+}
+
+type Refreshed = { ok: true; accountId: string } | Failed;
+
+/** The refresh this tab has asked for and not yet heard back from, which every caller meanwhile shares. */
+let inFlight: Promise<Refreshed> | null = null;
+
+/** How this tab gives that refresh up: `abandonRefresh`, or its own bound. */
+let giveUp: AbortController | null = null;
+
+/** The Web Lock every tab of this site takes to refresh, so tabs refresh one after another, and to sign in by code. */
+export const REFRESH_LOCK = "mokawlon-refresh";
+
+/** The longest any request holds that lock before it gives up, since every refresh and sign-in in every tab waits for it. */
+export const LOCK_HOLD_MS = 15_000;
+
+/** A refresh given up reads as no answer, as a request that never got one does (`apiRequest`). */
+const GAVE_UP: Failed = { ok: false, status: 0, error: { code: "network" } };
+
+/**
+ * The next pair of cookies from `mk_rt`, which the browser sends to `/api/v1/auth` only. A sign-in /login
+ * can resume without a code; a refusal (`token_invalid`, `session_revoked`) means there is none to resume.
+ *
+ * ONE AT A TIME. The API rotates `mk_rt` on every refresh (0020's session_rotate), and forgives the same
+ * one presented twice only narrowly: within thirty seconds, as a sibling, at most three, and never on a
+ * sign-in with a live moderator elevation ("a moderator refreshes single-flight"). Anything else is reuse,
+ * which revokes the whole sign-in. React runs an effect twice in development, and two tabs open at once
+ * both resume. So the calls in a tab
+ * share one request, and the tabs take turns on one Web Lock: the next tab's request carries the cookie
+ * the last one's answer set. A browser without Web Locks still gets the first.
+ *
+ * AND NEVER ON TOP OF A SIGN-IN. The browser applies a refresh's Set-Cookie whenever its answer arrives, whether or
+ * not anything still waits for it, so an answer that came after a sign-in by code put the tab back on the account
+ * it was leaving (the W-1 round-3 review's X1: the new account at seven seconds, the old one at forty-four). So A2
+ * and A3 take the same lock, and a refresh already under way in any tab answers before they are sent. Every refresh
+ * and sign-in then waits on the lock's holder, so each holder bounds its hold (`underLock`): a request with no
+ * answer after LOCK_HOLD_MS is aborted. And a tab that asks for a code gives its own refresh up at once
+ * (`abandonRefresh`). Aborted before its answer's headers, a refresh sets no cookie; after them, it set them under
+ * the lock, before any sign-in's. Either way it reads as no answer, so nothing resumes on it. The cost is the one
+ * `@/lib/auth/resume` names: the API may have rotated `mk_rt` already, and the one the browser kept is reuse after
+ * thirty seconds. It falls only on a sign-in the person is replacing, or on one slower than the bound. A sign-in
+ * aborted by the bound reads as no answer too, and its form says so; if the API had taken the code meanwhile, the
+ * code is spent, and the person asks for another.
+ */
+export function refresh(fetcher?: typeof fetch): Promise<Refreshed> {
+  if (inFlight) return inFlight;
+  const stop = new AbortController();
+  giveUp = stop;
+  inFlight = underLock(async (bounded): Promise<Refreshed> => {
+    const r = await apiPost<{ accountId?: unknown }>("/auth/refresh", {}, bounded);
+    if (stop.signal.aborted) return GAVE_UP;
+    if (!r.ok) return r;
+    return isId(r.data?.accountId) ? { ok: true, accountId: r.data.accountId } : unexpected(r.status);
+  }, fetcher, stop)
+    .catch((e: unknown) => {
+      // Given up while it waited for the lock: the request was withdrawn and never sent.
+      if (stop.signal.aborted) return GAVE_UP;
+      throw e;
+    })
+    .finally(() => {
+      inFlight = null;
+      if (giveUp === stop) giveUp = null;
+    });
+  return inFlight;
+}
+
+/**
+ * Gives up this tab's refresh, waiting for the lock or under way: a sign-in by code has begun, so nothing is left to
+ * resume, and its answer must not land after the code's. What that costs is said at `refresh`.
+ */
+export function abandonRefresh(): void {
+  giveUp?.abort();
+}
+
+/**
+ * `send` under the site's Web Lock, handed a fetch that holds the lock LOCK_HOLD_MS at most, timed from the moment it
+ * holds it: every request that takes the lock bounds its own hold, because neither fetch nor the API gives up on its
+ * own and everything else waits behind it. `stop` gives it up sooner: still waiting, the request is withdrawn (it
+ * rejects, and `send` never runs); under way, it is aborted. A browser without Web Locks sends at once.
+ */
+async function underLock<T>(
+  send: (bounded: typeof fetch) => Promise<T>, fetcher: typeof fetch = fetch, stop = new AbortController(),
+): Promise<T> {
+  const bounded = ((input: RequestInfo | URL, init?: RequestInit) => fetcher(input, { ...init, signal: stop.signal })) as typeof fetch;
+  const work = async (): Promise<T> => {
+    const bound = setTimeout(() => stop.abort(), LOCK_HOLD_MS);
+    try {
+      return await send(bounded);
+    } finally {
+      clearTimeout(bound);
+    }
+  };
+  const locks = typeof navigator === "undefined" ? undefined : navigator.locks;
+  // Awaited: request() is typed as a promise of the callback's own promise, and settles as that one does.
+  return locks ? await locks.request(REFRESH_LOCK, { signal: stop.signal }, work) : work();
+}

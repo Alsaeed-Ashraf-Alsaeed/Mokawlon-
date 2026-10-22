@@ -1,0 +1,90 @@
+// منصة مقاولون — what a person reads when the new backend refuses a sign-in: the APP's sentences, word for
+// word (`mobile-app/lib/data/api/api_messages.dart`: kApiMessages, kApiConflictMessages, kApiFieldMessages,
+// apiMessage), for the codes the sign-in routes answer. One product, one wording: a person who signs in on the
+// phone and then in the browser must not be told two things by the same refusal. messages.test.ts reads the
+// Dart and holds every sentence here to it, and the count forms below to its own.
+//
+// By CODE, never by status: the code is the one thing a client switches on (the API's error model). A
+// conflict by its reason; a cooldown says how long, a wrong code how many tries are left, a refused field
+// which one. A code this table does not know reads as the generic line, as it does in the app.
+import type { ApiError } from "./client";
+
+export const GENERIC_MESSAGE = "حدث خطأ غير متوقع، برجاء المحاولة مرة أخرى";
+
+export const SIGN_IN_MESSAGES: Readonly<Record<string, string>> = {
+  // A1, A2 and A3: the code and the new account.
+  invalid_phone: "رقم الهاتف غير صحيح",
+  cooldown: "برجاء الانتظار قليلا قبل طلب كود جديد",
+  daily_limit: "لقد تجاوزت الحد المسموح لطلب الكود اليوم",
+  rate_limited: "محاولات كثيرة من هذا الجهاز، برجاء المحاولة لاحقا",
+  send_failed: "تعذر إرسال الكود عبر واتساب، برجاء المحاولة لاحقا",
+  channel_unavailable: "الرسائل النصية غير متاحة حالياً، اختر واتساب",
+  wrong_code: "الكود الذي أدخلته خاطئ",
+  expired: "انتهت صلاحية الرمز، اضغط «إعادة إرسال الرمز» للحصول على رمز جديد",
+  no_pending_code: "لا يوجد رمز فعال، اضغط «إعادة إرسال الرمز»",
+  invalid_code: "الكود الذي أدخلته خاطئ",
+  too_many_attempts: "تم تجاوز عدد المحاولات المسموح بها، برجاء طلب كود جديد",
+  signup_token_invalid: "انتهت صلاحية التسجيل، برجاء طلب كود جديد",
+  account_unavailable: "هذا الحساب غير متاح",
+  // The sign-in itself: refresh, and a page that needs one.
+  unauthenticated: "سجّل دخولك للمتابعة",
+  token_expired: "انتهت الجلسة، سجّل دخولك مرة أخرى",
+  token_invalid: "انتهت الجلسة، سجّل دخولك مرة أخرى",
+  session_revoked: "تم تسجيل الخروج من هذا الجهاز، سجّل دخولك مرة أخرى",
+  // A3's fields, and what any route may answer.
+  invalid: "أحد الحقول غير صحيح",
+  validation_failed: "أحد الحقول غير صحيح",
+  not_configured: "الخدمة غير متاحة حالياً",
+  unavailable: "الخدمة غير متاحة حالياً، برجاء المحاولة لاحقا",
+  not_found: "العنصر غير موجود",
+  internal: "حدث خطأ غير متوقع، برجاء المحاولة مرة أخرى",
+  network: "تعذر الاتصال بالخادم، برجاء التحقق من الإنترنت",
+};
+
+/** The reasons a `conflict` carries on these routes. */
+export const SIGN_IN_CONFLICTS: Readonly<Record<string, string>> = {
+  already_registered: "هذا الرقم مستخدم مسبقاً",
+};
+
+/**
+ * A refused field (`invalid` with `field`), in the app's words: a name with no letter or digit in it. B2 (PATCH /me)
+ * answers it; A3 does not yet, and refuses a name its schema does not take as `validation_failed`, which reads as
+ * `invalid` does. Any other field reads as `invalid`.
+ */
+export const SIGN_IN_FIELDS: Readonly<Record<string, string>> = {
+  name: "الاسم غير صالح، اكتبه بحروف أو أرقام",
+};
+
+/** «برجاء الانتظار …» for the seconds a cooldown has LEFT, in the count's own form (the app's `_secondsLeft`). */
+export function secondsLeft(n: number): string {
+  if (n <= 1) return "ثانية واحدة";
+  if (n === 2) return "ثانيتين";
+  if (n <= 10) return `${n} ثوانٍ`;
+  return `${n} ثانية`;
+}
+
+/** «تبقّت لك …» in the count's own form: none, one, two, three to ten, eleven and more (the app's `_attemptsLeft`). */
+export function attemptsLeft(n: number): string {
+  if (n <= 0) return "ولم تتبقَّ لك محاولات، اطلب كودًا جديدًا";
+  if (n === 1) return "تبقّت لك محاولة واحدة";
+  if (n === 2) return "تبقّت لك محاولتان";
+  if (n <= 10) return `تبقّت لك ${n} محاولات`;
+  return `تبقّت لك ${n} محاولة`;
+}
+
+/** The sentence for a refusal, as the app's apiMessage chooses it. */
+export function apiMessage(e: ApiError): string {
+  if (e.code === "conflict" && e.reason !== undefined && Object.hasOwn(SIGN_IN_CONFLICTS, e.reason)) {
+    return SIGN_IN_CONFLICTS[e.reason];
+  }
+  if (e.code === "cooldown" && typeof e.retryAfterSeconds === "number") {
+    return `برجاء الانتظار ${secondsLeft(e.retryAfterSeconds)} قبل طلب كود جديد`;
+  }
+  if (e.code === "wrong_code" && typeof e.attemptsRemaining === "number") {
+    return `${SIGN_IN_MESSAGES.wrong_code}، ${attemptsLeft(e.attemptsRemaining)}`;
+  }
+  if (e.code === "invalid" && typeof e.field === "string" && Object.hasOwn(SIGN_IN_FIELDS, e.field)) {
+    return SIGN_IN_FIELDS[e.field];
+  }
+  return Object.hasOwn(SIGN_IN_MESSAGES, e.code) ? SIGN_IN_MESSAGES[e.code] : GENERIC_MESSAGE;
+}

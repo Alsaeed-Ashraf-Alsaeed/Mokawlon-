@@ -4,11 +4,14 @@
 "use client";
 
 import { useRouter, useSearchParams } from "next/navigation";
-import { Suspense } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { AppLink as Link } from "@/components/nav/AppLink";
 import { PhoneOtpFlow } from "@/components/auth/PhoneOtpFlow";
 import { AuthShell } from "@/components/auth/AuthShell";
 import { safeNext } from "@/lib/safe";
+import { builtSignIn } from "@/lib/auth/builtSignIn";
+import { refresh } from "@/lib/api/auth";
+import { claimAutomaticResume, resumeSignIn, tabStorage } from "@/lib/auth/resume";
 
 /**
  * Sign in.
@@ -34,6 +37,26 @@ function LoginInner() {
   // be one encoding trick short.
   const raw = params.get("next") ?? "/me";
   const next = safeNext(raw);
+
+  // On the new backend a sign-in outlives its fifteen-minute `mk_at`: `mk_rt`, which the browser sends to
+  // /api/v1/auth only, renews it. The gate sends a visitor whose `mk_at` has lapsed here, so before asking
+  // for a code /login asks for the next pair, and with a sign-in to resume goes back where it was going:
+  // at most once a minute in a tab, and with the form shown after a few seconds whatever the refresh is
+  // doing (`@/lib/auth/resume`, which says why). Any refusal, or no answer, is the form. Firebase sign-in
+  // has no such step (`builtSignIn`, fixed at build).
+  const [resuming, setResuming] = useState(builtSignIn === "api");
+  // Decided once a visit: React runs this effect twice in development, and the second run must not read
+  // the first one's mark as a resume a moment ago.
+  const mayResume = useRef<boolean | null>(null);
+  useEffect(() => {
+    if (builtSignIn !== "api") return;
+    mayResume.current ??= claimAutomaticResume(tabStorage(), Date.now());
+    if (!mayResume.current) {
+      setResuming(false);
+      return;
+    }
+    return resumeSignIn(refresh, () => router.replace(next), () => setResuming(false));
+  }, [router, next]);
 
   return (
     <main>
@@ -63,7 +86,11 @@ function LoginInner() {
           </p>
         }
       >
-        <PhoneOtpFlow onSignedIn={() => router.replace(next)} />
+        {resuming ? (
+          <p className="text-ink-faint">جارٍ التحميل…</p>
+        ) : (
+          <PhoneOtpFlow onSignedIn={() => router.replace(next)} />
+        )}
       </AuthShell>
     </main>
   );

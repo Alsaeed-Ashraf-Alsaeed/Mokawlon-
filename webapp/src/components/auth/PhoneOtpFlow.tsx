@@ -5,40 +5,27 @@
 
 import { useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { requestOtp, verifyOtp } from "@/lib/auth/otp";
-import { signIn } from "@/lib/auth/session";
 import { composePhone, validatePhone, SAUDI } from "@/lib/phone";
 import { COUNTRIES, PREFERRED_ISO, type Country } from "@/lib/generated/geo";
 import { EASE, MEDIUM, seconds } from "@/lib/motion";
 import { BusyLabel } from "@/components/Busy";
 import { keepDigits } from "@/lib/digits";
+import { GENERIC_MESSAGE } from "@/lib/api/messages";
+import { signInEngine } from "./engine";
 
 /**
  * The two-step WhatsApp OTP: send a code, then exchange it for a session.
  *
- * Shared by every entry point that needs identity, so the copy and the failure
- * handling stay in one place. The Arabic below is the OTP *screen's* wording
- * from `otp_page.dart:288-326`, which is deliberately different from
- * `OtpApiResult.message` — the screen says more than the toast does.
- */
-
-/**
- * The OTP *screen's* wording (`otp_page.dart:288-326`), which is deliberately
- * longer than the toast copy in `OtpApiResult.message` for the same codes.
+ * Shared by every entry point that needs identity, so the screens stay in one
+ * place. The requests and the sentence for each refusal are the engine's
+ * (`./engine`): Firebase's, or the new backend's, whichever this build runs.
  *
- * Anything not listed falls through to the generic message — never to
- * "wrong code", which would burn the attempt cap on a correct code, and never
- * to a network error, which points at the one thing demonstrably working.
+ * On the new backend a third step can follow the code, the wall: the code was
+ * right and the number has no account, which A2 is the first to say (asking
+ * before the code would be an oracle over every number in the Kingdom). A name
+ * and a role make the account (A3), as on the app's wall (`signup_wall_page.dart`,
+ * whose wording this is).
  */
-const OTP_SCREEN_COPY: Record<string, string> = {
-  wrong_code: "الكود الذي أدخلته خاطئ",
-  expired: "انتهت صلاحية الكود, برجاء طلب كود جديد",
-  too_many_attempts: "تم تجاوز عدد المحاولات المسموح بها, برجاء طلب كود جديد",
-  no_pending_code: "لا يوجد كود فعال, برجاء طلب كود جديد",
-  network: "تعذر الاتصال بالخادم، برجاء التحقق من الإنترنت والمحاولة مرة أخرى",
-};
-
-const OTP_SCREEN_FALLBACK = "تعذر التحقق من الكود حالياً، برجاء المحاولة بعد قليل";
 
 const preferred = PREFERRED_ISO.map((iso) => COUNTRIES.find((c) => c.iso === iso)).filter(
   (c): c is Country => Boolean(c),
@@ -55,7 +42,10 @@ export function PhoneOtpFlow({
   const [country, setCountry] = useState<Country>(SAUDI);
   const [subscriber, setSubscriber] = useState("");
   const [code, setCode] = useState("");
-  const [stage, setStage] = useState<"phone" | "code">("phone");
+  const [stage, setStage] = useState<"phone" | "code" | "wall">("phone");
+  const [ticket, setTicket] = useState("");
+  const [name, setName] = useState("");
+  const [role, setRole] = useState<"customer" | "contractor">("customer");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -73,22 +63,17 @@ export function PhoneOtpFlow({
     setError(null);
     setNotice(null);
     try {
-      const result = await requestOtp(phone);
-      if (!result.success) {
+      const result = await signInEngine.send(phone);
+      if (!result.ok) {
         setError(result.message);
         return;
       }
       setStage("code");
       setNotice("جاري إرسال كود التحقق على رقم الهاتف، برجاء إدخاله بالأسفل فور وصوله");
     } catch {
-      // `endpoint()` throws when NEXT_PUBLIC_REQUEST_OTP_URL is unset. Without
-      // this catch that became an unhandled rejection: the spinner stopped, no
-      // message appeared, and the sign-in button was simply dead — the worst
-      // possible presentation of a deployment fault, because it looks like a
-      // bug in the user's own phone number. `QuoteRequestForm.sendCode` has had
-      // this catch all along; the two paths must not disagree about a failure
-      // they share.
-      setError("تعذر إرسال الكود، برجاء المحاولة لاحقاً");
+      // An engine answers every failure it knows as a step with its sentence; this is for one it does not,
+      // so the button is never left dead with no message (the reason the form's old catches existed).
+      setError(GENERIC_MESSAGE);
     } finally {
       setBusy(false);
     }
@@ -102,29 +87,57 @@ export function PhoneOtpFlow({
     setBusy(true);
     setError(null);
     try {
-      const result = await verifyOtp(phone, code);
-      if (!result.success) {
-        // An unrecognised server error maps to the generic message, never to
-        // "wrong code" — telling someone their correct code is wrong burns the
-        // attempt cap — and never to a network error, which points at the one
-        // thing demonstrably working.
-        setError(OTP_SCREEN_COPY[result.errorCode ?? ""] ?? OTP_SCREEN_FALLBACK);
+      const result = await signInEngine.verify(phone, code);
+      if (result.ok === false) {
+        setError(result.message);
         return;
       }
-      // A verification with no credential is not a login: the server reports
-      // success even when the token mint failed.
-      if (!(await signIn(result.token, phone))) {
-        setError("تعذر الاتصال بالخادم، برجاء التحقق من الإنترنت والمحاولة مرة أخرى");
+      if (result.ok === "wall") {
+        setTicket(result.ticket);
+        setNotice(null);
+        setStage("wall");
         return;
       }
       onSignedIn(phone);
     } catch {
-      // Same reasoning as `send`: a missing NEXT_PUBLIC_VERIFY_OTP_URL must
-      // surface as a message rather than as a button that does nothing.
-      setError(OTP_SCREEN_FALLBACK);
+      setError(GENERIC_MESSAGE);
     } finally {
       setBusy(false);
     }
+  }
+
+  async function createAccount() {
+    if (!name.trim()) {
+      setError("برجاء إدخال الاسم");
+      return;
+    }
+    if (!signInEngine.register) {
+      // Only the new backend asks for the wall, and it can answer it; this is a build that cannot.
+      setError(GENERIC_MESSAGE);
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      const result = await signInEngine.register(ticket, name, role);
+      if (!result.ok) {
+        setError(result.message);
+        return;
+      }
+      onSignedIn(phone);
+    } catch {
+      setError(GENERIC_MESSAGE);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function startOver() {
+    setStage("phone");
+    setCode("");
+    setTicket("");
+    setError(null);
+    setNotice(null);
   }
 
   return (
@@ -140,16 +153,16 @@ export function PhoneOtpFlow({
       onSubmit={(e) => {
         e.preventDefault();
         if (busy) return;
-        void (stage === "phone" ? send() : verify());
+        void (stage === "phone" ? send() : stage === "code" ? verify() : createAccount());
       }}
       className="flex flex-col gap-4"
     >
       <AnimatePresence mode="wait" initial={false}>
         <motion.div
           key={stage}
-          initial={reduced ? false : { opacity: 0, x: stage === "code" ? 24 : -24 }}
+          initial={reduced ? false : { opacity: 0, x: stage !== "phone" ? 24 : -24 }}
           animate={reduced ? undefined : { opacity: 1, x: 0 }}
-          exit={reduced ? undefined : { opacity: 0, x: stage === "code" ? -24 : 24 }}
+          exit={reduced ? undefined : { opacity: 0, x: stage !== "phone" ? -24 : 24 }}
           transition={{ duration: seconds(MEDIUM), ease: EASE.emphasized }}
         >
           {stage === "phone" ? (
@@ -201,7 +214,7 @@ export function PhoneOtpFlow({
                 </p>
               )}
             </div>
-          ) : (
+          ) : stage === "code" ? (
             <div>
               <label htmlFor="code" className="block font-semibold">
                 كود التحقق
@@ -216,16 +229,50 @@ export function PhoneOtpFlow({
                 placeholder="------"
                 className="mt-2 w-full rounded-xl border border-line bg-surface px-3 py-3.5 text-center text-2xl font-bold tracking-[0.4em] tabular-nums outline-none transition-colors duration-fast hover:border-accent/50 focus:border-accent"
               />
-              <button
-                type="button"
-                onClick={() => {
-                  setStage("phone");
-                  setCode("");
-                  setError(null);
-                  setNotice(null);
-                }}
-                className="mt-3 text-sm text-accent"
-              >
+              <button type="button" onClick={startOver} className="mt-3 text-sm text-accent">
+                تغيير الرقم
+              </button>
+            </div>
+          ) : (
+            <div>
+              {/* The app's wall (`signup_wall_page.dart`), word for word: reached only when the code was
+                  right and A2 said the number has no account. */}
+              <h2 className="font-semibold">حساب جديد</h2>
+              <p className="mt-1 text-sm text-ink-muted">
+                لا يوجد حساب على <bdi dir="ltr">{phone}</bdi>، أنشئ حسابك الآن
+              </p>
+              <label htmlFor="signup-name" className="mt-4 block font-semibold">
+                الاسم
+              </label>
+              <input
+                id="signup-name"
+                autoComplete="name"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                className="mt-2 w-full rounded-xl border border-line bg-surface px-3.5 py-3 outline-none transition-colors duration-fast hover:border-accent/50 focus:border-accent"
+              />
+              <fieldset className="mt-4">
+                <legend className="sr-only">نوع الحساب</legend>
+                <div className="grid grid-cols-2 gap-2">
+                  {([["customer", "عميل"], ["contractor", "مقاول"]] as const).map(([value, label]) => (
+                    <label
+                      key={value}
+                      className={`flex cursor-pointer items-center justify-center rounded-xl border px-3 py-3 font-semibold transition-colors duration-fast ${role === value ? "border-accent bg-accent/10 text-accent" : "border-line bg-surface hover:border-accent/50"}`}
+                    >
+                      <input
+                        type="radio"
+                        name="signup-role"
+                        value={value}
+                        checked={role === value}
+                        onChange={() => setRole(value)}
+                        className="sr-only"
+                      />
+                      {label}
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+              <button type="button" onClick={startOver} className="mt-3 text-sm text-accent">
                 تغيير الرقم
               </button>
             </div>
@@ -245,7 +292,7 @@ export function PhoneOtpFlow({
         disabled={busy}
         className="btn btn-primary disabled:opacity-60"
       >
-        <BusyLabel busy={busy}>{stage === "phone" ? "إرسال الكود" : submitLabel}</BusyLabel>
+        <BusyLabel busy={busy}>{stage === "phone" ? "إرسال الكود" : stage === "code" ? submitLabel : "إنشاء الحساب"}</BusyLabel>
       </button>
 
       {stage === "code" && (
@@ -255,7 +302,7 @@ export function PhoneOtpFlow({
           disabled={busy}
           className="text-sm text-accent disabled:opacity-60"
         >
-          إعادة إرسال الكود
+          إعادة إرسال الرمز
         </button>
       )}
     </form>
