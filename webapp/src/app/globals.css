@@ -233,10 +233,19 @@ body {
    client bundle, and cannot leave a page invisible to a reader that never runs
    our JavaScript. The only JS involved is the `key` that replays it.
 
-   `both` holds the first frame before the animation starts, so there is no
-   flash of the final position. Reduced motion is handled by the global rule
-   above, which collapses the duration — the page still changes, it simply does
-   not travel. */
+   `backwards` holds the first frame before the animation starts, so there is
+   no flash of the final position, and lets go of the last frame when it ends.
+   The last frame is the wrapper's own resting style, so letting go shows
+   nothing; holding it, as `both` did, left an identity transform on the wrapper
+   for good, and a transformed element is the containing block of every
+   `position: fixed` element inside it. The picker's full-screen view and the
+   Nafath prompt were sized to the page instead of the window: on a long page
+   the picker's «تم» sat above the window and the prompt's card below it. While
+   the animation runs the wrapper is still transformed, for --duration-slow,
+   which is why the Nafath prompt, which can open while it runs, is portalled
+   to <body>; the picker's full-screen view opens on a press, after it.
+   Reduced motion is handled by the global rule above, which collapses the
+   duration — the page still changes, it simply does not travel. */
 @keyframes page-enter {
   from {
     opacity: 0;
@@ -250,7 +259,7 @@ body {
 
 .page-enter {
   --page-travel: -40px;
-  animation: page-enter var(--duration-slow) var(--ease-emphasized) both;
+  animation: page-enter var(--duration-slow) var(--ease-emphasized) backwards;
 }
 
 /* A tapped card holds still and dims while its page loads, rather than looking
