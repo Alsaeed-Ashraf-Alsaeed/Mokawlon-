@@ -6,8 +6,9 @@
 // `signedInCookie` and `refuseFirebaseIdentity` answer is held in signInMode.test.ts; what this
 // holds is that their callers call them, first, with the arguments that make them mean it.
 import { describe, it, expect } from "vitest";
-import { readdirSync, readFileSync } from "node:fs";
-import { join, sep } from "node:path";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { filesWhere, stringValues } from "./codeScan";
 
 const src = (p: string) => readFileSync(join(__dirname, "..", "..", p), "utf8");
 
@@ -50,14 +51,15 @@ describe("the Firebase sign-in's server doors refuse in api mode", () => {
     expect(admin.match(/getAuth\(/g)).toHaveLength(1);
   });
 
-  it("no other server file reaches the Admin SDK's auth: firebase-admin/auth is imported by admin.ts alone", () => {
-    // By value, over every source file, so a new importer is seen whatever it is called (Z4).
-    const root = join(__dirname, "..", "..");
-    const importers = readdirSync(root, { recursive: true, encoding: "utf8" })
-      .filter((p) => /\.(ts|tsx)$/.test(p) && !p.includes("__tests__"))
-      .filter((p) => /from\s+["']firebase-admin\/auth["']/.test(readFileSync(join(root, p), "utf8")));
-    expect(importers.length).toBeGreaterThan(0); // CONTROL: the sweep read the tree
-    expect(importers.map((p) => p.split(sep).join("/"))).toEqual(["lib/firebase/admin.ts"]);
+  it("no other server file reaches the Admin SDK's auth: admin.ts alone names any firebase-admin module", () => {
+    // By value, over every source file, so a new importer is seen whatever it is called (Z4); and as CODE, through
+    // the parser, so it is seen however it imports (A5, the W-1 round-2 review): an import, an import() and a
+    // require() each name the module in a string, so every string in the code is read, and a comment that
+    // mentions it is not one. Any firebase-admin module, not only its auth: the package's root has no auth in
+    // 14.3.0, but a version that brings back `admin.auth()` would open that door without a word in this diff.
+    const naming = filesWhere(join(__dirname, "..", ".."),
+      (f) => stringValues(f).some((v) => v === "firebase-admin" || v.startsWith("firebase-admin/")));
+    expect(naming).toEqual(["lib/firebase/admin.ts"]);
   });
 
   it("the session route's POST refuses before it reads the body or asks the Admin SDK; its DELETE does not", () => {
