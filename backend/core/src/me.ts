@@ -182,6 +182,19 @@ export const LIMITS = {
   },
 } as const;
 
+/**
+ * A person's name, as both writers of `accounts.name` take it: B2 here, and A3's `register` (auth.ts), which took
+ * any name its schema did not refuse until the W-1 round-2 review (Y3) — `!!!`, or a zero-width space alone.
+ * Trimmed; with a letter or a digit in it, not only a length, because zero-width characters survive trim() and made
+ * an invisible name in the directory (mokawlon-a0, 14); and at most LIMITS.text.name characters counted BY CODE
+ * POINT, as the column's CHECK counts them (char_length) and as the routes' schemas do. `.length` counts UTF-16
+ * units: B2 refused a name the column takes, one with emoji in it. Null when it is not a name.
+ */
+export function acceptedName(raw: string): string | null {
+  const name = raw.trim();
+  return /[\p{L}\p{N}]/u.test(name) && [...name].length <= LIMITS.text.name ? name : null;
+}
+
 /** Account columns B2 writes, by the patch field that names each. */
 const ACCOUNT_COLUMNS: [keyof ProfilePatch, string][] = [['name', 'name'], ['aboutMe', 'about_me'], ['locale', 'locale']];
 const PROFILE_COLUMNS: [keyof NonNullable<ProfilePatch['contractor']>, string][] = [
@@ -208,10 +221,8 @@ export async function updateMe(tx: Tx, patch: ProfilePatch): Promise<PatchOutcom
   const set = (column: string, value: unknown) => { params.push(value); sets.push(`${column} = $${params.length}`); };
 
   if (patch.name !== undefined) {
-    const name = patch.name.trim();
-    // A letter or a digit, not only length: zero-width characters survive trim() and made
-    // an invisible name in the directory (mokawlon-a0, 14).
-    if (!/[\p{L}\p{N}]/u.test(name) || name.length > LIMITS.text.name) return { outcome: 'invalid', field: 'name' };
+    const name = acceptedName(patch.name);
+    if (name === null) return { outcome: 'invalid', field: 'name' };
     patch = { ...patch, name };
   }
   if (patch.aboutMe !== undefined && patch.aboutMe.length > LIMITS.text.aboutMe) return { outcome: 'invalid', field: 'aboutMe' };

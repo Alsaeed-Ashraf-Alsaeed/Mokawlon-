@@ -47,9 +47,8 @@ export const SIGN_IN_CONFLICTS: Readonly<Record<string, string>> = {
 };
 
 /**
- * A refused field (`invalid` with `field`), in the app's words: a name with no letter or digit in it. B2 (PATCH /me)
- * answers it; A3 does not yet, and refuses a name its schema does not take as `validation_failed`, which reads as
- * `invalid` does. Any other field reads as `invalid`.
+ * A refused field (`invalid` with `field`), in the app's words: a name with no letter or digit in it, which A3 (the
+ * wall's account) and B2 (PATCH /me) refuse alike, by one rule in core. Any other field reads as `invalid`.
  */
 export const SIGN_IN_FIELDS: Readonly<Record<string, string>> = {
   name: "الاسم غير صالح، اكتبه بحروف أو أرقام",

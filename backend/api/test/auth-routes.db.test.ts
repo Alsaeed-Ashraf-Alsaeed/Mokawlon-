@@ -109,6 +109,12 @@ describe('sign-in over HTTP', () => {
     const { isNew, signupToken } = a2.json();
     assert.equal(isNew, true);
 
+    // A name with no letter or digit is refused by its field, as B2 refuses it (Y3), before the ticket is read: the
+    // same ticket then makes the account.
+    for (const bad of ['!!!', '\u200b']) {
+      const refused = await post('/api/v1/auth/register', { signupToken, name: bad, role: 'contractor' });
+      assert.deepEqual([refused.statusCode, refused.json()], [400, { error: { code: 'invalid', field: 'name' } }], JSON.stringify(bad));
+    }
     const a3 = await post('/api/v1/auth/register', { signupToken, name: 'مؤسسة التطبيق', role: 'contractor' });
     assert.equal(a3.statusCode, 200);
     const me = a3.json();

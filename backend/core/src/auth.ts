@@ -18,6 +18,7 @@
 
 import { createHash, createHmac, randomBytes, randomInt, randomUUID } from 'node:crypto';
 import type { SignInTx, Tx } from './actor.ts';
+import { acceptedName } from './me.ts';
 
 export type Channel = 'whatsapp' | 'sms';
 export type Platform = 'ios' | 'android' | 'web';
@@ -239,13 +240,17 @@ export interface Registration {
  * the six characters come from: a parameter so a test can make the first one collide.
  */
 export async function register(tx: SignInTx, input: Registration, mint: () => string = randomUUID): Promise<SignedIn> {
+  // The name FIRST, before anything reads the ticket: a refused name leaves the ticket as it was, so the person
+  // corrects it and sends again. B2's rule (`acceptedName`), so the two writers of accounts.name take the same names.
+  const name = acceptedName(input.name);
+  if (name === null) throw new Error('name_invalid: a name has a letter or a digit in it, and at most 120 characters');
   const ticketHash = tokenHash(input.signupToken);
   let accountId: string | null = null;
   for (let attempt = 1; accountId === null; attempt++) {
     await tx.query('SAVEPOINT register_address');
     try {
       const { rows: [r] } = await tx.query('SELECT account_register($1, $2::party_role, $3) AS id',
-        [ticketHash, input.role, slugFor(input.name, mint())]);
+        [ticketHash, input.role, slugFor(name, mint())]);
       accountId = String(r.id);
       await tx.query('RELEASE SAVEPOINT register_address');
     } catch (err) {
@@ -254,7 +259,7 @@ export async function register(tx: SignInTx, input: Registration, mint: () => st
     }
   }
   await tx.as({ role: 'user', accountId });
-  await tx.query('UPDATE accounts SET name = $2 WHERE id = $1', [accountId, input.name]);
+  await tx.query('UPDATE accounts SET name = $2 WHERE id = $1', [accountId, name]);
   // A contractor is an account WITH a profile: the directory, the contractor's page and the
   // sitemap all join on it, so a contractor registered without one is listed nowhere.
   if (input.role === 'contractor') {

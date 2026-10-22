@@ -61,6 +61,9 @@ const ERROR = {
         attemptsRemaining: { type: 'integer' },
         retryAfterSeconds: { type: 'integer' },
         reason: { type: 'string' },
+        // Which field a refusal names (`invalid` with `field`): A3's name. Undeclared, fast-json-stringify drops it,
+        // the way it dropped `issues` below.
+        field: { type: 'string' },
         // `issues` WAS MISSING HERE, AND EVERY 400 IN THE SERVICE WAS SILENTLY LOSING IT.
         //
         // `setErrorHandler` builds `issues` from ajv's report — «/tradeIds must NOT have more
@@ -179,9 +182,11 @@ export const fail = (reply: FastifyReply, status: number, code: string, extra: R
   reply.code(status).send({ error: { code, ...extra } });
 
 /** A database refusal, by the reason the definer gave — never its message. */
-function refusal(err: unknown): { status: number; code: string; reason?: string } | null {
+function refusal(err: unknown): { status: number; code: string; reason?: string; field?: string } | null {
   const e = err as { code?: unknown; message?: unknown } | null;
   const msg = typeof e?.message === 'string' ? e.message : '';
+  // Core's, not the database's: register refuses a name before it reads the ticket (B2's rule).
+  if (msg.startsWith('name_invalid')) return { status: 400, code: 'invalid', field: 'name' };
   if (msg.startsWith('ticket_invalid')) return { status: 401, code: 'signup_token_invalid' };
   if (msg.startsWith('already_registered')) return { status: 409, code: 'conflict', reason: 'already_registered' };
   if (/a (deleted|suspended) account does not sign in/.test(msg)) return { status: 403, code: 'account_unavailable' };
@@ -392,7 +397,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRouteDeps): v
         register(tx, { signupToken: body.signupToken, role: body.role, name: body.name.trim(), device: deviceOf(req) }));
     } catch (err) {
       const known = refusal(err);
-      if (known) return fail(reply, known.status, known.code, known.reason ? { reason: known.reason } : {});
+      if (known) return fail(reply, known.status, known.code, { ...(known.reason ? { reason: known.reason } : {}), ...(known.field ? { field: known.field } : {}) });
       throw err;
     }
     return deliver(req, reply, r.auth, s, true);

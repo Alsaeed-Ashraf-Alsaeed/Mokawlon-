@@ -116,6 +116,14 @@ describe('me.ts without a route to roll it back', () => {
     for (const bad of ['\u200b\u200b', '\u200f', ' ', '...']) {
       assert.deepEqual(await as((tx) => updateMe(tx, { name: bad })), { outcome: 'invalid', field: 'name' }, JSON.stringify(bad));
     }
+    // Its length by code point, as the column counts it (Y3): a letter and 119 emoji is 120 characters, which `.length`
+    // read as 239 and refused.
+    const was = (await owner!.query('SELECT name FROM accounts WHERE id = $1', [id])).rows[0].name;
+    const long = 'ع' + '😀'.repeat(119);
+    assert.equal((await as((tx) => updateMe(tx, { name: long }))).outcome, 'updated');
+    assert.equal((await owner!.query('SELECT char_length(name) AS n FROM accounts WHERE id = $1', [id])).rows[0].n, 120);
+    assert.deepEqual(await as((tx) => updateMe(tx, { name: long + '😀' })), { outcome: 'invalid', field: 'name' });
+    assert.equal((await as((tx) => updateMe(tx, { name: was }))).outcome, 'updated');
     await owner!.query(`UPDATE accounts SET city_id = NULL, region_id = NULL, location_raw = 'حي قديم' WHERE id = $1`, [id]);
     assert.equal((await as((tx) => updateMe(tx, { cityId: 14 }))).outcome, 'updated');
     assert.deepEqual((await owner!.query('SELECT city_id, location_raw FROM accounts WHERE id = $1', [id])).rows[0], { city_id: 14, location_raw: null });
