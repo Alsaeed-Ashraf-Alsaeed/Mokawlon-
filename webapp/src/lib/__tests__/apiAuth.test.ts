@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
 import { apiGet, apiPost, apiRequest } from "../api/client";
-import { REFRESH_FIRST, REFRESH_LOCK, LOCK_HOLD_MS, abandonRefresh, logout, refresh, register, requestCode, verifyCode } from "../api/auth";
+import { REFRESH_FIRST, REFRESH_LOCK, LOCK_CHECK_MS, LOCK_HOLD_MAX_MS, LOCK_HOLD_MS, abandonRefresh, logout, refresh, register, requestCode, verifyCode } from "../api/auth";
 import { resumeSignIn, RESUME_WAIT_MS } from "../auth/resume";
 
 type Call = { url: string; init: RequestInit };
@@ -176,39 +176,54 @@ describe("refresh: one at a time", () => {
 /**
  * navigator.locks as a browser keeps one lock for every tab of a site: one holder at a time, the rest in the order
  * they asked, and a request still waiting withdrawn by its signal, which rejects it and never runs its work. Once
- * the lock is granted the signal does nothing: the work runs to its end.
+ * the lock is granted the signal does nothing: the work runs to its end. query() says who holds it and who waits,
+ * as a browser's does (W-1h): a request is pending from asking until it is granted or withdrawn.
  */
 function webLocks(log: string[]) {
   let held: Promise<void> = Promise.resolve();
+  const waiting = new Set<object>();
+  let holder: string | null = null;
   const request = vi.fn((name: string, options: { signal?: AbortSignal }, work: () => Promise<unknown>) => {
     const before = held;
     let release!: () => void;
     held = new Promise<void>((r) => (release = r));
     let granted = false;
+    const me = {};
+    waiting.add(me);
     return new Promise((resolve, reject) => {
       options.signal?.addEventListener("abort", () => {
-        if (!granted) reject(new DOMException("withdrawn", "AbortError"));
+        if (!granted) {
+          waiting.delete(me);
+          reject(new DOMException("withdrawn", "AbortError"));
+        }
       });
       void before.then(async () => {
+        waiting.delete(me);
         if (options.signal?.aborted) {
           log.push("withdrawn");
           release();
           return;
         }
         granted = true;
+        holder = name;
         log.push(`lock ${name}`);
         try {
           resolve(await work());
         } catch (e) {
           reject(e);
         } finally {
+          holder = null;
           log.push("unlock");
           release();
         }
       });
     });
   });
-  return { request };
+  const query = vi.fn(async () => ({
+    held: holder ? [{ name: holder, mode: "exclusive" }] : [],
+    pending: [...waiting].map(() => ({ name: REFRESH_LOCK, mode: "exclusive" })),
+  }));
+  return { request, query };
 }
 
 /**
@@ -488,15 +503,135 @@ describe("signing out (A5)", () => {
     expect(await logout(scripted(log, [[503, { error: { code: "not_configured" } }]]))).toEqual({ ok: false, status: 503, error: { code: "not_configured" } });
   });
 
-  it("holds the lock LOCK_HOLD_MS at most, as every holder does: one that never answers is aborted and reads as no answer", async () => {
+  it("holds the lock as every holder does: with nothing waiting behind it, one that never answers is aborted at LOCK_HOLD_MAX_MS and reads as no answer", async () => {
     const log: string[] = [];
     vi.stubGlobal("navigator", { locks: webLocks(log) });
     const s = heldFetch(log, "A5");
     const out = logout(s.fetcher);
-    await vi.advanceTimersByTimeAsync(LOCK_HOLD_MS - 1);
+    await vi.advanceTimersByTimeAsync(LOCK_HOLD_MAX_MS - 1);
     expect(s.signal()?.aborted).toBe(false);
     await vi.advanceTimersByTimeAsync(1);
     expect(await out).toEqual(NO_ANSWER);
     expect(log).toEqual(["lock mokawlon-refresh", "A5 sent", "A5 aborted", "unlock"]);
+  });
+});
+
+// The bound gives the lock up only for a request that waits for it (W-1h). Until then every holder gave up at
+// LOCK_HOLD_MS, and the W-1 round-5 review measured what that cost a single tab on a slow network: a refresh answered
+// at twenty seconds ended the sign-in, a code check spent the code, an account step made the account and left the
+// browser outside it. Now a holder gives up at LOCK_HOLD_MS only when another request waits, and alone at
+// LOCK_HOLD_MAX_MS, since neither fetch nor the API gives up on its own.
+describe("the lock's bound, for a request that waits behind the holder", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it("is fifteen seconds; a holder asks every second after that, and holds a minute at most", () => {
+    expect([LOCK_HOLD_MS, LOCK_CHECK_MS, LOCK_HOLD_MAX_MS]).toEqual([15_000, 1_000, 60_000]);
+  });
+
+  it("a refresh nothing waits behind keeps the lock past it, and its answer at twenty seconds resumes the sign-in", async () => {
+    const log: string[] = [];
+    vi.stubGlobal("navigator", { locks: webLocks(log) });
+    const r = heldFetch(log, "refresh");
+    const resumed = refresh(r.fetcher);
+    await settle();
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(r.signal()?.aborted).toBe(false);
+    r.answer(200, { accountId: "a-1" });
+    expect(await resumed).toEqual({ ok: true, accountId: "a-1" });
+    expect(log).toEqual(["lock mokawlon-refresh", "refresh sent", "refresh answered", "unlock"]);
+  });
+
+  it.each(["A2", "A3"] as const)("%s nothing waits behind keeps it too: its answer at twenty seconds is the sign-in", async (step) => {
+    const log: string[] = [];
+    vi.stubGlobal("navigator", { locks: webLocks(log) });
+    const s = heldFetch(log, step);
+    const signIn = step === "A2" ? verifyCode("p", "1", s.fetcher) : register("t".repeat(40), "حساب", "customer", { terms: "terms-x", privacy: "privacy-x" }, s.fetcher);
+    await settle();
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(s.signal()?.aborted).toBe(false);
+    s.answer(200, step === "A2" ? { accountId: "a-2", isNew: false } : { accountId: "a-2" });
+    expect(await signIn).toMatchObject({ ok: true });
+  });
+
+  it("past fifteen seconds, the holder gives the lock up within a second of another request starting to wait, which then goes", async () => {
+    const log: string[] = [];
+    vi.stubGlobal("navigator", { locks: webLocks(log) });
+    const r = heldFetch(log, "refresh");
+    const resumed = refresh(r.fetcher);
+    await settle();
+    await vi.advanceTimersByTimeAsync(LOCK_HOLD_MS + 3000);
+    expect(r.signal()?.aborted).toBe(false);
+    const signIn = verifyCode("p", "1", noted(log, "A2", 200, { accountId: "a-2", isNew: false }));
+    await vi.advanceTimersByTimeAsync(LOCK_CHECK_MS);
+    expect(r.signal()?.aborted).toBe(true);
+    expect(await resumed).toEqual(NO_ANSWER);
+    expect(await signIn).toEqual({ ok: true, verified: { kind: "signed-in", accountId: "a-2" } });
+    expect(log).toEqual(["lock mokawlon-refresh", "refresh sent", "refresh aborted", "unlock", "lock mokawlon-refresh", "A2 sent", "unlock"]);
+  });
+
+  it("a browser that cannot say who waits is read as one where somebody does: the holder gives up at fifteen seconds", async () => {
+    for (const cannot of ["query rejects", "no query"] as const) {
+      const log: string[] = [];
+      const locks = webLocks(log);
+      if (cannot === "query rejects") locks.query.mockRejectedValue(new Error("not here"));
+      vi.stubGlobal("navigator", { locks: cannot === "no query" ? { request: locks.request } : locks });
+      const r = heldFetch(log, "refresh");
+      const resumed = refresh(r.fetcher);
+      await settle();
+      await vi.advanceTimersByTimeAsync(LOCK_HOLD_MS - 1);
+      expect(r.signal()?.aborted, cannot).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(r.signal()?.aborted, cannot).toBe(true);
+      expect(await resumed, cannot).toEqual(NO_ANSWER);
+    }
+  });
+
+  it("a request waiting for another of the page's locks is not one waiting for this one: the holder keeps it", async () => {
+    const log: string[] = [];
+    const locks = webLocks(log);
+    locks.query.mockResolvedValue({ held: [{ name: REFRESH_LOCK, mode: "exclusive" }], pending: [{ name: "another-lock", mode: "exclusive" }] });
+    vi.stubGlobal("navigator", { locks });
+    const r = heldFetch(log, "refresh");
+    const resumed = refresh(r.fetcher);
+    await settle();
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(r.signal()?.aborted).toBe(false);
+    r.answer(200, { accountId: "a-1" });
+    expect(await resumed).toEqual({ ok: true, accountId: "a-1" });
+  });
+
+  it("a browser without Web Locks: nothing can wait behind a request, so only the minute bounds it", async () => {
+    const log: string[] = [];
+    vi.stubGlobal("navigator", {});
+    const r = heldFetch(log, "refresh");
+    const resumed = refresh(r.fetcher);
+    await settle();
+    await vi.advanceTimersByTimeAsync(LOCK_HOLD_MAX_MS - 1);
+    expect(r.signal()?.aborted).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(r.signal()?.aborted).toBe(true);
+    expect(await resumed).toEqual(NO_ANSWER);
+  });
+
+  it("a check answered after the request has its answer gives nothing up", async () => {
+    const log: string[] = [];
+    const locks = webLocks(log);
+    let answerQuery!: (snapshot: { held: unknown[]; pending: { name: string }[] }) => void;
+    locks.query.mockImplementation(() => new Promise((resolve) => (answerQuery = resolve)) as never);
+    vi.stubGlobal("navigator", { locks });
+    const r = heldFetch(log, "refresh");
+    const resumed = refresh(r.fetcher);
+    await settle();
+    await vi.advanceTimersByTimeAsync(LOCK_HOLD_MS);
+    expect(locks.query).toHaveBeenCalledTimes(1);
+    r.answer(200, { accountId: "a-1" });
+    expect(await resumed).toEqual({ ok: true, accountId: "a-1" });
+    answerQuery({ held: [], pending: [{ name: REFRESH_LOCK }] });
+    await settle();
+    expect(r.signal()?.aborted).toBe(false);
   });
 });

@@ -269,13 +269,15 @@ without affecting anyone.
    - The website signs visitors in on the new backend only in a build made with
      `MOKAWLON_SIGN_IN=api`, set at build and at run (the server refuses to start
      on a build made for the other). Before that build ships, the sign-in's
-     one-at-a-time lock must give a waiting request up only when another request
-     is queued behind it. Today it gives up any request after fifteen seconds,
-     and the server still acts on the request it gave up, so on a slow network,
-     with nothing queued behind the request (one tab open, the usual case), a
-     person loses the sign-in or the code, or is left signed out of the account
-     they just made, when an answer takes longer (measured in W-1's fifth review
-     round).
+     one-at-a-time lock had to give a waiting request up only when another request
+     is queued behind it, and since W-1h it does: after fifteen seconds when another
+     request waits, after a minute when none does. Until then it gave up any
+     request after fifteen seconds, and the server still acts on the request it
+     gave up, so on a slow network, with nothing queued behind the request (one tab
+     open, the usual case), a person lost the sign-in or the code, or was left
+     signed out of the account they just made, when an answer took longer
+     (measured in W-1's fifth review round). An answer slower than a minute still
+     costs that.
 6. **Firebase is kept read-only for 90 days**, then archived.
 
 ---

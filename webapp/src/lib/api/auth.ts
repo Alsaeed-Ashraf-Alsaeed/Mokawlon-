@@ -65,8 +65,17 @@ let giveUp: AbortController | null = null;
 /** The Web Lock every tab of this site takes to refresh, so tabs refresh one after another, and to sign in by code. */
 export const REFRESH_LOCK = "mokawlon-refresh";
 
-/** The longest any request holds that lock before it gives up, since every refresh and sign-in in every tab waits for it. */
+/**
+ * How long a request holds that lock before it gives up for another that waits for it: every refresh and sign-in in
+ * every tab waits behind the holder. One that nothing waits behind keeps it, up to LOCK_HOLD_MAX_MS (W-1h).
+ */
 export const LOCK_HOLD_MS = 15_000;
+
+/** The longest any request holds the lock, waited for or not: neither fetch nor the API gives up on its own. */
+export const LOCK_HOLD_MAX_MS = 60_000;
+
+/** How often a holder past LOCK_HOLD_MS asks again whether another request now waits for the lock. */
+export const LOCK_CHECK_MS = 1_000;
 
 /** A refresh given up reads as no answer, as a request that never got one does (`apiRequest`). */
 const GAVE_UP: Failed = { ok: false, status: 0, error: { code: "network" } };
@@ -88,13 +97,17 @@ const GAVE_UP: Failed = { ok: false, status: 0, error: { code: "network" } };
  * it was leaving (the W-1 round-3 review's X1: the new account at seven seconds, the old one at forty-four). So A2
  * and A3 take the same lock, and a refresh already under way in any tab answers before they are sent. Every refresh
  * and sign-in then waits on the lock's holder, so each holder bounds its hold (`underLock`): a request with no
- * answer after LOCK_HOLD_MS is aborted. And a tab that asks for a code gives its own refresh up at once
- * (`abandonRefresh`). Aborted before its answer's headers, a refresh sets no cookie; after them, it set them under
- * the lock, before any sign-in's. Either way it reads as no answer, so nothing resumes on it. The cost is the one
- * `@/lib/auth/resume` names: the API may have rotated `mk_rt` already, and the one the browser kept is reuse after
- * thirty seconds. It falls only on a sign-in the person is replacing, or on one slower than the bound. A sign-in
- * aborted by the bound reads as no answer too, and its form says so; if the API had taken the code meanwhile, the
- * code is spent, and the person asks for another.
+ * answer after LOCK_HOLD_MS is aborted if another request waits for the lock, and after LOCK_HOLD_MAX_MS if none
+ * does. And a tab that asks for a code gives its own refresh up at once (`abandonRefresh`). Aborted before its
+ * answer's headers, a refresh sets no cookie; after them, it set them under the lock, before any sign-in's. Either
+ * way it reads as no answer, so nothing resumes on it. The cost is the one `@/lib/auth/resume` names: the API may
+ * have rotated `mk_rt` already, and the one the browser kept is reuse after thirty seconds. It falls on a sign-in
+ * the person is replacing, on one slower than LOCK_HOLD_MS while another request waits, and on one slower than
+ * LOCK_HOLD_MAX_MS. A sign-in aborted by the bound reads as no answer too, and its form says so; if the API had
+ * taken the code meanwhile, the code is spent, and the person asks for another. Until W-1h every holder gave up at
+ * LOCK_HOLD_MS, waited for or not, and the W-1 round-5 review measured what that cost a single tab on a slow
+ * network: a refresh answered at twenty seconds ended the sign-in, a code check spent the code, and an account step
+ * made the account and left the browser outside it.
  */
 export function refresh(fetcher?: typeof fetch): Promise<Refreshed> {
   if (inFlight) return inFlight;
@@ -159,24 +172,51 @@ export async function logout(fetcher?: typeof fetch): Promise<{ ok: true } | Fai
 }
 
 /**
- * `send` under the site's Web Lock, handed a fetch that holds the lock LOCK_HOLD_MS at most, timed from the moment it
- * holds it: every request that takes the lock bounds its own hold, because neither fetch nor the API gives up on its
- * own and everything else waits behind it. `stop` gives it up sooner: still waiting, the request is withdrawn (it
- * rejects, and `send` never runs); under way, it is aborted. A browser without Web Locks sends at once.
+ * Whether another request waits for the lock. A browser that cannot say is read as yes, so its holder gives up at
+ * LOCK_HOLD_MS, as every holder did before W-1h.
+ */
+async function othersWait(locks: LockManager): Promise<boolean> {
+  try {
+    const { pending } = await locks.query();
+    return (pending ?? []).some((lock) => lock.name === REFRESH_LOCK);
+  } catch {
+    return true;
+  }
+}
+
+/**
+ * `send` under the site's Web Lock, handed a fetch whose hold on the lock is bounded, timed from the moment it holds
+ * it: every request that takes the lock bounds its own hold, because neither fetch nor the API gives up on its own
+ * and everything else waits behind it. From LOCK_HOLD_MS it gives the lock up as soon as another request waits for
+ * it, asking every LOCK_CHECK_MS; with none waiting it keeps it to LOCK_HOLD_MAX_MS, so a single tab on a slow
+ * network is not cut off at fifteen seconds (the W-1 round-5 review's (d)). `stop` gives it up sooner: still
+ * waiting, the request is withdrawn (it rejects, and `send` never runs); under way, it is aborted. A browser without
+ * Web Locks sends at once; no request can wait behind it, so only LOCK_HOLD_MAX_MS bounds it.
  */
 async function underLock<T>(
   send: (bounded: typeof fetch) => Promise<T>, fetcher: typeof fetch = fetch, stop = new AbortController(),
 ): Promise<T> {
   const bounded = ((input: RequestInfo | URL, init?: RequestInit) => fetcher(input, { ...init, signal: stop.signal })) as typeof fetch;
+  const locks = typeof navigator === "undefined" ? undefined : navigator.locks;
   const work = async (): Promise<T> => {
-    const bound = setTimeout(() => stop.abort(), LOCK_HOLD_MS);
+    let done = false;
+    let check: ReturnType<typeof setTimeout> | undefined;
+    const cap = setTimeout(() => stop.abort(), LOCK_HOLD_MAX_MS);
+    const ask = async (held: LockManager) => {
+      const wanted = await othersWait(held);
+      if (done) return;
+      if (wanted) stop.abort();
+      else check = setTimeout(() => void ask(held), LOCK_CHECK_MS);
+    };
+    if (locks) check = setTimeout(() => void ask(locks), LOCK_HOLD_MS);
     try {
       return await send(bounded);
     } finally {
-      clearTimeout(bound);
+      done = true;
+      clearTimeout(cap);
+      clearTimeout(check);
     }
   };
-  const locks = typeof navigator === "undefined" ? undefined : navigator.locks;
   // Awaited: request() is typed as a promise of the callback's own promise, and settles as that one does.
   return locks ? await locks.request(REFRESH_LOCK, { signal: stop.signal }, work) : work();
 }

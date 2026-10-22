@@ -17,7 +17,8 @@
 // browser never took would leave it holding a token the API reads as reuse, which ends the whole sign-in. Two things
 // do give it up (`@/lib/api/auth`, refresh): the person asking for a code, because its answer must not land on top of
 // the sign-in by code (the W-1 round-3 review's X1), and its own bound, because every sign-in waits for it. That cost
-// then falls on a sign-in the person is replacing, or on one slower than the bound.
+// then falls on a sign-in the person is replacing, or on one slower than the bound: fifteen seconds while another
+// request waits for the lock, a minute while none does (W-1h).
 
 /** The shortest time between two automatic resumes in one tab. */
 export const RESUME_EVERY_MS = 60_000;

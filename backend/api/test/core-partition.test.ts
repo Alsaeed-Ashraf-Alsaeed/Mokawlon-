@@ -195,10 +195,17 @@ describe('each module sits where the partition rule puts it', () => {
     // (`db.query(SQL)`), a config object (`db.query({ text })`) and a pool of the
     // website's own all passed it (`mokawlon-3e`, three mutants). The website calls
     // core's reads, which take the connection; it has no reason to call `.query(` at
-    // all, and one reason to import `pg`: opening the pool.
-    const calls = web.filter((f) => /\.query\(/.test(code(readFileSync(f, 'utf8'))))
-      .map((f) => f.split('/webapp/')[1]);
+    // all, and one reason to import `pg`: opening the pool. One `.query(` is no
+    // database's, declared here with its count, so a statement added beside it is
+    // still seen: the browser's Web Locks API, which the sign-in asks who waits for its
+    // lock (`navigator.locks.query()`, W-1h).
+    const NOT_SQL = new Map([['src/lib/api/auth.ts', 1]]);
+    const counts = new Map(web.map((f) => [f.split('/webapp/')[1], (code(readFileSync(f, 'utf8')).match(/\.query\(/g) ?? []).length]));
+    const calls = [...counts].filter(([f, n]) => n > (NOT_SQL.get(f) ?? 0)).map(([f]) => f);
     assert.deepEqual(calls, [], 'a .query( call in the website — call a read in backend/core instead');
+    for (const [f, n] of NOT_SQL) assert.equal(counts.get(f), n, `${f}: its declared .query( calls moved — update NOT_SQL, or move the call`);
+    assert.match(code(readFileSync(join(WEB_SRC, 'lib/api/auth.ts'), 'utf8')), /= await locks\.query\(\);/,
+      'the declared .query( in lib/api/auth.ts is no longer the Web Locks API\'s');
     const pgImports = web.filter((f) => /from\s+['"]pg['"]|require\(\s*['"]pg['"]\s*\)|import\(\s*['"]pg['"]\s*\)/
       .test(code(readFileSync(f, 'utf8')))).map((f) => f.split('/webapp/')[1]);
     assert.deepEqual(pgImports, ['src/lib/postgres/reader.ts'],
