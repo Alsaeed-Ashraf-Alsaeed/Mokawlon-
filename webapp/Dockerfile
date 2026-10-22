@@ -145,6 +145,7 @@ ENV MOKAWLON_PUBLIC_READS=$MOKAWLON_PUBLIC_READS
 # into the server and the browser bundles as MOKAWLON_BUILT_FOR_SIGN_IN, so a page knows it
 # without a request; the server refuses to start in another mode, so pass the same value to
 # the container at run. `api` needs MOKAWLON_PUBLIC_READS=postgres, here and at run.
+# Before a build for visitors sets `api`: docs/BACKEND.md's cutover list says what comes first.
 ARG MOKAWLON_SIGN_IN=firebase
 ENV MOKAWLON_SIGN_IN=$MOKAWLON_SIGN_IN
 # A PER-BUILD VALUE THE PRERENDER STEP USES, so a rebuild reads the database again.

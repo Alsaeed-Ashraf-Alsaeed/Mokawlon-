@@ -2,13 +2,15 @@
 
 ## Answered on 22 October 2026
 
-Two items, put to you in conversation while building the website's sign-in on the new backend (W-1). Neither is
-live: the new backend is not deployed.
+Four items, put to you in conversation while building the website's sign-in on the new backend (W-1), the last
+two while the reviewer audited T-1. None is live: the new backend is not deployed.
 
 | item | your answer | what happens |
 |---|---|---|
 | the 13 region entries (الرياض، مكة، المدينة …): the new backend refused each as a person's or a listing's city, though both apps offer them as cities and migrated accounts hold them | **"Accept all 13"** | built in SEAT-1: every write takes a region entry as a city; the filters are unchanged. |
 | the new-account step after the code (the wall), in the app and on the site, which asked for no acceptance of the terms while every other sign-up asks «الموافقة على الشروط»; and nothing recorded an acceptance anywhere | **"Ask there too"** | built in T-1: every sign-up on the new backend asks for the terms and the privacy policy, each text a link, and the account is made with both acceptances recorded, each with its version and date. The app's checkbox now names the privacy policy too, as the site's already did, which answers item 6 below. |
+| an old app build that still shows the previous terms or privacy text, so its sign-up sends that text's version | **"Refuse, ask to update"** | as built in T-1: the account is not made (A3 refuses it as `legal_changed`) and the app asks to be updated. So a change to either text ships as one release: the new version published, a new app build with app_config's min_build raised, and the website deployed with the same texts, or older app builds, and the site until it is deployed, can sign nobody up. |
+| which acceptances the new backend records | **"New accounts only"** | as built in T-1: an acceptance is recorded when an account is made. Accounts that exist already, every account brought over from Firebase included, hold none, and an existing number ticking the box on /join or the app's sign-up pages records nothing. |
 
 ## Answered on 13 and 14 October 2026
 

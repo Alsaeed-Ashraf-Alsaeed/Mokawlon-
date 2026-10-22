@@ -266,6 +266,16 @@ without affecting anyone.
      the switch>"}`. Phones still on the old app keep getting notifications for
      30 days after it, then stop (your decision, 23 Sep 2026). Left unset, they
      get none at all. Phones signed in on the new app are not affected either way.
+   - The website signs visitors in on the new backend only in a build made with
+     `MOKAWLON_SIGN_IN=api`, set at build and at run (the server refuses to start
+     on a build made for the other). Before that build ships, the sign-in's
+     one-at-a-time lock must give a waiting request up only when another request
+     is queued behind it. Today it gives up any request after fifteen seconds,
+     and the server still acts on the request it gave up, so on a slow network,
+     with nothing queued behind the request (one tab open, the usual case), a
+     person loses the sign-in or the code, or is left signed out of the account
+     they just made, when an answer takes longer (measured in W-1's fifth review
+     round).
 6. **Firebase is kept read-only for 90 days**, then archived.
 
 ---
