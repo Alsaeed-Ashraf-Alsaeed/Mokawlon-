@@ -37,8 +37,8 @@ import {
 } from "firebase/storage";
 import { storage } from "@/lib/firebase/client";
 
-/** The rules accept `image/*` only, so anything else fails at the bucket. */
-export const ACCEPTED = "image/jpeg,image/png,image/webp,image/gif";
+/** The rules accept `image/*` only, so anything else fails at the bucket (`./imageAccept`, the constant alone). */
+export { ACCEPTED } from "./imageAccept";
 
 /**
  * The longest edge kept on upload.

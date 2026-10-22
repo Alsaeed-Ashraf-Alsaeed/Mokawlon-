@@ -166,7 +166,7 @@ export type ApiBuild = { readonly src: string };
  * there is read by its spelling as the build's own (the W-1 round-9 review's F1). With one binding, every reference to
  * the name is that import.
  */
-function readsBuiltSignIn(path: string, src: string): boolean {
+export function readsBuiltSignIn(path: string, src: string): boolean {
   const want = resolveFrom(src, path, "@/lib/auth/builtSignIn");
   if (want === null) return false;
   let imported = false;

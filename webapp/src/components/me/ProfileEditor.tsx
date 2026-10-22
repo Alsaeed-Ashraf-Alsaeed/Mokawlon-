@@ -4,8 +4,6 @@
 "use client";
 
 import { useState } from "react";
-import { doc, updateDoc } from "firebase/firestore";
-import { db } from "@/lib/firebase/client";
 import { PLACES } from "@/lib/cities";
 import { PlaceCascade } from "@/components/properties/PlaceCascade";
 import { TRADES } from "@/lib/generated/services";
@@ -14,7 +12,9 @@ import { completenessOf } from "@/lib/models/completeness";
 import { userFromJson, type UserModel } from "@/lib/models/user";
 import { Reveal } from "@/components/motion/Reveal";
 import { BusyLabel } from "@/components/Busy";
-import { ACCEPTED, uploadPublicImage } from "@/lib/uploadImage";
+import { ACCEPTED } from "@/lib/imageAccept";
+import { builtSignIn } from "@/lib/auth/builtSignIn";
+import { loadProfileEngine } from "./profileChoice";
 import { safeImageUrl } from "@/lib/safe";
 
 /**
@@ -77,6 +77,8 @@ export function ProfileEditor({ initial }: { initial: Record<string, unknown> })
     setPhotoBusy(true);
     setError(null);
     try {
+      // Loaded when a photo is picked: it brings Firebase's storage SDK, which no other part of this form needs.
+      const { uploadPublicImage } = await import("@/lib/uploadImage");
       const { url } = await uploadPublicImage(file);
       setImageUrl(url);
     } catch {
@@ -97,26 +99,24 @@ export function ProfileEditor({ initial }: { initial: Record<string, unknown> })
     setError(null);
     setSaved(false);
     try {
-      await updateDoc(doc(db, "users", user.phone), {
-        name: name.trim(),
-        location: location.trim(),
-        aboutMe: aboutMe.trim(),
-        hourlyRate: hourlyRate.trim(),
+      // What a save sends, and what a refusal says, is the build's engine's (`./profileChoice`): Firebase's
+      // `users` document, or the new backend's PATCH /me and PUT /me/services.
+      const engine = await loadProfileEngine();
+      const result = await engine.save({
+        phone: user.phone,
+        name,
+        location,
+        aboutMe,
+        hourlyRate,
         isAvailable,
         services,
         imageUrl,
+        contractor: !user.wasCustomer,
       });
-      setSaved(true);
-    } catch (e) {
-      // permission-denied here is almost always a shape the rules refuse — a
-      // field too long, a value of the wrong type — or a session that has
-      // expired. Both are actionable, so say which rather than "went wrong".
-      const code = (e as { code?: string }).code ?? "";
-      setError(
-        code === "permission-denied"
-          ? "تعذر الحفظ: تأكد من صحة البيانات وأنك مسجل الدخول بهذا الرقم"
-          : "تعذر الحفظ، برجاء المحاولة مرة أخرى",
-      );
+      if (result.ok) setSaved(true);
+      else setError(result.message);
+    } catch {
+      setError("تعذر الحفظ، برجاء المحاولة مرة أخرى");
     } finally {
       setBusy(false);
     }
@@ -178,6 +178,9 @@ export function ProfileEditor({ initial }: { initial: Record<string, unknown> })
             browser was told their profile was incomplete and shown no control
             that could complete it. `isString('imageUrl', 800)` has always let
             the owner author it; only the site was missing. */}
+        {/* Not in a build for the new backend yet: its photo goes up through the API's uploads, wired in its own
+            batch (W-2d), and this picker uploads to Firebase's storage. The rest of the form is the same there. */}
+        {builtSignIn !== "api" && (
         <Field label="الصورة">
           <div className="flex items-center gap-3">
             {imageUrl ? (
@@ -214,6 +217,7 @@ export function ProfileEditor({ initial }: { initial: Record<string, unknown> })
             </div>
           </div>
         </Field>
+        )}
 
         <Field label={isCompany ? "اسم المنشأة" : "الاسم"}>
           <input

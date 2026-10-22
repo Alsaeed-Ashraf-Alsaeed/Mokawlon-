@@ -4,9 +4,11 @@
 import { redirect } from "next/navigation";
 import { AppLink as Link } from "@/components/nav/AppLink";
 import { currentPhone } from "@/lib/auth/server";
+import { currentMe } from "@/lib/auth/account";
+import { signInFrom } from "@/lib/auth/signInMode";
 import { adminDb } from "@/lib/firebase/admin";
 import { NafathBanner, NafathPrompt } from "@/components/me/NafathNotice";
-import { GATE_OFF, badgeFrom, gateFrom } from "@/lib/nafath";
+import { GATE_OFF, badgeFrom, gateFrom, type NafathGate } from "@/lib/nafath";
 import { ProfileEditor } from "@/components/me/ProfileEditor";
 import { Empty, MeShell } from "@/components/me/MeShell";
 
@@ -21,26 +23,21 @@ import { Empty, MeShell } from "@/components/me/MeShell";
  */
 export const dynamic = "force-dynamic";
 
-export default async function ProfilePage() {
+/** What the profile shows, from whichever sign-in this build runs. */
+interface Profile {
+  /** The account in the shape the editor reads (`userFromJson`): Firebase's `users` document, or the same fields. */
+  data: Record<string, unknown>;
+  phone: string;
+  nafathVerified: boolean;
+  nafathGate: NafathGate;
+}
+
+async function firebaseProfile(): Promise<Profile | "no-account" | null> {
   const phone = await currentPhone();
-  if (!phone) redirect("/login?next=%2Fme%2Fprofile");
+  if (!phone) return null;
 
   const snap = await adminDb().collection("users").doc(phone).get();
-
-  if (!snap.exists) {
-    return (
-      <MeShell title="ملفي">
-        <Empty
-          text="سجّلت الدخول برقم ليس له حساب بعد."
-          cta={
-            <Link href="/join" className="btn btn-primary">
-              إنشاء حساب
-            </Link>
-          }
-        />
-      </MeShell>
-    );
-  }
+  if (!snap.exists) return "no-account";
 
   // Plain JSON only: a Firestore Timestamp cannot cross the server/client
   // boundary, and nothing on this form needs one.
@@ -56,7 +53,58 @@ export default async function ProfilePage() {
   const gateSnap = nafathVerified
     ? null
     : await adminDb().doc("config/nafath").get().catch(() => null);
-  const nafathGate = gateSnap?.exists ? gateFrom(gateSnap.data()) : GATE_OFF;
+  return {
+    data,
+    phone,
+    nafathVerified,
+    nafathGate: gateSnap?.exists ? gateFrom(gateSnap.data()) : GATE_OFF,
+  };
+}
+
+/**
+ * The same on the new backend (W-2b): the account and the نفاذ gate in one read as the signed-in visitor
+ * (`currentMe`, core's readMe), handed to the editor as the fields it reads. A contractor is an account with a
+ * contractor profile, which is also what B2 asks before it takes the contractor's fields. The company's
+ * commercial registration is not in the account's view, so the name's label is «الاسم» here.
+ */
+async function apiProfile(): Promise<Profile | null> {
+  const found = await currentMe();
+  if (!found) return null;
+  const { me, gate } = found;
+  const data: Record<string, unknown> = {
+    phone: me.phone ?? "",
+    name: me.name,
+    location: me.city?.name ?? "",
+    aboutMe: me.aboutMe,
+    imageUrl: me.imageUrl,
+    wasCustomer: me.contractor === null,
+    hourlyRate: me.contractor?.hourlyRateText ?? "",
+    isAvailable: me.contractor?.isAvailable ?? true,
+    services: me.contractor?.trades.map((t) => t.label) ?? [],
+  };
+  return { data, phone: me.phone ?? "", nafathVerified: me.nafathVerified, nafathGate: gate };
+}
+
+export default async function ProfilePage() {
+  const profile = signInFrom(process.env) === "api" ? await apiProfile() : await firebaseProfile();
+  if (!profile) redirect("/login?next=%2Fme%2Fprofile");
+
+  if (profile === "no-account") {
+    return (
+      <MeShell title="ملفي">
+        <Empty
+          text="سجّلت الدخول برقم ليس له حساب بعد."
+          cta={
+            <Link href="/join" className="btn btn-primary">
+              إنشاء حساب
+            </Link>
+          }
+        />
+      </MeShell>
+    );
+  }
+
+  const { data, phone, nafathVerified, nafathGate } = profile;
 
   return (
     <MeShell

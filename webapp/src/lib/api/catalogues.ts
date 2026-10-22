@@ -51,16 +51,36 @@ export async function cityIdFor(name: string, fetcher?: typeof fetch): Promise<n
   return (await places(fetcher))?.get(wanted) ?? null;
 }
 
-/** The ids of the trades labelled `labels` (each trimmed), in order, each once; unknown labels are left out. */
-export async function tradeIdsFor(labels: readonly string[], fetcher?: typeof fetch): Promise<number[]> {
+/** The ids of the labels the catalogue knows, in order, each once, and how many it did not; null with no catalogue. */
+async function lookUpTrades(labels: readonly string[], fetcher?: typeof fetch): Promise<{ ids: number[]; unknown: number } | null> {
   const names = await trades(fetcher);
-  if (!names) return [];
+  if (!names) return null;
   const ids: number[] = [];
+  let unknown = 0;
   for (const label of labels) {
     const id = names.get(label.trim());
-    if (id !== undefined && !ids.includes(id)) ids.push(id);
+    if (id === undefined) unknown++;
+    else if (!ids.includes(id)) ids.push(id);
   }
-  return ids;
+  return { ids, unknown };
+}
+
+/**
+ * The ids of the trades labelled `labels` (each trimmed), in order, each once; unknown labels are left out, and no
+ * catalogue is none: the sign-up's best effort (W-1), which promises no trade.
+ */
+export async function tradeIdsFor(labels: readonly string[], fetcher?: typeof fetch): Promise<number[]> {
+  return (await lookUpTrades(labels, fetcher))?.ids ?? [];
+}
+
+/**
+ * Every label's id, each once, in order — or null when the catalogue cannot be read, or does not know a label: for a
+ * write that REPLACES the list (the profile's B3, W-2b), where tradeIdsFor's [] would read as "no trades chosen", and
+ * a label left out as a trade removed, each under «تم الحفظ» (the W-2b review's F2).
+ */
+export async function knownTradeIds(labels: readonly string[], fetcher?: typeof fetch): Promise<number[] | null> {
+  const found = await lookUpTrades(labels, fetcher);
+  return found && found.unknown === 0 ? found.ids : null;
 }
 
 /** For the tests: forget what was fetched. */

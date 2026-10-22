@@ -199,6 +199,21 @@ describe("the catalogues, matched as the app matches them", () => {
     expect(calls).toHaveLength(3);
   });
 
+  it("with no catalogue of trades the signup's lookup is none, and the profile's is null: B3 replaces the list, so an unread catalogue must not read as none chosen", async () => {
+    const { knownTradeIds, tradeIdsFor } = await import("@/lib/api/catalogues");
+    api({ "GET /api/v1/trades": [503, null] });
+    expect(await tradeIdsFor(["سباكة"])).toEqual([]);
+    expect(await knownTradeIds(["سباكة"])).toBeNull();
+  });
+
+  it("with a catalogue that does not know a label the signup's lookup leaves it out, and the profile's is null: a label left out of a list B3 replaces is a trade removed (the W-2b review's F2)", async () => {
+    const { knownTradeIds, tradeIdsFor } = await import("@/lib/api/catalogues");
+    api({ "GET /api/v1/trades": [200, TRADES] });
+    expect(await tradeIdsFor(["سباكة", "Plumbing"])).toEqual([3]);
+    expect(await knownTradeIds(["سباكة", "Plumbing"])).toBeNull();
+    expect(await knownTradeIds(["نجارة", " سباكة", "نجارة"])).toEqual([5, 3]);
+  });
+
   it("a row that is not a catalogue row is skipped, and the rest still serve", async () => {
     const { cityIdFor } = await import("@/lib/api/catalogues");
     api({ "GET /api/v1/places": [200, { cities: [{ id: "10", name: "الرياض" }, { id: 10.5, name: "جدة" }, null, { id: 12, name: 7 }, { id: 13, name: "تبوك" }] }] });
