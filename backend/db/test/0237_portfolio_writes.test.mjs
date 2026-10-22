@@ -231,7 +231,7 @@ describe('0237 the portfolio', () => {
     await db.query('DELETE FROM contractor_portfolio WHERE account_id = $1', [other]);
   });
 
-  test('0238: the same picture twice is an outcome, and a REGION is not a city', async () => {
+  test('0238: the same picture twice is an outcome; a city the catalogue does not hold is refused, and a region\'s own entry is a city (0334)', async () => {
     const pic = await picture(me);
     assert.equal((await add(me, [pic.id])).outcome, 'added');
     // `UNIQUE (account_id, image_url)` used to surface as a 500 on the second call.
@@ -241,11 +241,14 @@ describe('0237 the portfolio', () => {
     const fresh = await picture(me);
     assert.equal((await add(me, [fresh.id, pic.id])).outcome, 'already_used');
     assert.equal((await mine(me)).length, before, 'part of a refused call was published');
-    // `cities` holds the thirteen regions too, and a region filed as a city is a project the
-    // gallery filters under something nobody lives in.
-    const region = (await db.query('SELECT id FROM cities WHERE is_region ORDER BY id LIMIT 1')).rows[0].id;
+    // A city the catalogue does not hold is refused. A region's own entry is a city (the owner, 22
+    // October 2026; 0334): it is the region's seat, and the project is filed under it.
     const away = await picture(me);
-    assert.equal((await add(me, [away.id], { cityId: region })).outcome, 'unknown_city');
+    assert.equal((await add(me, [away.id], { cityId: 32000 })).outcome, 'unknown_city');
+    const region = (await db.query('SELECT id FROM cities WHERE is_region ORDER BY id LIMIT 1')).rows[0].id;
+    const seat = await picture(me);
+    assert.equal((await add(me, [seat.id], { cityId: region })).outcome, 'added');
+    assert.equal((await mine(me)).find((p) => p.upload_id === seat.id)?.city_id, region, 'the project was not filed under the region entry');
   });
 
   test('the app writes none of it in a grant, and the declaration says so', async () => {

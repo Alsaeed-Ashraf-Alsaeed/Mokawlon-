@@ -78,7 +78,8 @@ before(async () => {
     pool = new pg.Pool({ connectionString: CONN.replace('mokawlon_owner', 'mokawlon_app') });
     await pool.query('SELECT 1');
     await clean();
-    // A real city, NOT a region: `cities` holds the thirteen regions too.
+    // An ordinary city. A region's own entry is a city too (0334), but a board asked for its name reads the
+    // whole region; regionEntryWithADistrict() below takes one on purpose.
     city = Number((await owner.query('SELECT id FROM cities WHERE NOT is_region ORDER BY id LIMIT 1')).rows[0].id);
     const first = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
     const id = (await owner.query(
@@ -241,10 +242,10 @@ describe('publishing a listing (H4, H9)', () => {
     assert.deepEqual([noType.statusCode, noType.json().error.reason], [409, 'unknown_category']);
     const noOffer = await post(app, { ...base, offerType: 'nothingLikeThis' });
     assert.deepEqual([noOffer.statusCode, noOffer.json().error.reason], [409, 'unknown_offer']);
-    // A REGION is not a city, and a district must belong to the city named.
-    const region = Number((await owner!.query('SELECT id FROM cities WHERE is_region ORDER BY id LIMIT 1')).rows[0].id);
-    const asRegion = await post(app, { ...base, cityId: region });
-    assert.deepEqual([asRegion.statusCode, asRegion.json().error.reason], [409, 'unknown_city']);
+    // A city the catalogue does not hold. (A region's own entry IS a city, the owner, 22 October 2026: see
+    // "a region's own entry is a city" below.) And a district must belong to the city named.
+    const unknownCity = await post(app, { ...base, cityId: 32000 });
+    assert.deepEqual([unknownCity.statusCode, unknownCity.json().error.reason], [409, 'unknown_city']);
     // Somebody else's picture is not the caller's to publish.
     // A finished picture belonging to somebody else. The key is made unique per run: a
     // fixed one collides with the row a previous run left behind, and the test then fails
@@ -790,5 +791,46 @@ describe('the seller\'s own listing, whole — and a queue one seller cannot pap
       await owner!.query('DELETE FROM accounts WHERE id = $1', [big]);
       await owner!.query('DELETE FROM rate_limits WHERE key = $1', [big]);
     }
+  });
+});
+
+/** A region's own entry that has districts, with one of them: «الرياض» and its 112 are the first in the seeds. */
+async function regionEntryWithADistrict(): Promise<{ id: number; region: number; district: number }> {
+  const { rows: [r] } = await owner!.query(
+    `SELECT c.id, c.region_id, (SELECT d.id FROM districts d WHERE d.city_id = c.id ORDER BY d.id LIMIT 1) AS district
+       FROM cities c WHERE c.is_region AND EXISTS (SELECT 1 FROM districts d WHERE d.city_id = c.id) ORDER BY c.id LIMIT 1`);
+  assert.ok(r?.district, 'the seeds hold no region entry with districts, so this measures nothing'); // CONTROL
+  return { id: Number(r.id), region: Number(r.region_id), district: Number(r.district) };
+}
+
+describe("a region's own entry is a city (the owner, 22 October 2026)", () => {
+  // Both apps' pickers offer each region's entry as its seat city, the old data holds it, and districts hang
+  // off it (254 of 612). Every write refused it until 0334; now it is a place like any other city.
+  test('posted in one, with one of its districts, the place is that entry, its region and the district', async (t) => {
+    if (needDb(t)) return;
+    const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
+    const seat = await regionEntryWithADistrict();
+    const made = await post(app, { title: 'أسمنت مقاوم للكبريتات', categoryKey: 'cement', offerType: 'sale', uploadIds: [await uploaded(app)], cityId: seat.id, districtId: seat.district });
+    assert.equal(made.statusCode, 200, JSON.stringify(made.json()));
+    const row = (await owner!.query('SELECT city_id, region_id, district_id FROM listings WHERE id = $1', [made.json().id])).rows[0];
+    assert.deepEqual([Number(row.city_id), Number(row.region_id), Number(row.district_id)], [seat.id, seat.region, seat.district]);
+    await app.close();
+  });
+
+  test('and an edit may move a listing into one: the edit checks its place on its own, so it is held on its own', async (t) => {
+    if (needDb(t)) return;
+    const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
+    const seat = await regionEntryWithADistrict();
+    const { id } = (await post(app, {
+      title: 'أسمنت مقاوم للكبريتات', categoryKey: 'cement', offerType: 'sale', uploadIds: [await uploaded(app)], cityId: city,
+    })).json();
+    const edited = await app.inject({ method: 'PUT', url: `/api/v1/listings/${id}`, payload: {
+      title: 'أسمنت مقاوم للكبريتات', categoryKey: 'cement', offerType: 'sale', uploadIds: [await uploaded(app)],
+      cityId: seat.id, districtId: seat.district,
+    }, headers: me.headers });
+    assert.equal(edited.statusCode, 200, JSON.stringify(edited.json()));
+    const row = (await owner!.query('SELECT city_id, region_id, district_id FROM listings WHERE id = $1', [id])).rows[0];
+    assert.deepEqual([Number(row.city_id), Number(row.region_id), Number(row.district_id)], [seat.id, seat.region, seat.district]);
+    await app.close();
   });
 });

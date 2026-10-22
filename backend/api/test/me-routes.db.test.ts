@@ -142,7 +142,6 @@ describe('the account\'s own row over HTTP (14)', () => {
       [{ name: 'لا يُحفظ', contractor: { website: 'javascript:alert(1)' } }, 'website'],
       [{ name: 'لا يُحفظ', contractor: { website: 'https://user:pw@example.com' } }, 'website'],
       [{ name: 'لا يُحفظ', contractor: { whatsappPhone: 'not a phone' } }, 'whatsappPhone'],
-      [{ name: 'لا يُحفظ', cityId: REGION_ROW }, 'cityId'],
       [{ name: 'لا يُحفظ', cityId: 32000 }, 'cityId'],
       [{ name: '   ' }, 'name'],
       [{ contractor: { minProjectValue: 30, maxProjectValue: 20 } }, 'maxProjectValue'],
@@ -165,6 +164,11 @@ describe('the account\'s own row over HTTP (14)', () => {
       { id: '01890a5d-ac96-774b-bcce-b30209a00001' }, {}, { contractor: { ratingAvg: 5 } }, { contractor: {} }]) {
       assert.equal((await patch(bad)).statusCode, 400, JSON.stringify(bad));
     }
+    // A region's own entry is a city (the owner, 22 October 2026): «الرياض» is the region and its seat city in
+    // one row, and the account takes it, with its region. It was refused here, as a region, until then.
+    const seat = await patch({ cityId: REGION_ROW });
+    assert.equal(seat.statusCode, 200, JSON.stringify(seat.json()));
+    assert.deepEqual([seat.json().city, seat.json().regionId], [{ id: REGION_ROW, name: 'الرياض' }, 1]);
 
     // B3: in order, the first leads; replaced whole; an unknown trade keeps the old list.
     const put = (tradeIds: unknown) => app.inject({ method: 'PUT', url: '/api/v1/me/services', payload: { tradeIds }, headers: b.headers });

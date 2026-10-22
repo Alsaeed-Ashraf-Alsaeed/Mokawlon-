@@ -66,12 +66,13 @@ interface Checked { cityId: number | null; regionId: number | null; tradeIds: nu
 
 /** Everything a create and an edit ask in common, in one place and in one order. */
 async function check(tx: Queryer, draft: AdDraft): Promise<Checked | { refusal: Refusal }> {
-  // A place is a real city with its own region, and a district of that city. `city_id` and
+  // A place is a city of the catalogue, a region's own entry included (the owner, 22 October 2026: it is
+  // the region's seat, as both apps' pickers offer it), and a district of that city. `city_id` and
   // `region_id` are a composite foreign key, so the region is read rather than asked for.
   let cityId: number | null = null, regionId: number | null = null;
   if (draft.cityId !== undefined && draft.cityId !== null) {
     const { rows: [city] } = await tx.query(
-      'SELECT region_id FROM cities WHERE id = $1 AND NOT is_region', [draft.cityId]);
+      'SELECT region_id FROM cities WHERE id = $1', [draft.cityId]);
     if (!city) return { refusal: 'unknown_city' };
     cityId = draft.cityId; regionId = Number(city.region_id);
   }

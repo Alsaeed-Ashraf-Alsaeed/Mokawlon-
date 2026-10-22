@@ -80,11 +80,12 @@ interface Checked {
 }
 
 async function check(tx: Queryer, draft: RequestDraft): Promise<Checked | { refusal: Refusal }> {
-  // A place is a real city with its own region, and a district of that city.
+  // A place is a city of the catalogue, a region's own entry included (the owner, 22 October 2026: it is
+  // the region's seat, as both apps' pickers offer it), and a district of that city.
   let cityId: number | null = null, regionId: number | null = null;
   if (draft.cityId !== undefined && draft.cityId !== null) {
     const { rows: [city] } = await tx.query(
-      'SELECT region_id FROM cities WHERE id = $1 AND NOT is_region', [draft.cityId]);
+      'SELECT region_id FROM cities WHERE id = $1', [draft.cityId]);
     if (!city) return { refusal: 'unknown_city' };
     cityId = draft.cityId; regionId = Number(city.region_id);
   }

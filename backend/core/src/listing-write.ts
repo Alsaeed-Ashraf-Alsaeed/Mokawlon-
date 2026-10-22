@@ -12,7 +12,8 @@
 //   * a published listing needs a photograph unless it is `wanted` (the deferred photo
 //     floor), which is why the row and its pictures go in ONE transaction;
 //   * the category and the offer must agree (0239), the unit must be one the category sells
-//     in, and the place must be a real city with its own region and district.
+//     in, and the place must be a city of the catalogue (a region's own entry included: its seat)
+//     with its region and district.
 //
 // What it does decide is what a client may say at all. Two rules are worth naming:
 //   * THE OFFER GROUP IS DERIVED, never accepted. `(offer_type, offer_group)` is a composite
@@ -131,12 +132,13 @@ export async function createListing(
     if (!u) return { outcome: 'unknown_unit' };
   }
 
-  // A place is a real city with its own region, and a district of that city. `city_id` and
+  // A place is a city of the catalogue, a region's own entry included (the owner, 22 October 2026: it is
+  // the region's seat, as both apps' pickers offer it), and a district of that city. `city_id` and
   // `region_id` are a composite foreign key, so the region is read rather than asked for.
   let cityId: number | null = null, regionId: number | null = null;
   if (draft.cityId !== undefined && draft.cityId !== null) {
     const { rows: [city] } = await tx.query(
-      'SELECT region_id FROM cities WHERE id = $1 AND NOT is_region', [draft.cityId]);
+      'SELECT region_id FROM cities WHERE id = $1', [draft.cityId]);
     if (!city) return { outcome: 'unknown_city' };
     cityId = draft.cityId; regionId = Number(city.region_id);
   }
@@ -270,7 +272,7 @@ export async function editListing(
   let cityId: number | null = null, regionId: number | null = null;
   if (draft.cityId !== undefined && draft.cityId !== null) {
     const { rows: [city] } = await tx.query(
-      'SELECT region_id FROM cities WHERE id = $1 AND NOT is_region', [draft.cityId]);
+      'SELECT region_id FROM cities WHERE id = $1', [draft.cityId]);
     if (!city) return { outcome: 'unknown_city' };
     cityId = draft.cityId; regionId = Number(city.region_id);
   }

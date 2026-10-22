@@ -16,8 +16,8 @@
 //   * an advertisement whose licence has lapsed is refused, on create (0247) as on
 //     reactivation (0080);
 //   * نفاذ, where `app_config` says it is required, is `trg_property_nafath` (0245 attached it);
-//   * the property type and the offer must agree (0245), and the place must be a real city
-//     with its own region and district;
+//   * the property type and the offer must agree (0245), and the place must be a city of the
+//     catalogue (a region's own entry included: its seat) with its region and district;
 //   * a published advertisement needs THREE photographs unless it is `wanted` — a deferred
 //     constraint trigger, which is why the row and its pictures go in ONE transaction.
 //
@@ -146,12 +146,13 @@ async function check(tx: Queryer, draft: PropertyDraft): Promise<Checked | { ref
     [draft.propertyType, draft.offerType]);
   if (!pair) return { refusal: 'offer_not_for_type' };
 
-  // A place is a real city with its own region, and a district of that city. `city_id` and
+  // A place is a city of the catalogue, a region's own entry included (the owner, 22 October 2026: it is
+  // the region's seat, as both apps' pickers offer it), and a district of that city. `city_id` and
   // `region_id` are a composite foreign key, so the region is read rather than asked for.
   let cityId: number | null = null, regionId: number | null = null;
   if (draft.cityId !== undefined && draft.cityId !== null) {
     const { rows: [city] } = await tx.query(
-      'SELECT region_id FROM cities WHERE id = $1 AND NOT is_region', [draft.cityId]);
+      'SELECT region_id FROM cities WHERE id = $1', [draft.cityId]);
     if (!city) return { refusal: 'unknown_city' };
     cityId = draft.cityId; regionId = Number(city.region_id);
   }

@@ -54,13 +54,24 @@ describe('me.ts without a route to roll it back', () => {
     for (const [patch, field] of [
       [{ name: 'لا', contractor: { website: 'ftp://example.com' } }, 'website'],
       [{ name: 'لا', aboutMe: 'لا', contractor: { contactPhone: 'x' } }, 'contactPhone'],
-      [{ name: 'لا', cityId: 1 }, 'cityId'],
+      [{ name: 'لا', cityId: 32000 }, 'cityId'],
     ] as const) {
       assert.deepEqual(await as((tx) => updateMe(tx, patch)), { outcome: 'invalid', field }, JSON.stringify(patch));
       assert.equal(await nameNow(), 'الأصل', `${field}: the valid half was written`);
     }
     assert.deepEqual(await as((tx) => updateMe(tx, { name: 'الجديد', contractor: { teamSize: 3 } })), { outcome: 'updated' });
     assert.equal(await nameNow(), 'الجديد');
+  });
+
+  test("a region's own entry is a city: «الرياض», the region and its seat city in one row, is taken with its region", async (t) => {
+    if (needDb(t)) return;
+    // The owner, 22 October 2026: both apps' pickers offer it as a city and the old data holds it; this very
+    // case (cityId 1) was the refusal above until then.
+    const { rows: [riyadh] } = await owner!.query("SELECT id, region_id, is_region FROM cities WHERE name_ar = 'الرياض'");
+    assert.equal(riyadh.is_region, true, 'the row is not a region entry, so this measures nothing'); // CONTROL
+    assert.deepEqual(await as((tx) => updateMe(tx, { cityId: Number(riyadh.id) })), { outcome: 'updated' });
+    const me = await as((tx) => readMe(tx));
+    assert.deepEqual([me?.city, me?.regionId], [{ id: Number(riyadh.id), name: 'الرياض' }, Number(riyadh.region_id)]);
   });
 
   test('trades replace whole, the first leads, and an unknown one leaves the list as it was', async (t) => {

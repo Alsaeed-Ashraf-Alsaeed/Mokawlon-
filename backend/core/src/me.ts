@@ -229,7 +229,9 @@ export async function updateMe(tx: Tx, patch: ProfilePatch): Promise<PatchOutcom
   for (const [field, column] of ACCOUNT_COLUMNS) if (patch[field] !== undefined) set(column, patch[field]);
   if (patch.cityId !== undefined) {
     if (patch.cityId === null) { set('city_id', null); set('region_id', null); } else {
-      const { rows: [c] } = await tx.query('SELECT region_id FROM cities WHERE id = $1 AND NOT is_region', [patch.cityId]);
+      // Any city of the catalogue, a region's own entry included: it is the region's seat city, which both
+      // apps' pickers offer and the old data holds (the owner, 22 October 2026).
+      const { rows: [c] } = await tx.query('SELECT region_id FROM cities WHERE id = $1', [patch.cityId]);
       if (!c) return { outcome: 'invalid', field: 'cityId' };
       set('city_id', patch.cityId); set('region_id', c.region_id);
       // A chosen city replaces a typed place the loader kept (a CHECK allows one or the other).
