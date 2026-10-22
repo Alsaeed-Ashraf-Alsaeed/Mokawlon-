@@ -125,9 +125,14 @@ export function compiledFiles(src: string): Map<string, number> {
  * export, all-inline-type included, which is erased; and an import() inside a function `onDemand` names, the nearest
  * named function around it deciding (a callback has no name of its own), which the caller declares runs only when
  * asked. A specifier that is not a literal is "(computed)", so a road the walk cannot follow is seen, not dropped.
+ *
+ * With `build`, what a build for the new backend loads on demand as well: a declared function's import() is followed
+ * unless it sits on the Firebase side of a test of the build (builtSide), since asked, it runs; the form that fetches
+ * its engine on opening and «خروج» load what is on their api side in that build (the W-1g-b guard).
  */
-export function staticSpecifiers(path: string, onDemand: ReadonlySet<string> = new Set()): string[] {
+export function staticSpecifiers(path: string, onDemand: ReadonlySet<string> = new Set(), build?: ApiBuild): string[] {
   const found: string[] = [];
+  const built = build !== undefined && readsBuiltSignIn(path, build.src);
   const typeOnly = (clause: ts.NamedImportBindings | ts.NamedExportBindings | undefined) =>
     clause !== undefined && (ts.isNamedImports(clause) || ts.isNamedExports(clause)) && clause.elements.length > 0 && clause.elements.every((e) => e.isTypeOnly);
   const literal = (node: ts.Node | undefined): string =>
@@ -143,10 +148,67 @@ export function staticSpecifiers(path: string, onDemand: ReadonlySet<string> = n
     } else if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === "require") {
       found.push(literal(node.arguments[0]));
     } else if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) {
-      if (!onDemand.has(enclosingName(node))) found.push(literal(node.arguments[0]));
+      const asked = onDemand.has(enclosingName(node));
+      if (!asked || (build !== undefined && (!built || builtSide(node) !== "firebase"))) found.push(literal(node.arguments[0]));
     }
   });
   return found;
+}
+
+/** A build for the new backend: `src` holds lib/auth/builtSignIn, its one reading of the build's mode (W-1c). */
+export type ApiBuild = { readonly src: string };
+
+/**
+ * Whether the file reads the build's mode by builtSignIn alone: the name is bound once in it, by an import, not renamed,
+ * of the module that src's lib/auth/builtSignIn resolves to. A file where anything else is named builtSignIn — a
+ * parameter, a variable (destructured or not), a function, a class, a catch clause, another import, or a property,
+ * which this does not tell from a binding and counts the same — has no test of the build the walk reads, since a shadow
+ * there is read by its spelling as the build's own (the W-1 round-9 review's F1). With one binding, every reference to
+ * the name is that import.
+ */
+function readsBuiltSignIn(path: string, src: string): boolean {
+  const want = resolveFrom(src, path, "@/lib/auth/builtSignIn");
+  if (want === null) return false;
+  let imported = false;
+  let other = 0;
+  each(path, (node) => {
+    if (!ts.isIdentifier(node) || node.text !== "builtSignIn" || (node.parent as ts.NamedDeclaration).name !== node) return;
+    const owner = node.parent;
+    const spec = ts.isImportSpecifier(owner) && !owner.propertyName ? owner.parent.parent.parent.moduleSpecifier : undefined;
+    if (spec !== undefined && ts.isStringLiteral(spec) && resolveFrom(src, path, spec.text) === want) imported = true;
+    else other++;
+  });
+  return imported && other === 0;
+}
+
+/**
+ * Which build runs `node`, by the nearest test of the build around it — a conditional's or an if's, `builtSignIn ===
+ * "api"` or `!==`, either way round: "api" on its api side, "firebase" on the other, "both" under none. Any other test
+ * is no test, so what sits under it counts in both builds: a spelling this does not read makes the walk follow more,
+ * never less. (The test's own condition holds no import(): read, it is a name and a literal.)
+ */
+function builtSide(node: ts.Node): "api" | "firebase" | "both" {
+  for (let child: ts.Node = node, n = node.parent; n; child = n, n = n.parent) {
+    let test: ts.Expression, yes: ts.Node;
+    if (ts.isConditionalExpression(n)) [test, yes] = [n.condition, n.whenTrue];
+    else if (ts.isIfStatement(n)) [test, yes] = [n.expression, n.thenStatement];
+    else continue;
+    const api = apiTest(test);
+    if (api !== null) return (child === yes) === api ? "api" : "firebase";
+  }
+  return "both";
+}
+
+/** true for `builtSignIn === "api"`, false for `!==`, either way round, in parentheses or not; null for any other test. */
+function apiTest(test: ts.Expression): boolean | null {
+  let e = test;
+  while (ts.isParenthesizedExpression(e)) e = e.expression;
+  if (!ts.isBinaryExpression(e)) return null;
+  const op = e.operatorToken.kind;
+  if (op !== ts.SyntaxKind.EqualsEqualsEqualsToken && op !== ts.SyntaxKind.ExclamationEqualsEqualsToken) return null;
+  const name = (x: ts.Expression) => ts.isIdentifier(x) && x.text === "builtSignIn";
+  const api = (x: ts.Expression) => ts.isStringLiteral(x) && x.text === "api";
+  return (name(e.left) && api(e.right)) || (api(e.left) && name(e.right)) ? op === ts.SyntaxKind.EqualsEqualsEqualsToken : null;
 }
 
 /** What staticSpecifiers reads a specifier that is not a literal as: a road nobody can follow, kept in sight. */
@@ -170,15 +232,16 @@ function enclosingName(node: ts.Node): string {
  * and every package, each with a file that imports it. `onDemand` declares, per file (relative to `src`), the functions
  * whose import()s run only when asked; every other import() is followed, so one added anywhere in the reach is seen
  * until somebody declares it (the round-8 verification's R2). The entries are the caller's: for a page, routeEntries
- * lists what Next loads with it.
+ * lists what Next loads with it. With `build` "api", the declared functions' api sides are followed too: what a build
+ * for the new backend loads, with the page and when asked (staticSpecifiers), its builtSignIn src's.
  */
-export function staticReach(src: string, entries: string[], onDemand: Readonly<Record<string, readonly string[]>> = {}): { files: string[]; packages: Map<string, string> } {
+export function staticReach(src: string, entries: string[], onDemand: Readonly<Record<string, readonly string[]>> = {}, build?: "api"): { files: string[]; packages: Map<string, string> } {
   const seen = new Set(entries.map((e) => join(src, e)));
   const queue = [...seen];
   const packages = new Map<string, string>();
   for (let i = 0; i < queue.length; i++) {
     const file = queue[i];
-    for (const spec of staticSpecifiers(file, new Set(onDemand[relative(src, file).split(sep).join("/")] ?? []))) {
+    for (const spec of staticSpecifiers(file, new Set(onDemand[relative(src, file).split(sep).join("/")] ?? []), build === "api" ? { src } : undefined)) {
       if (spec === COMPUTED || (!spec.startsWith(".") && !spec.startsWith("@/"))) {
         if (!packages.has(spec)) packages.set(spec, relative(src, file).split(sep).join("/"));
         continue;

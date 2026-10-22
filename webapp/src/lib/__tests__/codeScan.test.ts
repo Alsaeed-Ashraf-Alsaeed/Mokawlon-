@@ -6,7 +6,7 @@
 import { afterAll, beforeAll, describe, it, expect } from "vitest";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, relative, sep } from "node:path";
+import { dirname, join, relative, sep } from "node:path";
 import { COMPILED, COMPUTED, compiledFiles, compiledWhere, filesWhere, names, ROUTE_CONVENTIONS, routeEntries, sourceFiles, staticReach, stringValues } from "./codeScan";
 
 const MARK = "MOKAWLON_SCAN_MARK";
@@ -189,6 +189,92 @@ describe("codeScan's static walk: what loads with an entry, every import() inclu
     expect(declared(["Component"])).toEqual(expect.arrayContaining(["asked.ts", "lazy.ts", "top.ts"]));
     // The declaration is per file: another file's function of that name is not this one.
     expect(staticReach(loads, ["entry.ts"], { "value.ts": ["onClick"] }).files).toContain("asked.ts");
+  });
+});
+
+// A declared function's import()s in a build for the new backend (W-1g-b): each file holds the build's own test in
+// one spelling, or a test that is not the build's, and each import() a module of its own. The build's builtSignIn is
+// lib/auth/builtSignIn here; other/ holds a module whose path only ends the same way.
+const IMPORTED = `import { builtSignIn } from "@/lib/auth/builtSignIn";\nexport const keep = builtSignIn;\n`;
+const BUILDS: Record<string, string> = {
+  "lib/auth/builtSignIn.ts": `export const builtSignIn = "api" as string;\nexport const other = "api" as string;`,
+  "chooser.ts": [
+    `import { builtSignIn } from "@/lib/auth/builtSignIn";`,
+    `export function load() { return builtSignIn === "api" ? import("./api-side") : import("./firebase-side"); }`,
+    `export async function press() {`,
+    `  if ("api" !== builtSignIn) { await import("./firebase-press"); } else { await import("./api-press"); }`,
+    `  await import("./always");`,
+    `}`,
+    `export function loose(mode: string) { return mode === "api" ? import("./loose-api") : import("./loose-other"); }`,
+    `export function joined() { return builtSignIn === "api" && import("./joined"); }`,
+    `export function wrapped() { return (builtSignIn === "api") ? import("./paren-api") : import("./paren-firebase"); }`,
+    `export function named() { return builtSignIn === "firebase" ? import("./named-firebase") : import("./named-other"); }`,
+  ].join("\n"),
+  "relative.ts": `import { builtSignIn } from "./lib/auth/builtSignIn";\nexport function load() { return builtSignIn === "api" ? import("./relative-api") : import("./relative-firebase"); }`,
+  "shadowed.ts": `const builtSignIn = "api" as string;\nexport function load() { return builtSignIn === "api" ? import("./shadow-api") : import("./shadow-firebase"); }`,
+  "renamed.ts": `import { other as builtSignIn } from "@/lib/auth/builtSignIn";\nexport function load() { return builtSignIn === "api" ? import("./renamed-api") : import("./renamed-firebase"); }`,
+  "elsewhere.ts": `import { builtSignIn } from "./not-the-build";\nexport function load() { return builtSignIn === "api" ? import("./elsewhere-api") : import("./elsewhere-firebase"); }`,
+  // The W-1 round-9 review's F1: with the import present, each of these binds the name again, and its test is the
+  // shadow's, not the build's.
+  "param.ts": IMPORTED + `export function load(builtSignIn: string) { return builtSignIn === "api" ? import("./param-api") : import("./param-firebase"); }`,
+  "inner.ts": IMPORTED + `export function load() { const builtSignIn: string = "firebase"; return builtSignIn === "api" ? import("./inner-api") : import("./inner-firebase"); }`,
+  "destructured.ts": IMPORTED + `export function load({ builtSignIn }: { builtSignIn: string }) { return builtSignIn === "api" ? import("./destructured-api") : import("./destructured-firebase"); }`,
+  "block.ts": IMPORTED + `export function load(on: boolean) { if (on) { let builtSignIn = "firebase"; return builtSignIn === "api" ? import("./block-api") : import("./block-firebase"); } return null; }`,
+  "caught.ts": IMPORTED + `export function load() { try { throw "firebase"; } catch (builtSignIn) { return builtSignIn === "api" ? import("./caught-api") : import("./caught-firebase"); } }`,
+  "other/lib/auth/builtSignIn.ts": `export const builtSignIn = "api" as string;`,
+  "other/suffix.ts": `import { builtSignIn } from "./lib/auth/builtSignIn";\nexport function load() { return builtSignIn === "api" ? import("./suffix-api") : import("./suffix-firebase"); }`,
+  ...Object.fromEntries(
+    ["api-side", "firebase-side", "firebase-press", "api-press", "always", "loose-api", "loose-other", "joined", "shadow-api", "shadow-firebase", "renamed-api", "renamed-firebase",
+      "elsewhere-api", "elsewhere-firebase", "paren-api", "paren-firebase", "named-firebase", "named-other", "relative-api", "relative-firebase",
+      "param-api", "param-firebase", "inner-api", "inner-firebase", "destructured-api", "destructured-firebase", "block-api", "block-firebase",
+      "caught-api", "caught-firebase", "other/suffix-api", "other/suffix-firebase"]
+      .map((name) => [`${name}.ts`, "export default 1;"]),
+  ),
+};
+let builds: string;
+beforeAll(() => {
+  builds = mkdtempSync(join(tmpdir(), "mokawlon-codescan-builds-"));
+  for (const [path, text] of Object.entries(BUILDS)) {
+    mkdirSync(dirname(join(builds, path)), { recursive: true });
+    writeFileSync(join(builds, path), text);
+  }
+});
+afterAll(() => rmSync(builds, { recursive: true, force: true }));
+// And a source holding no lib/auth/builtSignIn: nothing there is the build's test.
+const BARE: Record<string, string> = {
+  "chooser.ts": `import { builtSignIn } from "@/lib/auth/builtSignIn";\nexport function load() { return builtSignIn === "api" ? import("./bare-api") : import("./bare-firebase"); }`,
+  "bare-api.ts": "export default 1;",
+  "bare-firebase.ts": "export default 1;",
+};
+let bare: string;
+beforeAll(() => {
+  bare = mkdtempSync(join(tmpdir(), "mokawlon-codescan-bare-"));
+  for (const [path, text] of Object.entries(BARE)) writeFileSync(join(bare, path), text);
+});
+afterAll(() => rmSync(bare, { recursive: true, force: true }));
+
+describe("codeScan's static walk for a build for the new backend: a declared function's import()s on its api side (W-1g-b)", () => {
+  it("followed on the api side of builtSignIn's test, `===` or `!==`, either way round, in parentheses or not, and under none; left out on its Firebase side alone; a test of another name or value, or of a builtSignIn renamed, not imported, imported from another module, or bound again in the file, is no test", () => {
+    const declared = {
+      "chooser.ts": ["load", "press", "loose", "joined", "wrapped", "named"],
+      ...Object.fromEntries(["relative.ts", "shadowed.ts", "renamed.ts", "elsewhere.ts", "param.ts", "inner.ts", "destructured.ts", "block.ts", "caught.ts", "other/suffix.ts"].map((f) => [f, ["load"]])),
+    };
+    const entries = Object.keys(declared);
+    expect(staticReach(builds, entries, declared, "api").files).toEqual([
+      "always.ts", "api-press.ts", "api-side.ts", "block-api.ts", "block-firebase.ts", "block.ts", "caught-api.ts", "caught-firebase.ts",
+      "caught.ts", "chooser.ts", "destructured-api.ts", "destructured-firebase.ts", "destructured.ts", "elsewhere-api.ts",
+      "elsewhere-firebase.ts", "elsewhere.ts", "inner-api.ts", "inner-firebase.ts", "inner.ts", "joined.ts", "lib/auth/builtSignIn.ts",
+      "loose-api.ts", "loose-other.ts", "named-firebase.ts", "named-other.ts", "other/lib/auth/builtSignIn.ts", "other/suffix-api.ts",
+      "other/suffix-firebase.ts", "other/suffix.ts", "param-api.ts", "param-firebase.ts", "param.ts", "paren-api.ts", "relative-api.ts",
+      "relative.ts", "renamed-api.ts", "renamed-firebase.ts", "renamed.ts", "shadow-api.ts", "shadow-firebase.ts", "shadowed.ts",
+    ]);
+    // In a source with no builtSignIn of its own, an import of one that resolves to nothing reads nothing.
+    expect(staticReach(bare, ["chooser.ts"], { "chooser.ts": ["load"] }, "api").files).toEqual(["bare-api.ts", "bare-firebase.ts", "chooser.ts"]);
+    // Without the build, a declared function's import()s are not followed at all, as before.
+    expect(staticReach(builds, entries, declared).files).toEqual([
+      "block.ts", "caught.ts", "chooser.ts", "destructured.ts", "elsewhere.ts", "inner.ts", "lib/auth/builtSignIn.ts",
+      "other/lib/auth/builtSignIn.ts", "other/suffix.ts", "param.ts", "relative.ts", "renamed.ts", "shadowed.ts",
+    ]);
   });
 });
 

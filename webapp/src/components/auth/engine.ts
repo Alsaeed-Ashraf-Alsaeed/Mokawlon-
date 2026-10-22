@@ -14,7 +14,8 @@
 // boundaries, not-found pages and the rest of its conventions on the page's path from the root, and the client
 // instrumentation file (codeScan's routeEntries, read from the directory) — by what loads with each file: its
 // imports, its require()s and its import()s, every one but those inside a function the test declares on demand,
-// loadSignInEngine here among them (codeScan's staticSpecifiers).
+// loadSignInEngine here among them (codeScan's staticSpecifiers); and, for a build for the new backend, those too on
+// their api side, the API engine this loader fetches there (W-1g-b).
 //
 // Until W-1g this module imported both: every build's /login downloaded both engines, Firebase's auth SDK and
 // Firestore's (W-1d), and so did every page a signed-out visitor opened, because the header's «دخول» links to

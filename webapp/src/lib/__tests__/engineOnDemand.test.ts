@@ -1,7 +1,8 @@
 // منصة مقاولون — the sign-in's and the signup's engines load when their form asks for them (W-1g): nothing Next loads
 // with /login or /join — the page, and the layouts, error boundaries and the rest of its conventions on the page's
 // path from the root, which every page shares — reaches Firebase, in either build, but by the form's own fetch; so
-// neither those pages' own chunks nor a prefetch of them carries it. Measured before this: every build's /login
+// neither those pages' own chunks nor a prefetch of them carries it. In a build for the new backend that fetch, and
+// «خروج»'s, carry none either (W-1g-b). Measured before this: every build's /login
 // downloaded both engines and Firebase's auth SDK, and so did every page a signed-out visitor opened, because the
 // header's «دخول» links to /login and Next prefetches /login's chunks (W-1d, W-1f). What a page downloads is wider
 // than its own chunks: a link prefetched once it scrolls into view brings its page's, and the footer's to /complaints
@@ -20,7 +21,8 @@ const isFirebase = (spec: string) => spec === "firebase" || spec.startsWith("fir
  * other import() the walk meets is followed, at a module's top level and in a mount-time effect alike (the round-8
  * verification's R2), so a new one is seen until it is declared here; the map's loader is followed too, since what it
  * loads is Mapbox, not Firebase. A declaration excuses a function wherever it is called (R3), so who may call each is
- * pinned below.
+ * pinned below; and it excuses whatever the function loads, the build's own engine with the other, so what each loads
+ * in a build for the new backend is walked as well (W-1g-b).
  */
 const ON_DEMAND: Record<string, string[]> = {
   "components/auth/engine.ts": ["loadSignInEngine"],
@@ -43,6 +45,31 @@ describe("no static road to Firebase", () => {
       }
     }
     expect([...staticReach(SRC, routeEntries(SRC, "/login")).packages.keys()].filter(isFirebase)).toContain("firebase/auth");
+  });
+
+  it("nor, in a build for the new backend, from what its forms fetch when they open and «خروج» when it is pressed: each declared function followed on its api side, its Firebase side alone left out (W-1g-b)", () => {
+    for (const route of ["/login", "/join", "/", "/contractors"]) {
+      const { packages } = staticReach(SRC, routeEntries(SRC, route), ON_DEMAND, "api");
+      expect([...packages].filter(([spec]) => isFirebase(spec) || spec === COMPUTED), route).toEqual([]);
+    }
+    // CONTROL: what the build adds to each declared function's file is its api side, exactly, so the silence above is
+    // the api sides' and not a walk that skipped them; the Firebase side is the rest of its import()s.
+    const apiSide: Record<string, string[]> = {
+      "components/auth/engine.ts": ["./apiEngine"],
+      "components/auth/signupChoice.ts": ["./apiSignupEngine"],
+      "components/auth/AccountMenu.tsx": ["@/lib/api/auth"],
+    };
+    expect(Object.keys(apiSide).sort()).toEqual(Object.keys(ON_DEMAND).sort());
+    for (const [file, api] of Object.entries(apiSide)) {
+      const asked = staticSpecifiers(join(SRC, file), new Set(ON_DEMAND[file]), { src: SRC });
+      const added = [...asked];
+      for (const spec of staticSpecifiers(join(SRC, file), new Set(ON_DEMAND[file]))) {
+        const at = added.indexOf(spec);
+        expect(at, `${file}: ${spec}`).toBeGreaterThanOrEqual(0);
+        added.splice(at, 1);
+      }
+      expect(added, file).toEqual(api);
+    }
   });
 
   it("and the walk sees one where it is: its entries are read from app/, each Firebase engine imports Firebase, and the pages reach their forms and choosers", () => {
