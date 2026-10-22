@@ -138,3 +138,9 @@ const String privacyPolicy = '''سياسة الخصوصية — تطبيق مق�
 تاسعًا: التواصل
 
 لأي استفسار أو طلب يخص بياناتك، تواصل معنا عبر: حسابي ← تواصل معنا، حيث تجد أرقام الدعم المعتمدة.''';
+
+/// The version of [privacyPolicy] an acceptance names: `privacy-` and the first
+/// twelve hex digits of the SHA-256 of the text as the site and the hosted page
+/// show it (trimmed, «آخر تحديث» filled in). Held like `termsVersion`
+/// (`lib/data.dart`): a new text needs a new version and a migration.
+const String privacyPolicyVersion = 'privacy-922b6304ba05';

@@ -21,6 +21,8 @@ import 'package:real_state/data/api/me_api.dart';
 import 'package:real_state/data/api/places_api.dart';
 import 'package:real_state/data/api/secure_token_store.dart';
 import 'package:real_state/data/api/trades_api.dart';
+import 'package:real_state/data.dart' show termsVersion;
+import 'package:real_state/data/privacy_policy.dart' show privacyPolicyVersion;
 import '../../data/web_services/users_firestore/users_firestore.dart';
 
 import '../../ui/pages/otp_page.dart';
@@ -180,8 +182,11 @@ class AuthCubit extends Cubit<AuthStates> {
     }
   }
 
-  /// A3 then the profile (API build): spends the ticket A2 left with a name
-  /// and a role, then B2 (the city, resolved through the catalogue — a word
+  /// A3 then the profile (API build): spends the ticket A2 left with a name,
+  /// a role and the acceptance of the terms and the privacy policy — by the
+  /// versions of the texts this build shows ([termsVersion],
+  /// [privacyPolicyVersion]), which every caller has asked the person to accept
+  /// first (the signup pages and the wall: «الموافقة على الشروط») — then B2 (the city, resolved through the catalogue — a word
   /// it does not know is not sent) and, for a contractor, B3 (the trades, the
   /// same way, at most twenty). `model` is what the signup pages collected;
   /// `name`/`role` override it for the signup wall. Answers the signed-in
@@ -193,7 +198,13 @@ class AuthCubit extends Cubit<AuthStates> {
     }
     final String theName = (name ?? model?.name ?? '').trim();
     final String theRole = role ?? (model == null || model.wasCustomer ? 'customer' : 'contractor');
-    await authApi!.register(signupToken: verified.signupToken!, name: theName, role: theRole);
+    await authApi!.register(
+      signupToken: verified.signupToken!,
+      name: theName,
+      role: theRole,
+      termsVersion: termsVersion,
+      privacyVersion: privacyPolicyVersion,
+    );
     // From here the account EXISTS and the tokens are stored: a refusal of the
     // profile writes below is not a failed sign-up — the ticket is spent, a
     // retry would meet «انتهت صلاحية التسجيل» for an account that is there —

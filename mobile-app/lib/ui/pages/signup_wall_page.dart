@@ -7,12 +7,17 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 
 import '../../logic/auth_cubit/auth_cubit.dart';
 import '../../styles/app_theme.dart';
+import '../widgets/auth/auth_widgets.dart';
+import 'privacy_policy_page.dart';
+import 'terms_page.dart';
 import 'package:real_state/shared.dart';
 
 /// The signup wall (API build only): reached from the sign-in page when the
 /// code was right and the number has NO account — which is the first moment
 /// the app may know that; asking earlier would be the enumeration oracle the
-/// API refuses to be. Name and role are all A3 takes; the rest of a profile is
+/// API refuses to be. Name, role and «الموافقة على الشروط» are all A3 takes —
+/// the terms and the privacy policy, accepted here as on the signup pages and
+/// recorded with the account (owner, 22 October 2026); the rest of a profile is
 /// the profile page's. Pops with `true` once registered.
 class SignupWallPage extends StatefulWidget {
   const SignupWallPage({Key? key, required this.phone}) : super(key: key);
@@ -26,6 +31,7 @@ class SignupWallPage extends StatefulWidget {
 class _SignupWallPageState extends State<SignupWallPage> {
   final TextEditingController _name = TextEditingController();
   String _role = 'customer';
+  bool _accepted = false;
   bool _busy = false;
   String? _nameError;
 
@@ -39,6 +45,11 @@ class _SignupWallPageState extends State<SignupWallPage> {
     final String name = _name.text.trim();
     if (name.isEmpty) {
       setState(() => _nameError = 'برجاء إدخال الاسم');
+      return;
+    }
+    setState(() => _nameError = null);
+    if (!_accepted) {
+      showAlertToast('برجاء الموافقة على الشروط والأحكام', context);
       return;
     }
     setState(() {
@@ -57,6 +68,8 @@ class _SignupWallPageState extends State<SignupWallPage> {
       if (mounted) setState(() => _busy = false);
     }
   }
+
+  void _open(Widget page) => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page));
 
   @override
   Widget build(BuildContext context) {
@@ -83,6 +96,13 @@ class _SignupWallPageState extends State<SignupWallPage> {
               ],
               selected: <String>{_role},
               onSelectionChanged: (Set<String> s) => setState(() => _role = s.first),
+            ),
+            SizedBox(height: 16.r),
+            AuthTermsRow(
+              value: _accepted,
+              onChanged: (bool v) => setState(() => _accepted = v),
+              onShowTerms: () => _open(const TermsPage()),
+              onShowPrivacy: () => _open(const PrivacyPolicyPage()),
             ),
             const Spacer(),
             ElevatedButton(

@@ -9,6 +9,7 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:real_state/data.dart' show termsVersion;
 import 'package:real_state/data/api/api_client.dart';
 import 'package:real_state/data/api/auth_api.dart';
 import 'package:real_state/data/api/me_api.dart';
@@ -16,6 +17,7 @@ import 'package:real_state/data/api/places_api.dart';
 import 'package:real_state/data/api/tokens.dart';
 import 'package:real_state/data/api/trades_api.dart';
 import 'package:real_state/data/models/company_model.dart';
+import 'package:real_state/data/privacy_policy.dart' show privacyPolicyVersion;
 import 'package:real_state/logic/auth_cubit/auth_cubit.dart';
 
 const String _phone = '+966552180149';
@@ -95,7 +97,11 @@ void main() {
     });
     final UserModel me = await c.completeApiSignUp(model: model);
     expect(s.calls(), <String>['POST /api/v1/auth/otp/verify', 'POST /api/v1/auth/register', 'GET /api/v1/me', 'PATCH /api/v1/me', 'PUT /api/v1/me/services']);
-    expect(s.body('/auth/register'), <String, dynamic>{'signupToken': 'tkt-1', 'name': 'مؤسسة سالم', 'role': 'contractor'});
+    expect(s.body('/auth/register'), <String, dynamic>{
+      'signupToken': 'tkt-1', 'name': 'مؤسسة سالم', 'role': 'contractor',
+      // The acceptance the signup page asked for, by the versions of the texts this build shows (T-1).
+      'consents': <String, dynamic>{'terms': termsVersion, 'privacy': privacyPolicyVersion},
+    });
     expect(s.body('/me'), <String, dynamic>{'cityId': 11}, reason: 'the city resolved through the catalogue; the name was already A3\'s');
     expect(s.body('/me/services'), <String, dynamic>{'tradeIds': <int>[3]}, reason: 'the unknown trade word is dropped, never sent');
     expect(s.store.writes, 1);
@@ -118,6 +124,7 @@ void main() {
     await c.completeApiSignUp(name: 'سالم', role: 'customer');
     expect(s.calls(), <String>['POST /api/v1/auth/otp/verify', 'POST /api/v1/auth/register', 'GET /api/v1/me']);
     expect(s.body('/auth/register')['role'], 'customer');
+    expect(s.body('/auth/register')['consents'], <String, dynamic>{'terms': termsVersion, 'privacy': privacyPolicyVersion});
     await c.close();
     // And a customer MODEL that somehow carries trade words still issues no B3: the role
     // decides, not the words — B3 refuses a customer (`not_a_contractor`).

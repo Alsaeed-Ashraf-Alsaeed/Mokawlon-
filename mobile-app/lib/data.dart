@@ -673,6 +673,15 @@ Twitter
 الاتصال بنا: يمكنكم الاتصال بنا عند الحاجة عبر صفحة الدعم في المنصة أو هاتفياً وعبر واتساب على الرقم 0559020008. ولتقديم شكوى رسمية أو متابعتها استخدموا صفحة الشكاوى، حيث يصدر لكل شكوى رقم قيد وتاريخ قيد وتُعالج وفق إجراءات ومدد معلنة.
 
 اخيرا إن مخاوفك واهتمامك بشأن سرية وخصوصية البيانات تعتبر مسألة في غاية الأهمية بالنسبة لنا. نحن نأمل أن يتم تحقيق ذلك من خلال هذه السياسة.''';
+
+/// The version of [conditions] an acceptance names, as `app_config.legal` names
+/// it (0170): `terms-` and the first twelve hex digits of the text's SHA-256.
+/// A3 records the acceptance by it, and refuses one that is not the published
+/// version (`legal_changed`). The website's drift test holds it to the text, and
+/// the database's test holds the published version to the same text, so an edit
+/// above fails until this moves and a migration publishes it — the moment
+/// everybody has to accept again.
+const String termsVersion = 'terms-6b5c2e4f8c80';
 List<String> jobs = [
   'مقاول عام',
   'مقاول بنية تحتية',

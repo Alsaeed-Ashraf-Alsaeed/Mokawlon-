@@ -41,10 +41,25 @@ class AuthApi {
     return VerifyOutcome.signedIn(tokens);
   }
 
-  /// A3. Name and role only; the rest of the profile is B2/B3 once signed
-  /// in. The ticket is spent whatever happens; a replay is `signup_token_invalid`.
-  Future<Tokens> register({required String signupToken, required String name, required String role}) async {
-    final Map<String, dynamic> json = await _client.postJson('/auth/register', <String, dynamic>{'signupToken': signupToken, 'name': name, 'role': role});
+  /// A3. Name, role, and the version of each text the person accepted
+  /// ([termsVersion], [privacyVersion]: the ones this screen showed); the rest
+  /// of the profile is B2/B3 once signed in. A refused name, or a text that is
+  /// no longer the published one (`conflict`/`legal_changed`), leaves the
+  /// ticket as it was; once the account exists the ticket is spent, and a
+  /// replay is `signup_token_invalid`.
+  Future<Tokens> register({
+    required String signupToken,
+    required String name,
+    required String role,
+    required String termsVersion,
+    required String privacyVersion,
+  }) async {
+    final Map<String, dynamic> json = await _client.postJson('/auth/register', <String, dynamic>{
+      'signupToken': signupToken,
+      'name': name,
+      'role': role,
+      'consents': <String, String>{'terms': termsVersion, 'privacy': privacyVersion},
+    });
     final Tokens tokens = Tokens.fromJson(json);
     if (!tokens.isComplete) throw const ApiException(0, 'network');
     await _client.tokens?.write(tokens);

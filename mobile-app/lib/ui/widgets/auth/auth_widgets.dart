@@ -1,6 +1,7 @@
 // منصة مقاولون
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:real_state/styles/motion.dart';
 import 'package:real_state/ui/widgets/home/animations.dart';
@@ -409,56 +410,78 @@ class AuthPrimaryButton extends StatelessWidget {
   }
 }
 
-/// Terms checkbox with the agreement link inline, right-aligned for Arabic.
-class AuthTermsRow extends StatelessWidget {
+/// The terms checkbox, right-aligned for Arabic: «أوافق على الشروط والأحكام
+/// وسياسة الخصوصية», each text a link to itself — the website's sentence
+/// (`SignupForm.tsx`). Both are named because the acceptance is recorded for
+/// both (A3, owner 22 October 2026), and consent to a text is recorded only
+/// where that text is shown (0170).
+///
+/// The links are text spans, not widgets in the text: two widgets inside
+/// right-to-left text were laid out in each other's places, the privacy policy
+/// where the terms belong (measured in `app-login-customer.png`), while a span
+/// follows the text's own direction.
+class AuthTermsRow extends StatefulWidget {
   const AuthTermsRow({
     Key? key,
     required this.value,
     required this.onChanged,
     required this.onShowTerms,
+    required this.onShowPrivacy,
   }) : super(key: key);
 
   final bool value;
   final ValueChanged<bool> onChanged;
   final VoidCallback onShowTerms;
+  final VoidCallback onShowPrivacy;
+
+  @override
+  State<AuthTermsRow> createState() => _AuthTermsRowState();
+}
+
+class _AuthTermsRowState extends State<AuthTermsRow> {
+  final TapGestureRecognizer _terms = TapGestureRecognizer();
+  final TapGestureRecognizer _privacy = TapGestureRecognizer();
+
+  @override
+  void dispose() {
+    _terms.dispose();
+    _privacy.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
+    _terms.onTap = widget.onShowTerms;
+    _privacy.onTap = widget.onShowPrivacy;
+    final TextStyle plain = TextStyle(fontSize: 13.r, color: Colors.black87);
+    final TextStyle link = TextStyle(
+      fontSize: 13.r,
+      color: MyStyles.c2,
+      fontWeight: FontWeight.bold,
+      decoration: TextDecoration.underline,
+    );
     return Row(
       mainAxisAlignment: MainAxisAlignment.end,
       children: [
         Expanded(
-          child: GestureDetector(
-            onTap: onShowTerms,
-            child: Text.rich(
-              TextSpan(
-                children: [
-                  TextSpan(
-                    text: 'أوافق على ',
-                    style:
-                        TextStyle(fontSize: 13.r, color: Colors.black87),
-                  ),
-                  TextSpan(
-                    text: 'الشروط والأحكام',
-                    style: TextStyle(
-                      fontSize: 13.r,
-                      color: MyStyles.c2,
-                      fontWeight: FontWeight.bold,
-                      decoration: TextDecoration.underline,
-                    ),
-                  ),
-                ],
-              ),
-              textDirection: TextDirection.rtl,
-              textAlign: TextAlign.right,
+          child: Text.rich(
+            TextSpan(
+              children: [
+                TextSpan(text: 'أوافق على ', style: plain),
+                TextSpan(text: 'الشروط والأحكام', style: link, recognizer: _terms),
+                TextSpan(text: ' و', style: plain),
+                TextSpan(text: 'سياسة الخصوصية', style: link, recognizer: _privacy),
+              ],
             ),
+            textDirection: TextDirection.rtl,
+            textAlign: TextAlign.right,
           ),
         ),
         Checkbox(
           side: BorderSide(color: Colors.grey.shade400),
           activeColor: MyStyles.c2,
-          value: value,
-          onChanged: (val) => onChanged(val ?? false),
+          value: widget.value,
+          onChanged: (val) => widget.onChanged(val ?? false),
         ),
       ],
     );

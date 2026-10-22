@@ -1,0 +1,151 @@
+// «الموافقة على الشروط» on every sign-up of the API build (owner, 22 October
+// 2026): the sign-in page's new-account step (the wall) asks for it as the
+// signup pages do, and nothing is sent until it is given; the row names and
+// links both texts, because the acceptance A3 records is of both.
+import 'dart:convert';
+import 'dart:math' show max;
+
+import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:real_state/data.dart' show termsVersion;
+import 'package:real_state/data/api/api_client.dart';
+import 'package:real_state/data/api/auth_api.dart';
+import 'package:real_state/data/api/me_api.dart';
+import 'package:real_state/data/api/tokens.dart';
+import 'package:real_state/data/privacy_policy.dart' show privacyPolicyVersion;
+import 'package:real_state/logic/auth_cubit/auth_cubit.dart';
+import 'package:real_state/ui/pages/privacy_policy_page.dart';
+import 'package:real_state/ui/pages/signup_wall_page.dart';
+import 'package:real_state/ui/pages/terms_page.dart';
+import 'package:real_state/ui/widgets/auth/auth_widgets.dart';
+
+const Map<String, String> _json = <String, String>{'content-type': 'application/json; charset=utf-8'};
+http.Response _ok(Object body) => http.Response(jsonEncode(body), 200, headers: _json);
+
+/// The API's side of a new number's registration: A3, then B1.
+class _Api {
+  final List<http.Request> requests = <http.Request>[];
+  late final ApiClient client = ApiClient(
+    baseUrl: 'https://mokawlon.test/api/v1', build: '34', platform: 'android', tokens: MemoryTokenStore(),
+    client: MockClient((http.Request req) async {
+      requests.add(req);
+      if (req.url.path.endsWith('/auth/register')) {
+        return _ok(<String, dynamic>{'accountId': '01a0-new', 'isNew': true, 'accessToken': 'acc', 'accessExpiresIn': 900,
+          'refreshToken': 'ref', 'refreshValidUntil': '2027-01-01T00:00:00.000Z'});
+      }
+      return _ok(<String, dynamic>{'id': '01a0-new', 'slug': 'سالم', 'name': 'سالم', 'role': 'customer', 'city': null,
+        'imageUrl': '', 'aboutMe': '', 'verificationStatus': 'unverified', 'nafathVerified': false,
+        'createdAt': '2026-10-22T10:00:00.000Z', 'contractor': null});
+    }),
+  );
+  AuthCubit cubit() => AuthCubit(otpChallenge: OtpChallenge())
+    ..authApi = AuthApi(client)
+    ..meApi = MeApi(client)
+    ..lastVerify = const VerifyOutcome.newNumber('tkt-wall', null);
+  Iterable<http.Request> get registrations => requests.where((http.Request r) => r.url.path.endsWith('/auth/register'));
+}
+
+/// The cubit above the app, as `main.dart` provides it, so a pushed page reaches it.
+Future<void> _pump(WidgetTester tester, Widget home, [AuthCubit? cubit]) {
+  final Widget app = ScreenUtilInit(
+    designSize: const Size(400, 800),
+    builder: (BuildContext context, Widget? _) => MaterialApp(
+      home: Directionality(textDirection: TextDirection.rtl, child: home),
+    ),
+  );
+  return tester.pumpWidget(cubit == null ? app : BlocProvider<AuthCubit>.value(value: cubit, child: app));
+}
+
+/// The wall, pushed from a page that keeps what it pops with.
+Future<List<Object?>> _pumpWall(WidgetTester tester, AuthCubit cubit) async {
+  final List<Object?> popped = <Object?>[];
+  await _pump(tester, Builder(builder: (BuildContext context) => Scaffold(body: Center(child: TextButton(
+    onPressed: () async => popped.add(await Navigator.of(context).push<bool>(
+        MaterialPageRoute<bool>(builder: (_) => const SignupWallPage(phone: '+966552180149')))),
+    child: const Text('open'),
+  )))), cubit);
+  await tester.tap(find.text('open'));
+  await tester.pumpAndSettle();
+  return popped;
+}
+
+void main() {
+  testWidgets('the row names both texts, and each link opens its own', (WidgetTester tester) async {
+    final List<String> opened = <String>[];
+    final List<bool> ticked = <bool>[];
+    await _pump(tester, Scaffold(body: AuthTermsRow(
+      value: false,
+      onChanged: ticked.add,
+      onShowTerms: () => opened.add('terms'),
+      onShowPrivacy: () => opened.add('privacy'),
+    )));
+    expect(find.text('أوافق على الشروط والأحكام وسياسة الخصوصية', findRichText: true), findsOneWidget);
+    await tester.tapOnText(find.textRange.ofSubstring('سياسة الخصوصية'));
+    await tester.tapOnText(find.textRange.ofSubstring('الشروط والأحكام'));
+    await tester.tapOnText(find.textRange.ofSubstring('أوافق'));
+    expect(opened, <String>['privacy', 'terms'], reason: 'each link opens its own text, and the plain words neither');
+    await tester.tap(find.byType(Checkbox));
+    expect(ticked, <bool>[true]);
+  });
+
+  testWidgets('read right to left: «أوافق على», the terms, then the privacy policy', (WidgetTester tester) async {
+    await _pump(tester, Scaffold(body: AuthTermsRow(value: false, onChanged: (_) {}, onShowTerms: () {}, onShowPrivacy: () {})));
+    // Where each part's right edge is on the screen: the first words of right-to-left text are rightmost. Two
+    // widgets inside the text once swapped places here, the privacy policy where the terms belong.
+    double rightEdge(String part) {
+      final TextRangeContext at = find.textRange.ofSubstring(part).evaluate().single;
+      final RenderParagraph paragraph = at.renderObject;
+      return paragraph
+          .getBoxesForSelection(TextSelection(baseOffset: at.textRange.start, extentOffset: at.textRange.end))
+          .map((TextBox b) => paragraph.localToGlobal(Offset(b.right, b.top)).dx)
+          .reduce(max);
+    }
+    expect(rightEdge('أوافق على'), greaterThan(rightEdge('الشروط والأحكام')));
+    expect(rightEdge('الشروط والأحكام'), greaterThan(rightEdge('سياسة الخصوصية')));
+  });
+
+  testWidgets('the wall sends nothing until the terms are accepted, then registers with the versions it shows', (WidgetTester tester) async {
+    final _Api api = _Api();
+    final AuthCubit cubit = api.cubit();
+    final List<Object?> popped = await _pumpWall(tester, cubit);
+    await tester.enterText(find.byType(TextField), 'سالم');
+
+    await tester.tap(find.text('إنشاء الحساب'));
+    await tester.pump();
+    expect(find.text('برجاء الموافقة على الشروط والأحكام'), findsOneWidget);
+    expect(api.registrations, isEmpty, reason: 'an account was asked for without the terms');
+    expect(popped, isEmpty);
+    await tester.pump(const Duration(seconds: 6)); // the toast runs out
+
+    await tester.tap(find.byType(Checkbox));
+    await tester.pump();
+    await tester.tap(find.text('إنشاء الحساب'));
+    await tester.pumpAndSettle();
+    expect(api.registrations, hasLength(1));
+    expect(jsonDecode(api.registrations.single.body), <String, dynamic>{
+      'signupToken': 'tkt-wall', 'name': 'سالم', 'role': 'customer',
+      'consents': <String, dynamic>{'terms': termsVersion, 'privacy': privacyPolicyVersion},
+    });
+    expect(popped, <Object?>[true]);
+    await cubit.close();
+  });
+
+  testWidgets("the wall's links open the terms and the privacy policy", (WidgetTester tester) async {
+    final AuthCubit cubit = _Api().cubit();
+    await _pumpWall(tester, cubit);
+    await tester.tapOnText(find.textRange.ofSubstring('الشروط والأحكام'));
+    await tester.pumpAndSettle();
+    expect(find.byType(TermsPage), findsOneWidget);
+    tester.state<NavigatorState>(find.byType(Navigator).first).pop();
+    await tester.pumpAndSettle();
+    await tester.tapOnText(find.textRange.ofSubstring('سياسة الخصوصية'));
+    await tester.pumpAndSettle();
+    expect(find.byType(PrivacyPolicyPage), findsOneWidget);
+    await cubit.close();
+  });
+}

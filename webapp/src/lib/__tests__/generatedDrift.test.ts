@@ -2,6 +2,7 @@
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 import { describe, expect, it } from "vitest";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { CITIES } from "@/lib/generated/geo";
@@ -222,5 +223,22 @@ describe("generated/legal.ts", () => {
       .replaceAll("$privacyPolicyUpdatedAt", stamp[1])
       .trim();
     expect(PRIVACY).toBe(body);
+  });
+
+  // A3 records an acceptance by the version of the text the screen showed (T-1), and the app names its own: each
+  // constant beside its text has to be that text's fingerprint, as app_config.legal names it (0170) and the
+  // database's test holds the published version to. An edit to a text is red here until its version moves, and
+  // there until a migration publishes it — the moment everybody has to accept again.
+  it("the app names each text by its fingerprint, the version its sign-up sends", () => {
+    const sha12 = (t: string) => createHash("sha256").update(t, "utf8").digest("hex").slice(0, 12);
+    const declared = (path: string, name: string) => {
+      const m = new RegExp(`const String ${name} = '([^']+)';`).exec(readFileSync(repo(path), "utf8"));
+      if (!m) throw new Error(`${name} not found in ${path} — the Dart moved`);
+      return m[1];
+    };
+    expect(declared("mobile-app/lib/data.dart", "termsVersion"), "the terms changed: move termsVersion to this")
+      .toBe(`terms-${sha12(TERMS)}`);
+    expect(declared("mobile-app/lib/data/privacy_policy.dart", "privacyPolicyVersion"),
+      "the privacy policy changed: move privacyPolicyVersion to this").toBe(`privacy-${sha12(PRIVACY)}`);
   });
 });

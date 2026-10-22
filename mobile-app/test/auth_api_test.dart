@@ -93,14 +93,19 @@ void main() {
   });
 
   group('A3 register and A5 logout', () {
-    test('register spends the ticket with a name and a role and stores the tokens; a replay is signup_token_invalid', () async {
+    test('register spends the ticket with a name, a role and the versions accepted, and stores the tokens; a replay is signup_token_invalid', () async {
       int calls = 0;
       final _Server s = _Server((http.Request req) => calls++ == 0 ? _ok(_signedIn('01a0-new')) : _refuse(401, 'signup_token_invalid'));
-      final Tokens t = await s.auth.register(signupToken: 'tkt-1', name: 'سالم', role: 'contractor');
-      expect(s.body(0), <String, dynamic>{'signupToken': 'tkt-1', 'name': 'سالم', 'role': 'contractor'});
+      Future<Tokens> register() =>
+          s.auth.register(signupToken: 'tkt-1', name: 'سالم', role: 'contractor', termsVersion: 'terms-t', privacyVersion: 'privacy-p');
+      final Tokens t = await register();
+      expect(s.body(0), <String, dynamic>{
+        'signupToken': 'tkt-1', 'name': 'سالم', 'role': 'contractor',
+        'consents': <String, dynamic>{'terms': 'terms-t', 'privacy': 'privacy-p'},
+      });
       expect(t.accountId, '01a0-new');
       expect(s.store.writes, 1);
-      await expectLater(s.auth.register(signupToken: 'tkt-1', name: 'سالم', role: 'contractor'),
+      await expectLater(register(),
           throwsA(isA<ApiException>().having((ApiException e) => e.code, 'code', 'signup_token_invalid')));
     });
 

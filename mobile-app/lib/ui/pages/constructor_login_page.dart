@@ -14,6 +14,7 @@ import '../../logic/auth_cubit/auth_cubit.dart';
 import '../../shared.dart';
 import '../../styles/my_style.dart';
 import '../widgets/auth/auth_widgets.dart';
+import 'privacy_policy_page.dart';
 import '../widgets/place_picker.dart';
 import '../widgets/request/trade_picker.dart';
 import 'package:real_state/ui/widgets/otp_channel_picker.dart';
@@ -214,6 +215,7 @@ class ConstructorLoginPageState extends State<ConstructorLoginPage> {
             value: acceptConditions,
             onChanged: (val) => setState(() => acceptConditions = val),
             onShowTerms: _showConditions,
+            onShowPrivacy: _showPrivacy,
           ),
           SizedBox(height: 22.h),
           AuthPrimaryButton(
@@ -375,6 +377,9 @@ class ConstructorLoginPageState extends State<ConstructorLoginPage> {
       ],
     );
   }
+
+  void _showPrivacy() => Navigator.of(context)
+      .push(MaterialPageRoute<void>(builder: (_) => const PrivacyPolicyPage()));
 
   Future<void> _showConditions() async {
     await showAlertDialog(
