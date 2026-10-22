@@ -1,0 +1,56 @@
+// منصة مقاولون — the signup form on the new backend, step for step the app's API build's signup (55b:
+// otp_page.dart after the code, AuthCubit.completeApiSignUp): A1 sends the code with no question asked first;
+// A2 checks it and is the first to say whether the number has an account. A number that has one is signed in
+// to it and told so; nothing is created. A new one gets its account from the form: A3 with the name and the
+// role, then its city (B2) and, for a contractor, its trades (B3), each resolved through the API's catalogue.
+import { register, requestCode, verifyCode } from "@/lib/api/auth";
+import { apiMessage } from "@/lib/api/messages";
+import { cityIdFor, prefetchCatalogues, tradeIdsFor } from "@/lib/api/catalogues";
+import { patchMyCity, putMyTrades } from "@/lib/api/me";
+import type { SignupEngine } from "./signupEngine";
+
+/** The app's toast when a signup's number already has an account (otp_page.dart), shown before going on. */
+export const ALREADY_REGISTERED_SIGNED_IN = "هذا الرقم مستخدم مسبقاً، تم تسجيل دخولك";
+
+export const apiSignupEngine: SignupEngine = {
+  async send(phone) {
+    const r = await requestCode(phone);
+    return r.ok ? { ok: true } : { ok: false, message: apiMessage(r.error) };
+  },
+
+  // The catalogues the profile is resolved through, fetched while the code travels, so the signup does not
+  // wait for them after A3.
+  prepare() {
+    prefetchCatalogues();
+  },
+
+  async finish(phone, code, profile) {
+    const v = await verifyCode(phone, code);
+    if (!v.ok) return { ok: false, message: apiMessage(v.error) };
+    if (v.verified.kind === "signed-in") return { ok: true, notice: ALREADY_REGISTERED_SIGNED_IN };
+
+    const r = await register(v.verified.signupToken, profile.name, profile.kind);
+    if (!r.ok) return { ok: false, message: apiMessage(r.error) };
+
+    // From here the account EXISTS and the cookies are set, so a refusal of the writes below is not a failed
+    // signup: the ticket is spent, and a retry would meet «انتهت صلاحية التسجيل» for an account that is there.
+    // They are best effort, as the app's are, and each its own: a city refused says nothing about the trades.
+    // A word the catalogue does not know is not sent. The commercial register number goes nowhere: the new
+    // backend has no field for it, and the app's API build does not send it either.
+    try {
+      const cityId = await cityIdFor(profile.city);
+      if (cityId !== null) await patchMyCity(cityId);
+    } catch {
+      // the profile page is where a missing city is set later
+    }
+    if (profile.kind === "contractor") {
+      try {
+        const tradeIds = await tradeIdsFor(profile.services);
+        if (tradeIds.length > 0) await putMyTrades(tradeIds);
+      } catch {
+        // and the trades
+      }
+    }
+    return { ok: true };
+  },
+};

@@ -6,33 +6,17 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { AppLink as Link } from "@/components/nav/AppLink";
-import { doc, getDoc, setDoc } from "firebase/firestore";
-import { db } from "@/lib/firebase/client";
-import { requestOtp, verifyOtp } from "@/lib/auth/otp";
-import { signIn } from "@/lib/auth/session";
 import { composePhone, validateCity, validateName, validatePhone, SAUDI } from "@/lib/phone";
 import { PLACES } from "@/lib/cities";
 import { PlaceCascade } from "@/components/properties/PlaceCascade";
 import { COUNTRIES, PREFERRED_ISO, type Country } from "@/lib/generated/geo";
 import { TRADES } from "@/lib/generated/services";
-import { riyadhStamp } from "@/lib/models/askedService";
-import { welcome } from "@/lib/notifications/events";
-import { notify } from "@/lib/notifications/send";
 import { BusyLabel } from "@/components/Busy";
 import { keepDigits } from "@/lib/digits";
+import { GENERIC_MESSAGE } from "@/lib/api/messages";
+import { signupEngine } from "./signupChoice";
 
 type Kind = "customer" | "contractor";
-
-/** The OTP screen's wording. Anything unlisted falls through to the generic
- *  message — never to "wrong code", which would burn the attempt cap. */
-const OTP_COPY: Record<string, string> = {
-  wrong_code: "الكود الذي أدخلته خاطئ",
-  expired: "انتهت صلاحية الكود, برجاء طلب كود جديد",
-  too_many_attempts: "تم تجاوز عدد المحاولات المسموح بها, برجاء طلب كود جديد",
-  no_pending_code: "لا يوجد كود فعال, برجاء طلب كود جديد",
-};
-
-const OTP_FALLBACK = "تعذر التحقق من الكود حالياً، برجاء المحاولة بعد قليل";
 
 const preferred = PREFERRED_ISO.map((iso) => COUNTRIES.find((c) => c.iso === iso)).filter(
   (c): c is Country => Boolean(c),
@@ -42,17 +26,16 @@ const rest = COUNTRIES.filter((c) => !PREFERRED_ISO.includes(c.iso));
 /**
  * Creating an account.
  *
- * The order matters and is the app's: collect the form, check the number is not
- * already registered, send the code, verify it, sign in, *then* write the
- * document. The account is only created once the number is proven, so a
- * half-finished signup leaves nothing behind.
+ * The order matters and is the app's: collect the form, send the code, verify
+ * it, sign in, and only then create the account. The account is only created
+ * once the number is proven, so a half-finished signup leaves nothing behind;
+ * and a number that already has one is signed in to it, never overwritten.
  *
- * The document written is exactly `UserModel.toJson()` at signup, and what it
- * **omits** is as load-bearing as what it includes: `verificationStatus`,
- * `verifiedAt`, `verificationNote`, `commulativeRating`, `ratingCount`,
- * `ratingScore`, `criteriaAvg`, `assessments` and `comments` are all absent.
- * Sending even `commulativeRating: null` makes the rules' `serverOwnedOnCreate`
- * deny the create outright.
+ * The form owns the fields, their checks and the screens. What a step sends,
+ * and what a refusal says, is the engine's, fixed at build (`./signupChoice`):
+ * Firebase's writes the `users` document (`./firebaseSignupEngine`), the new
+ * backend's makes the account over A1-A3 and then sets its city and trades
+ * (`./apiSignupEngine`).
  */
 export function SignupForm() {
   const router = useRouter();
@@ -67,11 +50,12 @@ export function SignupForm() {
   const [services, setServices] = useState<string[]>([]);
   const [terms, setTerms] = useState(false);
 
-  const [stage, setStage] = useState<"form" | "code">("form");
+  const [stage, setStage] = useState<"form" | "code" | "signed-in">("form");
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [signedInNotice, setSignedInNotice] = useState<string | null>(null);
 
   const phone = composePhone(country, subscriber);
   const contractor = kind === "contractor";
@@ -100,22 +84,21 @@ export function SignupForm() {
     setBusy(true);
     setError(null);
     try {
-      // NOT checked here, deliberately. The existence check used to run before
-      // the code was sent, which made this form a public oracle: type any
-      // number, signed out, and learn whether that person has an account —
-      // including customers, who appear in no directory. It runs after the
-      // code is verified instead (`finish`), where only the number's owner
-      // can ask. The cost is one WhatsApp code sent to somebody who already
-      // has an account; `requestOtp` meters that per number and per address.
-      const result = await requestOtp(phone);
-      if (!result.success) {
-        setError(result.message);
+      // Whether the number has an account is NOT asked here: before the code it
+      // would make this form a public oracle over every number. Each engine asks
+      // it after the code, where only the number's owner can (`finish`).
+      signupEngine.prepare?.();
+      const sent = await signupEngine.send(phone);
+      if (!sent.ok) {
+        setError(sent.message);
         return;
       }
       setStage("code");
       setNotice("جاري إرسال كود التحقق على رقم الهاتف، برجاء إدخاله بالأسفل فور وصوله");
     } catch {
-      setError("تعذر الاتصال بالخادم، برجاء التحقق من الإنترنت");
+      // An engine answers its own failures; this is for one it did not expect,
+      // so the button is never left dead.
+      setError(GENERIC_MESSAGE);
     } finally {
       setBusy(false);
     }
@@ -129,65 +112,37 @@ export function SignupForm() {
     setBusy(true);
     setError(null);
     try {
-      const result = await verifyOtp(phone, code);
-      if (!result.success) {
-        setError(OTP_COPY[result.errorCode ?? ""] ?? OTP_FALLBACK);
+      const done = await signupEngine.finish(phone, code, { kind, isCompany, name, city, serial, services });
+      if (!done.ok) {
+        setError(done.message);
         return;
       }
-      // The session has to exist before the write: `allow create: if
-      // isOwner(phone)` means an unauthenticated create is refused.
-      if (!(await signIn(result.token, phone))) {
-        setError("تعذر إنشاء الجلسة، برجاء المحاولة مرة أخرى");
+      // Signed in. A sentence to read first (the new backend's, for a number that
+      // already had an account) waits for the person; otherwise straight on.
+      if (done.notice) {
+        setSignedInNotice(done.notice);
+        setStage("signed-in");
         return;
       }
-
-      // The number is proven: now it is the owner asking, and the answer is
-      // theirs to have. An existing account is signed in, not overwritten.
-      const existing = await getDoc(doc(db, "users", phone));
-      if (existing.exists()) {
-        router.replace("/me/profile");
-        return;
-      }
-
-      await setDoc(doc(db, "users", phone), {
-        name: name.trim(),
-        location: city.trim(),
-        // `date` is the directory's sort key — `orderBy("date","desc")` in
-        // every listing, and the pagination cursor — so the format is not
-        // cosmetic. `riyadhStamp` is what the app writes and what
-        // `QuoteRequestForm` writes when it creates a user; the UTC ISO string
-        // that used to be here sorted a web signup three hours down a
-        // newest-first list it should have been heading.
-        date: riyadhStamp(),
-        serial: contractor && isCompany ? serial.trim() : "",
-        services: contractor ? services : [],
-        phone,
-        stars: "",
-        wasCustomer: !contractor,
-        jobsDone: [],
-        imageUrl: "",
-        hourlyRate: "",
-        goods: [],
-        aboutMe: "",
-        projects: [],
-        isAvailable: true,
-        quoteResponses: 0,
-        quoteResponseMinutes: 0,
-      });
-
-      // The one event a user receives about their own action, and it earns
-      // that: it is what proves notifications work at all. Written to their own
-      // inbox — `firestore.rules` admits it under `isOwner` — so it is waiting
-      // in the bell whether they carry on here or open the app next, and it
-      // reaches their phone the moment they grant permission there.
-      void notify(phone, welcome({ name: name.trim(), isCustomer: !contractor }));
-
       router.replace("/me/profile");
     } catch {
-      setError("تعذر إنشاء الحساب, برجاء المحاولة مرة أخرى");
+      setError(GENERIC_MESSAGE);
     } finally {
       setBusy(false);
     }
+  }
+
+  if (stage === "signed-in") {
+    return (
+      <div className="flex flex-col gap-4">
+        <p role="status" className="text-sm text-accent">
+          {signedInNotice}
+        </p>
+        <button type="button" onClick={() => router.replace("/me/profile")} className="btn btn-primary">
+          متابعة
+        </button>
+      </div>
+    );
   }
 
   if (stage === "code") {
@@ -228,6 +183,16 @@ export function SignupForm() {
           className="btn btn-primary disabled:opacity-60"
         >
           <BusyLabel busy={busy} busyText="جارٍ الإنشاء…">إنشاء الحساب</BusyLabel>
+        </button>
+        {/* The button the code's refusals name («اضغط «إعادة إرسال الرمز»»), as on /login and the app's OTP page:
+            a new code for the same form, without going back to it. */}
+        <button
+          type="button"
+          onClick={() => void start()}
+          disabled={busy}
+          className="text-sm text-accent disabled:opacity-60"
+        >
+          إعادة إرسال الرمز
         </button>
         <button type="button" onClick={() => setStage("form")} className="text-sm text-accent">
           رجوع

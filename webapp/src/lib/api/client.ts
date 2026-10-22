@@ -19,20 +19,22 @@ export type ApiResult<T> =
   | { ok: true; status: number; data: T }
   | { ok: false; status: number; error: ApiError };
 
+type Method = "GET" | "POST" | "PATCH" | "PUT";
+
 /**
- * POSTs `body` to `/api/v1${path}`. A request that never got an answer is `network`; an answer that is
- * not the envelope (an HTML error page from a proxy, a body that is not JSON) is `internal`, never a code
- * guessed from its status.
+ * Sends `method` to `/api/v1${path}`, with `body` as JSON unless it is a GET. A request that never got an
+ * answer is `network`; an answer that is not the envelope (an HTML error page from a proxy, a body that is
+ * not JSON) is `internal`, never a code guessed from its status. A GET goes through the browser's HTTP
+ * cache, which the catalogues' cache-control and etag are for.
  */
-export async function apiPost<T>(path: string, body: unknown = {}, fetcher: typeof fetch = fetch): Promise<ApiResult<T>> {
+export async function apiRequest<T>(
+  method: Method, path: string, body?: unknown, fetcher: typeof fetch = fetch,
+): Promise<ApiResult<T>> {
   let res: Response;
   try {
-    res = await fetcher(`/api/v1${path}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-      credentials: "same-origin",
-    });
+    res = await fetcher(`/api/v1${path}`, method === "GET"
+      ? { method, credentials: "same-origin" }
+      : { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body ?? {}), credentials: "same-origin" });
   } catch {
     return { ok: false, status: 0, error: { code: "network" } };
   }
@@ -51,4 +53,14 @@ export async function apiPost<T>(path: string, body: unknown = {}, fetcher: type
     status: res.status,
     error: error && typeof error.code === "string" ? (error as ApiError) : { code: "internal" },
   };
+}
+
+/** POSTs `body` to `/api/v1${path}` (`apiRequest`). */
+export function apiPost<T>(path: string, body: unknown = {}, fetcher: typeof fetch = fetch): Promise<ApiResult<T>> {
+  return apiRequest<T>("POST", path, body, fetcher);
+}
+
+/** GETs `/api/v1${path}` (`apiRequest`): no body, the cookies as for any call. */
+export function apiGet<T>(path: string, fetcher: typeof fetch = fetch): Promise<ApiResult<T>> {
+  return apiRequest<T>("GET", path, undefined, fetcher);
 }

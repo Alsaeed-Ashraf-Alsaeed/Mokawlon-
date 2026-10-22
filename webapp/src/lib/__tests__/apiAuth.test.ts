@@ -1,7 +1,7 @@
 // منصة مقاولون — the browser's door to the new backend and the sign-in's four calls, against a fetch that
 // records what it was asked and answers as told: what is sent, and what is believed of each answer.
 import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
-import { apiPost } from "../api/client";
+import { apiGet, apiPost, apiRequest } from "../api/client";
 import { REFRESH_LOCK, LOCK_HOLD_MS, abandonRefresh, refresh, register, requestCode, verifyCode } from "../api/auth";
 import { resumeSignIn, RESUME_WAIT_MS } from "../auth/resume";
 
@@ -29,6 +29,33 @@ describe("apiPost: what goes out", () => {
     expect(init.headers).toEqual({ "Content-Type": "application/json" });
     expect(JSON.stringify(init.headers)).not.toMatch(/mokawlon-build|authorization/i);
     expect(init.body).toBe('{"phone":"x"}');
+  });
+});
+
+describe("the other methods: what goes out", () => {
+  it("a GET sends no body and no content type, with the cookies, and goes through the browser's cache", async () => {
+    const f = fake(200, { items: [] });
+    await apiGet("/trades", f.fetcher);
+    const [{ url, init }] = f.calls;
+    expect(url).toBe("/api/v1/trades");
+    expect(init).toEqual({ method: "GET", credentials: "same-origin" });
+  });
+
+  it("PATCH and PUT send JSON as POST does, without the app's header", async () => {
+    for (const method of ["PATCH", "PUT"] as const) {
+      const f = fake(200, { id: "a-1" });
+      expect(await apiRequest(method, "/me", { cityId: 10 }, f.fetcher)).toEqual({ ok: true, status: 200, data: { id: "a-1" } });
+      const [{ url, init }] = f.calls;
+      expect(url).toBe("/api/v1/me");
+      expect(init).toEqual({ method, headers: { "Content-Type": "application/json" }, body: '{"cityId":10}', credentials: "same-origin" });
+    }
+  });
+
+  it("a refusal or no answer reads the same whatever the method", async () => {
+    expect(await apiGet("/places", fake(503, { error: { code: "not_configured" } }).fetcher))
+      .toEqual({ ok: false, status: 503, error: { code: "not_configured" } });
+    expect(await apiRequest("PUT", "/me/services", {}, fake(0, null, { throws: true }).fetcher))
+      .toEqual({ ok: false, status: 0, error: { code: "network" } });
   });
 });
 
