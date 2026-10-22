@@ -5,7 +5,6 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { AppLink as Link } from "@/components/nav/AppLink";
 import { composePhone, validateAccountName, validateCity, validatePhone, SAUDI } from "@/lib/phone";
 import { PLACES } from "@/lib/cities";
 import { PlaceCascade } from "@/components/properties/PlaceCascade";
@@ -363,15 +362,17 @@ export function SignupForm() {
           onChange={(e) => setTerms(e.target.checked)}
           className="mt-1 size-4"
         />
+        {/* Each text in a new tab, as on the wall: leaving the page would take the form with it, its name, its
+            city, its number and the tick (the T-1 review's L4). */}
         <span className="text-sm">
           أوافق على{" "}
-          <Link href="/terms" className="text-accent">
+          <a href="/terms" target="_blank" className="text-accent">
             الشروط والأحكام
-          </Link>{" "}
+          </a>{" "}
           و
-          <Link href="/privacy" className="text-accent">
+          <a href="/privacy" target="_blank" className="text-accent">
             سياسة الخصوصية
-          </Link>
+          </a>
         </span>
       </label>
 

@@ -6,6 +6,7 @@
 // Each answer is checked for the shape the API promises before it is believed: a 200 that is not that
 // shape (a proxy's page, a changed contract) is `internal`, never a sign-in.
 import { apiPost, type ApiError } from "./client";
+import type { LegalVersions } from "@/lib/legalVersions";
 
 export type Failed = { ok: false; status: number; error: ApiError };
 
@@ -37,12 +38,17 @@ export async function verifyCode(phone: string, code: string, fetcher?: typeof f
   return unexpected(r.status);
 }
 
-/** A3: the new number's account, from its ticket, a name and a role. Signed in when it answers. Under the lock (`refresh`). */
+/**
+ * A3: the new number's account, from its ticket, a name, a role and the acceptance of the terms and the privacy policy,
+ * by the versions of the texts the person was shown (`consents`). Signed in when it answers. Under the lock
+ * (`refresh`). A version that is no longer the published one is `conflict`/`legal_changed`: the API leaves the ticket
+ * as it was, but the new text comes only with the page loaded again, and that starts the sign-up over.
+ */
 export async function register(
-  signupToken: string, name: string, role: "customer" | "contractor", fetcher?: typeof fetch,
+  signupToken: string, name: string, role: "customer" | "contractor", consents: LegalVersions, fetcher?: typeof fetch,
 ): Promise<{ ok: true; accountId: string } | Failed> {
   const r = await underLock((bounded) => apiPost<{ accountId?: unknown }>(
-    "/auth/register", { signupToken, name: name.trim(), role }, bounded), fetcher);
+    "/auth/register", { signupToken, name: name.trim(), role, consents: { terms: consents.terms, privacy: consents.privacy } }, bounded), fetcher);
   if (!r.ok) return r;
   return isId(r.data?.accountId) ? { ok: true, accountId: r.data.accountId } : unexpected(r.status);
 }

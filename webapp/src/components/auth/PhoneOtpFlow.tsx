@@ -12,6 +12,7 @@ import { BusyLabel } from "@/components/Busy";
 import { keepDigits } from "@/lib/digits";
 import { GENERIC_MESSAGE } from "@/lib/api/messages";
 import { signInEngine } from "./engine";
+import { wallRefusal } from "./wallChecks";
 
 /**
  * The two-step WhatsApp OTP: send a code, then exchange it for a session.
@@ -22,9 +23,10 @@ import { signInEngine } from "./engine";
  *
  * On the new backend a third step can follow the code, the wall: the code was
  * right and the number has no account, which A2 is the first to say (asking
- * before the code would be an oracle over every number in the Kingdom). A name
- * and a role make the account (A3), as on the app's wall (`signup_wall_page.dart`,
- * whose wording this is).
+ * before the code would be an oracle over every number in the Kingdom). A name,
+ * a role and «الموافقة على الشروط» make the account (A3), as on the app's wall
+ * (`signup_wall_page.dart`, whose wording this is): the terms and the privacy
+ * policy, whose acceptance A3 records (owner, 22 October 2026).
  */
 
 const preferred = PREFERRED_ISO.map((iso) => COUNTRIES.find((c) => c.iso === iso)).filter(
@@ -46,6 +48,7 @@ export function PhoneOtpFlow({
   const [ticket, setTicket] = useState("");
   const [name, setName] = useState("");
   const [role, setRole] = useState<"customer" | "contractor">("customer");
+  const [terms, setTerms] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -107,8 +110,9 @@ export function PhoneOtpFlow({
   }
 
   async function createAccount() {
-    if (!name.trim()) {
-      setError("برجاء إدخال الاسم");
+    const refused = wallRefusal(name, terms);
+    if (refused) {
+      setError(refused);
       return;
     }
     if (!signInEngine.register) {
@@ -136,6 +140,7 @@ export function PhoneOtpFlow({
     setStage("phone");
     setCode("");
     setTicket("");
+    setTerms(false);
     setError(null);
     setNotice(null);
   }
@@ -272,6 +277,26 @@ export function PhoneOtpFlow({
                   ))}
                 </div>
               </fieldset>
+              {/* /join's sentence, and the app's row (AuthTermsRow). The texts open in a new tab: the code is
+                  already spent here, and leaving the page would take the signup ticket with it. */}
+              <label className="mt-4 flex items-start gap-2">
+                <input
+                  type="checkbox"
+                  checked={terms}
+                  onChange={(e) => setTerms(e.target.checked)}
+                  className="mt-1 size-4"
+                />
+                <span className="text-sm">
+                  أوافق على{" "}
+                  <a href="/terms" target="_blank" className="text-accent">
+                    الشروط والأحكام
+                  </a>{" "}
+                  و
+                  <a href="/privacy" target="_blank" className="text-accent">
+                    سياسة الخصوصية
+                  </a>
+                </span>
+              </label>
               <button type="button" onClick={startOver} className="mt-3 text-sm text-accent">
                 تغيير الرقم
               </button>

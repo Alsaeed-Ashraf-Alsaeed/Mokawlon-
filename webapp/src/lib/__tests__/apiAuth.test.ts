@@ -103,12 +103,17 @@ describe("the sign-in's calls believe only the shape the API promises", () => {
     expect(JSON.parse(String(f.calls[0].init.body))).toEqual({ phone: "p", code: "123456" });
   });
 
-  it("A3 sends the name trimmed and is signed in when it answers an account", async () => {
+  it("A3 sends the name trimmed and the versions accepted, and is signed in when it answers an account", async () => {
+    const accepted = { terms: "terms-t", privacy: "privacy-p" };
     const f = fake(200, { accountId: "a-2", isNew: true });
-    expect(await register("t".repeat(40), "  حساب  ", "contractor", f.fetcher)).toEqual({ ok: true, accountId: "a-2" });
-    expect(JSON.parse(String(f.calls[0].init.body))).toEqual({ signupToken: "t".repeat(40), name: "حساب", role: "contractor" });
-    expect(await register("t", "n", "customer", fake(409, { error: { code: "conflict", reason: "already_registered" } }).fetcher))
-      .toEqual({ ok: false, status: 409, error: { code: "conflict", reason: "already_registered" } });
+    expect(await register("t".repeat(40), "  حساب  ", "contractor", accepted, f.fetcher)).toEqual({ ok: true, accountId: "a-2" });
+    expect(JSON.parse(String(f.calls[0].init.body)))
+      .toEqual({ signupToken: "t".repeat(40), name: "حساب", role: "contractor", consents: { terms: "terms-t", privacy: "privacy-p" } });
+    // A text no longer the published one passes through as the conflict it is, with its reason.
+    for (const reason of ["already_registered", "legal_changed"]) {
+      expect(await register("t", "n", "customer", accepted, fake(409, { error: { code: "conflict", reason } }).fetcher))
+        .toEqual({ ok: false, status: 409, error: { code: "conflict", reason } });
+    }
   });
 
   it("refresh resumes a sign-in that answers an account, and nothing else", async () => {
@@ -261,7 +266,7 @@ describe("a refresh never lands on top of a sign-in by code", () => {
     await settle();
     const signIn = step === "A2"
       ? verifyCode("p", "1", noted(log, step, 200, { accountId: "a-2", isNew: false }))
-      : register("t".repeat(40), "حساب", "customer", noted(log, step, 200, { accountId: "a-2" }));
+      : register("t".repeat(40), "حساب", "customer", { terms: "terms-x", privacy: "privacy-x" }, noted(log, step, 200, { accountId: "a-2" }));
     await vi.advanceTimersByTimeAsync(LOCK_HOLD_MS - 1);
     expect(log).toEqual(["lock mokawlon-refresh", "refresh sent"]);
     r.answer(200, { accountId: "a-1" });
@@ -292,7 +297,7 @@ describe("a refresh never lands on top of a sign-in by code", () => {
     const log: string[] = [];
     vi.stubGlobal("navigator", { locks: webLocks(log) });
     const s = heldFetch(log, step);
-    const signIn = step === "A2" ? verifyCode("p", "1", s.fetcher) : register("t".repeat(40), "حساب", "customer", s.fetcher);
+    const signIn = step === "A2" ? verifyCode("p", "1", s.fetcher) : register("t".repeat(40), "حساب", "customer", { terms: "terms-x", privacy: "privacy-x" }, s.fetcher);
     await settle();
     const resumed = refresh(noted(log, "refresh", 200, { accountId: "a-1" }));
     await vi.advanceTimersByTimeAsync(LOCK_HOLD_MS - 1);

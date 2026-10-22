@@ -6,6 +6,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { SignupProfile } from "@/components/auth/signupEngine";
 import { SIGN_IN_MESSAGES } from "@/lib/api/messages";
+import { LEGAL_VERSIONS } from "@/lib/legalVersions";
 
 // Firebase's modules load the Firebase SDK; the engine is tested against these stand-ins instead.
 const otp = vi.hoisted(() => ({ requestOtp: vi.fn(), verifyOtp: vi.fn() }));
@@ -95,7 +96,7 @@ describe("the new backend's signup", () => {
     expect(await apiSignupEngine.finish("+966", " 123456 ", profile({ services: ["سباكة"] }))).toEqual({ ok: true });
     expect(calls).toEqual([
       { call: "POST /api/v1/auth/otp/verify", body: { phone: "+966", code: "123456" } },
-      { call: "POST /api/v1/auth/register", body: { signupToken: TICKET, name: "حساب للاختبار", role: "customer" } },
+      { call: "POST /api/v1/auth/register", body: { signupToken: TICKET, name: "حساب للاختبار", role: "customer", consents: LEGAL_VERSIONS } },
       { call: "GET /api/v1/places" },
       { call: "PATCH /api/v1/me", body: { cityId: 10 } },
     ]);
@@ -107,7 +108,8 @@ describe("the new backend's signup", () => {
     const done = await apiSignupEngine.finish("+966", "123456",
       profile({ kind: "contractor", isCompany: true, serial: "7001", city: "جدة", services: ["سباكة", "غير معروف", " كهرباء ", "سباكة"] }));
     expect(done).toEqual({ ok: true });
-    expect(calls.find((c) => c.call === "POST /api/v1/auth/register")?.body).toEqual({ signupToken: TICKET, name: "حساب للاختبار", role: "contractor" });
+    expect(calls.find((c) => c.call === "POST /api/v1/auth/register")?.body)
+      .toEqual({ signupToken: TICKET, name: "حساب للاختبار", role: "contractor", consents: LEGAL_VERSIONS });
     expect(calls.find((c) => c.call === "PATCH /api/v1/me")?.body).toEqual({ cityId: 11 });
     expect(calls.find((c) => c.call === "PUT /api/v1/me/services")?.body).toEqual({ tradeIds: [3, 4] });
     // The commercial register number goes nowhere: the new backend has no field for it.
@@ -327,6 +329,17 @@ describe("the signup engine is the build's, and the form asks only it", () => {
     expect(form).toContain("const nameError = validateAccountName(name, contractor && isCompany);");
     const validate = form.slice(form.indexOf("function validate()"), form.indexOf("async function start()"));
     expect(validate).not.toContain("validateName(");
+  });
+
+  it("its row is the wall's, word for word and link for link: each text opens in a new tab, so the form stays as it was (L4)", () => {
+    const row = (src: string) => {
+      const start = src.indexOf('<span className="text-sm">\n');
+      return src.slice(start, src.indexOf("</span>", start)).replace(/\s+/g, " ");
+    };
+    const join = row(webapp("src/components/auth/SignupForm.tsx"));
+    expect(join).toContain('<a href="/terms" target="_blank" className="text-accent"> الشروط والأحكام </a>');
+    expect(join).toContain('<a href="/privacy" target="_blank" className="text-accent"> سياسة الخصوصية </a>');
+    expect(join).toBe(row(webapp("src/components/auth/PhoneOtpFlow.tsx")));
   });
 
   it("a sentence to read first waits for the person, with the way on", () => {

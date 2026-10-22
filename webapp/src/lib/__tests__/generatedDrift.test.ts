@@ -10,6 +10,7 @@ import { CENTRES, DISTRICTS } from "@/lib/generated/places";
 import { PLACES, REGIONS } from "@/lib/cities";
 import { TRADES } from "@/lib/generated/services";
 import { PRIVACY, TERMS } from "@/lib/generated/legal";
+import { LEGAL_VERSIONS } from "@/lib/legalVersions";
 
 /**
  * `src/lib/generated/` is copied by hand from the Flutter source. Its headers
@@ -240,5 +241,10 @@ describe("generated/legal.ts", () => {
       .toBe(`terms-${sha12(TERMS)}`);
     expect(declared("mobile-app/lib/data/privacy_policy.dart", "privacyPolicyVersion"),
       "the privacy policy changed: move privacyPolicyVersion to this").toBe(`privacy-${sha12(PRIVACY)}`);
+  });
+
+  it("and so does the site, for the texts /terms and /privacy publish (src/lib/legalVersions.ts)", () => {
+    const sha12 = (t: string) => createHash("sha256").update(t, "utf8").digest("hex").slice(0, 12);
+    expect(LEGAL_VERSIONS).toEqual({ terms: `terms-${sha12(TERMS)}`, privacy: `privacy-${sha12(PRIVACY)}` });
   });
 });

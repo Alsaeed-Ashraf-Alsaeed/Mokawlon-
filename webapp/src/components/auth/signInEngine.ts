@@ -14,6 +14,9 @@ export interface SignInEngine {
    * first moment this sign-in may say so; `ticket` is what `register` spends. Only the new backend answers it.
    */
   verify(phone: string, code: string): Promise<Step | { ok: "wall"; ticket: string }>;
-  /** Make the account a `wall` asked for, from its ticket, a name and a role. Signed in when done. */
+  /**
+   * Make the account a `wall` asked for, from its ticket, a name and a role, with the acceptance of the terms and the
+   * privacy policy, which the form has asked for before calling this. Signed in when done.
+   */
   register?(ticket: string, name: string, role: "customer" | "contractor"): Promise<Step>;
 }

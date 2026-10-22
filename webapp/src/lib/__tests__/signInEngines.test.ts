@@ -6,6 +6,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { filesWhere, names } from "./codeScan";
 import { SIGN_IN_MESSAGES } from "@/lib/api/messages";
+import { LEGAL_VERSIONS } from "@/lib/legalVersions";
 
 // Firebase's two modules load the Firebase SDK; the engine is tested against these stand-ins instead.
 const otp = vi.hoisted(() => ({ requestOtp: vi.fn(), verifyOtp: vi.fn() }));
@@ -68,6 +69,24 @@ describe("the new backend's engine", () => {
     expect(await apiEngine.register!("t", "حساب", "customer")).toEqual({ ok: false, message: "انتهت صلاحية التسجيل، برجاء طلب كود جديد" });
     expect(await apiEngine.register!("t", "حساب", "customer")).toEqual({ ok: false, message: "هذا الرقم مستخدم مسبقاً" });
     expect(paths).toEqual(["/api/v1/auth/register", "/api/v1/auth/register", "/api/v1/auth/register"]);
+  });
+
+  it("makes the account with the acceptance of the two texts this site shows, by their versions; a stale text says so", async () => {
+    const { apiEngine } = await import("@/components/auth/apiEngine");
+    const bodies: unknown[] = [];
+    const answers: Array<[number, unknown]> = [
+      [200, { accountId: "a-2", isNew: true }],
+      [409, { error: { code: "conflict", reason: "legal_changed" } }],
+    ];
+    vi.stubGlobal("fetch", vi.fn(async (_url: string, init?: RequestInit) => {
+      bodies.push(JSON.parse(String(init?.body)));
+      const [status, body] = answers.shift() ?? [500, null];
+      return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+    }));
+    expect(await apiEngine.register!("t".repeat(40), "حساب", "contractor")).toEqual({ ok: true });
+    expect(bodies[0]).toEqual({ signupToken: "t".repeat(40), name: "حساب", role: "contractor", consents: LEGAL_VERSIONS });
+    expect(await apiEngine.register!("t".repeat(40), "حساب", "contractor"))
+      .toEqual({ ok: false, message: "تم تحديث الشروط والأحكام أو سياسة الخصوصية، برجاء تحديث التطبيق أو الصفحة ثم المحاولة مرة أخرى" });
   });
 
   it("a request that never got an answer reads as the network sentence, not as a wrong code", async () => {
@@ -158,11 +177,13 @@ describe("the engine is the build's", () => {
 
 describe("the wall is worded as the app's", () => {
   const wall = repo("mobile-app/lib/ui/pages/signup_wall_page.dart");
-  const form = webapp("src/components/auth/PhoneOtpFlow.tsx");
+  // The form, and the checks it makes before it asks for an account (T-1 moved them out of the component).
+  const form = webapp("src/components/auth/PhoneOtpFlow.tsx") + webapp("src/components/auth/wallChecks.ts");
 
   it("every string the app's wall shows is in the form", () => {
-    const shown = [...wall.matchAll(/(?:Text|labelText:|_nameError = )\(?'([^']+)'/g)].map((m) => m[1]);
-    expect(shown.length).toBeGreaterThanOrEqual(6); // CONTROL: the reading found the wall's strings
+    const shown = [...wall.matchAll(/(?:Text|labelText:|_nameError = |showAlertToast)\(?'([^']+)'/g)].map((m) => m[1]);
+    expect(shown.length).toBeGreaterThanOrEqual(7); // CONTROL: the reading found the wall's strings, the terms' toast with them
+    expect(shown).toContain("برجاء الموافقة على الشروط والأحكام");
     for (const s of shown) {
       // The app interpolates the number; the form renders it in its own element between the two halves.
       for (const part of s.split("${widget.phone}")) expect(form, part).toContain(part.trim());
@@ -172,6 +193,24 @@ describe("the wall is worded as the app's", () => {
   it("and the button that makes the account", () => {
     expect(wall).toContain("const Text('إنشاء الحساب')");
     expect(form).toContain('"إنشاء الحساب"');
+  });
+
+  it("asks for the name and the terms (wallRefusal) before it asks for the account, and a new number starts unticked", () => {
+    const create = form.slice(form.indexOf("async function createAccount()"));
+    expect(create.indexOf("wallRefusal(name, terms)")).toBeGreaterThan(0);
+    expect(create.indexOf("wallRefusal(name, terms)")).toBeLessThan(create.indexOf("signInEngine.register("));
+    const start = form.indexOf("function startOver()");
+    expect(form.slice(start, form.indexOf("\n  }", start))).toContain("setTerms(false)");
+  });
+
+  it("and the terms' row the app's wall shows (AuthTermsRow): «أوافق على», then each text, linked", () => {
+    expect(wall).toContain("AuthTermsRow(");
+    const row = repo("mobile-app/lib/ui/widgets/auth/auth_widgets.dart");
+    const words = [...row.slice(row.indexOf("class _AuthTermsRowState")).matchAll(/TextSpan\(text: '([^']+)'/g)].map((m) => m[1].trim());
+    expect(words).toEqual(["أوافق على", "الشروط والأحكام", "و", "سياسة الخصوصية"]);
+    for (const w of words) expect(form, w).toContain(w);
+    expect(form).toContain('<a href="/terms" target="_blank"');
+    expect(form).toContain('<a href="/privacy" target="_blank"');
   });
 });
 

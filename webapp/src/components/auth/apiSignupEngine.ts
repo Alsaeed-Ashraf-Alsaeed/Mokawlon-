@@ -1,10 +1,12 @@
 // منصة مقاولون — the signup form on the new backend, step for step the app's API build's signup (55b:
 // otp_page.dart after the code, AuthCubit.completeApiSignUp): A1 sends the code with no question asked first;
 // A2 checks it and is the first to say whether the number has an account. A number that has one is signed in
-// to it and told so; nothing is created. A new one gets its account from the form: A3 with the name and the
-// role, then its city (B2) and, for a contractor, its trades (B3), each resolved through the API's catalogue.
+// to it and told so; nothing is created. A new one gets its account from the form: A3 with the name, the role and
+// the acceptance of the terms and the privacy policy the form asked for (by the versions this site shows), then its
+// city (B2) and, for a contractor, its trades (B3), each resolved through the API's catalogue.
 import { register, requestCode, verifyCode } from "@/lib/api/auth";
 import { apiMessage } from "@/lib/api/messages";
+import { LEGAL_VERSIONS } from "@/lib/legalVersions";
 import { cityIdFor, prefetchCatalogues, tradeIdsFor } from "@/lib/api/catalogues";
 import { patchMyCity, putMyTrades } from "@/lib/api/me";
 import type { SignupEngine } from "./signupEngine";
@@ -29,7 +31,7 @@ export const apiSignupEngine: SignupEngine = {
     if (!v.ok) return { ok: false, message: apiMessage(v.error) };
     if (v.verified.kind === "signed-in") return { ok: true, notice: ALREADY_REGISTERED_SIGNED_IN };
 
-    const r = await register(v.verified.signupToken, profile.name, profile.kind);
+    const r = await register(v.verified.signupToken, profile.name, profile.kind, LEGAL_VERSIONS);
     if (!r.ok) return { ok: false, message: apiMessage(r.error) };
 
     // From here the account EXISTS and the cookies are set, so a refusal of the writes below is not a failed
