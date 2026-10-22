@@ -2,7 +2,7 @@
 //
 //   POST /api/v1/auth/otp/request   { phone, channel? }        → { expiresInSeconds }
 //   POST /api/v1/auth/otp/verify    { phone, code }            → signed in, or { isNew, signupToken }
-//   POST /api/v1/auth/register      { signupToken, name, role } → signed in
+//   POST /api/v1/auth/register      { signupToken, name, role, consents } → signed in
 //   POST /api/v1/auth/refresh       { refreshToken? }           → the next pair
 //   POST /api/v1/auth/logout        { pushToken? }              → 204, this sign-in ended
 //   POST /api/v1/auth/logout-all    {}                          → { revoked }, every sign-in ended
@@ -189,6 +189,10 @@ function refusal(err: unknown): { status: number; code: string; reason?: string;
   if (msg.startsWith('name_invalid')) return { status: 400, code: 'invalid', field: 'name' };
   if (msg.startsWith('ticket_invalid')) return { status: 401, code: 'signup_token_invalid' };
   if (msg.startsWith('already_registered')) return { status: 409, code: 'conflict', reason: 'already_registered' };
+  // Core's too: a consent to a version of the terms or the privacy policy that is no longer the published one;
+  // and no version published at all, which is the platform's to fix and no screen's (the T-1 review's L1).
+  if (msg.startsWith('legal_changed')) return { status: 409, code: 'conflict', reason: 'legal_changed' };
+  if (msg.startsWith('legal_unpublished')) return { status: 503, code: 'not_configured' };
   if (/a (deleted|suspended) account does not sign in/.test(msg)) return { status: 403, code: 'account_unavailable' };
   // A verification already spent on a sign-in. 0220 answers a second verify before this can
   // be reached; held here too, so the answer is the client's to act on and never a 500.
@@ -379,24 +383,38 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRouteDeps): v
   app.post('/api/v1/auth/register', {
     schema: {
       body: {
-        type: 'object', additionalProperties: false, required: ['signupToken', 'name', 'role'],
+        type: 'object', additionalProperties: false, required: ['signupToken', 'name', 'role', 'consents'],
         properties: {
           signupToken: { type: 'string', minLength: 20, maxLength: 200 },
           name: { type: 'string', minLength: 1, maxLength: 120, pattern: '\\S' },
           role: { type: 'string', enum: ['customer', 'contractor'] },
+          // The version of each text the person was shown and accepted. Whether it is the published one is
+          // the database's to say (account_record_consent); the length is its column's.
+          consents: {
+            type: 'object', additionalProperties: false, required: ['terms', 'privacy'],
+            properties: {
+              terms: { type: 'string', minLength: 1, maxLength: 40 },
+              privacy: { type: 'string', minLength: 1, maxLength: 40 },
+            },
+          },
         },
       },
       response: { 200: SIGNED_IN, ...errorResponses },
     },
   }, async (req, reply) => {
     const r = ready(req, reply); if (!r) return reply;
-    const body = req.body as { signupToken: string; name: string; role: 'customer' | 'contractor' };
+    const body = req.body as {
+      signupToken: string; name: string; role: 'customer' | 'contractor'; consents: { terms: string; privacy: string };
+    };
     let s: SignedIn;
     try {
-      s = await withSignIn(r.tx, (tx) =>
-        register(tx, { signupToken: body.signupToken, role: body.role, name: body.name.trim(), device: deviceOf(req) }));
+      s = await withSignIn(r.tx, (tx) => register(tx, {
+        signupToken: body.signupToken, role: body.role, name: body.name.trim(), consents: body.consents, device: deviceOf(req),
+      }));
     } catch (err) {
       const known = refusal(err);
+      // Every sign-up is refused until a version is published, which an operator must hear and no caller can fix.
+      if (known?.code === 'not_configured') deps.report?.('auth', "A3: app_config has no 'legal' row, so every sign-up is refused until the versions are published");
       if (known) return fail(reply, known.status, known.code, { ...(known.reason ? { reason: known.reason } : {}), ...(known.field ? { field: known.field } : {}) });
       throw err;
     }

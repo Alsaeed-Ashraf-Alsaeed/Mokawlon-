@@ -3624,6 +3624,9 @@ describe('a grant cannot be talked into anything', () => {
         // outcome, an id or an expiry that the caller returns to the client and never stores.
         'otp_issue', 'otp_verify', 'otp_bind_account', 'signup_ticket_issue', 'account_register',
         'session_start', 'session_rotate',
+        // T-1: A3 records the acceptance of both texts through the consent door (0170). It writes its own
+        // rows and answers the first date of the acceptance, which core discards.
+        'account_record_consent',
         // 12: the sign-out doors — each ends sessions and answers how many, which A6 returns.
         'session_logout', 'session_logout_all',
         // 13: A7's doors — each writes its own challenge or elevation and answers a challenge

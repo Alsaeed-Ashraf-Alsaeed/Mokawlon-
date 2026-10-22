@@ -35,8 +35,11 @@ describe("the sentences are the app's", () => {
     expect(Object.keys(app).length).toBeGreaterThan(50);
   });
 
-  it("the conflict's reason, the field and the generic line are the app's too", () => {
-    expect(SIGN_IN_CONFLICTS.already_registered).toBe(dartTable("kApiConflictMessages").already_registered);
+  it("the conflicts' reasons, the field and the generic line are the app's too", () => {
+    const conflicts = dartTable("kApiConflictMessages");
+    for (const [reason, sentence] of Object.entries(SIGN_IN_CONFLICTS)) expect({ reason, sentence }).toEqual({ reason, sentence: conflicts[reason] });
+    // CONTROL: both of A3's (a number registered meanwhile; a text no longer the published one, T-1) were compared.
+    expect(Object.keys(SIGN_IN_CONFLICTS).sort()).toEqual(["already_registered", "legal_changed"]);
     expect(SIGN_IN_FIELDS.name).toBe(dartTable("kApiFieldMessages").name);
     expect(GENERIC_MESSAGE).toBe(/const String kApiGenericMessage = '([^']*)';/.exec(dart)?.[1]);
   });
@@ -101,7 +104,7 @@ describe("every code the sign-in routes answer has a sentence", () => {
     // A CONFLICT is read by its reason; a reason on another code (channel_unavailable's `sms`) rides with that code's sentence.
     const reasons = new Set([...routes.matchAll(/(?:fail\(reply, \d+, 'conflict', \{ reason: '([a-z_]+)'|code: 'conflict', reason: '([a-z_]+)')/g)]
       .map((m) => m[1] ?? m[2]));
-    expect(reasons).toEqual(new Set(["already_registered", "already_elevated"])); // CONTROL: both forms were read
+    expect(reasons).toEqual(new Set(["already_registered", "already_elevated", "legal_changed"])); // CONTROL: both forms were read
     expect(codes.size).toBeGreaterThan(15); // CONTROL: the scan read the file
     for (const code of codes) {
       if (code === "conflict") continue; // read by its reason, below

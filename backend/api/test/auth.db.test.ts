@@ -12,10 +12,12 @@ import {
   refresh, register, requestCode, slugFor, verifyCode, type AuthConfig,
 } from '../../core/src/auth.ts';
 import { describeRejection } from '../../core/src/errors.ts';
+import { LEGAL, publishLegal, removeAccounts } from './legal-fixture.ts';
 
 const CONN = process.env.DATABASE_URL ?? '';
 const REQUIRED = process.env.MK_DB_OPTIONAL !== '1';
 let pool: pg.Pool | null = null, owner: pg.Client | null = null, why = '';
+let unpublish: (() => Promise<void>) | null = null;
 
 // Declared in backend/etl/fixtures/known-numbers.txt.
 const NEW = '+966552170021';
@@ -24,7 +26,8 @@ const TYPED = '0552170023';            // as a person types it: the trunk zero, 
 const COOL = '+966552170024';
 const COLLIDE = '+966552170028';
 const HOLDER = '+966552170029';
-const ALL = [NEW, RETURNING, '+966552170023', COOL, COLLIDE, HOLDER];
+const STALE = '+966590008020';
+const ALL = [NEW, RETURNING, '+966552170023', COOL, COLLIDE, HOLDER, STALE];
 const IP = '203.0.113.77';              // TEST-NET-3: documentation only, never routed
 
 const cfg: AuthConfig = {
@@ -35,7 +38,7 @@ async function clean(): Promise<void> {
   await owner!.query('DELETE FROM signup_tickets WHERE phone = ANY($1)', [ALL]);
   await owner!.query('DELETE FROM otp_requests WHERE phone = ANY($1)', [ALL]);
   await owner!.query("DELETE FROM rate_limits WHERE key = ANY($1) OR key = $2", [ALL, IP]);
-  await owner!.query('DELETE FROM accounts WHERE phone = ANY($1)', [ALL]);
+  await removeAccounts(owner!, ALL);
 }
 
 before(async () => {
@@ -50,12 +53,15 @@ before(async () => {
     pool = new pg.Pool({ connectionString: CONN.replace('mokawlon_owner', 'mokawlon_app') });
     await pool.query('SELECT 1');
     await clean();
+    unpublish = await publishLegal(owner);
   } catch (err) {
     pool = null; why = describeRejection(err);
     if (REQUIRED) throw new Error(`no database was reached (${why})`);
   }
 });
-after(async () => { try { if (owner && pool) await clean(); } finally { await pool?.end(); await owner?.end(); } });
+after(async () => {
+  try { if (owner && pool) { await clean(); await unpublish?.(); } } finally { await pool?.end(); await owner?.end(); }
+});
 
 function needDb(t: { skip(r: string): void }): boolean {
   if (pool) return false;
@@ -91,13 +97,22 @@ describe('sign-in, end to end', () => {
     const v = await check(NEW, sent.code!);
     assert.equal(v.outcome, 'new_number');
     if (v.outcome !== 'new_number') return;
-    const me = await signIn((tx) => register(tx, { signupToken: v.signupToken, role: 'contractor', name: 'مؤسسة التسجيل' }));
+    const me = await signIn((tx) => register(tx, { signupToken: v.signupToken, role: 'contractor', name: 'مؤسسة التسجيل', consents: LEGAL }));
     assert.match(me.accountId, /^[0-9a-f-]{36}$/);
     assert.match(me.refreshToken, /^[A-Za-z0-9_-]{43}$/);
     const row = (await owner!.query(
       'SELECT name, signed_up_as::text AS role, phone_verified_at IS NOT NULL AS proved FROM accounts WHERE id = $1',
       [me.accountId])).rows[0];
     assert.deepEqual(row, { name: 'مؤسسة التسجيل', role: 'contractor', proved: true });
+    // Its acceptance of both texts, by the versions it was shown, made with it (owner, 22 October 2026): every
+    // acceptance in account_consents, and the current one of each on the account.
+    assert.deepEqual((await owner!.query(
+      'SELECT document, version FROM account_consents WHERE account_id = $1 ORDER BY document', [me.accountId])).rows,
+    [{ document: 'privacy', version: LEGAL.privacy }, { document: 'terms', version: LEGAL.terms }]);
+    assert.deepEqual((await owner!.query(
+      `SELECT terms_version, privacy_version, terms_accepted_at IS NOT NULL AND privacy_accepted_at IS NOT NULL AS dated
+         FROM accounts WHERE id = $1`, [me.accountId])).rows[0],
+    { terms_version: LEGAL.terms, privacy_version: LEGAL.privacy, dated: true });
     // An address, from the name, and the directory lists the contractor by it (mokawlon-47).
     const listed = (await owner!.query(
       'SELECT a.slug, d.slug AS listed FROM accounts a LEFT JOIN contractor_directory d ON d.id = a.id WHERE a.id = $1',
@@ -111,7 +126,7 @@ describe('sign-in, end to end', () => {
     const s = (await owner!.query('SELECT refresh_hash FROM sessions WHERE id = $1', [me.sessionId])).rows[0];
     assert.ok(s && !s.refresh_hash.toString('latin1').includes(me.refreshToken));
     // The ticket signs in once.
-    await assert.rejects(() => signIn((tx) => register(tx, { signupToken: v.signupToken, role: 'customer', name: 'x' })),
+    await assert.rejects(() => signIn((tx) => register(tx, { signupToken: v.signupToken, role: 'customer', name: 'x', consents: LEGAL })),
       /ticket_invalid|already_registered/);
   });
 
@@ -128,6 +143,38 @@ describe('sign-in, end to end', () => {
     assert.equal(v.accountId, id);
     // No second account was made for the number.
     assert.equal(Number((await owner!.query('SELECT count(*) FROM accounts WHERE phone = $1', [RETURNING])).rows[0].count), 1);
+  });
+
+  test('a version of either text that is not the published one refuses A3: no account, and the ticket kept', async (t) => {
+    if (needDb(t)) return;
+    const sent = await ask(STALE);
+    assert.equal(sent.outcome, 'sent');
+    if (sent.outcome !== 'sent') return;
+    const v = await check(STALE, sent.code!);
+    assert.equal(v.outcome, 'new_number');
+    if (v.outcome !== 'new_number') return;
+    const input = { signupToken: v.signupToken, role: 'customer' as const, name: 'عميل' };
+    const accounts = async () => Number((await owner!.query('SELECT count(*) FROM accounts WHERE phone = $1', [STALE])).rows[0].count);
+    // A screen showing yesterday's terms, then one showing yesterday's privacy policy: the second fails after the
+    // terms were recorded, and takes them back with it.
+    for (const consents of [{ ...LEGAL, terms: 'terms-000000000000' }, { ...LEGAL, privacy: 'privacy-000000000000' }]) {
+      await assert.rejects(() => signIn((tx) => register(tx, { ...input, consents })), /^Error: legal_changed/, JSON.stringify(consents));
+      assert.equal(await accounts(), 0, JSON.stringify(consents));
+    }
+    // No version published at all is not the screen's stale text (the T-1 review's L1): refused as unpublished,
+    // even with the versions the screen showed, before the ticket is read.
+    await owner!.query("DELETE FROM app_config WHERE key = 'legal'");
+    try {
+      await assert.rejects(() => signIn((tx) => register(tx, { ...input, consents: LEGAL })), /^Error: legal_unpublished/);
+      assert.equal(await accounts(), 0);
+    } finally {
+      await publishLegal(owner!);
+    }
+    // The same ticket, with the versions published, makes the account and records both.
+    const me = await signIn((tx) => register(tx, { ...input, consents: LEGAL }));
+    assert.equal(await accounts(), 1);
+    assert.equal(Number((await owner!.query(
+      'SELECT count(*) FROM account_consents WHERE account_id = $1', [me.accountId])).rows[0].count), 2);
   });
 
   test('a number as a person types it is keyed as the database keys it', async (t) => {
@@ -157,7 +204,7 @@ describe('sign-in, end to end', () => {
     const v = await check(COLLIDE, sent.code!);
     assert.equal(v.outcome, 'new_number');
     if (v.outcome !== 'new_number') return;
-    const input = { signupToken: v.signupToken, role: 'customer' as const, name };
+    const input = { signupToken: v.signupToken, role: 'customer' as const, name, consents: LEGAL };
     await assert.rejects(() => signIn((tx) => register(tx, input, () => U)), /slug_taken/);
     const tries: string[] = [];
     const me = await signIn((tx) => register(tx, input, () => { const u = tries.length ? V : U; tries.push(u); return u; }));

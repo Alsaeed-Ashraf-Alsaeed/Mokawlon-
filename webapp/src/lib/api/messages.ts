@@ -44,6 +44,9 @@ export const SIGN_IN_MESSAGES: Readonly<Record<string, string>> = {
 /** The reasons a `conflict` carries on these routes. */
 export const SIGN_IN_CONFLICTS: Readonly<Record<string, string>> = {
   already_registered: "هذا الرقم مستخدم مسبقاً",
+  // A3: the terms or the privacy policy the page showed are no longer the published ones (a page left open since the
+  // site changed); no account is made.
+  legal_changed: "تم تحديث الشروط والأحكام أو سياسة الخصوصية، برجاء تحديث التطبيق أو الصفحة ثم المحاولة مرة أخرى",
 };
 
 /**

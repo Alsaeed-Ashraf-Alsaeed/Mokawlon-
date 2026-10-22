@@ -106,6 +106,11 @@ const Map<String, String> kApiMessages = <String, String>{
 /// The reasons a `conflict` carries, each its own sentence.
 const Map<String, String> kApiConflictMessages = <String, String>{
   'already_registered': 'هذا الرقم مستخدم مسبقاً',
+  // A3's (T-1): the terms or the privacy policy this screen showed are no longer
+  // the published ones, so the acceptance is refused and no account is made; an
+  // app build carries its texts, so it is the app that has to be updated, and a
+  // page left open since the site changed has to be loaded again.
+  'legal_changed': 'تم تحديث الشروط والأحكام أو سياسة الخصوصية، برجاء تحديث التطبيق أو الصفحة ثم المحاولة مرة أخرى',
   'not_a_contractor': 'هذه الخدمة للمقاولين فقط',
   // D13's other refusals (H5-1b-3): a project that no longer takes quotes, one's own project, and
   // a quote the customer has already hired on — its terms are the agreement now.

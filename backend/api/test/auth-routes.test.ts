@@ -165,7 +165,9 @@ describe('the sign-in routes before any query', () => {
       '/api/v1/auth/logout', '/api/v1/auth/logout-all']) {
       const body = url.endsWith('request') ? { phone: '+966500000001' }
         : url.endsWith('verify') ? { phone: '+966500000001', code: '123456' }
-        : url.endsWith('register') ? { signupToken: 'x'.repeat(43), name: 'n', role: 'customer' } : {};
+        : url.endsWith('register')
+          ? { signupToken: 'x'.repeat(43), name: 'n', role: 'customer', consents: { terms: 'terms-x', privacy: 'privacy-x' } }
+          : {};
       const res = await app.inject({ method: 'POST', url, payload: body, headers: { 'x-mokawlon-build': '34' } });
       assert.equal(res.statusCode, 503, url);
       assert.deepEqual(res.json(), { error: { code: 'unavailable' } }, url);

@@ -220,17 +220,27 @@ export async function verifyCode(
 // A3 — register
 // ---------------------------------------------------------------------------------------
 
+/** The two texts a person accepts to have an account, each by the version they were shown (0170). */
+export interface Consents {
+  terms: string;
+  privacy: string;
+}
+
 export interface Registration {
   signupToken: string;
   role: 'customer' | 'contractor';
   name: string;
+  /** The version of each text the sign-up screen showed and the person accepted: `terms-…`, `privacy-…`. */
+  consents: Consents;
   device?: Device;
 }
 
 /**
- * A3. Spends the signup ticket to make the account, names it, and signs it in — all in one
- * transaction, so a registration that cannot sign in makes no account. The ticket's hash is
- * the sign-in's proof (`session_start` accepts a spent ticket of the same verification).
+ * A3. Spends the signup ticket to make the account, names it, records its acceptance of the
+ * terms and of the privacy policy, and signs it in — all in one transaction, so a registration
+ * that cannot sign in makes no account, and no account exists without its consent on record.
+ * The ticket's hash is the sign-in's proof (`session_start` accepts a spent ticket of the same
+ * verification).
  *
  * The public address is made here, from the name, as the loader made every migrated one
  * (`slugFor`). An account without one has no page address, no sitemap entry and a uuid
@@ -244,6 +254,13 @@ export async function register(tx: SignInTx, input: Registration, mint: () => st
   // corrects it and sends again. B2's rule (`acceptedName`), so the two writers of accounts.name take the same names.
   const name = acceptedName(input.name);
   if (name === null) throw new Error('name_invalid: a name has a letter or a digit in it, and at most 120 characters');
+  // The published versions, before anything reads the ticket either. With none, no screen can have shown the text
+  // that is published, and the definer's refusal below would read as legal_changed: every person told to update an
+  // app that is up to date (the T-1 review's L1; app_config loses its 'legal' row to a TRUNCATE … CASCADE, as the
+  // test suites run it). The platform's to fix, not the person's: refused as not configured, the ticket as it was.
+  const { rows: [legal] } = await tx.query(
+    "SELECT value->>'terms' AS terms, value->>'privacy' AS privacy FROM app_config WHERE key = 'legal'");
+  if (!legal?.terms || !legal?.privacy) throw new Error('legal_unpublished: no published version of the terms or the privacy policy');
   const ticketHash = tokenHash(input.signupToken);
   let accountId: string | null = null;
   for (let attempt = 1; accountId === null; attempt++) {
@@ -264,6 +281,21 @@ export async function register(tx: SignInTx, input: Registration, mint: () => st
   // sitemap all join on it, so a contractor registered without one is listed nowhere.
   if (input.role === 'contractor') {
     await tx.query('INSERT INTO contractor_profiles (account_id) VALUES ($1)', [accountId]);
+  }
+  // Every sign-up asks «الموافقة على الشروط» and records it (owner, 22 October 2026): the terms and the
+  // privacy policy, each by the version the screen showed, through the one door that records consent (0170).
+  // A version that is not the published one is a screen still showing yesterday's text; refused, the whole
+  // registration rolls back and the ticket is left as it was. No client spends it again, though: today's text
+  // comes with the page loaded again or the app updated, and both start the sign-up over (the T-1 review's L2).
+  for (const document of ['terms', 'privacy'] as const) {
+    try {
+      await tx.query('SELECT account_record_consent($1, $2)', [document, input.consents[document]]);
+    } catch (err) {
+      if ((err as { code?: unknown } | null)?.code === '23514') {
+        throw new Error(`legal_changed: the ${document} version shown is not the published one`);
+      }
+      throw err;
+    }
   }
   return startSession(tx, accountId, ticketHash, input.device ?? {});
 }

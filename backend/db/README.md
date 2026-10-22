@@ -895,18 +895,25 @@ silence:
   name (the loader's shape; a taken one is tried again inside a savepoint): the
   account is made for the ticket's number, and in the same transaction the API
   names the id it got back, writes the profile with an UPDATE, makes a contractor's
-  `contractor_profiles` row, and calls `session_start(refresh hash, ticket hash)`. Refusals:
+  `contractor_profiles` row, records the acceptance of both texts (below), and calls
+  `session_start(refresh hash, ticket hash)`. Refusals:
   `ticket_invalid` and `proof_missing` (42501) mean verify the number again;
   `already_registered` (23505) means sign in instead; `slug_invalid` (22023) and
-  `slug_taken` (23505) mean choose another address. Addresses are not checked
+  `slug_taken` (23505) mean choose another address; a consent's 23514 means show
+  the current text again. Addresses are not checked
   against the website's route names, because no slug is a top-level route
   today; if one ever becomes one, reserve those names. (`mokawlon-2f`,
   `mokawlon-e6`.)
-- **Consent is recorded where each text is shown.** The screen that shows the
-  terms calls `account_record_consent('terms', version)`, and the one that
-  shows the privacy policy calls `account_record_consent('privacy', version)`,
-  each with the version it showed, read from `app_config.legal` (`terms`,
-  `privacy`). A 23514 means the published text changed under the screen: show
+- **Consent is recorded where each text is shown, and every sign-up shows
+  both.** A3 calls `account_record_consent('terms', version)` and
+  `account_record_consent('privacy', version)` in the transaction that makes
+  the account (owner, 22 October 2026), so no account exists without them. Each
+  version is the one the screen SHOWED: the fingerprint of the client's own copy
+  of the text, named as `app_config.legal` names it (`terms-`/`privacy-` and the
+  first twelve hex digits of the text's SHA-256). Never one read back from
+  `app_config.legal`: that names today's text whatever the screen showed, and
+  the check below would pass for a screen showing yesterday's. A 23514 means the
+  published text changed under the screen (A3 answers 409 `legal_changed`): show
   the current one again. A 22023 is a bug in the caller, never a reason to show
   the text again. Accepting a version already accepted returns its first date.
   Every acceptance stays in `account_consents`; the `accounts` columns hold the

@@ -11,10 +11,12 @@ import { base32Decode, codeFor, generateSecret, sealSecret, STEP_SECONDS } from 
 import type { AuthDeps } from '../src/auth-config.ts';
 import { describeRejection } from '../../core/src/errors.ts';
 import { isSessionEnded, withActor } from '../../core/src/actor.ts';
+import { LEGAL, publishLegal, removeAccounts } from './legal-fixture.ts';
 
 const CONN = process.env.DATABASE_URL ?? '';
 const REQUIRED = process.env.MK_DB_OPTIONAL !== '1';
 let pool: pg.Pool | null = null, owner: pg.Client | null = null, why = '';
+let unpublish: (() => Promise<void>) | null = null;
 
 // Declared in backend/etl/fixtures/known-numbers.txt.
 const APPNEW = '+966552170025';
@@ -44,7 +46,7 @@ async function clean(): Promise<void> {
   await owner!.query('DELETE FROM push_tokens WHERE account_id IN (SELECT id FROM accounts WHERE phone = ANY($1))', [ALL]);
   await owner!.query('DELETE FROM moderators WHERE account_id IN (SELECT id FROM accounts WHERE phone = ANY($1))', [ALL]);
   await owner!.query("DELETE FROM rate_limits WHERE scope = 'moderator_totp' AND key IN (SELECT id::text FROM accounts WHERE phone = ANY($1))", [ALL]);
-  await owner!.query('DELETE FROM accounts WHERE phone = ANY($1)', [ALL]);
+  await removeAccounts(owner!, ALL);
 }
 
 before(async () => {
@@ -67,12 +69,15 @@ before(async () => {
     pool = new pg.Pool({ connectionString: CONN.replace('mokawlon_owner', 'mokawlon_app') });
     await pool.query('SELECT 1');
     await clean();
+    unpublish = await publishLegal(owner);
   } catch (err) {
     pool = null; why = describeRejection(err);
     if (REQUIRED) throw new Error(`no database was reached (${why})`);
   }
 });
-after(async () => { try { if (owner && pool) await clean(); } finally { await pool?.end(); await owner?.end(); } });
+after(async () => {
+  try { if (owner && pool) { await clean(); await unpublish?.(); } } finally { await pool?.end(); await owner?.end(); }
+});
 
 function needDb(t: { skip(r: string): void }): boolean {
   if (pool) return false;
@@ -112,12 +117,43 @@ describe('sign-in over HTTP', () => {
     // A name with no letter or digit is refused by its field, as B2 refuses it (Y3), before the ticket is read: the
     // same ticket then makes the account.
     for (const bad of ['!!!', '\u200b']) {
-      const refused = await post('/api/v1/auth/register', { signupToken, name: bad, role: 'contractor' });
+      const refused = await post('/api/v1/auth/register', { signupToken, name: bad, role: 'contractor', consents: LEGAL });
       assert.deepEqual([refused.statusCode, refused.json()], [400, { error: { code: 'invalid', field: 'name' } }], JSON.stringify(bad));
     }
-    const a3 = await post('/api/v1/auth/register', { signupToken, name: 'مؤسسة التطبيق', role: 'contractor' });
+    // No acceptance is no account (owner, 22 October 2026), and a missing half names itself; an acceptance of a
+    // version that is not the published one is the screen's stale text, a conflict the person can act on.
+    const missing: [object | undefined, string][] = [
+      [undefined, "body must have required property 'consents'"],
+      [{ terms: LEGAL.terms }, "/consents must have required property 'privacy'"],
+    ];
+    for (const [consents, issue] of missing) {
+      const unaccepted = await post('/api/v1/auth/register', { signupToken, name: 'مؤسسة التطبيق', role: 'contractor', consents });
+      assert.deepEqual([unaccepted.statusCode, unaccepted.json()], [400, { error: { code: 'validation_failed', issues: [issue] } }]);
+    }
+    const stale = await post('/api/v1/auth/register',
+      { signupToken, name: 'مؤسسة التطبيق', role: 'contractor', consents: { ...LEGAL, privacy: 'privacy-000000000000' } });
+    assert.deepEqual([stale.statusCode, stale.json()], [409, { error: { code: 'conflict', reason: 'legal_changed' } }]);
+    // No version published at all is not the screen's stale text (the T-1 review's L1): the platform's to fix, so
+    // refused as not configured, which the operator hears, and the ticket left for the account below.
+    const heard: string[] = [];
+    const reporting = buildServer({ probes: [], keys: [], auth, tx: pool!, health: { onFailure: (_n: string, m: string) => { heard.push(m); } } });
+    await owner!.query("DELETE FROM app_config WHERE key = 'legal'");
+    try {
+      const unpublished = await reporting.inject({ method: 'POST', url: '/api/v1/auth/register', headers: APP,
+        payload: { signupToken, name: 'مؤسسة التطبيق', role: 'contractor', consents: LEGAL } });
+      assert.deepEqual([unpublished.statusCode, unpublished.json()], [503, { error: { code: 'not_configured' } }]);
+      assert.deepEqual(heard, ["A3: app_config has no 'legal' row, so every sign-up is refused until the versions are published"]);
+      assert.equal(Number((await owner!.query('SELECT count(*) FROM accounts WHERE phone = $1', [APPNEW])).rows[0].count), 0);
+    } finally {
+      await publishLegal(owner!);
+      await reporting.close();
+    }
+    const a3 = await post('/api/v1/auth/register', { signupToken, name: 'مؤسسة التطبيق', role: 'contractor', consents: LEGAL });
     assert.equal(a3.statusCode, 200);
     const me = a3.json();
+    assert.deepEqual((await owner!.query(
+      'SELECT document, version FROM account_consents WHERE account_id = $1 ORDER BY document', [me.accountId])).rows,
+    [{ document: 'privacy', version: LEGAL.privacy }, { document: 'terms', version: LEGAL.terms }]);
     // Out of the directory at once: other test files page it at the same time, and a new
     // contractor there moves their pages (mokawlon-a0, 14 — the canary fixtures' reason).
     await owner!.query('UPDATE accounts SET is_canary = true WHERE id = $1', [me.accountId]);
@@ -133,7 +169,7 @@ describe('sign-in over HTTP', () => {
 
     // The ticket signs in once; a made-up one is refused too.
     for (const token of [signupToken, 'y'.repeat(43)]) {
-      const again = await post('/api/v1/auth/register', { signupToken: token, name: 'x', role: 'customer' });
+      const again = await post('/api/v1/auth/register', { signupToken: token, name: 'x', role: 'customer', consents: LEGAL });
       assert.deepEqual([again.statusCode, again.json()], [401, { error: { code: 'signup_token_invalid' } }]);
     }
 

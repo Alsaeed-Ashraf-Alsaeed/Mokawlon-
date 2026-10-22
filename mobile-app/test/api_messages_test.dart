@@ -101,6 +101,14 @@ void main() {
     expect(said, isNot(contains(kApiGenericMessage)));
   });
 
+  test("A3's refusal of a text that is no longer the published one reads as its own sentence: update, then try again (T-1)", () {
+    final String said = apiMessage(const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'legal_changed'}));
+    expect(said, isNot(kApiGenericMessage));
+    expect(said, isNot(apiMessage(const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'already_registered'}))));
+    expect(said, contains('الشروط والأحكام'));
+    expect(said, contains('سياسة الخصوصية'));
+  });
+
   test('the sentence is by code, never by status: two 409s and two 401s read differently', () {
     final String a = apiMessage(const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'already_registered'}));
     final String b = apiMessage(const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'not_a_contractor'}));
