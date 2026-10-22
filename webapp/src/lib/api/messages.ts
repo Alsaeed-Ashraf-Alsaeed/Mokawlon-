@@ -39,6 +39,14 @@ export const SIGN_IN_MESSAGES: Readonly<Record<string, string>> = {
   not_found: "العنصر غير موجود",
   internal: "حدث خطأ غير متوقع، برجاء المحاولة مرة أخرى",
   network: "تعذر الاتصال بالخادم، برجاء التحقق من الإنترنت",
+  // A photo's upload (U1, the PUTs, U2; W-2d). `upload_daily_limit` is the client's own label for U1's and U2's
+  // `daily_limit`, whose sentence above is the sign-in code's; `upload_failed` the client's for a store that refused a
+  // PUT or a completion that named no address (`./uploads`), as the app's.
+  unsupported_type: "نوع الملف غير مدعوم، اختر صورة",
+  upload_too_large: "حجم الملف أكبر من المسموح",
+  upload_daily_limit: "وصلت إلى الحد اليومي لرفع الصور، حاول غدًا",
+  upload_failed: "تعذر رفع الصورة، برجاء المحاولة مرة أخرى",
+  store_unavailable: "رفع الصور غير متاح حالياً، برجاء المحاولة لاحقا",
 };
 
 /** The reasons a `conflict` carries on these routes. */

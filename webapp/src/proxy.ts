@@ -191,7 +191,8 @@ const SHARED_DIRECTIVES = [
   // The new backend's store, its public prefix alone (W-2c; `STORE_ORIGIN` in `@/lib/safe`).
   "img-src 'self' data: blob: https://firebasestorage.googleapis.com https://storage.googleapis.com https://*.firebasestorage.app https://files.mokawlon.com/public/",
   "font-src 'self' data:",
-  "connect-src 'self' https://*.googleapis.com https://*.firebaseio.com wss://*.firebaseio.com https://*.cloudfunctions.net https://*.run.app https://securetoken.googleapis.com https://api.mapbox.com https://events.mapbox.com https://*.tiles.mapbox.com",
+  // The new backend's store, its signed prefix alone: a photo's PUT, straight from the browser (W-2d).
+  "connect-src 'self' https://files.mokawlon.com/private/ https://*.googleapis.com https://*.firebaseio.com wss://*.firebaseio.com https://*.cloudfunctions.net https://*.run.app https://securetoken.googleapis.com https://api.mapbox.com https://events.mapbox.com https://*.tiles.mapbox.com",
   "worker-src 'self' blob:",
   "child-src 'self' blob:",
   // The Saudi Business Center's seal is a frame of the centre's page (`@/lib/sbcSeal`): a frame, not a

@@ -1,17 +1,27 @@
-// منصة مقاولون — the profile (W-2b): the editor's two engines and the choice between them, the editor asking only its
-// engine and drawing no photo field in a build for the new backend, and the page's two branches.
+// منصة مقاولون — the profile (W-2b, its photo W-2d): the editor's two engines and the choice between them, the editor
+// asking only its engine, for the photo too, in either build, and the page's two branches.
 import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import ts from "typescript";
 import type { ProfileDraft } from "@/components/me/profileEngine";
 import type { MeView } from "../../../../backend/core/src/me.ts";
-import { readsBuiltSignIn, specifiers, staticReach, staticSpecifiers } from "./codeScan";
+import { COMPUTED, specifiers, staticReach, staticSpecifiers } from "./codeScan";
 
 // Firebase's engine writes Firestore; it is tested against these stand-ins.
 const store = vi.hoisted(() => ({ doc: vi.fn((...path: unknown[]) => path.slice(1).join("/")), updateDoc: vi.fn() }));
 vi.mock("firebase/firestore", () => store);
 vi.mock("@/lib/firebase/client", () => ({ db: "the-db" }));
+// The photo's two pipelines, stood in: Firebase's upload, and the canvas ladder a browser runs (photoLadder.test.ts
+// holds the ladder itself). Each records what it was handed.
+const photos = vi.hoisted(() => ({
+  firebase: vi.fn(async (file: File): Promise<{ url: string }> => ({ url: `https://firebasestorage.googleapis.com/v0/b/mokawlon-2c4da.appspot.com/o/images%2F${file.name}?alt=media` })),
+  ladder: vi.fn(async (_file: Blob): Promise<unknown> => ({
+    ok: true, contentType: "image/webp", full: new Blob(["FULL"], { type: "image/webp" }),
+    rungs: { medium: new Blob(["MED"], { type: "image/webp" }), small: new Blob(["S"], { type: "image/webp" }) },
+  })),
+}));
+vi.mock("@/lib/uploadImage", () => ({ uploadPublicImage: photos.firebase }));
+vi.mock("@/lib/photoLadder", () => ({ ladderPhoto: photos.ladder }));
 // The profile page's server reads, stood in: the sign-in the build runs, the account as currentMe answers it,
 // Firebase's two doors (which a build for the new backend must not open), and redirect, which ends the render as
 // Next's does. Each records that it was asked.
@@ -29,12 +39,11 @@ const SRC = join(__dirname, "..", "..");
 const webapp = (p: string) => readFileSync(join(SRC, "..", p), "utf8");
 const isFirebase = (spec: string) => spec === "firebase" || spec.startsWith("firebase/") || spec.startsWith("@firebase/");
 /**
- * The functions whose import()s run only when asked (codeScan's walk, W-1g): the save's fetch of its engine, and the
- * picker's upload, which only a Firebase build draws (pinned below). Every other import() the walk meets is followed.
+ * The functions whose import()s run only when asked (codeScan's walk, W-1g): the chooser's fetch of the build's engine,
+ * which a save and a picked photo ask for. Every other import() the walk meets is followed.
  */
 const ON_DEMAND: Record<string, string[]> = {
   "components/me/profileChoice.ts": ["loadProfileEngine"],
-  "components/me/ProfileEditor.tsx": ["pickPhoto"],
 };
 /** What a build for the new backend adds to a file's walk: its declared functions' import()s on their api side (W-1g-b). */
 function apiSide(file: string): string[] {
@@ -59,7 +68,8 @@ function api(routes: Record<string, Answer>) {
   const calls: Array<{ call: string; body?: unknown }> = [];
   vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
     const call = `${init?.method ?? "GET"} ${url}`;
-    calls.push(init?.body ? { call, body: JSON.parse(String(init.body)) } : { call });
+    // A JSON body as sent; a store PUT's Blob by its size.
+    calls.push(typeof init?.body === "string" ? { call, body: JSON.parse(init.body) } : init?.body ? { call, body: `${(init.body as Blob).size} bytes` } : { call });
     const answer = routes[call] ?? [500, null];
     if (answer === "throws") throw new TypeError("Failed to fetch");
     return new Response(JSON.stringify(answer[1]), { status: answer[0], headers: { "Content-Type": "application/json" } });
@@ -70,7 +80,7 @@ const writes = (calls: Array<{ call: string; body?: unknown }>) => calls.filter(
 const draft = (over: Partial<ProfileDraft> = {}): ProfileDraft => ({
   phone: "+966590008006", name: "  حساب للاختبار  ", location: "جدة", aboutMe: "  نبذة  ", hourlyRate: "  150 ريال  ",
   isAvailable: false, services: ["كهرباء", "سباكة", "كهرباء", "تخصص لا يعرفه الدليل"], imageUrl: "https://x/y.jpg",
-  contractor: false, ...over,
+  photo: { kind: "kept" }, contractor: false, ...over,
 });
 const apiEngine = async () => (await import("@/components/me/apiProfileEngine")).apiProfileEngine;
 
@@ -173,6 +183,75 @@ describe("the new backend's profile save", () => {
   });
 });
 
+describe("the new backend's photo (W-2d)", () => {
+  const STORE = "https://files.mokawlon.com";
+  const SIGNED = {
+    id: "0f6c2d6e-1b1a-4c55-9a51-3f7d7f5b9c10",
+    upload: { url: `${STORE}/private/incoming/a?X-Amz-Signature=1`, headers: { "Content-Type": "image/webp" } },
+    rungs: { medium: { url: `${STORE}/private/incoming/a_m?X-Amz-Signature=2` }, small: { url: `${STORE}/private/incoming/a_s?X-Amz-Signature=3` } },
+  };
+  const PUBLIC = `${STORE}/public/images/t2_0f6c2d6e-1b1a-4c55-9a51-3f7d7f5b9c10.webp`;
+  const uploads = (over: Record<string, Answer> = {}) => api({
+    "POST /api/v1/uploads/sign": [200, SIGNED],
+    [`PUT ${SIGNED.upload.url}`]: [200, null], [`PUT ${SIGNED.rungs.medium.url}`]: [200, null], [`PUT ${SIGNED.rungs.small.url}`]: [200, null],
+    [`POST /api/v1/uploads/${SIGNED.id}/complete`]: [200, { done: true, url: PUBLIC }],
+    ...over,
+  });
+  const file = () => new File(["picked"], "picked.jpg", { type: "image/jpeg" });
+
+  it("a picked photo goes up at the ladder's three sizes, U1, the store and U2, and answers its address and upload", async () => {
+    const calls = uploads();
+    expect(await (await apiEngine()).upload(file())).toEqual({ ok: true, url: PUBLIC, upload: SIGNED.id });
+    expect(photos.ladder).toHaveBeenCalledTimes(1);
+    expect(calls.map((c) => c.call)).toEqual([
+      "POST /api/v1/uploads/sign", `PUT ${SIGNED.upload.url}`, `PUT ${SIGNED.rungs.medium.url}`, `PUT ${SIGNED.rungs.small.url}`,
+      `POST /api/v1/uploads/${SIGNED.id}/complete`,
+    ]);
+    expect(calls[0].body).toEqual({ kind: "public_image", contentType: "image/webp", bytes: 4, rungs: { medium: 3, small: 1 } });
+  });
+
+  it("a refusal on the way reads as the app's sentence, and nothing after it is sent", async () => {
+    photos.ladder.mockResolvedValueOnce({ ok: false, code: "unsupported_type" });
+    let calls = uploads();
+    expect(await (await apiEngine()).upload(file())).toEqual({ ok: false, message: "نوع الملف غير مدعوم، اختر صورة" });
+    expect(calls).toEqual([]);
+    vi.resetModules();
+    calls = uploads({ "POST /api/v1/uploads/sign": [429, { error: { code: "daily_limit" } }] });
+    expect(await (await apiEngine()).upload(file())).toEqual({ ok: false, message: "وصلت إلى الحد اليومي لرفع الصور، حاول غدًا" });
+    expect(calls.map((c) => c.call)).toEqual(["POST /api/v1/uploads/sign"]);
+    vi.resetModules();
+    calls = uploads({ [`PUT ${SIGNED.rungs.small.url}`]: [403, null] });
+    expect(await (await apiEngine()).upload(file())).toEqual({ ok: false, message: "تعذر رفع الصورة، برجاء المحاولة مرة أخرى" });
+    expect(calls.map((c) => c.call)).not.toContain(`POST /api/v1/uploads/${SIGNED.id}/complete`);
+  });
+
+  it("the save attaches the upload picked by its own route after the profile's writes, removes a photo, and keeps one untouched", async () => {
+    let calls = api({ "GET /api/v1/places": [200, PLACES], "PATCH /api/v1/me": [200, { id: "a-1" }], "PUT /api/v1/me/photo": [200, { id: "a-1" }] });
+    expect(await (await apiEngine()).save(draft({ photo: { kind: "uploaded", upload: SIGNED.id } }))).toEqual({ ok: true });
+    expect(writes(calls)).toEqual([
+      { call: "PATCH /api/v1/me", body: { name: "حساب للاختبار", cityId: 11, aboutMe: "نبذة" } },
+      { call: "PUT /api/v1/me/photo", body: { uploadId: SIGNED.id } },
+    ]);
+    vi.resetModules();
+    calls = api({
+      "GET /api/v1/places": [200, PLACES], "GET /api/v1/trades": [200, TRADES], "PATCH /api/v1/me": [200, { id: "a-1" }],
+      "PUT /api/v1/me/services": [200, { id: "a-1" }], "DELETE /api/v1/me/photo": [200, { id: "a-1" }],
+    });
+    expect(await (await apiEngine()).save(draft({ contractor: true, services: ["كهرباء", "سباكة"], photo: { kind: "removed" } }))).toEqual({ ok: true });
+    expect(writes(calls).map((c) => c.call)).toEqual(["PATCH /api/v1/me", "PUT /api/v1/me/services", "DELETE /api/v1/me/photo"]);
+    expect(writes(calls)[2].body).toBeUndefined();
+    vi.resetModules();
+    calls = api({ "GET /api/v1/places": [200, PLACES], "PATCH /api/v1/me": [200, { id: "a-1" }] });
+    expect(await (await apiEngine()).save(draft())).toEqual({ ok: true });
+    expect(writes(calls).map((c) => c.call)).toEqual(["PATCH /api/v1/me"]);
+  });
+
+  it("a refused photo write reads as the app's sentence", async () => {
+    api({ "GET /api/v1/places": [200, PLACES], "PATCH /api/v1/me": [200, { id: "a-1" }], "PUT /api/v1/me/photo": [404, { error: { code: "not_found" } }] });
+    expect(await (await apiEngine()).save(draft({ photo: { kind: "uploaded", upload: SIGNED.id } }))).toEqual({ ok: false, message: "العنصر غير موجود" });
+  });
+});
+
 describe("Firebase's profile save is the editor's, moved", () => {
   it("one write to users/{phone}: the fields as the editor wrote them, trimmed, the photo and the trades included", async () => {
     const { firebaseProfileEngine } = await import("@/components/me/firebaseProfileEngine");
@@ -190,6 +269,19 @@ describe("Firebase's profile save is the editor's, moved", () => {
     expect(await firebaseProfileEngine.save(draft())).toEqual({ ok: false, message: "تعذر الحفظ: تأكد من صحة البيانات وأنك مسجل الدخول بهذا الرقم" });
     store.updateDoc.mockRejectedValueOnce(new Error("unavailable"));
     expect(await firebaseProfileEngine.save(draft())).toEqual({ ok: false, message: "تعذر الحفظ، برجاء المحاولة مرة أخرى" });
+  });
+});
+
+describe("Firebase's photo is the editor's, moved (W-2d)", () => {
+  it("a picked photo goes to Firebase's storage, and the save writes its address; a failure reads as the editor's line", async () => {
+    const { firebaseProfileEngine } = await import("@/components/me/firebaseProfileEngine");
+    const picked = new File(["picked"], "picked.jpg", { type: "image/jpeg" });
+    expect(await firebaseProfileEngine.upload(picked)).toEqual({
+      ok: true, url: "https://firebasestorage.googleapis.com/v0/b/mokawlon-2c4da.appspot.com/o/images%2Fpicked.jpg?alt=media", upload: null,
+    });
+    expect(photos.firebase).toHaveBeenCalledWith(picked);
+    photos.firebase.mockRejectedValueOnce(new Error("storage/unauthorized"));
+    expect(await firebaseProfileEngine.upload(picked)).toEqual({ ok: false, message: "تعذر رفع الصورة، برجاء المحاولة مرة أخرى" });
   });
 });
 
@@ -225,48 +317,58 @@ describe("the editor", () => {
     expect(editor).not.toMatch(/updateDoc|firebase\/firestore|@\/lib\/firebase\/client/);
   });
 
-  it("draws no photo field in a build for the new backend, and loads the upload only when a photo is picked", () => {
-    expect(editor).toContain('{builtSignIn !== "api" && (\n        <Field label="الصورة">');
-    expect(editor).toContain('const { uploadPublicImage } = await import("@/lib/uploadImage");');
+  it("draws the photo field in either build, and hands a picked photo to its engine, loaded on the pick (W-2d)", () => {
+    expect(editor).not.toMatch(/builtSignIn/);
+    expect(editor).toContain('<Field label="الصورة">');
+    expect(editor).toContain("const picked = await engine.upload(file);");
+    expect(editor).not.toMatch(/@\/lib\/uploadImage|@\/lib\/api\/uploads|@\/lib\/photoLadder/);
     expect(editor).toContain('import { ACCEPTED } from "@/lib/imageAccept";');
+    // What the save carries of the photo: removed by «إزالة», replaced by a pick, and kept again once saved.
+    expect(editor).toContain('setPhoto({ kind: "removed" });');
+    expect(editor).toContain('setPhoto(picked.upload ? { kind: "uploaded", upload: picked.upload } : { kind: "kept" });');
+    expect(save).toContain("        photo: sent,\n");
   });
 
-  it("reaches no Firebase package but on demand, nor does what a save fetches in a build for the new backend, so /me/profile there downloads none of it", () => {
-    const { files, packages } = staticReach(SRC, ["components/me/ProfileEditor.tsx"], ON_DEMAND);
-    expect([...packages.keys()].filter(isFirebase)).toEqual([]);
-    expect(files).toEqual(expect.arrayContaining(["components/me/profileChoice.ts", "lib/imageAccept.ts"]));
-    // A save fetches the chooser's api side in that build, the API engine and no more, and it reaches no Firebase.
+  it("a save does not race an upload: none while a photo uploads, no pick or «إزالة» while a save is in flight, «تم الحفظ» cleared by a pick that lands or «إزالة», and only what it sent reset (the W-2d review's F1 and its second Low)", () => {
+    expect(editor).toContain("disabled={busy || photoBusy}");
+    expect(editor.match(/disabled=\{photoBusy \|\| busy\}/g)).toHaveLength(2);
+    expect(editor).not.toMatch(/disabled=\{photoBusy\}/);
+    expect(editor).toContain("if (busy || photoBusy) return;");
+    expect(save).toContain("const sent = photo;");
+    expect(save).toContain("setPhoto((cur) => photoAfterSave(sent, cur));");
+    expect(save).not.toContain('setPhoto({ kind: "kept" });');
+    expect(editor.match(/setSaved\(false\);/g)).toHaveLength(3);
+    expect(editor).toMatch(/setPhoto\(picked\.upload \? \{ kind: "uploaded", upload: picked\.upload \} : \{ kind: "kept" \}\);\s+\/\/[^\n]*\n\s+setSaved\(false\);/);
+    expect(editor).toMatch(/setPhoto\(\{ kind: "removed" \}\);\s+setSaved\(false\);/);
+  });
+
+  it("photoAfterSave: kept after the save that sent it; a pick or «إزالة» that landed meanwhile is the next save's", async () => {
+    const { photoAfterSave } = await import("@/components/me/profileEngine");
+    const sent = { kind: "uploaded" as const, upload: "u-1" };
+    expect(photoAfterSave(sent, sent)).toEqual({ kind: "kept" });
+    const kept = { kind: "kept" as const };
+    expect(photoAfterSave(kept, kept)).toEqual({ kind: "kept" });
+    // A pick that landed while the save was in flight: a new value, even with the same upload's shape.
+    const picked = { kind: "uploaded" as const, upload: "u-2" };
+    expect(photoAfterSave(kept, picked)).toBe(picked);
+    expect(photoAfterSave(sent, { kind: "uploaded", upload: "u-1" })).toEqual({ kind: "uploaded", upload: "u-1" });
+    const removed = { kind: "removed" as const };
+    expect(photoAfterSave(sent, removed)).toBe(removed);
+  });
+
+  it("reaches no Firebase package in a build for the new backend, with the page or by what a save or a pick fetches, so /me/profile there downloads none of it", () => {
+    const { files, packages } = staticReach(SRC, ["components/me/ProfileEditor.tsx"], ON_DEMAND, "api");
+    expect([...packages.keys()].filter((spec) => isFirebase(spec) || spec === COMPUTED)).toEqual([]);
+    // CONTROL: what the build adds is the chooser's api side, and the walk follows it down the API engine to the uploads.
     expect(apiSide("components/me/profileChoice.ts")).toEqual(["./apiProfileEngine"]);
-    expect([...staticReach(SRC, ["components/me/apiProfileEngine.ts"], ON_DEMAND).packages.keys()].filter(isFirebase)).toEqual([]);
-    // The picker's upload is under no test of the build, so the walk counts it in both; that only a Firebase build
-    // draws the field that calls it is pinned below.
-    expect(apiSide("components/me/ProfileEditor.tsx")).toEqual(["@/lib/uploadImage"]);
-    // The walk sees Firebase where it is: the module the picker loads on demand, and the Firebase engine.
-    expect([...staticReach(SRC, ["lib/uploadImage.ts"]).packages.keys()]).toContain("firebase/storage");
-    expect([...staticReach(SRC, ["components/me/firebaseProfileEngine.ts"]).packages.keys()]).toContain("firebase/firestore");
-  });
-
-  it("the picker's upload runs when a photo is picked in the field only a Firebase build draws: pickPhoto is that input's change, alone", () => {
-    const path = join(SRC, "components/me/ProfileEditor.tsx");
-    const file = ts.createSourceFile(path, readFileSync(path, "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
-    const uses: string[] = [];
-    const visit = (node: ts.Node): void => {
-      if (ts.isIdentifier(node) && node.text === "pickPhoto" && !(ts.isFunctionDeclaration(node.parent) && node.parent.name === node)) {
-        let up: ts.Node = node;
-        while (!ts.isJsxAttribute(up) && up.parent) up = up.parent;
-        uses.push(ts.isJsxAttribute(up) ? up.getText() : node.parent.getText().slice(0, 60));
-      }
-      ts.forEachChild(node, visit);
-    };
-    visit(file);
-    const change = "onChange={(e) => pickPhoto(e.target.files?.[0] ?? null)}";
-    expect(uses).toEqual([change]);
-    // And the name the field's condition reads is the build's own: the file binds builtSignIn once, by the import of
-    // lib/auth/builtSignIn, so a shadow of it cannot pass for the build's test (the W-2b review's F3; round 9's lesson).
-    expect(readsBuiltSignIn(path, SRC)).toBe(true);
-    const from = editor.indexOf('{builtSignIn !== "api" && (\n        <Field label="الصورة">');
-    expect(from).toBeGreaterThanOrEqual(0);
-    expect(editor.slice(from, editor.indexOf("</Field>", from))).toContain(change);
+    expect(files).toEqual(expect.arrayContaining([
+      "components/me/apiProfileEngine.ts", "components/me/profileChoice.ts", "lib/api/uploads.ts", "lib/imageAccept.ts", "lib/photoLadder.ts",
+    ]));
+    expect(files).not.toContain("components/me/firebaseProfileEngine.ts");
+    // With the page alone, in either build, none either: Firebase's engine comes through the chooser.
+    expect([...staticReach(SRC, ["components/me/ProfileEditor.tsx"], ON_DEMAND).packages.keys()].filter(isFirebase)).toEqual([]);
+    // The walk sees Firebase where it is: Firebase's engine, and the upload it loads when a photo is picked.
+    expect([...staticReach(SRC, ["components/me/firebaseProfileEngine.ts"]).packages.keys()]).toEqual(expect.arrayContaining(["firebase/firestore", "firebase/storage"]));
   });
 });
 

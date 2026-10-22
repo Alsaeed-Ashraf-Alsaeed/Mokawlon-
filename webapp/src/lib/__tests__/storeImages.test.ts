@@ -46,6 +46,13 @@ describe("the new store's photos (W-2c)", () => {
     expect(img!.split(" ").filter((s) => s.includes("mokawlon.com"))).toEqual([`${STORE_ORIGIN}${STORE_PUBLIC_PATH}`]);
   });
 
+  it("the CSP's connect-src admits the store's signed prefix alone, for a photo's PUT from the browser (W-2d)", () => {
+    const proxy = readFileSync(join(process.cwd(), "src/proxy.ts"), "utf8");
+    const connect = proxy.match(/"(connect-src [^"]*)"/)?.[1];
+    expect(connect, "connect-src moved in proxy.ts").toBeTruthy();
+    expect(connect!.split(" ").filter((s) => s.includes("mokawlon.com"))).toEqual([`${STORE_ORIGIN}/private/`]);
+  });
+
   it("next/image's remotePatterns admit a store photo, as Next itself matches them, and none of what safeImageUrl refuses", async () => {
     const patterns = (await import("../../../next.config")).default(PHASE_PRODUCTION_BUILD).images?.remotePatterns ?? [];
     expect(hasRemoteMatch([], patterns, new URL(PHOTO))).toBe(true);

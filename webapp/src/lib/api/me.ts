@@ -36,3 +36,17 @@ export interface ProfilePatch {
 export function patchMe(patch: ProfilePatch, fetcher?: typeof fetch): Promise<ApiResult<unknown>> {
   return apiRequest("PATCH", "/me", patch, fetcher);
 }
+
+/**
+ * B2's photo (0235), a route of its own: the upload behind it, by U2's id, never an address (W-2d). The route answers
+ * the account as it now is; `not_found` for an upload that is not the caller's, `conflict` `upload_not_complete` for
+ * one U2 has not confirmed.
+ */
+export function putMyPhoto(uploadId: string, fetcher?: typeof fetch): Promise<ApiResult<unknown>> {
+  return apiRequest("PUT", "/me/photo", { uploadId }, fetcher);
+}
+
+/** No photo: the account's is cleared, and the upload behind it detached for the sweep (0235). */
+export function deleteMyPhoto(fetcher?: typeof fetch): Promise<ApiResult<unknown>> {
+  return apiRequest("DELETE", "/me/photo", undefined, fetcher);
+}

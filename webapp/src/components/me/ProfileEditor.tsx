@@ -13,8 +13,9 @@ import { userFromJson, type UserModel } from "@/lib/models/user";
 import { Reveal } from "@/components/motion/Reveal";
 import { BusyLabel } from "@/components/Busy";
 import { ACCEPTED } from "@/lib/imageAccept";
-import { builtSignIn } from "@/lib/auth/builtSignIn";
 import { loadProfileEngine } from "./profileChoice";
+import { photoAfterSave } from "./profileEngine";
+import type { PhotoChange } from "./profileEngine";
 import { safeImageUrl } from "@/lib/safe";
 
 /**
@@ -41,6 +42,7 @@ export function ProfileEditor({ initial }: { initial: Record<string, unknown> })
   const [isAvailable, setIsAvailable] = useState(user.isAvailable);
   const [services, setServices] = useState<string[]>(user.services);
   const [imageUrl, setImageUrl] = useState(user.imageUrl);
+  const [photo, setPhoto] = useState<PhotoChange>({ kind: "kept" });
   const [photoBusy, setPhotoBusy] = useState(false);
 
   const [busy, setBusy] = useState(false);
@@ -77,10 +79,18 @@ export function ProfileEditor({ initial }: { initial: Record<string, unknown> })
     setPhotoBusy(true);
     setError(null);
     try {
-      // Loaded when a photo is picked: it brings Firebase's storage SDK, which no other part of this form needs.
-      const { uploadPublicImage } = await import("@/lib/uploadImage");
-      const { url } = await uploadPublicImage(file);
-      setImageUrl(url);
+      // Where the build's photos go, by its engine (`./profileChoice`): Firebase's storage, or the new backend's
+      // store at the app's three sizes; either is loaded when a photo is picked.
+      const engine = await loadProfileEngine();
+      const picked = await engine.upload(file);
+      if (picked.ok) {
+        setImageUrl(picked.url);
+        setPhoto(picked.upload ? { kind: "uploaded", upload: picked.upload } : { kind: "kept" });
+        // The form has changed since any «تم الحفظ»: the photo is not saved until the next save sends it.
+        setSaved(false);
+      } else {
+        setError(picked.message);
+      }
     } catch {
       setError("تعذر رفع الصورة، برجاء المحاولة مرة أخرى");
     } finally {
@@ -98,6 +108,8 @@ export function ProfileEditor({ initial }: { initial: Record<string, unknown> })
     setBusy(true);
     setError(null);
     setSaved(false);
+    // What this save sends of the photo: a pick or «إزالة» that lands while it is in flight is the next save's.
+    const sent = photo;
     try {
       // What a save sends, and what a refusal says, is the build's engine's (`./profileChoice`): Firebase's
       // `users` document, or the new backend's PATCH /me and PUT /me/services.
@@ -111,10 +123,15 @@ export function ProfileEditor({ initial }: { initial: Record<string, unknown> })
         isAvailable,
         services,
         imageUrl,
+        photo: sent,
         contractor: !user.wasCustomer,
       });
-      if (result.ok) setSaved(true);
-      else setError(result.message);
+      if (result.ok) {
+        setSaved(true);
+        setPhoto((cur) => photoAfterSave(sent, cur));
+      } else {
+        setError(result.message);
+      }
     } catch {
       setError("تعذر الحفظ، برجاء المحاولة مرة أخرى");
     } finally {
@@ -130,7 +147,8 @@ export function ProfileEditor({ initial }: { initial: Record<string, unknown> })
       noValidate
       onSubmit={(e) => {
         e.preventDefault();
-        if (busy) return;
+        // Not while a photo uploads: a save then would say «تم الحفظ» without it (the W-2d review's F1).
+        if (busy || photoBusy) return;
         void save();
       }}
       className="flex flex-col gap-5"
@@ -178,9 +196,6 @@ export function ProfileEditor({ initial }: { initial: Record<string, unknown> })
             browser was told their profile was incomplete and shown no control
             that could complete it. `isString('imageUrl', 800)` has always let
             the owner author it; only the site was missing. */}
-        {/* Not in a build for the new backend yet: its photo goes up through the API's uploads, wired in its own
-            batch (W-2d), and this picker uploads to Firebase's storage. The rest of the form is the same there. */}
-        {builtSignIn !== "api" && (
         <Field label="الصورة">
           <div className="flex items-center gap-3">
             {imageUrl ? (
@@ -200,15 +215,21 @@ export function ProfileEditor({ initial }: { initial: Record<string, unknown> })
                   type="file"
                   accept={ACCEPTED}
                   className="hidden"
-                  disabled={photoBusy}
+                  // Not while a save is in flight either: its «تم الحفظ» would show over a photo it did not send
+                  // (the W-2d review's second Low), as the save waits for an upload.
+                  disabled={photoBusy || busy}
                   onChange={(e) => pickPhoto(e.target.files?.[0] ?? null)}
                 />
               </label>
               {imageUrl && (
                 <button
                   type="button"
-                  disabled={photoBusy}
-                  onClick={() => setImageUrl("")}
+                  disabled={photoBusy || busy}
+                  onClick={() => {
+                    setImageUrl("");
+                    setPhoto({ kind: "removed" });
+                    setSaved(false);
+                  }}
                   className="rounded-xl border border-line px-3.5 py-2 text-sm"
                 >
                   إزالة
@@ -217,7 +238,6 @@ export function ProfileEditor({ initial }: { initial: Record<string, unknown> })
             </div>
           </div>
         </Field>
-        )}
 
         <Field label={isCompany ? "اسم المنشأة" : "الاسم"}>
           <input
@@ -312,7 +332,7 @@ export function ProfileEditor({ initial }: { initial: Record<string, unknown> })
 
       <button
         type="submit"
-        disabled={busy}
+        disabled={busy || photoBusy}
         className="btn btn-primary disabled:opacity-60"
       >
         <BusyLabel busy={busy} busyText="جارٍ الحفظ…">حفظ التغييرات</BusyLabel>
