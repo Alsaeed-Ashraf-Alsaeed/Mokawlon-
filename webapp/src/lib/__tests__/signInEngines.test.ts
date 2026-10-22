@@ -141,17 +141,17 @@ describe("the engine is the build's", () => {
     for (const [built, want] of [["api", "api"], ["", "firebase"], [undefined, "firebase"], ["firebase", "firebase"]] as const) {
       vi.resetModules();
       vi.stubEnv("MOKAWLON_BUILT_FOR_SIGN_IN", built);
-      const { signInEngine } = await import("@/components/auth/engine");
+      const { loadSignInEngine } = await import("@/components/auth/engine");
       const { apiEngine } = await import("@/components/auth/apiEngine");
       const { firebaseEngine } = await import("@/components/auth/firebaseEngine");
-      expect(signInEngine, String(built)).toBe(want === "api" ? apiEngine : firebaseEngine);
+      expect(await loadSignInEngine(), String(built)).toBe(want === "api" ? apiEngine : firebaseEngine);
     }
   });
 
   it("chosen from builtSignIn, the browser's one reading of the mode: no other module's code reads the build's literal but the server's start check", () => {
     const src = webapp("src/components/auth/engine.ts");
     expect(src).toContain('import { builtSignIn } from "@/lib/auth/builtSignIn";');
-    expect(src).toContain('builtSignIn === "api" ? apiEngine : firebaseEngine');
+    expect(src).toMatch(/builtSignIn === "api"\s+\? import\("\.\/apiEngine"\)\.then\(\(m\) => m\.apiEngine\)\s+: import\("\.\/firebaseEngine"\)\.then\(\(m\) => m\.firebaseEngine\);/);
     // As code, through the parser: the comments that name the literal are not readings of it. By the NAME, in every
     // file the build compiles, so a .js reader, a destructured read or an indexed one is seen too (X4), and so is
     // one in a file outside src that src's code imports, however many hops out (Z1, the round-5 review).
@@ -171,7 +171,7 @@ describe("the engine is the build's", () => {
 
   it("the form asks only the engine: neither sign-in's requests are its own any more", () => {
     const form = webapp("src/components/auth/PhoneOtpFlow.tsx");
-    expect(form).toContain('import { signInEngine } from "./engine";');
+    expect(form).toContain('import { loadSignInEngine } from "./engine";');
     for (const gone of ["@/lib/auth/otp", "@/lib/auth/session", "@/lib/api/auth"]) expect(form, gone).not.toContain(gone);
   });
 });
@@ -218,7 +218,7 @@ describe("the wall is worded as the app's", () => {
   it("asks for the name and the terms (wallRefusal) before it asks for the account, and a new number starts unticked", () => {
     const create = form.slice(form.indexOf("async function createAccount()"));
     expect(create.indexOf("wallRefusal(name, terms)")).toBeGreaterThan(0);
-    expect(create.indexOf("wallRefusal(name, terms)")).toBeLessThan(create.indexOf("signInEngine.register("));
+    expect(create.indexOf("wallRefusal(name, terms)")).toBeLessThan(create.indexOf("engine.register("));
     const start = form.indexOf("function startOver()");
     expect(form.slice(start, form.indexOf("\n  }", start))).toContain("setTerms(false)");
   });

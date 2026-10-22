@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, it, expect } from "vitest";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative, sep } from "node:path";
-import { COMPILED, compiledFiles, compiledWhere, filesWhere, names, sourceFiles, stringValues } from "./codeScan";
+import { COMPILED, COMPUTED, compiledFiles, compiledWhere, filesWhere, names, ROUTE_CONVENTIONS, routeEntries, sourceFiles, staticReach, stringValues } from "./codeScan";
 
 const MARK = "MOKAWLON_SCAN_MARK";
 const FILES: Record<string, string> = {
@@ -112,5 +112,141 @@ describe("codeScan reads what src's code imports, outside src too (the W-1 round
     console.info(`codeScan: ${outside.size} files outside src, ${beyond.length} beyond the first hop: ${beyond.join(", ")}`);
     expect(outside.size).toBeGreaterThan(0);
     expect(outside.get("../../backend/core/src/spec-filter.ts")).toBe(2);
+  });
+});
+
+// What loads with a page, and what only on demand (W-1g): each road from an entry to a file that imports a package of
+// its own, so the packages the walk reports say which roads it took.
+const LOADS: Record<string, string> = {
+  "entry.ts": [
+    `import type { T } from "./typed";`,
+    `import { type D } from "./inline-typed";`,
+    `export type { C } from "./type-exported";`,
+    `import { a } from "./value";`,
+    `export { b } from "./reexported";`,
+    `const r = require("./required.cjs");`,
+    "const t = require(`./templated.cjs`);",
+    `export const later = () => import("./lazy");`,
+    `import dynamic from "next/dynamic";`,
+    `export const Part = dynamic(() => import("./dynamic-part"));`,
+    `import { lazy as react_lazy } from "react";`,
+    `export const Named = react_lazy(() => import("./lazy-named"));`,
+    `import * as R from "react";`,
+    `export const Member = R.lazy(() => import("./lazy-member"));`,
+    `const wrap = (load: () => unknown) => load;`,
+    `export const wrapped = wrap(() => import("./wrapped"));`,
+    `void import("./top");`,
+    `export function Component() { useEffect(() => { void import("./effect"); }, []); return null; }`,
+    `export async function onClick() { return import("./asked"); }`,
+    `export const which = (name: string) => import(name);`,
+    `export const all = [a, r, t];`,
+  ].join("\n"),
+  "typed.ts": `import "pkg-typed";\nexport type T = 1;`,
+  "inline-typed.ts": `import "pkg-inline-typed";\nexport type D = 1;`,
+  "type-exported.ts": `import "pkg-type-exported";\nexport type C = 1;`,
+  "value.ts": `import "pkg-value";\nexport const a = 1;`,
+  "reexported.ts": `import "pkg-reexported";\nexport const b = 1;`,
+  "required.cjs": `require("pkg-required");\nmodule.exports = 1;`,
+  "lazy.ts": `import "pkg-lazy";\nexport const l = 1;`,
+  "templated.cjs": `require("pkg-templated");\nmodule.exports = 1;`,
+  "dynamic-part.ts": `import "pkg-dynamic";\nexport default function Part() { return null; }`,
+  "lazy-named.ts": `import "pkg-lazy-named";\nexport default function Named() { return null; }`,
+  "lazy-member.ts": `import "pkg-lazy-member";\nexport default function Member() { return null; }`,
+  "wrapped.ts": `import "pkg-wrapped";\nexport default 1;`,
+  "top.ts": `import "pkg-top";\nexport default 1;`,
+  "effect.ts": `import "pkg-effect";\nexport default 1;`,
+  "asked.ts": `import "pkg-asked";\nexport default 1;`,
+};
+let loads: string;
+beforeAll(() => {
+  loads = mkdtempSync(join(tmpdir(), "mokawlon-codescan-loads-"));
+  for (const [path, text] of Object.entries(LOADS)) writeFileSync(join(loads, path), text);
+});
+afterAll(() => rmSync(loads, { recursive: true, force: true }));
+
+describe("codeScan's static walk: what loads with an entry, every import() included but those declared on demand (W-1g)", () => {
+  it("an import, an `export … from`, a require() (a template literal's too) and every import() — at the top level, in an effect, in next/dynamic, lazy() or any call — are followed; a type-only import or export is not; a computed specifier is seen as one", () => {
+    // The round-8 review's F2 and its verification's R2: each of these loads its module with the page, or when the page
+    // first renders, and each was a road the walk once missed.
+    const { files, packages } = staticReach(loads, ["entry.ts"]);
+    expect(files).toEqual([
+      "asked.ts", "dynamic-part.ts", "effect.ts", "entry.ts", "lazy-member.ts", "lazy-named.ts", "lazy.ts", "reexported.ts",
+      "required.cjs", "templated.cjs", "top.ts", "value.ts", "wrapped.ts",
+    ]);
+    expect([...packages.keys()].sort()).toEqual([
+      COMPUTED, "next/dynamic", "pkg-asked", "pkg-dynamic", "pkg-effect", "pkg-lazy", "pkg-lazy-member", "pkg-lazy-named", "pkg-reexported",
+      "pkg-required", "pkg-templated", "pkg-top", "pkg-value", "pkg-wrapped", "react",
+    ]);
+  });
+
+  it("an import() inside a function declared on demand is not followed, the nearest named function around it deciding, through a callback", () => {
+    const declared = (fns: string[]) => staticReach(loads, ["entry.ts"], { "entry.ts": fns }).files;
+    expect(declared(["onClick", "later"])).not.toEqual(expect.arrayContaining(["asked.ts"]));
+    expect(declared(["onClick", "later"])).not.toContain("lazy.ts");
+    expect(declared(["onClick", "later"])).toContain("effect.ts");
+    // The effect's callback has no name: its import() is the component's, and declared with it.
+    expect(declared(["Component"])).not.toContain("effect.ts");
+    expect(declared(["Component"])).toEqual(expect.arrayContaining(["asked.ts", "lazy.ts", "top.ts"]));
+    // The declaration is per file: another file's function of that name is not this one.
+    expect(staticReach(loads, ["entry.ts"], { "value.ts": ["onClick"] }).files).toContain("asked.ts");
+  });
+});
+
+// What Next loads with a page besides it (the round-8 review's F2): the conventions on every folder from app/ down to
+// the page's, read from the directory, route groups included, private folders and other routes left out.
+const ROUTES: Record<string, string> = {
+  "app/layout.tsx": "", "app/template.tsx": "", "app/error.tsx": "", "app/global-error.tsx": "", "app/loading.tsx": "",
+  "app/not-found.tsx": "", "app/page.tsx": "",
+  "app/(auth)/layout.tsx": "", "app/(auth)/login/page.tsx": "", "app/(auth)/login/error.tsx": "", "app/(auth)/login/Form.tsx": "",
+  "app/join/layout.tsx": "", "app/join/page.tsx": "",
+  "app/_parts/layout.tsx": "", "app/other/layout.tsx": "", "app/other/page.tsx": "",
+  "instrumentation-client.ts": "",
+};
+const write = (files: Record<string, string>): string => {
+  const root = mkdtempSync(join(tmpdir(), "mokawlon-codescan-routes-"));
+  for (const [path, text] of Object.entries(files)) {
+    mkdirSync(join(root, path, ".."), { recursive: true });
+    writeFileSync(join(root, path), text);
+  }
+  return root;
+};
+let routes: string;
+beforeAll(() => { routes = write(ROUTES); });
+afterAll(() => rmSync(routes, { recursive: true, force: true }));
+
+describe("routeEntries: what Next loads with a route's page, read from app/", () => {
+  it("the page, and each convention on its folders from the root, a route group's included", () => {
+    expect(routeEntries(routes, "/login")).toEqual([
+      "app/(auth)/layout.tsx", "app/(auth)/login/error.tsx", "app/(auth)/login/page.tsx",
+      "app/error.tsx", "app/global-error.tsx", "app/layout.tsx", "app/loading.tsx", "app/not-found.tsx", "app/template.tsx",
+      "instrumentation-client.ts",
+    ]);
+    expect(routeEntries(routes, "/join")).toEqual([
+      "app/error.tsx", "app/global-error.tsx", "app/join/layout.tsx", "app/join/page.tsx",
+      "app/layout.tsx", "app/loading.tsx", "app/not-found.tsx", "app/template.tsx", "instrumentation-client.ts",
+    ]);
+    expect(ROUTE_CONVENTIONS).toEqual(["layout", "template", "error", "loading", "not-found", "forbidden", "unauthorized", "default", "global-error"]);
+  });
+
+  it("Next's client instrumentation file at the project root, beside src/, is every route's too (the round-8 verification's R1)", () => {
+    const root = write({ "src/app/layout.tsx": "", "src/app/x/page.tsx": "", "instrumentation-client.js": "" });
+    try {
+      expect(routeEntries(join(root, "src"), "/x")).toEqual(["../instrumentation-client.js", "app/layout.tsx", "app/x/page.tsx"]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("no page, two pages for one route, or a parallel route's slot on the path is an error, not a shorter list", () => {
+    expect(() => routeEntries(routes, "/nowhere")).toThrow("/nowhere: 0 page files found under app/, not one");
+    const twice = write({ "app/(a)/x/page.tsx": "", "app/(b)/x/page.tsx": "" });
+    const slot = write({ "app/layout.tsx": "", "app/x/page.tsx": "", "app/@modal/default.tsx": "" });
+    try {
+      expect(() => routeEntries(twice, "/x")).toThrow("/x: 2 page files found under app/, not one");
+      expect(() => routeEntries(slot, "/x")).toThrow("a parallel route's slot, app/@modal, on its path");
+    } finally {
+      rmSync(twice, { recursive: true, force: true });
+      rmSync(slot, { recursive: true, force: true });
+    }
   });
 });

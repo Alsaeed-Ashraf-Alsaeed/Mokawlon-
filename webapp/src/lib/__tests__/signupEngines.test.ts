@@ -279,31 +279,31 @@ describe("the signup engine is the build's, and the form asks only it", () => {
     for (const [built, want] of [["api", "api"], ["", "firebase"], [undefined, "firebase"], ["firebase", "firebase"]] as const) {
       vi.resetModules();
       vi.stubEnv("MOKAWLON_BUILT_FOR_SIGN_IN", built);
-      const { signupEngine } = await import("@/components/auth/signupChoice");
+      const { loadSignupEngine } = await import("@/components/auth/signupChoice");
       const { apiSignupEngine } = await import("@/components/auth/apiSignupEngine");
       const { firebaseSignupEngine } = await import("@/components/auth/firebaseSignupEngine");
-      expect(signupEngine, String(built)).toBe(want === "api" ? apiSignupEngine : firebaseSignupEngine);
+      expect(await loadSignupEngine(), String(built)).toBe(want === "api" ? apiSignupEngine : firebaseSignupEngine);
     }
   });
 
   it("chosen from builtSignIn, as the sign-in's engine is, in its own module: the sign-in form does not import it, nor this form the sign-in's", () => {
     const choice = webapp("src/components/auth/signupChoice.ts");
     expect(choice).toContain('import { builtSignIn } from "@/lib/auth/builtSignIn";');
-    expect(choice).toContain('builtSignIn === "api" ? apiSignupEngine : firebaseSignupEngine');
+    expect(choice).toMatch(/builtSignIn === "api"\s+\? import\("\.\/apiSignupEngine"\)\.then\(\(m\) => m\.apiSignupEngine\)\s+: import\("\.\/firebaseSignupEngine"\)\.then\(\(m\) => m\.firebaseSignupEngine\);/);
     expect(webapp("src/components/auth/engine.ts")).not.toMatch(/Signup/);
     expect(webapp("src/components/auth/PhoneOtpFlow.tsx")).not.toMatch(/signupChoice|Signup/);
   });
 
   it("the form's requests are the engine's: no Firebase, no Firestore, no notifications, no API call of its own", () => {
     const form = webapp("src/components/auth/SignupForm.tsx");
-    expect(form).toContain('import { signupEngine } from "./signupChoice";');
+    expect(form).toContain('import { loadSignupEngine } from "./signupChoice";');
     for (const gone of ["firebase/firestore", "@/lib/firebase/client", "@/lib/auth/otp", "@/lib/auth/session", "@/lib/notifications", "@/lib/api/auth", "./engine\""]) {
       expect(form, gone).not.toContain(gone);
     }
     // And the engine's preparation starts before the code is sent, so it runs while the code travels.
     const start = form.slice(form.indexOf("async function start()"));
-    expect(start.indexOf("signupEngine.prepare?.();")).toBeGreaterThan(0);
-    expect(start.indexOf("signupEngine.prepare?.();")).toBeLessThan(start.indexOf("await signupEngine.send(phone)"));
+    expect(start.indexOf("engine.prepare?.();")).toBeGreaterThan(0);
+    expect(start.indexOf("engine.prepare?.();")).toBeLessThan(start.indexOf("await engine.send(phone)"));
   });
 
   it("«رجوع» is disabled while a step is under way, and a signup that answers after the form has left the page does not move the tab (the W-1 round-5 review's Z2)", () => {

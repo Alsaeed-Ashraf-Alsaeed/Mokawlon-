@@ -22,9 +22,9 @@ import { SIGNED_IN_MARK, holdsSignIn } from "@/lib/auth/signedInMark";
  *
  * Firebase is imported lazily, on click, when signing out. That is the one
  * moment the header genuinely needs it, and by then the user has asked for it.
- * (Its "دخول" still brings the SDK to every page a signed-out visitor opens, by
- * another road: Next prefetches the /login it links to, and /login's modules
- * import the SDK. See `engine.ts`.)
+ * (Its "دخول" links to /login, which Next prefetches. /login's form loads its
+ * engine only when it opens, so that prefetch carries no Firebase; before W-1g
+ * it carried the SDK to every page a signed-out visitor opened. See `engine.ts`.)
  *
  * A build for the new backend (`builtSignIn`, fixed at build) reads `mk_in`
  * instead, the mark the API sets beside its HttpOnly tokens and clears with

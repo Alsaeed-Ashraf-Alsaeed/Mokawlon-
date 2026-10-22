@@ -11,7 +11,7 @@ import { EASE, MEDIUM, seconds } from "@/lib/motion";
 import { BusyLabel } from "@/components/Busy";
 import { keepDigits } from "@/lib/digits";
 import { GENERIC_MESSAGE } from "@/lib/api/messages";
-import { signInEngine } from "./engine";
+import { loadSignInEngine } from "./engine";
 import { wallRefusal } from "./wallChecks";
 
 /**
@@ -19,7 +19,9 @@ import { wallRefusal } from "./wallChecks";
  *
  * Shared by every entry point that needs identity, so the screens stay in one
  * place. The requests and the sentence for each refusal are the engine's
- * (`./engine`): Firebase's, or the new backend's, whichever this build runs.
+ * (`./engine`): Firebase's, or the new backend's, whichever this build runs,
+ * fetched when the form opens rather than with the page, so neither the page's
+ * chunks nor a prefetch of them carry an engine.
  *
  * On the new backend a third step can follow the code, the wall: the code was
  * right and the number has no account, which A2 is the first to say (asking
@@ -67,6 +69,12 @@ export function PhoneOtpFlow({
 
   const phone = composePhone(country, subscriber);
 
+  // Fetched on opening, so by the first tap the engine has usually arrived; a tap before it waits for it. A
+  // failure here is left to the step that asks again, which says so.
+  useEffect(() => {
+    loadSignInEngine().catch(() => {});
+  }, []);
+
   async function send() {
     const invalid = validatePhone(subscriber, country);
     if (invalid) {
@@ -77,7 +85,8 @@ export function PhoneOtpFlow({
     setError(null);
     setNotice(null);
     try {
-      const result = await signInEngine.send(phone);
+      const engine = await loadSignInEngine();
+      const result = await engine.send(phone);
       if (!result.ok) {
         setError(result.message);
         return;
@@ -101,7 +110,8 @@ export function PhoneOtpFlow({
     setBusy(true);
     setError(null);
     try {
-      const result = await signInEngine.verify(phone, code);
+      const engine = await loadSignInEngine();
+      const result = await engine.verify(phone, code);
       if (result.ok === false) {
         setError(result.message);
         return;
@@ -126,15 +136,16 @@ export function PhoneOtpFlow({
       setError(refused);
       return;
     }
-    if (!signInEngine.register) {
-      // Only the new backend asks for the wall, and it can answer it; this is a build that cannot.
-      setError(GENERIC_MESSAGE);
-      return;
-    }
     setBusy(true);
     setError(null);
     try {
-      const result = await signInEngine.register(ticket, name, role);
+      const engine = await loadSignInEngine();
+      if (!engine.register) {
+        // Only the new backend asks for the wall, and it can answer it; this is a build that cannot.
+        setError(GENERIC_MESSAGE);
+        return;
+      }
+      const result = await engine.register(ticket, name, role);
       if (!result.ok) {
         setError(result.message);
         return;

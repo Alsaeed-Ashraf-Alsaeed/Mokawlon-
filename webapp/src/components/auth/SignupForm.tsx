@@ -13,7 +13,7 @@ import { TRADES } from "@/lib/generated/services";
 import { BusyLabel } from "@/components/Busy";
 import { keepDigits } from "@/lib/digits";
 import { GENERIC_MESSAGE } from "@/lib/api/messages";
-import { signupEngine } from "./signupChoice";
+import { loadSignupEngine } from "./signupChoice";
 
 type Kind = "customer" | "contractor";
 
@@ -34,7 +34,8 @@ const rest = COUNTRIES.filter((c) => !PREFERRED_ISO.includes(c.iso));
  * and what a refusal says, is the engine's, fixed at build (`./signupChoice`):
  * Firebase's writes the `users` document (`./firebaseSignupEngine`), the new
  * backend's makes the account over A1-A3 and then sets its city and trades
- * (`./apiSignupEngine`).
+ * (`./apiSignupEngine`). It is fetched when the form opens rather than with the
+ * page, so neither the page's chunks nor a prefetch of them carry an engine.
  */
 export function SignupForm() {
   const router = useRouter();
@@ -70,6 +71,12 @@ export function SignupForm() {
     };
   }, []);
 
+  // Fetched on opening, so by the first tap the engine has usually arrived; a tap before it waits for it. A
+  // failure here is left to the step that asks again, which says so.
+  useEffect(() => {
+    loadSignupEngine().catch(() => {});
+  }, []);
+
   function validate(): string | null {
     const nameError = validateAccountName(name, contractor && isCompany);
     if (nameError) return nameError;
@@ -97,8 +104,9 @@ export function SignupForm() {
       // Whether the number has an account is NOT asked here: before the code it
       // would make this form a public oracle over every number. Each engine asks
       // it after the code, where only the number's owner can (`finish`).
-      signupEngine.prepare?.();
-      const sent = await signupEngine.send(phone);
+      const engine = await loadSignupEngine();
+      engine.prepare?.();
+      const sent = await engine.send(phone);
       if (!sent.ok) {
         setError(sent.message);
         return;
@@ -122,7 +130,8 @@ export function SignupForm() {
     setBusy(true);
     setError(null);
     try {
-      const done = await signupEngine.finish(phone, code, { kind, isCompany, name, city, serial, services });
+      const engine = await loadSignupEngine();
+      const done = await engine.finish(phone, code, { kind, isCompany, name, city, serial, services });
       if (!done.ok) {
         setError(done.message);
         return;

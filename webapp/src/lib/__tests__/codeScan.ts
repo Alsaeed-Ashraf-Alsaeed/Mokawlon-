@@ -117,6 +117,130 @@ export function compiledFiles(src: string): Map<string, number> {
   return hop;
 }
 
+/**
+ * The modules a file loads with itself: an import's, an `export … from`'s, a require()'s — a template literal's too,
+ * which the bundler puts in its caller's chunk — and an import()'s, wherever it sits: at a module's top level it runs
+ * when the module loads, in a mount-time effect when its component mounts, in next/dynamic's or lazy()'s argument when
+ * the part renders (the W-1 round-8 review's F2 and its verification's R2). Not followed: a type-only import or
+ * export, all-inline-type included, which is erased; and an import() inside a function `onDemand` names, the nearest
+ * named function around it deciding (a callback has no name of its own), which the caller declares runs only when
+ * asked. A specifier that is not a literal is "(computed)", so a road the walk cannot follow is seen, not dropped.
+ */
+export function staticSpecifiers(path: string, onDemand: ReadonlySet<string> = new Set()): string[] {
+  const found: string[] = [];
+  const typeOnly = (clause: ts.NamedImportBindings | ts.NamedExportBindings | undefined) =>
+    clause !== undefined && (ts.isNamedImports(clause) || ts.isNamedExports(clause)) && clause.elements.length > 0 && clause.elements.every((e) => e.isTypeOnly);
+  const literal = (node: ts.Node | undefined): string =>
+    node !== undefined && (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) ? node.text : COMPUTED;
+  each(path, (node) => {
+    if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)) {
+      const clause = node.importClause;
+      if (clause?.isTypeOnly || (clause && !clause.name && typeOnly(clause.namedBindings))) return;
+      found.push(node.moduleSpecifier.text);
+    } else if (ts.isExportDeclaration(node) && node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier)) {
+      if (node.isTypeOnly || typeOnly(node.exportClause)) return;
+      found.push(node.moduleSpecifier.text);
+    } else if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === "require") {
+      found.push(literal(node.arguments[0]));
+    } else if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) {
+      if (!onDemand.has(enclosingName(node))) found.push(literal(node.arguments[0]));
+    }
+  });
+  return found;
+}
+
+/** What staticSpecifiers reads a specifier that is not a literal as: a road nobody can follow, kept in sight. */
+export const COMPUTED = "(computed)";
+
+/** The name of the nearest named function around `node` — its own, or the variable, property or method it is bound to
+ *  — skipping callbacks, which have none; "" at a module's top level. */
+function enclosingName(node: ts.Node): string {
+  for (let n = node.parent; n; n = n.parent) {
+    if (!ts.isFunctionLike(n)) continue;
+    if ((ts.isFunctionDeclaration(n) || ts.isFunctionExpression(n)) && n.name) return n.name.text;
+    if ((ts.isMethodDeclaration(n) || ts.isGetAccessorDeclaration(n) || ts.isSetAccessorDeclaration(n)) && ts.isIdentifier(n.name)) return n.name.text;
+    const bound = n.parent;
+    if (bound && (ts.isVariableDeclaration(bound) || ts.isPropertyAssignment(bound)) && ts.isIdentifier(bound.name)) return bound.name.text;
+  }
+  return "";
+}
+
+/**
+ * What loads with `entries` (relative to `src`): every file of ours their staticSpecifiers reach, relative to `src`,
+ * and every package, each with a file that imports it. `onDemand` declares, per file (relative to `src`), the functions
+ * whose import()s run only when asked; every other import() is followed, so one added anywhere in the reach is seen
+ * until somebody declares it (the round-8 verification's R2). The entries are the caller's: for a page, routeEntries
+ * lists what Next loads with it.
+ */
+export function staticReach(src: string, entries: string[], onDemand: Readonly<Record<string, readonly string[]>> = {}): { files: string[]; packages: Map<string, string> } {
+  const seen = new Set(entries.map((e) => join(src, e)));
+  const queue = [...seen];
+  const packages = new Map<string, string>();
+  for (let i = 0; i < queue.length; i++) {
+    const file = queue[i];
+    for (const spec of staticSpecifiers(file, new Set(onDemand[relative(src, file).split(sep).join("/")] ?? []))) {
+      if (spec === COMPUTED || (!spec.startsWith(".") && !spec.startsWith("@/"))) {
+        if (!packages.has(spec)) packages.set(spec, relative(src, file).split(sep).join("/"));
+        continue;
+      }
+      const target = resolveFrom(src, file, spec);
+      if (target !== null && !seen.has(target)) {
+        seen.add(target);
+        queue.push(target);
+      }
+    }
+  }
+  return { files: [...seen].map((f) => relative(src, f).split(sep).join("/")).sort(), packages };
+}
+
+/** Next's file conventions that load with the pages under the folder holding them (routeEntries). */
+export const ROUTE_CONVENTIONS = ["layout", "template", "error", "loading", "not-found", "forbidden", "unauthorized", "default", "global-error"];
+const PAGE_EXTENSIONS = [".tsx", ".ts", ".jsx", ".js"];
+
+/**
+ * The files of Next's conventions that load with a route's page besides it: on every folder from app/ down to the
+ * page's — route groups `(…)` included, when the page is inside one — each layout, template, error boundary,
+ * loading state, not-found, forbidden and unauthorized page, default and global-error; a parallel route's slot on
+ * the path is refused, not read. The root error
+ * boundary downloads and runs on every page, and the root not-found's client part downloads on every page (measured
+ * by the W-1 round-8 review, F2), so a list written by hand misses the file nobody named; this one is read from the
+ * directory, and a file added there joins by itself. And Next's client instrumentation file, instrumentation-client,
+ * under src/ or the project root beside it, which every page loads (the round-8 verification's R1). `route` is a path
+ * of literal segments ("/login"); none, or more than one page for it, is an error, so a moved page cannot silently
+ * empty the list. Relative to `src` (the root's file as `../`), sorted.
+ */
+export function routeEntries(src: string, route: string): string[] {
+  const app = join(src, "app");
+  const want = route.split("/").filter(Boolean);
+  const prefix = (url: string[]) => url.length <= want.length && url.every((s, i) => s === want[i]);
+  const pages: string[] = [];
+  const walk = (dir: string, url: string[]): void => {
+    if (url.length === want.length) {
+      for (const ext of PAGE_EXTENSIONS) if (existsSync(join(dir, `page${ext}`))) pages.push(join(dir, `page${ext}`));
+    }
+    for (const e of readdirSync(dir, { withFileTypes: true })) {
+      // A private folder (`_x`) is no route. A parallel route's slot (`@x`) renders beside the pages under its
+      // folder, with files of its own this list does not read; the site has none, and one is refused here rather
+      // than left out.
+      if (e.isDirectory() && e.name.startsWith("@")) throw new Error(`${route}: a parallel route's slot, ${relative(src, join(dir, e.name))}, on its path: routeEntries does not read slots`);
+      if (!e.isDirectory() || e.name.startsWith("_")) continue;
+      const next = e.name.startsWith("(") && e.name.endsWith(")") ? url : [...url, e.name];
+      if (prefix(next)) walk(join(dir, e.name), next);
+    }
+  };
+  walk(app, []);
+  if (pages.length !== 1) throw new Error(`${route}: ${pages.length} page files found under app/, not one`);
+  const out = [pages[0]];
+  for (let dir = dirname(pages[0]); ; dir = dirname(dir)) {
+    for (const name of ROUTE_CONVENTIONS) for (const ext of PAGE_EXTENSIONS) if (existsSync(join(dir, name + ext))) out.push(join(dir, name + ext));
+    if (dir === app) break;
+  }
+  for (const dir of [src, dirname(src)]) {
+    for (const ext of PAGE_EXTENSIONS) if (existsSync(join(dir, `instrumentation-client${ext}`))) out.push(join(dir, `instrumentation-client${ext}`));
+  }
+  return out.map((f) => relative(src, f).split(sep).join("/")).sort();
+}
+
 /** The files the build compiles whose code `has`, relative to `src` (a file outside it starts with `../`), sorted. */
 export function compiledWhere(src: string, has: (path: string) => boolean): string[] {
   return [...compiledFiles(src).keys()]
