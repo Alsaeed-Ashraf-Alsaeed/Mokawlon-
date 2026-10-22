@@ -367,7 +367,7 @@ describe('the account\'s own row over HTTP (14)', () => {
     await app.close();
   });
 
-  test('B6 from a browser: a wrong code keeps the cookies; the right one clears both', async (t) => {
+  test('B6 from a browser: a wrong code keeps the cookies; the right one clears them', async (t) => {
     if (needDb(t)) return;
     const app = server();
     await owner!.query(`INSERT INTO accounts (phone, name, slug, is_canary) VALUES ($1, 'متصفح', 'me-web-leaver-x7k2m9', true)`, [WEB_LEAVER]);
@@ -387,6 +387,7 @@ describe('the account\'s own row over HTTP (14)', () => {
     const cleared = [gone.headers['set-cookie']].flat().join('\n');
     assert.match(cleared, /mk_at=; Path=\/; Max-Age=0/);
     assert.match(cleared, /mk_rt=; Path=\/api\/v1\/auth; Max-Age=0/);
+    assert.match(cleared, /mk_in=; Path=\/; Max-Age=0/);
     await app.close();
   });
 });

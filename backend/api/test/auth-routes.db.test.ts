@@ -179,7 +179,7 @@ describe('sign-in over HTTP', () => {
     await app.close();
   });
 
-  test('THE BROWSER: a returning customer gets HttpOnly cookies, no tokens in the body; reuse ends the family', async (t) => {
+  test('THE BROWSER: a returning customer gets its tokens as HttpOnly cookies and the header\'s readable mark, no tokens in the body; reuse ends the family', async (t) => {
     if (needDb(t)) return;
     await owner!.query('INSERT INTO accounts (phone, name) VALUES ($1, $2)', [WEBBACK, 'عميل المتصفح']);
     const app = server();
@@ -209,6 +209,13 @@ describe('sign-in over HTTP', () => {
     assert.match(at, /; Path=\/;/);
     // The refresh token goes only to the refresh route, never to a page render.
     assert.match(rt, /; Path=\/api\/v1\/auth;/);
+    // The header's mark (W-1f): `mk_in=1` on `/`, readable by a script, for exactly as long as mk_rt.
+    const mark = cookies.find((c) => c.startsWith('mk_in='))!;
+    assert.match(mark, /^mk_in=1; Path=\/; Max-Age=\d+; SameSite=Lax; Secure$/);
+    assert.doesNotMatch(mark, /HttpOnly/);
+    const maxAge = (c: string) => Number(/Max-Age=(\d+)/.exec(c)![1]);
+    assert.ok(maxAge(mark) > 86_400 && maxAge(mark) === maxAge(rt), `mk_in lives ${maxAge(mark)} s, mk_rt ${maxAge(rt)} s`);
+    assert.equal(cookies.length, 3, `cookies: ${cookies.map((c) => c.split('=')[0]).join(', ')}`);
 
     // Refresh by the cookie alone.
     const first = valueOf(cookies, 'mk_rt');
@@ -217,10 +224,13 @@ describe('sign-in over HTTP', () => {
     const next = valueOf(cookiesOf(r1), 'mk_rt');
     assert.ok(next && next !== first);
     assert.ok(!r1.body.includes(next) && !r1.body.includes(valueOf(cookiesOf(r1), 'mk_at')), 'a rotated token is in the body');
+    assert.equal(valueOf(cookiesOf(r1), 'mk_in'), '1', 'a refresh did not renew the header mark');
 
     // A refresh cookie that does not decode is an unknown token, not a 500.
     const garbled = await app.inject({ method: 'POST', url: '/api/v1/auth/refresh', payload: {}, headers: { ...WEB, cookie: 'mk_rt=%E0%A4%A' } });
     assert.deepEqual([garbled.statusCode, garbled.json()], [401, { error: { code: 'token_invalid' } }]);
+    // A refused refresh clears the mark with the dead refresh cookie: the header stops drawing «حسابي».
+    assert.match(cookiesOf(garbled).join('\n'), /mk_in=; Path=\/; Max-Age=0; SameSite=Lax/);
 
     // The old cookie presented again, past the thirty-second grace: the family is revoked,
     // and the dead cookie is cleared.
@@ -229,6 +239,7 @@ describe('sign-in over HTTP', () => {
     const replay = await app.inject({ method: 'POST', url: '/api/v1/auth/refresh', payload: {}, headers: { ...WEB, cookie: `mk_rt=${encodeURIComponent(first)}` } });
     assert.deepEqual([replay.statusCode, replay.json()], [401, { error: { code: 'session_revoked', reason: 'reuse' } }]);
     assert.match(cookiesOf(replay).join('\n'), /mk_rt=; .*Max-Age=0/);
+    assert.match(cookiesOf(replay).join('\n'), /mk_in=; Path=\/; Max-Age=0/);
     const newest = await app.inject({ method: 'POST', url: '/api/v1/auth/refresh', payload: {}, headers: { ...WEB, cookie: `mk_rt=${encodeURIComponent(next)}` } });
     assert.equal(newest.statusCode, 401, 'the newest token outlived its revoked family');
     await app.close();
@@ -331,7 +342,7 @@ describe('signing out over HTTP (12)', () => {
     await app.close();
   });
 
-  test('THE BROWSER: A6 by the cookie ends every sign-in and clears both cookies; from another site it is refused', async (t) => {
+  test('THE BROWSER: A6 by the cookie ends every sign-in and clears its cookies; from another site it is refused', async (t) => {
     if (needDb(t)) return;
     await owner!.query('INSERT INTO accounts (phone, name) VALUES ($1, $2)', [WEBOUT, 'عميل المتصفح الثاني']);
     const app = server();
@@ -355,11 +366,13 @@ describe('signing out over HTTP (12)', () => {
     const cleared = cookiesOf(all).join('\n');
     assert.match(cleared, /mk_at=; Path=\/; Max-Age=0/);
     assert.match(cleared, /mk_rt=; Path=\/api\/v1\/auth; Max-Age=0/);
+    assert.match(cleared, /mk_in=; Path=\/; Max-Age=0/);
     // A5 afterwards: the sign-in has ended, so the token is refused — and the cookies are
     // cleared anyway (mokawlon-47 F2: before 0221 this answered 204 having ended nothing).
     const again = await app.inject({ method: 'POST', url: '/api/v1/auth/logout', payload: {}, headers: { ...WEB, cookie } });
     assert.deepEqual([again.statusCode, again.json()], [401, { error: { code: 'session_revoked' } }]);
     assert.match(cookiesOf(again).join('\n'), /mk_at=; Path=\/; Max-Age=0/);
+    assert.match(cookiesOf(again).join('\n'), /mk_in=; Path=\/; Max-Age=0/);
     // mokawlon-47's probe: the same token, straight at the database as the transaction's
     // identity, writing its own row after sign-out-everywhere. Refused, and nothing written.
     const { sid } = JSON.parse(Buffer.from(decodeURIComponent(cookie.slice(6)).split('.')[1], 'base64url').toString());

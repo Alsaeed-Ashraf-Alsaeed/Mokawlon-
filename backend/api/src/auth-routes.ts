@@ -29,6 +29,11 @@
 // `/api/v1/auth` only, so the refresh token is never sent to a page render. A signup
 // ticket goes back in the body either way — it is not a credential for anything but A3.
 //
+// Beside them a browser gets `mk_in=1`, the one cookie a script CAN read: the website's
+// header draws «حسابي» or «دخول» from it on pages that stay static, which neither HttpOnly
+// cookie allows. It carries no authority and nothing about the account, only that this
+// browser holds a sign-in; it lives as long as `mk_rt` and goes wherever `mk_rt` goes.
+//
 // ## A browser request from another site is refused
 //
 // A cookie is sent by the browser whoever asked. So on the cookie path a POST must say it
@@ -49,6 +54,8 @@ import { matchStep, openSecret } from './totp.ts';
 
 const REFRESH_COOKIE = 'mk_rt';
 const ACCESS_COOKIE = 'mk_at';
+/** Readable by the website's scripts, so not HttpOnly; set and cleared with `mk_rt`, never alone. */
+const SIGNED_IN_COOKIE = 'mk_in';
 const REFRESH_PATH = '/api/v1/auth';
 
 const ERROR = {
@@ -152,12 +159,18 @@ export function crossSite(req: FastifyRequest, siteOrigin: string): boolean {
   return req.headers.origin !== siteOrigin;
 }
 
-function cookie(name: string, value: string, opts: { path: string; maxAge: number; secure: boolean }): string {
+function cookie(
+  name: string, value: string, opts: { path: string; maxAge: number; secure: boolean; readable?: boolean },
+): string {
   return [
     `${name}=${encodeURIComponent(value)}`, `Path=${opts.path}`, `Max-Age=${Math.max(0, Math.floor(opts.maxAge))}`,
-    'HttpOnly', 'SameSite=Lax', ...(opts.secure ? ['Secure'] : []),
+    ...(opts.readable ? [] : ['HttpOnly']), 'SameSite=Lax', ...(opts.secure ? ['Secure'] : []),
   ].join('; ');
 }
+
+/** `mk_in`, beside an `mk_rt` that lives `maxAge` seconds (0: both cleared). */
+const signedInCookie = (maxAge: number, secure: boolean) =>
+  cookie(SIGNED_IN_COOKIE, maxAge > 0 ? '1' : '', { path: '/', maxAge, secure, readable: true });
 
 async function deliver(
   req: FastifyRequest, reply: FastifyReply, auth: AuthDeps, s: SignedIn, isNew?: boolean,
@@ -174,6 +187,7 @@ async function deliver(
   reply.header('set-cookie', [
     cookie(ACCESS_COOKIE, access.token, { path: '/', maxAge: access.expiresInSeconds, secure: auth.secureCookies }),
     cookie(REFRESH_COOKIE, s.refreshToken, { path: REFRESH_PATH, maxAge: refreshSeconds, secure: auth.secureCookies }),
+    signedInCookie(refreshSeconds, auth.secureCookies),
   ]);
   return reply.code(200).send(base);
 }
@@ -298,6 +312,7 @@ export function guards(deps: AuthRouteDeps) {
     reply.header('set-cookie', [
       cookie(ACCESS_COOKIE, '', { path: '/', maxAge: 0, secure: auth.secureCookies }),
       cookie(REFRESH_COOKIE, '', { path: REFRESH_PATH, maxAge: 0, secure: auth.secureCookies }),
+      signedInCookie(0, auth.secureCookies),
     ]);
   };
   return { ready, signedIn, elevated, viewer, clearCookies };
@@ -439,8 +454,11 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRouteDeps): v
     const out = await withActor(r.tx, anon, (tx) => refresh(tx, { refreshToken: presented, device: deviceOf(req) }));
     if (out.outcome !== 'rotated') {
       if (!isApp(req)) {
-        // A dead refresh cookie is cleared, so the browser stops presenting it.
-        reply.header('set-cookie', cookie(REFRESH_COOKIE, '', { path: REFRESH_PATH, maxAge: 0, secure: r.auth.secureCookies }));
+        // A dead refresh cookie is cleared, so the browser stops presenting it, and the header's mark with it.
+        reply.header('set-cookie', [
+          cookie(REFRESH_COOKIE, '', { path: REFRESH_PATH, maxAge: 0, secure: r.auth.secureCookies }),
+          signedInCookie(0, r.auth.secureCookies),
+        ]);
       }
       return fail(reply, 401, out.outcome === 'unknown' ? 'token_invalid' : 'session_revoked',
         out.outcome === 'unknown' ? {} : { reason: out.outcome });
