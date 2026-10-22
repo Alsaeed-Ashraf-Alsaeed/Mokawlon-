@@ -53,7 +53,9 @@ describe("a connection lost while idle, through the reader", () => {
   let printed: string[];
 
   beforeEach(() => {
-    vi.resetModules(); // the reader memoizes its connection per module instance
+    // The reader keeps the process's one connection on globalThis (reader.ts): each test opens its own.
+    delete (globalThis as Record<symbol, unknown>)[Symbol.for("mokawlon.website.connection")];
+    vi.resetModules();
     pools.length = 0;
     printed = [];
     vi.spyOn(console, "error").mockImplementation((...parts: unknown[]) => { printed.push(parts.join(" ")); });

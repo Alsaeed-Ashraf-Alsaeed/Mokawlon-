@@ -17,7 +17,7 @@
 // runs `SELECT 1` behind a route and discards the answer; a read hands rows back.
 // "Returns its rows" is the checkable form of "not a read anyone renders".
 //
-// Two modules sit in core against the rule, declared below with their reason, and
+// Three modules sit in core against the rule, declared below with their reason, and
 // the list is held in BOTH directions: a file the rule and its location disagree on
 // must be declared, and a declared file must still disagree — so the list cannot
 // outlive its reason.
@@ -36,6 +36,7 @@ const WEB_SRC = resolve(HERE, '../../../webapp/src');
 const EXCEPTIONS = new Map<string, string>([
   ['connection.ts', 'the checks every caller runs on its connection first — two callers, and two copies of a safety check drift'],
   ['errors.ts', 'describes a failure safely for whoever prints it — shared by the callers of the reads, not by the reads'],
+  ['cookies.ts', 'the one reading of a Cookie header, the API\'s and the website\'s — two readers that pick different cookies out of one header are one request with two identities (W-1a, Z1)'],
   // `actor.ts` (11a) and `auth.ts` (11b) were declared here until 11c's routes served
   // them, and the both-ways check forced them out. Both now meet the rule: `auth.ts` as a
   // WRITE, `actor.ts` as a served module that runs the transaction's own statements

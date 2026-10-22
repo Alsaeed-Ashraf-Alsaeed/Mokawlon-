@@ -7,16 +7,29 @@
 // listening, and answers every request 500, which a container supervisor and a
 // health check both read as a running site.
 //
-// In `firestore` mode, which is what production runs today, this does nothing and
-// opens no connection.
+// When visitors sign in on the new backend (`MOKAWLON_SIGN_IN=api`), it also checks that
+// the same pool (the process's one: `lib/postgres/reader.ts`) can lend a transaction and
+// that the public key their tokens are checked with is there and parses.
+//
+// In `firestore` mode with Firebase sign-in, which is what production runs today, this
+// does nothing and opens no connection.
 import { StartupRefused } from '../../backend/core/src/connection.ts';
 import { publicReadsFrom, refuseBuildMismatch } from './lib/postgres/mode';
-import { publicReader } from './lib/postgres/reader';
+import { publicReader, signedInPool } from './lib/postgres/reader';
 import { printableRefusal } from './lib/postgres/startup';
+import { signInFrom } from './lib/auth/signInMode';
+import { verifierFrom } from './lib/auth/accessToken';
 
 try {
   refuseBuildMismatch(process.env);
   if (publicReadsFrom(process.env) === 'postgres') await publicReader(process.env);
+  // Sign-in on the new backend: a value that is neither mode, `api` without public reads on
+  // Postgres, a pool that cannot lend a transaction, or no usable public key each refuse
+  // here, before a request, rather than at the first signed-in render.
+  if (signInFrom(process.env) === 'api') {
+    await signedInPool(process.env);
+    await verifierFrom(process.env);
+  }
 } catch (err) {
   if (err instanceof StartupRefused) {
     console.error(printableRefusal(err, process.env));

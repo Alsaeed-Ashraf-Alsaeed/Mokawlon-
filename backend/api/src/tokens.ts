@@ -2,7 +2,9 @@
 //
 // RS256, fifteen minutes, `{ iss, aud, sub: account, sid: session, iat, exp, jti }` — NO
 // PHONE AND NO NAME. The token is read by the API on every request and by the website's
-// proxy, and a claim it carries is a claim every log line and every leaked header carries.
+// server render (its own copy of `makeVerifier`, held to this one by a differential test:
+// webapp/src/lib/auth/accessToken.ts), and a claim it carries is a claim every log line and
+// every leaked header carries.
 // The account id is the only identity; the rest is read from the database under row
 // security, which is where it is allowed to be read.
 //
@@ -89,8 +91,9 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
  * this service mints is not one of ours, whoever signed it.
  *
  * Only the signature and the clock are checked here. Whether the SESSION is still live is
- * the database's answer, asked by the functions that need it (`session_logout`, the
- * moderator's elevation): an access token outlives a logout by at most fifteen minutes.
+ * the database's answer, and `withActor` asks it before a signed-in actor's work
+ * (`app_session_assert`, 0221): an access token outlives a logout as a claim, and the
+ * transaction it opens refuses it.
  */
 export function makeVerifier(set: JwkSet): TokenVerifier {
   const keys = createLocalJWKSet(set);

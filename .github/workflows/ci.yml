@@ -160,9 +160,18 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: npm
-          cache-dependency-path: webapp/package-lock.json
+          cache-dependency-path: |
+            webapp/package-lock.json
+            backend/api/package-lock.json
       - run: npm ci
         working-directory: webapp
+      # The website's sign-in tests run the API's own token check and cookie reader beside the
+      # website's copies (accessToken.test.ts, accessTokenCookie.test.ts), and those import from
+      # backend/api's node_modules: jose 6 there and 5 here, which is the point. Without this
+      # install tsc cannot resolve them, and vitest hands the API's code the website's jose, so
+      # the comparison of two versions compares one with itself (measured, W-1a's round 1).
+      - run: npm ci
+        working-directory: backend/api
       - name: Typecheck
         run: npx tsc --noEmit
         working-directory: webapp

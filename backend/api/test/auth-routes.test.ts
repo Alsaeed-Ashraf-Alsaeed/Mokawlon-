@@ -8,7 +8,9 @@ import { buildServer } from '../src/server.ts';
 import { authFromEnv, parseDemoAccounts } from '../src/auth-config.ts';
 import { makeSigner, makeVerifier, ISSUER, AUDIENCE, ACCESS_TTL_SECONDS } from '../src/tokens.ts';
 import { jwkSet } from '../src/jwks.ts';
-import { accessToken, cookieValue, crossSite } from '../src/auth-routes.ts';
+import { accessToken, crossSite } from '../src/auth-routes.ts';
+// From where it is defined: the API and the website both read cookies with it (core/src/cookies.ts).
+import { cookieValue } from '../../core/src/cookies.ts';
 
 const pair = () => generateKeyPairSync('rsa', {
   modulusLength: 2048,
@@ -196,6 +198,10 @@ describe('the helpers the cookie path uses', () => {
     // A value that does not decode is no cookie, never a throw (mokawlon-47).
     assert.equal(cookieValue('mk_rt=%E0%A4%A', 'mk_rt'), null);
     assert.equal(cookieValue('mk_rt=%', 'mk_rt'), null);
+    // The FIRST of a repeated name, and an undecodable first is none, not skipped for the next: the
+    // website reads mk_at with this same function (core/src/cookies.ts), so it picks what the API picks.
+    assert.equal(cookieValue('mk_rt=first; mk_rt=second', 'mk_rt'), 'first');
+    assert.equal(cookieValue('mk_rt=%E0%A4%A; mk_rt=second', 'mk_rt'), null);
   });
 
   test('crossSite: the app is never cross-site; a browser must say it came from this site', () => {

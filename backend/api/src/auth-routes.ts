@@ -43,6 +43,7 @@ import {
   elevate, logout, logoutAll, refresh, register, requestCode, verifyCode, type Device, type Platform, type SignedIn,
 } from '../../core/src/auth.ts';
 import { amModerator } from '../../core/src/me.ts';
+import { cookieValue } from '../../core/src/cookies.ts';
 import type { AuthDeps } from './auth-config.ts';
 import { matchStep, openSecret } from './totp.ts';
 
@@ -128,22 +129,6 @@ function deviceOf(req: FastifyRequest): Device {
     appBuild: Number.isInteger(build) && build > 0 && build < 1_000_000 ? build : null,
     userAgent: typeof ua === 'string' ? ua.slice(0, 300) : null,
   };
-}
-
-/**
- * The refresh cookie's value, read without a cookie library: one name, one value. A value
- * that does not decode (`%E0%A4%A`) is no cookie, never a 500: the header is the client's
- * to send, and `decodeURIComponent` throws on it (mokawlon-47, batch 11).
- */
-export function cookieValue(header: string | undefined, name: string): string | null {
-  if (!header) return null;
-  for (const part of header.split(';')) {
-    const i = part.indexOf('=');
-    if (i > 0 && part.slice(0, i).trim() === name) {
-      try { return decodeURIComponent(part.slice(i + 1).trim()); } catch { return null; }
-    }
-  }
-  return null;
 }
 
 /** The access token a request presents: the app's Bearer header, or a browser's cookie. */

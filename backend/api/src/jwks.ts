@@ -1,10 +1,14 @@
 // منصة مقاولون — the public half of the signing key, and what it must not serve.
 //
-// `/api/v1/.well-known/jwks.json` is how every verifier — the website's own
-// server render, a future service, anything holding one of our access tokens —
-// learns which public keys may have signed it. The plan puts the current key
-// and any retired ones here with `max-age=3600`, so rotation is "add the new
-// `kid`, keep the old one at least sixteen minutes, drop it".
+// `/api/v1/.well-known/jwks.json` is how a verifier outside this service — a
+// future service, anything holding one of our access tokens — learns which
+// public keys may have signed it. The website's server render does not ask it:
+// it is given the same public key in its own environment (`JWT_KID` and
+// `JWT_PUBLIC_KEY_PEM`, webapp/src/lib/auth/accessToken.ts), one key, as
+// `keysFromEnv` below reads one — so a rotation has to reach the website's
+// environment as well as this list. The plan puts the current key and any
+// retired ones here with `max-age=3600`, so rotation is "add the new `kid`,
+// keep the old one at least sixteen minutes, drop it".
 //
 // AN EMPTY KEY SET IS NOT AN ANSWER. Served as `200 {"keys": []}` it is
 // indistinguishable, to a cache and to a client, from "this issuer currently
