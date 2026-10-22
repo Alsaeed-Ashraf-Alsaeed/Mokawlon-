@@ -26,6 +26,7 @@ import "server-only";
 import { cert, getApps, initializeApp, type App } from "firebase-admin/app";
 import { getFirestore, type Firestore } from "firebase-admin/firestore";
 import { getAuth, type Auth } from "firebase-admin/auth";
+import { refuseFirebaseIdentity } from "@/lib/auth/signInMode";
 
 const APP_NAME = "mokawlon-admin";
 
@@ -57,4 +58,14 @@ function adminApp(): App {
 }
 
 export const adminDb = (): Firestore => getFirestore(adminApp());
-export const adminAuth = (): Auth => getAuth(adminApp());
+/**
+ * The Admin SDK's auth, and the only way to it in this site: every server read of the Firebase
+ * sign-in passes here. So it refuses while visitors sign in on the new backend, as the named
+ * doors do (`refuseFirebaseIdentity`, `@/lib/auth/signInMode`), and a door added later — a
+ * session cookie verified in another module, an id token in a server action — fails by name
+ * too, without anyone adding it to a list (mokawlon-d5, W-1b round 1, Z4).
+ */
+export const adminAuth = (): Auth => {
+  refuseFirebaseIdentity(process.env, "adminAuth()");
+  return getAuth(adminApp());
+};

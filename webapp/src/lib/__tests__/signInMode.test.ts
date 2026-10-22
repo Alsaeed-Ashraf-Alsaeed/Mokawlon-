@@ -1,6 +1,7 @@
-// منصة مقاولون — who signs a visitor in: the two values, the default, and the pair refused.
+// منصة مقاولون — who signs a visitor in: the two values, the default, and the pair refused; the gate's cookie
+// for each, and the Firebase identity refused while the new backend signs visitors in.
 import { describe, it, expect } from "vitest";
-import { signInFrom } from "../auth/signInMode";
+import { refuseFirebaseIdentity, signedInCookie, signInFrom } from "../auth/signInMode";
 import { StartupRefused } from "../../../../backend/core/src/connection.ts";
 
 const refusal = (env: Record<string, string | undefined>): StartupRefused => {
@@ -50,5 +51,43 @@ describe("signInFrom", () => {
   it("refuses api with an unreadable public-reads value through that variable's own refusal", () => {
     const err = refusal({ MOKAWLON_SIGN_IN: "api", MOKAWLON_PUBLIC_READS: "Postgres" });
     expect(err.message).toContain("MOKAWLON_PUBLIC_READS is set to something other than");
+  });
+});
+
+const API = { MOKAWLON_SIGN_IN: "api", MOKAWLON_PUBLIC_READS: "postgres" };
+
+describe("signedInCookie: the cookie the proxy's gate looks for", () => {
+  it("is Firebase's session cookie while visitors sign in through Firebase", () => {
+    expect(signedInCookie({})).toBe("mokawlon_session");
+    expect(signedInCookie({ MOKAWLON_SIGN_IN: "firebase", MOKAWLON_PUBLIC_READS: "postgres" })).toBe("mokawlon_session");
+  });
+
+  it("is the API's access token when they sign in on the new backend: the other sign-in's cookie opens nothing", () => {
+    expect(signedInCookie(API)).toBe("mk_at");
+  });
+});
+
+describe("refuseFirebaseIdentity: the Firebase sign-in's server doors, in api mode", () => {
+  it("lets the caller through while visitors sign in through Firebase", () => {
+    expect(() => refuseFirebaseIdentity({}, "currentPhone()")).not.toThrow();
+    expect(() => refuseFirebaseIdentity({ MOKAWLON_SIGN_IN: "firebase" }, "currentPhone()")).not.toThrow();
+  });
+
+  it("refuses by name when they sign in on the new backend, and says what to read instead", () => {
+    for (const caller of ["currentPhone()", "requirePhone()", "currentSession()"]) {
+      expect(() => refuseFirebaseIdentity(API, caller)).toThrow(
+        new RegExp(`^${caller.replace(/[()]/g, "\\$&")} reads the Firebase sign-in, .*currentAccount\\(\\)`));
+    }
+  });
+
+  it("is a programming error, not a startup refusal: the process is up, and the page fails by name", () => {
+    try {
+      refuseFirebaseIdentity(API, "currentPhone()");
+    } catch (err) {
+      expect(err).toBeInstanceOf(Error);
+      expect(err).not.toBeInstanceOf(StartupRefused);
+      return;
+    }
+    throw new Error("refuseFirebaseIdentity() let a Firebase read through in api mode");
   });
 });

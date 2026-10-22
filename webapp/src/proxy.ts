@@ -4,6 +4,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { publicReadsFrom } from "@/lib/postgres/mode";
 import { publicReader } from "@/lib/postgres/reader";
+import { signedInCookie } from "@/lib/auth/signInMode";
 import { propertyAddressRedirect } from "@/lib/data/propertyAddress";
 import { listingAddressRedirect } from "@/lib/data/listingAddress";
 import { requestAddressRedirect } from "@/lib/data/requestAddress";
@@ -15,17 +16,23 @@ import { organizationJsonLd, webSiteJsonLd } from "@/lib/seo";
  * An anonymous request for a signed-in page turns around here, before a
  * render.
  *
- * Every `/me/*` and `/admin/*` page verifies the HTTP-only session cookie
- * server-side (`currentPhone` → `verifySessionCookie(…, true)`, a network
- * round trip to Identity Toolkit) and redirects to `/login` when it fails.
- * That check stays — a cookie's *presence* is not authority, and this file
+ * In Firebase mode every `/me/*` and `/admin/*` page verifies the HTTP-only
+ * session cookie server-side (`currentPhone` → `verifySessionCookie(…, true)`,
+ * a network round trip to Identity Toolkit) and redirects to `/login` when it
+ * fails; in api mode, until a page is wired to `currentAccount()`, it refuses
+ * by name instead (`refuseFirebaseIdentity`) and the render fails.
+ * That stays — a cookie's *presence* is not authority, and this file
  * must never be read as the authorisation layer. What this does is skip the
  * lambda and the verification call for the case that cannot succeed: no
  * cookie at all. That case is every crawler that follows a `/me` link and
  * every signed-out visitor who bookmarks one, and it used to cost a full
  * render each time to say "sign in".
+ *
+ * Which cookie is the sign-in's: `mokawlon_session` while visitors sign in
+ * through Firebase, `mk_at` (the API's access token, fifteen minutes) when
+ * they sign in on the new backend — `signedInCookie` in `@/lib/auth/signInMode`.
+ * A cookie of the other sign-in opens nothing.
  */
-const SESSION_COOKIE = "mokawlon_session";
 
 /**
  * The id a migrated listing was given: the first 20 hex of
@@ -93,8 +100,9 @@ async function legacyMarketplaceRedirect(request: NextRequest) {
  * most traffic and hold the least worth stealing.
  *
  * So the strong policy goes where it buys something and costs nothing:
- * `/me` and `/admin` are already `force-dynamic` — every one of them verifies
- * the session cookie against Identity Toolkit before it renders — so they were
+ * `/me` and `/admin` are already `force-dynamic` — in Firebase mode every one
+ * of them verifies the session cookie against Identity Toolkit before it
+ * renders, and in api mode one not yet wired refuses first — so they were
  * never cacheable, and they are the pages where injected script would be
  * running with a moderator's session.
  *
@@ -299,10 +307,11 @@ export async function proxy(request: NextRequest) {
   }
 
   // The signed-in gate, for /me and /admin ONLY. Still not the authorisation
-  // layer — every one of those pages verifies the cookie server-side and
-  // redirects on its own. This skips the lambda for the case that cannot
-  // succeed.
-  if (isSignedInRoute(pathname) && !request.cookies.has(SESSION_COOKIE)) {
+  // layer — in Firebase mode every one of those pages verifies the cookie
+  // server-side and redirects on its own, and in api mode one not yet wired to
+  // currentAccount() refuses by name. This skips the lambda for the case that
+  // cannot succeed.
+  if (isSignedInRoute(pathname) && !request.cookies.has(signedInCookie(process.env))) {
     const login = new URL("/login", request.url);
     login.searchParams.set("next", `${pathname}${search}`);
     return NextResponse.redirect(login, 307);

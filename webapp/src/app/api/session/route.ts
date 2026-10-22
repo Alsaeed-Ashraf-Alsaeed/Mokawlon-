@@ -5,6 +5,7 @@ import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { adminAuth, adminDb } from "@/lib/firebase/admin";
 import { NAFATH_COOKIE } from "@/lib/nafath";
+import { signInFrom } from "@/lib/auth/signInMode";
 
 /**
  * Turns a Firebase ID token into an HTTP-only session cookie, and back again.
@@ -54,6 +55,15 @@ export const UID_COOKIE = "mokawlon_uid";
  */
 
 export async function POST(request: Request) {
+  // While visitors sign in on the new backend (`MOKAWLON_SIGN_IN=api`) no Firebase session is
+  // minted: a `mokawlon_session` would open nothing there (the proxy's gate reads `mk_at`), and
+  // the server doors that read it refuse (`refuseFirebaseIdentity`). Refused before the body is
+  // read or the Admin SDK is asked. DELETE stays: clearing a Firebase cookie left from before is
+  // harmless in either mode.
+  if (signInFrom(process.env) === "api") {
+    return NextResponse.json({ error: "firebase_sign_in_off" }, { status: 409 });
+  }
+
   let idToken: unknown;
   try {
     ({ idToken } = (await request.json()) as { idToken?: unknown });
