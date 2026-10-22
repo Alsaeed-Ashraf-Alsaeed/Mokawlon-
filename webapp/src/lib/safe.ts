@@ -105,13 +105,24 @@ export function safeMapsUrl(raw: string | null | undefined): string {
  *
  * The rules bound `imageUrl` at 800 characters and check nothing else, so a
  * hostile value is a tracking pixel that fires for every visitor to a profile —
- * and leaks their IP and referrer to whoever wrote it. The CSP in
- * `next.config.ts` is the backstop; this is the near check.
+ * and leaks their IP and referrer to whoever wrote it. The CSP (`src/proxy.ts`)
+ * is the backstop; this is the near check.
  */
 const IMAGE_HOSTS = new Set([
   "firebasestorage.googleapis.com",
   "storage.googleapis.com",
 ]);
+
+/**
+ * The new backend's store (W-2c): files.mokawlon.com, the store box's public face
+ * (`backend/infra/caddy/Caddyfile.store`), which serves `/public/` unsigned and
+ * nothing else. A photo uploaded through the API is served there — U2 answers its
+ * address, and the row keeps it — so a page reading the new backend shows one.
+ * The CSP's img-src and next.config.ts's remotePatterns admit the same origin
+ * under the same prefix, and storeImages.test.ts holds the three together.
+ */
+export const STORE_ORIGIN = "https://files.mokawlon.com";
+export const STORE_PUBLIC_PATH = "/public/";
 
 export function safeImageUrl(
   raw: string | null | undefined,
@@ -127,6 +138,8 @@ export function safeImageUrl(
     ) {
       return url.toString();
     }
+    const store = url.origin === STORE_ORIGIN && url.pathname.startsWith(STORE_PUBLIC_PATH);
+    if (store && url.pathname.length > STORE_PUBLIC_PATH.length) return url.toString();
     return fallback;
   } catch {
     return fallback;

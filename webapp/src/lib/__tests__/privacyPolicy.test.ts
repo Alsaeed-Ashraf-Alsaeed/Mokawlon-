@@ -26,6 +26,13 @@ const PARTY_OF: [RegExp, string][] = [
   [/^eauthenticate\.saudibusiness\.gov\.sa$/, "المركز السعودي للتنافسية والأعمال"],
 ];
 
+/**
+ * Hosts that are ours, and so no party to name: the store box (files.mokawlon.com, W-2c), which serves the photos
+ * uploaded through the new backend. Exact names, written out: another host of ours is added here deliberately, and a
+ * host under our domain that is somebody else's service is a party like any other.
+ */
+const OURS = new Set(["files.mokawlon.com"]);
+
 /** Each version of the text, by its fingerprint, and the «آخر تحديث» it was published under. Written out. */
 const DATED: Record<string, string> = {
   "privacy-bef9fcef67c2": "29 أغسطس 2026",
@@ -47,7 +54,7 @@ describe("the privacy policy says what the site does", () => {
     const hosts = [...new Set(sources.flatMap((s) => s.match(/^(?:https|wss):\/\/([^/\s]+)/)?.[1] ?? []))]
       .map((h) => h.replace(/^\*\./, ""));
     expect(hosts.length, "no host found: the parse is broken, not the policy").toBeGreaterThan(5);
-    for (const host of hosts) {
+    for (const host of hosts.filter((h) => !OURS.has(h))) {
       const party = PARTY_OF.find(([pattern]) => pattern.test(host))?.[1];
       expect(party, `${host} belongs to no party the list names: name it in «ثالثًا» first`).toBeDefined();
       expect(sharing, `${host}: «ثالثًا» does not name ${party}`).toContain(`\n- ${party}:`);

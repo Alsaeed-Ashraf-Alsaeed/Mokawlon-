@@ -106,6 +106,15 @@ const nextConfig: NextConfig = {
         hostname: "storage.googleapis.com",
         pathname: "/mokawlon-2c4da.appspot.com/**",
       },
+      // The new backend's store (W-2c): ours alone, and only what it serves unsigned. A photo uploaded through
+      // the API is there; `/private/` is signed per request and is no page's to optimise.
+      {
+        protocol: "https",
+        hostname: "files.mokawlon.com",
+        port: "",
+        // A file under /public/, at any depth: picomatch's "/public/**" would also match "/public" itself.
+        pathname: "/public/**/*",
+      },
     ],
   },
 
