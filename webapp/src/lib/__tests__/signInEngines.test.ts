@@ -176,6 +176,25 @@ describe("the engine is the build's", () => {
   });
 });
 
+describe("leaving the form while a step waits (the W-1 round-5 review's Z2)", () => {
+  // A step can wait up to fifteen seconds for the refresh's lock, then its own fifteen; its answer lands whatever the
+  // page does meanwhile. So nothing in the form takes the person back while it waits, and an answer that comes
+  // after they left the page by the header or the browser's back signs them in without moving the tab.
+  const form = webapp("src/components/auth/PhoneOtpFlow.tsx");
+
+  it("«تغيير الرقم», on the code screen and on the wall, is disabled while a step is under way", () => {
+    const buttons = form.match(/<button[^>]*onClick=\{startOver\}[^>]*>/g) ?? [];
+    expect(buttons).toHaveLength(2);
+    for (const button of buttons) expect(button).toContain("disabled={busy}");
+  });
+
+  it("a sign-in that answers after the form has left the page does not move the tab: open from its effect until its cleanup", () => {
+    expect(form).toMatch(/useEffect\(\(\) => \{\s+open\.current = true;\s+return \(\) => \{\s+open\.current = false;\s+\};\s+\}, \[\]\);/);
+    expect(form.match(/onSignedIn\(phone\)/g)).toHaveLength(2);
+    expect(form.match(/if \(open\.current\) onSignedIn\(phone\);/g)).toHaveLength(2);
+  });
+});
+
 describe("the wall is worded as the app's", () => {
   const wall = repo("mobile-app/lib/ui/pages/signup_wall_page.dart");
   // The form, and the checks it makes before it asks for an account (T-1 moved them out of the component).

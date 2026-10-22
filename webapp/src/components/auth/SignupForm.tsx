@@ -3,7 +3,7 @@
 // المؤلف: السيد بدير
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { composePhone, validateAccountName, validateCity, validatePhone, SAUDI } from "@/lib/phone";
 import { PLACES } from "@/lib/cities";
@@ -58,6 +58,17 @@ export function SignupForm() {
 
   const phone = composePhone(country, subscriber);
   const contractor = kind === "contractor";
+
+  // Whether the form is still on the page: the signup's answer can come after the person has left it, by the
+  // header or the browser's back, while A2 or A3 waited for the refresh's lock. The account it made stands, and
+  // its cookies land whatever the page does, but the form no longer moves the tab (the W-1 round-5 review's Z2).
+  const open = useRef(false);
+  useEffect(() => {
+    open.current = true;
+    return () => {
+      open.current = false;
+    };
+  }, []);
 
   function validate(): string | null {
     const nameError = validateAccountName(name, contractor && isCompany);
@@ -123,7 +134,7 @@ export function SignupForm() {
         setStage("signed-in");
         return;
       }
-      router.replace("/me/profile");
+      if (open.current) router.replace("/me/profile");
     } catch {
       setError(GENERIC_MESSAGE);
     } finally {
@@ -193,7 +204,9 @@ export function SignupForm() {
         >
           إعادة إرسال الرمز
         </button>
-        <button type="button" onClick={() => setStage("form")} className="text-sm text-accent">
+        {/* Not while a step is under way: its answer would still make the account with the form as it was sent,
+            whatever the person had gone back to correct (Z2). */}
+        <button type="button" onClick={() => setStage("form")} disabled={busy} className="text-sm text-accent disabled:opacity-60">
           رجوع
         </button>
       </form>

@@ -3,7 +3,7 @@
 // المؤلف: السيد بدير
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { composePhone, validatePhone, SAUDI } from "@/lib/phone";
 import { COUNTRIES, PREFERRED_ISO, type Country } from "@/lib/generated/geo";
@@ -53,6 +53,17 @@ export function PhoneOtpFlow({
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const reduced = useReducedMotion();
+  // Whether the form is still on the page. A step's answer can come after the person has left it, by the header
+  // or the browser's back, while the step waited for the refresh's lock (up to fifteen seconds, then its own):
+  // the sign-in it proved stands, since its cookies land whatever the page does, but the form no longer moves the
+  // tab (the W-1 round-5 review's Z2).
+  const open = useRef(false);
+  useEffect(() => {
+    open.current = true;
+    return () => {
+      open.current = false;
+    };
+  }, []);
 
   const phone = composePhone(country, subscriber);
 
@@ -101,7 +112,7 @@ export function PhoneOtpFlow({
         setStage("wall");
         return;
       }
-      onSignedIn(phone);
+      if (open.current) onSignedIn(phone);
     } catch {
       setError(GENERIC_MESSAGE);
     } finally {
@@ -128,7 +139,7 @@ export function PhoneOtpFlow({
         setError(result.message);
         return;
       }
-      onSignedIn(phone);
+      if (open.current) onSignedIn(phone);
     } catch {
       setError(GENERIC_MESSAGE);
     } finally {
@@ -136,6 +147,8 @@ export function PhoneOtpFlow({
     }
   }
 
+  // Offered only while no step is under way («تغيير الرقم» is disabled while busy): a step's answer would still
+  // sign the person in, or make the account, whatever the form had gone back to (Z2).
   function startOver() {
     setStage("phone");
     setCode("");
@@ -234,7 +247,7 @@ export function PhoneOtpFlow({
                 placeholder="------"
                 className="mt-2 w-full rounded-xl border border-line bg-surface px-3 py-3.5 text-center text-2xl font-bold tracking-[0.4em] tabular-nums outline-none transition-colors duration-fast hover:border-accent/50 focus:border-accent"
               />
-              <button type="button" onClick={startOver} className="mt-3 text-sm text-accent">
+              <button type="button" onClick={startOver} disabled={busy} className="mt-3 text-sm text-accent disabled:opacity-60">
                 تغيير الرقم
               </button>
             </div>
@@ -297,7 +310,7 @@ export function PhoneOtpFlow({
                   </a>
                 </span>
               </label>
-              <button type="button" onClick={startOver} className="mt-3 text-sm text-accent">
+              <button type="button" onClick={startOver} disabled={busy} className="mt-3 text-sm text-accent disabled:opacity-60">
                 تغيير الرقم
               </button>
             </div>

@@ -306,6 +306,18 @@ describe("the signup engine is the build's, and the form asks only it", () => {
     expect(start.indexOf("signupEngine.prepare?.();")).toBeLessThan(start.indexOf("await signupEngine.send(phone)"));
   });
 
+  it("«رجوع» is disabled while a step is under way, and a signup that answers after the form has left the page does not move the tab (the W-1 round-5 review's Z2)", () => {
+    const form = webapp("src/components/auth/SignupForm.tsx");
+    const back = form.match(/<button[^>]*onClick=\{\(\) => setStage\("form"\)\}[^>]*>/g) ?? [];
+    expect(back).toHaveLength(1);
+    expect(back[0]).toContain("disabled={busy}");
+    expect(form).toMatch(/useEffect\(\(\) => \{\s+open\.current = true;\s+return \(\) => \{\s+open\.current = false;\s+\};\s+\}, \[\]\);/);
+    const start = form.indexOf("async function finish()");
+    const finish = form.slice(start, form.indexOf("\n  }\n", start));
+    expect(finish.match(/router\.replace\(/g)).toHaveLength(1);
+    expect(finish).toContain('if (open.current) router.replace("/me/profile");');
+  });
+
   it("no step leaves the button dead: both handlers catch what the engine did not, with the generic line", () => {
     const form = webapp("src/components/auth/SignupForm.tsx");
     for (const handler of ["async function start()", "async function finish()"]) {
