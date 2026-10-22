@@ -4,17 +4,30 @@ import ts from "typescript";
 import { readdirSync, readFileSync } from "node:fs";
 import { join, sep } from "node:path";
 
-/** Every .ts and .tsx file under `root`, the tests left out, relative to it with forward slashes, sorted. */
+/**
+ * Every extension the build compiles: TypeScript's and JavaScript's, ES module and CommonJS, since tsconfig has
+ * allowJs. A sweep that read .ts and .tsx alone passed a .js file the build ships (the W-1 round-3 review's X4).
+ */
+export const COMPILED = /\.(ts|tsx|js|jsx|mjs|cjs|mts|cts)$/;
+
+/** Every compiled file under `root`, the tests left out, relative to it with forward slashes, sorted. */
 export function sourceFiles(root: string): string[] {
   return readdirSync(root, { recursive: true, encoding: "utf8" })
-    .filter((p) => /\.(ts|tsx)$/.test(p) && !p.includes("__tests__"))
+    .filter((p) => COMPILED.test(p) && !p.includes("__tests__"))
     .map((p) => p.split(sep).join("/"))
     .sort();
 }
 
+/** How the parser reads a file, by its extension. */
+function kind(path: string): ts.ScriptKind {
+  if (path.endsWith(".tsx")) return ts.ScriptKind.TSX;
+  if (path.endsWith(".jsx")) return ts.ScriptKind.JSX;
+  if (/\.(js|mjs|cjs)$/.test(path)) return ts.ScriptKind.JS;
+  return ts.ScriptKind.TS;
+}
+
 function each(path: string, visit: (node: ts.Node) => void): void {
-  const file = ts.createSourceFile(path, readFileSync(path, "utf8"), ts.ScriptTarget.Latest, true,
-    path.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
+  const file = ts.createSourceFile(path, readFileSync(path, "utf8"), ts.ScriptTarget.Latest, true, kind(path));
   const walk = (node: ts.Node): void => {
     visit(node);
     ts.forEachChild(node, walk);
@@ -22,11 +35,16 @@ function each(path: string, visit: (node: ts.Node) => void): void {
   walk(file);
 }
 
-/** The dotted reads in the file's code, as written (`process.env.NAME`). */
-export function propertyReads(path: string): string[] {
+/**
+ * The names the file's code uses: every identifier, and every string literal's value. A read of `process.env.X`
+ * names X however it is spelt — dotted, destructured (`const { X } = process.env`) or indexed (`process.env["X"]`)
+ * — where a match on one spelling sees that one alone (X4). A comment names nothing.
+ */
+export function names(path: string): string[] {
   const found: string[] = [];
   each(path, (node) => {
-    if (ts.isPropertyAccessExpression(node)) found.push(node.getText());
+    if (ts.isIdentifier(node)) found.push(node.text);
+    else if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) found.push(node.text);
   });
   return found;
 }

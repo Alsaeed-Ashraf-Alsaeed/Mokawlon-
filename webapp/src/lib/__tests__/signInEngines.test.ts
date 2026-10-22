@@ -4,7 +4,7 @@
 import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { filesWhere, propertyReads } from "./codeScan";
+import { filesWhere, names } from "./codeScan";
 import { SIGN_IN_MESSAGES } from "@/lib/api/messages";
 
 // Firebase's two modules load the Firebase SDK; the engine is tested against these stand-ins instead.
@@ -133,8 +133,9 @@ describe("the engine is the build's", () => {
     const src = webapp("src/components/auth/engine.ts");
     expect(src).toContain('import { builtSignIn } from "@/lib/auth/builtSignIn";');
     expect(src).toContain('builtSignIn === "api" ? apiEngine : firebaseEngine');
-    // As code, through the parser: the comments that name the literal are not readings of it.
-    const readers = filesWhere(join(__dirname, "..", ".."), (f) => propertyReads(f).includes("process.env.MOKAWLON_BUILT_FOR_SIGN_IN"));
+    // As code, through the parser: the comments that name the literal are not readings of it. By the NAME, in every
+    // file the build compiles, so a .js reader, a destructured read or an indexed one is seen too (X4).
+    const readers = filesWhere(join(__dirname, "..", ".."), (f) => names(f).includes("MOKAWLON_BUILT_FOR_SIGN_IN"));
     expect(readers).toEqual(["instrumentation-node.ts", "lib/auth/builtSignIn.ts"]);
   });
 

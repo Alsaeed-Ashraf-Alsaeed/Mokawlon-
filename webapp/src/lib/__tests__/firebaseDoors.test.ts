@@ -55,8 +55,9 @@ describe("the Firebase sign-in's server doors refuse in api mode", () => {
     // By value, over every source file, so a new importer is seen whatever it is called (Z4); and as CODE, through
     // the parser, so it is seen however it imports (A5, the W-1 round-2 review): an import, an import() and a
     // require() each name the module in a string, so every string in the code is read, and a comment that
-    // mentions it is not one. Any firebase-admin module, not only its auth: the package's root has no auth in
-    // 14.3.0, but a version that brings back `admin.auth()` would open that door without a word in this diff.
+    // mentions it is not one. In every file the build compiles, a .js file's import() included (X4, the round-3
+    // review). Any firebase-admin module, not only its auth: the package's root has no auth in 14.3.0, but a
+    // version that brings back `admin.auth()` would open that door without a word in this diff.
     const naming = filesWhere(join(__dirname, "..", ".."),
       (f) => stringValues(f).some((v) => v === "firebase-admin" || v.startsWith("firebase-admin/")));
     expect(naming).toEqual(["lib/firebase/admin.ts"]);
