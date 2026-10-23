@@ -50,7 +50,11 @@ export async function unsave(tx: Queryer, kind: SavedKind, id: string): Promise<
 
 export interface BlockedAccount { id: string; name: string; at: string }
 
-/** M1. Whom I blocked, newest first, with the name where the directory still shows it. */
+/**
+ * M1. Whom I blocked, newest first, with the name the caller may read by accounts_read (0190, as 0212 and 0214 altered
+ * it): the directory, or a tie —
+ * a conversation, an engagement, an application or request, a review — and every name for a moderator; '' where none.
+ */
 export async function blockedAccounts(tx: Queryer): Promise<BlockedAccount[]> {
   const { rows } = await tx.query(
     `SELECT b.blocked_id, b.at, a.name FROM blocks b LEFT JOIN accounts a ON a.id = b.blocked_id

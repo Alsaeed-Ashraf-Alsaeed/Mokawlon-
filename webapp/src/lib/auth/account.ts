@@ -5,6 +5,7 @@ import { headers } from "next/headers";
 import { isSessionEnded, withActor } from "../../../../backend/core/src/actor.ts";
 import { readMe, type MeView } from "../../../../backend/core/src/me.ts";
 import { nafathGate } from "../../../../backend/core/src/nafath.ts";
+import type { Queryer } from "../../../../backend/core/src/properties.ts";
 import { verifierFrom, type AccessTokenVerifier } from "./accessToken";
 import { accessTokenFrom, accountFrom, signedInRead, type SignedInAccount } from "./apiAccount";
 import { signInFrom } from "./signInMode";
@@ -64,4 +65,29 @@ export async function currentMe(): Promise<{ me: MeView; gate: { requiredForPubl
     isSessionEnded,
   );
   return found && { me: found.row.me, gate: found.row.gate };
+}
+
+/**
+ * A read of the caller's own records on the new backend (W-2e): `read` runs in one transaction as the signed-in
+ * visitor, after core's readMe has answered the account, by `currentAccount()`'s rules (`signedInRead`) — the app role,
+ * under row security, as the API's routes read them. Null when nobody is signed in, or the sign-in has ended; the read's
+ * own answer, whatever it is, comes back as `value`.
+ */
+export async function asVisitor<T>(read: (tx: Queryer) => Promise<T>): Promise<{ value: T } | null> {
+  if (signInFrom(process.env) !== "api") {
+    throw new Error("asVisitor() was called while visitors sign in through Firebase — check signInFrom() first");
+  }
+  const token = accessTokenFrom((await headers()).get("cookie"));
+  verifier ??= verifierFrom(process.env);
+  const pool = await signedInPool(process.env);
+  const found = await signedInRead(
+    token,
+    await verifier,
+    (who) => withActor(pool, { role: "user", ...who }, async (tx) => {
+      const me = await readMe(tx);
+      return me && { id: me.id, value: await read(tx) };
+    }),
+    isSessionEnded,
+  );
+  return found && { value: found.row.value };
 }

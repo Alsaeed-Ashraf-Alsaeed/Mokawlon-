@@ -50,3 +50,8 @@ export function putMyPhoto(uploadId: string, fetcher?: typeof fetch): Promise<Ap
 export function deleteMyPhoto(fetcher?: typeof fetch): Promise<ApiResult<unknown>> {
   return apiRequest("DELETE", "/me/photo", undefined, fetcher);
 }
+
+/** M3: unblock one account (the API's DELETE /me/blocked/:userId); twice is once. */
+export function deleteMyBlock(accountId: string, fetcher?: typeof fetch): Promise<ApiResult<unknown>> {
+  return apiRequest("DELETE", `/me/blocked/${encodeURIComponent(accountId)}`, undefined, fetcher);
+}

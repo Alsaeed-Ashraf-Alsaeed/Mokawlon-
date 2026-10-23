@@ -4,38 +4,39 @@
 "use client";
 
 import { useState } from "react";
-import { deleteDoc, doc } from "firebase/firestore";
-import { db } from "@/lib/firebase/client";
+import { loadBlockedEngine } from "./blockedChoice";
+import { UNBLOCK_FAILED, type BlockedRow } from "./blockedEngine";
 
 /**
  * The block list.
  *
- * Mirrored to `users/{phone}/blocked` so it follows the account to a new
- * device, which is the reason it is in Firestore at all — the app keeps the
- * working copy in device storage and this is the copy that survives a reinstall.
- *
- * Unblocking is a first-class action: the rules keep `allow delete` open for
- * the owner precisely so a block is never a one-way door.
+ * Unblocking is a first-class action, so a block is never a one-way door. What an unblock writes is the build's
+ * engine's (`./blockedChoice`): Firebase's mirror document under `users/{phone}/blocked`, which follows the account to
+ * a new device, or the new backend's M3. Each row is the account as the build names it: a number in Firebase's, a
+ * name in the new backend's, whose API answers no number (W-2e).
  */
 export function BlockedList({
-  phone,
+  owner,
   initial,
 }: {
-  phone: string;
-  initial: string[];
+  /** The signed-in number, for Firebase's document path; empty in a build for the new backend, which sends none. */
+  owner: string;
+  initial: BlockedRow[];
 }) {
   const [rows, setRows] = useState(initial);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  async function unblock(blocked: string) {
-    setBusy(blocked);
+  async function unblock(id: string) {
+    setBusy(id);
     setError(null);
     try {
-      await deleteDoc(doc(db, "users", phone, "blocked", blocked));
-      setRows((r) => r.filter((x) => x !== blocked));
+      const engine = await loadBlockedEngine();
+      const done = await engine.unblock(owner, id);
+      if (done.ok) setRows((r) => r.filter((x) => x.id !== id));
+      else setError(done.message);
     } catch {
-      setError("تعذر إلغاء الحظر، برجاء المحاولة مرة أخرى");
+      setError(UNBLOCK_FAILED);
     } finally {
       setBusy(null);
     }
@@ -58,14 +59,14 @@ export function BlockedList({
       )}
       <ul className="flex flex-col gap-3">
         {rows.map((b) => (
-          <li key={b} className="card flex items-center justify-between gap-4 p-5">
-            <span dir="ltr" className="tabular-nums">
-              {b}
+          <li key={b.id} className="card flex items-center justify-between gap-4 p-5">
+            <span dir={b.ltr ? "ltr" : undefined} className={b.ltr ? "tabular-nums" : undefined}>
+              {b.label}
             </span>
             <button
               type="button"
-              disabled={busy === b}
-              onClick={() => unblock(b)}
+              disabled={busy === b.id}
+              onClick={() => unblock(b.id)}
               className="btn btn-quiet shrink-0 px-4 py-2 text-sm disabled:opacity-60"
             >
               إلغاء الحظر
