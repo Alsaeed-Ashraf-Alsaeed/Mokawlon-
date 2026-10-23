@@ -49,6 +49,11 @@ export interface RequestEngine {
   publish(fields: RequestFields, owner: RequestOwner | null): Promise<RequestSaveResult>;
   /** The customer's own edit; on the new backend with what it carries back unasked. */
   save(existing: AskedServiceModel, fields: RequestFields, owner: RequestOwner | null, kept?: RequestKept): Promise<RequestSaveResult>;
+  /** An open project closed, or a closed one reopened (W-2n). `id` is the project's own: Firebase's stamp under the
+   *  customer's number, the new backend's id. */
+  setOpen(project: { phone: string; id: string }, open: boolean): Promise<RequestSaveResult>;
+  /** The project taken down for good (W-2n). */
+  withdraw(project: { phone: string; id: string }): Promise<RequestSaveResult>;
 }
 
 /** The same words, however they were spaced: what «the same details» means here. */

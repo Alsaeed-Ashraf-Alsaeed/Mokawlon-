@@ -10,7 +10,7 @@ import { lookUpTrades } from "@/lib/api/catalogues";
 import { mapsUrlOrEmpty } from "@/lib/api/mapsUrl";
 import { SIGN_IN_MESSAGES, photoMessage } from "@/lib/api/messages";
 import { placeIdsFor } from "@/lib/api/placeIds";
-import { myRequests, patchRequest, postRequest } from "@/lib/api/requests";
+import { myRequests, patchRequest, postRequest, setRequestStatus, withdrawRequest } from "@/lib/api/requests";
 import { uploadPhoto } from "@/lib/api/uploads";
 import { MAX_REQUEST_IMAGES } from "@/lib/models/askedService";
 import { ladderPhoto } from "@/lib/photoLadder";
@@ -21,6 +21,16 @@ const MAX_TRADES = 5;
 
 /** The app's project form's line for a refusal its table does not name (request_form_page.dart's _failureText). */
 export const SAVE_FAILED = "تعذّر حفظ الطلب، حاول مرة أخرى";
+/** The app's lines for a close or reopen, and for a withdrawal, its table does not name (asked_service_status.dart,
+ *  my_requests_page.dart). */
+export const STATUS_FAILED = "تعذر تحديث حالة الطلب، حاول مرة أخرى";
+export const WITHDRAW_FAILED = "تعذر حذف المشروع، حاول مرة أخرى";
+
+/** A refusal in the app's words by its reason, else its code (`lastRequestFailure`), else the action's own line. */
+const appWords = (e: Pick<ApiError, "code" | "reason">, line: string): string => {
+  const key = typeof e.reason === "string" ? e.reason : e.code;
+  return Object.hasOwn(SIGN_IN_MESSAGES, key) ? SIGN_IN_MESSAGES[key] : line;
+};
 
 /**
  * A refusal as the app's project form reads it (request_form_page.dart's _failureText, over `e.reason ?? e.code`): by
@@ -28,8 +38,7 @@ export const SAVE_FAILED = "تعذّر حفظ الطلب، حاول مرة أخ�
  * catalogue does not know — else the form's own line.
  */
 export function requestMessage(e: Pick<ApiError, "code" | "reason">): string {
-  const key = typeof e.reason === "string" ? e.reason : e.code;
-  return Object.hasOwn(SIGN_IN_MESSAGES, key) ? SIGN_IN_MESSAGES[key] : SAVE_FAILED;
+  return appWords(e, SAVE_FAILED);
 }
 
 type Drafted = { ok: true; body: Record<string, unknown> } | { ok: false; message: string };
@@ -83,9 +92,8 @@ export async function requestBody(f: RequestFields, kept?: RequestKept): Promise
 }
 
 export const apiRequestEngine: RequestEngine = {
-  // The hub (W-2a), until the customer's list is wired: /me/requests is still the error page on the new backend, and a
-  // customer who reads that after a publish as a failure sends the project again (the W-2k review's note B).
-  landing: "/me",
+  // The customer's list, wired on the new backend in W-2n (until then the hub: the W-2k review's note B).
+  landing: "/me/requests",
   async upload(file) {
     const laddered = await ladderPhoto(file);
     if (!laddered.ok) throw new UploadRefused(photoMessage({ code: laddered.code }));
@@ -121,5 +129,17 @@ export const apiRequestEngine: RequestEngine = {
     if (!drafted.ok) return drafted;
     const sent = await patchRequest(existing.date, drafted.body);
     return sent.ok ? { ok: true } : { ok: false, message: requestMessage(sent.error) };
+  },
+
+  // D5 and D7, as the app's API build sends them (RequestsWritesApi.setOpen and .withdraw); the database tells the
+  // applicants of a close, a reopen and a withdrawal itself (0264, 0300).
+  async setOpen(project, open): Promise<RequestSaveResult> {
+    const sent = await setRequestStatus(project.id, open);
+    return sent.ok ? { ok: true } : { ok: false, message: appWords(sent.error, STATUS_FAILED) };
+  },
+
+  async withdraw(project): Promise<RequestSaveResult> {
+    const sent = await withdrawRequest(project.id);
+    return sent.ok ? { ok: true } : { ok: false, message: appWords(sent.error, WITHDRAW_FAILED) };
   },
 };

@@ -81,6 +81,10 @@ export const SIGN_IN_MESSAGES: Readonly<Record<string, string>> = {
   // address that has an upload behind it — both «close the form and open it again».
   photo_gone: "إحدى الصور لم تعد محفوظة كما كانت — أغلق النموذج وافتحه من جديد ثم احفظ",
   photo_has_upload: "تغيّرت الصور منذ فتحت النموذج — أغلقه وافتحه من جديد ثم احفظ",
+  // A project closed or reopened (D5, W-2n), as the app's status control reads each: a project in a state that is not
+  // open or closed, and one flipped too often in a short while (0301's budget).
+  not_toggleable: "لا يمكن فتح المشروع أو إغلاقه إلا وهو منشور أو مغلق",
+  toggle_limit: "فتحت هذا المشروع وأغلقته مرات كثيرة خلال وقت قصير — حاول لاحقاً",
 };
 
 /** The reasons a `conflict` carries on these routes. */

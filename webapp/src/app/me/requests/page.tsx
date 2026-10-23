@@ -4,7 +4,13 @@
 import { AppLink as Link } from "@/components/nav/AppLink";
 import { redirect } from "next/navigation";
 import { currentPhone } from "@/lib/auth/server";
-import { myRequests } from "@/lib/data/me";
+import { asVisitor } from "@/lib/auth/account";
+import { signInFrom } from "@/lib/auth/signInMode";
+import { myRequests, type RequestRow } from "@/lib/data/me";
+import { requestRowFromMine } from "@/lib/data/myRequestDetail";
+import { readMe } from "../../../../../backend/core/src/me.ts";
+import { placeCatalogue, placeNamesOf, tradeCatalogue } from "../../../../../backend/core/src/places.ts";
+import { myRequests as myOwnRequests } from "../../../../../backend/core/src/request-write.ts";
 import { MeShell, Empty } from "@/components/me/MeShell";
 import { awaitingReview, requestSlugFor, type AskedServiceStatus } from "@/lib/models/askedService";
 import { MyRequestActions } from "@/components/me/MyRequestActions";
@@ -23,11 +29,43 @@ const STATUS_LABEL: Record<string, string> = {
   cancelled: "ملغي",
 };
 
-export default async function MyRequestsPage() {
-  const phone = await currentPhone();
-  if (!phone) redirect("/login?next=%2Fme%2Frequests");
+/** The customer's projects, from whichever sign-in this build runs; null for nobody signed in. */
+type Listed = { phone: string; rows: RequestRow[] } | null;
 
-  const rows = await myRequests(phone);
+async function firebaseRows(): Promise<Listed> {
+  const phone = await currentPhone();
+  if (!phone) return null;
+  return { phone, rows: await myRequests(phone) };
+}
+
+/**
+ * The same on the new backend (W-2n): one transaction as the signed-in visitor — readMe, core's myRequests (D9, what
+ * the API's GET /me/requests answers: the visitor's own projects in every state, the fifty newest), and, when there
+ * is one, the catalogues that name their cities and trades — each row read as the app's API build reads its list
+ * (requestRowFromMine).
+ */
+async function apiRows(): Promise<Listed> {
+  const found = await asVisitor(async (tx) => {
+    const me = await readMe(tx);
+    const mine = await myOwnRequests(tx, { limit: 50 });
+    if (!me || mine.length === 0) return { me, rows: [] as RequestRow[] };
+    const places = await placeCatalogue(tx);
+    const labels = new Map((await tradeCatalogue(tx)).map((t) => [t.id, t.label] as const));
+    const city = (cityId: number | null) => placeNamesOf(places, { cityId, districtId: null }).city;
+    return { me, rows: mine.map((m) => requestRowFromMine(m, city(m.cityId), labels, me.phone ?? "")) };
+  });
+  if (!found?.value.me) return null;
+  return { phone: found.value.me.phone ?? "", rows: found.value.rows };
+}
+
+export default async function MyRequestsPage() {
+  const onNewBackend = signInFrom(process.env) === "api";
+  const listed = onNewBackend ? await apiRows() : await firebaseRows();
+  if (!listed) redirect("/login?next=%2Fme%2Frequests");
+  const { phone, rows } = listed;
+  // A project's own page (its offers) and its plan are still Firebase's on the new backend, the error page there until
+  // their batch: the offers are counted there, not linked.
+  const ownPages = !onNewBackend;
 
   return (
     <MeShell
@@ -96,7 +134,7 @@ export default async function MyRequestsPage() {
                     // earn their space: this is the person who can fix it, and
                     // the link goes straight to the form that asks.
                     <Link
-                      href={`/me/requests/${requestSlugFor(r.date)}/edit?enrich=1`}
+                      href={`/me/requests/${requestSlugFor(r.id)}/edit?enrich=1`}
                       className="mt-2 inline-block text-sm text-accent underline"
                     >
                       {READINESS_LABEL[r.readiness]} — أكمل التفاصيل لتصلك أسعار
@@ -130,10 +168,12 @@ export default async function MyRequestsPage() {
                         {r.applicationsCount}
                       </dd>
                     </div>
-                    <div className="flex gap-1">
-                      <dt>المشاهدات</dt>
-                      <dd className="tabular-nums">{r.views}</dd>
-                    </div>
+                    {r.views !== null && (
+                      <div className="flex gap-1">
+                        <dt>المشاهدات</dt>
+                        <dd className="tabular-nums">{r.views}</dd>
+                      </div>
+                    )}
                   </dl>
 
                   <div className="mt-auto flex flex-wrap gap-5 border-t border-line/60 pt-4 text-sm">
@@ -141,26 +181,34 @@ export default async function MyRequestsPage() {
                         offers actually are. This used to point at the PUBLIC
                         page, which shows a count and then tells the reader to
                         open the app. */}
-                    <Link
-                      href={`/me/requests/${encodeURIComponent(r.id)}`}
-                      className="link-rule font-semibold text-accent"
-                    >
-                      العروض ({r.applicationsCount})
-                    </Link>
-                    <Link
-                      href={`/requests/${requestSlugFor(r.id)}`}
-                      spinner={false}
-                      className="link-rule text-ink-muted"
-                    >
-                      الصفحة العامة
-                    </Link>
-                    <Link
-                      href={`/me/requests/${encodeURIComponent(r.id)}/plan`}
-                      spinner={false}
-                      className="link-rule font-semibold text-accent"
-                    >
-                      خطة الدفعات
-                    </Link>
+                    {ownPages ? (
+                      <Link
+                        href={`/me/requests/${encodeURIComponent(r.id)}`}
+                        className="link-rule font-semibold text-accent"
+                      >
+                        العروض ({r.applicationsCount})
+                      </Link>
+                    ) : (
+                      <span className="font-semibold text-ink-muted">العروض ({r.applicationsCount})</span>
+                    )}
+                    {r.publicPath && (
+                      <Link
+                        href={r.publicPath}
+                        spinner={false}
+                        className="link-rule text-ink-muted"
+                      >
+                        الصفحة العامة
+                      </Link>
+                    )}
+                    {ownPages && (
+                      <Link
+                        href={`/me/requests/${encodeURIComponent(r.id)}/plan`}
+                        spinner={false}
+                        className="link-rule font-semibold text-accent"
+                      >
+                        خطة الدفعات
+                      </Link>
+                    )}
                   </div>
 
                   {/* Edit, close and delete. The app has had all three on a
@@ -169,7 +217,9 @@ export default async function MyRequestsPage() {
                   <div className="mt-3 border-t border-line/60 pt-3">
                     <MyRequestActions
                       phone={phone}
-                      date={r.date}
+                      // The project's own id — the document's on Firebase, the row's on the new backend — never its
+                      // `date` field, which on the new backend is when it was posted (W-2n).
+                      date={r.id}
                       status={r.status as AskedServiceStatus}
                       applicationsCount={r.applicationsCount}
                     />

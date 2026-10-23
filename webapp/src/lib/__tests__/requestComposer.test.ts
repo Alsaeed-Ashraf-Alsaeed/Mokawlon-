@@ -333,11 +333,11 @@ describe("the form", () => {
     expect(mapsUrlOrEmpty("https://maps.app.goo.gl/r")).toBe("https://maps.app.goo.gl/r");
   });
 
-  it("opens where the build has a list: Firebase's /me/requests, the new backend's hub until its list is wired (the review's note B)", async () => {
+  it("opens the customer's list in both builds once a project is saved (the new backend's since W-2n; the hub before, the review's note B)", async () => {
     const { apiRequestEngine } = await import("@/components/me/apiRequestEngine");
     const { firebaseRequestEngine } = await import("@/components/me/firebaseRequestEngine");
     expect(firebaseRequestEngine.landing).toBe("/me/requests");
-    expect(apiRequestEngine.landing).toBe("/me");
+    expect(apiRequestEngine.landing).toBe("/me/requests");
   });
 
   it("reaches no Firebase package in a build for the new backend, with the page or by what a photo or a save fetches", () => {

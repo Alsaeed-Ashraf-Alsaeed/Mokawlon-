@@ -19,27 +19,29 @@
  *
  * ## What each write is
  *
- * All three are the client SDK against `firestore.rules`, which is the boundary
- * for the app's writes too:
+ * The build's engine's (`requestChoice.ts`, W-2n): on Firebase the client SDK
+ * against `firestore.rules`, which is the boundary for the app's writes too; on
+ * the new backend the API's D5 and D7, as the app's API build sends them.
  *
  *  * **edit** is a link to the composer — an edit to a project the queue has
  *    not passed puts it back in the queue, and an approved one stays on the
  *    board (see `RequestForm`);
- *  * **close / reopen** writes `status` and `isOpen` together, because `isOpen`
- *    is the field the board's `where` reads and two writes that could disagree
- *    is how a project gets closed on one screen and stays listed on every
- *    other. Hidden while a project is still with an admin: there is nothing to
- *    close that anyone can see, and the rules refuse the write anyway;
- *  * **delete** is the `askedServices` rule's `isOwner(phone) || isModerator()`
- *    — the same path `APP_STORE_REVIEW_NOTES.md` commits to for removing
- *    content within 24 hours.
+ *  * **close / reopen** — on Firebase `status` and `isOpen` written together,
+ *    because `isOpen` is the field the board's `where` reads; on the new backend
+ *    D5, which refuses any other state. Closing asks first, as the app's status
+ *    control does («هل تم العثور على مقاول ؟»): it takes the project out of
+ *    every contractor's feed. Hidden while a project is still with an admin:
+ *    there is nothing to close that anyone can see, and both refuse the write;
+ *  * **delete** — on Firebase the `askedServices` rule's `isOwner(phone) ||
+ *    isModerator()`, the same path `APP_STORE_REVIEW_NOTES.md` commits to for
+ *    removing content within 24 hours; on the new backend D7, which takes the
+ *    project down and keeps the row for the contractors who priced it.
  */
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { AppLink as Link } from "@/components/nav/AppLink";
-import { deleteDoc, doc, updateDoc } from "firebase/firestore";
-import { db } from "@/lib/firebase/client";
 import { awaitingReview, requestSlugFor, type AskedServiceStatus } from "@/lib/models/askedService";
+import { loadRequestEngine } from "./requestChoice";
 
 export function MyRequestActions({
   phone,
@@ -48,7 +50,7 @@ export function MyRequestActions({
   applicationsCount,
 }: {
   phone: string;
-  /** The document id, which is also the project's date. */
+  /** The project's own id: on Firebase the document's, which is also its date; on the new backend its id. */
   date: string;
   status: AskedServiceStatus;
   /** Named in the delete confirmation: deleting a project with offers on it
@@ -60,7 +62,7 @@ export function MyRequestActions({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const ref = doc(db, "users", phone, "askedServices", date);
+  const project = { phone, id: date };
   const underReview = awaitingReview(status);
   const closed = status === "closed";
   // The lifecycle states the accept and completion flows own. Closing or
@@ -69,12 +71,19 @@ export function MyRequestActions({
   const locked = status === "inProgress" || status === "completed";
 
   async function setOpen(open: boolean) {
+    // The app's question before a close (asked_service_status.dart), in its words; a reopen is asked nothing.
+    if (!open && !window.confirm("هل تم العثور على مقاول ؟\n\nسيتم إغلاق الطلب وإخفاؤه عن المقاولين، ويمكنك إعادة فتحه في أي وقت")) return;
     setBusy(true);
     setError(null);
     try {
-      await updateDoc(ref, { status: open ? "open" : "closed", isOpen: open });
+      const done = await (await loadRequestEngine()).setOpen(project, open);
+      if (!done.ok) {
+        setError(done.message);
+        return;
+      }
       router.refresh();
     } catch {
+      // The engine itself did not arrive: nothing was written.
       setError("تعذر تحديث حالة المشروع");
     } finally {
       setBusy(false);
@@ -89,9 +98,14 @@ export function MyRequestActions({
     setBusy(true);
     setError(null);
     try {
-      await deleteDoc(ref);
+      const done = await (await loadRequestEngine()).withdraw(project);
+      if (!done.ok) {
+        setError(done.message);
+        return;
+      }
       router.refresh();
     } catch {
+      // The engine itself did not arrive: nothing was written.
       setError("تعذر حذف المشروع");
     } finally {
       setBusy(false);

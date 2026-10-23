@@ -1,7 +1,7 @@
 // منصة مقاولون — Firebase's project composer: the form's own writes, moved word for word (W-2k). The project document
 // under the customer's askedServices, merged; the warning's one bounded read; and, on an edit that has applicants, the
 // notice to everyone who priced the old text.
-import { collection, doc, getDocs, limit as fbLimit, orderBy, query, setDoc } from "firebase/firestore";
+import { collection, deleteDoc, doc, getDocs, limit as fbLimit, orderBy, query, setDoc, updateDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase/client";
 import { requestEdited } from "@/lib/notifications/events";
 import { notifyMany } from "@/lib/notifications/send";
@@ -158,4 +158,26 @@ export const firebaseRequestEngine: RequestEngine = {
 
   publish: (fields, owner) => write(fields, owner),
   save: (existing, fields, owner) => write(fields, owner, existing),
+
+  // The list's two writes, moved from MyRequestActions word for word (W-2n): the client SDK against firestore.rules.
+  // Close and reopen write `status` and `isOpen` together — `isOpen` is the field the board's `where` reads, and two
+  // writes that could disagree are how a project closes on one screen and stays listed on every other.
+  async setOpen(project, open) {
+    try {
+      await updateDoc(doc(db, "users", project.phone, "askedServices", project.id), { status: open ? "open" : "closed", isOpen: open });
+      return { ok: true };
+    } catch {
+      return { ok: false, message: "تعذر تحديث حالة المشروع" };
+    }
+  },
+
+  // The `askedServices` rule's `isOwner(phone) || isModerator()`.
+  async withdraw(project) {
+    try {
+      await deleteDoc(doc(db, "users", project.phone, "askedServices", project.id));
+      return { ok: true };
+    } catch {
+      return { ok: false, message: "تعذر حذف المشروع" };
+    }
+  },
 };

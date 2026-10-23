@@ -21,6 +21,17 @@ export function patchRequest(id: string, body: Record<string, unknown>, fetcher?
   return apiRequest<{ id: string; status: string }>("PATCH", `/requests/${encodeURIComponent(id)}`, body, fetcher);
 }
 
+/** POST /requests/:id/status (D5): an open project closed, or a closed one reopened — nothing else (not_toggleable). */
+export function setRequestStatus(id: string, open: boolean, fetcher?: typeof fetch): Promise<ApiResult<{ status: string }>> {
+  return apiPost<{ status: string }>(`/requests/${encodeURIComponent(id)}/status`, { status: open ? "open" : "closed" }, fetcher);
+}
+
+/** DELETE /requests/:id (D7): the project taken down for good, answered 204; the row stays for the contractors who
+ *  priced it, and both galleries are let go. */
+export function withdrawRequest(id: string, fetcher?: typeof fetch): Promise<ApiResult<null>> {
+  return apiRequest<null>("DELETE", `/requests/${encodeURIComponent(id)}`, undefined, fetcher);
+}
+
 /** One of the customer's own projects as D9 answers it: the two fields the composer's warning reads. */
 export interface MyRequestRow {
   status: string;

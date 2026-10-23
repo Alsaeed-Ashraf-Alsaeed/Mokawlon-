@@ -2,7 +2,7 @@
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 import "server-only";
-import { askedServiceFromJson } from "@/lib/models/askedService";
+import { askedServiceFromJson, awaitingReview, requestSlugFor } from "@/lib/models/askedService";
 import { requestCompleteness, type RequestReadiness } from "@/lib/models/completeness";
 
 /**
@@ -111,12 +111,18 @@ export interface RequestRow {
   isOpen: boolean;
   status: string;
   applicationsCount: number;
-  views: number;
+  /** Null where the read carries none: the new backend's owner view (D9) has no view count, and the app's list shows
+   *  none (W-2n). */
+  views: number | null;
   services: string[];
   isUrgent: boolean;
   /** Why an admin turned it down. Only ever non-empty on the owner's own list —
    *  a rejected project is on no board, so there is nobody else to tell. */
   reviewNote: string;
+  /** The project's public page by its canonical address, or null where the public page shows none — awaiting review or
+   *  turned down. Never an address the page answers with a redirect: a link in view is prefetched, and a prefetched
+   *  redirect was fetched again without end (the W-2n review's F1). */
+  publicPath: string | null;
   /** Which of the three readiness buckets this request is in.
    *
    *  Computed HERE rather than shipped as raw fields: the projection exists to
@@ -148,6 +154,7 @@ function requestRow(id: string, v: Record<string, unknown>): RequestRow {
     readiness: requestCompleteness(full).readiness,
     isUrgent: v.isUrgent === true,
     reviewNote: typeof v.reviewNote === "string" ? v.reviewNote : "",
+    publicPath: awaitingReview(full.status) ? null : `/requests/${requestSlugFor(id)}`,
   };
 }
 

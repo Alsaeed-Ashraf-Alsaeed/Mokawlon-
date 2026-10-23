@@ -1,8 +1,10 @@
 // منصة مقاولون
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
-import { askedServiceFromJson, type AskedServiceModel } from "@/lib/models/askedService";
+import { askedServiceFromJson, awaitingReview, type AskedServiceModel } from "@/lib/models/askedService";
+import { requestCompleteness } from "@/lib/models/completeness";
 import type { RequestKept } from "@/components/me/requestEngine";
+import type { RequestRow } from "./me";
 import type { MyRequest } from "../../../../backend/core/src/request-write.ts";
 import { photosOnce } from "./myPropertyDetail";
 
@@ -47,5 +49,26 @@ export function requestFromMine(
     uploads: Object.fromEntries(site.flatMap((p) => (p.uploadId ? [[p.url, p.uploadId]] : []))),
     link: m.locationUrl,
     kept: { districtId: m.districtId, lat: m.lat, lng: m.lng, inspiration },
+  };
+}
+
+/**
+ * One of the visitor's own projects as «طلباتي» lists it (W-2n): core's myRequests row (D9 — the API's GET
+ * /me/requests: every state, the ones no board shows included) read as the app's API build reads its list
+ * (requestJsonFromMine), into the list's row — the city and the trades by name, the status as it is, and the
+ * readiness scored on the very model the edit draws. No view count: the owner's view carries none.
+ */
+export function requestRowFromMine(
+  m: MyRequest, city: string | null, labels: ReadonlyMap<number, string>, phone: string,
+): RequestRow {
+  const { request } = requestFromMine(m, city, labels, phone);
+  return {
+    id: m.id, serviceDetails: m.details, location: city ?? "", date: m.postedAt, isOpen: m.status === "open",
+    status: m.status, applicationsCount: m.applicationsCount, views: null, services: request.services,
+    isUrgent: m.isUrgent, reviewNote: m.reviewNote, readiness: requestCompleteness(request).readiness,
+    // The public page's own address, the slug (the API's canonicalPath, as /me/properties and /me/goods link theirs):
+    // by the id the page answers a redirect, and a prefetched redirect looped (the W-2n review's F1). None where the
+    // public page shows none (its N1).
+    publicPath: awaitingReview(request.status) ? null : `/requests/${encodeURIComponent(m.slug)}`,
   };
 }
