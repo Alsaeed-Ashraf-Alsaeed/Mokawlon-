@@ -4,10 +4,14 @@
 import { AppLink as Link } from "@/components/nav/AppLink";
 import { redirect } from "next/navigation";
 import { currentPhone } from "@/lib/auth/server";
-import { myOffers } from "@/lib/data/me";
+import { asVisitor } from "@/lib/auth/account";
+import { signInFrom } from "@/lib/auth/signInMode";
+import { myOffers, type OfferRow } from "@/lib/data/me";
+import { offerRowFromMine } from "@/lib/data/myOffers";
 import { MeShell, Empty } from "@/components/me/MeShell";
-import { requestSlugFor } from "@/lib/models/askedService";
 import { Reveal } from "@/components/motion/Reveal";
+import { readMe } from "../../../../../backend/core/src/me.ts";
+import { myOffers as myOwnOffers } from "../../../../../backend/core/src/application-read.ts";
 
 export const dynamic = "force-dynamic";
 
@@ -24,11 +28,30 @@ const MATERIALS: Record<string, string> = {
   unspecified: "المواد غير محددة",
 };
 
-export default async function MyOffersPage() {
+/** The contractor's offers from Firebase: the fifty newest documents filed under their number; null for nobody signed in. */
+async function firebaseOffers(): Promise<OfferRow[] | null> {
   const phone = await currentPhone();
-  if (!phone) redirect("/login?next=%2Fme%2Foffers");
+  return phone ? myOffers(phone) : null;
+}
 
-  const offers = await myOffers(phone);
+/**
+ * The same on the new backend (W-2q): one transaction as the signed-in visitor — readMe and core's myOffers (D19, what
+ * the API's GET /me/offers answers: the visitor's own quotes on every project, newest first), the fifty newest, as
+ * Firebase's list reads fifty — each read as the app's API build reads its offers (offerRowFromMine).
+ */
+async function apiOffers(): Promise<OfferRow[] | null> {
+  const found = await asVisitor(async (tx) => {
+    const me = await readMe(tx);
+    if (!me) return { me, offers: [] as OfferRow[] };
+    const { items } = await myOwnOffers(tx, { limit: 50 });
+    return { me, offers: items.map(offerRowFromMine) };
+  });
+  return found?.value.me ? found.value.offers : null;
+}
+
+export default async function MyOffersPage() {
+  const offers = signInFrom(process.env) === "api" ? await apiOffers() : await firebaseOffers();
+  if (!offers) redirect("/login?next=%2Fme%2Foffers");
 
   return (
     <MeShell title="عروضي" lede="العروض التي قدّمتها على مشاريع منشورة، وحالة كل واحد منها.">
@@ -81,13 +104,18 @@ export default async function MyOffersPage() {
                       </div>
                     </dl>
 
-                    <Link
-                      href={`/requests/${requestSlugFor(o.serviceDate)}`}
-                      spinner={false}
-                      className="link-rule mt-auto inline-flex pt-4 text-sm font-semibold text-accent"
-                    >
-                      عرض المشروع
-                    </Link>
+                    {/* By its canonical address, and only where the public page shows the project (the row's href): by an
+                        id the new backend's page answers a redirect, and a prefetched redirect looped (the W-2n
+                        review's F1). */}
+                    {o.href && (
+                      <Link
+                        href={o.href}
+                        spinner={false}
+                        className="link-rule mt-auto inline-flex pt-4 text-sm font-semibold text-accent"
+                      >
+                        عرض المشروع
+                      </Link>
+                    )}
                   </div>
                 </Reveal>
               </li>
