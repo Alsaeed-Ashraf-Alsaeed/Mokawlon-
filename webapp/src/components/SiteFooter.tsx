@@ -8,6 +8,17 @@ import { TOP_TRADES } from "@/lib/generated/services";
 import Image from "next/image";
 import { AppStoreBadges } from "@/components/AppStoreBadges";
 import { SBC_SEAL_CLEARANCE } from "@/lib/sbcSeal";
+import { builtSignIn } from "@/lib/auth/builtSignIn";
+
+/**
+ * Whether a footer link is prefetched. Next prefetches every link that scrolls into view, and the complaints pages are
+ * still Firebase's: in a build for the new backend, prefetching /complaints brought the build's Firestore chunk — about
+ * 570 KB, 170 KB gzipped — onto every page whose footer came into view (the W-2o review's O1). Not prefetched there until
+ * those pages move; a tap still opens them. A Firebase build reads Firestore everywhere and prefetches as before.
+ */
+export function footerPrefetch(href: string): false | undefined {
+  return builtSignIn === "api" && (href === "/complaints" || href.startsWith("/complaints/")) ? false : undefined;
+}
 
 /**
  * The footer.
@@ -159,6 +170,7 @@ export function SiteFooter() {
                     <li key={l.href + l.label}>
                       <Link
                         href={l.href}
+                        prefetch={footerPrefetch(l.href)}
                         spinner={false}
                         className="text-white/65 transition-colors duration-fast hover:text-white"
                       >
@@ -214,7 +226,7 @@ export function SiteFooter() {
             {/* In the legal strip as well as the sitemap above. This is the
                 row a regulator's eye goes to, and the complaints channel
                 belongs beside the terms it is the remedy for. */}
-            <Link href="/complaints" spinner={false} className="text-white/55 transition-colors hover:text-white">
+            <Link href="/complaints" prefetch={footerPrefetch("/complaints")} spinner={false} className="text-white/55 transition-colors hover:text-white">
               تقديم شكوى
             </Link>
           </nav>
