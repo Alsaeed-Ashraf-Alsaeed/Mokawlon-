@@ -10,12 +10,12 @@ import { lookUpTrades } from "@/lib/api/catalogues";
 import { mapsUrlOrEmpty } from "@/lib/api/mapsUrl";
 import { SIGN_IN_MESSAGES, photoMessage } from "@/lib/api/messages";
 import { placeIdsFor } from "@/lib/api/placeIds";
-import { myRequests, postRequest } from "@/lib/api/requests";
+import { myRequests, patchRequest, postRequest } from "@/lib/api/requests";
 import { uploadPhoto } from "@/lib/api/uploads";
 import { MAX_REQUEST_IMAGES } from "@/lib/models/askedService";
 import { ladderPhoto } from "@/lib/photoLadder";
 import { UploadRefused } from "@/lib/uploadRefused";
-import { collapse, type RequestEngine, type RequestFields, type RequestSaveResult } from "./requestEngine";
+import { collapse, type RequestEngine, type RequestFields, type RequestKept, type RequestSaveResult } from "./requestEngine";
 
 const MAX_TRADES = 5;
 
@@ -34,18 +34,25 @@ export function requestMessage(e: Pick<ApiError, "code" | "reason">): string {
 
 type Drafted = { ok: true; body: Record<string, unknown> } | { ok: false; message: string };
 
+/** A photo as an edit sends it (the app's editPhotosToApi, H4i): its upload, or — with none behind it, as the migration
+ *  carried it over — kept by its address. */
+const editPhoto = (p: { url: string; uploadId: string | null }) => (p.uploadId ? { uploadId: p.uploadId } : { keep: p.url });
+
 /**
- * The composer's answers as D3's body (`DRAFT_BODY`), as requestDraftToApi drafts them: the details trimmed, the city by
- * the catalogue's id, no district and no pin (the form asks neither), the maps link through the app's own filter, the
- * type and the scope by key (none as null), the budget and the urgency as answered, the specs as answered, the trades
- * (at most five, trimmed) by the catalogue's ids, and every site photo as the upload behind it — a new project holds
- * nothing to keep, and the form offers no inspiration photos. Refused here, before a byte is sent, as the app refuses
- * them: a trade or a city the catalogue does not know (a project with no city is announced to every matching
- * contractor in the Kingdom, so a drifted name is never sent as none), and a photo with no upload behind it.
+ * The composer's answers as D3's or D4's body (`DRAFT_BODY`), as requestDraftToApi drafts them: the details trimmed, the
+ * city by the catalogue's id, the maps link through the app's own filter, the type and the scope by key (none as null),
+ * the budget and the urgency as answered, the specs as answered, the trades (at most five, trimmed) by the catalogue's
+ * ids. A new project: no district and no pin (the form asks neither), every site photo as the upload behind it — it
+ * holds nothing to keep — and no inspiration photos, which the form never offers. An edit (`kept`, W-2m): the district
+ * and the pin as they were read, and each gallery as one ordered list, each photo by its upload or kept by its address
+ * (the app's `edit: true`). Refused here, before a byte is sent, as the app refuses them: a trade or a city the
+ * catalogue does not know (a project with no city is announced to every matching contractor in the Kingdom, so a
+ * drifted name is never sent as none), and a new project's photo with no upload behind it — an edit's is the server's
+ * to judge, which knows whether the project holds that address.
  */
-export async function requestBody(f: RequestFields): Promise<Drafted> {
+export async function requestBody(f: RequestFields, kept?: RequestKept): Promise<Drafted> {
   const photos = f.photos.slice(0, MAX_REQUEST_IMAGES);
-  if (photos.some((p) => !p.uploadId)) return { ok: false, message: requestMessage({ code: "photo_not_uploaded" }) };
+  if (!kept && photos.some((p) => !p.uploadId)) return { ok: false, message: requestMessage({ code: "photo_not_uploaded" }) };
   const trades = await lookUpTrades(f.services.slice(0, MAX_TRADES));
   if (!trades) return { ok: false, message: requestMessage({ code: "network" }) };
   if (trades.unknown > 0) return { ok: false, message: requestMessage({ code: "unknown_trade" }) };
@@ -57,9 +64,9 @@ export async function requestBody(f: RequestFields): Promise<Drafted> {
     body: {
       details: f.details.trim(),
       cityId: place.cityId,
-      districtId: null,
-      lat: null,
-      lng: null,
+      districtId: kept?.districtId ?? null,
+      lat: kept?.lat ?? null,
+      lng: kept?.lng ?? null,
       locationUrl: mapsUrlOrEmpty(f.locationUrl),
       projectTypeKey: f.typeKey.trim() || null,
       contractScope: f.scope.trim() || null,
@@ -68,8 +75,9 @@ export async function requestBody(f: RequestFields): Promise<Drafted> {
       isUrgent: f.isUrgent,
       specs: f.specs,
       tradeIds: trades.ids,
-      siteUploadIds: photos.map((p) => p.uploadId),
-      inspirationUploadIds: [],
+      ...(kept
+        ? { sitePhotos: photos.map(editPhoto), inspirationPhotos: kept.inspiration.slice(0, MAX_REQUEST_IMAGES).map(editPhoto) }
+        : { siteUploadIds: photos.map((p) => p.uploadId), inspirationUploadIds: [] }),
     },
   };
 }
@@ -103,10 +111,15 @@ export const apiRequestEngine: RequestEngine = {
     return sent.ok ? { ok: true } : { ok: false, message: requestMessage(sent.error) };
   },
 
-  // An edit on the new backend is the next batch's: the edit page still reads the Firebase session, which refuses by
-  // name in a build for the new backend, so the composer is drawn with a project to edit only in a Firebase build and
-  // this is not reached.
-  async save(): Promise<RequestSaveResult> {
-    return { ok: false, message: SAVE_FAILED };
+  // D4, as the app's API build sends an edit (RequestsWritesApi.updateContent): the project as it now stands, with what
+  // the edit carries back unasked. It keeps its status, and the database tells everyone who priced it (0299).
+  async save(existing, fields, _owner, kept): Promise<RequestSaveResult> {
+    // An edit opened with nothing carried back is no edit this build read: sent, its galleries would replace the
+    // project's with nothing (the app says not_found before a byte for a project it has no address for).
+    if (!kept) return { ok: false, message: requestMessage({ code: "not_found" }) };
+    const drafted = await requestBody(fields, kept);
+    if (!drafted.ok) return drafted;
+    const sent = await patchRequest(existing.date, drafted.body);
+    return sent.ok ? { ok: true } : { ok: false, message: requestMessage(sent.error) };
   },
 };

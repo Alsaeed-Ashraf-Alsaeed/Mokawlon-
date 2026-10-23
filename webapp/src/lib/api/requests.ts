@@ -1,7 +1,7 @@
 // منصة مقاولون — the customer's writes and reads of their own projects on the new backend (W-2k), as the app's API build
-// sends them (mobile-app/lib/data/api/requests_writes.dart, requests_owner.dart): a new project, and the newest of
-// their own for the composer's warning.
-import { apiGet, apiPost, type ApiResult } from "./client";
+// sends them (mobile-app/lib/data/api/requests_writes.dart, requests_owner.dart): a new project, its edit (W-2m), and
+// the newest of their own for the composer's warning.
+import { apiGet, apiPost, apiRequest, type ApiResult } from "./client";
 
 /** What D3 answers for a new project: born pending. */
 export interface PublishedRequest {
@@ -13,6 +13,12 @@ export interface PublishedRequest {
 /** POST /requests (D3): a new project, born pending, from the draft the composer's engine made (`DRAFT_BODY`). */
 export function postRequest(body: Record<string, unknown>, fetcher?: typeof fetch): Promise<ApiResult<PublishedRequest>> {
   return apiPost<PublishedRequest>("/requests", body, fetcher);
+}
+
+/** PATCH /requests/:id (D4): the customer's edit, the project as it now stands. It KEEPS its status — contractors may
+ *  have priced it — and answers that status unchanged. */
+export function patchRequest(id: string, body: Record<string, unknown>, fetcher?: typeof fetch): Promise<ApiResult<{ id: string; status: string }>> {
+  return apiRequest<{ id: string; status: string }>("PATCH", `/requests/${encodeURIComponent(id)}`, body, fetcher);
 }
 
 /** One of the customer's own projects as D9 answers it: the two fields the composer's warning reads. */

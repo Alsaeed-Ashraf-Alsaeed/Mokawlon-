@@ -1,0 +1,312 @@
+// منصة مقاولون — the project composer's edit, and its follow-on from the public funnel (?enrich=1), on the new backend
+// (W-2m): the project read as its owner and drawn as the app's API build draws it for its edit, D4 sent as the app's API
+// build sends an edit, the form opened with what it saves, and the link kept as stored in either build.
+import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import type { RequestFields, RequestKept } from "@/components/me/requestEngine";
+
+// The new backend's photo pipeline, stood in (W-2d's, tested there).
+vi.mock("@/lib/photoLadder", () => ({ ladderPhoto: async () => ({ ok: false, code: "unsupported_type" }) }));
+vi.mock("@/lib/api/uploads", () => ({ uploadPhoto: async () => ({ ok: false, status: 0, error: { code: "network" } }) }));
+// The page's server reads, stood in, each recording that it was asked; redirect and notFound end the render as Next's do.
+const server = vi.hoisted(() => ({
+  mode: "api" as "api" | "firebase", asked: [] as string[],
+  // The visitor's transaction (asVisitor), stood in: it runs the page's read against `answer`, which answers each of
+  // core's statements as the database would; `visitor: false` is nobody signed in.
+  visitor: true, statements: [] as Array<{ text: string; values?: unknown[] }>,
+  answer: (() => []) as (text: string, values?: unknown[]) => unknown[],
+  // Firebase's session and the project document it reads.
+  phone: null as string | null, doc: null as null | Record<string, unknown>, docPaths: [] as string[],
+}));
+vi.mock("@/lib/auth/signInMode", () => ({ signInFrom: () => server.mode }));
+vi.mock("@/lib/auth/account", () => ({
+  asVisitor: async (read: (tx: unknown) => Promise<unknown>) => {
+    server.asked.push("asVisitor");
+    if (!server.visitor) return null;
+    const tx = { query: async (text: string, values?: unknown[]) => (server.statements.push({ text, values }), { rows: server.answer(text, values) }) };
+    return { value: await read(tx) };
+  },
+}));
+vi.mock("@/lib/auth/server", () => ({ currentPhone: async () => (server.asked.push("currentPhone"), server.phone) }));
+vi.mock("@/lib/firebase/admin", () => ({
+  adminDb: () => {
+    server.asked.push("adminDb");
+    const at = (path: string[]): unknown => ({
+      collection: (c: string) => at([...path, c]),
+      doc: (d: string) => at([...path, d]),
+      get: async () => (server.docPaths.push(path.join("/")), { exists: server.doc !== null, id: path.at(-1), data: () => server.doc }),
+    });
+    return at([]);
+  },
+}));
+vi.mock("@/components/me/RequestForm", () => ({ RequestForm: function RequestForm() { return null; } }));
+vi.mock("@/components/me/MeShell", () => ({ MeShell: function MeShell(p: { children?: unknown }) { return p.children ?? null; } }));
+vi.mock("next/navigation", async (original) => ({
+  ...(await original<object>()),
+  redirect: (to: string) => { server.asked.push(`redirect ${to}`); throw new Error(`NEXT_REDIRECT ${to}`); },
+  notFound: () => { server.asked.push("notFound"); throw new Error("NEXT_NOT_FOUND"); },
+}));
+
+const SRC = join(__dirname, "..", "..");
+const read = (p: string) => readFileSync(join(SRC, p), "utf8");
+const repo = (p: string) => readFileSync(join(SRC, "..", "..", p), "utf8");
+
+const ID = "01a16801-2c3d-7e4f-8a9b-0c1d2e3f4a5b";
+const photo = (n: number) => ({ url: `https://files.mokawlon.com/public/images/r${n}.webp`, uploadId: `u-${n}` });
+/** An address the migration carried over with no upload behind it, as the ETL loads a Firestore project's photo. */
+const OLD = "https://firebasestorage.googleapis.com/v0/b/x/o/old.jpg";
+const APPLE = "https://maps.apple.com/?ll=24.7,46.6";
+
+/** core's myRequestById row for A's bathroom, pending: a district and a pin from another client, the migrated address in
+ *  both galleries and twice in the site's, a trade id the catalogue no longer knows. */
+const ROW = {
+  id: ID, slug: "ترميم-حمام", details: "ترميم حمامين في شقة مسكونة مع تغيير السباكة", status: "pending", review_note: "",
+  city_id: 10, district_id: 100, project_type_key: "bathroom", contract_scope: "labourOnly", budget_min: "5000",
+  budget_max: "15000", is_urgent: true, applications_count: 0, posted_at: "2026-10-23T06:00:00Z", published_at: null,
+  completed_at: null, location_url: APPLE, specs: { bathrooms: 2 }, lng: 46.6, lat: 24.7, trade_ids: [3, 99, 7, 3],
+  site_photos: [{ uploadId: "u-1", url: photo(1).url }, { uploadId: null, url: OLD }, { uploadId: null, url: OLD }, { uploadId: "u-2", url: photo(2).url }],
+  inspiration_photos: [{ uploadId: null, url: OLD }, { uploadId: "u-5", url: photo(5).url }],
+};
+
+/** The database's answers to core's statements for A, with or without the project as A's. */
+function database(mine: boolean, row: Record<string, unknown> = ROW) {
+  server.answer = (text) => {
+    if (text.includes("FROM accounts a")) return [{ id: "acc-a", phone: "+966590008020", name: "حساب تجربة", nafath: false, has_profile: false, verification_status: "none" }];
+    if (text.includes("FROM requests r")) return mine ? [row] : [];
+    if (text.includes("FROM regions")) return [{ id: 1, name_ar: "منطقة الرياض" }];
+    if (text.includes("FROM cities")) return [{ id: 10, name_ar: "الرياض", region_id: 1, is_region: false }];
+    if (text.includes("FROM districts")) return [{ id: 100, city_id: 10, name_ar: "العليا" }];
+    if (text.includes("FROM trades")) return [{ id: 3, label: "سباك" }, { id: 7, label: "نقل عفش" }];
+    return [];
+  };
+}
+
+type Answer = [number, unknown] | "throws";
+/** The global fetch, answering by method and path, recording each call with its body. */
+function api(routes: Record<string, Answer>) {
+  const calls: Array<{ call: string; body?: unknown }> = [];
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+    const call = `${init?.method ?? "GET"} ${url}`;
+    calls.push(typeof init?.body === "string" ? { call, body: JSON.parse(init.body) } : { call });
+    const answer = routes[call] ?? [500, null];
+    if (answer === "throws") throw new TypeError("Failed to fetch");
+    return new Response(JSON.stringify(answer[1]), { status: answer[0], headers: { "Content-Type": "application/json" } });
+  }));
+  return calls;
+}
+const CATALOGUES: Record<string, Answer> = {
+  "GET /api/v1/places": [200, { regions: [{ id: 1, name: "منطقة الرياض" }], cities: [{ id: 10, name: "الرياض", regionId: 1, isRegion: false }], districts: [] }],
+  "GET /api/v1/trades": [200, { items: [{ id: 3, label: "سباك" }, { id: 7, label: "نقل عفش" }] }],
+};
+/** The form's fields for an edit of ROW: a photo removed, one added, the migrated one kept, the link left as stored. */
+const FIELDS: RequestFields = {
+  typeKey: "bathroom", scope: "labourOnly", specs: { bathrooms: 2 }, city: "الرياض", locationUrl: APPLE, budgetMin: "5000",
+  budgetMax: "15000", services: ["سباك", "نقل عفش"], isUrgent: true, details: "ترميم حمامين في شقة مسكونة مع تغيير السباكة كاملة",
+  photos: [photo(1), { url: OLD, uploadId: null }, photo(3)],
+};
+const KEPT: RequestKept = { districtId: 100, lat: 24.7, lng: 46.6, inspiration: [{ url: OLD, uploadId: null }, photo(5)] };
+
+beforeEach(async () => {
+  server.asked.length = 0; server.visitor = true; server.statements.length = 0; server.answer = () => [];
+  server.phone = null; server.doc = null; server.docPaths.length = 0;
+  (await import("@/lib/api/placeIds")).forgetPlaceIds();
+  (await import("@/lib/api/catalogues")).forgetCatalogues();
+});
+afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
+
+describe("the project as its owner, drawn as the app's API build draws it for its edit (requestFromMine)", () => {
+  it("the city and the trades by name, each gallery once across both, the site's uploads, the link as stored, the rest carried", async () => {
+    const { requestFromMine } = await import("@/lib/data/myRequestDetail");
+    const { myRequestById } = await import("../../../../backend/core/src/request-write.ts");
+    database(true);
+    const mine = await myRequestById({ query: async (t: string, v?: unknown[]) => ({ rows: server.answer(t, v) }) } as never, ID);
+    const read = requestFromMine(mine!, "الرياض", new Map([[3, "سباك"], [7, "نقل عفش"]]), "+966590008020");
+    expect(read.request).toMatchObject({
+      date: ID, customerPhone: "+966590008020", customerName: "", serviceDetails: ROW.details, location: "الرياض",
+      status: "pending", services: ["سباك", "نقل عفش"], budgetMin: 5000, budgetMax: 15000, isUrgent: true,
+      projectType: "bathroom", contractScope: "labourOnly", specs: { bathrooms: 2 },
+      // The migrated address once, in the site's gallery, where the server counts one in each as a repeat.
+      images: [photo(1).url, OLD, photo(2).url], inspirationImages: [photo(5).url],
+    });
+    expect(read.uploads).toEqual({ [photo(1).url]: "u-1", [photo(2).url]: "u-2" });
+    // The model holds only what its render shows (no Apple host there); the form is opened with the link as stored.
+    expect(read.request.locationUrl).toBe("");
+    expect(read.link).toBe(APPLE);
+    expect(read.kept).toEqual({ districtId: 100, lat: 24.7, lng: 46.6, inspiration: [photo(5)] });
+  });
+
+  it("photosOnce carries the addresses already drawn from another gallery; by itself, as before", async () => {
+    const { photosOnce } = await import("@/lib/data/myPropertyDetail");
+    const a = { uploadId: null, url: OLD };
+    const seen = new Set<string>();
+    expect(photosOnce([a, a], seen)).toEqual([a]);
+    expect(photosOnce([a, photo(5)], seen)).toEqual([photo(5)]);
+    expect(photosOnce([a, photo(5)])).toEqual([a, photo(5)]);
+  });
+});
+
+describe("the edit page, run with its server reads stood in", () => {
+  type El = { type: unknown; props: Record<string, unknown> };
+  function all(node: unknown, type: unknown, out: El[] = []): El[] {
+    if (Array.isArray(node)) { for (const n of node) all(n, type, out); return out; }
+    if (!node || typeof node !== "object" || !("props" in node)) return out;
+    const el = node as El;
+    if (el.type === type) out.push(el);
+    all(el.props.children, type, out);
+    return out;
+  }
+  async function run(mode: "api" | "firebase", date: string, enrich?: string) {
+    server.mode = mode;
+    const { default: EditRequestPage } = await import("@/app/me/requests/[date]/edit/page");
+    return EditRequestPage({ params: Promise.resolve({ date }), searchParams: Promise.resolve(enrich ? { enrich } : {}) });
+  }
+
+  it("on the new backend: the visitor's own project as its owner, in one transaction, and the form with what it saves", async () => {
+    const { RequestForm } = await import("@/components/me/RequestForm");
+    database(true);
+    const page = await run("api", ID);
+    const [form] = all(page, RequestForm).map((e) => e.props);
+    expect(form).toMatchObject({
+      phone: "+966590008020", owner: null, existingLink: APPLE, enrich: false,
+      existingUploads: { [photo(1).url]: "u-1", [photo(2).url]: "u-2" },
+      kept: { districtId: 100, lat: 24.7, lng: 46.6, inspiration: [photo(5)] },
+    });
+    expect(form.existing).toMatchObject({ date: ID, location: "الرياض", services: ["سباك", "نقل عفش"], images: [photo(1).url, OLD, photo(2).url] });
+    expect(server.asked).toEqual(["asVisitor"]);
+    const project = server.statements.find((s) => s.text.includes("FROM requests r"));
+    expect(project?.text).toContain("r.customer_id = app_account_id()");
+    expect(project?.values).toEqual([ID]);
+  });
+
+  it("on the new backend a project not the visitor's, and a segment that is no project's id, are not found — nothing bound for the second", async () => {
+    database(false);
+    await expect(run("api", ID)).rejects.toThrow("NEXT_NOT_FOUND");
+    for (const date of ["2026-10-23 09:00:00.000000", "abc", ID.slice(0, -1)]) {
+      server.statements.length = 0;
+      database(true);
+      await expect(run("api", encodeURIComponent(date)), date).rejects.toThrow("NEXT_NOT_FOUND");
+      expect(server.statements.some((s) => s.text.includes("FROM requests r")), date).toBe(false);
+    }
+  });
+
+  it("on the new backend nobody signed in goes to sign in, back to this edit", async () => {
+    server.visitor = false;
+    await expect(run("api", ID)).rejects.toThrow(`NEXT_REDIRECT /login?next=${encodeURIComponent(`/me/requests/${ID}/edit`)}`);
+  });
+
+  it("?enrich=1: the funnel's follow-on says where the project stands — awaiting review, or already seen", async () => {
+    const { MeShell } = await import("@/components/me/MeShell");
+    database(true);
+    const pending = all(await run("api", ID, "1"), MeShell).map((e) => e.props.lede);
+    expect(pending).toEqual(["أُرسل طلبك للمراجعة ويظهر للمقاولين بعد اعتماده. هذه الأسئلة هي ما يحتاجونه ليعطوك سعراً بدل تقدير."]);
+    database(true, { ...ROW, status: "open", published_at: "2026-10-23T07:00:00Z" });
+    const open = all(await run("api", ID, "1"), MeShell).map((e) => e.props.lede);
+    expect(open).toEqual(["نُشر طلبك بالفعل والمقاولون يرونه. هذه الأسئلة هي ما يحتاجونه ليعطوك سعراً بدل تقدير."]);
+    // Any other state a saved brief link can reach is told neither (the W-2m review's N1).
+    for (const status of ["rejected", "closed", "completed", "inProgress"]) {
+      database(true, { ...ROW, status });
+      expect(all(await run("api", ID, "1"), MeShell).map((e) => e.props.lede), status).toEqual(["هذه الأسئلة هي ما يحتاجه المقاولون ليعطوك سعراً بدل تقدير."]);
+    }
+    database(true);
+    const plain = all(await run("api", ID), MeShell).map((e) => [e.props.title, e.props.lede]);
+    expect(plain).toEqual([["تعديل الطلب", "تعديل أي جزء من الطلب. المقاولون الذين قدّموا عروضاً سيُبلَّغون بالتغيير."]]);
+  });
+
+  it("a Firebase build reads the customer's own document, and opens the form with the link as stored, never the new backend", async () => {
+    const { RequestForm } = await import("@/components/me/RequestForm");
+    server.phone = "+966590008020";
+    server.doc = { serviceDetails: "تسريب", location: "الرياض", status: "open", isOpen: true, locationUrl: APPLE, customerName: "عميل", customerImageUrl: "" };
+    const page = await run("firebase", encodeURIComponent("2026-10-23 09:00:00.000000"));
+    const [form] = all(page, RequestForm).map((e) => e.props);
+    expect(form).toMatchObject({ phone: "+966590008020", owner: { phone: "+966590008020", name: "عميل", imageUrl: "" }, existingLink: APPLE });
+    expect((form.existing as { locationUrl: string; date: string }).locationUrl).toBe("");
+    expect((form.existing as { date: string }).date).toBe("2026-10-23 09:00:00.000000");
+    expect(server.docPaths).toEqual(["users/+966590008020/askedServices/2026-10-23 09:00:00.000000"]);
+    expect(server.asked).toEqual(["currentPhone", "adminDb"]);
+    server.doc = null;
+    await expect(run("firebase", "x")).rejects.toThrow("NEXT_NOT_FOUND");
+  });
+});
+
+describe("the new backend's edit, as the app's API build sends one (D4)", () => {
+  it("PATCH with the project as it now stands: each gallery by its uploads or kept addresses, the district and the pin carried", async () => {
+    const calls = api({ ...CATALOGUES, [`PATCH /api/v1/requests/${ID}`]: [200, { id: ID, status: "pending" }] });
+    const { apiRequestEngine } = await import("@/components/me/apiRequestEngine");
+    const { askedServiceFromJson } = await import("@/lib/models/askedService");
+    const existing = askedServiceFromJson({}, { id: ID });
+    expect(await apiRequestEngine.save(existing, FIELDS, null, KEPT)).toEqual({ ok: true });
+    expect(calls.filter((c) => c.call.startsWith("PATCH"))).toEqual([{
+      call: `PATCH /api/v1/requests/${ID}`,
+      body: {
+        details: "ترميم حمامين في شقة مسكونة مع تغيير السباكة كاملة", cityId: 10, districtId: 100, lat: 24.7, lng: 46.6,
+        locationUrl: APPLE, projectTypeKey: "bathroom", contractScope: "labourOnly", budgetMin: 5000, budgetMax: 15000,
+        isUrgent: true, specs: { bathrooms: 2 }, tradeIds: [3, 7],
+        sitePhotos: [{ uploadId: "u-1" }, { keep: OLD }, { uploadId: "u-3" }],
+        inspirationPhotos: [{ keep: OLD }, { uploadId: "u-5" }],
+      },
+    }]);
+  });
+
+  it("names exactly the keys DRAFT_BODY takes for an edit: the two ordered lists in place of the uploads", async () => {
+    api(CATALOGUES);
+    const { requestBody } = await import("@/components/me/apiRequestEngine");
+    const drafted = await requestBody(FIELDS, KEPT);
+    const routes = repo("backend/api/src/request-routes.ts");
+    const start = routes.indexOf("const DRAFT_BODY = {");
+    const block = routes.slice(routes.indexOf("properties: {", start), routes.indexOf("\n  } as const;", start));
+    const keys = [...block.matchAll(/^ {6}(\w+): /gm)].map((m) => m[1]);
+    expect(keys).toHaveLength(17);
+    expect(Object.keys(drafted.ok ? drafted.body : {}).sort()).toEqual(keys.filter((k) => k !== "siteUploadIds" && k !== "inspirationUploadIds").sort());
+  });
+
+  it("an edit's photo with no upload is the server's to judge; a new project's is refused before sending, as before", async () => {
+    api(CATALOGUES);
+    const { requestBody } = await import("@/components/me/apiRequestEngine");
+    expect((await requestBody({ ...FIELDS, photos: [{ url: OLD, uploadId: null }] }, KEPT)).ok).toBe(true);
+    expect(await requestBody({ ...FIELDS, photos: [{ url: OLD, uploadId: null }] })).toEqual({ ok: false, message: "إحدى الصور لم تُرفع بعد — أزلها وأضفها من جديد ثم حاول مرة أخرى" });
+  });
+
+  it("refusals in the app's words: a photo gone or changed since the form opened, a project not found; an edit with nothing carried back sends nothing", async () => {
+    const { apiRequestEngine } = await import("@/components/me/apiRequestEngine");
+    const { askedServiceFromJson } = await import("@/lib/models/askedService");
+    const existing = askedServiceFromJson({}, { id: ID });
+    for (const [answer, words] of [
+      [[409, { error: { code: "conflict", reason: "photo_gone" } }], "إحدى الصور لم تعد محفوظة كما كانت — أغلق النموذج وافتحه من جديد ثم احفظ"],
+      [[409, { error: { code: "conflict", reason: "photo_has_upload" } }], "تغيّرت الصور منذ فتحت النموذج — أغلقه وافتحه من جديد ثم احفظ"],
+      [[404, { error: { code: "not_found" } }], "العنصر غير موجود"],
+    ] as const) {
+      api({ ...CATALOGUES, [`PATCH /api/v1/requests/${ID}`]: answer as Answer });
+      expect(await apiRequestEngine.save(existing, FIELDS, null, KEPT)).toEqual({ ok: false, message: words });
+    }
+    const calls = api(CATALOGUES);
+    expect(await apiRequestEngine.save(existing, FIELDS, null)).toEqual({ ok: false, message: "العنصر غير موجود" });
+    expect(calls).toEqual([]);
+  });
+});
+
+describe("the form and the funnel", () => {
+  it("the form starts an edit from the uploads, the link and what it carries back, and hands the save all three", () => {
+    const form = read("components/me/RequestForm.tsx");
+    expect(form).toContain("const uploads = useRef(new Map<string, string>(Object.entries(existingUploads ?? {})));");
+    expect(form).toContain('const [locationUrl, setLocationUrl] = useState(existingLink ?? existing?.locationUrl ?? "");');
+    expect(form).toContain("const done = existing ? await engine.save(existing, fields, owner, kept) : await engine.publish(fields, owner);");
+  });
+
+  it("asks before an edit of a project with offers, in the app's words, before anything is sent", () => {
+    const form = read("components/me/RequestForm.tsx");
+    expect(form).toMatch(/const offers = existing\?\.applicationsCount \?\? 0;\s+if \(existing && offers > 0 && !window\.confirm\(\s+`لديك عروض على هذا الطلب\\n\\nوصلك \$\{offers\} \$\{offers === 1 \? "عرض" : "عروض"\} على هذا الطلب، ` \+\s+"وسُعّرت على تفاصيله الحالية\. تعديلها قد يجعل تلك الأسعار غير دقيقة\. هل تريد المتابعة؟",\s+\)\) \{\s+return;\s+\}/);
+    expect(form.indexOf("const offers = existing?.applicationsCount ?? 0;")).toBeLessThan(form.indexOf("await engine.save(existing"));
+    // Held to the app's words.
+    const dart = repo("mobile-app/lib/ui/pages/request_form_page.dart");
+    expect(dart).toContain("title: 'لديك عروض على هذا الطلب',");
+    expect(dart).toContain("body: 'وصلك $offers ${offers == 1 ? 'عرض' : 'عروض'} على هذا الطلب، '");
+    expect(dart).toContain("'وسُعّرت على تفاصيله الحالية. تعديلها قد يجعل تلك الأسعار غير '");
+    expect(dart).toContain("'دقيقة. هل تريد المتابعة؟',");
+  });
+
+  it("the funnel offers the project's brief on the new backend again, by its id", () => {
+    const engine = read("components/quote/apiQuoteEngine.ts");
+    expect(engine).toContain("enrich: `/me/requests/${encodeURIComponent(sent.data.id)}/edit?enrich=1`,");
+  });
+});

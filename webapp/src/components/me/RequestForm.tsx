@@ -20,7 +20,7 @@ import { TRADES } from "@/lib/generated/services";
 import { MAX_REQUEST_IMAGES, type AskedServiceModel } from "@/lib/models/askedService";
 import { mapsUrlOrEmpty } from "@/lib/api/mapsUrl";
 import { loadRequestEngine } from "./requestChoice";
-import type { RequestFields, RequestOwner } from "./requestEngine";
+import type { RequestFields, RequestKept, RequestOwner } from "./requestEngine";
 import {
   PROJECT_FAMILIES,
   PROJECT_FAMILY_LABEL,
@@ -63,6 +63,9 @@ export function RequestForm({
   phone,
   owner,
   existing,
+  existingLink,
+  existingUploads,
+  kept,
   enrich = false,
 }: {
   /** The customer's own number: whose draft this browser keeps. */
@@ -70,6 +73,13 @@ export function RequestForm({
   /** Firebase's snapshot of the customer, written into the project; none on the new backend, which knows them. */
   owner: RequestOwner | null;
   existing?: AskedServiceModel;
+  /** On an edit, the maps link as stored: the model keeps only what its render will show, and a link opened as none is
+   *  saved as none (W-2m). */
+  existingLink?: string;
+  /** On the new backend's edit, the upload behind each of the project's site photos, by its address (W-2m). */
+  existingUploads?: Record<string, string>;
+  /** On the new backend's edit, what the save sends back unasked (W-2m). */
+  kept?: RequestKept;
   /** Opened straight after the public funnel published a thin request. */
   enrich?: boolean;
 }) {
@@ -89,7 +99,7 @@ export function RequestForm({
     () => (existing?.specs as Record<string, SpecValue>) ?? {},
   );
   const [city, setCity] = useState(existing?.location ?? "");
-  const [locationUrl, setLocationUrl] = useState(existing?.locationUrl ?? "");
+  const [locationUrl, setLocationUrl] = useState(existingLink ?? existing?.locationUrl ?? "");
   const [budgetMin, setBudgetMin] = useState(
     existing && existing.budgetMin > 0 ? String(existing.budgetMin) : "",
   );
@@ -102,7 +112,7 @@ export function RequestForm({
   const [images, setImages] = useState<string[]>(existing?.images ?? []);
   // The upload behind each photo sent, by its address: the new backend takes the upload, never an address from a
   // client (0235). Kept in the draft beside the photos, so a restored draft's photos still travel as theirs (W-2k).
-  const uploads = useRef(new Map<string, string>());
+  const uploads = useRef(new Map<string, string>(Object.entries(existingUploads ?? {})));
   const [showAllTrades, setShowAllTrades] = useState(false);
   const [draftRestored, setDraftRestored] = useState(false);
   /** Set once, so a restore cannot fight the customer's own typing. */
@@ -285,6 +295,15 @@ export function RequestForm({
       )) {
         return;
       }
+      // An edit that lands after offers have arrived changes what they were priced against: asked before it is sent,
+      // as the app asks (request_form_page.dart's «لديك عروض على هذا الطلب»), in its words (W-2m).
+      const offers = existing?.applicationsCount ?? 0;
+      if (existing && offers > 0 && !window.confirm(
+        `لديك عروض على هذا الطلب\n\nوصلك ${offers} ${offers === 1 ? "عرض" : "عروض"} على هذا الطلب، ` +
+        "وسُعّرت على تفاصيله الحالية. تعديلها قد يجعل تلك الأسعار غير دقيقة. هل تريد المتابعة؟",
+      )) {
+        return;
+      }
 
       // Nulls stripped rather than stored: a cleared answer is an absent one, and
       // a stored null spends an entry against the rules' ceiling for nothing.
@@ -299,7 +318,7 @@ export function RequestForm({
         typeKey: spec!.key, scope, specs: cleanSpecs, city, locationUrl, budgetMin, budgetMax, services, isUrgent,
         details, photos: images.map((url) => ({ url, uploadId: uploads.current.get(url) ?? null })),
       };
-      const done = existing ? await engine.save(existing, fields, owner) : await engine.publish(fields, owner);
+      const done = existing ? await engine.save(existing, fields, owner, kept) : await engine.publish(fields, owner);
       if (!done.ok) {
         setError(done.message);
         window.scrollTo({ top: 0, behavior: "smooth" });

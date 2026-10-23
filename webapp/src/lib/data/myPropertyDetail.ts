@@ -8,10 +8,12 @@ import type { MyPropertyDetail } from "../../../../backend/core/src/property-wri
  * An ad's photos as the app's edit form takes them (fetchMineDetail's dropRepeatedAddresses, H4i): every photo with an
  * upload, and one the migration carried over as an address alone only the first time it appears — the ETL loads every
  * entry of a Firestore ad's images, repeats included, and the server keeps an address once, so a list keeping one twice
- * is refused (the W-2j review's F1).
+ * is refused (the W-2j review's F1). `seen` carries the addresses already drawn from another gallery of the same row:
+ * a project's two galleries are one save, and the server counts an address kept in each as a repeat (W-2m).
  */
-export function photosOnce<T extends { uploadId: string | null; url: string }>(photos: readonly T[]): T[] {
-  const seen = new Set<string>();
+export function photosOnce<T extends { uploadId: string | null; url: string }>(
+  photos: readonly T[], seen: Set<string> = new Set<string>(),
+): T[] {
   return photos.filter((p) => p.uploadId !== null || (!seen.has(p.url) && Boolean(seen.add(p.url))));
 }
 

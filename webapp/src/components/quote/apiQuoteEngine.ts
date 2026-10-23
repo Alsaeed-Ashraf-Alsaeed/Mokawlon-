@@ -57,11 +57,13 @@ export const apiQuoteEngine: QuoteEngine = {
       if (!drafted.ok) return drafted;
       const sent = await postRequest(drafted.body);
       if (!sent.ok) return { ok: false, message: requestMessage(sent.error) };
-      // No brief to offer yet: the edit page (/me/requests/[date]/edit, where ?enrich=1 asks for it) still reads the
-      // Firebase session and is the error page on the new backend, as the W-2k review's note B found of the list. The
-      // edit's batch answers `/me/requests/<the project's id>/edit?enrich=1` here.
-      // D3 files a project pending: a moderator opens it, and the database announces it to contractors then (0264).
-      return { ok: true, enrich: null, pending: sent.data.status === "pending" };
+      // The full brief is the project's edit with ?enrich=1, by its id on the new backend (W-2m). D3 files a project
+      // pending: a moderator opens it, and the database announces it to contractors then (0264).
+      return {
+        ok: true,
+        enrich: `/me/requests/${encodeURIComponent(sent.data.id)}/edit?enrich=1`,
+        pending: sent.data.status === "pending",
+      };
     } catch {
       return { ok: false };
     }

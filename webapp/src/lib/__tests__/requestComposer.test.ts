@@ -190,10 +190,10 @@ describe("the new backend's engine", () => {
     expect(await apiRequestEngine.similarOpen(words, null)).toBe(false);
   });
 
-  it("an edit is not this batch's and sends nothing", async () => {
+  it("an edit opened with nothing carried back is none this build read, and sends nothing (the edit itself: requestEdit.test.ts)", async () => {
     const calls = api(CATALOGUES);
-    const { apiRequestEngine, SAVE_FAILED } = await import("@/components/me/apiRequestEngine");
-    expect(await apiRequestEngine.save({ id: "x" } as never, FIELDS, null)).toEqual({ ok: false, message: SAVE_FAILED });
+    const { apiRequestEngine } = await import("@/components/me/apiRequestEngine");
+    expect(await apiRequestEngine.save({ date: "x" } as never, FIELDS, null)).toEqual({ ok: false, message: "العنصر غير موجود" });
     expect(calls).toEqual([]);
   });
 
@@ -310,13 +310,13 @@ describe("the form", () => {
 
   it("asks only its engine: a photo through it and its upload kept, in the draft too; the warning and the save through it", () => {
     expect(form).not.toMatch(/firebase\/firestore|@\/lib\/firebase\/client|notifyMany|setDoc|getDocs/);
-    expect(form).toContain("const uploads = useRef(new Map<string, string>());");
+    expect(form).toContain("const uploads = useRef(new Map<string, string>(Object.entries(existingUploads ?? {})));");
     expect(form).toMatch(/const engine = await loadRequestEngine\(\);\s+const sent = await engine\.upload\(file\);\s+if \(sent\.uploadId\) uploads\.current\.set\(sent\.url, sent\.uploadId\);/);
     expect(form).toContain("imageUploads: Object.fromEntries([...uploads.current].filter(([url]) => images.includes(url))),");
     expect(form).toMatch(/if \(typeof id === "string" && id\) uploads\.current\.set\(url, id\);/);
     expect(form).toContain("if (!existing && (await engine.similarOpen(details, owner)) && !window.confirm(");
     expect(form).toContain("details, photos: images.map((url) => ({ url, uploadId: uploads.current.get(url) ?? null })),");
-    expect(form).toContain("const done = existing ? await engine.save(existing, fields, owner) : await engine.publish(fields, owner);");
+    expect(form).toContain("const done = existing ? await engine.save(existing, fields, owner, kept) : await engine.publish(fields, owner);");
     expect(form).toMatch(/if \(!done\.ok\) \{\s+setError\(done\.message\);\s+window\.scrollTo\(\{ top: 0, behavior: "smooth" \}\);\s+return;\s+\}\s+clearRequestDraft\(phone\);\s+router\.push\(engine\.landing\);/);
     expect(form).toContain("upload={pickPhoto}");
   });

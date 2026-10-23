@@ -128,11 +128,11 @@ describe("the new backend's engine", () => {
     ]);
   });
 
-  it("publishes: the photos to the store in order, then D3 with the composer's draft, and no brief to offer until the edit page is wired", async () => {
+  it("publishes: the photos to the store in order, then D3 with the composer's draft, and the brief by the project's id (W-2m)", async () => {
     const calls = api({ "GET /api/v1/places": [200, PLACES], "GET /api/v1/trades": [200, TRADES], "POST /api/v1/requests": [200, { id: "01a1-r", slug: "r", status: "pending" }] });
     const { apiQuoteEngine } = await import("@/components/quote/apiQuoteEngine");
     expect(await apiQuoteEngine.publish(QUOTE, { phone: "+966590008020", name: "", hasAccount: true }))
-      .toEqual({ ok: true, enrich: null, pending: true });
+      .toEqual({ ok: true, enrich: "/me/requests/01a1-r/edit?enrich=1", pending: true });
     expect(calls.filter((c) => c.call.startsWith("POST"))).toEqual([{
       call: "POST /api/v1/requests",
       body: {
@@ -149,13 +149,13 @@ describe("the new backend's engine", () => {
     const who = { phone: "+966590008020", name: "", hasAccount: true };
     const seven = ["1", "2", "3", "4", "5", "6", "7"].map((n) => file(`${n}.jpg`));
     expect(await apiQuoteEngine.publish({ ...QUOTE, isUrgent: false, budgetMin: 5000, budgetMax: 15000, photos: seven }, who))
-      .toEqual({ ok: true, enrich: null, pending: true });
+      .toEqual({ ok: true, enrich: "/me/requests/01a1-r/edit?enrich=1", pending: true });
     expect(pipe.n).toBe(6);
     expect(calls.find((c) => c.call === "POST /api/v1/requests")?.body).toMatchObject({
       budgetMin: 5000, budgetMax: 15000, isUrgent: false, siteUploadIds: ["u-1", "u-2", "u-3", "u-4", "u-5", "u-6"],
     });
     api({ "GET /api/v1/places": [200, PLACES], "GET /api/v1/trades": [200, TRADES], "POST /api/v1/requests": [200, { id: "01a1-s", slug: "s", status: "open" }] });
-    expect(await apiQuoteEngine.publish({ ...QUOTE, photos: [] }, who)).toEqual({ ok: true, enrich: null, pending: false });
+    expect(await apiQuoteEngine.publish({ ...QUOTE, photos: [] }, who)).toEqual({ ok: true, enrich: "/me/requests/01a1-s/edit?enrich=1", pending: false });
   });
 
   it("a 200 that carries no answer (a proxy's page) is no request written: a failure with no words, for the form to word", async () => {

@@ -27,6 +27,15 @@ export interface RequestOwner {
   imageUrl: string;
 }
 
+/** What an edit on the new backend sends back unasked (W-2m): D4 replaces the row, so the district and the pin the form
+ *  never asks, and the inspiration photos it never shows (each with the upload behind it), go back as they were read. */
+export interface RequestKept {
+  districtId: number | null;
+  lat: number | null;
+  lng: number | null;
+  inspiration: { url: string; uploadId: string | null }[];
+}
+
 export type RequestSaveResult = { ok: true } | { ok: false; message: string };
 
 export interface RequestEngine {
@@ -38,8 +47,8 @@ export interface RequestEngine {
   similarOpen(details: string, owner: RequestOwner | null): Promise<boolean>;
   /** A new project, born pending. */
   publish(fields: RequestFields, owner: RequestOwner | null): Promise<RequestSaveResult>;
-  /** The customer's own edit. */
-  save(existing: AskedServiceModel, fields: RequestFields, owner: RequestOwner | null): Promise<RequestSaveResult>;
+  /** The customer's own edit; on the new backend with what it carries back unasked. */
+  save(existing: AskedServiceModel, fields: RequestFields, owner: RequestOwner | null, kept?: RequestKept): Promise<RequestSaveResult>;
 }
 
 /** The same words, however they were spaced: what «the same details» means here. */
