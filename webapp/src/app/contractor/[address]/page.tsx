@@ -7,6 +7,7 @@ import Image from "next/image";
 import { notFound, permanentRedirect } from "next/navigation";
 import { loadContractorPage, relatedContractors } from "@/lib/data/contractorPage";
 import { pageActions, type ContractorDetailView } from "@/lib/models/contractorDetail";
+import { signInFrom } from "@/lib/auth/signInMode";
 import { agoLabel } from "@/lib/models/time";
 import { Reviews } from "@/components/Reviews";
 import { ReviewForm } from "@/components/ReviewForm";
@@ -109,7 +110,10 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
 export default async function ContractorPage({ params }: Params) {
   const { address } = await params;
   const worker = await viewFor(address);
-  const actions = pageActions(worker);
+  const signIn = signInFrom(process.env);
+  const actions = pageActions(worker, signIn);
+  // What the save toggle saves: the contractor's id on the new backend (W-2u), their phone on Firebase.
+  const saveId = signIn === "api" ? worker.saveKey : worker.writeKey?.phone ?? null;
 
   const rating = worker.rating;
   const response = worker.response;
@@ -418,9 +422,7 @@ export default async function ContractorPage({ params }: Params) {
                 </StartChatButton>
               )}
               <div className="flex gap-2.5">
-                {actions.save && worker.writeKey && (
-                  <SaveToggle kind="saved" itemId={worker.writeKey.phone} />
-                )}
+                {actions.save && saveId && <SaveToggle kind="saved" itemId={saveId} />}
                 <ShareButton
                   title={worker.name || "مقاول"}
                   className="btn btn-quiet flex-1"

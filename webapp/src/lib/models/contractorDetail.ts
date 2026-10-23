@@ -38,6 +38,13 @@
  *    Postgres has no reviewer phone to publish.
  *  - `verificationLine`'s in-between states, «قيد المراجعة» and «مرفوض». Core publishes only
  *    whether a contractor is verified: pending is between them and the platform.
+ *
+ * ## What only a Postgres page carries
+ *
+ *  - `saveKey`: the contractor's account id, what the save toggle saves while visitors sign in
+ *    on the new backend (W-2u: L2 and L3 by the API's own id). The directory's API answers it
+ *    to anybody, and the page's own address falls back to it when there is no slug. `null` on
+ *    Firestore.
  */
 import {
   earnedRating, isVerified, respondsFast, responseLabel, VERIFICATION_LABEL, type UserModel,
@@ -81,6 +88,8 @@ export interface ContractorDetailView {
   reviews: ReviewView[];
   /** Firestore only: the phone the page's six Firestore-writing widgets are keyed by. */
   writeKey: { phone: string } | null;
+  /** Postgres only: the contractor's account id, what the save toggle saves on the new backend (W-2u). */
+  saveKey: string | null;
 }
 
 export interface PortfolioView {
@@ -116,13 +125,16 @@ export interface PageActions {
 /**
  * The page decides its widgets here, where a test reaches the decision. All six write
  * Firestore keyed by the contractor's phone, so all six stand or fall with the write key.
- * The call and WhatsApp LINKS are not widgets: they are the number itself, and stay.
+ * The call and WhatsApp LINKS are not widgets: they are the number itself, and stay. In a
+ * build for the new backend (`signIn` "api") the save is the API's instead (W-2u), by the
+ * contractor's id, so it stands with `saveKey`: a Firestore page there has no id to save, and
+ * a Postgres page in a Firebase build no document.
  */
-export function pageActions(v: ContractorDetailView): PageActions {
+export function pageActions(v: ContractorDetailView, signIn: "api" | "firebase"): PageActions {
   const writable = v.writeKey !== null;
   return {
     review: writable, reply: writable, leadCounter: writable,
-    chat: writable, save: writable, report: writable,
+    chat: writable, save: signIn === "api" ? v.saveKey !== null : writable, report: writable,
   };
 }
 
@@ -157,6 +169,7 @@ export function detailFromUser(u: UserModel, reviews: readonly Review[]): Contra
       when: parseStamp(r.date), reply: r.reply ? r.reply : null, raterKey: r.raterPhone,
     })),
     writeKey: { phone: u.phone },
+    saveKey: null,
   };
 }
 
@@ -208,6 +221,7 @@ export function contractorDetailFromCore(
       raterKey: null,
     })),
     writeKey: null,
+    saveKey: d.id,
   };
 }
 

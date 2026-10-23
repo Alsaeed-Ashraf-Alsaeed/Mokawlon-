@@ -1,0 +1,377 @@
+// منصة مقاولون — the save toggle on the new backend (W-2u): the API's saved lists read and written as the app's API build
+// does (SavedApi over L1–L3), each list read once for the page; Firebase's reads and writes moved out of the toggle word
+// for word; the toggle asking only its engine; its gate reading the API's sign-in mark; the two pages handing it the
+// API's id there and Firebase's key otherwise; and what a build for the new backend downloads with it. The components
+// run as functions, their state held by stand-ins for React's hooks, so a press is the handler the browser calls.
+import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { specifiers, staticReach, staticSpecifiers } from "./codeScan";
+
+const hooks = vi.hoisted(() => ({ states: [] as unknown[], i: 0, effects: new Set<number>(), e: 0 }));
+vi.mock("react", async (original) => ({
+  ...(await original<object>()),
+  useState: (initial: unknown) => {
+    const k = hooks.i++;
+    if (!(k in hooks.states)) hooks.states[k] = typeof initial === "function" ? (initial as () => unknown)() : initial;
+    return [hooks.states[k], (v: unknown) => { hooks.states[k] = typeof v === "function" ? (v as (p: unknown) => unknown)(hooks.states[k]) : v; }];
+  },
+  // Each effect runs once, on the first render, as a mount effect does.
+  useEffect: (fn: () => void) => { const k = hooks.e++; if (!hooks.effects.has(k)) { hooks.effects.add(k); fn(); } },
+  useSyncExternalStore: (_subscribe: unknown, snapshot: () => unknown) => snapshot(),
+}));
+
+// Firebase's engine, against stand-ins for every SDK call it makes.
+const fb = vi.hoisted(() => ({
+  user: { uid: "+966590008011" } as null | { uid: string },
+  docs: {} as Record<string, Record<string, unknown> | undefined>,
+  reads: [] as string[], writes: [] as Array<{ op: string; path: string; data?: unknown }>, fail: null as null | Error,
+}));
+vi.mock("firebase/auth", () => ({
+  onAuthStateChanged: (_auth: unknown, next: (u: unknown) => void) => { queueMicrotask(() => next(fb.user)); return () => {}; },
+}));
+vi.mock("firebase/firestore", () => ({
+  doc: (_db: unknown, ...path: string[]) => ({ path: path.join("/") }),
+  getDoc: async (ref: { path: string }) => {
+    fb.reads.push(ref.path);
+    if (fb.fail) throw fb.fail;
+    return { exists: () => fb.docs[ref.path] !== undefined };
+  },
+  setDoc: async (ref: { path: string }, data: unknown) => { if (fb.fail) throw fb.fail; fb.writes.push({ op: "set", path: ref.path, data }); },
+  deleteDoc: async (ref: { path: string }) => { if (fb.fail) throw fb.fail; fb.writes.push({ op: "delete", path: ref.path }); },
+}));
+vi.mock("@/lib/firebase/client", () => ({ db: "the-db", auth: "the-auth" }));
+
+const cookie = vi.hoisted(() => ({ uid: "", document: "" }));
+vi.mock("@/lib/auth/uidCookie", () => ({ useUidCookie: () => cookie.uid }));
+
+const SRC = join(__dirname, "..", "..");
+const read = (p: string) => readFileSync(join(SRC, p), "utf8");
+const repo = (p: string) => readFileSync(join(SRC, "..", "..", p), "utf8");
+const isFirebase = (spec: string) => spec === "firebase" || spec.startsWith("firebase/") || spec.startsWith("@firebase/");
+const ON_DEMAND: Record<string, string[]> = {
+  "components/save/saveChoice.ts": ["loadSaveEngine"],
+};
+
+type El = { type: unknown; props: Record<string, unknown> };
+function all(node: unknown, pick: (el: El) => boolean, out: El[] = []): El[] {
+  if (Array.isArray(node)) { for (const n of node) all(n, pick, out); return out; }
+  if (!node || typeof node !== "object" || !("props" in node)) return out;
+  const el = node as El;
+  if (pick(el)) out.push(el);
+  all(el.props.children, pick, out);
+  return out;
+}
+const settle = () => new Promise((r) => setTimeout(r, 0));
+
+const C = "01890a5d-ac96-774b-bcce-b302099d0001";
+const P = "01a16901-2c3d-7e4f-8a9b-0c1d2e3f4a5b";
+
+/** A stand-in for the API: each request recorded as "METHOD path", answered by `answer`. */
+function api(answer: (method: string, path: string) => { status: number; body?: unknown }) {
+  const sent: string[] = [];
+  const fetcher = vi.fn(async (url: string, init?: RequestInit) => {
+    const method = init?.method ?? "GET";
+    sent.push(`${method} ${url}${init?.body ? ` ${init.body as string}` : ""}`);
+    const { status, body } = answer(method, url);
+    return new Response(status === 204 ? null : JSON.stringify(body ?? {}), { status, headers: { "Content-Type": "application/json" } });
+  });
+  vi.stubGlobal("fetch", fetcher);
+  return sent;
+}
+
+beforeEach(() => {
+  hooks.states = []; hooks.effects.clear();
+  fb.user = { uid: "+966590008011" }; fb.docs = {}; fb.reads = []; fb.writes = []; fb.fail = null;
+  cookie.uid = ""; cookie.document = "";
+});
+afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); vi.resetModules(); });
+
+describe("the new backend's engine, as the app's SavedApi", () => {
+  async function engine(path = "/contractor/moassasat-albinaa-7h3k") {
+    vi.stubGlobal("location", { pathname: path, search: "" });
+    return import("@/components/save/apiSaveEngine");
+  }
+  /** The API's lists as a stand-in holds them: L1 reads the account's, L2 adds, L3 removes. */
+  function lists(account: { ids: Set<string> }) {
+    return api((method, url) => {
+      const id = decodeURIComponent(url.split("/").pop() ?? "");
+      if (method === "GET") return { status: 200, body: { ids: [...account.ids] } };
+      if (method === "PUT") account.ids.add(id);
+      if (method === "DELETE") account.ids.delete(id);
+      return { status: 204 };
+    });
+  }
+
+  it("the site's four shortlists by the API's names for them, exactly as the app pairs its stores (saved_contractors.dart)", async () => {
+    const { API_SAVED_KIND } = await engine();
+    // Each of the app's stores names its Firestore collection — the site's SavedKind — and its API kind.
+    const dart = repo("mobile-app/lib/logic/favourites/saved_contractors.dart");
+    const pairs = Object.fromEntries([...dart.matchAll(/remoteCollection: '(\w+)',\s*kind: '(\w+)'/g)].map((m) => [m[1], m[2]]));
+    expect(Object.keys(pairs).length).toBe(4);
+    expect(API_SAVED_KIND).toEqual(pairs);
+    // And the API's own set (core's SAVED_KINDS) is exactly what is named.
+    const { SAVED_KINDS } = await import("../../../../backend/core/src/social.ts");
+    expect(Object.values(API_SAVED_KIND).sort()).toEqual([...SAVED_KINDS].sort());
+  });
+
+  it("L1 each time a toggle opens, on the session's cookies, by the kind's own list; on the list or not", async () => {
+    const sent = lists({ ids: new Set([C]) });
+    const { apiSaveEngine } = await engine();
+    expect(await apiSaveEngine.open("saved", C)).toBe(true);
+    expect(await apiSaveEngine.open("saved", "01890a5d-ac96-774b-bcce-b302099d0002")).toBe(false);
+    await apiSaveEngine.open("savedRequests", P);
+    expect(sent).toEqual(["GET /api/v1/me/saved/contractor", "GET /api/v1/me/saved/contractor", "GET /api/v1/me/saved/request"]);
+    const init = (fetch as unknown as { mock: { calls: Array<[string, RequestInit]> } }).mock.calls[0][1];
+    expect(init.credentials).toBe("same-origin");
+  });
+
+  it("the same page after a sign-out and another account's sign-in draws the second account's list, not the first's (the W-2u review)", async () => {
+    // A module outlives the client navigations a sign-out and a sign-in make (router.replace), back to the same page.
+    const first = { ids: new Set([C]) };
+    lists(first);
+    const { apiSaveEngine } = await engine("/contractor/moassasat-albinaa-7h3k");
+    expect(await apiSaveEngine.open("saved", C)).toBe(true);
+    lists({ ids: new Set<string>() });
+    expect(await apiSaveEngine.open("saved", C)).toBe(false);
+  });
+
+  it("a toggle with no id asks nothing and draws nothing", async () => {
+    const sent = api(() => ({ status: 200, body: { ids: [""] } }));
+    expect(await (await engine()).apiSaveEngine.open("saved", "")).toBeNull();
+    expect(sent).toEqual([]);
+  });
+
+  it("nobody signed in (L1's 401) draws nothing; a failed read is unsaved, as Firebase's is", async () => {
+    api(() => ({ status: 401, body: { error: { code: "unauthenticated" } } }));
+    expect(await (await engine()).apiSaveEngine.open("saved", C)).toBeNull();
+    api(() => ({ status: 503, body: { error: { code: "not_configured" } } }));
+    expect(await (await engine()).apiSaveEngine.open("saved", C)).toBe(false);
+  });
+
+  it("L2 saves by the API's id, L3 unsaves it, and the next toggle to open reads what the server holds", async () => {
+    const account = { ids: new Set<string>() };
+    const sent = lists(account);
+    const { apiSaveEngine } = await engine();
+    expect(await apiSaveEngine.open("savedRequests", P)).toBe(false);
+    expect(await apiSaveEngine.set("savedRequests", P, true)).toBe(true);
+    expect(await apiSaveEngine.open("savedRequests", P)).toBe(true);
+    expect(await apiSaveEngine.set("savedRequests", P, false)).toBe(false);
+    expect(await apiSaveEngine.open("savedRequests", P)).toBe(false);
+    expect(sent).toEqual([
+      "GET /api/v1/me/saved/request",
+      `PUT /api/v1/me/saved/request/${P} {}`,
+      "GET /api/v1/me/saved/request",
+      `DELETE /api/v1/me/saved/request/${P}`,
+      "GET /api/v1/me/saved/request",
+    ]);
+  });
+
+  it("L2's 409 `self` — one's own profile — draws nothing; its 404 and any failure leave the state as it was, unsaid", async () => {
+    const answers: Record<string, { status: number; body?: unknown }> = {
+      GET: { status: 200, body: { ids: [] } },
+      PUT: { status: 409, body: { error: { code: "conflict", reason: "self" } } },
+    };
+    api((method) => answers[method]);
+    const { apiSaveEngine } = await engine();
+    await apiSaveEngine.open("saved", C);
+    expect(await apiSaveEngine.set("saved", C, true)).toBeNull();
+    answers.PUT = { status: 404, body: { error: { code: "not_found" } } };
+    expect(await apiSaveEngine.set("saved", C, true)).toBe(false);
+    answers.PUT = { status: 409, body: { error: { code: "conflict", reason: "other" } } };
+    expect(await apiSaveEngine.set("saved", C, true)).toBe(false);
+    answers.DELETE = { status: 500, body: { error: { code: "internal" } } };
+    expect(await apiSaveEngine.set("saved", C, false)).toBe(true);
+  });
+});
+
+describe("Firebase's engine: the toggle's reads and writes, moved", () => {
+  const engine = async () => (await import("@/components/save/firebaseSaveEngine")).firebaseSaveEngine;
+
+  it("one document read by the session's number; nobody, and one's own profile, draw nothing and read nothing", async () => {
+    fb.docs["users/+966590008011/savedRequests/+966590008020|2026-10-23 09:00:00.000000"] = { savedAt: "x" };
+    expect(await (await engine()).open("savedRequests", "+966590008020|2026-10-23 09:00:00.000000")).toBe(true);
+    expect(await (await engine()).open("saved", "+966590008012")).toBe(false);
+    expect(fb.reads).toEqual(["users/+966590008011/savedRequests/+966590008020|2026-10-23 09:00:00.000000", "users/+966590008011/saved/+966590008012"]);
+    fb.reads = [];
+    expect(await (await engine()).open("saved", "+966590008011")).toBeNull();
+    fb.user = null;
+    expect(await (await engine()).open("saved", "+966590008012")).toBeNull();
+    expect(fb.reads).toEqual([]);
+  });
+
+  it("a failed read is unsaved", async () => {
+    fb.fail = new Error("permission-denied");
+    expect(await (await engine()).open("saved", "+966590008012")).toBe(false);
+  });
+
+  it("a save sets the document with its stamp, an unsave deletes it; a failure leaves the state as it was", async () => {
+    const e = await engine();
+    expect(await e.set("saved", "+966590008012", true)).toBe(true);
+    expect(await e.set("saved", "+966590008012", false)).toBe(false);
+    expect(fb.writes.map((w) => `${w.op} ${w.path}`)).toEqual(["set users/+966590008011/saved/+966590008012", "delete users/+966590008011/saved/+966590008012"]);
+    expect(Object.keys(fb.writes[0].data as object)).toEqual(["savedAt"]);
+    fb.fail = new Error("unavailable");
+    expect(await e.set("saved", "+966590008012", true)).toBe(false);
+    expect(await e.set("saved", "+966590008012", false)).toBe(true);
+  });
+});
+
+describe("the toggle asks only its engine (SaveToggleLive)", () => {
+  const engine = { opened: false as boolean | null, setTo: true as boolean | null, open: vi.fn(), set: vi.fn() };
+  beforeEach(() => {
+    vi.doMock("@/components/save/saveChoice", () => ({ loadSaveEngine: async () => engine }));
+    engine.opened = false; engine.setTo = true;
+    engine.open.mockReset().mockImplementation(async () => engine.opened);
+    engine.set.mockReset().mockImplementation(async () => engine.setTo);
+  });
+  afterEach(() => { vi.doUnmock("@/components/save/saveChoice"); });
+  async function toggle(kind = "saved", itemId = C) {
+    const { SaveToggleLive } = await import("@/components/SaveToggleLive");
+    const draw = () => { hooks.i = 0; hooks.e = 0; return SaveToggleLive({ kind, itemId } as never); };
+    draw();
+    await settle(); await settle();
+    return draw;
+  }
+
+  it("draws nothing until the engine answers, and nothing for nobody or for one's own profile", async () => {
+    engine.opened = null;
+    expect((await toggle())()).toBeNull();
+    expect(engine.open).toHaveBeenCalledWith("saved", C);
+  });
+
+  it("a press saves through the engine and draws what the list now holds; again, unsaves", async () => {
+    const draw = await toggle("savedRequests", P);
+    let b = all(draw(), (e) => e.type === "button")[0];
+    expect([b.props["aria-pressed"], b.props["aria-label"]]).toEqual([false, "حفظ هذا المشروع"]);
+    await (b.props.onClick as () => Promise<void>)();
+    expect(engine.set).toHaveBeenLastCalledWith("savedRequests", P, true);
+    b = all(draw(), (e) => e.type === "button")[0];
+    expect([b.props["aria-pressed"], b.props["aria-label"]]).toEqual([true, "إزالة من المشاريع المحفوظة"]);
+    engine.setTo = false;
+    await (b.props.onClick as () => Promise<void>)();
+    expect(engine.set).toHaveBeenLastCalledWith("savedRequests", P, false);
+  });
+
+  it("a save the list refuses as one's own profile takes the toggle away", async () => {
+    engine.setTo = null;
+    const draw = await toggle();
+    await (all(draw(), (e) => e.type === "button")[0].props.onClick as () => Promise<void>)();
+    expect(draw()).toBeNull();
+  });
+});
+
+describe("the gate in front of the toggle (SaveToggle)", () => {
+  async function gate(built: string | undefined) {
+    vi.stubEnv("MOKAWLON_BUILT_FOR_SIGN_IN", built);
+    vi.stubGlobal("document", { get cookie() { return cookie.document; } });
+    vi.resetModules();
+    const { SaveToggle } = await import("@/components/SaveToggle");
+    hooks.i = 0;
+    return SaveToggle({ kind: "saved", itemId: C });
+  }
+  it("in a build for the new backend, the API's sign-in mark opens it; Firebase's cookie does not", async () => {
+    cookie.uid = "+966590008011";
+    expect(await gate("api")).toBeNull();
+    cookie.document = "mk_in=1";
+    expect(await gate("api")).not.toBeNull();
+  });
+  it("in a Firebase build, Firebase's cookie opens it, as before; the mark alone does not", async () => {
+    cookie.document = "mk_in=1";
+    expect(await gate("")).toBeNull();
+    cookie.uid = "+966590008011";
+    expect(await gate("")).not.toBeNull();
+  });
+});
+
+describe("the engine the build's, and what a build for the new backend downloads with the toggle", () => {
+  it("the API's in a build for the new backend, Firebase's otherwise", async () => {
+    for (const [built, want] of [["api", "api"], ["", "firebase"], [undefined, "firebase"]] as const) {
+      vi.resetModules();
+      vi.stubEnv("MOKAWLON_BUILT_FOR_SIGN_IN", built);
+      const { loadSaveEngine } = await import("@/components/save/saveChoice");
+      const { apiSaveEngine } = await import("@/components/save/apiSaveEngine");
+      const { firebaseSaveEngine } = await import("@/components/save/firebaseSaveEngine");
+      expect(await loadSaveEngine(), String(built)).toBe(want === "api" ? apiSaveEngine : firebaseSaveEngine);
+    }
+  });
+
+  it("reached by import() alone: both engines named, neither loaded with the chooser but by its loader", () => {
+    const f = join(SRC, "components/save/saveChoice.ts");
+    const both = ["./apiSaveEngine", "./firebaseSaveEngine"];
+    expect(specifiers(f)).toEqual(expect.arrayContaining(both));
+    for (const engine of both) expect(staticSpecifiers(f, new Set(ON_DEMAND["components/save/saveChoice.ts"])), engine).not.toContain(engine);
+  });
+
+  it("the toggle and its gate ask only the engine, and reach no Firebase package in a build for the new backend", () => {
+    for (const f of ["components/SaveToggleLive.tsx", "components/SaveToggle.tsx"]) {
+      expect(read(f), f).not.toMatch(/firebase\/|@\/lib\/firebase\/client|useSession|setDoc|getDoc|deleteDoc/);
+    }
+    const { packages, files } = staticReach(SRC, ["components/SaveToggle.tsx"], ON_DEMAND, "api");
+    expect([...packages.keys()].filter(isFirebase)).toEqual([]);
+    // CONTROL: the walk went through the gate to the toggle and its engine.
+    expect(files).toEqual(expect.arrayContaining(["components/SaveToggleLive.tsx", "components/save/apiSaveEngine.ts"]));
+    // And with its loader undeclared the same walk reaches Firestore, through the engine Firebase's build loads.
+    expect([...staticReach(SRC, ["components/SaveToggle.tsx"]).packages.keys()].filter(isFirebase)).toContain("firebase/firestore");
+  });
+});
+
+describe("the two pages hand the toggle the build's key", () => {
+  const page = { mode: "api" as "api" | "firebase", found: null as unknown };
+  beforeEach(() => {
+    vi.doMock("@/lib/auth/signInMode", () => ({ signInFrom: () => page.mode }));
+    vi.doMock("@/lib/data/requestPage", () => ({ loadRequestPage: async () => page.found }));
+    vi.doMock("@/lib/data/contractorPage", () => ({ loadContractorPage: async () => page.found, relatedContractors: async () => [] }));
+  });
+  afterEach(() => {
+    for (const m of ["@/lib/auth/signInMode", "@/lib/data/requestPage", "@/lib/data/contractorPage"]) vi.doUnmock(m);
+  });
+  async function toggles(mode: "api" | "firebase", view: unknown, at: "requests" | "contractor") {
+    page.mode = mode;
+    page.found = { kind: "page", view };
+    const { SaveToggle } = await import("@/components/SaveToggle");
+    const tree = at === "requests"
+      ? await (await import("@/app/requests/[slug]/page")).default({ params: Promise.resolve({ slug: "sabaka-riyadh" }) } as never)
+      : await (await import("@/app/contractor/[address]/page")).default({ params: Promise.resolve({ address: "moassasat-albinaa-7h3k" }) } as never);
+    return all(tree, (e) => e.type === SaveToggle).map((e) => e.props);
+  }
+  const project = async (status: string) => (await import("@/lib/models/requestDetail")).requestDetailFromCore({
+    id: P, slug: "sabaka-riyadh", details: "ترميم دورة مياه", cityId: 1, regionId: 1, districtId: null, projectTypeKey: null,
+    contractScope: null, budgetMin: null, budgetMax: null, isUrgent: false, status, applicationsCount: 0, views: 0,
+    publishedAt: "2026-10-20T09:00:00.000Z", specs: {}, trades: [7], sitePhotos: [], inspirationPhotos: [], posterFirstName: "",
+  } as never, { trades: ["سباك"], city: "الرياض" });
+  const firestoreProject = async () => {
+    const { detailFromRequest } = await import("@/lib/models/requestDetail");
+    const { askedServiceFromJson } = await import("@/lib/models/askedService");
+    return detailFromRequest(askedServiceFromJson({ customerPhone: "+966590008020", date: "2026-10-23 09:00:00.000000", status: "closed", serviceDetails: "ترميم دورة مياه" }) as never);
+  };
+  const contractor = async () => (await import("@/lib/models/contractorDetail")).contractorDetailFromCore({
+    id: C, slug: "moassasat-albinaa-7h3k", matchedBy: "slug", name: "مؤسسة البناء", imageUrl: "", aboutMe: "", cityId: 1,
+    regionId: 1, verified: false, nafathVerified: false, phone: "", whatsapp: "", joinedAt: "2025-01-02", isAvailable: true,
+    ratingCount: 0, ratingAvg: null, avgResponseMinutes: null, hourlyRateMinor: null, hourlyRateText: "",
+    trades: [{ tradeId: 7, ordinal: 1, isPrimary: true }], serviceAreas: [{ cityId: 1, isPrimary: true }],
+    portfolio: [], portfolioTotal: 0, jobsDoneCount: 0,
+  } as never, [], { trades: ["سباك"], city: "الرياض" });
+  const firestoreContractor = async () => {
+    const { detailFromUser } = await import("@/lib/models/contractorDetail");
+    const { userFromJson } = await import("@/lib/models/user");
+    return detailFromUser(userFromJson({ name: "مؤسسة البناء", services: ["سباك"], location: "الرياض" }, "+966590008012"), []);
+  };
+
+  it("the project page, in a build for the new backend: the project's id, on an open project and on a closed one; none on a Firestore page", async () => {
+    expect(await toggles("api", await project("open"), "requests")).toEqual([{ kind: "savedRequests", itemId: P }]);
+    expect(await toggles("api", await project("closed"), "requests")).toEqual([{ kind: "savedRequests", itemId: P }]);
+    expect(await toggles("api", await firestoreProject(), "requests")).toEqual([]);
+  });
+  it("the project page, in a Firebase build: `customerPhone|date` as before, and none on a Postgres page", async () => {
+    expect(await toggles("firebase", await firestoreProject(), "requests"))
+      .toEqual([{ kind: "savedRequests", itemId: "+966590008020|2026-10-23 09:00:00.000000" }]);
+    expect(await toggles("firebase", await project("open"), "requests")).toEqual([]);
+  });
+  it("the contractor page: the account id in a build for the new backend, the phone in a Firebase build, each on its own page alone", async () => {
+    expect(await toggles("api", await contractor(), "contractor")).toEqual([{ kind: "saved", itemId: C }]);
+    expect(await toggles("api", await firestoreContractor(), "contractor")).toEqual([]);
+    expect(await toggles("firebase", await firestoreContractor(), "contractor")).toEqual([{ kind: "saved", itemId: "+966590008012" }]);
+    expect(await toggles("firebase", await contractor(), "contractor")).toEqual([]);
+  });
+});

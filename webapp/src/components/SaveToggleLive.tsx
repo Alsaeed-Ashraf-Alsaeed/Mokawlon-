@@ -26,12 +26,13 @@
  *
  * Signed-out visitors see nothing rather than a heart that scolds them; the
  * app's device-local guest shortlist has no web equivalent to promise.
+ *
+ * On the new backend (W-2u) every one of the four is keyed by the API's own id
+ * of the thing, and the toggle asks the build's engine (`save/saveChoice.ts`):
+ * Firebase's makes the reads and writes this file made, the API's sends L1–L3.
  */
 import { useEffect, useState } from "react";
-import { deleteDoc, doc, getDoc, setDoc } from "firebase/firestore";
-import { db } from "@/lib/firebase/client";
-import { useSession } from "@/lib/auth/useSession";
-import { riyadhStamp } from "@/lib/models/askedService";
+import { loadSaveEngine } from "./save/saveChoice";
 import type { SavedKind } from "@/lib/models/saved";
 
 export type { SavedKind } from "@/lib/models/saved";
@@ -56,44 +57,29 @@ export function SaveToggleLive({
   /** Icon only, for a card corner rather than a detail page's button row. */
   compact?: boolean;
 }) {
-  const { phone } = useSession();
+  // Null until the engine answers, and for nobody or for the visitor's own profile, which is no shortlist entry.
   const [saved, setSaved] = useState<boolean | null>(null);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    if (!phone || !itemId) return;
+    if (!itemId) return;
     let cancelled = false;
-    getDoc(doc(db, "users", phone, kind, itemId))
-      .then((snap) => {
-        if (!cancelled) setSaved(snap.exists());
-      })
-      .catch(() => {
-        if (!cancelled) setSaved(false);
+    void loadSaveEngine()
+      .then((engine) => engine.open(kind, itemId))
+      .then((on) => {
+        if (!cancelled) setSaved(on);
       });
     return () => {
       cancelled = true;
     };
-  }, [phone, kind, itemId]);
+  }, [kind, itemId]);
 
-  // Saving yourself is not a shortlist entry.
-  if (!phone || saved === null || (kind === "saved" && itemId === phone)) {
-    return null;
-  }
+  if (saved === null) return null;
 
   async function toggle() {
-    if (!phone) return;
     setBusy(true);
-    const ref = doc(db, "users", phone, kind, itemId);
     try {
-      if (saved) {
-        await deleteDoc(ref);
-        setSaved(false);
-      } else {
-        await setDoc(ref, { savedAt: riyadhStamp() });
-        setSaved(true);
-      }
-    } catch {
-      // A failed save is not worth an error surface on somebody's listing.
+      setSaved(await (await loadSaveEngine()).set(kind, itemId, !saved));
     } finally {
       setBusy(false);
     }

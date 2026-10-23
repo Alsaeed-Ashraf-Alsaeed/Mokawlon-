@@ -100,6 +100,11 @@ export default async function RequestPage({ params }: Params) {
     signIn === "api"
       ? { customerPhone: "", serviceDate: request.quoteKey ?? "" }
       : { customerPhone: request.writeKey?.customerPhone ?? "", serviceDate: request.writeKey?.date ?? "" };
+  // What the save toggle saves: the project's id on the new backend (W-2u), Firebase's `customerPhone|date` otherwise.
+  const saveId =
+    signIn === "api"
+      ? request.quoteKey
+      : request.writeKey && ownedItemId(request.writeKey.customerPhone, request.writeKey.date);
 
   // No structured data here on purpose. The nearest schema.org type is
   // `JobPosting`, which means employment — a salary, an employer, a hiring
@@ -269,12 +274,9 @@ export default async function RequestPage({ params }: Params) {
                 <Fact label="العروض المقدمة" value={`${request.applicationsCount}`} />
               )}
             </dl>
-            {actions.save && request.writeKey && (
+            {actions.save && saveId && (
               <div className="mt-5 flex gap-2.5">
-                <SaveToggle
-                  kind="savedRequests"
-                  itemId={ownedItemId(request.writeKey.customerPhone, request.writeKey.date)}
-                />
+                <SaveToggle kind="savedRequests" itemId={saveId} />
               </div>
             )}
           </div>

@@ -22,7 +22,7 @@ import type { PlaceCatalogue } from "../../../../backend/core/src/places.ts";
 const DETAIL_KEYS = [
   "aboutMe", "canonicalPath", "city", "hourlyRate", "imageUrl", "jobsDone", "joinedAt", "name",
   "phone", "portfolio", "portfolioTotal", "rating", "respondsFast", "response", "reviews",
-  "trades", "verificationLine", "verified", "whatsapp", "writeKey",
+  "saveKey", "trades", "verificationLine", "verified", "whatsapp", "writeKey",
 ];
 const REVIEW_KEYS = ["body", "id", "rate", "raterImageUrl", "raterKey", "raterName", "reply", "when"];
 const PORTFOLIO_KEYS = ["imageUrl", "note", "title", "when"];
@@ -81,7 +81,12 @@ describe("a Firestore contractor's page says what the live page said", () => {
     expect(v.writeKey).toEqual({ phone: PHONE });
     expect(v.reviews[0].raterKey).toBe(RATER);
     expect([v.jobsDone, v.portfolioTotal, v.hourlyRate]).toEqual([2, 1, "200 ريال"]);
-    expect(pageActions(v)).toEqual({ review: true, reply: true, leadCounter: true, chat: true, save: true, report: true });
+    expect(v.saveKey).toBeNull();
+    expect(pageActions(v, "firebase")).toEqual({ review: true, reply: true, leadCounter: true, chat: true, save: true, report: true });
+  });
+
+  it("in a build for the new backend it has no id to save by, so no save (W-2u)", () => {
+    expect(pageActions(detailFromUser(user({}), [fsReview]), "api").save).toBe(false);
   });
 });
 
@@ -101,7 +106,16 @@ describe("a Postgres contractor's page carries one number, in one field", () => 
     expect(v.reviews[0].raterKey).toBeNull();
     const { phone: _phone, whatsapp: _whatsapp, ...rest } = v;
     expect(JSON.stringify(rest)).not.toContain("552170006");
-    expect(pageActions(v)).toEqual({ review: false, reply: false, leadCounter: false, chat: false, save: false, report: false });
+    expect(pageActions(v, "firebase")).toEqual({ review: false, reply: false, leadCounter: false, chat: false, save: false, report: false });
+  });
+
+  it("the account id, which the directory's API answers to anybody, is the save's key and nothing else's (W-2u)", () => {
+    expect(v.saveKey).toBe("01890a5d-ac96-774b-bcce-b302099d0001");
+    // Beside saveKey, only the address carries it, and only for a row with no slug.
+    const { saveKey: _saveKey, ...rest } = v;
+    expect(JSON.stringify(rest)).not.toContain("01890a5d-ac96-774b-bcce-b302099d0001");
+    // The save alone stands in a build for the new backend; the five Firestore widgets still need the write key.
+    expect(pageActions(v, "api")).toEqual({ review: false, reply: false, leadCounter: false, chat: false, save: true, report: false });
   });
 
   it("a separate PROVED WhatsApp number opens WhatsApp, and the call button keeps `phone` (15, BE)", () => {
