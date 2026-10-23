@@ -4,7 +4,12 @@
 import { AppLink as Link } from "@/components/nav/AppLink";
 import { redirect } from "next/navigation";
 import { currentPhone } from "@/lib/auth/server";
+import { asVisitor } from "@/lib/auth/account";
+import { signInFrom } from "@/lib/auth/signInMode";
 import { myListings } from "@/lib/data/listings";
+import { myListings as myListingsOnTheNewBackend } from "../../../../../backend/core/src/listing-write.ts";
+import { listingFromJson, type Listing } from "@/lib/models/listing";
+import type { MyListingRow } from "@/components/me/myListingEngine";
 import { ListingCard } from "@/components/ListingCard";
 import { cardFromListing } from "@/lib/models/listingCard";
 import { MeShell, Empty } from "@/components/me/MeShell";
@@ -12,13 +17,48 @@ import { MyListingActions } from "@/components/me/MyListingActions";
 
 export const dynamic = "force-dynamic";
 
-export default async function MyListingsPage() {
-  const phone = await currentPhone();
-  if (!phone) redirect("/login?next=%2Fme%2Fgoods");
+/** One of the seller's listings, from whichever sign-in this build runs: the listing and where its card links. */
+interface Mine {
+  listing: Listing;
+  href: string;
+}
 
+async function firebaseMine(): Promise<Mine[] | null> {
+  const phone = await currentPhone();
+  if (!phone) return null;
   // Every status, not only the live ones: this is the page where a seller
   // finds out that something is still in review or was refused, and why.
-  const listings = await myListings(phone);
+  return (await myListings(phone)).map((l) => ({ listing: l, href: cardFromListing(l).href }));
+}
+
+/**
+ * The same on the new backend (W-2g): the seller's listings in every status, newest first, read as the signed-in
+ * visitor (core's myListings, the API's GET /me/listings), each read into the site's own model as the app's API build
+ * reads it (categoryKey as the category; a price of none as 0, the cover the first photo). Each card links by the
+ * listing's slug, its public address.
+ */
+async function apiMine(): Promise<Mine[] | null> {
+  const found = await asVisitor((tx) => myListingsOnTheNewBackend(tx, 50));
+  if (!found) return null;
+  return found.value.map((m) => ({
+    listing: listingFromJson({
+      title: m.title, category: m.categoryKey, offerType: m.offerType, offerGroup: m.offerGroup, price: m.price ?? 0,
+      priceText: m.priceText, status: m.status, dealStatus: m.dealStatus, reviewNote: m.reviewNote, isActive: m.isActive,
+      images: m.coverImage ? [m.coverImage] : [], date: m.postedAt, expiresAt: m.expiresAt ?? "",
+    }, m.id),
+    href: `/marketplace/${encodeURIComponent(m.slug)}`,
+  }));
+}
+
+/** What the seller's controls are handed of a listing. */
+const rowOf = (l: Listing): MyListingRow => ({
+  id: l.id, status: l.status, isActive: l.isActive, dealStatus: l.dealStatus, reviewNote: l.reviewNote,
+});
+
+export default async function MyListingsPage() {
+  const mine = signInFrom(process.env) === "api" ? await apiMine() : await firebaseMine();
+  if (!mine) redirect("/login?next=%2Fme%2Fgoods");
+  const listings = mine.map((m) => m.listing);
 
   return (
     <MeShell
@@ -41,14 +81,14 @@ export default async function MyListingsPage() {
         />
       ) : (
         <ul className="grid grid-cols-1 gap-6 sm:grid-cols-2">
-          {listings.map((l, i) => (
+          {mine.map(({ listing: l, href }, i) => (
             <li key={l.id} className="flex flex-col gap-3">
               {/* ListingCard renders its own <li>, so it gets its own list
                   rather than nesting inside this one. */}
               <ul>
-                <ListingCard listing={cardFromListing(l)} index={i} />
+                <ListingCard listing={{ ...cardFromListing(l), href }} index={i} />
               </ul>
-              <MyListingActions listing={l} />
+              <MyListingActions listing={rowOf(l)} />
             </li>
           ))}
         </ul>

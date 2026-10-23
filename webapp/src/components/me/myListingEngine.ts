@@ -1,0 +1,24 @@
+// منصة مقاولون — what the seller's controls under one of their listings ask of the sign-in the build runs (W-2g): to
+// set its availability (pause or resume it, mark it sold or back on offer) and to delete it. Firebase's engine writes the
+// listing's document; the new backend's asks the API. Chosen by myListingChoice.ts.
+import type { ListingDealStatus, ListingStatus } from "@/lib/models/listing";
+import type { ListingAvailability } from "@/lib/api/listings";
+
+/** What the controls read of a listing, and nothing else: they are a client component, whose props the page carries. */
+export interface MyListingRow {
+  id: string;
+  status: ListingStatus;
+  isActive: boolean;
+  dealStatus: ListingDealStatus;
+  reviewNote: string;
+}
+
+export type MyListingResult = { ok: true } | { ok: false; message: string };
+
+export interface MyListingEngine {
+  setAvailability(id: string, flags: ListingAvailability): Promise<MyListingResult>;
+  remove(id: string): Promise<MyListingResult>;
+}
+
+/** The controls' line for a failure their engine does not name. */
+export const RUN_FAILED = "تعذّر التنفيذ، حاول مرة أخرى.";

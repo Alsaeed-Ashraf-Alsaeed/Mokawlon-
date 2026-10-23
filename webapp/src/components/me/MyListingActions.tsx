@@ -6,9 +6,9 @@
 import { useState } from "react";
 import { AppLink as Link } from "@/components/nav/AppLink";
 import { useRouter } from "next/navigation";
-import { deleteDoc, doc, updateDoc } from "firebase/firestore";
-import { db } from "@/lib/firebase/client";
-import { LISTING_STATUS_LABEL, type Listing } from "@/lib/models/listing";
+import { LISTING_STATUS_LABEL } from "@/lib/models/listing";
+import { loadMyListingEngine } from "./myListingChoice";
+import { RUN_FAILED, type MyListingEngine, type MyListingResult, type MyListingRow } from "./myListingEngine";
 
 /**
  * What a seller may do to their own listing without an admin.
@@ -18,23 +18,25 @@ import { LISTING_STATUS_LABEL, type Listing } from "@/lib/models/listing";
  * re-enter review — marking a load of cement sold must not need a moderator.
  *
  * Editing does re-enter review, and the button says so, because a seller who
- * expects an instant change and gets a queue will think it is broken.
+ * expects an instant change and gets a queue will think it is broken. What each
+ * write is, is the build's engine's (`./myListingChoice`): Firebase's document,
+ * or the new backend's availability route and withdrawal (W-2g).
  */
-export function MyListingActions({ listing }: { listing: Listing }) {
+export function MyListingActions({ listing }: { listing: MyListingRow }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const ref = doc(db, "listings", listing.id);
 
-  async function run(fn: () => Promise<void>) {
+  async function run(write: (engine: MyListingEngine) => Promise<MyListingResult>) {
     if (busy) return;
     setBusy(true);
     setError("");
     try {
-      await fn();
-      router.refresh();
+      const done = await write(await loadMyListingEngine());
+      if (done.ok) router.refresh();
+      else setError(done.message);
     } catch {
-      setError("تعذّر التنفيذ، حاول مرة أخرى.");
+      setError(RUN_FAILED);
     } finally {
       setBusy(false);
     }
@@ -68,7 +70,7 @@ export function MyListingActions({ listing }: { listing: Listing }) {
         disabled={busy}
         className="btn btn-outline px-3 py-1.5 text-xs"
         onClick={() =>
-          run(() => updateDoc(ref, { dealStatus: sold ? "available" : "sold" }))
+          run((engine) => engine.setAvailability(listing.id, { dealStatus: sold ? "available" : "sold" }))
         }
       >
         {sold ? "إعادة العرض" : "تعليم كمباع"}
@@ -78,7 +80,7 @@ export function MyListingActions({ listing }: { listing: Listing }) {
         type="button"
         disabled={busy}
         className="btn btn-outline px-3 py-1.5 text-xs"
-        onClick={() => run(() => updateDoc(ref, { isActive: !listing.isActive }))}
+        onClick={() => run((engine) => engine.setAvailability(listing.id, { isActive: !listing.isActive }))}
       >
         {listing.isActive ? "إيقاف مؤقت" : "استئناف"}
       </button>
@@ -89,7 +91,7 @@ export function MyListingActions({ listing }: { listing: Listing }) {
         className="btn btn-outline px-3 py-1.5 text-xs text-red-700"
         onClick={() => {
           if (!confirm("حذف هذا العرض نهائياً؟")) return;
-          run(() => deleteDoc(ref));
+          run((engine) => engine.remove(listing.id));
         }}
       >
         حذف
