@@ -53,6 +53,20 @@ export const SIGN_IN_MESSAGES: Readonly<Record<string, string>> = {
   licence_expiry_required: "أدخل تاريخ انتهاء رخصة الإعلان العقاري قبل النشر",
   licence_expired: "انتهت صلاحية رخصة الإعلان",
   fal_licence_required: "الوسيط يحتاج إلى رخصة فال إلى جانب رخصة الإعلان",
+  // A new property ad (G7, W-2i), as the app's composer reads each, by the refusal's reason, else its code
+  // (properties_cubit.dart's _describeError): a photograph with no upload behind it (refused before sending), fewer
+  // than three, more than ten, one twice, one the store never finished; a type, an offer or a city the catalogue does
+  // not know, and an offer the type does not take; an advertiser who has to verify through نفاذ first.
+  photo_not_uploaded: "إحدى الصور لم تُرفع بعد — أزلها وأضفها من جديد ثم حاول مرة أخرى",
+  needs_photos: "يحتاج الإعلان العقاري إلى ثلاث صور على الأقل",
+  too_many_photos: "عدد الصور يتجاوز الحد المسموح",
+  duplicate_photo: "الصورة نفسها أُضيفت مرتين — أزل إحداهما",
+  unknown_photo: "إحدى الصور لم تكتمل، أعد رفعها",
+  unknown_type: "نوع العقار غير معروف — اختر نوعاً من القائمة",
+  unknown_offer: "نوع العرض غير معروف",
+  offer_not_for_type: "نوع العرض لا يناسب نوع العقار المختار",
+  unknown_city: "المدينة غير معروفة، اختر مدينة من القائمة",
+  nafath_required: "يلزم توثيق الهوية عبر نفاذ لنشر الإعلانات العقارية",
 };
 
 /** The reasons a `conflict` carries on these routes. */
@@ -61,6 +75,9 @@ export const SIGN_IN_CONFLICTS: Readonly<Record<string, string>> = {
   // A3: the terms or the privacy policy the page showed are no longer the published ones (a page left open since the
   // site changed); no account is made.
   legal_changed: "تم تحديث الشروط والأحكام أو سياسة الخصوصية، برجاء تحديث التطبيق أو الصفحة ثم المحاولة مرة أخرى",
+  // U2 (a photo's completion; W-2i): the store holds nothing at the key it signed, or not the bytes it signed for.
+  nothing_uploaded: "تعذر رفع الصورة، برجاء المحاولة مرة أخرى",
+  not_what_was_signed: "تعذر رفع الصورة، برجاء المحاولة مرة أخرى",
 };
 
 /**
@@ -86,6 +103,18 @@ export function attemptsLeft(n: number): string {
   if (n === 2) return "تبقّت لك محاولتان";
   if (n <= 10) return `تبقّت لك ${n} محاولات`;
   return `تبقّت لك ${n} محاولة`;
+}
+
+/**
+ * The sentence for a refused photo (U1, the PUTs, U2; W-2i): chosen as apiMessage chooses — a conflict by its reason,
+ * else the code — but a refusal the table has no sentence for reads as the photo's own line (`upload_failed`'s), not
+ * the generic one or a form's. Every photo path says the same thing for the same refusal.
+ */
+export function photoMessage(e: Pick<ApiError, "code" | "reason">): string {
+  if (e.code === "conflict" && e.reason !== undefined && Object.hasOwn(SIGN_IN_CONFLICTS, e.reason)) {
+    return SIGN_IN_CONFLICTS[e.reason];
+  }
+  return Object.hasOwn(SIGN_IN_MESSAGES, e.code) ? SIGN_IN_MESSAGES[e.code] : SIGN_IN_MESSAGES.upload_failed;
 }
 
 /** The sentence for a refusal, as the app's apiMessage chooses it. */

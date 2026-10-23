@@ -4,8 +4,9 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { filesWhere, names } from "./codeScan";
 import {
-  GENERIC_MESSAGE, SIGN_IN_CONFLICTS, SIGN_IN_FIELDS, SIGN_IN_MESSAGES, apiMessage, attemptsLeft, secondsLeft,
+  GENERIC_MESSAGE, SIGN_IN_CONFLICTS, SIGN_IN_FIELDS, SIGN_IN_MESSAGES, apiMessage, attemptsLeft, photoMessage, secondsLeft,
 } from "../api/messages";
 
 const repo = (p: string) => readFileSync(join(__dirname, "..", "..", "..", "..", p), "utf8");
@@ -38,8 +39,9 @@ describe("the sentences are the app's", () => {
   it("the conflicts' reasons, the field and the generic line are the app's too", () => {
     const conflicts = dartTable("kApiConflictMessages");
     for (const [reason, sentence] of Object.entries(SIGN_IN_CONFLICTS)) expect({ reason, sentence }).toEqual({ reason, sentence: conflicts[reason] });
-    // CONTROL: both of A3's (a number registered meanwhile; a text no longer the published one, T-1) were compared.
-    expect(Object.keys(SIGN_IN_CONFLICTS).sort()).toEqual(["already_registered", "legal_changed"]);
+    // CONTROL: both of A3's (a number registered meanwhile; a text no longer the published one, T-1) and U2's two (a
+    // photo the store does not hold, or not the one signed for; W-2i) were compared.
+    expect(Object.keys(SIGN_IN_CONFLICTS).sort()).toEqual(["already_registered", "legal_changed", "not_what_was_signed", "nothing_uploaded"]);
     expect(SIGN_IN_FIELDS.name).toBe(dartTable("kApiFieldMessages").name);
     expect(GENERIC_MESSAGE).toBe(/const String kApiGenericMessage = '([^']*)';/.exec(dart)?.[1]);
   });
@@ -118,5 +120,56 @@ describe("every code the sign-in routes answer has a sentence", () => {
     for (const code of ["expired", "invalid_code", "no_pending_code", "token_expired", "token_invalid", "session_revoked", "network", "internal"]) {
       expect(SIGN_IN_MESSAGES[code], code).toBeTruthy();
     }
+  });
+});
+
+describe("a refused photo's sentence (W-2i)", () => {
+  /** The refusals U1 (POST /uploads/sign) and U2 (POST /uploads/:id/complete) answer: their fail() calls in the routes. */
+  function uploadRefusals(): Array<{ code: string; reason?: string }> {
+    const routes = repo("backend/api/src/me-routes.ts");
+    const start = routes.indexOf("app.post('/api/v1/uploads/sign'");
+    expect(start, "U1's route").toBeGreaterThan(0);
+    const body = routes.slice(start);
+    return [...body.matchAll(/fail\(reply, \d+, '([a-z_]+)'(?:, \{ reason: '([a-z_]+)' \})?/g)].map((m) => ({ code: m[1], reason: m[2] }));
+  }
+
+  it("every refusal U1 and U2 answer has its sentence, read from the routes rather than from the table they are held to", () => {
+    const found = uploadRefusals();
+    // CONTROL: the reading found both doors' refusals, the two conflicts among them.
+    expect(found.length).toBeGreaterThanOrEqual(10);
+    expect(found.filter((f) => f.code === "conflict").map((f) => f.reason)).toEqual(expect.arrayContaining(["nothing_uploaded", "not_what_was_signed"]));
+    for (const f of found) {
+      // `daily_limit` reaches the photo path relabelled `upload_daily_limit` (lib/api/uploads.ts): the table's
+      // `daily_limit` is the sign-in code's.
+      const key = f.code === "conflict" ? f.reason! : f.code === "daily_limit" ? "upload_daily_limit" : f.code;
+      const table = f.code === "conflict" ? SIGN_IN_CONFLICTS : SIGN_IN_MESSAGES;
+      expect({ ...f, key, sentence: Object.hasOwn(table, key) }).toEqual({ ...f, key, sentence: true });
+    }
+  });
+
+  it("every path that sends a photo words its refusals through photoMessage, the re-encoding's and the upload's", () => {
+    const SRC = join(__dirname, "..", "..");
+    const senders = filesWhere(SRC, (path) => names(path).includes("uploadPhoto")).filter((f) => f !== "lib/api/uploads.ts").sort();
+    // Written out, not derived: a new photo path joins this list on purpose.
+    expect(senders).toEqual(["components/me/apiProfileEngine.ts", "components/properties/apiPropertyEngine.ts"]);
+    for (const file of senders) {
+      const src = readFileSync(join(SRC, file), "utf8");
+      expect(src, file).toContain("photoMessage({ code: laddered.code })");
+      expect(src, file).toContain("photoMessage(up.error)");
+    }
+  });
+
+  it("a conflict by its reason, else the code; a refusal the table does not know is the photo's own line, not the generic one", () => {
+    expect(photoMessage({ code: "conflict", reason: "nothing_uploaded" })).toBe("تعذر رفع الصورة، برجاء المحاولة مرة أخرى");
+    // The reason is read from the conflicts' table, as apiMessage reads it: U2's two share the photo's line word for
+    // word, so a conflict whose sentence differs is what shows which table answered.
+    expect(photoMessage({ code: "conflict", reason: "already_registered" })).toBe("هذا الرقم مستخدم مسبقاً");
+    expect(photoMessage({ code: "upload_daily_limit" })).toBe("وصلت إلى الحد اليومي لرفع الصور، حاول غدًا");
+    expect(photoMessage({ code: "unsupported_type" })).toBe("نوع الملف غير مدعوم، اختر صورة");
+    expect(photoMessage({ code: "network" })).toBe("تعذر الاتصال بالخادم، برجاء التحقق من الإنترنت");
+    expect(photoMessage({ code: "internal" })).toBe(GENERIC_MESSAGE);
+    expect(photoMessage({ code: "conflict", reason: "a_reason_nobody_named" })).toBe(SIGN_IN_MESSAGES.upload_failed);
+    expect(photoMessage({ code: "teapot" })).toBe(SIGN_IN_MESSAGES.upload_failed);
+    expect(SIGN_IN_MESSAGES.upload_failed).toBe("تعذر رفع الصورة، برجاء المحاولة مرة أخرى");
   });
 });

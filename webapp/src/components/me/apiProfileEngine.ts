@@ -2,10 +2,11 @@
 // catalogue's id and the about, and for a contractor the availability and the hourly rate; then B3 (PUT
 // /me/services) with the trades by id, as the app's MeApi sends them; then the photo by its own route (W-2d). A
 // refusal reads as the app's sentence for its code (`apiMessage`). A picked photo goes up first, at the app's three
-// sizes (`@/lib/photoLadder`), through U1, the store and U2 (`@/lib/api/uploads`), and the save attaches it.
+// sizes (`@/lib/photoLadder`), through U1, the store and U2 (`@/lib/api/uploads`), and the save attaches it; a refused
+// photo reads as every photo path reads one (`photoMessage`, W-2i).
 import { cityIdFor, knownTradeIds } from "@/lib/api/catalogues";
 import { MAX_TRADES, deleteMyPhoto, patchMe, putMyPhoto, putMyTrades } from "@/lib/api/me";
-import { apiMessage } from "@/lib/api/messages";
+import { apiMessage, photoMessage } from "@/lib/api/messages";
 import { uploadPhoto } from "@/lib/api/uploads";
 import { ladderPhoto } from "@/lib/photoLadder";
 import type { ProfileEngine } from "./profileEngine";
@@ -54,9 +55,9 @@ export const apiProfileEngine: ProfileEngine = {
 
   async upload(file) {
     const laddered = await ladderPhoto(file);
-    if (!laddered.ok) return { ok: false, message: apiMessage({ code: laddered.code }) };
+    if (!laddered.ok) return { ok: false, message: photoMessage({ code: laddered.code }) };
     const up = await uploadPhoto({ contentType: laddered.contentType, full: laddered.full, rungs: laddered.rungs });
-    if (!up.ok) return { ok: false, message: apiMessage(up.error) };
+    if (!up.ok) return { ok: false, message: photoMessage(up.error) };
     return { ok: true, url: up.data.url, upload: up.data.id };
   },
 };

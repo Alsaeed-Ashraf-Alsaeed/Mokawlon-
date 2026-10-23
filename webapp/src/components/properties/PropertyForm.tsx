@@ -11,16 +11,16 @@
  * Dart `_Limits` and `firestore.rules`), and the same one-message
  * validation: the first thing wrong, at the top, in red.
  *
- * Writes with the CLIENT SDK — the rules are the boundary, exactly as the
- * app's write is governed — at status 'pending' with the review machinery
- * absent. Editing an existing listing resubmits through review; renewing one
- * whose licence lapsed starts the licence fields empty, because a REGA
- * licence is per-advertisement.
+ * What a save writes is the build's engine's (`./propertyChoice`, W-2i):
+ * Firebase's document with the CLIENT SDK — the rules are the boundary,
+ * exactly as the app's write is governed — at status 'pending' with the review
+ * machinery absent; or the new backend's G7, as the app's API build sends it.
+ * Editing an existing listing resubmits through review; renewing one whose
+ * licence lapsed starts the licence fields empty, because a REGA licence is
+ * per-advertisement.
  */
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { collection, doc, setDoc, updateDoc } from "firebase/firestore";
-import { db } from "@/lib/firebase/client";
 import {
   fieldsFor,
   offerInfo,
@@ -29,7 +29,6 @@ import {
   MAX_SPEC_ENTRIES,
   MIN_PROPERTY_IMAGES,
   OFFER_TYPES,
-  PROPERTY_DURATION_DAYS,
   PROPERTY_GROUPS,
   PROPERTY_TYPES,
 } from "@/lib/generated/propertySchema";
@@ -45,30 +44,26 @@ import {
   districtsOf,
   isDistrictOf,
   isPlace,
-  placeTagsFor,
-  regionOf,
 } from "@/lib/cities";
 import { PlaceCascade } from "@/components/properties/PlaceCascade";
 import { ImagePicker } from "@/components/ImagePicker";
-import { riyadhStamp } from "@/lib/models/askedService";
-import { MODERATOR_PHONES } from "@/lib/auth/moderators";
-import { propertySubmitted } from "@/lib/notifications/events";
-import { notifyMany } from "@/lib/notifications/send";
 import { keepDigits } from "@/lib/digits";
 import { LocationPicker } from "@/components/map/LocationPicker";
 import { insideKingdom, mapsConfigured } from "@/lib/maps";
 import { SpecInput, type SpecValue } from "@/components/catalogue/SpecInput";
+import { loadPropertyEngine } from "./propertyChoice";
+import type { PropertyFields, PropertyOwner } from "./propertyEngine";
 
 
 export function PropertyForm({
   phone,
-  ownerName,
-  ownerImageUrl,
+  owner,
   existing,
 }: {
+  /** The advertiser's own number: the contact field's placeholder, which an empty field stands for. */
   phone: string;
-  ownerName: string;
-  ownerImageUrl: string;
+  /** Firebase's snapshot of the advertiser, written into the ad; none on the new backend, which knows them. */
+  owner: PropertyOwner | null;
   existing?: Property;
 }) {
   const router = useRouter();
@@ -95,6 +90,9 @@ export function PropertyForm({
     existing && existing.area > 0 ? String(Math.trunc(existing.area)) : "",
   );
   const [images, setImages] = useState<string[]>(existing?.images ?? []);
+  // The upload behind each photo sent since the form opened, by its address: the new backend takes the upload, never
+  // an address from a client (0235). Firebase's photos have none.
+  const uploads = useRef(new Map<string, string>());
   const [title, setTitle] = useState(existing?.title ?? "");
   const [description, setDescription] = useState(existing?.description ?? "");
   const [role, setRole] = useState<AdvertiserRole>(existing?.advertiserRole ?? "owner");
@@ -132,6 +130,14 @@ export function PropertyForm({
       }
       return next;
     });
+  }
+
+  /** One photo sent through the build's engine, the upload behind it kept beside its address. */
+  async function pickPhoto(file: File): Promise<{ url: string }> {
+    const engine = await loadPropertyEngine();
+    const sent = await engine.upload(file);
+    if (sent.uploadId) uploads.current.set(sent.url, sent.uploadId);
+    return { url: sent.url };
   }
 
   /** The first thing wrong, or null — one message, like every form here. */
@@ -237,95 +243,25 @@ export function PropertyForm({
     setBusy(true);
     setError(null);
     try {
-      const now = new Date();
-      const expires = new Date(
-        now.getTime() + PROPERTY_DURATION_DAYS * 24 * 60 * 60 * 1000,
-      );
-      const licenceExpiryStamp = adLicenseExpiry
-        ? riyadhStamp(new Date(`${adLicenseExpiry}T12:00:00`))
-        : "";
-      const data = {
-        title: title.trim(),
-        description: description.trim(),
-        ownerPhone: phone,
-        ownerName,
-        ownerImageUrl,
-        contactPhone: contactPhone.trim(),
-        advertiserRole: role,
-        propertyType: typeKey,
-        offerType: offer,
-        offerGroup: offerMeta?.group ?? "sale",
-        // Both derived from the city, so a listing cannot claim a region its
-        // city is not in; `firestore.rules` pins `city in placeTags`.
-        region: regionOf(city),
-        city,
-        // The district rides the same array — one `array-contains` answers
-        // region, city and حي, so the finest filter on the board costs exactly
-        // what the coarsest one costs and needs no index of its own.
-        placeTags: placeTagsFor(city, district),
-        district: district.trim(),
-        locationUrl: locationUrl.trim(),
-        // The pin. `null` never reaches Firestore — the rules only check the
-        // range when the field exists, and a listing without a pin is allowed.
-        ...(lat !== null && lng !== null ? { lat, lng } : {}),
-        nationalAddress: "",
-        area: area.trim() ? Number(area.trim()) : 0,
-        price: price.trim() ? Number(price.trim()) : 0,
-        priceNegotiable: negotiable,
-        images: isWanted ? [] : images.slice(0, MAX_PROPERTY_IMAGES),
-        specs,
-        adLicenseNumber: isWanted ? "" : adLicense.trim(),
-        adLicenseExpiry: isWanted ? "" : licenceExpiryStamp,
-        falLicenseNumber: falLicense.trim(),
-        extraLicenseNumber: extraLicense.trim(),
-        hasDisputes,
-        rightsNotes: rightsNotes.trim(),
-        // An edit keeps its original date — no queue jumping; the run restarts.
-        date: existing?.date ?? riyadhStamp(now),
-        expiresAt: riyadhStamp(expires),
-        status: "pending",
-        dealStatus: existing?.dealStatus ?? "available",
-        isActive: existing?.isActive ?? true,
-        // views / reviewNote / reviewedAt / reviewedBy intentionally NOT
-        // written on create: the rules require their absence. On edit the
-        // review fields are cleared explicitly below.
+      const fields: PropertyFields = {
+        typeKey, offer, city, district, locationUrl, lat, lng, specs, price, negotiable, area,
+        photos: images.map((url) => ({ url, uploadId: uploads.current.get(url) ?? null })),
+        title, description, role, contactPhone, adLicense, adLicenseExpiry, falLicense, extraLicense,
+        hasDisputes, rightsNotes,
       };
-      let id: string;
-      if (existing) {
-        id = existing.id;
-        await updateDoc(doc(db, "properties", id), {
-          ...data,
-          reviewNote: "",
-          reviewedAt: "",
-          reviewedBy: "",
-        });
-      } else {
-        id = doc(collection(db, "properties")).id;
-        await setDoc(doc(db, "properties", id), data);
+      const engine = await loadPropertyEngine();
+      const done = existing
+        ? await engine.resubmit(existing, fields, owner)
+        : await engine.publish(fields, owner);
+      if (done.ok) {
+        router.replace("/me/properties");
+        return;
       }
-
-      // The review queue's doorbell, on an edit as well as a create: the write
-      // above puts `status` back to `pending` either way, so an edit IS a
-      // resubmission and the app rings for both (`resubmit` in
-      // `properties_cubit.dart`). The DECISION on it is announced server-side
-      // by `onPropertyDecided`, which is why only this half is here.
-      void notifyMany(
-        MODERATOR_PHONES,
-        propertySubmitted({
-          propertyId: id,
-          title: title.trim(),
-          ownerName,
-          ownerPhone: phone,
-        }),
-      );
-      router.replace("/me/properties");
-    } catch (e) {
-      const code = (e as { code?: string }).code;
-      setError(
-        code === "permission-denied"
-          ? "تعذر النشر: تأكد من تسجيل الدخول ومن اكتمال البيانات المطلوبة (ومنها ترخيص الإعلان)"
-          : "تعذر النشر، برجاء المحاولة مرة أخرى",
-      );
+      setError(done.message);
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    } catch {
+      // The engine itself did not arrive (its chunk failed to load): nothing was written.
+      setError("تعذر النشر، برجاء المحاولة مرة أخرى");
       window.scrollTo({ top: 0, behavior: "smooth" });
     } finally {
       setBusy(false);
@@ -598,6 +534,7 @@ export function PropertyForm({
               label="إضافة صور العقار"
               hint={`${MIN_PROPERTY_IMAGES} صور على الأقل وحتى ${MAX_PROPERTY_IMAGES} — صور واضحة من الداخل والخارج تسرّع اعتماد الإعلان`}
               disabled={busy}
+              upload={pickPhoto}
             />
           </div>
         )}
