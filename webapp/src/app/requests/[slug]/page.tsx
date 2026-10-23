@@ -10,7 +10,7 @@ import { loadRequestPage } from "@/lib/data/requestPage";
 import { STATUS_LABEL } from "@/lib/models/askedService";
 import { agoLabel } from "@/lib/models/time";
 import { metaDescription, pageActions, type RequestDetailView } from "@/lib/models/requestDetail";
-import { safeImageUrl } from "@/lib/safe";
+import { decodeSegment, safeImageUrl } from "@/lib/safe";
 import { BumpRequestViews } from "@/components/BumpRequestViews";
 import { PageHero } from "@/components/layout/PageHero";
 import { Container } from "@/components/layout/Container";
@@ -40,12 +40,19 @@ type Params = { params: Promise<{ slug: string }> };
  *
  * It reads a `RequestDetailView` and nothing else (7b): both databases map into that shape,
  * and `requestPage.ts` decides which one answers.
+ *
+ * Both callers pass the segment DECODED, once (`slugOf`). Next hands the page its param still
+ * percent-encoded and `generateMetadata` its param decoded, so with the raw param the page
+ * looked up '%D8%B3…' and drew «الصفحة غير موجودة» for every Arabic slug on the new backend,
+ * under the project's own title from the metadata's lookup, and the two lookups were two reads
+ * (the W-2q review's H1). Firebase's addresses are ASCII, and its parser decodes again, which
+ * changes nothing: no slug or date carries a `%`.
  */
 const load = cache(async (slug: string) => loadRequestPage(slug));
+const slugOf = async (params: Params["params"]) => decodeSegment((await params).slug);
 
 export async function generateMetadata({ params }: Params): Promise<Metadata> {
-  const { slug } = await params;
-  const found = await load(slug);
+  const found = await load(await slugOf(params));
   // A redirect is not a page either: it must not put the destination's title in a tab.
   if (found.kind !== "page") return { title: "طلب غير موجود", robots: { index: false } };
   const request = found.view;
@@ -71,8 +78,7 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
 }
 
 export default async function RequestPage({ params }: Params) {
-  const { slug } = await params;
-  const found = await load(slug);
+  const found = await load(await slugOf(params));
   // An address that is not the request's own — an old `/requests/{date}` URL, a uuid — is a
   // permanent redirect in postgres mode; a request awaiting review or turned down has no
   // public page on either database (`requestPage.ts`).
