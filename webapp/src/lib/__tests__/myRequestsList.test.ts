@@ -155,9 +155,9 @@ describe("the list page, run with its server reads stood in", () => {
     // GUARD: no public link by an id at all, and none for the project awaiting review (its N1).
     expect(hrefs.filter((h) => /^\/requests\/[0-9a-f]{8}-[0-9a-f]{4}-/.test(h))).toEqual([]);
     expect(hrefs.filter((h) => h.startsWith("/requests/"))).toHaveLength(1);
-    // A project's own page and its plan are still Firebase's: counted, not linked.
-    expect(hrefs.filter((h) => h === `/me/requests/${A}` || h.endsWith("/plan"))).toEqual([]);
-    expect(words(page)).toContain("العروض (");
+    // A project's own page, with its offers, is linked (W-2o); its plan is still Firebase's, not linked.
+    expect(hrefs).toEqual(expect.arrayContaining([`/me/requests/${A}`, `/me/requests/${B}`]));
+    expect(hrefs.filter((h) => h.endsWith("/plan"))).toEqual([]);
     expect(words(page).join("")).not.toContain("المشاهدات");
   });
 

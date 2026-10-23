@@ -54,6 +54,12 @@ export const MIN_OFFER_MESSAGE = 10;
 export const MAX_OFFER_MESSAGE = 1000;
 
 export interface Application {
+  /** The quote's own address on the new backend (D11's `id`), which a decision, a round and a visit are sent by; absent
+   *  on Firebase, whose offer is addressed by the contractor's phone (W-2o). */
+  apiId?: string;
+  /** On the new backend, whether the visit proposal is the reader's own — the API says so relative to whoever reads,
+   *  never by an account id; Firebase compares `visitProposedBy` with the reader's phone (W-2o). */
+  visitProposedByMe?: boolean;
   contractorPhone: string;
   contractorName: string;
   contractorImageUrl: string;
@@ -478,3 +484,10 @@ export const stagedDurationDays = (a: Application): number =>
  *  the card, never enforced — the same call the cost breakdown makes. */
 export const stagedMatchesPrice = (a: Application): boolean =>
   !isStaged(a) || !hasPrice(a) || Math.abs(stagedTotal(a) - a.price) <= 1;
+
+/** What a list keys an offer by: its address on the new backend, else the contractor's phone (Firebase's document id). */
+export const offerKey = (a: Application): string => a.apiId || a.contractorPhone;
+
+/** Whether the reader proposed the visit on the table: the API's answer where it gave one, else Firebase's phone. */
+export const visitIsMine = (a: Application, myPhone: string): boolean =>
+  a.visitProposedByMe ?? (!!a.visitProposedBy && a.visitProposedBy === myPhone);

@@ -1,0 +1,449 @@
+// منصة مقاولون — a project's own page and its offers (/me/requests/[date]) on the new backend (W-2o): the project read as
+// its owner with its quotes, each quote read as the app's API build reads it — and nothing more of it handed to the page
+// than the API itself publishes — the hire, a refusal, the customer's counter, a visit and the completion sent as the
+// app's API build sends them, Firebase's writes moved out of the four components word for word, and what a build for the
+// new backend downloads with them.
+import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { specifiers, staticReach, staticSpecifiers } from "./codeScan";
+
+// Firebase's engine writes the documents; it is tested against these stand-ins.
+const fb = vi.hoisted(() => ({
+  writes: [] as Array<{ op: string; path: string; data: unknown }>, fail: null as null | Error, notified: [] as unknown[][],
+}));
+vi.mock("firebase/firestore", () => ({
+  doc: (_db: unknown, ...path: string[]) => ({ path: path.join("/") }),
+  arrayUnion: (...items: unknown[]) => ({ arrayUnion: items }),
+  setDoc: async (ref: { path: string }, data: unknown) => { if (fb.fail) throw fb.fail; fb.writes.push({ op: "set", path: ref.path, data }); },
+  writeBatch: () => {
+    const staged: Array<{ op: string; path: string; data: unknown }> = [];
+    return {
+      set: (ref: { path: string }, data: unknown) => { staged.push({ op: "batch.set", path: ref.path, data }); },
+      commit: async () => { if (fb.fail) throw fb.fail; fb.writes.push(...staged); },
+    };
+  },
+}));
+vi.mock("@/lib/firebase/client", () => ({ db: "the-db" }));
+vi.mock("@/lib/notifications/send", () => ({
+  notify: async (...a: unknown[]) => { fb.notified.push(["notify", ...a]); },
+  notifyMany: async (...a: unknown[]) => { fb.notified.push(["notifyMany", ...a]); },
+}));
+// The page's server reads, stood in, each recording that it was asked; redirect and notFound end the render as Next's do.
+const server = vi.hoisted(() => ({
+  mode: "api" as "api" | "firebase", asked: [] as string[],
+  visitor: true, statements: [] as Array<{ text: string; values?: unknown[] }>,
+  answer: (() => []) as (text: string, values?: unknown[]) => unknown[],
+}));
+vi.mock("@/lib/auth/signInMode", () => ({ signInFrom: () => server.mode }));
+vi.mock("@/lib/auth/account", () => ({
+  asVisitor: async (read: (tx: unknown) => Promise<unknown>) => {
+    server.asked.push("asVisitor");
+    if (!server.visitor) return null;
+    const tx = { query: async (text: string, values?: unknown[]) => (server.statements.push({ text, values }), { rows: server.answer(text, values) }) };
+    return { value: await read(tx) };
+  },
+}));
+vi.mock("@/lib/auth/server", () => ({ currentPhone: async () => (server.asked.push("currentPhone"), "+966590008020") }));
+vi.mock("@/lib/data/me", () => ({
+  myRequest: async () => (server.asked.push("myRequest (Firebase)"), { id: "2026-10-23 09:00:00.000000", serviceDetails: "تسريب", location: "الرياض", date: "2026-10-23 09:00:00.000000", isOpen: true, status: "open", applicationsCount: 0, views: 4, services: [], isUrgent: false, reviewNote: "", readiness: "thin" }),
+  requestOffers: async () => (server.asked.push("requestOffers (Firebase)"), []),
+}));
+vi.mock("@/components/me/OffersList", () => ({ OffersList: function OffersList() { return null; } }));
+vi.mock("@/components/me/CompleteProject", () => ({ CompleteProject: function CompleteProject() { return null; } }));
+vi.mock("@/components/me/MeShell", () => ({ MeShell: function MeShell(p: { children?: unknown }) { return p.children ?? null; } }));
+vi.mock("next/navigation", async (original) => ({
+  ...(await original<object>()),
+  useRouter: () => ({ refresh: () => { server.asked.push("refresh"); } }),
+  redirect: (to: string) => { server.asked.push(`redirect ${to}`); throw new Error(`NEXT_REDIRECT ${to}`); },
+  notFound: () => { server.asked.push("notFound"); throw new Error("NEXT_NOT_FOUND"); },
+}));
+
+const SRC = join(__dirname, "..", "..");
+const read = (p: string) => readFileSync(join(SRC, p), "utf8");
+const repo = (p: string) => readFileSync(join(SRC, "..", "..", p), "utf8");
+const isFirebase = (spec: string) => spec === "firebase" || spec.startsWith("firebase/") || spec.startsWith("@firebase/");
+const ON_DEMAND: Record<string, string[]> = { "components/offers/offersChoice.ts": ["loadOffersEngine"] };
+
+const P = "01a16801-2c3d-7e4f-8a9b-0c1d2e3f4a5b";
+const Q1 = "01a16810-aaaa-7e4f-8a9b-0c1d2e3f4a5b";
+const Q2 = "01a16811-bbbb-7e4f-8a9b-0c1d2e3f4a5b";
+/** Account ids core's rows carry and the API drops: a quote's contractor, the visit's proposer, a round's mover. */
+const CONTRACTOR = "01a1aaaa-c0c0-7000-8000-000000000001";
+const PROPOSER = "01a1bbbb-c0c0-7000-8000-000000000002";
+const MOVER = "01a1cccc-c0c0-7000-8000-000000000003";
+
+/** core's rows for A's project, in progress, and its two quotes: Q1 hired with a staged bid and a visit proposed by the
+ *  contractor and a two-round negotiation; Q2 turned down. */
+const REQUEST = {
+  id: P, slug: "ترميم", details: "ترميم حمامين في شقة مسكونة مع تغيير السباكة", status: "inProgress", review_note: "",
+  city_id: 10, district_id: null, project_type_key: "bathroom", contract_scope: "labourOnly", budget_min: "0", budget_max: "0",
+  is_urgent: false, applications_count: 2, posted_at: "2026-10-23T06:00:00Z", published_at: "2026-10-23T07:00:00Z",
+  completed_at: null, location_url: "", specs: {}, lng: null, lat: null, trade_ids: [3], site_photos: [], inspiration_photos: [],
+};
+const QUOTE = (id: string, status: string, extra: Record<string, unknown> = {}) => ({
+  id, request_id: P, contractor_id: CONTRACTOR, contractor_name: "مؤسسة السباكة", contractor_slug: "sabaka",
+  contractor_image: "https://files.mokawlon.com/public/images/c.webp", rating_score: "4.5", rating_count: 8,
+  message: "نستطيع البدء خلال أسبوع", price: "15000", duration_days: 10, valid_days: 14, materials: "included",
+  vat: "excluded", vat_rate: "15", status, negotiation: "countered", rounds: 2,
+  visit_at: "2026-10-30T07:00:00Z", visit_status: "proposed", visit_proposed_by: PROPOSER, visit_mine: false,
+  filed_at: "2026-10-23T08:00:00Z", decided_at: null,
+  proposed_stages: [{ stageKey: "s1", title: "الهدم", amount: 5000, durationDays: 3, note: "" }],
+  cost_labour: "9000", cost_materials: "6000", cost_equipment: "0", cost_other: "0", ...extra,
+});
+function database(mine: boolean, quotes: unknown[] = [QUOTE(Q1, "approved"), QUOTE(Q2, "rejected", { visit_status: "none", visit_at: null, visit_proposed_by: null })], status = "inProgress") {
+  server.answer = (text) => {
+    if (text.includes("FROM accounts a")) return [{ id: "acc-a", phone: "+966590008020", name: "حساب تجربة", nafath: false, has_profile: false, verification_status: "none" }];
+    if (text.includes("SELECT 1 FROM requests")) return mine ? [{ "?column?": 1 }] : [];
+    if (text.includes("FROM requests r")) return mine ? [{ ...REQUEST, status }] : [];
+    if (text.includes("FROM applications a")) return quotes;
+    if (text.includes("FROM negotiation_rounds")) {
+      return [
+        { application_id: Q1, ordinal: 1, by_id: MOVER, by_role: "customer", kind: "counter", price: "14000", duration_days: 12, note: "أقل قليلاً", at: "2026-10-23T09:00:00Z" },
+        { application_id: Q1, ordinal: 2, by_id: CONTRACTOR, by_role: "contractor", kind: "accepted", price: "0", duration_days: 0, note: "", at: "2026-10-23T10:00:00Z" },
+      ];
+    }
+    if (text.includes("FROM regions")) return [{ id: 1, name_ar: "منطقة الرياض" }];
+    if (text.includes("FROM cities")) return [{ id: 10, name_ar: "الرياض", region_id: 1, is_region: false }];
+    if (text.includes("FROM districts")) return [];
+    if (text.includes("FROM trades")) return [{ id: 3, label: "سباك" }];
+    return [];
+  };
+}
+
+type Answer = [number, unknown] | "throws";
+function api(routes: Record<string, Answer>) {
+  const calls: Array<{ call: string; body?: unknown }> = [];
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+    const call = `${init?.method ?? "GET"} ${url}`;
+    calls.push(typeof init?.body === "string" ? { call, body: JSON.parse(init.body) } : { call });
+    const answer = routes[call] ?? [500, null];
+    if (answer === "throws") throw new TypeError("Failed to fetch");
+    return new Response(JSON.stringify(answer[1]), { status: answer[0], headers: { "Content-Type": "application/json" } });
+  }));
+  return calls;
+}
+
+beforeEach(() => {
+  fb.writes.length = 0; fb.fail = null; fb.notified.length = 0;
+  server.asked.length = 0; server.visitor = true; server.statements.length = 0; server.answer = () => [];
+});
+afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
+
+async function quotes() {
+  const { listQuotes } = await import("../../../../backend/core/src/application-read.ts");
+  database(true);
+  return (await listQuotes({ query: async (t: string, v?: unknown[]) => ({ rows: server.answer(t, v) }) } as never, P))!;
+}
+
+describe("a quote as the customer's offers show it (applicationFromQuote)", () => {
+  it("the terms, the standing, the cost lines, the staged bid, the visit and each round, as the app reads them", async () => {
+    const { applicationFromQuote } = await import("@/lib/data/myQuotes");
+    const [hired] = (await quotes()).map(applicationFromQuote);
+    expect(hired).toMatchObject({
+      apiId: Q1, contractorPhone: "", contractorName: "مؤسسة السباكة", contractorImageUrl: "https://files.mokawlon.com/public/images/c.webp",
+      message: "نستطيع البدء خلال أسبوع", date: "2026-10-23T08:00:00.000Z", status: "approved", price: 15000, durationDays: 10,
+      validDays: 14, materials: "included", vat: "excluded", vatRate: 15, costLabour: 9000, costMaterials: 6000,
+      visitAt: "2026-10-30T07:00:00.000Z", visitStatus: "proposed", visitProposedBy: "", visitProposedByMe: false,
+      negotiation: "countered",
+      rounds: [
+        { by: "customer", kind: "counter", price: 14000, durationDays: 12, note: "أقل قليلاً", at: "2026-10-23T09:00:00.000Z" },
+        { by: "contractor", kind: "accepted", price: 0, durationDays: 0, note: "", at: "2026-10-23T10:00:00.000Z" },
+      ],
+      proposedStages: [{ id: "s1", title: "الهدم", amount: 5000, durationDays: 3, note: "" }],
+    });
+  });
+
+  it("hands on no account id core's row carries: not the contractor's, the visit's proposer's or a round's mover's", async () => {
+    const { applicationFromQuote } = await import("@/lib/data/myQuotes");
+    const rows = await quotes();
+    // CONTROL: core's rows do carry all three.
+    expect(JSON.stringify(rows)).toContain(CONTRACTOR);
+    expect(JSON.stringify(rows)).toContain(PROPOSER);
+    expect(JSON.stringify(rows)).toContain(MOVER);
+    const handed = JSON.stringify(rows.map(applicationFromQuote));
+    for (const id of [CONTRACTOR, PROPOSER, MOVER]) expect(handed).not.toContain(id);
+  });
+
+  it("whose visit it is: the API's word where it gave one, Firebase's phone otherwise; an offer keyed by its address", async () => {
+    const { applicationFromJson, offerKey, visitIsMine } = await import("@/lib/models/application");
+    const fbOffer = applicationFromJson({ contractorPhone: "+966590008019", visitProposedBy: "+966590008020" });
+    expect(visitIsMine(fbOffer, "+966590008020")).toBe(true);
+    expect(visitIsMine(fbOffer, "+966590008019")).toBe(false);
+    expect(visitIsMine({ ...fbOffer, visitProposedByMe: false }, "+966590008020")).toBe(false);
+    expect(visitIsMine({ ...fbOffer, visitProposedBy: "", visitProposedByMe: true }, "")).toBe(true);
+    expect(offerKey(fbOffer)).toBe("+966590008019");
+    expect(offerKey({ ...fbOffer, contractorPhone: "", apiId: Q1 })).toBe(Q1);
+  });
+});
+
+describe("the project's page, run with its server reads stood in", () => {
+  type El = { type: unknown; props: Record<string, unknown> };
+  function all(node: unknown, type: unknown, out: El[] = []): El[] {
+    if (Array.isArray(node)) { for (const n of node) all(n, type, out); return out; }
+    if (!node || typeof node !== "object" || !("props" in node)) return out;
+    const el = node as El;
+    if (el.type === type) out.push(el);
+    all(el.props.children, type, out);
+    return out;
+  }
+  async function run(mode: "api" | "firebase", date: string) {
+    server.mode = mode;
+    const { default: MyRequestPage } = await import("@/app/me/requests/[date]/page");
+    return MyRequestPage({ params: Promise.resolve({ date }) });
+  }
+
+  it("on the new backend: the project as its owner with its quotes, in one transaction, and the offers handed on", async () => {
+    const { OffersList } = await import("@/components/me/OffersList");
+    const { CompleteProject } = await import("@/components/me/CompleteProject");
+    const { MeShell } = await import("@/components/me/MeShell");
+    database(true);
+    const page = await run("api", P);
+    expect(server.asked).toEqual(["asVisitor"]);
+    const project = server.statements.find((s) => s.text.includes("FROM requests r"));
+    expect(project?.text).toContain("r.customer_id = app_account_id()");
+    expect(project?.values).toEqual([P]);
+    const own = server.statements.find((s) => s.text.includes("SELECT 1 FROM requests"));
+    expect(own?.text).toContain("customer_id = app_account_id()");
+    const [list] = all(page, OffersList).map((e) => e.props as { offers: Array<{ apiId: string }>; serviceDate: string; customerPhone: string; requestIsOpen: boolean });
+    expect(list.serviceDate).toBe(P);
+    expect(list.requestIsOpen).toBe(false);
+    expect(list.offers.map((o) => o.apiId)).toEqual([Q1, Q2]);
+    // What crosses into the client components is written into the page: no account id of core's.
+    const crossing = JSON.stringify([all(page, OffersList).map((e) => e.props), all(page, CompleteProject).map((e) => e.props)]);
+    for (const id of [CONTRACTOR, PROPOSER, MOVER]) expect(crossing).not.toContain(id);
+    // In progress: the completion is offered. The plan is still Firebase's: no «خطة الدفعات».
+    expect(all(page, CompleteProject).map((e) => (e.props as { serviceDate: string }).serviceDate)).toEqual([P]);
+    expect(all(page, MeShell).map((e) => e.props.action)).toEqual([undefined]);
+    // «الصفحة العامة» by its canonical address, the slug, never the id the public page answers with a redirect (the
+    // W-2n review's F1, which this page's link shared).
+    const { AppLink } = await import("@/components/nav/AppLink");
+    const hrefs = all(page, AppLink).map((e) => String(e.props.href));
+    expect(hrefs).toContain(`/requests/${encodeURIComponent("ترميم")}`);
+    expect(hrefs.filter((h) => /^\/requests\/[0-9a-f]{8}-[0-9a-f]{4}-/.test(h))).toEqual([]);
+  });
+
+  it("on the new backend a project not the visitor's, and a segment that is no project's id, are not found", async () => {
+    database(false);
+    await expect(run("api", P)).rejects.toThrow("NEXT_NOT_FOUND");
+    server.statements.length = 0;
+    database(true);
+    await expect(run("api", "abc")).rejects.toThrow("NEXT_NOT_FOUND");
+    expect(server.statements.some((s) => s.text.includes("FROM requests r") || s.text.includes("FROM applications a"))).toBe(false);
+  });
+
+  it("on the new backend a project awaiting review, or turned down, is called so in the list's words, never «مغلق»", async () => {
+    const words = (node: unknown, out: string[] = []): string[] => {
+      if (typeof node === "string" || typeof node === "number") out.push(String(node));
+      else if (Array.isArray(node)) for (const n of node) words(n, out);
+      else if (node && typeof node === "object" && "props" in node) words((node as El).props.children, out);
+      return out;
+    };
+    for (const [status, label] of [["pending", "قيد المراجعة"], ["rejected", "مرفوض"], ["closed", "مغلق"], ["completed", "مكتمل"]]) {
+      database(true, [], status);
+      const said = words(await run("api", P));
+      expect(said, status).toContain(label);
+      if (status === "pending" || status === "rejected") expect(said, status).not.toContain("مغلق");
+    }
+    const list = read("app/me/requests/page.tsx");
+    expect(list).toContain('  pending: "قيد المراجعة",');
+    expect(list).toContain('  rejected: "مرفوض",');
+  });
+
+  it("on the new backend nobody signed in goes to sign in, back to this project", async () => {
+    server.visitor = false;
+    await expect(run("api", P)).rejects.toThrow(`NEXT_REDIRECT /login?next=${encodeURIComponent(`/me/requests/${P}`)}`);
+  });
+
+  it("a Firebase build reads Firebase's project and offers, offers its plan and shows its views, never the new backend", async () => {
+    const { MeShell } = await import("@/components/me/MeShell");
+    const page = await run("firebase", encodeURIComponent("2026-10-23 09:00:00.000000"));
+    expect(server.asked).toEqual(["currentPhone", "myRequest (Firebase)", "requestOffers (Firebase)"]);
+    expect(all(page, MeShell).map((e) => e.props.action !== undefined)).toEqual([true]);
+  });
+});
+
+describe("the new backend's offers, as the app's API build sends them", () => {
+  const project = { customerPhone: "+966590008020", id: P, customerName: "" };
+  const offer = (apiId?: string) => ({ apiId, contractorPhone: "", customerName: "" }) as never;
+
+  it("the hire and a refusal: D16 with the decision; a refusal by name in apiMessage's words; an offer with no address sends nothing", async () => {
+    const { apiOffersEngine } = await import("@/components/offers/apiOffersEngine");
+    let calls = api({ [`POST /api/v1/requests/${P}/applications/${Q1}/decision`]: [200, { status: "approved" }] });
+    expect(await apiOffersEngine.approve(project, offer(Q1), [])).toEqual({ ok: true });
+    expect(calls).toEqual([{ call: `POST /api/v1/requests/${P}/applications/${Q1}/decision`, body: { decision: "approved" } }]);
+    calls = api({ [`POST /api/v1/requests/${P}/applications/${Q2}/decision`]: [200, { status: "rejected" }] });
+    expect(await apiOffersEngine.reject(project, offer(Q2))).toEqual({ ok: true });
+    expect(calls).toEqual([{ call: `POST /api/v1/requests/${P}/applications/${Q2}/decision`, body: { decision: "rejected" } }]);
+    for (const [reason, words] of [
+      ["already_hired", "سبق أن قبلت عرضًا على هذا الطلب"], ["not_pending", "لم يعد هذا العرض قيد المراجعة"],
+      ["not_open", "لم يعد هذا الطلب يستقبل عروضًا"], ["blocked", "لا يمكن التواصل مع هذا الحساب"],
+    ]) {
+      api({ [`POST /api/v1/requests/${P}/applications/${Q1}/decision`]: [409, { error: { code: "conflict", reason } }] });
+      expect(await apiOffersEngine.approve(project, offer(Q1), []), reason).toEqual({ ok: false, message: words });
+    }
+    calls = api({});
+    expect(await apiOffersEngine.approve(project, offer(undefined), [])).toEqual({ ok: false, message: "لم يعد هذا العرض متاحًا" });
+    expect(calls).toEqual([]);
+  });
+
+  it("the customer's counter: D15 with its numbers, a reason when given; a full negotiation in the app's words", async () => {
+    const { apiOffersEngine } = await import("@/components/offers/apiOffersEngine");
+    const calls = api({ [`POST /api/v1/requests/${P}/applications/${Q1}/rounds`]: [200, { negotiation: "countered" }] });
+    expect(await apiOffersEngine.counter(project, offer(Q1), { price: 14000, durationDays: 12, note: "أقل قليلاً" })).toEqual({ ok: true });
+    expect(await apiOffersEngine.counter(project, offer(Q1), { price: 14000, durationDays: 0, note: "" })).toEqual({ ok: true });
+    expect(calls.map((c) => c.body)).toEqual([{ kind: "counter", price: 14000, durationDays: 12, note: "أقل قليلاً" }, { kind: "counter", price: 14000 }]);
+    api({ [`POST /api/v1/requests/${P}/applications/${Q1}/rounds`]: [409, { error: { code: "conflict", reason: "rounds_full" } }] });
+    expect(await apiOffersEngine.counter(project, offer(Q1), { price: 1, durationDays: 0, note: "" })).toEqual({ ok: false, message: "بلغ التفاوض على هذا العرض حدّه من الجولات" });
+  });
+
+  it("a visit: D17, a proposal with its moment and an answer without one; a refusal by name", async () => {
+    const { apiOffersEngine } = await import("@/components/offers/apiOffersEngine");
+    const calls = api({ [`PUT /api/v1/requests/${P}/applications/${Q1}/visit`]: [200, { status: "proposed" }] });
+    expect(await apiOffersEngine.setVisit(project, offer(Q1), "proposed", "2026-10-30T07:00:00.000Z", "")).toEqual({ ok: true });
+    expect(await apiOffersEngine.setVisit(project, offer(Q1), "confirmed", null, "")).toEqual({ ok: true });
+    // An answer carries no moment of its own, whatever it is handed: it answers the proposal's (the app's visitToApi).
+    expect(await apiOffersEngine.setVisit(project, offer(Q1), "declined", "2026-10-30T07:00:00.000Z", "")).toEqual({ ok: true });
+    expect(calls.map((c) => c.body)).toEqual([{ status: "proposed", visitAt: "2026-10-30T07:00:00.000Z" }, { status: "confirmed" }, { status: "declined" }]);
+    api({ [`PUT /api/v1/requests/${P}/applications/${Q1}/visit`]: [409, { error: { code: "conflict", reason: "own_proposal" } }] });
+    expect(await apiOffersEngine.setVisit(project, offer(Q1), "confirmed", null, "")).toEqual({ ok: false, message: "لا يمكنك الرد على موعد اقترحته بنفسك" });
+  });
+
+  it("the completion: D6 titled as the app titles the job; a plan unpaid in the app's words, an unnamed code in its line", async () => {
+    const { apiOffersEngine, COMPLETE_FAILED } = await import("@/components/offers/apiOffersEngine");
+    const calls = api({ [`POST /api/v1/requests/${P}/complete`]: [200, { status: "completed" }] });
+    expect(await apiOffersEngine.complete(project, `  ${"ترميم ".repeat(15)}  `, "")).toEqual({ ok: true });
+    expect(calls).toEqual([{ call: `POST /api/v1/requests/${P}/complete`, body: { title: `${"ترميم ".repeat(15).trim().slice(0, 60)}...` } }]);
+    api({ [`POST /api/v1/requests/${P}/complete`]: [409, { error: { code: "conflict", reason: "plan_unpaid" } }] });
+    expect(await apiOffersEngine.complete(project, "ترميم", "")).toEqual({ ok: false, message: "ما زالت في خطة الدفع دفعات غير مسددة — يكتمل المشروع عند سداد آخر دفعة" });
+    api({ [`POST /api/v1/requests/${P}/complete`]: [418, { error: { code: "teapot" } }] });
+    expect(await apiOffersEngine.complete(project, "ترميم", "")).toEqual({ ok: false, message: COMPLETE_FAILED });
+    expect(repo("mobile-app/lib/ui/widgets/applications_section.dart")).toContain("'تعذر تأكيد الإنجاز، حاول مرة أخرى'");
+  });
+
+  it("the job's title, as the app's _excerpt makes it", async () => {
+    const { jobTitle } = await import("@/components/offers/offersEngine");
+    expect(jobTitle("  ترميم   حمام  ")).toBe("ترميم حمام");
+    expect(jobTitle("أ".repeat(60))).toBe("أ".repeat(60));
+    expect(jobTitle("أ".repeat(61))).toBe(`${"أ".repeat(60)}...`);
+    expect(repo("mobile-app/lib/logic/users_cubit/user_cubit.dart")).toContain("title: _excerpt(askedService.serviceDetails, max: 60)");
+  });
+});
+
+describe("Firebase's offers, the four components' writes moved", () => {
+  const project = { customerPhone: "+966590008020", id: "2026-10-23 09:00:00.000000", customerName: "عميل" };
+  const base = "users/+966590008020/askedServices/2026-10-23 09:00:00.000000";
+  const fbOffer = (phone: string, status = "pending") => ({ contractorPhone: phone, status, customerName: "عميل" }) as never;
+
+  it("the hire: one batch — the chosen approved, the live rivals rejected, the project in progress — then the winner and the rivals told", async () => {
+    const { firebaseOffersEngine } = await import("@/components/offers/firebaseOffersEngine");
+    const offers = [fbOffer("+966590008001"), fbOffer("+966590008002"), fbOffer("+966590008003", "withdrawn")];
+    expect(await firebaseOffersEngine.approve(project, offers[0], offers)).toEqual({ ok: true });
+    expect(fb.writes).toEqual([
+      { op: "batch.set", path: `${base}/applications/+966590008001`, data: { status: "approved" } },
+      { op: "batch.set", path: `${base}/applications/+966590008002`, data: { status: "rejected" } },
+      { op: "batch.set", path: base, data: { status: "inProgress", isOpen: false } },
+    ]);
+    expect(fb.notified.map((n) => [n[0], n[1]])).toEqual([["notify", "+966590008001"], ["notifyMany", ["+966590008002"]]]);
+    fb.fail = new Error("permission-denied");
+    expect(await firebaseOffersEngine.approve(project, offers[0], offers)).toEqual({ ok: false, message: "تعذر قبول العرض. حدّث الصفحة وحاول مرة أخرى." });
+  });
+
+  it("a refusal, a counter, a visit and a completion, each as the component wrote it, with its line", async () => {
+    const { firebaseOffersEngine } = await import("@/components/offers/firebaseOffersEngine");
+    const one = fbOffer("+966590008001");
+    expect(await firebaseOffersEngine.reject(project, one)).toEqual({ ok: true });
+    expect(await firebaseOffersEngine.counter(project, one, { price: 14000, durationDays: 12, note: "  أقل   قليلاً " })).toEqual({ ok: true });
+    expect(await firebaseOffersEngine.setVisit(project, one, "proposed", "2026-10-30T07:00:00.000Z", "+966590008020")).toEqual({ ok: true });
+    expect(await firebaseOffersEngine.setVisit(project, one, "declined", null, "+966590008020")).toEqual({ ok: true });
+    expect(await firebaseOffersEngine.complete(project, "ترميم حمامين", "+966590008001")).toEqual({ ok: true });
+    const [rejected, countered, proposed, declined, completed, credited] = fb.writes;
+    expect(rejected).toEqual({ op: "batch.set", path: `${base}/applications/+966590008001`, data: { status: "rejected" } });
+    // Exactly these two fields: a round never changes the offer's status, nor its price.
+    expect(countered.data).toEqual({ negotiation: "countered", rounds: { arrayUnion: [{ by: "customer", kind: "counter", price: 14000, durationDays: 12, note: "أقل قليلاً", at: expect.any(String) }] } });
+    expect(proposed.data).toEqual({ visitAt: "2026-10-30T07:00:00.000Z", visitStatus: "proposed", visitProposedBy: "+966590008020" });
+    expect(declined.data).toEqual({ visitStatus: "declined" });
+    expect(completed).toMatchObject({ path: base, data: { status: "completed", isOpen: false } });
+    expect(credited).toMatchObject({ path: "users/+966590008001", data: { jobsDone: { arrayUnion: [{ id: `+966590008020|2026-10-23 09:00:00.000000`, title: "ترميم حمامين" }] } } });
+    fb.fail = new Error("x");
+    expect(await firebaseOffersEngine.reject(project, one)).toEqual({ ok: false, message: "تعذر رفض العرض" });
+    expect(await firebaseOffersEngine.counter(project, one, { price: 1, durationDays: 0, note: "" })).toEqual({ ok: false, message: "تعذر إرسال السعر، حاول مرة أخرى." });
+    expect(await firebaseOffersEngine.setVisit(project, one, "confirmed", null, "")).toEqual({ ok: false, message: "تعذر حفظ الموعد، برجاء المحاولة مرة أخرى" });
+    expect(await firebaseOffersEngine.complete(project, "x", "")).toEqual({ ok: false, message: "تعذر تأكيد الإنجاز، برجاء المحاولة مرة أخرى" });
+  });
+});
+
+describe("the offers' engine is the build's", () => {
+  it("api when the build said api, Firebase otherwise", async () => {
+    for (const [built, want] of [["api", "api"], ["", "firebase"], [undefined, "firebase"]] as const) {
+      vi.resetModules();
+      vi.stubEnv("MOKAWLON_BUILT_FOR_SIGN_IN", built);
+      const { loadOffersEngine } = await import("@/components/offers/offersChoice");
+      const { apiOffersEngine } = await import("@/components/offers/apiOffersEngine");
+      const { firebaseOffersEngine } = await import("@/components/offers/firebaseOffersEngine");
+      expect(await loadOffersEngine(), String(built)).toBe(want === "api" ? apiOffersEngine : firebaseOffersEngine);
+    }
+  });
+
+  it("reached by import() alone: both engines named, neither loaded with the chooser but by its loader", () => {
+    const f = join(SRC, "components/offers/offersChoice.ts");
+    const both = ["./apiOffersEngine", "./firebaseOffersEngine"];
+    expect(specifiers(f)).toEqual(expect.arrayContaining(both));
+    for (const engine of both) expect(staticSpecifiers(f, new Set(ON_DEMAND["components/offers/offersChoice.ts"])), engine).not.toContain(engine);
+  });
+});
+
+describe("the offers' components, after the W-2o review", () => {
+  it("no offer yet: the sentence that the project is shown to contractors only for an open project (N1)", async () => {
+    const { OffersList } = await vi.importActual<typeof import("@/components/me/OffersList")>("@/components/me/OffersList");
+    const draw = (requestIsOpen: boolean) => renderToStaticMarkup(createElement(OffersList, { offers: [], customerPhone: "+966590008020", serviceDate: P, requestIsOpen }));
+    expect(draw(true)).toContain("لم يصلك أي عرض بعد. المشروع يظهر للمقاولين في تخصصه ومدينته.");
+    expect(draw(false)).toContain("لم يصلك أي عرض بعد.");
+    expect(draw(false)).not.toContain("يظهر للمقاولين");
+  });
+
+  it("a refusal reads the page again, as the app reads its list again after a refused hire or visit (N2)", () => {
+    const list = read("components/me/OffersList.tsx");
+    for (const action of ["approve(project, chosen, offers)", "reject(project, offer)"]) {
+      const at = list.indexOf(`const done = await (await loadOffersEngine()).${action};`);
+      expect(at, action).toBeGreaterThan(-1);
+      expect(list.slice(at, at + 400), action).toMatch(/if \(!done\.ok\) \{\n\s+setError\(done\.message\);\n(\s+\/\/[^\n]*\n)*\s+router\.refresh\(\);\n\s+return;/);
+    }
+    expect(read("components/offers/SiteVisitCard.tsx")).toMatch(/setError\(done\.message\);\n(\s+\/\/[^\n]*\n)*\s+router\.refresh\(\);\n\s+return;/);
+    expect(read("components/me/CompleteProject.tsx")).toMatch(/setError\(done\.message\);\n\s+setBusy\(false\);\n(\s+\/\/[^\n]*\n)*\s+router\.refresh\(\);\n\s+return;/);
+    expect(repo("mobile-app/lib/ui/widgets/applications_section.dart")).toContain("// closed — said as it is, and the list read again, since what it refused has changed.");
+  });
+
+  it("a counter past D15's days is refused before sending, in the app's words (N3)", () => {
+    const form = read("components/offers/CounterOfferForm.tsx");
+    expect(form).toContain('    if (!Number.isFinite(d) || d < 0 || d > MAX_QUOTE_DURATION_DAYS) {\n      setError("اكتب مدة صحيحة بالأيام");\n      return;\n    }\n    setBusy(true);');
+    expect(form).toContain("{ price: n, durationDays: d, note },");
+    const app = repo("mobile-app/lib/ui/widgets/applications_section.dart");
+    expect(app).toContain("if (days < 0 || days > kMaxQuoteDurationDays) {");
+    expect(app).toContain("() => sheetError = 'اكتب مدة صحيحة بالأيام');");
+    // D15's own body: the days it takes, the bound the form now refuses past.
+    const routes = repo("backend/api/src/request-routes.ts");
+    const d15 = routes.slice(routes.indexOf("app.post('/api/v1/requests/:id/applications/:appId/rounds'"));
+    expect(d15.match(/durationDays: \{ type: 'integer', minimum: 0, maximum: (\d+) \}/)?.[1]).toBe("3650");
+    expect(read("lib/models/application.ts")).toContain("export const MAX_QUOTE_DURATION_DAYS = 3650;");
+  });
+});
+
+describe("the offers' components", () => {
+  const files = ["components/me/OffersList.tsx", "components/me/CompleteProject.tsx", "components/offers/CounterOfferForm.tsx", "components/offers/SiteVisitCard.tsx"];
+
+  it("ask only the build's engine", () => {
+    for (const f of files) expect(read(f), f).not.toMatch(/firebase\/firestore|@\/lib\/firebase\/client|@\/lib\/notifications\/send|writeBatch|setDoc/);
+    expect(read("components/me/OffersList.tsx")).toContain("const done = await (await loadOffersEngine()).approve(project, chosen, offers);");
+    expect(read("components/me/OffersList.tsx")).toContain("const done = await (await loadOffersEngine()).reject(project, offer);");
+    expect(read("components/me/OffersList.tsx")).toContain("<li key={offerKey(o)} className=\"card p-6\">");
+    expect(read("components/offers/SiteVisitCard.tsx")).toContain("const iProposed = visitIsMine(offer, myPhone);");
+  });
+
+  it("reach no Firebase package in a build for the new backend, with the components or by what an action fetches", () => {
+    const { packages } = staticReach(SRC, files, ON_DEMAND, "api");
+    expect([...packages.keys()].filter(isFirebase)).toEqual([]);
+  });
+});

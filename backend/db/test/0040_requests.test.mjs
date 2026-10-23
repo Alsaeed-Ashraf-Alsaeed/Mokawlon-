@@ -141,6 +141,10 @@ describe('the application document is fully covered', () => {
     negotiation:  ['applications', 'negotiation'],
     rounds:         ['negotiation_rounds', 'kind'],
     proposedStages: ['proposed_stages', 'stage_key'],
+    // The website's two new-backend fields (W-2o): the quote's own address, which a decision, a round and a visit are
+    // sent by, and whose visit proposal it is — read as `visit_proposed_by = app_account_id()`, never the id itself.
+    apiId:             ['applications', 'id'],
+    visitProposedByMe: ['applications', 'visit_proposed_by'],
   };
   const DROPPED = {
     contractorName:     'a snapshot of accounts.name — JOIN',

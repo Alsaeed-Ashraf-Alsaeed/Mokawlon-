@@ -4,17 +4,13 @@
 "use client";
 
 import { useState } from "react";
-import { arrayUnion, doc, setDoc } from "firebase/firestore";
-import { db } from "@/lib/firebase/client";
 import {
+  MAX_QUOTE_DURATION_DAYS,
   MAX_QUOTE_PRICE,
-  clampRoundNote,
   standingPrice,
   type Application,
 } from "@/lib/models/application";
-import { riyadhStamp } from "@/lib/models/askedService";
-import { counterOfferProposed } from "@/lib/notifications/events";
-import { notify } from "@/lib/notifications/send";
+import { loadOffersEngine } from "./offersChoice";
 
 /**
  * The customer putting a number back to a contractor.
@@ -31,6 +27,9 @@ import { notify } from "@/lib/notifications/send";
  * The price is NOT written here. The stored offer belongs to the contractor,
  * and a customer's counter is a proposal against it, not an edit of it — the
  * Dart's `appendQuoteRound` draws the same line.
+ *
+ * The write is the build's engine's (`offersChoice.ts`, W-2o): on Firebase the
+ * round appended to the offer's document, on the new backend the API's D15.
  */
 export function CounterOfferForm({
   customerPhone,
@@ -39,6 +38,7 @@ export function CounterOfferForm({
   onDone,
 }: {
   customerPhone: string;
+  /** The project's own id: Firebase's document (its date), or the new backend's. */
   serviceDate: string;
   offer: Application;
   onDone: () => void;
@@ -64,47 +64,30 @@ export function CounterOfferForm({
       setError("اكتب سعرًا صحيحًا بالأرقام");
       return;
     }
+    // D15 takes 0–3650 days; past them the app's sheet refuses before sending, in its words (applications_section.dart,
+    // kMaxQuoteDurationDays) — sent, it was D15's validator's generic «أحد الحقول غير صحيح» (the W-2o review's N3).
+    const d = Number(days || 0);
+    if (!Number.isFinite(d) || d < 0 || d > MAX_QUOTE_DURATION_DAYS) {
+      setError("اكتب مدة صحيحة بالأيام");
+      return;
+    }
     setBusy(true);
     setError("");
     try {
-      await setDoc(
-        doc(
-          db,
-          "users", customerPhone,
-          "askedServices", serviceDate,
-          "applications", offer.contractorPhone,
-        ),
-        {
-          rounds: arrayUnion({
-            by: "customer",
-            kind: "counter",
-            price: n,
-            durationDays: Number(days || 0),
-            note: clampRoundNote(note),
-            at: riyadhStamp(),
-          }),
-          negotiation: "countered",
-        },
-        { merge: true },
+      const done = await (await loadOffersEngine()).counter(
+        { customerPhone, id: serviceDate, customerName: offer.customerName },
+        offer,
+        { price: n, durationDays: d, note },
       );
-      // A counter is a question with a number in it, and the side that now owes
-      // a reply is the contractor. Same event, same copy, as `fileQuoteRound`
-      // in `user_cubit.dart`.
-      void notify(
-        offer.contractorPhone,
-        counterOfferProposed({
-          byName: offer.customerName,
-          byPhone: customerPhone,
-          customerPhone,
-          serviceDate,
-          price: n,
-        }),
-      );
-
+      if (!done.ok) {
+        setError(done.message);
+        return;
+      }
       setOpen(false);
       setNote("");
       onDone();
     } catch {
+      // The engine itself did not arrive: nothing was sent.
       setError("تعذر إرسال السعر، حاول مرة أخرى.");
     } finally {
       setBusy(false);

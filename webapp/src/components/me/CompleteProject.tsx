@@ -14,15 +14,16 @@
  * party got the notice the app has always sent. Ported from
  * `completeAskedServiceFromCubit` in `user_cubit.dart`, in the order that
  * function commits things and for the same reasons.
+ *
+ * The writes are the build's engine's (`offers/offersChoice.ts`, W-2o): on
+ * Firebase the status, the job credit and the notice; on the new backend the
+ * API's D6, which credits the job and tells the hire itself (0256, 0300) and
+ * refuses a plan still unpaid or unaccepted by name.
  */
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { arrayUnion, doc, setDoc } from "firebase/firestore";
-import { db } from "@/lib/firebase/client";
-import { notify } from "@/lib/notifications/send";
-import { projectCompleted } from "@/lib/notifications/events";
-import { riyadhStamp } from "@/lib/models/askedService";
+import { loadOffersEngine } from "@/components/offers/offersChoice";
 
 export function CompleteProject({
   customerPhone,
@@ -33,6 +34,7 @@ export function CompleteProject({
 }: {
   customerPhone: string;
   customerName: string;
+  /** The project's own id: Firebase's document (its date), or the new backend's. */
   serviceDate: string;
   serviceDetails: string;
   /** The approved offer's contractor. Empty when no offer was accepted. */
@@ -48,51 +50,19 @@ export function CompleteProject({
     setBusy(true);
     setError(null);
     try {
-      const completedAt = riyadhStamp();
-
-      // The status write is the record, and it goes first and alone. The two
-      // follow-ons below are best-effort: a completed project whose job count
-      // lagged is recoverable, while a «تعذر» message over a completion that
-      // actually committed is a lie the customer cannot check.
-      await setDoc(
-        doc(db, "users", customerPhone, "askedServices", serviceDate),
-        { status: "completed", isOpen: false, completedAt },
-        { merge: true },
+      const done = await (await loadOffersEngine()).complete(
+        { customerPhone, id: serviceDate, customerName }, serviceDetails, contractorPhone,
       );
-
-      if (contractorPhone) {
-        // The same stable id the app writes — `{customerPhone}|{serviceDate}`
-        // — so a project finished through the app and the site counts once,
-        // not twice. `firestore.rules` proves the hire before allowing this,
-        // and the customer who accepted the offer holds exactly that record.
-        try {
-          await setDoc(
-            doc(db, "users", contractorPhone),
-            {
-              // Field for field what `recordCompletedJob` writes in Dart —
-              // `id`, `title`, `completedAt`. A different key here would be
-              // two shapes for one record, and whichever stack read the other's
-              // would render a blank entry.
-              jobsDone: arrayUnion({
-                id: `${customerPhone}|${serviceDate}`,
-                title: serviceDetails.slice(0, 60),
-                completedAt,
-              }),
-            },
-            { merge: true },
-          );
-        } catch {
-          // A count that lagged is repaired by the next completion; a thrown
-          // error here would strand a project that is already finished.
-        }
-        void notify(
-          contractorPhone,
-          projectCompleted({ customerName, customerPhone, serviceDate }),
-        );
+      if (!done.ok) {
+        setError(done.message);
+        setBusy(false);
+        // A project already finished in another tab, or not under way: read again (the W-2o review's N2).
+        router.refresh();
+        return;
       }
-
       router.refresh();
     } catch {
+      // The engine itself did not arrive: nothing was written.
       setError("تعذر تأكيد الإنجاز، برجاء المحاولة مرة أخرى");
       setBusy(false);
     }

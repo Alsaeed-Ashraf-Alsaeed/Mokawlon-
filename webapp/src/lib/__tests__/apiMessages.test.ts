@@ -39,9 +39,13 @@ describe("the sentences are the app's", () => {
   it("the conflicts' reasons, the field and the generic line are the app's too", () => {
     const conflicts = dartTable("kApiConflictMessages");
     for (const [reason, sentence] of Object.entries(SIGN_IN_CONFLICTS)) expect({ reason, sentence }).toEqual({ reason, sentence: conflicts[reason] });
-    // CONTROL: both of A3's (a number registered meanwhile; a text no longer the published one, T-1) and U2's two (a
-    // photo the store does not hold, or not the one signed for; W-2i) were compared.
-    expect(Object.keys(SIGN_IN_CONFLICTS).sort()).toEqual(["already_registered", "legal_changed", "not_what_was_signed", "nothing_uploaded"]);
+    // CONTROL: both of A3's (a number registered meanwhile; a text no longer the published one, T-1), U2's two (a
+    // photo the store does not hold, or not the one signed for; W-2i), and the customer's offers' nine (D16's four, D15's
+    // two, D17's three; W-2o) were compared.
+    expect(Object.keys(SIGN_IN_CONFLICTS).sort()).toEqual([
+      "already_hired", "already_registered", "blocked", "legal_changed", "not_open", "not_pending", "not_what_was_signed",
+      "nothing_proposed", "nothing_to_accept", "nothing_uploaded", "own_proposal", "quote_not_live", "rounds_full",
+    ]);
     expect(SIGN_IN_FIELDS.name).toBe(dartTable("kApiFieldMessages").name);
     expect(GENERIC_MESSAGE).toBe(/const String kApiGenericMessage = '([^']*)';/.exec(dart)?.[1]);
   });

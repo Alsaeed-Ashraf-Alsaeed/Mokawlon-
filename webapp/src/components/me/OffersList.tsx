@@ -6,7 +6,11 @@
 /**
  * The offers on one of my projects, and the decision that ends the auction.
  *
- * ## Accepting is one batch, not three writes
+ * ## Accepting is one decision, not three writes
+ *
+ * The build's engine's (`offers/offersChoice.ts`, W-2o): on Firebase the batch
+ * below, on the new backend the API's D16, which decides the rivals and moves
+ * the project in its own transaction and tells everyone (0259).
  *
  * The chosen offer goes `approved`, every other live offer goes `rejected`, and
  * the project moves to `inProgress` and stops taking offers. These are not three
@@ -31,17 +35,11 @@
 import { useState } from "react";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
-import { doc, writeBatch } from "firebase/firestore";
-import { db } from "@/lib/firebase/client";
+import { loadOffersEngine } from "@/components/offers/offersChoice";
 import { NegotiationThread } from "@/components/offers/NegotiationThread";
 import { SiteVisitCard } from "@/components/offers/SiteVisitCard";
 import { CounterOfferForm } from "@/components/offers/CounterOfferForm";
 import { safeImageUrl } from "@/lib/safe";
-import {
-  applicationApproved,
-  applicationRejected,
-} from "@/lib/notifications/events";
-import { notify, notifyMany } from "@/lib/notifications/send";
 import { agoLabel } from "@/lib/models/time";
 import { parseStamp } from "@/lib/models/askedService";
 import {
@@ -63,6 +61,7 @@ import {
   isActionableAt,
   isExpiredAt,
   lowestPrice,
+  offerKey,
   validUntil,
   type Application,
 } from "@/lib/models/application";
@@ -82,6 +81,7 @@ export function OffersList({
 }: {
   offers: Application[];
   customerPhone: string;
+  /** The project's own id: Firebase's document (its date), or the new backend's. */
   serviceDate: string;
   requestIsOpen: boolean;
 }) {
@@ -106,17 +106,7 @@ export function OffersList({
   // filed it, so this costs nothing. Blank falls back to «أحد المستخدمين» in
   // the catalogue, which is the same thing the app does.
   const customerName = offers.find((o) => o.customerName)?.customerName ?? "";
-
-  const path = (contractorPhone: string) =>
-    doc(
-      db,
-      "users",
-      customerPhone,
-      "askedServices",
-      serviceDate,
-      "applications",
-      contractorPhone,
-    );
+  const project = { customerPhone, id: serviceDate, customerName };
 
   async function accept(chosen: Application) {
     if (
@@ -126,56 +116,20 @@ export function OffersList({
     ) {
       return;
     }
-    setBusy(chosen.contractorPhone);
+    setBusy(offerKey(chosen));
     setError(null);
     try {
-      const batch = writeBatch(db);
-      batch.set(
-        path(chosen.contractorPhone),
-        { status: "approved" },
-        { merge: true },
-      );
-      for (const rival of offers) {
-        if (rival.contractorPhone === chosen.contractorPhone) continue;
-        if (!rival.contractorPhone) continue;
-        // Only live offers are rejected. Re-writing a withdrawn or already
-        // rejected offer is a billed write that changes nothing.
-        if (rival.status !== "pending") continue;
-        batch.set(path(rival.contractorPhone), { status: "rejected" }, { merge: true });
+      const done = await (await loadOffersEngine()).approve(project, chosen, offers);
+      if (!done.ok) {
+        setError(done.message);
+        // What it refused has changed — a hire already made, the quote withdrawn: read again, as the app does after a
+        // refused hire (the W-2o review's N2). The sentence stays: it is drawn above the list.
+        router.refresh();
+        return;
       }
-      batch.set(
-        doc(db, "users", customerPhone, "askedServices", serviceDate),
-        { status: "inProgress", isOpen: false },
-        { merge: true },
-      );
-      await batch.commit();
-
-      // After the batch, never before: the decision is the record and the
-      // notifications are best-effort follow-ons that cannot throw. One write
-      // each, and each one reaches the contractor's phone through
-      // `onNotificationCreated`.
-      void notify(
-        chosen.contractorPhone,
-        applicationApproved({ customerName, customerPhone, serviceDate }),
-      );
-      const losers = offers
-        .filter(
-          (o) =>
-            o.contractorPhone &&
-            o.contractorPhone !== chosen.contractorPhone &&
-            o.status === "pending",
-        )
-        .map((o) => o.contractorPhone);
-      if (losers.length > 0) {
-        void notifyMany(
-          losers,
-          applicationRejected({ customerName, customerPhone, serviceDate }),
-          { exclude: customerPhone },
-        );
-      }
-
       router.refresh();
     } catch {
+      // The engine itself did not arrive: nothing was written.
       setError("تعذر قبول العرض. حدّث الصفحة وحاول مرة أخرى.");
     } finally {
       setBusy(null);
@@ -183,18 +137,15 @@ export function OffersList({
   }
 
   async function reject(offer: Application) {
-    setBusy(offer.contractorPhone);
+    setBusy(offerKey(offer));
     setError(null);
     try {
-      const batch = writeBatch(db);
-      batch.set(path(offer.contractorPhone), { status: "rejected" }, { merge: true });
-      await batch.commit();
-
-      void notify(
-        offer.contractorPhone,
-        applicationRejected({ customerName, customerPhone, serviceDate }),
-      );
-
+      const done = await (await loadOffersEngine()).reject(project, offer);
+      if (!done.ok) {
+        setError(done.message);
+        router.refresh();
+        return;
+      }
       router.refresh();
     } catch {
       setError("تعذر رفض العرض");
@@ -206,7 +157,9 @@ export function OffersList({
   if (offers.length === 0) {
     return (
       <p className="rounded-2xl border border-dashed border-line px-5 py-10 text-center text-ink-faint">
-        لم يصلك أي عرض بعد. المشروع يظهر للمقاولين في تخصصه ومدينته.
+        {/* The second half only for an open project: one awaiting review or turned down is shown to nobody (the W-2o
+            review's N1), and a closed one no longer is. */}
+        لم يصلك أي عرض بعد.{requestIsOpen ? " المشروع يظهر للمقاولين في تخصصه ومدينته." : ""}
       </p>
     );
   }
@@ -239,10 +192,10 @@ export function OffersList({
             hasPrice(o) &&
             payablePrice(o) === floor &&
             actionable;
-          const working = busy === o.contractorPhone;
+          const working = busy === offerKey(o);
 
           return (
-            <li key={o.contractorPhone} className="card p-6">
+            <li key={offerKey(o)} className="card p-6">
               <div className="flex items-start gap-3">
                 <Image
                   src={safeImageUrl(o.contractorImageUrl)}

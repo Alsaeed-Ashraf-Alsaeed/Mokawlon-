@@ -15,13 +15,16 @@
  *
  * Ported from that card: the same four states, the same Arabic, the same rule
  * that whoever proposed a time cannot also answer it.
+ *
+ * The write is the build's engine's (`offersChoice.ts`, W-2o): on Firebase the
+ * three fields on the offer's document, on the new backend the API's D17 —
+ * which says whose proposal it is relative to the reader (`visitIsMine`).
  */
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { doc, setDoc } from "firebase/firestore";
-import { db } from "@/lib/firebase/client";
-import type { Application } from "@/lib/models/application";
+import { visitIsMine, type Application } from "@/lib/models/application";
+import { loadOffersEngine } from "./offersChoice";
 
 /** «الأحد 25 مايو، 4:30 م» — the same shape `formatVisitMoment` produces in
  *  Dart, pinned to Riyadh so a browser in another zone does not name a
@@ -53,6 +56,7 @@ export function SiteVisitCard({
   offer: Application;
   myPhone: string;
   customerPhone: string;
+  /** The project's own id: Firebase's document (its date), or the new backend's. */
   serviceDate: string;
 }) {
   const router = useRouter();
@@ -65,7 +69,7 @@ export function SiteVisitCard({
   const confirmed = offer.visitStatus === "confirmed" && valid;
   const proposed = offer.visitStatus === "proposed" && valid;
   // Whoever proposed the time does not get to answer it.
-  const iProposed = !!offer.visitProposedBy && offer.visitProposedBy === myPhone;
+  const iProposed = visitIsMine(offer, myPhone);
   const owesAnswer = proposed && !iProposed;
 
   // Never a past day, and no further out than four months — an appointment
@@ -77,25 +81,24 @@ export function SiteVisitCard({
     toInputValue(valid && at > now ? at : tomorrow),
   );
 
-  const ref = () =>
-    doc(
-      db,
-      "users",
-      customerPhone,
-      "askedServices",
-      serviceDate,
-      "applications",
-      offer.contractorPhone,
-    );
-
-  async function write(fields: Record<string, string>) {
+  async function write(status: "proposed" | "confirmed" | "declined", visitAt: string | null = null) {
     setBusy(true);
     setError(null);
     try {
-      await setDoc(ref(), fields, { merge: true });
+      const done = await (await loadOffersEngine()).setVisit(
+        { customerPhone, id: serviceDate, customerName: "" }, offer, status, visitAt, myPhone,
+      );
+      if (!done.ok) {
+        setError(done.message);
+        // A quote no longer live, a proposal already answered: read again, as the app does after a refused visit (the
+        // W-2o review's N2).
+        router.refresh();
+        return;
+      }
       setPicking(false);
       router.refresh();
     } catch {
+      // The engine itself did not arrive: nothing was written.
       setError("تعذر حفظ الموعد، برجاء المحاولة مرة أخرى");
     } finally {
       setBusy(false);
@@ -108,11 +111,7 @@ export function SiteVisitCard({
       setError("اختر موعدًا في المستقبل");
       return;
     }
-    await write({
-      visitAt: picked.toISOString(),
-      visitStatus: "proposed",
-      visitProposedBy: myPhone,
-    });
+    await write("proposed", picked.toISOString());
   }
 
   const headline = confirmed
@@ -182,7 +181,7 @@ export function SiteVisitCard({
               <button
                 type="button"
                 disabled={busy}
-                onClick={() => write({ visitStatus: "confirmed" })}
+                onClick={() => write("confirmed")}
                 className="rounded-xl bg-accent px-4 py-2 text-sm font-semibold text-white disabled:opacity-60"
               >
                 يناسبني
@@ -190,7 +189,7 @@ export function SiteVisitCard({
               <button
                 type="button"
                 disabled={busy}
-                onClick={() => write({ visitStatus: "declined" })}
+                onClick={() => write("declined")}
                 className="rounded-xl border border-line px-4 py-2 text-sm"
               >
                 لا يناسبني

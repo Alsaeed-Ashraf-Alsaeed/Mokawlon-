@@ -4,12 +4,21 @@
 import { redirect, notFound } from "next/navigation";
 import { AppLink as Link } from "@/components/nav/AppLink";
 import { currentPhone } from "@/lib/auth/server";
-import { myRequest, requestOffers } from "@/lib/data/me";
+import { asVisitor } from "@/lib/auth/account";
+import { signInFrom } from "@/lib/auth/signInMode";
+import { myRequest, requestOffers, type RequestRow } from "@/lib/data/me";
+import { requestRowFromMine } from "@/lib/data/myRequestDetail";
+import { applicationFromQuote } from "@/lib/data/myQuotes";
+import type { Application } from "@/lib/models/application";
+import { UUID_PATTERN } from "../../../../../../backend/core/src/ids.ts";
+import { readMe } from "../../../../../../backend/core/src/me.ts";
+import { placeCatalogue, placeNamesOf, tradeCatalogue } from "../../../../../../backend/core/src/places.ts";
+import { myRequestById } from "../../../../../../backend/core/src/request-write.ts";
+import { listQuotes } from "../../../../../../backend/core/src/application-read.ts";
 import { MeShell } from "@/components/me/MeShell";
 import { OffersList } from "@/components/me/OffersList";
 import { CompleteProject } from "@/components/me/CompleteProject";
 import { decodeSegment } from "@/lib/safe";
-import { requestSlugFor } from "@/lib/models/askedService";
 
 export const dynamic = "force-dynamic";
 
@@ -24,11 +33,54 @@ export const dynamic = "force-dynamic";
  * Everything is scoped to the phone on the session cookie, never to a value
  * from the URL: `myRequest` and `requestOffers` are both addressed by
  * `users/{me}/askedServices/{date}`, so editing the URL reaches nothing but
- * your own projects.
+ * your own projects. On the new backend (W-2o) the segment is the project's id,
+ * read as its owner with its quotes (core's myRequestById and listQuotes, D10
+ * and D11): a project that is not the visitor's reads as none.
  */
 type Params = { params: Promise<{ date: string }> };
 
+/** A project's id as the API takes one (core's UUID_PATTERN, which D10 and D11 check before their query). */
+const AN_ID = new RegExp(UUID_PATTERN);
+
+/** The project and its offers, from whichever sign-in this build runs; null for nobody signed in, "none" for no such
+ *  project of the visitor's. */
+type Found = null | "none" | { phone: string; request: RequestRow; offers: Application[] };
+
+async function firebaseProject(serviceDate: string): Promise<Found> {
+  const phone = await currentPhone();
+  if (!phone) return null;
+  const [request, offers] = await Promise.all([myRequest(phone, serviceDate), requestOffers(phone, serviceDate)]);
+  return request ? { phone, request, offers } : "none";
+}
+
+/**
+ * The same on the new backend (W-2o): one transaction as the signed-in visitor — readMe, core's myRequestById (the
+ * project as its owner), core's listQuotes (D11: its quotes, newest first, each with its negotiation) and, for the
+ * card's city, the place catalogue — each quote read as the app's API build reads it for the customer's offers
+ * (applicationFromQuote), which keeps out of the page the account ids core's row carries and the API drops.
+ */
+async function apiProject(id: string): Promise<Found> {
+  const found = await asVisitor(async (tx) => {
+    const me = await readMe(tx);
+    const mine = AN_ID.test(id) ? await myRequestById(tx, id) : null;
+    if (!me || !mine) return { me, mine: null };
+    const quotes = (await listQuotes(tx, id)) ?? [];
+    const city = placeNamesOf(await placeCatalogue(tx), { cityId: mine.cityId, districtId: null }).city;
+    const labels = new Map((await tradeCatalogue(tx)).map((t) => [t.id, t.label] as const));
+    return { me, mine, quotes, city, labels };
+  });
+  if (!found?.value.me) return null;
+  const v = found.value;
+  if (!v.mine || !("quotes" in v)) return "none";
+  const phone = v.me.phone ?? "";
+  return { phone, request: requestRowFromMine(v.mine, v.city, v.labels, phone), offers: v.quotes.map(applicationFromQuote) };
+}
+
+// A project awaiting review and one turned down reach this page on the new backend, whose list links every state: in the
+// list's words, never «مغلق» (the W-2o review's N1).
 const STATUS_LABEL: Record<string, string> = {
+  pending: "قيد المراجعة",
+  rejected: "مرفوض",
   open: "مفتوح للعروض",
   inProgress: "قيد التنفيذ",
   completed: "مكتمل",
@@ -38,30 +90,30 @@ const STATUS_LABEL: Record<string, string> = {
 
 export default async function MyRequestPage({ params }: Params) {
   const serviceDate = decodeSegment((await params).date);
-  const phone = await currentPhone();
-  if (!phone) {
+  const onNewBackend = signInFrom(process.env) === "api";
+  const found = onNewBackend ? await apiProject(serviceDate) : await firebaseProject(serviceDate);
+  if (!found) {
     redirect(
       `/login?next=${encodeURIComponent(`/me/requests/${encodeURIComponent(serviceDate)}`)}`,
     );
   }
-
-  const [request, offers] = await Promise.all([
-    myRequest(phone, serviceDate),
-    requestOffers(phone, serviceDate),
-  ]);
-  if (!request) notFound();
+  if (found === "none") notFound();
+  const { phone, request, offers } = found;
 
   return (
     <MeShell
       title="عروض المشروع"
       lede={request.serviceDetails || undefined}
       action={
-        <Link
-          href={`/me/requests/${encodeURIComponent(serviceDate)}/plan`}
-          className="btn btn-primary px-5 py-2.5 text-sm"
-        >
-          خطة الدفعات
-        </Link>
+        // The plan is still Firebase's on the new backend, the error page there until its batch.
+        onNewBackend ? undefined : (
+          <Link
+            href={`/me/requests/${encodeURIComponent(serviceDate)}/plan`}
+            className="btn btn-primary px-5 py-2.5 text-sm"
+          >
+            خطة الدفعات
+          </Link>
+        )
       }
     >
       <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm text-ink-muted">
@@ -76,14 +128,18 @@ export default async function MyRequestPage({ params }: Params) {
           {STATUS_LABEL[request.status] ?? (request.isOpen ? "مفتوح" : "مغلق")}
         </span>
         {request.location && <span>{request.location}</span>}
-        <span className="tabular-nums">{request.views} مشاهدة</span>
-        <Link
-          href={`/requests/${requestSlugFor(request.id)}`}
-          spinner={false}
-          className="link-rule text-accent"
-        >
-          الصفحة العامة
-        </Link>
+        {request.views !== null && <span className="tabular-nums">{request.views} مشاهدة</span>}
+        {/* By its canonical address, and only where the public page shows the project (the row's publicPath): by an id
+            the new backend's page answers a redirect, and a prefetched redirect looped (the W-2n review's F1). */}
+        {request.publicPath && (
+          <Link
+            href={request.publicPath}
+            spinner={false}
+            className="link-rule text-accent"
+          >
+            الصفحة العامة
+          </Link>
+        )}
       </div>
 
       <h2 className="mt-9 text-h3 font-bold">

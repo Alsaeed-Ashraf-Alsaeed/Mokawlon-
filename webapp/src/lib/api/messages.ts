@@ -85,6 +85,12 @@ export const SIGN_IN_MESSAGES: Readonly<Record<string, string>> = {
   // open or closed, and one flipped too often in a short while (0301's budget).
   not_toggleable: "لا يمكن فتح المشروع أو إغلاقه إلا وهو منشور أو مغلق",
   toggle_limit: "فتحت هذا المشروع وأغلقته مرات كثيرة خلال وقت قصير — حاول لاحقاً",
+  // A project confirmed done (D6, W-2o), as the app's offers read it (kApiMessages over the reason): one not yet hired,
+  // and one whose payment plan still holds an unpaid instalment or an unaccepted shape. A block between two accounts.
+  not_in_progress: "لا يمكن تأكيد إنجاز مشروع لم يبدأ تنفيذه بعد",
+  plan_unpaid: "ما زالت في خطة الدفع دفعات غير مسددة — يكتمل المشروع عند سداد آخر دفعة",
+  plan_unaccepted: "لم يوافق المقاول بعد على خطة الدفع بصيغتها الحالية",
+  blocked: "لا يمكن التواصل مع هذا الحساب",
 };
 
 /** The reasons a `conflict` carries on these routes. */
@@ -96,6 +102,18 @@ export const SIGN_IN_CONFLICTS: Readonly<Record<string, string>> = {
   // U2 (a photo's completion; W-2i): the store holds nothing at the key it signed, or not the bytes it signed for.
   nothing_uploaded: "تعذر رفع الصورة، برجاء المحاولة مرة أخرى",
   not_what_was_signed: "تعذر رفع الصورة، برجاء المحاولة مرة أخرى",
+  // The customer's offers (W-2o): a hire (D16) on a project no longer taking offers, one hired already, a block, a quote
+  // no longer undecided (also D15's and D17's); a round (D15) past the negotiation's limit, or an acceptance with no
+  // counter to accept; a visit (D17) on a quote no longer in play, answered with nothing proposed, or by its proposer.
+  not_open: "لم يعد هذا الطلب يستقبل عروضًا",
+  already_hired: "سبق أن قبلت عرضًا على هذا الطلب",
+  blocked: "لا يمكن التواصل مع هذا الحساب",
+  not_pending: "لم يعد هذا العرض قيد المراجعة",
+  rounds_full: "بلغ التفاوض على هذا العرض حدّه من الجولات",
+  nothing_to_accept: "لا يوجد سعر مقابل لقبوله",
+  quote_not_live: "لم يعد هذا العرض قائمًا لترتيب معاينة",
+  nothing_proposed: "لا يوجد موعد معاينة مقترح للرد عليه",
+  own_proposal: "لا يمكنك الرد على موعد اقترحته بنفسك",
 };
 
 /**

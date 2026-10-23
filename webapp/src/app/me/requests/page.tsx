@@ -63,9 +63,9 @@ export default async function MyRequestsPage() {
   const listed = onNewBackend ? await apiRows() : await firebaseRows();
   if (!listed) redirect("/login?next=%2Fme%2Frequests");
   const { phone, rows } = listed;
-  // A project's own page (its offers) and its plan are still Firebase's on the new backend, the error page there until
-  // their batch: the offers are counted there, not linked.
-  const ownPages = !onNewBackend;
+  // A project's plan is still Firebase's on the new backend, the error page there until its batch: not linked there.
+  // Its own page, with its offers, is wired on both (W-2o).
+  const planPage = !onNewBackend;
 
   return (
     <MeShell
@@ -181,16 +181,12 @@ export default async function MyRequestsPage() {
                         offers actually are. This used to point at the PUBLIC
                         page, which shows a count and then tells the reader to
                         open the app. */}
-                    {ownPages ? (
-                      <Link
-                        href={`/me/requests/${encodeURIComponent(r.id)}`}
-                        className="link-rule font-semibold text-accent"
-                      >
-                        العروض ({r.applicationsCount})
-                      </Link>
-                    ) : (
-                      <span className="font-semibold text-ink-muted">العروض ({r.applicationsCount})</span>
-                    )}
+                    <Link
+                      href={`/me/requests/${encodeURIComponent(r.id)}`}
+                      className="link-rule font-semibold text-accent"
+                    >
+                      العروض ({r.applicationsCount})
+                    </Link>
                     {r.publicPath && (
                       <Link
                         href={r.publicPath}
@@ -200,7 +196,7 @@ export default async function MyRequestsPage() {
                         الصفحة العامة
                       </Link>
                     )}
-                    {ownPages && (
+                    {planPage && (
                       <Link
                         href={`/me/requests/${encodeURIComponent(r.id)}/plan`}
                         spinner={false}
