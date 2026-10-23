@@ -25,30 +25,29 @@
  * empty files the offer with `price: 0`, which the customer's list renders as
  * "بعد المعاينة" — never as "0 ريال", and never as the cheapest bid. The one
  * required field is the message, at ten characters, matching the app's form.
+ *
+ * ## The build's engine
+ *
+ * The writes are the build's (quoteChoice.ts, W-2s): Firebase's offer document,
+ * or the new backend's D12–D15 — by import() alone, so a build for the new
+ * backend downloads no Firestore with the form. On the new backend the project is
+ * addressed by its id (`serviceDate` carries it, as the plan's page does) and
+ * the API knows the contractor from the session; no phone is in hand there.
  */
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import {
-  doc,
-  getDoc,
-  increment,
-  setDoc,
-  writeBatch,
-} from "firebase/firestore";
-import { db } from "@/lib/firebase/client";
 import { NegotiationThread } from "@/components/offers/NegotiationThread";
 import { SiteVisitCard } from "@/components/offers/SiteVisitCard";
 import { ContractorRoundActions } from "@/components/offers/ContractorRoundActions";
-import { useSession } from "@/lib/auth/useSession";
 import { keepDigits } from "@/lib/digits";
-import { nextStageId, withStageIds } from "@/lib/stageIds";
+import { nextStageId } from "@/lib/stageIds";
 import { readBidDefaults, saveBidDefaults } from "@/lib/prefs";
-import { applicationFiled, offerWithdrawn } from "@/lib/notifications/events";
-import { notify } from "@/lib/notifications/send";
+import type { QuoteDraft } from "@/lib/api/quotes";
+import { loadQuoteEngine } from "@/components/offers/quoteChoice";
+import type { QuoteProject } from "@/components/offers/quoteEngine";
 import {
   MAX_PROPOSED_STAGES,
   VAT_LABEL,
-  clampRoundNote,
   type ProposedStage,
   awaitingRoundFrom,
   canCounter,
@@ -59,17 +58,11 @@ import {
   MAX_QUOTE_DURATION_DAYS,
   MAX_QUOTE_PRICE,
   MIN_OFFER_MESSAGE,
-  applicationFromJson,
   canWithdraw,
+  stageProblem,
   type Application,
   type QuoteMaterials,
 } from "@/lib/models/application";
-
-/** The stamp shape every date in this database uses — `DateTime.now()
- *  .toString()` in Dart, which is ISO with a space and no zone. Written the
- *  same way here so the two sort against each other. */
-const stamp = (): string =>
-  new Date().toISOString().replace("T", " ").replace("Z", "");
 
 export function OfferFormLive({
   customerPhone,
@@ -78,14 +71,19 @@ export function OfferFormLive({
   projectSummary,
   projectLocation,
 }: {
+  /** The customer's number on Firebase; "" on the new backend. */
   customerPhone: string;
+  /** The project's date on Firebase, its id on the new backend. */
   serviceDate: string;
   customerName: string;
   projectSummary: string;
   projectLocation: string;
 }) {
   const router = useRouter();
-  const { phone, loading } = useSession();
+  // Who is signed in, as the build's engine says once it has looked: undefined until then, null for nobody; the number
+  // on Firebase, "" on the new backend (it knows the caller).
+  const [me, setMe] = useState<string | null | undefined>(undefined);
+  const project: QuoteProject = { customerPhone, id: serviceDate, customerName, projectSummary, projectLocation };
 
   const [existing, setExisting] = useState<Application | null>(null);
   const [ready, setReady] = useState(false);
@@ -108,42 +106,19 @@ export function OfferFormLive({
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
 
-  const ref =
-    phone &&
-    doc(
-      db,
-      "users",
-      customerPhone,
-      "askedServices",
-      serviceDate,
-      "applications",
-      phone,
-    );
-
   // Load the offer already on file, else pre-fill from the device's bid
-  // defaults. One document read, and only for a signed-in contractor.
+  // defaults. One read, and only for a signed-in visitor.
   useEffect(() => {
-    if (!phone) return;
     let live = true;
     (async () => {
       try {
-        const snap = await getDoc(
-          doc(
-            db,
-            "users",
-            customerPhone,
-            "askedServices",
-            serviceDate,
-            "applications",
-            phone,
-          ),
-        );
+        const opened = await (await loadQuoteEngine()).open({
+          customerPhone, id: serviceDate, customerName: "", projectSummary: "", projectLocation: "",
+        });
         if (!live) return;
-        if (snap.exists()) {
-          const a = applicationFromJson(
-            snap.data() as Record<string, unknown>,
-            phone,
-          );
+        setMe(opened ? opened.me : null);
+        const a = opened?.existing ?? null;
+        if (a) {
           setExisting(a);
           setMessage(a.message);
           setPrice(a.price > 0 ? String(a.price) : "");
@@ -165,6 +140,7 @@ export function OfferFormLive({
         }
       } catch {
         // A refused or failed read leaves an empty form, which still works.
+        if (live) setMe((m) => (m === undefined ? null : m));
       } finally {
         if (live) setReady(true);
       }
@@ -172,12 +148,15 @@ export function OfferFormLive({
     return () => {
       live = false;
     };
-  }, [phone, customerPhone, serviceDate]);
+  }, [customerPhone, serviceDate]);
 
-  if (loading) return null;
+  // Nobody signed in, once the engine has looked: the gate in front (OfferForm) drew the sign-in link for them.
+  if (me === null) return null;
 
-  // A customer does not bid on their own project.
-  if (phone && phone === customerPhone) return null;
+  // A customer does not bid on their own project. Firebase's number says so; on the new backend no number is in hand —
+  // as in the app's API build, whose owner test compares the same absent number — and D13 refuses it by name
+  // («لا يمكنك تقديم عرض على مشروعك»).
+  if (me && me === customerPhone) return null;
 
   // Once the customer has accepted, the contractor may not move the status
   // back — `firestore.rules` refuses it, because an offer that could be edited
@@ -208,140 +187,37 @@ export function OfferFormLive({
           ? "المدة أطول من المسموح"
           : validNum > MAX_QUOTE_DURATION_DAYS
             ? "مدة سريان السعر أطول من المسموح"
-            : null;
+            : stageProblem(stages);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (!phone || !ref || problem || locked) return;
+    if (typeof me !== "string" || problem || locked) return;
     setBusy(true);
     setError(null);
     setDone(null);
     try {
-      // The contractor's own name and photo are denormalised onto the offer so
-      // the customer's list renders ten offers without ten user reads. Read
-      // once, here, rather than stored in the session.
-      let contractorName = "";
-      let contractorImageUrl = "";
-      try {
-        const me = await getDoc(doc(db, "users", phone));
-        contractorName = String(me.get("name") ?? me.get("userName") ?? "");
-        contractorImageUrl = String(me.get("imageUrl") ?? "");
-      } catch {
-        // A profile that will not load still leaves a filable offer; the
-        // customer's card falls back to "مقاول".
-      }
-
-      // A merging `set` carrying `status: 'pending'`, exactly as
-      // `applyToAskedService` does — which is why the update rule tolerates a
-      // contractor moving their own offer back to pending after a rejection.
-      // Hoisted so the local state below can be rebuilt from exactly what was
-      // written, rather than synthesised from a partial object.
-      const payload = {
-          contractorPhone: phone,
-          contractorName,
-          contractorImageUrl,
-          message: trimmed.slice(0, MAX_OFFER_MESSAGE),
-          date: existing?.date || stamp(),
-          status: "pending",
-          price: priceNum > 0 ? priceNum : 0,
-          durationDays: durationNum > 0 ? Math.trunc(durationNum) : 0,
-          materials,
-          validDays: validNum > 0 ? Math.trunc(validNum) : 0,
-          // Four named numbers, not a list: `firestore.rules` cannot iterate a
-          // list, so a list of lines would be unvalidatable at the boundary.
-          // `price` above stays the authoritative total; these explain it.
-          costLabour: line(costLabour),
-          costMaterials: line(costMaterials),
-          costEquipment: line(costEquipment),
-          costOther: line(costOther),
-          vat,
-          vatRate: 0,
-          // Ids made unique here, not counted from position (see `withStageIds`).
-          proposedStages: withStageIds(stages).map((st) => ({
-            id: st.id,
-            title: st.title.trim(),
-            amount: st.amount,
-            durationDays: st.durationDays,
-            note: clampRoundNote(st.note),
-          })),
-          projectSummary,
-          projectLocation,
-          customerName,
-          // Present so the create rule's `isString`/`isOneOf` checks hold on a
-          // first file; a visit is arranged from the app.
-          visitAt: existing?.visitAt ?? "",
-          visitStatus: existing?.visitStatus ?? "none",
-          visitProposedBy: existing?.visitProposedBy ?? "",
+      // The terms as the form holds them, each clamped where the rules and the
+      // API hold it; the engine adds what its store needs.
+      const draft: QuoteDraft = {
+        message: trimmed.slice(0, MAX_OFFER_MESSAGE),
+        price: priceNum > 0 ? priceNum : 0,
+        durationDays: durationNum > 0 ? Math.trunc(durationNum) : 0,
+        validDays: validNum > 0 ? Math.trunc(validNum) : 0,
+        materials,
+        vat,
+        costLabour: line(costLabour),
+        costMaterials: line(costMaterials),
+        costEquipment: line(costEquipment),
+        costOther: line(costOther),
+        proposedStages: stages,
       };
-
-      // Offer and counter in ONE batch, exactly as `applyToAskedService` does
-      // in Dart — and for the same reason, which is that they are not two
-      // decisions but two spellings of one.
-      //
-      // The counter was never written from here at all. The comment that used
-      // to stand here said a trigger bumped it; no such trigger exists in
-      // `backend/functions/index.js`, and the app has always incremented it
-      // client-side. So every offer filed from the site left
-      // `applicationsCount` where it was, and the number both stacks render on
-      // the project card — «العروض المقدمة» — silently undercounted by exactly
-      // the web's share of them.
-      //
-      // Only on a genuinely NEW offer. Re-filing edits the same document (its
-      // id is the contractor's phone), so counting a re-quote would drift the
-      // number upward for ever with no offer behind it.
-      const batch = writeBatch(db);
-      batch.set(ref, payload, { merge: true });
-      if (!existing) {
-        batch.set(
-          doc(db, "users", customerPhone, "askedServices", serviceDate),
-          { applicationsCount: increment(1) },
-          { merge: true },
-        );
+      const filed = await (await loadQuoteEngine()).file(project, me, draft, existing);
+      if (!filed.ok) {
+        setError(filed.message);
+        return;
       }
-      await batch.commit();
-
-      // `applicationsCount` is bumped by the trigger, not from here — a client
-      // increment on somebody else's project document is a write the rules do
-      // not allow, and the count would drift on every re-quote anyway.
-
-      // Only a genuinely NEW offer is announced, matching `applyToAskedService`
-      // in `user_cubit.dart`: re-filing edits the same document (its id is the
-      // contractor's phone), and pushing "عرض جديد" every time a contractor
-      // fixes a typo would train the customer to ignore the one that matters.
-      //
-      // After the write and never awaited into the result: the offer is on file
-      // either way, and `notify` cannot throw.
-      if (!existing) {
-        void notify(
-          customerPhone,
-          applicationFiled({
-            contractorName,
-            contractorPhone: phone,
-            customerPhone,
-            serviceDate,
-            price: priceNum > 0 ? priceNum : 0,
-          }),
-        );
-      }
-
-      setDone(existing ? "تم تحديث عرضك" : "تم إرسال عرضك");
-      // Rebuilt through the same parser the loader uses, from the fields that
-      // were just written. Casting a partial object to `Application` instead
-      // left `rounds` undefined on a FIRST offer, and the very next render
-      // calls `hasNegotiation(existing)` — `undefined.length` — so the write
-      // succeeded and the page died in the error boundary, telling the
-      // contractor their offer had failed. `rounds` and `negotiation` are
-      // carried over because the merging set above does not write them.
-      setExisting(
-        applicationFromJson(
-          {
-            ...payload,
-            rounds: existing?.rounds ?? [],
-            negotiation: existing?.negotiation ?? "none",
-          },
-          phone,
-        ),
-      );
+      setDone(filed.isNew ? "تم إرسال عرضك" : "تم تحديث عرضك");
+      setExisting(filed.quote);
       router.refresh();
     } catch {
       setError("تعذر إرسال العرض. تأكد من تسجيل دخولك وحاول مرة أخرى.");
@@ -351,30 +227,16 @@ export function OfferFormLive({
   }
 
   async function withdraw() {
-    // `phone` is checked as well as `ref` — the notification below needs the
-    // contractor's own number, and narrowing it from `ref` alone is something
-    // the compiler cannot do.
-    if (!ref || !existing || !phone) return;
+    if (!existing || typeof me !== "string") return;
     if (!window.confirm("سيتم سحب عرضك من هذا المشروع. متابعة؟")) return;
     setBusy(true);
     setError(null);
     try {
-      await setDoc(ref, { status: "withdrawn" }, { merge: true });
-
-      // The customer may have been about to accept this price; finding out by
-      // refreshing a list is how a marketplace loses their trust. The name is
-      // whatever the offer was filed under — it is already on the document, so
-      // this costs no read.
-      void notify(
-        customerPhone,
-        offerWithdrawn({
-          contractorName: existing.contractorName,
-          contractorPhone: phone,
-          customerPhone,
-          serviceDate,
-        }),
-      );
-
+      const done = await (await loadQuoteEngine()).withdraw(project, me, existing);
+      if (!done.ok) {
+        setError(done.message);
+        return;
+      }
       setExisting({ ...existing, status: "withdrawn" });
       setDone("تم سحب عرضك");
       router.refresh();
@@ -411,10 +273,10 @@ export function OfferFormLive({
           a browser could neither propose one nor see that the customer had.
           Only once an offer is on file: there is nothing to attach a visit to
           before that. */}
-      {existing && phone && (
+      {existing && typeof me === "string" && (
         <SiteVisitCard
           offer={existing}
-          myPhone={phone}
+          myPhone={me}
           customerPhone={customerPhone}
           serviceDate={serviceDate}
         />

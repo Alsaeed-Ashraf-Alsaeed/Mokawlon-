@@ -4,21 +4,14 @@
 "use client";
 
 import { useState } from "react";
-import { arrayUnion, doc, setDoc } from "firebase/firestore";
-import { db } from "@/lib/firebase/client";
 import {
+  MAX_QUOTE_DURATION_DAYS,
   MAX_QUOTE_PRICE,
-  clampRoundNote,
   standingPrice,
   type Application,
   type RoundKind,
 } from "@/lib/models/application";
-import { riyadhStamp } from "@/lib/models/askedService";
-import {
-  counterOfferProposed,
-  counterOfferSettled,
-} from "@/lib/notifications/events";
-import { notify } from "@/lib/notifications/send";
+import { loadQuoteEngine } from "./quoteChoice";
 
 /**
  * The contractor's half of a negotiation, on the site.
@@ -34,6 +27,10 @@ import { notify } from "@/lib/notifications/send";
  * clause in `firestore.rules` exactly as written — and it is why this writes
  * `price` while `CounterOfferForm` (the customer's) deliberately does not: the
  * stored offer is the contractor's, and only they may move its number.
+ *
+ * The write is the build's engine's (quoteChoice.ts, W-2s): Firebase's round on
+ * the offer document, or the new backend's D15 by the quote's own address, where
+ * an acceptance carries no number — it accepts the counter it answers.
  */
 export function ContractorRoundActions({
   customerPhone,
@@ -60,63 +57,20 @@ export function ContractorRoundActions({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
-  const ref = doc(
-    db,
-    "users", customerPhone,
-    "askedServices", serviceDate,
-    "applications", offer.contractorPhone,
-  );
-
   async function file(kind: RoundKind, amount: number, withDays = false) {
     if (busy) return;
     setBusy(true);
     setError("");
     try {
-      await setDoc(
-        ref,
-        {
-          rounds: arrayUnion({
-            by: "contractor",
-            kind,
-            price: amount,
-            durationDays: withDays ? Number(days || 0) : 0,
-            note: clampRoundNote(note),
-            at: riyadhStamp(),
-          }),
-          negotiation:
-            kind === "accepted"
-              ? "agreed"
-              : kind === "declined"
-                ? "declined"
-                : "countered",
-          // Only on a move that names a number, and only from this side — the
-          // stored offer is the contractor's own.
-          ...(amount > 0 ? { price: amount } : {}),
-        },
-        { merge: true },
+      const done = await (await loadQuoteEngine()).respond(
+        { customerPhone, id: serviceDate, customerName: "", projectSummary: "", projectLocation: "" },
+        offer,
+        { kind, price: amount, durationDays: withDays ? Number(days || 0) : 0, note },
       );
-      // The customer is the side that now owes a reply — or the side whose
-      // number was just taken or refused. The three kinds map onto two events
-      // exactly as `fileQuoteRound` in `user_cubit.dart` maps them.
-      void notify(
-        customerPhone,
-        kind === "counter"
-          ? counterOfferProposed({
-              byName: offer.contractorName,
-              byPhone: offer.contractorPhone,
-              customerPhone,
-              serviceDate,
-              price: amount,
-            })
-          : counterOfferSettled({
-              accepted: kind === "accepted",
-              byName: offer.contractorName,
-              byPhone: offer.contractorPhone,
-              customerPhone,
-              serviceDate,
-            }),
-      );
-
+      if (!done.ok) {
+        setError(done.message);
+        return;
+      }
       setCountering(false);
       setNote("");
       onDone();
@@ -172,6 +126,13 @@ export function ContractorRoundActions({
               const n = Number(price || 0);
               if (!Number.isFinite(n) || n <= 0 || n > MAX_QUOTE_PRICE) {
                 setError("اكتب سعرًا صحيحًا بالأرقام");
+                return;
+              }
+              // The days held to D15's bound in the sheet's words, as the
+              // customer's counter holds them (CounterOfferForm, W-2o's N3).
+              const d = Number(days || 0);
+              if (!Number.isFinite(d) || d < 0 || d > MAX_QUOTE_DURATION_DAYS) {
+                setError("اكتب مدة صحيحة بالأيام");
                 return;
               }
               void file("counter", n, true);

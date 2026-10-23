@@ -178,7 +178,9 @@ describe("the new backend's profile save", () => {
       "GET /api/v1/places": [200, PLACES], "GET /api/v1/trades": [200, TRADES], "PATCH /api/v1/me": [200, { id: "a-1" }],
       "PUT /api/v1/me/services": [409, { error: { code: "conflict", reason: "not_a_contractor" } }],
     });
-    expect(await (await apiEngine()).save(draft({ contractor: true, services: ["كهرباء", "سباكة"] }))).toEqual({ ok: false, message: "حدث خطأ غير متوقع، برجاء المحاولة مرة أخرى" });
+    // The reason in the app's conflict table, as its apiMessage reads it (kApiConflictMessages' not_a_contractor, which the
+    // site's table gained with a contractor's own quote, W-2s); the generic line until then.
+    expect(await (await apiEngine()).save(draft({ contractor: true, services: ["كهرباء", "سباكة"] }))).toEqual({ ok: false, message: "هذه الخدمة للمقاولين فقط" });
     expect(writes(calls).map((c) => c.call)).toEqual(["PATCH /api/v1/me", "PUT /api/v1/me/services"]);
   });
 });

@@ -91,6 +91,12 @@ export const SIGN_IN_MESSAGES: Readonly<Record<string, string>> = {
   plan_unpaid: "ما زالت في خطة الدفع دفعات غير مسددة — يكتمل المشروع عند سداد آخر دفعة",
   plan_unaccepted: "لم يوافق المقاول بعد على خطة الدفع بصيغتها الحالية",
   blocked: "لا يمكن التواصل مع هذا الحساب",
+  // A contractor's own quote (D13, D14; W-2s), as the app's offer sheet reads the codes: a staged bid with one milestone
+  // twice, or more than twelve — the offer's twelve, which the plan's own words override for a plan (planMessages.ts) —
+  // and a quote taken back and filed again too often in a short while (0307's budget).
+  duplicate_stage: "تكررت إحدى مراحل العرض — راجع المراحل ثم أرسل مرة أخرى",
+  too_many_stages: "يمكن تقسيم العرض إلى 12 مرحلة كحد أقصى",
+  withdraw_limit: "سحبت هذا العرض وأعدته مرات كثيرة خلال وقت قصير — حاول لاحقاً",
 };
 
 /** The reasons a `conflict` carries on these routes. */
@@ -114,6 +120,12 @@ export const SIGN_IN_CONFLICTS: Readonly<Record<string, string>> = {
   quote_not_live: "لم يعد هذا العرض قائمًا لترتيب معاينة",
   nothing_proposed: "لا يوجد موعد معاينة مقترح للرد عليه",
   own_proposal: "لا يمكنك الرد على موعد اقترحته بنفسك",
+  // A contractor's own quote (W-2s): filed (D13) by an account that is no contractor, on the filer's own project, or
+  // re-filed after the customer hired on it; taken back (D14) once the customer has decided.
+  not_a_contractor: "هذه الخدمة للمقاولين فقط",
+  own_project: "لا يمكنك تقديم عرض على مشروعك",
+  already_approved: "قبل العميل عرضك، ولا يُعدَّل العرض بعد قبوله",
+  not_undecided: "لا يُسحب عرض بعد أن قرّر العميل فيه",
 };
 
 /**

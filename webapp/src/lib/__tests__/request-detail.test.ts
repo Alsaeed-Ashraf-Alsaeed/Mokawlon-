@@ -19,7 +19,7 @@ import type { PlaceCatalogue } from "../../../../backend/core/src/places.ts";
  */
 const DETAIL_KEYS = [
   "applicationsCount", "brief", "budget", "canonicalPath", "city", "customerName", "details",
-  "inspirationPhotos", "isUrgent", "place", "postedAt", "poster", "readiness", "sitePhotos", "status",
+  "inspirationPhotos", "isUrgent", "place", "postedAt", "poster", "quoteKey", "readiness", "sitePhotos", "status",
   "title", "trades", "views", "writeKey",
 ];
 
@@ -64,18 +64,33 @@ describe("the page's shape, from either database", () => {
   it("A POSTGRES PAGE CARRIES NO WRITE KEY, NO CUSTOMER NAME, NO MAPS LINK, NO REVIEW NOTE", () => {
     const pg = requestDetailFromCore(core(), names);
     expect([pg.writeKey, pg.customerName, pg.readiness]).toEqual([null, null, null]);
-    expect(JSON.stringify(pg)).not.toMatch(/SENTINEL|\+9665|01890a5d/);
-    // And the Firestore page still carries the key, which is what the widgets need.
+    // The project's id in one field alone (W-2s): what the offer form files against on the new backend — the id the
+    // board's API answers to anybody, and the address the page redirects from. Nowhere else in the view.
+    expect(pg.quoteKey).toBe("01890a5d-ac96-774b-bcce-b302099c0001");
+    expect(JSON.stringify({ ...pg, quoteKey: null })).not.toMatch(/SENTINEL|\+9665|01890a5d/);
+    // And the Firestore page still carries the key, which is what the widgets need — and no id.
     expect(detailFromRequest(request()).writeKey).toEqual({ customerPhone: PHONE, date: DATE });
+    expect(detailFromRequest(request()).quoteKey).toBeNull();
   });
 
   it("THE WIDGETS STAND OR FALL WITH THE WRITE KEY, and an offer needs an open request", () => {
     const fs = detailFromRequest(request());
-    expect(pageActions(fs)).toEqual({ countView: true, save: true, offer: true, report: true });
-    expect(pageActions(detailFromRequest(request({ status: "closed" }))))
+    expect(pageActions(fs, "firebase")).toEqual({ countView: true, save: true, offer: true, report: true });
+    expect(pageActions(detailFromRequest(request({ status: "closed" })), "firebase"))
       .toEqual({ countView: true, save: true, offer: false, report: true });
-    expect(pageActions(requestDetailFromCore(core(), names)))
+    expect(pageActions(requestDetailFromCore(core(), names), "firebase"))
       .toEqual({ countView: false, save: false, offer: false, report: false });
+  });
+
+  it("IN A BUILD FOR THE NEW BACKEND THE OFFER STANDS WITH THE PROJECT'S ID, and still needs an open request (W-2s)", () => {
+    expect(pageActions(requestDetailFromCore(core(), names), "api"))
+      .toEqual({ countView: false, save: false, offer: true, report: false });
+    for (const status of ["closed", "inProgress", "completed"] as const) {
+      expect(pageActions(requestDetailFromCore(core({ status }), names), "api").offer, status).toBe(false);
+    }
+    // A Firestore page has no id to file against there; its Firestore widgets are another batch's.
+    expect(pageActions(detailFromRequest(request()), "api"))
+      .toEqual({ countView: true, save: true, offer: false, report: true });
   });
 
   it("THE BRIEF IS THE CATALOGUE'S READING, never a walk of the stored answers", () => {

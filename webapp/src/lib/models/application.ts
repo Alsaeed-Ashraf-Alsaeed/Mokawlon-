@@ -148,6 +148,21 @@ export interface ProposedStage {
   note: string;
 }
 
+/**
+ * What is wrong with a staged bid's milestones, as the sentence the form shows — or null: the app's `stageProblem`
+ * (quote_form.dart), word for word. A milestone with no name reaches the customer as «مرحلة»; an amount or a duration
+ * past the whole quote's own bounds is refused by the API for the WHOLE save in a sentence that names no field. Said
+ * here, by name, before anything is sent (W-2s).
+ */
+export function stageProblem(stages: readonly ProposedStage[]): string | null {
+  for (const stage of stages) {
+    if (stage.title.trim() === "") return "اكتب اسمًا لكل مرحلة في عرضك";
+    if (stage.amount < 0 || stage.amount > MAX_QUOTE_PRICE) return "اكتب مبلغًا صحيحًا لكل مرحلة";
+    if (stage.durationDays < 0 || stage.durationDays > MAX_QUOTE_DURATION_DAYS) return "اكتب مدة صحيحة بالأيام لكل مرحلة";
+  }
+  return null;
+}
+
 export type RoundBy = "customer" | "contractor";
 /** Deliberately NOT a status: a round never touches `status`, which is what
  *  keeps the never-self-approve clause in `firestore.rules` exactly as

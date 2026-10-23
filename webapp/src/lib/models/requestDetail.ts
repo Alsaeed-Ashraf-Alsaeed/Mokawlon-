@@ -23,6 +23,13 @@
  *    support — a decision a test can reach, as `pageWidgets` is for properties.
  *  - `customerName`, which only the offer form uses, and which goes with the key.
  *
+ * ## What only a Postgres page carries
+ *
+ *  - `quoteKey`: the project's id, what the offer form files a quote against while visitors
+ *    sign in on the new backend (W-2s: D12–D14 by the project's address). The board's API
+ *    answers it to anybody (D1, D2), and the page's own address falls back to it when there is
+ *    no slug. `null` on Firestore.
+ *
  * ## What NEITHER carries
  *
  * The maps link and the coordinate. The page dropped them deliberately (a request's
@@ -67,6 +74,8 @@ export interface RequestDetailView {
   writeKey: { customerPhone: string; date: string } | null;
   /** Firestore only: shown to the contractor filling the offer form. */
   customerName: string | null;
+  /** Postgres only: the project's id, what the offer form files against on the new backend (W-2s). */
+  quoteKey: string | null;
   /**
    * The poster's first name on a Postgres row (0318; the owner, 29 September 2026), the one thing
    * of the customer it shows; `null` where there is none, and on a Firestore row, whose board is
@@ -81,9 +90,10 @@ export interface RequestBrief {
   sections: { title: string; rows: { label: string; value: string }[] }[];
 }
 
-/** Which of the page's Firestore-writing widgets a view can support. */
+/** Which of the page's writing widgets a view can support. */
 export interface PageActions {
-  /** Count this view, save it to a shortlist, offer a price, report it — all Firestore writes. */
+  /** Count this view, save it to a shortlist, offer a price, report it — Firestore writes, but for the offer in a build
+   *  for the new backend, which files it with the API. */
   countView: boolean;
   save: boolean;
   offer: boolean;
@@ -95,14 +105,16 @@ export interface PageActions {
  *
  * Every one of the four writes Firestore by `{customerPhone}/{date}`, so all four stand or
  * fall with the write key — and an open request is the only one that takes an offer, which
- * the Firestore page already said.
+ * the Firestore page already said. In a build for the new backend (`signIn` "api") the offer
+ * is the API's instead (W-2s), by the project's id, so it stands with `quoteKey`: a Firestore
+ * page there has no id to file against, and a Postgres page in a Firebase build no document.
  */
-export function pageActions(v: RequestDetailView): PageActions {
+export function pageActions(v: RequestDetailView, signIn: "api" | "firebase"): PageActions {
   const writable = v.writeKey !== null;
   return {
     countView: writable,
     save: writable,
-    offer: writable && v.status === "open",
+    offer: (signIn === "api" ? v.quoteKey !== null : writable) && v.status === "open",
     report: writable,
   };
 }
@@ -172,6 +184,7 @@ export function detailFromRequest(r: AskedServiceModel): RequestDetailView {
     readiness: requestCompleteness(r).readiness,
     writeKey: { customerPhone: r.customerPhone, date: r.date },
     customerName: given(r.customerName),
+    quoteKey: null,
     poster: null,
   };
 }
@@ -212,6 +225,7 @@ export function requestDetailFromCore(
     readiness: null,
     writeKey: null,
     customerName: null,
+    quoteKey: d.id,
     poster: d.posterFirstName || null,
   };
 }

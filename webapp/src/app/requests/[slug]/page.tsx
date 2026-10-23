@@ -7,6 +7,7 @@ import Image from "next/image";
 import { AppLink as Link } from "@/components/nav/AppLink";
 import { notFound, permanentRedirect } from "next/navigation";
 import { loadRequestPage } from "@/lib/data/requestPage";
+import { signInFrom } from "@/lib/auth/signInMode";
 import { STATUS_LABEL } from "@/lib/models/askedService";
 import { agoLabel } from "@/lib/models/time";
 import { metaDescription, pageActions, type RequestDetailView } from "@/lib/models/requestDetail";
@@ -92,7 +93,13 @@ export default async function RequestPage({ params }: Params) {
   const posted = agoLabel(request.postedAt);
   const open = request.status === "open";
   // Which of the page's Firestore-writing widgets this view can support (7b).
-  const actions = pageActions(request);
+  const signIn = signInFrom(process.env);
+  const actions = pageActions(request, signIn);
+  // What the offer form files against: the project's id on the new backend (W-2s), Firebase's number and date otherwise.
+  const offerAt =
+    signIn === "api"
+      ? { customerPhone: "", serviceDate: request.quoteKey ?? "" }
+      : { customerPhone: request.writeKey?.customerPhone ?? "", serviceDate: request.writeKey?.date ?? "" };
 
   // No structured data here on purpose. The nearest schema.org type is
   // `JobPosting`, which means employment — a salary, an employer, a hiring
@@ -284,7 +291,7 @@ export default async function RequestPage({ params }: Params) {
           */}
           <div className="panel mt-5 overflow-hidden">
             <div className="band-deep p-6">
-              {actions.offer && request.writeKey ? (
+              {actions.offer ? (
                 <>
                   <h2 className="text-h3 font-bold text-white">
                     تنفّذ هذا النوع من الأعمال؟
@@ -295,8 +302,8 @@ export default async function RequestPage({ params }: Params) {
                       the site could not create and left the bid-defaults panel
                       in /me/settings wired to nothing. */}
                   <OfferForm
-                    customerPhone={request.writeKey.customerPhone}
-                    serviceDate={request.writeKey.date}
+                    customerPhone={offerAt.customerPhone}
+                    serviceDate={offerAt.serviceDate}
                     customerName={request.customerName ?? ""}
                     projectSummary={request.details.slice(0, 140)}
                     projectLocation={request.city ?? ""}
