@@ -89,6 +89,15 @@ describe("Firebase's upload, fetched when it is asked for", () => {
   });
 });
 
+describe("the photos drawn and removed by position (the W-2j review's F1)", () => {
+  it("one address twice is two photos: each keyed and removed by its place in the list, never by its address", () => {
+    expect(picker).toContain("<li key={`${i}:${url}`} className=\"relative\">");
+    expect(picker).toContain("onClick={() => onChange(value.filter((_, j) => j !== i))}");
+    expect(picker).not.toContain("value.filter((u) => u !== url)");
+    expect(picker).not.toContain("key={url}");
+  });
+});
+
 describe("a failed upload's line", () => {
   it("the uploader's own sentence when it worded one, by its name as well as its class; anything else the picker's line", async () => {
     const { UploadRefused, UPLOAD_FAILED, uploadFailureLine } = await import("@/lib/uploadRefused");

@@ -1,16 +1,17 @@
 // منصة مقاولون — the new backend's property composer (W-2i), as the app's API build sends an ad
 // (mobile-app/lib/data/api/properties_writes.dart, photo_uploads.dart): each photo re-encoded at the app's three sizes
 // and put straight to the store (U1, the PUTs, U2), so the original never leaves the browser; the ad drafted as
-// propertyDraftToApi drafts it and sent to G7, born pending. The database tells the moderators itself (0298), so
-// nothing here rings them. A refused ad reads as the app's composer reads it: by its reason, else its code, in the
-// app's words, else the composer's own line; a refused photo as every photo path reads one (photoMessage).
+// propertyDraftToApi drafts it and sent to G7, born pending, or an edit to G8, back into review (W-2j). The database
+// tells the moderators itself (0298), so nothing here rings them. A refused ad reads as the app's composer reads it:
+// by its reason, else its code, in the app's words, else the composer's own line; a refused photo as every photo path
+// reads one (photoMessage).
 import { offerInfo, MAX_PROPERTY_IMAGES } from "@/lib/generated/propertySchema";
 import type { ApiError } from "@/lib/api/client";
 import { contactPhoneE164 } from "@/lib/api/contactPhone";
 import { mapsUrlOrEmpty } from "@/lib/api/mapsUrl";
 import { SIGN_IN_MESSAGES, photoMessage } from "@/lib/api/messages";
 import { placeIdsFor } from "@/lib/api/placeIds";
-import { postProperty } from "@/lib/api/properties";
+import { postProperty, putProperty } from "@/lib/api/properties";
 import { uploadPhoto } from "@/lib/api/uploads";
 import { ladderPhoto } from "@/lib/photoLadder";
 import { UploadRefused } from "@/lib/uploadRefused";
@@ -44,17 +45,21 @@ export function licenceDay(raw: string): string | null {
 type Drafted = { ok: true; body: Record<string, unknown> } | { ok: false; message: string };
 
 /**
- * The composer's fields as G7's body (`DRAFT_BODY`), as propertyDraftToApi drafts them: the type and the offer by
- * their keys, the city and the district by the catalogue's ids, the contact number in E.164 or none, a price of 0 as
- * none (unpriced), the licence's day alone, the maps link through the app's own filter, and every photo as the upload
- * behind it — a new ad holds nothing to keep. A «مطلوب» ad sends no photo and no licence. Refused here, before a
- * byte is sent: a photo with no upload behind it, a contact number no shape of a phone, and a city or a district the
- * catalogue does not know (the picker's names are the database's, so that is drift, not a choice to send no place).
+ * The composer's fields as G7's or G8's body (`DRAFT_BODY`), as propertyDraftToApi drafts them: the type and the offer
+ * by their keys, the city and the district by the catalogue's ids, the contact number in E.164 or none, a price of 0
+ * as none (unpriced), the licence's day alone, the maps link through the app's own filter, and the gallery — on a new
+ * ad every photo as the upload behind it (`uploadIds`: it holds nothing to keep); on an edit one ordered list, each
+ * photo by its upload, or kept by its address when the migration carried it over with none (`photos`, H4i; the app's
+ * editPhotosToApi). A «مطلوب» ad sends no photo and no licence. Refused here, before a byte is sent: a new ad's photo
+ * with no upload behind it, a contact number no shape of a phone, and a city or a district the catalogue does not
+ * know (the picker's names are the database's, so that is drift, not a choice to send no place).
  */
-export async function draftBody(f: PropertyFields, ids: typeof placeIdsFor = placeIdsFor): Promise<Drafted> {
+export async function draftBody(
+  f: PropertyFields, { edit = false, ids = placeIdsFor }: { edit?: boolean; ids?: typeof placeIdsFor } = {},
+): Promise<Drafted> {
   const isWanted = offerInfo(f.offer)?.group === "wanted";
   const photos = isWanted ? [] : f.photos.slice(0, MAX_PROPERTY_IMAGES);
-  if (photos.some((p) => !p.uploadId)) return { ok: false, message: composerMessage({ code: "photo_not_uploaded" }) };
+  if (!edit && photos.some((p) => !p.uploadId)) return { ok: false, message: composerMessage({ code: "photo_not_uploaded" }) };
   const contact = contactPhoneE164(f.contactPhone);
   if (f.contactPhone.trim() && !contact) return { ok: false, message: composerMessage({ code: "invalid_phone" }) };
   const place = await ids(f.city, f.district);
@@ -87,7 +92,9 @@ export async function draftBody(f: PropertyFields, ids: typeof placeIdsFor = pla
       hasDisputes: f.hasDisputes,
       rightsNotes: f.rightsNotes.trim(),
       specs: f.specs,
-      uploadIds: photos.map((p) => p.uploadId),
+      ...(edit
+        ? { photos: photos.map((p) => (p.uploadId ? { uploadId: p.uploadId } : { keep: p.url })) }
+        : { uploadIds: photos.map((p) => p.uploadId) }),
     },
   };
 }
@@ -108,10 +115,10 @@ export const apiPropertyEngine: PropertyEngine = {
     return sent.ok ? { ok: true } : { ok: false, message: composerMessage(sent.error) };
   },
 
-  // An edit on the new backend is the next batch's (W-2j): it keeps each photo by its upload or its address, which
-  // the page has to read first. Until then the composer is drawn with an ad to edit only in a Firebase build — the
-  // page refuses ?edit= on the new backend — so this is not reached.
-  async resubmit(): Promise<PropertySaveResult> {
-    return { ok: false, message: SEND_FAILED };
+  async resubmit(existing, fields): Promise<PropertySaveResult> {
+    const drafted = await draftBody(fields, { edit: true });
+    if (!drafted.ok) return drafted;
+    const sent = await putProperty(existing.id, drafted.body);
+    return sent.ok ? { ok: true } : { ok: false, message: composerMessage(sent.error) };
   },
 };

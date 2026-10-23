@@ -1,6 +1,6 @@
 // منصة مقاولون — the owner's writes to their own property ads on the new backend (W-2f), as the app's API build sends
 // them (mobile-app/lib/data/api/properties_writes.dart): the flags, pausing and resuming an ad and marking its deal,
-// the withdrawal, and a new ad (W-2i).
+// the withdrawal, a new ad (W-2i) and an edit (W-2j).
 import { apiPost, apiRequest, type ApiResult } from "./client";
 import type { PropertyDealStatus } from "@/lib/models/property";
 
@@ -30,4 +30,9 @@ export interface PublishedProperty {
 /** POST /properties (G7): a new ad, born pending, from the draft the composer's engine made (`DRAFT_BODY`). */
 export function postProperty(body: Record<string, unknown>, fetcher?: typeof fetch): Promise<ApiResult<PublishedProperty>> {
   return apiPost<PublishedProperty>("/properties", body, fetcher);
+}
+
+/** PUT /properties/:id (G8): the ad as it now stands, back into review; answers its new status. */
+export function putProperty(id: string, body: Record<string, unknown>, fetcher?: typeof fetch): Promise<ApiResult<{ id: string; status: string }>> {
+  return apiRequest<{ id: string; status: string }>("PUT", `/properties/${encodeURIComponent(id)}`, body, fetcher);
 }

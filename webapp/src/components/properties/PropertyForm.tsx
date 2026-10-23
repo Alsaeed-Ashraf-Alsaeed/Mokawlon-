@@ -35,6 +35,7 @@ import {
 import {
   ADVERTISER_ROLE_LABEL,
   isLicenceExpired,
+  licenceInputDay,
   PROPERTY_LIMITS,
   type AdvertiserRole,
   type Property,
@@ -59,12 +60,18 @@ export function PropertyForm({
   phone,
   owner,
   existing,
+  existingUploads,
 }: {
   /** The advertiser's own number: the contact field's placeholder, which an empty field stands for. */
   phone: string;
   /** Firebase's snapshot of the advertiser, written into the ad; none on the new backend, which knows them. */
   owner: PropertyOwner | null;
   existing?: Property;
+  /**
+   * On the new backend, the upload behind each of the edited ad's photos, by its address: an edit sends each photo
+   * by its upload, or keeps one the migration carried over by its address alone (W-2j). None in Firebase's.
+   */
+  existingUploads?: Readonly<Record<string, string>>;
 }) {
   const router = useRouter();
   const freshLicence = existing ? isLicenceExpired(existing) : false;
@@ -92,7 +99,7 @@ export function PropertyForm({
   const [images, setImages] = useState<string[]>(existing?.images ?? []);
   // The upload behind each photo sent since the form opened, by its address: the new backend takes the upload, never
   // an address from a client (0235). Firebase's photos have none.
-  const uploads = useRef(new Map<string, string>());
+  const uploads = useRef(new Map<string, string>(Object.entries(existingUploads ?? {})));
   const [title, setTitle] = useState(existing?.title ?? "");
   const [description, setDescription] = useState(existing?.description ?? "");
   const [role, setRole] = useState<AdvertiserRole>(existing?.advertiserRole ?? "owner");
@@ -102,8 +109,7 @@ export function PropertyForm({
   );
   const [adLicenseExpiry, setAdLicenseExpiry] = useState(() => {
     if (freshLicence || !existing?.adLicenseExpiry) return "";
-    const d = new Date(existing.adLicenseExpiry.replace(" ", "T"));
-    return Number.isNaN(d.getTime()) ? "" : d.toISOString().slice(0, 10);
+    return licenceInputDay(existing.adLicenseExpiry);
   });
   const [falLicense, setFalLicense] = useState(existing?.falLicenseNumber ?? "");
   const [extraLicense, setExtraLicense] = useState(existing?.extraLicenseNumber ?? "");

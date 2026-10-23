@@ -331,6 +331,20 @@ export function ownerStatusOf(p: Property, now = Date.now()): OwnerStatus {
 }
 
 /**
+ * The day the composer's date input shows for a stored licence expiry (W-2j): the day the value starts with, as it was
+ * written — the site's Firebase stamp («2027-03-01 12:00:00.000000»), the app's (the picker's local midnight through
+ * Dart's toString, «2027-03-01 00:00:00.000») and the new backend's day read as Riyadh's midnight
+ * («2027-03-01T00:00:00+03:00») alike — and, for any other shape, the day of the instant it names, as before. Read
+ * through UTC, a midnight east of UTC was the day before, and an edit would have moved the licence back a day.
+ */
+export function licenceInputDay(stored: string): string {
+  const day = /^\d{4}-\d{2}-\d{2}/.exec(stored.trim())?.[0];
+  if (day) return day;
+  const d = new Date(stored.replace(" ", "T"));
+  return Number.isNaN(d.getTime()) ? "" : d.toISOString().slice(0, 10);
+}
+
+/**
  * Whether the REGA licence has lapsed.
  *
  * Errs CLOSED, unlike the listing's own expiry: an unproven licence is no

@@ -1,7 +1,8 @@
-// منصة مقاولون — the property composer (/me/properties/new) on the new backend (W-2i): the new backend's engine (the
-// draft as the app's API build makes it, its photos through the store, its refusals in the app's composer's words),
-// Firebase's write moved out of the form word for word, the choice between them, the form asking only its engine, the
-// page's two branches, and what a build for the new backend downloads with the form.
+// منصة مقاولون — the property composer (/me/properties/new) on the new backend (W-2i, and its edit, W-2j): the new
+// backend's engine (the draft as the app's API build makes it, its photos through the store, its refusals in the app's
+// composer's words, an edit's photos kept or sent by their uploads), Firebase's write moved out of the form word for
+// word, the choice between them, the form asking only its engine, the page's branches, and what a build for the new
+// backend downloads with the form.
 import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -39,9 +40,23 @@ const pipe = vi.hoisted(() => ({ ladder: null as unknown, upload: null as unknow
 vi.mock("@/lib/photoLadder", () => ({ ladderPhoto: async () => pipe.ladder }));
 vi.mock("@/lib/api/uploads", () => ({ uploadPhoto: async (p: unknown) => (pipe.sent.push(p), pipe.upload) }));
 // The page's server reads, stood in, each recording that it was asked; redirect ends the render as Next's does.
-const server = vi.hoisted(() => ({ mode: "api" as "api" | "firebase", me: null as unknown, asked: [] as string[] }));
+const server = vi.hoisted(() => ({
+  mode: "api" as "api" | "firebase", me: null as unknown, asked: [] as string[],
+  // The visitor's transaction (asVisitor), stood in: it runs the page's read against `answer`, which answers each of
+  // core's statements as the database would; null is nobody signed in.
+  visitor: true, statements: [] as Array<{ text: string; values?: unknown[] }>,
+  answer: (_text: string, _values?: unknown[]): unknown[] => [],
+}));
 vi.mock("@/lib/auth/signInMode", () => ({ signInFrom: () => server.mode }));
-vi.mock("@/lib/auth/account", () => ({ currentMe: async () => (server.asked.push("currentMe"), server.me) }));
+vi.mock("@/lib/auth/account", () => ({
+  currentMe: async () => (server.asked.push("currentMe"), server.me),
+  asVisitor: async (read: (tx: unknown) => Promise<unknown>) => {
+    server.asked.push("asVisitor");
+    if (!server.visitor) return null;
+    const tx = { query: async (text: string, values?: unknown[]) => (server.statements.push({ text, values }), { rows: server.answer(text, values) }) };
+    return { value: await read(tx) };
+  },
+}));
 vi.mock("@/lib/auth/server", () => ({ currentPhone: async () => (server.asked.push("currentPhone"), null) }));
 vi.mock("@/lib/data/contractors", () => ({ getContractor: async () => (server.asked.push("getContractor"), null) }));
 vi.mock("@/lib/data/properties", () => ({ getProperty: async () => (server.asked.push("getProperty"), null) }));
@@ -116,7 +131,7 @@ const BODY = {
 
 beforeEach(async () => {
   store.writes.length = 0; store.notified.length = 0; store.uploaded.length = 0; store.fail = null;
-  pipe.sent.length = 0; server.asked.length = 0;
+  pipe.sent.length = 0; server.asked.length = 0; server.visitor = true; server.statements.length = 0; server.answer = () => [];
   (await import("@/lib/api/placeIds")).forgetPlaceIds();
 });
 afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); vi.useRealTimers(); });
@@ -136,6 +151,11 @@ describe("the new backend's draft, as the app's API build makes it", () => {
     // CONTROL: the reading found the schema's two dozen.
     expect(keys).toHaveLength(24);
     expect(Object.keys(BODY).sort()).toEqual(keys.filter((k) => k !== "photos").sort());
+    // An edit names the same, with the ordered `photos` in place of `uploadIds`.
+    api({ "GET /api/v1/places": [200, CATALOGUE] });
+    const { draftBody } = await import("@/components/properties/apiPropertyEngine");
+    const edited = await draftBody(FIELDS, { edit: true });
+    expect(edited.ok && Object.keys(edited.body).sort()).toEqual(keys.filter((k) => k !== "uploadIds").sort());
   });
 
   it("a price of none or 0 is none (unpriced), no area is 0, no district is none, a link no maps host is empty", async () => {
@@ -222,6 +242,17 @@ describe("the number and the day, rule for rule the app's", () => {
     for (const raw of ["", "2027-13-45", "2027-02-29", "01/03/2027"]) expect(licenceDay(raw), raw).toBeNull();
   });
 
+  it("licenceInputDay: the day a stored expiry starts with, as written; the instant's day for any other shape (W-2j)", async () => {
+    const { licenceInputDay } = await import("@/lib/models/property");
+    // Read through UTC, Riyadh's midnight was the day before: an edit would have moved the licence back a day.
+    expect(licenceInputDay("2027-03-01T00:00:00+03:00")).toBe("2027-03-01");
+    expect(licenceInputDay("2027-03-01 12:00:00.000000")).toBe("2027-03-01");
+    expect(licenceInputDay(" 2027-03-01 ")).toBe("2027-03-01");
+    // Any other shape reads as before, the day of the instant it names in UTC (an expanded year, here).
+    expect(licenceInputDay("+002027-03-01T12:00:00Z")).toBe("2027-03-01");
+    for (const raw of ["", "قريباً"]) expect(licenceInputDay(raw), raw).toBe("");
+  });
+
   it("mapsUrlOrEmpty: the app's hosts and paths, as typed and trimmed, 500 characters at most", async () => {
     const { mapsUrlOrEmpty } = await import("@/lib/api/mapsUrl");
     for (const ok of ["https://maps.app.goo.gl/abc", "http://maps.google.com/?q=1", "https://maps.apple.com/?ll=1,2", "https://www.google.com/maps/place/x", "https://google.com/maps", "https://goo.gl/maps/abc"]) {
@@ -261,12 +292,33 @@ describe("the new backend's engine", () => {
     expect(await apiPropertyEngine.publish(FIELDS, null)).toEqual({ ok: false, message: "يلزم توثيق الهوية عبر نفاذ لنشر الإعلانات العقارية" });
   });
 
-  it("a draft refused before sending sends nothing; an edit is not this batch's and sends nothing either", async () => {
+  it("a draft refused before sending sends nothing", async () => {
     const calls = api({ "GET /api/v1/places": [200, CATALOGUE] });
-    const { apiPropertyEngine, SEND_FAILED } = await import("@/components/properties/apiPropertyEngine");
+    const { apiPropertyEngine } = await import("@/components/properties/apiPropertyEngine");
     expect(await apiPropertyEngine.publish({ ...FIELDS, contactPhone: "اتصل بي" }, null)).toEqual({ ok: false, message: "رقم الهاتف غير صحيح" });
-    expect(await apiPropertyEngine.resubmit({ id: "p-1" } as never, FIELDS, null)).toEqual({ ok: false, message: SEND_FAILED });
+    expect(await apiPropertyEngine.resubmit({ id: "p-1" } as never, { ...FIELDS, city: "مدينة لا توجد" }, null))
+      .toEqual({ ok: false, message: "المدينة غير معروفة، اختر مدينة من القائمة" });
     expect(calls.filter((c) => !c.call.startsWith("GET /api/v1/places"))).toEqual([]);
+  });
+
+  it("an edit: G8 with the ad as it now stands, each photo by its upload or kept by its address, in the form's order (W-2j)", async () => {
+    const kept = "https://firebasestorage.googleapis.com/v0/b/x/o/legacy.jpg";
+    const calls = api({ "GET /api/v1/places": [200, CATALOGUE], "PUT /api/v1/properties/p-1": [200, { id: "p-1", status: "pending" }] });
+    const { apiPropertyEngine } = await import("@/components/properties/apiPropertyEngine");
+    const fields = { ...FIELDS, photos: [photo(1), { url: kept, uploadId: null }, photo(3)] };
+    expect(await apiPropertyEngine.resubmit({ id: "p-1" } as never, fields, null)).toEqual({ ok: true });
+    const { uploadIds: _none, ...rest } = BODY;
+    expect(calls).toEqual([{ call: "GET /api/v1/places" }, {
+      call: "PUT /api/v1/properties/p-1",
+      body: { ...rest, photos: [{ uploadId: "u-1" }, { keep: kept }, { uploadId: "u-3" }] },
+    }]);
+    for (const [reason, sentence] of [
+      ["photo_gone", "إحدى الصور لم تعد محفوظة كما كانت — أغلق النموذج وافتحه من جديد ثم احفظ"],
+      ["photo_has_upload", "تغيّرت الصور منذ فتحت النموذج — أغلقه وافتحه من جديد ثم احفظ"],
+    ]) {
+      api({ "GET /api/v1/places": [200, CATALOGUE], "PUT /api/v1/properties/p-1": [409, { error: { code: "conflict", reason, field: "photos" } }] });
+      expect(await apiPropertyEngine.resubmit({ id: "p-1" } as never, fields, null), reason).toEqual({ ok: false, message: sentence });
+    }
   });
 
   it("a photo: re-encoded, put to the store, its address and its upload; a refusal thrown in the app's words", async () => {
@@ -381,12 +433,14 @@ describe("the form", () => {
 
   it("asks only its engine: a photo through it, the upload kept beside its address; a save through it, the list only when done", () => {
     expect(form).not.toMatch(/firebase\/firestore|@\/lib\/firebase\/client|notifyMany|MODERATOR_PHONES|setDoc|updateDoc/);
-    expect(form).toContain("const uploads = useRef(new Map<string, string>());");
     expect(form).toMatch(/const engine = await loadPropertyEngine\(\);\s+const sent = await engine\.upload\(file\);\s+if \(sent\.uploadId\) uploads\.current\.set\(sent\.url, sent\.uploadId\);/);
     expect(form).toContain("photos: images.map((url) => ({ url, uploadId: uploads.current.get(url) ?? null })),");
     expect(form).toMatch(/const done = existing\s+\? await engine\.resubmit\(existing, fields, owner\)\s+: await engine\.publish\(fields, owner\);/);
     expect(form).toMatch(/if \(done\.ok\) \{\s+router\.replace\("\/me\/properties"\);\s+return;\s+\}\s+setError\(done\.message\);/);
     expect(form).toContain("upload={pickPhoto}");
+    // An edit's photos start with the uploads behind them (W-2j), and its licence's day is read as written.
+    expect(form).toContain("const uploads = useRef(new Map<string, string>(Object.entries(existingUploads ?? {})));");
+    expect(form).toMatch(/if \(freshLicence \|\| !existing\?\.adLicenseExpiry\) return "";\s+return licenceInputDay\(existing\.adLicenseExpiry\);/);
   });
 
   it("reaches no Firebase package in a build for the new backend, with the page or by what a photo or a save fetches", () => {
@@ -423,7 +477,7 @@ describe("the page, run with its server reads stood in", () => {
     const { PropertyForm } = await import("@/components/properties/PropertyForm");
     const { NafathBanner } = await import("@/components/me/NafathNotice");
     const page = await run("api", ME);
-    expect(all(page, PropertyForm).map((e) => e.props)).toEqual([{ phone: "+966590008020", owner: null, existing: undefined }]);
+    expect(all(page, PropertyForm).map((e) => e.props)).toEqual([{ phone: "+966590008020", owner: null, existing: undefined, existingUploads: undefined }]);
     expect(all(page, NafathBanner).map((e) => e.props)).toEqual([{ verified: false, gate: { requiredForPublishers: false } }]);
     expect(server.asked).toEqual(["currentMe"]);
   });
@@ -438,11 +492,98 @@ describe("the page, run with its server reads stood in", () => {
     expect(all(verified, PropertyForm)).toHaveLength(1);
   });
 
-  it("on the new backend nobody signed in, with ?edit= too, goes to sign in; a signed-in ?edit= fails by name, the edit being W-2j's", async () => {
+  it("on the new backend nobody signed in, with ?edit= too, goes to sign in", async () => {
     await expect(run("api", null)).rejects.toThrow("NEXT_REDIRECT /login?next=%2Fme%2Fproperties%2Fnew");
-    await expect(run("api", null, "p-1")).rejects.toThrow("NEXT_REDIRECT /login?next=%2Fme%2Fproperties%2Fnew");
-    await expect(run("api", ME, "p-1")).rejects.toThrow("/me/properties/new?edit= is not wired to the new backend yet (W-2j)");
-    expect(server.asked.filter((a) => !a.startsWith("currentMe") && !a.startsWith("redirect"))).toEqual([]);
+    server.visitor = false;
+    await expect(run("api", ME, "01a166ce-1795-78d1-bffa-4be68e098eb7")).rejects.toThrow("NEXT_REDIRECT /login?next=%2Fme%2Fproperties%2Fnew");
+    expect(server.asked).toEqual(["currentMe", "redirect /login?next=%2Fme%2Fproperties%2Fnew", "asVisitor", "redirect /login?next=%2Fme%2Fproperties%2Fnew"]);
+  });
+
+  /** The database's answers to core's statements for A and one of A's ads: two photos with uploads, one kept by address. */
+  const KEPT = "https://firebasestorage.googleapis.com/v0/b/x/o/legacy.jpg";
+  function database(mine: boolean) {
+    server.answer = (text) => {
+      if (text.includes("FROM accounts a")) return [{ id: "acc-a", phone: "+966590008020", name: "حساب تجربة", nafath: true, has_profile: false, verification_status: "none" }];
+      if (text.includes("FROM app_config")) return [{ required: true }];
+      if (text.includes("FROM properties p")) {
+        return mine ? [{
+          id: "01a166ce-1795-78d1-bffa-4be68e098eb7", slug: "شقة-p1", status: "rejected", review_note: "الصور غير واضحة", deal_status: "available", is_active: true,
+          owner_visible: true, posted_at: "2026-10-01T09:00:00Z", expires_at: "2026-12-01T09:00:00Z", licence_lapsed: false,
+          title: "شقة للاختبار", description: "وصف شقة للاختبار يكفي عشرين حرفاً", property_type: "apartment", offer_type: "sale",
+          offer_group: "sale", advertiser_role: "broker", contact_phone: "+966590008020", city_id: 10, district_id: 100,
+          lng: 46.6, lat: 24.7, location_url: "", national_address: "", area: "150", price: null, price_negotiable: true,
+          ad_license_number: "LIC-77", ad_license_expiry: "2027-03-01", fal_license_number: "FAL-12", extra_license_number: "",
+          has_disputes: false, rights_notes: "", specs: { rooms: 3 },
+          // The migrated address twice, as the ETL loads a Firestore ad whose images repeat one (the W-2j review's F1).
+          photos: [{ uploadId: "u-1", url: photo(1).url }, { uploadId: null, url: KEPT }, { uploadId: "u-3", url: photo(3).url }, { uploadId: null, url: KEPT }],
+        }] : [];
+      }
+      if (text.includes("FROM regions")) return [{ id: 1, name_ar: "منطقة الرياض" }];
+      if (text.includes("FROM cities")) return [{ id: 10, name_ar: "الرياض", region_id: 1, is_region: false }];
+      if (text.includes("FROM districts")) return [{ id: 100, city_id: 10, name_ar: "العليا" }];
+      return [];
+    };
+  }
+
+  it("on the new backend with ?edit=: the visitor's own ad, as its owner, in one transaction, its place by name and each photo's upload (W-2j)", async () => {
+    const { PropertyForm } = await import("@/components/properties/PropertyForm");
+    database(true);
+    const page = await run("api", ME, "01a166ce-1795-78d1-bffa-4be68e098eb7");
+    const [form] = all(page, PropertyForm).map((e) => e.props as { phone: string; owner: unknown; existing: Record<string, unknown>; existingUploads: unknown });
+    expect(form.phone).toBe("+966590008020");
+    expect(form.owner).toBeNull();
+    expect(form.existing).toMatchObject({
+      id: "01a166ce-1795-78d1-bffa-4be68e098eb7", title: "شقة للاختبار", propertyType: "apartment", offerType: "sale", advertiserRole: "broker",
+      contactPhone: "+966590008020", city: "الرياض", district: "العليا", lat: 24.7, lng: 46.6, area: 150, price: 0,
+      priceNegotiable: true, images: [photo(1).url, KEPT, photo(3).url], specs: { rooms: 3 }, adLicenseNumber: "LIC-77",
+      adLicenseExpiry: "2027-03-01T00:00:00+03:00", falLicenseNumber: "FAL-12", status: "rejected", reviewNote: "الصور غير واضحة",
+      ownerPhone: "+966590008020",
+    });
+    expect(form.existingUploads).toEqual({ [photo(1).url]: "u-1", [photo(3).url]: "u-3" });
+    // The edit is not blocked by نفاذ (a create-only rule), and the visitor here is verified besides.
+    expect(server.asked).toEqual(["asVisitor"]);
+    const props = server.statements.find((s) => s.text.includes("FROM properties p"));
+    expect(props?.text).toContain("p.owner_id = app_account_id()");
+    expect(props?.values).toEqual(["01a166ce-1795-78d1-bffa-4be68e098eb7"]);
+  });
+
+  it("on the new backend, ?edit= that is no ad's id — a Firebase-era link, a mistyped one, a repeated one — opens a new ad, nothing bound (the W-2j review's F2)", async () => {
+    const { PropertyForm } = await import("@/components/properties/PropertyForm");
+    database(true);
+    for (const edit of ["p-2", "abc", "kQ3xVb9TzR2mN8pL4wYs", "01a166ce-1795-78d1-bffa-4be68e098eb"]) {
+      server.asked.length = 0;
+      server.statements.length = 0;
+      const page = await run("api", { ...ME, gate: { requiredForPublishers: false } }, edit);
+      expect(all(page, PropertyForm).map((e) => e.props), edit).toEqual([{ phone: "+966590008020", owner: null, existing: undefined, existingUploads: undefined }]);
+      expect(server.asked, edit).toEqual(["currentMe"]);
+      expect(server.statements, edit).toEqual([]);
+    }
+    // A repeated ?edit= (an array) is taken as none, in either build.
+    server.asked.length = 0;
+    server.mode = "api";
+    server.me = { ...ME, gate: { requiredForPublishers: false } };
+    const { default: NewPropertyPage } = await import("@/app/me/properties/new/page");
+    const page = await NewPropertyPage({ searchParams: Promise.resolve({ edit: ["01a166ce-1795-78d1-bffa-4be68e098eb7", "x"] }) });
+    expect(all(page, PropertyForm).map((e) => (e.props as { existing?: unknown }).existing)).toEqual([undefined]);
+    expect(server.asked).toEqual(["currentMe"]);
+  });
+
+  it("a migrated photo's repeats once, as the app's edit read takes them; a photo with an upload always (photosOnce)", async () => {
+    const { photosOnce } = await import("@/lib/data/myPropertyDetail");
+    const a = { uploadId: null, url: "https://x/a.jpg" }, b = { uploadId: null, url: "https://x/b.jpg" };
+    const u1 = { uploadId: "u-1", url: "https://x/a.jpg" }, u2 = { uploadId: "u-2", url: "https://x/a.jpg" };
+    expect(photosOnce([a, b, a, b, a])).toEqual([a, b]);
+    // An address-only photo is not dropped for an upload's address, nor an upload for anything (the app's rule).
+    expect(photosOnce([u1, a, u2, a])).toEqual([u1, a, u2]);
+    expect(photosOnce([])).toEqual([]);
+  });
+
+  it("on the new backend, ?edit= of an ad that is not the visitor's opens the composer as a new ad, as Firebase's page does", async () => {
+    const { PropertyForm } = await import("@/components/properties/PropertyForm");
+    database(false);
+    const page = await run("api", { ...ME, gate: { requiredForPublishers: false } }, "01a166ce-17a4-7e77-8742-d966cd121081");
+    expect(all(page, PropertyForm).map((e) => e.props)).toEqual([{ phone: "+966590008020", owner: null, existing: undefined, existingUploads: {} }]);
+    expect(server.statements.some((s) => s.text.includes("FROM cities"))).toBe(false);
   });
 
   it("a Firebase build asks Firebase's sign-in and never the new backend", async () => {

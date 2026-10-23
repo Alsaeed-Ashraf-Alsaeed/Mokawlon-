@@ -91,7 +91,9 @@ export function ImagePicker({
       {value.length > 0 && (
         <ul className="flex flex-wrap gap-2">
           {value.map((url, i) => (
-            <li key={url} className="relative">
+            // By position, not by address: a list may hold one address twice (a migrated ad's repeat), and a key or a
+            // removal by address treats the two as one (the W-2j review's F1).
+            <li key={`${i}:${url}`} className="relative">
               {/* A Storage download URL, not a known host, so `next/image`
                   would need every bucket in `remotePatterns`. A plain <img> is
                   correct here and the file is already downscaled on upload. */}
@@ -104,7 +106,7 @@ export function ImagePicker({
               />
               <button
                 type="button"
-                onClick={() => onChange(value.filter((u) => u !== url))}
+                onClick={() => onChange(value.filter((_, j) => j !== i))}
                 aria-label={`حذف صورة ${i + 1}`}
                 className="absolute -top-1.5 -left-1.5 grid size-6 place-items-center rounded-full bg-ink text-white shadow"
               >

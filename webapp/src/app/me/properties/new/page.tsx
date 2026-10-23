@@ -3,12 +3,18 @@
 // المؤلف: السيد بدير
 import { redirect } from "next/navigation";
 import { currentPhone } from "@/lib/auth/server";
-import { currentMe } from "@/lib/auth/account";
+import { asVisitor, currentMe } from "@/lib/auth/account";
 import { signInFrom } from "@/lib/auth/signInMode";
 import { getContractor } from "@/lib/data/contractors";
 import { getProperty } from "@/lib/data/properties";
 import { adminDb } from "@/lib/firebase/admin";
 import type { Property } from "@/lib/models/property";
+import { photosOnce, propertyFromMine } from "@/lib/data/myPropertyDetail";
+import { UUID_PATTERN } from "../../../../../../backend/core/src/ids.ts";
+import { readMe } from "../../../../../../backend/core/src/me.ts";
+import { nafathGate } from "../../../../../../backend/core/src/nafath.ts";
+import { placeCatalogue, placeNamesOf } from "../../../../../../backend/core/src/places.ts";
+import { myProperty } from "../../../../../../backend/core/src/property-write.ts";
 import { MeShell } from "@/components/me/MeShell";
 import { PropertyForm } from "@/components/properties/PropertyForm";
 import type { PropertyOwner } from "@/components/properties/propertyEngine";
@@ -17,7 +23,10 @@ import { GATE_OFF, badgeFrom, gateFrom, type NafathGate } from "@/lib/nafath";
 
 export const dynamic = "force-dynamic";
 
-type Search = Promise<{ edit?: string }>;
+type Search = Promise<{ edit?: string | string[] }>;
+
+/** An ad's id as the API takes one (core's UUID_PATTERN, which G8 and GET /me/properties/:id check before their query). */
+const AN_ID = new RegExp(UUID_PATTERN);
 
 /** What the composer is drawn with, from whichever sign-in this build runs. */
 interface Composer {
@@ -26,6 +35,8 @@ interface Composer {
   /** Firebase's snapshot of the advertiser, written into the ad; none on the new backend. */
   owner: PropertyOwner | null;
   existing: Property | null;
+  /** On the new backend, the upload behind each of the edited ad's photos, by its address. */
+  existingUploads?: Record<string, string>;
   nafathVerified: boolean;
   nafathGate: NafathGate;
 }
@@ -76,23 +87,43 @@ async function firebaseComposer(edit: string | undefined): Promise<Composer | nu
 
 /**
  * The same on the new backend (W-2i): the account and the نفاذ gate in one read as the signed-in visitor
- * (`currentMe`, W-2a). The API knows the advertiser by the sign-in, so nothing is snapshotted. An edit is the next
- * batch's (W-2j, which reads the ad as its owner first): until then `?edit=` fails by name, as every page here did
- * before it was wired — after the sign-in is checked, so a visitor who has none is still sent to sign in.
+ * (`currentMe`, W-2a). The API knows the advertiser by the sign-in, so nothing is snapshotted. With `?edit=` (W-2j),
+ * the ad as its owner too, in the same transaction: an ad that is not the visitor's — someone else's, withdrawn, none
+ * — reads as none, and the composer opens as a new one, as Firebase's page does.
  */
 async function apiComposer(edit: string | undefined): Promise<Composer | null> {
-  const found = await currentMe();
-  if (!found) return null;
-  if (edit) {
-    throw new Error("/me/properties/new?edit= is not wired to the new backend yet (W-2j): the composer edits an ad only in a Firebase build");
+  // Anything that is not an ad's id — a Firebase-era edit link's twenty characters, a mistyped address — names no ad of
+  // the visitor's, and reads as none, as an ad that is another's does: the composer opens as a new one. Bound unchecked,
+  // Postgres would refuse it inside the transaction and the page would fail (the W-2j review's F2).
+  if (!edit || !AN_ID.test(edit)) {
+    const found = await currentMe();
+    if (!found) return null;
+    return {
+      // An account need not hold a number (readMe's phone may be none): the field's placeholder is then empty.
+      phone: found.me.phone ?? "",
+      owner: null,
+      existing: null,
+      nafathVerified: found.me.nafathVerified,
+      nafathGate: found.gate,
+    };
   }
+  const found = await asVisitor(async (tx) => {
+    const me = await readMe(tx);
+    const gate = await nafathGate(tx);
+    const mine = await myProperty(tx, edit);
+    const place = mine ? placeNamesOf(await placeCatalogue(tx), mine) : null;
+    return { me, gate, mine, place };
+  });
+  if (!found?.value.me) return null;
+  const { me, gate, mine, place } = found.value;
+  const phone = me.phone ?? "";
   return {
-    // An account need not hold a number (readMe's phone may be none): the field's placeholder is then empty.
-    phone: found.me.phone ?? "",
+    phone,
     owner: null,
-    existing: null,
-    nafathVerified: found.me.nafathVerified,
-    nafathGate: found.gate,
+    existing: mine && place ? propertyFromMine(mine, place, phone) : null,
+    existingUploads: Object.fromEntries(photosOnce(mine?.photos ?? []).flatMap((p) => (p.uploadId ? [[p.url, p.uploadId]] : []))),
+    nafathVerified: me.nafathVerified,
+    nafathGate: gate,
   };
 }
 
@@ -101,10 +132,12 @@ export default async function NewPropertyPage({
 }: {
   searchParams: Search;
 }) {
-  const { edit } = await searchParams;
+  // Taken as one string or not at all: a repeated ?edit= names no one ad.
+  const { edit: raw } = await searchParams;
+  const edit = typeof raw === "string" ? raw : undefined;
   const composer = signInFrom(process.env) === "api" ? await apiComposer(edit) : await firebaseComposer(edit);
   if (!composer) redirect("/login?next=%2Fme%2Fproperties%2Fnew");
-  const { phone, owner, existing, nafathVerified, nafathGate } = composer;
+  const { phone, owner, existing, existingUploads, nafathVerified, nafathGate } = composer;
 
   // Refused before the form is drawn, and refused again by `firestore.rules`
   // for anyone who skips the page. This check is courtesy; that one is the
@@ -137,6 +170,7 @@ export default async function NewPropertyPage({
           phone={phone}
           owner={owner}
           existing={existing ?? undefined}
+          existingUploads={existingUploads}
         />
         </>
         )}

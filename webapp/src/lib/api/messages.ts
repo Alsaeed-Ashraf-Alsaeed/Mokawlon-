@@ -67,6 +67,10 @@ export const SIGN_IN_MESSAGES: Readonly<Record<string, string>> = {
   offer_not_for_type: "نوع العرض لا يناسب نوع العقار المختار",
   unknown_city: "المدينة غير معروفة، اختر مدينة من القائمة",
   nafath_required: "يلزم توثيق الهوية عبر نفاذ لنشر الإعلانات العقارية",
+  // An edit's two (G8, W-2j): a photo the form kept by address that the ad no longer holds that way, and one sent by
+  // address that has an upload behind it — both «close the form and open it again».
+  photo_gone: "إحدى الصور لم تعد محفوظة كما كانت — أغلق النموذج وافتحه من جديد ثم احفظ",
+  photo_has_upload: "تغيّرت الصور منذ فتحت النموذج — أغلقه وافتحه من جديد ثم احفظ",
 };
 
 /** The reasons a `conflict` carries on these routes. */
