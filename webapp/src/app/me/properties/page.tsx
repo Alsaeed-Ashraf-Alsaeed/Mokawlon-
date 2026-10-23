@@ -4,13 +4,17 @@
 import { AppLink as Link } from "@/components/nav/AppLink";
 import { redirect } from "next/navigation";
 import { currentPhone } from "@/lib/auth/server";
+import { asVisitor } from "@/lib/auth/account";
+import { signInFrom } from "@/lib/auth/signInMode";
 import { myProperties } from "@/lib/data/properties";
+import { myProperties as myPropertiesOnTheNewBackend } from "../../../../../backend/core/src/property-write.ts";
 import { PropertyCard } from "@/components/PropertyCard";
 import { cardFromProperty } from "@/lib/models/propertyCard";
 import { MeShell, Empty } from "@/components/me/MeShell";
 import { MyPropertyActions } from "@/components/properties/MyPropertyActions";
 import { Notice } from "@/components/me/Notice";
-import { isLicenceExpired, ownerStatusOf, PROPERTY_STATUS_LABEL } from "@/lib/models/property";
+import { isLicenceExpired, ownerStatusOf, propertyFromJson, PROPERTY_STATUS_LABEL, type Property } from "@/lib/models/property";
+import type { MyPropertyRow } from "@/components/properties/myPropertyEngine";
 
 export const dynamic = "force-dynamic";
 
@@ -21,11 +25,54 @@ export const dynamic = "force-dynamic";
  * warning, because a listing that quietly stopped showing reads as the app
  * having eaten it.
  */
-export default async function MyPropertiesPage() {
-  const phone = await currentPhone();
-  if (!phone) redirect("/login?next=%2Fme%2Fproperties");
+/** One of the owner's ads, from whichever sign-in this build runs: the ad, where its card links, and its view count. */
+interface Mine {
+  property: Property;
+  href: string;
+  views: number | null;
+}
 
-  const properties = await myProperties(phone);
+async function firebaseMine(): Promise<Mine[] | null> {
+  const phone = await currentPhone();
+  if (!phone) return null;
+  return (await myProperties(phone)).map((p) => ({ property: p, href: cardFromProperty(p).href, views: p.views }));
+}
+
+/**
+ * The same on the new backend (W-2f): the owner's ads in every status, newest first, read as the signed-in visitor
+ * (core's myProperties, the API's GET /me/properties), each read into the site's own model as the app's API build reads
+ * it (propertyJsonFromMine): no place, rooms or views come with the owner's list, so the card shows none and the count
+ * is left out; a price of none is «على السوم» (0). Each card links by the ad's slug, its public address. The licence's
+ * date comes as the day alone (core's to_char, Riyadh's), which is no stamp parseStamp reads, so a lapsed notice would
+ * show on every ad: it is read as the start of that day in Riyadh, the instant core's own licence_lapsed turns at (an
+ * expiry on or before Riyadh's today), and none as lapsed, as core reads none.
+ */
+async function apiMine(): Promise<Mine[] | null> {
+  const found = await asVisitor((tx) => myPropertiesOnTheNewBackend(tx, 50));
+  if (!found) return null;
+  return found.value.map((m) => ({
+    property: propertyFromJson({
+      title: m.title, propertyType: m.propertyType, offerType: m.offerType, offerGroup: m.offerGroup, price: m.price ?? 0,
+      status: m.status, dealStatus: m.dealStatus, reviewNote: m.reviewNote, isActive: m.isActive,
+      adLicenseNumber: m.adLicenseNumber, adLicenseExpiry: m.adLicenseExpiry ? `${m.adLicenseExpiry}T00:00:00+03:00` : "",
+      images: m.coverImage ? [m.coverImage] : [],
+      date: m.postedAt, expiresAt: m.expiresAt ?? "",
+    }, m.id),
+    href: `/properties/${encodeURIComponent(m.slug)}`,
+    views: null,
+  }));
+}
+
+/** What the owner's controls are handed of an ad. */
+const rowOf = (m: Mine): MyPropertyRow => ({
+  id: m.property.id, status: m.property.status, isActive: m.property.isActive, dealStatus: m.property.dealStatus, views: m.views,
+});
+
+export default async function MyPropertiesPage() {
+  const mine = signInFrom(process.env) === "api" ? await apiMine() : await firebaseMine();
+  if (!mine) redirect("/login?next=%2Fme%2Fproperties");
+
+  const properties = mine.map((m) => m.property);
   const rejected = properties.filter(
     (p) => p.status === "rejected" && p.reviewNote,
   );
@@ -90,12 +137,12 @@ export default async function MyPropertiesPage() {
         />
       ) : (
         <ul className="grid grid-cols-1 gap-6 sm:grid-cols-2 xl:grid-cols-3">
-          {properties.map((p, i) => (
-            <li key={p.id} className="flex flex-col gap-3">
+          {mine.map((m, i) => (
+            <li key={m.property.id} className="flex flex-col gap-3">
               <ul>
-                <PropertyCard property={cardFromProperty(p)} index={i} status={ownerStatusOf(p)} />
+                <PropertyCard property={{ ...cardFromProperty(m.property), href: m.href }} index={i} status={ownerStatusOf(m.property)} />
               </ul>
-              <MyPropertyActions property={p} />
+              <MyPropertyActions property={rowOf(m)} />
             </li>
           ))}
         </ul>

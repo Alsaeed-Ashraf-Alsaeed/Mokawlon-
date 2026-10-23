@@ -47,6 +47,12 @@ export const SIGN_IN_MESSAGES: Readonly<Record<string, string>> = {
   upload_daily_limit: "وصلت إلى الحد اليومي لرفع الصور، حاول غدًا",
   upload_failed: "تعذر رفع الصورة، برجاء المحاولة مرة أخرى",
   store_unavailable: "رفع الصور غير متاح حالياً، برجاء المحاولة لاحقا",
+  // A property ad switched back on with its licence missing or lapsed (the flags route's 422s, W-2f), as the app words
+  // each: the number, its date, a date already past, and a broker's فال licence beside the ad's.
+  licence_required: "أدخل رقم رخصة الإعلان العقاري (فال) قبل النشر",
+  licence_expiry_required: "أدخل تاريخ انتهاء رخصة الإعلان العقاري قبل النشر",
+  licence_expired: "انتهت صلاحية رخصة الإعلان",
+  fal_licence_required: "الوسيط يحتاج إلى رخصة فال إلى جانب رخصة الإعلان",
 };
 
 /** The reasons a `conflict` carries on these routes. */

@@ -5,35 +5,34 @@
 
 /**
  * The owner's controls under one of their own listings: pause/resume, mark
- * the deal, delete. Exactly the writes `firestore.rules` lets an owner make
- * without re-entering review (`isActive`/`dealStatus`), plus the delete.
- * Editing — which DOES re-enter review — lives on the /me/properties/new
- * composer via `?edit=`.
+ * the deal, delete — the writes an owner makes without re-entering review,
+ * plus the delete. What each writes is the build's engine's
+ * (`./myPropertyChoice`): Firebase's document, or the new backend's flags route
+ * and withdrawal (W-2f). Editing — which DOES re-enter review — lives on the
+ * /me/properties/new composer via `?edit=`.
  */
 import { useState } from "react";
 import { AppLink as Link } from "@/components/nav/AppLink";
 import { useRouter } from "next/navigation";
-import { deleteDoc, doc, updateDoc } from "firebase/firestore";
-import { db } from "@/lib/firebase/client";
-import {
-  DEAL_STATUS_LABEL,
-  type Property,
-  type PropertyDealStatus,
-} from "@/lib/models/property";
+import { DEAL_STATUS_LABEL, type PropertyDealStatus } from "@/lib/models/property";
+import type { PropertyFlags } from "@/lib/api/properties";
+import { loadMyPropertyEngine } from "./myPropertyChoice";
+import { REMOVE_FAILED, UPDATE_FAILED, type MyPropertyRow } from "./myPropertyEngine";
 
-export function MyPropertyActions({ property }: { property: Property }) {
+export function MyPropertyActions({ property }: { property: MyPropertyRow }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  async function write(data: Record<string, unknown>) {
+  async function write(flags: PropertyFlags) {
     setBusy(true);
     setError(null);
     try {
-      await updateDoc(doc(db, "properties", property.id), data);
-      router.refresh();
+      const done = await (await loadMyPropertyEngine()).setFlags(property.id, flags);
+      if (done.ok) router.refresh();
+      else setError(done.message);
     } catch {
-      setError("تعذر تحديث الإعلان");
+      setError(UPDATE_FAILED);
     } finally {
       setBusy(false);
     }
@@ -46,10 +45,11 @@ export function MyPropertyActions({ property }: { property: Property }) {
     setBusy(true);
     setError(null);
     try {
-      await deleteDoc(doc(db, "properties", property.id));
-      router.refresh();
+      const done = await (await loadMyPropertyEngine()).remove(property.id);
+      if (done.ok) router.refresh();
+      else setError(done.message);
     } catch {
-      setError("تعذر حذف الإعلان");
+      setError(REMOVE_FAILED);
     } finally {
       setBusy(false);
     }
@@ -103,7 +103,7 @@ export function MyPropertyActions({ property }: { property: Property }) {
       >
         حذف
       </button>
-      <span className="text-xs text-ink-faint">{property.views} مشاهدة</span>
+      {property.views !== null && <span className="text-xs text-ink-faint">{property.views} مشاهدة</span>}
       {error && <span className="text-xs text-red-700">{error}</span>}
     </div>
   );
