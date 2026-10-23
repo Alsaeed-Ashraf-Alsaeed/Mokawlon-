@@ -4,7 +4,20 @@
 "use client";
 
 import { useState } from "react";
-import { ACCEPTED, uploadPublicImage } from "@/lib/uploadImage";
+import { ACCEPTED } from "@/lib/imageAccept";
+import { builtSignIn } from "@/lib/auth/builtSignIn";
+import { uploadFailureLine } from "@/lib/uploadRefused";
+
+/**
+ * Firebase's upload, for a form that hands the picker none (W-2h): fetched when that form's first photo is sent, not
+ * with the picker, so a form that hands its own — the property composer's, in a build for the new backend — does not
+ * bring Firebase's storage with it. A build for the new backend has no Firebase upload to fetch.
+ */
+export function uploadToFirebase(file: File): Promise<{ url: string }> {
+  return builtSignIn === "api"
+    ? Promise.reject(new Error("a build for the new backend has no Firebase upload"))
+    : import("@/lib/uploadImage").then((m) => m.uploadPublicImage(file));
+}
 
 /**
  * Pick, upload and reorder a bounded set of photos.
@@ -26,7 +39,7 @@ export function ImagePicker({
   label = "إضافة صورة",
   hint,
   disabled = false,
-  upload = uploadPublicImage,
+  upload = uploadToFirebase,
 }: {
   value: string[];
   onChange: (next: string[]) => void;
@@ -38,7 +51,8 @@ export function ImagePicker({
    * What happens to a picked file. Defaults to uploading it at once, which is
    * right for every form behind a session. A form that runs BEFORE sign-in
    * (`QuoteRequestForm`) passes a stager that returns a local preview URL and
-   * uploads later, once the bucket will accept the write.
+   * uploads later, once the bucket will accept the write. A refusal the
+   * uploader words itself (`UploadRefused`) is shown as it is.
    */
   upload?: (file: File) => Promise<{ url: string }>;
 }) {
@@ -63,8 +77,8 @@ export function ImagePicker({
       if (files.length > room) {
         setError(`تمت إضافة ${room} فقط — الحد الأقصى ${max} صور`);
       }
-    } catch {
-      setError("تعذر رفع الصورة، برجاء المحاولة مرة أخرى");
+    } catch (e) {
+      setError(uploadFailureLine(e));
     } finally {
       setUploading(false);
     }
