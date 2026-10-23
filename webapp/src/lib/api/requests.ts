@@ -1,0 +1,27 @@
+// منصة مقاولون — the customer's writes and reads of their own projects on the new backend (W-2k), as the app's API build
+// sends them (mobile-app/lib/data/api/requests_writes.dart, requests_owner.dart): a new project, and the newest of
+// their own for the composer's warning.
+import { apiGet, apiPost, type ApiResult } from "./client";
+
+/** What D3 answers for a new project: born pending. */
+export interface PublishedRequest {
+  id: string;
+  slug: string;
+  status: string;
+}
+
+/** POST /requests (D3): a new project, born pending, from the draft the composer's engine made (`DRAFT_BODY`). */
+export function postRequest(body: Record<string, unknown>, fetcher?: typeof fetch): Promise<ApiResult<PublishedRequest>> {
+  return apiPost<PublishedRequest>("/requests", body, fetcher);
+}
+
+/** One of the customer's own projects as D9 answers it: the two fields the composer's warning reads. */
+export interface MyRequestRow {
+  status: string;
+  details: string;
+}
+
+/** GET /me/requests?limit= (D9): the customer's newest projects, in every state. */
+export function myRequests(limit: number, fetcher?: typeof fetch): Promise<ApiResult<{ items: MyRequestRow[] }>> {
+  return apiGet<{ items: MyRequestRow[] }>(`/me/requests?limit=${limit}`, fetcher);
+}

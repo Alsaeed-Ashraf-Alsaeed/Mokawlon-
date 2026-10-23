@@ -67,6 +67,16 @@ export const SIGN_IN_MESSAGES: Readonly<Record<string, string>> = {
   offer_not_for_type: "نوع العرض لا يناسب نوع العقار المختار",
   unknown_city: "المدينة غير معروفة، اختر مدينة من القائمة",
   nafath_required: "يلزم توثيق الهوية عبر نفاذ لنشر الإعلانات العقارية",
+  // A new project (D3, W-2k), as the app's project form reads each, by the refusal's reason, else its code
+  // (request_form_page.dart's _failureText): a trade the catalogue does not know, more than it takes, one twice; a type
+  // or a scope the catalogue does not know; a budget's top below its floor; and the same project posted in the last day.
+  unknown_trade: "إحدى الخدمات غير معروفة في القائمة — اخترها من جديد",
+  too_many_trades: "يمكن اختيار ثلاث خدمات كحد أقصى",
+  duplicate_trade: "اختيرت الخدمة نفسها مرتين",
+  unknown_project_type: "نوع المشروع غير معروف — اختره من القائمة من جديد",
+  unknown_scope: "نطاق التعاقد غير معروف — اختره من القائمة من جديد",
+  budget_backwards: "الحد الأعلى للميزانية أقل من الحد الأدنى",
+  duplicate_request: "لديك مشروع بنفس التفاصيل والخدمات نُشر خلال الأربع والعشرين ساعة الماضية",
   // An edit's two (G8, W-2j): a photo the form kept by address that the ad no longer holds that way, and one sent by
   // address that has an upload behind it — both «close the form and open it again».
   photo_gone: "إحدى الصور لم تعد محفوظة كما كانت — أغلق النموذج وافتحه من جديد ثم احفظ",

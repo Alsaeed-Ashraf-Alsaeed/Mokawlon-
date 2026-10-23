@@ -1,0 +1,384 @@
+// منصة مقاولون — the project composer (/me/requests/new) on the new backend (W-2k): the new backend's engine (the draft as
+// the app's API build makes it, its photos through the store, its warning from the customer's own projects, its
+// refusals in the app's project form's words), Firebase's writes moved out of the form word for word, the choice between
+// them, the form asking only its engine, the page's two branches, and what a build for the new backend downloads with
+// the form.
+import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { COMPUTED, specifiers, staticReach, staticSpecifiers } from "./codeScan";
+import type { RequestFields } from "@/components/me/requestEngine";
+
+// Firebase's engine writes the document and reads the newest ten; it is tested against these stand-ins.
+const store = vi.hoisted(() => ({
+  writes: [] as Array<{ path: string; data: Record<string, unknown>; options: unknown }>,
+  fail: null as null | Error,
+  recent: [] as Array<{ id: string; data: Record<string, unknown> }>,
+  applicants: [] as string[],
+  reads: [] as string[],
+  notified: [] as unknown[][],
+  uploaded: [] as unknown[],
+}));
+vi.mock("firebase/firestore", () => ({
+  collection: (_db: unknown, ...path: string[]) => ({ path: path.join("/") }),
+  doc: (parent: { path: string }, id: string) => ({ path: `${parent.path}/${id}` }),
+  query: (ref: { path: string }) => ref,
+  orderBy: () => null,
+  limit: () => null,
+  getDocs: async (ref: { path: string }) => {
+    store.reads.push(ref.path);
+    const rows = ref.path.endsWith("/applications") ? store.applicants.map((id) => ({ id, data: {} })) : store.recent;
+    return { docs: rows.map((r) => ({ id: r.id, data: () => r.data })) };
+  },
+  setDoc: async (ref: { path: string }, data: Record<string, unknown>, options: unknown) => {
+    if (store.fail) throw store.fail;
+    store.writes.push({ path: ref.path, data, options });
+  },
+}));
+vi.mock("@/lib/firebase/client", () => ({ db: "the-db" }));
+vi.mock("@/lib/notifications/send", () => ({ notifyMany: async (...a: unknown[]) => { store.notified.push(a); } }));
+vi.mock("@/lib/uploadImage", () => ({
+  uploadPublicImage: async (file: unknown) => (store.uploaded.push(file), { url: "https://firebasestorage.googleapis.com/b/p.jpg", path: "p" }),
+}));
+// The new backend's photo pipeline, stood in (W-2d's, tested there).
+const pipe = vi.hoisted(() => ({ ladder: null as unknown, upload: null as unknown, sent: [] as unknown[] }));
+vi.mock("@/lib/photoLadder", () => ({ ladderPhoto: async () => pipe.ladder }));
+vi.mock("@/lib/api/uploads", () => ({ uploadPhoto: async (p: unknown) => (pipe.sent.push(p), pipe.upload) }));
+// The page's server reads, stood in, each recording that it was asked; redirect ends the render as Next's does.
+const server = vi.hoisted(() => ({ mode: "api" as "api" | "firebase", me: null as unknown, asked: [] as string[] }));
+vi.mock("@/lib/auth/signInMode", () => ({ signInFrom: () => server.mode }));
+vi.mock("@/lib/auth/account", () => ({ currentMe: async () => (server.asked.push("currentMe"), server.me) }));
+vi.mock("@/lib/auth/server", () => ({ currentPhone: async () => (server.asked.push("currentPhone"), null) }));
+vi.mock("@/lib/firebase/admin", () => ({ adminDb: () => { server.asked.push("adminDb"); throw new Error("no Admin SDK here"); } }));
+vi.mock("@/components/me/RequestForm", () => ({ RequestForm: function RequestForm() { return null; } }));
+vi.mock("next/navigation", async (original) => ({
+  ...(await original<object>()),
+  redirect: (to: string) => { server.asked.push(`redirect ${to}`); throw new Error(`NEXT_REDIRECT ${to}`); },
+}));
+
+const SRC = join(__dirname, "..", "..");
+const read = (p: string) => readFileSync(join(SRC, p), "utf8");
+const repo = (p: string) => readFileSync(join(SRC, "..", "..", p), "utf8");
+const isFirebase = (spec: string) => spec === "firebase" || spec.startsWith("firebase/") || spec.startsWith("@firebase/");
+/** The functions whose import()s run only when asked: the composer's fetch of its engine, the picker's of Firebase's upload. */
+const ON_DEMAND: Record<string, string[]> = {
+  "components/me/requestChoice.ts": ["loadRequestEngine"],
+  "components/ImagePicker.tsx": ["uploadToFirebase"],
+};
+
+/** The catalogues as GET /places and GET /trades answer them. */
+const PLACES = { regions: [{ id: 1, name: "منطقة الرياض" }], cities: [{ id: 10, name: "الرياض", regionId: 1, isRegion: false }, { id: 11, name: "جدة", regionId: 2, isRegion: false }], districts: [] };
+const TRADES = { items: [{ id: 3, label: "سباك" }, { id: 4, label: "كهربائي" }, { id: 7, label: "نقل عفش" }, { id: 8, label: "دهان" }, { id: 9, label: "نجار" }, { id: 12, label: "بلاط" }] };
+
+type Answer = [number, unknown] | "throws";
+/** The global fetch, answering by method and path, recording each call with its body. */
+function api(routes: Record<string, Answer>) {
+  const calls: Array<{ call: string; body?: unknown }> = [];
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+    const call = `${init?.method ?? "GET"} ${url}`;
+    calls.push(typeof init?.body === "string" ? { call, body: JSON.parse(init.body) } : { call });
+    const answer = routes[call] ?? [500, null];
+    if (answer === "throws") throw new TypeError("Failed to fetch");
+    return new Response(JSON.stringify(answer[1]), { status: answer[0], headers: { "Content-Type": "application/json" } });
+  }));
+  return calls;
+}
+const CATALOGUES: Record<string, Answer> = { "GET /api/v1/places": [200, PLACES], "GET /api/v1/trades": [200, TRADES] };
+
+const photo = (n: number) => ({ url: `https://files.mokawlon.com/public/images/r${n}.webp`, uploadId: `u-${n}` });
+/** A bathroom's renovation, as the form holds it: a trade spelt with the app's leading space, untrimmed details. */
+const FIELDS: RequestFields = {
+  typeKey: "bathroom", scope: "labourOnly", specs: { bathrooms: 2 }, city: "الرياض", locationUrl: " https://maps.app.goo.gl/r ",
+  budgetMin: "5000", budgetMax: "15000", services: ["سباك", " نقل عفش"], isUrgent: true,
+  details: "  ترميم حمامين في شقة مسكونة مع تغيير السباكة  ", photos: [photo(1), photo(2)],
+};
+/** D3's body for FIELDS, written out. */
+const BODY = {
+  details: "ترميم حمامين في شقة مسكونة مع تغيير السباكة", cityId: 10, districtId: null, lat: null, lng: null,
+  locationUrl: "https://maps.app.goo.gl/r", projectTypeKey: "bathroom", contractScope: "labourOnly", budgetMin: 5000,
+  budgetMax: 15000, isUrgent: true, specs: { bathrooms: 2 }, tradeIds: [3, 7], siteUploadIds: ["u-1", "u-2"],
+  inspirationUploadIds: [],
+};
+
+beforeEach(async () => {
+  store.writes.length = 0; store.fail = null; store.recent = []; store.applicants = []; store.reads.length = 0;
+  store.notified.length = 0; store.uploaded.length = 0; pipe.sent.length = 0; server.asked.length = 0;
+  (await import("@/lib/api/placeIds")).forgetPlaceIds();
+  (await import("@/lib/api/catalogues")).forgetCatalogues();
+});
+afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
+
+describe("the new backend's draft, as the app's API build makes it", () => {
+  it("every field of D3's body: the city and the trades by the catalogue's ids, a trade trimmed, the photos' uploads", async () => {
+    api(CATALOGUES);
+    const { requestBody } = await import("@/components/me/apiRequestEngine");
+    expect(await requestBody(FIELDS)).toEqual({ ok: true, body: BODY });
+  });
+
+  it("names exactly the keys the API's DRAFT_BODY takes for a new project: all but the edit's two photo lists", () => {
+    const routes = repo("backend/api/src/request-routes.ts");
+    const start = routes.indexOf("const DRAFT_BODY = {");
+    const block = routes.slice(routes.indexOf("properties: {", start), routes.indexOf("\n  } as const;", start));
+    const keys = [...block.matchAll(/^ {6}(\w+): /gm)].map((m) => m[1]);
+    // CONTROL: the reading found the schema's seventeen.
+    expect(keys).toHaveLength(17);
+    expect(Object.keys(BODY).sort()).toEqual(keys.filter((k) => k !== "sitePhotos" && k !== "inspirationPhotos").sort());
+  });
+
+  it("no type or scope is none, no budget is 0, a link no maps host is empty; five trades and six photos at most", async () => {
+    api(CATALOGUES);
+    const { requestBody } = await import("@/components/me/apiRequestEngine");
+    const drafted = await requestBody({ ...FIELDS, typeKey: "", scope: " ", budgetMin: "abc", budgetMax: "abc", locationUrl: "https://evil.example/maps",
+      services: ["سباك", "كهربائي", "دهان", "نجار", "بلاط", "نقل عفش"], photos: Array.from({ length: 8 }, (_, i) => photo(i + 1)) });
+    expect(drafted.ok && drafted.body).toMatchObject({ projectTypeKey: null, contractScope: null, budgetMin: 0, budgetMax: 0, locationUrl: "",
+      tradeIds: [3, 4, 8, 9, 12], siteUploadIds: ["u-1", "u-2", "u-3", "u-4", "u-5", "u-6"] });
+  });
+
+  it("refused before a byte is sent: a photo with no upload, a trade or a city the catalogue does not know", async () => {
+    const calls = api(CATALOGUES);
+    const { requestBody } = await import("@/components/me/apiRequestEngine");
+    expect(await requestBody({ ...FIELDS, photos: [photo(1), { url: "https://firebasestorage.googleapis.com/b/p.jpg", uploadId: null }] }))
+      .toEqual({ ok: false, message: "إحدى الصور لم تُرفع بعد — أزلها وأضفها من جديد ثم حاول مرة أخرى" });
+    expect(await requestBody({ ...FIELDS, services: ["سباك", "خدمة لا توجد"] }))
+      .toEqual({ ok: false, message: "إحدى الخدمات غير معروفة في القائمة — اخترها من جديد" });
+    expect(await requestBody({ ...FIELDS, city: "مدينة لا توجد" })).toEqual({ ok: false, message: "المدينة غير معروفة، اختر مدينة من القائمة" });
+    expect(calls.filter((c) => c.call.startsWith("POST"))).toEqual([]);
+  });
+
+  it("a catalogue that cannot be read: the network's sentence for the trades, the fetch's own for the places", async () => {
+    const { requestBody } = await import("@/components/me/apiRequestEngine");
+    api({ "GET /api/v1/trades": "throws", "GET /api/v1/places": [200, PLACES] });
+    expect(await requestBody(FIELDS)).toEqual({ ok: false, message: "تعذر الاتصال بالخادم، برجاء التحقق من الإنترنت" });
+    api({ "GET /api/v1/trades": [200, TRADES], "GET /api/v1/places": [503, { error: { code: "unavailable" } }] });
+    expect(await requestBody(FIELDS)).toEqual({ ok: false, message: "الخدمة غير متاحة حالياً، برجاء المحاولة لاحقا" });
+  });
+});
+
+describe("a refusal, as the app's project form reads it", () => {
+  it("by its reason, else its code, in the app's words; anything else the form's own line, which is the app's", async () => {
+    const { requestMessage, SAVE_FAILED } = await import("@/components/me/apiRequestEngine");
+    expect(requestMessage({ code: "duplicate_request" })).toBe("لديك مشروع بنفس التفاصيل والخدمات نُشر خلال الأربع والعشرين ساعة الماضية");
+    expect(requestMessage({ code: "conflict", reason: "unknown_project_type" })).toBe("نوع المشروع غير معروف — اختره من القائمة من جديد");
+    expect(requestMessage({ code: "conflict", reason: "unknown_scope" })).toBe("نطاق التعاقد غير معروف — اختره من القائمة من جديد");
+    expect(requestMessage({ code: "budget_backwards" })).toBe("الحد الأعلى للميزانية أقل من الحد الأدنى");
+    expect(requestMessage({ code: "conflict", reason: "a_reason_nobody_named" })).toBe(SAVE_FAILED);
+    const page = repo("mobile-app/lib/ui/pages/request_form_page.dart");
+    expect(page).toContain(`(code == null ? null : kApiMessages[code]) ?? '${SAVE_FAILED}';`);
+    expect(page).toContain("_failureText(e is ApiException ? (e.reason ?? e.code) : null)");
+  });
+});
+
+describe("the new backend's engine", () => {
+  it("publishes to D3 with the draft, and reads a refusal as the app's form does", async () => {
+    const calls = api({ ...CATALOGUES, "POST /api/v1/requests": [200, { id: "r-1", slug: "r1", status: "pending" }] });
+    const { apiRequestEngine } = await import("@/components/me/apiRequestEngine");
+    expect(await apiRequestEngine.publish(FIELDS, null)).toEqual({ ok: true });
+    expect(calls.filter((c) => c.call.startsWith("POST"))).toEqual([{ call: "POST /api/v1/requests", body: BODY }]);
+    api({ ...CATALOGUES, "POST /api/v1/requests": [409, { error: { code: "duplicate_request" } }] });
+    expect(await apiRequestEngine.publish(FIELDS, null)).toEqual({ ok: false, message: "لديك مشروع بنفس التفاصيل والخدمات نُشر خلال الأربع والعشرين ساعة الماضية" });
+  });
+
+  it("the warning: an open project of the customer's ten newest with the same words; a pending one, or no answer, is none", async () => {
+    const { apiRequestEngine } = await import("@/components/me/apiRequestEngine");
+    const words = "ترميم حمامين  في شقة مسكونة مع تغيير السباكة";
+    const calls = api({ "GET /api/v1/me/requests?limit=10": [200, { items: [{ status: "open", details: "ترميم حمامين في شقة مسكونة مع تغيير السباكة" }] }] });
+    expect(await apiRequestEngine.similarOpen(words, null)).toBe(true);
+    expect(calls).toEqual([{ call: "GET /api/v1/me/requests?limit=10" }]);
+    api({ "GET /api/v1/me/requests?limit=10": [200, { items: [{ status: "pending", details: "ترميم حمامين في شقة مسكونة مع تغيير السباكة" }] }] });
+    expect(await apiRequestEngine.similarOpen(words, null)).toBe(false);
+    api({ "GET /api/v1/me/requests?limit=10": "throws" });
+    expect(await apiRequestEngine.similarOpen(words, null)).toBe(false);
+  });
+
+  it("an edit is not this batch's and sends nothing", async () => {
+    const calls = api(CATALOGUES);
+    const { apiRequestEngine, SAVE_FAILED } = await import("@/components/me/apiRequestEngine");
+    expect(await apiRequestEngine.save({ id: "x" } as never, FIELDS, null)).toEqual({ ok: false, message: SAVE_FAILED });
+    expect(calls).toEqual([]);
+  });
+
+  it("a photo: re-encoded, put to the store, its address and its upload; a refusal thrown in the app's words", async () => {
+    const { apiRequestEngine } = await import("@/components/me/apiRequestEngine");
+    const { uploadFailureLine } = await import("@/lib/uploadRefused");
+    const file = { name: "a.jpg" } as unknown as File;
+    pipe.ladder = { ok: true, contentType: "image/webp", full: "FULL", rungs: { medium: "M", small: "S" } };
+    pipe.upload = { ok: true, status: 200, data: { id: "u-9", url: "https://files.mokawlon.com/public/images/u9.webp" } };
+    expect(await apiRequestEngine.upload(file)).toEqual({ url: "https://files.mokawlon.com/public/images/u9.webp", uploadId: "u-9" });
+    expect(pipe.sent).toEqual([{ contentType: "image/webp", full: "FULL", rungs: { medium: "M", small: "S" } }]);
+    pipe.ladder = { ok: false, code: "upload_too_large" };
+    expect(uploadFailureLine(await apiRequestEngine.upload(file).catch((e: unknown) => e))).toBe("حجم الملف أكبر من المسموح");
+    // A photo U2 did not find is told as a photo, never as the form's line (W-2i's F2, for this path too).
+    pipe.ladder = { ok: true, contentType: "image/webp", full: "FULL" };
+    pipe.upload = { ok: false, status: 409, error: { code: "conflict", reason: "nothing_uploaded" } };
+    expect(uploadFailureLine(await apiRequestEngine.upload(file).catch((e: unknown) => e))).toBe("تعذر رفع الصورة، برجاء المحاولة مرة أخرى");
+    pipe.upload = { ok: false, status: 409, error: { code: "conflict", reason: "a_reason_nobody_named" } };
+    expect(uploadFailureLine(await apiRequestEngine.upload(file).catch((e: unknown) => e))).toBe("تعذر رفع الصورة، برجاء المحاولة مرة أخرى");
+  });
+});
+
+describe("Firebase's engine is the form's writes, moved", () => {
+  const owner = { phone: "+966590008020", name: "عميل تجربة", imageUrl: "" };
+
+  it("a new project: born pending, merged under the customer's askedServices at a fresh stamp", async () => {
+    const { firebaseRequestEngine } = await import("@/components/me/firebaseRequestEngine");
+    expect(await firebaseRequestEngine.publish(FIELDS, owner)).toEqual({ ok: true });
+    expect(store.writes).toHaveLength(1);
+    const [w] = store.writes;
+    expect(w.path).toMatch(/^users\/\+966590008020\/askedServices\/\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{6}$/);
+    expect(w.options).toEqual({ merge: true });
+    expect(w.data).toEqual({
+      customerName: "عميل تجربة", customerImageUrl: "", customerPhone: "+966590008020",
+      serviceDetails: "ترميم حمامين في شقة مسكونة مع تغيير السباكة", date: w.path.split("/").at(-1), location: "الرياض",
+      isOpen: false, status: "pending", reviewNote: "", completedAt: "", applicationsCount: 0, views: 0,
+      services: ["سباك", " نقل عفش"], budgetMin: 5000, budgetMax: 15000, images: [photo(1).url, photo(2).url],
+      inspirationImages: [], isUrgent: true, locationUrl: "https://maps.app.goo.gl/r", projectType: "bathroom",
+      contractScope: "labourOnly", specs: { bathrooms: 2 },
+    });
+    expect(store.notified).toEqual([]);
+  });
+
+  it("an edit: its own stamp; one on the board keeps its status and its note, one awaiting review goes back; its applicants told", async () => {
+    const { firebaseRequestEngine } = await import("@/components/me/firebaseRequestEngine");
+    const open = { date: "2026-10-01 09:00:00.000000", status: "open", completedAt: "", applicationsCount: 2, views: 9, inspirationImages: ["i.jpg"] } as never;
+    store.applicants = ["+966590008019"];
+    expect(await firebaseRequestEngine.save(open, FIELDS, owner)).toEqual({ ok: true });
+    expect(store.writes[0].path).toBe("users/+966590008020/askedServices/2026-10-01 09:00:00.000000");
+    expect(store.writes[0].data).toMatchObject({ isOpen: true, status: "open", applicationsCount: 2, views: 9, inspirationImages: ["i.jpg"] });
+    expect("reviewNote" in store.writes[0].data).toBe(false);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(store.reads).toContain("users/+966590008020/askedServices/2026-10-01 09:00:00.000000/applications");
+    expect(store.notified).toHaveLength(1);
+    expect(store.notified[0][0]).toEqual(["+966590008019"]);
+    const rejected = { date: "2026-10-02 09:00:00.000000", status: "rejected", completedAt: "", applicationsCount: 0, views: 0, inspirationImages: [] } as never;
+    expect(await firebaseRequestEngine.save(rejected, FIELDS, owner)).toEqual({ ok: true });
+    expect(store.writes[1].data).toMatchObject({ status: "pending", isOpen: false, reviewNote: "" });
+  });
+
+  it("a write the rules refuse, any other failure, and no snapshot: the form's lines", async () => {
+    const { firebaseRequestEngine, NOT_YOURS, SAVE_FAILED } = await import("@/components/me/firebaseRequestEngine");
+    expect(NOT_YOURS).toBe("لا تملك صلاحية حفظ هذا الطلب.");
+    expect(SAVE_FAILED).toBe("تعذّر الحفظ، حاول مرة أخرى.");
+    store.fail = new Error("Missing or insufficient permissions.");
+    expect(await firebaseRequestEngine.publish(FIELDS, owner)).toEqual({ ok: false, message: NOT_YOURS });
+    store.fail = new Error("unavailable");
+    expect(await firebaseRequestEngine.publish(FIELDS, owner)).toEqual({ ok: false, message: SAVE_FAILED });
+    store.fail = null;
+    expect(await firebaseRequestEngine.publish(FIELDS, null)).toEqual({ ok: false, message: SAVE_FAILED });
+    expect(store.writes).toEqual([]);
+  });
+
+  it("the warning reads the customer's ten newest documents: an open one with the same words", async () => {
+    const { firebaseRequestEngine } = await import("@/components/me/firebaseRequestEngine");
+    store.recent = [{ id: "a", data: { status: "open", isOpen: true, serviceDetails: "ترميم حمامين في شقة مسكونة مع تغيير السباكة" } }];
+    expect(await firebaseRequestEngine.similarOpen(FIELDS.details, owner)).toBe(true);
+    expect(store.reads).toEqual(["users/+966590008020/askedServices"]);
+    store.recent = [{ id: "a", data: { status: "completed", isOpen: false, serviceDetails: "ترميم حمامين في شقة مسكونة مع تغيير السباكة" } }];
+    expect(await firebaseRequestEngine.similarOpen(FIELDS.details, owner)).toBe(false);
+  });
+
+  it("a photo goes up through Firebase's uploader, with no upload behind it", async () => {
+    const { firebaseRequestEngine } = await import("@/components/me/firebaseRequestEngine");
+    const file = { name: "a.jpg" } as unknown as File;
+    expect(await firebaseRequestEngine.upload(file)).toEqual({ url: "https://firebasestorage.googleapis.com/b/p.jpg", uploadId: null });
+    expect(store.uploaded).toEqual([file]);
+  });
+});
+
+describe("the composer's engine is the build's", () => {
+  it("api when the build said api, Firebase otherwise", async () => {
+    for (const [built, want] of [["api", "api"], ["", "firebase"], [undefined, "firebase"], ["firebase", "firebase"]] as const) {
+      vi.resetModules();
+      vi.stubEnv("MOKAWLON_BUILT_FOR_SIGN_IN", built);
+      const { loadRequestEngine } = await import("@/components/me/requestChoice");
+      const { apiRequestEngine } = await import("@/components/me/apiRequestEngine");
+      const { firebaseRequestEngine } = await import("@/components/me/firebaseRequestEngine");
+      expect(await loadRequestEngine(), String(built)).toBe(want === "api" ? apiRequestEngine : firebaseRequestEngine);
+    }
+  });
+
+  it("reached by import() alone: both engines named, neither loaded with the chooser but by its loader, declared on demand", () => {
+    const file = join(SRC, "components/me/requestChoice.ts");
+    const both = ["./apiRequestEngine", "./firebaseRequestEngine"];
+    expect(specifiers(file)).toEqual(expect.arrayContaining(both));
+    for (const engine of both) expect(staticSpecifiers(file, new Set(ON_DEMAND["components/me/requestChoice.ts"])), engine).not.toContain(engine);
+    expect(staticSpecifiers(file)).toEqual(expect.arrayContaining(both));
+  });
+});
+
+describe("the form", () => {
+  const form = read("components/me/RequestForm.tsx");
+
+  it("asks only its engine: a photo through it and its upload kept, in the draft too; the warning and the save through it", () => {
+    expect(form).not.toMatch(/firebase\/firestore|@\/lib\/firebase\/client|notifyMany|setDoc|getDocs/);
+    expect(form).toContain("const uploads = useRef(new Map<string, string>());");
+    expect(form).toMatch(/const engine = await loadRequestEngine\(\);\s+const sent = await engine\.upload\(file\);\s+if \(sent\.uploadId\) uploads\.current\.set\(sent\.url, sent\.uploadId\);/);
+    expect(form).toContain("imageUploads: Object.fromEntries([...uploads.current].filter(([url]) => images.includes(url))),");
+    expect(form).toMatch(/if \(typeof id === "string" && id\) uploads\.current\.set\(url, id\);/);
+    expect(form).toContain("if (!existing && (await engine.similarOpen(details, owner)) && !window.confirm(");
+    expect(form).toContain("details, photos: images.map((url) => ({ url, uploadId: uploads.current.get(url) ?? null })),");
+    expect(form).toContain("const done = existing ? await engine.save(existing, fields, owner) : await engine.publish(fields, owner);");
+    expect(form).toMatch(/if \(!done\.ok\) \{\s+setError\(done\.message\);\s+window\.scrollTo\(\{ top: 0, behavior: "smooth" \}\);\s+return;\s+\}\s+clearRequestDraft\(phone\);\s+router\.push\(engine\.landing\);/);
+    expect(form).toContain("upload={pickPhoto}");
+  });
+
+  it("gates the maps link with the very function the draft sends it through, as the app does (the W-2k review's F1)", async () => {
+    expect(form).toContain('if (locationUrl.trim() && mapsUrlOrEmpty(locationUrl) === "") {');
+    expect(form).not.toContain("isMapsUrl");
+    // The review's differential: each of these passed the form's old gate and was sent as "". Now the form refuses
+    // every link the draft would drop, because the two are one function.
+    const { mapsUrlOrEmpty } = await import("@/lib/api/mapsUrl");
+    for (const link of ["https://www.google.com/search?q=x", "https://google.com/", "https://goo.gl/AbCd", "https://www.google.com/MAPS/place/x", "https://www.google.com/url?q=https://maps.google.com"]) {
+      expect(mapsUrlOrEmpty(link), link).toBe("");
+    }
+    expect(mapsUrlOrEmpty("https://maps.app.goo.gl/r")).toBe("https://maps.app.goo.gl/r");
+  });
+
+  it("opens where the build has a list: Firebase's /me/requests, the new backend's hub until its list is wired (the review's note B)", async () => {
+    const { apiRequestEngine } = await import("@/components/me/apiRequestEngine");
+    const { firebaseRequestEngine } = await import("@/components/me/firebaseRequestEngine");
+    expect(firebaseRequestEngine.landing).toBe("/me/requests");
+    expect(apiRequestEngine.landing).toBe("/me");
+  });
+
+  it("reaches no Firebase package in a build for the new backend, with the page or by what a photo or a save fetches", () => {
+    const { files, packages } = staticReach(SRC, ["components/me/RequestForm.tsx"], ON_DEMAND, "api");
+    expect([...packages.keys()].filter((spec) => isFirebase(spec) || spec === COMPUTED)).toEqual([]);
+    // CONTROL: the build follows the chooser's api side down to the API's client, and leaves Firebase's engine out.
+    expect(files).toEqual(expect.arrayContaining(["components/me/apiRequestEngine.ts", "lib/api/requests.ts", "lib/api/catalogues.ts"]));
+    expect(files).not.toContain("components/me/firebaseRequestEngine.ts");
+    expect([...staticReach(SRC, ["components/me/RequestForm.tsx"], ON_DEMAND).packages.keys()].filter(isFirebase)).toEqual([]);
+    expect([...staticReach(SRC, ["components/me/firebaseRequestEngine.ts"]).packages.keys()]).toContain("firebase/firestore");
+  });
+});
+
+describe("the page, run with its server reads stood in", () => {
+  type El = { type: unknown; props: Record<string, unknown> };
+  function all(node: unknown, type: unknown, out: El[] = []): El[] {
+    if (Array.isArray(node)) { for (const n of node) all(n, type, out); return out; }
+    if (!node || typeof node !== "object" || !("props" in node)) return out;
+    const el = node as El;
+    if (el.type === type) out.push(el);
+    all(el.props.children, type, out);
+    return out;
+  }
+  async function run(mode: "api" | "firebase", me: unknown) {
+    server.mode = mode;
+    server.me = me;
+    const { default: NewRequestPage } = await import("@/app/me/requests/new/page");
+    return NewRequestPage();
+  }
+
+  it("on the new backend: the account as the visitor; the form with the visitor's number and no snapshot; Firebase never asked", async () => {
+    const { RequestForm } = await import("@/components/me/RequestForm");
+    const page = await run("api", { me: { phone: "+966590008020" }, gate: { requiredForPublishers: false } });
+    expect(all(page, RequestForm).map((e) => e.props)).toEqual([{ phone: "+966590008020", owner: null }]);
+    expect(server.asked).toEqual(["currentMe"]);
+  });
+
+  it("on the new backend nobody signed in goes to sign in; a Firebase build asks Firebase's sign-in and never the new backend", async () => {
+    await expect(run("api", null)).rejects.toThrow("NEXT_REDIRECT /login?next=%2Fme%2Frequests%2Fnew");
+    server.asked.length = 0;
+    await expect(run("firebase", null)).rejects.toThrow("NEXT_REDIRECT /login?next=%2Fme%2Frequests%2Fnew");
+    expect(server.asked).toEqual(["currentPhone", "redirect /login?next=%2Fme%2Frequests%2Fnew"]);
+  });
+});

@@ -1,0 +1,112 @@
+// منصة مقاولون — the new backend's project composer (W-2k), as the app's API build sends a project
+// (mobile-app/lib/data/api/requests_writes.dart, photo_uploads.dart): each photo re-encoded at the app's three sizes and
+// put straight to the store (U1, the PUTs, U2); the project drafted as requestDraftToApi drafts it and sent to D3,
+// born pending. A moderator opens it, and the database announces it then (0264) and tells the applicants of an edit
+// (0299), so nothing here rings anyone. A refused project reads as the app's project form reads it: by its reason,
+// else its code, in the app's words, else the form's own line; a refused photo as every photo path reads one
+// (photoMessage, W-2i).
+import type { ApiError } from "@/lib/api/client";
+import { lookUpTrades } from "@/lib/api/catalogues";
+import { mapsUrlOrEmpty } from "@/lib/api/mapsUrl";
+import { SIGN_IN_MESSAGES, photoMessage } from "@/lib/api/messages";
+import { placeIdsFor } from "@/lib/api/placeIds";
+import { myRequests, postRequest } from "@/lib/api/requests";
+import { uploadPhoto } from "@/lib/api/uploads";
+import { MAX_REQUEST_IMAGES } from "@/lib/models/askedService";
+import { ladderPhoto } from "@/lib/photoLadder";
+import { UploadRefused } from "@/lib/uploadRefused";
+import { collapse, type RequestEngine, type RequestFields, type RequestSaveResult } from "./requestEngine";
+
+const MAX_TRADES = 5;
+
+/** The app's project form's line for a refusal its table does not name (request_form_page.dart's _failureText). */
+export const SAVE_FAILED = "تعذّر حفظ الطلب، حاول مرة أخرى";
+
+/**
+ * A refusal as the app's project form reads it (request_form_page.dart's _failureText, over `e.reason ?? e.code`): by
+ * the reason it carries, else its code, in kApiMessages' words — the same project posted in the last day, a trade the
+ * catalogue does not know — else the form's own line.
+ */
+export function requestMessage(e: Pick<ApiError, "code" | "reason">): string {
+  const key = typeof e.reason === "string" ? e.reason : e.code;
+  return Object.hasOwn(SIGN_IN_MESSAGES, key) ? SIGN_IN_MESSAGES[key] : SAVE_FAILED;
+}
+
+type Drafted = { ok: true; body: Record<string, unknown> } | { ok: false; message: string };
+
+/**
+ * The composer's answers as D3's body (`DRAFT_BODY`), as requestDraftToApi drafts them: the details trimmed, the city by
+ * the catalogue's id, no district and no pin (the form asks neither), the maps link through the app's own filter, the
+ * type and the scope by key (none as null), the budget and the urgency as answered, the specs as answered, the trades
+ * (at most five, trimmed) by the catalogue's ids, and every site photo as the upload behind it — a new project holds
+ * nothing to keep, and the form offers no inspiration photos. Refused here, before a byte is sent, as the app refuses
+ * them: a trade or a city the catalogue does not know (a project with no city is announced to every matching
+ * contractor in the Kingdom, so a drifted name is never sent as none), and a photo with no upload behind it.
+ */
+export async function requestBody(f: RequestFields): Promise<Drafted> {
+  const photos = f.photos.slice(0, MAX_REQUEST_IMAGES);
+  if (photos.some((p) => !p.uploadId)) return { ok: false, message: requestMessage({ code: "photo_not_uploaded" }) };
+  const trades = await lookUpTrades(f.services.slice(0, MAX_TRADES));
+  if (!trades) return { ok: false, message: requestMessage({ code: "network" }) };
+  if (trades.unknown > 0) return { ok: false, message: requestMessage({ code: "unknown_trade" }) };
+  const place = await placeIdsFor(f.city, "");
+  if (!place.ok) return { ok: false, message: requestMessage({ code: place.code }) };
+  if (place.cityId === null) return { ok: false, message: requestMessage({ code: "unknown_city" }) };
+  return {
+    ok: true,
+    body: {
+      details: f.details.trim(),
+      cityId: place.cityId,
+      districtId: null,
+      lat: null,
+      lng: null,
+      locationUrl: mapsUrlOrEmpty(f.locationUrl),
+      projectTypeKey: f.typeKey.trim() || null,
+      contractScope: f.scope.trim() || null,
+      budgetMin: Number(f.budgetMin) || 0,
+      budgetMax: Number(f.budgetMax) || 0,
+      isUrgent: f.isUrgent,
+      specs: f.specs,
+      tradeIds: trades.ids,
+      siteUploadIds: photos.map((p) => p.uploadId),
+      inspirationUploadIds: [],
+    },
+  };
+}
+
+export const apiRequestEngine: RequestEngine = {
+  // The hub (W-2a), until the customer's list is wired: /me/requests is still the error page on the new backend, and a
+  // customer who reads that after a publish as a failure sends the project again (the W-2k review's note B).
+  landing: "/me",
+  async upload(file) {
+    const laddered = await ladderPhoto(file);
+    if (!laddered.ok) throw new UploadRefused(photoMessage({ code: laddered.code }));
+    const up = await uploadPhoto({ contentType: laddered.contentType, full: laddered.full, rungs: laddered.rungs });
+    if (!up.ok) throw new UploadRefused(photoMessage(up.error));
+    return { url: up.data.url, uploadId: up.data.id };
+  },
+
+  // The warning reads the customer's ten newest projects, as Firebase's read its ten newest documents: one open with
+  // the same words is asked about. The server refuses the same project posted within a day on its own
+  // (`duplicate_request`); this is the warning before that, and a guard that could not run is no reason to refuse.
+  async similarOpen(details) {
+    const mine = await myRequests(10);
+    if (!mine.ok) return false;
+    const typed = collapse(details);
+    return mine.data.items.some((r) => r.status === "open" && collapse(r.details) === typed);
+  },
+
+  async publish(fields): Promise<RequestSaveResult> {
+    const drafted = await requestBody(fields);
+    if (!drafted.ok) return drafted;
+    const sent = await postRequest(drafted.body);
+    return sent.ok ? { ok: true } : { ok: false, message: requestMessage(sent.error) };
+  },
+
+  // An edit on the new backend is the next batch's: the edit page still reads the Firebase session, which refuses by
+  // name in a build for the new backend, so the composer is drawn with a project to edit only in a Firebase build and
+  // this is not reached.
+  async save(): Promise<RequestSaveResult> {
+    return { ok: false, message: SAVE_FAILED };
+  },
+};

@@ -51,8 +51,12 @@ export async function cityIdFor(name: string, fetcher?: typeof fetch): Promise<n
   return (await places(fetcher))?.get(wanted) ?? null;
 }
 
-/** The ids of the labels the catalogue knows, in order, each once, and how many it did not; null with no catalogue. */
-async function lookUpTrades(labels: readonly string[], fetcher?: typeof fetch): Promise<{ ids: number[]; unknown: number } | null> {
+/**
+ * The ids of the labels the catalogue knows, in order, each once, and how many it did not; null with no catalogue. The
+ * project composer (W-2k) reads it whole: a label the catalogue does not know is refused there, by name, where an
+ * unreadable catalogue is not the customer's to fix.
+ */
+export async function lookUpTrades(labels: readonly string[], fetcher?: typeof fetch): Promise<{ ids: number[]; unknown: number } | null> {
   const names = await trades(fetcher);
   if (!names) return null;
   const ids: number[] = [];

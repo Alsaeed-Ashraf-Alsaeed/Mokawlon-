@@ -5,9 +5,6 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { collection, doc, setDoc } from "firebase/firestore";
-
-import { db } from "@/lib/firebase/client";
 import { ImagePicker } from "@/components/ImagePicker";
 import { SpecInput, type SpecValue } from "@/components/catalogue/SpecInput";
 import { isPlace } from "@/lib/cities";
@@ -19,18 +16,11 @@ import {
   readRequestDraft,
   writeRequestDraft,
 } from "@/lib/prefs";
-import { collection as fbCollection, getDocs, limit as fbLimit, orderBy, query } from "firebase/firestore";
 import { TRADES } from "@/lib/generated/services";
-import { requestEdited } from "@/lib/notifications/events";
-import { notifyMany } from "@/lib/notifications/send";
-import {
-  askedServiceFromJson,
-  awaitingReview,
-  isOpen as requestIsOpen,
-  MAX_REQUEST_IMAGES,
-  riyadhStamp,
-  type AskedServiceModel,
-} from "@/lib/models/askedService";
+import { MAX_REQUEST_IMAGES, type AskedServiceModel } from "@/lib/models/askedService";
+import { mapsUrlOrEmpty } from "@/lib/api/mapsUrl";
+import { loadRequestEngine } from "./requestChoice";
+import type { RequestFields, RequestOwner } from "./requestEngine";
 import {
   PROJECT_FAMILIES,
   PROJECT_FAMILY_LABEL,
@@ -71,14 +61,14 @@ const BUDGET_CEILING = 100000000;
  */
 export function RequestForm({
   phone,
-  customerName,
-  customerImageUrl = "",
+  owner,
   existing,
   enrich = false,
 }: {
+  /** The customer's own number: whose draft this browser keeps. */
   phone: string;
-  customerName: string;
-  customerImageUrl?: string;
+  /** Firebase's snapshot of the customer, written into the project; none on the new backend, which knows them. */
+  owner: RequestOwner | null;
   existing?: AskedServiceModel;
   /** Opened straight after the public funnel published a thin request. */
   enrich?: boolean;
@@ -110,6 +100,9 @@ export function RequestForm({
   const [isUrgent, setIsUrgent] = useState(existing?.isUrgent ?? false);
   const [details, setDetails] = useState(existing?.serviceDetails ?? "");
   const [images, setImages] = useState<string[]>(existing?.images ?? []);
+  // The upload behind each photo sent, by its address: the new backend takes the upload, never an address from a
+  // client (0235). Kept in the draft beside the photos, so a restored draft's photos still travel as theirs (W-2k).
+  const uploads = useRef(new Map<string, string>());
   const [showAllTrades, setShowAllTrades] = useState(false);
   const [draftRestored, setDraftRestored] = useState(false);
   /** Set once, so a restore cannot fight the customer's own typing. */
@@ -149,6 +142,11 @@ export function RequestForm({
     setIsUrgent(d.isUrgent === true);
     setDetails(str("details"));
     setImages(arr("images").slice(0, MAX_REQUEST_IMAGES));
+    if (d.imageUploads && typeof d.imageUploads === "object" && !Array.isArray(d.imageUploads)) {
+      for (const [url, id] of Object.entries(d.imageUploads as Record<string, unknown>)) {
+        if (typeof id === "string" && id) uploads.current.set(url, id);
+      }
+    }
       setDraftRestored(true);
     });
   }, [existing, phone]);
@@ -161,6 +159,7 @@ export function RequestForm({
     writeRequestDraft(phone, {
       typeKey, scope, specs, city, locationUrl,
       budgetMin, budgetMax, services, isUrgent, details, images,
+      imageUploads: Object.fromEntries([...uploads.current].filter(([url]) => images.includes(url))),
     });
   }, [existing, phone, typeKey, scope, specs, city, locationUrl,
       budgetMin, budgetMax, services, isUrgent, details, images]);
@@ -204,6 +203,14 @@ export function RequestForm({
     );
   }
 
+  /** One photo sent through the build's engine, the upload behind it kept beside its address. */
+  async function pickPhoto(file: File): Promise<{ url: string }> {
+    const engine = await loadRequestEngine();
+    const sent = await engine.upload(file);
+    if (sent.uploadId) uploads.current.set(sent.url, sent.uploadId);
+    return { url: sent.url };
+  }
+
   /**
    * The first problem, or "". Mirrors `validateProjectSpecs` and
    * `_validateStep` in the Dart — the messages are the settled dialect
@@ -218,7 +225,10 @@ export function RequestForm({
     if (specProblem) return specProblem;
 
     if (!city || !isPlace(city)) return "اختر منطقة ومدينة المشروع من القائمة";
-    if (locationUrl.trim() && !isMapsUrl(locationUrl.trim())) {
+    // The app's gate is the function its draft sends the link through (mapsUrlOrEmpty, request_form_page.dart step 2),
+    // so a link the form accepts is a link the draft keeps: the W-2k review found a gate of its own here, whose silence
+    // the draft then filled with nothing.
+    if (locationUrl.trim() && mapsUrlOrEmpty(locationUrl) === "") {
       return "رابط الموقع يجب أن يكون رابطًا من خرائط قوقل أو خرائط آبل";
     }
 
@@ -264,151 +274,48 @@ export function RequestForm({
     setBusy(true);
     setError("");
 
-    const requests = collection(db, "users", phone, "askedServices");
-
-    // A warning, never a block — a customer may legitimately want two similar
-    // projects (two villas on the same plan), and the site is in no position to
-    // tell that from a double submit. One bounded read, on a new request only.
-    if (!existing) {
-      try {
-        const recent = await getDocs(
-          query(fbCollection(db, "users", phone, "askedServices"),
-                orderBy("date", "desc"), fbLimit(10)),
-        );
-        const collapse = (t: string) => t.replace(/\s+/g, " ").trim();
-        const mine = collapse(details);
-        // Through the model rather than reading `isOpen` raw: `status` is the
-        // field that carries the lifecycle, and a request closed as
-        // `inProgress` or `completed` is not one to warn about. Every writer
-        // sets both fields today, so reading `isOpen` alone happened to agree —
-        // but only until the first writer that sets `status` on its own.
-        const clash = recent.docs.some((d) => {
-          const v = d.data() as Record<string, unknown>;
-          const parsed = askedServiceFromJson(v, { id: d.id });
-          return requestIsOpen(parsed) &&
-            collapse(parsed.serviceDetails) === mine;
-        });
-        if (clash && !window.confirm(
-          "لديك طلب مفتوح بنفس التفاصيل. نشر طلب مكرر يوزّع العروض على طلبين " +
-          "ويربك المقاولين. هل تريد النشر على أي حال؟",
-        )) {
-          setBusy(false);
-          return;
-        }
-      } catch {
-        // A guard that could not run is not a reason to refuse the publish.
-      }
-    }
-    const stamp = existing?.date ?? riyadhStamp();
-
-    // Nulls stripped rather than stored: a cleared answer is an absent one, and
-    // a stored null spends an entry against the rules' ceiling for nothing.
-    const cleanSpecs: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(specs)) {
-      if (v === undefined || v === null) continue;
-      if (typeof v === "string" && !v.trim()) continue;
-      if (Array.isArray(v) && v.length === 0) continue;
-      cleanSpecs[k] = v;
-    }
-
     try {
-      await setDoc(
-        doc(requests, stamp),
-        {
-          customerName,
-          customerImageUrl,
-          customerPhone: phone,
-          serviceDetails: details.trim(),
-          date: stamp,
-          location: city,
-          // Written together so they cannot disagree, exactly as the Dart's
-          // `toJson` writes them.
-          //
-          // A NEW project is born `pending` and off every board until an admin
-          // passes it — `firestore.rules` refuses any other status on create.
-          // An edit to a project the queue has not passed puts it back in the
-          // queue, with the old rejection reason cleared: the admin approved,
-          // or refused, a particular description, and this is a different one.
-          // A project already ON the board stays on it, because by then it has
-          // offers against it and a contractor mid-negotiation, and taking it
-          // down to re-read a changed sentence costs more than it protects.
-          isOpen: existing ? existing.status === "open" : false,
-          status: existing
-            ? (awaitingReview(existing.status) ? "pending" : existing.status)
-            : "pending",
-          ...(existing && !awaitingReview(existing.status)
-            ? {}
-            : { reviewNote: "" }),
-          completedAt: existing?.completedAt ?? "",
-          applicationsCount: existing?.applicationsCount ?? 0,
-          views: existing?.views ?? 0,
-          services: services.slice(0, MAX_TRADES),
-          budgetMin: Number(budgetMin) || 0,
-          budgetMax: Number(budgetMax) || 0,
-          images: images.slice(0, MAX_REQUEST_IMAGES),
-          inspirationImages: existing?.inspirationImages ?? [],
-          isUrgent,
-          locationUrl: locationUrl.trim(),
-          projectType: spec!.key,
-          contractScope: scope,
-          specs: cleanSpecs,
-        },
-        // A merge, never a replace: the counters and the lifecycle are carried
-        // from the loaded copy, and a full overwrite from a stale one would
-        // rewind them. It also leaves any field a newer build wrote in place.
-        { merge: true },
-      );
-      // Everyone who already priced an offer against the old text.
-      //
-      // Only on an EDIT — a new request is fanned out to matching contractors
-      // by `onAskedServiceCreated`, server-side, and announcing it twice would
-      // be two notifications for one project. And only when the request has
-      // applicants: `applicationsCount` is already on the loaded copy, so the
-      // common case (an edit nobody has bid on yet) costs no query at all.
-      if (existing && existing.applicationsCount > 0) {
-        void announceEdit(stamp);
+      const engine = await loadRequestEngine();
+      // A warning, never a block — a customer may legitimately want two similar
+      // projects (two villas on the same plan), and the site is in no position to
+      // tell that from a double submit. Asked on a new request only.
+      if (!existing && (await engine.similarOpen(details, owner)) && !window.confirm(
+        "لديك طلب مفتوح بنفس التفاصيل. نشر طلب مكرر يوزّع العروض على طلبين " +
+        "ويربك المقاولين. هل تريد النشر على أي حال؟",
+      )) {
+        return;
       }
 
+      // Nulls stripped rather than stored: a cleared answer is an absent one, and
+      // a stored null spends an entry against the rules' ceiling for nothing.
+      const cleanSpecs: Record<string, unknown> = {};
+      for (const [k, v] of Object.entries(specs)) {
+        if (v === undefined || v === null) continue;
+        if (typeof v === "string" && !v.trim()) continue;
+        if (Array.isArray(v) && v.length === 0) continue;
+        cleanSpecs[k] = v;
+      }
+      const fields: RequestFields = {
+        typeKey: spec!.key, scope, specs: cleanSpecs, city, locationUrl, budgetMin, budgetMax, services, isUrgent,
+        details, photos: images.map((url) => ({ url, uploadId: uploads.current.get(url) ?? null })),
+      };
+      const done = existing ? await engine.save(existing, fields, owner) : await engine.publish(fields, owner);
+      if (!done.ok) {
+        setError(done.message);
+        window.scrollTo({ top: 0, behavior: "smooth" });
+        return;
+      }
       clearRequestDraft(phone);
-      router.push("/me/requests");
+      router.push(engine.landing);
       router.refresh();
-    } catch (err) {
-      setError(
-        err instanceof Error && err.message.includes("permission")
-          ? "لا تملك صلاحية حفظ هذا الطلب."
-          : "تعذّر الحفظ، حاول مرة أخرى.",
-      );
+    } catch {
+      // The engine itself did not arrive (its chunk failed to load): nothing was written.
+      setError("تعذّر الحفظ، حاول مرة أخرى.");
       window.scrollTo({ top: 0, behavior: "smooth" });
     } finally {
       // In a `finally`: a throw that leaves `busy` true is a form nobody can
       // submit and nobody can explain.
       setBusy(false);
-    }
-  }
-
-  /// Tells the applicants the brief they bid on has moved.
-  ///
-  /// One bounded query plus one write each, which is what `_notifyApplicants`
-  /// in `user_cubit.dart` spends and for the same reason: an edited request is
-  /// a material change to something they already committed to, not a cosmetic
-  /// one. Reserved for exactly that — never attached to a view or a counter.
-  ///
-  /// Never throws: the edit is saved either way.
-  async function announceEdit(stamp: string) {
-    try {
-      const applicants = await getDocs(
-        query(
-          fbCollection(db, "users", phone, "askedServices", stamp, "applications"),
-          fbLimit(50),
-        ),
-      );
-      await notifyMany(
-        applicants.docs.map((d) => d.id),
-        requestEdited({ customerName, customerPhone: phone, serviceDate: stamp }),
-      );
-    } catch {
-      // A notification that could not be sent is not a reason to report a
-      // saved edit as failed.
     }
   }
 
@@ -731,6 +638,7 @@ export function RequestForm({
               max={MAX_REQUEST_IMAGES}
               disabled={busy}
               hint={`اختياري وحتى ${MAX_REQUEST_IMAGES} — صورة واحدة توفّر زيارة معاينة.`}
+              upload={pickPhoto}
             />
           </div>
         </section>
@@ -761,24 +669,6 @@ function wordCount(text: string): number {
 }
 
 const dedupe = (xs: string[]): string[] => [...new Set(xs)];
-
-/** The same host allowlist `AskedService.mapsUrlOrEmpty` applies. */
-function isMapsUrl(raw: string): boolean {
-  try {
-    const u = new URL(raw);
-    if (u.protocol !== "https:") return false;
-    return [
-      "maps.google.com",
-      "www.google.com",
-      "google.com",
-      "maps.app.goo.gl",
-      "goo.gl",
-      "maps.apple.com",
-    ].includes(u.hostname);
-  } catch {
-    return false;
-  }
-}
 
 function Field({
   label,

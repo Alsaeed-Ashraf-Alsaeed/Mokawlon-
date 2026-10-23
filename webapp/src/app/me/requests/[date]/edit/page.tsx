@@ -63,8 +63,7 @@ export default async function EditRequestPage({ params, searchParams }: Params) 
     >
       <RequestForm
         phone={phone}
-        customerName={existing.customerName}
-        customerImageUrl={existing.customerImageUrl}
+        owner={{ phone, name: existing.customerName, imageUrl: existing.customerImageUrl }}
         existing={existing}
         enrich={enrich}
       />

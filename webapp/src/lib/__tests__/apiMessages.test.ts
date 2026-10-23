@@ -151,7 +151,7 @@ describe("a refused photo's sentence (W-2i)", () => {
     const SRC = join(__dirname, "..", "..");
     const senders = filesWhere(SRC, (path) => names(path).includes("uploadPhoto")).filter((f) => f !== "lib/api/uploads.ts").sort();
     // Written out, not derived: a new photo path joins this list on purpose.
-    expect(senders).toEqual(["components/me/apiProfileEngine.ts", "components/properties/apiPropertyEngine.ts"]);
+    expect(senders).toEqual(["components/me/apiProfileEngine.ts", "components/me/apiRequestEngine.ts", "components/properties/apiPropertyEngine.ts"]);
     for (const file of senders) {
       const src = readFileSync(join(SRC, file), "utf8");
       expect(src, file).toContain("photoMessage({ code: laddered.code })");
