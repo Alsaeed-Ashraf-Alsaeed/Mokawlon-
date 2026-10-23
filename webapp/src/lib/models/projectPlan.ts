@@ -43,7 +43,10 @@ const MAX_NOTE = 280;
 const clampNote = (s: string) => s.trim().replace(/\s+/g, " ").slice(0, MAX_NOTE);
 
 export interface ProjectStage {
+  /** The milestone's key — what a redraft matches it by. */
   id: string;
+  /** On the new backend, the milestone's own id, which a move is addressed to (E4); absent on Firebase (W-2p). */
+  apiId?: string;
   title: string;
   amount: number;
   status: StageStatus;
@@ -71,6 +74,10 @@ export interface ProjectPlan {
   contractorName: string;
   stages: ProjectStage[];
   createdAt: string;
+  /** On the new backend (W-2p): which party the reader is, as the API says it (E1's myRole) — the plan carries no
+   *  phone there to compare — and whether the contractor has accepted it at its present version. */
+  myRole?: "customer" | "contractor";
+  acceptedByContractor?: boolean;
 }
 
 const statusFrom = (v: unknown): StageStatus => {
@@ -266,6 +273,34 @@ export function isOverdueAt(s: ProjectStage, now: Date): boolean {
   if (s.status === "approved" || s.status === "paid") return false;
   const due = new Date(s.dueAt);
   return !Number.isNaN(due.getTime()) && now > due;
+}
+
+/** Every stage not yet paid: where Firebase's board lets the customer set a due date, savePlanStages storing any. */
+export const DATABLE_UNPAID: readonly StageStatus[] = ["pending", "inProgress", "submitted", "approved"];
+/** A stage not yet started: the one state the new backend's E2 lets a due date change in (`stage_started_frozen`). */
+export const DATABLE_PENDING: readonly StageStatus[] = ["pending"];
+
+export const DUE_BEFORE_TODAY = "لا يمكن أن يكون موعد المرحلة قبل اليوم";
+export const DUE_MALFORMED = "اختر تاريخًا صحيحًا";
+
+/** Today's day in Riyadh, `YYYY-MM-DD` — the day a due date is held to, wherever the browser is. */
+export function riyadhToday(now = new Date()): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Riyadh",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(now);
+}
+
+/** Why a due date the customer committed is not sent, or null to send it. Blank clears the date. A day before today
+ *  is refused: a date typed by keyboard reads as a whole one the moment the year's first digit lands (year 0002), and
+ *  neither E2 nor savePlanStages refuses one in the past. A year of five or six digits, which a date input accepts, is
+ *  not a date anybody means. */
+export function dueRefusal(day: string, today: string): string | null {
+  if (day === "") return null;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return DUE_MALFORMED;
+  return day < today ? DUE_BEFORE_TODAY : null;
 }
 
 /**

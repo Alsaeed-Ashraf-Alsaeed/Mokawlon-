@@ -4,19 +4,18 @@
 "use client";
 
 import { useState } from "react";
-import { doc, setDoc } from "firebase/firestore";
 import { useRouter } from "next/navigation";
-import { getFunctions, httpsCallable } from "firebase/functions";
-import { firebaseApp } from "@/lib/firebase/client";
-import { db } from "@/lib/firebase/client";
 import { ImagePicker } from "@/components/ImagePicker";
 import {
   canReject,
+  DATABLE_UNPAID,
+  dueRefusal,
   MAX_STAGE_PHOTOS,
   isOverdueAt,
   moveFor,
   paidTotal,
   planTotal,
+  riyadhToday,
   STAGE_STATUS_LABEL,
   stagesForTrade,
   type ProjectPlan,
@@ -24,23 +23,26 @@ import {
   type PlanRole,
   type StageStatus,
 } from "@/lib/models/projectPlan";
-import { riyadhStamp } from "@/lib/models/askedService";
 import { keepDigits } from "@/lib/digits";
-import {
-  planProposed,
-  stageApproved,
-  stagePaid,
-  stageSubmitted,
-} from "@/lib/notifications/events";
-import { notify } from "@/lib/notifications/send";
+import { loadPlanEngine } from "./planChoice";
+import type { PlanEngine, PlanStep, StageDraft } from "./planEngine";
+
+/** The app's question before a payment is confirmed (project_plan_page.dart's «تأكيد السداد»): the one move that cannot
+ *  be walked back, so the one that asks first. */
+export function paidQuestion(stage: Pick<ProjectStage, "title" | "amount">): string {
+  return `تأكيد السداد — هل أكملت سداد ${Math.round(stage.amount).toLocaleString("en-US")} ريال عن مرحلة "${stage.title}"؟ سيظهر ذلك للمقاول ولا يمكن التراجع عنه.`;
+}
 
 /**
  * The staged payment plan, shared by the customer and the approved contractor.
  *
- * One document per project at the fixed id `agreement` — the rules require
- * exactly that id — and both parties read and write the same one. That is the
- * whole protection: no money moves through the product, so what makes a claim
- * mean anything is that the other party can see it the moment it is made.
+ * On Firebase, one document per project at the fixed id `agreement` — the rules require exactly that id — and both
+ * parties read and write the same one; on the new backend (W-2p), the project's schedule (E1–E4), every rule its
+ * doors'. Either way the whole protection is the same: no money moves through the product, so what makes a claim mean
+ * anything is that the other party can see it the moment it is made. The writes are the build's engine's
+ * (planChoice.ts), and after each one the page reads the plan again: the board draws what the page read, never a copy of
+ * its own — a copy kept in state ignored the page's next read, so a move showed its old state until a reload, and a
+ * plan created on the new backend did not show at all.
  *
  * Advancement is one step forward, with a single exception: `submitted` may
  * drop back to `inProgress`. That is the customer saying "not yet", and it is
@@ -52,8 +54,11 @@ export function PlanBoard({
   initial,
   viewer,
   seed,
+  editable = true,
+  dueWhile = DATABLE_UNPAID,
 }: {
   customerPhone: string;
+  /** Where the plan is addressed: the project's date on Firebase, its id on the new backend. */
   serviceDate: string;
   initial: ProjectPlan | null;
   viewer: string;
@@ -66,124 +71,51 @@ export function PlanBoard({
     contractorPhone: string;
     contractorName: string;
   } | null;
+  /** Whether a plan may be drafted or redrafted here — always on Firebase; on the new backend only while the project is
+   *  in progress, where E2 refuses every draft otherwise (`no_hire`, `finished`), as the app's `editsFinished` says. */
+  editable?: boolean;
+  /** The milestones whose due date the customer may set: every unpaid one on Firebase, a pending one on the new
+   *  backend, where E2 refuses a date on a started milestone. */
+  dueWhile?: readonly StageStatus[];
 }) {
   const router = useRouter();
-  const [plan, setPlan] = useState<ProjectPlan | null>(initial);
+  const plan = initial;
   const [total, setTotal] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // The due dates being typed, by milestone, until the customer commits one; what the page read otherwise.
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
 
   // Each side confirms only its own half — that is what makes the plan a record
-  // of two parties agreeing rather than one party asserting.
+  // of two parties agreeing rather than one party asserting. The side the plan
+  // names (the new backend's `myRole`: no phone is on it to compare), else — on
+  // Firebase — the phones. With no plan yet the board draws no move at all.
   const digits = (p: string) => p.replace(/\D/g, "");
   const role: PlanRole =
-    digits(viewer) === digits(customerPhone)
+    plan?.myRole ??
+    (digits(viewer) === digits(customerPhone)
       ? "customer"
       : plan && digits(viewer) === digits(plan.contractorPhone)
         ? "contractor"
-        : "observer";
+        : "observer");
 
-  /// The three server entry points that own `stages`.
-  ///
-  /// A rule cannot look inside a list, so the transition matrix could only ever
-  /// be advisory here — `moveFor` decides which button to draw, and until now
-  /// nothing decided whether the write was allowed to happen. These do, and
-  /// they also end the whole-array rewrite this board used to perform from its
-  /// own stale copy, which silently reverted whatever the other party had
-  /// advanced while the page sat open.
-  const fns = () => getFunctions(firebaseApp, "us-central1");
-  const callSave = httpsCallable<
-    { customerPhone: string; serviceDate: string; stages: unknown[] },
-    { ok: boolean }
-  >(fns(), "savePlanStages");
-  const callMove = httpsCallable<
-    {
-      customerPhone: string;
-      serviceDate: string;
-      stageId: string;
-      next: StageStatus;
-    },
-    { status: StageStatus }
-  >(fns(), "moveProjectStage");
-  const callPhotos = httpsCallable<
-    {
-      customerPhone: string;
-      serviceDate: string;
-      stageId: string;
-      photos: string[];
-    },
-    { ok: boolean }
-  >(fns(), "attachStagePhotos");
+  const project = { customerPhone, id: serviceDate };
 
-  /// Runs one of the three, and says whether it landed. Same contract as the
-  /// old `write` — callers hang their notifications on the boolean, so a
-  /// refused move must never announce itself.
-  async function server(run: () => Promise<unknown>): Promise<boolean> {
+  /// Runs one step on the build's engine, and says whether it landed — callers
+  /// hang nothing on a refusal, and the page is read again after a success.
+  async function run(step: (engine: PlanEngine) => Promise<PlanStep>): Promise<boolean> {
     setBusy(true);
     setError(null);
     try {
-      await run();
+      const done = await step(await loadPlanEngine());
+      if (!done.ok) {
+        setError(done.message);
+        return false;
+      }
       router.refresh();
       return true;
-    } catch (e) {
-      const code = (e as { code?: string }).code ?? "";
-      setError(
-        code === "functions/permission-denied"
-          ? "لا تملك صلاحية هذا الإجراء"
-          : "تعذر الحفظ، برجاء المحاولة مرة أخرى",
-      );
-      return false;
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  /// Saves the plan, and says whether it landed.
-  ///
-  /// The boolean is what the notifications below hang on: this swallows its
-  /// own error to show a message, so a caller that assumed success would
-  /// announce a stage approval that was refused.
-  async function write(next: ProjectPlan): Promise<boolean> {
-    setBusy(true);
-    setError(null);
-    try {
-      // `merge: true`, and it is not optional. The app's `ProjectPlan.toJson`
-      // carries six fields this form never shows — `acceptedByContractor`,
-      // `ratedByCustomer`, `ratedByContractor`, `jobRecorded`, `acceptedAt`,
-      // `updatedAt` — and a plain `set` deletes every one of them. A customer
-      // opening the plan on the website would erase the contractor's acceptance
-      // and both parties' "already rated" flags, letting the same project be
-      // rated twice.
-      await setDoc(
-        doc(db, "users", customerPhone, "askedServices", serviceDate, "plan", "agreement"),
-        {
-          contractorPhone: next.contractorPhone,
-          contractorName: next.contractorName,
-          createdAt: next.createdAt,
-          updatedAt: riyadhStamp(new Date()),
-          // NO `stages`. They are server-owned, written only by
-          // `savePlanStages`, `moveProjectStage` and `attachStagePhotos`, and
-          // `firestore.rules` now refuses any client write that carries them —
-          // absent on create, unchanged on update. Sending them from here does
-          // not merely get ignored: it makes the whole write permission-denied,
-          // which would take plan creation on this site down with it.
-          //
-          // It also means the whitelist this map used to be is gone, and with
-          // it the bug it caused: every field omitted from it was deleted on
-          // every move, which is how a stage's note and the contractor's
-          // evidence photographs kept disappearing.
-        },
-        { merge: true },
-      );
-      setPlan(next);
-      return true;
-    } catch (e) {
-      const code = (e as { code?: string }).code ?? "";
-      setError(
-        code === "permission-denied"
-          ? "تعذر الحفظ: تأكد من أنك مسجل الدخول"
-          : "تعذر الحفظ، برجاء المحاولة مرة أخرى",
-      );
+    } catch {
+      setError("تعذر الحفظ، برجاء المحاولة مرة أخرى");
       return false;
     } finally {
       setBusy(false);
@@ -192,193 +124,118 @@ export function PlanBoard({
 
   async function create() {
     const value = Number(keepDigits(total));
-    // The approved contractor, carried in from the offer the page already read.
-    //
-    // It used to be written blank, and that was not only a missing name: `role`
-    // above resolves "contractor" by matching the viewer against this field, so
-    // a plan created on the site made the contractor an OBSERVER of their own
-    // project in the app — no start, no submit, nothing. It is also the address
-    // the notification below needs; there is no second read for either.
-    // Two writes, and the split is the point: the contractor's identity is the
-    // customer's to assert and the rules check it, while `stages` is server-
-    // owned and goes through the callable.
-    const identity = await write({
-      contractorPhone: seed?.contractorPhone ?? "",
-      contractorName: seed?.contractorName ?? "",
-      createdAt: riyadhStamp(),
-      // In order of how much the customer already agreed to: the milestones
-      // the winning offer proposed, then the schedule customary for its trade,
-      // then the generic villa default. Each step down is a step further from
-      // something both sides have actually seen.
-      stages:
-        seed && seed.stages.length > 0
-          ? seed.stages.map((st) => ({
-              id: st.id,
-              title: st.title,
-              amount: st.amount,
-              status: "pending" as const,
-              updatedAt: "",
-              note: st.note,
-              dueAt: "",
-              photos: [],
-            }))
-          : stagesForTrade(seed?.trade ?? "", value > 0 ? value : (seed?.total ?? 0)),
-    });
-    if (!identity) return;
-    const saved = await server(() =>
-      callSave({
-        customerPhone,
-        serviceDate,
-        stages: (seed && seed.stages.length > 0
-          ? seed.stages.map((st) => ({
-              id: st.id,
-              title: st.title,
-              amount: st.amount,
-              dueAt: "",
-            }))
-          : stagesForTrade(
-              seed?.trade ?? "",
-              value > 0 ? value : (seed?.total ?? 0),
-            ).map((st) => ({
-              id: st.id,
-              title: st.title,
-              amount: st.amount,
-              dueAt: st.dueAt,
-            }))),
+    // In order of how much the customer already agreed to: the milestones the
+    // winning offer proposed, then the schedule customary for its trade, then
+    // the generic villa default. Each step down is a step further from
+    // something both sides have actually seen.
+    const stages: StageDraft[] =
+      seed && seed.stages.length > 0
+        ? seed.stages.map((st) => ({ id: st.id, title: st.title, amount: st.amount, dueAt: "" }))
+        : stagesForTrade(seed?.trade ?? "", value > 0 ? value : (seed?.total ?? 0)).map((st) => ({
+            id: st.id,
+            title: st.title,
+            amount: st.amount,
+            dueAt: st.dueAt,
+          }));
+    // The approved contractor, carried in from the offer the page already read:
+    // on Firebase the plan is stamped with them — `role` resolves "contractor"
+    // by matching it, and the «خطة دفعات جديدة» notice is addressed to it. The
+    // new backend knows the hire itself.
+    await run((engine) =>
+      engine.save(project, stages, {
+        contractorPhone: seed?.contractorPhone ?? "",
+        contractorName: seed?.contractorName ?? "",
       }),
-    );
-
-    // A plan is a question — «هذه المراحل والدفعات، توافق؟» — and one the
-    // contractor cannot answer until they know it exists. `isFirstDraft` is
-    // true here by construction: this branch only runs when there is no plan.
-    if (!saved) return;
-    void notify(
-      seed?.contractorPhone,
-      planProposed({ isFirstDraft: true, customerPhone, serviceDate }),
     );
   }
 
   async function move(stage: ProjectStage, next: StageStatus) {
     // Re-checked here, not only in the render: the buttons are drawn from the
     // same matrix, but a state that changed under an open page must not let a
-    // stale button through.
+    // stale button through. The server re-checks all of it; this is not what
+    // decides.
     const allowed =
       moveFor(role, stage.status)?.next === next ||
       (canReject(role, stage.status) && next === "inProgress");
     if (!plan || !allowed) return;
-    // The server re-checks all of this. The matrix above still runs so a stale
-    // button cannot fire, but it is no longer what decides.
-    const saved = await server(() =>
-      callMove({ customerPhone, serviceDate, stageId: stage.id, next }),
-    );
-
-    // Every move on this board is news for the other party, and it is the news
-    // this product is least able to leave to chance: a stage waiting on an
-    // approval, and a payment confirmed, are both money. Same events, same
-    // copy, as `project_plan_cubit.dart`.
-    //
-    // `inProgress` — a contractor starting work, or a customer sending a stage
-    // back — is deliberately silent, exactly as it is in the app: the first is
-    // not a decision anybody waits on, and the second is followed by a
-    // conversation rather than a notification.
-    if (!saved) return;
-    if (next === "submitted") {
-      void notify(
-        customerPhone,
-        stageSubmitted({
-          stageTitle: stage.title,
-          contractorPhone: plan.contractorPhone,
-          customerPhone,
-          serviceDate,
-        }),
-      );
-    } else if (next === "approved") {
-      void notify(
-        plan.contractorPhone,
-        stageApproved({ stageTitle: stage.title, customerPhone, serviceDate }),
-      );
-    } else if (next === "paid") {
-      void notify(
-        plan.contractorPhone,
-        stagePaid({ stageTitle: stage.title, customerPhone, serviceDate }),
-      );
-    }
+    if (next === "paid" && !window.confirm(paidQuestion(stage))) return;
+    await run((engine) => engine.move(project, plan, stage, next));
   }
 
-  /// The customer setting a deadline on a stage.
-  ///
-  /// A due date is part of what was agreed, so moving one after the contractor
-  /// accepted has to re-ask — `savePlan` in the app clears the acceptance for
-  /// exactly this. Here the plan document carries no acceptance flag the board
-  /// reads, so the honest thing is to say so before writing.
-  async function setDue(stage: ProjectStage, dueAt: string) {
-    if (!plan || role !== "customer") return;
-    // Through the structural save, which keeps every stage's status, note and
-    // photographs by id and changes only what the customer may change.
-    await server(() =>
-      callSave({
-        customerPhone,
-        serviceDate,
-        stages: plan.stages.map((s) => ({
+  /// The customer setting a deadline on a stage, through the structural save,
+  /// which keeps every stage's status, note and photographs by its key and
+  /// changes only what the customer may change. Drawn only where a plan may be
+  /// drafted. Sent when the customer commits it («حفظ الموعد» or Enter), never
+  /// on each change: a date typed by keyboard reads as a whole one the moment
+  /// the year's first digit lands, and a save on change sent year 0002 — and on
+  /// the new backend every save also clears the contractor's acceptance and
+  /// tells them (the W-2p review's F1).
+  async function setDue(stage: ProjectStage) {
+    const dueAt = drafts[stage.id];
+    if (!plan || role !== "customer" || dueAt === undefined) return;
+    const refusal = dueRefusal(dueAt, riyadhToday());
+    if (refusal) {
+      setError(refusal);
+      return;
+    }
+    await run((engine) =>
+      engine.save(
+        project,
+        plan.stages.map((s) => ({
           id: s.id,
           title: s.title,
           amount: s.amount,
           dueAt: s.id === stage.id ? dueAt : s.dueAt,
         })),
-      }),
+        null,
+      ),
     );
   }
 
   /// The contractor attaching evidence to a stage they are submitting.
-  ///
-  /// Written straight onto the stage rather than bundled into the move, because
-  /// the upload finishes before the button is pressed and a photograph that
-  /// uploaded but never attached is worse than no photograph.
   async function setPhotos(stage: ProjectStage, photos: string[]) {
     if (!plan || role !== "contractor") return;
-    await server(() =>
-      callPhotos({
-        customerPhone,
-        serviceDate,
-        stageId: stage.id,
-        photos: photos.slice(0, MAX_STAGE_PHOTOS),
-      }),
-    );
+    await run((engine) => engine.setPhotos(project, stage, photos));
   }
 
   if (!plan) {
     return (
       <div className="card mt-6 p-6">
         <h2 className="text-h3 font-bold">لا توجد خطة دفعات بعد</h2>
-        <p className="mt-1 text-sm text-ink-muted">
-          أنشئ خطة مقسّمة على خمس مراحل، ووزّع قيمة العقد عليها.
-        </p>
-        <label className="mt-4 block">
-          <span className="mb-1.5 block font-medium">قيمة العقد (اختياري)</span>
-          <input
-            value={total}
-            onChange={(e) => setTotal(keepDigits(e.target.value))}
-            inputMode="numeric"
-            dir="ltr"
-            placeholder="200000"
-            className="w-full rounded-xl border border-line bg-surface px-3.5 py-3 outline-none transition-colors duration-fast hover:border-accent/50 focus:border-accent tabular-nums"
-          />
-        </label>
-        {error && <p role="alert" className="mt-2 text-sm text-red-600">{error}</p>}
-        <button
-          type="button"
-          onClick={create}
-          disabled={busy}
-          className="btn btn-primary mt-4 disabled:opacity-60"
-        >
-          {busy ? "..." : "إنشاء الخطة"}
-        </button>
+        {editable && (
+          <>
+            <p className="mt-1 text-sm text-ink-muted">
+              أنشئ خطة مقسّمة على خمس مراحل، ووزّع قيمة العقد عليها.
+            </p>
+            <label className="mt-4 block">
+              <span className="mb-1.5 block font-medium">قيمة العقد (اختياري)</span>
+              <input
+                value={total}
+                onChange={(e) => setTotal(keepDigits(e.target.value))}
+                inputMode="numeric"
+                dir="ltr"
+                placeholder="200000"
+                className="w-full rounded-xl border border-line bg-surface px-3.5 py-3 outline-none transition-colors duration-fast hover:border-accent/50 focus:border-accent tabular-nums"
+              />
+            </label>
+            {error && <p role="alert" className="mt-2 text-sm text-red-600">{error}</p>}
+            <button
+              type="button"
+              onClick={create}
+              disabled={busy}
+              className="btn btn-primary mt-4 disabled:opacity-60"
+            >
+              {busy ? "..." : "إنشاء الخطة"}
+            </button>
+          </>
+        )}
       </div>
     );
   }
 
   const sum = planTotal(plan);
   const paid = paidTotal(plan);
+  const savedDay = (s: ProjectStage) => (s.dueAt ? s.dueAt.split(" ")[0].slice(0, 10) : "");
 
   return (
     <div className="flex flex-col gap-4">
@@ -406,6 +263,19 @@ export function PlanBoard({
           />
         </div>
       </section>
+
+      {role === "customer" && plan.acceptedByContractor !== undefined && (
+        // The app's banner (plan_widgets.dart, PlanAcceptanceBanner), in the customer's two sentences. Drawn where the
+        // plan says (the new backend's acceptance): there a redraft clears it, and the customer should see that.
+        <p
+          role="status"
+          className={`card p-4 text-sm ${plan.acceptedByContractor ? "bg-tint" : "bg-amber-50"}`}
+        >
+          {plan.acceptedByContractor
+            ? `وافق ${plan.contractorName} على هذه الخطة`
+            : `بانتظار موافقة ${plan.contractorName} على الخطة`}
+        </p>
+      )}
 
       {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
 
@@ -457,18 +327,38 @@ export function PlanBoard({
                 </ul>
               )}
 
-              {role === "customer" && s.status !== "paid" && (
-                <label className="mt-3 flex items-center gap-2 text-sm text-ink-muted">
-                  <span className="shrink-0">الموعد</span>
-                  <input
-                    type="date"
-                    dir="ltr"
-                    disabled={busy}
-                    value={s.dueAt ? s.dueAt.split(" ")[0].slice(0, 10) : ""}
-                    onChange={(e) => setDue(s, e.target.value)}
-                    className="rounded-xl border border-line bg-surface px-3 py-1.5 text-sm outline-none focus:border-accent"
-                  />
-                </label>
+              {role === "customer" && editable && dueWhile.includes(s.status) && (
+                <div className="mt-3 flex flex-wrap items-center gap-2 text-sm text-ink-muted">
+                  <label className="flex items-center gap-2">
+                    <span className="shrink-0">الموعد</span>
+                    <input
+                      type="date"
+                      dir="ltr"
+                      disabled={busy}
+                      value={drafts[s.id] ?? savedDay(s)}
+                      onChange={(e) => {
+                        const day = e.target.value;
+                        setDrafts((d) => ({ ...d, [s.id]: day }));
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key !== "Enter") return;
+                        e.preventDefault();
+                        void setDue(s);
+                      }}
+                      className="rounded-xl border border-line bg-surface px-3 py-1.5 text-sm outline-none focus:border-accent"
+                    />
+                  </label>
+                  {drafts[s.id] !== undefined && drafts[s.id] !== savedDay(s) && (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void setDue(s)}
+                      className="rounded-pill border border-accent px-3 py-1.5 text-sm text-accent transition-colors duration-fast hover:bg-tint disabled:opacity-60"
+                    >
+                      حفظ الموعد
+                    </button>
+                  )}
+                </div>
               )}
 
               {role === "contractor" &&

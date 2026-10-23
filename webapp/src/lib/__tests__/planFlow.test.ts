@@ -1,0 +1,574 @@
+// منصة مقاولون — a project's payment plan (/me/requests/[date]/plan) on the new backend (W-2p): the schedule read as its
+// party reads it — and none of core's account ids handed to the page — the customer's first draft seeded from the
+// winning quote, a due date and a move sent as the app's API build sends them in the plan's own words, Firebase's writes
+// moved out of the board word for word, the board drawing what the page read, and what a build for the new backend
+// downloads with it.
+import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { specifiers, staticReach, staticSpecifiers } from "./codeScan";
+
+// Firebase's engine writes the plan's identity and calls the three callables; it is tested against these stand-ins.
+const fb = vi.hoisted(() => ({
+  writes: [] as Array<{ path: string; data: unknown; options: unknown }>, calls: [] as Array<{ name: string; data: unknown }>,
+  fail: null as null | { code: string }, callFail: null as null | { code: string }, notified: [] as unknown[][],
+}));
+vi.mock("firebase/firestore", () => ({
+  doc: (_db: unknown, ...path: string[]) => ({ path: path.join("/") }),
+  setDoc: async (ref: { path: string }, data: unknown, options: unknown) => {
+    if (fb.fail) throw fb.fail;
+    fb.writes.push({ path: ref.path, data, options });
+  },
+}));
+vi.mock("firebase/functions", () => ({
+  getFunctions: (_app: unknown, region: string) => ({ region }),
+  httpsCallable: (fns: { region: string }, name: string) => async (data: unknown) => {
+    if (fb.callFail) throw fb.callFail;
+    fb.calls.push({ name: `${fns.region}/${name}`, data });
+    return { data: {} };
+  },
+}));
+vi.mock("@/lib/firebase/client", () => ({ db: "the-db", firebaseApp: "the-app" }));
+vi.mock("@/lib/notifications/send", () => ({
+  notify: async (...a: unknown[]) => { fb.notified.push(["notify", ...a]); },
+}));
+// The page's server reads, stood in, each recording that it was asked; redirect and notFound end the render as Next's do.
+const server = vi.hoisted(() => ({
+  mode: "api" as "api" | "firebase", asked: [] as string[],
+  visitor: true, statements: [] as Array<{ text: string; values?: unknown[] }>,
+  answer: (() => []) as (text: string, values?: unknown[]) => unknown[],
+}));
+vi.mock("@/lib/auth/signInMode", () => ({ signInFrom: () => server.mode }));
+vi.mock("@/lib/auth/account", () => ({
+  asVisitor: async (read: (tx: unknown) => Promise<unknown>) => {
+    server.asked.push("asVisitor");
+    if (!server.visitor) return null;
+    const tx = { query: async (text: string, values?: unknown[]) => (server.statements.push({ text, values }), { rows: server.answer(text, values) }) };
+    return { value: await read(tx) };
+  },
+}));
+vi.mock("@/lib/auth/server", () => ({ currentPhone: async () => (server.asked.push("currentPhone"), "+966590008020") }));
+// Firebase's Admin SDK, stood in: the plan document, the winning offer and the project, each read recorded.
+const admin = vi.hoisted(() => ({
+  reads: [] as string[], plan: null as null | Record<string, unknown>, offer: null as null | Record<string, unknown>,
+  request: { services: ["سباك", "كهربائي"] } as Record<string, unknown>,
+}));
+vi.mock("@/lib/firebase/admin", () => {
+  type Ref = { collection: (c: string) => unknown; get: () => Promise<unknown> };
+  const ref = (path: string): Ref => ({
+    collection: (c: string) => ({
+      doc: (d: string) => ref(`${path}/${c}/${d}`),
+      where: (f: string, op: string, v: unknown) => ({
+        limit: (n: number) => ({
+          get: async () => {
+            admin.reads.push(`query ${path}/${c} ${f} ${op} ${String(v)} limit ${n}`);
+            return { docs: admin.offer ? [{ id: "+966590008001", data: () => admin.offer }] : [] };
+          },
+        }),
+      }),
+    }),
+    get: async () => {
+      admin.reads.push(`get ${path}`);
+      const data = path.endsWith("/plan/agreement") ? admin.plan : admin.request;
+      return { exists: data !== null, data: () => data };
+    },
+  });
+  return { adminDb: () => ({ collection: (c: string) => ({ doc: (d: string) => ref(`${c}/${d}`) }) }) };
+});
+vi.mock("@/components/me/PlanBoard", async (original) => ({
+  ...(await original<object>()),
+  PlanBoard: function PlanBoard() { return null; },
+}));
+vi.mock("@/components/me/MeShell", () => ({ MeShell: function MeShell(p: { children?: unknown }) { return p.children ?? null; } }));
+vi.mock("next/navigation", async (original) => ({
+  ...(await original<object>()),
+  useRouter: () => ({ refresh: () => { server.asked.push("refresh"); } }),
+  redirect: (to: string) => { server.asked.push(`redirect ${to}`); throw new Error(`NEXT_REDIRECT ${to}`); },
+  notFound: () => { server.asked.push("notFound"); throw new Error("NEXT_NOT_FOUND"); },
+}));
+
+const SRC = join(__dirname, "..", "..");
+const read = (p: string) => readFileSync(join(SRC, p), "utf8");
+const repo = (p: string) => readFileSync(join(SRC, "..", "..", p), "utf8");
+const isFirebase = (spec: string) => spec === "firebase" || spec.startsWith("firebase/") || spec.startsWith("@firebase/");
+const ON_DEMAND: Record<string, string[]> = {
+  "components/me/planChoice.ts": ["loadPlanEngine"],
+  "components/ImagePicker.tsx": ["uploadToFirebase"],
+};
+
+const P = "01a16801-2c3d-7e4f-8a9b-0c1d2e3f4a5b";
+const Q1 = "01a16810-aaaa-7e4f-8a9b-0c1d2e3f4a5b";
+const ST1 = "01a16820-1111-7e4f-8a9b-0c1d2e3f4a5b";
+const ST2 = "01a16821-2222-7e4f-8a9b-0c1d2e3f4a5b";
+/** The account id core's plan row and quote row carry, and the API's serialiser of a quote drops: the contractor's. */
+const CONTRACTOR = "01a1aaaa-c0c0-7000-8000-000000000001";
+
+const REQUEST = (status = "inProgress") => ({
+  id: P, slug: "ترميم", details: "ترميم حمامين في شقة مسكونة مع تغيير السباكة", status, review_note: "",
+  city_id: 10, district_id: null, project_type_key: "bathroom", contract_scope: "labourOnly", budget_min: "0", budget_max: "0",
+  is_urgent: false, applications_count: 1, posted_at: "2026-10-23T06:00:00Z", published_at: "2026-10-23T07:00:00Z",
+  completed_at: null, location_url: "", specs: {}, lng: null, lat: null, trade_ids: [99, 3], site_photos: [], inspiration_photos: [],
+});
+/** core's plan row for A's project, accepted by the contractor, and its two milestones: the first paid, with a legacy
+ *  picture at its own address; the second submitted with four private photographs (E5 takes six; Firebase's model keeps
+ *  three). */
+const PLAN_ROW = {
+  request_id: P, contractor_id: CONTRACTOR, contractor_name: "مؤسسة السباكة", structure_version: "3",
+  accepted_by_contractor_at: "2026-10-23T11:00:00Z", accepted_total: "15000", total_amount: "15000", paid_amount: "5000",
+  completed_at: null, created_at: "2026-10-23T10:30:00Z", updated_at: "2026-10-23T11:00:00Z", my_role: "customer", can_review: false,
+};
+const STAGE_ROWS = [
+  { id: ST1, stage_key: "s1", ordinal: 1, title: "الهدم", amount: "5000", status: "paid", note: "", due_at: "2026-10-28",
+    updated_at: "2026-10-23T11:00:00Z", photos: [{ ordinal: 1, url: "https://firebasestorage.googleapis.com/v0/b/x/o/legacy.jpg" }] },
+  { id: ST2, stage_key: "s2", ordinal: 2, title: "التمديدات", amount: "10000", status: "submitted", note: "تم التمديد", due_at: null,
+    updated_at: "2026-10-23T12:00:00Z", photos: [1, 2, 3, 4].map((ordinal) => ({ ordinal, url: null })) },
+];
+const QUOTE = (status: string) => ({
+  id: Q1, request_id: P, contractor_id: CONTRACTOR, contractor_name: "مؤسسة السباكة", contractor_slug: "sabaka",
+  contractor_image: "", rating_score: "4.5", rating_count: 8, message: "نستطيع البدء خلال أسبوع", price: "15000",
+  duration_days: 10, valid_days: 14, materials: "included", vat: "excluded", vat_rate: "15", status, negotiation: "none",
+  rounds: 0, visit_at: null, visit_status: "none", visit_proposed_by: null, visit_mine: false,
+  filed_at: "2026-10-23T08:00:00Z", decided_at: null,
+  proposed_stages: [{ stageKey: "k-hadm", title: "الهدم", amount: 5000, durationDays: 3, note: "مع الترحيل" },
+    { stageKey: "k-tamdid", title: "التمديدات", amount: 10000, durationDays: 7, note: "" }],
+  cost_labour: "0", cost_materials: "0", cost_equipment: "0", cost_other: "0",
+});
+function database({ mine = true, plan = true, quotes = [QUOTE("approved")], status = "inProgress" }: {
+  mine?: boolean; plan?: boolean; quotes?: unknown[]; status?: string;
+} = {}) {
+  server.answer = (text) => {
+    if (text.includes("FROM accounts a")) return [{ id: "acc-a", phone: "+966590008020", name: "حساب تجربة", nafath: false, has_profile: false, verification_status: "none" }];
+    if (text.includes("FROM project_plans p")) return plan ? [PLAN_ROW] : [];
+    if (text.includes("FROM plan_stages s")) return plan ? STAGE_ROWS : [];
+    if (text.includes("SELECT 1 FROM requests")) return mine ? [{ "?column?": 1 }] : [];
+    if (text.includes("FROM requests r")) return mine ? [REQUEST(status)] : [];
+    if (text.includes("FROM applications a")) return quotes;
+    if (text.includes("FROM trades")) return [{ id: 3, label: "سباك" }, { id: 4, label: "كهربائي" }];
+    return [];
+  };
+}
+
+type Answer = [number, unknown] | "throws";
+function api(routes: Record<string, Answer>) {
+  const calls: Array<{ call: string; body?: unknown }> = [];
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+    const call = `${init?.method ?? "GET"} ${url}`;
+    calls.push(typeof init?.body === "string" ? { call, body: JSON.parse(init.body) } : { call });
+    const answer = routes[call] ?? [500, null];
+    if (answer === "throws") throw new TypeError("Failed to fetch");
+    return new Response(JSON.stringify(answer[1]), { status: answer[0], headers: { "Content-Type": "application/json" } });
+  }));
+  return calls;
+}
+
+beforeEach(() => {
+  fb.writes.length = 0; fb.calls.length = 0; fb.fail = null; fb.callFail = null; fb.notified.length = 0;
+  server.asked.length = 0; server.visitor = true; server.statements.length = 0; server.answer = () => [];
+  admin.reads.length = 0; admin.plan = null; admin.offer = null;
+});
+afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
+
+async function view() {
+  const { planFor } = await import("../../../../backend/core/src/plan.ts");
+  database();
+  return (await planFor({ query: async (t: string, v?: unknown[]) => ({ rows: server.answer(t, v) }) } as never, P))!;
+}
+
+describe("a schedule as its party reads it (planFromView)", () => {
+  it("the reader's side, the contractor by name, the acceptance, and each milestone by its key with its own id beside it", async () => {
+    const { planFromView } = await import("@/lib/data/myPlan");
+    const plan = planFromView(await view());
+    expect(plan).toMatchObject({
+      contractorPhone: "", contractorName: "مؤسسة السباكة", createdAt: "2026-10-23T10:30:00.000Z",
+      myRole: "customer", acceptedByContractor: true,
+    });
+    expect(plan.stages.map(({ id, apiId, title, amount, status, note, dueAt }) => ({ id, apiId, title, amount, status, note, dueAt }))).toEqual([
+      { id: "s1", apiId: ST1, title: "الهدم", amount: 5000, status: "paid", note: "", dueAt: "2026-10-28" },
+      { id: "s2", apiId: ST2, title: "التمديدات", amount: 10000, status: "submitted", note: "تم التمديد", dueAt: "" },
+    ]);
+    // A legacy picture by its own address; an attached one by the API's, which answers a party with a signed GET — every
+    // one of them, past Firebase's three, as the app shows them.
+    expect(plan.stages[0].photos).toEqual(["https://firebasestorage.googleapis.com/v0/b/x/o/legacy.jpg"]);
+    expect(plan.stages[1].photos).toEqual([1, 2, 3, 4].map((n) => `/api/v1/requests/${P}/plan/stages/${ST2}/photos/${n}`));
+  });
+
+  it("an acceptance not on record, and the contractor's account id core's row carries handed on nowhere", async () => {
+    const { planFromView } = await import("@/lib/data/myPlan");
+    const v = await view();
+    // CONTROL: core's row does carry it.
+    expect(JSON.stringify(v)).toContain(CONTRACTOR);
+    expect(JSON.stringify(planFromView(v))).not.toContain(CONTRACTOR);
+    expect(planFromView({ ...v, acceptedAt: null }).acceptedByContractor).toBe(false);
+    expect(planFromView({ ...v, contractorName: "" }).contractorName).toBe("المقاول");
+  });
+});
+
+describe("the plan page, run with its server reads stood in", () => {
+  type El = { type: unknown; props: Record<string, unknown> };
+  function all(node: unknown, type: unknown, out: El[] = []): El[] {
+    if (Array.isArray(node)) { for (const n of node) all(n, type, out); return out; }
+    if (!node || typeof node !== "object" || !("props" in node)) return out;
+    const el = node as El;
+    if (el.type === type) out.push(el);
+    all(el.props.children, type, out);
+    return out;
+  }
+  type Board = { customerPhone: string; serviceDate: string; initial: { stages: unknown[]; myRole?: string } | null; viewer: string;
+    seed: unknown; editable: boolean; dueWhile: string[] };
+  async function run(mode: "api" | "firebase", date: string): Promise<Board> {
+    server.mode = mode;
+    const { default: PlanPage } = await import("@/app/me/requests/[date]/plan/page");
+    const { PlanBoard } = await import("@/components/me/PlanBoard");
+    const page = await PlanPage({ params: Promise.resolve({ date }) });
+    const [board] = all(page, PlanBoard);
+    return board.props as unknown as Board;
+  }
+
+  it("on the new backend: the project as its owner and its schedule, in one transaction, handed to the board as the customer's", async () => {
+    database();
+    const board = await run("api", P);
+    expect(server.asked).toEqual(["asVisitor"]);
+    const project = server.statements.find((s) => s.text.includes("FROM requests r"));
+    expect(project?.text).toContain("r.customer_id = app_account_id()");
+    expect(project?.values).toEqual([P]);
+    expect(server.statements.find((s) => s.text.includes("FROM project_plans p"))?.values).toEqual([P]);
+    // A plan on record: the winning quote is not read.
+    expect(server.statements.some((s) => s.text.includes("FROM applications a"))).toBe(false);
+    expect(board).toMatchObject({ serviceDate: P, viewer: "+966590008020", editable: true, seed: null });
+    // A milestone's due date only before it starts: E2 refuses one on a started milestone (stage_started_frozen).
+    expect(board.dueWhile).toEqual(["pending"]);
+    // The plan says which side the reader is: no phone is on it to compare.
+    expect(board.initial).toMatchObject({ myRole: "customer" });
+    expect(board.initial?.stages).toHaveLength(2);
+    // What crosses into the client component is written into the page: no account id of core's.
+    expect(JSON.stringify(board)).not.toContain(CONTRACTOR);
+  });
+
+  it("on the new backend with no plan yet: the first draft opens on the winning quote, its trade by name, no account id", async () => {
+    database({ plan: false });
+    const board = await run("api", P);
+    expect(board.initial).toBeNull();
+    expect(board.seed).toEqual({
+      stages: [{ id: "k-hadm", title: "الهدم", amount: 5000, note: "مع الترحيل" }, { id: "k-tamdid", title: "التمديدات", amount: 10000, note: "" }],
+      // The first of the project's trades the catalogue names, as the app's list names them (an unknown id dropped).
+      trade: "سباك", total: 15000, contractorPhone: "", contractorName: "مؤسسة السباكة",
+    });
+    expect(JSON.stringify(board)).not.toContain(CONTRACTOR);
+    // No hire among the quotes: nothing to seed from, and the trades are not read.
+    server.statements.length = 0;
+    database({ plan: false, quotes: [QUOTE("pending")] });
+    expect((await run("api", P)).seed).toBeNull();
+    expect(server.statements.some((s) => s.text.includes("FROM trades"))).toBe(false);
+  });
+
+  it("on the new backend a plan is drafted only while the project is in progress", async () => {
+    for (const status of ["completed", "closed", "open"]) {
+      database({ status });
+      expect((await run("api", P)).editable, status).toBe(false);
+    }
+  });
+
+  it("on the new backend a project not the visitor's, and a segment that is no project's id, are not found", async () => {
+    database({ mine: false });
+    await expect(run("api", P)).rejects.toThrow("NEXT_NOT_FOUND");
+    // Not the owner: the schedule is never read, though E1 would answer its contractor.
+    expect(server.statements.some((s) => s.text.includes("FROM project_plans p"))).toBe(false);
+    server.statements.length = 0;
+    database();
+    await expect(run("api", "2026-10-23 09:00:00.000000")).rejects.toThrow("NEXT_NOT_FOUND");
+    expect(server.statements.some((s) => s.text.includes("FROM requests r") || s.text.includes("FROM project_plans p"))).toBe(false);
+  });
+
+  it("on the new backend nobody signed in goes to sign in, back to this plan", async () => {
+    server.visitor = false;
+    await expect(run("api", P)).rejects.toThrow(`NEXT_REDIRECT /login?next=${encodeURIComponent(`/me/requests/${P}/plan`)}`);
+  });
+
+  it("a Firebase build reads Firebase's plan — and, with none, the winning offer and the project — never the new backend", async () => {
+    const at = "users/+966590008020/askedServices/2026-10-23 09:00:00.000000";
+    admin.offer = { contractorPhone: "+966590008001", contractorName: "مؤسسة السباكة", price: 15000, status: "approved",
+      proposedStages: [{ id: "s1", title: "الهدم", amount: 5000, note: "" }] };
+    const board = await run("firebase", encodeURIComponent("2026-10-23 09:00:00.000000"));
+    expect(server.asked).toEqual(["currentPhone"]);
+    expect(admin.reads).toEqual([`get ${at}/plan/agreement`, `query ${at}/applications status == approved limit 1`, `get ${at}`]);
+    expect(board).toMatchObject({
+      customerPhone: "+966590008020", serviceDate: "2026-10-23 09:00:00.000000", editable: true,
+      // Every unpaid milestone's due date, as Firebase's board always let the customer set it.
+      dueWhile: ["pending", "inProgress", "submitted", "approved"],
+      seed: { stages: [{ id: "s1", title: "الهدم", amount: 5000, note: "" }], trade: "سباك", total: 15000, contractorPhone: "+966590008001", contractorName: "مؤسسة السباكة" },
+    });
+    admin.reads.length = 0;
+    admin.plan = { contractorPhone: "+966590008001", contractorName: "مؤسسة السباكة", stages: [{ id: "s1", title: "الهدم", amount: 5000, status: "pending" }] };
+    const planned = await run("firebase", encodeURIComponent("2026-10-23 09:00:00.000000"));
+    expect(admin.reads).toEqual([`get ${at}/plan/agreement`]);
+    expect(planned.initial?.stages).toHaveLength(1);
+  });
+});
+
+describe("the new backend's plan, as the app's API build sends it", () => {
+  const project = { customerPhone: "+966590008020", id: P };
+  const stage = (apiId?: string) => ({ id: "s2", apiId, title: "التمديدات", amount: 10000, status: "submitted", updatedAt: "", note: "", dueAt: "", photos: [] }) as never;
+  const plan = { contractorPhone: "", contractorName: "مؤسسة السباكة", createdAt: "", stages: [] } as never;
+
+  it("a draft: E2 with each milestone by its key, its title trimmed, its amount and its day; the schedule refused in the plan's words", async () => {
+    const { apiPlanEngine } = await import("@/components/me/apiPlanEngine");
+    const calls = api({ [`PUT /api/v1/requests/${P}/plan`]: [200, {}] });
+    expect(await apiPlanEngine.save(project, [
+      { id: "s1", title: "  الهدم ", amount: 5000, dueAt: "2026-10-28" },
+      { id: "s2", title: "التمديدات", amount: 10000, dueAt: "2026-11-02 00:00:00.000" },
+      { id: "s3", title: "التسليم", amount: 0, dueAt: "  " },
+      { id: "s4", title: "التشطيب", amount: 1, dueAt: "قريبًا" },
+    ], { contractorPhone: "+966590008001", contractorName: "x" })).toEqual({ ok: true });
+    // The contractor is never sent: the new backend knows the hire. A stored date is sent as its day; anything that is no
+    // day is sent as it is, for E2 to refuse by name; no date, no field (the app's `_day` and stagesToApi).
+    expect(calls).toEqual([{ call: `PUT /api/v1/requests/${P}/plan`, body: { stages: [
+      { id: "s1", title: "الهدم", amount: 5000, dueAt: "2026-10-28" },
+      { id: "s2", title: "التمديدات", amount: 10000, dueAt: "2026-11-02" },
+      { id: "s3", title: "التسليم", amount: 0 },
+      { id: "s4", title: "التشطيب", amount: 1, dueAt: "قريبًا" },
+    ] } }]);
+    for (const [answer, words] of [
+      [[409, { error: { code: "conflict", reason: "no_hire" } }], "خطة المراحل متاحة لمشروع قيد التنفيذ مع مقاول"],
+      [[409, { error: { code: "conflict", reason: "finished" } }], "اكتملت خطة هذا المشروع ولم يعد تعديلها ممكنًا"],
+      [[409, { error: { code: "conflict", reason: "stage_started_frozen" } }], "لا يمكن تغيير مبلغ أو اسم أو موعد مرحلة بدأ تنفيذها"],
+      [[409, { error: { code: "conflict", reason: "stage_started_kept" } }], "لا يمكن حذف مرحلة بدأ تنفيذها"],
+      [[422, { error: { code: "too_many_stages", reason: "max 30" } }], "يمكن تقسيم الخطة إلى 30 مرحلة كحد أقصى"],
+      [[403, { error: { code: "forbidden", reason: "not_the_customer" } }], "لا تملك صلاحية هذا الإجراء"],
+    ] as const) {
+      api({ [`PUT /api/v1/requests/${P}/plan`]: answer as unknown as Answer });
+      expect(await apiPlanEngine.save(project, [{ id: "s1", title: "الهدم", amount: 1, dueAt: "" }], null), words).toEqual({ ok: false, message: words });
+    }
+  });
+
+  it("E2's two caps refused before a byte, in the plan's words, never the validator's generic line", async () => {
+    const { apiPlanEngine } = await import("@/components/me/apiPlanEngine");
+    const calls = api({});
+    const many = Array.from({ length: 31 }, (_, i) => ({ id: `s${i}`, title: `مرحلة ${i}`, amount: 1, dueAt: "" }));
+    expect(await apiPlanEngine.save(project, many, null)).toEqual({ ok: false, message: "يمكن تقسيم الخطة إلى 30 مرحلة كحد أقصى" });
+    expect(await apiPlanEngine.save(project, [{ id: "s1", title: "x", amount: 100000001, dueAt: "" }], null))
+      .toEqual({ ok: false, message: "لا يمكن أن يتجاوز مبلغ المرحلة الواحدة مئة مليون ريال" });
+    expect(calls).toEqual([]);
+    // At the caps themselves, sent.
+    api({ [`PUT /api/v1/requests/${P}/plan`]: [200, {}] });
+    expect(await apiPlanEngine.save(project, [...many.slice(0, 30)].map((s, i) => (i === 0 ? { ...s, amount: 100000000 } : s)), null)).toEqual({ ok: true });
+  });
+
+  it("a move: E4 to the milestone's own id, the note always sent; refused in the plan's words; a milestone with no id sends nothing", async () => {
+    const { apiPlanEngine } = await import("@/components/me/apiPlanEngine");
+    let calls = api({ [`POST /api/v1/requests/${P}/plan/stages/${ST2}/move`]: [200, { status: "approved" }] });
+    expect(await apiPlanEngine.move(project, plan, stage(ST2), "approved")).toEqual({ ok: true });
+    expect(calls).toEqual([{ call: `POST /api/v1/requests/${P}/plan/stages/${ST2}/move`, body: { next: "approved", note: "" } }]);
+    for (const [answer, words] of [
+      [[403, { error: { code: "move_not_allowed", reason: "paid" } }], "لا يمكنك نقل هذه المرحلة إلى هذه الحالة"],
+      [[409, { error: { code: "conflict", reason: "unaccepted" } }], "لم يوافق المقاول على الخطة بعد"],
+      // Anything else is apiMessage's, as the app's planRefusal falls back.
+      [[404, { error: { code: "not_found" } }], "العنصر غير موجود"],
+    ] as const) {
+      api({ [`POST /api/v1/requests/${P}/plan/stages/${ST2}/move`]: answer as unknown as Answer });
+      expect(await apiPlanEngine.move(project, plan, stage(ST2), "approved"), words).toEqual({ ok: false, message: words });
+    }
+    calls = api({});
+    expect(await apiPlanEngine.move(project, plan, stage(undefined), "approved")).toEqual({ ok: false, message: "لم تعد هذه المرحلة موجودة" });
+    expect(await apiPlanEngine.setPhotos(project, stage(ST2), ["https://x/a.webp"])).toEqual({ ok: false, message: "لا تملك صلاحية هذا الإجراء" });
+    expect(calls).toEqual([]);
+  });
+
+  it("the plan's words are the app's, word for word", async () => {
+    const { PLAN_REFUSALS, PLAN_TOO_MANY_STAGES, PLAN_STAGE_AMOUNT_TOO_LARGE } = await import("@/lib/api/planMessages");
+    const { MAX_PLAN_STAGES, MAX_STAGE_AMOUNT } = await import("@/components/me/planEngine");
+    const dart = repo("mobile-app/lib/data/api/plans_api.dart");
+    const block = /const Map<String, String> kPlanRefusals = <String, String>\{([\s\S]*?)\n\};/.exec(dart)![1];
+    const named = Object.fromEntries([...block.matchAll(/'(\w+)': '([^']*)'/g)].map((m) => [m[1], m[2]]));
+    // CONTROL: the Dart's table was read.
+    expect(Object.keys(named).length).toBeGreaterThan(5);
+    expect(PLAN_REFUSALS).toEqual(named);
+    const model = repo("mobile-app/lib/data/models/project_plan_model.dart");
+    const maxStages = Number(/static const int maxStages = (\d+);/.exec(model)![1]);
+    expect(MAX_PLAN_STAGES).toBe(maxStages);
+    expect(MAX_STAGE_AMOUNT).toBe(Number(/static const num maxAmount = (\d+);/.exec(model)![1]));
+    expect(PLAN_TOO_MANY_STAGES).toBe(/const String kPlanTooManyStages = '([^']*)';/.exec(model)![1].replace("${ProjectPlan.maxStages}", String(maxStages)));
+    expect(PLAN_STAGE_AMOUNT_TOO_LARGE).toBe(/const String kPlanStageAmountTooLarge = '([^']*)';/.exec(model)![1]);
+    expect(dart).toContain("if (e.code == 'move_not_allowed') return 'لا يمكنك نقل هذه المرحلة إلى هذه الحالة';");
+    expect(dart).toContain("if (e.code == 'forbidden') return 'لا تملك صلاحية هذا الإجراء';");
+    expect(dart).toContain("StateError('لم تعد هذه المرحلة موجودة')");
+    // E2's own caps, the ones the engine refuses before sending.
+    const routes = repo("backend/api/src/plan-routes.ts");
+    expect(routes).toContain(`type: 'array', minItems: 1, maxItems: ${MAX_PLAN_STAGES},`);
+    expect(routes).toContain(`amount: { type: 'number', minimum: 0, maximum: ${MAX_STAGE_AMOUNT} },`);
+  });
+});
+
+describe("Firebase's plan, the board's writes moved", () => {
+  const project = { customerPhone: "+966590008020", id: "2026-10-23 09:00:00.000000" };
+  const base = "users/+966590008020/askedServices/2026-10-23 09:00:00.000000";
+  const plan = { contractorPhone: "+966590008001", contractorName: "مؤسسة السباكة", createdAt: "", stages: [] } as never;
+  const stage = (status: string) => ({ id: "s2", title: "التمديدات", amount: 10000, status, updatedAt: "", note: "", dueAt: "", photos: [] }) as never;
+  const drafts = [{ id: "s1", title: "الهدم", amount: 5000, dueAt: "" }];
+
+  it("the first draft: the identity merged without its stages, then savePlanStages, then the contractor told", async () => {
+    const { firebasePlanEngine } = await import("@/components/me/firebasePlanEngine");
+    expect(await firebasePlanEngine.save(project, drafts, { contractorPhone: "+966590008001", contractorName: "مؤسسة السباكة" })).toEqual({ ok: true });
+    expect(fb.writes).toEqual([{
+      path: `${base}/plan/agreement`,
+      data: { contractorPhone: "+966590008001", contractorName: "مؤسسة السباكة", createdAt: expect.any(String), updatedAt: expect.any(String) },
+      options: { merge: true },
+    }]);
+    expect(fb.calls).toEqual([{ name: "us-central1/savePlanStages", data: { customerPhone: "+966590008020", serviceDate: project.id, stages: drafts } }]);
+    expect(fb.notified).toEqual([["notify", "+966590008001", expect.objectContaining({ title: "خطة دفعات جديدة" })]]);
+    // A redraft (a due date): the callable alone, nobody told.
+    fb.writes.length = 0; fb.calls.length = 0; fb.notified.length = 0;
+    expect(await firebasePlanEngine.save(project, drafts, null)).toEqual({ ok: true });
+    expect(fb.writes).toEqual([]);
+    expect(fb.calls.map((c) => c.name)).toEqual(["us-central1/savePlanStages"]);
+    expect(fb.notified).toEqual([]);
+  });
+
+  it("each failure in the board's own line, and a refused draft announces nothing", async () => {
+    const { firebasePlanEngine } = await import("@/components/me/firebasePlanEngine");
+    const first = { contractorPhone: "+966590008001", contractorName: "x" };
+    fb.fail = { code: "permission-denied" };
+    expect(await firebasePlanEngine.save(project, drafts, first)).toEqual({ ok: false, message: "تعذر الحفظ: تأكد من أنك مسجل الدخول" });
+    fb.fail = { code: "unavailable" };
+    expect(await firebasePlanEngine.save(project, drafts, first)).toEqual({ ok: false, message: "تعذر الحفظ، برجاء المحاولة مرة أخرى" });
+    expect(fb.calls).toEqual([]);
+    fb.fail = null;
+    fb.callFail = { code: "functions/permission-denied" };
+    expect(await firebasePlanEngine.save(project, drafts, first)).toEqual({ ok: false, message: "لا تملك صلاحية هذا الإجراء" });
+    fb.callFail = { code: "functions/internal" };
+    expect(await firebasePlanEngine.move(project, plan, stage("approved"), "paid")).toEqual({ ok: false, message: "تعذر الحفظ، برجاء المحاولة مرة أخرى" });
+    expect(fb.notified).toEqual([]);
+  });
+
+  it("a move: moveProjectStage by the milestone's key, and the other party told of a submission, an approval and a payment", async () => {
+    const { firebasePlanEngine } = await import("@/components/me/firebasePlanEngine");
+    for (const [from, next] of [["inProgress", "submitted"], ["submitted", "approved"], ["approved", "paid"], ["submitted", "inProgress"]] as const) {
+      expect(await firebasePlanEngine.move(project, plan, stage(from), next)).toEqual({ ok: true });
+    }
+    expect(fb.calls.map((c) => c.data)).toEqual(["submitted", "approved", "paid", "inProgress"].map((next) => (
+      { customerPhone: "+966590008020", serviceDate: project.id, stageId: "s2", next })));
+    // A stage sent back is followed by a conversation, not a notice — as in the app.
+    expect(fb.notified.map((n) => [n[1], (n[2] as { title: string }).title])).toEqual([
+      ["+966590008020", "مرحلة بانتظار الاعتماد"], ["+966590008001", "تم اعتماد المرحلة"], ["+966590008001", "تم تأكيد السداد"],
+    ]);
+  });
+
+  it("the contractor's photographs: attachStagePhotos, three at most", async () => {
+    const { firebasePlanEngine } = await import("@/components/me/firebasePlanEngine");
+    expect(await firebasePlanEngine.setPhotos(project, stage("inProgress"), ["a", "b", "c", "d"])).toEqual({ ok: true });
+    expect(fb.calls).toEqual([{ name: "us-central1/attachStagePhotos", data: { customerPhone: "+966590008020", serviceDate: project.id, stageId: "s2", photos: ["a", "b", "c"] } }]);
+  });
+});
+
+describe("the board", () => {
+  const stage = (id: string, status: string, extra: Record<string, unknown> = {}) =>
+    ({ id, apiId: `api-${id}`, title: `مرحلة ${id}`, amount: 1000, status, updatedAt: "", note: "", dueAt: "", photos: [], ...extra });
+  const plan = (extra: Record<string, unknown> = {}) => ({
+    contractorPhone: "", contractorName: "مؤسسة السباكة", createdAt: "",
+    stages: [stage("s1", "submitted"), stage("s2", "approved"), stage("s3", "pending", { photos: [`/api/v1/requests/${P}/plan/stages/x/photos/1`] })],
+    ...extra,
+  });
+  async function draw(props: Record<string, unknown>) {
+    const { PlanBoard } = await vi.importActual<typeof import("@/components/me/PlanBoard")>("@/components/me/PlanBoard");
+    return renderToStaticMarkup(createElement(PlanBoard, { customerPhone: "+966590008020", serviceDate: P, viewer: "+966590008020", ...props } as never));
+  }
+
+  it("draws the moves of the side the plan names, over the phones: the customer's approval, payment and send-back", async () => {
+    const html = await draw({ initial: plan({ myRole: "customer" }), viewer: "" });
+    expect(html).toContain("اعتماد الإنجاز");
+    expect(html).toContain("تأكيد سداد الدفعة");
+    expect(html).toContain("لم تكتمل بعد");
+    expect(html).not.toContain("بدء التنفيذ");
+    // An attached photograph by the API's address, which the browser asks with the session's cookies.
+    expect(html).toContain(`src="/api/v1/requests/${P}/plan/stages/x/photos/1"`);
+    // The plan's word wins over the phones.
+    const contractor = await draw({ initial: plan({ myRole: "contractor" }) });
+    expect(contractor).toContain("بدء التنفيذ");
+    expect(contractor).not.toContain("اعتماد الإنجاز");
+  });
+
+  it("on Firebase, with no side named, the phones decide as they always did", async () => {
+    expect(await draw({ initial: plan() })).toContain("اعتماد الإنجاز");
+    const observer = await draw({ initial: plan(), viewer: "+966590008019" });
+    expect(observer).toContain("أنت تطّلع على هذه الخطة فقط.");
+    expect(observer).not.toContain("اعتماد الإنجاز");
+  });
+
+  it("drafts and due dates only where a plan may be drafted", async () => {
+    expect(await draw({ initial: plan({ myRole: "customer" }), editable: true })).toContain('type="date"');
+    expect(await draw({ initial: plan({ myRole: "customer" }), editable: false })).not.toContain('type="date"');
+    const none = await draw({ initial: null, editable: false });
+    expect(none).toContain("لا توجد خطة دفعات بعد");
+    expect(none).not.toContain("إنشاء الخطة");
+    expect(await draw({ initial: null })).toContain("إنشاء الخطة");
+  });
+
+  it("a due date on the milestones the build allows: every unpaid one, or only a pending one", async () => {
+    const stages = [stage("s1", "pending"), stage("s2", "inProgress"), stage("s3", "submitted"), stage("s4", "approved"), stage("s5", "paid")];
+    const dates = (html: string) => html.split('type="date"').length - 1;
+    expect(dates(await draw({ initial: plan({ myRole: "customer", stages }) }))).toBe(4);
+    expect(dates(await draw({ initial: plan({ myRole: "customer", stages }), dueWhile: ["pending"] }))).toBe(1);
+    // The contractor sets none.
+    expect(dates(await draw({ initial: plan({ myRole: "contractor", stages }) }))).toBe(0);
+    // Nothing is sent from the field itself: the board saves a date only when it is committed (planDueDate.test.ts).
+    expect(read("components/me/PlanBoard.tsx")).not.toMatch(/onChange=\{\(e\) => setDue\(/);
+  });
+
+  it("whether the contractor accepted the plan, in the app's sentences to the customer, where the plan says", async () => {
+    const accepted = await draw({ initial: plan({ myRole: "customer", acceptedByContractor: true }) });
+    expect(accepted).toContain("وافق مؤسسة السباكة على هذه الخطة");
+    expect(accepted).not.toContain("بانتظار موافقة");
+    const waiting = await draw({ initial: plan({ myRole: "customer", acceptedByContractor: false }) });
+    expect(waiting).toContain("بانتظار موافقة مؤسسة السباكة على الخطة");
+    expect(waiting).not.toContain("على هذه الخطة");
+    // Not the contractor's (the app asks them to accept, which this board cannot), and not where the plan does not say.
+    for (const html of [await draw({ initial: plan({ myRole: "contractor", acceptedByContractor: false }) }), await draw({ initial: plan() })]) {
+      expect(html).not.toContain("بانتظار موافقة");
+      expect(html).not.toContain("على هذه الخطة");
+    }
+    const banner = repo("mobile-app/lib/ui/widgets/project_plan/plan_widgets.dart");
+    expect(banner).toContain("? 'وافق ${plan.contractorName} على هذه الخطة'");
+    expect(banner).toContain(": 'بانتظار موافقة ${plan.contractorName} على الخطة',");
+  });
+
+  it("asks the app's question before a payment, and draws what the page read rather than a copy of its own", async () => {
+    const { paidQuestion } = await vi.importActual<typeof import("@/components/me/PlanBoard")>("@/components/me/PlanBoard");
+    expect(paidQuestion({ title: "الهدم", amount: 12000 })).toBe('تأكيد السداد — هل أكملت سداد 12,000 ريال عن مرحلة "الهدم"؟ سيظهر ذلك للمقاول ولا يمكن التراجع عنه.');
+    const page = repo("mobile-app/lib/ui/pages/project_plan_page.dart");
+    expect(page).toContain("'تأكيد السداد',");
+    expect(page).toContain("'هل أكملت سداد ${formatRiyals(stage.amount)} عن مرحلة '\n              '\"${stage.title}\"؟ سيظهر ذلك للمقاول ولا يمكن التراجع عنه.'");
+    expect(repo("mobile-app/lib/ui/widgets/project_plan/plan_widgets.dart")).toContain("String formatRiyals(num amount) => '${formatAmount(amount)} ريال';");
+    const board = read("components/me/PlanBoard.tsx");
+    expect(board).toContain('if (next === "paid" && !window.confirm(paidQuestion(stage))) return;');
+    // A plan kept in state ignored the page's next read: a move showed its old state, a created plan did not show.
+    expect(board).toContain("  const plan = initial;\n");
+    expect(board).not.toMatch(/useState<ProjectPlan/);
+  });
+});
+
+describe("the plan's engine is the build's", () => {
+  it("api when the build said api, Firebase otherwise", async () => {
+    for (const [built, want] of [["api", "api"], ["", "firebase"], [undefined, "firebase"]] as const) {
+      vi.resetModules();
+      vi.stubEnv("MOKAWLON_BUILT_FOR_SIGN_IN", built);
+      const { loadPlanEngine } = await import("@/components/me/planChoice");
+      const { apiPlanEngine } = await import("@/components/me/apiPlanEngine");
+      const { firebasePlanEngine } = await import("@/components/me/firebasePlanEngine");
+      expect(await loadPlanEngine(), String(built)).toBe(want === "api" ? apiPlanEngine : firebasePlanEngine);
+    }
+  });
+
+  it("reached by import() alone: both engines named, neither loaded with the chooser but by its loader", () => {
+    const f = join(SRC, "components/me/planChoice.ts");
+    const both = ["./apiPlanEngine", "./firebasePlanEngine"];
+    expect(specifiers(f)).toEqual(expect.arrayContaining(both));
+    for (const engine of both) expect(staticSpecifiers(f, new Set(ON_DEMAND["components/me/planChoice.ts"])), engine).not.toContain(engine);
+  });
+
+  it("the board asks only the engine, and reaches no Firebase package in a build for the new backend", () => {
+    expect(read("components/me/PlanBoard.tsx")).not.toMatch(/firebase\/|@\/lib\/firebase\/client|@\/lib\/notifications\/send|setDoc|httpsCallable/);
+    const { packages } = staticReach(SRC, ["components/me/PlanBoard.tsx"], ON_DEMAND, "api");
+    expect([...packages.keys()].filter(isFirebase)).toEqual([]);
+  });
+});

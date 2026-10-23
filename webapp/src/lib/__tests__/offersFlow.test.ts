@@ -214,15 +214,22 @@ describe("the project's page, run with its server reads stood in", () => {
     // What crosses into the client components is written into the page: no account id of core's.
     const crossing = JSON.stringify([all(page, OffersList).map((e) => e.props), all(page, CompleteProject).map((e) => e.props)]);
     for (const id of [CONTRACTOR, PROPOSER, MOVER]) expect(crossing).not.toContain(id);
-    // In progress: the completion is offered. The plan is still Firebase's: no «خطة الدفعات».
+    // In progress: the completion is offered, and — somebody hired — the plan (W-2p), by the project's id.
     expect(all(page, CompleteProject).map((e) => (e.props as { serviceDate: string }).serviceDate)).toEqual([P]);
-    expect(all(page, MeShell).map((e) => e.props.action)).toEqual([undefined]);
+    expect(all(page, MeShell).map((e) => (e.props.action as { props: { href: string } }).props.href)).toEqual([`/me/requests/${P}/plan`]);
     // «الصفحة العامة» by its canonical address, the slug, never the id the public page answers with a redirect (the
     // W-2n review's F1, which this page's link shared).
     const { AppLink } = await import("@/components/nav/AppLink");
     const hrefs = all(page, AppLink).map((e) => String(e.props.href));
     expect(hrefs).toContain(`/requests/${encodeURIComponent("ترميم")}`);
     expect(hrefs.filter((h) => /^\/requests\/[0-9a-f]{8}-[0-9a-f]{4}-/.test(h))).toEqual([]);
+  });
+
+  it("on the new backend the plan is offered only once somebody is hired, as the app draws its plan card", async () => {
+    const { MeShell } = await import("@/components/me/MeShell");
+    database(true, [QUOTE(Q1, "pending"), QUOTE(Q2, "rejected")]);
+    expect(all(await run("api", P), MeShell).map((e) => e.props.action)).toEqual([undefined]);
+    expect(repo("mobile-app/lib/ui/widgets/applications_section.dart")).toContain("if (_approvedApplication != null) ...[");
   });
 
   it("on the new backend a project not the visitor's, and a segment that is no project's id, are not found", async () => {

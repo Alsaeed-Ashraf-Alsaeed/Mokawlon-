@@ -1,0 +1,35 @@
+// منصة مقاولون — a project's payment plan on the new backend (W-2p), as the app's API build sends it (plans_api.dart's
+// ApiPlanStore): E2 drafts it, E4 moves one milestone. Each answers by the API's error model; its words are the
+// engine's (planMessages.ts).
+import { apiPost, apiRequest, type ApiResult } from "./client";
+
+const plan = (project: string) => `/requests/${encodeURIComponent(project)}/plan`;
+
+/** The date part of a stored due date, as E2 takes it — the app's `_day`: anything that is no day is sent as it is, for
+ *  the server to refuse by name (dropping a date would change the milestone). */
+export function dueDay(raw: string): string {
+  const head = raw.length >= 10 ? raw.slice(0, 10) : raw;
+  return /^\d{4}-\d{2}-\d{2}$/.test(head) ? head : raw;
+}
+
+/** The milestones as E2 takes them (the app's stagesToApi): each by its key, its title trimmed, its amount, and its due
+ *  date as a day when it has one. */
+export function stagesBody(stages: { id: string; title: string; amount: number; dueAt: string }[]): Record<string, unknown>[] {
+  return stages.map((s) => ({
+    id: s.id,
+    title: s.title.trim(),
+    amount: s.amount,
+    ...(s.dueAt.trim() ? { dueAt: dueDay(s.dueAt.trim()) } : {}),
+  }));
+}
+
+/** PUT /requests/:id/plan (E2): the customer's draft, the schedule as the store now holds it in answer. */
+export function savePlan(project: string, stages: Record<string, unknown>[], fetcher?: typeof fetch): Promise<ApiResult<Record<string, unknown>>> {
+  return apiRequest<Record<string, unknown>>("PUT", plan(project), { stages }, fetcher);
+}
+
+/** POST …/stages/:stageId/move (E4): one move, and its note — always sent, empty included: E4 keeps the milestone's
+ *  previous note when it gets none, which carried the last party's words into this move (the app's finder E-1 L2). */
+export function moveStage(project: string, stageId: string, next: string, note: string, fetcher?: typeof fetch): Promise<ApiResult<{ status: string }>> {
+  return apiPost<{ status: string }>(`${plan(project)}/stages/${encodeURIComponent(stageId)}/move`, { next, note: note.trim() }, fetcher);
+}

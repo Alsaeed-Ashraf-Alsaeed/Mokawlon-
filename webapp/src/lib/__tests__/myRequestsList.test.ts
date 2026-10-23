@@ -155,10 +155,18 @@ describe("the list page, run with its server reads stood in", () => {
     // GUARD: no public link by an id at all, and none for the project awaiting review (its N1).
     expect(hrefs.filter((h) => /^\/requests\/[0-9a-f]{8}-[0-9a-f]{4}-/.test(h))).toEqual([]);
     expect(hrefs.filter((h) => h.startsWith("/requests/"))).toHaveLength(1);
-    // A project's own page, with its offers, is linked (W-2o); its plan is still Firebase's, not linked.
+    // A project's own page, with its offers, is linked (W-2o); its plan not, for one nobody was hired on (W-2p).
     expect(hrefs).toEqual(expect.arrayContaining([`/me/requests/${A}`, `/me/requests/${B}`]));
     expect(hrefs.filter((h) => h.endsWith("/plan"))).toEqual([]);
     expect(words(page).join("")).not.toContain("المشاهدات");
+  });
+
+  it("on the new backend a project's plan is linked once somebody was hired on it: in progress, or completed after it", async () => {
+    const { AppLink } = await import("@/components/nav/AppLink");
+    const [C, D, E] = [A, B, A].map((id, i) => `${id.slice(0, -1)}${"cde"[i]}`);
+    database([ROW(C, "inProgress"), ROW(D, "completed"), ROW(E, "closed"), ROW(B, "open")]);
+    const hrefs = all(await run("api"), AppLink).map((e) => String(e.props.href));
+    expect(hrefs.filter((h) => h.endsWith("/plan"))).toEqual([`/me/requests/${C}/plan`, `/me/requests/${D}/plan`]);
   });
 
   it("on the new backend with no project: one statement after the account, no catalogue read", async () => {

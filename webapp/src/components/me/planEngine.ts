@@ -1,0 +1,38 @@
+// منصة مقاولون — what a project's payment plan asks of the sign-in the build runs (W-2p): the customer's first draft and
+// a milestone's due date (one draft of the milestones, each by its key), a move of one milestone, and the contractor's
+// photographs on one. Firebase's engine makes the board's own writes; the new backend's asks the API. Chosen by
+// planChoice.ts.
+import type { ProjectPlan, ProjectStage, StageStatus } from "@/lib/models/projectPlan";
+
+/** The project the plan is on: Firebase addresses it by the customer's number and its date, the new backend by its id. */
+export interface PlanProject {
+  customerPhone: string;
+  /** Firebase's document id (the project's date), or the new backend's project id. */
+  id: string;
+}
+
+/** One milestone as a draft carries it: its key, its title, its amount, and its due date when it has one. */
+export interface StageDraft {
+  id: string;
+  title: string;
+  amount: number;
+  dueAt: string;
+}
+
+export type PlanStep = { ok: true } | { ok: false; message: string };
+
+export interface PlanEngine {
+  /**
+   * The plan drafted, or redrafted with its milestones as given (each matched by its key). `first` is the plan the board
+   * creates, with the contractor it is stamped with on Firebase (the new backend knows the hire).
+   */
+  save(project: PlanProject, stages: StageDraft[], first: { contractorPhone: string; contractorName: string } | null): Promise<PlanStep>;
+  /** One milestone moved to `next`, by the reader; the other party is told. */
+  move(project: PlanProject, plan: ProjectPlan, stage: ProjectStage, next: StageStatus): Promise<PlanStep>;
+  /** The contractor's photographs on a milestone they are submitting. */
+  setPhotos(project: PlanProject, stage: ProjectStage, photos: string[]): Promise<PlanStep>;
+}
+
+/** The plan's cap on milestones (ProjectPlan.maxStages, E2's maxItems) and on one milestone's amount (ProjectStage's). */
+export const MAX_PLAN_STAGES = 30;
+export const MAX_STAGE_AMOUNT = 100000000;

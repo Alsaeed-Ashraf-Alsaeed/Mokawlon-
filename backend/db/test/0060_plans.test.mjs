@@ -1099,7 +1099,9 @@ describe('the plan document is fully covered', () => {
     ratedByContractor:'derived: the same, from the other side',
     jobRecorded:      'derived: a contractor_jobs_done row names this engagement',
   };
-  const STAGE = { id: 'stage_key', title: 'title', amount: 'amount', status: 'status',
+  // `apiId`: the site's read of the new backend's schedule keeps each milestone's own id beside its key, which E4
+  // addresses a move to (W-2p, as the app's planFromApi does).
+  const STAGE = { id: 'stage_key', apiId: 'id', title: 'title', amount: 'amount', status: 'status',
                   updatedAt: 'updated_at', note: 'note', dueAt: 'due_at', photos: null };
 
   test('every plan field lands or is dropped with a reason', () => {

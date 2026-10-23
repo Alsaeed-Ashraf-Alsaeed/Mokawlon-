@@ -63,9 +63,9 @@ export default async function MyRequestsPage() {
   const listed = onNewBackend ? await apiRows() : await firebaseRows();
   if (!listed) redirect("/login?next=%2Fme%2Frequests");
   const { phone, rows } = listed;
-  // A project's plan is still Firebase's on the new backend, the error page there until its batch: not linked there.
-  // Its own page, with its offers, is wired on both (W-2o).
-  const planPage = !onNewBackend;
+  // A project's plan: on the new backend only for a project somebody was hired on — in progress, or completed after it
+  // (W-2p) — where there is a second party to agree with; Firebase's list has always linked it on every card.
+  const planPage = (r: RequestRow) => !onNewBackend || r.status === "inProgress" || r.status === "completed";
 
   return (
     <MeShell
@@ -196,7 +196,7 @@ export default async function MyRequestsPage() {
                         الصفحة العامة
                       </Link>
                     )}
-                    {planPage && (
+                    {planPage(r) && (
                       <Link
                         href={`/me/requests/${encodeURIComponent(r.id)}/plan`}
                         spinner={false}

@@ -105,8 +105,10 @@ export default async function MyRequestPage({ params }: Params) {
       title="عروض المشروع"
       lede={request.serviceDetails || undefined}
       action={
-        // The plan is still Firebase's on the new backend, the error page there until its batch.
-        onNewBackend ? undefined : (
+        // On the new backend once somebody is hired, as the app draws its plan card on the owner's view («مراحل
+        // المشروع والدفعات», applications_section.dart): before that there is no second party to agree with, and E2
+        // refuses a draft (`no_hire`). Firebase's site has always offered it.
+        onNewBackend && !offers.some((o) => o.status === "approved") ? undefined : (
           <Link
             href={`/me/requests/${encodeURIComponent(serviceDate)}/plan`}
             className="btn btn-primary px-5 py-2.5 text-sm"
