@@ -3,6 +3,8 @@
 // المؤلف: السيد بدير
 import type { Metadata } from "next";
 import { currentPhone } from "@/lib/auth/server";
+import { currentAccount } from "@/lib/auth/account";
+import { signInFrom } from "@/lib/auth/signInMode";
 import { QuoteRequestForm } from "@/components/QuoteRequestForm";
 import { AppLink as Link } from "@/components/nav/AppLink";
 import { Container } from "@/components/layout/Container";
@@ -15,10 +17,13 @@ import { Container } from "@/components/layout/Container";
  * regardless — and it implied a caching story for a page that has no data to
  * cache.
  *
- * `currentPhone()` is a cookie decode, not a document read, so a visitor who
- * opens this page and leaves still costs nothing. Who they are decides how long
- * the form is; WHAT is on their account is read by the form itself, once, and
- * only if they get as far as publishing.
+ * Firebase's `currentPhone()` is a cookie decode, not a document read, so a
+ * visitor who opens this page and leaves still costs nothing. On the new
+ * backend a signed-in visitor costs one transaction — the token checked, then
+ * the sign-in's liveness and the account by its key (`currentAccount()`) — and
+ * one with no sign-in nothing. Who they are decides how long the form is; WHAT
+ * is on their account is read by the form itself, once, and only if they get
+ * as far as publishing.
  */
 
 type Search = Promise<{
@@ -50,7 +55,15 @@ export default async function RequestQuotePage({
   searchParams: Search;
 }) {
   const { service, city, min, max } = await searchParams;
-  const sessionPhone = await currentPhone();
+  // A pair the wrong way round is no budget anybody stated: the estimator never hands one over, and the form has no
+  // budget field to correct it on, so it reads as unstated — where the new backend's D3 would refuse it
+  // (budget_backwards) once the number is proven.
+  const [low, high] = [budgetParam(min), budgetParam(max)];
+  const backwards = low > 0 && high > 0 && low > high;
+  // The number on the session, from whichever sign-in this build runs: Firebase's cookie, or the new backend's account
+  // read as the signed-in visitor (W-2l) — null for a visitor neither recognises, and for an account with no number.
+  const onNewBackend = signInFrom(process.env) === "api";
+  const sessionPhone = onNewBackend ? ((await currentAccount())?.phone ?? null) : await currentPhone();
 
   return (
     <main>
@@ -79,8 +92,8 @@ export default async function RequestQuotePage({
               <QuoteRequestForm
                 initialService={service}
                 initialCity={city}
-                budgetMin={budgetParam(min)}
-                budgetMax={budgetParam(max)}
+                budgetMin={backwards ? 0 : low}
+                budgetMax={backwards ? 0 : high}
                 sessionPhone={sessionPhone}
               />
             </div>
@@ -97,7 +110,11 @@ export default async function RequestQuotePage({
                   },
                   {
                     t: "يصل الطلب للمقاولين",
-                    d: "المطابقون لتخصصك ومدينتك يرونه فور نشره.",
+                    // The new backend files every request pending: a moderator opens it, and only then is it
+                    // announced (0264), as the done screen says (the W-2l review's F1). Firebase's is written open.
+                    d: onNewBackend
+                      ? "يراه المقاولون المطابقون لتخصصك ومدينتك بعد مراجعته، خلال 24 ساعة."
+                      : "المطابقون لتخصصك ومدينتك يرونه فور نشره.",
                   },
                   {
                     t: "تصلك العروض",

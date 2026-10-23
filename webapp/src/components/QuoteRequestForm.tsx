@@ -7,10 +7,13 @@
  * "اطلب عروض أسعار" — the request-for-quote flow.
  *
  * A customer describes a job once and contractors come to them, instead of the
- * customer calling down a list. It is the same request the phone app posts:
- * this writes `users/{phone}/askedServices/{date}`, and the
+ * customer calling down a list. It is the same request the phone app posts,
+ * written by the build's engine (`quote/quoteChoice.ts`, W-2l). Firebase's
+ * writes `users/{phone}/askedServices/{date}`, and the
  * `onAskedServiceCreated` Cloud Function does the rest — it queries
  * contractors by trade and city and notifies up to a capped number of them.
+ * The new backend's sends it to D3, which files it pending; the database
+ * announces it when a moderator opens it (0264).
  * Nothing about that fan-out is reimplemented here, and nothing here should be:
  * doing it in both places would notify every matching contractor twice.
  *
@@ -32,23 +35,27 @@
  *
  * ## Identity is the last step, and it is the whole account system
  *
- * There is no email and no password anywhere in this product. `requestOtp`
- * sends a code over WhatsApp, `verifyOtp` returns a custom token whose uid is
- * the phone number, and exchanging it is what makes `isOwner(phone)` true in
- * `firestore.rules`. Asking for it first would put a sign-up wall in front of a
- * form nobody has invested in yet; asking for it last means the code arrives on
- * WhatsApp — which is where the contractors' replies will arrive too.
+ * There is no email and no password anywhere in this product. On Firebase,
+ * `requestOtp` sends a code over WhatsApp, `verifyOtp` returns a custom token
+ * whose uid is the phone number, and exchanging it is what makes
+ * `isOwner(phone)` true in `firestore.rules`. On the new backend the code is
+ * the sign-in's own (A1–A3, W-1), and a new number's account is made at the
+ * wall — a name and the texts' acceptance — before anything is published.
+ * Asking for it first would put a sign-up wall in front of a form nobody has
+ * invested in yet; asking for it last means the code arrives on WhatsApp —
+ * which is where the contractors' replies will arrive too.
  *
  * ## …but only once, and only for somebody the session does not already know
  *
- * `sessionPhone` is `currentPhone()` from the page — a cookie decode, so it
- * costs nothing to pass. When it is set, the phone and code steps are not
- * merely skipped: they are never rendered, the progress rail is three dots
- * instead of four, and the details step publishes. A customer posting a second
- * project used to retype a number the server already knew and burn a paid
- * WhatsApp message to prove it, and a third one inside the hour was refused by
- * `requestOtp`'s own cooldown — an account in good standing, rate-limited out
- * of the product by the flow meant for strangers.
+ * `sessionPhone` is the page's: Firebase's `currentPhone()`, a cookie decode,
+ * or on the new backend the signed-in account's number (`currentAccount()`).
+ * When it is set, the phone and code steps are not merely skipped: they are
+ * never rendered, the progress rail is three dots instead of four, and the
+ * details step publishes. A customer posting a second project used to retype
+ * a number the server already knew and burn a paid WhatsApp message to prove
+ * it, and a third one inside the hour was refused by `requestOtp`'s own
+ * cooldown — an account in good standing, rate-limited out of the product by
+ * the flow meant for strangers.
  *
  * The cookie alone is not enough to WRITE, though, and the difference is not
  * academic. Firestore's client SDK carries its own session in IndexedDB, and
@@ -62,39 +69,25 @@
  * is a form one step longer than it needed to be; wrong-but-unsafe is a
  * permission error on the last click of a project somebody spent five minutes
  * describing.
+ *
+ * All of that is Firebase's. The new backend keeps no second session in the
+ * browser: its cookie is the session, verified on the server, so its engine
+ * takes the page's word (`apiQuoteEngine.watchSession`).
  */
 
 import { useEffect, useRef, useState } from "react";
 import { BusyLabel } from "@/components/Busy";
 import { AppLink as Link } from "@/components/nav/AppLink";
-import {
-  collection,
-  doc,
-  getDoc,
-  getDocs,
-  limit as fbLimit,
-  orderBy,
-  query,
-  setDoc,
-} from "firebase/firestore";
-import { auth, db } from "@/lib/firebase/client";
-import { onAuthStateChanged } from "firebase/auth";
-import { requestOtp, verifyOtp } from "@/lib/auth/otp";
 import { rejectionReason } from "@/lib/moderation/contentFilter";
-import { signIn } from "@/lib/auth/session";
 import { composePhone, SAUDI, validateName, validatePhone } from "@/lib/phone";
 import { COUNTRIES, PREFERRED_ISO, type Country } from "@/lib/generated/geo";
 import { PLACES } from "@/lib/cities";
 import { TRADES, TOP_TRADES } from "@/lib/generated/services";
-import {
-  askedServiceFromJson,
-  isOpen as requestIsOpen,
-  MAX_REQUEST_IMAGES,
-  riyadhStamp,
-} from "@/lib/models/askedService";
+import { MAX_REQUEST_IMAGES } from "@/lib/models/askedService";
 import { ImagePicker } from "@/components/ImagePicker";
-import { uploadPublicImage } from "@/lib/uploadImage";
 import { keepDigits } from "@/lib/digits";
+import { wallRefusal } from "@/components/auth/wallChecks";
+import { DETAILS_FLOOR, detailsTooShort, loadQuoteEngine } from "@/components/quote/quoteChoice";
 
 /** The rules cap `services` at five, and the picker enforces the same number so
  *  a customer is told before the write fails rather than after. */
@@ -115,11 +108,6 @@ type Step = "trade" | "city" | "details" | "phone" | "code" | "name" | "done";
 const DOTS: Step[] = ["trade", "city", "details", "phone"];
 const DOTS_SIGNED_IN: Step[] = ["trade", "city", "details"];
 
-/** Collapses whitespace so a retyped duplicate compares equal to the original.
- *  Narrower than the app's `normalizeArabic` fold, which is not ported: this
- *  catches the case that actually happens — the same request posted twice. */
-const collapse = (s: string): string => s.trim().replace(/\s+/g, " ");
-
 export function QuoteRequestForm({
   initialService,
   initialCity,
@@ -138,8 +126,15 @@ export function QuoteRequestForm({
   sessionPhone?: string | null;
 }) {
   const [step, setStep] = useState<Step>("trade");
-  /** The document id just written, so the done screen can offer to enrich it. */
-  const [publishedAt, setPublishedAt] = useState("");
+  /** Where the request just written is enriched, so the done screen can offer it: its address in the build's store. */
+  const [enrich, setEnrich] = useState<string | null>(null);
+  /** Whether the request just written waits for a moderator before any contractor sees it (the new backend's D3 files
+   *  every project so), so the done screen does not say it has reached them. */
+  const [pending, setPending] = useState(false);
+  /** On the new backend, a new number's wall: the ticket its account is made from, and the texts' acceptance asked
+   *  beside its name (W-2l). Firebase's account is written with the request, and never asks. */
+  const [ticket, setTicket] = useState<string | null>(null);
+  const [terms, setTerms] = useState(false);
   const [services, setServices] = useState<string[]>(
     initialService && TRADES.some((t) => t.label === initialService)
       ? [initialService]
@@ -185,19 +180,19 @@ export function QuoteRequestForm({
    * before anyone has finished choosing a trade.
    */
   const [authPhone, setAuthPhone] = useState<string | null>(sessionPhone);
-  useEffect(
-    () =>
-      onAuthStateChanged(auth, (user) => {
-        // A uid that disagrees with the cookie is a half-swapped session, not a
-        // login. Treat it as nobody rather than guessing which one is current.
-        const ok =
-          user !== null &&
-          sessionPhone !== null &&
-          keepDigits(user.uid) === keepDigits(sessionPhone);
-        setAuthPhone(ok ? sessionPhone : null);
-      }),
-    [sessionPhone],
-  );
+  useEffect(() => {
+    // The build's engine corrects it: Firebase from its own client session, the new backend not at all — its session
+    // is the cookie the page verified (W-2l).
+    let off: (() => void) | null = null;
+    let gone = false;
+    void loadQuoteEngine().then((engine) => {
+      if (!gone) off = engine.watchSession(sessionPhone, setAuthPhone);
+    });
+    return () => {
+      gone = true;
+      off?.();
+    };
+  }, [sessionPhone]);
 
   const [country, setCountry] = useState<Country>(SAUDI);
   const [subscriber, setSubscriber] = useState("");
@@ -208,6 +203,9 @@ export function QuoteRequestForm({
   const [error, setError] = useState<string | null>(null);
   /** Set once the account is known, so publishing does not read it twice. */
   const [accountExists, setAccountExists] = useState(false);
+  /** Whether a name must be asked before publishing, as the build's engine said when the number was proven: Firebase
+   *  asks for one when the account has none; the new backend never (its request is filed under the account). */
+  const [nameNeeded, setNameNeeded] = useState(true);
 
   /** A signed-in customer never types a number, so there is nothing to compose:
    *  the session's own number is the one the request is filed under. */
@@ -243,6 +241,13 @@ export function QuoteRequestForm({
 
   const goPhone = async () => {
     setError(null);
+    // Asked here, before the number: the new backend refuses short details only once the code is spent and the account
+    // made (DETAILS_FLOOR). Worded as the app words a floor (property_form_page.dart: «اكتب وصفًا للعقار — 20 حرفًا على
+    // الأقل»).
+    if (detailsTooShort(details)) {
+      setError(`اكتب تفاصيل المطلوب — ${DETAILS_FLOOR} حرفًا على الأقل`);
+      return;
+    }
     // Guideline 1.2, at the last screen before the request is written. The app
     // has always applied this and the site never did, so the same account
     // posting the same paragraph was filtered on a phone and unfiltered in a
@@ -256,7 +261,7 @@ export function QuoteRequestForm({
     // to edit, not to a second code. `authedName` is the name on file, or ""
     // for an account still waiting on the name step.
     if (authedName !== null) {
-      await finish(authedName, accountExists);
+      await finish(authedName, accountExists, nameNeeded);
       return;
     }
 
@@ -269,16 +274,16 @@ export function QuoteRequestForm({
     if (authPhone) {
       setBusy(true);
       try {
-        const snap = await getDoc(doc(db, "users", authPhone));
-        const existingName =
-          snap.exists() ? String(snap.data()?.name ?? "").trim() : "";
-        setAccountExists(snap.exists());
-        setAuthedName(existingName);
-        if (!existingName) {
+        const engine = await loadQuoteEngine();
+        const account = await engine.account(authPhone);
+        setAccountExists(account.exists);
+        setAuthedName(account.name);
+        setNameNeeded(account.needsName);
+        if (account.needsName) {
           setStep("name");
           return;
         }
-        await publish(existingName, snap.exists());
+        await publish(account.name, account.exists);
       } catch {
         setError("تعذر نشر الطلب، برجاء المحاولة مرة أخرى");
       } finally {
@@ -293,8 +298,8 @@ export function QuoteRequestForm({
   /** Publish under a name already established, or collect the name first.
    *  Shared by the duplicate-retry path and the name step so the two cannot
    *  drift apart on error handling. */
-  const finish = async (customerName: string, hasAccount: boolean) => {
-    if (!customerName) {
+  const finish = async (customerName: string, hasAccount: boolean, needsName: boolean) => {
+    if (needsName) {
       setStep("name");
       return;
     }
@@ -315,17 +320,15 @@ export function QuoteRequestForm({
     setBusy(true);
     setError(null);
     try {
-      const result = await requestOtp(phone);
-      if (!result.success) {
-        setError(result.message);
+      const sent = await (await loadQuoteEngine()).send(phone);
+      if (!sent.ok) {
+        setError(sent.message);
         return;
       }
       setCode("");
       setStep("code");
     } catch {
-      // `endpoint()` throws when the OTP URL is not configured. That is a
-      // deployment fault, not something the visitor did, so it gets the generic
-      // copy rather than the developer's message.
+      // The engine itself did not arrive: nothing was sent.
       setError("تعذر إرسال الكود، برجاء المحاولة لاحقاً");
     } finally {
       setBusy(false);
@@ -338,30 +341,27 @@ export function QuoteRequestForm({
     setBusy(true);
     setError(null);
     try {
-      const result = await verifyOtp(phone, code);
-      if (!result.success) {
-        setError(result.message);
-        return;
-      }
-      // A verification with no credential is not a login — see `signIn`.
-      if (!(await signIn(result.token, phone))) {
-        setError("تعذر إتمام تسجيل الدخول، برجاء المحاولة مرة أخرى");
-        return;
-      }
-
-      // One read, doing three jobs: it decides whether to ask for a name,
-      // whether an account has to be created, and what name to file the request
-      // under for somebody who already has one.
-      const snap = await getDoc(doc(db, "users", phone));
-      const existingName =
-        snap.exists() ? String(snap.data()?.name ?? "").trim() : "";
-      setAccountExists(snap.exists());
-      setAuthedName(existingName);
-
-      if (existingName) {
-        await publish(existingName, snap.exists());
-      } else {
+      const verified = await (await loadQuoteEngine()).verify(phone, code);
+      if (verified.ok === "wall") {
+        // A new number on the new backend: its account is made from this ticket, with a name and the texts'
+        // acceptance, before anything is published.
+        setTicket(verified.ticket);
+        setTerms(false);
         setStep("name");
+        return;
+      }
+      if (!verified.ok) {
+        setError(verified.message);
+        return;
+      }
+      setAccountExists(verified.exists);
+      setAuthedName(verified.name);
+      setNameNeeded(verified.needsName);
+
+      if (verified.needsName) {
+        setStep("name");
+      } else {
+        await publish(verified.name, verified.exists);
       }
     } catch {
       setError("تعذر إتمام الطلب، برجاء المحاولة مرة أخرى");
@@ -373,47 +373,53 @@ export function QuoteRequestForm({
   const confirmName = async () => {
     const invalid = validateName(name);
     if (invalid) return setError(invalid);
+    if (ticket) {
+      // The wall's own checks and words (PhoneOtpFlow's): «الموافقة على الشروط», since the account is made with the
+      // acceptance of both texts on record (A3, owner 22 October 2026).
+      const refused = wallRefusal(name, terms);
+      if (refused) return setError(refused);
+      setBusy(true);
+      setError(null);
+      try {
+        const made = await (await loadQuoteEngine()).register(ticket, name.trim());
+        if (!made.ok) {
+          setError(made.message);
+          return;
+        }
+        setTicket(null);
+        setAccountExists(true);
+        setAuthedName(name.trim());
+        setNameNeeded(false);
+      } catch {
+        setError("تعذر إتمام الطلب، برجاء المحاولة مرة أخرى");
+        return;
+      } finally {
+        setBusy(false);
+      }
+      await finish(name.trim(), true, false);
+      return;
+    }
 
     setError(null);
-    await finish(name.trim(), accountExists);
+    await finish(name.trim(), accountExists, false);
   };
 
   /* ---------------------------------------------------------------- publish */
 
   /**
-   * Writes the request, and the account behind it when there is not one yet.
+   * Writes the request, and the account behind it when there is not one yet — the build's engine's to do.
    *
-   * Throws on failure rather than reporting success: a customer who is told
-   * their request is live when the write was rejected waits for offers that
-   * will never come.
+   * Throws on a failure the engine has no sentence for, so each caller words it by where it happened, as before; a
+   * refusal it has words for is shown as it is. Never reports success that did not happen: a customer who is told
+   * their request is live when the write was rejected waits for offers that will never come.
    */
   async function publish(customerName: string, hasAccount: boolean) {
-    const requests = collection(db, "users", phone, "askedServices");
-
-    // A warning, never a block. Two live projects collect two split sets of
-    // offers and every contractor who bids on both has wasted an evening — but
-    // a customer may legitimately want two similar projects (two villas on the
-    // same plan), and this form is in no position to tell that from a double
-    // submit. Ten is enough to catch "I posted this last week and forgot"
-    // without paging a whole history.
-    //
+    const engine = await loadQuoteEngine();
     // Same guard, same copy and same escape hatch as `me/RequestForm.tsx` and
     // `request_form_page.dart`. This form used to refuse outright, which left a
     // customer building two identical villas unable to post the second at all.
-    const typed = collapse(details);
-    if (typed) {
-      const recent = await getDocs(
-        query(requests, orderBy("date", "desc"), fbLimit(10)),
-      );
-      // Through the model, like `me/RequestForm.tsx`, so the two forms cannot
-      // drift on what "open" means.
-      const duplicate = recent.docs.some((d) => {
-        const parsed = askedServiceFromJson(
-          d.data() as Record<string, unknown>, { id: d.id },
-        );
-        return requestIsOpen(parsed) && collapse(parsed.serviceDetails) === typed;
-      });
-      if (duplicate && !window.confirm(
+    if (await engine.similarOpen(details, phone)) {
+      if (!window.confirm(
         "لديك طلب مفتوح بنفس التفاصيل. نشر طلب مكرر يوزّع العروض على طلبين " +
         "ويربك المقاولين. هل تريد النشر على أي حال؟",
       )) {
@@ -421,71 +427,20 @@ export function QuoteRequestForm({
         return;
       }
     }
-
-    // Only when there is no account. A contractor who posts a request from here
-    // already has a profile, and merging a name and city into it would quietly
-    // rewrite the one they published.
-    if (!hasAccount) {
-      await setDoc(doc(db, "users", phone), {
-        phone,
-        name: customerName,
-        location: city,
-        wasCustomer: true,
-        date: riyadhStamp(),
-        imageUrl: "",
-        aboutMe: "",
-        isAvailable: true,
-        services: [],
-      });
+    const photos = images.slice(0, MAX_REQUEST_IMAGES)
+      .map((local) => staged.current.get(local))
+      .filter((file): file is File => Boolean(file));
+    const done = await engine.publish(
+      { services, city, details, isUrgent, budgetMin, budgetMax, photos },
+      { phone, name: customerName, hasAccount },
+    );
+    if (!done.ok) {
+      if (done.message === undefined) throw new Error("the request was not written");
+      setError(done.message);
+      return;
     }
-
-    // The staged photos go up now, with the session the bucket requires. In
-    // display order, one at a time — six 8 MB uploads in parallel on a mobile
-    // link is how a form times out.
-    const uploaded: string[] = [];
-    for (const local of images.slice(0, MAX_REQUEST_IMAGES)) {
-      const file = staged.current.get(local);
-      if (!file) continue;
-      const { url } = await uploadPublicImage(file);
-      uploaded.push(url);
-    }
-
-    const stamp = riyadhStamp();
-    setPublishedAt(stamp);
-    // Field for field with `AskedService.toJson`. `isOpen` and `status` say the
-    // same thing in two vocabularies and are written together, because every
-    // build before the lifecycle — and both feed filters — read the boolean.
-    await setDoc(doc(requests, stamp), {
-      customerName,
-      customerImageUrl: "",
-      customerPhone: phone,
-      serviceDetails: details.trim(),
-      date: stamp,
-      location: city,
-      isOpen: true,
-      status: "open",
-      completedAt: "",
-      applicationsCount: 0,
-      views: 0,
-      services: services.slice(0, MAX_TRADES),
-      budgetMin,
-      budgetMax,
-      images: uploaded,
-      inspirationImages: [] as string[],
-      isUrgent,
-      locationUrl: "",
-      // The funnel does not ask the catalogue's questions — it is four screens
-      // on purpose, and lengthening it is the one thing the completion figures
-      // in this file's header rule out. But the fields are written empty rather
-      // than left absent, because Firestore does not index a missing field: a
-      // request published here with no `projectType` key at all would be
-      // invisible to the board facet the moment one ships, and invisible
-      // silently. The customer is offered the full brief straight after this.
-      projectType: "",
-      contractScope: "",
-      specs: {} as Record<string, unknown>,
-    });
-
+    setEnrich(done.enrich);
+    setPending(done.pending);
     setStep("done");
   }
 
@@ -500,11 +455,18 @@ export function QuoteRequestForm({
         >
           ✓
         </div>
-        <h2 className="mt-6 text-h2 font-bold">تم نشر طلبك</h2>
-        <p className="mx-auto mt-2 max-w-sm leading-relaxed text-ink-muted">
-          وصل طلبك إلى مقاولين في {city} يعملون في {services[0]}. ستصلك عروضهم
-          على رقمك، وعادةً خلال يوم إلى يومين.
-        </p>
+        <h2 className="mt-6 text-h2 font-bold">{pending ? "تم إرسال طلبك" : "تم نشر طلبك"}</h2>
+        {pending ? (
+          // The app's words for a project awaiting review (my_requests_page.dart): nobody has been told of it yet.
+          <p className="mx-auto mt-2 max-w-sm leading-relaxed text-ink-muted">
+            مشروعك قيد المراجعة — يظهر للمقاولين بعد اعتماده، خلال 24 ساعة.
+          </p>
+        ) : (
+          <p className="mx-auto mt-2 max-w-sm leading-relaxed text-ink-muted">
+            وصل طلبك إلى مقاولين في {city} يعملون في {services[0]}. ستصلك عروضهم
+            على رقمك، وعادةً خلال يوم إلى يومين.
+          </p>
+        )}
         {/* The lead is already captured — the four questions above are short
             because the completion figures in this file's header say they have
             to be, and nothing here changes that. What changes is that a
@@ -513,12 +475,14 @@ export function QuoteRequestForm({
             detail NOW, when abandoning costs nothing, is how a request stops
             being a paragraph a contractor has to phone about. */}
         <div className="mt-6 flex flex-col items-center gap-3">
-          <Link
-            href={`/me/requests/${encodeURIComponent(publishedAt)}/edit?enrich=1`}
-            className="btn btn-primary"
-          >
-            أضف تفاصيل مشروعك — عروض أدق خلال دقيقتين
-          </Link>
+          {enrich && (
+            <Link
+              href={enrich}
+              className="btn btn-primary"
+            >
+              أضف تفاصيل مشروعك — عروض أدق خلال دقيقتين
+            </Link>
+          )}
           <div className="flex flex-wrap justify-center gap-4 text-sm">
             <Link href="/requests" className="text-accent underline">
               تصفح الطلبات
@@ -633,7 +597,11 @@ export function QuoteRequestForm({
         {step === "details" && (
           <Screen
             title="اشرح المطلوب باختصار"
-            hint="اختياري، لكن كلما وضحت التفاصيل جاءت العروض أدق"
+            hint={
+              DETAILS_FLOOR
+                ? `${DETAILS_FLOOR} حرفًا على الأقل — كلما وضحت التفاصيل جاءت العروض أدق`
+                : "اختياري، لكن كلما وضحت التفاصيل جاءت العروض أدق"
+            }
           >
             <textarea
               value={details}
@@ -766,6 +734,31 @@ export function QuoteRequestForm({
               aria-label="الاسم"
               className="w-full rounded-2xl border border-line bg-surface p-3.5 outline-none transition-colors duration-fast hover:border-accent/50 focus:border-accent"
             />
+            {ticket && (
+              // /join's sentence, and the app's row (AuthTermsRow), as the sign-in page's wall asks it. The texts open
+              // in a new tab: the code is already spent here, and leaving the page would take the ticket with it.
+              <label className="mt-4 flex items-start gap-2">
+                <input
+                  type="checkbox"
+                  checked={terms}
+                  onChange={(e) => {
+                    setError(null);
+                    setTerms(e.target.checked);
+                  }}
+                  className="mt-1 size-4"
+                />
+                <span className="text-sm">
+                  أوافق على{" "}
+                  <a href="/terms" target="_blank" className="text-accent">
+                    الشروط والأحكام
+                  </a>{" "}
+                  و
+                  <a href="/privacy" target="_blank" className="text-accent">
+                    سياسة الخصوصية
+                  </a>
+                </span>
+              </label>
+            )}
             <Actions onNext={confirmName} label="نشر الطلب" busy={busy} />
           </Screen>
         )}
