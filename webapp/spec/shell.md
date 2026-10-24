@@ -291,7 +291,7 @@ selects the profile tab, which opens the "طلب خدمة" sheet from
 1. if `currentIndex != 0` → `selectTab(0)` (back goes home first);
 2. else `showExitConfirmSheet(context)` — a modal bottom sheet, white, 20.r top
    corners, `200.h + bottom inset` tall, title "هل تود بالفعل الخروج ؟" and two
-   green buttons "نعم" / "لا" (`home_dialogs.dart:185-247`); dismissing it
+   green buttons "نعم" / "لا" (`showExitConfirmSheet`, `home_dialogs.dart`); dismissing it
    returns `false`;
 3. `true` → `SystemNavigator.pop()` (quits the app).
 
@@ -353,7 +353,7 @@ the guest "تسجيل الدخول" chip (`home_header.dart:185-187`).
    (`:67-74`) — the cubit is app-scoped, but the pushed route is rebuilt under
    the same provider explicitly.
 
-### Journey 10 — profile load and the commission pledge
+### Journey 10 — profile load
 
 `HomePage.loadCurrentUserData()` (`home_page.dart:100-126`), fired from
 `initState` and not awaited:
@@ -363,13 +363,9 @@ the guest "تسجيل الدخول" chip (`home_header.dart:185-187`).
    then shows its own retry card, `profile_page.dart:_ProfileLoadingCard`);
 2. success → `setState(() {})` so the bar's labels (`طلباتي` vs `الطلبات`) and
    `MyRequestsPage(onlyMine:)` re-evaluate;
-3. then `maybeShowCommissionPledge(context, user: usersCubit.currentUserModel)`
-   (`home_dialogs.dart:17-31`): returns immediately for `null` (guests) and for
-   `user.wasCustomer`; otherwise shows the dialog when
-   `SharedPreferences['showAgain'] ?? true`, and only **after** the dialog
-   closes writes `showAgain = false`. The dialog is `barrierDismissible: false`
-   with `PopScope(canPop: false)` and cannot be closed until the "أتعهد وأقسم
-   بذلك" checkbox is ticked (otherwise a red toast, §6.4).
+3. what followed was the commission pledge, «معاهدة مقاولون» (§6.4). Removed
+   from the app (owner, 24 Oct 2026; P-3 f496bf8a): the النفاذ introduction now
+   follows the profile load directly. Not to be ported.
 
 ### Journey 11 — signing in from inside the shell
 
@@ -481,8 +477,9 @@ cancels it and clears every cached document.
 Merge semantics: the saved-id stores and the block list **union** local and
 remote (a local block made offline must not be undone); `Ideabooks` unions by
 book id with newer `updatedAt` winning (`ideabooks_store.dart:105-134`).
-Other bootstrap-relevant flags: `showAgain` (commission pledge), `phone`
-(identity), `services_view_is_grid` (browse view).
+Other bootstrap-relevant flags: `phone` (identity), `services_view_is_grid`
+(browse view). `showAgain` was the commission pledge's (§6.4): a device keeps it
+where it was written, and nothing reads it.
 
 ---
 
@@ -650,20 +647,21 @@ Profile-load failure has no toast in the shell; it surfaces on the حسابي ta
 ("جاري تحميل حسابك…" plus a retry, `profile_page.dart:_ProfileLoadingCard`,
 whose retry toast is `تعذر تحميل حسابك، تحقق من الإنترنت`).
 
-### 6.4 Commission pledge (`home_dialogs.dart:34-182`)
+### 6.4 Commission pledge — removed
 
-Title `معاهدة مقاولون`; body, verbatim:
-
-* `  بسم الله الرحمن الرحيم " وأوفوا بعهد الله إذا عاهدتم ولاتنقضوا الأيمان بعد توكيدها وقد جعلتم الله عليهم وكيلا`
-* ` أتعهد وأقسم بالله أنا مقدم الخدمة أن أدفع عمولة مقاولون ومقدارها 1٪ من قيمة الخدمة المقدمة أو البيع ، سواء تم تقديم الخدمة أو البيع عن طريق الموقع أو بسببه `
-* ` كما أتعهد بدفع العمولة خلال 10 أيام من استلام مبلغ الخدمة أو البيعة `
-* checkbox label `أتعهد وأقسم بذلك`, button `إستخدام التطبيق`
-* pressing the button unchecked → red toast `برجاء الموافقة علي قسم المعاهدة `
-  (note the trailing space, and "علي" rather than "على" — reproduce verbatim).
+Removed from the app (owner, 24 Oct 2026; P-3 f496bf8a). It was a modal with no
+way past it but its checkbox, shown to every account but a customer's once per
+device after the profile loaded, and again after each market listing was
+published: an oath by God to pay Mokawlon a commission on every job and sale.
+The site never had it, and nothing here is to be ported:
+`webapp/src/lib/__tests__/noCommissionPledge.test.ts` fails if a stem of its
+words — عاهد, أتعهد, أقسم, the app's guard's since P-14 — appears in
+`webapp/src`: any of the six strings it showed. Its words are in this file's
+history.
 
 ### 6.5 Exit sheet
 
-`هل تود بالفعل الخروج ؟` with `نعم` / `لا` (`home_dialogs.dart:202-239`).
+`هل تود بالفعل الخروج ؟` with `نعم` / `لا` (`showExitConfirmSheet`, `home_dialogs.dart`).
 
 ### 6.6 Browse tab
 
@@ -974,16 +972,15 @@ cost is spread across the rollout rather than landing the day the rules do
 15. **Guest phone is the literal `'guest'`.** `Session.needsReauth` explicitly
     exempts it (`session.dart:121`), and `SponsoredCubit.bind('')` is the
     supported guest form (`home_page.dart:81`).
-16. **The commission-pledge flag is written only after the dialog is really
-    shown**, so a customer who later becomes a contractor still gets it
-    (`home_dialogs.dart:9-31`).
+16. *The commission pledge's flag, `showAgain`, went with the pledge (§6.4).*
 17. **The shell carries no `SafeArea`.** Each tab provides its own (chats and
     browse explicitly, the home feed with a manual
     `MediaQuery.paddingOf(context).top + 8.h` spacer), because the outer one
     stopped the feed's header from reaching the status bar
     (`home_page.dart:326-331`, `home_feed.dart:132`).
-18. **`showAgain`, `phone` and `services_view_is_grid` are the only
-    shell-owned preference keys**; everything else belongs to a store in §3.7.
+18. **`phone` and `services_view_is_grid` are the only shell-owned preference
+    keys read**; everything else belongs to a store in §3.7. (`showAgain` went
+    with the commission pledge, §6.4.)
 19. **`UsersCubit` in-flight guard is per list family, not per cache key** — a
     filter flip while page 2 of the old filter is in flight would otherwise
     `addAll` the old response into the freshly cleared list

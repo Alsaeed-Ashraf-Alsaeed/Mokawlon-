@@ -159,8 +159,8 @@ page only rebuilds for profile-shaped states, never for feed pagination states.
    - **Contractor**: everything.
 4. Where the profile document was loaded: `HomePage.loadCurrentUserData()`
    (`home_page.dart:100-121`) calls `usersCubit.getCurrentUserData(phone)`, retrying once
-   after a 2-second delay, then giving up silently. On success it may show the
-   commission pledge dialog once (`maybeShowCommissionPledge`).
+   after a 2-second delay, then giving up silently. (On success it showed the commission
+   pledge once: removed from the app, owner, 24 Oct 2026; P-3 f496bf8a; `shell.md` §6.4.)
 
 ### J2 — Retry a failed profile load
 
@@ -403,8 +403,9 @@ draft store.
    then the content filter on the name only.
 4. `GoodModel` is built with `location: user.location`, `user: user.name`,
    `phone: user.phone`, `comment: 'comment'` (a literal placeholder), `date: DateTime.now().toString()`.
-5. Success → green toast `تم إضافة منتج جديد`, sheet pops `true`, and the profile then
-   force-shows the commission pledge dialog (`maybeShowCommissionPledge(force: true)`).
+5. Success → green toast `تم إضافة منتج جديد`, and the sheet pops `true`. (The profile
+   then showed the commission pledge again: removed from the app, owner, 24 Oct 2026;
+   P-3 f496bf8a; `shell.md` §6.4.)
 
 ### J15 — Sign out
 
@@ -995,7 +996,7 @@ caller can write any user document that satisfies the shape checks. Do not port 
 |---|---|
 | `ImagePicker(source: gallery)` + `File` | `<input type="file" accept="image/*">`; there is no gallery/camera distinction. Keep the same "cancel is a silent no-op" behaviour. |
 | `flutter_image_compress` 3-rung ladder (WebP→JPEG fallback, EXIF stripped, quality 78/80/82, short edges 240/480/1280, long-edge caps 360/720/1920) | Browser-side `canvas`/`createImageBitmap` + `canvas.toBlob('image/webp', q)`, or move compression to a Cloud Function. **The ladder is load-bearing**: `ImageVariants.urlFor` derives sibling URLs by string surgery on the download URL and only when the object id starts with the scheme marker `t2_`. If the web uploader does not write all three rungs, it must not emit the marker, or every list will request URLs that 404. |
-| `SharedPreferences` | `localStorage`. Keys used by this area: `phone`, `showAgain` (commission pledge), `askServiceDraft\|<phone>`, `savedRequests`, `savedGoods`, `savedContractors`, ideabooks, notification prefs, bid defaults. |
+| `SharedPreferences` | `localStorage`. Keys used by this area: `phone`, `askServiceDraft\|<phone>`, `savedRequests`, `savedGoods`, `savedContractors`, ideabooks, notification prefs, bid defaults. |
 | `Phoenix.rebirth` + `pushNamedAndRemoveUntil('/')` | `window.location.assign('/')` after clearing state — but the whole reason that dance exists (a `GlobalKey` navigator surviving the rebuild) has no web analogue. |
 | `flutter_styled_toast` toasts | A top-anchored toast component: 4 s, `#F44336`-ish `Colors.redAccent` for errors, `Colors.green` for success, 20 px horizontal margin. The service-added toast is 2 s. |
 | `showModalBottomSheet` | On mobile widths, a bottom sheet with the same 22 px top radius, 42×4 grabber, and keyboard-inset padding (`MediaQuery.viewInsets.bottom` → `visualViewport` on web, or just let the browser scroll). On desktop widths a centred modal reads better; the app has no desktop layout to copy. |
@@ -1081,6 +1082,5 @@ caller can write any user document that satisfies the shape checks. Do not port 
 7. Whether the `EachWorkerPage` preview differs from what a real visitor sees (it is handed
    the in-memory model, so unsaved local mutations would show). I did not read that page in
    full — it belongs to another area.
-8. The `showAgain` SharedPreferences key is shared by the commission pledge across sign-ins
-   on the same device; whether that is intended for a second account on one device is
-   unclear.
+8. *Moot: the commission pledge and its `showAgain` key were removed from the app
+   (owner, 24 Oct 2026; P-3 f496bf8a).*

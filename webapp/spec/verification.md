@@ -620,13 +620,14 @@ length ≤ 1, and drop the legal-form noise list (`wathq.js:198-203`):
 4. Each card shows the machine evidence first (section 6.6) so "the human starts
    from the evidence instead of from zero" (`verification_admin_page.dart:266-267`).
 5. **Approve branch** — tap **توثيق الحساب**:
-   1. `showConfirmDialog` (`mobile-app/lib/ui/widgets/home/home_dialogs.dart:250-318`)
+   1. `showConfirmDialog` (`mobile-app/lib/ui/widgets/home/home_dialogs.dart`)
       with title `توثيق الحساب`, message
       `سيظهر شعار «موثق» على حساب {contractorName} لكل العملاء. هل راجعت الوثيقة؟`,
       confirm text `نعم، وثّق الحساب`, cancel text `إلغاء` (the default).
       The dialog is white, radius 20r, `actionsAlignment: spaceBetween`, the
       **confirm button is `Colors.redAccent`** (no `confirmColor` is passed, and
-      the helper's default is red — `home_dialogs.dart:289`) and the cancel
+      the helper's default is red — `confirmColor ?? Colors.redAccent` in
+      `showConfirmDialog`) and the cancel
       button is `MyStyles.c2` green.
    2. Cancelled or unmounted → nothing happens.
    3. Confirmed → `note = ''`.

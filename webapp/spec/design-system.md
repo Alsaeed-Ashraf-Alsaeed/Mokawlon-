@@ -244,10 +244,14 @@ publish destination uses `_ActionIcon` (`home_page.dart:457`) — always filled,
 **Dialogs.** Two patterns. `shared.dart:76-86` (`showAlertDialog`) is a
 `MyStyles.c2`-backed `AlertDialog` with `10.r` content padding and
 `top: 30.h, bottom: 30, left: 20.w, right: 20.w` inset — note the raw,
-unscaled `30` on the bottom. The commission dialog (`home_dialogs.dart:44-75`)
-is the modern one: a transparent `AlertDialog` whose content is a white
-`10.r`-padded container, radius `20.r`, one shadow
-`rgba(0,0,0,0.18) 0 8px blur 28`, inset `100.h/90.h/35.w/35.w`.
+unscaled `30` on the bottom. The other is `showConfirmDialog` in
+`home_dialogs.dart`: a white `AlertDialog`, radius `20.r`, a `MyStyles.c2`
+title over a `black87` body, the confirm button `Colors.redAccent` unless the
+caller passes `confirmColor`, the cancel button `MyStyles.c2`, both radius
+`10.r`. The commission dialog that stood here — a transparent `AlertDialog`
+over a white container with one shadow — went with the pledge (owner,
+24 Oct 2026; P-3 f496bf8a); the same file's other shape is the exit sheet,
+`showExitConfirmSheet`, a bottom sheet (shell.md §6.5).
 
 **Toasts.** `shared.dart:100-116`. `flutter_styled_toast` is used **without a
 `StyledToast` ancestor anywhere in the tree**, so every default in
@@ -1334,11 +1338,12 @@ already converted:
 | `AppTheme.shadow` (2 stops) | `rgba(0,0,0,0.05) blur 2 offset (0,1)` + `rgba(0,0,0,0.07) blur 14 offset (0,5)` | `0 1px 3.3px rgba(0,0,0,.05), 0 5px 17.2px rgba(0,0,0,.07)` |
 | `HomeStyle.cardShadow` | `rgba(0,0,0,0.18) blur 14 offset (0,5)` | `0 5px 17.2px rgba(0,0,0,.18)` |
 | `HomeStyle.softShadow` | `rgba(0,0,0,0.10) blur 8 offset (0,3)` | `0 3px 10.2px rgba(0,0,0,.10)` |
-| Commission dialog | `rgba(0,0,0,0.18) blur 28 offset (0,8)` | `0 8px 33.3px rgba(0,0,0,.18)` |
 | Push banner (`push_banner.dart:162`) | `rgba(0,0,0,0.16) blur 16 offset (0,4)` | `0 4px 19.5px rgba(0,0,0,.16)` |
 | Idea tile (`idea_tile.dart:179`), rated card (`rated_workers_carousel.dart:370`) | `rgba(0,0,0,0.18 / 0.14) blur 6 offset (0,2)` | `0 2px 7.9px rgba(0,0,0,.18 / .14)` |
 | Sticky bottom bars (`each_worker_page.dart:1149`, `full_good_page.dart:490`) | `rgba(0,0,0,0.06 / 0.08) blur 8 offset (0,-2)` | `0 -2px 10.2px rgba(0,0,0,.06 / .08)` |
 | Splash glow (`splash_page.dart:453`) | `#66FFFFFF blur 6, no offset` | `0 0 7.9px rgba(255,255,255,.4)` |
+
+The commission dialog's `blur 28` shadow was the app's only one at that blur, and went with the pledge (P-3 f496bf8a).
 
 `AppTheme.cardDecoration` (`app_theme.dart:57-62`) is
 `background #FFFFFF` + `border-radius 16.r` + **`1 px solid rgba(0,0,0,0.07)`**
@@ -1493,9 +1498,10 @@ outgoing one travels to `translateX(-24px)` (40 × 0.6) while fading to 0.65.
   `tel:` is inert on desktop. Copy-to-clipboard needs
   `navigator.clipboard.writeText` under a user gesture, and **can** reject —
   unlike the Flutter path, which treats it as infallible.
-* **`Clip.antiAliasWithSaveLayer`** (used by the confirm sheet and the
-  commission dialog) — `overflow: hidden` plus `isolation: isolate` is the
-  nearest thing.
+* **`Clip.antiAliasWithSaveLayer`** (used in `goodes_page.dart` and
+  `asked_service_status.dart`; the commission dialog, its user in
+  `home_dialogs.dart`, is gone) — `overflow: hidden` plus `isolation: isolate`
+  is the nearest thing.
 * **`ShaderMask` + `BlendMode.srcATop`** — reachable with `mask-image` but not
   worth it; see §10.9.
 * **`Tooltip` on touch** — Flutter shows tooltips on long-press. The browser

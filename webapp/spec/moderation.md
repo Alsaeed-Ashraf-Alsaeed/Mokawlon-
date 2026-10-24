@@ -508,7 +508,7 @@ summary."
    download URL is a bearer token that would outlive the rules."
 7. Tap **`توثيق الحساب`** (`ElevatedButton.icon`, `#306543`,
    `Icons.verified_outlined` 16px, 12px bold white label).
-8. `showConfirmDialog` (`home_dialogs.dart:250`): white, radius 20, title
+8. `showConfirmDialog` (`home_dialogs.dart`): white, radius 20, title
    `توثيق الحساب` (16px `#306543`, end-aligned), body
    `سيظهر شعار «موثق» على حساب {contractorName} لكل العملاء. هل راجعت الوثيقة؟`,
    confirm `نعم، وثّق الحساب` (redAccent fill by default), cancel `إلغاء`
