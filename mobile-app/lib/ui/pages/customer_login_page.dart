@@ -272,8 +272,7 @@ class _CustomerLoginPageState extends State<CustomerLoginPage> {
     setState(() => wasSignig = true);
     try {
       // The API build learns "already used" only after the code (see AuthCubit).
-      final bool exists = !cubit.apiSignIn &&
-          await cubit.checkUserExistanceFromCubit(userModel.phone);
+      final bool exists = await cubit.numberTakenBeforeCode(userModel.phone);
       if (!mounted) return;
       if (exists) {
         showToast('هذا الرقم مستخدم مسبقاً',

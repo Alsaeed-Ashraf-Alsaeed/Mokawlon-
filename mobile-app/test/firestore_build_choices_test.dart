@@ -111,7 +111,29 @@ void main() {
     cubit.usersFirestore = users;
     expect(await cubit.checkUserExistanceFromCubit(_phone), isTrue);
     expect(users.asked, <String>['checkUserExistance $_phone']);
+    // The pages' two questions are that answer, each asked of Firestore: the number has an account, and it is taken.
+    users.asked.clear();
+    expect(<bool>[await cubit.accountAssumedBeforeCode(_phone), await cubit.numberTakenBeforeCode(_phone)], <bool>[true, true]);
+    expect(users.asked, <String>['checkUserExistance $_phone', 'checkUserExistance $_phone']);
     expect(<Object?>[cubit.authApi, cubit.meApi, cubit.placesApi, cubit.tradesApi], <Object?>[null, null, null, null]);
+    await cubit.close();
+  });
+
+  test('SIGN-IN: asking whether sign-in is the API\'s answers no, and builds nothing', () async {
+    final AuthCubit cubit = AuthCubit(notificationsFirestore: _Bell());
+    expect(cubit.apiSignIn, isFalse);
+    expect(<Object?>[cubit.authApi, cubit.meApi, cubit.placesApi, cubit.tradesApi], <Object?>[null, null, null, null]);
+    await cubit.close();
+  });
+
+  test('SIGN-IN: a number with no account is Firestore\'s "no" to both questions — sign-in not assumed, sign-up open', () async {
+    // The other polarity of the test above: with only a "yes" from Firestore, a question that asked and then
+    // answered "yes" anyway was green — and on this build it would refuse every new number at sign-up.
+    final AuthCubit cubit = AuthCubit(notificationsFirestore: _Bell());
+    final _Users users = _Users(exists: false);
+    cubit.usersFirestore = users;
+    expect(<bool>[await cubit.accountAssumedBeforeCode(_phone), await cubit.numberTakenBeforeCode(_phone)], <bool>[false, false]);
+    expect(users.asked, <String>['checkUserExistance $_phone', 'checkUserExistance $_phone']);
     await cubit.close();
   });
 
@@ -181,12 +203,16 @@ class _Ads implements SponsoredAdsFirestore {
 /// Answers the two questions a signed-in account asks of Firestore on this build, and records
 /// them — so each test can say Firestore WAS asked here, and the API half that it was not.
 class _Users extends UsersFirestore {
+  _Users({this.exists = true});
+
+  /// Firestore's answer to whether the number has an account.
+  final bool exists;
   final List<String> asked = <String>[];
 
   @override
   Future<bool> checkUserExistance(String phone) async {
     asked.add('checkUserExistance $phone');
-    return true;
+    return exists;
   }
 
   @override

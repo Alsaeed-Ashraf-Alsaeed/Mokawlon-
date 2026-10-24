@@ -18,7 +18,11 @@
 
 import 'dart:io';
 
+import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:real_state/data.dart' show jobs;
 import 'package:real_state/data/api/api_client.dart';
 import 'package:real_state/data/api/api_config.dart';
 import 'package:real_state/data/api/auth_api.dart';
@@ -57,6 +61,10 @@ import 'package:real_state/logic/session/signed_in.dart';
 import 'package:real_state/logic/sponsored_cubit/sponsored_cubit.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/main.dart' show isGuestUser, userPhone;
+import 'package:real_state/ui/pages/constructor_login_page.dart';
+import 'package:real_state/ui/pages/customer_login_page.dart';
+import 'package:real_state/ui/pages/welcome_screen.dart';
+import 'package:real_state/ui/widgets/auth/auth_widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 const String _phone = '+966552160050';
@@ -184,6 +192,56 @@ void main() {
     await cubit.close();
   });
 
+  test('SIGN-IN: a fresh cubit assumes an account before the code and never calls a number taken — the first tap went to the refused existence check', () async {
+    final _Users users = _Users();
+    // On a cubit nothing has used yet — what a page's first tap meets.
+    final AuthCubit welcome = AuthCubit(notificationsFirestore: _Bell())..usersFirestore = users;
+    expect(await welcome.accountAssumedBeforeCode(_phone), isTrue, reason: 'the welcome screen: the code decides');
+    final AuthCubit signUp = AuthCubit(notificationsFirestore: _Bell())..usersFirestore = users;
+    expect(await signUp.numberTakenBeforeCode(_phone), isFalse, reason: 'the sign-up pages: never «already used» before the code');
+    expect(users.asked, isEmpty);
+    await welcome.close();
+    await signUp.close();
+  });
+
+  // The pages' own taps (rev2's P2-1): a page that asked the existence check itself again, or asked the other
+  // page's question, would throw or refuse here while every cubit test stayed green.
+  testWidgets('SIGN-IN: one tap on the welcome screen asks for the code', (WidgetTester t) async {
+    final _CodeRequests cubit = _CodeRequests();
+    await _pumpPage(t, cubit, const WelcomePage());
+    await t.enterText(find.byType(TextField), '552160050');
+    await _tapVisible(t, find.widgetWithText(ElevatedButton, 'تسجيل الدخول'));
+    expect(cubit.sent, <String>['true +966552160050']);
+    await _closePage(t, cubit);
+  });
+
+  testWidgets('SIGN-UP: one tap on the customer sign-up asks for the code', (WidgetTester t) async {
+    final _CodeRequests cubit = _CodeRequests();
+    await _pumpPage(t, cubit, const CustomerLoginPage());
+    final dynamic page = t.state(find.byType(CustomerLoginPage));
+    page.nameController.text = 'عميل التجربة';
+    page.locationController.text = 'الرياض';
+    page.phoneController.text = '552160051';
+    page.acceptConditions = true;
+    await _tapVisible(t, find.byType(AuthPrimaryButton));
+    expect(cubit.sent, <String>['false +966552160051']);
+    await _closePage(t, cubit);
+  });
+
+  testWidgets('SIGN-UP: one tap on the contractor sign-up asks for the code', (WidgetTester t) async {
+    final _CodeRequests cubit = _CodeRequests();
+    await _pumpPage(t, cubit, const ConstructorLoginPage());
+    final ConstructorLoginPageState page = t.state(find.byType(ConstructorLoginPage));
+    page.nameController.text = 'مقاول التجربة';
+    page.locationController.text = 'الرياض';
+    page.phoneController.text = '552160052';
+    page.userJobs = <String>[jobs.first];
+    page.acceptConditions = true;
+    await _tapVisible(t, find.byType(AuthPrimaryButton));
+    expect(cubit.sent, <String>['false +966552160052']);
+    await _closePage(t, cubit);
+  });
+
   test('PROFILE: the signed-in account is read by B1, through the client built for it — no users/{phone} document is asked for', () async {
     final UsersCubit cubit = UsersCubit(notificationsFirestore: _Bell());
     final _Users users = _Users();
@@ -284,4 +342,54 @@ class _Users extends UsersFirestore {
     asked.add('gettUserDataByPhone $phone');
     return UserModel.fromJson(<String, dynamic>{'phone': phone, 'name': 'مقاول'});
   }
+}
+
+/// A cubit whose code request is recorded instead of sent: what a page's tap asked for.
+class _CodeRequests extends AuthCubit {
+  _CodeRequests() : super(notificationsFirestore: _Bell()) {
+    usersFirestore = _Users();
+  }
+
+  final List<String> sent = <String>[];
+
+  @override
+  Future<void> verifyPhoneNumber2({
+    required String phone,
+    required BuildContext context,
+    required wasExisted,
+    required UserModel? userModel,
+  }) async {
+    sent.add('$wasExisted $phone');
+  }
+}
+
+Future<void> _pumpPage(WidgetTester t, AuthCubit cubit, Widget page) async {
+  // Twice the design's width at its height: ScreenUtil sizes text by the smaller scale, so the test font's square
+  // glyphs get the room a real font's narrower ones would have (the contractor page's trade chips overflow
+  // otherwise); a button below the fold is scrolled to.
+  t.view.physicalSize = const Size(2400, 2400);
+  t.view.devicePixelRatio = 3;
+  addTearDown(t.view.reset);
+  await t.pumpWidget(BlocProvider<AuthCubit>.value(
+    value: cubit,
+    child: ScreenUtilInit(
+      designSize: const Size(400, 800),
+      builder: (BuildContext context, Widget? _) =>
+          MaterialApp(home: Directionality(textDirection: TextDirection.rtl, child: page)),
+    ),
+  ));
+  await t.pump();
+}
+
+Future<void> _tapVisible(WidgetTester t, Finder button) async {
+  await t.ensureVisible(button);
+  await t.tap(button);
+  // Past the pages' own three-second pause after the request.
+  await t.pump(const Duration(seconds: 4));
+}
+
+Future<void> _closePage(WidgetTester t, AuthCubit cubit) async {
+  await t.pumpWidget(const SizedBox());
+  await t.pump(const Duration(seconds: 10));
+  await cubit.close();
 }

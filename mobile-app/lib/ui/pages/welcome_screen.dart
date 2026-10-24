@@ -444,7 +444,7 @@ class _WelcomePageState extends State<WelcomePage> {
     setState(() => wasLoggingIn = true);
     try {
       // The API build learns "new number" only after the code (see AuthCubit).
-      final bool exists = cubit.apiSignIn || await cubit.checkUserExistanceFromCubit(phone);
+      final bool exists = await cubit.accountAssumedBeforeCode(phone);
       if (!mounted) return;
       if (exists) {
         await cubit.verifyPhoneNumber2(

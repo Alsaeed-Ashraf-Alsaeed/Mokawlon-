@@ -79,7 +79,16 @@ class AuthCubit extends Cubit<AuthStates> {
   PlacesApi? placesApi;
   TradesApi? tradesApi;
 
-  bool get apiSignIn => authApi != null;
+  /// Whether sign-in is the API's. It arms the clients first: the sign-in and
+  /// sign-up pages' questions ([accountAssumedBeforeCode],
+  /// [numberTakenBeforeCode]) ask it before anything else has used the cubit,
+  /// and when it only looked at [authApi] it answered no to that first question
+  /// on every API build — so the first tap went to the existence check this
+  /// build refuses, and threw (measured on Small_Phone, four times).
+  bool get apiSignIn {
+    _armApi();
+    return authApi != null;
+  }
 
   /// What A2 last answered on this cubit: whether the number is new, and the
   /// ticket [completeApiSignUp] spends.
@@ -142,6 +151,25 @@ class AuthCubit extends Cubit<AuthStates> {
       _sms.hasPending && _sms.pendingPhone == phone;
 
 
+  /// The welcome screen's question before it asks for the code: does this
+  /// number have an account? The API build cannot know before the code — A1
+  /// answers the same for every number — so it assumes one, and the code
+  /// decides; the Firestore build asks.
+  Future<bool> accountAssumedBeforeCode(String phone) async =>
+      apiSignIn || await checkUserExistanceFromCubit(phone);
+
+  /// The sign-up pages' question before they ask for the code: is this number
+  /// already used? Never on the API build, which learns it only after the code;
+  /// the Firestore build asks.
+  Future<bool> numberTakenBeforeCode(String phone) async =>
+      !apiSignIn && await checkUserExistanceFromCubit(phone);
+
+  /// Whether the number has an account, asked before the code — for the two
+  /// questions above only. The pages used to ask it themselves, each behind an
+  /// expression of its own, and that is where the API build's first tap threw
+  /// (P-2); so `flutter analyze` refuses any caller outside this file and the
+  /// tests.
+  @visibleForTesting
   Future<bool> checkUserExistanceFromCubit(String phone) async {
     // Removed at the SOURCE on the API build, not only at the pages (c8, 55b):
     // a pre-code existence answer is the enumeration oracle A1 refuses to be,
