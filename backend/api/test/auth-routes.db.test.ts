@@ -229,8 +229,10 @@ describe('sign-in over HTTP', () => {
     // A refresh cookie that does not decode is an unknown token, not a 500.
     const garbled = await app.inject({ method: 'POST', url: '/api/v1/auth/refresh', payload: {}, headers: { ...WEB, cookie: 'mk_rt=%E0%A4%A' } });
     assert.deepEqual([garbled.statusCode, garbled.json()], [401, { error: { code: 'token_invalid' } }]);
-    // A refused refresh clears the mark with the dead refresh cookie: the header stops drawing «حسابي».
+    // A refused refresh clears the mark with the dead refresh cookie: the header stops drawing «حسابي». And the access
+    // token, so the request the site's door asks again after it goes as a guest (the W-2z review's F1).
     assert.match(cookiesOf(garbled).join('\n'), /mk_in=; Path=\/; Max-Age=0; SameSite=Lax/);
+    assert.match(cookiesOf(garbled).join('\n'), /mk_at=; Path=\/; Max-Age=0/);
 
     // The old cookie presented again, past the thirty-second grace: the family is revoked,
     // and the dead cookie is cleared.
@@ -240,6 +242,7 @@ describe('sign-in over HTTP', () => {
     assert.deepEqual([replay.statusCode, replay.json()], [401, { error: { code: 'session_revoked', reason: 'reuse' } }]);
     assert.match(cookiesOf(replay).join('\n'), /mk_rt=; .*Max-Age=0/);
     assert.match(cookiesOf(replay).join('\n'), /mk_in=; Path=\/; Max-Age=0/);
+    assert.match(cookiesOf(replay).join('\n'), /mk_at=; Path=\/; Max-Age=0/);
     const newest = await app.inject({ method: 'POST', url: '/api/v1/auth/refresh', payload: {}, headers: { ...WEB, cookie: `mk_rt=${encodeURIComponent(next)}` } });
     assert.equal(newest.statusCode, 401, 'the newest token outlived its revoked family');
     await app.close();

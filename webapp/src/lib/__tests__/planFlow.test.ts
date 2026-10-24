@@ -474,6 +474,26 @@ describe("the board", () => {
     return renderToStaticMarkup(createElement(PlanBoard, { customerPhone: "+966590008020", serviceDate: P, viewer: "+966590008020", ...props } as never));
   }
 
+  it("an API stage photograph that fails to load is asked once more, after one refresh, at an address not seen to fail; a Firebase one is not (W-2z)", async () => {
+    const { photoRetry } = await vi.importActual<typeof import("@/components/me/PlanBoard")>("@/components/me/PlanBoard");
+    const api = `/api/v1/requests/${P}/plan/stages/x/photos/1`;
+    expect(photoRetry(api, api)).toBe(`${api}?again=1`);
+    expect(photoRetry(api, `${api}?again=1`), "asked a third time").toBeNull();
+    const firebase = "https://firebasestorage.googleapis.com/v0/b/mokawlon/o/p.jpg?alt=media&token=t";
+    expect(photoRetry(firebase, firebase)).toBeNull();
+    expect(await draw({ initial: plan({ myRole: "customer" }), viewer: "" })).toContain(`src="${api}"`);
+    // A static render draws no handler, so the board's own source says each photograph is drawn with its retry.
+    const board = read("components/me/PlanBoard.tsx");
+    expect(board).toMatch(/<StagePhoto url=\{url\} \/>/);
+    expect(board.slice(board.indexOf("function StagePhoto("))).toMatch(/^[^]*?onError=\{retry\}/);
+    // The second address is E5's with a query, which the route reads no schema for, so Fastify takes it as it is.
+    const routes = repo("backend/api/src/plan-routes.ts");
+    const at = routes.indexOf("app.get('/api/v1/requests/:id/plan/stages/:stageId/photos/:ordinal'");
+    const e5 = routes.slice(at, routes.indexOf("// E6", at));
+    expect(e5).toContain("params:");
+    expect(e5).not.toContain("querystring");
+  });
+
   it("draws the moves of the side the plan names, over the phones: the customer's approval, payment and send-back", async () => {
     const html = await draw({ initial: plan({ myRole: "customer" }), viewer: "" });
     expect(html).toContain("اعتماد الإنجاز");

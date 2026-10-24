@@ -118,6 +118,37 @@ describe('a view is counted (G11, H8, I7)', () => {
   });
 });
 
+describe('a browser whose access token lapsed (G11, D8; W-2z)', () => {
+  test('the mark without its token is told so and counts nothing; with its token, the account is counted', async (t) => {
+    if (needDb(t)) return; const app = serve();
+    const stamp = Date.now();
+    try {
+      await owner!.query('BEGIN');
+      const property = (await owner!.query(`INSERT INTO properties (owner_id, slug, title, property_type, offer_type, offer_group, area, ad_license_number, ad_license_expiry)
+        VALUES ($1, $2, 'فيلا في حي النرجس', 'villa', 'sale', 'sale', 300, '7000099999', (now() AT TIME ZONE 'Asia/Riyadh')::date + 200) RETURNING id`, [contractor.id, `views-p-lapsed-${stamp}`])).rows[0].id as string;
+      for (const i of [1, 2, 3]) await owner!.query('INSERT INTO property_images (property_id, ordinal, url) VALUES ($1, $2, $3)', [property, i, `https://files.mokawlon.com/public/images/vl-${i}.webp`]);
+      await owner!.query('COMMIT');
+      await owner!.query(`UPDATE properties SET status = 'approved', reviewed_at = now() WHERE id = $1`, [property]);
+      const project = (await owner!.query(`INSERT INTO requests (customer_id, slug, details, status, published_at, reviewed_at) VALUES ($1, $2, 'ترميم مطبخ', 'inProgress', now(), now()) RETURNING id`, [customer.id, `views-r-lapsed-${stamp}`])).rows[0].id as string;
+      const token = plain.headers.authorization.replace(/^Bearer /, '');
+      for (const [path, id, target] of [['properties', property, 'property'], ['requests', project, 'request']] as [string, string, string][]) {
+        const view = (cookie: string) => app.inject({ method: 'POST', url: `/api/v1/${path}/${id}/views`, headers: { ...WEB, cookie }, payload: {} });
+        const counted = async () => (await owner!.query('SELECT viewer_key FROM content_views WHERE target = $1::notification_target AND content_id = $2', [target, id])).rows.map((r) => r.viewer_key);
+        assert.deepEqual(refusal(await view('mk_in=1')), { status: 401, code: 'unauthenticated' }, `${path}: the lapsed sign-in was taken for a guest`);
+        assert.deepEqual(await counted(), [], `${path}: a refused view was counted`);
+        assert.deepEqual((await view(`mk_in=1; mk_at=${token}`)).json(), { counted: true }, `${path}: the browser with its token`);
+        assert.deepEqual(await counted(), [plain.id], `${path}: counted as the account its token names`);
+      }
+    } finally {
+      await owner!.query('BEGIN'); await owner!.query("SELECT set_config('app.role','etl',true)");
+      await owner!.query("DELETE FROM content_view_counts WHERE content_id IN (SELECT id FROM properties WHERE slug LIKE 'views-p-lapsed-%' UNION ALL SELECT id FROM requests WHERE slug LIKE 'views-r-lapsed-%')");
+      await owner!.query("DELETE FROM content_views WHERE content_id IN (SELECT id FROM properties WHERE slug LIKE 'views-p-lapsed-%' UNION ALL SELECT id FROM requests WHERE slug LIKE 'views-r-lapsed-%')");
+      await owner!.query("DELETE FROM properties WHERE slug LIKE 'views-p-lapsed-%'"); await owner!.query("DELETE FROM requests WHERE slug LIKE 'views-r-lapsed-%'");
+      await owner!.query('COMMIT'); await app.close();
+    }
+  });
+});
+
 describe('have we worked together (B7)', () => {
   test('the engagements between us with the review entitlement; nobody else\'s; none is an empty answer', async (t) => {
     if (needDb(t)) return; const app = serve();

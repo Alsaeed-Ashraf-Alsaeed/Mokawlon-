@@ -142,6 +142,16 @@ describe("the new backend's engine, as the app's SavedApi", () => {
     expect(sent).toEqual([]);
   });
 
+  it("a sign-in whose access token lapsed (the mark there, mk_at gone): the door refreshes once and L1 draws the list (W-2z)", async () => {
+    let renewed = false;
+    const sent = api((method, url) => {
+      if (url === "/api/v1/auth/refresh") { renewed = true; return { status: 200, body: { accountId: "a-1" } }; }
+      return renewed ? { status: 200, body: { ids: [C] } } : { status: 401, body: { error: { code: "unauthenticated" } } };
+    });
+    expect(await (await engine()).apiSaveEngine.open("saved", C)).toBe(true);
+    expect(sent).toEqual(["GET /api/v1/me/saved/contractor", "POST /api/v1/auth/refresh {}", "GET /api/v1/me/saved/contractor"]);
+  });
+
   it("nobody signed in (L1's 401) draws nothing; a failed read is unsaved, as Firebase's is", async () => {
     api(() => ({ status: 401, body: { error: { code: "unauthenticated" } } }));
     expect(await (await engine()).apiSaveEngine.open("saved", C)).toBeNull();

@@ -16,12 +16,9 @@
 import { useSyncExternalStore } from "react";
 import dynamic from "next/dynamic";
 import { builtSignIn } from "@/lib/auth/builtSignIn";
-import { holdsSignIn } from "@/lib/auth/signedInMark";
+import { holdsSignIn, subscribeToMark } from "@/lib/auth/signedInMark";
 import { useUidCookie } from "@/lib/auth/uidCookie";
 import type { SavedKind } from "@/lib/models/saved";
-
-// The mark changes only through a sign-in or out, which navigate or reload: nothing to subscribe to.
-const subscribe = () => () => {};
 
 const Live = dynamic(
   () => import("./SaveToggleLive").then((m) => m.SaveToggleLive),
@@ -35,7 +32,7 @@ export function SaveToggle(props: {
   compact?: boolean;
 }) {
   const uid = useUidCookie();
-  const marked = useSyncExternalStore(subscribe, () => holdsSignIn(document.cookie), () => false);
+  const marked = useSyncExternalStore(subscribeToMark, () => holdsSignIn(document.cookie), () => false);
   if (builtSignIn === "api" ? !marked : !uid) return null;
   return <Live {...props} />;
 }

@@ -7,6 +7,7 @@ import { jsonLdScript } from "@/lib/safe";
 import { RouteProgress } from "@/components/nav/RouteProgress";
 import { PageTransition } from "@/components/nav/PageTransition";
 import { SiteHeader } from "@/components/SiteHeader";
+import { SignInEnded } from "@/components/auth/SignInEnded";
 import { SiteFooter } from "@/components/SiteFooter";
 import { SbcSeal } from "@/components/SbcSeal";
 import "./globals.css";
@@ -101,6 +102,8 @@ export default function RootLayout({
         {/* Above the header so it survives the page content being replaced. */}
         <RouteProgress />
         <SiteHeader />
+        {/* The one sentence for a sign-in the API ended in place, under the header on every page (W-2z's F3). */}
+        <SignInEnded />
         {/* `tabIndex={-1}` so the skip link actually moves focus — without it
             the browser scrolls to the anchor and leaves focus in the nav, so the
             next Tab returns to the header the link exists to escape.

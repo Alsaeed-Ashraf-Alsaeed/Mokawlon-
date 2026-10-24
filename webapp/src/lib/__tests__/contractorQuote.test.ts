@@ -123,13 +123,24 @@ describe("D12's quote as the site's offer (applicationFromMine)", () => {
 describe("the new backend's engine, as the app's API build sends each", () => {
   it("opens with D12 on the session's cookies: a quote, none (404), nobody (401), a failure left as an empty form", async () => {
     const { apiQuoteEngine } = await import("@/components/offers/apiQuoteEngine");
-    api.answers.push({ status: 200, body: MINE() }, refusal(404, "not_found"), refusal(401, "unauthenticated"), refusal(500, "internal"));
+    // Nobody: D12's 401, the door's one refresh refused (W-2z), D12 asked once more and refused again.
+    api.answers.push({ status: 200, body: MINE() }, refusal(404, "not_found"),
+      refusal(401, "unauthenticated"), refusal(401, "token_invalid"), refusal(401, "unauthenticated"), refusal(500, "internal"));
     expect((await apiQuoteEngine.open(PROJECT))?.existing).toMatchObject({ apiId: Q, message: "نستطيع البدء خلال أسبوع" });
     expect(await apiQuoteEngine.open(PROJECT)).toEqual({ me: "", existing: null });
     expect(await apiQuoteEngine.open(PROJECT)).toBeNull();
     expect(await apiQuoteEngine.open(PROJECT)).toEqual({ me: "", existing: null });
+    const d12 = `GET /api/v1/requests/${P}/applications/me same-origin`;
     expect(api.sent.map((r) => `${r.method} ${r.url} ${String(r.credentials)}`)).toEqual(
-      Array(4).fill(`GET /api/v1/requests/${P}/applications/me same-origin`));
+      [d12, d12, d12, "POST /api/v1/auth/refresh same-origin", d12, d12]);
+  });
+
+  it("a contractor whose access token lapsed (the mark there, mk_at gone): the door refreshes once and D12 opens the form (W-2z)", async () => {
+    const { apiQuoteEngine } = await import("@/components/offers/apiQuoteEngine");
+    api.answers.push(refusal(401, "unauthenticated"), { status: 200, body: { accountId: "a-1" } }, refusal(404, "not_found"));
+    expect(await apiQuoteEngine.open(PROJECT)).toEqual({ me: "", existing: null });
+    expect(api.sent.map((r) => `${r.method} ${r.url}`)).toEqual(
+      [`GET /api/v1/requests/${P}/applications/me`, "POST /api/v1/auth/refresh", `GET /api/v1/requests/${P}/applications/me`]);
   });
 
   it("files with D13 — the milestones' keys made unique, titles trimmed, notes clamped — then reads the quote again; isNew is the server's", async () => {

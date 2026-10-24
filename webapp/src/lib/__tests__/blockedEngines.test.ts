@@ -64,8 +64,11 @@ describe("the new backend's unblock", () => {
 
   it("a refusal reads as the app's sentence for its code: no sign-in, no answer, an answer that is not the envelope", async () => {
     const { apiBlockedEngine } = await import("@/components/me/apiBlockedEngine");
-    api({ "DELETE /api/v1/me/blocked/acc-2": [401, { error: { code: "unauthenticated" } }] });
+    // Nobody signed in: the door's one refresh is refused too (W-2z), and the refusal asked once more stands.
+    const nobody = api({ "DELETE /api/v1/me/blocked/acc-2": [401, { error: { code: "unauthenticated" } }],
+      "POST /api/v1/auth/refresh": [401, { error: { code: "token_invalid" } }] });
     expect(await apiBlockedEngine.unblock("", "acc-2")).toEqual({ ok: false, message: "سجّل دخولك للمتابعة" });
+    expect(nobody.map((c) => c.call)).toEqual(["DELETE /api/v1/me/blocked/acc-2", "POST /api/v1/auth/refresh", "DELETE /api/v1/me/blocked/acc-2"]);
     api({ "DELETE /api/v1/me/blocked/acc-2": "throws" });
     expect(await apiBlockedEngine.unblock("", "acc-2")).toEqual({ ok: false, message: "تعذر الاتصال بالخادم، برجاء التحقق من الإنترنت" });
     api({ "DELETE /api/v1/me/blocked/acc-2": [502, "<html>"] });

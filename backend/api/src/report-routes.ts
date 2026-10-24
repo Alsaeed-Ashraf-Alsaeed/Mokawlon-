@@ -4,7 +4,7 @@ import type { FastifyInstance } from 'fastify';
 import { withActor } from '../../core/src/actor.ts';
 import { REPORT_KINDS, REPORT_REASONS, fileReport, type ReportDraft } from '../../core/src/reports.ts';
 import { BadCursorError, reportOf, reportQueue, resolveReport, restoreReport } from '../../core/src/reports-admin.ts';
-import { accessToken, errorResponses, fail, guards, type AuthRouteDeps } from './auth-routes.ts';
+import { errorResponses, fail, guards, type AuthRouteDeps } from './auth-routes.ts';
 import { UUID_PATTERN } from '../../core/src/ids.ts';
 
 const ERROR_ONLY = {
@@ -14,7 +14,7 @@ const ERROR_ONLY = {
 } as const;
 
 export function registerReportRoutes(app: FastifyInstance, deps: AuthRouteDeps): void {
-  const { ready, elevated } = guards(deps);
+  const { ready, elevated, signedInOrGuest } = guards(deps);
   const REFUSALS = { ...errorResponses, 400: ERROR_ONLY, 403: ERROR_ONLY, 404: ERROR_ONLY, 409: ERROR_ONLY, 429: ERROR_ONLY };
   const UUID = { type: 'string', pattern: UUID_PATTERN } as const;
   const ROW = {
@@ -43,13 +43,7 @@ export function registerReportRoutes(app: FastifyInstance, deps: AuthRouteDeps):
     },
   }, async (req, reply) => {
     const r = ready(req, reply); if (!r) return reply;
-    const token = accessToken(req);
-    let actor: { role: 'anon' } | { role: 'user'; accountId: string; sessionId: string } = { role: 'anon' };
-    if (token !== null) {
-      const v = await r.auth.verifier.verify(token);
-      if (!v.ok) return fail(reply, 401, v.code);
-      actor = { role: 'user', accountId: v.accountId, sessionId: v.sessionId };
-    }
+    const actor = await signedInOrGuest(req, reply, r.auth); if (!actor) return reply;
     const b = req.body as ReportDraft;
     const out = await withActor(r.tx, actor, (tx) => fileReport(tx, b, req.ip));
     switch (out.outcome) {

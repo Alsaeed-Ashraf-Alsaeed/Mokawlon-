@@ -50,9 +50,12 @@ function readSignedIn(): boolean {
   return builtSignIn === "api" ? holdsSignIn(document.cookie) : readUid() !== "";
 }
 
-// The cookie changes only through our own sign-in/out, which reload or navigate,
+// The cookie changes through our own sign-in/out, which reload or navigate,
 // so a snapshot read per render is enough — no subscription is needed beyond
-// distinguishing server from client.
+// distinguishing server from client. The one change in place, a refresh the API
+// refuses clearing the mark (`@/lib/api/auth`), is read at the next render; until
+// then «حسابي» leads to /me, which sends the visitor through /login, where there
+// is no sign-in left to resume.
 let clientReady = 0;
 const subscribe = (cb: () => void) => {
   clientReady = 1;

@@ -6,13 +6,20 @@
 //
 // Each answer is checked for the shape the API promises before it is believed: a 200 that is not that
 // shape (a proxy's page, a changed contract) is `internal`, never a sign-in.
-import { apiPost, type ApiError } from "./client";
+import { sendOnce, type ApiError } from "./wire";
+import { markMayHaveChanged } from "@/lib/auth/signedInMark";
 import type { LegalVersions } from "@/lib/legalVersions";
 
 export type Failed = { ok: false; status: number; error: ApiError };
 
 /** A2's answer: signed in (the cookies are set), or a number with no account and the ticket A3 spends. */
 export type Verified = { kind: "signed-in"; accountId: string } | { kind: "new"; signupToken: string };
+
+/**
+ * Sign-in's own requests go out once (`sendOnce`), never through the door's refresh (`./client`): a refresh is one of
+ * them, and A2, A3 and A5 hold the lock it would wait for.
+ */
+const post = <T>(path: string, body: unknown, fetcher?: typeof fetch) => sendOnce<T>("POST", path, body, fetcher);
 
 const unexpected = (status: number): Failed => ({ ok: false, status, error: { code: "internal" } });
 const isId = (v: unknown): v is string => typeof v === "string" && v.length > 0;
@@ -23,14 +30,14 @@ const isId = (v: unknown): v is string => typeof v === "string" && v.length > 0;
  */
 export async function requestCode(phone: string, fetcher?: typeof fetch): Promise<{ ok: true } | Failed> {
   abandonRefresh();
-  const r = await apiPost<{ expiresInSeconds?: unknown }>("/auth/otp/request", { phone }, fetcher);
+  const r = await post<{ expiresInSeconds?: unknown }>("/auth/otp/request", { phone }, fetcher);
   if (!r.ok) return r;
   return typeof r.data?.expiresInSeconds === "number" ? { ok: true } : unexpected(r.status);
 }
 
 /** A2: check the code. Only now may the browser learn whether the number has an account. Under the lock (`refresh`). */
 export async function verifyCode(phone: string, code: string, fetcher?: typeof fetch): Promise<{ ok: true; verified: Verified } | Failed> {
-  const r = await underLock((bounded) => apiPost<{ accountId?: unknown; isNew?: unknown; signupToken?: unknown }>(
+  const r = await underLock((bounded) => post<{ accountId?: unknown; isNew?: unknown; signupToken?: unknown }>(
     "/auth/otp/verify", { phone, code: code.trim() }, bounded), fetcher);
   if (!r.ok) return r;
   const d = r.data;
@@ -48,7 +55,7 @@ export async function verifyCode(phone: string, code: string, fetcher?: typeof f
 export async function register(
   signupToken: string, name: string, role: "customer" | "contractor", consents: LegalVersions, fetcher?: typeof fetch,
 ): Promise<{ ok: true; accountId: string } | Failed> {
-  const r = await underLock((bounded) => apiPost<{ accountId?: unknown }>(
+  const r = await underLock((bounded) => post<{ accountId?: unknown }>(
     "/auth/register", { signupToken, name: name.trim(), role, consents: { terms: consents.terms, privacy: consents.privacy } }, bounded), fetcher);
   if (!r.ok) return r;
   return isId(r.data?.accountId) ? { ok: true, accountId: r.data.accountId } : unexpected(r.status);
@@ -77,7 +84,7 @@ export const LOCK_HOLD_MAX_MS = 60_000;
 /** How often a holder past LOCK_HOLD_MS asks again whether another request now waits for the lock. */
 export const LOCK_CHECK_MS = 1_000;
 
-/** A refresh given up reads as no answer, as a request that never got one does (`apiRequest`). */
+/** A refresh given up reads as no answer, as a request that never got one does (`sendOnce`). */
 const GAVE_UP: Failed = { ok: false, status: 0, error: { code: "network" } };
 
 /**
@@ -108,13 +115,19 @@ const GAVE_UP: Failed = { ok: false, status: 0, error: { code: "network" } };
  * LOCK_HOLD_MS, waited for or not, and the W-1 round-5 review measured what that cost a single tab on a slow
  * network: a refresh answered at twenty seconds ended the sign-in, a code check spent the code, and an account step
  * made the account and left the browser outside it.
+ *
+ * A REFUSAL ENDS THE SIGN-IN IN PLACE. The API's 401 clears `mk_at`, `mk_rt` and the mark with no navigation, and the
+ * gates that drew this page's signed-in widgets by the mark are told (`markMayHaveChanged`), so they draw a signed-out
+ * visitor's instead: the offer form's «سجّل الدخول وقدّم عرضك» rather than nothing (the W-2x review's note 3). A refusal
+ * is told as an end, with its code, and the page says the app's sentence for that code under the header
+ * (`@/components/auth/SignInEnded`; the W-2z review's F3), unless the refresh was asked quietly: «خروج»'s own.
  */
-export function refresh(fetcher?: typeof fetch): Promise<Refreshed> {
+export function refresh(fetcher?: typeof fetch, quiet = false): Promise<Refreshed> {
   if (inFlight) return inFlight;
   const stop = new AbortController();
   giveUp = stop;
   inFlight = underLock(async (bounded): Promise<Refreshed> => {
-    const r = await apiPost<{ accountId?: unknown }>("/auth/refresh", {}, bounded);
+    const r = await post<{ accountId?: unknown }>("/auth/refresh", {}, bounded);
     if (stop.signal.aborted) return GAVE_UP;
     if (!r.ok) return r;
     return isId(r.data?.accountId) ? { ok: true, accountId: r.data.accountId } : unexpected(r.status);
@@ -123,6 +136,10 @@ export function refresh(fetcher?: typeof fetch): Promise<Refreshed> {
       // Given up while it waited for the lock: the request was withdrawn and never sent.
       if (stop.signal.aborted) return GAVE_UP;
       throw e;
+    })
+    .then((out) => {
+      if (!out.ok && out.status === 401) markMayHaveChanged(quiet ? undefined : out.error.code);
+      return out;
     })
     .finally(() => {
       inFlight = null;
@@ -140,7 +157,8 @@ export function abandonRefresh(): void {
 }
 
 /**
- * The refusals of the access token after which A5 is asked once more, after one refresh: the app's set, ApiClient's
+ * The refusals of the access token after which a request is asked once more, after one refresh — A5 here, and every
+ * request through the door (`./client`): the app's set, ApiClient's
  * _tryRefresh (mobile-app/lib/data/api/api_client.dart), held to it by a test that reads both (the W-1 round-7
  * review's F1). `token_expired` is the clock; `token_invalid` the verifier's catch-all, a signature from a key the API
  * no longer lists included; `unauthenticated` no `mk_at` at all. The refresh is the authority: it recovers a live
@@ -148,6 +166,17 @@ export function abandonRefresh(): void {
  * long as the old `mk_at` lived, fifteen minutes.
  */
 export const REFRESH_FIRST = ["token_expired", "token_invalid", "unauthenticated"] as const;
+
+/**
+ * The refusal with which the API says a signed-in request's SESSION is over — the app's other set, ApiClient's
+ * _sessionOver (mobile-app/lib/data/api/api_client.dart), held to it by a test that reads both (the W-2z review's F1):
+ * `session_revoked`, the database's one answer for a sign-in ended elsewhere, suspended, deleted or caught reused.
+ * The app ends the session at once and asks an optional sign-in again unsigned. The door does the same through its
+ * own path (`./client`): one refresh, which the API refuses for an ended session, clearing the sign-in's cookies and
+ * telling the page's readers of the mark, and then the request once more. Not in REFRESH_FIRST, which is the app's
+ * other set and held to it.
+ */
+export const SESSION_OVER = ["session_revoked"] as const;
 
 /**
  * A5: ends this sign-in, and the API clears the browser's cookies, the header's mark with them. Under the lock, after
@@ -160,10 +189,12 @@ export const REFRESH_FIRST = ["token_expired", "token_invalid", "unauthenticated
  */
 export async function logout(fetcher?: typeof fetch): Promise<{ ok: true } | Failed> {
   abandonRefresh();
-  const ask = () => underLock((bounded) => apiPost<unknown>("/auth/logout", {}, bounded), fetcher);
+  const ask = () => underLock((bounded) => post<unknown>("/auth/logout", {}, bounded), fetcher);
   let r = await ask();
   if (!r.ok && r.status === 401 && (REFRESH_FIRST as readonly string[]).includes(r.error.code)) {
-    const renewed = await refresh(fetcher);
+    // Quiet: the person is signing out, so an end the refusal reports is theirs, not one to tell them of (the app's
+    // teardown joins the page's sign-out for the same reason, 58b).
+    const renewed = await refresh(fetcher, true);
     if (!renewed.ok) return renewed.status === 401 ? { ok: true } : renewed;
     r = await ask();
   }

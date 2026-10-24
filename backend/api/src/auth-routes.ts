@@ -151,6 +151,15 @@ export function accessToken(req: FastifyRequest): string | null {
   return cookieValue(req.headers.cookie, ACCESS_COOKIE);
 }
 
+/**
+ * A browser this API marked signed in, arriving without its access token: `mk_in` lives as long as `mk_rt`, and
+ * `mk_at` fifteen minutes, after which the browser drops it (its Max-Age). Asked only when no token arrived. The mark
+ * grants nothing: anybody may send it, and all it can earn is a refusal (`signedInOrGuest`). The app sends no cookies.
+ */
+function lapsedSignIn(req: FastifyRequest): boolean {
+  return !isApp(req) && cookieValue(req.headers.cookie, SIGNED_IN_COOKIE) === '1';
+}
+
 /** A browser request that did not come from this site: refused on the cookie path. */
 export function crossSite(req: FastifyRequest, siteOrigin: string): boolean {
   if (isApp(req)) return false;
@@ -223,6 +232,7 @@ function refusal(err: unknown): { status: number; code: string; reason?: string;
  *                names become the actor, whose sign-in `withActor` checks is live (0221).
  *   `viewer`   — `signedIn` made optional, for a public read whose answer depends on who
  *                asks: no credentials is a guest, not a 401.
+ *   `signedInOrGuest` — the actor of every route that also takes guests, `viewer`'s with them.
  * Each answers null having already replied.
  */
 export function guards(deps: AuthRouteDeps) {
@@ -278,6 +288,35 @@ export function guards(deps: AuthRouteDeps) {
   };
 
   /**
+   * The actor of a route that also takes guests — a view (G11, H8, I7, D8), a report (O1), and
+   * `viewer`'s reads (D1, D2): the account a token that verifies names, a guest when no token
+   * arrives. ONE copy, as for the guards above, because the three routes that each wrote their
+   * own all took a lapsed browser sign-in for a guest:
+   *
+   *   no token                       a guest
+   *   no token, the API's own mark   401 `unauthenticated`, as a route that needs a sign-in
+   *                                  answers it, so the website refreshes once and asks again
+   *                                  (webapp `apiRequest`), as the app does on `token_expired`.
+   *                                  Taken for a guest, a signed-in visitor's view counted nobody
+   *                                  (the W-2x review's F1), and a report would be nobody's
+   *   a token that does not verify   401 with the verifier's code
+   *   a token that verifies          the account and session it names
+   *
+   * Returns null having already replied.
+   */
+  const signedInOrGuest = async (req: FastifyRequest, reply: FastifyReply, auth: AuthDeps):
+    Promise<{ role: 'anon' } | { role: 'user'; accountId: string; sessionId: string } | null> => {
+    const token = accessToken(req);
+    if (token === null) {
+      if (lapsedSignIn(req)) { fail(reply, 401, 'unauthenticated'); return null; }
+      return { role: 'anon' };
+    }
+    const v = await auth.verifier.verify(token);
+    if (!v.ok) { fail(reply, 401, v.code); return null; }
+    return { role: 'user', accountId: v.accountId, sessionId: v.sessionId };
+  };
+
+  /**
    * A sign-in that is OPTIONAL: for a public read whose answer depends on who asks — D1, which
    * leaves out the accounts the caller blocked, and D2, which shows a party its project off the
    * board. The DATABASE decides what the caller may read, from the account the transaction names;
@@ -287,6 +326,7 @@ export function guards(deps: AuthRouteDeps) {
    *   a browser's cookie, cross-site a guest too: the credentials are ignored, never honoured
    *                                  from another site — and the page still answers
    *   sign-in not configured         a guest: a token nobody can check reads as no token
+   *   the mark without its token     401 `unauthenticated` (`signedInOrGuest`)
    *   credentials that do not verify 401 with the verifier's code, so the app refreshes and
    *                                  asks again rather than being shown less, silently
    *   credentials that verify        the actor, whose sign-in `withActor` then checks is live
@@ -299,11 +339,8 @@ export function guards(deps: AuthRouteDeps) {
     Promise<{ guest: true } | { guest: false; tx: TxPool; actor: Actor } | null> => {
     if (!deps.auth || !deps.tx) return { guest: true };
     if (crossSite(req, deps.auth.siteOrigin)) return { guest: true };
-    const token = accessToken(req);
-    if (token === null) return { guest: true };
-    const v = await deps.auth.verifier.verify(token);
-    if (!v.ok) { fail(reply, 401, v.code); return null; }
-    return { guest: false, tx: deps.tx, actor: { role: 'user', accountId: v.accountId, sessionId: v.sessionId } };
+    const actor = await signedInOrGuest(req, reply, deps.auth); if (!actor) return null;
+    return actor.role === 'anon' ? { guest: true } : { guest: false, tx: deps.tx, actor };
   };
 
   /** A browser's sign-in cookies, expired: sent by every route that ends a sign-in, whatever the outcome. */
@@ -315,7 +352,7 @@ export function guards(deps: AuthRouteDeps) {
       signedInCookie(0, auth.secureCookies),
     ]);
   };
-  return { ready, signedIn, elevated, viewer, clearCookies };
+  return { ready, signedIn, elevated, signedInOrGuest, viewer, clearCookies };
 }
 
 export function registerAuthRoutes(app: FastifyInstance, deps: AuthRouteDeps): void {
@@ -454,8 +491,12 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRouteDeps): v
     const out = await withActor(r.tx, anon, (tx) => refresh(tx, { refreshToken: presented, device: deviceOf(req) }));
     if (out.outcome !== 'rotated') {
       if (!isApp(req)) {
-        // A dead refresh cookie is cleared, so the browser stops presenting it, and the header's mark with it.
+        // A dead refresh cookie is cleared, so the browser stops presenting it, and the header's mark with it — and the
+        // access token too (the W-2z review's F1): a session the database ended while the token still lives was
+        // refused session_revoked on every request until it lapsed, and the site's door asks once more after this
+        // refusal, which must then go as a guest, as the app's does once _sessionOver has emptied its store.
         reply.header('set-cookie', [
+          cookie(ACCESS_COOKIE, '', { path: '/', maxAge: 0, secure: r.auth.secureCookies }),
           cookie(REFRESH_COOKIE, '', { path: REFRESH_PATH, maxAge: 0, secure: r.auth.secureCookies }),
           signedInCookie(0, r.auth.secureCookies),
         ]);
@@ -480,7 +521,9 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRouteDeps): v
     const body = (req.body ?? {}) as { pushToken?: string };
     // The cookies go whatever the database answers: a browser asking to sign out is never
     // left holding a token it asked to be rid of. A sign-in already ended is refused by
-    // `withActor` (0221) and answered 401 by the server's error handler, cookies kept.
+    // `withActor` (0221) and answered 401 session_revoked by the server's error handler, with
+    // the cookies cleared all the same: they were set on the reply before the refusal (the
+    // site's logout() relies on it, and auth-routes.db.test.ts holds it, "cleared anyway").
     clearCookies(req, reply, r.auth);
     await withActor(r.tx, r.actor, (tx) => logout(tx, { pushToken: body.pushToken }));
     return reply.code(204).send();

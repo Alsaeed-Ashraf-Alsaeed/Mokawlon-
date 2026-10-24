@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
 import { apiGet, apiPost, apiRequest } from "../api/client";
-import { REFRESH_FIRST, REFRESH_LOCK, LOCK_CHECK_MS, LOCK_HOLD_MAX_MS, LOCK_HOLD_MS, abandonRefresh, logout, refresh, register, requestCode, verifyCode } from "../api/auth";
+import { REFRESH_FIRST, SESSION_OVER, REFRESH_LOCK, LOCK_CHECK_MS, LOCK_HOLD_MAX_MS, LOCK_HOLD_MS, abandonRefresh, logout, refresh, register, requestCode, verifyCode } from "../api/auth";
 import { resumeSignIn, RESUME_WAIT_MS } from "../auth/resume";
 
 type Call = { url: string; init: RequestInit };
@@ -484,6 +484,16 @@ describe("signing out (A5)", () => {
     const app = [...declared![1].matchAll(/'([^']+)'/g)].map((m) => m[1]).sort();
     expect([...REFRESH_FIRST].sort()).toEqual(app);
     expect(app).toEqual(["token_expired", "token_invalid", "unauthenticated"]);
+  });
+
+  it("ends a sign-in on exactly the app's other set, ApiClient's _sessionOver, read from its declaration, and the two sets share no code (the W-2z review's F1)", () => {
+    const dart = readFileSync(join(__dirname, "..", "..", "..", "..", "mobile-app/lib/data/api/api_client.dart"), "utf8");
+    const declared = /static const Set<String> _sessionOver = <String>\{([^}]*)\};/.exec(dart);
+    expect(declared, "the app's _sessionOver declaration moved").not.toBeNull();
+    const app = [...declared![1].matchAll(/'([^']+)'/g)].map((m) => m[1]).sort();
+    expect([...SESSION_OVER].sort()).toEqual(app);
+    expect(app).toEqual(["session_revoked"]);
+    expect(SESSION_OVER.filter((c) => (REFRESH_FIRST as readonly string[]).includes(c))).toEqual([]);
   });
 
   it("a sign-in that had already ended is signed out, its cookies cleared by the refusal: A5's session_revoked, or the refresh's 401", async () => {

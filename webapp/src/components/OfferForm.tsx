@@ -20,11 +20,8 @@ import dynamic from "next/dynamic";
 import { AppLink as Link } from "@/components/nav/AppLink";
 import { AppStoreBadges } from "@/components/AppStoreBadges";
 import { builtSignIn } from "@/lib/auth/builtSignIn";
-import { holdsSignIn } from "@/lib/auth/signedInMark";
+import { holdsSignIn, subscribeToMark } from "@/lib/auth/signedInMark";
 import { useUidCookie } from "@/lib/auth/uidCookie";
-
-// The mark changes only through a sign-in or out, which navigate or reload: nothing to subscribe to.
-const subscribe = () => () => {};
 
 const Live = dynamic(
   () => import("./OfferFormLive").then((m) => m.OfferFormLive),
@@ -43,7 +40,7 @@ export function OfferForm(props: {
   slug: string;
 }) {
   const uid = useUidCookie();
-  const marked = useSyncExternalStore(subscribe, () => holdsSignIn(document.cookie), () => false);
+  const marked = useSyncExternalStore(subscribeToMark, () => holdsSignIn(document.cookie), () => false);
 
   if (builtSignIn === "api" ? !marked : !uid) {
     return (

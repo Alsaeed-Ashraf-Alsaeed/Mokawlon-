@@ -16,3 +16,39 @@ export const SIGNED_IN_MARK = 'mk_in';
 export function holdsSignIn(cookieHeader: string | null | undefined): boolean {
   return cookieValue(cookieHeader, SIGNED_IN_MARK) === '1';
 }
+
+const listeners = new Set<() => void>();
+
+/**
+ * For a gate's `useSyncExternalStore`. A sign-in or out navigates, and the gates read the mark again with the page;
+ * a refresh the API refuses clears it in place (`@/lib/api/auth`, refresh), and the gates drawn for a signed-in visitor
+ * are told by `markMayHaveChanged`, so they draw a signed-out visitor's instead.
+ */
+export function subscribeToMark(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+const ends = new Set<(code: string) => void>();
+
+/**
+ * For the page's one sentence of an ended sign-in (`@/components/auth/SignInEnded`): told the refusal's code when the
+ * API refused a refresh — `session_revoked` (signed out elsewhere, suspended, deleted, caught reused) or `token_invalid`
+ * (no refresh cookie that renews) — as the app's ApiClient ends a session on any refusal of its refresh and tells that
+ * code's sentence (session_teardown.dart; the W-2z review's F3). A sign-out the person chose tells no end in the tab
+ * that chose it (`logout` refreshes quietly); another tab learns of it by its own refusal.
+ */
+export function onSignInEnded(listener: (code: string) => void): () => void {
+  ends.add(listener);
+  return () => {
+    ends.delete(listener);
+  };
+}
+
+/** Tells every gate listening (`subscribeToMark`) to read the mark again; given an end's code, `onSignInEnded`'s first. */
+export function markMayHaveChanged(endedWith?: string): void {
+  if (endedWith) for (const listener of ends) listener(endedWith);
+  for (const listener of listeners) listener();
+}

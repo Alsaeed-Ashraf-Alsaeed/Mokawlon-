@@ -24,6 +24,7 @@ import {
   type StageStatus,
 } from "@/lib/models/projectPlan";
 import { keepDigits } from "@/lib/digits";
+import { refresh } from "@/lib/api/auth";
 import { loadPlanEngine } from "./planChoice";
 import type { PlanEngine, PlanStep, StageDraft } from "./planEngine";
 
@@ -31,6 +32,27 @@ import type { PlanEngine, PlanStep, StageDraft } from "./planEngine";
  *  be walked back, so the one that asks first. */
 export function paidQuestion(stage: Pick<ProjectStage, "title" | "amount">): string {
   return `تأكيد السداد — هل أكملت سداد ${Math.round(stage.amount).toLocaleString("en-US")} ريال عن مرحلة "${stage.title}"؟ سيظهر ذلك للمقاول ولا يمكن التراجع عنه.`;
+}
+
+/** Where to ask once more for a stage photograph that failed to load: an API one not yet asked again; none otherwise. */
+export function photoRetry(url: string, src: string): string | null {
+  return src === url && url.startsWith("/api/v1/") ? `${url}?again=1` : null;
+}
+
+/**
+ * One stage photograph. An API one (E5) rides on `mk_at`, which lapses at fifteen minutes while the page stays open,
+ * and a lazy picture is asked for only once it is scrolled to: one that fails to load is asked once more after one
+ * refresh, as a request through the door is (`apiRequest`), at an address the browser has not seen fail (the route
+ * reads no query). A Firebase address carries its own token, and is drawn as it was.
+ */
+function StagePhoto({ url }: { url: string }) {
+  const [src, setSrc] = useState(url);
+  const retry = () => {
+    const again = photoRetry(url, src);
+    if (again) void refresh().then((r) => { if (r.ok) setSrc(again); });
+  };
+  // eslint-disable-next-line @next/next/no-img-element
+  return <img src={src} alt="صورة إنجاز المرحلة" loading="lazy" className="size-20 rounded-lg object-cover" onError={retry} />;
 }
 
 /**
@@ -315,13 +337,7 @@ export function PlanBoard({
                 <ul className="mt-2 flex flex-wrap gap-2">
                   {s.photos.map((url) => (
                     <li key={url}>
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img
-                        src={url}
-                        alt="صورة إنجاز المرحلة"
-                        loading="lazy"
-                        className="size-20 rounded-lg object-cover"
-                      />
+                      <StagePhoto url={url} />
                     </li>
                   ))}
                 </ul>

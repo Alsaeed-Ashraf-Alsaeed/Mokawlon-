@@ -4,7 +4,7 @@ import type { FastifyInstance } from 'fastify';
 import { withActor } from '../../core/src/actor.ts';
 import { recordView, type ViewTarget } from '../../core/src/views.ts';
 import { myHires } from '../../core/src/hires.ts';
-import { accessToken, errorResponses, fail, guards, type AuthRouteDeps } from './auth-routes.ts';
+import { errorResponses, fail, guards, type AuthRouteDeps } from './auth-routes.ts';
 import { UUID_PATTERN } from '../../core/src/ids.ts';
 
 const ERROR_ONLY = {
@@ -14,7 +14,7 @@ const ERROR_ONLY = {
 } as const;
 
 export function registerViewRoutes(app: FastifyInstance, deps: AuthRouteDeps): void {
-  const { ready, signedIn } = guards(deps);
+  const { ready, signedIn, signedInOrGuest } = guards(deps);
   const REFUSALS = { ...errorResponses, 403: ERROR_ONLY, 404: ERROR_ONLY };
   const UUID = { type: 'string', pattern: UUID_PATTERN } as const;
 
@@ -29,15 +29,9 @@ export function registerViewRoutes(app: FastifyInstance, deps: AuthRouteDeps): v
       },
     }, async (req, reply) => {
       const r = ready(req, reply); if (!r) return reply;
+      const actor = await signedInOrGuest(req, reply, r.auth); if (!actor) return reply;
       const { id } = req.params as { id: string };
       const { viewer } = (req.body ?? {}) as { viewer?: string };
-      const token = accessToken(req);
-      let actor: { role: 'anon' } | { role: 'user'; accountId: string; sessionId: string } = { role: 'anon' };
-      if (token !== null) {
-        const v = await r.auth.verifier.verify(token);
-        if (!v.ok) return fail(reply, 401, v.code);
-        actor = { role: 'user', accountId: v.accountId, sessionId: v.sessionId };
-      }
       const counted = await withActor(r.tx, actor, (tx) => recordView(tx, target, id, viewer ?? null));
       if (counted === null) return fail(reply, 404, 'not_found');
       return reply.code(200).send({ counted });

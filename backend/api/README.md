@@ -543,7 +543,9 @@ reason: 0305 gave it only to contractors and the project's own customer. It is p
 the owner's answer of 29 September 2026, for every caller alike. What still turns on the caller:
 D1 leaves out the projects of customers the caller blocked, and D2 answers a party's project off the
 board. No credentials, and a browser's cookie sent from another site, read as a guest; a token that
-does not verify is 401 with the verifier's code, never a guest answer; an ended sign-in is 401
+does not verify is 401 with the verifier's code, never a guest answer; the website's sign-in mark
+(`mk_in`) without its token is 401 `unauthenticated` (`signedInOrGuest`), so the site refreshes and
+asks again rather than drawing a guest's page for somebody signed in; an ended sign-in is 401
 `session_revoked`. Both routes answer `Cache-Control: private, no-cache` and
 `Vary: Authorization, Cookie`, because the same URL can answer two callers differently.
 

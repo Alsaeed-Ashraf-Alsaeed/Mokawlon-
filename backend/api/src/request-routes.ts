@@ -23,7 +23,7 @@ import {
 import {
   fileQuote, myQuote, withdrawQuote, type QuoteDraft,
 } from '../../core/src/application-write.ts';
-import { accessToken, errorResponses, fail, guards, type AuthRouteDeps } from './auth-routes.ts';
+import { errorResponses, fail, guards, type AuthRouteDeps } from './auth-routes.ts';
 import { oneGallery, photosSchema } from './photo-schema.ts';
 import { decideRequest, requestQueue, type RequestDecision } from '../../core/src/request-admin.ts';
 import { recordRequestView, setRequestOpen } from '../../core/src/request-write.ts';
@@ -47,7 +47,7 @@ const ERROR_WITH_FIELD = {
 } as const;
 
 export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps): void {
-  const { ready, signedIn, elevated } = guards(deps);
+  const { ready, signedIn, elevated, signedInOrGuest } = guards(deps);
 
   const DRAFT_BODY = {
     type: 'object', additionalProperties: false,
@@ -538,7 +538,8 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
   // D8 — one view of a public project, from anyone. Signed in, the account is the dedup key;
   // not signed in, the client's own `viewer` key is (8–64 characters, the column's CHECK), and
   // without one nothing is counted. A token that is present but bad is a 401, not an
-  // anonymous view: a client that thinks it is signed in should learn it is not. The project's
+  // anonymous view: a client that thinks it is signed in should learn it is not — and so is a
+  // browser's lapsed one, the API's mark without its token (`signedInOrGuest`). The project's
   // own customer is `counted: false` — they are not its audience (recordRequestView).
   app.post('/api/v1/requests/:id/views', {
     schema: {
@@ -549,15 +550,9 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
     },
   }, async (req, reply) => {
     const r = ready(req, reply); if (!r) return reply;
+    const actor = await signedInOrGuest(req, reply, r.auth); if (!actor) return reply;
     const { id } = req.params as { id: string };
     const { viewer } = (req.body ?? {}) as { viewer?: string };
-    const token = accessToken(req);
-    let actor: { role: 'anon' } | { role: 'user'; accountId: string; sessionId: string } = { role: 'anon' };
-    if (token !== null) {
-      const v = await r.auth.verifier.verify(token);
-      if (!v.ok) return fail(reply, 401, v.code);
-      actor = { role: 'user', accountId: v.accountId, sessionId: v.sessionId };
-    }
     const counted = await withActor(r.tx, actor, (tx) => recordRequestView(tx, id, viewer ?? null));
     if (counted === null) return fail(reply, 404, 'not_found');
     return reply.code(200).send({ counted });
