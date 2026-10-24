@@ -82,16 +82,16 @@ describe("the page's shape, from either database", () => {
       .toEqual({ countView: false, save: false, offer: false, report: false });
   });
 
-  it("IN A BUILD FOR THE NEW BACKEND THE OFFER AND THE SAVE STAND WITH THE PROJECT'S ID, the offer on an open request alone (W-2s, W-2u)", () => {
+  it("IN A BUILD FOR THE NEW BACKEND THE OFFER, THE SAVE AND THE VIEW COUNTER STAND WITH THE PROJECT'S ID, the offer on an open request alone (W-2s, W-2u, W-2x)", () => {
     expect(pageActions(requestDetailFromCore(core(), names), "api"))
-      .toEqual({ countView: false, save: true, offer: true, report: false });
+      .toEqual({ countView: true, save: true, offer: true, report: false });
     for (const status of ["closed", "inProgress", "completed"] as const) {
       expect(pageActions(requestDetailFromCore(core({ status }), names), "api"), status)
-        .toEqual({ countView: false, save: true, offer: false, report: false });
+        .toEqual({ countView: true, save: true, offer: false, report: false });
     }
-    // A Firestore page has no id to file against or save by there; its other Firestore widgets are another batch's.
+    // A Firestore page has no id to count, file against or save by there; its report menu is another batch's.
     expect(pageActions(detailFromRequest(request()), "api"))
-      .toEqual({ countView: true, save: false, offer: false, report: true });
+      .toEqual({ countView: false, save: false, offer: false, report: true });
   });
 
   it("THE BRIEF IS THE CATALOGUE'S READING, never a walk of the stored answers", () => {

@@ -100,8 +100,9 @@ export default async function RequestPage({ params }: Params) {
     signIn === "api"
       ? { customerPhone: "", serviceDate: request.quoteKey ?? "" }
       : { customerPhone: request.writeKey?.customerPhone ?? "", serviceDate: request.writeKey?.date ?? "" };
-  // What the save toggle saves: the project's id on the new backend (W-2u), Firebase's `customerPhone|date` otherwise.
-  const saveId =
+  // What the save toggle saves and the view counter counts: the project's id on the new backend (W-2u, W-2x),
+  // Firebase's `customerPhone|date` otherwise.
+  const itemId =
     signIn === "api"
       ? request.quoteKey
       : request.writeKey && ownedItemId(request.writeKey.customerPhone, request.writeKey.date);
@@ -114,12 +115,11 @@ export default async function RequestPage({ params }: Params) {
 
   return (
     <main>
-      {/* Every widget below writes Firestore by {customerPhone}/{date}, which a Postgres
-          page has no key for and must not gain (7b, `requestDetail.ts`). `pageActions` is
-          where that decision lives. */}
-      {actions.countView && request.writeKey && (
-        <BumpRequestViews customerPhone={request.writeKey.customerPhone} date={request.writeKey.date} />
-      )}
+      {/* In a Firebase build every widget below writes Firestore by {customerPhone}/{date},
+          which a Postgres page has no key for and must not gain (7b, `requestDetail.ts`); in
+          a build for the new backend the view counter, the save and the offer are the API's,
+          by the project's id. `pageActions` is where that decision lives. */}
+      {actions.countView && itemId && <BumpRequestViews requestKey={itemId} />}
 
       <PageHero
         crumbs={[
@@ -274,9 +274,9 @@ export default async function RequestPage({ params }: Params) {
                 <Fact label="العروض المقدمة" value={`${request.applicationsCount}`} />
               )}
             </dl>
-            {actions.save && saveId && (
+            {actions.save && itemId && (
               <div className="mt-5 flex gap-2.5">
-                <SaveToggle kind="savedRequests" itemId={saveId} />
+                <SaveToggle kind="savedRequests" itemId={itemId} />
               </div>
             )}
           </div>

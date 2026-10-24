@@ -107,8 +107,9 @@ export default async function PropertyPage({ params }: Params) {
   const { view: p, similar } = result;
   const signIn = signInFrom(process.env);
   const widgets = pageWidgets(p, signIn);
-  // What the save toggle saves: the listing's id on the new backend (W-2v), Firebase's document id otherwise.
-  const saveId = signIn === "api" ? p.saveKey : p.writeId;
+  // What the save toggle saves and the view counter counts: the listing's id on the new backend (W-2v, W-2x),
+  // Firebase's document id otherwise.
+  const itemId = signIn === "api" ? p.saveKey : p.writeId;
 
   const posted = agoLabel(p.postedAt);
   const specs = answeredSpecs(p);
@@ -152,7 +153,7 @@ export default async function PropertyPage({ params }: Params) {
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: jsonLdScript(jsonLd) }}
       />
-      {widgets.countView && p.writeId && <BumpPropertyViews propertyId={p.writeId} />}
+      {widgets.countView && itemId && <BumpPropertyViews propertyId={itemId} />}
 
       <Container width="wide" className="pt-7">
         <Breadcrumbs
@@ -417,7 +418,7 @@ export default async function PropertyPage({ params }: Params) {
                   </>
                 )}
                 <div className="flex gap-2.5">
-                  {widgets.save && saveId && <SaveToggle kind="savedProperties" itemId={saveId} />}
+                  {widgets.save && itemId && <SaveToggle kind="savedProperties" itemId={itemId} />}
                   <ShareButton title={p.title} className="btn btn-quiet flex-1" />
                 </div>
               </div>

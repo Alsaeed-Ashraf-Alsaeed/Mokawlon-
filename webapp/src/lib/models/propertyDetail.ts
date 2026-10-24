@@ -19,9 +19,9 @@
  *
  * ## Two fields are Firestore's, for the window before the write flip
  *
- *  - `writeId`: reporting and counting a view still write Firestore, keyed by the
- *    document id, and so does saving in a Firebase build (in a build for the new backend
- *    the save is the API's, by `saveKey`: W-2v). On Postgres it is
+ *  - `writeId`: reporting still writes Firestore, keyed by the document id, and so do
+ *    saving and counting a view in a Firebase build (in a build for the new backend both
+ *    are the API's, by `saveKey`: W-2v, W-2x). On Postgres it is
  *    `property_firestore_id` (0215); null hides the widgets rather than writing a key
  *    Firestore does not know.
  *  - `reportedPhone`: the report menu's owner check and its payload. The Firestore
@@ -34,8 +34,9 @@
  *
  * ## One field is Postgres's
  *
- *  - `saveKey`: the listing's id, what the save toggle saves while visitors sign in on the
- *    new backend (W-2v: L2 and L3 by the API's own id). The board's API answers it to
+ *  - `saveKey`: the listing's id, what the save toggle saves and the view counter counts
+ *    while visitors sign in on the new backend (W-2v: L2 and L3; W-2x: G11; each by the
+ *    API's own id). The board's API answers it to
  *    anybody (G3), and the page's own address falls back to it when there is no slug.
  *    `null` on Firestore.
  *
@@ -46,8 +47,10 @@
  *    the menu hides itself from the owner by comparing it. The Postgres page has no
  *    such number and must not gain one (AR), so the menu is not shown there
  *    (`pageWidgets`) until a report path that needs no phone exists.
- *  - A LIVE VIEW COUNT. Views are still counted in Firestore, so Postgres holds the
- *    loader's snapshot; a frozen number is not shown (`views: null`).
+ *  - A LIVE VIEW COUNT. A Firebase build still counts views in Firestore, so Postgres
+ *    holds the loader's snapshot there; a frozen number is not shown (`views: null`).
+ *    A build for the new backend counts them in Postgres (G11, W-2x), and shows none
+ *    yet either: showing the live count there is a change of its own.
  *  - The advertiser's name AS POSTED. Firestore stored the name at posting; Postgres
  *    reads the account's current name, so a renamed account shows its new name.
  */
@@ -60,9 +63,11 @@ import type { PropertyDetail as CoreDetail } from "../../../../backend/core/src/
 export interface PropertyDetailView {
   /** The page's own path, which is also its canonical URL. */
   canonicalPath: string;
-  /** The key Firestore writes use until the write flip; null hides save, report and the view counter. */
+  /** The key Firestore writes use until the write flip; null hides the report menu, and in a Firebase build the save
+   *  and the view counter too. */
   writeId: string | null;
-  /** Postgres only: the listing's id, what the save toggle saves on the new backend (W-2v). */
+  /** Postgres only: the listing's id, what the save toggle saves (W-2v) and the view counter counts (W-2x) on the
+   *  new backend. */
   saveKey: string | null;
   title: string;
   description: string;
@@ -188,7 +193,7 @@ export function detailFromCore(
 
 /** Which of the page's Firestore-writing widgets a view can support. */
 export interface PageWidgets {
-  /** Save to a shortlist, and count this view. Both write Firestore by document id. */
+  /** Save to a shortlist, and count this view: Firestore by document id, or the API by the listing's id. */
   save: boolean;
   countView: boolean;
   /** The report and block menu: Firestore by document id AND by the owner's login number. */
@@ -197,15 +202,16 @@ export interface PageWidgets {
 
 /**
  * The page decides its widgets here, where a test reaches the decision. In a build for the
- * new backend (`signIn` "api") the save is the API's (W-2v), by the listing's id, so it
- * stands with `saveKey`: a Firestore page there has no id to save. In a Firebase build it
- * stands with the write key, a Postgres page's Firestore id included, as before.
+ * new backend (`signIn` "api") the save and the view counter are the API's (W-2v, W-2x),
+ * by the listing's id, so they stand with `saveKey`: a Firestore page there has no id to
+ * save or count. In a Firebase build they stand with the write key, a Postgres page's
+ * Firestore id included, as before. The report menu stands with the write key in both.
  */
 export function pageWidgets(v: PropertyDetailView, signIn: "api" | "firebase"): PageWidgets {
   const writable = v.writeId !== null;
   return {
     save: signIn === "api" ? v.saveKey !== null : writable,
-    countView: writable,
+    countView: signIn === "api" ? v.saveKey !== null : writable,
     report: writable && v.reportedPhone !== "",
   };
 }

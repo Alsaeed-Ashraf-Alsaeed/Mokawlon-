@@ -26,9 +26,10 @@
  * ## What only a Postgres page carries
  *
  *  - `quoteKey`: the project's id, what the offer form files a quote against while visitors
- *    sign in on the new backend (W-2s: D12–D14 by the project's address), and what the save
- *    toggle saves there (W-2u: L2 and L3). The board's API answers it to anybody (D1, D2), and
- *    the page's own address falls back to it when there is no slug. `null` on Firestore.
+ *    sign in on the new backend (W-2s: D12–D14 by the project's address), what the save
+ *    toggle saves there (W-2u: L2 and L3), and what the view counter counts (W-2x: D8). The
+ *    board's API answers it to anybody (D1, D2), and the page's own address falls back to it
+ *    when there is no slug. `null` on Firestore.
  *
  * ## What NEITHER carries
  *
@@ -74,8 +75,8 @@ export interface RequestDetailView {
   writeKey: { customerPhone: string; date: string } | null;
   /** Firestore only: shown to the contractor filling the offer form. */
   customerName: string | null;
-  /** Postgres only: the project's id, what the offer form files against and the save toggle saves on the new backend
-   *  (W-2s, W-2u). */
+  /** Postgres only: the project's id, what the offer form files against, the save toggle saves and the view counter
+   *  counts on the new backend (W-2s, W-2u, W-2x). */
   quoteKey: string | null;
   /**
    * The poster's first name on a Postgres row (0318; the owner, 29 September 2026), the one thing
@@ -93,8 +94,8 @@ export interface RequestBrief {
 
 /** Which of the page's writing widgets a view can support. */
 export interface PageActions {
-  /** Count this view, save it to a shortlist, offer a price, report it — Firestore writes, but for the offer in a build
-   *  for the new backend, which files it with the API. */
+  /** Count this view, save it to a shortlist, offer a price, report it — Firestore writes, but for the first three in a
+   *  build for the new backend, which the API takes by the project's id. */
   countView: boolean;
   save: boolean;
   offer: boolean;
@@ -110,12 +111,13 @@ export interface PageActions {
  * is the API's instead (W-2s), by the project's id, so it stands with `quoteKey`: a Firestore
  * page there has no id to file against, and a Postgres page in a Firebase build no document.
  * The save is the API's there too (W-2u), by the same id, on a project in any state the page
- * shows, as on Firebase.
+ * shows, as on Firebase, and so is the view counter (W-2x, D8): the server counts a signed-in
+ * visitor once a day and not the project's own customer.
  */
 export function pageActions(v: RequestDetailView, signIn: "api" | "firebase"): PageActions {
   const writable = v.writeKey !== null;
   return {
-    countView: writable,
+    countView: signIn === "api" ? v.quoteKey !== null : writable,
     save: signIn === "api" ? v.quoteKey !== null : writable,
     offer: (signIn === "api" ? v.quoteKey !== null : writable) && v.status === "open",
     report: writable,

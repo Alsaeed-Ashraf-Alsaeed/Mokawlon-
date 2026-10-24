@@ -152,11 +152,11 @@ describe("which Firestore-writing widgets a page offers", () => {
   it("Postgres without one: none", () => {
     expect(pageWidgets(detailFromCore(core(), PLACE, null), "firebase")).toEqual({ save: false, countView: false, report: false });
   });
-  it("IN A BUILD FOR THE NEW BACKEND THE SAVE STANDS WITH THE LISTING'S ID, Firestore id or none; a Firestore page there has none (W-2v)", () => {
-    expect(pageWidgets(detailFromCore(core(), PLACE, null), "api")).toEqual({ save: true, countView: false, report: false });
+  it("IN A BUILD FOR THE NEW BACKEND THE SAVE AND THE VIEW COUNTER STAND WITH THE LISTING'S ID, Firestore id or none; a Firestore page there has none (W-2v, W-2x)", () => {
+    expect(pageWidgets(detailFromCore(core(), PLACE, null), "api")).toEqual({ save: true, countView: true, report: false });
     expect(pageWidgets(detailFromCore(core(), PLACE, "FsAutoId"), "api")).toEqual({ save: true, countView: true, report: false });
     expect(pageWidgets(detailFromProperty(propertyFromJson(raw(), "prop-4488")), "api"))
-      .toEqual({ save: false, countView: true, report: true });
+      .toEqual({ save: false, countView: false, report: true });
   });
 });
 

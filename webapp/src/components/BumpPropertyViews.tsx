@@ -3,7 +3,10 @@
 // المؤلف: السيد بدير
 "use client";
 
+import { useSyncExternalStore } from "react";
 import dynamic from "next/dynamic";
+import { builtSignIn } from "@/lib/auth/builtSignIn";
+import { holdsSignIn, subscribeToMark } from "@/lib/auth/signedInMark";
 import { useUidCookie } from "@/lib/auth/uidCookie";
 
 const Live = dynamic(
@@ -33,16 +36,23 @@ const Live = dynamic(
  * ## The owner check did not go — it moved to where the owner is known
  *
  * A fix that works by making another path return early must still do what that
- * path did. `BumpPropertyViewsLive` already writes to `properties/{id}`; it now
- * reads that document first and compares the viewer against the owner there. One
- * extra read, for signed-in viewers only, once per tab per property — the
- * `sessionStorage` guard already bounds it — and the number never leaves the
- * server.
+ * path did. Firebase's counter (`views/firebaseViewEngine.ts`, W-2x) already
+ * writes to `properties/{id}`; it reads that document first and compares the
+ * viewer against the owner there. One extra read, for signed-in viewers only,
+ * once per tab per property — the `sessionStorage` guard already bounds it —
+ * and the number never leaves the server.
+ *
+ * In a build for the new backend (W-2x) the cookie read is the API's sign-in
+ * mark (`mk_in`, `@/lib/auth/signedInMark`), as the save toggle's gate reads it,
+ * and `Live`'s engine asks the API by the listing's id — no Firebase at all; the
+ * server knows the owner.
  */
 export function BumpPropertyViews(props: { propertyId: string }) {
   const uid = useUidCookie();
-  // Signed-out viewers count for nothing, so the SDK is not even fetched for
-  // them. The owner test cannot happen here any more and happens in `Live`.
-  if (!uid) return null;
+  const marked = useSyncExternalStore(subscribeToMark, () => holdsSignIn(document.cookie), () => false);
+  // Signed-out viewers count for nothing, so the engine is not even fetched for
+  // them. The owner test cannot happen here any more and happens behind `Live`:
+  // in Firebase's engine, or on the API's server.
+  if (builtSignIn === "api" ? !marked : !uid) return null;
   return <Live {...props} />;
 }

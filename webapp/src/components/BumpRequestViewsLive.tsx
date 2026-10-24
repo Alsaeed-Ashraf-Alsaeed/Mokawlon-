@@ -4,49 +4,24 @@
 "use client";
 
 import { useEffect } from "react";
-import { doc, increment, setDoc } from "firebase/firestore";
-import { db } from "@/lib/firebase/client";
-import { useSession } from "@/lib/auth/useSession";
+import { loadViewEngine } from "./views/viewChoice";
 
 /**
  * Counts this open of a request, the way the app counts one.
  *
- * The rule is `counterMovesForward('views')` for any signed-in user, so an
- * anonymous visitor cannot be counted — their view simply does not add, which
- * is also why this cannot run on the server: an Admin write would count every
- * crawler hit as an audience.
+ * Signed-in viewers only: an anonymous visitor's view does not add, which is
+ * also why this cannot run on the server — a write there would count every
+ * crawler hit as an audience. Firebase's engine dedupes per tab (`views/firstInTab.ts`); the new backend's
+ * leaves it to the server, which counts an account once a day.
  *
- * Deduped per tab: React runs effects twice under StrictMode, and one person
- * re-reading a page during a visit is one viewer. `set` + `merge` rather than
- * `update`, matching the app — older documents predate the `views` key.
+ * The build's engine counts it (W-2x, `views/viewChoice.ts`): Firebase's
+ * increments the document at `customerPhone|date`; the new backend's asks the
+ * API (D8) by the project's id, as the app's API build does.
  */
-export function BumpRequestViewsLive({
-  customerPhone,
-  date,
-}: {
-  customerPhone: string;
-  date: string;
-}) {
-  const { phone } = useSession();
-
+export function BumpRequestViewsLive({ requestKey }: { requestKey: string }) {
   useEffect(() => {
-    if (!phone || !customerPhone || !date) return;
-    const key = `viewed:${customerPhone}:${date}`;
-    try {
-      if (sessionStorage.getItem(key)) return;
-      sessionStorage.setItem(key, "1");
-    } catch {
-      // Storage can throw in private windows; counting twice in one is the
-      // lesser wrong than not counting at all.
-    }
-    setDoc(
-      doc(db, "users", customerPhone, "askedServices", date),
-      { views: increment(1) },
-      { merge: true },
-    ).catch(() => {
-      // A lost view is not worth an error surface.
-    });
-  }, [phone, customerPhone, date]);
+    void loadViewEngine().then((engine) => engine.request(requestKey));
+  }, [requestKey]);
 
   return null;
 }
