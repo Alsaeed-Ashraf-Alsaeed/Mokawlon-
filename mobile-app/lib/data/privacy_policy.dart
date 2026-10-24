@@ -25,8 +25,10 @@
 ///   * verification documents   -> `Storage.uploadVerificationDocument`
 ///                                 -> `verificationDocs/{phone}/`
 ///   * push token               -> `PushService` -> `users/{phone}/fcmTokens`
-///   * analytics                -> `firebase_analytics`, IDFA explicitly
-///                                 excluded in `ios/Podfile`
+///   * analytics                -> none since 24 Oct 2026: the owner removed
+///                                 `firebase_analytics` from the new version.
+///                                 The text below still names usage analytics
+///                                 under Firebase; it is the owner's to change
 ///   * OTP delivery             -> the WhatsApp gateway in `AuthCubit`
 ///   * registry check           -> `backend/functions/wathq.js` (CR number only)
 ///   * maps and address search  -> Mapbox: the app's Maps SDK and Geocoding

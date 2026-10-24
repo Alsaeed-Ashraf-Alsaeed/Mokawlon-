@@ -5,6 +5,10 @@ ENV['COCOAPODS_DISABLE_STATS'] = 'true'
 
 # --- App Store compliance: drop the advertising identifier -----------------
 #
+# `firebase_analytics` is no longer a dependency (the owner removed it, 24 Oct
+# 2026), so nothing reads this today. It stays so that bringing Analytics back
+# cannot bring the advertising identifier back with it.
+#
 # Read by `firebase_analytics.podspec` *before* it declares its dependencies,
 # so it must be set here, above `flutter_install_all_ios_pods`. It does not
 # touch Dart: the plugins stay at the versions pinned in pubspec.lock (the last
@@ -27,6 +31,7 @@ ENV['COCOAPODS_DISABLE_STATS'] = 'true'
 $FirebaseAnalyticsWithoutAdIdSupport = true
 
 # Note on privacy manifests: `FirebaseAnalytics` and `GoogleAppMeasurement`
+# (gone with the dependency, above, at the next `pod install`)
 # ship no PrivacyInfo.xcprivacy at any 10.x version. That is not a defect and
 # needs no workaround — neither appears on Apple's list of SDKs required to
 # carry a manifest and signature. Every pod here that *is* on that list
