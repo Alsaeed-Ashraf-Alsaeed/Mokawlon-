@@ -1,0 +1,267 @@
+// منصة مقاولون — «المحفوظات» (/me/saved) on the new backend (W-2w): the visitor's four saved lists read in their own
+// transaction, each list's cards read with the public reader in one statement, from the view its public page reads,
+// and each card drawn as its board draws it.
+import { beforeEach, describe, it, expect, vi } from "vitest";
+import type { ReactElement } from "react";
+
+// The page's server reads, stood in, each recording what it was asked; redirect ends the render as Next's does.
+const server = vi.hoisted(() => ({
+  mode: "api" as "api" | "firebase", asked: [] as string[], visitor: true,
+  tx: [] as Array<{ text: string; values?: unknown[] }>,
+  pub: [] as Array<{ text: string; values?: unknown[] }>,
+  ids: {} as Record<string, string[]>, blocked: [] as string[],
+  rows: {} as Record<string, Record<string, unknown>>,
+}));
+vi.mock("server-only", () => ({}));
+vi.mock("@/lib/auth/signInMode", () => ({ signInFrom: () => server.mode }));
+vi.mock("@/lib/auth/account", () => ({
+  asVisitor: async (read: (tx: unknown) => Promise<unknown>) => {
+    server.asked.push("asVisitor");
+    if (!server.visitor) return null;
+    const tx = {
+      query: async (text: string, values?: unknown[]) => {
+        server.tx.push({ text, values });
+        if (text.includes("FROM saved_all")) {
+          return { rows: (server.ids[String(values?.[0])] ?? []).map((id) => ({ target_id: id })) };
+        }
+        if (text.includes("FROM blocks b")) {
+          return { rows: server.blocked.map((id) => ({ blocked_id: id, at: "2026-10-01T09:00:00Z", name: "" })) };
+        }
+        return { rows: [] };
+      },
+    };
+    return { value: await read(tx) };
+  },
+}));
+// The public reader: answers each id it is asked for that the stand-in database holds, in the order asked, as
+// array_position orders them; an id it does not hold is a thing its view does not admit.
+vi.mock("@/lib/postgres/reader", () => ({
+  publicReader: async () => ({
+    query: async (text: string, values?: unknown[]) => {
+      server.pub.push({ text, values });
+      const ids = (values?.[0] ?? []) as string[];
+      return { rows: ids.map((id) => server.rows[id]).filter(Boolean) };
+    },
+  }),
+}));
+vi.mock("@/lib/data/placeCatalogue", async (original) => ({ ...(await original<object>()), places: () => PLACES }));
+vi.mock("@/lib/data/tradeCatalogue", async (original) => ({ ...(await original<object>()), trades: () => TRADES }));
+vi.mock("@/lib/auth/server", () => ({ currentPhone: async () => (server.asked.push("currentPhone"), "+966590008011") }));
+vi.mock("@/lib/data/me", () => ({
+  mySaved: async () => (server.asked.push("mySaved (Firebase)"),
+  { contractors: [], goods: [], requests: [], properties: ["firestore-property-1"] }),
+}));
+vi.mock("@/lib/data/properties", () => ({
+  getProperty: async (id: string) => (server.asked.push(`getProperty ${id}`), null),
+}));
+vi.mock("@/components/me/MeShell", () => ({
+  MeShell: function MeShell(p: { children?: unknown }) { return p.children ?? null; },
+  Empty: function Empty() { return null; },
+}));
+vi.mock("next/navigation", async (original) => ({
+  ...(await original<object>()),
+  redirect: (to: string) => { server.asked.push(`redirect ${to}`); throw new Error(`NEXT_REDIRECT ${to}`); },
+}));
+
+const PLACES = {
+  boardPlaceFilter: async () => ({}),
+  cardPlaceNames: async (row: { cityId: number | null; districtId: number | null }) =>
+    ({ city: row.cityId === 3 ? "الرياض" : null, district: row.districtId === 42 ? "الملقا" : null }),
+};
+const TRADES = {
+  tradeFilter: async () => ({}),
+  tradeNames: async (ids: readonly number[]) => ids.map((i) => (i === 1 ? "سباكة" : i === 4 ? "كهرباء" : `trade ${i}`)),
+};
+
+/** A uuid-shaped id, eight hex digits first: the kind, then the number (up to 999). */
+const id = (kind: number, n: number) => `01a2${kind}${String(n).padStart(3, "0")}-2c3d-7e4f-8a9b-0c1d2e3f4a5b`;
+const C = (n: number) => id(1, n), R = (n: number) => id(2, n), P = (n: number) => id(3, n), L = (n: number) => id(4, n);
+
+/** Core's rows as each view answers them, by the board's column lists. */
+const contractorRow = (n: number) => ({
+  id: C(n), slug: `مقاول-${n}`, name: `مؤسسة ${n}`, image_url: "", about_me: "نعمل في الرياض", city_id: 3, region_id: 1,
+  verification_status: "verified", is_available: true, rating_count: 3, rating_avg: "4.7", avg_response_minutes: "45",
+  joined_on: "2026-09-01", trades: [1, 4], portfolio_count: "2",
+});
+const requestRow = (n: number, status = "open") => ({
+  id: R(n), slug: `سباك-الرياض-${n}k2m9q`, details: "ترميم حمامين\nمع تغيير المواسير", city_id: 3, region_id: 1,
+  district_id: null, project_type_key: null, contract_scope: null, budget_min: "10000", budget_max: "20000",
+  is_urgent: false, applications_count: 2, published_at: new Date("2026-10-20T08:00:00Z"), views: 9,
+  poster_first_name: "محمد", status, trades: [1], photo_count: "1",
+});
+const propertyRow = (n: number) => ({
+  id: P(n), slug: `فيلا-للبيع-الرياض-${n}p2m8x`, title: "فيلا للبيع", description: "وصف", property_type: "villa",
+  offer_type: "sale", offer_group: "sale", advertiser_role: "owner", city_id: 3, region_id: 1, district_id: 42,
+  district_raw: null, area: "400.00", price: "2500000.00", price_negotiable: false, deal_status: "available",
+  ad_license_number: "7200012345", ad_license_expiry: "2027-01-01", posted_at: new Date("2026-10-01T09:00:00Z"),
+  rooms: 5, bedrooms: 4, bathrooms: 3, floors: 2, cover_image: "https://files.example/a.webp",
+});
+const listingRow = (n: number) => ({
+  id: L(n), slug: `مضخة-مياه-${n}x7q2w`, title: "مضخة مياه", description: "جديدة", category_key: "pumps",
+  offer_type: "sale", offer_group: "sale", condition: "new", brand: null, model: null, quantity: 1, min_order: 0,
+  unit_key: null, unit_raw: null, price: "900", price_text: "", price_unit: null, price_negotiable: false,
+  vat_included: true, city_id: 3, region_id: 1, district_id: null, district_raw: null, delivery_scope: null,
+  delivery_available: false, deal_status: "available", posted_at: new Date("2026-10-02T09:00:00Z"),
+  cover_image: "https://files.example/b.webp",
+});
+
+beforeEach(() => {
+  server.mode = "api"; server.asked.length = 0; server.visitor = true; server.tx.length = 0; server.pub.length = 0;
+  server.ids = {}; server.blocked = []; server.rows = {};
+});
+
+function hold(...rows: Record<string, unknown>[]) { for (const r of rows) server.rows[String(r.id)] = r; }
+
+/** Every element in the page's tree, its sections and cards among them. */
+function elements(node: unknown, out: ReactElement[] = []): ReactElement[] {
+  if (Array.isArray(node)) { for (const n of node) elements(n, out); return out; }
+  if (node && typeof node === "object" && "props" in node) {
+    out.push(node as ReactElement);
+    elements((node as ReactElement<{ children?: unknown }>).props.children, out);
+  }
+  return out;
+}
+const named = (tree: ReactElement[], name: string) =>
+  tree.filter((e) => typeof e.type === "function" && (e.type as { name?: string }).name === name);
+
+async function page() {
+  const { default: SavedPage } = await import("@/app/me/saved/page");
+  return elements(await SavedPage());
+}
+
+describe("the new backend: the visitor's own ids, then one public read per list", () => {
+  it("reads the four lists and the block list as the visitor, and no Firebase", async () => {
+    await page();
+    expect(server.asked).toEqual(["asVisitor"]);
+    const kinds = server.tx.filter((q) => q.text.includes("FROM saved_all")).map((q) => q.values?.[0]);
+    expect(kinds).toEqual(["contractor", "request", "property", "listing"]);
+    expect(server.tx.some((q) => q.text.includes("FROM blocks b"))).toBe(true);
+  });
+
+  it("nobody signed in goes to the sign-in page, and nothing public is read", async () => {
+    server.visitor = false;
+    await expect(page()).rejects.toThrow("NEXT_REDIRECT /login?next=%2Fme%2Fsaved");
+    expect(server.pub).toEqual([]);
+  });
+
+  it("nothing saved draws the empty state and asks the public reader nothing", async () => {
+    const tree = await page();
+    expect(named(tree, "Empty")).toHaveLength(1);
+    expect(server.pub).toEqual([]);
+  });
+
+  it("each list is read in one statement, from its public page's view, with the public reader, never in the visitor's transaction", async () => {
+    server.ids = { contractor: [C(1)], request: [R(1)], property: [P(1)], listing: [L(1)] };
+    hold(contractorRow(1), requestRow(1), propertyRow(1), listingRow(1));
+    await page();
+    // The statement's own FROM, on its line before the WHERE by id: the columns' subqueries have FROMs of their own.
+    const views = server.pub.map((q) => /FROM ([a-z_]+) [a-z]\n\s+WHERE [a-z]\.id = ANY/.exec(q.text)?.[1]);
+    expect(views).toEqual(["contractor_directory", "properties_live", "listings_live", "request_shown"]);
+    for (const view of ["contractor_directory", "properties_live", "listings_live", "request_shown"]) {
+      expect(server.tx.some((q) => q.text.includes(view)), `${view} read as the visitor`).toBe(false);
+    }
+  });
+
+  it("draws each list in the order saved, newest first, and leaves out what its view does not admit — still saved", async () => {
+    server.ids = { contractor: [C(2), C(9), C(1)], property: [P(3), P(1)], request: [], listing: [] };
+    hold(contractorRow(1), contractorRow(2), propertyRow(1), propertyRow(3)); // C(9): not in the directory
+    const tree = await page();
+    expect(named(tree, "ContractorCard").map((e) => (e.props as { worker: { name: string } }).worker.name))
+      .toEqual(["مؤسسة 2", "مؤسسة 1"]);
+    expect(named(tree, "PropertyCard").map((e) => (e.props as { property: { href: string } }).property.href))
+      .toEqual([`/properties/${encodeURIComponent(`فيلا-للبيع-الرياض-3p2m8x`)}`, `/properties/${encodeURIComponent(`فيلا-للبيع-الرياض-1p2m8x`)}`]);
+    // Nothing unsaves: no statement but the reads.
+    expect([...server.tx, ...server.pub].every((q) => /^\s*SELECT/i.test(q.text))).toBe(true);
+  });
+
+  it("a contractor the visitor blocked is not asked for and not drawn, as the app skips one", async () => {
+    server.ids = { contractor: [C(1), C(2)] };
+    server.blocked = [C(2)];
+    hold(contractorRow(1), contractorRow(2));
+    const tree = await page();
+    expect(server.pub[0].values).toEqual([[C(1)]]);
+    expect(named(tree, "ContractorCard")).toHaveLength(1);
+  });
+
+  it("draws as many cards as the Firebase page did: thirty contractors, twelve of the others, the first saved", async () => {
+    const n = (count: number) => Array.from({ length: count }, (_, i) => 100 + i);
+    server.ids = {
+      contractor: n(35).map(C), property: n(15).map(P), listing: n(15).map(L), request: n(15).map(R),
+    };
+    hold(...n(35).map(contractorRow), ...n(15).map(propertyRow), ...n(15).map(listingRow),
+      ...n(15).map((k) => requestRow(k)));
+    const tree = await page();
+    expect(["ContractorCard", "PropertyCard", "ListingCard", "RequestCard"].map((c) => named(tree, c).length))
+      .toEqual([30, 12, 12, 12]);
+    expect(named(tree, "ContractorCard").map((e) => (e.props as { worker: { name: string } }).worker.name))
+      .toEqual(n(30).map((k) => `مؤسسة ${k}`));
+    // Each list asked for whole, in one statement: the cap is the cards', not the ids'.
+    expect(server.pub.map((q) => (q.values?.[0] as string[]).length)).toEqual([35, 15, 15, 15]);
+  });
+
+  it("a saved thing no longer shown takes no place: the cap is filled from what its view admits", async () => {
+    // Fourteen projects saved, the two newest taken down: twelve are drawn, the third saved to the fourteenth.
+    const n = Array.from({ length: 14 }, (_, i) => 101 + i);
+    server.ids = { request: n.map(R) };
+    hold(...n.slice(2).map((k) => requestRow(k)));
+    const tree = await page();
+    expect(named(tree, "RequestCard").map((e) => (e.props as { request: { href: string } }).request.href))
+      .toEqual(n.slice(2).map((k) => `/requests/${encodeURIComponent(`سباك-الرياض-${k}k2m9q`)}`));
+  });
+
+  it("at most fifty ids of a list are asked for, the first saved: core's bound", async () => {
+    server.ids = { contractor: Array.from({ length: 60 }, (_, i) => C(100 + i)) };
+    await page();
+    expect(server.pub[0].values?.[0]).toEqual(server.ids.contractor.slice(0, 50));
+  });
+
+  it("a project is drawn with its own state: a closed or finished one is not shown as open", async () => {
+    server.ids = { request: [R(1), R(2)] };
+    hold(requestRow(1, "inProgress"), requestRow(2, "completed"));
+    const tree = await page();
+    expect(named(tree, "RequestCard").map((e) => (e.props as { request: { status: string } }).request.status))
+      .toEqual(["inProgress", "completed"]);
+  });
+});
+
+describe("each card is the one its board draws", () => {
+  const spyDb = (rows: Record<string, unknown>[]) => ({ query: async () => ({ rows }) });
+
+  it("contractors, properties, listings and projects: the saved card equals the board's card for the same row", async () => {
+    const { savedCardsFromPostgres } = await import("@/lib/data/mySavedPostgres");
+    const { contractorCardsFromPostgres } = await import("@/lib/data/contractorCardsPostgres");
+    const { cardsFromPostgres } = await import("@/lib/data/propertyCardsPostgres");
+    const { listingCardsFromPostgres } = await import("@/lib/data/listingCardsPostgres");
+    const { requestCardsFromPostgres } = await import("@/lib/data/requestCardsPostgres");
+    const rows: Record<string, Record<string, unknown>> = {
+      [C(1)]: contractorRow(1), [P(1)]: propertyRow(1), [L(1)]: listingRow(1), [R(1)]: requestRow(1, "closed"),
+    };
+    const byId = { query: async (_t: string, v?: unknown[]) => ({ rows: ((v?.[0] ?? []) as string[]).map((k) => rows[k]) }) };
+    const saved = await savedCardsFromPostgres(byId as never, PLACES as never, TRADES as never,
+      { contractor: [C(1)], property: [P(1)], listing: [L(1)], request: [R(1)], blocked: [] });
+
+    const board = {
+      contractors: (await contractorCardsFromPostgres(spyDb([contractorRow(1)]) as never, PLACES as never, TRADES as never)).cards,
+      properties: (await cardsFromPostgres(spyDb([propertyRow(1)]) as never, PLACES as never)).cards,
+      listings: (await listingCardsFromPostgres(spyDb([listingRow(1)]) as never, PLACES as never)).cards,
+      requests: (await requestCardsFromPostgres(spyDb([requestRow(1, "closed")]) as never, PLACES as never, TRADES as never,
+        { status: "closed" })).cards,
+    };
+    expect(saved).toEqual(board);
+    // The control: the cards were built, named and placed, not two empty lists agreeing.
+    expect(saved.contractors[0]).toMatchObject({ city: "الرياض", trades: ["سباكة", "كهرباء"] });
+    expect(saved.properties[0]).toMatchObject({ city: "الرياض", district: "الملقا" });
+    expect(saved.requests[0]).toMatchObject({ status: "closed", title: "سباكة" });
+    expect(saved.listings[0].href).toContain("/marketplace/");
+  });
+});
+
+describe("a Firebase build reads as before", () => {
+  it("the session's number and Firestore's lists, and nothing of the new backend", async () => {
+    server.mode = "firebase";
+    await page();
+    expect(server.asked).toEqual(["currentPhone", "mySaved (Firebase)", "getProperty firestore-property-1"]);
+    expect(server.tx).toEqual([]);
+    expect(server.pub).toEqual([]);
+  });
+});

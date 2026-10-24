@@ -47,9 +47,10 @@
 /*
  * ## Who reads it
  *
- * The directory (8a), and the home strip, city, city-and-trade and trade pages (8b). The
- * contractor page's related rail and the signed-in saved list do not yet: see `mode.ts`,
- * which says why public reads must not switch in production before 8c.
+ * The directory (8a); the home strip, city, city-and-trade and trade pages (8b); and the
+ * contractor page's related rail (8c, through `contractorCards.ts`). The signed-in saved
+ * list, in a build for the new backend, reads core's same card by id instead
+ * (`mySavedPostgres.ts`, W-2w).
  */
 import {
   anyRatedContractor, listContractors, type ListQuery,

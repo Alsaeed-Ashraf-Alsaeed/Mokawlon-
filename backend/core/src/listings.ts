@@ -183,7 +183,7 @@ function iso(v: unknown): string {
 }
 
 /**
- * Every column a card carries, shared by H1's board and H2's strip.
+ * Every column a card carries, shared by H1's board, H2's strip and the saved list's read by id (`saved-cards.ts`, W-2w).
  *
  * ONE DEFINITION BECAUSE THEY BUILD THE SAME OBJECT. `card()` below maps this
  * list, and a strip that selected its own subset would hand the same mapper a
@@ -191,7 +191,7 @@ function iso(v: unknown): string {
  * than as an error, so the strip would render a listing with no condition and no
  * delivery scope and nothing would say why.
  */
-const CARD_COLUMNS = `l.id, l.slug, l.title, l.description, l.category_key,
+export const CARD_COLUMNS = `l.id, l.slug, l.title, l.description, l.category_key,
             l.offer_type, l.offer_group, l.condition, l.brand, l.model,
             l.quantity, l.min_order, l.unit_key, l.unit_raw, l.price,
             l.price_text, l.price_unit, l.price_negotiable, l.vat_included,
@@ -203,7 +203,7 @@ const CARD_COLUMNS = `l.id, l.slug, l.title, l.description, l.category_key,
             (SELECT i.url FROM listing_images i
               WHERE i.listing_id = l.id ORDER BY i.ordinal LIMIT 1) AS cover_image`;
 
-function card(r: Record<string, unknown>): ListingCard {
+export function card(r: Record<string, unknown>): ListingCard {
   const num = (v: unknown): number | null =>
     v === null || v === undefined ? null : Number(v);
   const str = (v: unknown): string | null =>

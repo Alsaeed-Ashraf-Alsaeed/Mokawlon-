@@ -4,11 +4,17 @@
 import { AppLink as Link } from "@/components/nav/AppLink";
 import { redirect } from "next/navigation";
 import { currentPhone } from "@/lib/auth/server";
+import { asVisitor } from "@/lib/auth/account";
+import { signInFrom } from "@/lib/auth/signInMode";
+import { publicReader } from "@/lib/postgres/reader";
 import { mySaved } from "@/lib/data/me";
 import { getContractor } from "@/lib/data/contractors";
 import { getProperty } from "@/lib/data/properties";
 import { getListing, getListingByLegacySlug } from "@/lib/data/listings";
 import { getRequestFor } from "@/lib/data/requests";
+import { places } from "@/lib/data/placeCatalogue";
+import { trades } from "@/lib/data/tradeCatalogue";
+import { savedCardsFromPostgres, type SavedCards } from "@/lib/data/mySavedPostgres";
 import { ListingCard } from "@/components/ListingCard";
 import { cardFromListing } from "@/lib/models/listingCard";
 import { RequestCard } from "@/components/RequestCard";
@@ -18,12 +24,14 @@ import { cardFromProperty } from "@/lib/models/propertyCard";
 import { ContractorCard } from "@/components/ContractorCard";
 import { cardFromUser } from "@/lib/models/contractorCard";
 import { MeShell, Empty } from "@/components/me/MeShell";
+import { blockedAccounts, savedIds } from "../../../../../backend/core/src/social.ts";
 
 export const dynamic = "force-dynamic";
 
-export default async function SavedPage() {
+/** The four lists from Firebase, as cards; null for nobody signed in. */
+async function firebaseSaved(): Promise<SavedCards | null> {
   const phone = await currentPhone();
-  if (!phone) redirect("/login?next=%2Fme%2Fsaved");
+  if (!phone) return null;
 
   const saved = await mySaved(phone);
 
@@ -61,6 +69,10 @@ export default async function SavedPage() {
     )
   ).filter((g): g is NonNullable<typeof g> => Boolean(g));
 
+  // Listings and projects are keyed by 'ownerPhone|date' — the owner's phone is
+  // half the id precisely so it stays addressable, which is what lets these
+  // render as real cards. They used to be counts linking at the whole board,
+  // because the lookups did not exist.
   const requests = (
     await Promise.all(
       saved.requests.slice(0, 12).map((id) => {
@@ -71,11 +83,40 @@ export default async function SavedPage() {
     )
   ).filter((r): r is NonNullable<typeof r> => Boolean(r));
 
+  return {
+    contractors: workers.map(cardFromUser),
+    properties: properties.map(cardFromProperty),
+    listings: goods.map(cardFromListing),
+    requests: requests.map(cardFromRequest),
+  };
+}
+
+/**
+ * The same on the new backend (W-2w): the visitor's saved ids and whom they blocked, read in one transaction as the
+ * visitor (core's savedIds, the API's L1, and blockedAccounts, M1); the cards with the public reader
+ * (`mySavedPostgres.ts`). Null for nobody signed in.
+ */
+async function apiSaved(): Promise<SavedCards | null> {
+  const found = await asVisitor(async (tx) => ({
+    contractor: await savedIds(tx, "contractor"),
+    request: await savedIds(tx, "request"),
+    property: await savedIds(tx, "property"),
+    listing: await savedIds(tx, "listing"),
+    blocked: (await blockedAccounts(tx)).map((b) => b.id),
+  }));
+  if (!found) return null;
+  return savedCardsFromPostgres(await publicReader(), places(), trades(), found.value);
+}
+
+export default async function SavedPage() {
+  const saved = signInFrom(process.env) === "api" ? await apiSaved() : await firebaseSaved();
+  if (!saved) redirect("/login?next=%2Fme%2Fsaved");
+
   const nothing =
-    workers.length === 0 &&
-    properties.length === 0 &&
-    goods.length === 0 &&
-    requests.length === 0;
+    saved.contractors.length === 0 &&
+    saved.properties.length === 0 &&
+    saved.listings.length === 0 &&
+    saved.requests.length === 0;
 
   return (
     <MeShell title="المحفوظات">
@@ -90,49 +131,45 @@ export default async function SavedPage() {
         />
       ) : (
         <>
-          {workers.length > 0 && (
+          {saved.contractors.length > 0 && (
             <section>
               <h2 className="text-h3 font-bold">المقاولون</h2>
               <ul className="mt-5 grid grid-cols-1 gap-6 sm:grid-cols-2">
-                {workers.map((w, i) => (
-                  <ContractorCard key={w.phone} worker={cardFromUser(w)} index={i} />
+                {saved.contractors.map((card, i) => (
+                  <ContractorCard key={card.href} worker={card} index={i} />
                 ))}
               </ul>
             </section>
           )}
 
-          {properties.length > 0 && (
+          {saved.properties.length > 0 && (
             <section className="mt-12">
               <h2 className="text-h3 font-bold">العقارات</h2>
               <ul className="mt-5 grid grid-cols-1 gap-6 sm:grid-cols-2">
-                {properties.map(cardFromProperty).map((card, i) => (
+                {saved.properties.map((card, i) => (
                   <PropertyCard key={card.href} property={card} index={i} />
                 ))}
               </ul>
             </section>
           )}
 
-          {/* Listings and projects are keyed by 'ownerPhone|date' — the owner's
-              phone is half the id precisely so it stays addressable, which is
-              what lets these render as real cards. They used to be counts
-              linking at the whole board, because the lookups did not exist. */}
-          {goods.length > 0 && (
+          {saved.listings.length > 0 && (
             <section className="mt-12">
               <h2 className="text-h3 font-bold">إعلانات السوق</h2>
               <ul className="mt-5 grid grid-cols-1 gap-6 sm:grid-cols-2">
-                {goods.map((g, i) => (
-                  <ListingCard key={g.id} listing={cardFromListing(g)} index={i} />
+                {saved.listings.map((card, i) => (
+                  <ListingCard key={card.href} listing={card} index={i} />
                 ))}
               </ul>
             </section>
           )}
 
-          {requests.length > 0 && (
+          {saved.requests.length > 0 && (
             <section className="mt-12">
               <h2 className="text-h3 font-bold">المشاريع</h2>
               <ul className="mt-5 grid grid-cols-1 gap-6 sm:grid-cols-2">
-                {requests.map((r, i) => (
-                  <RequestCard key={`${r.customerPhone}:${r.date}`} request={cardFromRequest(r)} index={i} />
+                {saved.requests.map((card, i) => (
+                  <RequestCard key={card.href} request={card} index={i} />
                 ))}
               </ul>
             </section>

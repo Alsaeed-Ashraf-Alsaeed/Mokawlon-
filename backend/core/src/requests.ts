@@ -255,7 +255,7 @@ export function decodeCursor(raw: string, tab: RequestTab = 'open'): { published
   return { publishedAt: c.key, id: c.id };
 }
 
-function card(r: Record<string, unknown>): RequestCard {
+export function card(r: Record<string, unknown>): RequestCard {
   const num = (v: unknown): number | null =>
     v === null || v === undefined ? null : Number(v);
   const str = (v: unknown): string | null =>
@@ -287,6 +287,24 @@ function iso(v: unknown): string {
   if (v instanceof Date) return v.toISOString();
   return v === null || v === undefined ? '' : String(v);
 }
+
+/**
+ * Every column a card carries, shared by D1's two tabs and the saved list's read by id (`saved-cards.ts`, W-2w):
+ * `card()` maps this list, as `listings.ts` argues for its strip. `status` is the state column's expression — the
+ * open board answers `'open'` for every row it reads; the closed tab and a read by id answer the row's own.
+ */
+export const cardColumns = (status: string): string => `b.id, b.slug, b.details, b.city_id, b.region_id, b.district_id,
+            b.project_type_key, b.contract_scope, b.budget_min, b.budget_max,
+            b.is_urgent, b.applications_count, b.published_at, b.views, b.poster_first_name,
+            ${status} AS status
+            -- LATERAL aggregates, not joins: a request has up to five trades and twelve
+            -- photos, and a join would return the row once per child — a page carrying
+            -- duplicates and a keyset stepping over rows it had already shown. D2 reads
+            -- the same two tables the same way.
+            , COALESCE((SELECT array_agg(t.trade_id ORDER BY t.ordinal)
+                          FROM request_trades t WHERE t.request_id = b.id), '{}') AS trades
+            , (SELECT count(*) FROM request_photos p
+                WHERE p.request_id = b.id AND p.kind = 'site') AS photo_count`;
 
 /**
  * D1. Newest first, keyset paged — the open board, or the closed tab (0317).
@@ -440,18 +458,7 @@ export async function listRequests(
   const over = push(limit + 1);
 
   const { rows } = await db.query(
-    `SELECT b.id, b.slug, b.details, b.city_id, b.region_id, b.district_id,
-            b.project_type_key, b.contract_scope, b.budget_min, b.budget_max,
-            b.is_urgent, b.applications_count, b.published_at, b.views, b.poster_first_name,
-            ${tab === 'closed' ? 'b.status::text' : "'open'"} AS status
-            -- LATERAL aggregates, not joins: a request has up to five trades and twelve
-            -- photos, and a join would return the row once per child — a page carrying
-            -- duplicates and a keyset stepping over rows it had already shown. D2 reads
-            -- the same two tables the same way.
-            , COALESCE((SELECT array_agg(t.trade_id ORDER BY t.ordinal)
-                          FROM request_trades t WHERE t.request_id = b.id), '{}') AS trades
-            , (SELECT count(*) FROM request_photos p
-                WHERE p.request_id = b.id AND p.kind = 'site') AS photo_count
+    `SELECT ${cardColumns(tab === 'closed' ? 'b.status::text' : "'open'")}
        -- ::text, AND THIS IS THE WHOLE OF THE PAGING FIX. (No backticks in this
        -- comment: it lives inside a template literal, and my first draft ended
        -- the string with one.)

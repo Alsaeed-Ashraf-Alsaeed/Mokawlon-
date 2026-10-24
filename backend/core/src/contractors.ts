@@ -204,6 +204,37 @@ export const decodeCursor = (raw: string, sort: Sort): { key: string | null; id:
 export interface Page { items: ContractorCard[]; nextCursor: string | null }
 
 /**
+ * Every column a card carries, shared by C1's directory and the saved list's read by id (`saved-cards.ts`, W-2w):
+ * `card()` below maps this list, and a second SELECT of its own would hand the same mapper a row with columns
+ * missing, each arriving as `null` or `''` rather than as an error — `listings.ts` argues the same for its strip.
+ */
+export const CARD_COLUMNS = `d.id, d.slug, d.name, d.image_url, d.about_me, d.city_id, d.region_id,
+            d.verification_status, d.is_available, d.rating_count, d.rating_avg,
+            -- The directory view carries the average but not how many answers it is an
+            -- average OF, so the evidence floor reads the counter from the profile, on the
+            -- primary key of a row the view already admits. The lasting fix is for the
+            -- view to carry quote_responses itself; that replace must restate
+            -- security_invoker in its WITH clause (a bare CREATE OR REPLACE drops it) and
+            -- lands with the catalogue pin that holds it. Not done here: a view six routes
+            -- read is its own batch. The rating sort's plan cost was found in the
+            -- directory audit to predate these subqueries; it is not changed here.
+            (SELECT CASE WHEN p.quote_responses >= 3 THEN d.avg_response_minutes END
+               FROM contractor_profiles p WHERE p.account_id = d.id) AS avg_response_minutes,
+            to_char(d.created_at AT TIME ZONE 'Asia/Riyadh', 'YYYY-MM-DD') AS joined_on,
+            -- Per-row aggregates, not joins: a contractor has up to twenty trades and a
+            -- portfolio, and a join would return the row once per child, so a page would
+            -- carry duplicates and the keyset would step over rows it had shown.
+            COALESCE((SELECT array_agg(t.trade_id ORDER BY t.is_primary DESC, t.ordinal)
+                        FROM contractor_trades t WHERE t.account_id = d.id), '{}') AS trades,
+            -- NO is_hidden FILTER HERE, AND THAT IS RIGHT: row security already hides a
+            -- hidden portfolio item from mokawlon_app, so the count is of what the public
+            -- may see (the reviewer measured it in the directory audit: three items, one hidden,
+            -- reads two). Reading the table as the owner would count the hidden ones. The
+            -- reviewer is not named here: a test that no filter value appears in the SQL
+            -- reads comments too, and a session name carries digits.
+            (SELECT count(*) FROM contractor_portfolio p WHERE p.account_id = d.id) AS portfolio_count`;
+
+/**
  * One page of the directory.
  *
  * Every value is a bound parameter. The only strings interpolated into SQL are
@@ -294,31 +325,7 @@ export async function listContractors(db: Queryer, q: ListQuery = {}): Promise<P
 
   params.push(limit + 1);
   const rows = (await db.query(
-    `SELECT d.id, d.slug, d.name, d.image_url, d.about_me, d.city_id, d.region_id,
-            d.verification_status, d.is_available, d.rating_count, d.rating_avg,
-            -- The directory view carries the average but not how many answers it is an
-            -- average OF, so the evidence floor reads the counter from the profile, on the
-            -- primary key of a row the view already admits. The lasting fix is for the
-            -- view to carry quote_responses itself; that replace must restate
-            -- security_invoker in its WITH clause (a bare CREATE OR REPLACE drops it) and
-            -- lands with the catalogue pin that holds it. Not done here: a view six routes
-            -- read is its own batch. The rating sort's plan cost was found in the
-            -- directory audit to predate these subqueries; it is not changed here.
-            (SELECT CASE WHEN p.quote_responses >= 3 THEN d.avg_response_minutes END
-               FROM contractor_profiles p WHERE p.account_id = d.id) AS avg_response_minutes,
-            to_char(d.created_at AT TIME ZONE 'Asia/Riyadh', 'YYYY-MM-DD') AS joined_on,
-            -- Per-row aggregates, not joins: a contractor has up to twenty trades and a
-            -- portfolio, and a join would return the row once per child, so a page would
-            -- carry duplicates and the keyset would step over rows it had shown.
-            COALESCE((SELECT array_agg(t.trade_id ORDER BY t.is_primary DESC, t.ordinal)
-                        FROM contractor_trades t WHERE t.account_id = d.id), '{}') AS trades,
-            -- NO is_hidden FILTER HERE, AND THAT IS RIGHT: row security already hides a
-            -- hidden portfolio item from mokawlon_app, so the count is of what the public
-            -- may see (the reviewer measured it in the directory audit: three items, one hidden,
-            -- reads two). Reading the table as the owner would count the hidden ones. The
-            -- reviewer is not named here: a test that no filter value appears in the SQL
-            -- reads comments too, and a session name carries digits.
-            (SELECT count(*) FROM contractor_portfolio p WHERE p.account_id = d.id) AS portfolio_count,
+    `SELECT ${CARD_COLUMNS},
             ${sort === 'rating' ? 'd.rating_score::text' : 'NULL::text'} AS sort_key
        FROM contractor_directory d
       ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
@@ -413,7 +420,7 @@ export async function anyRatedContractor(db: Queryer): Promise<boolean> {
 }
 
 /** One row, reduced to what a caller may see. */
-function card(r: Record<string, unknown>): ContractorCard {
+export function card(r: Record<string, unknown>): ContractorCard {
   return {
     id: String(r.id),
     slug: r.slug === null || r.slug === undefined ? null : String(r.slug),
