@@ -200,6 +200,14 @@ describe("Firebase's engine: the toggle's reads and writes, moved", () => {
     expect(fb.reads).toEqual([]);
   });
 
+  it("a listing at the document the property page's own toggle wrote (W-2v): users/{phone}/savedProperties/{id}", async () => {
+    const e = await engine();
+    await e.open("savedProperties", "prop-4488");
+    await e.set("savedProperties", "prop-4488", true);
+    expect(fb.reads).toEqual(["users/+966590008011/savedProperties/prop-4488"]);
+    expect(fb.writes.map((w) => `${w.op} ${w.path}`)).toEqual(["set users/+966590008011/savedProperties/prop-4488"]);
+  });
+
   it("a failed read is unsaved", async () => {
     fb.fail = new Error("permission-denied");
     expect(await (await engine()).open("saved", "+966590008012")).toBe(false);
@@ -316,23 +324,26 @@ describe("the engine the build's, and what a build for the new backend downloads
   });
 });
 
-describe("the two pages hand the toggle the build's key", () => {
+describe("the three pages hand the toggle the build's key", () => {
   const page = { mode: "api" as "api" | "firebase", found: null as unknown };
   beforeEach(() => {
     vi.doMock("@/lib/auth/signInMode", () => ({ signInFrom: () => page.mode }));
     vi.doMock("@/lib/data/requestPage", () => ({ loadRequestPage: async () => page.found }));
     vi.doMock("@/lib/data/contractorPage", () => ({ loadContractorPage: async () => page.found, relatedContractors: async () => [] }));
+    vi.doMock("@/lib/data/propertyPage", () => ({ loadPropertyPage: async () => page.found }));
   });
   afterEach(() => {
-    for (const m of ["@/lib/auth/signInMode", "@/lib/data/requestPage", "@/lib/data/contractorPage"]) vi.doUnmock(m);
+    for (const m of ["@/lib/auth/signInMode", "@/lib/data/requestPage", "@/lib/data/contractorPage", "@/lib/data/propertyPage"]) vi.doUnmock(m);
   });
-  async function toggles(mode: "api" | "firebase", view: unknown, at: "requests" | "contractor") {
+  async function toggles(mode: "api" | "firebase", view: unknown, at: "requests" | "contractor" | "properties") {
     page.mode = mode;
-    page.found = { kind: "page", view };
+    page.found = { kind: "page", view, similar: [] };
     const { SaveToggle } = await import("@/components/SaveToggle");
     const tree = at === "requests"
       ? await (await import("@/app/requests/[slug]/page")).default({ params: Promise.resolve({ slug: "sabaka-riyadh" }) } as never)
-      : await (await import("@/app/contractor/[address]/page")).default({ params: Promise.resolve({ address: "moassasat-albinaa-7h3k" }) } as never);
+      : at === "contractor"
+        ? await (await import("@/app/contractor/[address]/page")).default({ params: Promise.resolve({ address: "moassasat-albinaa-7h3k" }) } as never)
+        : await (await import("@/app/properties/[id]/page")).default({ params: Promise.resolve({ id: "villa-sale-riyadh-7h3k9q" }) } as never);
     return all(tree, (e) => e.type === SaveToggle).map((e) => e.props);
   }
   const project = async (status: string) => (await import("@/lib/models/requestDetail")).requestDetailFromCore({
@@ -368,6 +379,29 @@ describe("the two pages hand the toggle the build's key", () => {
       .toEqual([{ kind: "savedRequests", itemId: "+966590008020|2026-10-23 09:00:00.000000" }]);
     expect(await toggles("firebase", await project("open"), "requests")).toEqual([]);
   });
+  const L = "01890a5d-ac96-774b-bcce-b302099a9001";
+  const listing = async (firestoreId: string | null) => (await import("@/lib/models/propertyDetail")).detailFromCore({
+    id: L, slug: "villa-sale-riyadh-7h3k9q", title: "فيلا للبيع", description: "وصف", propertyType: "villa", offerType: "sale",
+    offerGroup: "sale", advertiserRole: "broker", contactPhone: "", cityId: 1, regionId: 1, districtId: null, districtRaw: "",
+    nationalAddress: "", locationUrl: "", area: 400, price: 2500000, priceNegotiable: false, dealStatus: null, adLicenseNumber: "",
+    adLicenseExpiry: null, falLicenseNumber: "", extraLicenseNumber: "", hasDisputes: false, rightsNotes: "", specs: {},
+    images: [], postedAt: "2026-03-04T09:00:00.000Z", advertiserName: "", views: 0,
+  } as never, { city: "الرياض", district: null }, firestoreId);
+  const firestoreListing = async () => {
+    const { detailFromProperty } = await import("@/lib/models/propertyDetail");
+    const { propertyFromJson } = await import("@/lib/models/property");
+    return detailFromProperty(propertyFromJson({ title: "فيلا للبيع", ownerPhone: "+966590008012" }, "prop-4488"));
+  };
+
+  it("the property page (W-2v): the listing's id in a build for the new backend, Firestore id or none; Firebase's document id in a Firebase build, as before", async () => {
+    expect(await toggles("api", await listing(null), "properties")).toEqual([{ kind: "savedProperties", itemId: L }]);
+    expect(await toggles("api", await listing("FsAutoId"), "properties")).toEqual([{ kind: "savedProperties", itemId: L }]);
+    expect(await toggles("api", await firestoreListing(), "properties")).toEqual([]);
+    expect(await toggles("firebase", await firestoreListing(), "properties")).toEqual([{ kind: "savedProperties", itemId: "prop-4488" }]);
+    expect(await toggles("firebase", await listing("FsAutoId"), "properties")).toEqual([{ kind: "savedProperties", itemId: "FsAutoId" }]);
+    expect(await toggles("firebase", await listing(null), "properties")).toEqual([]);
+  });
+
   it("the contractor page: the account id in a build for the new backend, the phone in a Firebase build, each on its own page alone", async () => {
     expect(await toggles("api", await contractor(), "contractor")).toEqual([{ kind: "saved", itemId: C }]);
     expect(await toggles("api", await firestoreContractor(), "contractor")).toEqual([]);

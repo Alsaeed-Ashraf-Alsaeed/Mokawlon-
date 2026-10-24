@@ -19,9 +19,11 @@
  *
  * ## Two fields are Firestore's, for the window before the write flip
  *
- *  - `writeId`: saving, reporting and counting a view still write Firestore, keyed by
- *    the document id. On Postgres it is `property_firestore_id` (0215); null hides the
- *    widgets rather than writing a key Firestore does not know.
+ *  - `writeId`: reporting and counting a view still write Firestore, keyed by the
+ *    document id, and so does saving in a Firebase build (in a build for the new backend
+ *    the save is the API's, by `saveKey`: W-2v). On Postgres it is
+ *    `property_firestore_id` (0215); null hides the widgets rather than writing a key
+ *    Firestore does not know.
  *  - `reportedPhone`: the report menu's owner check and its payload. The Firestore
  *    page has always shipped the owner's LOGIN number here, into a client component's
  *    props and so into the HTML (`mokawlon-e6`, AR). The Postgres page has no such
@@ -29,6 +31,13 @@
  *
  * `lat`/`lng` are Firestore's too: G5 withholds the coordinate on purpose (G3 publishes
  * pins, with a bbox and a cap), so a Postgres page shows the maps link and no map.
+ *
+ * ## One field is Postgres's
+ *
+ *  - `saveKey`: the listing's id, what the save toggle saves while visitors sign in on the
+ *    new backend (W-2v: L2 and L3 by the API's own id). The board's API answers it to
+ *    anybody (G3), and the page's own address falls back to it when there is no slug.
+ *    `null` on Firestore.
  *
  * ## What a Postgres page does not offer, until the write flip (`mokawlon-47`)
  *
@@ -53,6 +62,8 @@ export interface PropertyDetailView {
   canonicalPath: string;
   /** The key Firestore writes use until the write flip; null hides save, report and the view counter. */
   writeId: string | null;
+  /** Postgres only: the listing's id, what the save toggle saves on the new backend (W-2v). */
+  saveKey: string | null;
   title: string;
   description: string;
   images: string[];
@@ -98,6 +109,7 @@ export function detailFromProperty(p: Property): PropertyDetailView {
   return {
     canonicalPath: `/properties/${encodeURIComponent(p.id)}`,
     writeId: p.id,
+    saveKey: null,
     title: p.title,
     description: p.description,
     images: p.images,
@@ -141,6 +153,7 @@ export function detailFromCore(
   return {
     canonicalPath: `/properties/${encodeURIComponent(d.slug ?? d.id)}`,
     writeId: firestoreId,
+    saveKey: d.id,
     title: d.title,
     description: d.description,
     images: d.images,
@@ -182,8 +195,17 @@ export interface PageWidgets {
   report: boolean;
 }
 
-/** The page decides its widgets here, where a test reaches the decision. */
-export function pageWidgets(v: PropertyDetailView): PageWidgets {
+/**
+ * The page decides its widgets here, where a test reaches the decision. In a build for the
+ * new backend (`signIn` "api") the save is the API's (W-2v), by the listing's id, so it
+ * stands with `saveKey`: a Firestore page there has no id to save. In a Firebase build it
+ * stands with the write key, a Postgres page's Firestore id included, as before.
+ */
+export function pageWidgets(v: PropertyDetailView, signIn: "api" | "firebase"): PageWidgets {
   const writable = v.writeId !== null;
-  return { save: writable, countView: writable, report: writable && v.reportedPhone !== "" };
+  return {
+    save: signIn === "api" ? v.saveKey !== null : writable,
+    countView: writable,
+    report: writable && v.reportedPhone !== "",
+  };
 }

@@ -30,6 +30,8 @@
  * On the new backend (W-2u) every one of the four is keyed by the API's own id
  * of the thing, and the toggle asks the build's engine (`save/saveChoice.ts`):
  * Firebase's makes the reads and writes this file made, the API's sends L1–L3.
+ * Since W-2v the property page draws this toggle too, and
+ * `SavePropertyToggleLive` is gone: it wrote the same document.
  */
 import { useEffect, useState } from "react";
 import { loadSaveEngine } from "./save/saveChoice";

@@ -18,7 +18,7 @@ const DETAIL_KEYS = [
   "adLicenseExpiry", "adLicenseNumber", "advertiserName", "advertiserRole", "area", "canonicalPath",
   "city", "contactPhone", "dealStatus", "description", "district", "extraLicenseNumber",
   "falLicenseNumber", "hasDisputes", "images", "lat", "lng", "locationUrl", "offerGroup", "offerType",
-  "postedAt", "price", "priceNegotiable", "propertyType", "reportedPhone", "rightsNotes", "specs",
+  "postedAt", "price", "priceNegotiable", "propertyType", "reportedPhone", "rightsNotes", "saveKey", "specs",
   "title", "views", "writeId",
 ];
 
@@ -57,11 +57,14 @@ describe("the page's public surface, from both databases", () => {
     expect(text).toContain(WITHHELD.ownerPhone);
   });
 
-  it("from Postgres: no national address, no ids, no typed district when a catalogue one exists, no login number", () => {
+  it("from Postgres: no national address, the id in `saveKey` alone, no typed district when a catalogue one exists, no login number", () => {
     const view = detailFromCore(core(), PLACE, "FsAutoId");
-    const text = JSON.stringify(view);
+    const { saveKey, ...rest } = view;
+    const text = JSON.stringify(rest);
     expect(text).not.toContain(NATIONAL_ADDRESS);
     expect(text).not.toContain(RAW_DISTRICT);
+    // The listing's id, which the board's API answers to anybody, is the save's key (W-2v) and nothing else's.
+    expect(saveKey).toBe("01890a5d-ac96-774b-bcce-b302099a9001");
     expect(text).not.toContain("01890a5d-ac96-774b-bcce-b302099a9001");
     expect(view.reportedPhone).toBe("");
     expect(view).toMatchObject({ lat: null, lng: null, city: "الرياض", district: "العليا" });
@@ -77,6 +80,7 @@ describe("a Postgres page's values", () => {
     expect({ ...view, postedAt: view.postedAt?.toISOString() }).toEqual({
       canonicalPath: "/properties/villa-sale-riyadh-7h3k9q",
       writeId: "FsAutoId",
+      saveKey: "01890a5d-ac96-774b-bcce-b302099a9001",
       title: "فيلا للبيع",
       description: "وصف",
       images: ["https://firebasestorage.googleapis.com/v0/b/x/o/a.webp"],
@@ -139,14 +143,20 @@ describe("a Firestore page's values the mapper now computes", () => {
 
 describe("which Firestore-writing widgets a page offers", () => {
   it("Firestore: all three", () => {
-    expect(pageWidgets(detailFromProperty(propertyFromJson(raw(), "prop-4488"))))
+    expect(pageWidgets(detailFromProperty(propertyFromJson(raw(), "prop-4488")), "firebase"))
       .toEqual({ save: true, countView: true, report: true });
   });
   it("Postgres with a Firestore id: save and count, but NO report menu — it needs a login number the page must not carry", () => {
-    expect(pageWidgets(detailFromCore(core(), PLACE, "FsAutoId"))).toEqual({ save: true, countView: true, report: false });
+    expect(pageWidgets(detailFromCore(core(), PLACE, "FsAutoId"), "firebase")).toEqual({ save: true, countView: true, report: false });
   });
   it("Postgres without one: none", () => {
-    expect(pageWidgets(detailFromCore(core(), PLACE, null))).toEqual({ save: false, countView: false, report: false });
+    expect(pageWidgets(detailFromCore(core(), PLACE, null), "firebase")).toEqual({ save: false, countView: false, report: false });
+  });
+  it("IN A BUILD FOR THE NEW BACKEND THE SAVE STANDS WITH THE LISTING'S ID, Firestore id or none; a Firestore page there has none (W-2v)", () => {
+    expect(pageWidgets(detailFromCore(core(), PLACE, null), "api")).toEqual({ save: true, countView: false, report: false });
+    expect(pageWidgets(detailFromCore(core(), PLACE, "FsAutoId"), "api")).toEqual({ save: true, countView: true, report: false });
+    expect(pageWidgets(detailFromProperty(propertyFromJson(raw(), "prop-4488")), "api"))
+      .toEqual({ save: false, countView: true, report: true });
   });
 });
 

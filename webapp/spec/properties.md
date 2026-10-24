@@ -169,8 +169,9 @@ queue cap stated on the site at 100.
 Admin SDK reads via `src/lib/data/properties.ts` (`isLive` applied in the
 data layer; board cached with `cachedListing` 900s; sitemap uses a
 `select()` projection), client SDK writes (`PropertyForm`,
-`MyPropertyActions`, `PropertyQueue`, `BumpPropertyViews`,
-`SavePropertyToggle`). Detail page: `revalidate = 900`, `cache()` memo,
+`MyPropertyActions`, `PropertyQueue`, `BumpPropertyViews`, and the save
+heart's Firebase engine, `save/firebaseSaveEngine.ts`, which `SaveToggle`
+loads in a Firebase build). Detail page: `revalidate = 900`, `cache()` memo,
 JSON-LD `RealEstateListing`, `robots noindex` for anything not live. The
 five steps render as five sections of one form. Numbers via
 `toLocaleString("en-US")`.

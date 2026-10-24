@@ -17,6 +17,7 @@ import {
   typeLabel,
 } from "@/lib/models/property";
 import { pageWidgets, type PropertyDetailView } from "@/lib/models/propertyDetail";
+import { signInFrom } from "@/lib/auth/signInMode";
 import { fieldsFor, typeSpec, type SpecField } from "@/lib/generated/propertySchema";
 import { decodeSegment, jsonLdScript, safeImageUrl, safeMapsUrl } from "@/lib/safe";
 import { staticMapUrl } from "@/lib/maps";
@@ -25,7 +26,7 @@ import { PropertyCard } from "@/components/PropertyCard";
 import { BumpPropertyViews } from "@/components/BumpPropertyViews";
 import { ModerationMenu } from "@/components/ModerationMenu";
 import { ShareButton } from "@/components/ShareButton";
-import { SavePropertyToggle } from "@/components/properties/SavePropertyToggle";
+import { SaveToggle } from "@/components/SaveToggle";
 import { AppLink as Link } from "@/components/nav/AppLink";
 import { Container } from "@/components/layout/Container";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
@@ -104,7 +105,10 @@ export default async function PropertyPage({ params }: Params) {
   if (result.kind === "missing") notFound();
   if (result.kind === "redirect") permanentRedirect(result.to);
   const { view: p, similar } = result;
-  const widgets = pageWidgets(p);
+  const signIn = signInFrom(process.env);
+  const widgets = pageWidgets(p, signIn);
+  // What the save toggle saves: the listing's id on the new backend (W-2v), Firebase's document id otherwise.
+  const saveId = signIn === "api" ? p.saveKey : p.writeId;
 
   const posted = agoLabel(p.postedAt);
   const specs = answeredSpecs(p);
@@ -413,7 +417,7 @@ export default async function PropertyPage({ params }: Params) {
                   </>
                 )}
                 <div className="flex gap-2.5">
-                  {widgets.save && p.writeId && <SavePropertyToggle propertyId={p.writeId} />}
+                  {widgets.save && saveId && <SaveToggle kind="savedProperties" itemId={saveId} />}
                   <ShareButton title={p.title} className="btn btn-quiet flex-1" />
                 </div>
               </div>
