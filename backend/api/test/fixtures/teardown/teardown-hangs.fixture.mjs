@@ -14,6 +14,8 @@ const server = net.createServer().listen(0);
 const socket = net.connect(server.address().port);
 test('the work passes', () => {});
 after(async () => {
+  // Where the hang begins: the control's window opens here, so it holds the hang and nothing before it.
+  if (process.env.MK_FIXTURE_HOOKFILE) writeFileSync(process.env.MK_FIXTURE_HOOKFILE, '1');
   throw new Error('the cleanup failed');
   // never reached, as `pool.end()` was not:
   socket.end(); server.close();
