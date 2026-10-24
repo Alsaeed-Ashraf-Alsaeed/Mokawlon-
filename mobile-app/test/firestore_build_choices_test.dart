@@ -16,6 +16,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:real_state/data/api/api_config.dart';
 import 'package:real_state/data/api/photo_uploads.dart';
 import 'package:real_state/data/models/company_model.dart';
+import 'package:real_state/data/web_services/users_firestore/app_version_gate.dart';
 import 'package:real_state/data/web_services/users_firestore/contractor_reviews_firestore.dart';
 import 'package:real_state/data/web_services/users_firestore/favourites_firestore.dart';
 import 'package:real_state/data/web_services/users_firestore/listings_firestore.dart';
@@ -117,6 +118,10 @@ void main() {
     expect(users.asked, <String>['checkUserExistance $_phone', 'checkUserExistance $_phone']);
     expect(<Object?>[cubit.authApi, cubit.meApi, cubit.placesApi, cubit.tradesApi], <Object?>[null, null, null, null]);
     await cubit.close();
+  });
+
+  test('VERSION GATE: the launch check reads Firestore\'s config/appVersion, and builds no API client', () {
+    expect(AppVersionGate.chooseSource(), isA<FirestoreAppVersionSource>());
   });
 
   test('SIGN-IN: asking whether sign-in is the API\'s answers no, and builds nothing', () async {

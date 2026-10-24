@@ -1,9 +1,19 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:real_state/data/web_services/users_firestore/app_version_gate.dart';
 
 AppVersionStatus decide(int build, Map<String, dynamic>? config,
         {bool isIos = false}) =>
     AppVersionGate.decide(build: build, config: config, isIos: isIos);
+
+/// A source that accepted the request and never answers.
+class _Silent implements AppVersionSource {
+  @override
+  Future<Map<String, dynamic>?> read() =>
+      Completer<Map<String, dynamic>?>().future;
+}
 
 void main() {
   group('AppVersionGate blocks only on a clear instruction', () {
@@ -152,6 +162,27 @@ void main() {
       // otherwise push a screen over the update wall. Anything it reads before
       // `main` has run must let the user through, never block them.
       expect(AppVersionGate.current.mustUpdate, isFalse);
+    });
+  });
+
+  group('the launch check is bounded', () {
+    // The API build's client waits twenty seconds for an answer; the launch
+    // waits five, then lets the build through like any other failure.
+    testWidgets('a source that never answers lets the build through after five seconds',
+        (WidgetTester tester) async {
+      AppVersionStatus? status;
+      unawaited(AppVersionGate.check(
+        source: _Silent(),
+        packageInfo: PackageInfo(
+            appName: 'مقاولون',
+            packageName: 'com.mokawlon78.real_state',
+            version: '1.0.0',
+            buildNumber: '5'),
+      ).then((AppVersionStatus s) => status = s));
+      await tester.pump(const Duration(seconds: 4));
+      expect(status, isNull, reason: 'still inside the bound');
+      await tester.pump(const Duration(seconds: 2));
+      expect(status?.mustUpdate, isFalse);
     });
   });
 }

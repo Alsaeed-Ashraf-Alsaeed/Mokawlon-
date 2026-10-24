@@ -10,18 +10,23 @@
 //
 // Run any other way, its first test is red. No request leaves this run: choosing a store sends
 // nothing; the profile's B1 needs a session this run does not have, so the client refuses it before
-// sending (the test asserts that refusal); and anything that were sent would get the test binding's
-// own 400, from a host (`.invalid`) that never resolves.
+// sending (the test asserts that refusal); the version gate's S1 is answered by a `MockClient`; and
+// anything that were sent would get the test binding's own 400, from a host (`.invalid`) that never
+// resolves.
 //
 // It also holds the list of every place `lib/` asks which build it is, so a new one is red here
 // until both of its arms are tested.
 
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:real_state/data.dart' show jobs;
 import 'package:real_state/data/api/api_client.dart';
 import 'package:real_state/data/api/api_config.dart';
@@ -45,8 +50,10 @@ import 'package:real_state/data/api/reviews_api.dart';
 import 'package:real_state/data/api/saved_api.dart';
 import 'package:real_state/data/api/sponsored_ads_owner.dart';
 import 'package:real_state/data/api/sponsored_ads_writes.dart';
+import 'package:real_state/data/api/tokens.dart';
 import 'package:real_state/data/api/trades_api.dart';
 import 'package:real_state/data/models/company_model.dart';
+import 'package:real_state/data/web_services/users_firestore/app_version_gate.dart';
 import 'package:real_state/data/web_services/users_firestore/listings_firestore.dart';
 import 'package:real_state/data/web_services/users_firestore/notifications_firestore.dart';
 import 'package:real_state/data/web_services/users_firestore/properties_firestore.dart';
@@ -105,6 +112,8 @@ const Map<String, int> _asks = <String, int>{
   'lib/logic/favourites/saved_contractors.dart': 3,
   // Who is signed in, for the forms' publish gate and draft key (SIGNED IN), both halves.
   'lib/logic/session/signed_in.dart': 1,
+  // Where the launch check reads the minimum (VERSION GATE), both halves.
+  'lib/data/web_services/users_firestore/app_version_gate.dart': 1,
 };
 
 void main() {
@@ -240,6 +249,40 @@ void main() {
     await _tapVisible(t, find.byType(AuthPrimaryButton));
     expect(cubit.sent, <String>['false +966552160052']);
     await _closePage(t, cubit);
+  });
+
+  test('VERSION GATE: the launch check reads S1, unsigned — not Firestore\'s document, which this build cannot read', () async {
+    expect(AppVersionGate.chooseSource(), isA<ApiAppVersionSource>());
+    final List<http.Request> sent = <http.Request>[];
+    MockClient s1(int status, Map<String, Object?> body) => MockClient((http.Request request) async {
+          sent.add(request);
+          return http.Response(jsonEncode(body), status, headers: <String, String>{'content-type': 'application/json'});
+        });
+    final PackageInfo build5 = PackageInfo(appName: 'مقاولون', packageName: 'com.mokawlon78.real_state', version: '1.0.0', buildNumber: '5');
+    const String play = 'https://play.google.com/store/apps/details?id=com.mokawlon78.real_state';
+    final Map<String, Object?> min6 = <String, Object?>{'minBuildAndroid': 6, 'minBuildIos': 6, 'updateUrlAndroid': play, 'updateUrlIos': ''};
+    // The source the launch builds, answered by S1.
+    final AppVersionStatus walled = await AppVersionGate.check(source: AppVersionGate.chooseSource(client: s1(200, min6)), packageInfo: build5);
+    expect(<Object?>[walled.mustUpdate, walled.minimumBuild, walled.updateUrl], <Object?>[true, 6, play]);
+    expect(<Object?>[sent.single.method, '${sent.single.url}'], <Object?>['GET', '${ApiConfig.baseUrl}/config/app-version']);
+    expect(sent.single.headers.containsKey('authorization'), isFalse, reason: 'S1 names nobody');
+    // Unsigned even on a client holding a live session, which every launch after a sign-in has.
+    final MemoryTokenStore session = MemoryTokenStore(Tokens(accountId: 'a', accessToken: 'acc', accessExpiresAt: DateTime.utc(2099),
+        refreshToken: 'ref', refreshValidUntil: DateTime.utc(2099)));
+    sent.clear();
+    expect(await ApiAppVersionSource(ApiClient(baseUrl: ApiConfig.baseUrl, client: s1(200, min6), tokens: session)).read(), min6);
+    expect(sent.single.headers.containsKey('authorization'), isFalse, reason: 'a signed read refreshes a stale token first');
+    // The control: the same session signs a read that asks to be signed, so the check above can see a bearer.
+    sent.clear();
+    await ApiClient(baseUrl: ApiConfig.baseUrl, client: s1(200, min6), tokens: session).getJson('/config/app-version', authIfSignedIn: true);
+    expect(sent.single.headers['authorization'], 'Bearer acc');
+    // S1's 503 is `not_configured`, never a fabricated zero; the gate lets the build through.
+    sent.clear();
+    final AppVersionStatus open = await AppVersionGate.check(
+      source: AppVersionGate.chooseSource(client: s1(503, <String, Object?>{'error': <String, Object?>{'code': 'not_configured'}})),
+      packageInfo: build5,
+    );
+    expect(<Object?>[open.mustUpdate, sent.length], <Object?>[false, 1]);
   });
 
   test('PROFILE: the signed-in account is read by B1, through the client built for it — no users/{phone} document is asked for', () async {

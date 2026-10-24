@@ -5,7 +5,11 @@ import 'dart:io' show Platform;
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
 import 'package:package_info_plus/package_info_plus.dart';
+
+import '../../api/api_client.dart';
+import '../../api/api_config.dart';
 
 /// Whether this build is still one the backend serves.
 ///
@@ -54,9 +58,6 @@ class AppVersionGate {
   /// [current].
   static Future<AppVersionStatus>? pending;
 
-  static const String _collection = 'config';
-  static const String _document = 'appVersion';
-
   /// Minimums are per-platform because the stores approve releases separately:
   /// an iOS build can sit in review for days after Android is live, and one
   /// number would either lock out iOS early or let Android linger.
@@ -76,7 +77,7 @@ class AppVersionGate {
 
   /// Reads the minimum this backend serves and compares it with this build.
   static Future<AppVersionStatus> check({
-    FirebaseFirestore? firestore,
+    AppVersionSource? source,
     PackageInfo? packageInfo,
   }) async {
     try {
@@ -92,15 +93,11 @@ class AppVersionGate {
       // Bounded, because this runs before the first frame. A slow network must
       // cost a moment of splash, not an app that appears to hang — and the
       // timeout lands in the catch below, which lets the user through.
-      final DocumentSnapshot<Map<String, dynamic>> snap =
-          await (firestore ?? FirebaseFirestore.instance)
-              .collection(_collection)
-              .doc(_document)
-              .get()
-              .timeout(const Duration(seconds: 5));
+      final Map<String, dynamic>? config =
+          await (source ?? chooseSource()).read().timeout(const Duration(seconds: 5));
       return decide(
         build: build,
-        config: snap.exists ? snap.data() : null,
+        config: config,
         isIos: !kIsWeb && Platform.isIOS,
       );
     } catch (e) {
@@ -108,6 +105,14 @@ class AppVersionGate {
       return AppVersionStatus.ok;
     }
   }
+
+  /// Where the minimum is read. On a build that names an API, S1: that build
+  /// has no Firebase session, and S1 serves the four keys [decide] reads
+  /// (`backend/core/src/app-version.ts`). Firestore's document otherwise. A
+  /// test hands [client] to answer S1 through the source the launch builds.
+  static AppVersionSource chooseSource({http.Client? client}) => ApiConfig.enabled
+      ? ApiAppVersionSource(ApiClient.fromEnvironment(client: client))
+      : const FirestoreAppVersionSource();
 
   /// The decision itself, separated from the IO so it can be tested directly.
   ///
@@ -173,4 +178,37 @@ class AppVersionStatus {
   /// which case the screen explains without offering a button that goes
   /// nowhere.
   final String? updateUrl;
+}
+
+/// Where [AppVersionGate.check] reads the minimum: the configuration
+/// [AppVersionGate.decide] reads, or null when there is none.
+abstract class AppVersionSource {
+  Future<Map<String, dynamic>?> read();
+}
+
+/// Firestore's `config/appVersion`, the Firestore build's.
+class FirestoreAppVersionSource implements AppVersionSource {
+  const FirestoreAppVersionSource([this._firestore]);
+
+  final FirebaseFirestore? _firestore;
+
+  @override
+  Future<Map<String, dynamic>?> read() async {
+    final DocumentSnapshot<Map<String, dynamic>> snap =
+        await (_firestore ?? FirebaseFirestore.instance).collection('config').doc('appVersion').get();
+    return snap.exists ? snap.data() : null;
+  }
+}
+
+/// S1, `GET /config/app-version`, the API build's. Unsigned, even when a
+/// session is stored: it names nobody, it is the one route an out-of-date build
+/// must still reach, and a signed read would refresh a stale token first, inside
+/// the launch's five seconds.
+class ApiAppVersionSource implements AppVersionSource {
+  const ApiAppVersionSource(this._client);
+
+  final ApiClient _client;
+
+  @override
+  Future<Map<String, dynamic>?> read() => _client.getJson('/config/app-version');
 }

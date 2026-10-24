@@ -645,9 +645,10 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
     // 503 AND NOT A FABRICATED ZERO. Returning `minBuild: 0` here would be
     // indistinguishable from a real answer meaning "no gate", so a database
     // outage would silently disarm the gate for as long as it lasted. The client
-    // fails open on any error of its own accord — `app_version_gate.dart:23-29`
-    // — so the open outcome is reached either way, and this way it is reached
-    // by a client deciding rather than by a server asserting something untrue.
+    // fails open on any error of its own accord — `AppVersionGate.check`, under
+    // "Failing open is the point" in `app_version_gate.dart` — so the open
+    // outcome is reached either way, and this way it is reached by a client
+    // deciding rather than by a server asserting something untrue.
     if (!deps.db) return reply.code(503).send({ error: { code: 'not_configured' } });
     reply.header('cache-control', 'public, max-age=300');
     return await appVersion(deps.db);
