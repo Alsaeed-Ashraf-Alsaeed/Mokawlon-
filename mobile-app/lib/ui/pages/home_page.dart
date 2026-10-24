@@ -146,15 +146,9 @@ class _HomePageState extends State<HomePage>
     }
     if (!mounted) return;
     setState(() {});
-    // Shown as soon as the profile is really loaded - no 8 second sleep
-    // racing the async load, and never for guests / customers.
-    await maybeShowCommissionPledge(
-      context,
-      user: usersCubit.currentUserModel,
-    );
 
-    // النفاذ: the introduction, after the pledge so a legal commitment is not
-    // buried under it. Skippable — «تخطٍّ الآن» for this run of the app, or the
+    // النفاذ: the introduction, as soon as the profile is really loaded.
+    // Skippable — «تخطٍّ الآن» for this run of the app, or the
     // checkbox for good on this device. It reads the preference before showing
     // anything, so somebody who turned it off never sees it flash, and it costs
     // no document at all in that case.

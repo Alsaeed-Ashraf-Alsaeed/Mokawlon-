@@ -24,8 +24,9 @@ import 'package:real_state/ui/widgets/sponsored/sponsored_strip.dart';
 //  * that the strip renders nothing at all when there is nothing to show,
 //    rather than reserving space at the top of every home screen forever.
 //
-// The two on-device surfaces these stand in for are the ones a screenshot run
-// cannot reach without swearing the commission pledge on somebody's account.
+// The two on-device surfaces these stand in for were the ones a screenshot run
+// could not reach without swearing the commission pledge on somebody's account,
+// until the owner removed the pledge (24 Oct 2026).
 
 /// Mirrors `main.dart`'s design size, so `.r` / `.h` resolve as they do in the
 /// app — and mirrors its `Directionality`, because these widgets are laid out

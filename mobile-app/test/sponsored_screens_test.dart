@@ -17,7 +17,8 @@ import 'package:real_state/data/models/company_model.dart';
 //
 // These are the surfaces a screenshot run cannot reach: the admin queue needs
 // an account in `Moderators.phones` (a real WhatsApp code), and the author's
-// screens sit behind the modal commission pledge. Everything here is the same
+// screens sat behind the modal commission pledge until the owner removed it
+// (24 Oct 2026). Everything here is the same
 // widget tree the app builds, driven from a seeded cubit state rather than
 // from Firestore.
 //

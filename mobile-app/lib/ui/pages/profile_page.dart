@@ -922,7 +922,7 @@ class _ProfilePageState extends State<ProfilePage> {
       return;
     }
     final ListingsCubit listings = context.read<ListingsCubit>();
-    final bool? added = await Navigator.of(context).push<bool>(
+    await Navigator.of(context).push<bool>(
       MaterialPageRoute<bool>(
         builder: (_) => MultiBlocProvider(
           providers: <BlocProvider<dynamic>>[
@@ -933,10 +933,6 @@ class _ProfilePageState extends State<ProfilePage> {
         ),
       ),
     );
-    if (!mounted || added != true) return;
-
-    // The commission pledge is part of publishing something for sale.
-    await maybeShowCommissionPledge(context, user: user, force: true);
   }
 
   /// Opens the contact sheet rather than WhatsApp directly.
