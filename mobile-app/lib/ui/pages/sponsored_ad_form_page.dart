@@ -11,8 +11,8 @@ import '../../data/api/api_messages.dart';
 import '../../data/api/photo_uploads.dart';
 import '../../data/models/company_model.dart';
 import '../../data/models/sponsored_ad_model.dart';
-import '../../data/web_services/users_firestore/session.dart';
 import '../../logic/moderation/content_filter.dart';
+import '../../logic/session/signed_in.dart';
 import '../../logic/sponsored_cubit/sponsored_cubit.dart';
 import '../../logic/sponsored_cubit/sponsored_states.dart';
 import '../../logic/users_cubit/user_cubit.dart';
@@ -205,7 +205,8 @@ class _SponsoredAdFormPageState extends State<SponsoredAdFormPage> {
       return;
     }
 
-    // The Firebase session's uid, which is the phone number `verifyOtp` minted.
+    // In the Firestore build, the Firebase session's uid, which is the phone
+    // number `verifyOtp` minted.
     //
     // This — not `widget.user.phone` — is what has to go into `publisherPhone`,
     // because `firestore.rules` accepts a create only when
@@ -217,8 +218,12 @@ class _SponsoredAdFormPageState extends State<SponsoredAdFormPage> {
     // every publish is denied with nothing on screen to explain it. Reading the
     // uid directly makes the match true by construction rather than by
     // assumption.
-    final String? uid = Session.phone;
-    if (uid == null || uid.isEmpty) {
+    //
+    // In the API build there is no Firebase session: the bearer decides who
+    // publishes, the write sends no `publisherPhone`, and this is the account
+    // the tokens name ([SignedIn.phone]).
+    final String uid = SignedIn.phone;
+    if (uid.isEmpty) {
       // Publishing without a session cannot succeed, so say so here rather than
       // letting it fail at the write with a permission error.
       setState(() => _error =

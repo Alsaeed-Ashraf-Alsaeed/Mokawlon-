@@ -386,6 +386,27 @@ void restartApp(BuildContext context) {
 
 String? userPhone;
 
+/// The local half of a sign-in on this device (`otp_page.dart`): the stored
+/// phone, and the in-memory one beside it, as `setUserPhone` does at launch.
+///
+/// The stored phone alone is only read back by `main()`, which a sign-in does
+/// not re-run, so every reader of [userPhone] saw nobody until the next cold
+/// start. Three of its readers: the save buttons passed an empty owner, which
+/// keeps a save on this device and never mirrors it to the account; in the API
+/// build the forms ask `SignedIn.phone`, which reads it, and would refuse to
+/// publish; and a session the API ended was ignored ([signedInHere]), leaving
+/// a signed-in shell whose every call is refused.
+Future<void> rememberSignedIn(String phone) async {
+  final SharedPreferences prefs = await SharedPreferences.getInstance();
+  await prefs.setString('phone', phone);
+  userPhone = phone;
+}
+
+/// Whether this device holds a signed-in person, as the ended-session
+/// listener asks it: the in-memory phone, which launch, sign-in and sign-out
+/// all keep ([rememberSignedIn], [resetToGuest]).
+bool signedInHere() => userPhone != null;
+
 /// Back to a guest on this device: the local half of the API build's sign-out,
 /// whether the person tapped it (55c) or the API ended the session (58b). The
 /// Firestore build's is inline in `ProfilePage._signOut` — the same four steps;
@@ -411,25 +432,60 @@ Future<void> resetToGuest() async {
 /// The API build (58b): a session the API ended — signed out elsewhere, «sign
 /// out of all devices», a detected theft, a suspension, the ninety days — takes
 /// this device back to the welcome screen with one sentence, instead of leaving
-/// a signed-in shell whose every call is refused. Subscribed once, before the
-/// first frame. The teardown is the one the profile page's button uses, so the
-/// two arriving together run once.
-StreamSubscription<String>? _sessionEndedSub;
-void listenForEndedSessions() {
-  _sessionEndedSub ??= SessionEvents.ended.listen((String code) {
+/// a signed-in shell whose every call is refused. Subscribed once, by `main()`,
+/// before the first frame. The teardown is the one the profile page's button
+/// uses, so the two arriving together run once.
+///
+/// A test passes the three steps that sign out, restart and toast; who is
+/// signed in and the shared teardown stay as `main()` has them, and
+/// `sign_in_identity_test.dart` holds those two.
+StreamSubscription<String> listenForEndedSessions({
+  Future<void> Function() signOutLocally = _signOutWithoutTheApi,
+  Future<void> Function() backToGuest = resetToGuest,
+  void Function(String message) tell = _tellAfterRestart,
+}) {
+  return SessionEvents.ended.listen((String code) {
     unawaited(onSessionEnded(
       code,
-      signedIn: () => userPhone != null,
+      signedIn: signedInHere,
       tearDown: tearDownSession,
-      signOutLocally: () => signOutThisDevice(askTheApi: false),
-      backToGuest: resetToGuest,
-      // After the restart's frame, on the navigator the rebirth kept.
-      tell: (String message) => WidgetsBinding.instance.addPostFrameCallback((_) {
-        final BuildContext? context = PushService.instance.navigatorKey.currentContext;
-        if (context != null && context.mounted) showAlertToast(message, context);
-      }),
+      signOutLocally: signOutLocally,
+      backToGuest: backToGuest,
+      tell: tell,
     ));
   });
+}
+
+/// The API has already ended the session, so this device's sign-out does not
+/// ask it to (A5).
+Future<void> _signOutWithoutTheApi() => signOutThisDevice(askTheApi: false);
+
+/// After the restart's frame, on the overlay of the navigator the rebirth kept.
+/// Not from the navigator's own context: a toast finds its overlay from the
+/// entry it is asked from, and the navigator sits above every entry of its
+/// own, so the sentence was never shown — and the toast's timer threw when it
+/// came to dismiss an entry nothing had inserted (Small_Phone, P-1).
+void _tellAfterRestart(String message) => WidgetsBinding.instance.addPostFrameCallback((_) {
+      final BuildContext? context = _inNavigatorEntry();
+      if (context != null && context.mounted) showAlertToast(message, context);
+    });
+
+/// The first element under the navigator's overlay that can find it: inside
+/// its bottom entry, a few levels down. The toast builds its widget before it
+/// inserts it, so the entry being a route the restart is removing is harmless.
+BuildContext? _inNavigatorEntry() {
+  Element? found;
+  void visit(Element element) {
+    if (found != null) return;
+    if (Overlay.maybeOf(element) != null) {
+      found = element;
+    } else {
+      element.visitChildElements(visit);
+    }
+  }
+
+  PushService.instance.navigatorKey.currentState?.overlay?.context.visitChildElements(visit);
+  return found;
 }
 
 /// Whether this build is still served, decided once at startup.

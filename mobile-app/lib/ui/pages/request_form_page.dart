@@ -15,8 +15,8 @@ import '../../data/api/photo_uploads.dart';
 import '../../data/models/asked_service_model.dart';
 import '../../data/models/company_model.dart';
 import '../../data/projects/project_schema.dart';
-import '../../data/web_services/users_firestore/session.dart';
 import '../../logic/moderation/content_filter.dart';
+import '../../logic/session/signed_in.dart';
 import '../../logic/users_cubit/user_cubit.dart';
 import '../../shared.dart';
 import '../../styles/app_theme.dart';
@@ -161,16 +161,9 @@ class _RequestFormPageState extends State<RequestFormPage> {
   ProjectTypeSpec? get _typeSpec =>
       _typeKey == null ? null : kProjectTypes[_typeKey];
 
-  /// The session uid, or `''` when there is none — including when Firebase
-  /// itself is not initialised, which is every widget test. A throwing getter
-  /// here would take down `initState`.
-  static String get _sessionPhone {
-    try {
-      return Session.phone ?? '';
-    } catch (_) {
-      return '';
-    }
-  }
+  /// Who is signed in on this build, or `''` when nobody is — see
+  /// [SignedIn.phone], which never throws. The draft store keys off it.
+  static String get _sessionPhone => SignedIn.phone;
 
   @override
   void initState() {

@@ -13,7 +13,6 @@ import 'package:real_state/ui/widgets/auth/auth_widgets.dart';
 import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/logic/auth_cubit/auth_cubit.dart';
 import 'package:real_state/main.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../shared.dart';
 import '../../styles/app_theme.dart';
@@ -448,8 +447,9 @@ class _OtpPageState extends State<OtpPage> {
       }
     }
 
-    final SharedPreferences pref1 = await SharedPreferences.getInstance();
-    await pref1.setString('phone', signedInPhone);
+    // Stored AND in memory: see `rememberSignedIn` for what reading the stored
+    // phone alone left wrong until the next cold start.
+    await rememberSignedIn(signedInPhone);
 
     // Pulls this account's دفاتر أفكار down onto this device.
     //

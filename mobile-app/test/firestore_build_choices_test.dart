@@ -29,12 +29,16 @@ import 'package:real_state/logic/favourites/saved_contractors.dart';
 import 'package:real_state/logic/listings_cubit/listings_cubit.dart';
 import 'package:real_state/logic/properties_cubit/properties_cubit.dart';
 import 'package:real_state/logic/push/push_service.dart';
+import 'package:real_state/logic/session/signed_in.dart';
 import 'package:real_state/logic/sponsored_cubit/sponsored_cubit.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
-import 'package:real_state/main.dart' show isGuestUser;
+import 'package:real_state/main.dart' show isGuestUser, userPhone;
 import 'package:shared_preferences/shared_preferences.dart';
 
 const String _phone = '+966552160050';
+
+/// The Firebase session's phone in the SIGNED IN test: not [_phone], so the two answers differ.
+const String _uid = '+966552160054';
 
 void main() {
   test('THIS RUN NAMES NO API — or every expectation below would be about the other build', () {
@@ -121,6 +125,25 @@ void main() {
     expect(users.asked, <String>['gettUserDataByPhone $_phone']);
     expect(cubit.meApi, isNull);
     await cubit.close();
+  });
+
+  test('SIGNED IN: the forms ask the Firebase session, never the stored phone a rule cannot see', () {
+    // Every write this build makes is checked against `request.auth.uid`, so the gate asks the
+    // session the rules ask. A unit test has no Firebase app, so the session answers through the
+    // seam, with a phone that is not the stored one: a getter that read the stored phone, or that
+    // asked the session and ignored its answer, is red here.
+    final String? Function() session = SignedIn.firebasePhone;
+    addTearDown(() {
+      SignedIn.firebasePhone = session;
+      userPhone = null;
+    });
+    userPhone = _phone;
+    SignedIn.firebasePhone = () => _uid;
+    expect(SignedIn.phone, _uid);
+    SignedIn.firebasePhone = () => null;
+    expect(SignedIn.phone, '', reason: 'no Firebase session is nobody, whatever the stored phone says');
+    SignedIn.firebasePhone = () => throw StateError('no Firebase app');
+    expect(SignedIn.phone, '', reason: 'never throws: a form restores its draft in initState');
   });
 }
 

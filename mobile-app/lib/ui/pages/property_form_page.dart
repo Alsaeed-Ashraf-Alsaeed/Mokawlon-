@@ -17,10 +17,10 @@ import '../../data/models/property_model.dart';
 import '../../data/nafath/nafath_gate.dart';
 import '../../data/properties/maps_config.dart';
 import '../../data/properties/property_schema.dart';
-import '../../data/web_services/users_firestore/session.dart';
 import '../../logic/moderation/content_filter.dart';
 import '../../logic/properties_cubit/properties_cubit.dart';
 import '../../logic/properties_cubit/properties_states.dart';
+import '../../logic/session/signed_in.dart';
 import '../../logic/users_cubit/user_cubit.dart';
 import '../../shared.dart';
 import '../../styles/app_theme.dart';
@@ -146,17 +146,10 @@ class _PropertyFormPageState extends State<PropertyFormPage> {
 
   bool get _isEditing => widget.existing != null;
 
-  /// The session uid, or '' when there is none — including when Firebase
-  /// itself is not initialised, which is every widget test. The draft store
-  /// and the submit path both key off it, and a throwing getter here would
-  /// take down `initState`.
-  static String get _sessionPhone {
-    try {
-      return Session.phone ?? '';
-    } catch (_) {
-      return '';
-    }
-  }
+  /// Who is signed in on this build, or '' when nobody is — see
+  /// [SignedIn.phone], which never throws. The draft store and the submit path
+  /// both key off it.
+  static String get _sessionPhone => SignedIn.phone;
   PropertyTypeSpec? get _typeSpec =>
       _typeKey == null ? null : kPropertyTypes[_typeKey];
   bool get _isWanted => _offer?.group == PropertyOfferGroup.wanted;
@@ -499,8 +492,9 @@ class _PropertyFormPageState extends State<PropertyFormPage> {
       }
     }
 
-    // The uid, not `widget.user.phone` — the rules compare against the
-    // session, and reading it directly makes the match true by construction.
+    // The session, not `widget.user.phone` — in the Firestore build the rules
+    // compare against its uid, and reading it directly makes the match true by
+    // construction; in the API build it is the account the tokens name.
     final String uid = _sessionPhone;
     if (uid.isEmpty) {
       setState(() =>

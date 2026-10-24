@@ -53,9 +53,10 @@ import 'package:real_state/logic/favourites/saved_contractors.dart';
 import 'package:real_state/logic/listings_cubit/listings_cubit.dart';
 import 'package:real_state/logic/properties_cubit/properties_cubit.dart';
 import 'package:real_state/logic/push/push_service.dart';
+import 'package:real_state/logic/session/signed_in.dart';
 import 'package:real_state/logic/sponsored_cubit/sponsored_cubit.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
-import 'package:real_state/main.dart' show isGuestUser;
+import 'package:real_state/main.dart' show isGuestUser, userPhone;
 import 'package:shared_preferences/shared_preferences.dart';
 
 const String _phone = '+966552160050';
@@ -85,14 +86,17 @@ const Map<String, int> _asks = <String, int>{
   // order, is `apiSignOut`'s contract, held by its own test; which arm a build takes is held by
   // reading.
   'lib/ui/pages/profile_page.dart': 1,
-  // NOT held by a test of either arm: `main()` — the owed kill at start-up, the ended-session
-  // listener, and the stored phone resolved through B1 — which a unit test cannot run.
+  // NOT held by a test of either arm: `main()` — the owed kill at start-up, subscribing the
+  // ended-session listener (what the listener does is held, in `sign_in_identity_test.dart`), and
+  // the stored phone resolved through B1 — which a unit test cannot run.
   'lib/main.dart': 3,
   // The build's values, not a choice: `ApiClient.fromEnvironment` reads the base URL and the build.
   'lib/data/api/api_client.dart': 2,
   // The four shortlists' mirror and their preferences key (SAVED), both halves; and the API build's
   // one drop of an id the API cannot name, at load (SAVED, AT LOAD), both halves.
   'lib/logic/favourites/saved_contractors.dart': 3,
+  // Who is signed in, for the forms' publish gate and draft key (SIGNED IN), both halves.
+  'lib/logic/session/signed_in.dart': 1,
 };
 
 void main() {
@@ -194,6 +198,27 @@ void main() {
     expect(cubit.meApi, isA<MeApi>());
     expect(users.asked, isEmpty);
     await cubit.close();
+  });
+
+  test('SIGNED IN: the forms ask the phone the tokens name, never Firebase — which has no session on this build', () {
+    // On this build no Firebase session ever exists, so asking it answered '' for every account:
+    // the listing, property and ad forms refused to publish with «انتهت جلسة الدخول», and no form
+    // kept a draft. Asking it here would answer '' too (no Firebase app in a unit test), so the
+    // first expectation is red for a getter that asks Firebase.
+    userPhone = _phone;
+    final String? Function() session = SignedIn.firebasePhone;
+    addTearDown(() {
+      SignedIn.firebasePhone = session;
+      userPhone = null;
+    });
+    expect(SignedIn.phone, _phone, reason: 'the in-memory phone /me named for the tokens');
+    SignedIn.firebasePhone = () => '+966552160054';
+    expect(SignedIn.phone, _phone, reason: 'a Firebase session that did answer is still not this build\'s identity');
+    // The listing form prefills its contact field with it, and the write normalises that field:
+    // the prefill has to pass unchanged rather than come back as a refusal.
+    expect(contactPhoneE164(SignedIn.phone), _phone);
+    userPhone = null;
+    expect(SignedIn.phone, '', reason: 'nobody signed in: the forms refuse and keep no draft');
   });
 
   test('EVERY PLACE lib/ asks which build it is is listed above with what holds it — a new one is red until it is', () {

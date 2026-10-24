@@ -14,8 +14,8 @@ import '../../data/api/api_messages.dart';
 import '../../data/api/photo_uploads.dart';
 import '../../data/marketplace/listing_schema.dart';
 import '../../data/models/company_model.dart';
-import '../../data/web_services/users_firestore/session.dart';
 import '../../logic/moderation/content_filter.dart';
+import '../../logic/session/signed_in.dart';
 import '../../data/models/listing_model.dart';
 import '../../logic/listings_cubit/listings_cubit.dart';
 import '../../logic/listings_cubit/listings_states.dart';
@@ -173,17 +173,10 @@ class _ListingFormPageState extends State<ListingFormPage> {
   ListingDeliveryScope get _deliveryScope =>
       deliveryScopeFromOption(_specs['deliveryScope'] as String?);
 
-  /// The session uid, or `''` when there is none — including when Firebase
-  /// itself is not initialised, which is every widget test. The draft store
-  /// and the submit path both key off it, and a throwing getter here would
-  /// take down `initState`.
-  static String get _sessionPhone {
-    try {
-      return Session.phone ?? '';
-    } catch (_) {
-      return '';
-    }
-  }
+  /// Who is signed in on this build, or `''` when nobody is — see
+  /// [SignedIn.phone], which never throws. The draft store and the submit path
+  /// both key off it.
+  static String get _sessionPhone => SignedIn.phone;
 
   @override
   void initState() {
@@ -444,8 +437,9 @@ class _ListingFormPageState extends State<ListingFormPage> {
       }
     }
 
-    // The uid, not `widget.user.phone` — the rules compare against the
-    // session, and reading it directly makes the match true by construction.
+    // The session, not `widget.user.phone` — in the Firestore build the rules
+    // compare against its uid, and reading it directly makes the match true by
+    // construction; in the API build it is the account the tokens name.
     final String uid = _sessionPhone;
     if (uid.isEmpty) {
       setState(() =>
