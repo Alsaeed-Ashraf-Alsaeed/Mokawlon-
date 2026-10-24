@@ -5,10 +5,8 @@
 
 import { useState, useSyncExternalStore } from "react";
 import { AppLink as Link } from "@/components/nav/AppLink";
-import { doc, updateDoc } from "firebase/firestore";
-import { db } from "@/lib/firebase/client";
-import type { NotificationRow } from "@/lib/data/me";
-import { notificationHref } from "@/lib/models/notification";
+import type { NotificationView } from "@/lib/models/notification";
+import { loadNotificationEngine } from "./notifications/notificationChoice";
 import { Reveal } from "@/components/motion/Reveal";
 import {
   allowsType,
@@ -36,22 +34,17 @@ const NOTIFICATION_TIME = new Intl.DateTimeFormat("ar-SA-u-nu-latn-ca-gregory", 
 /**
  * The inbox.
  *
- * Marking read is a client write because the rules say
- * `allow update, delete: if isOwner(phone)` — the database checks ownership, so
- * this component never has to.
+ * Marking read is the build's engine's (W-2y, `notifications/notificationChoice.ts`):
+ * on Firebase a client write the rules keep the owner's, on the new backend K4,
+ * which the server keeps the visitor's own — so this component never has to. Where
+ * each row points was decided by the page, from the database it read.
  *
  * The optimistic flip is safe in the direction it goes: if the write fails the
  * row reverts, and the worst case is a notification that looks read for a
  * moment. Going the other way — waiting for the server before dimming the row —
  * makes every tap feel broken on a slow connection.
  */
-export function NotificationList({
-  phone,
-  initial,
-}: {
-  phone: string;
-  initial: NotificationRow[];
-}) {
+export function NotificationList({ initial }: { initial: NotificationView[] }) {
   const [rows, setRows] = useState(initial);
 
   // The channel switches on /me/settings were previously inert: they wrote to
@@ -71,11 +64,8 @@ export function NotificationList({
   async function markRead(id: string) {
     const before = rows;
     setRows((r) => r.map((n) => (n.id === id ? { ...n, read: true } : n)));
-    try {
-      await updateDoc(doc(db, "users", phone, "notifications", id), { read: true });
-    } catch {
-      setRows(before);
-    }
+    const landed = await loadNotificationEngine().then((engine) => engine.markRead(id), () => false);
+    if (!landed) setRows(before);
   }
 
   return (
@@ -86,7 +76,7 @@ export function NotificationList({
         </li>
       )}
       {visible.map((n, i) => {
-        const to = notificationHref(n);
+        const to = n.href;
         const body = (
           <div
             className={`card p-5 transition-colors duration-fast ${
@@ -122,7 +112,10 @@ export function NotificationList({
           <li key={n.id}>
             <Reveal index={i % 6}>
               {to ? (
-                <Link href={to} onClick={() => !n.read && markRead(n.id)} className="block">
+                // Not prefetched: an inbox draws up to fifty links and a reader opens one. On the new backend each
+                // points at an id its page redirects to the slug, two to four requests a link while the inbox is
+                // open (W-2n's lesson: keep a link whose target may redirect out of the prefetch).
+                <Link href={to} prefetch={false} onClick={() => !n.read && markRead(n.id)} className="block">
                   {body}
                 </Link>
               ) : (

@@ -40,9 +40,11 @@
 //  * The webapp DOES have an inbox — `webapp/src/app/me/notifications/page.tsx`
 //    with real `<Link href>` anchors — so the premise was not established, only
 //    assumed (`mokawlon-3a`).
-//  * It does not need this endpoint. `NotificationList.tsx` composes every
-//    destination client-side by string manipulation and asks the server to
-//    resolve nothing; `/me` is noindexed by its own layout (`mokawlon-e6`).
+//  * It does not need this endpoint. The inbox page composes every destination
+//    on the server from the row itself — a Firestore row by its target, a row of
+//    the new backend by its target's uuid, which the target's own page resolves
+//    to its slug (W-2y) — and never asks this endpoint; `/me` is noindexed by its
+//    own layout (`mokawlon-e6`).
 //  * And the POST body reaches no log here: `logger: false`, the error handler
 //    takes `_req` unused, and the miss is one uniform 404 that reflects no input.
 //    An access log carries method, path and status — not a body. So this moves

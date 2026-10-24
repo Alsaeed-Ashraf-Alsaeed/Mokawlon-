@@ -1,0 +1,279 @@
+// منصة مقاولون — «الإشعارات» (/me/notifications) on the new backend (W-2y): the visitor's newest notifications read in
+// their own transaction (core's K1), each pointed at its page by the row's id; a notification marked read through K4;
+// Firebase's read and write as before, the write moved out of the list word for word; the list asking only its
+// engine; and what a build for the new backend downloads with it. The page and the list run as functions, the list's
+// state held by stand-ins for React's hooks, so a tap is the handler the browser calls.
+import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
+import type { ReactElement } from "react";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { filesWhere, names, specifiers, staticReach, staticSpecifiers } from "./codeScan";
+
+const hooks = vi.hoisted(() => ({ states: [] as unknown[], i: 0 }));
+vi.mock("react", async (original) => ({
+  ...(await original<object>()),
+  useState: (initial: unknown) => {
+    const k = hooks.i++;
+    if (!(k in hooks.states)) hooks.states[k] = typeof initial === "function" ? (initial as () => unknown)() : initial;
+    return [hooks.states[k], (v: unknown) => { hooks.states[k] = typeof v === "function" ? (v as (p: unknown) => unknown)(hooks.states[k]) : v; }];
+  },
+  useSyncExternalStore: (_subscribe: unknown, _snapshot: unknown, server: () => unknown) => server(),
+}));
+
+// The page's server reads, stood in, each recording what it was asked; redirect ends the render as Next's does.
+const server = vi.hoisted(() => ({
+  mode: "api" as "api" | "firebase", asked: [] as string[], visitor: true,
+  tx: [] as Array<{ text: string; values?: unknown[] }>,
+  rows: [] as Record<string, unknown>[],
+}));
+vi.mock("server-only", () => ({}));
+vi.mock("@/lib/auth/signInMode", () => ({ signInFrom: () => server.mode }));
+vi.mock("@/lib/auth/account", () => ({
+  asVisitor: async (read: (tx: unknown) => Promise<unknown>) => {
+    server.asked.push("asVisitor");
+    if (!server.visitor) return null;
+    const tx = {
+      query: async (text: string, values?: unknown[]) => {
+        server.tx.push({ text, values });
+        return { rows: text.includes("FROM notifications") ? server.rows.slice(0, Number(values?.[1] ?? 0)) : [] };
+      },
+    };
+    return { value: await read(tx) };
+  },
+}));
+vi.mock("@/lib/auth/server", () => ({ currentPhone: async () => (server.asked.push("currentPhone"), server.visitor ? "+966590008011" : null) }));
+vi.mock("@/lib/data/me", () => ({
+  myNotifications: async (phone: string) => (server.asked.push(`myNotifications (Firebase) ${phone}`), [
+    { id: "fs-1", title: "عرض جديد", body: "على مشروعك", type: "applicationUpdate", read: false, createdAtMs: 1729760000000,
+      targetType: "request", targetId: "+966590008019/2024-03-11 09:42:17.123456" },
+  ]),
+}));
+vi.mock("@/components/me/MeShell", () => ({
+  MeShell: function MeShell(p: { children?: unknown }) { return p.children ?? null; },
+  Empty: function Empty() { return null; },
+}));
+vi.mock("next/navigation", async (original) => ({
+  ...(await original<object>()),
+  redirect: (to: string) => { server.asked.push(`redirect ${to}`); throw new Error(`NEXT_REDIRECT ${to}`); },
+}));
+
+// Firebase's engine, against stand-ins for every SDK call it makes.
+const fb = vi.hoisted(() => ({
+  user: { uid: "+966590008011" } as null | { uid: string },
+  writes: [] as Array<{ path: string; data: unknown }>, fail: null as null | Error,
+}));
+vi.mock("firebase/auth", () => ({
+  onAuthStateChanged: (_auth: unknown, next: (u: unknown) => void) => { queueMicrotask(() => next(fb.user)); return () => {}; },
+}));
+vi.mock("firebase/firestore", () => ({
+  doc: (_db: unknown, ...path: string[]) => ({ path: path.join("/") }),
+  updateDoc: async (ref: { path: string }, data: unknown) => { if (fb.fail) throw fb.fail; fb.writes.push({ path: ref.path, data }); },
+}));
+vi.mock("@/lib/firebase/client", () => ({ db: "the-db", auth: "the-auth" }));
+
+const SRC = join(__dirname, "..", "..");
+const read = (p: string) => readFileSync(join(SRC, p), "utf8");
+const isFirebase = (spec: string) => spec === "firebase" || spec.startsWith("firebase/") || spec.startsWith("@firebase/");
+const ON_DEMAND: Record<string, string[]> = { "components/me/notifications/notificationChoice.ts": ["loadNotificationEngine"] };
+
+type El = { type: unknown; props: Record<string, unknown> };
+function all(node: unknown, pick: (el: El) => boolean, out: El[] = []): El[] {
+  if (Array.isArray(node)) { for (const n of node) all(n, pick, out); return out; }
+  if (!node || typeof node !== "object" || !("props" in node)) return out;
+  const el = node as El;
+  if (pick(el)) out.push(el);
+  all(el.props.children, pick, out);
+  return out;
+}
+const settle = () => new Promise((r) => setTimeout(r, 0));
+
+const ID = (n: number) => `01a16901-2c3d-7e4f-8a9b-0c1d2e3f4a${String(n).padStart(2, "0")}`;
+/** Core's row as `notifications` answers K1: newest first. */
+const coreRow = (n: number, target: [string, string] | null, read = false) => ({
+  id: ID(n), type: "applicationUpdate", title: `إشعار ${n}`, body: "نص", read, created_at: `2026-10-2${n % 10}T09:00:00Z`,
+  target_type: target?.[0] ?? null, target_id: target?.[1] ?? null,
+});
+
+beforeEach(() => {
+  server.mode = "api"; server.asked.length = 0; server.visitor = true; server.tx.length = 0; server.rows = [];
+  fb.user = { uid: "+966590008011" }; fb.writes = []; fb.fail = null;
+  hooks.states = [];
+});
+afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); vi.resetModules(); });
+
+async function page() {
+  const { default: NotificationsPage } = await import("@/app/me/notifications/page");
+  return NotificationsPage();
+}
+const listOf = (tree: unknown) => all(tree, (e) => typeof e.type === "function" && (e.type as { name?: string }).name === "NotificationList");
+
+describe("the new backend: the visitor's own inbox, read in their transaction", () => {
+  it("K1 as the visitor: fifty, newest first, and no Firebase", async () => {
+    server.rows = [coreRow(2, ["property", ID(90)]), coreRow(1, null, true)];
+    const tree = await page();
+    expect(server.asked).toEqual(["asVisitor"]);
+    const k1 = server.tx.find((q) => q.text.includes("FROM notifications"));
+    expect(k1?.text).toMatch(/ORDER BY n\.id DESC LIMIT \$2/);
+    // A blocked person's rows are left out by core, inside the page (0337): the site has no actor to hide them by.
+    expect(k1?.text).toContain("AND NOT EXISTS (SELECT 1 FROM blocks b WHERE b.blocker_id = n.account_id AND b.blocked_id = n.actor_id)");
+    // core's page asks one past its limit to know whether there is another.
+    expect(k1?.values).toEqual([null, 51]);
+    const [list] = listOf(tree);
+    expect((list.props.initial as Array<{ id: string; read: boolean; href: string | null }>).map((v) => [v.id, v.read, v.href]))
+      .toEqual([[ID(2), false, `/properties/${ID(90)}`], [ID(1), true, null]]);
+  });
+
+  it("each row pointed at its page by its id, a project's and a pre-rebuild good's among them", async () => {
+    server.rows = [coreRow(6, ["request", ID(91)]), coreRow(5, ["good", ID(92)]), coreRow(4, ["worker", ID(93)]), coreRow(3, ["sponsoredAd", ID(94)])];
+    const [list] = listOf(await page());
+    expect((list.props.initial as Array<{ href: string | null }>).map((v) => v.href))
+      .toEqual([`/requests/${ID(91)}`, `/marketplace/${ID(92)}`, `/contractor/${ID(93)}`, `/ads/${ID(94)}`]);
+  });
+
+  it("nobody signed in goes to the sign-in page", async () => {
+    server.visitor = false;
+    await expect(page()).rejects.toThrow("NEXT_REDIRECT /login?next=%2Fme%2Fnotifications");
+    expect(server.tx).toEqual([]);
+  });
+
+  it("nothing received draws the empty state", async () => {
+    const tree = await page();
+    expect(all(tree, (e) => typeof e.type === "function" && (e.type as { name?: string }).name === "Empty")).toHaveLength(1);
+    expect(listOf(tree)).toEqual([]);
+  });
+
+  it("the list is handed no phone: only the rows", async () => {
+    server.rows = [coreRow(1, ["property", ID(90)])];
+    const [list] = listOf(await page());
+    expect(Object.keys(list.props).sort()).toEqual(["initial"]);
+  });
+});
+
+describe("a Firebase build reads as before", () => {
+  it("the session's number and Firestore's inbox, each row pointed as before, and nothing of the new backend", async () => {
+    server.mode = "firebase";
+    const [list] = listOf(await page());
+    expect(server.asked).toEqual(["currentPhone", "myNotifications (Firebase) +966590008011"]);
+    expect(server.tx).toEqual([]);
+    expect((list.props.initial as Array<{ href: string | null }>)[0].href).toBe(`/requests/${encodeURIComponent("2024-03-11 09:42:17.123456")}`);
+    expect(Object.keys(list.props)).toEqual(["initial"]);
+  });
+
+  it("nobody signed in goes to the sign-in page", async () => {
+    server.mode = "firebase"; server.visitor = false;
+    await expect(page()).rejects.toThrow("NEXT_REDIRECT /login?next=%2Fme%2Fnotifications");
+  });
+});
+
+/** A stand-in for the API: each request recorded as "METHOD path body", answered by `answer`. */
+function api(answer: () => { status: number; body?: unknown } | "no answer") {
+  const sent: string[] = [];
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+    sent.push(`${init?.method ?? "GET"} ${url}${init?.body ? ` ${init.body as string}` : ""}`);
+    const a = answer();
+    if (a === "no answer") throw new TypeError("Failed to fetch");
+    return new Response(a.status === 204 ? null : JSON.stringify(a.body ?? {}), { status: a.status, headers: { "Content-Type": "application/json" } });
+  }));
+  return sent;
+}
+
+describe("the engines", () => {
+  it("the new backend's: K4 by the notification's id, on the session's cookies; landed only on its 204", async () => {
+    const { apiNotificationEngine } = await import("@/components/me/notifications/apiNotificationEngine");
+    const sent = api(() => ({ status: 204 }));
+    expect(await apiNotificationEngine.markRead(ID(1))).toBe(true);
+    expect(sent).toEqual([`POST /api/v1/notifications/${ID(1)}/read {}`]);
+    for (const a of [{ status: 401, body: { error: { code: "unauthenticated" } } }, { status: 500, body: { error: { code: "internal" } } }, "no answer" as const]) {
+      api(() => a);
+      expect(await apiNotificationEngine.markRead(ID(1))).toBe(false);
+    }
+  });
+
+  it("Firebase's: the inbox's write, at users/{the session's number}/notifications/{id}; nobody, and a failure, land nothing", async () => {
+    const { firebaseNotificationEngine } = await import("@/components/me/notifications/firebaseNotificationEngine");
+    expect(await firebaseNotificationEngine.markRead("fs-1")).toBe(true);
+    expect(fb.writes).toEqual([{ path: "users/+966590008011/notifications/fs-1", data: { read: true } }]);
+    fb.fail = new Error("permission-denied");
+    expect(await firebaseNotificationEngine.markRead("fs-2")).toBe(false);
+    fb.fail = null; fb.user = null;
+    expect(await firebaseNotificationEngine.markRead("fs-3")).toBe(false);
+    expect(fb.writes).toHaveLength(1);
+  });
+});
+
+describe("the list asks only its engine (NotificationList)", () => {
+  const engine = { landed: true, markRead: vi.fn() };
+  beforeEach(() => {
+    vi.doMock("@/components/me/notifications/notificationChoice", () => ({ loadNotificationEngine: async () => engine }));
+    engine.landed = true;
+    engine.markRead.mockReset().mockImplementation(async () => engine.landed);
+  });
+  afterEach(() => { vi.doUnmock("@/components/me/notifications/notificationChoice"); });
+
+  const views = [
+    { id: ID(1), title: "إشعار 1", body: "", type: "applicationUpdate", read: false, createdAtMs: null, href: `/properties/${ID(90)}` },
+    { id: ID(2), title: "إشعار 2", body: "", type: "system", read: false, createdAtMs: null, href: null },
+  ];
+  async function list() {
+    const { NotificationList } = await import("@/components/me/NotificationList");
+    return () => { hooks.i = 0; return NotificationList({ initial: views }) as ReactElement; };
+  }
+  const rowsDrawn = (tree: unknown) => all(tree, (e) => typeof e.props.onClick === "function");
+
+  it("each row drawn where the page pointed it: a link, not prefetched, or a button when it points nowhere", async () => {
+    const draw = await list();
+    const rows = rowsDrawn(draw());
+    expect(rows.map((r) => [r.props.href ?? "(button)", r.props.prefetch])).toEqual([[`/properties/${ID(90)}`, false], ["(button)", undefined]]);
+  });
+
+  it("a tap on an unread row marks it read through the engine, and it stays read once the write lands", async () => {
+    const draw = await list();
+    await (rowsDrawn(draw())[0].props.onClick as () => Promise<void>)();
+    await settle();
+    expect(engine.markRead.mock.calls).toEqual([[ID(1)]]);
+    const dots = all(draw(), (e) => e.type === "span" && String(e.props.className ?? "").includes("bg-accent"));
+    expect(dots).toHaveLength(1);
+  });
+
+  it("a write that does not land puts the row back as unread", async () => {
+    engine.landed = false;
+    const draw = await list();
+    await (rowsDrawn(draw())[1].props.onClick as () => Promise<void>)();
+    await settle();
+    expect(engine.markRead.mock.calls).toEqual([[ID(2)]]);
+    const dots = all(draw(), (e) => e.type === "span" && String(e.props.className ?? "").includes("bg-accent"));
+    expect(dots).toHaveLength(2);
+  });
+});
+
+describe("the engine the build's, and what a build for the new backend downloads with the inbox", () => {
+  it("the API's in a build for the new backend, Firebase's otherwise", async () => {
+    for (const [built, want] of [["api", "api"], ["", "firebase"], [undefined, "firebase"]] as const) {
+      vi.resetModules();
+      vi.stubEnv("MOKAWLON_BUILT_FOR_SIGN_IN", built);
+      const { loadNotificationEngine } = await import("@/components/me/notifications/notificationChoice");
+      const { apiNotificationEngine } = await import("@/components/me/notifications/apiNotificationEngine");
+      const { firebaseNotificationEngine } = await import("@/components/me/notifications/firebaseNotificationEngine");
+      expect(await loadNotificationEngine(), String(built)).toBe(want === "api" ? apiNotificationEngine : firebaseNotificationEngine);
+    }
+  });
+
+  it("reached by import() alone, and its loader named by the list alone", () => {
+    const f = join(SRC, "components/me/notifications/notificationChoice.ts");
+    const both = ["./apiNotificationEngine", "./firebaseNotificationEngine"];
+    expect(specifiers(f)).toEqual(expect.arrayContaining(both));
+    for (const engine of both) expect(staticSpecifiers(f, new Set(ON_DEMAND["components/me/notifications/notificationChoice.ts"])), engine).not.toContain(engine);
+    expect(filesWhere(SRC, (path) => names(path).includes("loadNotificationEngine")))
+      .toEqual(["components/me/NotificationList.tsx", "components/me/notifications/notificationChoice.ts"]);
+  });
+
+  it("the list reaches no Firebase package in a build for the new backend", () => {
+    expect(read("components/me/NotificationList.tsx")).not.toMatch(/firebase\/|@\/lib\/firebase\/client|updateDoc\(/);
+    const { packages, files } = staticReach(SRC, ["components/me/NotificationList.tsx"], ON_DEMAND, "api");
+    expect([...packages.keys()].filter(isFirebase)).toEqual([]);
+    // CONTROL: the walk went through the list to its engine.
+    expect(files).toEqual(expect.arrayContaining(["components/me/notifications/apiNotificationEngine.ts"]));
+    // And with its loader undeclared the same walk reaches Firestore, through the engine Firebase's build loads.
+    expect([...staticReach(SRC, ["components/me/NotificationList.tsx"]).packages.keys()].filter(isFirebase)).toContain("firebase/firestore");
+  });
+});

@@ -859,9 +859,16 @@ every writer then overwrites that key with `FieldValue.serverTimestamp()`.
 > a target, would put the phone back into a logged GET. **If a delivery path ever
 > needs a URL, that URL must carry a phone-free token and not the raw target.**
 >
-> Today's webapp inbox (`components/me/NotificationList.tsx`) composes every
-> destination client-side and asks the server to resolve nothing, which is why it
-> needs no GET. It is also where this went wrong once: the `request` arm passed
+> Today's webapp inbox composes every destination from the row itself, in the
+> page on the server (`app/me/notifications/page.tsx`: `notificationHref` for a
+> Firestore row, `apiNotificationHref` for a row of the new backend, by its id —
+> W-2y). A Firestore row's address is resolved by nobody: it needs no GET. A row
+> of the new backend's IS a GET the server resolves — `/requests/<uuid>` answers a
+> permanent redirect to the request's slug — and the rule above still holds,
+> because that URL carries the target's uuid, which is phone-free, and never the
+> raw target. The list (`components/me/NotificationList.tsx`) draws the address it
+> is handed. It
+> is also where this went wrong once: the `request` arm passed
 > the whole `{customerPhone}/{date}` where the slug is the date alone — a dead
 > link on every request notification, with the customer's phone in the href. See
 > `lib/models/notification.ts`.

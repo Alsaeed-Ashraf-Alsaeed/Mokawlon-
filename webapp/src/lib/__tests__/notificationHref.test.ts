@@ -16,7 +16,7 @@
 // date alone. Both directions are asserted below — a test that only forbade
 // phones would invite someone to strip `worker`'s and break every legacy link.
 import { describe, it, expect } from "vitest";
-import { notificationHref } from "@/lib/models/notification";
+import { apiNotificationHref, notificationHref, viewFromCore, viewFromFirestoreRow } from "@/lib/models/notification";
 import { requestSlugFor, parseRequestSlug } from "@/lib/models/askedService";
 
 
@@ -107,12 +107,70 @@ describe("the uncomposed types pass their id through whole", () => {
     expect(notificationHref(row(type, "abc123"))).toBe(`${prefix}abc123`);
   });
 
-  it("a sponsoredAd is unlinked, because the site has no page for one", () => {
+  it("a Firestore sponsoredAd row stays unlinked, as it was (the new backend's rows link one: below)", () => {
     expect(notificationHref(row("sponsoredAd", "abc123"))).toBeNull();
   });
 
   it("an unknown type and a missing id are unlinked", () => {
     expect(notificationHref(row("chat", "a_b"))).toBeNull();
     expect(notificationHref(row("worker", ""))).toBeNull();
+  });
+});
+
+describe("a notification from the new backend (W-2y): every target a row id, each page taking the id as an address", () => {
+  const ID = "01a16901-2c3d-7e4f-8a9b-0c1d2e3f4a5b";
+
+  it.each([
+    ["worker", `/contractor/${ID}`],
+    ["request", `/requests/${ID}`],
+    ["property", `/properties/${ID}`],
+    ["listing", `/marketplace/${ID}`],
+    // A pre-rebuild good resolved to its listing in the ETL (load/notifications.mjs): the same page.
+    ["good", `/marketplace/${ID}`],
+    // The advert's page (9-i) takes the id and answers its slug.
+    ["sponsoredAd", `/ads/${ID}`],
+  ])("%s -> %s", (type, href) => {
+    expect(apiNotificationHref(row(type, ID))).toBe(href);
+  });
+
+  it("every one of the API's six target types is linked: the enum's set, read from the migration that declares it", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { join } = await import("node:path");
+    const sql = readFileSync(join(__dirname, "..", "..", "..", "..", "backend/db/migrations/0015_enums.sql"), "utf8");
+    const declared = /CREATE TYPE notification_target AS ENUM\s*\(([^)]*)\)/.exec(sql)?.[1].match(/'(\w+)'/g)?.map((s) => s.slice(1, -1));
+    expect(declared).toHaveLength(6);
+    for (const type of declared!) expect(apiNotificationHref(row(type, ID)), type).not.toBeNull();
+  });
+
+  it("a row whose target did not resolve, and a type the API does not send, link nowhere", () => {
+    expect(apiNotificationHref({ targetType: null, targetId: null })).toBeNull();
+    expect(apiNotificationHref(row("chat", ID))).toBeNull();
+    expect(apiNotificationHref(row("request", ""))).toBeNull();
+  });
+
+  it("the id is the address: a project's link is not the Firestore form's date-and-phone split", () => {
+    // notificationHref reads a request's id as `{phone}/{date}` and links nothing for a bare id; the API's row has a
+    // bare id, so the Firestore arm on it would leave every project notification unlinked.
+    expect(notificationHref(row("request", ID))).toBeNull();
+    expect(apiNotificationHref(row("request", ID))).toBe(`/requests/${ID}`);
+  });
+});
+
+describe("the list draws one shape from either database, its link decided by the page", () => {
+  it("a Firestore row: its fields, and the Firestore link", () => {
+    expect(viewFromFirestoreRow({ id: "n1", title: "عرض جديد", body: "على مشروعك", type: "applicationUpdate", read: false,
+      createdAtMs: 1729760000000, targetType: "request", targetId: `${PHONE}/${DATE}` }))
+      .toEqual({ id: "n1", title: "عرض جديد", body: "على مشروعك", type: "applicationUpdate", read: false,
+        createdAtMs: 1729760000000, href: `/requests/${requestSlugFor(DATE)}` });
+  });
+
+  it("a row of the new backend: its time from the ISO stamp, and the id's link", () => {
+    const ID = "01a16901-2c3d-7e4f-8a9b-0c1d2e3f4a5b";
+    expect(viewFromCore({ id: "n2", title: "تمت الموافقة", body: "", type: "propertyUpdate", read: true,
+      createdAt: "2026-10-24T09:00:00.000Z", targetType: "property", targetId: ID }))
+      .toEqual({ id: "n2", title: "تمت الموافقة", body: "", type: "propertyUpdate", read: true,
+        createdAtMs: Date.parse("2026-10-24T09:00:00.000Z"), href: `/properties/${ID}` });
+    expect(viewFromCore({ id: "n3", title: "x", body: "", type: "system", read: false, createdAt: "not a time",
+      targetType: null, targetId: null })).toMatchObject({ createdAtMs: null, href: null });
   });
 });

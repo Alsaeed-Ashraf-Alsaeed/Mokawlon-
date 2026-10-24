@@ -5,8 +5,8 @@
 // Where an inbox notification points.
 //
 // A MODULE OF ITS OWN because it has to be testable. It was inline in
-// `NotificationList.tsx`, which imports `@/lib/firebase/client` and therefore
-// initialises Firebase on import — so no unit test could reach it, and that is
+// `NotificationList.tsx`, which imported `@/lib/firebase/client` and therefore
+// initialised Firebase on import — so no unit test could reach it, and that is
 // how the `request` arm below came to be wrong and stay wrong. The parameter is
 // structural rather than `NotificationRow`, because that type lives in a
 // `server-only` module.
@@ -123,9 +123,70 @@ export function notificationHref(
       if (parts === null) return null;
       return `/marketplace/${encodeURIComponent(`${parts.owner}__${parts.date}`)}`;
     }
-    // A `sponsoredAd` id IS addressable, but there is no public page for one
-    // on the site, so those rows stay unlinked rather than 404ing.
+    // A `sponsoredAd` id IS addressable, and since 9-i the site has a page
+    // for one (/ads/[id]); a Firestore row of this type is still left
+    // unlinked here, as it was. The new backend's rows link it
+    // (`apiNotificationHref`, W-2y).
     default:
       return null;
   }
+}
+
+/**
+ * Where a notification from the new backend points (W-2y): its target in the
+ * API's vocabulary (`notification_target`) and the row's id, a uuid for every
+ * type — the ETL resolved Firestore's composed `{phone}/{date}` targets to the
+ * rows they named (`backend/etl/src/load/notifications.mjs`), a pre-rebuild
+ * `good` to its listing among them. Each page takes the id as an address and
+ * answers the canonical one: a slug where there is one, by a permanent redirect
+ * (requestPagePostgres.ts, propertyPagePostgres.ts, listingPagePostgres.ts, the
+ * advert's and the contractor's pages likewise). So no href here carries a
+ * phone: the rows hold none (core's K1 withholds `legacy_target`).
+ */
+export function apiNotificationHref(
+  n: { targetType: string | null; targetId: string | null },
+): string | null {
+  if (!n.targetId) return null;
+  const id = encodeURIComponent(n.targetId);
+  switch (n.targetType) {
+    case "worker":
+      return `/contractor/${id}`;
+    case "request":
+      return `/requests/${id}`;
+    case "property":
+      return `/properties/${id}`;
+    case "listing":
+    case "good":
+      return `/marketplace/${id}`;
+    case "sponsoredAd":
+      return `/ads/${id}`;
+    default:
+      return null;
+  }
+}
+
+/** One row of the inbox as the list draws it, from either database: where it points already decided. */
+export interface NotificationView {
+  id: string;
+  title: string;
+  body: string;
+  type: string;
+  read: boolean;
+  createdAtMs: number | null;
+  href: string | null;
+}
+
+/** A Firestore row (`myNotifications`), pointed by `notificationHref`. */
+export function viewFromFirestoreRow(
+  n: { id: string; title: string; body: string; type: string; read: boolean; createdAtMs: number | null; targetType: string | null; targetId: string | null },
+): NotificationView {
+  return { id: n.id, title: n.title, body: n.body, type: n.type, read: n.read, createdAtMs: n.createdAtMs, href: notificationHref(n) };
+}
+
+/** A row of the new backend's inbox (core's K1), pointed by `apiNotificationHref`. */
+export function viewFromCore(
+  n: { id: string; title: string; body: string; type: string; read: boolean; createdAt: string; targetType: string | null; targetId: string | null },
+): NotificationView {
+  const at = Date.parse(n.createdAt);
+  return { id: n.id, title: n.title, body: n.body, type: n.type, read: n.read, createdAtMs: Number.isNaN(at) ? null : at, href: apiNotificationHref(n) };
 }
