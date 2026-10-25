@@ -42,7 +42,7 @@ const List<String> _wireCodes = <String>[
   'duplicate_stage', 'too_many_stages',
   // H5-1b (0307): the withdrawal budget, D14's 429.
   'withdraw_limit',
-  // NOT HERE, by design: `not_a_contractor`, `nothing_uploaded` and `not_what_was_signed` are CONFLICT
+  // NOT HERE, by design: `not_a_contractor`, `nothing_uploaded`, `not_what_was_signed` and BG's `no_number` are CONFLICT
   // reasons, and their sentences live in kApiConflictMessages, which apiMessage() reads for a 409.
 ];
 
@@ -107,6 +107,11 @@ void main() {
     expect(said, isNot(apiMessage(const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'already_registered'}))));
     expect(said, contains('الشروط والأحكام'));
     expect(said, contains('سياسة الخصوصية'));
+  });
+
+  test('BG\'s refusal of an account with no login number reads as its own sentence, agreed with the site (P-8)', () {
+    final String said = apiMessage(const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'no_number'}));
+    expect(said, 'لا يوجد رقم جوال مسجّل لحسابك لنرسل إليه رمز التأكيد. تواصل مع الدعم.');
   });
 
   test('the sentence is by code, never by status: two 409s and two 401s read differently', () {

@@ -17,6 +17,7 @@
 // It also holds the list of every place `lib/` asks which build it is, so a new one is red here
 // until both of its arms are tested.
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -65,12 +66,14 @@ import 'package:real_state/logic/favourites/saved_contractors.dart';
 import 'package:real_state/logic/listings_cubit/listings_cubit.dart';
 import 'package:real_state/logic/properties_cubit/properties_cubit.dart';
 import 'package:real_state/logic/push/push_service.dart';
+import 'package:real_state/logic/session/account_deletion.dart';
 import 'package:real_state/logic/session/signed_in.dart';
 import 'package:real_state/logic/sponsored_cubit/sponsored_cubit.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/main.dart' show isGuestUser, userPhone;
 import 'package:real_state/ui/pages/constructor_login_page.dart';
 import 'package:real_state/ui/pages/customer_login_page.dart';
+import 'package:real_state/ui/pages/delete_account_code_page.dart';
 import 'package:real_state/ui/pages/welcome_screen.dart';
 import 'package:real_state/ui/widgets/auth/auth_widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -117,6 +120,8 @@ const Map<String, int> _asks = <String, int>{
   'lib/data/web_services/users_firestore/app_version_gate.dart': 1,
   // Where the screens read the نفاذ gate (NAFATH GATE), both halves.
   'lib/data/nafath/nafath_gate.dart': 1,
+  // Which build deletes the account (DELETE ACCOUNT), both halves.
+  'lib/logic/session/account_deletion.dart': 1,
 };
 
 void main() {
@@ -333,6 +338,135 @@ void main() {
     expect(<Object?>[open.mustUpdate, sent.length], <Object?>[false, 1]);
   });
 
+  test('DELETE ACCOUNT: the API build asks BG for a code to the login number, then deletes with it (B6) — not the Firebase function', () async {
+    expect(AccountDeletion.choose(), isA<ApiAccountDeletion>());
+    final List<http.Request> sent = <http.Request>[];
+    final ApiAccountDeletion deletion = ApiAccountDeletion(MeApi(ApiClient(
+      baseUrl: ApiConfig.baseUrl,
+      tokens: _liveSession(),
+      client: MockClient((http.Request request) async {
+        sent.add(request);
+        final Map<String, Object?> body = request.method == 'POST' ? <String, Object?>{'expiresInSeconds': 600} : <String, Object?>{'done': true};
+        return http.Response(jsonEncode(body), 200, headers: <String, String>{'content-type': 'application/json'});
+      }),
+    )));
+    expect(await deletion.requestCode(), const Duration(seconds: 600));
+    await deletion.confirm('123456');
+    expect(sent.map((http.Request r) => '${r.method} ${r.url} ${r.headers['authorization']} ${r.body}').toList(), <String>[
+      'POST ${ApiConfig.baseUrl}/me/delete-code Bearer acc {}',
+      'DELETE ${ApiConfig.baseUrl}/me Bearer acc {"code":"123456"}',
+    ]);
+  });
+
+  testWidgets('DELETE ACCOUNT: the code page deletes with the typed code; a refusal stays on the page, in its own sentence', (WidgetTester t) async {
+    final List<String> sent = <String>[];
+    final List<http.Response> answers = <http.Response>[
+      _jsonAnswer(400, <String, Object?>{'error': <String, Object?>{'code': 'wrong_code', 'attemptsRemaining': 2}}),
+      _jsonAnswer(200, <String, Object?>{'expiresInSeconds': 600}),
+      _jsonAnswer(200, <String, Object?>{'done': true}),
+    ];
+    final ApiAccountDeletion deletion = ApiAccountDeletion(MeApi(ApiClient(
+      baseUrl: ApiConfig.baseUrl,
+      tokens: _liveSession(),
+      client: MockClient((http.Request request) async {
+        sent.add('${request.method} ${request.url} ${request.body}');
+        return answers.removeAt(0);
+      }),
+    )));
+    bool? deleted;
+    t.view.physicalSize = const Size(2400, 2400);
+    t.view.devicePixelRatio = 3;
+    addTearDown(t.view.reset);
+    await t.pumpWidget(ScreenUtilInit(
+      designSize: const Size(400, 800),
+      builder: (BuildContext context, Widget? _) => MaterialApp(
+        home: Builder(
+          builder: (BuildContext context) => TextButton(
+            onPressed: () async => deleted = await Navigator.of(context)
+                .push<bool>(MaterialPageRoute<bool>(builder: (_) => DeleteAccountCodePage(deletion: deletion))),
+            child: const Text('open'),
+          ),
+        ),
+      ),
+    ));
+    await t.tap(find.text('open'));
+    await t.pumpAndSettle();
+    expect(find.text('أرسلنا رمز التأكيد عبر واتساب إلى رقمك المسجّل. أدخله لحذف حسابك نهائيا.'), findsOneWidget);
+
+    await t.enterText(find.byType(TextField), '111111');
+    await t.pump();
+    await t.tap(find.text('حذف الحساب نهائيا'));
+    await t.pump();
+    await t.pump();
+    expect(find.text('الكود الذي أدخلته خاطئ، تبقّت لك محاولتان'), findsOneWidget);
+    expect(deleted, isNull, reason: 'a refused code left the page');
+
+    await t.tap(find.text('إعادة إرسال الرمز'));
+    await t.pump();
+    await t.pump();
+    await t.enterText(find.byType(TextField), '222222');
+    await t.pump();
+    await t.tap(find.text('حذف الحساب نهائيا'));
+    await t.pump(const Duration(seconds: 6));
+    await t.pumpAndSettle();
+    expect(deleted, isTrue, reason: 'the deleted account stayed on the code page');
+    expect(sent, <String>[
+      'DELETE ${ApiConfig.baseUrl}/me {"code":"111111"}',
+      'POST ${ApiConfig.baseUrl}/me/delete-code {}',
+      'DELETE ${ApiConfig.baseUrl}/me {"code":"222222"}',
+    ]);
+  });
+
+  testWidgets('DELETE ACCOUNT: with B6 in flight the code page cannot be left, by the arrow or by Back — the delete lands, and the opener hears it', (WidgetTester t) async {
+    final Completer<http.Response> b6 = Completer<http.Response>();
+    final ApiAccountDeletion deletion = ApiAccountDeletion(MeApi(ApiClient(
+      baseUrl: ApiConfig.baseUrl,
+      tokens: _liveSession(),
+      client: MockClient((http.Request request) => b6.future),
+    )));
+    bool returned = false;
+    bool? deleted;
+    t.view.physicalSize = const Size(2400, 2400);
+    t.view.devicePixelRatio = 3;
+    addTearDown(t.view.reset);
+    await t.pumpWidget(ScreenUtilInit(
+      designSize: const Size(400, 800),
+      builder: (BuildContext context, Widget? _) => MaterialApp(
+        home: Builder(
+          builder: (BuildContext context) => TextButton(
+            onPressed: () async {
+              deleted = await Navigator.of(context)
+                  .push<bool>(MaterialPageRoute<bool>(builder: (_) => DeleteAccountCodePage(deletion: deletion)));
+              returned = true;
+            },
+            child: const Text('open'),
+          ),
+        ),
+      ),
+    ));
+    await t.tap(find.text('open'));
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(TextField), '123456');
+    await t.pump();
+    await t.tap(find.text('حذف الحساب نهائيا'));
+    await t.pump();
+
+    // The busy button spins for as long as B6 is held, so the frames are counted, not settled.
+    await t.tap(find.byIcon(Icons.arrow_back));
+    await t.pump();
+    await t.pump(const Duration(seconds: 1));
+    expect(returned, isFalse, reason: 'the arrow left the page with B6 in flight');
+    await t.binding.handlePopRoute();
+    await t.pump();
+    await t.pump(const Duration(seconds: 1));
+    expect(returned, isFalse, reason: 'Back left the page with B6 in flight');
+    expect(find.byType(DeleteAccountCodePage), findsOneWidget);
+
+    b6.complete(_jsonAnswer(200, <String, Object?>{'done': true}));
+    await t.pumpAndSettle();
+    expect(<Object?>[returned, deleted], <Object?>[true, true], reason: 'the delete landed and the opener was not told');
+  });
+
   test('NAFATH GATE: the screens read GET /config/nafath, unsigned — not Firestore\'s document, which this build cannot read', () async {
     expect(NafathConfig.chooseSource(), isA<ApiNafathGateSource>());
     final List<http.Request> sent = <http.Request>[];
@@ -482,6 +616,13 @@ class _CodeRequests extends AuthCubit {
     sent.add('$wasExisted $phone');
   }
 }
+
+/// A session whose access token is good until 2099, so a signed call is sent as is.
+MemoryTokenStore _liveSession() => MemoryTokenStore(Tokens(accountId: 'a', accessToken: 'acc', accessExpiresAt: DateTime.utc(2099),
+    refreshToken: 'ref', refreshValidUntil: DateTime.utc(2099)));
+
+http.Response _jsonAnswer(int status, Map<String, Object?> body) =>
+    http.Response(jsonEncode(body), status, headers: <String, String>{'content-type': 'application/json'});
 
 Future<void> _pumpPage(WidgetTester t, AuthCubit cubit, Widget page) async {
   // Twice the design's width at its height: ScreenUtil sizes text by the smaller scale, so the test font's square

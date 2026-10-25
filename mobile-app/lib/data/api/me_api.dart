@@ -30,6 +30,23 @@ class MeApi {
         if (cityId != null) 'cityId': cityId,
       }, auth: true));
 
+  /// BG. A code to the account's OWN login number, by WhatsApp, before B6
+  /// deletes anything. Refused with `cooldown` (and `retryAfterSeconds`),
+  /// `daily_limit`, `send_failed`, or `conflict` with reason `no_number`.
+  Future<Duration> requestDeleteCode() async {
+    final Map<String, dynamic> json = await _client.postJson('/me/delete-code', const <String, dynamic>{}, auth: true);
+    final Object? seconds = json['expiresInSeconds'];
+    return Duration(seconds: seconds is num ? seconds.toInt() : 600);
+  }
+
+  /// B6. The account, soft-deleted, with the code BG sent. Every sign-in ends
+  /// inside the delete, so the bearer this sends is dead once it answers.
+  /// Refused with `wrong_code` (and `attemptsRemaining`), `too_many_attempts`,
+  /// `no_pending_code` or `expired`.
+  Future<void> deleteMe(String code) async {
+    await _client.sendJson('DELETE', '/me', <String, dynamic>{'code': code}, auth: true);
+  }
+
   /// B3. A contractor's trades by id (≤ 20, unique); a customer is refused
   /// (`conflict`, reason `not_a_contractor`) — the caller does not call it.
   Future<UserModel> putServices(List<int> tradeIds) async => userModelFromMe(await _client.sendJson('PUT', '/me/services', <String, dynamic>{

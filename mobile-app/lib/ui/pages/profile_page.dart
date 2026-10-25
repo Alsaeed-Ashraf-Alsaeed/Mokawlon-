@@ -11,7 +11,10 @@ import 'package:real_state/data/build_cost.dart';
 import 'package:real_state/data/sbc_seal.dart';
 import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/data/web_services/users_firestore/session.dart';
-import 'package:real_state/data/web_services/functions_api.dart';
+import 'package:real_state/data/api/api_client.dart';
+import 'package:real_state/data/api/api_messages.dart';
+import 'package:real_state/logic/session/account_deletion.dart';
+import 'package:real_state/ui/pages/delete_account_code_page.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/logic/users_cubit/users_states.dart';
 import 'package:real_state/main.dart';
@@ -1045,6 +1048,15 @@ class _ProfilePageState extends State<ProfilePage> {
     );
     if (!confirmed || !mounted) return;
 
+    final FunctionsAccountDeletion functions;
+    switch (AccountDeletion.choose()) {
+      case final ApiAccountDeletion api:
+        await _deleteWithCode(api);
+        return;
+      case final FunctionsAccountDeletion f:
+        functions = f;
+    }
+
     setState(() => isDeletingAccount = true);
 
     // Before the account goes: retiring the token first keeps this device from
@@ -1058,7 +1070,7 @@ class _ProfilePageState extends State<ProfilePage> {
       // reviews this user wrote live on other people's profiles. It also
       // retires the Auth record, so a live session cannot resurrect the
       // account after it is gone.
-      await FunctionsApi().deleteAccount();
+      await functions.delete();
     } catch (e) {
       if (!mounted) return;
       setState(() => isDeletingAccount = false);
@@ -1082,6 +1094,37 @@ class _ProfilePageState extends State<ProfilePage> {
 
     if (!mounted) return;
     restartApp(context);
+  }
+
+  /// The API build's deletion (BG, B6): a code to the account's own login
+  /// number, the code page, and — the account deleted, and every sign-in of it
+  /// ended inside the delete — this device's sign-out WITHOUT asking the API,
+  /// which would only refuse a session that is already over.
+  Future<void> _deleteWithCode(ApiAccountDeletion deletion) async {
+    setState(() => isDeletingAccount = true);
+    try {
+      await deletion.requestCode();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => isDeletingAccount = false);
+      showAlertToast(e is ApiException ? apiMessage(e) : kApiGenericMessage, context);
+      return;
+    }
+    if (!mounted) return;
+    final bool? deleted = await Navigator.of(context).push<bool>(
+      MaterialPageRoute<bool>(builder: (_) => DeleteAccountCodePage(deletion: deletion)),
+    );
+    if (deleted == true) {
+      // Whether or not this page is still mounted: the account is gone either
+      // way, and the teardown needs no context of the page's.
+      await tearDownSession(() async {
+        await signOutThisDevice(askTheApi: false);
+        await resetToGuest();
+      });
+      return;
+    }
+    if (!mounted) return;
+    setState(() => isDeletingAccount = false);
   }
 }
 

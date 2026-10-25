@@ -35,6 +35,7 @@ import 'package:real_state/logic/favourites/saved_contractors.dart';
 import 'package:real_state/logic/listings_cubit/listings_cubit.dart';
 import 'package:real_state/logic/properties_cubit/properties_cubit.dart';
 import 'package:real_state/logic/push/push_service.dart';
+import 'package:real_state/logic/session/account_deletion.dart';
 import 'package:real_state/logic/session/signed_in.dart';
 import 'package:real_state/logic/sponsored_cubit/sponsored_cubit.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
@@ -127,6 +128,10 @@ void main() {
 
   test('VERSION GATE: the launch check reads Firestore\'s config/appVersion, and builds no API client', () {
     expect(AppVersionGate.chooseSource(), isA<FirestoreAppVersionSource>());
+  });
+
+  test('DELETE ACCOUNT: the Firestore build deletes through the deleteAccount function, in one step, with no code', () {
+    expect(AccountDeletion.choose(), isA<FunctionsAccountDeletion>());
   });
 
   test('NAFATH GATE: the screens read Firestore\'s config/nafath, and build no API client', () {

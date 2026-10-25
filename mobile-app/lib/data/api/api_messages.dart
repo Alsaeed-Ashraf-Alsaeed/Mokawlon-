@@ -149,6 +149,9 @@ const Map<String, String> kApiConflictMessages = <String, String>{
   // H4i (0302): the same two sentences as kApiMessages, which a test holds them to.
   'photo_gone': 'إحدى الصور لم تعد محفوظة كما كانت — أغلق النموذج وافتحه من جديد ثم احفظ',
   'photo_has_upload': 'تغيّرت الصور منذ فتحت النموذج — أغلقه وافتحه من جديد ثم احفظ',
+  // BG's (P-8, 0224): an account with no login number has nowhere to be sent the code that deleting
+  // it needs. Agreed word for word with the site lane, whose copy is held to this table.
+  'no_number': 'لا يوجد رقم جوال مسجّل لحسابك لنرسل إليه رمز التأكيد. تواصل مع الدعم.',
 };
 
 const String kApiGenericMessage = 'حدث خطأ غير متوقع، برجاء المحاولة مرة أخرى';
