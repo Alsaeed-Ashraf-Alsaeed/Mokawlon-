@@ -12,146 +12,85 @@
  * into it) and then never renamed, never emptied and never removed — so a book
  * made by a mis-tap was permanent, and «دفتر بدون اسم» stayed that way forever.
  *
- * ## Removing a photo re-reads the raw document first
- *
- * Two things force that, and the second is the important one.
- *
- * `arrayRemove` is out because the array holds objects with nested `photo`
- * maps and it matches by deep equality — one differing space and the removal
- * silently does nothing.
- *
- * And the array cannot be rebuilt from the PARSED book, because this site's
- * `IdeaItem` does not carry every field the app writes: the Dart's
- * `IdeaItem.toJson` stores a per-photo `note` that `itemFromJson` here drops.
- * Rebuilding from the parsed copy would therefore delete every note in the book
- * as a side effect of removing one photo — silently, and only for people who
- * use both front ends. So this reads the stored array, filters it, and writes
- * back exactly what was there minus one entry; a field this build has never
- * heard of survives untouched.
- *
- * One extra read per removal, and worth it: the alternative is a data loss
- * nobody would attribute to this button.
- *
- * `updatedAt` moves on every write, because `myIdeabooks` sorts on it — a book
- * you just edited that stays at the bottom of the list reads as a write that
- * did not land.
+ * Each control asks the build's engine (`./ideabooks/ideabookChoice`, loaded only when one is pressed): Firebase's
+ * writes the book's document as these controls did, and the new backend's goes through N2–N4. Why a removal reads the
+ * book first is said in each engine.
  */
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { deleteDoc, doc, getDoc, updateDoc } from "firebase/firestore";
-import { db } from "@/lib/firebase/client";
-import { riyadhStamp } from "@/lib/models/askedService";
-import { photoIdFor, type Ideabook } from "@/lib/models/idea";
-
-/**
- * A stored item's id, derived exactly as `itemFromJson` derives it.
- *
- * Older items have no `id` of their own and are identified by their image URL,
- * which is why this cannot simply read `raw.id`.
- */
-function idOf(raw: unknown): string {
-  if (typeof raw !== "object" || raw === null) return "";
-  const e = raw as Record<string, unknown>;
-  const nested =
-    typeof e.photo === "object" && e.photo !== null
-      ? (e.photo as Record<string, unknown>)
-      : e;
-  const id = typeof e.id === "string" ? e.id : "";
-  const imageUrl = typeof nested.imageUrl === "string" ? nested.imageUrl : "";
-  return id || photoIdFor(imageUrl);
-}
+import { loadIdeabookEngine } from "./ideabooks/ideabookChoice";
+import { NOT_DROPPED, NOT_REMOVED, NOT_RENAMED, type Done } from "./ideabooks/ideabookEngine";
 
 /** `Ideabook.cleanTitle` in the Dart — same ceiling, same collapse. */
 const cleanTitle = (raw: string): string =>
   raw.replace(/\s+/g, " ").trim().slice(0, 60);
 
 export function MyIdeabookActions({
-  phone,
-  book,
+  owner,
+  bookId,
+  title,
+  count,
   /** When set, this control also offers "remove this photo from the book". */
-  removePhotoId,
+  removeKey,
   compact = false,
 }: {
-  phone: string;
-  book: Ideabook;
-  removePhotoId?: string;
+  /** The Firestore path's phone in a Firebase build; the new backend's engine ignores it. */
+  owner: string;
+  bookId: string;
+  title: string;
+  /** How many photos the book holds, for the delete's confirmation. */
+  count: number;
+  removeKey?: string;
   compact?: boolean;
 }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const ref = doc(db, "users", phone, "ideabooks", book.id);
-
-  async function rename() {
-    const next = cleanTitle(
-      window.prompt("اسم الدفتر", book.title || "") ?? "",
-    );
-    if (!next || next === book.title) return;
+  /** One control's run: the page re-read when it is done, its sentence when not — `failed` for an engine that did not
+   *  load. */
+  async function run(act: () => Promise<Done>, failed: string) {
     setBusy(true);
     setError(null);
     try {
-      await updateDoc(ref, { title: next, updatedAt: riyadhStamp() });
-      router.refresh();
+      const done = await act();
+      if (done.ok) router.refresh();
+      else setError(done.message);
     } catch {
-      setError("تعذر إعادة التسمية");
+      setError(failed);
     } finally {
       setBusy(false);
     }
   }
 
+  async function rename() {
+    const next = cleanTitle(window.prompt("اسم الدفتر", title || "") ?? "");
+    if (!next || next === title) return;
+    await run(async () => (await loadIdeabookEngine()).rename(owner, bookId, next), NOT_RENAMED);
+  }
+
   async function remove() {
-    const n = book.items.length;
     if (
       !window.confirm(
-        n > 0
-          ? `سيُحذف الدفتر و${n} صورة محفوظة فيه. لا يمكن التراجع. متابعة؟`
+        count > 0
+          ? `سيُحذف الدفتر و${count} صورة محفوظة فيه. لا يمكن التراجع. متابعة؟`
           : "سيُحذف الدفتر نهائياً. متابعة؟",
       )
     ) {
       return;
     }
-    setBusy(true);
-    setError(null);
-    try {
-      await deleteDoc(ref);
-      router.refresh();
-    } catch {
-      setError("تعذر حذف الدفتر");
-    } finally {
-      setBusy(false);
-    }
+    await run(async () => (await loadIdeabookEngine()).drop(owner, bookId), NOT_DROPPED);
   }
 
   async function removePhoto() {
-    if (!removePhotoId) return;
-    setBusy(true);
-    setError(null);
-    try {
-      // The STORED array, not the parsed one — see the note at the top.
-      const snap = await getDoc(ref);
-      const stored = snap.data()?.items;
-      if (!Array.isArray(stored)) {
-        setError("تعذر قراءة الدفتر");
-        return;
-      }
-      const items = stored.filter((raw) => idOf(raw) !== removePhotoId);
-      // Nothing matched: the photo is already gone, and writing the array back
-      // unchanged would only move `updatedAt` for no reason.
-      if (items.length === stored.length) return;
-      await updateDoc(ref, { items, updatedAt: riyadhStamp() });
-      router.refresh();
-    } catch {
-      setError("تعذر إزالة الصورة");
-    } finally {
-      setBusy(false);
-    }
+    if (!removeKey) return;
+    await run(async () => (await loadIdeabookEngine()).removePhoto(owner, bookId, removeKey), NOT_REMOVED);
   }
 
   const action =
     "text-sm font-semibold transition-opacity duration-fast hover:opacity-75 disabled:opacity-40";
 
-  if (removePhotoId) {
+  if (removeKey) {
     return (
       <button
         type="button"

@@ -5,20 +5,42 @@ import { AppLink as Link } from "@/components/nav/AppLink";
 import Image from "next/image";
 import { redirect } from "next/navigation";
 import { currentPhone } from "@/lib/auth/server";
+import { asVisitor } from "@/lib/auth/account";
+import { signInFrom } from "@/lib/auth/signInMode";
 import { myIdeabooks } from "@/lib/data/ideas";
-import { coverUrl, MAX_IDEABOOK_ITEMS } from "@/lib/models/idea";
+import { MAX_IDEABOOK_ITEMS } from "@/lib/models/idea";
+import { shelfCardFromCore, shelfCardFromFirestore, type ShelfCardView } from "@/lib/models/ideabookView";
 import { MeShell, Empty } from "@/components/me/MeShell";
 import { MyIdeabookActions } from "@/components/me/MyIdeabookActions";
 import { safeImageUrl } from "@/lib/safe";
 import { Reveal } from "@/components/motion/Reveal";
+import { myIdeabooks as shelf } from "../../../../../backend/core/src/ideabooks.ts";
 
 export const dynamic = "force-dynamic";
 
-export default async function IdeabooksPage() {
-  const phone = await currentPhone();
-  if (!phone) redirect("/login?next=%2Fme%2Fideabooks");
+/** The shelf, and whose it is for the owner's controls; null for nobody signed in. */
+type Read = { owner: string; books: ShelfCardView[] } | null;
 
-  const books = await myIdeabooks(phone);
+/** From Firestore, as before. */
+async function firebaseShelf(): Promise<Read> {
+  const phone = await currentPhone();
+  if (!phone) return null;
+  return { owner: phone, books: (await myIdeabooks(phone)).map(shelfCardFromFirestore) };
+}
+
+/**
+ * The same on the new backend (W-4b): the visitor's own books, read in their own transaction (core's myIdeabooks, the
+ * API's N1, under the books' row security), most recently touched first. The controls' engine there names no owner.
+ */
+async function apiShelf(): Promise<Read> {
+  const found = await asVisitor((tx) => shelf(tx));
+  return found && { owner: "", books: found.value.map(shelfCardFromCore) };
+}
+
+export default async function IdeabooksPage() {
+  const read = signInFrom(process.env) === "api" ? await apiShelf() : await firebaseShelf();
+  if (!read) redirect("/login?next=%2Fme%2Fideabooks");
+  const { owner, books } = read;
 
   return (
     <MeShell title="دفاتر الأفكار">
@@ -37,7 +59,7 @@ export default async function IdeabooksPage() {
       ) : (
         <ul className="grid grid-cols-1 gap-6 sm:grid-cols-2 xl:grid-cols-3">
           {books.map((b, i) => {
-            const cover = coverUrl(b);
+            const cover = b.cover;
             return (
               <li key={b.id}>
                 <Reveal index={i % 6}>
@@ -59,14 +81,14 @@ export default async function IdeabooksPage() {
                     <div className="p-4">
                       <p className="truncate font-bold">{b.title || "دفتر بدون اسم"}</p>
                       <p className="mt-0.5 text-sm text-ink-faint tabular-nums">
-                        {b.items.length} / {MAX_IDEABOOK_ITEMS}
+                        {b.count} / {MAX_IDEABOOK_ITEMS}
                       </p>
                     </div>
                   </Link>
                   {/* Under the card rather than on it: the card is a link, and
                       a button inside a link is a tap target that swallows the
                       one around it. */}
-                  <MyIdeabookActions phone={phone} book={b} />
+                  <MyIdeabookActions owner={owner} bookId={b.id} title={b.title} count={b.count} />
                 </Reveal>
               </li>
             );
