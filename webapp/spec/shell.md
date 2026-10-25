@@ -386,7 +386,7 @@ that is exactly the same code path — clear globals, restart, land on
 | `bool isGuestUser` | `:36` | `main()` (`false`), welcome guest button (`true`), sign-out/delete/sign-in chip (`false`) | ~20 screens for capability checks |
 | `String? userPhone` | `:290` | **only** `setUserPhone()` inside `main()`, and the three "clear before restart" sites | route table, splash destination, moderator checks, `ownerPhone` for the local stores |
 | `AppVersionStatus appVersionStatus` | `:293` | `main()` | route `'/'` |
-| `AppVersionGate.current` | `app_version_gate.dart:42` | `main()` | `PushService._handleForeground` |
+| `AppVersionGate.current` | `app_version_gate.dart` | `main()` | `PushService._handleForeground` |
 
 These are plain globals, not provider state; they survive `Phoenix.rebirth`,
 which is why every restart path clears them by hand.
@@ -493,12 +493,13 @@ there is deliberately **no `count()` aggregation** (`:134-165`).
 ### 4.1 Version gate (before anything else)
 
 ```
-get  config/appVersion            // .timeout(5s)
+get  config/appVersion            // .timeout(5s) — the Firestore build
+GET  /api/v1/config/app-version   // .timeout(5s) — the app's API build (S1, unsigned; P-4)
 ```
 Fields read: `minBuildAndroid` | `minBuildIos` (int, or a string that parses),
-`updateUrlAndroid` | `updateUrlIos`, falling back to `updateUrl`
-(`app_version_gate.dart:44-62`, `:114-127`). Read-only; the client never
-writes here.
+`updateUrlAndroid` | `updateUrlIos`, falling back to `updateUrl` (the field
+constants and `AppVersionGate.decide`; S1 serves the same keys). Read-only; the
+client never writes here.
 
 ### 4.2 Bootstrap merges (only when `userPhone != null`, un-awaited)
 
@@ -621,7 +622,7 @@ be compiled into the APK has been removed and must be assumed public
 | No-URL fallback | `برجاء تحديث التطبيق من المتجر` | 15.r `black45` |
 | Launch failure toast | `تعذر فتح المتجر، برجاء التحديث يدويا` | red `showAlertToast` |
 
-### 6.2 Gate decision rules (`app_version_gate.dart:106-128`, pinned by `test/app_version_gate_test.dart`)
+### 6.2 Gate decision rules (`AppVersionGate.decide`, the same on both builds, pinned by `test/app_version_gate_test.dart`)
 
 Blocks **only** on an unambiguous instruction; everything else fails open:
 
@@ -942,10 +943,10 @@ cost is spread across the rollout rather than landing the day the rules do
    (`push_service.dart:324`), not in `_handleTap`. A tap on a tray notification
    (`onMessageOpenedApp`) while `UpdateRequiredPage` is displayed still pushes
    a live screen on top of the wall.
-8. **The gate fails open on every path**, including a Firestore hiccup, an
-   offline start, a malformed document and the timeout — a gate that blocked on
-   those would be an outage nobody could ship a fix for
-   (`app_version_gate.dart:20-27`).
+8. **The gate fails open on every path**, including a failed read (Firestore's,
+   or on the API build S1's, its 503 among them), an offline start, a malformed
+   document and the timeout — a gate that blocked on those would be an outage
+   nobody could ship a fix for (the class comment's «Failing open is the point»).
 9. **`paginateAllWorkersByRatings(true)` is called with `reset: true` on every
    `HomePage` mount** (`home_page.dart:69`), which deliberately bypasses the
    5-minute TTL — so the top-rated query is re-read on every shell build, unlike
@@ -1021,6 +1022,11 @@ cost is spread across the rollout rather than landing the day the rules do
   minimum field, e.g. `minBuildWeb` / `updateUrlWeb`, to `config/appVersion`.
   Do **not** reuse `minBuildAndroid` — the whole point of the per-platform
   fields is that stores ship independently, and the web deploys instantly.
+  This bullet predates two things: security.md's web row, which says a web
+  client is always the latest deploy and is not to be gated, and the new
+  backend, where the minimum is a row per platform of `app_version` (0170),
+  read by the app's API build through S1 (`GET /api/v1/config/app-version`),
+  not Firestore's `config/appVersion`. The site gates on neither.
 * A web app that is out of date is fixed by a reload, not a store visit, so the
   wall's copy and button need rewording ("تحديث الآن" → reload) — the current
   strings promise a store.

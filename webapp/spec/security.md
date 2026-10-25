@@ -928,11 +928,13 @@ batch fails.
 `firestore.rules:917-919`. *"An app too old to satisfy the rest of this file
 must still be able to learn that it is too old."* `AppVersionGate` reads
 `config/appVersion` with a **5-second timeout** and **fails open on every
-error path** (`app_version_gate.dart:82-97`, `:107-119`). Fields:
+error path** (`AppVersionGate.check`, `AppVersionGate.decide`). Fields:
 `minBuildAndroid`, `minBuildIos`, `updateUrlAndroid`, `updateUrlIos`,
-legacy `updateUrl` (`app_version_gate.dart:50-62`). A minimum stored as a
+legacy `updateUrl` (the field constants in `AppVersionGate`). A minimum stored as a
 **string** is accepted, because a value typed into the console lands as one
-(`app_version_gate.dart:116-117`).
+(`AppVersionGate.decide`). That is the Firestore build's read: the app's API
+build reads S1 instead, `GET /api/v1/config/app-version`, unsigned, and fails
+open the same way, S1's 503 included (`AppVersionGate.chooseSource`; P-4).
 
 ### 4.19 `serverConfig/{document}` — closed both ways
 
@@ -1406,10 +1408,11 @@ harmless."*
 
 16. **`AppVersionGate` fails open on every path** — offline, timeout, malformed
     document, unparseable build number, zero minimum, wrong platform field
-    (`app_version_gate.dart:99-119`). *"Locking a user out is the one outcome
+    (`AppVersionGate.decide`, and `check`'s catch, which on the API build takes
+    S1's 503 too). *"Locking a user out is the one outcome
     that cannot be undone remotely."* And `AppVersionGate.current` is a static
     consulted by `PushService`, because a notification tap could otherwise push
-    a live screen **over** the update wall (`app_version_gate.dart:33-42`).
+    a live screen **over** the update wall (`AppVersionGate.current`'s comment).
 
 17. **A guest loses the report affordance at cutover.** `reports` create becomes
     `signedIn()` in `.next` while `ContentReport` still documents
@@ -1457,7 +1460,7 @@ harmless."*
 | `FirebaseAuth` session in platform secure storage (`session.dart:29-31`) | IndexedDB, readable by any script on the origin | Keep the same "exchange the token and drop it" discipline; never persist the custom token. Set `browserLocalPersistence` explicitly. |
 | `SharedPreferences` phone as the legacy identity | `localStorage` | **Do not build the legacy path at all.** Require a Firebase session for every write from day one — the web client has no back catalogue, exactly like `sponsoredAds`. |
 | `PushService` / FCM device tokens in `fcmTokens` | Web Push via a service worker; `getToken()` needs a VAPID key and a `firebase-messaging-sw.js` at the origin root | The `fcmTokens` document shape (`{token, platform}`) still applies; write `platform: 'web'`. Read is `if false` in both rulesets, so the client must never try to list them. |
-| `PackageInfo.buildNumber` for the version gate | no build number in a browser | The `config/appVersion` gate is **meaningless on web** — a web client is always the latest deploy. Read the document if you want the store URLs; do not gate on it. |
+| `PackageInfo.buildNumber` for the version gate | no build number in a browser | The `config/appVersion` gate, and S1 (`GET /api/v1/config/app-version`) that the app's API build reads in its place, are **meaningless on web** — a web client is always the latest deploy. Read the document if you want the store URLs; do not gate on it. |
 | `Platform.isIOS` branch in `AppVersionGate.check` | `kIsWeb` is true, so `Platform` throws | N/A once the gate is dropped. |
 | `Moderators` list compiled into a binary | list compiled into a JS bundle, trivially readable | Same threat model — the comment at `data.dart:527-529` still holds. But **never** use it as an access decision; draw the control from it and let the rules refuse. |
 

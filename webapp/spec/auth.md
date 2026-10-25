@@ -448,8 +448,10 @@ Column:
 
 1. `main()` runs: `Firebase.initializeApp`, Firestore settings
    (`persistenceEnabled: true`, `cacheSizeBytes: CACHE_SIZE_UNLIMITED`).
-2. `AppVersionGate.check()` reads `config/appVersion` with a 5s timeout and
-   **fails open** on every error path (`app_version_gate.dart:65-97`).
+2. `AppVersionGate.check()` reads the minimum — `config/appVersion` on the
+   Firestore build, S1 (`GET /api/v1/config/app-version`, unsigned) on the app's
+   API build (`AppVersionGate.chooseSource`; P-4) — with a 5s timeout and
+   **fails open** on every error path (`AppVersionGate.check`).
 3. `setUserPhone()` reads `SharedPreferences['phone']`.
    * **Branch A** — no stored phone → `userPhone = null`.
    * **Branch B** — stored phone and `FirebaseAuth.currentUser != null` →
@@ -936,12 +938,17 @@ write, best-effort inside a try/catch:
 
 ### 4.6 Launch-time version gate — read
 
-`config/appVersion`, a single `doc().get()` with a 5 s timeout
-(`app_version_gate.dart:82-87`). Fields read: `minBuildAndroid` / `minBuildIos`
+On the Firestore build, `config/appVersion`, a single `doc().get()`
+(`FirestoreAppVersionSource`). On the app's API build, S1 instead —
+`GET /api/v1/config/app-version`, unsigned even when a session is stored, which
+serves the same keys (`ApiAppVersionSource`; `backend/core/src/app-version.ts`;
+P-4) and answers 503 `not_configured`, never a fabricated zero, when it has no
+database. Either is read once, with a 5 s timeout (`AppVersionGate.check`), and a
+failure — S1's 503 among them — lets the build through. Fields read: `minBuildAndroid` / `minBuildIos`
 (int, or a string that parses), `updateUrlAndroid` / `updateUrlIos`, falling
 back to `updateUrl`.
 
-`AppVersionGate.decide` (`app_version_gate.dart:107-128`) returns
+`AppVersionGate.decide`, the same on both builds, returns
 `AppVersionStatus.ok` (`mustUpdate: false`) when the config is absent, the
 minimum is missing / unparseable / `<= 0`, or `build >= minimum`. Otherwise it
 returns `AppVersionStatus.outdated(currentBuild, minimumBuild, updateUrl)` with
@@ -1743,8 +1750,8 @@ immediately after signing in.
 
 24. **`AppVersionGate` fails open on every path** — a bad config document, a
     timeout, an offline start, an unparseable build number all resolve to
-    `AppVersionStatus.ok`. It blocks only on an unambiguous instruction
-    (`app_version_gate.dart:99-119`).
+    `AppVersionStatus.ok`, on either build. It blocks only on an unambiguous
+    instruction (`AppVersionGate.decide`, and `check`'s catch).
 
 25. **Guest state is process-global and non-persistent.** Nothing writes
     `'guest'` to `SharedPreferences`, so the `storedPhone == 'guest'` branch in
