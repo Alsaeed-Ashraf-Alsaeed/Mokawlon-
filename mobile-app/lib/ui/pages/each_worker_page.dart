@@ -163,20 +163,21 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
     setState(() {});
   }
 
-  /// The address the store answers to: the phone when the model has one
-  /// (Firestore, and every pre-fetching caller), else the API's uuid, else
-  /// the slug — a card from the API carries the last two and no phone.
+  /// The address the store answers to: the API's uuid when the model has one
+  /// — C2 and C3 resolve an id or a slug, never a phone, and a profile the API
+  /// served carries a phone beside its id — else the phone (Firestore's key:
+  /// its models carry no uuid), else the slug.
   String get _address {
     final UserModel w = eachWorker ?? widget.worker;
-    if (w.phone.trim().isNotEmpty) return w.phone.trim();
     if (w.apiId.isNotEmpty) return w.apiId;
+    if (w.phone.trim().isNotEmpty) return w.phone.trim();
     return w.slug;
   }
 
   /// Fetches the profile behind the card and swaps it in. A card that no
   /// longer resolves keeps drawing the card: the page never goes blank.
   Future<void> _fetchProfile() async {
-    final bool hadPhone = eachWorker!.phone.trim().isNotEmpty;
+    final String asked = _address;
     final bool couldAskHire = usersCubit.canAskHire(eachWorker!);
     UserModel? fetched;
     try {
@@ -191,7 +192,9 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
       setComments();
       setProjects();
     });
-    if (!hadPhone && fetched.phone.trim().isNotEmpty) loadReviews();
+    // Asked again only by a new address: a card that had none the store answers
+    // to. The API's card already carried its id, and the reviews were asked by it.
+    if (_address != asked) loadReviews();
     // Asked once: here only when the card could not be asked about (a slug alone, say).
     if (!couldAskHire && usersCubit.canAskHire(fetched)) loadHire();
   }
@@ -334,12 +337,12 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
     setProjects();
     // The handed-in model draws the whole page on frame one, as before; the
     // page then fetches its own (54c) — a directory card from the API carries
-    // a popup's worth and no phone. Everything keyed by the phone waits for
-    // one to be known: now, when the model has it (every Firestore caller,
-    // and every caller that pre-fetched); else after the fetch. The hire is
-    // asked by whatever the review store keys on (H6-2) — the phone on
-    // Firestore, the account on the API, which a card already carries.
-    if (eachWorker!.phone.trim().isNotEmpty) loadReviews();
+    // a popup's worth and no phone. The reviews are asked by [_address] as
+    // soon as the model has one the store answers to — the account on the
+    // API, which a card already carries; the phone on Firestore — else after
+    // the fetch. The hire is asked by whatever the review store keys on
+    // (H6-2), the same two.
+    if (eachWorker!.apiId.isNotEmpty || eachWorker!.phone.trim().isNotEmpty) loadReviews();
     if (usersCubit.canAskHire(eachWorker!)) loadHire();
     // Only a model that is NOT the document fetches (54c fix, c8): a Firestore
     // model IS the document — every caller on that build already paid its

@@ -79,6 +79,7 @@ class _Customer extends UsersCubit {
   }
   final UserModel? fetched;
   final List<String> profileReads = <String>[];
+  final List<String> reviewReads = <String>[];
 
   @override
   String get phone => _customer;
@@ -90,7 +91,10 @@ class _Customer extends UsersCubit {
   }
 
   @override
-  Future<ReviewsPage> loadReviewsPage(String address, {PageCursor? startAfter}) async => ReviewsPage.end;
+  Future<ReviewsPage> loadReviewsPage(String address, {PageCursor? startAfter}) async {
+    reviewReads.add(address);
+    return ReviewsPage.end;
+  }
 }
 
 /// A directory card from the API: the contractor's account, their name, no phone.
@@ -162,6 +166,23 @@ void main() {
   tearDown(() {
     isGuestUser = wasGuest;
     userPhone = wasPhone;
+  });
+
+  testWidgets('THE REVIEWS are read by the address the store answers to — the ACCOUNT for anything the API served, a phone beside it or not (C2 and C3 resolve an id or a slug, never a phone), the phone for Firestore\'s — once', (WidgetTester tester) async {
+    // A directory card (the account, no phone), whose profile then arrives WITH the phone.
+    final _Customer card = _Customer(_Stand(), fetched: _apiProfile());
+    await _pump(tester, card, _apiCard());
+    expect(<Object>[card.profileReads, card.reviewReads], <Object>[<String>[_c1], <String>[_c1]],
+        reason: 'the phone the profile arrived with is not an address C3 answers to (404), and the account was asked already');
+    // A profile the API served handed in whole — the contractor's own page from حسابي carries B1's model.
+    final _Customer own = _Customer(_Stand());
+    await _pump(tester, own, _apiProfile());
+    expect(own.reviewReads, <String>[_c1]);
+    // Firestore's model: the phone is the key, and it carries no account.
+    final _Customer doc = _Customer(_Stand(byAccount: false));
+    await _pump(tester, doc, _firestoreDoc());
+    expect(doc.reviewReads, <String>[_contractor]);
+    await _drainToasts(tester);
   });
 
   testWidgets('AN API CARD is asked about by the contractor\'s ACCOUNT, once — not again when the profile arrives — and a DUE review is filed through the store against its project, then said', (WidgetTester tester) async {
@@ -239,6 +260,8 @@ void main() {
     expect(cubit.profileReads, <String>['muqawil-abc123']);
     expect(stand.asked, <String>[_c1]);
     expect(find.text('اكتب تقييمًا'), findsOneWidget);
+    // A slug alone is an address the page waits on: the reviews are read once the fetch gives it the account.
+    expect(cubit.reviewReads, <String>[_c1]);
   });
 
   testWidgets('FIRESTORE\'S SHAPE through the same page: asked by phone, and the composer stamps the store\'s project — the date a Firestore review\'s id is built from', (WidgetTester tester) async {
