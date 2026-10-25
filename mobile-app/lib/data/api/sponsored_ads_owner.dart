@@ -31,7 +31,7 @@ class SponsoredAdsOwnerApi implements SponsoredAdsOwnerReads {
 
   factory SponsoredAdsOwnerApi.fromEnvironment() {
     final ApiClient client = ApiClient.fromEnvironment(tokens: SecureTokenStore());
-    return SponsoredAdsOwnerApi(client, PlacesApi(client), TradesApi(client));
+    return SponsoredAdsOwnerApi(client, PlacesApi.shared(), TradesApi.shared());
   }
 
   final ApiClient _client;

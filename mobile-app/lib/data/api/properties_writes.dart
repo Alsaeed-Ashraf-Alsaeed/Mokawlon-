@@ -39,7 +39,7 @@ class PropertiesWritesApi implements PropertiesWrites {
 
   factory PropertiesWritesApi.fromEnvironment() {
     final ApiClient client = ApiClient.fromEnvironment(tokens: SecureTokenStore());
-    return PropertiesWritesApi(client, PlacesApi(client));
+    return PropertiesWritesApi(client, PlacesApi.shared());
   }
 
   final ApiClient _client;

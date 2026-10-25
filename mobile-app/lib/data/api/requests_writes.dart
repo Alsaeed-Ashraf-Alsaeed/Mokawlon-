@@ -48,7 +48,7 @@ class RequestsWritesApi implements RequestsWrites {
 
   factory RequestsWritesApi.fromEnvironment() {
     final ApiClient client = ApiClient.fromEnvironment(tokens: SecureTokenStore());
-    return RequestsWritesApi(client, PlacesApi(client), TradesApi(client));
+    return RequestsWritesApi(client, PlacesApi.shared(), TradesApi.shared());
   }
 
   final ApiClient _client;

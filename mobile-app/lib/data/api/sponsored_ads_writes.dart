@@ -36,7 +36,7 @@ class SponsoredAdsWritesApi implements SponsoredAdsWrites {
 
   factory SponsoredAdsWritesApi.fromEnvironment() {
     final ApiClient client = ApiClient.fromEnvironment(tokens: SecureTokenStore());
-    return SponsoredAdsWritesApi(client, PlacesApi(client), TradesApi(client));
+    return SponsoredAdsWritesApi(client, PlacesApi.shared(), TradesApi.shared());
   }
 
   final ApiClient _client;

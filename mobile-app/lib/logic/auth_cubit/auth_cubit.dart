@@ -110,8 +110,8 @@ class AuthCubit extends Cubit<AuthStates> {
     final ApiClient client = ApiClient.fromEnvironment(tokens: SecureTokenStore());
     authApi = AuthApi(client);
     meApi = MeApi(client);
-    placesApi = PlacesApi(client);
-    tradesApi = TradesApi(client);
+    placesApi = PlacesApi.shared();
+    tradesApi = TradesApi.shared();
   }
 
   /// The sentence for an API refusal, by code; anything else is the generic one.

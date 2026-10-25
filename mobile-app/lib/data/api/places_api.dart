@@ -1,11 +1,13 @@
 // منصة مقاولون
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
+import 'package:flutter/foundation.dart';
+
 import 'api_client.dart';
 
 /// The place catalogue the API serves at `GET /places`: every id a board
 /// filter takes and a card carries, with its Arabic name. Fetched ONCE per
-/// process and kept (the server caches it an hour); a card resolves its
+/// process, through [PlacesApi.shared], and kept (the server caches it an hour); a card resolves its
 /// `cityId`/`districtId` here instead of reading a name per row, and a filter
 /// turns the name the picker chose back into the id the API wants.
 class PlaceNames {
@@ -82,6 +84,19 @@ class PlaceDistrict {
 
 class PlacesApi {
   PlacesApi(this._client);
+
+  /// The one every store built from the environment reads through, so the
+  /// catalogue is downloaded once per PROCESS. The memo below is per instance,
+  /// and each store used to build its own instance: fifteen stores read places,
+  /// and one launch fetched /places five times (the phone lane's reviewer, from
+  /// P-16's device run). Unsigned, as the catalogue is public. A test builds
+  /// its own with a client of its own.
+  static PlacesApi shared() => _shared ??= PlacesApi(ApiClient.fromEnvironment());
+  static PlacesApi? _shared;
+
+  /// For a test that counts the downloads from a fresh process.
+  @visibleForTesting
+  static void forgetShared() => _shared = null;
 
   final ApiClient _client;
   Future<PlaceNames>? _catalogue;

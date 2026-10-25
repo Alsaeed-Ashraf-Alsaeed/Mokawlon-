@@ -24,7 +24,7 @@ class RequestsApi implements RequestsReads {
 
   factory RequestsApi.fromEnvironment() {
     final ApiClient client = ApiClient.fromEnvironment(tokens: SecureTokenStore());
-    return RequestsApi(client, PlacesApi(client), TradesApi(client));
+    return RequestsApi(client, PlacesApi.shared(), TradesApi.shared());
   }
 
   final ApiClient _client;

@@ -20,7 +20,7 @@ class IdeasApi implements IdeasReads {
 
   factory IdeasApi.fromEnvironment() {
     final ApiClient client = ApiClient.fromEnvironment();
-    return IdeasApi(client, PlacesApi(client), TradesApi(client));
+    return IdeasApi(client, PlacesApi.shared(), TradesApi.shared());
   }
 
   final ApiClient _client;

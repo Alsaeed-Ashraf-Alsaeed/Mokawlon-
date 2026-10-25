@@ -22,7 +22,7 @@ class ContractorsApi implements ContractorsReads {
 
   factory ContractorsApi.fromEnvironment() {
     final ApiClient client = ApiClient.fromEnvironment();
-    return ContractorsApi(client, PlacesApi(client), TradesApi(client));
+    return ContractorsApi(client, PlacesApi.shared(), TradesApi.shared());
   }
 
   final ApiClient _client;

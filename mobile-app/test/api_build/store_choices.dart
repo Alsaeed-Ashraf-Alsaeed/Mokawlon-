@@ -139,6 +139,40 @@ void main() {
     expect(Uri.parse(ApiConfig.baseUrl).host, endsWith('.invalid'));
   });
 
+  test('THE CATALOGUES are downloaded once per process, however many stores read them — one /places and one /trades for two stores', () async {
+    PlacesApi.forgetShared();
+    TradesApi.forgetShared();
+    final List<String> asked = <String>[];
+    await http.runWithClient(() async {
+      await ContractorsApi.fromEnvironment().paginateAllWorkers(reset: true, service: 'سباكة', location: 'الخرج');
+      await IdeasApi.fromEnvironment().paginateIdeas(reset: true, trade: 'سباكة', city: 'الخرج');
+    }, () => MockClient((http.Request request) async {
+      final String path = request.url.path;
+      asked.add(path);
+      // UTF-8 said out loud: `_jsonAnswer` names no charset, and a body is then encoded as Latin-1,
+      // which the Arabic names below cannot be.
+      http.Response utf8Answer(Map<String, Object?> body) =>
+          http.Response.bytes(utf8.encode(jsonEncode(body)), 200, headers: <String, String>{'content-type': 'application/json; charset=utf-8'});
+      if (path.endsWith('/places')) {
+        return utf8Answer(<String, Object?>{
+          'regions': <Object?>[<String, Object?>{'id': 1, 'name': 'منطقة الرياض'}],
+          'cities': <Object?>[<String, Object?>{'id': 11, 'name': 'الخرج', 'regionId': 1, 'isRegion': false}],
+          'districts': <Object?>[],
+        });
+      }
+      if (path.endsWith('/trades')) {
+        return utf8Answer(<String, Object?>{'items': <Object?>[<String, Object?>{'id': 3, 'label': 'سباكة'}]});
+      }
+      return utf8Answer(<String, Object?>{'items': <Object?>[], 'nextCursor': null});
+    }));
+    expect(asked.where((String p) => p.endsWith('/places')).length, 1, reason: '$asked');
+    expect(asked.where((String p) => p.endsWith('/trades')).length, 1, reason: '$asked');
+    // CONTROL: both stores read through it, as far as their own lists.
+    expect(asked.where((String p) => p.endsWith('/contractors') || p.endsWith('/ideas')).length, 2, reason: '$asked');
+    PlacesApi.forgetShared();
+    TradesApi.forgetShared();
+  });
+
   test('USERS: every store is the API\'s — one QuotesApi for all three quote seams, one ReviewsApi for both review seams', () {
     final UsersCubit cubit = UsersCubit(notificationsFirestore: _Bell());
     final Map<String, Object> chosen = cubit.chosenStores;

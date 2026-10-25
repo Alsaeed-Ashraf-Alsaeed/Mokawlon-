@@ -22,7 +22,7 @@ class QuotesApi implements ContractorQuotes, CustomerQuotes, QuoteNegotiation {
 
   factory QuotesApi.fromEnvironment() {
     final ApiClient client = ApiClient.fromEnvironment(tokens: SecureTokenStore());
-    return QuotesApi(client, PlacesApi(client));
+    return QuotesApi(client, PlacesApi.shared());
   }
 
   final ApiClient _client;

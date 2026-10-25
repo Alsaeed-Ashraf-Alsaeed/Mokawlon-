@@ -25,7 +25,7 @@ class ListingsApi implements ListingsReads {
 
   factory ListingsApi.fromEnvironment() {
     final ApiClient client = ApiClient.fromEnvironment();
-    return ListingsApi(client, PlacesApi(client));
+    return ListingsApi(client, PlacesApi.shared());
   }
 
   final ApiClient _client;

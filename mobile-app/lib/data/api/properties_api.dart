@@ -22,7 +22,7 @@ class PropertiesApi implements PropertiesReads {
 
   factory PropertiesApi.fromEnvironment() {
     final ApiClient client = ApiClient.fromEnvironment();
-    return PropertiesApi(client, PlacesApi(client));
+    return PropertiesApi(client, PlacesApi.shared());
   }
 
   final ApiClient _client;

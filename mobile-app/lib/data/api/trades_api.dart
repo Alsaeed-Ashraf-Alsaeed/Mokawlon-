@@ -1,13 +1,16 @@
 // منصة مقاولون
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
+import 'package:flutter/foundation.dart';
+
 import 'api_client.dart';
 
 /// The trade catalogue the API serves at `GET /trades` (54a): the id C1's
 /// `trade` takes and every card's `trades` carries, with its Arabic label —
 /// the same labels the app's own trade list holds, so a picker's word turns
 /// into an id here and an id on a card turns back into a chip. Fetched ONCE
-/// per process (the server caches it an hour); a failed fetch is not kept.
+/// per process, through [TradesApi.shared] (the server caches it an hour); a
+/// failed fetch is not kept.
 class TradeNames {
   TradeNames(this.labels);
 
@@ -39,6 +42,15 @@ class TradeNames {
 
 class TradesApi {
   TradesApi(this._client);
+
+  /// The one every store built from the environment reads through — see
+  /// [PlacesApi.shared], for the same reason: eight stores read trades.
+  static TradesApi shared() => _shared ??= TradesApi(ApiClient.fromEnvironment());
+  static TradesApi? _shared;
+
+  /// For a test that counts the downloads from a fresh process.
+  @visibleForTesting
+  static void forgetShared() => _shared = null;
 
   final ApiClient _client;
   Future<TradeNames>? _catalogue;

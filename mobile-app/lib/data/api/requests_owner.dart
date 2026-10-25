@@ -36,7 +36,7 @@ class RequestsOwnerApi implements RequestsOwnerReads {
 
   factory RequestsOwnerApi.fromEnvironment() {
     final ApiClient client = ApiClient.fromEnvironment(tokens: SecureTokenStore());
-    return RequestsOwnerApi(client, PlacesApi(client), TradesApi(client));
+    return RequestsOwnerApi(client, PlacesApi.shared(), TradesApi.shared());
   }
 
   final ApiClient _client;

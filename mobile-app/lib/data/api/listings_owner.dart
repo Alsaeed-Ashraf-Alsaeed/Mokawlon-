@@ -33,7 +33,7 @@ class ListingsOwnerApi implements ListingsOwnerReads {
 
   factory ListingsOwnerApi.fromEnvironment() {
     final ApiClient client = ApiClient.fromEnvironment(tokens: SecureTokenStore());
-    return ListingsOwnerApi(client, PlacesApi(client));
+    return ListingsOwnerApi(client, PlacesApi.shared());
   }
 
   final ApiClient _client;

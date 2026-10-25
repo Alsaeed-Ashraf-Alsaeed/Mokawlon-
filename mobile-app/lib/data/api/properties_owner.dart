@@ -31,7 +31,7 @@ class PropertiesOwnerApi implements PropertiesOwnerReads {
 
   factory PropertiesOwnerApi.fromEnvironment() {
     final ApiClient client = ApiClient.fromEnvironment(tokens: SecureTokenStore());
-    return PropertiesOwnerApi(client, PlacesApi(client));
+    return PropertiesOwnerApi(client, PlacesApi.shared());
   }
 
   final ApiClient _client;

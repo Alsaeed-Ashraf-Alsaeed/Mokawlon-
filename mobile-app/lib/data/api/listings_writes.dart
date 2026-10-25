@@ -41,7 +41,7 @@ class ListingsWritesApi implements ListingsWrites {
 
   factory ListingsWritesApi.fromEnvironment() {
     final ApiClient client = ApiClient.fromEnvironment(tokens: SecureTokenStore());
-    return ListingsWritesApi(client, PlacesApi(client));
+    return ListingsWritesApi(client, PlacesApi.shared());
   }
 
   final ApiClient _client;
