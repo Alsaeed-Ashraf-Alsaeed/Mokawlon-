@@ -83,10 +83,12 @@ class _IdeaPhotoPageState extends State<IdeaPhotoPage> {
     final NavigatorState navigator = Navigator.of(context);
     setState(() => _openingProfile = true);
     try {
-      final UserModel worker =
-          await _cubit.getEachWorkerDataFromCubit(_photo.contractorPhone);
+      // By the address this build's store answers to — the slug the API
+      // served the photograph with, else the phone (`IdeaPhoto.contractorAddress`).
+      // Asked by phone, the API answers 404 to every photograph it serves.
+      final UserModel? worker = await _cubit.loadProfile(_photo.contractorAddress);
       if (!mounted) return;
-      if (worker.phone.trim().isEmpty) {
+      if (worker == null || (worker.phone.trim().isEmpty && worker.apiId.trim().isEmpty)) {
         showAlertToast('لم يعد هذا الحساب متاحا', context);
         return;
       }

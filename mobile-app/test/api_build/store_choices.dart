@@ -33,6 +33,7 @@ import 'package:real_state/data/api/api_client.dart';
 import 'package:real_state/data/api/api_config.dart';
 import 'package:real_state/data/api/auth_api.dart';
 import 'package:real_state/data/api/contractors_api.dart';
+import 'package:real_state/data/api/ideas_api.dart';
 import 'package:real_state/data/api/listings_api.dart';
 import 'package:real_state/data/api/listings_owner.dart';
 import 'package:real_state/data/api/listings_writes.dart';
@@ -92,8 +93,8 @@ const String _phone = '+966552160050';
 /// spelling (a trailing comment, a string) counts: this can over-count, which is red, and cannot
 /// under-count a question written with it.
 const Map<String, int> _asks = <String, int>{
-  // Ten stores (USERS) and B1 for the signed-in account (PROFILE), both halves.
-  'lib/logic/users_cubit/user_cubit.dart': 11,
+  // Eleven stores (USERS) and B1 for the signed-in account (PROFILE), both halves.
+  'lib/logic/users_cubit/user_cubit.dart': 12,
   // Three stores each, and two (LISTINGS, PROPERTIES AND ADS), both halves.
   'lib/logic/listings_cubit/listings_cubit.dart': 3,
   'lib/logic/properties_cubit/properties_cubit.dart': 3,
@@ -143,6 +144,7 @@ void main() {
     final Map<String, Object> chosen = cubit.chosenStores;
     _expectStores(chosen, <String, Matcher>{
       'contractorsReads': isA<ContractorsApi>(),
+      'ideasReads': isA<IdeasApi>(),
       'photoUploads': isA<ApiPhotoUploads>(),
       'requestsWrites': isA<RequestsWritesApi>(),
       'requestsOwner': isA<RequestsOwnerApi>(),

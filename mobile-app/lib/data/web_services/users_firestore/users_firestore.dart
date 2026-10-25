@@ -7,6 +7,7 @@ import 'package:real_state/data/api/contractor_quotes.dart';
 import 'package:real_state/data/api/customer_quotes.dart';
 import 'package:real_state/data/api/quote_negotiation.dart';
 import 'package:real_state/data/api/contractors_reads.dart';
+import 'package:real_state/data/api/ideas_reads.dart';
 import 'package:real_state/data/api/requests_owner.dart';
 import 'package:real_state/data/api/requests_reads.dart';
 import 'package:real_state/data/api/requests_writes.dart';
@@ -24,6 +25,7 @@ import '../../models/comment_model.dart';
 import '../../models/company_model.dart';
 import '../../models/good_model.dart';
 import '../../models/hire_record.dart';
+import '../../models/idea_model.dart';
 import '../../models/rate__model.dart';
 
 /// Pagination position for one specific query shape.
@@ -89,7 +91,7 @@ Query _whereLocation(Query query, String? location) {
   return query.where('location', whereIn: values);
 }
 
-class UsersFirestore implements ContractorsReads, RequestsWrites, RequestsOwnerReads, RequestsReads, ContractorQuotes, CustomerQuotes, QuoteNegotiation {
+class UsersFirestore implements ContractorsReads, IdeasReads, RequestsWrites, RequestsOwnerReads, RequestsReads, ContractorQuotes, CustomerQuotes, QuoteNegotiation {
   UsersFirestore({FirebaseFirestore? firestore}) : _injectedDb = firestore;
 
   final FirebaseFirestore? _injectedDb;
@@ -365,6 +367,17 @@ class UsersFirestore implements ContractorsReads, RequestsWrites, RequestsOwnerR
         return query.orderBy('date', descending: true);
       },
     );
+  }
+
+  /// The seam's gallery: a page of contractors, flattened into their
+  /// photographs by [IdeaPhoto.fromContractor] — the projection the cubit made
+  /// itself before the seam, moved here unchanged.
+  @override
+  Future<IdeasPage> paginateIdeas({bool? reset, String? trade, String? city}) async {
+    final QueryPage page = await paginateIdeaContractors(reset: reset, service: trade, location: city);
+    return IdeasPage(<IdeaPhoto>[
+      for (final PageRow row in page.wellFormed) ...IdeaPhoto.fromContractor(UserModel.fromJson(row.data)),
+    ], exhausted: page.exhausted);
   }
 
   Future<QueryPage> paginateAllGoods(

@@ -10,8 +10,8 @@ import 'page.dart';
 /// whichever store answers. `UsersFirestore` implements it today;
 /// `ContractorsApi` against C1; a build chooses by `ApiConfig.enabled`.
 /// The directory feed (54b), the profile and its reviews (54c) are behind
-/// this seam; the ideas floor is its own batch, and every write stays on
-/// `UsersFirestore` until the write flip.
+/// this seam; the ideas gallery has its own (`ideas_reads.dart`), and every
+/// write stays on `UsersFirestore` until the write flip.
 ///
 /// WHERE THE TWO IMPLEMENTATIONS DIFFER, ON PURPOSE (the list a fourth joins):
 ///   1. a card from the API carries NO phone (the directory withholds it by
@@ -26,10 +26,15 @@ import 'page.dart';
 ///      (no composite index); the API applies them. The API is the intended
 ///      behaviour; the Firestore one is the index's limit.
 ///   4. a profile's ADDRESS (54c): Firestore is keyed by the phone, the API
-///      by the uuid or the slug (a phone address is a 301 the client follows);
-///      the caller hands whichever the model carries — `phone` first, else
-///      `apiId`, else `slug` — and both answer `null` for an account that is
-///      not there (Firestore's StateError is caught into that).
+///      by the uuid or the slug; a phone only as a migrated account's legacy
+///      address (a 301 the client follows), which an account made on the API
+///      does not have — so a phone is a 404 there. The caller hands whichever
+///      the model carries: `apiId` first (a profile the API served carries a
+///      phone beside its id), else `phone`, else `slug` (`EachWorkerPage`);
+///      a gallery photograph from C7
+///      carries the slug and no phone (`IdeaPhoto.contractorAddress`). Both
+///      answer `null` for an account that is not there (Firestore's
+///      StateError is caught into that).
 ///   5. a review from the API carries NO rater phone and no project date
 ///      (by design: the rater is a name only); the review's report menu and
 ///      the reply-notification target, both keyed by the rater's phone, are

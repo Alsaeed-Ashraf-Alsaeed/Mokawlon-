@@ -1,0 +1,109 @@
+// منصة مقاولون
+// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+import '../../data.dart';
+import '../models/idea_model.dart';
+import '../models/json_parsing.dart';
+import 'api_client.dart';
+import 'ideas_reads.dart';
+import 'places_api.dart';
+import 'trades_api.dart';
+
+/// The gallery over the API (C7, `GET /ideas`), answering the same
+/// [IdeaPhoto]s the Firestore twin projects from contractor documents — so
+/// `UsersCubit.paginateIdeas` changes only its call target.
+///
+/// The cursor lives HERE, per filter shape: the token is the server's
+/// `nextCursor`, carried opaquely, and `exhausted` is its absence.
+class IdeasApi implements IdeasReads {
+  IdeasApi(this._client, this._places, this._trades);
+
+  factory IdeasApi.fromEnvironment() {
+    final ApiClient client = ApiClient.fromEnvironment();
+    return IdeasApi(client, PlacesApi(client), TradesApi(client));
+  }
+
+  final ApiClient _client;
+  final PlacesApi _places;
+  final TradesApi _trades;
+
+  /// C7's own default page.
+  static const int pageSize = 24;
+
+  final Map<String, _Position> _positions = <String, _Position>{};
+
+  @override
+  Future<IdeasPage> paginateIdeas({bool? reset, String? trade, String? city}) async {
+    final _Position position = _positions.putIfAbsent('ideas|$trade|$city', () => _Position());
+    if (reset == true) position.reset();
+    if (position.exhausted) return IdeasPage.end;
+
+    final PlaceNames names = await _places.catalogue();
+    final TradeNames trades = await _trades.catalogue();
+    // The pickers' words → the API's ids. An unknown word matches nothing.
+    final String place = AllCities.placeOrNull(city ?? '') ?? '';
+    final int? cityId = place.isEmpty ? null : names.cityId(place);
+    if (place.isNotEmpty && cityId == null) { position.exhausted = true; return IdeasPage.end; }
+    final String label = (trade ?? '').trim();
+    final int? tradeId = label.isEmpty ? null : trades.idOf(label);
+    if (label.isNotEmpty && tradeId == null) { position.exhausted = true; return IdeasPage.end; }
+
+    final Map<String, dynamic> json = await _client.getJson('/ideas', query: <String, Object?>{
+      if (tradeId != null) 'trade': '$tradeId',
+      if (cityId != null) 'city': '$cityId',
+      if (position.cursor != null) 'cursor': position.cursor,
+      'limit': '$pageSize',
+    });
+    final List<dynamic> items = json['items'] is List ? json['items'] as List : const <dynamic>[];
+    final dynamic next = json['nextCursor'];
+    position.cursor = next is String && next.isNotEmpty ? next : null;
+    position.exhausted = position.cursor == null;
+    final List<IdeaPhoto> photos = <IdeaPhoto>[];
+    for (final dynamic item in items) {
+      if (item is! Map) continue;
+      final IdeaPhoto? photo = ideaPhotoFromApi(Map<String, dynamic>.from(item), names, trades);
+      if (photo != null) photos.add(photo);
+    }
+    return IdeasPage(photos, exhausted: position.exhausted);
+  }
+}
+
+/// A C7 item → the [IdeaPhoto] the grid draws, or null for one it cannot
+/// (no id, or no picture: a tile with nothing in it is worse than one fewer,
+/// which is the Firestore twin's rule too).
+///   id → portfolioId · imageUrl, title, note as they are · contractorSlug →
+///   contractorSlug (the profile's address, C2) · contractorName,
+///   contractorImageUrl as they are · contractorVerified as is · cityId →
+///   contractorLocation (the city's name; the photograph's own, else its
+///   contractor's) · tradeIds → trades (labels from the catalogue; an unknown
+///   id is no chip) · createdAt → date. The contractor's phone is NOT on the
+///   wire, by design, and stays '' — a stray one is not trusted.
+IdeaPhoto? ideaPhotoFromApi(Map<String, dynamic> a, PlaceNames names, TradeNames trades) {
+  final String id = asString(a['id']);
+  final String imageUrl = asString(a['imageUrl']);
+  if (id.isEmpty || imageUrl.trim().isEmpty) return null;
+  final List<dynamic> tradeIds = a['tradeIds'] is List ? a['tradeIds'] as List : const <dynamic>[];
+  return IdeaPhoto(
+    imageUrl: imageUrl,
+    title: asString(a['title']),
+    note: asString(a['note']),
+    contractorPhone: '',
+    contractorName: asString(a['contractorName']),
+    contractorImageUrl: asString(a['contractorImageUrl']),
+    contractorLocation: names.cityName(a['cityId']),
+    contractorVerified: a['contractorVerified'] == true,
+    trades: tradeIds.map(trades.label).where((String l) => l.isNotEmpty).toList(),
+    date: asString(a['createdAt']),
+    contractorSlug: asString(a['contractorSlug']),
+    portfolioId: id,
+  );
+}
+
+class _Position {
+  String? cursor;
+  bool exhausted = false;
+  void reset() {
+    cursor = null;
+    exhausted = false;
+  }
+}

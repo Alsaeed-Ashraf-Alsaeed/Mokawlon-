@@ -59,6 +59,7 @@ void main() {
     final UsersCubit cubit = UsersCubit(notificationsFirestore: _Bell());
     _expectStores(cubit.chosenStores, <String, Matcher>{
       'contractorsReads': same(cubit.usersFirestore),
+      'ideasReads': same(cubit.usersFirestore),
       'photoUploads': isA<FirebasePhotoUploads>(),
       'requestsWrites': same(cubit.usersFirestore),
       'requestsOwner': same(cubit.usersFirestore),

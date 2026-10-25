@@ -66,6 +66,8 @@ class IdeaPhoto {
     this.contractorVerified = false,
     this.trades = const <String>[],
     this.date = '',
+    this.contractorSlug = '',
+    this.portfolioId = '',
   });
 
   /// Full-size download URL, so `RemoteImage` can walk the resolution ladder
@@ -99,6 +101,22 @@ class IdeaPhoto {
   /// When the project was published. Used only for ordering inside one
   /// contractor's contribution to the feed.
   final String date;
+
+  /// The contractor's address on the API (C2), carried by a photograph the API
+  /// served — which carries no phone. '' on a Firestore projection, whose
+  /// address is [contractorPhone].
+  final String contractorSlug;
+
+  /// The photograph's own row on the API (C7's `id`); '' on a Firestore
+  /// projection, where a photograph has no document of its own. Not [id]:
+  /// that is what a saved copy is keyed by, on both builds.
+  final String portfolioId;
+
+  /// What the profile is opened by: the slug where the API served this
+  /// photograph, else the phone — the address each store answers to
+  /// (`contractors_reads.dart`, item 4).
+  String get contractorAddress =>
+      contractorSlug.trim().isNotEmpty ? contractorSlug.trim() : contractorPhone.trim();
 
   /// Stable identity for one photo, across sessions and devices.
   ///
@@ -193,6 +211,10 @@ class IdeaPhoto {
         'contractorVerified': contractorVerified,
         'trades': trades,
         'date': date,
+        // Only where the API served the photograph, so a book the Firestore
+        // build saves is written exactly as it was before these existed.
+        if (contractorSlug.isNotEmpty) 'contractorSlug': contractorSlug,
+        if (portfolioId.isNotEmpty) 'portfolioId': portfolioId,
       };
 
   factory IdeaPhoto.fromJson(Map<dynamic, dynamic> e) => IdeaPhoto(
@@ -209,6 +231,8 @@ class IdeaPhoto {
             .where((String t) => t.trim().isNotEmpty)
             .toList(),
         date: asString(e['date']),
+        contractorSlug: asString(e['contractorSlug']),
+        portfolioId: asString(e['portfolioId']),
       );
 
   /// Every portfolio photo one contractor has published, newest project first.

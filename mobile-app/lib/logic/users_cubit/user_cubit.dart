@@ -9,6 +9,8 @@ import 'package:real_state/data/api/me_api.dart';
 import 'package:real_state/data/api/secure_token_store.dart';
 import 'package:real_state/data/api/contractors_api.dart';
 import 'package:real_state/data/api/contractors_reads.dart';
+import 'package:real_state/data/api/ideas_api.dart';
+import 'package:real_state/data/api/ideas_reads.dart';
 import 'package:real_state/data/api/contractor_quotes.dart';
 import 'package:real_state/data/api/customer_quotes.dart';
 import 'package:real_state/data/api/quote_negotiation.dart';
@@ -75,6 +77,12 @@ class UsersCubit extends Cubit<UserStates> {
   ContractorsReads? _readsChosen;
   ContractorsReads get _reads => _readsChosen ??=
       contractorsReads ?? (ApiConfig.enabled ? ContractorsApi.fromEnvironment() : usersFirestore);
+
+  /// The ideas gallery (C7 on the API build), chosen as the directory is.
+  IdeasReads? ideasReads;
+  IdeasReads? _ideasChosen;
+  IdeasReads get _ideas => _ideasChosen ??=
+      ideasReads ?? (ApiConfig.enabled ? IdeasApi.fromEnvironment() : usersFirestore);
   UserModel? currentUserModel;
   Storage storage = Storage();
 
@@ -248,6 +256,7 @@ class UsersCubit extends Cubit<UserStates> {
   @visibleForTesting
   Map<String, Object> get chosenStores => <String, Object>{
         'contractorsReads': _reads,
+        'ideasReads': _ideas,
         'photoUploads': _uploads,
         'requestsWrites': _requests,
         'requestsOwner': _mine,
@@ -698,9 +707,11 @@ class UsersCubit extends Cubit<UserStates> {
   // does not yet know which contractor they want — which is every customer at
   // the start — never saw a single one of them.
   //
-  // This walks contractor documents and flattens their `projects` arrays into
-  // one photo feed. It is the cheapest list in the app per item shown: one
-  // billed document yields as many tiles as that contractor has published work.
+  // On the Firestore build this walks contractor documents and flattens their
+  // `projects` arrays into one photo feed. It is the cheapest list in the app
+  // per item shown: one billed document yields as many tiles as that
+  // contractor has published work. On the API build it pages C7, a photograph
+  // a row. Which, and where the two differ, is [IdeasReads]'s.
   // ===========================================================================
 
   List<IdeaPhoto> ideas = <IdeaPhoto>[];
@@ -817,23 +828,18 @@ class UsersCubit extends Cubit<UserStates> {
         for (int round = 0;
             round < _ideasMaxRoundsPerCall && added < wanted;
             round++) {
-          final QueryPage page = await usersFirestore.paginateIdeaContractors(
+          final IdeasPage page = await _ideas.paginateIdeas(
             reset: isFirstRound,
-            service: wantedTrade,
-            location: wantedCity,
+            trade: wantedTrade,
+            city: wantedCity,
           );
           isFirstRound = false;
 
-          for (final PageRow row in page.wellFormed) {
-            final UserModel contractor = UserModel.fromJson(row.data);
-            if (BlockedUsers.instance.contains(contractor.phone)) continue;
-
-            for (final IdeaPhoto photo
-                in IdeaPhoto.fromContractor(contractor)) {
-              if (!seen.add(photo.id)) continue;
-              ideas.add(photo);
-              added++;
-            }
+          for (final IdeaPhoto photo in page.photos) {
+            if (BlockedUsers.instance.contains(photo.contractorPhone)) continue;
+            if (!seen.add(photo.id)) continue;
+            ideas.add(photo);
+            added++;
           }
 
           // Checked after the rows are taken, so the last page's contents are
