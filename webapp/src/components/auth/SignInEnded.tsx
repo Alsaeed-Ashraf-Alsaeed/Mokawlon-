@@ -16,7 +16,14 @@
  * refused refresh is told nothing, and a second tab whose cookies another tab's refusal cleared is told too (its own
  * refusal is token_invalid). A sign-out the person chose tells no end in the tab that chose it; another tab drawn
  * holding the mark meets no cookie at its next refresh and is told token_invalid's sentence, which is true there (the
- * app has no second tab). The sentence goes with the next page.
+ * app has no second tab). The sentence goes with the next page, and so does one whose table arrives after the page
+ * changed: it was this page's end, and the next page holds no sign-in to have ended. "Changed" is counted by visit, not
+ * by path: a person who leaves and comes back to the same listing before the table lands is on a page drawn after the
+ * end, with no sign-in on it, and a path compared would match again (the N4/N5 review's R2).
+ *
+ * The status is in an API build's page from its first paint, empty, and the sentence fills it: a live region is
+ * announced when what it holds changes, and one inserted already holding its text often is not (screen readers differ).
+ * Empty, it draws nothing.
  *
  * A reader of the mark that is not a gate: it reads it when a page is drawn, to know whether there was a sign-in to end.
  */
@@ -29,8 +36,11 @@ export function SignInEnded() {
   const pathname = usePathname();
   const [said, setSaid] = useState<string | null>(null);
   const held = useRef(false);
+  /** Every page drawn is a new visit; the end's table is said only on the visit that was told it. */
+  const visit = useRef(0);
   useEffect(() => {
     if (builtSignIn !== "api") return;
+    visit.current += 1;
     held.current = holdsSignIn(document.cookie);
     setSaid(null);
   }, [pathname]);
@@ -39,15 +49,23 @@ export function SignInEnded() {
     return onSignInEnded((code) => {
       if (!held.current) return;
       held.current = false;
+      const endedOn = visit.current;
       // The sentences load only when there is one to say: they come with the whole of the sign-in table, and every page
       // carries this component.
-      void import("@/lib/api/messages").then((m) => setSaid(m.SIGN_IN_MESSAGES[code] ?? m.SIGN_IN_MESSAGES.session_revoked));
+      void import("@/lib/api/messages").then((m) => {
+        if (visit.current !== endedOn) return;
+        setSaid(m.SIGN_IN_MESSAGES[code] ?? m.SIGN_IN_MESSAGES.session_revoked);
+      });
     });
   }, []);
-  if (!said) return null;
+  if (builtSignIn !== "api") return null;
   return (
-    <div role="status" className="border-b border-line bg-tint">
-      <p className="mx-auto max-w-wide px-5 py-2 text-sm font-semibold text-ink sm:px-8 lg:px-10">{said}</p>
+    <div role="status">
+      {said ? (
+        <div className="border-b border-line bg-tint">
+          <p className="mx-auto max-w-wide px-5 py-2 text-sm font-semibold text-ink sm:px-8 lg:px-10">{said}</p>
+        </div>
+      ) : null}
     </div>
   );
 }
