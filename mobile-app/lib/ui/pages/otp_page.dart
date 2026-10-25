@@ -361,7 +361,9 @@ class _OtpPageState extends State<OtpPage> {
       case OtpResult.success:
         break;
       case OtpResult.wrongCode:
-        showAlertToast('الكود الذي أدخلته خاطئ', context);
+        // The API build's A2 says how many tries are left, and the sentence
+        // says it too, as the site's does; the Firestore build's has no count.
+        showAlertToast(authCubit.lastWrongCode != null ? apiMessage(authCubit.lastWrongCode!) : 'الكود الذي أدخلته خاطئ', context);
         return;
       case OtpResult.networkError:
         showAlertToast(

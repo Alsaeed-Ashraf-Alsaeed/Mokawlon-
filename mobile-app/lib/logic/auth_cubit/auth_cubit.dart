@@ -94,6 +94,11 @@ class AuthCubit extends Cubit<AuthStates> {
   /// ticket [completeApiSignUp] spends.
   VerifyOutcome? lastVerify;
 
+  /// A2's refusal behind the last [OtpResult.wrongCode] on the API build: it
+  /// carries the tries the code has left, which the code page says, as the
+  /// site does. Never set on the Firestore build, whose challenge counts none.
+  ApiException? lastWrongCode;
+
   /// The phone the API says is signed in, once B1 answered; the screens store
   /// THIS, not the typed number (the API's own spelling of it).
   String? signedInPhone;
@@ -193,6 +198,7 @@ class AuthCubit extends Cubit<AuthStates> {
       switch (e.code) {
         case 'wrong_code':
         case 'invalid_code':
+          lastWrongCode = e;
           return OtpResult.wrongCode;
         case 'expired':
           _otp.clearCooldown();

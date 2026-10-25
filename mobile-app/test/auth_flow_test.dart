@@ -177,6 +177,7 @@ void main() {
         : _refuse(400, 'expired'));
     final AuthCubit c = s.cubit();
     expect(await c.verifyCode('000000', phone: _phone), OtpResult.wrongCode);
+    expect(c.lastWrongCode?.attemptsRemaining, 3, reason: 'the count A2 sent is kept for the page to say');
     expect(await c.verifyCode('111111', phone: _phone), OtpResult.expired);
     await expectLater(c.completeApiSignUp(name: 'x', role: 'customer'), throwsA(isA<ApiException>().having((ApiException e) => e.code, 'code', 'signup_token_invalid')));
     expect(c.describeApiError(const ApiException(429, 'cooldown', extra: <String, dynamic>{'retryAfterSeconds': 30})), contains('30'));
@@ -213,6 +214,31 @@ void main() {
     expect(s.calls(), <String>['POST /api/v1/auth/otp/verify']);
     expect(find.text('هذا الحساب غير متاح'), findsOneWidget);
     expect(find.text('تعذر التحقق من الكود حالياً، برجاء المحاولة بعد قليل'), findsNothing);
+    await t.pumpWidget(const SizedBox());
+    await t.pump(const Duration(seconds: 5));
+    await c.close();
+  });
+
+  testWidgets('the code page says how many tries a wrong code left, as the site does — it said only «الكود الذي أدخلته خاطئ»', (WidgetTester t) async {
+    final _Server s = _Server((http.Request req) => req.url.path.endsWith('/auth/otp/verify')
+        ? _refuse(400, 'wrong_code', <String, dynamic>{'attemptsRemaining': 3})
+        : _refuse(404, 'not_found'));
+    final AuthCubit c = s.cubit();
+    t.view.physicalSize = const Size(1200, 2400);
+    t.view.devicePixelRatio = 3;
+    addTearDown(t.view.reset);
+    await t.pumpWidget(ScreenUtilInit(
+      designSize: const Size(400, 800),
+      builder: (BuildContext context, Widget? _) => MaterialApp(
+        home: BlocProvider<AuthCubit>.value(value: c, child: const OtpPage(phone: _phone, wasExisted: true)),
+      ),
+    ));
+    await t.pump();
+    await t.enterText(find.byType(TextField), '000000');
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 500));
+    expect(s.calls(), <String>['POST /api/v1/auth/otp/verify']);
+    expect(find.text('الكود الذي أدخلته خاطئ، تبقّت لك 3 محاولات'), findsOneWidget);
     await t.pumpWidget(const SizedBox());
     await t.pump(const Duration(seconds: 5));
     await c.close();
