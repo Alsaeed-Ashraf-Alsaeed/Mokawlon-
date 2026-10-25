@@ -23,6 +23,11 @@ enum OtpResult {
   /// working connection they will retry until the attempt cap burns the code.
   serverError,
 
+  /// The API build: the code was right, and A2 refused the number's account —
+  /// deleted or suspended (`account_unavailable`). No retry changes that, so
+  /// it is not a [serverError], whose sentence asks for one.
+  accountUnavailable,
+
   /// The verification server could not be reached.
   ///
   /// Only ever produced by the server-backed path in `AuthCubit`; the local

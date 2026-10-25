@@ -9,6 +9,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:real_state/data/arabic_text.dart';
+import 'package:real_state/data/api/api_client.dart';
+import 'package:real_state/data/api/api_messages.dart';
 import 'package:real_state/ui/widgets/auth/auth_widgets.dart';
 import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/logic/auth_cubit/auth_cubit.dart';
@@ -369,6 +371,11 @@ class _OtpPageState extends State<OtpPage> {
       case OtpResult.serverError:
         showAlertToast(
             'تعذر التحقق من الكود حالياً، برجاء المحاولة بعد قليل', context);
+        return;
+      case OtpResult.accountUnavailable:
+        // The API's own sentence, as the site words the same refusal: a deleted
+        // or suspended account is not a passing fault to try again shortly.
+        showAlertToast(apiMessage(const ApiException(403, 'account_unavailable')), context);
         return;
       case OtpResult.expired:
         // Names the button that fixes it. On the SMS route this is also what a

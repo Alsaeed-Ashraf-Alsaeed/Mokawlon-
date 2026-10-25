@@ -6,6 +6,9 @@
 // Phone-shaped fixtures are declared in backend/etl/fixtures/known-numbers.txt.
 import 'dart:convert';
 
+import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -19,6 +22,7 @@ import 'package:real_state/data/api/trades_api.dart';
 import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/data/privacy_policy.dart' show privacyPolicyVersion;
 import 'package:real_state/logic/auth_cubit/auth_cubit.dart';
+import 'package:real_state/ui/pages/otp_page.dart';
 
 const String _phone = '+966552180149';
 const Map<String, String> _json = <String, String>{'content-type': 'application/json; charset=utf-8'};
@@ -177,6 +181,40 @@ void main() {
     await expectLater(c.completeApiSignUp(name: 'x', role: 'customer'), throwsA(isA<ApiException>().having((ApiException e) => e.code, 'code', 'signup_token_invalid')));
     expect(c.describeApiError(const ApiException(429, 'cooldown', extra: <String, dynamic>{'retryAfterSeconds': 30})), contains('30'));
     expect(c.describeApiError(Exception('x')), isNotEmpty);
+    await c.close();
+  });
+
+  test('a deleted or suspended account (A2\'s account_unavailable) is its own outcome — not a server fault to retry; a 503 still is one', () async {
+    final _Server s = _Server((http.Request req) => (jsonDecode(req.body) as Map)['code'] == '123456'
+        ? _refuse(403, 'account_unavailable')
+        : _refuse(503, 'unavailable'));
+    final AuthCubit c = s.cubit();
+    expect(await c.verifyCode('123456', phone: _phone), OtpResult.accountUnavailable);
+    expect(await c.verifyCode('654321', phone: _phone), OtpResult.serverError);
+    await c.close();
+  });
+
+  testWidgets('the code page tells a deleted or suspended account «هذا الحساب غير متاح» — it said «تعذر التحقق من الكود حالياً، برجاء المحاولة بعد قليل»', (WidgetTester t) async {
+    final _Server s = _Server((http.Request req) => req.url.path.endsWith('/auth/otp/verify') ? _refuse(403, 'account_unavailable') : _refuse(404, 'not_found'));
+    final AuthCubit c = s.cubit();
+    t.view.physicalSize = const Size(1200, 2400);
+    t.view.devicePixelRatio = 3;
+    addTearDown(t.view.reset);
+    await t.pumpWidget(ScreenUtilInit(
+      designSize: const Size(400, 800),
+      builder: (BuildContext context, Widget? _) => MaterialApp(
+        home: BlocProvider<AuthCubit>.value(value: c, child: const OtpPage(phone: _phone, wasExisted: true)),
+      ),
+    ));
+    await t.pump();
+    await t.enterText(find.byType(TextField), '123456');
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 500));
+    expect(s.calls(), <String>['POST /api/v1/auth/otp/verify']);
+    expect(find.text('هذا الحساب غير متاح'), findsOneWidget);
+    expect(find.text('تعذر التحقق من الكود حالياً، برجاء المحاولة بعد قليل'), findsNothing);
+    await t.pumpWidget(const SizedBox());
+    await t.pump(const Duration(seconds: 5));
     await c.close();
   });
 }

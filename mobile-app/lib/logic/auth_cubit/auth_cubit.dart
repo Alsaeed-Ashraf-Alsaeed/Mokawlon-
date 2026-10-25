@@ -202,6 +202,8 @@ class AuthCubit extends Cubit<AuthStates> {
           return OtpResult.tooManyAttempts;
         case 'no_pending_code':
           return OtpResult.noPendingCode;
+        case 'account_unavailable':
+          return OtpResult.accountUnavailable;
         case 'network':
           return OtpResult.networkError;
         default:
