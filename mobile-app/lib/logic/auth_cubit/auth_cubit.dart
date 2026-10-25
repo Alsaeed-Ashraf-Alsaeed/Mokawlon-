@@ -419,6 +419,21 @@ class AuthCubit extends Cubit<AuthStates> {
     final int wait = secondsUntilResend();
     if (wait > 0) return 'برجاء الانتظار $wait ثانية قبل طلب كود جديد';
 
+    // A1 over the API, as [verifyPhoneNumber2] asks for the first code. This
+    // used to call the Firebase function on every build, so on the API build a
+    // resend asked the old backend for a code the new one would then check.
+    _armApi();
+    if (apiSignIn) {
+      try {
+        await authApi!.requestOtp(phone, channel: channel);
+      } catch (e) {
+        return describeApiError(e);
+      }
+      _sms.reset();
+      _otp.noteSent(phone: phone);
+      return null;
+    }
+
     final OtpApiResult result =
         await OtpApi.requestOtp(phone, channel: channel);
     if (!result.success) return result.message;

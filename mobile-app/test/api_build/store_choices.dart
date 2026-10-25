@@ -251,6 +251,51 @@ void main() {
     await _closePage(t, cubit);
   });
 
+  test('SIGN-IN: a resend asks A1 for a new code — it called the old backend\'s function on every build', () async {
+    final List<http.Request> sent = <http.Request>[];
+    AuthApi a1(int status, Map<String, Object?> body) => AuthApi(ApiClient(
+          baseUrl: ApiConfig.baseUrl,
+          client: MockClient((http.Request request) async {
+            sent.add(request);
+            return http.Response(jsonEncode(body), status, headers: <String, String>{'content-type': 'application/json'});
+          }),
+        ));
+    // Whatever goes out through the top-level client — where the Firebase function's `OtpApi` posts — is caught here
+    // and answered 599, so a resend that went back to the function is red on its host, by this test's own instrument,
+    // and never reaches the network. Without it the only guard was the binding's mock HTTP, which main() installs on
+    // its first line: it answered for the test, and nothing in the test said the request went to the function
+    // (rev2's P6-1).
+    final List<http.Request> stray = <http.Request>[];
+    Future<T> caught<T>(Future<T> Function() body) => http.runWithClient(body, () => MockClient((http.Request request) async {
+          stray.add(request);
+          return http.Response('', 599);
+        }));
+    final AuthCubit cubit = AuthCubit(notificationsFirestore: _Bell())..authApi = a1(200, <String, Object?>{'expiresInSeconds': 300});
+    final String? first = await caught(() => cubit.resendCodeTo(_phone));
+    expect(stray.map((http.Request r) => r.url.host), isEmpty, reason: 'the resend went to the Firebase function');
+    expect(first, isNull, reason: 'a code is on its way');
+    expect(<Object?>[sent.single.method, '${sent.single.url}', jsonDecode(sent.single.body)],
+        <Object?>['POST', '${ApiConfig.baseUrl}/auth/otp/request', <String, Object?>{'phone': _phone, 'channel': 'whatsapp'}]);
+    expect(cubit.secondsUntilResend(), isPositive, reason: 'the countdown starts on a code that was sent');
+    // A refusal is the API's own sentence for its code, and starts no countdown.
+    sent.clear();
+    final AuthCubit refused = AuthCubit(notificationsFirestore: _Bell())
+      ..authApi = a1(429, <String, Object?>{'error': <String, Object?>{'code': 'cooldown', 'retryAfterSeconds': 42}});
+    expect(await caught(() => refused.resendCodeTo(_phone)), 'برجاء الانتظار 42 ثانية قبل طلب كود جديد');
+    expect(<Object?>[sent.length, refused.secondsUntilResend()], <Object?>[1, 0]);
+    // The channel the screen chose goes with it — SMS, which A1 refuses by name until a Saudi vendor exists.
+    sent.clear();
+    final AuthCubit sms = AuthCubit(notificationsFirestore: _Bell())
+      ..channel = 'sms'
+      ..authApi = a1(503, <String, Object?>{'error': <String, Object?>{'code': 'channel_unavailable', 'reason': 'sms'}});
+    expect(await caught(() => sms.resendCodeTo(_phone)), 'الرسائل النصية غير متاحة حالياً، اختر واتساب');
+    expect(jsonDecode(sent.single.body), <String, Object?>{'phone': _phone, 'channel': 'sms'});
+    expect(stray, isEmpty, reason: 'a refusal went on to the Firebase function');
+    await cubit.close();
+    await refused.close();
+    await sms.close();
+  });
+
   test('VERSION GATE: the launch check reads S1, unsigned — not Firestore\'s document, which this build cannot read', () async {
     expect(AppVersionGate.chooseSource(), isA<ApiAppVersionSource>());
     final List<http.Request> sent = <http.Request>[];

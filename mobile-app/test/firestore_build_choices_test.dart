@@ -12,7 +12,11 @@
 // Each half checks its own build first, so a run that got the wrong one is red rather than green
 // about the other build's stores.
 
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:real_state/data/api/api_config.dart';
 import 'package:real_state/data/api/photo_uploads.dart';
 import 'package:real_state/data/models/company_model.dart';
@@ -139,6 +143,24 @@ void main() {
     cubit.usersFirestore = users;
     expect(<bool>[await cubit.accountAssumedBeforeCode(_phone), await cubit.numberTakenBeforeCode(_phone)], <bool>[false, false]);
     expect(users.asked, <String>['checkUserExistance $_phone', 'checkUserExistance $_phone']);
+    await cubit.close();
+  });
+
+  test('SIGN-IN: a resend asks the Firebase function for the code, and builds no API client', () async {
+    // The function's answer is given here, so no request leaves the run.
+    final List<http.Request> sent = <http.Request>[];
+    final AuthCubit cubit = AuthCubit(notificationsFirestore: _Bell());
+    final String? error = await http.runWithClient(
+      () => cubit.resendCodeTo(_phone),
+      () => MockClient((http.Request request) async {
+        sent.add(request);
+        return http.Response(jsonEncode(<String, Object?>{'success': true, 'mode': 'code'}), 200);
+      }),
+    );
+    expect(error, isNull, reason: 'a code is on its way');
+    expect(<Object?>[sent.single.url.host, sent.single.url.path, jsonDecode(sent.single.body)],
+        <Object?>['us-central1-mokawlon-2c4da.cloudfunctions.net', '/requestOtp', <String, Object?>{'phone': _phone, 'channel': 'whatsapp'}]);
+    expect(<Object?>[cubit.authApi, cubit.meApi, cubit.placesApi, cubit.tradesApi], <Object?>[null, null, null, null]);
     await cubit.close();
   });
 
