@@ -658,11 +658,11 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
   // ---------------------------------------------------------------- the نفاذ gate
   //
   // Whether publishing a property needs the badge, for the app's API build: it
-  // words the composer, the verification screen and the profile tab's banner by
-  // it, as it read Firebase's `/config/nafath`, which `firestore.rules` lets
-  // every reader see. It only words screens — `trg_property_nafath` decides, on
-  // the write. The site needs no route: where its pages run on the new backend
-  // they call `nafathGate` in-process.
+  // words the composer, the verification screen, the profile tab's banner and
+  // the prompt after sign-in by it, as it read Firebase's `/config/nafath`, which
+  // `firestore.rules` lets every reader see. It only words screens —
+  // `trg_property_nafath` decides, on the write. The site needs no route: where
+  // its pages run on the new backend they call `nafathGate` in-process.
   //
   // Unsigned, as S1: it names nobody, and a switch that is the same for everyone
   // does not belong in B1's per-account answer. NOT for the build gate's

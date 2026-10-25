@@ -545,15 +545,18 @@ void main() {
   });
 
   test('NAFATH START: the screen starts through NafathStart — only its Firestore half names the function', () {
-    final RegExp call = RegExp(r'\.startNafath\(');
+    // By the name, not a call's spelling: a tear-off (`.startNafath` passed on, no parenthesis) reaches it too.
+    final RegExp call = RegExp(r'\bstartNafath\b');
     // The control: the scan's pattern finds the call where the Firestore half makes it.
     expect(call.hasMatch(File('lib/data/nafath/nafath_start.dart').readAsStringSync()), isTrue);
-    final List<String> callers = <String>[];
+    final Map<String, int> named = <String, int>{};
     for (final FileSystemEntity entity in Directory('lib').listSync(recursive: true)) {
       if (entity is! File || !entity.path.endsWith('.dart')) continue;
-      if (entity.readAsLinesSync().any((String line) => !line.trimLeft().startsWith('//') && call.hasMatch(line))) callers.add(entity.path);
+      final int n = entity.readAsLinesSync().where((String line) => !line.trimLeft().startsWith('//') && call.hasMatch(line)).length;
+      if (n > 0) named[entity.path] = n;
     }
-    expect(callers, <String>['lib/data/nafath/nafath_start.dart']);
+    // Its declaration, once, where it is defined; and the one call, in the Firestore half.
+    expect(named, <String, int>{'lib/data/nafath/nafath_start.dart': 1, 'lib/data/web_services/functions_api.dart': 1});
   });
 
   test('REVIEW REPLY: the API build answers a review with F3, signed — not the review\'s Firestore document — and F3 tells the reviewer itself', () async {

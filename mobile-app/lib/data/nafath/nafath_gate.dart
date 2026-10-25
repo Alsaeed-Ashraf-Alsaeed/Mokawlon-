@@ -186,7 +186,8 @@ class NafathCopy {
 /// The server's refusal vocabulary, in Arabic.
 ///
 /// The keys are what `nafathStart` puts in its `HttpsError` message and what
-/// `nafathCallback` puts in `?nafath=`. Transcribed rather than imported
+/// `nafathCallback` puts in `?nafath=` — or, on the API build, what
+/// [NafathStart] makes of T1's answer. Transcribed rather than imported
 /// because Dart and the function share no module — the same arrangement
 /// `OtpErrorCode` already has, and `NAFATH_MESSAGE` in `webapp/src/lib/nafath.ts`
 /// is the other copy. Change one, change all three.
