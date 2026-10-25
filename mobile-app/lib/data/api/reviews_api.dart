@@ -85,6 +85,16 @@ class ReviewsApi implements ProjectReviews, ContractorReviews {
     );
   }
 
+  /// F3: the contractor's answer, once, by the review's id as C3 served it. Refused by name —
+  /// `not_found`, `forbidden` (`not_the_subject`), `conflict` (`already_replied`).
+  @override
+  Future<void> replyTo(String reviewId, String reply) async {
+    await _client.postJson('/reviews/${Uri.encodeComponent(reviewId)}/reply', <String, dynamic>{'reply': reply.trim()}, auth: true);
+  }
+
+  @override
+  bool get replyTellsReviewer => true;
+
   Future<Map<String, dynamic>> _file(String account, String projectId, RateModel review) async {
     try {
       return await _client.postJson(_reviewsOf(account), reviewToApi(projectId, review), auth: true);

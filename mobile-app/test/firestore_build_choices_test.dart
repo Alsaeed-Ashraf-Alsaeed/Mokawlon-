@@ -24,6 +24,7 @@ import 'package:real_state/data/nafath/nafath_gate.dart';
 import 'package:real_state/data/nafath/nafath_start.dart';
 import 'package:real_state/data/web_services/users_firestore/app_version_gate.dart';
 import 'package:real_state/data/web_services/users_firestore/contractor_reviews_firestore.dart';
+import 'package:real_state/data/web_services/users_firestore/reviews_firestore.dart';
 import 'package:real_state/data/web_services/users_firestore/favourites_firestore.dart';
 import 'package:real_state/data/web_services/users_firestore/listings_firestore.dart';
 import 'package:real_state/data/web_services/users_firestore/notifications_firestore.dart';
@@ -139,6 +140,17 @@ void main() {
     expect(NafathConfig.chooseSource(), isA<FirestoreNafathGateSource>());
   });
 
+  test('REVIEW REPLY: the Firestore build answers a review on its own document, and leaves the reviewer\'s notice to the page', () async {
+    final _Reviews reviews = _Reviews();
+    final UsersCubit cubit = UsersCubit(notificationsFirestore: _Bell());
+    // The store the build chooses is pinned above (USERS); here it is the one the reply goes through.
+    cubit.contractorReviews = FirestoreContractorReviews(users: cubit.usersFirestore, reviews: reviews, customerPhone: () => '');
+    await cubit.replyToRatingFromCubit(reviewId: '+966552160050|2026-10-01', reply: 'شكرًا');
+    expect(reviews.replied, <String>['+966552160050|2026-10-01 شكرًا']);
+    expect(cubit.replyTellsReviewer, isFalse);
+    await cubit.close();
+  });
+
   test('NAFATH START: the Firestore build starts a verification through the nafathStart function, as it always has', () {
     expect(NafathStart.choose(), isA<FunctionsNafathStart>());
   });
@@ -240,6 +252,14 @@ class _Properties implements PropertiesFirestore {
 class _Ads implements SponsoredAdsFirestore {
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// Records the replies the Firestore build writes, without a Firestore.
+class _Reviews extends ReviewsFirestore {
+  final List<String> replied = <String>[];
+
+  @override
+  Future<void> replyToReview({required String reviewId, required String reply}) async => replied.add('$reviewId $reply');
 }
 
 /// Answers the two questions a signed-in account asks of Firestore on this build, and records

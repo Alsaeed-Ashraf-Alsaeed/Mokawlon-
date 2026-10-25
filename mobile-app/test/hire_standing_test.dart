@@ -124,6 +124,10 @@ class _Failing implements ContractorReviews {
   Future<HireStanding?> standingWith(UserModel contractor) async => throw StateError('offline');
   @override
   Future<RateModel> reviewContractor(UserModel contractor, HireStanding standing, RateModel review) async => review;
+  @override
+  Future<void> replyTo(String reviewId, String reply) async {}
+  @override
+  bool get replyTellsReviewer => false;
 }
 
 class _Bell implements NotificationsFirestore {

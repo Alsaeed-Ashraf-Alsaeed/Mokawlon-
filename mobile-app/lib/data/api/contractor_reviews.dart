@@ -25,6 +25,15 @@ abstract class ContractorReviews {
   /// serve it back. Throws `AlreadyReviewedException` when the store says it is written already;
   /// any other refusal is the store's to raise.
   Future<RateModel> reviewContractor(UserModel contractor, HireStanding standing, RateModel review);
+
+  /// The reviewed contractor's one public answer to the review read as [reviewId]: the review's
+  /// own document on Firestore, F3 on the API. Any refusal is the store's to raise.
+  Future<void> replyTo(String reviewId, String reply);
+
+  /// Whether [replyTo] tells the reviewer itself. F3 does, inside the reply (0271's
+  /// `review_reply`); Firestore leaves it to the page, which sends the notice only when this is
+  /// false — two notices for one reply otherwise.
+  bool get replyTellsReviewer;
 }
 
 /// Where a customer stands with a contractor they hired: the project a review is (or was) filed

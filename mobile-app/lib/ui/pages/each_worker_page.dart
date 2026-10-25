@@ -956,9 +956,10 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
     // exchange somebody is actually waiting on was the one with no delivery.
     //
     // Fire-and-forget, like every other notification here: the reply is already
-    // published, and a failed notice must not report the reply as failed.
+    // published, and a failed notice must not report the reply as failed. Not
+    // where the store told them itself — the API's F3 does, inside the reply.
     final String reviewer = review.rateAdderPhone.trim();
-    if (reviewer.isNotEmpty && reviewer != eachWorker!.phone) {
+    if (!usersCubit.replyTellsReviewer && reviewer.isNotEmpty && reviewer != eachWorker!.phone) {
       notificationsCubit.sendEvent(
         recipientPhone: reviewer,
         event: NotificationEvents.reviewReplied(

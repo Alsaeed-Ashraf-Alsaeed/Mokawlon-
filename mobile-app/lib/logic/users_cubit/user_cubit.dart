@@ -2195,9 +2195,11 @@ class UsersCubit extends Cubit<UserStates> {
   Future<void> replyToRatingFromCubit({
     required String reviewId,
     required String reply,
-  }) async {
-    await reviewsFirestore.replyToReview(reviewId: reviewId, reply: reply);
-  }
+  }) =>
+      _contractorReviews.replyTo(reviewId, reply);
+
+  /// Whether the store that took the reply told the reviewer itself (F3 does).
+  bool get replyTellsReviewer => _contractorReviews.replyTellsReviewer;
 
   /// One page of a contractor's reviews, newest first.
   Future<List<RateModel>> loadReviews(String subjectPhone) {

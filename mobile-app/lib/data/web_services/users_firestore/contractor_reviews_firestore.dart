@@ -28,6 +28,12 @@ class FirestoreContractorReviews implements ContractorReviews {
   bool canAsk(UserModel contractor) => contractor.phone.trim().isNotEmpty;
 
   @override
+  Future<void> replyTo(String reviewId, String reply) => reviews.replyToReview(reviewId: reviewId, reply: reply);
+
+  @override
+  bool get replyTellsReviewer => false;
+
+  @override
   Future<HireStanding?> standingWith(UserModel contractor) async {
     final String me = customerPhone();
     final String them = contractor.phone;

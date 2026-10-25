@@ -556,6 +556,33 @@ void main() {
     expect(callers, <String>['lib/data/nafath/nafath_start.dart']);
   });
 
+  test('REVIEW REPLY: the API build answers a review with F3, signed — not the review\'s Firestore document — and F3 tells the reviewer itself', () async {
+    const String review = '0190c0de-0000-7000-8000-000000000001';
+    final List<String> sent = <String>[];
+    final List<http.Response> answers = <http.Response>[
+      _jsonAnswer(200, <String, Object?>{'repliedAt': '2026-10-25T12:00:00.000Z'}),
+      _jsonAnswer(409, <String, Object?>{'error': <String, Object?>{'code': 'conflict', 'reason': 'already_replied'}}),
+    ];
+    final UsersCubit cubit = UsersCubit(notificationsFirestore: _Bell());
+    // The store the build chooses is pinned above (USERS); here it is the one the reply goes through.
+    cubit.contractorReviews = ReviewsApi(ApiClient(
+      baseUrl: ApiConfig.baseUrl,
+      tokens: _liveSession(),
+      client: MockClient((http.Request request) async {
+        sent.add('${request.method} ${request.url} ${request.headers['authorization']} ${request.body}');
+        return answers.removeAt(0);
+      }),
+    ));
+    await cubit.replyToRatingFromCubit(reviewId: review, reply: '  شكرًا على تقييمك  ');
+    expect(sent, <String>['POST ${ApiConfig.baseUrl}/reviews/$review/reply Bearer acc {"reply":"شكرًا على تقييمك"}']);
+    expect(cubit.replyTellsReviewer, isTrue, reason: 'F3 writes the reviewer\'s notice inside the reply; the page must not send a second');
+    // A refusal is F3's, by name, for the page to report.
+    await expectLater(
+        cubit.replyToRatingFromCubit(reviewId: review, reply: 'مرة ثانية'),
+        throwsA(isA<ApiException>().having((ApiException e) => e.reason, 'reason', 'already_replied')));
+    await cubit.close();
+  });
+
   test('PROFILE: the signed-in account is read by B1, through the client built for it — no users/{phone} document is asked for', () async {
     final UsersCubit cubit = UsersCubit(notificationsFirestore: _Bell());
     final _Users users = _Users();

@@ -19,6 +19,7 @@ import 'package:real_state/data/api/contractor_reviews.dart';
 import 'package:real_state/data/api/contractors_reads.dart';
 import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/data/models/rate__model.dart';
+import 'package:real_state/data/notifications/notification_events.dart';
 import 'package:real_state/data/web_services/users_firestore/notifications_firestore.dart';
 import 'package:real_state/data/web_services/users_firestore/reviews_firestore.dart' show AlreadyReviewedException;
 import 'package:real_state/data/web_services/users_firestore/users_firestore.dart';
@@ -36,12 +37,20 @@ const String _r1 = '01a0c1d2-0000-7000-8000-00000000ee71';
 /// A review store whose address rule the test picks — by account (the API's) or by phone
 /// (Firestore's) — and whose answer it sets.
 class _Stand implements ContractorReviews {
-  _Stand({this.answer, this.byAccount = true, this.refusal});
+  _Stand({this.answer, this.byAccount = true, this.refusal, this.tells = true});
   final HireStanding? answer;
   final bool byAccount;
   final Object? refusal;
+  final bool tells;
   final List<String> asked = <String>[];
   final List<String> filed = <String>[];
+  final List<String> replied = <String>[];
+
+  @override
+  Future<void> replyTo(String reviewId, String reply) async => replied.add('$reviewId $reply');
+
+  @override
+  bool get replyTellsReviewer => tells;
 
   @override
   bool canAsk(UserModel contractor) => byAccount ? contractor.apiId.isNotEmpty : contractor.phone.trim().isNotEmpty;
@@ -94,6 +103,42 @@ class _Customer extends UsersCubit {
   Future<ReviewsPage> loadReviewsPage(String address, {PageCursor? startAfter}) async {
     reviewReads.add(address);
     return ReviewsPage.end;
+  }
+}
+
+/// The contractor on their own profile, with one review of them by [_customer]: a reply is
+/// theirs to write.
+class _Self extends UsersCubit {
+  _Self(_Stand stand) : super(notificationsFirestore: _Bell()) {
+    contractorReviews = stand;
+    currentUserModel = UserModel(
+      name: 'مقاول الاختبار', location: 'الرياض', date: '2026-08-20 10:00:00.000', serial: '', services: <dynamic>[],
+      comments: <dynamic>[], phone: _contractor, stars: '0', wasCustomer: false, jobsDone: <dynamic>[], assessments: <dynamic>[],
+      imageUrl: '', hourlyRate: '', goods: <dynamic>[], projects: <dynamic>[],
+    );
+  }
+
+  @override
+  String get phone => _contractor;
+
+  @override
+  Future<UserModel?> loadProfile(String address) async => null;
+
+  @override
+  Future<ReviewsPage> loadReviewsPage(String address, {PageCursor? startAfter}) async => ReviewsPage(reviews: <RateModel>[
+        RateModel(id: _r1, rateAdderPhone: _customer, date: '2026-10-01 10:00:00.000', rate: 4, raterName: 'عميل', body: 'عمل جيد'),
+      ], cursor: null, exhausted: true);
+}
+
+/// Who the page told, instead of an inbox row written.
+class _Told extends NotificationsCubit {
+  _Told() : super(notificationsFirestore: _Bell(), usersFirestore: UsersFirestore());
+  final List<String> told = <String>[];
+
+  @override
+  Future<bool> sendEvent({required String recipientPhone, required NotificationEvent event}) async {
+    told.add(recipientPhone);
+    return true;
   }
 }
 
@@ -184,6 +229,41 @@ void main() {
     expect(doc.reviewReads, <String>[_contractor]);
     await _drainToasts(tester);
   });
+
+  for (final bool tells in <bool>[true, false]) {
+    testWidgets('A REPLY goes through the store, and the page tells the reviewer only where the store did not — F3 tells them inside the reply (store tells: $tells)', (WidgetTester tester) async {
+      userPhone = _contractor;
+      final _Stand stand = _Stand(tells: tells);
+      final _Told bell = _Told();
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpWidget(BlocProvider<NotificationsCubit>.value(
+        value: bell,
+        child: ScreenUtilInit(
+          designSize: const Size(400, 800),
+          builder: (BuildContext context, Widget? _) => MaterialApp(
+            home: Directionality(
+              textDirection: TextDirection.rtl,
+              child: BlocProvider<UsersCubit>.value(
+                value: _Self(stand),
+                // One review on the profile: the card lists the served page only when its count says there is one.
+                child: EachWorkerPage(worker: UserModel.fromJson(<String, dynamic>{'name': 'مقاول الاختبار', 'phone': _contractor, 'wasCustomer': false, 'ratingCount': 1})),
+              ),
+            ),
+          ),
+        ),
+      ));
+      await _settle(tester);
+      await tester.scrollUntilVisible(find.text('رد على التقييم'), 300, scrollable: find.byType(Scrollable).first);
+      await tester.tap(find.text('رد على التقييم'));
+      await _settle(tester);
+      await tester.enterText(find.descendant(of: find.byType(ReviewReplySheet), matching: find.byType(TextField)), 'شكرًا لك');
+      await tester.tap(find.text('نشر الرد'));
+      await _settle(tester);
+      expect(stand.replied, <String>['$_r1 شكرًا لك'], reason: 'the reply went through the store the build chose');
+      expect(bell.told, tells ? isEmpty : <String>[_customer], reason: tells ? 'a second notice for one reply' : 'the reviewer was never told');
+      await _drainToasts(tester);
+    });
+  }
 
   testWidgets('AN API CARD is asked about by the contractor\'s ACCOUNT, once — not again when the profile arrives — and a DUE review is filed through the store against its project, then said', (WidgetTester tester) async {
     final _Stand stand = _Stand(answer: const HireStanding(project: _r1, reviewDue: true));
