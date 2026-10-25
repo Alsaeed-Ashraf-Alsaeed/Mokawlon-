@@ -4209,6 +4209,34 @@ describe('the indexes are the ones the README promises', () => {
       `SELECT conname, condeferred FROM pg_constraint WHERE contype = 'f' AND condeferrable ORDER BY conname`);
     assert.deepEqual(rows, [{ conname: 'plan_stage_photos_stage_id_fkey', condeferred: false }]);
   });
+  test('the deferrable PRIMARY and UNIQUE keys are exactly the ones decided, each deferred or not as decided', async () => {
+    // A deferrable key is a trap for an upsert on its table: ON CONFLICT ON CONSTRAINT naming it is
+    // refused (55000), and an untargeted ON CONFLICT DO NOTHING is refused the same way at RUN time,
+    // on a row whose conflict lands on that key alone (rev1, measured on 0336's key) — so a new one
+    // is a decision that must be made here, not drift. 0336 made ideabook_items' key deferrable so N3
+    // can move a kept photo to its new ordinal in place; it is INITIALLY IMMEDIATE for the FK's reason
+    // above, and N3 asks for the check again before it releases its savepoint. The UNIQUE keys are
+    // the house pattern for a reorderable list: an ordinal kept unique, deferred to the end so a
+    // reorder may pass two rows through one slot; each list's own migration decided it.
+    const DEFERRED_UNIQUE = [
+      'cities_region_id_ordinal_key', 'complaint_actions_ordinal_key', 'complaint_categories_ordinal_key',
+      'complaint_statuses_ordinal_key', 'contractor_portfolio_account_id_ordinal_key',
+      'contractor_trades_account_id_ordinal_key', 'countries_ordinal_key', 'districts_city_id_ordinal_key',
+      'listing_families_ordinal_key', 'listing_groups_ordinal_key', 'listing_offer_types_ordinal_key',
+      'listing_types_ordinal_key', 'listing_units_ordinal_key', 'offer_groups_ordinal_key',
+      'plan_stages_plan_id_ordinal_key', 'project_families_ordinal_key', 'project_scopes_ordinal_key',
+      'project_types_ordinal_key', 'property_groups_ordinal_key', 'property_offer_types_ordinal_key',
+      'property_types_ordinal_key', 'proposed_stages_application_id_ordinal_key', 'regions_ordinal_key',
+      'report_reasons_ordinal_key', 'report_targets_ordinal_key', 'request_trades_request_id_ordinal_key',
+      'spec_fields_catalogue_owner_key_ordinal_key', 'sponsored_ad_trades_ad_id_ordinal_key', 'trades_ordinal_key',
+    ];
+    const { rows } = await db.query(
+      `SELECT conname, contype, condeferred FROM pg_constraint WHERE contype IN ('p', 'u') AND condeferrable ORDER BY conname`);
+    assert.deepEqual(rows, [
+      { conname: 'ideabook_items_pkey', contype: 'p', condeferred: false },
+      ...DEFERRED_UNIQUE.map((conname) => ({ conname, contype: 'u', condeferred: true })),
+    ].sort((a, b) => (a.conname < b.conname ? -1 : 1)));
+  });
   test('every ordered index ends in a tiebreak, so keyset pages cannot skip', async () => {
     // `ORDER BY posted_at DESC LIMIT n` with two rows sharing a timestamp makes
     // a page boundary that repeats one and drops the other. The id is what

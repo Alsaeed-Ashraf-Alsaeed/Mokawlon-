@@ -1,0 +1,34 @@
+-- منصة مقاولون — a photo a replace keeps in an ideabook keeps its row.
+-- © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+-- المؤلف: السيد بدير
+--
+-- N3 (core's putIdeabook) replaces a book's photos whole, in the order sent, which is the shape both
+-- clients write. It did that by deleting every row of the book and inserting the drafts, so every save
+-- — a rename, one photo added, one taken out — rewrote every photo it kept:
+--   - `saved_at` restamped now(). It is locked against the app role at INSERT as well as UPDATE
+--     (0150's app_lock_cols: a locked column a row can be born with is a lock that only looks closed),
+--     so core could not carry the old value over;
+--   - `legacy_saved_text` and `legacy_date_text`, the migrated savedAt and photo date, dropped;
+--   - `contractor_id` and `portfolio_id`, locked against re-pointing ("would put somebody else's name
+--     under a picture they did not take"), taken again from whatever the draft said;
+--   - `contractor_image_url` and `contractor_location` blanked unless the client sent them back, and N2
+--     did not return them for a client to send. The app draws both from the saved copy
+--     (idea_photo_page.dart).
+--
+-- So a kept photo now keeps its row: core updates its ordinal and the fields the draft names, deletes
+-- the photos the draft leaves out, and inserts only the new ones, and no lock or grant changes. Moving
+-- kept rows to new ordinals one at a time can put two of them on one ordinal for a moment, and the
+-- ordinal is half of the primary key, with a CHECK (1..60) that leaves no spare slot to move through.
+-- So the key becomes DEFERRABLE, INITIALLY IMMEDIATE: every statement still checks it as before, and
+-- only a transaction that asks (`SET CONSTRAINTS ideabook_items_pkey DEFERRED`, N3 alone) checks it at
+-- the end — N3 asks again for IMMEDIATE before it releases its savepoint, so a collision there is still
+-- an error inside it, and the caller's transaction gets its immediate key back (a deferral outlasts
+-- RELEASE; a ROLLBACK TO restores the mode the savepoint began with). Nothing references this key, and
+-- nothing upserts on the table, which a deferrable key makes a trap: `ON CONFLICT ON CONSTRAINT
+-- ideabook_items_pkey` is refused (55000), and an untargeted `ON CONFLICT DO NOTHING` is refused the
+-- same way at run time, on a row whose conflict lands on this key alone — one that also hits UNIQUE
+-- (book_id, image_url) passes, so a test of repeated pictures would not see it. An upsert here names
+-- (book_id, image_url). The ETL inserts rows whole.
+ALTER TABLE ideabook_items DROP CONSTRAINT ideabook_items_pkey;
+ALTER TABLE ideabook_items ADD CONSTRAINT ideabook_items_pkey
+  PRIMARY KEY (book_id, ordinal) DEFERRABLE INITIALLY IMMEDIATE;

@@ -16,7 +16,8 @@ import type { AuthDeps } from '../src/auth-config.ts';
 import { describeRejection } from '../../core/src/errors.ts';
 import { withActor } from '../../core/src/actor.ts';
 import { blockedAccounts, savedIds } from '../../core/src/social.ts';
-import { myIdeabooks } from '../../core/src/ideabooks.ts';
+import { myIdeabooks, putIdeabook } from '../../core/src/ideabooks.ts';
+import type { Tx } from '../../core/src/actor.ts';
 
 const CONN = process.env.DATABASE_URL ?? '';
 const REQUIRED = process.env.MK_DB_OPTIONAL !== '1';
@@ -196,6 +197,125 @@ describe('دفاتر الأفكار (N1–N4)', () => {
       assert.equal((await app.inject({ method: 'DELETE', url: `/api/v1/me/ideabooks/${id}`, headers: me.headers })).statusCode, 204);
       assert.equal((await withActor(pool!, { role: 'user', accountId: me.id, sessionId: await session(me) }, (tx) => myIdeabooks(tx))).length, 19);
       assert.equal((await put(me, id, { title: 'x', items: [{ imageUrl: 'y' }] })).statusCode, 400, 'the schema let a bad url in');
+    } finally { await app.close(); }
+  });
+
+  test('a replace keeps what it does not change: a kept photo keeps its saved date, migrated texts, live links, and the contractor\'s picture and place (0336)', async (t) => {
+    if (needDb(t)) return; const app = serve();
+    try {
+      await owner!.query('DELETE FROM ideabooks WHERE account_id = $1', [me.id]);
+      const put = (body: object, id: string) => app.inject({ method: 'PUT', url: `/api/v1/me/ideabooks/${id}`, headers: me.headers, payload: body });
+      const img = (n: string) => `https://files.mokawlon.com/public/images/k${n}.webp`;
+      const id = randomUUID();
+      const a = { imageUrl: img('a'), title: 'مجلس', note: 'رخام أفتح', photoNote: 'سقف خشب', contractorId: contractor.id, contractorName: 'مقاول ظاهر',
+                  contractorImageUrl: 'https://files.mokawlon.com/public/images/avatar.webp', contractorLocation: 'الرياض', contractorVerified: true, trades: ['نجارة'] };
+      const made = await put({ title: 'أفكار', items: [a, { imageUrl: img('b') }, { imageUrl: img('c') }] }, id);
+      assert.equal(made.statusCode, 200, made.body);
+      // N3's answer, like N2's, carries the contractor's picture and place.
+      assert.deepEqual([made.json().photos[0].contractorImageUrl, made.json().photos[0].contractorLocation], [a.contractorImageUrl, 'الرياض']);
+      // What the app role cannot write, set as the load sets it: a saved date in the past and the migrated texts.
+      await owner!.query(`UPDATE ideabook_items SET saved_at = '2025-03-01T09:00:00Z', legacy_saved_text = '2025-03-01 12:00:00.000',
+                                 legacy_date_text = '2024-12-31' WHERE book_id = $1`, [id]);
+      const raw = async () => (await owner!.query(
+        `SELECT image_url, ordinal, saved_at, legacy_saved_text, legacy_date_text, contractor_id, contractor_name, contractor_image_url,
+                contractor_location, contractor_verified, trades, title, note, photo_note FROM ideabook_items WHERE book_id = $1 ORDER BY ordinal`, [id])).rows
+        .map((r) => ({ ...r, image_url: String(r.image_url).split('/').pop(), saved_at: new Date(r.saved_at).toISOString() }));
+      const kept = (r: Record<string, unknown>) => [r.saved_at, r.legacy_saved_text, r.legacy_date_text];
+      const PAST = ['2025-03-01T09:00:00.000Z', '2025-03-01 12:00:00.000', '2024-12-31'];
+      const before = await raw();
+
+      // A rename that sends each picture alone: everything of every photo stays, the title moves.
+      const renamed = await put({ title: 'أفكار المجلس', items: [{ imageUrl: img('a') }, { imageUrl: img('b') }, { imageUrl: img('c') }] }, id);
+      assert.equal(renamed.statusCode, 200, renamed.body);
+      assert.equal(renamed.json().title, 'أفكار المجلس');
+      assert.deepEqual(await raw(), before, 'a rename changed a photo');
+
+      // The middle one taken out: the other two close up, and keep theirs.
+      assert.equal((await put({ title: 'أفكار المجلس', items: [{ imageUrl: img('a') }, { imageUrl: img('c') }] }, id)).statusCode, 200);
+      const closed = await raw();
+      assert.deepEqual(closed.map((r) => [r.image_url, r.ordinal]), [['ka.webp', 1], ['kc.webp', 2]]);
+      for (const r of closed) assert.deepEqual(kept(r), PAST, `${r.image_url} lost what it was saved with`);
+      assert.deepEqual([closed[0].contractor_id, closed[0].contractor_image_url, closed[0].contractor_location, closed[0].contractor_verified,
+                        closed[0].trades, closed[0].title, closed[0].note, closed[0].photo_note],
+        [contractor.id, a.contractorImageUrl, 'الرياض', true, ['نجارة'], 'مجلس', 'رخام أفتح', 'سقف خشب']);
+
+      // A contractor's picture that is not an https URL is refused, as the photo's own is, and nothing moves.
+      assert.equal((await put({ title: 'أفكار المجلس', items: [{ imageUrl: img('a'), contractorImageUrl: 'http://files.mokawlon.com/a.webp' }, { imageUrl: img('c') }] }, id)).statusCode, 400);
+      assert.deepEqual(await raw(), closed, 'a refused replace changed a photo');
+
+      // Reordered, one added, and the kept one re-pointed at somebody else and renamed: the live link stays, the copy's
+      // fields the draft names are written, an empty string clears — the contractor's picture too — and the new photo
+      // is saved now.
+      const moved = await put({ title: 'أفكار المجلس', items: [
+        { imageUrl: img('d'), title: 'جديد' }, { imageUrl: img('c') },
+        { imageUrl: img('a'), contractorId: other.id, contractorName: 'اسم آخر', note: '', contractorImageUrl: '' }] }, id);
+      assert.equal(moved.statusCode, 200, moved.body);
+      const after = await raw();
+      assert.deepEqual(after.map((r) => [r.image_url, r.ordinal]), [['kd.webp', 1], ['kc.webp', 2], ['ka.webp', 3]]);
+      assert.deepEqual(kept(after[2]), PAST); assert.deepEqual(kept(after[1]), PAST);
+      assert.deepEqual([after[2].contractor_id, after[2].contractor_name, after[2].note, after[2].title, after[2].contractor_image_url, after[2].contractor_location],
+        [contractor.id, 'اسم آخر', '', 'مجلس', '', 'الرياض']);
+      assert.ok(Date.parse(after[0].saved_at) > Date.parse(PAST[0]), 'the new photo took a saved date it was not given');
+      assert.deepEqual([after[0].legacy_saved_text, after[0].title], [null, 'جديد']);
+
+      // Sixty, reversed: no ordinal is free to move through, so the key's deferral is what lets it land.
+      const sixty = Array.from({ length: 60 }, (_, i) => ({ imageUrl: img(`s${i}`) }));
+      assert.equal((await put({ title: 'ستون', items: sixty }, id)).statusCode, 200);
+      await owner!.query("UPDATE ideabook_items SET saved_at = '2025-03-01T09:00:00Z' WHERE book_id = $1", [id]);
+      const reversed = await put({ title: 'ستون', items: [...sixty].reverse() }, id);
+      assert.equal(reversed.statusCode, 200, reversed.body);
+      const full = await raw();
+      assert.deepEqual([full.length, full[0].image_url, full[59].image_url], [60, 'ks59.webp', 'ks0.webp']);
+      assert.ok(full.every((r) => r.saved_at === PAST[0]), 'a reversed book restamped its photos');
+    } finally { await app.close(); }
+  });
+
+  test('a save hands its caller the key immediate again, whether the save was kept or refused (0336)', async (t) => {
+    if (needDb(t)) return;
+    await owner!.query('DELETE FROM ideabooks WHERE account_id = $1', [me.id]);
+    const img = (n: string) => `https://files.mokawlon.com/public/images/m${n}.webp`;
+    const id = randomUUID();
+    const as = { role: 'user', accountId: me.id, sessionId: await session(me) } as const;
+    await withActor(pool!, as, (tx) => putIdeabook(tx, id, 'مفتاح', [{ imageUrl: img('1') }, { imageUrl: img('2') }]));
+    // In the save's own transaction, after it: a statement that puts two photos on one ordinal is refused at that
+    // statement, as before 0336 — not passed, to fail at the commit or never, because the save left the key deferred.
+    // A kept save re-asks for IMMEDIATE before it releases its savepoint; a refused one rolls back to it, which
+    // restores the mode it began with.
+    const collide = (tx: Tx) => tx.query('UPDATE ideabook_items SET ordinal = 1 WHERE book_id = $1 AND ordinal = 2', [id])
+      .then(() => null, (e: { code?: string; constraint?: string }) => ({ code: e.code, constraint: e.constraint }));
+    const thenCollide = async (save: (tx: Tx) => ReturnType<typeof putIdeabook>) => {
+      let seen: unknown = null;
+      await withActor(pool!, as, async (tx) => {
+        const out = await save(tx); seen = { outcome: out.outcome, collision: await collide(tx) };
+        throw new Error('roll back');
+      }).catch((e: Error) => { if (e.message !== 'roll back') throw e; });
+      return seen;
+    };
+    const refused = { code: '23505', constraint: 'ideabook_items_pkey' };
+    assert.deepEqual(await thenCollide((tx) => putIdeabook(tx, id, 'مفتاح', [{ imageUrl: img('2') }, { imageUrl: img('1') }])),
+      { outcome: 'saved', collision: refused });
+    assert.deepEqual(await thenCollide((tx) => putIdeabook(tx, id, 'مفتاح', [{ imageUrl: img('2') }, { imageUrl: img('1') }, { imageUrl: img('3'), contractorId: randomUUID() }])),
+      { outcome: 'unknown_subject', collision: refused });
+  });
+
+  test('the shelf asked with a picture says which books hold it; without one the shape is as before; a bad picture or another key is 400', async (t) => {
+    if (needDb(t)) return; const app = serve();
+    try {
+      await owner!.query('DELETE FROM ideabooks WHERE account_id = $1', [me.id]);
+      const pic = 'https://files.mokawlon.com/public/images/held.webp';
+      const holding = randomUUID(), empty = randomUUID();
+      for (const [id, items] of [[holding, [{ imageUrl: pic }]], [empty, [{ imageUrl: 'https://files.mokawlon.com/public/images/else.webp' }]]] as const) {
+        assert.equal((await app.inject({ method: 'PUT', url: `/api/v1/me/ideabooks/${id}`, headers: me.headers, payload: { title: 'دفتر', items } })).statusCode, 200);
+      }
+      const shelf = async (q: string) => app.inject({ method: 'GET', url: `/api/v1/me/ideabooks${q}`, headers: me.headers });
+      const asked = (await shelf(`?image=${encodeURIComponent(pic)}`)).json().items as { id: string; holds?: boolean }[];
+      assert.deepEqual(Object.fromEntries(asked.map((b) => [b.id, b.holds])), { [holding]: true, [empty]: false });
+      const plain = (await shelf('')).json().items as Record<string, unknown>[];
+      assert.equal(plain.length, 2); assert.ok(plain.every((b) => !('holds' in b)), 'holds answered when nobody asked');
+      assert.equal((await shelf('?image=held.webp')).statusCode, 400, 'a picture that is not an https URL was taken');
+      assert.equal((await shelf('?book=1')).statusCode, 400, 'an unknown key was ignored');
+      // The other's shelf is not consulted: the same picture, asked by somebody holding nothing, is no book at all.
+      assert.deepEqual((await app.inject({ method: 'GET', url: `/api/v1/me/ideabooks?image=${encodeURIComponent(pic)}`, headers: other.headers })).json().items, []);
     } finally { await app.close(); }
   });
 });

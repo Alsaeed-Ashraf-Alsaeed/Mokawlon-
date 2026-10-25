@@ -115,19 +115,31 @@ export function registerSocialRoutes(app: FastifyInstance, deps: AuthRouteDeps):
     type: 'object',
     properties: {
       ordinal: { type: 'integer' }, imageUrl: { type: 'string' }, title: { type: 'string' }, note: { type: 'string' }, photoNote: { type: 'string' },
-      contractorId: { type: ['string', 'null'] }, contractorName: { type: 'string' }, contractorVerified: { type: 'boolean' }, trades: { type: 'array', items: { type: 'string' } },
+      contractorId: { type: ['string', 'null'] }, contractorName: { type: 'string' }, contractorImageUrl: { type: 'string' }, contractorLocation: { type: 'string' },
+      contractorVerified: { type: 'boolean' }, trades: { type: 'array', items: { type: 'string' } },
       portfolioId: { type: ['string', 'null'] }, stillPublished: { type: 'boolean' }, savedAt: { type: 'string' },
     },
-    required: ['ordinal', 'imageUrl', 'title', 'note', 'photoNote', 'contractorId', 'contractorName', 'contractorVerified', 'trades', 'portfolioId', 'stillPublished', 'savedAt'],
+    // The contractor's picture and place are returned (0336): N3 stores them, and a client that keeps what N2 or N3
+    // answers and sends it back must have them to send. The serializer drops what this list does not name.
+    required: ['ordinal', 'imageUrl', 'title', 'note', 'photoNote', 'contractorId', 'contractorName', 'contractorImageUrl', 'contractorLocation',
+      'contractorVerified', 'trades', 'portfolioId', 'stillPublished', 'savedAt'],
   } as const;
   const BOOK = { type: 'object', properties: { id: { type: 'string' }, title: { type: 'string' }, updatedAt: { type: 'string' }, photos: { type: 'array', items: PHOTO } }, required: ['id', 'title', 'updatedAt', 'photos'] } as const;
+  // `?image=` asks each book whether it holds that picture (`holds`), for a save sheet that marks
+  // the books it is already in; without it the shape is as before.
   app.get('/api/v1/me/ideabooks', {
-    schema: { response: { 200: { type: 'object', properties: { items: { type: 'array', items: { type: 'object', properties: {
-      id: { type: 'string' }, title: { type: 'string' }, updatedAt: { type: 'string' }, photos: { type: 'integer' }, coverUrl: { type: ['string', 'null'] } },
-      required: ['id', 'title', 'updatedAt', 'photos', 'coverUrl'] } } }, required: ['items'] }, ...REFUSALS } },
+    schema: {
+      querystring: { type: 'object', additionalProperties: false,
+        properties: { image: { type: 'string', pattern: '^https://', minLength: 9, maxLength: 800 } } },
+      response: { 200: { type: 'object', properties: { items: { type: 'array', items: { type: 'object', properties: {
+        id: { type: 'string' }, title: { type: 'string' }, updatedAt: { type: 'string' }, photos: { type: 'integer' }, coverUrl: { type: ['string', 'null'] },
+        holds: { type: 'boolean' } },
+        required: ['id', 'title', 'updatedAt', 'photos', 'coverUrl'] } } }, required: ['items'] }, ...REFUSALS },
+    },
   }, async (req, reply) => {
     const r = await signedIn(req, reply); if (!r) return reply;
-    return reply.code(200).send({ items: await withActor(r.tx, r.actor, (tx) => myIdeabooks(tx)) });
+    const { image } = req.query as { image?: string };
+    return reply.code(200).send({ items: await withActor(r.tx, r.actor, (tx) => myIdeabooks(tx, image)) });
   });
   app.get('/api/v1/me/ideabooks/:id', {
     schema: { params: { type: 'object', required: ['id'], properties: { id: UUID } }, response: { 200: BOOK, ...REFUSALS } },
@@ -145,7 +157,7 @@ export function registerSocialRoutes(app: FastifyInstance, deps: AuthRouteDeps):
         properties: { title: { type: 'string', minLength: 1, maxLength: 60 }, items: { type: 'array', maxItems: 60, items: { type: 'object', additionalProperties: false, required: ['imageUrl'],
           properties: { imageUrl: { type: 'string', pattern: '^https://', minLength: 9, maxLength: 800 }, title: { type: ['string', 'null'], maxLength: 120 }, note: { type: ['string', 'null'], maxLength: 200 },
             photoNote: { type: ['string', 'null'], maxLength: 2000 }, contractorId: { ...UUID, type: ['string', 'null'] }, contractorName: { type: ['string', 'null'], maxLength: 120 },
-            contractorImageUrl: { type: ['string', 'null'], pattern: '^https://', maxLength: 800 }, contractorLocation: { type: ['string', 'null'], maxLength: 60 }, contractorVerified: { type: ['boolean', 'null'] },
+            contractorImageUrl: { type: ['string', 'null'], pattern: '^(?:https://|$)', maxLength: 800 }, contractorLocation: { type: ['string', 'null'], maxLength: 60 }, contractorVerified: { type: ['boolean', 'null'] },
             trades: { type: ['array', 'null'], maxItems: 20, items: { type: 'string', maxLength: 80 } }, portfolioId: { ...UUID, type: ['string', 'null'] } } } } } },
       response: { 200: BOOK, ...REFUSALS, 422: ERROR_ONLY },
     },
