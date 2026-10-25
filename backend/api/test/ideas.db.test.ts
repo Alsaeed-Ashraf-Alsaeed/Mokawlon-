@@ -332,6 +332,51 @@ describe('AP: a photograph may disagree with its contractor', () => {
       'an untagged photograph stopped falling back to its contractor');
   });
 
+  test('THE CITY FILTER AGREES WITH WHAT IT SHOWS, in both directions, and follows a contractor who moves (0335)', async (t) => {
+    if (needDb(t)) return;
+    // The filter reads the stored `effective_city_id`; the item shows the coalesce read live. They
+    // agree only while the triggers keep them agreeing — which is what a move tests.
+    const { rows: [p] } = await client!.query(
+      `SELECT id FROM contractor_portfolio WHERE account_id = $1 AND ordinal = 20`, [A]);
+    const tagged = p.id as string;
+    assert.ok((await walk({ city: 5 })).includes(tagged), 'the photograph is not found by the city it names');
+    assert.ok(!(await walk({ city: 3 })).includes(tagged),
+      'the photograph names city 5 and was still served under its contractor s 3');
+
+    await client!.query('UPDATE accounts SET city_id = 7 WHERE id = $1', [A]);
+    try {
+      const seven = await walk({ city: 7 });
+      assert.ok(photosA.every((id) => seven.includes(id)), 'a moved contractor s photographs are not found in the new city');
+      assert.ok(!seven.includes(tagged), 'the photograph that names city 5 moved with its contractor');
+      assert.ok(!(await walk({ city: 3 })).some((id) => photosA.includes(id)), 'the old city still serves them');
+      const shown = (await listIdeas(via(client!), { city: 7, limit: 50 })).items.find((i) => i.id === photosA[0])!;
+      assert.equal(shown.cityId, 7, 'filtered by the new city and shown in the old one');
+    } finally {
+      await client!.query('UPDATE accounts SET city_id = 3 WHERE id = $1', [A]);
+    }
+  });
+
+  test('C7 FILTERS BY THE STORED CITY, not by the live coalesce — the index serves the stored one (0335)', async (t) => {
+    if (needDb(t)) return;
+    // The two agree while the triggers work, so only a row where they DISAGREE can tell which one the
+    // query reads: the stored value moved behind the trigger's back, the trigger off for one statement.
+    // Inside the suite's own transaction (the owner may), which the file rolls back at the end — never a
+    // BEGIN/COMMIT of its own, which would commit every fixture above.
+    const victim = photosA[0];
+    await client!.query('ALTER TABLE contractor_portfolio DISABLE TRIGGER contractor_portfolio_effective_city');
+    try {
+      await client!.query('UPDATE contractor_portfolio SET effective_city_id = 7 WHERE id = $1', [victim]);
+    } finally {
+      await client!.query('ALTER TABLE contractor_portfolio ENABLE TRIGGER contractor_portfolio_effective_city');
+    }
+    try {
+      assert.ok((await walk({ city: 7 })).includes(victim), 'the stored city 7 did not find it: the query reads something else');
+      assert.ok(!(await walk({ city: 3 })).includes(victim), 'found by the live city 3: the query reads the coalesce, which no index serves');
+    } finally {
+      await client!.query('UPDATE contractor_portfolio SET effective_city_id = NULL WHERE id = $1', [victim]);
+    }
+  });
+
   test('A COMPLETION DATE ARRIVES AS A STRING, which is the timezone-proof claim',
     async (t) => {
       if (needDb(t)) return;

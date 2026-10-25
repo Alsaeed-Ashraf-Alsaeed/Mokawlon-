@@ -2955,6 +2955,8 @@ describe('nothing is declared and then forgotten', () => {
       'trg_owner_visibility', 'trg_set_owner_visible',
       // OC-4: the poster's first name on each project, kept with the account's name (0318).
       'first_name_of', 'trg_set_poster_first_name', 'trg_poster_first_name',
+      // The gallery's city, stored on each photograph for its index and carried when its contractor moves (0335).
+      'trg_portfolio_effective_city', 'trg_accounts_city_reaches_portfolio',
       'owner_visibility_sweep',                           // and the clock half: a suspension's end date (0205)
       'suspension_end_sweep',                             // which ends it and tells the person (0211)
       'listing_review', 'retire_expired_listings',

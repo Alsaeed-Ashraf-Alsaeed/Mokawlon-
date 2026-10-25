@@ -256,8 +256,8 @@ test('T: the migrated schema\'s triggers that fire on UPDATE and never on INSERT
   if (needDb(t)) return;
   const r = await triggersAsExpected.run({ sql: db });
   assert.deepEqual([r.ok, r.detail], [true, []], 'T refuses the schema the migrations build: ' + JSON.stringify(r));
-  assert.deepEqual(r.counts, { onUpdateNeverInsert: 37, planned: 6, excused: 31 },
-    'the thirty-seven, six planned and thirty-one excused by name');
+  assert.deepEqual(r.counts, { onUpdateNeverInsert: 38, planned: 6, excused: 32 },
+    'the thirty-eight, six planned and thirty-two excused by name');
 });
 
 // AND THE TWO WITNESSES AGREE, run rather than written down. T's comment once said both read "applications,
@@ -273,7 +273,7 @@ test('the text witness reads the same triggers as the catalogue, each with its f
       WHERE NOT t.tgisinternal AND rel.relnamespace = 'public'::regnamespace
         AND t.tgtype & 16 <> 0 AND t.tgtype & 4 = 0`);
   const catalogue = rows.map((r) => r.k).sort();
-  assert.equal(catalogue.length, 37, 'the control: the catalogue query found the set');
+  assert.equal(catalogue.length, 38, 'the control: the catalogue query found the set');
   assert.deepEqual(text, catalogue);
 });
 
@@ -286,12 +286,13 @@ test('the text witness reads the same triggers as the catalogue, each with its f
 // its md5, written out, and so is each INSERT trigger an excuse rests on. A red here is a reason to
 // re-read the excuses naming that function, then re-pin — never to re-pin alone.
 const BODIES = {
-  // The thirteen functions the excuses name.
+  // The fourteen functions the excuses name.
   complaint_counter_guard: 'dd35b7c853fce3321d48802a5d90a629',
   complaint_evidence_change_guard: 'b29bbac9db432e2745c0cf7abff8f32a',
   complaints_guard: 'ef5951cb98e7e22151667d55311aed22',
   deny_change: '00fd4cf2cb266eef069870b212416f03',
   touch_updated_at: 'f234abd95efe1212814d1dec2d25c4ce',
+  trg_accounts_city_reaches_portfolio: '4db64279109d8e0397d0cd38fb380ee0',
   trg_accounts_email_unverified: 'ea9b009aae300b88babd3e15b7bb10d0',
   trg_accounts_rename_unverifies: '38fadc865e4908c94e574104f6342fd5',
   trg_applications_hired_terms: '907646c3f6495f8e9e8f8ac5b837ef70',
@@ -301,12 +302,15 @@ const BODIES = {
   trg_poster_first_name: 'c7227cd246ef0964418d65c2465770e3',
   trg_submission_tells_moderators: 'c029e182c37a0eb6c8a228284dc43c25',
   // What they rest on: the load's bypass, which most of them open with; the project's own insert, which
-  // copies the poster's name; and the request's insert, which the rename excuse says sets the badge.
+  // copies the poster's name; the request's insert, which the rename excuse says sets the badge; and the
+  // photograph's own insert, which the move excuse says reads the account's city (0335).
   app_is_etl: '5441f5219aa8dff7c3e1a3d44ce67fe0',
+  trg_portfolio_effective_city: '40e3bf53f7ff92b85c173454bab97ba0',
   trg_set_poster_first_name: '4de1e48fa758bc0e30a1196780aa4faa',
   trg_verification_badge: '8f38382325b557af525bcb6026c14fb2',
 };
 const RESTS_ON = [
+  'CREATE TRIGGER contractor_portfolio_effective_city BEFORE INSERT OR UPDATE OF city_id, account_id, effective_city_id ON public.contractor_portfolio FOR EACH ROW EXECUTE FUNCTION trg_portfolio_effective_city()',
   'CREATE TRIGGER listings_tell_moderators AFTER INSERT ON public.listings FOR EACH ROW WHEN (((new.status = \'pending\'::moderation_status) AND (new.deleted_at IS NULL))) EXECUTE FUNCTION trg_submission_tells_moderators()',
   'CREATE TRIGGER properties_tell_moderators AFTER INSERT ON public.properties FOR EACH ROW WHEN (((new.status = \'pending\'::moderation_status) AND (new.deleted_at IS NULL))) EXECUTE FUNCTION trg_submission_tells_moderators()',
   'CREATE TRIGGER requests_set_poster_first_name BEFORE INSERT OR UPDATE OF customer_id, poster_first_name ON public.requests FOR EACH ROW EXECUTE FUNCTION trg_set_poster_first_name()',
@@ -329,7 +333,7 @@ test('every function an excuse reads, and every INSERT trigger one rests on, is 
   const defs = (await db.query(
     `SELECT pg_get_triggerdef(t.oid) AS d FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid
       WHERE c.relnamespace = 'public'::regnamespace
-        AND t.tgname IN ('listings_tell_moderators', 'properties_tell_moderators',
+        AND t.tgname IN ('contractor_portfolio_effective_city', 'listings_tell_moderators', 'properties_tell_moderators',
                          'requests_set_poster_first_name', 'sponsored_ads_tell_moderators')
       ORDER BY 1`)).rows.map((r) => r.d);
   assert.deepEqual(defs, RESTS_ON, 'an INSERT trigger an excuse in src/transitions.mjs rests on has changed');

@@ -332,9 +332,9 @@ describe('T — the live trigger list is held to the plan the loaders declare', 
     query: async () => ({ rows: rows.map(([tbl, tgname, fn, tgtype]) => ({ tbl, tgname, fn, tgtype })) }),
   });
   const without = (k) => SCHEMA.filter(([t, tg]) => `${t}.${tg}` !== k);
-  const ALL = { onUpdateNeverInsert: 37, planned: 6, excused: 31 };
+  const ALL = { onUpdateNeverInsert: 38, planned: 6, excused: 32 };
 
-  test('the schema the migrations declare passes, six planned and thirty-one excused, and what fires on INSERT is not counted', async () => {
+  test('the schema the migrations declare passes, six planned and thirty-two excused, and what fires on INSERT is not counted', async () => {
     const r = await triggersAsExpected.run({ sql: triggers([...SCHEMA, ...ON_INSERT]) });
     assert.equal(r.ok, true, (r.detail ?? []).join('; '));
     assert.deepEqual(r.counts, ALL);
@@ -381,7 +381,7 @@ describe('T — the live trigger list is held to the plan the loaders declare', 
       sql: triggers([...without('accounts.accounts_touch'), ['accounts', 'accounts_touch', 'f', BEFORE_UPDATE]]) });
     assert.equal(r.ok, false);
     assert.deepEqual(r.detail, ['accounts.accounts_touch is excused in transitions.mjs for what touch_updated_at does, but runs f']);
-    assert.deepEqual(r.counts, { ...ALL, excused: 30 });
+    assert.deepEqual(r.counts, { ...ALL, excused: 31 });
   });
 
   test('and an exemption whose trigger is gone fails, named — with its table gone, or holding another', async () => {
@@ -392,7 +392,7 @@ describe('T — the live trigger list is held to the plan the loaders declare', 
         /^accounts\.accounts_poster_first_name is excused in transitions\.mjs, but the database has no such trigger firing on UPDATE and never on INSERT$/m,
         JSON.stringify(named));
       // What it excused is what matched, not what transitions.mjs declares (the reviewer's R1).
-      assert.deepEqual(r.counts, { onUpdateNeverInsert: 36 + named.length, planned: 6, excused: 30 }, JSON.stringify(named));
+      assert.deepEqual(r.counts, { onUpdateNeverInsert: 37 + named.length, planned: 6, excused: 31 }, JSON.stringify(named));
     }
   });
 
@@ -417,7 +417,7 @@ describe('T — the live trigger list is held to the plan the loaders declare', 
       const r = await triggersAsExpected.run({ sql: triggers([...SCHEMA, [tbl, tg, 'f', AFTER_UPDATE]]) });
       assert.equal(r.ok, false, `${tbl}.${tg}`);
       assert.match(r.detail[0], new RegExp(`^${tbl}\\.${tg} fires on UPDATE`));
-      assert.deepEqual(r.counts, { ...ALL, onUpdateNeverInsert: 38 }, `${tbl}.${tg}`);
+      assert.deepEqual(r.counts, { ...ALL, onUpdateNeverInsert: 39 }, `${tbl}.${tg}`);
     }
   });
 });

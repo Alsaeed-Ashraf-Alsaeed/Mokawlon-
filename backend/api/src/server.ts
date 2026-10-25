@@ -743,9 +743,10 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
   //
   // The gallery of finished work, and one photograph of it.
   //
-  // `trade` and `city` select on the CONTRACTOR, because a photograph has never
-  // had either of its own — see the header of `ideas.ts` for the measurement and
-  // for why the photo row's own `trade_ids`/`city_id` columns are not read.
+  // `trade` and `city` select the photograph's own where it names them, else its
+  // contractor's (0203's override); the city is stored for its index (0335). The
+  // header of `ideas.ts` has the measurements, and why the photo row's columns
+  // were once not read and are now.
   app.get('/api/v1/ideas', {
     schema: {
       querystring: {

@@ -1,7 +1,7 @@
 // منصة مقاولون — where the ETL must present a transition, not an end state.
 //
-// Thirty-seven triggers in this schema fire on UPDATE and never on INSERT, by
-// `pg_trigger`'s own bits at 0333. A loader that inserts a row at its final
+// Thirty-eight triggers in this schema fire on UPDATE and never on INSERT, by
+// `pg_trigger`'s own bits at 0335. A loader that inserts a row at its final
 // state does not fire them, gets no error, and produces a table that looks
 // right. Six of them have work a load must present:
 //
@@ -12,7 +12,7 @@
 //   sessions     . sessions_revoke_elevations  AFTER UPDATE OF revoked_at
 //   uploads      . uploads_held_stays     BEFORE UPDATE OF detached_at  (0304)
 //
-// and thirty-one have nothing to present on load, each declared in
+// and thirty-two have nothing to present on load, each declared in
 // NO_TRANSITION below with the reason, by what its function does.
 //
 // The first of the six already bit: `requests.mjs` inserted applications at their
@@ -101,6 +101,12 @@ export const NO_TRANSITION = {
   account_consents: { account_consents_append_only: by('deny_change', REFUSES) },
   account_moderation: { account_moderation_append_only: by('deny_change', REFUSES) },
   accounts: {
+    accounts_city_reaches_portfolio: by('trg_accounts_city_reaches_portfolio', 'it carries a moved '
+      + 'contractor\'s city onto the portfolio photographs that name none of their own (0335). The loader '
+      + 'inserts every account before any photograph (`contractors` runs `after` `accounts`), so an account '
+      + 'inserted at its final city has no photographs to carry it to, and each photograph\'s own insert '
+      + 'trigger, `contractor_portfolio_effective_city`, reads the city already loaded. A later move — a delta '
+      + 'load, a repair — is an UPDATE, and fires it.'),
     accounts_email_unverified: by('trg_accounts_email_unverified', EMAIL_UNVERIFIES),
     accounts_poster_first_name: by('trg_poster_first_name', 'it copies a renamed account\'s first name '
       + 'onto the account\'s projects (0318). The loader inserts every account before any project '

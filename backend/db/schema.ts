@@ -790,6 +790,10 @@ export interface ContractorPortfolio {
    */
   completedOn: Timestamp | null;
   createdAt: Generated<Timestamp>;
+  /**
+   * The city C7 filters this photograph by: its own city_id, else its contractor's (accounts.city_id). Kept by triggers, never written by a door. See 0335.
+   */
+  effectiveCityId: number | null;
   id: Generated<string>;
   imageUrl: string;
   isHidden: Generated<boolean>;

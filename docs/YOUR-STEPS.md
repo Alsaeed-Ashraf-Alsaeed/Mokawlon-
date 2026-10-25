@@ -733,6 +733,15 @@ render the date in SQL, where no JS timezone is in the path.
 The two indexes stay: they are correct in advance of the write path, which is the
 "leave them" answer from the original question.
 
+**25 October 2026 — one of the two is now superseded, and nothing is dropped.**
+The write path came with `portfolio_add` (0237): it stores the account's trades
+and city on every photograph it adds, as copies, unless the caller names a city.
+Then `0335_a_photos_gallery_city_is_kept_for_its_index.sql` (your "fix the backend
+first" for the gallery's city filter) moved C7's city filter onto a new column,
+`effective_city_id`, with its own index. Nothing filters `city_id` alone any more,
+so `contractor_portfolio_city` serves no query and costs a write on every portfolio
+insert. Dropping it is yours to decide; until you do, it stays.
+
 **AQ · THE WEBSITE AND THE NEW API DISAGREE ABOUT WHETHER A CONTRACTOR'S PHONE
 IS PUBLIC, and one of them has to win before cutover** (`mokawlon-e6` swept it,
 `mokawlon-52` raising it). This is a product decision, not a defect, which is why

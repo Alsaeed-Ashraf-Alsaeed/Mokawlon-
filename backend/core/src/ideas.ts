@@ -92,10 +92,20 @@
 // that is fine. A later change to these indexes on a live database wants CREATE INDEX
 // CONCURRENTLY, outside a transaction.
 //
-// THE CITY FILTER IS STILL A SCAN, and 0218 does not change it: `coalesce(p.city_id,
-// d.city_id) = $n` is over the directory's city, which no portfolio index can serve
-// (mokawlon-47: 39,050 buffers, 218 ms with 1,000 contractors in the city). The website's
-// gallery passes no city; revisit this before the API's city gallery ships.
+// THE CITY FILTER WAS A SCAN until 0335: `coalesce(p.city_id, d.city_id) = $n` was over the
+// directory's city, which no portfolio index can serve (mokawlon-47: 39,050 buffers, 218 ms with
+// 1,000 contractors in the city). The app's gallery filters by city, so before it moved to the API
+// the owner chose to fix this (25 October 2026): the same coalesce is now STORED on the photograph,
+// as `effective_city_id`, kept by triggers on the portfolio and on the account's city, and served by
+// `contractor_portfolio_effective_city`. The item still SHOWS the coalesce read live; the two agree
+// because the triggers keep them agreeing. Measured on 0335 (the phone lane, 25 October): 2,000
+// contractors and 20,000 photographs, as `mokawlon_app` over its own connection with RLS active,
+// EXPLAIN (ANALYZE, BUFFERS), the first page of 25:
+//
+//   a city holding half the photographs    before 36,611 buffers 22.4 ms (Seq Scan, then sort)
+//                                          after     255 buffers  0.37 ms (Index Scan, effective_city)
+//   a city of the forty small ones         before  7,336 buffers 14.5 ms (Seq Scan, then sort)
+//                                          after     233 buffers  0.34 ms (Index Scan, effective_city)
 //
 // The last line is the finding, and it is a correctness one before it is a cost
 // one: the draft's filter walked all 20,000 rows, removed all 20,000, and
@@ -196,14 +206,25 @@
 // `contractor_trades_by_trade` at 45 buffers where the dense case walks the date
 // index at 2,295.
 //
-// TWO INDEXES ARE DEAD, which `mokawlon-3a` put most sharply.
-// `contractor_portfolio_trades` is a GIN index over arrays that are always `'{}'`
-// and `contractor_portfolio_city` leads on a column that is always NULL. Both
-// are REACHABLE — 2f's plan above proves the first is — and neither can ever
-// match a row, so both are write amplification on every portfolio insert for a
-// benefit that cannot be obtained. Unlike `properties_strip` there is no
-// one-line change that would redeem them, because the blocker is that nothing
-// writes the columns. Dropping them is an owner decision; it is raised, not
+// TWO INDEXES WERE CALLED DEAD, which `mokawlon-3a` put most sharply:
+// `contractor_portfolio_trades` a GIN index over arrays that are always `'{}'`
+// and `contractor_portfolio_city` leading on a column that is always NULL.
+// NEITHER COLUMN IS ALWAYS EMPTY ANY MORE, and the paragraphs above that say a
+// column has no writer, is empty, or that the table has no triggers are dated by
+// this one. `portfolio_add` (0237) writes both on every photograph it adds — the
+// account's trades, and the city the caller names or else the account's, as
+// copies — so `'{}'` and NULL are left on the loaded rows and on photographs
+// added while their account had none. The table has had triggers since 0296
+// (`uploads_hold`) and 0335 (`contractor_portfolio_effective_city`).
+//
+// So each index has its own reason now. `contractor_portfolio_city` is
+// SUPERSEDED: nothing filters `p.city_id` alone, and since 0335 C7's city filter
+// reads `effective_city_id` through `contractor_portfolio_effective_city`.
+// `contractor_portfolio_trades` is the index the 14 September section above
+// found unreachable once the read barrier came in, `@>` not being leakproof; that
+// was measured on rows the door had not yet written, and is not re-measured here.
+// Both are still write amplification on every portfolio insert. Whether to drop
+// either is the owner's decision (AP in `docs/YOUR-STEPS.md`); it is raised, not
 // taken here.
 //
 // `completed_on` and `project_value` have no writer either. `project_value` is
@@ -335,7 +356,8 @@ export async function listIdeas(db: Queryer, q: IdeaQuery = {}): Promise<IdeaPag
   // found it — the defect this endpoint already had once, in the other
   // direction.
   if (q.city !== undefined) {
-    where.push(`coalesce(p.city_id, d.city_id) = ${push(q.city)}::smallint`);
+    // The photograph's city, else its contractor's — stored, so the city's own index serves it (0335).
+    where.push(`p.effective_city_id = ${push(q.city)}::smallint`);
   }
   if (q.trade !== undefined) {
     // Two branches because the override has two cases, not because the SQL

@@ -562,11 +562,11 @@ describe('where a trigger fires only on UPDATE, the loader must present the tran
   const updateOnlyTriggers = () => [...scanMigrations(MIGRATIONS).values()];
   const hasOwn2 = (o, a, b) => Object.hasOwn(o, a) && Object.hasOwn(o[a], b);
 
-  test('the migrations declare exactly the thirty-seven this package knows about', () => {
+  test('the migrations declare exactly the thirty-eight this package knows about', () => {
     // Pinned so the next one arrives as a failure rather than as a surprise in a
     // loader six weeks from now. The sixth planned one, `uploads`, arrived that
-    // way (0304), and `accounts_poster_first_name` (0318), which has no
-    // transition to present. Written out, never read from transitions.mjs, and a
+    // way (0304), and `accounts_poster_first_name` (0318) and
+    // `accounts_city_reaches_portfolio` (0335), which have no transition to present. Written out, never read from transitions.mjs, and a
     // trigger at a time with its function: the set was seven tables when it was
     // the triggers written `UPDATE OF`, a second on one table invisible
     // (LB-6f F1), and a transition written with `WHEN` outside it (F2).
@@ -574,6 +574,7 @@ describe('where a trigger fires only on UPDATE, the loader must present the tran
     assert.deepEqual(found, [
       'account_consents.account_consents_append_only deny_change',
       'account_moderation.account_moderation_append_only deny_change',
+      'accounts.accounts_city_reaches_portfolio trg_accounts_city_reaches_portfolio',
       'accounts.accounts_email_unverified trg_accounts_email_unverified',
       'accounts.accounts_poster_first_name trg_poster_first_name',
       'accounts.accounts_rename_unverifies trg_accounts_rename_unverifies',
