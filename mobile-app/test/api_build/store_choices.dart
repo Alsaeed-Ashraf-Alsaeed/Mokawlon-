@@ -55,6 +55,8 @@ import 'package:real_state/data/api/tokens.dart';
 import 'package:real_state/data/api/trades_api.dart';
 import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/data/nafath/nafath_gate.dart';
+import 'package:real_state/data/nafath/nafath_start.dart';
+import 'package:real_state/data/web_services/functions_api.dart' show NafathStartFailure;
 import 'package:real_state/data/web_services/users_firestore/app_version_gate.dart';
 import 'package:real_state/data/web_services/users_firestore/listings_firestore.dart';
 import 'package:real_state/data/web_services/users_firestore/notifications_firestore.dart';
@@ -122,6 +124,8 @@ const Map<String, int> _asks = <String, int>{
   'lib/data/nafath/nafath_gate.dart': 1,
   // Which build deletes the account (DELETE ACCOUNT), both halves.
   'lib/logic/session/account_deletion.dart': 1,
+  // Which build starts a نفاذ verification (NAFATH START), both halves.
+  'lib/data/nafath/nafath_start.dart': 1,
 };
 
 void main() {
@@ -496,6 +500,62 @@ void main() {
     expect(<Object?>[unconfigured, sent.length], <Object?>[NafathGate.off, 1]);
   });
 
+  test('NAFATH START: the API build starts a verification with T1, signed — not the nafathStart function, which has no session to start for here', () async {
+    expect(NafathStart.choose(), isA<ApiNafathStart>());
+    final List<String> sent = <String>[];
+    ApiNafathStart t1(int status, Map<String, Object?> body) => ApiNafathStart(ApiClient(
+          baseUrl: ApiConfig.baseUrl,
+          tokens: _liveSession(),
+          client: MockClient((http.Request request) async {
+            sent.add('${request.method} ${request.url} ${request.headers['authorization']} ${request.body}');
+            return _jsonAnswer(status, body);
+          }),
+        ));
+    Future<String?> refused(int status, Map<String, Object?> body) async {
+      try {
+        await t1(status, body).start();
+        return null;
+      } on NafathStartFailure catch (e) {
+        return e.code;
+      }
+    }
+
+    expect(await t1(200, <String, Object?>{'authorizeUrl': 'https://nafath.invalid/authorize?state=s'}).start(),
+        'https://nafath.invalid/authorize?state=s');
+    expect(sent, <String>['POST ${ApiConfig.baseUrl}/nafath/start Bearer acc {}']);
+    // T1's two refusals keep their codes — the page words each by nafathMessage — and the rest is start_failed, as the site
+    // words it: «تعذر بدء التوثيق. حاول مرة أخرى بعد قليل.»
+    expect(<String?>[
+      await refused(503, <String, Object?>{'error': <String, Object?>{'code': 'not_configured', 'reason': 'nafath'}}),
+      await refused(429, <String, Object?>{'error': <String, Object?>{'code': 'too_many_attempts'}}),
+      await refused(503, <String, Object?>{'error': <String, Object?>{'code': 'unavailable'}}),
+      await refused(200, <String, Object?>{}),
+    ], <String?>['not_configured', 'too_many_attempts', 'start_failed', 'start_failed']);
+    expect(nafathMessage('not_configured'), 'خدمة التوثيق عبر النفاذ الوطني غير متاحة حالياً. نعمل على استكمال الربط.');
+    expect(nafathMessage('start_failed'), 'تعذر بدء التوثيق. حاول مرة أخرى بعد قليل.');
+    // A failure that is not the API's — the phone's own token store refusing before anything is sent — is still the
+    // start's own failure: the page listens for that and nothing else, so anything else would leave it spinning.
+    sent.clear();
+    final ApiNafathStart broken = ApiNafathStart(ApiClient(
+      baseUrl: ApiConfig.baseUrl,
+      tokens: _UnreadableStore(),
+      client: MockClient((http.Request request) async => _jsonAnswer(200, <String, Object?>{'authorizeUrl': 'https://nafath.invalid/a'})),
+    ));
+    await expectLater(broken.start(), throwsA(isA<NafathStartFailure>().having((NafathStartFailure e) => e.code, 'code', 'start_failed')));
+  });
+
+  test('NAFATH START: the screen starts through NafathStart — only its Firestore half names the function', () {
+    final RegExp call = RegExp(r'\.startNafath\(');
+    // The control: the scan's pattern finds the call where the Firestore half makes it.
+    expect(call.hasMatch(File('lib/data/nafath/nafath_start.dart').readAsStringSync()), isTrue);
+    final List<String> callers = <String>[];
+    for (final FileSystemEntity entity in Directory('lib').listSync(recursive: true)) {
+      if (entity is! File || !entity.path.endsWith('.dart')) continue;
+      if (entity.readAsLinesSync().any((String line) => !line.trimLeft().startsWith('//') && call.hasMatch(line))) callers.add(entity.path);
+    }
+    expect(callers, <String>['lib/data/nafath/nafath_start.dart']);
+  });
+
   test('PROFILE: the signed-in account is read by B1, through the client built for it — no users/{phone} document is asked for', () async {
     final UsersCubit cubit = UsersCubit(notificationsFirestore: _Bell());
     final _Users users = _Users();
@@ -618,6 +678,18 @@ class _CodeRequests extends AuthCubit {
 }
 
 /// A session whose access token is good until 2099, so a signed call is sent as is.
+/// A token store the phone cannot read — what a failing keystore does to the secure one.
+class _UnreadableStore implements TokenStore {
+  @override
+  Future<Tokens?> read() => Future<Tokens?>.error(StateError('the keystore refused'));
+  @override
+  Future<void> write(Tokens tokens) async {}
+  @override
+  Future<void> clear() async {}
+  @override
+  Object get flightKey => this;
+}
+
 MemoryTokenStore _liveSession() => MemoryTokenStore(Tokens(accountId: 'a', accessToken: 'acc', accessExpiresAt: DateTime.utc(2099),
     refreshToken: 'ref', refreshValidUntil: DateTime.utc(2099)));
 

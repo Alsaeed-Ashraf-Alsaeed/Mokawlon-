@@ -7,6 +7,7 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 
 import '../../data/models/company_model.dart';
 import '../../data/nafath/nafath_gate.dart';
+import '../../data/nafath/nafath_start.dart';
 import '../../data/web_services/functions_api.dart';
 import '../../logic/users_cubit/user_cubit.dart';
 import '../../logic/users_cubit/users_states.dart';
@@ -18,20 +19,21 @@ import '../../styles/app_theme.dart';
 /// ## The client decides nothing
 ///
 /// Not whether the feature is on, not which provider runs, not whether this
-/// account is already verified. It asks `nafathStart` for a URL and goes there;
-/// the badge is written by `nafathCallback` through the Admin SDK, and
-/// `firestore.rules` refuses every client write that would touch it. Every
-/// refusal on this screen is the server's, rendered in Arabic by
+/// account is already verified. It asks the server for a URL and goes there —
+/// `nafathStart` on the Firestore build, T1 on the API build ([NafathStart]);
+/// the badge is written on the server — by `nafathCallback` through the Admin
+/// SDK, or by T2 and the worker behind it — and no client write can touch it.
+/// Every refusal on this screen is the server's, rendered in Arabic by
 /// [nafathMessage]. The web half is `webapp/src/components/me/NafathPanel.tsx`
 /// and the two say the same words.
 ///
 /// ## Why there is a "تحديث" button
 ///
-/// Nafath is a redirect flow that ends on the **web**: `nafathCallback` sends
-/// the browser to `mokawlon.com/me/nafath?nafath=…`, because that redirect URI
-/// is the one that will be registered with Elm and it cannot be a custom app
-/// scheme without their agreement. So the phone leaves for a browser and comes
-/// back with nothing to hand it.
+/// Nafath is a redirect flow that ends on the **web**: `nafathCallback` (T2 on
+/// the API build) sends the browser to `mokawlon.com/me/nafath?nafath=…`,
+/// because that redirect URI is the one that will be registered with Elm and it
+/// cannot be a custom app scheme without their agreement. So the phone leaves
+/// for a browser and comes back with nothing to hand it.
 ///
 /// Rather than guess, this screen re-reads the account document when the app
 /// is resumed, and offers the same read as a button. One document read, only
@@ -94,7 +96,7 @@ class _NafathPageState extends State<NafathPage> with WidgetsBindingObserver {
 
     String? url;
     try {
-      url = await FunctionsApi().startNafath();
+      url = await NafathStart.choose().start();
     } on NafathStartFailure catch (e) {
       if (!mounted) return;
       setState(() {

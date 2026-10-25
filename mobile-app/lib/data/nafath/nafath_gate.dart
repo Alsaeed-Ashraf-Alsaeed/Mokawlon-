@@ -199,7 +199,8 @@ const Map<String, String> kNafathMessages = <String, String>{
       'خدمة التوثيق عبر النفاذ الوطني غير متاحة حالياً. نعمل على استكمال الربط.',
   'too_many_attempts': 'حاولت كثيراً. انتظر قليلاً ثم أعد المحاولة.',
 
-  // `nafathStart` could not open a transaction — Firestore blinked. The one
+  // `nafathStart` could not open a transaction — Firestore blinked — or, on the
+  // API build, T1 failed or could not be reached ([NafathStart]). The one
   // refusal on this list where trying again IS the right advice, so it says so
   // rather than borrowing the "we have not finished the integration" wording.
   'start_failed': 'تعذر بدء التوثيق. حاول مرة أخرى بعد قليل.',
