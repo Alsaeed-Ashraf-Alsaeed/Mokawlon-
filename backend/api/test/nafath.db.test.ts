@@ -241,4 +241,28 @@ describe('the gate (W-2a)', () => {
       if (had) await owner!.query("INSERT INTO app_config (key, value) VALUES ('nafath', $1)", [had.value]);
     }
   });
+
+  // The app's API build reads the same answer over HTTP, with no bearer: the route is core's gate as is, on the
+  // API's own role (S1's path), so each stored value reads there as it reads above.
+  test('GET /api/v1/config/nafath, unsigned: the same reading — on only for the JSON value true', async (t) => {
+    if (needDb(t)) return;
+    const had = (await owner!.query("SELECT value FROM app_config WHERE key = 'nafath'")).rows[0] ?? null;
+    const app = serve();
+    try {
+      const cases: Array<[string | null, boolean]> = [
+        [null, false], ['{}', false], ['{"requiredForPublishers": true}', true], ['{"requiredForPublishers": "true"}', false],
+      ];
+      for (const [value, want] of cases) {
+        await owner!.query("DELETE FROM app_config WHERE key = 'nafath'");
+        if (value !== null) await owner!.query("INSERT INTO app_config (key, value) VALUES ('nafath', $1::jsonb)", [value]);
+        const res = await app.inject({ method: 'GET', url: '/api/v1/config/nafath' });
+        assert.equal(res.statusCode, 200, `app_config nafath = ${value}`);
+        assert.deepEqual(res.json(), { requiredForPublishers: want }, `app_config nafath = ${value}`);
+      }
+    } finally {
+      await app.close();
+      await owner!.query("DELETE FROM app_config WHERE key = 'nafath'");
+      if (had) await owner!.query("INSERT INTO app_config (key, value) VALUES ('nafath', $1)", [had.value]);
+    }
+  });
 });

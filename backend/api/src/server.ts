@@ -64,6 +64,7 @@ import {
 import { contractorGeo, GEO_INDEX_SCHEMA } from '../../core/src/contractor-geo.ts';
 import { siteStats, SITE_STATS_SCHEMA } from '../../core/src/contractor-stats.ts';
 import { appVersion, APP_VERSION_SCHEMA } from '../../core/src/app-version.ts';
+import { nafathGate, NAFATH_GATE_SCHEMA } from '../../core/src/nafath.ts';
 import {
   adStrip, resolveAd, adById, AD_LIST_SCHEMA, AD_DETAIL_SCHEMA,
   STRIP_MAX as AD_STRIP_MAX,
@@ -652,6 +653,31 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
     if (!deps.db) return reply.code(503).send({ error: { code: 'not_configured' } });
     reply.header('cache-control', 'public, max-age=300');
     return await appVersion(deps.db);
+  });
+
+  // ---------------------------------------------------------------- the نفاذ gate
+  //
+  // Whether publishing a property needs the badge, for the app's API build: it
+  // words the composer, the verification screen and the profile tab's banner by
+  // it, as it read Firebase's `/config/nafath`, which `firestore.rules` lets
+  // every reader see. It only words screens — `trg_property_nafath` decides, on
+  // the write. The site needs no route: where its pages run on the new backend
+  // they call `nafathGate` in-process.
+  //
+  // Unsigned, as S1: it names nobody, and a switch that is the same for everyone
+  // does not belong in B1's per-account answer. NOT for the build gate's
+  // exemption list when that lands: a refused build has no composer to word.
+  app.get('/api/v1/config/nafath', {
+    schema: {
+      querystring: { type: 'object', additionalProperties: false, properties: {} },
+      response: { 200: NAFATH_GATE_SCHEMA, 400: ERROR_ONLY, 503: ERROR_ONLY },
+    },
+  }, async (_req, reply) => {
+    // 503 and not a fabricated `false`, as S1: the app reads the gate off on any
+    // failure of its own accord (`NafathConfig.fetch`).
+    if (!deps.db) return reply.code(503).send({ error: { code: 'not_configured' } });
+    reply.header('cache-control', 'public, max-age=300');
+    return await nafathGate(deps.db);
   });
 
   // ---------------------------------------------------------------- C5

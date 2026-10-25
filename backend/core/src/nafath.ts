@@ -32,6 +32,14 @@ export async function nafathGate(tx: Queryer): Promise<{ requiredForPublishers: 
   return { requiredForPublishers: r?.required === true };
 }
 
+/** [nafathGate]'s answer on the wire (`GET /api/v1/config/nafath`): its one field, required, so a value the mapper
+ *  stopped building fails the serialiser rather than reaching the app as an absent field it would read as off. */
+export const NAFATH_GATE_SCHEMA = {
+  type: 'object',
+  properties: { requiredForPublishers: { type: 'boolean' } },
+  required: ['requiredForPublishers'],
+} as const;
+
 /** T1. Open a handshake for the caller: state and nonce minted here, the row the caller's own. */
 export async function startNafath(tx: Queryer, provider: string, ip: string | null | undefined): Promise<{ state: string; nonce: string } | 'rate_limited'> {
   const { rows: [m] } = await tx.query(`SELECT rate_limit_take('nafath_start', app_account_id()::text, $1, interval '1 hour', $2) AS ok`, [NAFATH_STARTS.perHour, NAFATH_STARTS.perDay]);
