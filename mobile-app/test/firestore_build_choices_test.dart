@@ -20,6 +20,7 @@ import 'package:http/testing.dart';
 import 'package:real_state/data/api/api_config.dart';
 import 'package:real_state/data/api/photo_uploads.dart';
 import 'package:real_state/data/models/company_model.dart';
+import 'package:real_state/data/nafath/nafath_gate.dart';
 import 'package:real_state/data/web_services/users_firestore/app_version_gate.dart';
 import 'package:real_state/data/web_services/users_firestore/contractor_reviews_firestore.dart';
 import 'package:real_state/data/web_services/users_firestore/favourites_firestore.dart';
@@ -126,6 +127,10 @@ void main() {
 
   test('VERSION GATE: the launch check reads Firestore\'s config/appVersion, and builds no API client', () {
     expect(AppVersionGate.chooseSource(), isA<FirestoreAppVersionSource>());
+  });
+
+  test('NAFATH GATE: the screens read Firestore\'s config/nafath, and build no API client', () {
+    expect(NafathConfig.chooseSource(), isA<FirestoreNafathGateSource>());
   });
 
   test('SIGN-IN: asking whether sign-in is the API\'s answers no, and builds nothing', () async {

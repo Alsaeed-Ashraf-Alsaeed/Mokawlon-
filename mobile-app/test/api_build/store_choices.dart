@@ -53,6 +53,7 @@ import 'package:real_state/data/api/sponsored_ads_writes.dart';
 import 'package:real_state/data/api/tokens.dart';
 import 'package:real_state/data/api/trades_api.dart';
 import 'package:real_state/data/models/company_model.dart';
+import 'package:real_state/data/nafath/nafath_gate.dart';
 import 'package:real_state/data/web_services/users_firestore/app_version_gate.dart';
 import 'package:real_state/data/web_services/users_firestore/listings_firestore.dart';
 import 'package:real_state/data/web_services/users_firestore/notifications_firestore.dart';
@@ -114,6 +115,8 @@ const Map<String, int> _asks = <String, int>{
   'lib/logic/session/signed_in.dart': 1,
   // Where the launch check reads the minimum (VERSION GATE), both halves.
   'lib/data/web_services/users_firestore/app_version_gate.dart': 1,
+  // Where the screens read the نفاذ gate (NAFATH GATE), both halves.
+  'lib/data/nafath/nafath_gate.dart': 1,
 };
 
 void main() {
@@ -328,6 +331,35 @@ void main() {
       packageInfo: build5,
     );
     expect(<Object?>[open.mustUpdate, sent.length], <Object?>[false, 1]);
+  });
+
+  test('NAFATH GATE: the screens read GET /config/nafath, unsigned — not Firestore\'s document, which this build cannot read', () async {
+    expect(NafathConfig.chooseSource(), isA<ApiNafathGateSource>());
+    final List<http.Request> sent = <http.Request>[];
+    MockClient route(int status, Map<String, Object?> body) => MockClient((http.Request request) async {
+          sent.add(request);
+          return http.Response(jsonEncode(body), status, headers: <String, String>{'content-type': 'application/json'});
+        });
+    // The source the screens build, answered by the route: its answer, either way.
+    final NafathGate on = await NafathConfig.fetch(
+        source: NafathConfig.chooseSource(client: route(200, <String, Object?>{'requiredForPublishers': true})));
+    expect(on, const NafathGate(requiredForPublishers: true));
+    expect(<Object?>[sent.single.method, '${sent.single.url}'], <Object?>['GET', '${ApiConfig.baseUrl}/config/nafath']);
+    expect(sent.single.headers.containsKey('authorization'), isFalse, reason: 'the gate names nobody');
+    expect(await NafathConfig.fetch(source: NafathConfig.chooseSource(client: route(200, <String, Object?>{'requiredForPublishers': false}))),
+        NafathGate.off);
+    // Unsigned even on a client holding a live session — and the control: that session signs a read that asks.
+    final MemoryTokenStore session = MemoryTokenStore(Tokens(accountId: 'a', accessToken: 'acc', accessExpiresAt: DateTime.utc(2099),
+        refreshToken: 'ref', refreshValidUntil: DateTime.utc(2099)));
+    sent.clear();
+    await ApiNafathGateSource(ApiClient(baseUrl: ApiConfig.baseUrl, client: route(200, <String, Object?>{'requiredForPublishers': true}), tokens: session)).read();
+    await ApiClient(baseUrl: ApiConfig.baseUrl, client: route(200, <String, Object?>{}), tokens: session).getJson('/config/nafath', authIfSignedIn: true);
+    expect(<Object?>[sent[0].headers['authorization'], sent[1].headers['authorization']], <Object?>[null, 'Bearer acc']);
+    // The route's 503 is `not_configured`, never a fabricated false; the screens read the gate off.
+    sent.clear();
+    final NafathGate unconfigured = await NafathConfig.fetch(
+        source: NafathConfig.chooseSource(client: route(503, <String, Object?>{'error': <String, Object?>{'code': 'not_configured'}})));
+    expect(<Object?>[unconfigured, sent.length], <Object?>[NafathGate.off, 1]);
   });
 
   test('PROFILE: the signed-in account is read by B1, through the client built for it — no users/{phone} document is asked for', () async {

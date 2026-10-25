@@ -1,6 +1,8 @@
 // منصة مقاولون
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/data/nafath/nafath_gate.dart';
@@ -43,6 +45,33 @@ void main() {
         NafathConfig.decide(<String, dynamic>{'requiredForPublishers': true}),
         const NafathGate(requiredForPublishers: true),
       );
+    });
+  });
+
+  group('reading the gate', () {
+    test('a source that fails reads off', () async {
+      expect(await NafathConfig.fetch(source: const _Fails()), NafathGate.off);
+    });
+
+    testWidgets('a source that never answers holds for five seconds, then reads off', (WidgetTester t) async {
+      NafathGate? read;
+      NafathConfig.fetch(source: _Silent()).then((NafathGate gate) => read = gate);
+      await t.pump(const Duration(seconds: 4));
+      expect(read, isNull, reason: 'it gave up early');
+      await t.pump(const Duration(seconds: 2));
+      expect(read, NafathGate.off);
+    });
+
+    test('the run keeps its first answer until sign-out forgets it', () async {
+      NafathConfig.forget();
+      addTearDown(NafathConfig.forget);
+      final _Answers first = _Answers(<String, dynamic>{'requiredForPublishers': true});
+      expect(await NafathConfig.cached(source: first), const NafathGate(requiredForPublishers: true));
+      expect(await NafathConfig.cached(source: _Answers(null)), const NafathGate(requiredForPublishers: true),
+          reason: 'a second screen in the same run read again');
+      expect(first.reads, 1);
+      NafathConfig.forget();
+      expect(await NafathConfig.cached(source: _Answers(null)), NafathGate.off);
     });
   });
 
@@ -272,4 +301,29 @@ void main() {
       expect(user.toJson().values.contains('1012345678'), isFalse);
     });
   });
+}
+
+class _Fails implements NafathGateSource {
+  const _Fails();
+
+  @override
+  Future<Map<String, dynamic>?> read() async => throw StateError('unreachable');
+}
+
+class _Silent implements NafathGateSource {
+  @override
+  Future<Map<String, dynamic>?> read() => Completer<Map<String, dynamic>?>().future;
+}
+
+class _Answers implements NafathGateSource {
+  _Answers(this.document);
+
+  final Map<String, dynamic>? document;
+  int reads = 0;
+
+  @override
+  Future<Map<String, dynamic>?> read() async {
+    reads++;
+    return document;
+  }
 }

@@ -3,7 +3,11 @@
 // المؤلف: السيد بدير
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
+
+import '../api/api_client.dart';
+import '../api/api_config.dart';
 
 // النفاذ الوطني الموحد, on the phone.
 //
@@ -42,9 +46,6 @@ class NafathGate {
 class NafathConfig {
   const NafathConfig._();
 
-  static const String _collection = 'config';
-  static const String _document = 'nafath';
-
   /// Fetches the gate.
   ///
   /// Called **lazily** — when the property composer opens, or the verification
@@ -54,22 +55,25 @@ class NafathConfig {
   ///
   /// Every failure path returns [NafathGate.off], the same discipline
   /// `AppVersionGate` follows and for a sharper reason: nobody carries the
-  /// badge yet, so a gate that switched itself on during a Firestore hiccup
+  /// badge yet, so a gate that switched itself on during a failed read
   /// would refuse every publisher on the platform at once.
-  static Future<NafathGate> fetch({FirebaseFirestore? firestore}) async {
+  static Future<NafathGate> fetch({NafathGateSource? source}) async {
     try {
-      final DocumentSnapshot<Map<String, dynamic>> snap =
-          await (firestore ?? FirebaseFirestore.instance)
-              .collection(_collection)
-              .doc(_document)
-              .get()
-              .timeout(const Duration(seconds: 5));
-      return decide(snap.exists ? snap.data() : null);
+      return decide(await (source ?? chooseSource()).read().timeout(const Duration(seconds: 5)));
     } catch (e) {
       debugPrint('NafathConfig: gate unreadable, leaving publishing open: $e');
       return NafathGate.off;
     }
   }
+
+  /// Where the gate is read. On a build that names an API, `GET
+  /// /config/nafath`: that build has no Firebase session, and the route serves
+  /// the one field [decide] reads (core's `nafathGate`). Firestore's document
+  /// otherwise. A test hands [client] to answer the route through the source
+  /// the screens build.
+  static NafathGateSource chooseSource({http.Client? client}) => ApiConfig.enabled
+      ? ApiNafathGateSource(ApiClient.fromEnvironment(client: client))
+      : const FirestoreNafathGateSource();
 
   /// The one read this app makes, reused for the rest of the run.
   ///
@@ -80,13 +84,14 @@ class NafathConfig {
   /// Caching a *gate* is normally the mistake `wathq.js` records — a five
   /// minute cache made an emergency switch take five minutes to bite. It is
   /// safe here for one specific reason: this gate decides only what the screens
-  /// SAY. What they are allowed to do is decided by `firestore.rules`, which
-  /// reads `/config/nafath` itself on every write. A stale value can word a
-  /// screen a session late; it can never let a publish through.
+  /// SAY. What they are allowed to do is decided on every write by
+  /// `firestore.rules` on the Firestore build and by the API's
+  /// `trg_property_nafath` on the other, each reading the gate itself. A stale
+  /// value can word a screen a session late; it can never let a publish through.
   static Future<NafathGate>? _inFlight;
 
-  static Future<NafathGate> cached({FirebaseFirestore? firestore}) {
-    return _inFlight ??= fetch(firestore: firestore);
+  static Future<NafathGate> cached({NafathGateSource? source}) {
+    return _inFlight ??= fetch(source: source);
   }
 
   /// Signing out drops it: the next account may be told something different,
@@ -104,6 +109,37 @@ class NafathConfig {
     // Here a lenient parse would enable one.
     return NafathGate(requiredForPublishers: config['requiredForPublishers'] == true);
   }
+}
+
+/// Where [NafathConfig.fetch] reads the gate: the document [NafathConfig.decide]
+/// reads, or null when there is none.
+abstract class NafathGateSource {
+  Future<Map<String, dynamic>?> read();
+}
+
+/// Firestore's `config/nafath`, the Firestore build's.
+class FirestoreNafathGateSource implements NafathGateSource {
+  const FirestoreNafathGateSource([this._firestore]);
+
+  final FirebaseFirestore? _firestore;
+
+  @override
+  Future<Map<String, dynamic>?> read() async {
+    final DocumentSnapshot<Map<String, dynamic>> snap =
+        await (_firestore ?? FirebaseFirestore.instance).collection('config').doc('nafath').get();
+    return snap.exists ? snap.data() : null;
+  }
+}
+
+/// `GET /config/nafath`, the API build's: core's `nafathGate`, the reading of
+/// the stored value the API holds to. Unsigned: it names nobody.
+class ApiNafathGateSource implements NafathGateSource {
+  const ApiNafathGateSource(this._client);
+
+  final ApiClient _client;
+
+  @override
+  Future<Map<String, dynamic>?> read() => _client.getJson('/config/nafath');
 }
 
 /// What the banner, the prompt and the publish block say.
