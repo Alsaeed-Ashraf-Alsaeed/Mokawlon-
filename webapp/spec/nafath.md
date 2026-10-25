@@ -116,6 +116,14 @@ Two additions specific to this feature:
 The consent screen is `/nafath/mock`, labelled «شاشة محاكاة — ليست النفاذ
 الوطني الموحد» and `robots: noindex`.
 
+> In a build for the new backend the screen sends the browser to T2,
+> `/api/v1/nafath/callback` on the site's own origin, where it sent it to
+> Firebase's `nafathCallback` on every build, so a verification T1 started
+> never reached T2 and rule 2 did not hold there (the W-3d review's F1). And it
+> exists where the API runs its mock: `NAFATH_ALLOW_MOCK` of 1, true or yes, the
+> API's reading (`providerFromEnv`), where a Firebase build keeps
+> `providerFor`'s, any value (`mockConsentAllowed`, `lib/nafath.ts`).
+
 ## The gate
 
 `/config/nafath { requiredForPublishers: true }` is the switch, and it **ships
@@ -181,6 +189,14 @@ gate decides only what the screens *say*. What they are allowed to do is decided
 by `firestore.rules`, which reads `/config/nafath` itself on every write. A
 stale value can word a screen a session late; it can never let a publish
 through.
+
+> In a build for the new backend, `/me`, `/me/profile`, `/me/nafath` and the
+> composer read the gate inside the account's own read (`currentMe`: core's
+> readMe, B1, with core's nafathGate — W-2a, W-2b, W-2i, W-3d), no document at
+> all; the app's API build reads it from `GET /api/v1/config/nafath` (P-7a,
+> P-7b). The site's button starts a verification through T1
+> (`POST /api/v1/nafath/start`) there, and T2 sends the browser back to the
+> same page with the same one word.
 
 ### The badge is parsed strictly
 
@@ -280,9 +296,9 @@ down at `exchangeNafathCode` rather than built against a guessed protocol.
    grant anything, so the risk was never technical: a page headed «محاكاة
    النفاذ الوطني» on the production domain, while the Authority is reviewing
    this platform for whether it integrates with النفاذ at all, is not something
-   a disclaimer fixes. It now 404s unless `NAFATH_ALLOW_MOCK` is set — the same
-   environment variable, with the same meaning, that gates the mock on the
-   server.
+   a disclaimer fixes. It now 404s unless `NAFATH_ALLOW_MOCK` permits the mock
+   — the same environment variable, with the meaning the build's server gives
+   it, that gates the mock on that server.
 8. *(go-live)* **The nonce is issued, stored, and never checked**, and
    *(go-live)* **`nationalIdClaims` still falls back to `sub` and `id`.** See
    the block comment at `exchangeNafathCode`.

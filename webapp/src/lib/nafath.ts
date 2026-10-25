@@ -96,6 +96,7 @@ export function nafathCopy(gate: NafathGate) {
  * same arrangement `OtpErrorCode` already has in `lib/auth/otp.ts`.
  */
 export const NAFATH_MESSAGE: Record<string, string> = {
+  // The site's panel draws no sentence for `ok`, on either build: the badge says it (NafathPanel).
   ok: "تم توثيق هويتك عبر النفاذ الوطني بنجاح.",
 
   // Not configured is the honest state today, and will be until the
@@ -104,9 +105,12 @@ export const NAFATH_MESSAGE: Record<string, string> = {
     "خدمة التوثيق عبر النفاذ الوطني غير متاحة حالياً. نعمل على استكمال الربط.",
   too_many_attempts: "حاولت كثيراً. انتظر قليلاً ثم أعد المحاولة.",
 
-  // `nafathStart` could not open a transaction — Firestore blinked. The one
-  // refusal on this list where trying again IS the right advice, so it says so
-  // rather than borrowing the "we have not finished the integration" wording.
+  // `nafathStart` could not open a transaction — Firestore blinked; on the new
+  // backend, T1 failed or did not answer. The one refusal on this list where
+  // trying again IS the right advice, so it says so rather than borrowing the
+  // "we have not finished the integration" wording. An ENDED sign-in is not
+  // this: trying again cannot mend it, and the new backend's engine says it in
+  // the sign-in's own words (apiNafathEngine, the W-3d review's F2).
   start_failed: "تعذر بدء التوثيق. حاول مرة أخرى بعد قليل.",
 
   // The user pressed «إلغاء» on the consent screen. NOT an error, and showing
@@ -146,6 +150,22 @@ export function isNafathFailure(code: string | null | undefined): boolean {
 export function nafathMessage(code: string | null | undefined): string {
   if (!code) return "";
   return NAFATH_MESSAGE[code] ?? NAFATH_MESSAGE.error;
+}
+
+/** The spellings the API takes as turning its mock on: `MOCK_OPT_IN` in backend/api/src/nafath-provider.ts. */
+export const API_MOCK_OPT_IN: ReadonlySet<string> = new Set(["1", "true", "yes"]);
+
+/**
+ * Whether the stand-in consent screen (`/nafath/mock`) exists: where the server this build starts a verification on
+ * runs its mock, by THAT server's own rule, so the screen and the mock exist together. On Firebase, `providerFor`
+ * (backend/functions/nafath.js) takes any value of `NAFATH_ALLOW_MOCK` as permission; on the new backend,
+ * `providerFromEnv` takes only 1, true or yes, and any other value is off (`0` and `false` included). One reading of the
+ * variable on both builds would show the screen where the mock is off, or hide it where the mock is on (the W-3d
+ * review's F1).
+ */
+export function mockConsentAllowed(env: Record<string, string | undefined>, signIn: "firebase" | "api"): boolean {
+  if (signIn === "api") return API_MOCK_OPT_IN.has(String(env.NAFATH_ALLOW_MOCK ?? "").trim().toLowerCase());
+  return Boolean(env.NAFATH_ALLOW_MOCK);
 }
 
 /**

@@ -15,20 +15,16 @@
  * `nafath_page.dart` and the two must say the same words.
  */
 import { useEffect, useState } from "react";
-import { getFunctions, httpsCallable, type FunctionsError } from "firebase/functions";
-import { firebaseApp } from "@/lib/firebase/client";
 import {
   isNafathFailure,
   markNafathCookie,
   nafathCopy,
   nafathMessage,
-  startFailureCode,
   type NafathGate,
 } from "@/lib/nafath";
-
-
-/** Matches `TRIGGER_REGION` in `backend/functions/index.js`. */
-const REGION = "us-central1";
+import { builtSignIn } from "@/lib/auth/builtSignIn";
+import { loadNafathEngine } from "./nafath/nafathChoice";
+import type { Started } from "./nafath/nafathEngine";
 
 export function NafathPanel({
   verified,
@@ -49,27 +45,27 @@ export function NafathPanel({
   // This page is where the truth arrives — the callback redirects here. The
   // header's dot is driven by a cookie written at sign-in, so without this a
   // user who just verified would keep the dot for the next fortnight.
-  useEffect(() => { markNafathCookie(verified); }, [verified]);
+  // Not in a build for the new backend (W-3d): the header reads that cookie only in a Firebase build (AccountMenu), and
+  // the API's sign-out does not clear it, so written there it would outlive the sign-out into the next account's.
+  useEffect(() => { if (builtSignIn !== "api") markNafathCookie(verified); }, [verified]);
 
   async function start() {
     if (busy) return;
     setBusy(true);
     setError("");
-    try {
-      const call = httpsCallable<Record<string, never>, { authorizeUrl: string }>(
-        getFunctions(firebaseApp, REGION),
-        "nafathStart",
-      );
-      const { data } = await call({});
-      if (!data?.authorizeUrl) throw new Error("no_url");
+    // The build's engine (W-3d, `nafath/nafathChoice.ts`): nafathStart on Firebase, T1 on the new backend.
+    const out: Started = await loadNafathEngine().then(
+      (engine) => engine.start(),
+      () => ({ ok: false, code: "start_failed" }),
+    );
+    if (out.ok) {
       // A full navigation, not a popup: Nafath is a redirect flow and a popup
       // is the thing mobile browsers block.
-      window.location.assign(data.authorizeUrl);
-    } catch (e) {
-      const err = e as FunctionsError;
-      setError(nafathMessage(startFailureCode(err)));
-      setBusy(false);
+      window.location.assign(out.authorizeUrl);
+      return;
     }
+    setError(out.message ?? nafathMessage(out.code));
+    setBusy(false);
   }
 
   if (verified) {
@@ -95,7 +91,13 @@ export function NafathPanel({
       <p className="mt-2 text-sm leading-7 text-ink-muted">{copy.body}</p>
 
       {/* «إلغاء» is a choice, not a fault. Drawing it in red would be the
-          product reporting a failure at the moment it did what it was told. */}
+          product reporting a failure at the moment it did what it was told.
+          And `ok` is no sentence, on either build: the badge says it. On
+          Firebase the callback writes the badge before it sends `ok`, so the
+          page it lands on is the verified one, which draws no outcome; on the
+          new backend T2 sends `ok` before the worker binds the identity
+          (0293), which may yet refuse it as another account's, so a sentence
+          here would tell that person they were verified (rev2, P-10). */}
       {outcome && outcome !== "ok" && (
         <p
           className={

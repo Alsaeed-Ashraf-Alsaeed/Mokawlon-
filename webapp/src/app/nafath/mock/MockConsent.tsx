@@ -3,9 +3,17 @@
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 import { useState } from "react";
+import { builtSignIn } from "@/lib/auth/builtSignIn";
 
-/** Where `nafathCallback` is deployed. Same resolution as `lib/complaints.ts`. */
+/**
+ * The callback of the server that started the verification. On the new backend, T2, on this site's own origin: the
+ * reverse proxy routes `/api/v1` to the API (next.config.ts's rewrite under `next dev`), and T1's mock address is this
+ * page on the same site (`mockProvider`). It built Firebase's address on every build, so a verification T1 started
+ * never reached T2 (the W-3d review's F1). On Firebase, where `nafathCallback` is deployed: the same resolution as
+ * `lib/complaints.ts`.
+ */
 function callbackUrl(): string {
+  if (builtSignIn === "api") return "/api/v1/nafath/callback";
   const base = process.env.NEXT_PUBLIC_FUNCTIONS_BASE_URL;
   if (base) return `${base.replace(/\/$/, "")}/nafathCallback`;
   const known =
@@ -26,7 +34,8 @@ export function MockConsent({ state, nonce }: { state: string; nonce: string }) 
     // The "code" is the nonce we were handed. It proves the browser came
     // through the screen the server sent it to; it is not a credential and it
     // never leaves this deployment.
-    const to = new URL(url);
+    // Against the page's own address: T2's is a path on this origin, Firebase's a URL of its own.
+    const to = new URL(url, window.location.href);
     to.searchParams.set("state", state);
     to.searchParams.set("code", nonce);
     window.location.assign(to.toString());
