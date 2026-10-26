@@ -66,7 +66,7 @@ class _Reads implements ContractorsReads {
   Future<QueryPage> paginateAllWorkers({bool? reset, String? service, String? location, bool? byRating}) async => QueryPage.end;
 }
 
-IdeaPhoto _photo({String phone = '', String slug = ''}) => IdeaPhoto(
+IdeaPhoto _photo({String phone = '', String slug = '', String id = ''}) => IdeaPhoto(
       imageUrl: 'https://files.example.invalid/ideas/1.webp',
       title: 'مجلس',
       note: '',
@@ -75,6 +75,7 @@ IdeaPhoto _photo({String phone = '', String slug = ''}) => IdeaPhoto(
       contractorImageUrl: '',
       contractorLocation: 'الخرج',
       contractorSlug: slug,
+      contractorId: id,
     );
 
 Future<void> _pump(WidgetTester tester, UsersCubit cubit, IdeaPhoto photo) async {
@@ -121,6 +122,33 @@ void main() {
     expect(tester.widget<EachWorkerPage>(find.byType(EachWorkerPage)).worker.apiId, _c1);
     await tester.pump(const Duration(seconds: 6));
     await cubit.close();
+  });
+
+  testWidgets("A BOOK'S COPY opens its contractor by the account N2 names, which C2 resolves as it does a slug", (WidgetTester tester) async {
+    // A photograph saved into a دفتر أفكار comes back from N2 with the contractor's account id and
+    // no slug; one saved on the Firestore build still carries the phone beside it.
+    final UserModel profile = UserModel.fromJson(<String, dynamic>{'apiId': _c1, 'slug': _slug, 'name': 'مقاول الاختبار', 'phone': _contractor, 'wasCustomer': false});
+    final _Reads reads = _Reads(<String, UserModel>{_c1: profile});
+    final UsersCubit cubit = UsersCubit(notificationsFirestore: _Bell())
+      ..contractorsReads = reads
+      ..contractorReviews = _NoStanding();
+    await _pump(tester, cubit, _photo(id: _c1, phone: _contractor));
+    await _tapContractor(tester);
+    expect(reads.asked, <String>[_c1], reason: 'by phone, C2 answers only a migrated account, with a redirect');
+    expect(tester.widget<EachWorkerPage>(find.byType(EachWorkerPage)).worker.apiId, _c1);
+    await tester.pump(const Duration(seconds: 6));
+    await cubit.close();
+  });
+
+  test('THE ADDRESS is the slug, else the account, else the phone, and survives a saved copy', () {
+    expect(_photo(slug: _slug, id: _c1, phone: _contractor).contractorAddress, _slug);
+    expect(_photo(id: _c1, phone: _contractor).contractorAddress, _c1);
+    expect(_photo(phone: _contractor).contractorAddress, _contractor);
+    expect(_photo(id: '  ').contractorAddress, '');
+    final IdeaPhoto copy = IdeaPhoto.fromJson(_photo(id: _c1).toJson());
+    expect(copy.contractorId, _c1);
+    expect(_photo(phone: _contractor).toJson().containsKey('contractorId'), isFalse,
+        reason: "a Firestore build's book is written exactly as before");
   });
 
   testWidgets('A FIRESTORE PHOTOGRAPH opens it by the phone, as it always did', (WidgetTester tester) async {
